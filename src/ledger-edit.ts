@@ -811,6 +811,9 @@ export function criteriaOccurrences(
   return criteriaOccurrencesFromLabelBlocks(labelBlocksIn(lines, 1, lines.length, fenced, visibility), offset);
 }
 
+/** A bold label longer than this reads as a sentence, not a field name. */
+const SENTENCE_LABEL_CHARS = 12;
+
 export function criteriaBoundaryHints(
   lines: string[],
   offset = 0,
@@ -826,8 +829,26 @@ export function criteriaBoundaryHints(
     }
     const boundary = block.boundary;
     if (!boundary?.sawListItem) continue;
-    const standalone = /^ {0,3}\*\*([^*]+)\*\*[ \t]*$/.exec(visibility.text[boundary.line - 1]!);
-    if (!standalone) continue;
+    const boundaryText = visibility.text[boundary.line - 1]!;
+    const standalone = /^ {0,3}\*\*([^*]+)\*\*[ \t]*$/.exec(boundaryText);
+    if (!standalone) {
+      // A bold *sentence* used as a label (`**根因 A 已验证是…**：…`) also ends
+      // the block, and the items after it vanish on close with no diagnostic
+      // (dogfood #155). Only a long or sentence-final-punctuated bold text is
+      // treated as a sentence; short noun labels keep their documented meaning.
+      const parsed = parseLabelLine(boundaryText);
+      const bold = /^ {0,3}\*\*([^*]+)\*\*/.exec(boundaryText);
+      if (!parsed || !bold) continue;
+      const name = labelName(parsed.label);
+      if (isCriteriaLabel(name) || isReviewSectionLabel(name)) continue;
+      const sentence = /[。！？.!?]$/.test(bold[1]!.trim()) || [...bold[1]!.trim()].length > SENTENCE_LABEL_CHARS;
+      if (!sentence || !continuesCriteriaList(block.lines, block.line, boundary.line, visibility, fenced)) continue;
+      hints.push({
+        line: boundary.line + offset,
+        detail: `bold sentence **${bold[1]}** ends the criteria block and the items after it`,
+      });
+      continue;
+    }
     const label = labelName(standalone[1]!);
     const separateNonGoals = /^\*\*非目标\*\*[ \t]*$/.test(lines[boundary.line - 1]!) &&
       lines[boundary.line - 2]?.trim() === "";
