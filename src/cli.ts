@@ -105,7 +105,7 @@ const EXIT_CODES =
 const COMMANDS = {
   check: { usage: "issuemd check   FILE [--json] [--strict] [--verify-commits]", options: ["json", "strict", "verify-commits"] },
   list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed] [--expand] [--json [--with-body]]", options: ["status", "priority", "closed", "expand", "json", "with-body"] },
-  show: { usage: "issuemd show    FILE ID [--body-only | [--json] [--label NAME]]", options: ["json", "label", "body-only"] },
+  show: { usage: "issuemd show    FILE ID [--body-only | [--json] [--label NAME [--archived]]]", options: ["json", "label", "archived", "body-only"] },
   counts: { usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
   find: { usage: "issuemd find    FILE PATTERN [--json]", options: ["json"] },
   limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged"] },
@@ -146,6 +146,9 @@ const OPTION_HELP: Record<string, string> = {
     "--with-body               list --json: add each issue's body labels and 验收判据 from one parse\n" +
     "                            (the `show --json` fields, without 61 separate calls)",
   label: "--label <NAME>            show: print only the **NAME** block",
+  archived:
+    "--archived                show --label: read the archived body of a closed issue instead\n" +
+    "                            of its table criteria (the table cell is authoritative by default)",
   "body-only": "--body-only               show: print only this issue’s body, ready for --body-file",
   before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
   note: "--note <TEXT>             narrow: dated review note to insert before the criteria",
@@ -280,6 +283,7 @@ const OPTIONS = {
   closed: { type: "boolean" },
   // show
   label: { type: "string" },
+  archived: { type: "boolean" },
   "body-only": { type: "boolean" },
   // shared write options
   "dry-run": { type: "boolean" },
@@ -699,6 +703,10 @@ function cmdShow(rest: string[], v: Values): CliResult {
   if (v["body-only"] && (v.json || v.label != null)) {
     return err("issuemd show: cannot combine --body-only with --json or --label\n", 2);
   }
+  if (v.archived && (v.label == null || rest.length !== 2)) {
+    return err("issuemd show: --archived applies to --label on a closed issue (issuemd show FILE ID --label NAME --archived)\n", 2);
+  }
+  if (v.archived && v["body-only"]) return err("issuemd show: cannot combine --body-only with --archived\n", 2);
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
   const ledger = parseLedger(loaded.src);
@@ -761,6 +769,26 @@ function cmdShow(rest: string[], v: Values): CliResult {
 
   if (v.label != null) {
     const range = view.body ?? { line: view.line, end: view.line };
+    // A closed issue has two criteria views: the table cell (authoritative,
+    // `show --json .criteria`) and the archived pre-close body. `--label
+    // 验收判据` used to read only the archive and silently disagree with
+    // `show` (dogfood #157); read the table by default, the archive on
+    // explicit --archived, and say so for every other archived label.
+    const closedCriteriaLabel = view.table === "closed" && labelName(v.label) === "验收判据";
+    const archivedNote = view.table === "closed" && !closedCriteriaLabel || (closedCriteriaLabel && v.archived)
+      ? `note: reading the archived body of #${view.id} (closed); the table criteria is authoritative\n`
+      : "";
+    if (closedCriteriaLabel && !v.archived) {
+      const cell = view.criteria ?? "";
+      if (cell.trim() === "") {
+        return withNote(v.json
+          ? { code: 1, stdout: "", stderr: `(no label: ${v.label})\nclosed row #${view.id} records no criteria\n` }
+          : { code: 1, stdout: `(no label: ${v.label})\n`, stderr: `closed row #${view.id} records no criteria\n` });
+      }
+      const paragraphLines = [`**验收判据**：`, "", ...cell.split(/\s*；\s*/u)];
+      if (v.json) return withNote(ok(JSON.stringify({ ...view, paragraph: cell, paragraphLines, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
+      return withNote(ok(paragraphLines.join("\n")));
+    }
     const found = findLabel(ledger.lines, range.line, range.end, labelName(v.label));
     if (!found) {
       const known = labelsIn(ledger.lines, range.line, range.end);
@@ -779,8 +807,10 @@ function cmdShow(rest: string[], v: Values): CliResult {
         ? { code: 1, stdout: "", stderr: `(empty label: ${v.label})\n${why}` }
         : { code: 1, stdout: `(empty label: ${v.label})\n`, stderr: why });
     }
-    if (v.json) return withNote(ok(JSON.stringify({ ...view, paragraph: found.text, paragraphLines: found.lines, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
-    return withNote(ok(found.lines.join("\n")));
+    const archivedResult = (result: CliResult): CliResult =>
+      archivedNote === "" ? result : { ...result, stderr: archivedNote + result.stderr };
+    if (v.json) return archivedResult(withNote(ok(JSON.stringify({ ...view, paragraph: found.text, paragraphLines: found.lines, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2))));
+    return archivedResult(withNote(ok(found.lines.join("\n"))));
   }
 
   if (v.json) return withNote(ok(JSON.stringify({ ...view, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));

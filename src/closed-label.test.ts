@@ -1,0 +1,81 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { run } from "./cli.js";
+
+const dir = mkdtempSync(join(tmpdir(), "issuemd-closed-label-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
+let sequence = 0;
+function ledger(): string {
+  const path = join(dir, `${++sequence}.md`);
+  writeFileSync(path, `${template}\n`);
+  return path;
+}
+async function closedWithOldBody(path: string) {
+  const body = join(dir, `body-${++sequence}.txt`);
+  writeFileSync(body, "**现象**：x\n\n**验收判据**：\n\n1. OLD criterion from the body.\n");
+  expect((await run(["new", path, "--title", "label probe", "--body-file", body])).code).toBe(0);
+  expect((await run(["close", path, "1", "--status", "已修", "--criteria", "1. NEW criterion written at close time.", "--keep-body"])).code).toBe(0);
+}
+const criteria = async (path: string) =>
+  JSON.parse((await run(["show", path, "1", "--json"])).stdout).criteria as string;
+
+// For a closed issue the table cell is the authoritative criteria; --label
+// used to read the archived pre-close body and disagree with show --json with
+// no hint that two views existed (dogfood #157).
+test("--label 验收判据 on a closed issue reads the table criteria", async () => {
+  const path = ledger();
+  await closedWithOldBody(path);
+  const shown = await run(["show", path, "1", "--label", "验收判据"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stdout).toContain("NEW criterion written at close time");
+  expect(shown.stdout).not.toContain("OLD criterion from the body");
+  const cell = await criteria(path);
+  expect(shown.stdout.replace(/^\*\*验收判据\*\*[：:]?[ \t]*\n?/u, "").trim()).toBe(cell);
+});
+
+test("--label 验收判据 --archived reads the archived body and says so", async () => {
+  const path = ledger();
+  await closedWithOldBody(path);
+  const shown = await run(["show", path, "1", "--label", "验收判据", "--archived"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stdout).toContain("OLD criterion from the body");
+  expect(shown.stderr).toContain("archived");
+});
+
+test("--label on a non-criteria block of a closed issue notes the archived source", async () => {
+  const path = ledger();
+  await closedWithOldBody(path);
+  const shown = await run(["show", path, "1", "--label", "现象"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stdout).toContain("x");
+  expect(shown.stderr).toContain("archived");
+});
+
+test("--json --label returns the table criteria as the paragraph", async () => {
+  const path = ledger();
+  await closedWithOldBody(path);
+  const shown = JSON.parse((await run(["show", path, "1", "--json", "--label", "验收判据"])).stdout);
+  expect(shown.paragraph).toBe(await criteria(path));
+  expect(shown.criteriaSource).toBe("table");
+});
+
+test("an open issue still reads its body label", async () => {
+  const path = ledger();
+  const body = join(dir, `body-${++sequence}.txt`);
+  writeFileSync(body, "**现象**：x\n\n**验收判据**：\n\n1. open body criteria\n");
+  expect((await run(["new", path, "--title", "open probe", "--body-file", body])).code).toBe(0);
+  const shown = await run(["show", path, "1", "--label", "验收判据"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stdout).toContain("open body criteria");
+  expect(shown.stderr).toBe("");
+});
+
+test("--archived requires --label and cannot combine with --body-only", async () => {
+  const path = ledger();
+  await closedWithOldBody(path);
+  expect((await run(["show", path, "1", "--archived"])).code).toBe(2);
+  expect((await run(["show", path, "1", "--label", "验收判据", "--archived", "--body-only"])).code).toBe(2);
+});
