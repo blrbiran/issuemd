@@ -3174,7 +3174,8 @@ function syncMergeNearby(
     const id = `${block.id.start}${block.id.suffix}`;
     for (const { line, label, reason } of edit.removals) {
       const verb = reason === "merged" ? "merged" : reason === "pointer" ? "dropped pointer" : "dropped duplicate";
-      receipts.push(`#${id} L${line}: ${verb} **${label}**`);
+      // Report the absolute ledger line, like every other verb.
+      receipts.push(`#${id} L${block.line + line - 1}: ${verb} **${label}**`);
     }
   }
   const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
