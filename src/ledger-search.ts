@@ -80,8 +80,6 @@ const SELF_LEDGER = /^(?:本|该|这|此|同一|当前|current|本文|本文件|
  */
 const REFERENCE_PREFIX_CHARS = new Set(Array.from("请另参见详见关于根据依据依照按照基于参考载列入写记录登见据按如在于附"));
 const LEDGER_MENTION = /([\p{L}\p{N}_./-]+)[ \t]*(?:台账|ledger)/giu;
-const LEDGER_FILE = /[^\s`]*?(?:dogfood|ledger|issue-\d{8})[^\s`]*?\.md/giu;
-
 /** `见本`、`登记在本`、`the current` all name this ledger; `日本` does not. */
 function selfLedgerName(name: string): boolean {
   let rest = name;
@@ -91,31 +89,93 @@ function selfLedgerName(name: string): boolean {
 
 type LedgerContext = { kind: "external"; name?: string } | { kind: "local" };
 
+type Mention = { kind: "external" | "local"; index: number; name?: string };
+
+/**
+ * Cheap, linear scans. Running `LEDGER_FILE` or a possessive regex over a whole
+ * line costs O(n²) when they fail on a long token (`**现象**：xxxx…` is one
+ * 20 KiB token), which stalled `check`. Tokens are short, and a possessive name
+ * is the ASCII run immediately before a `的`, so both are scanned piecewise.
+ */
+const LEDGER_FILE_TOKEN = /^(?:[\s`]*?)(?:.*?(?:dogfood|ledger|issue-\d{8}).*?\.md)$/iu;
+const ASCII_NAME_END = /([A-Za-z][A-Za-z0-9_.-]*)[ \t]*$/;
+
+function fileMentionTokens(text: string): { index: number; name: string }[] {
+  if (!text.includes(".md")) return [];
+  const mentions: { index: number; name: string }[] = [];
+  for (const match of text.matchAll(/\S+/g)) {
+    const token = match[0]!;
+    if (!/(?:dogfood|ledger|issue-\d{8})/iu.test(token)) continue;
+    const trimmed = token.replace(/^[`]+|[`]+$/g, "");
+    if (LEDGER_FILE_TOKEN.test(trimmed)) mentions.push({ index: match.index! + token.length, name: trimmed });
+  }
+  return mentions;
+}
+
+function possessiveMentions(text: string): { index: number; name: string }[] {
+  const mentions: { index: number; name: string }[] = [];
+  for (let at = text.indexOf("的"); at >= 0; at = text.indexOf("的", at + 1)) {
+    // The name is the ASCII run directly before the particle; a Chinese
+    // possessor (`本台账的`, `上一轮的`) never matches and stays a bare ref.
+    const window = text.slice(Math.max(0, at - 40), at);
+    const name = ASCII_NAME_END.exec(window)?.[1];
+    if (!name || /^(?:ledger|issue|file)$/iu.test(name)) continue;
+    mentions.push({ index: at + 1, name });
+  }
+  return mentions;
+}
+
+/** The nearest ledger-ish mention in `before`, at or before its end. */
+function nearestMention(before: string): Mention | undefined {
+  let last: Mention | undefined;
+  const consider = (kind: Mention["kind"], index: number, name?: string) => {
+    if (!last || index > last.index) last = { kind, index, name };
+  };
+  if (/台账|ledger/iu.test(before)) {
+    for (const match of before.matchAll(LEDGER_MENTION)) {
+      consider(selfLedgerName(match[1]!) ? "local" : "external", match.index! + match[0].length, match[1]);
+    }
+  }
+  for (const { index, name } of fileMentionTokens(before)) consider("external", index, name);
+  for (const { index, name } of possessiveMentions(before)) {
+    consider(selfLedgerName(name) ? "local" : "external", index, name);
+  }
+  return last;
+}
+
+/**
+ * Whether the mention is still in force at `column`. A sentence period ends a
+ * *local* declaration (`本台账已关闭。见 #999` is a historical/foreign id), but
+ * an external declaration survives its sentence: real evidence names the other
+ * ledger once and lists the readings next (`Orca 台账的体积分解如下。` then
+ * `- #446 21,970`), where `#446` is not a local dangling id (dogfood #153).
+ * The semicolon-and-verb reset and the English sentence break apply to both.
+ */
+function mentionInScope(kind: "external" | "local", before: string, from: number): boolean {
+  const rest = before.slice(from);
+  if (/[；;][ \t]*(?:另|其他|另外|参见|见|also|see|cf\.)/iu.test(rest)) return false;
+  if (kind === "local" && /[。]/u.test(rest)) return false;
+  if (/[.!?](?=\s)/u.test(rest)) return false;
+  return true;
+}
+
+function contextOf(mention: Mention): LedgerContext {
+  return mention.kind === "local" ? { kind: "local" } : { kind: "external", name: mention.name ?? "another ledger" };
+}
+
 /** Whether the nearest ledger mention before `column` belongs to another file. */
-function externalLedgerContext(text: string, column: number): LedgerContext | undefined {
+function externalLedgerContext(text: string, column: number, inherited?: LedgerContext): LedgerContext | undefined {
   const before = text.slice(0, column);
-  let last: { kind: "external" | "local"; index: number; name?: string } | undefined;
-  for (const match of before.matchAll(LEDGER_MENTION)) {
-    const name = match[1]!;
-    const end = match.index! + match[0].length;
-    if (!last || end > last.index) last = { kind: selfLedgerName(name) ? "local" : "external", index: end, name };
-  }
-  for (const match of before.matchAll(LEDGER_FILE)) {
-    const end = match.index! + match[0].length;
-    if (!last || end > last.index) last = { kind: "external", index: end, name: match[0] };
-  }
+  const last = nearestMention(before);
   if (!last) {
     if (/(?:^|[ \t])ledger[ \t]*[:：]?[ \t]*$/iu.test(before) &&
         !/(?:this|the current)[ \t]+ledger[ \t]*[:：]?[ \t]*$/iu.test(before)) {
       return { kind: "external", name: "another ledger" };
     }
-    return undefined;
+    return inherited;
   }
-  // The mention's scope ends at a sentence break, or at a semicolon followed
-  // by prose rather than another `#N` in the same list.
-  const rest = before.slice(last.index);
-  if (/[。]/u.test(rest) || /[；;][ \t]*(?:另|其他|另外|参见|见|also|see|cf\.)/iu.test(rest) || /[.!?](?=\s)/u.test(rest)) return undefined;
-  return last.kind === "local" ? { kind: "local" } : { kind: "external", name: last.name ?? "another ledger" };
+  if (!mentionInScope(last.kind, before, last.index)) return inherited;
+  return contextOf(last);
 }
 
 export function proseReferences(ledger: Ledger, ranges = sourceRanges(ledger)): ProseReference[] {
@@ -123,20 +183,34 @@ export function proseReferences(ledger: Ledger, ranges = sourceRanges(ledger)): 
   const candidates: ProseReference[] = [];
   const headingLines = new Set(ledger.sections.map(({ line_start }) => line_start));
   for (const { start, end } of ranges) {
+    // A source declaration extends to the end of its paragraph: real evidence
+    // names the ledger in one sentence and lists the readings in the next
+    // (dogfood #153). An empty line ends the declaration.
+    let inherited: LedgerContext | undefined;
     for (let line = start; line <= end; line++) {
       const text = lines[line - 1]!;
-      if (!text.includes("#") || headingLines.has(line) || /^[ \t]*\|/.test(text)) continue;
+      if (text.trim() === "") {
+        inherited = undefined;
+        continue;
+      }
+      if (!text.includes("#") || headingLines.has(line) || /^[ \t]*\|/.test(text)) {
+        const mention = nearestMention(text);
+        if (mention && mentionInScope(mention.kind, text, mention.index)) inherited = contextOf(mention);
+        continue;
+      }
       for (const match of text.matchAll(/#[1-9]\d*[a-z]?/g)) {
         const column = match.index!;
         const end = column + match[0].length;
         if (!parseId(match[0].slice(1)) || /[a-zA-Z0-9_#]/.test(text[end] ?? "") ||
             /[a-zA-Z0-9_#]/.test(text[column - 1] ?? "") || isEscapedMarkdownChar(text, column)) continue;
-        const context = externalLedgerContext(text, column);
+        const context = externalLedgerContext(text, column, inherited);
         candidates.push({
           id: match[0].slice(1), line, start: column, end,
           ...(context?.kind === "external" ? { external: context.name ?? "another ledger" } : context?.kind === "local" ? { local: true } : {}),
         });
       }
+      const mention = nearestMention(text);
+      if (mention && mentionInScope(mention.kind, text, mention.index)) inherited = contextOf(mention);
     }
   }
   if (!candidates.length) return candidates;

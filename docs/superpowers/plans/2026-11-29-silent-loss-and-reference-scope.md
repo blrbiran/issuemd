@@ -153,20 +153,20 @@ Order: 放在 `v.criteria == null && v.status != null` 的旧拒绝**之前**。
   `- #600`（> 上限）→ 不报（不再靠上限翻转）。
 - `本台账最大号 147，却因为引用了 Orca 的 #446/#453` → 不报。
 - `见本台账 #558`、`见 #558` → 仍报、仍占号。
-- `本台账的 #558`、`判据的 #21` → 仍 local（不误判为外部）。
-- 段落结束（空行）后裸写 `#558` → 仍报（继承不跨段）。
+- `已关闭表的 #21`、`上一轮的 #22` → 仍 local（汉字名不是来源）。
+- 段落结束（空行）后裸写 `#21` → 仍报（继承不跨空行）。
 - Orca 台账 `#454`/`#455` 仍报（真悬空）。
 
-**实现（`src/ledger-search.ts`）**
+**实现（`src/ledger-search.ts`，按复审 B1/B2/S1 收窄）**
 
-- `POSSESSIVE_MENTION = /([A-Za-z][\w.-]*|[^\s，。；：、　]{2,24})[ \t]*的(?![的])/gu`，
-  名字过滤：`selfLedgerName(name)` 为真，或名字命中 `LOCAL_NOUN`（
-  `/^(?:上|下|前|后|本|这|那|该|此|同|其|我|你|他|她|它|们|大|各|另|某|所|一|二|三|第|每|别)/`
-  之外的单字/数词/量词结尾 `/[\d一二三四五六七八九十百千几多]|轮|条|项|节|段|行|步|处|点|类|种|方|次|回|份|篇|句|字/`
-  ）→ 跳过；否则 external。
-- `externalLedgerContext` 增加可选 `previous` 上下文参数：返回 `declared`（上一行的来源）。
-- `proseReferences`：每个 source range 内维护 `declared`，在**空行后**清空（段落边界）；
-  行内 mention 优先；无 mention 时用 `declared`；行内 `。` **不再**清来源（但「；另见」仍清）。
+- `mentionInScope(kind, …)`：`local` 仍被 `。` 截断（`reference-ceiling` 的
+  「本台账已关闭。见 #999」保持 W271=[]）；`external` 不再被 `。` 截断；
+  `[.!?](?=\s)` 与「；另见」两类仍清。
+- `proseReferences()` 的 `inherited`：只在上一行与当前行**都非空**时传递；
+  空行清空（B1）。标题行 / 表格行也参与更新但不产生引用。
+- `LEDGER_POSSESSIVE`：名字必须是 `^[\p{Script=Latin}\p{N}_.-]+$`（S1）；
+  汉字名一律不当作来源（退回裸写规则，≤ 上限才占号）。
+- 新增 `nearestMention` / `contextOf`，`externalLedgerContext(text, column, inherited)`。
 
 **验证**：`cross-ledger-refs` 中「later local clause ends the external scope」需保留
 （`；另见 #21` 仍 local）。
@@ -181,7 +181,8 @@ Order: 放在 `v.criteria == null && v.status != null` 的旧拒绝**之前**。
 
 **实现**
 
-- `STRICT_EXEMPT_WARNINGS` 增 `"W271"`。
+- `STRICT_EXEMPT_WARNINGS` 增 `"W271"`；把 `src/strict-tiers.test.ts` 的
+  「W271 still fails --strict」改为「W271 stays advisory」（exit 0、warning 仍在）。
 - W271 文案追加 ` Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise register the id.`
 - `--strict` 帮助与 `docs/spec.md`、SKILL 的豁免清单同步。
 
@@ -218,6 +219,9 @@ Order: 放在 `v.criteria == null && v.status != null` 的旧拒绝**之前**。
 - `close --criteria`（开放分支）补 `criteriaPipeNote`。
 
 **Red**：`src/round30-small.test.ts` 断言字符串与 stderr。
+
+（复审 S3：同时改 `src/strict-tiers.test.ts` 的「W271 still fails --strict」为 exit 0；
+复审 S5：`--criteria` 的 pipe 提示已存在，本阶段只补 `--help`/SKILL 文案，不加代码。）
 
 提交：`docs+fix: correct W250/strict help, W203 guidance, and criteria pipe notice (#160/#111)`
 

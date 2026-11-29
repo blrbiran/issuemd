@@ -1,7 +1,7 @@
 # 静默丢正文、W271 作用域、已关闭读视图（第三十轮设计）
 
 日期：2026-11-29（第三十轮）
-状态：待独立 subagent 复审
+状态：独立 subagent 复审完成（approved-with-changes；B1/B2/B3/S1–S6 已折入本文）
 范围：dogfooding 台账 #155/#124 的守卫、#162 prune 空行、#156 close 幂等、#157 已关闭 `--label`、
 #154/#153 W271 占号与来源作用域、#104 W264 机械出口、#107/#118/#121/#127/#138/#152 的复核结论、
 #160 W203 文案、`--strict` 帮助与 W250 文案失真、#111 `--criteria` 有损输入提示。
@@ -67,8 +67,8 @@
 - 尾块 `prune` 后文件末尾空行 6 → 10（多出被删块的块尾空行）；
 - 删中间块后 `## 附录` 与下一个 `###` 之间出现连续 2 个空行；
 - `src/cli.ts` 两处 `commit(..., { preserveTrailingBlanks: true })` 让
-  `terminate()` 完全跳过 EOF 归一化，而该参数的合法用途只有 `reopen` 的
-  `restoreAtEof`。
+  `terminate()` 完全跳过 EOF 归一化，该参数在 `reopen` 的 `restoreAtEof`、`criteria` 编辑、以及 close 的
+  「正文在 EOF 时保留归档尾空行」三处是**有意**使用的；错的只有 prune 的两处无条件传入。
 
 **根因（三处）**
 
@@ -87,6 +87,7 @@
 - `cmdPrune`：删除后，若「上一行存在且非空」且「下一行存在且非空」，插入恰好一个空行；
   否则不插（EOF 收尾）。
 - `cmdPrune` 的 `commit` 去掉 `preserveTrailingBlanks: true`（改为默认 `false`）。
+  仅 prune 的两处是误用，其他三处（reopen/criteria/close-EOF）保持不动（复审 N1）。
 - 既有两道快照（check error 身份、其他归档 payload/framing）保持不变；被删的只有空行。
 
 **验收判据**
@@ -94,7 +95,7 @@
 1. 最小复现依次 prune 三块，每步末尾空行恒为 1（当前 1/1/6 或更高）。
 2. 只 prune 尾块时末尾空行恒为 1。
 3. prune 中间块后，`## 附录` 与下一个 `###` 之间恰好 1 个空行。
-4. 全部 prune 后 `## 附录` 后不再堆空行（EOF 归一化）。
+4. 全部 prune 后 `## 附录` 后不再堆空行（`terminate` 只把 EOF 空行压回原数量，多出的残留在删除区间里被一并去掉）。
 5. 既有 prune 测试与 #114 legacy 门禁全部通过；payload/framing 快照不变。
 6. `reopen` 的尾空行保真（`restoreAtEof`）不受影响。
 
@@ -147,7 +148,7 @@
 **验收判据**
 
 1. 上例 `--label 验收判据` 输出含 `NEW`、不含 `OLD`。
-2. `--label 验收判据` 去掉标签行后 == `.criteria`（开放与关闭两态）。
+2. 关闭态：`--label 验收判据` 去掉标签行后 == `.criteria`（表格单元格）；开放态 `--label` 仍输出正文原始行（`#29` 用例不变）。
 3. `--label 验收判据 --archived` 返回归档文本，stderr 提到 `archived`。
 4. 开放项 `--label` 行为不变（#29 用例）。
 5. `--json --label` 的 `paragraph` 与 `.criteria` 一致。
@@ -166,15 +167,18 @@ new FILE --title x --body-file <含「本条 #1 尚未实现」>  → rc=2（应
 new FILE --id 900 ...（正文含 Orca 的 #900）            → rc=2（应成功）
 ```
 
-设计：`cmdNew` 的占号判定只在**写入前**的台账上进行：
+设计（采纳独立复审 S2；`a4a3e5d` 已按此实现）：
 
-- 默认取号循环用 `reservedProseReferences(ledger)`（已如此）；
-- 显式 `--id` 用同一个 `proseReservations`（写入前），并在 `commit` 里**移除**
-  `validateCandidate` 的 prose 分支（它会让本次正文影响自己的判定）。
-- 候选台账里的 W225 表占用仍由 `commit` 的既有 check 门禁兜住（新增 error 即拒绝），
-  无需在 `validateCandidate` 重做。
+- 显式 `--id` 的复核仍保留 prose 分支，但**上限取自写入前的台账**：
+  `reservedProseReferences(candidate, referenceCeiling(ledger)).find(...)`。
+  这样 `--id 900` 配 `Orca 的 #900` 成功；而 `--id 900` 配正文 `本台账 #900`
+  （显式本地自指）仍被拒——保住了原来的保护，只修「自己抬高上限」。
+- 默认取号继续用写入前的 `proseReservations` 决定编号，`validateCandidate`
+  只在 `v.id != null` 时复核 prose；本次正文不可能与「刚分配、作者写正文时还不存在的号」真正冲突。
+- `validateCandidate` 的 W225 表占用分支（`unreadableHolding(candidate, idText, candidate.cited)`）
+  必须保留：W225 只是 warning，`commit` 的 error 门禁不会拦它，这个分支是唯一防线。
 
-**5.2 来源作用域（#153 根因一/二）**
+**5.2 来源作用域（#153 根因一/二）——按复审 B1/B2/S1/S2 收窄**
 
 现状：`externalLedgerContext(text, column)` 只看当前行、且**句号会清掉来源**；
 识别式 `LEDGER_MENTION` 要求出现「台账 / ledger」，于是「Orca 的 #446」
@@ -182,20 +186,35 @@ new FILE --id 900 ...（正文含 Orca 的 #900）            → rc=2（应成�
 
 设计（`src/ledger-search.ts`）：
 
-- 新增 `POSSESSIVE_MENTION = /([\p{L}\p{N}_./-]{1,24})[ \t]*的(?![的])/gu`，
-  只在 `#N` 之前、且名字**不是**本地指代时使用。本地指代集合：
-  `本|这|该|此|同一|当前|上文|下文|上述|前述|上面|下面|前面|后面|前面提到|前文|后文|本条|本项|本轮|本文|本文件|本文档|这一|那一|上面那|下面那|最后|上一|下一|我们|你们|他们|她们|它们|它|我|你|他|她|大家|咱们`
-  以及任意以 `轮|条|项|节|段|行|步|处|点|类` 结尾的名字。
-- 名字经 `selfLedgerName()` 仍为 local，否则 external。
-- **句号不再清除已声明的来源**：同一行内，`#N` 之前最近的 mention 决定；
-  删掉 `/[。]/` 的提前返回（保留「；另见」与 `[.!?] ` 的语义？——一并保留现状，
-  见下面的「作用域」定义）。
-- **块级继承**：`proseReferences()` 为每个 source range 维护一个
-  `declared: LedgerContext`，在遇到标题 / range 开始时重置；每行处理时：
-  1. 行内 mention（按上面的规则）存在 → 用它，并更新 `declared` 为该行**最后**一个 mention；
-  2. 行内没有 mention → 用 `declared`（若存在）。
-  空行**不**重置 `declared`（「上一句点明来源、下一行列读数」是常态写法）；
-  这是有意放宽：W271 已改为 advisory，宁少报不误报。
+- **行内句号对 local 仍重置，对 external 不再重置。**
+  `reference-ceiling.test.ts`「本台账已关闭。见 #999」要求 W271=[]（#999 视为外部历史号）：
+  同一行的 local mention 被句号截断后不应继续生效。反之，真实证据的常态是
+  「`Orca 台账的体积分解如下。` 换行 `- #446 21,970`」——外部来源在句末仍有效。
+  即：`mentionInScope("local", …)` 保留 `/[。]/` 重置；`mentionInScope("external", …)` 去掉它。
+  `[.!?](?=\s)` 与「；另见」两者都保留。
+- **跨行继承只发生在「紧邻的续行」**：`proseReferences()` 维护 `inherited`，
+  只在上一行**非空、当前行非空**时传递；**空行清空 `inherited`**（段落边界，B1）。
+  这样既覆盖「上一句点明来源、下一行列读数」，又不会让 `L10107` 的
+  `…/dogfood…md` 一路继承到 `L10119` 的 `#454`（中间隔着空行），
+  Orca 的 `#454`/`#455` 真悬空仍然报。
+- **`X 的 #N` 只接受「专有名词形状」**（S1）：名字必须匹配
+  `^[\p{Script=Latin}\p{N}_.-]+$`（Orca / ccmem / syncskill / v2.md）。
+  汉字名（`本台账的`、`判据的`、`上一轮的`、`已关闭表的`）**一律不当作来源**，
+  既不 external 也不 local，退回裸写规则（≤ 上限才占号）。
+  这样「本台账的 #N」不会因为 `台账` 被当名字而翻成 external（那会静默丢失占号），
+  也不会把普通中文散文误判成外部引用。名字若是 `selfLedgerName()` 命中则仍 local。
+- **`LEDGER_MENTION` 的语义不变**（需要「台账/ledger」字样），`LEDGER_FILE` 不变。
+
+**5.3 W271 advisory 与文案**
+
+- `STRICT_EXEMPT_WARNINGS` 增加 `W271`（`src/ledger-check.ts`）。
+  这需要同步修改既有断言与文档（复审 S3）：
+  `src/strict-tiers.test.ts` 的「W271 still fails --strict」改为 exit 0 且 warning 仍在；
+  `docs/spec.md` W271 行、`skills/issuemd/SKILL.md` 的 strict 说明与 `--strict` 帮助。
+- W271 文案增加可执行下一步：
+  `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise register the id.`
+- `reservedProseReferences()` 仍只保留「显式本地」与「裸写且 ≤ 上限」两类；
+  external 永不占号。
 
 **5.3 W271 与占号口径**
 
@@ -210,9 +229,9 @@ new FILE --id 900 ...（正文含 Orca 的 #900）            → rc=2（应成�
 1. 夹具最大号 557，正文 `引用了 Orca 的 #900 的结论。`：`check` 0 warning、
    `new --id 900` rc=0、默认取号 558。
 2. `new --title x --body-file <含「本条 #1 尚未实现」>` 在空台账上得 1。
-3. `Orca 台账的体积分解如下。` + 下一行 `- #600 21,970`（600 > 上限 558）与
-   `- #558 21,970` 都不报 W271（不再靠上限翻转）。
-4. `Orca 台账的体积：` + 空行 + `- #558` 不报（块级继承）。
+3. `Orca 台账的体积分解如下。` + **紧接下一行** `- #558 21,970`（≤ 上限）不报 W271（不再靠上限翻转）；
+   600 > 上限的裸写本来就不报，作为对照。
+4. `Orca 台账的体积：` **紧接下一行** `- #558` 不报（续行继承）；中间隔一个空行则不再继承（沿用现有上限规则）。
 5. `见本台账 #558`、`见 #558` 仍 W271=1 且占号（#150/#152 不回退）。
 6. 真悬空：Orca 台账 `#454`/`#455` 仍报 W271。
 7. 本台账（dogfood）W271 13 → 1（只剩 `#149`），`--strict` exit 0。
@@ -236,6 +255,14 @@ new FILE --id 900 ...（正文含 Orca 的 #900）            → rc=2（应成�
   一次原子写；逐条报告 `#N Lx: merged **标签** into **验收判据**` / `dropped pointer …`。
 - 补充块的 `关闭时判据` 不参与（`isCriteriaSupplement` 已排除）。
 - `--merge-nearby` 与其它 `sync` 模式互斥（沿用「一次一个模式」）。
+- **合并后自检（复审 S4）**：候选正文重新 `extractCriteria`，必须包含被合并块的文本
+  （去空白后为子串）；否则拒绝写入（exit 3）并说明「该块是散文形状，无法安全并入，
+  请改写为列表项或 `--keep-body`」。这防止「append 段落被 labelBlock 当作块外散文丢掉、
+  W264 又消失」的静默丢失。
+- 删除补充块时连带它前面的分隔空行，但保留 canonical 与下一内容间的恰好一个空行
+  （与第 2 阶段同一教训）。
+- `skills/issuemd/SKILL.md` 的「sync never deletes a body」改为「`sync --merge-nearby`
+  会删除被合并的补充判据块（内容已并入 canonical）」。
 
 **验收判据**
 
@@ -269,12 +296,13 @@ new FILE --id 900 ...（正文含 Orca 的 #900）            → rc=2（应成�
 - 在受控块**外** → 文案明说「这条只能手改：改 guide 引用或恢复节名」。
 - 不改 W203 的 strict 归属（删除节导致悬空引用，保留失败合理）。
 
-**7.4 #111 `--criteria` 有损输入提示**
+**7.4 #111 `--criteria` 有损输入提示（复审 S5：已实现，只补文档）**
 
-- `close --criteria`（开放分支）在输入含「反斜杠紧邻竖线」时，
-  与已关闭分支一样在 stderr 打印 `criteriaPipeNote`（W205 + 实际存储值 + 写法）；
-- 文案固定为：`--criteria is table-cell text; '\|' means a literal pipe. To record a literal backslash before a pipe, write '\\|'.`
-- 不改 `unescapeCell` 语义（文档既定约定），但不再沉默。
+- 现状已正确：`close --criteria`（开放分支）在 `criteriaPipeNote` 里打印
+  W205 + `stored value is "…" (write \\| …)`；已关闭分支同口径（`src/cli.ts:1672`）。
+  第 9 阶段不新增代码路径，只在 `--help`/SKILL 写清「`--criteria` 是表格单元格文本，
+  `\|` 表示字面竖线；要记录反斜杠+竖线写 `\\|`」。
+- 不改 `unescapeCell` 语义（文档既定约定）。
 
 **验收判据**
 
