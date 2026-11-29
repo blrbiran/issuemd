@@ -111,7 +111,8 @@ for (const [label, bom, eol] of [["lf", "", "\n"], ["bom-crlf", "﻿", "\r\n"]] 
     const ledger = fixture(`body-roundtrip-${label}.md`, original);
     const shown = await run(["show", ledger, "2", "--body-only"]);
     expect(shown.code).toBe(0);
-    expect(shown.stdout).toBe([`**现象**：${long}  `, "", criterion].join(eol));
+    // --body-only now always ends with one EOL, even at EOF (dogfood #144).
+    expect(shown.stdout).toBe([`**现象**：${long}  `, "", criterion].join(eol) + eol);
     const child = spawnSync(process.execPath, [join(import.meta.dir, "../bin/issuemd.ts"), "body", ledger, "2", "--body-file", "-"], {
       encoding: "utf8", input: shown.stdout,
     });

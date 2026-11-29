@@ -72,11 +72,26 @@ export type WithBodyIndex = {
   archiveBodiesById: Map<string, ArchivedBody | null>;
 };
 
-function bodyContent(lines: string[], headingLine: number, endLine: number): string {
-  const content = lines.slice(headingLine, endLine);
+/**
+ * One read-view rule for issue bodies (dogfood #144/#108): drop leading and
+ * trailing blank lines, keep everything else. `body.content` joins these with
+ * "\n" and no trailing newline; `show --body-only` joins with the ledger EOL
+ * and exactly one trailing newline. Keeping the raw archive payload for
+ * `reopen`/`body.text` untouched is what lets those differ from this view.
+ */
+export function bodyContentLines(lines: string[]): string[] {
+  const content = [...lines];
   while (content[0]?.trim() === "") content.shift();
   while (content.at(-1)?.trim() === "") content.pop();
-  return content.join("\n");
+  return content;
+}
+
+export function bodyContentText(lines: string[]): string {
+  return bodyContentLines(lines).join("\n");
+}
+
+function bodyContent(lines: string[], headingLine: number, endLine: number): string {
+  return bodyContentText(lines.slice(headingLine, endLine));
 }
 
 function criteriaBlockViews(occurrences: ReturnType<typeof criteriaOccurrences>) {
@@ -110,7 +125,9 @@ function archivePayload(
     end,
     lineCount: range.payloadLineCount,
     text,
-    content: text,
+    // Read view is normalized like the open body (dogfood #144); `text` keeps
+    // the raw payload for body.text and reopen equivalence (dogfood #108).
+    content: bodyContentText(payloadLines),
   };
 }
 

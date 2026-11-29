@@ -87,6 +87,7 @@ import {
   viewIssue,
   withBody,
   indexWithBody,
+  bodyContentLines,
 } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
 import { adopt, type Decision } from "./adopt.js";
@@ -747,14 +748,15 @@ function cmdShow(rest: string[], v: Values): CliResult {
       return withNote(err(`issuemd show: #${id} has no body of its own\n`));
     }
     const eol = loaded.src.includes("\r\n") ? "\r\n" : "\n";
-    if (view.body.archived) {
-      return withNote({ ...ok(view.body.text.replace(/\n/g, eol)), rawStdout: true });
-    }
-    const end = bodyContentEnd(ledger.lines, view.body.line, view.body.end);
-    const body = trimBlank(ledger.lines.slice(view.body.line, end));
+    // One read-view rule for both states (dogfood #144): trim leading/trailing
+    // blank lines, then exactly one trailing EOL. The archived branch no longer
+    // prints the raw payload, which keeps framing blanks reopen depends on.
+    const slice = view.body.archived
+      ? ledger.lines.slice(view.body.line - 1, view.body.end)
+      : ledger.lines.slice(view.body.line, bodyContentEnd(ledger.lines, view.body.line, view.body.end));
+    const body = bodyContentLines(slice);
     if (body.length === 0) return withNote(ok(""));
-    const ending = end < ledger.lines.length || loaded.src.endsWith("\n") ? eol : "";
-    return withNote({ ...ok(body.join(eol) + ending), rawStdout: true });
+    return withNote({ ...ok(body.join(eol) + eol), rawStdout: true });
   }
 
   if (v.label != null) {

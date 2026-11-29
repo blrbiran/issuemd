@@ -94,7 +94,9 @@ test("closed batch read finds an archive owned by a non-first ID", async () => {
   const listed = JSON.parse((await run(["list", file, "--closed", "--json", "--with-body"])).stdout);
   const row = listed.issues.find(({ id }: { id: string }) => id === "7–20, 21");
   expect(row.body.id).toBe("21");
-  expect(row.body.text).toBe((await run(["show", file, "21", "--body-only"])).stdout);
+  expect(row.body.text).toBe("\nHistorical evidence\n");
+  expect(row.body.content).toBe("Historical evidence");
+  expect(row.body.content + "\n").toBe((await run(["show", file, "21", "--body-only"])).stdout);
 });
 
 test("find returns source owners and source order across summaries, bodies and archives", async () => {

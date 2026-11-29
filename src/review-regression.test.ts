@@ -446,9 +446,13 @@ test("v3 archive record counts preserve empty and trailing payload lines in ever
     const checked = JSON.parse((await run(["check", ledger, "--json"])).stdout);
 
     expect(shown.body?.lineCount).toBe(count);
-    expect(shown.body?.content).toBe(wantText);
+    // text keeps the raw v3 payload (framing blanks and trailing newline);
+    // content is the normalized read view (dogfood #144/#108).
+    expect(shown.body?.text).toBe(wantText);
+    expect(shown.body?.content).toBe(wantText.trim());
     expect(batch.body?.lineCount).toBe(count);
-    expect(batch.body?.content).toBe(wantText);
+    expect(batch.body?.text).toBe(wantText);
+    expect(batch.body?.content).toBe(wantText.trim());
     expect(checked.warnings.filter((warning: { code: string }) => warning.code === "W269")).toEqual([]);
   }
 });
@@ -563,7 +567,8 @@ test("v2 keeps accepting whitespace-padded version, start, and end markers", asy
   const checked = JSON.parse((await run(["check", ledger, "--json"])).stdout);
   const before = readFileSync(ledger, "utf8");
 
-  expect(shown.body?.content).toBe("payload\n");
+  expect(shown.body?.text).toBe("payload\n");
+  expect(shown.body?.content).toBe("payload");
   expect(checked.warnings.filter((warning: { code: string }) => warning.code === "W269")).toEqual([]);
   expect((await run(["reopen", ledger, "1"])).code).toBe(0);
   expect(readFileSync(ledger, "utf8")).not.toBe(before);
@@ -737,7 +742,8 @@ test("v2 keeps literal lines metadata and the positional separator compatibility
   ].join("\n");
   const legacyV2 = fixture("v2-inflight-separator.md", canonical.replace(/## 附录[\s\S]*$/, `## 附录\n\n${compatible}\n`));
   const compatibleView = JSON.parse((await run(["show", legacyV2, "1", "--json"])).stdout);
-  expect(compatibleView.body.content).toBe("payload\n");
+  expect(compatibleView.body.text).toBe("payload\n");
+  expect(compatibleView.body.content).toBe("payload");
 });
 
 test("close stores literal archive marker text in a counted v3 payload", async () => {

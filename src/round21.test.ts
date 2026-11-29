@@ -127,11 +127,12 @@ test("closed keep-body archives are readable by show and list", async () => {
 
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
   const expectedPayload = "\n**现象**：historical evidence\n\n**验收判据**：criterion\n\n";
-  expect(shown.body).toMatchObject({ archived: true, id: "2", text: expectedPayload, content: expectedPayload });
+  const normalized = "**现象**：historical evidence\n\n**验收判据**：criterion";
+  expect(shown.body).toMatchObject({ archived: true, id: "2", text: expectedPayload, content: normalized });
 
   const bodyOnly = await run(["show", ledger, "2", "--body-only"]);
   expect(bodyOnly.code).toBe(0);
-  expect(bodyOnly.stdout).toBe(expectedPayload);
+  expect(bodyOnly.stdout).toBe(normalized + "\n");
 
   const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body"])).stdout);
   expect(listed.issues.find(({ id }: { id: string }) => id === "2")?.body).toEqual(shown.body);
@@ -182,8 +183,9 @@ test("legacy archive reads preserve literal end markers and following content", 
 
   const shown = JSON.parse((await run(["show", ledger, "1", "--json"])).stdout);
   const expectedPayload = "> 关闭时以 --keep-body 保留了原正文；状态见「已关闭」表。\nlegacy before\n<!-- issuemd:kept-body:end -->\nliteral legacy marker and following text\n";
-  expect(shown.body).toMatchObject({ archived: true, id: "1", text: expectedPayload, content: expectedPayload });
-  expect((await run(["show", ledger, "1", "--body-only"])).stdout).toBe(expectedPayload);
+  const normalized = "> 关闭时以 --keep-body 保留了原正文；状态见「已关闭」表。\nlegacy before\n<!-- issuemd:kept-body:end -->\nliteral legacy marker and following text";
+  expect(shown.body).toMatchObject({ archived: true, id: "1", text: expectedPayload, content: normalized });
+  expect((await run(["show", ledger, "1", "--body-only"])).stdout).toBe(normalized + "\n");
   const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body"])).stdout);
   expect(listed.issues.find(({ id }: { id: string }) => id === "1")?.body.text).toBe(expectedPayload);
 });
@@ -195,8 +197,8 @@ test.each([true, false])("markerless legacy archive at EOF preserves final-newli
   const ledger = fixture(`legacy-eof-${finalNewline}.md`, content);
   const expected = `\nlegacy payload${finalNewline ? "\n" : ""}`;
   const shown = JSON.parse((await run(["show", ledger, "1", "--json"])).stdout);
-  expect(shown.body.text).toBe(expected);
-  expect((await run(["show", ledger, "1", "--body-only"])).stdout).toBe(expected);
+  expect(shown.body.text).toBe(expected);                    // raw payload keeps EOF newline state
+  expect((await run(["show", ledger, "1", "--body-only"])).stdout).toBe("legacy payload\n"); // normalized read view
   const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body"])).stdout);
   expect(listed.issues.find(({ id }: { id: string }) => id === "1")?.body.text).toBe(expected);
 });
@@ -209,16 +211,16 @@ test.each(["\n", "\r\n"])("the CLI preserves an unterminated markerless body-onl
   const ledger = fixture(`legacy-executable-${eol === "\n" ? "lf" : "crlf"}.md`, source);
   const child = spawnSync(process.execPath, [join(import.meta.dir, "../bin/issuemd.ts"), "show", ledger, "1", "--body-only"], { encoding: "utf8" });
   expect(child.status).toBe(0);
-  expect(child.stdout).toBe("legacy payload");
+  expect(child.stdout).toBe("legacy payload" + eol);         // normalized view always ends with one EOL
   expect(child.stderr).toBe("");
 });
 
-test("the CLI preserves unterminated open body-only output", async () => {
+test("open body-only output now ends with one EOL at EOF", async () => {
   const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
   const ledger = fixture("open-body-only-eof.md", canonical.slice(0, canonical.indexOf("\n## 附录\n")).replace(/\n+$/, ""));
   const expected = await run(["show", ledger, "4", "--body-only"]);
   expect(expected.code).toBe(0);
-  expect(expected.stdout.endsWith("\n")).toBe(false);
+  expect(expected.stdout.endsWith("\n")).toBe(true);
   const child = spawnSync(process.execPath, [join(import.meta.dir, "../bin/issuemd.ts"), "show", ledger, "4", "--body-only"], { encoding: "utf8" });
   expect(child.status).toBe(0);
   expect(child.stdout).toBe(expected.stdout);
