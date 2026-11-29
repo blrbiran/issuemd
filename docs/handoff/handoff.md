@@ -85,7 +85,8 @@
 - **#160 W203**：文案区分「受控块内（`sync --guide` 可修 / 受控块缺失只能手改）」与「受控块外（手改）」。
 - **W250 文案**：去掉 `verified v2/v3 archives only`（`src/cli.ts`、`src/ledger-check.ts`、SKILL），与第二十九轮放开的安全 legacy prune 一致。
 - **复核结论（不改代码，留给测试者复测关闭）**：#107（`--version` 带 build 路径）、#118（`limits` 可配置 + W201 报实测值/维度 + 密度对照）、#121 判据 4、#127（`find` 命中归档）、#138（纯指针/同文块不报 W264）、#152（`见本台账 #N` 仍占号）——均以当前构建实测达标。
-- **验证**：`npm run typecheck`、`npm test` 1128 pass / 0 fail、`npm run build` 成功（`dist/bin/issuemd.js` 755、版本 0.1.0）。只读复测三份台账 SHA-256 前后不变：dogfood `2f60ce99…`（W271×1，`--strict` exit 0）、cafe `3c0ced26…`（W250×16、W272×1）、Orca `3b4bf98a…`（W264×9、W268×2、W271×2、W250×12、W272×1、W201×2，`--strict` 仍 exit 3，原因是两条 W268 真阳性 #486/#489）。
+- **实现后独立复审**（第二轮，37db54c..eb70201+）：1 blocker + 8 should-fix，全部修复并加回归——① W271 来源声明只在**可见散文**里生效（标题/表格/围栏/注释/行内代码不再跨行继承，否则会静默丢失占号）；② `--merge-nearby` 按「去掉列表标记后的文本」去重（重复补丁不再追加两次），并在删除上方块后重算 canonical 行号；③ 已关闭 `--label` 输出一行单元格（label 行以外逐字节等于 `.criteria`），并接受 `判据` 别名；④ close no-op 重试保留 W205 管道提示；⑤ `另外本台账` 仍占号、`这个 bug 的 #21`/`W271 的 #21` 不再当外部来源；⑥ W203 受控块内/外文案真正不同；⑦ 用真实「end marker 后有尾注则拒绝」替换空转的 prune 用例；⑧ 为每条补回归。见提交 `a567015`。
+- **验证**：`npm run typecheck`、`npm test` 1136 pass / 0 fail、`npm run build` 成功（`dist/bin/issuemd.js` 755、版本 0.1.0）。只读复测三份台账 SHA-256 前后不变：dogfood `2f60ce99…`（W271×1，`--strict` exit 0）、cafe `3c0ced26…`（W250×16、W272×1）、Orca `3b4bf98a…`（W264×9、W268×2、W271×2、W250×12、W272×1、W201×2，`--strict` 仍 exit 3，原因是两条 W268 真阳性 #486/#489）。
 - **集成**：10 个阶段提交在 `feat/round30-silent-loss-reference-scope`，fast-forward 合入 `main`、build、按用户本轮临时授权 push。已合并分支删除。
 - **等待后续裁定 / 测试者复测**：
   - W271 advisory 是用户裁定，若测试者认为仍需 strict 阻塞，需要新裁定。
