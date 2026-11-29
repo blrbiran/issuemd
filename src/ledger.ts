@@ -985,14 +985,40 @@ export function prunableArchive(
 
   const { section } = candidates[0]!;
   const located = locateArchivePayload(ledger, section, inventory.masks);
-  if (!located.range || located.range.version === "legacy") {
+  if (!located.range) {
     return { refusal: {
       code: 2,
       reason: located.refusal?.reason ?? "legacy archive has no verified envelope boundary and cannot be pruned safely",
       lines: located.refusal ? [located.refusal.line] : [section.line_start],
     } };
   }
-  const end = located.range.framingEnd;
+  const range = located.range;
+  if (range.version === "legacy") {
+    // A legacy block has no verified envelope, so deleting it can swallow a
+    // later archive's header (root cause C). Check hidden overlap first (a
+    // fenced/comment-hidden successor is the worst case, and reads best as
+    // "hidden"), then refuse on any kept-body marker text inside the payload.
+    // `range.end` is endMarker-1 when a visible end marker exists, so the
+    // archive's own end marker never trips the marker gate.
+    const overlap = inventory.hiddenArchives.filter(({ line }) => line >= range.start && line <= range.framingEnd);
+    if (overlap.length > 0) {
+      const locations = overlap.map(({ id, line }) => `#${id} at L${line}`).join(", ");
+      return { refusal: { code: 2, reason: `legacy archive boundary would swallow a hidden kept-body archive (${locations})`, lines: overlap.map(({ line }) => line) } };
+    }
+    const { masks } = inventory;
+    for (let line = range.start; line <= range.framingEnd; line++) {
+      const hidden = masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
+      if (hidden && ARCHIVE_HEADING.test(ledger.lines[line - 1] ?? "")) {
+        return { refusal: { code: 2, reason: `legacy archive boundary would swallow a hidden archive heading`, lines: [line] } };
+      }
+    }
+    for (let line = range.start; line <= range.end; line++) {
+      if (ledger.lines[line - 1]!.includes("<!-- issuemd:kept-body:")) {
+        return { refusal: { code: 2, reason: "legacy archive payload contains another archive's kept-body marker; pruning would swallow it", lines: [line] } };
+      }
+    }
+  }
+  const end = range.framingEnd;
   for (let line = end + 1; line <= section.line_end; line++) {
     if (ledger.lines[line - 1]!.trim() !== "") {
       return { refusal: { code: 2, reason: "archive has user text after its end marker", lines: [line] } };

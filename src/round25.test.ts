@@ -276,7 +276,7 @@ test("prune removes a middle archive while preserving neighboring archive framin
   expect((await run(["check", ledger, "--strict"])).code).toBe(0);
 });
 
-test("prune refuses legacy archives because their trailing boundary is not verifiable", async () => {
+test("prune now deletes a safe markerless legacy archive (dogfood #114)", async () => {
   const ledger = await oneArchiveLedger("prune-legacy-boundary");
   const source = readFileSync(ledger, "utf8")
     .replace("<!-- issuemd:kept-body:v3 -->\n", "")
@@ -284,9 +284,16 @@ test("prune refuses legacy archives because their trailing boundary is not verif
     .replace(/<!-- issuemd:kept-body:lines:\d+ -->\n/, "")
     .replace("\n<!-- issuemd:kept-body:end -->\n", "\n");
   writeFileSync(ledger, source);
+  const before = readFileSync(ledger, "utf8");
+  expect(before).toContain("keep this evidence");
   const preview = await run(["prune", ledger, "2", "--dry-run"]);
-  expect(preview.code).toBe(2);
-  expect(preview.stderr).toContain("legacy archive has no verified envelope boundary");
+  expect(preview.code).toBe(0);
+  const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)?.[1];
+  expect(snapshot).toBeTruthy();
+  const applied = await run(["prune", ledger, "2", "--confirm", "--if-unchanged", snapshot!]);
+  expect(applied.code).toBe(0);
+  expect(readFileSync(ledger, "utf8")).not.toContain("keep this evidence");
+  expect((await run(["check", ledger])).code).toBe(0);
 });
 
 test("W250 points to prune without changing strict behavior", async () => {
