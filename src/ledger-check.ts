@@ -17,7 +17,7 @@ export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
  * Advisory warnings: they have a mechanical exit (or are guarded by close /
  * prune) and must not make a long-lived ledger permanently fail `--strict`.
  */
-export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W250", "W264"]);
+export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W250", "W264", "W272"]);
 const STATUS_LINES = [
   "| 状态 | 分类 |", "|---|---|",
   ...Object.entries(STATUS_CLASSES).map(([status, kind]) => `| ${status} | ${kind} |`),
@@ -392,6 +392,22 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
         warnings.push({ code: "W252", line, id, message: "Archive kept for an issue that is open again; reopen normally restores it" });
       }
     }
+  }
+  // W272 (dogfood #115): make archive volume visible. W202 can be silenced by
+  // backticking hashes; the archived-body share cannot, so a ledger that keeps
+  // growing is reported rather than only "0 errors". Advisory (never --strict).
+  let archivedLines = 0;
+  for (const { section } of archives) {
+    const located = locateArchivePayload(ledger, section, masks);
+    if (located.range) archivedLines += located.range.end - located.range.start + 1;
+  }
+  if (archivedLines > 0 && (archivedLines >= 500 || archivedLines * 5 > lines.length)) {
+    const first = archives[0]?.section.line_start;
+    const detail = `${archivedLines} of ${lines.length} lines`;
+    warnings.push({
+      code: "W272", line: first ?? 1,
+      message: `Archived bodies hold ${detail}; prune with 'issuemd prune FILE ID' or move long evidence to a linked file`,
+    });
   }
 }
 
