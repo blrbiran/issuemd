@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-11-29（第二十九轮，读视图字节契约、归档体积诊断 W272、legacy 归档安全删除）。写给下一位接手者。
+更新于 2026-11-29（第三十轮，判据静默丢失守卫、prune 空行、close 幂等、已关闭读视图、W271 作用域与 advisory、`sync --merge-nearby`）。写给下一位接手者。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -17,11 +17,14 @@
 
 `issuemd` P0–P5 已完成。包版本为 `0.1.0`。外部 dogfooding 台账由测试者维护，本轮核对至 #152（Orca 测试台账当前位置不明）。
 
-- **读视图字节契约收口（第二十九轮）**：归档态 `show --body-only` 与开放态逐字节相同；`body.content` 两态归一化、无尾换行；`body.text` 保留原始 payload 供 `reopen`。详见「第二十九轮」。
-- 新增 **W272**（advisory）：可见归档行数 ≥500 或占全文 >20% 时提示清理，不阻塞 `--strict`。
-- `prune` 现可安全删除 **legacy 归档**：载荷无 `kept-body:` 标记、候选区间不重叠隐藏归档/隐藏归档标题才放行。
-- `--strict` 的 advisory 集合现为 W201、W202、W250、W264、W272；W261/W265/W268/W269/W270/W271 仍失败。
-- 裸写的跨台账引用只保护 `high-water + 1` 以内；`本台账 #N` / `见本台账 #N` 永远按本地处理。dogfood 台账 W271 22 → 1。
+- **判据静默丢失守卫（第三十轮，#155）**：句子形状的粗体行（`**根因 A 已验证…**：…`、粗体 >12 字符、或冒号后内联文字以 `。！？` 结尾）若截断判据列表，报 W268 且 `close` 拒绝写；标签语法本身未改。
+- **prune 空行（#162）**：删除区间含块前分隔空行与块尾空行，保留恰好一个；连续 prune 不再在 `## 附录`/EOF 堆空行。
+- **close 幂等（#156）**：目标状态与判据都已是现值时 `(no changes)` exit 0（无论带不带 `--status`）。
+- **已关闭 `--label`（#157）**：`--label 验收判据` 默认读表格判据（权威），`--archived` 读归档正文并在 stderr 标注；其他标签读归档并提示。
+- **W271（#153/#154）**：ASCII 专有名词 + `的`（`Orca 的 #446`）与同段声明继承都算外部来源；**W271 移入 advisory 集合**；`new --id` 的上限取自写入前台账（本次正文不能自我占号）。dogfood 台账 W271 13 → 1（仅 `#149` 真本地），`--strict` exit 0；Orca 真悬空 `#454`/`#455` 仍报。
+- **`sync --merge-nearby`（#104）**：把补充判据块并入 `**验收判据**`；指针/重复块只删，散文/矛盾块逐条 skip 点名。
+- `--strict` 的 advisory 集合现为 W201、W202、W250、W264、W271、W272；W261/W265/W268/W269/W270 仍失败。
+- **读视图字节契约收口（第二十九轮）**：归档态 `show --body-only` 与开放态逐字节相同；`body.content` 两态归一化、无尾换行；`body.text` 保留原始 payload 供 `reopen`。新增 **W272**；`prune` 可安全删除 legacy 归档。详见「第二十九轮」。
 - 新增 `criteriaItems`（JSON 读视图）、`narrow`、`body --append --before`、`counts --markdown`、`--version` 构建路径、`sync --criteria-labels --force`。
 - W264 识别纯指针（`判据（不变）` + 无变化断言）；判据块在「列表后空行 + 普通叙述」处结束，除非同一列表续接。
 - 判据与归档保全覆盖 #103、#124、#131、#133、#138、#141、#142、#145。使用 `find FILE PATTERN --json` 搜索历史，W270 定位未闭合围栏，W271 显示尚未登记的引用号。
@@ -64,6 +67,32 @@
    - **接受不改的 4 项**见「第十四轮」小节（`--expand` 行序、snapshot 原始字节、`--with-body` 省键、close 选项互斥）。若想让 `list --expand` 按编号排序，或让 snapshot 跨编码相等，说一声即可——都只影响输出顺序/口径，改动很小。
 
 9. **第十一轮报审（备查）**：Q1 W225 编号占用（已执行，第十二轮维持）；Q2 更多「台账表小节」词（未做，推荐暂不做：改成 E124 会把 `## 已完成` 的行当开放项）；Q3 年份标题（第十二轮已做）；Q4 `list --json` 暴露被占用编号（第十二轮已做，`citedRows`）；Q5 台账复测留给测试者。
+
+## 第三十轮（2026-11-29）
+
+本轮按用户会话内裁定处理 dogfooding 台账的开放项：**A 写安全与读视图真相 + B W271 识别与占号 + D 字符串与死胡同小修**；C（精简工具箱 #158/#159）下一轮单独立 spec。用户三项裁定：范围取 A+B+D；**W271 移出 `--strict` 失败集**（与 W264 同级）；粗体标签边界**只加守卫、不改语法**。
+
+设计经独立 subagent 复审（首轮 approved-with-changes：3 blocker B1–B3、6 条 should-fix S1–S6、5 条 nit N1–N5，全部折入 spec/plan 后实施；实现完成后再派一次独立复审）。Spec / plan：`docs/superpowers/specs/2026-11-29-silent-loss-and-reference-scope-design.md`、`docs/superpowers/plans/2026-11-29-silent-loss-and-reference-scope.md`。
+
+- **#155 / #124 句子粗体截断判据**：`criteriaBoundaryHints()` 现在也把「`**标签**：正文`」形状的边界当可疑：粗体原文句末带 `。！？.!?`、或超过 12 字符（`SENTENCE_LABEL_CHARS`）、或冒号后内联文字以 `。！？` 结尾，且边界之后仍有接续判据列表项 → W268，`close --criteria-from-body` exit 2、字节不变。判据别名与复核类标签不报；`parseLabelLine` 未改。原始 bug：`**根因 A 已验证是「纯环境」**：…` 之后的 `2. 乙条。` 在 close 后 grep 为 0。
+- **#162 prune 空行**：`prunableArchive()` 的 `target` 增 `deleteStart`（块前分隔空行）与 `deleteEnd`（`section.line_end`，已证明其后全空）；`cmdPrune` 删除整段、上下都是非空行时补回恰好一个空行；去掉两处误传的 `preserveTrailingBlanks: true`（该参数只用于 reopen/criteria/close-EOF）。三处代码经复审确认，仅 prune 是误用。
+- **#156 close 幂等**：已关闭分支先判「目标状态与判据都已是现值」→ `(no changes)`；不同判据 + `--status` 仍 exit 2，不同状态仍 exit 2。既有测试「closing twice exits 2」改为「closing twice is a no-op」。
+- **#157 已关闭 `--label`**：`--label 验收判据` 在已关闭行读表格判据（== `.criteria`），新增 `--archived` 读归档正文并在 stderr 标注；其他标签读归档并提示「表格判据才权威」。`--archived` 只配 `--label`、不与 `--body-only` 同用。
+- **#154 `new` 自我占号**：`validateCandidate` 的 prose 分支改为 `reservedProseReferences(candidate, referenceCeiling(ledger))`——上限取自**写入前**台账。`new --body-file <含「本条 #1」>` 现在成功；`new --id 900` 配 `Orca 的 #900` 成功；`--id` 配正文显式本地自指仍拒。W225 表占号分支保留（复审 S2：W225 只是 warning，commit 的 error 门禁不拦）。
+- **#153 W271 来源作用域**：新增 `nearestMention` / `mentionInScope` / `fileMentionTokens` / `possessiveMentions`。规则：① ASCII 专有名词 + `的`（`Orca 的 #446`）算外部来源，汉字名（`本台账的`/`上一轮的`/`已关闭表的`）退回裸写规则（复审 S1：判成 external 会静默丢占号）；② 来源声明在同一段内延续到下一行，**空行结束**（复审 B1：否则 Orca `#454`/`#455` 会被 L10107 的 `.md` 一路继承而漏报）；③ 句号结束**本地**同句声明（复审 B2：`本台账已关闭。见 #999` 仍按外部历史号）。`LEDGER_FILE`/`possessive` 改为线性 token 扫描（旧正则对 20 KiB 单 token 行二次回溯，`check` 会卡死——本轮实测发现并修复）。
+- **W271 advisory**：`STRICT_EXEMPT_WARNINGS` 增 `W271`；文案给出「加来源前缀或登记编号」的下一步；`--strict` 帮助、`docs/spec.md`、SKILL 同步。`strict-tiers.test.ts` 的「W271 still fails --strict」改为「W271 stays advisory」。
+- **#104 `sync --merge-nearby`**：把 `**验收判据**` 之后的补充判据块并入 canonical——纯指针（无列表、无内联条件）与条目完全相同的块只删；含新列表项的块把列表项追加到 canonical（合并后重新 `extractCriteria` 自检必须包含全部条目，否则不写）；散文形状、以及「标注不变但条目不在 canonical 中」的矛盾块逐条 skip 并点名（不阻断其他条目、不丢文本）。Orca 台账 dry-run 实测：3 条可合并、5 条 skip（其中 `#523` 是「判据（不变）+ 新列表」矛盾块，`#520`/`#547`/`#551` 是散文判据，`#485` 是带条件的内联指针）。W264 文案点名该命令。
+- **#160 W203**：文案区分「受控块内（`sync --guide` 可修 / 受控块缺失只能手改）」与「受控块外（手改）」。
+- **W250 文案**：去掉 `verified v2/v3 archives only`（`src/cli.ts`、`src/ledger-check.ts`、SKILL），与第二十九轮放开的安全 legacy prune 一致。
+- **复核结论（不改代码，留给测试者复测关闭）**：#107（`--version` 带 build 路径）、#118（`limits` 可配置 + W201 报实测值/维度 + 密度对照）、#121 判据 4、#127（`find` 命中归档）、#138（纯指针/同文块不报 W264）、#152（`见本台账 #N` 仍占号）——均以当前构建实测达标。
+- **验证**：`npm run typecheck`、`npm test` 1128 pass / 0 fail、`npm run build` 成功（`dist/bin/issuemd.js` 755、版本 0.1.0）。只读复测三份台账 SHA-256 前后不变：dogfood `2f60ce99…`（W271×1，`--strict` exit 0）、cafe `3c0ced26…`（W250×16、W272×1）、Orca `3b4bf98a…`（W264×9、W268×2、W271×2、W250×12、W272×1、W201×2，`--strict` 仍 exit 3，原因是两条 W268 真阳性 #486/#489）。
+- **集成**：10 个阶段提交在 `feat/round30-silent-loss-reference-scope`，fast-forward 合入 `main`、build、按用户本轮临时授权 push。已合并分支删除。
+- **等待后续裁定 / 测试者复测**：
+  - W271 advisory 是用户裁定，若测试者认为仍需 strict 阻塞，需要新裁定。
+  - `X 的 #N` 只认 ASCII 名；`Orca 的` 是启发式，`本台账` 类汉字指代有意不判外部（代价：`otherledger 的 #N` 这类 ASCII 名会被当外部）。
+  - `sync --merge-nearby` 的散文判据块不会自动转列表，需人改写；Orca `#520`/`#547`/`#551`/`#485` 会被 skip。
+  - 测试者可复测关闭：#103/#104/#106/#107/#118/#120/#121/#124/#127/#138/#150/#152/#153/#154/#155/#156/#157/#160/#162（多数已修，部分需测试者复测）。
+  - 未做：#158/#159 精简工具箱（下一轮立 spec）、#161 写路径增量、#123 闭表字面分号编码、#107 git sha 粒度。
 
 ## 第二十九轮（2026-11-29）
 
