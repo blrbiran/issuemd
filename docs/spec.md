@@ -320,8 +320,8 @@ Ledger
 | W221 | 优先级不在 `P0`–`P3` 或空之内（`new` 直接拒绝这类值，exit 2） |
 | W225 | 小节名不像台账表的 H2（`复核记录`、`变更记录`…，`正文`/`附录`/`怎么用`/`状态口径` 除外）里有表头含 `#`/`编号`/`ID` 列、且有 `摘要`/`标题` 列或只有两列（`\| # \| 说明 \|`）的表，或表头位置是 issue 行（见 E124 的表头判定）的表；必须有分隔行（没有分隔行的管道行渲染成段落，不算）。它不被当成 issue（adopt 原样保留，报告里写 `cited-table`），但**编号占用**：默认取号到达它时跳过（`max+1` 起逐个跳过被引用的编号，不会因为表里有 500 就跳到 501）、`new --id N` exit 2 点名那一行，`show N` 仍 exit 1 但 stderr 说明在哪里被引用（第十一轮推翻「不占用」，dogfood #56）。三列以上、没有摘要列的表（`\| ID \| 状态 \| 说明 \|`）不报 W225。有合法分隔行且同时含编号列和 `状态` 列时，只有状态格使用台账默认词（如 `未决`、`已修`）的行占用编号并进入 `citedRows`（dogfood #79）。`正文`/`附录` 仍为自由格式且不报 W225，但其中可见、非注释的 issue 形表遵循相同编号占用与 `citedRows` 规则，避免正文归档后释放编号（dogfood #84）。每张表报一次、指向第一条能解析出编号的行。是 issue 就人工把行移进索引/已关闭；不是就把 `#` 列改名即可消除。第八轮这类表报 E124，但 adopt 不迁移它们，于是 check 与 adopt 互相指认（dogfood #54） |
 | W240 | `--verify-commits` 时 commit 不存在 |
-| W250 | `close --keep-body`（或 `adopt`）把正文搬进附录。写命令与 check 都提示 `issuemd prune FILE ID`；确认不再需要 `reopen` 后再清理。当前新归档使用 v3 计数信封：`lines:N` 精确声明 payload 行数，空行与 marker-shaped 文本也是正文，之后有一个空 frame 和 end marker；W201 不计 metadata/frame。读取兼容 v2 与无版本 legacy；W269 标记损坏信封。`prune` 只接受已验证的 v2/v3；markerless legacy 无法证明删除边界，保持拒绝。`--strict` 不因 W250 失败。归档是冻结快照，不是第二份判据；W251/W252 表示归档漂移，W253 表示存在第二份正文。 |
-| W269 | v2/v3 kept-body envelope 缺 marker、计数/顺序/可见性无效、version header 被挪位或不支持。可见附录内，归档 H3 可见但 envelope marker 被 fence、注释或 raw HTML 遮住时，也报告编号和被遮 marker 行。`--strict` 失败。`show --body-only`、`reopen` 与 `prune` 对损坏或隐藏 envelope 拒绝写入/读取；close/adopt 在写前拒绝损坏的候选 envelope。 |
+| W250 | `close --keep-body`（或 `adopt`）把正文搬进附录。写命令与 check 都提示 `issuemd prune FILE ID`；确认不再需要 `reopen` 后再清理。当前新归档使用 v3 计数信封：`lines:N` 精确声明 payload 行数，空行与 marker-shaped 文本也是正文，之后有一个空 frame 和 end marker；W201 不计 metadata/frame。读取兼容 v2 与无版本 legacy；W269 标记损坏信封。`prune` 接受已验证的 v2/v3，以及**可安全删除的 markerless legacy**（载荷区不含任何 `kept-body:*` 标记、候选区间不重叠隐藏归档、也没有被遮挡的归档标题）；其余 legacy 因边界不可验证而拒绝。`--strict` 不因 W250 失败。归档是冻结快照，不是第二份判据；W251/W252 表示归档漂移，W253 表示存在第二份正文。 |
+| W269 | v2/v3 kept-body envelope 缺 marker、计数/顺序/可见性无效、version header 被挪位或不支持。可见附录内，归档 H3 可见但 envelope marker 被 fence、注释或 raw HTML 遮住时，也报告编号和被遮 marker 行。`--strict` 失败。`show --body-only`、`reopen` 与 `prune` 对损坏或隐藏 envelope 拒绝写入/读取；close/adopt 在写前拒绝损坏的候选 envelope。可安全删除的 markerless legacy（无信封）不属于 W269，按 §7.8 的门禁处理。 |
 | W251 | 归档标题里的摘要 ≠ 已关闭表摘要（`rename` 会同步归档标题，手改才会出现） |
 | W252 | 归档对应的 issue 已重新开放（`reopen` 正常会收回归档，手改才会出现） |
 | W253 | 同一 issue 的正文在附录里还有另一份（转义的 `\### Issue N:` 副本，或重复归档）；旧版 `adopt` 会把表格小节里的正文存两份 |
@@ -336,6 +336,7 @@ Ledger
 | W265 | 前言里的 `issuemd:high-water` 标记重复/格式错误，或它高于当前表格最大编号（可能有历史行被删）；`new` 使用该高水位避免重新分配编号。 |
 | W266 | 存在多个 `## 附录`，`check` 每个标题各报一条，`--strict` 失败。归档写入、恢复和 `read FILE 附录` 都报 W266、列出所有候选行号并拒绝猜选。 |
 | W267 | 台账前言的 `issuemd:limits` 格式无效或重复。使用默认值，`--strict` 失败。 |
+| W272 | 可见归档正文行数偏高：`archivedLines >= 500` 或 `archivedLines * 5 > 总行数`（即归档占全文 > 20%），二者任一成立。**advisory，不参与 `--strict`**。指向 `issuemd prune FILE ID`（v2/v3 或可安全删除的 legacy 归档）或把长证据外移到链接文件。只统计可见归档；只有隐藏归档时 `archivedLines = 0`、不报。（dogfood #115） |
 
 ### 6.3 `--verify-commits`（默认关）
 
@@ -521,7 +522,7 @@ issuemd prune FILE ID --dry-run                 # 预览要删除的字节，std
 issuemd prune FILE ID --confirm --if-unchanged SNAPSHOT
 ```
 
-只删除**一个**可验证的 v2/v3 keep-body 归档，保留已关闭表行、判据和其他附录内容。归档可以位于附录的任意位置（首块、中间块或末块），不要求按顺序删除；每次 `--confirm` 前应重新预演，因为上一次删除会改变 snapshot。要求目标为唯一的已关闭单号行；开放区间行、逗号行、不可读行同时占用该 id 时 exit 2。附录 H2 与 archive H3 必须是真实可见标题；v2 的固定 metadata/end markers 与 v3 计数行、frame/end 必须满足对应版本规则。存在重复 `## 附录`、重复同号归档、markerless legacy、malformed envelope、end marker 后的非空尾注时拒绝。无版本的 legacy archives 仍可 read/reopen，但 `prune` 无法证明其删除边界，保持拒绝。v1 不猜边界，也不做批量或按时间的清理。
+只删除**一个**可验证的 v2/v3 keep-body 归档，或一个**可安全删除的 markerless legacy** 归档；保留已关闭表行、判据和其他附录内容。归档可以位于附录的任意位置（首块、中间块或末块），不要求按顺序删除；每次 `--confirm` 前应重新预演，因为上一次删除会改变 snapshot。要求目标为唯一的已关闭单号行；开放区间行、逗号行、不可读行同时占用该 id 时 exit 2。附录 H2 与 archive H3 必须是真实可见标题；v2 的固定 metadata/end markers 与 v3 计数行、frame/end 必须满足对应版本规则。存在重复 `## 附录`、重复同号归档、malformed envelope、end marker 后的非空尾注时拒绝。无版本的 legacy 归档需通过安全门禁：其载荷区不得含任何 `<!-- issuemd:kept-body:` 标记，候选区间不得与 `hiddenArchives`（被 fence/注释/raw HTML 遮住的后继归档）重叠，也不得含被遮挡的归档标题；不满足时拒绝（否则删除会吞掉后继归档的信封）。v1 不猜边界，也不做批量或按时间的清理。
 
 真实删除必须使用预览得到的 snapshot；两个参数缺失、同时给 `--dry-run --confirm`、`--confirm` 无 snapshot、或 snapshot 单独出现都 exit 2，过期 snapshot exit 4。写入前重新检查：既有 error 的多重集合（code/id/message/expected/actual，忽略行号漂移）必须不变，其他归档的 id、payload 与 framing 必须逐字节不变（忽略删块后前一块尾部多出的分隔空行），否则 exit 3。预览与落盘共用同一候选字节；有尾换行文件保留幸存空行，无尾换行 EOF 只去掉因此变成末尾的空行。成功后 stderr 给出 `wrote … #ID archive pruned (snapshot S)`。
 
@@ -585,7 +586,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 
 **读视图与 `check` 的一致性（第十三轮，dogfood #63；第十八轮）**：`check` 有 error 时，`list` / `counts` / `show` 的退出码仍是 0/1（读一份坏台账去修它是正当用法），但会在 stderr 写一行 `note: 'issuemd check' reports N error(s) (first: CODE L… )`。三者的 `--json` 始终附 `diagnostics: { errors: [...], warnings: [...] }`，数组可为空并始终存在；诊断与同快照的 `check --json` 按 `code` / `line` / `id` 对齐，包含 E106 的 `expected` / `actual`。`N` 是 `check` 报告的全部 error 数（包括不可读行）；错误全部落在不可读行上时也照常出现，只是与 `unreadableNote` 的逐行说明并列（第十四轮）。**读视图逐字节一致**指同一快照下 `issues`、计数与行号字段不变；`snapshot` 与 `size` 会因前言元数据（如高水位标记）变化而不同，不属于该口径。
 
-**纯正文（dogfood #97；JSON 回灌 #108；归档读取 #127）**：对开放项，`show FILE ID --body-only` 输出该 issue 标题以下的正文，去除首尾分隔空行，保留内容空白与行尾约定；未编辑时可回灌 `body FILE ID --body-file -` 并保持字节不变。`show --json` 的 `body.content` 与 `--body-only` 内容一致（JSON 使用 LF），但**不补尾换行**：`--body-only` 会按源文件是否以换行结尾补一个，`body.content` 只做 LF join；回灌仍然是无操作。`body.text` 保留旧的含标题视图以兼容既有消费者。`list --json --with-body` 也附 `body.content`，可批量读取后直接回灌。对只有一个可识别 keep-body 归档的已关闭项，同一命令输出归档 payload；`show --json` 的 `body` 加 `archived: true`、`lineCount` 与 payload，内容按 v2/v3 版本规则提取。归档态保留 payload 原始前后空行（`reopen` 依赖这份快照逐字节还原），因此与开放态 `--body-only` 可能相差首尾空行；比较幂等性请用写回是否为 `(no changes)`。v3 的 N 条 payload 行记录逐行保留（包括空行和 marker-shaped 行），frame 与 metadata 不计入。legacy 归档不猜测 provenance note 边界，展示标题后至可见 end marker / H3 边界的全部文字。`list --closed --json --with-body` 同样附唯一归档的 body。无归档的已关闭项、缺正文或借用兄弟项的正文仍 exit 1，stdout 为空。`--body-only` 与 `--json`、`--label` 互斥。
+**纯正文（dogfood #97；JSON 回灌 #108；归档读取 #127；读视图归一化 #144）**：`show FILE ID --body-only` 输出该 issue 标题以下的正文，去除首尾分隔空行，保留内容空白与行尾约定，并**恒以一个账单 EOL 结尾**（即使正文位于文件末尾且原文件无尾换行）；未编辑时可回灌 `body FILE ID --body-file -` 并保持字节不变。`show --json` 的 `body.content` 与 `--body-only` 同一归一化口径（去首尾空行，JSON 使用 LF），但**无尾换行**：`body.content + EOL == --body-only`（同 EOL 下）。`body.text` 保留旧的含标题视图以兼容既有消费者。`list --json --with-body` 也附 `body.content`，可批量读取后直接回灌。对只有一个可识别 keep-body 归档的已关闭项，同一命令输出**归一化后的归档正文**（与开放态 `--body-only` 逐字节相同）；`show --json` 的 `body` 加 `archived: true`、`lineCount`，其 `content` 为归一化读视图，`text` 保留**原始 payload**（含框架前后空行，`reopen` 依赖这份快照逐字节还原，两字段可能不同）。v3 的 N 条 payload 行记录逐行保留（包括空行和 marker-shaped 行），frame 与 metadata 不计入。legacy 归档不猜测 provenance note 边界，`text` 展示标题后至可见 end marker / H3 边界的全部文字，`content` 为其归一化视图。`list --closed --json --with-body` 同样附唯一归档的归一化 `content` 与原始 `text`。无归档的已关闭项、缺正文或借用兄弟项的正文仍 exit 1，stdout 为空。`--body-only` 与 `--json`、`--label` 互斥。
 
 **正文归属（dogfood #69）**：`show` 先找本号自己的 `### Issue N:` 块；找不到时沿用「同一行只在首号写一段正文」的历史写法，借同一行其他号的正文——逗号行任一 id、区间行任一被覆盖的 id（`5–7` 的正文挂在 `6` 也算）——但某个 id 自己有独立行时（重复编号，E103）不借它的正文，`show` 与 `list --with-body` 同口径（第十四轮复审）；`--json` 的 `body` 带 `id`（正文真正属于哪个号）与 `inherited: true`，`criteria` 另带 `criteriaFrom`，文本模式在 stderr 写 `note: the body shown belongs to #N`、stdout 写明「正文属于 #N」。`check` 仍对没有自己正文的号报 E102。
 
