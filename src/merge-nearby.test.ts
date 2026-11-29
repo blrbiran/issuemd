@@ -65,6 +65,37 @@ test("a pure pointer block is removed without changing the canonical criteria", 
   expect(after.text).not.toContain("判据（不变）");
 });
 
+test("a supplement repeating one canonical item adds nothing twice", async () => {
+  // Items keep their list markers, so equality is judged on the text after
+  // the marker (implementation review #2).
+  const path = await withBody([
+    "**现象**：x", "",
+    "**验收判据**：", "",
+    "1. 甲条。", "2. 乙条。", "",
+    "**追加判据**：", "",
+    "1. 乙条。", "",
+  ].join("\n"));
+  expect((await run(["sync", path, "--merge-nearby"])).code).toBe(0);
+  const after = await state(path);
+  expect(after.items.filter((item) => item.includes("乙条"))).toHaveLength(1);
+});
+
+test("two supplements repeating the same item add it once", async () => {
+  const path = await withBody([
+    "**现象**：x", "",
+    "**验收判据**：", "",
+    "1. 甲条。", "",
+    "**追加判据**：", "",
+    "1. 乙条。", "",
+    "**补充判据**：", "",
+    "1. 乙条。", "",
+  ].join("\n"));
+  expect((await run(["sync", path, "--merge-nearby"])).code).toBe(0);
+  const after = await state(path);
+  expect(after.items.filter((item) => item.includes("乙条"))).toHaveLength(1);
+  expect(after.text).not.toContain("**补充判据**");
+});
+
 test("a duplicate block with identical text is removed, not duplicated", async () => {
   const path = await withBody([
     "**现象**：x", "",

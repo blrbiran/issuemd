@@ -83,3 +83,12 @@ test("--dry-run reports (no changes) for a no-op retry", async () => {
   expect(retry.stdout.trim()).toBe("(no changes)");
   expect(readFileSync(path, "utf8")).toBe(before);
 });
+test("a no-op retry still reports the pipe escape notice", async () => {
+  const path = ledger();
+  await issue(path);
+  expect((await run(["close", path, "1", "--status", "已修", "--criteria", "a|b"])).code).toBe(0);
+  const retry = await run(["close", path, "1", "--status", "已修", "--criteria", "a|b"]);
+  expect(retry.code).toBe(0);
+  expect(retry.stdout.trim()).toBe("(no changes)");
+  expect(retry.stderr).toContain("W205");
+});

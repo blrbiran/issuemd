@@ -780,7 +780,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     // 验收判据` used to read only the archive and silently disagree with
     // `show` (dogfood #157); read the table by default, the archive on
     // explicit --archived, and say so for every other archived label.
-    const closedCriteriaLabel = view.table === "closed" && labelName(v.label) === "验收判据";
+    const closedCriteriaLabel = view.table === "closed" && ["验收判据", "判据"].includes(labelName(v.label));
     const archivedNote = view.table === "closed" && !closedCriteriaLabel || (closedCriteriaLabel && v.archived)
       ? `note: reading the archived body of #${view.id} (closed); the table criteria is authoritative\n`
       : "";
@@ -791,7 +791,9 @@ function cmdShow(rest: string[], v: Values): CliResult {
           ? { code: 1, stdout: "", stderr: `(no label: ${v.label})\nclosed row #${view.id} records no criteria\n` }
           : { code: 1, stdout: `(no label: ${v.label})\n`, stderr: `closed row #${view.id} records no criteria\n` });
       }
-      const paragraphLines = [`**验收判据**：`, "", ...cell.split(/\s*；\s*/u)];
+      // One line equal to the cell, so `--label` minus the label line is
+      // byte-identical to `.criteria` (spec §4 acceptance 2).
+      const paragraphLines = [`**验收判据**：`, cell];
       if (v.json) return withNote(ok(JSON.stringify({ ...view, paragraph: cell, paragraphLines, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
       return withNote(ok(paragraphLines.join("\n")));
     }
@@ -1732,7 +1734,13 @@ function cmdClose(rest: string[], v: Values): CliResult {
     const sameState = (v.status == null || v.status === found.row.status) &&
       (requested == null || requested === (found.row.criteria ?? "")) &&
       !v["keep-body"] && !v["criteria-from-body"] && !v["no-criteria"];
-    if (sameState) return commit(file, loaded, errors, loaded.lines, !!v["dry-run"]);
+    if (sameState) {
+      // Keep the lossy-input notice on the retry too: a caller that only sees
+      // this output must still learn the pipe was escaped (review #9).
+      const note = requested == null ? "" : criteriaPipeNote(requested, v.criteria!);
+      const result = commit(file, loaded, errors, loaded.lines, !!v["dry-run"]);
+      return note === "" ? result : { ...result, stderr: note + result.stderr };
+    }
     if (v.criteria == null) return err(`issuemd close: #${idText} is already closed\n`, 2);
     if (v.status != null || v["keep-body"] || v["criteria-from-body"] || v["no-criteria"]) {
       return err("issuemd close: on an already closed issue, only --criteria may update the recorded criteria\n", 2);

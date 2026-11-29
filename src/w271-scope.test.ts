@@ -77,6 +77,25 @@ test("a genuine dangling reference inside a paragraph that names another ledger 
   expect(ids).toEqual(["21"]);
 });
 
+test("a source inside a fence, comment or inline code does not inherit", async () => {
+  // These lines are not prose declarations; inheriting from them would
+  // silently un-reserve the id (implementation review B1). A heading ends the
+  // issue-body range before the reference, so it cannot leak at all.
+  const fence = await openBody("**现象**：\n```\nOrca 台账的说明\n```\n见 #21 的做法。\n\n**验收判据**：works\n");
+  expect(fence.ids).toEqual(["21"]);
+  const comment = await openBody("**现象**：\n<!-- Orca 台账的说明 -->\n见 #21 的做法。\n\n**验收判据**：works\n");
+  expect(comment.ids).toEqual(["21"]);
+  const inline = await openBody("**现象**：\n`Orca 台账的说明`\n见 #21 的做法。\n\n**验收判据**：works\n");
+  expect(inline.ids).toEqual(["21"]);
+});
+
+test("common ASCII words and prefixed self-references stay local", async () => {
+  const bug = await openBody("**现象**：这个 bug 的 #558 已修。\n\n**验收判据**：works\n");
+  expect(bug.ids).toEqual(["558"]);
+  const prefixed = await openBody("**现象**：另外本台账要登记 #558。\n\n**验收判据**：works\n");
+  expect(prefixed.ids).toEqual(["558"]);
+});
+
 test("check, default allocation and --id share one pre-write ceiling", async () => {
   // The same ledger must agree in three places: what check warns about, which
   // id allocation picks, and whether an explicit --id is refused.

@@ -78,7 +78,7 @@ const SELF_LEDGER = /^(?:本|该|这|此|同一|当前|current|本文|本文件|
  * an unrecognized verb would otherwise flip a self-reference to external and
  * silently stop reserving the id. `日本` is not stripped (日 is not listed).
  */
-const REFERENCE_PREFIX_CHARS = new Set(Array.from("请另参见详见关于根据依据依照按照基于参考载列入写记录登见据按如在于附"));
+const REFERENCE_PREFIX_CHARS = new Set(Array.from("请另参见详见关于根据依据依照按照基于参考载列入写记录登见据按如在于附外"));
 const LEDGER_MENTION = /([\p{L}\p{N}_./-]+)[ \t]*(?:台账|ledger)/giu;
 /** `见本`、`登记在本`、`the current` all name this ledger; `日本` does not. */
 function selfLedgerName(name: string): boolean {
@@ -112,6 +112,12 @@ function fileMentionTokens(text: string): { index: number; name: string }[] {
   return mentions;
 }
 
+/**
+ * Common ASCII words that are not a ledger name: `这个 bug 的 #21` and
+ * `W271 的 #21` are prose/tooling, not an external source (review #6 nits).
+ */
+const COMMON_ASCII = new Set(["bug", "bugs", "issue", "issues", "case", "test", "tests", "commit", "line", "row", "step", "the", "this", "that", "it", "w201", "w202", "w250", "w261", "w264", "w268", "w269", "w270", "w271", "w272"]);
+
 function possessiveMentions(text: string): { index: number; name: string }[] {
   const mentions: { index: number; name: string }[] = [];
   for (let at = text.indexOf("的"); at >= 0; at = text.indexOf("的", at + 1)) {
@@ -119,7 +125,7 @@ function possessiveMentions(text: string): { index: number; name: string }[] {
     // possessor (`本台账的`, `上一轮的`) never matches and stays a bare ref.
     const window = text.slice(Math.max(0, at - 40), at);
     const name = ASCII_NAME_END.exec(window)?.[1];
-    if (!name || /^(?:ledger|issue|file)$/iu.test(name)) continue;
+    if (!name || /^(?:ledger|issue|file)$/iu.test(name) || COMMON_ASCII.has(name.toLowerCase())) continue;
     mentions.push({ index: at + 1, name });
   }
   return mentions;
@@ -164,8 +170,8 @@ function contextOf(mention: Mention): LedgerContext {
 }
 
 /** Whether the nearest ledger mention before `column` belongs to another file. */
-function externalLedgerContext(text: string, column: number, inherited?: LedgerContext): LedgerContext | undefined {
-  const before = text.slice(0, column);
+function externalLedgerContext(text: string, column: number, inherited?: LedgerContext, prose = text): LedgerContext | undefined {
+  const before = prose.slice(0, column);
   const last = nearestMention(before);
   if (!last) {
     if (/(?:^|[ \t])ledger[ \t]*[:：]?[ \t]*$/iu.test(before) &&
@@ -181,7 +187,20 @@ function externalLedgerContext(text: string, column: number, inherited?: LedgerC
 export function proseReferences(ledger: Ledger, ranges = sourceRanges(ledger)): ProseReference[] {
   const { lines } = ledger;
   const candidates: ProseReference[] = [];
-  const headingLines = new Set(ledger.sections.map(({ line_start }) => line_start));
+  // A declaration only counts in visible prose: a heading, table row, fenced
+  // code, HTML comment or archive text does not name the source of a later
+  // sentence (and inheriting from one silently un-reserves ids, review B1).
+  const { masks } = archiveInventory(ledger);
+  const literalHtml = htmlBlockLines(lines, masks.fenced, masks.comments);
+  // The mention scan sees prose only: single-line `<!-- … -->` is not in
+  // `masks.comments`, so blank every comment and inline-code span here once.
+  const proseText = lines.map((text, index) => masks.fenced[index] || masks.comments[index] || masks.rawHtml[index] || literalHtml[index]
+    ? ""
+    : text.replace(/<!--(?:.*?-->|.*$)/g, (comment) => " ".repeat(comment.length)).replace(/`[^`]*`/g, (code) => " ".repeat(code.length)));
+  // Any heading line is a heading, in a ledger section or an issue body; only
+  // ordinary prose can declare a source (review B1).
+  const proseLine = (line: number) => proseText[line - 1]!.trim() !== "" && !/^ {0,3}#{1,6}(?:[ \t]|$)/.test(lines[line - 1]!) &&
+    !/^[ \t]*\|/.test(lines[line - 1]!);
   for (const { start, end } of ranges) {
     // A source declaration extends to the end of its paragraph: real evidence
     // names the ledger in one sentence and lists the readings in the next
@@ -189,13 +208,15 @@ export function proseReferences(ledger: Ledger, ranges = sourceRanges(ledger)): 
     let inherited: LedgerContext | undefined;
     for (let line = start; line <= end; line++) {
       const text = lines[line - 1]!;
+      const prose = proseText[line - 1]!;
       if (text.trim() === "") {
         inherited = undefined;
         continue;
       }
-      if (!text.includes("#") || headingLines.has(line) || /^[ \t]*\|/.test(text)) {
-        const mention = nearestMention(text);
-        if (mention && mentionInScope(mention.kind, text, mention.index)) inherited = contextOf(mention);
+      if (!proseLine(line)) continue;
+      if (!text.includes("#")) {
+        const mention = nearestMention(prose);
+        if (mention && mentionInScope(mention.kind, prose, mention.index)) inherited = contextOf(mention);
         continue;
       }
       for (const match of text.matchAll(/#[1-9]\d*[a-z]?/g)) {
@@ -203,19 +224,17 @@ export function proseReferences(ledger: Ledger, ranges = sourceRanges(ledger)): 
         const end = column + match[0].length;
         if (!parseId(match[0].slice(1)) || /[a-zA-Z0-9_#]/.test(text[end] ?? "") ||
             /[a-zA-Z0-9_#]/.test(text[column - 1] ?? "") || isEscapedMarkdownChar(text, column)) continue;
-        const context = externalLedgerContext(text, column, inherited);
+        const context = externalLedgerContext(text, column, inherited, prose);
         candidates.push({
           id: match[0].slice(1), line, start: column, end,
           ...(context?.kind === "external" ? { external: context.name ?? "another ledger" } : context?.kind === "local" ? { local: true } : {}),
         });
       }
-      const mention = nearestMention(text);
-      if (mention && mentionInScope(mention.kind, text, mention.index)) inherited = contextOf(mention);
+      const mention = nearestMention(prose);
+      if (mention && mentionInScope(mention.kind, prose, mention.index)) inherited = contextOf(mention);
     }
   }
   if (!candidates.length) return candidates;
-  const { masks } = archiveInventory(ledger);
-  const literalHtml = htmlBlockLines(lines, masks.fenced, masks.comments);
   const protectedLines = lines.map((text, index) => masks.fenced[index] || masks.comments[index] || masks.rawHtml[index] || literalHtml[index]
     ? ""
     : text);

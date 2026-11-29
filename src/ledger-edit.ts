@@ -1032,8 +1032,13 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     const pointer = listFree && CRITERIA_POINTER_TEXT.test(occurrence.text.trim());
     const empty = below.length === 0 && afterLabel.trim() === "";
     const items = criteriaItemsFromBlock(occurrence.lines);
-    const covered = items.every((item) => canonicalItems.includes(item));
-    const duplicate = !listFree && JSON.stringify(items) === JSON.stringify(canonicalItems);
+    // Compare against what the merged block will hold (canonical + additions
+    // so far): a second supplement repeating an earlier addition must not be
+    // appended twice (review #2).
+    const textOf = (item: string) => item.replace(/^(?:[-*+]|\d{1,9}[.)])[ \t]+/u, "").trim();
+    const have = new Set([...expectedItems.map(textOf)]);
+    const covered = items.every((item) => have.has(textOf(item)));
+    const duplicate = !listFree && covered;
     // `**判据（不变）**` followed by a list contradicts itself: the label says
     // the criteria did not change, but the items are not all in the canonical
     // block. Merging would duplicate them and dropping would lose them, so the
@@ -1048,11 +1053,15 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     if (below.length === 0 || !below.every((line) => LIST_ITEM.test(line))) {
       return { error: `L${occurrence.line}: **${occurrence.label}** is prose, not a list; rewrite it as list items or close with --keep-body` };
     }
+    for (const item of criteriaItemsFromBlock(occurrence.lines)) {
+      if (!expectedItems.includes(item)) expectedItems.push(item);
+    }
     additions.push(...below);
-    expectedItems.push(...criteriaItemsFromBlock(occurrence.lines));
     removals.push({ line: at, count: occurrence.lines.length, reason: "merged", label: occurrence.label });
   }
 
+  const aboveCanonical = removals.filter(({ line }) => line < canonical.line).reduce((sum, { count }) => sum + count, 0);
+  const canonicalAt = canonical.line - aboveCanonical;
   const canonicalLines = additions.length === 0
     ? undefined
     : (() => {
@@ -1063,18 +1072,19 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     })();
   if (canonicalLines) {
     // Verify the merged block reads the same items, and the supplement blocks
-    // are gone, before promising to write anything.
+    // are gone, before promising to write anything. A removal *above* the
+    // canonical block shifts its line, so recompute where it will land.
     const candidate = [...body];
     for (const { line, count } of [...removals].sort((a, b) => b.line - a.line)) candidate.splice(line - 1, count);
-    candidate.splice(canonical.line - 1, canonical.lines.length, ...canonicalLines);
+    candidate.splice(canonicalAt - 1, canonical.lines.length, ...canonicalLines);
     const after = labelBlocksIn(candidate, 1, candidate.length, fencedLines(candidate, true), bodyVisibility(candidate, fencedLines(candidate, true)));
     const merged = after.find(({ label }) => label === "验收判据");
     const actual = merged ? criteriaItemsFromBlock(merged.lines) : [];
     if (!expectedItems.every((item) => actual.includes(item))) {
-      return { error: `merging into **验收判据** would drop a criterion; rewrite the supplement as list items at L${canonical.line + offset}` };
+      return { error: `merging into **验收判据** would drop a criterion; rewrite the supplement as list items at L${canonicalAt + offset}` };
     }
   }
   return {
-    edit: { removals, ...(canonicalLines ? { canonical: { line: canonical.line, count: canonical.lines.length, lines: canonicalLines } } : {}) },
+    edit: { removals, ...(canonicalLines ? { canonical: { line: canonicalAt, count: canonical.lines.length, lines: canonicalLines } } : {}) },
   };
 }

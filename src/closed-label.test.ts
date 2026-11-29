@@ -36,6 +36,29 @@ test("--label 验收判据 on a closed issue reads the table criteria", async ()
   expect(shown.stdout.replace(/^\*\*验收判据\*\*[：:]?[ \t]*\n?/u, "").trim()).toBe(cell);
 });
 
+test("--label output minus the label line equals .criteria for a multi-item cell", async () => {
+  const path = ledger();
+  const body = join(dir, `body-${++sequence}.txt`);
+  writeFileSync(body, "**现象**：x\n\n**验收判据**：\n\n1. 甲。\n2. 乙。\n");
+  expect((await run(["new", path, "--title", "multi", "--body-file", body])).code).toBe(0);
+  expect((await run(["close", path, "1", "--status", "已修", "--criteria-from-body", "--keep-body"])).code).toBe(0);
+  const cell = await criteria(path);
+  const shown = await run(["show", path, "1", "--label", "验收判据"]);
+  expect(shown.code).toBe(0);
+  const lines = shown.stdout.replace(/\n$/, "").split("\n");
+  expect(lines[0]).toMatch(/^\*\*验收判据\*\*[：:]?/u);
+  expect(lines.slice(1).join("\n").trim()).toBe(cell);
+});
+
+test("--label 判据 is accepted as the criteria label on a closed issue", async () => {
+  const path = ledger();
+  await closedWithOldBody(path);
+  const shown = await run(["show", path, "1", "--label", "判据"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stdout).toContain("NEW criterion written at close time");
+  expect(shown.stdout).not.toContain("OLD criterion from the body");
+});
+
 test("--label 验收判据 --archived reads the archived body and says so", async () => {
   const path = ledger();
   await closedWithOldBody(path);

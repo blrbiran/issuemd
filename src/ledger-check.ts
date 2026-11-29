@@ -425,11 +425,13 @@ function checkGuide(ledger: Ledger) {
     if (!visible.has(line)) continue;
     for (const match of lines[line - 1].matchAll(/`(#{1,6} [^`]+)`/g)) {
       if (headings.has(match[1])) continue;
-      // A whole-table rewrite replaces every row, so a reference in any
-      // controlled row disappears on the next `sync --guide`.
-      const next = pair == null
-        ? "the controlled guide block is missing, so 'issuemd sync FILE --guide' cannot fix this; edit the line by hand"
-        : "run 'issuemd sync FILE --guide' to rewrite the controlled block, or edit this line by hand if it is outside it";
+      // A whole-table rewrite replaces every controlled row, so a reference
+      // there is removed by `sync --guide`; anything outside the markers is
+      // user prose that only a hand edit can fix.
+      const inside = pair != null && line - 1 > pair.begin && line - 1 < pair.end;
+      const next = inside
+        ? "this row is inside the controlled guide block; run 'issuemd sync FILE --guide' to rewrite it"
+        : "this line is outside the controlled guide block, so 'sync --guide' will not touch it; edit it by hand (correct the name or restore the section)";
       warnings.push({ code: "W203", line, message: `Guide refers to missing heading: ${match[1]}. ${next}` });
     }
   }

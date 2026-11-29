@@ -87,12 +87,17 @@ test("pruning the first block leaves exactly one blank line before the next head
   expect(lines[next - 2]).not.toBe("");
 });
 
-test("prune still refuses when another archive's framing would change", async () => {
+test("prune refuses when user text follows the end marker", async () => {
   const path = await archivedLedger();
+  // Insert prose after the first archive's (#1) end marker: the delete span
+  // cannot include it, and guessing the boundary would swallow user text.
+  const text = readFileSync(path, "utf8").split("\n");
+  const marker = text.findIndex((line) => line === "<!-- issuemd:kept-body:end -->");
+  text.splice(marker + 1, 0, "", "手写尾注，必须保留。");
+  writeFileSync(path, text.join("\n"));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  const before = readFileSync(path, "utf8");
-  const result = await run(["prune", path, "2", "--dry-run"]);
-  expect(result.code).toBe(0);
-  expect(readFileSync(path, "utf8")).toBe(before);
-  expect(checked.warnings.some((warning: { code: string }) => warning.code === "W250")).toBe(true);
+  const result = await run(["prune", path, "1", "--confirm", "--if-unchanged", checked.snapshot]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("user text after its end marker");
+  expect(readFileSync(path, "utf8")).toBe(text.join("\n"));
 });

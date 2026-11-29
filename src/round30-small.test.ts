@@ -34,10 +34,18 @@ test("--strict help lists every advisory code", async () => {
   for (const code of ["W201", "W202", "W250", "W264", "W271", "W272"]) expect(help).toContain(code);
 });
 
-test("W203 names sync --guide and allows a hand edit", async () => {
-  const path = ledger(template.replace("## 怎么用\n", "## 怎么用\n\n约定：见 `## 复核记录` 一节。\n"));
-  const checked = (await run(["check", path])).stdout;
-  expect(checked).toContain("W203");
-  expect(checked).toContain("--guide");
-  expect(checked).toContain("by hand");
+test("W203 names a hand edit outside the controlled block and sync --guide inside it", async () => {
+  const outside = ledger(template.replace("## 怎么用\n", "## 怎么用\n\n约定：见 `## 复核记录` 一节。\n"));
+  const out = (await run(["check", outside])).stdout;
+  expect(out).toContain("W203");
+  expect(out).toContain("outside the controlled guide block");
+  expect(out).toContain("by hand");
+  expect(out).not.toContain("run 'issuemd sync");
+
+  const inside = ledger(template.replace("| 校验 | `issuemd check FILE` |", "| 复核 | 见 `## 复核记录` |"));
+  const within = (await run(["check", inside])).stdout;
+  expect(within).toContain("W203");
+  expect(within).toContain("inside the controlled guide block");
+  expect(within).toContain("--guide");
+  expect(within).not.toContain("by hand");
 });
