@@ -173,8 +173,7 @@ export function referenceCeiling(ledger: Ledger): number {
  * do; a bare `#N` only while it is plausibly local (≤ high-water + 1).
  * Explicit external mentions never do.
  */
-export function reservedProseReferences(ledger: Ledger): ProseReference[] {
-  const ceiling = referenceCeiling(ledger);
+export function reservedProseReferences(ledger: Ledger, ceiling = referenceCeiling(ledger)): ProseReference[] {
   return proseReferences(ledger).filter((reference) => {
     if (reference.external) return false;
     if (reference.local) return true;

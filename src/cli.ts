@@ -37,7 +37,7 @@ import { decodeDocument, joinDocument, readRaw, writeAtomically, type Document }
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, summaryKey } from "./ledger-check.js";
-import { findLedgerText, reservedProseReferences } from "./ledger-search.js";
+import { findLedgerText, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
   bodySkeleton,
@@ -1618,10 +1618,22 @@ function cmdNew(rest: string[], v: Values): CliResult {
   const committed = commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} new`,
     validateCandidate(candidate) {
-      const reference = reservedProseReferences(candidate).find(({ id }) => id === idText);
-      if (reference) {
-        return err(`issuemd new: id ${idText} is reserved by a prose reference in the proposed ledger at L${reference.line}; pick another --id or edit the incoming text\n`, 2);
+      // An explicit --id asks to claim a known number; refuse when the body
+      // about to be written cites that same number, which would make the new
+      // issue collide with the text it carries. The ceiling must come from the
+      // PRE-WRITE ledger: reading it from the candidate let the incoming text
+      // raise its own limit, turning an external `Orca 的 #900` into a local
+      // reservation and rejecting the write against itself (dogfood #154).
+      // With default allocation the author wrote the body before the number
+      // existed, so a mention of the assigned id cannot be a real collision.
+      if (v.id != null) {
+        const reference = reservedProseReferences(candidate, referenceCeiling(ledger)).find(({ id }) => id === idText);
+        if (reference) {
+          return err(`issuemd new: id ${idText} is reserved by a prose reference at L${reference.line}; pick another --id or edit the incoming text\n`, 2);
+        }
       }
+      // W225 table citations are still checked here: an inserted body cannot
+      // create one, and the candidate is where the row now lives.
       const cited = unreadableHolding(candidate, idText, candidate.cited);
       if (!cited) return;
       return err(
