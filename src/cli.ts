@@ -53,6 +53,8 @@ import {
   isCriteriaLabel,
   extractCriteria,
   editOpenCriteria,
+  mergeNearbyCriteria,
+  type NearbyMerge,
   bodyLabels,
   unescapeCell,
   formatRow,
@@ -121,7 +123,7 @@ const COMMANDS = {
   priority: { usage: "issuemd priority FILE ID P0|P1|P2|P3|\"\"", options: ["dry-run", "if-unchanged"] },
   split: { usage: "issuemd split   FILE ID", options: ["dry-run", "if-unchanged"] },
   prune: { usage: "issuemd prune   FILE ID (--dry-run | --confirm --if-unchanged SNAPSHOT)", options: ["confirm", "dry-run", "if-unchanged"] },
-  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --fix-hashes [--require-complete]]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged"] },
+  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --fix-hashes [--require-complete]]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged"] },
   adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH]", options: ["dry-run", "report", "if-unchanged"] },
 } as const satisfies Record<string, { usage: string; options: readonly string[] }>;
 type Command = keyof typeof COMMANDS;
@@ -173,6 +175,9 @@ const OPTION_HELP: Record<string, string> = {
   "fix-tables": "--fix-tables              sync: add missing table separator rows",
   titles: "--titles                  sync: align body headings with index summaries",
   "criteria-labels": "--criteria-labels         sync: rename one unambiguous nearby criteria label per issue",
+  "merge-nearby":
+    "--merge-nearby            sync: fold nearby criteria blocks into **验收判据** (pointer/duplicate\n" +
+    "                            blocks are removed, new items appended; prose blocks are refused)",
   force: "--force                   sync --criteria-labels: rename even when the block has no list items",
   "fix-hashes": "--fix-hashes              sync: wrap W202 literal hashes in safe body/appendix prose spans",
   "require-complete": "--require-complete       sync --fix-hashes: refuse if any W202 warning would remain",
@@ -308,6 +313,7 @@ const OPTIONS = {
   "fix-tables": { type: "boolean" },
   titles: { type: "boolean" },
   "criteria-labels": { type: "boolean" },
+  "merge-nearby": { type: "boolean" },
   force: { type: "boolean" },
   "fix-hashes": { type: "boolean" },
   "require-complete": { type: "boolean" },
@@ -3059,8 +3065,8 @@ function cmdSync(rest: string[], v: Values): CliResult {
   if (v["require-complete"] && !v["fix-hashes"]) {
     return err("issuemd sync: --require-complete requires --fix-hashes\n", 2);
   }
-  const modes = [!!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["fix-hashes"]].filter(Boolean).length;
-  if (modes === 0) return err("issuemd sync: choose --guide, --fix-tables, --titles, --criteria-labels or --fix-hashes\n", 2);
+  const modes = [!!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["merge-nearby"], !!v["fix-hashes"]].filter(Boolean).length;
+  if (modes === 0) return err("issuemd sync: choose --guide, --fix-tables, --titles, --criteria-labels, --merge-nearby or --fix-hashes\n", 2);
   if (modes > 1) return err("issuemd sync: run one mode at a time\n", 2);
   if ((v["move-progress"] || v["drop-progress"]) && !v.titles) {
     return err("issuemd sync: --move-progress/--drop-progress require --titles\n", 2);
@@ -3116,7 +3122,66 @@ function cmdSync(rest: string[], v: Values): CliResult {
   }
 
   if (v["criteria-labels"]) return syncCriteriaLabels(file, loaded, ledger, errors, v);
+  if (v["merge-nearby"]) return syncMergeNearby(file, loaded, ledger, errors, v);
   return syncTitles(file, loaded, ledger, errors, prefer, v);
+}
+
+function syncMergeNearby(
+  file: string,
+  loaded: Loaded,
+  ledger: ReturnType<typeof parseLedger>,
+  errors: Diagnostic[],
+  v: Values,
+): CliResult {
+  const blocks = bodyBlocks(ledger);
+  const edits: { block: ReturnType<typeof bodyBlocks>[number]; edit: NearbyMerge }[] = [];
+  const skipped: string[] = [];
+  for (const row of ledger.rows.open) {
+    if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
+    const id = spanText(row.ids[0]!);
+    const block = blocks.find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === id);
+    if (!block) continue;
+    const bodyLines = loaded.lines.slice(block.line - 1, block.end);
+    const merged = mergeNearbyCriteria(bodyLines, block.line - 1);
+    // One prose-shaped supplement must not block every other issue in the
+    // ledger; name it and keep going, like `--criteria-labels` does.
+    if ("error" in merged) {
+      skipped.push(`#${id} ${merged.error}`);
+      continue;
+    }
+    if (merged.edit && (merged.edit.removals.length > 0 || merged.edit.canonical)) edits.push({ block, edit: merged.edit });
+  }
+  const skippedNote = skipped.length ? `issuemd sync --merge-nearby: skipped ${skipped.join("; ")}\n` : "";
+  if (edits.length === 0) {
+    const result = commit(file, loaded, errors, loaded.lines, !!v["dry-run"]);
+    return skippedNote ? { ...result, stderr: result.stderr + skippedNote } : result;
+  }
+
+  let lines = [...loaded.lines];
+  const receipts: string[] = [];
+  // Apply from the bottom up so earlier line numbers stay valid.
+  for (const { block, edit } of edits.sort((a, b) => b.block.line - a.block.line)) {
+    const body = lines.slice(block.line - 1, block.end);
+    // Remove from the bottom up first, then replace the canonical block, so
+    // the canonical line numbers (computed before removal) stay valid.
+    for (const { line, count } of [...edit.removals].sort((a, b) => b.line - a.line)) {
+      body.splice(line - 1, count);
+      // Collapse the separator the removed block left behind.
+      if (body[line - 2]?.trim() === "" && body[line - 1]?.trim() === "") body.splice(line - 2, 1);
+    }
+    if (edit.canonical) body.splice(edit.canonical.line - 1, edit.canonical.count, ...edit.canonical.lines);
+    lines = [...lines.slice(0, block.line - 1), ...body, ...lines.slice(block.end)];
+    const id = `${block.id.start}${block.id.suffix}`;
+    for (const { line, label, reason } of edit.removals) {
+      const verb = reason === "merged" ? "merged" : reason === "pointer" ? "dropped pointer" : "dropped duplicate";
+      receipts.push(`#${id} L${line}: ${verb} **${label}**`);
+    }
+  }
+  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+    receipt: "sync --merge-nearby",
+    report: `${receipts.join("\n")}\n`,
+  });
+  return skippedNote ? { ...result, stderr: result.stderr + skippedNote } : result;
 }
 
 function syncCriteriaLabels(

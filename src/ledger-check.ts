@@ -238,7 +238,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
         warnings.push({
           code: "W264", line: occurrence.line, id,
           message: `Possible additional criteria block is not included in the canonical criteria: L${occurrence.line}: review **${occurrence.label}**. ` +
-            "Merge it into **验收判据** (renaming it would create a duplicate label), close with --keep-body, or pass reviewed --criteria TEXT",
+            "Merge it with 'issuemd sync FILE --merge-nearby', close with --keep-body, or pass reviewed --criteria TEXT (renaming it would create a duplicate label)",
         });
       }
     }

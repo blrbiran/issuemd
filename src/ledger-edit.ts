@@ -984,3 +984,97 @@ export function rewriteBlock(
   if (!pair) return lines;
   return [...lines.slice(0, pair.begin + 1), ...content, ...lines.slice(pair.end)];
 }
+export type NearbyMerge = {
+  /** Lines to remove, 1-indexed in the `body` slice passed in (not absolute). */
+  removals: { line: number; count: number; reason: "pointer" | "duplicate" | "merged"; label: string }[];
+  /** Replacement line for the canonical block, when a supplement folds into it. */
+  canonical?: { line: number; count: number; lines: string[] };
+};
+
+/**
+ * Fold every recognized criteria supplement block into the canonical
+ * `**验收判据**` block. A pointer or an identical block is dropped; a block
+ * with new content is appended to the canonical block so its text stays in
+ * `criteria` (dogfood #104: renaming it would only create a duplicate label).
+ * Prose-shaped supplements that cannot be list items are refused — silently
+ * dropping them is the exact class this round is fixing.
+ */
+export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: NearbyMerge } | { error: string } {
+  const fenced = fencedLines(body, true);
+  const visibility = bodyVisibility(body, fenced);
+  const blocks = labelBlocksIn(body, 1, body.length, fenced, visibility);
+  const canonicalBlocks = blocks.filter(({ label, text }) => label === "验收判据" && text !== "");
+  if (canonicalBlocks.length !== 1) {
+    return { error: canonicalBlocks.length === 0 ? "has no non-empty **验收判据** block" : "has more than one **验收判据** block" };
+  }
+  const canonical = canonicalBlocks[0]!;
+  const occurrences = criteriaOccurrencesFromLabelBlocks(blocks, offset);
+  // Pointer and duplicate blocks are already covered by W264's own rules, but
+  // the user ran this verb explicitly to clean them up, so they are removed
+  // too — never re-added to the canonical text.
+  const supplements = occurrences.filter(({ kind }) => kind === "supplement");
+  if (supplements.length === 0) return { edit: { removals: [] } };
+
+  const additions: string[] = [];
+  const expectedItems: string[] = criteriaItemsFromBlock(canonical.lines);
+  const removals: NearbyMerge["removals"] = [];
+  const canonicalItems = criteriaItemsFromBlock(canonical.lines);
+  for (const occurrence of supplements) {
+    const labelLine = occurrence.lines[0] ?? "";
+    const afterLabel = /^ {0,3}\*\*[^*]+\*\*(?:[ \t]*[（(][^（）()]*[）)])?[ \t]*[:：]?[ \t]*(.*)$/u.exec(labelLine)?.[1] ?? "";
+    const below = occurrence.lines.slice(1).map((line) => line.replace(/[ \t]+$/u, "")).filter((line) => line.trim() !== "");
+    const at = occurrence.line - offset;
+    const pointerLabel = isCriteriaPointerLabel(occurrence.label);
+    const listFree = below.length === 0 && !LIST_ITEM.test(afterLabel);
+    // A pointer states no condition: it is a no-change sentence with no list.
+    // Real criteria written as prose (`**残留判据**：整段说明`) are skipped, not
+    // dropped — silently losing them is the class this round is fixing.
+    const pointer = listFree && CRITERIA_POINTER_TEXT.test(occurrence.text.trim());
+    const empty = below.length === 0 && afterLabel.trim() === "";
+    const items = criteriaItemsFromBlock(occurrence.lines);
+    const covered = items.every((item) => canonicalItems.includes(item));
+    const duplicate = !listFree && JSON.stringify(items) === JSON.stringify(canonicalItems);
+    // `**判据（不变）**` followed by a list contradicts itself: the label says
+    // the criteria did not change, but the items are not all in the canonical
+    // block. Merging would duplicate them and dropping would lose them, so the
+    // block is reported for review instead (orca #523).
+    if (pointerLabel && !listFree && !covered) {
+      return { error: `L${occurrence.line}: **${occurrence.label}** is labelled as unchanged but adds items; review it by hand` };
+    }
+    if (pointer || empty || duplicate || (pointerLabel && covered)) {
+      removals.push({ line: at, count: occurrence.lines.length, reason: pointer || empty || pointerLabel ? "pointer" : "duplicate", label: occurrence.label });
+      continue;
+    }
+    if (below.length === 0 || !below.every((line) => LIST_ITEM.test(line))) {
+      return { error: `L${occurrence.line}: **${occurrence.label}** is prose, not a list; rewrite it as list items or close with --keep-body` };
+    }
+    additions.push(...below);
+    expectedItems.push(...criteriaItemsFromBlock(occurrence.lines));
+    removals.push({ line: at, count: occurrence.lines.length, reason: "merged", label: occurrence.label });
+  }
+
+  const canonicalLines = additions.length === 0
+    ? undefined
+    : (() => {
+      const lines = [...canonical.lines];
+      while (lines.length > 1 && lines.at(-1)!.trim() === "") lines.pop();
+      lines.push("", ...additions);
+      return lines;
+    })();
+  if (canonicalLines) {
+    // Verify the merged block reads the same items, and the supplement blocks
+    // are gone, before promising to write anything.
+    const candidate = [...body];
+    for (const { line, count } of [...removals].sort((a, b) => b.line - a.line)) candidate.splice(line - 1, count);
+    candidate.splice(canonical.line - 1, canonical.lines.length, ...canonicalLines);
+    const after = labelBlocksIn(candidate, 1, candidate.length, fencedLines(candidate, true), bodyVisibility(candidate, fencedLines(candidate, true)));
+    const merged = after.find(({ label }) => label === "验收判据");
+    const actual = merged ? criteriaItemsFromBlock(merged.lines) : [];
+    if (!expectedItems.every((item) => actual.includes(item))) {
+      return { error: `merging into **验收判据** would drop a criterion; rewrite the supplement as list items at L${canonical.line + offset}` };
+    }
+  }
+  return {
+    edit: { removals, ...(canonicalLines ? { canonical: { line: canonical.line, count: canonical.lines.length, lines: canonicalLines } } : {}) },
+  };
+}
