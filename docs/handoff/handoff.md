@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-11-28（第二十八轮，strict 分层、引用判号、判据终点与语义编辑动词）。写给下一位接手者。
+更新于 2026-11-29（第二十九轮，读视图字节契约、归档体积诊断 W272、legacy 归档安全删除）。写给下一位接手者。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -17,7 +17,10 @@
 
 `issuemd` P0–P5 已完成。包版本为 `0.1.0`。外部 dogfooding 台账由测试者维护，本轮核对至 #152（Orca 测试台账当前位置不明）。
 
-- `--strict` 只对「数据保全 / 结构」类 warning 失败：W201、W202、W250、W264 是 advisory。W261/W265/W268/W269/W270/W271 等仍失败。详见「第二十八轮」。
+- **读视图字节契约收口（第二十九轮）**：归档态 `show --body-only` 与开放态逐字节相同；`body.content` 两态归一化、无尾换行；`body.text` 保留原始 payload 供 `reopen`。详见「第二十九轮」。
+- 新增 **W272**（advisory）：可见归档行数 ≥500 或占全文 >20% 时提示清理，不阻塞 `--strict`。
+- `prune` 现可安全删除 **legacy 归档**：载荷无 `kept-body:` 标记、候选区间不重叠隐藏归档/隐藏归档标题才放行。
+- `--strict` 的 advisory 集合现为 W201、W202、W250、W264、W272；W261/W265/W268/W269/W270/W271 仍失败。
 - 裸写的跨台账引用只保护 `high-water + 1` 以内；`本台账 #N` / `见本台账 #N` 永远按本地处理。dogfood 台账 W271 22 → 1。
 - 新增 `criteriaItems`（JSON 读视图）、`narrow`、`body --append --before`、`counts --markdown`、`--version` 构建路径、`sync --criteria-labels --force`。
 - W264 识别纯指针（`判据（不变）` + 无变化断言）；判据块在「列表后空行 + 普通叙述」处结束，除非同一列表续接。
@@ -61,6 +64,24 @@
    - **接受不改的 4 项**见「第十四轮」小节（`--expand` 行序、snapshot 原始字节、`--with-body` 省键、close 选项互斥）。若想让 `list --expand` 按编号排序，或让 snapshot 跨编码相等，说一声即可——都只影响输出顺序/口径，改动很小。
 
 9. **第十一轮报审（备查）**：Q1 W225 编号占用（已执行，第十二轮维持）；Q2 更多「台账表小节」词（未做，推荐暂不做：改成 E124 会把 `## 已完成` 的行当开放项）；Q3 年份标题（第十二轮已做）；Q4 `list --json` 暴露被占用编号（第十二轮已做，`citedRows`）；Q5 台账复测留给测试者。
+
+## 第二十九轮（2026-11-29）
+
+本轮先把 dogfooding 台账的开放项逐条对**当前代码**只读复核：台账里过半「未决/部分解决」项实际已修好（#103、#104、#106、#107、#118、#120、#124、#127、#138、#140、#150、#152 实测达标，待测试者复测关闭）。本仓库只读外部台账，不写。随后处理仍真开着的四项，设计经独立 subagent 两轮复审（首轮 3 blocker + 5 should-fix + 3 nit，全部纳入；复审二轮确认无 blocker、可实施）。Spec / plan：`docs/superpowers/specs/2026-11-29-read-contract-archive-prune-design.md`、`docs/superpowers/plans/2026-11-29-read-contract-archive-prune.md`。
+
+- **#144 / #108 读视图字节契约**：`ledger-read.ts` 新增 `bodyContentLines`（去首尾空行）/ `bodyContentText`（`join("\n")`，无尾换行）。`show --body-only` 开放态与归档态都走「裁剪 + 恰好一个 EOL」，**取消旧的 EOF 不补尾换行例外**；归档态不再直接输出 `view.body.text`。`archivePayload().content` 改为归一化，`.text` **保留原始 payload**（含框架前后空行，`reopen`/`body.text` 依赖）。结果：归档态 `--body-only` == 开放态（逐字节）；`body.content` 两态一致；`body.content + EOL == --body-only`（LF 台账）。用户拍板「`body.content` 保持无尾换行、改判据」而非给 `body.content` 加尾换行。
+- **#115 判据 2 归档体积诊断**：新增 **W272**（advisory，加入 `STRICT_EXEMPT_WARNINGS`）。`archivedLines >= 500` 或 `archivedLines * 5 > 总行数`（>20%）任一成立即报，文案指向 `issuemd prune FILE ID` 或外移证据。只统计可见归档；只有隐藏归档时不报。
+- **#114 legacy 归档安全删除**：`prunableArchive` 的 legacy 分支从「一律 rc=2」改为「可删 + 三道门禁」：①载荷区（`[range.start, range.end]`，有 end marker 时 `end=marker-1`）不含任何 `<!-- issuemd:kept-body:` 标记；②候选区间不与 `hiddenArchives` 重叠；③候选区间内任何被 fence/注释/raw HTML 遮住的行若匹配 `ARCHIVE_HEADING` 也拒绝。保留既有「end marker 后有尾随文字拒绝」。沿用 v2/v3 双快照守卫（排除目标 id）。理由：无信封 legacy 删除会吞掉后继归档的信封（根因 C），门禁 ②③ 尤其覆盖「markerless、被围栏遮住的隐藏后继」——比 `reopen` 更保守。
+- **#121 判据 6 措辞**：`docs/spec.md` 已写「同构建、写命令前后，`issues`/计数/行号不变（`snapshot`/`size` 除外）」；本轮确认一致，不改代码。
+- **文档**：`docs/spec.md` 的「纯正文」段（归档态归一化、`body.content`/`text` 分工）、W250/W269/§7.8 prune（legacy 可安全删除）、新增 W272 表行；`skills/issuemd/SKILL.md` 的 `--body-only`、`prune`、`--strict` 豁免清单。
+- **验证**：`npm run typecheck`、`npm test` 1086 pass / 0 fail、`npm run build` 全绿。只读复测三份台账 SHA-256 前后不变：dogfood `75bb00da…`（W201×1、W271×1，无 W272）；cafe `3c0ced26…`（W250×16，**新增 W272×1**，归档 2160 行）；orca `d626b45f…`（W201×11、W271×2、W268×3、W264×23、W250×16，**新增 W272×1**，归档 2144 行）。真实 orca `#457` 归档验证：`body.content` 无前导空行、无尾换行，`body.text` 保留原始 payload，`--body-only == content + "\n"`；`reopen` 往返正文完整。
+- **既有测试迁移**：多处 v3/legacy 用例原断言归档 `body.content == 原始 payload`，改为 `.text` 保原始、`.content` 断言归一化（`review-regression`、`round21`、`ledger-search`）；`#97` 与 `round19`/`round21` 的「EOF 无尾换行」用例按新契约改为「恒补一个 EOL」；`round25` 旧的「legacy 一律拒绝」改为「安全 markerless legacy 可删」。
+- **集成**：逐阶段 6 个提交 + 复审修订 1 个，`npm run build` 后按用户本轮临时授权 push 到 `origin main`（`f683dde..6be0885`）。已合并分支删除。从干净 `main` 开始下一轮。
+- **等待后续裁定 / 测试者复测**：
+  - W272 会在 cafe（16.5%）和 orca（13.1%）各新增 1 条，尽管占比均 <20%——触发的是「≥500 行」臂。这是 #115 要的「体积可见」，advisory 不阻塞 strict；若测试者认为 500 行阈值太敏感，需一条新的 owner 裁定调整（语义为 OR，分母为文件总行数）。
+  - 测试者可复测关闭：#103/#104/#106/#107/#118/#120/#124/#127/#138/#140/#150/#152（多数已被此前轮次修好）。
+  - 未做：#107 更细的构建身份（git sha）、#114 的 legacy「格式升级」路径（本轮只做安全删除）、#115 判据 3 的 `--strict` 失败原因分组。
+  - **必须等人**：无。
 
 ## 第二十八轮（2026-11-28）
 
