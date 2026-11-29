@@ -223,10 +223,13 @@ describe("close", () => {
     expect(readFileSync(path)).toEqual(before);
   });
 
-  test("closing twice exits 2; an unknown id exits 1", async () => {
+  test("closing twice is a no-op; an unknown id exits 1", async () => {
     const path = ledger();
     await run(["close", path, "2"]);
-    expect((await run(["close", path, "2"])).code).toBe(2);
+    // Retrying a close asks for the state the row is already in (dogfood #156).
+    const retry = await run(["close", path, "2"]);
+    expect(retry.code).toBe(0);
+    expect(retry.stdout.trim()).toBe("(no changes)");
     expect((await run(["close", path, "999"])).code).toBe(1);
   });
 

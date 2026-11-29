@@ -1677,11 +1677,19 @@ function cmdClose(rest: string[], v: Values): CliResult {
   const refused = perIdRefusal("close", idText, found);
   if (refused) return refused;
   if (found.table === "closed") {
+    // A retried close must be a no-op when it asks for the state the row is
+    // already in (dogfood #156). Check that before the "only --criteria"
+    // guard, or the retry path depended on whether --status was passed.
+    const requested = v.criteria == null ? undefined : unescapeCell(v.criteria).replace(/[\r\n]+/g, " ");
+    const sameState = (v.status == null || v.status === found.row.status) &&
+      (requested == null || requested === (found.row.criteria ?? "")) &&
+      !v["keep-body"] && !v["criteria-from-body"] && !v["no-criteria"];
+    if (sameState) return commit(file, loaded, errors, loaded.lines, !!v["dry-run"]);
     if (v.criteria == null) return err(`issuemd close: #${idText} is already closed\n`, 2);
     if (v.status != null || v["keep-body"] || v["criteria-from-body"] || v["no-criteria"]) {
       return err("issuemd close: on an already closed issue, only --criteria may update the recorded criteria\n", 2);
     }
-    const criteria = unescapeCell(v.criteria).replace(/[\r\n]+/g, " ");
+    const criteria = requested!;
     if (unescapeCell(escapeCell(criteria)) !== criteria) {
       return err("issuemd close: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it\n", 2);
     }
