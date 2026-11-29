@@ -930,7 +930,19 @@ export function archiveEnvelopeDiagnostics(ledger: ReturnType<typeof parseLedger
 
 
 export type ArchivePruneRefusal = { code: 1 | 2; reason: string; lines: number[] };
-export type ArchivePruneTarget = { section: Section; start: number; end: number };
+export type ArchivePruneTarget = {
+  section: Section;
+  /** The archive heading and envelope, reported back to the caller. */
+  start: number;
+  end: number;
+  /**
+   * What to delete: the blank separator before the heading through the blank
+   * lines after the end marker (already proven empty). Leaving them behind made
+   * each prune add one more blank line, which only surfaced at EOF (dogfood #162).
+   */
+  deleteStart: number;
+  deleteEnd: number;
+};
 
 /** Locate one uniquely-owned, visible v2/v3 archive eligible for explicit pruning. */
 export function prunableArchive(
@@ -1024,7 +1036,13 @@ export function prunableArchive(
       return { refusal: { code: 2, reason: "archive has user text after its end marker", lines: [line] } };
     }
   }
-  return { target: { section, start: section.line_start, end } };
+  return {
+    target: {
+      section, start: section.line_start, end,
+      deleteStart: ledger.lines[section.line_start - 2]?.trim() === "" ? section.line_start - 1 : section.line_start,
+      deleteEnd: section.line_end,
+    },
+  };
 }
 
 export const LIMITS_MARKER = "<!-- issuemd:limits:";

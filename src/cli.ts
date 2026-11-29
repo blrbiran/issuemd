@@ -2972,10 +2972,20 @@ function cmdPrune(rest: string[], v: Values): CliResult {
     const where = locations ? ` (${locations})` : "";
     return err(`issuemd prune: #${idText}: ${found.refusal.reason}${where}; nothing written\n`, found.refusal.code);
   }
-  const { start, end } = found.target;
+  const { start, end, deleteStart, deleteEnd } = found.target;
   const candidate = loaded.lines.slice();
-  candidate.splice(start - 1, end - start + 1);
-  const candidateLines = terminate(candidate, loaded.doc, loaded.lines, true);
+  // Delete the block's own separators too: the blank line before the heading
+  // and the blank lines after the end marker (proven empty by prunableArchive).
+  // Leaving them behind added one blank line per prune (dogfood #162).
+  candidate.splice(deleteStart - 1, deleteEnd - deleteStart + 1);
+  // Keep one separating blank line when the neighbours are both non-blank, so
+  // two blocks on either side of the hole stay paragraphs rather than merging.
+  const above = candidate[deleteStart - 2];
+  const below = candidate[deleteStart - 1];
+  if (above !== undefined && above.trim() !== "" && below !== undefined && below.trim() !== "") {
+    candidate.splice(deleteStart - 1, 0, "");
+  }
+  const candidateLines = terminate(candidate, loaded.doc, loaded.lines);
   const candidateDoc = parseLedger(joinDocument(candidateLines, loaded.doc));
   const afterErrors = checkParsedLedger(candidateDoc, file).errors;
   if (errorIdentity(errors) !== errorIdentity(afterErrors)) {
@@ -2986,7 +2996,6 @@ function cmdPrune(rest: string[], v: Values): CliResult {
     return err("issuemd prune: refusing to write; another archive's payload or framing would change\n", 3);
   }
   return commit(file, loaded, errors, candidateLines, dry, {
-    preserveTrailingBlanks: true,
     report: `pruned #${idText} archive at L${start}-L${end}\n`,
     receipt: `#${idText} archive pruned`,
   });
