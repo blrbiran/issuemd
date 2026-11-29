@@ -236,9 +236,9 @@ git commit -m "fix: normalize archived body.content to match open state (#108/#1
 
 - [ ] **Step 1: 写失败测试** `src/archive-volume.test.ts`
 - 构造 ≥ 500 行归档（`close --keep-body` 一条大正文）→ `check --json` 含 W272；
-- 构造 499 行归档、全文占比 ≤20% → 不含 W272；
+- 构造 499 行归档，**且文件总行数足够高使其占比 ≤20%**（如正文也很大，总行数 > 2495）→ 不含 W272；
 - 一条 200 行正文 + 3 个归档使归档占比 >20% → 含 W272；
-- 全归档台账（`bodyLines=0`）→ 仍按占比分支判定；
+- 全归档台账（`bodyLines=0`）且 archivedLines*5 > lines → 仍按占比分支判定；
 - `check --strict` exit 0（W272 不阻塞）。
 
 Run: `bun test src/archive-volume.test.ts`
@@ -374,6 +374,7 @@ Expected: FAIL（当前 legacy 一律 rc=2）。
 ```ts
 if (!located.range) return { refusal: { code: 2, reason: located.refusal?.reason ?? "...", lines: [...] } };
 const range = located.range;
+const inventory = archiveInventory(ledger);
 if (range.version === "legacy") {
   // 门禁 1：载荷区不含任何 kept-body 信封标记
   for (let l = range.start; l <= range.end; l++) {
@@ -381,17 +382,25 @@ if (range.version === "legacy") {
       return { refusal: { code: 2, reason: `legacy archive payload contains another archive's kept-body marker at L${l}; pruning would swallow it`, lines: [l] } };
     }
   }
-  // 门禁 2：候选区间不与 hiddenArchives 重叠
-  const overlapping = archiveInventory(ledger).hiddenArchives.filter(({ line }) => line >= range.start && line <= range.framingEnd);
+  // 门禁 2a：候选区间不与 hiddenArchives 重叠
+  const overlapping = inventory.hiddenArchives.filter(({ line }) => line >= range.start && line <= range.framingEnd);
   if (overlapping.length) {
     return { refusal: { code: 2, reason: `legacy archive overlaps a hidden kept-body archive (${overlapping.map(({id,line})=>`#${id} at L${line}`).join(", ")})`, lines: overlapping.map(({line})=>line) } };
+  }
+  // 门禁 2b：候选区间内任何「隐藏行」匹配 ARCHIVE_HEADING 也拒绝（无信封的隐藏 legacy 后继）
+  const { masks } = inventory;
+  for (let l = range.start; l <= range.framingEnd; l++) {
+    const hiddenLine = masks.fenced[l - 1] || masks.rawHtml[l - 1] || masks.comments[l - 1];
+    if (hiddenLine && ARCHIVE_HEADING.test(ledger.lines[l - 1] ?? "")) {
+      return { refusal: { code: 2, reason: `legacy archive boundary would swallow a hidden archive heading at L${l}`, lines: [l] } };
+    }
   }
 }
 const end = range.framingEnd;
 // 既有的「end marker 之后有尾随非空文字」守卫保留
 ```
 
-注意：`range.end` 在有 end marker 时已是 `endMarker-1`，天然排除自身 end marker；无 marker 时 `framingEnd = section.line_end`，门禁 2 尤其重要。
+注意：`ARCHIVE_HEADING`（`ledger.ts` 内已定义，`### #N …` 形状）需从 `ledger.ts` 作用域可见——`prunableArchive` 就在同文件，直接引用即可。`range.end` 在有 end marker 时已是 `endMarker-1`，天然排除自身 end marker；无 marker 时 `framingEnd = section.line_end`，门禁 2a/2b 尤其重要。
 
 - [ ] **Step 3: 运行**
 Run: `bun test src/prune-legacy.test.ts`

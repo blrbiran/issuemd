@@ -22,7 +22,7 @@ dogfooding 台账复核到当前 `main`（第二十八轮，`f683dde`），发�
   - 行 = 去掉首尾空行后的正文行；
   - 拼接：`--body-only` 用台账的 EOL（含 `\r\n` 则 `\r\n`，否则 `\n`），`body.content` 始终用 `\n`；
   - **`--body-only` 末尾恰好一个换行符**（不因是否位于文件 EOF 而省略）；**`body.content` 无尾换行**（保持 #108 既有契约，见 §4.1）。
-  两个状态（开放、归档）都遵守它。结果：`--body-only` 在开放/归档两态**逐字节相同**（#144）；`body.content` 在开放/归档两态**逐字节相同**；`body.content + EOL == --body-only`（同 EOL 下，#108 判据 3(b) 的新口径）。
+  两个状态（开放、归档）都遵守它。对**非空正文**结果：`--body-only` 在开放/归档两态**逐字节相同**（#144）；`body.content` 在开放/归档两态**逐字节相同**；`body.content + EOL == --body-only`（同 EOL 下，#108 判据 3(b) 的新口径）。**空正文**（归一化后无行）：`--body-only` 为空串、`body.content` 为 `""`，不适用 `+EOL` 公式。
 - **G2（reopen 保真不变）**：`reopen` 继续从 `locateArchivePayload` + 原始 `loaded.lines` 读取 payload 并逐字节还原，**不经任何归一化**。归一化只作用于读视图字段（`body.content`、`show --body-only` 文本），不动写路径与还原快照。
 - **G3（归档体积诊断）**：`check` 新增 **advisory** warning（码 `W272`），当归档正文行数占比过高时点名可执行清理动作，不阻塞 `--strict`。
 - **G4（legacy 安全删除）**：`prune` 能删除**安全的** legacy 归档（载荷区不含任何 `kept-body:*` 标记、且不与任何隐藏归档重叠），沿用 v2/v3 的双快照守卫，删除后其余归档 payload 逐字节不变。
@@ -46,7 +46,7 @@ dogfooding 台账复核到当前 `main`（第二十八轮，`f683dde`），发�
 归档的字节结构由 `close --keep-body` 写出：`### #N <summary>（已关闭，正文保留）`，之后是信封标记，再是正文 payload（含标题与正文之间的分隔空行、正文尾部的空行）。`reopen` 靠「标题之后全量快照」逐字节还原，所以 payload **必须**保留这些框架空行。读侧两条分支不一致：
 
 - 开放态 `--body-only`（`cli.ts:753-757`）：`bodyContentEnd()`（回退到最后一个非空行）+ `trimBlank()` 去首尾空行，末尾按 `end < lines.length || src.endsWith("\n")` 决定是否补一个 EOL。
-- 归档态 `--body-only`（`cli.ts:750-751`）：直接 `view.body.text.replace(/\n/g, eol)` 原样输出，**不做同样裁剪也总带尾换行**——于是多出首尾空行。
+- 归档态 `--body-only`（`cli.ts:750-751`）：直接 `view.body.text.replace(/\n/g, eol)` 原样输出，**不做同样裁剪**；且通常总带尾换行（legacy 在文件末尾、无 end marker 且无尾换行时例外）——于是多出首尾空行。
 - `body.content`（`ledger-read.ts:75-80` `bodyContent()`）：开放态 `slice + shift/pop 空行 + join("\n")`，**无尾换行**；归档态复用 `archivePayload()` 的 `text`（`:113` `content: text`，**含框架空行与尾换行**）。
 
 `prune` 的 `prunableArchive()`（`ledger.ts:936-1001`）对 `locateArchivePayload` 返回 `version === "legacy"` 直接拒绝（`:988-993`）。legacy 分支（`ledger.ts:800-814`）在有可见 end marker 时 `framingEnd = endMarker`，无 marker 时兜底成 `section.line_end`——后者正是根因 C：一个无标记 legacy 块的删除区间会吞到下一个 H3，把后继 v3 块的信封一起吃进去，删完再 parse 时后继也被判成 legacy。
@@ -86,7 +86,7 @@ archivedLines > 0 && (archivedLines >= 500 || archivedLines * 5 > size.lines)
 
 - 分母 `size.lines` 是**文件总行数**（已有 `ledgerSize()` 输出），即「归档行数占全文 > 20%」或「归档 ≥ 500 行」任一成立即报。`bodyLines == 0`（全归档台账）自然走 `archivedLines * 5 > size.lines` 分支。
 - 阈值 500 行 / 20% 与 #115 原文示例一致；具体数字在计划里可微调，但 OR 语义与分母固定。
-- 行号取**首个**归档块的 `section.line_start`；只有隐藏归档时取附录起始行。
+- 行号取**首个**可见归档块的 `section.line_start`。`ledgerSize().archivedLines` 只统计可见归档，所以**只有隐藏归档**的台账 `archivedLines = 0`、不触发 W272（接受这一口径）。
 - 文案指向可执行动作：`issuemd prune FILE ID`（v2/v3 或本轮新增的 legacy 安全删除）或把长证据外移到链接文件。
 - 走 `check` 既有 `warnings` 管道，`--json` 带 `code/line`；`--strict` 不因它失败。
 
@@ -97,7 +97,7 @@ archivedLines > 0 && (archivedLines >= 500 || archivedLines * 5 > size.lines)
 在 `prunableArchive()` 的 legacy 分支改为**可删，带两道门禁**。候选删除区间 `[section.line_start, framingEnd]`（`framingEnd`：有可见 end marker 取 marker 行，否则兜底 `section.line_end`）。
 
 1. **载荷标记门禁**：扫描**载荷区** `[range.start, range.end]` 的每一行（`range` 来自 `locateArchivePayload`；有 end marker 时 `range.end = endMarker-1`，天然排除目标自己的 end marker——修正原设计对自身 end marker 的误拒）。若任一行**含**子串 `<!-- issuemd:kept-body:`（覆盖 `start`/`end`/`separator`/`v2`/`v3`/`lines:N` 全部前缀，不看可见性，宁可保守），拒绝：`区间内含另一个归档的信封标记，删除会吞掉它`。
-2. **隐藏归档重叠门禁**：若候选区间 `[range.start, framingEnd]` 与任何 `inventory.hiddenArchives` 条目的 `line` 重叠，拒绝——照抄 `reopen` 的守卫（`cli.ts:2024-2028`：被 fence/注释/raw HTML 遮挡的后继归档不被两个快照看见，必须显式拒绝，否则根因 C 仍会漏删）。
+2. **隐藏归档门禁**：若候选区间 `[range.start, framingEnd]` 与任何 `inventory.hiddenArchives` 条目的 `line` 重叠，拒绝——照抄 `reopen` 的守卫（`cli.ts:2024-2028`：被 fence/注释/raw HTML 遮挡的后继归档不被两个快照看见，必须显式拒绝，否则根因 C 仍会漏删）。**加强**：同时扫描该区间内的**隐藏行**（`masks.fenced/rawHtml/comments` 为真），若任一行匹配 `ARCHIVE_HEADING`（`### #N …`）也拒绝——这样无信封、被围栏遮挡的 legacy 后继也不会被吞（比 `reopen` 更保守，成本低）。
 3. **既有尾随文字守卫保留**：有可见 end marker 的 legacy，若 `endMarker` 之后到 `section.line_end` 仍有非空行，仍按现规则拒绝（`ledger.ts:996-1000`）；无 marker 的兜底分支该循环为空，不额外生效。
 4. `cmdPrune` 沿用既有双快照守卫（`archivePayloadSnapshot` + `archiveFramingSnapshot`，均排除目标 id，`cli.ts:2982-2984`），删除后其余归档 payload 逐字节不变。
 
@@ -119,16 +119,16 @@ archivedLines > 0 && (archivedLines >= 500 || archivedLines * 5 > size.lines)
 
 - `npm run typecheck`、`npm test`（全量）、`npm run build` 全绿。
 - 针对性回归：
-  - #144：同一正文 `close --keep-body` 前后 `show --body-only` 输出 `cmp` 相同（LF 台账）。
-  - #108：LF 台账上 `body.content + "\n"` 与 `show --body-only` `cmp` 相同（CRLF 台账统一 EOL 后同）；`body.content` 回灌 `body --body-file` 为 `(no changes)`；开放/归档两态 `body.content` 彼此相同。
-  - #115：构造 ≥ 500 行归档 / 归档占比 > 20% 触发 W272，边界（499 行、恰好 20%）不触发；`--strict` exit 0。
-  - #114：3 块以上、删非首块 legacy 成功且其余 payload 逐字节不变；载荷含 `kept-body:*` 标记 → 拒绝；后继被围栏遮挡（hiddenArchives 重叠）→ 拒绝；有 end marker 的 legacy + 尾随文字 → 拒绝。
+  - #144：同一正文 `close --keep-body` 前后 `show --body-only` 输出 `cmp` 相同（LF 台账，非空正文）。
+  - #108：LF 台账上**非空正文**的 `body.content + "\n"` 与 `show --body-only` 相同（CRLF 台账统一 EOL 后同）；开放态 `body.content` 回灌 `body --body-file` 为 `(no changes)`（`body` 只作用于开放项，归档态不适用）；开放/归档两态 `body.content` 彼此相同。
+  - #115：构造 ≥ 500 行归档、或归档占比 > 20%（且文件总行数足够高，确保走的是占比分支）触发 W272；499 行且全文占比 ≤20% 不触发；`--strict` exit 0。
+  - #114：3 块以上、删非首块 legacy 成功且其余 payload 逐字节不变；载荷含 `kept-body:*` 标记 → 拒绝；后继被围栏遮挡（hiddenArchives 重叠或隐藏行匹配归档标题）→ 拒绝；有 end marker 的 legacy + 尾随文字 → 拒绝。
 - 只读复测三份真实台账：修复前后 `check --json` warning 集合与 SHA-256。
 - 独立 subagent 复审实现后再合入。
 
 ## 7. 待定 / 已决
 
 - 已决（用户拍板）：#144/#108 用方案 A、读视图「trim + join」，`body.content` 保持无尾换行、`--body-only` 单尾换行，#108 判据 3(b) 收窄为 `content + EOL == --body-only`；#114 用方案 A；#150 维持前缀豁免（裸写 `#149` 由测试者加前缀清零，不改代码）。
-- 已决（复审纳入）：B2 门禁只扫载荷区；B3 增加 hiddenArchives 重叠拒绝；S2 体积触发用 OR 语义、分母为文件总行数、码 `W272`；S5 门禁用 `<!-- issuemd:kept-body:` 前缀；S4 同步改 spec.md:588/:592 与 W272 表。
+- 已决（复审纳入）：B2 门禁只扫载荷区；B3 增加 hiddenArchives 重叠拒绝 **并扫描区间内隐藏行匹配 `ARCHIVE_HEADING`**（覆盖无信封的隐藏 legacy 后继）；S2 体积触发用 OR 语义、分母为文件总行数、码 `W272`；S5 门禁用 `<!-- issuemd:kept-body:` 前缀；S4 同步改 spec.md:588 与 W272 表；空正文不适用 `content + EOL` 公式；只有隐藏归档的台账不触发 W272。
 - 实现中定：W272 的 500 行 / 20% 是否微调（语义固定）。
 - 本轮不做：归档格式升级、新增字段/命令。
