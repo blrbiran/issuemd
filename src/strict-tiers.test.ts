@@ -50,9 +50,11 @@ test("W261 still fails --strict", async () => {
   expect((await run(["check", path, "--strict"])).code).toBe(3);
 });
 
-test("W271 still fails --strict", async () => {
+test("W271 stays advisory under --strict", async () => {
   const path = fixture(canonical);
   await body(path, "**现象**：见 #21 的结论。\n\n**验收判据**：works\n");
   expect(await codes(path)).toContain("W271");
-  expect((await run(["check", path, "--strict"])).code).toBe(3);
+  // A heuristic cross-ledger read must not make a long-lived ledger red, and
+  // the id is still reserved (dogfood #150/#153 ruling).
+  expect((await run(["check", path, "--strict"])).code).toBe(0);
 });

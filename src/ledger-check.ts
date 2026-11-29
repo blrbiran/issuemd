@@ -17,7 +17,7 @@ export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
  * Advisory warnings: they have a mechanical exit (or are guarded by close /
  * prune) and must not make a long-lived ledger permanently fail `--strict`.
  */
-export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W250", "W264", "W272"]);
+export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W250", "W264", "W271", "W272"]);
 const STATUS_LINES = [
   "| 状态 | 分类 |", "|---|---|",
   ...Object.entries(STATUS_CLASSES).map(([status, kind]) => `| ${status} | ${kind} |`),
@@ -617,7 +617,8 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     checkGuide(ledger);
     for (const { id, line, start } of missingProseReferences(parsed)) {
       warnings.push({ code: "W271", id, line, column: Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1,
-        message: `Prose references #${id}, which is not tracked in this ledger. This ID is reserved against reuse here`,
+        message: `Prose references #${id}, which is not tracked in this ledger. This ID is reserved against reuse here. ` +
+          "Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise register the id",
       });
     }
     const highWater = highWaterRecords(ledger);

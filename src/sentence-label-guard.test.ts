@@ -96,3 +96,18 @@ test("a short colon label after criteria items is not a sentence boundary", asyn
   const codes = (await warnings(path)).filter(({ code }) => code === "W268");
   expect(codes.length).toBeLessThanOrEqual(1);
 });
+test("a short bold label followed by a sentence ending in 。 also warns", async () => {
+  const path = ledger();
+  const created = await run(["new", path, "--title", "short sentence rest", "--body-file", body([
+    "**现象**：x", "",
+    "**验收判据**：", "",
+    "1. 甲条。", "",
+    "**结论**：数据已失真。", "",
+    "2. 乙条。", "",
+  ].join("\n"))]);
+  expect(created.code).toBe(0);
+  const found = (await warnings(path)).filter(({ code }) => code === "W268");
+  expect(found.length).toBe(1);
+  const closed = await run(["close", path, "1", "--criteria-from-body"]);
+  expect(closed.code).toBe(2);
+});

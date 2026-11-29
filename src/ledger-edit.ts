@@ -841,7 +841,12 @@ export function criteriaBoundaryHints(
       if (!parsed || !bold) continue;
       const name = labelName(parsed.label);
       if (isCriteriaLabel(name) || isReviewSectionLabel(name)) continue;
-      const sentence = /[。！？.!?]$/.test(bold[1]!.trim()) || [...bold[1]!.trim()].length > SENTENCE_LABEL_CHARS;
+      // Sentence-final punctuation in the label, a long label, or prose after
+      // the colon that ends like a sentence — `**结论**：数据已失真。` is a
+      // conclusion, not a field, even though the label itself is short.
+      const sentence = /[。！？.!?]$/.test(bold[1]!.trim()) ||
+        [...bold[1]!.trim()].length > SENTENCE_LABEL_CHARS ||
+        /[。！？]$/.test(parsed.rest.trim());
       if (!sentence || !continuesCriteriaList(block.lines, block.line, boundary.line, visibility, fenced)) continue;
       hints.push({
         line: boundary.line + offset,
