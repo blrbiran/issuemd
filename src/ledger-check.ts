@@ -6,7 +6,7 @@ import { archiveInventory, hiddenArchiveReason, locateArchivePayload, archivePay
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { missingProseReferences } from "./ledger-search.js";
-import { ARCHIVE_HEADING, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaLabelHint, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, labelBlocksIn, unescapeCell } from "./ledger-edit.js";
+import { ARCHIVE_HEADING, markerPair, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaLabelHint, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, labelBlocksIn, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
@@ -371,7 +371,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
       const id = archive.id;
       const summary = match[2]!;
       duplicate(line, id, true);
-      warnings.push({ code: "W250", line, id, message: "Issue body kept in 附录 by close --keep-body; remove with 'issuemd prune FILE ID' when reopen is no longer needed (verified v2/v3 archives only)" });
+      warnings.push({ code: "W250", line, id, message: "Issue body kept in 附录 by close --keep-body; remove with 'issuemd prune FILE ID' when reopen is no longer needed" });
       const located = locateArchivePayload(ledger, archive.section, masks);
       if (located.refusal?.recognized) warnings.push({
         code: "W269", line: located.refusal.line, id,
@@ -417,10 +417,20 @@ function checkGuide(ledger: Ledger) {
   const guide = sections.find((section) => section.level === 2 && section.title === "怎么用");
   if (!guide) return;
   const headings = new Set(sections.map(({ level, title }) => `${"#".repeat(level)} ${title}`));
+  // Inside the controlled block `sync --guide` rewrites the row; outside it the
+  // sentence is user prose and only a hand edit can fix it (dogfood #160).
+  const pair = markerPair(lines, "<!-- issuemd:guide:begin -->", "<!-- issuemd:guide:end -->",
+    { start: guide.line_start, end: guide.line_end });
   for (let line = guide.line_start + 1; line <= guide.line_end; line++) {
     if (!visible.has(line)) continue;
     for (const match of lines[line - 1].matchAll(/`(#{1,6} [^`]+)`/g)) {
-      if (!headings.has(match[1])) warnings.push({ code: "W203", line, message: `Guide refers to missing heading: ${match[1]}` });
+      if (headings.has(match[1])) continue;
+      // A whole-table rewrite replaces every row, so a reference in any
+      // controlled row disappears on the next `sync --guide`.
+      const next = pair == null
+        ? "the controlled guide block is missing, so 'issuemd sync FILE --guide' cannot fix this; edit the line by hand"
+        : "run 'issuemd sync FILE --guide' to rewrite the controlled block, or edit this line by hand if it is outside it";
+      warnings.push({ code: "W203", line, message: `Guide refers to missing heading: ${match[1]}. ${next}` });
     }
   }
 }

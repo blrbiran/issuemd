@@ -1953,7 +1953,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     const hint = overLimit ? `W201: #${idText} ${overLimit.message}\n` : "";
     return {
       code: 0, stdout: result.stdout,
-      stderr: result.stderr + `W250: kept the body of #${idText} by moving it into 附录; remove with 'issuemd prune FILE ID' when reopen is no longer needed (verified v2/v3 archives only)\n` + escapedNote + hint,
+      stderr: result.stderr + `W250: kept the body of #${idText} by moving it into 附录; remove with 'issuemd prune FILE ID' when reopen is no longer needed\n` + escapedNote + hint,
     };
   }
   return result.code === 0 && escapedNote ? { ...result, stderr: result.stderr + escapedNote } : result;
