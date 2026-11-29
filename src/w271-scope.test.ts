@@ -76,3 +76,16 @@ test("a genuine dangling reference inside a paragraph that names another ledger 
   );
   expect(ids).toEqual(["21"]);
 });
+
+test("check, default allocation and --id share one pre-write ceiling", async () => {
+  // The same ledger must agree in three places: what check warns about, which
+  // id allocation picks, and whether an explicit --id is refused.
+  const path = highLedger(); // max 557 → ceiling 558
+  expect((await run(["body", path, "2", "--body-file", body("**现象**：见 #558 的做法。\n\n**验收判据**：works\n")])).code).toBe(0);
+  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "558" }));
+  expect((await run(["new", path, "--title", "next"])).stdout.trim()).toBe("559");
+  expect((await run(["new", path, "--title", "explicit", "--id", "558"])).code).toBe(2);
+  // 559 is above the pre-write ceiling, so it is not reserved and stays usable.
+  expect((await run(["new", path, "--title", "above", "--id", "560"])).code).toBe(0);
+});
