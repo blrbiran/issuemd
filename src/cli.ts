@@ -35,7 +35,8 @@ import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, joinDocument, readRaw, writeAtomically, type Document } from "./io.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
-import { inventoryCloseNotes } from "./close-notes.js";
+import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
+import { manifestPlanToken } from "./body-manifest.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, summaryKey } from "./ledger-check.js";
@@ -115,7 +116,7 @@ const COMMANDS = {
   limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged"] },
   read: { usage: "issuemd read    FILE <H2 heading>", options: [] },
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged"] },
-  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-from-body | --no-criteria] [--keep-body]", options: ["status", "criteria", "criteria-from-body", "no-criteria", "keep-body", "dry-run", "if-unchanged"] },
+  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-from-body | --no-criteria] [--keep-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN]", options: ["status", "criteria", "criteria-from-body", "no-criteria", "keep-body", "note", "note-file", "if-plan", "dry-run", "if-unchanged"] },
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title]", options: ["status", "allow-duplicate-title", "dry-run", "if-unchanged"] },
   status: { usage: "issuemd status  FILE ID NEW_STATUS", options: ["dry-run", "if-unchanged"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title]", options: ["allow-duplicate-title", "dry-run", "if-unchanged"] },
@@ -156,8 +157,10 @@ const OPTION_HELP: Record<string, string> = {
     "                            of its table criteria (the table cell is authoritative by default)",
   "body-only": "--body-only               show: print only this issue’s body, ready for --body-file",
   before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
-  note: "--note <TEXT>             narrow: dated review note to insert before the criteria",
-  "note-file": "--note-file <path|->      narrow: read the review note from a file or stdin",
+  note: "--note <TEXT>             close/narrow: one-line review note",
+  "note-file": "--note-file <path|->      close/narrow: read the review note from a file or stdin",
+  "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan; requires the same note and options\n" +
+    "                            Without a plan, a lost receipt cannot identify one of several identical notes.",
   title: "--title <T>               new: summary/body title (starts with '-'? write --title=\"-…\")",
   id: "--id <N>                  new: explicit issue id",
   "allow-duplicate-title":
@@ -297,6 +300,7 @@ const OPTIONS = {
   // shared write options
   "dry-run": { type: "boolean" },
   "if-unchanged": { type: "string" },
+  "if-plan": { type: "string" },
   // new
   title: { type: "string" },
   id: { type: "string" },
@@ -1017,7 +1021,7 @@ function commit(
   before: Diagnostic[],
   candidate: string[],
   dryRun: boolean,
-  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, receipt }: {
+  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, receipt, appendedNote }: {
     /** Split may name missing bodies individually instead of once per range. */
     tolerate?: (diagnostic: Diagnostic) => boolean;
     /** Existing errors a verb is allowed to resolve intentionally. */
@@ -1031,6 +1035,7 @@ function commit(
     report?: string;
     /** One line describing what changed; printed with the post-write snapshot. */
     receipt?: string;
+    appendedNote?: { key: string; lines: string[] };
   } = {},
 ): CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
@@ -1039,9 +1044,25 @@ function commit(
   if (/\r(?!\n)/.test(content)) return err("issuemd: refusing to write a candidate containing a bare CR\n", 2);
   const parsed = parseLedger(content);
   const unchangedCandidate = newLines.length === loaded.lines.length && newLines.every((line, index) => line === loaded.lines[index]);
-  if (!unchangedCandidate && (hasCloseNoteSignatures(loaded.lines) || hasCloseNoteSignatures(newLines)) &&
-      !closeNotesPreserved(parseLedger(loaded.doc.text), parsed)) {
-    return err("issuemd: refusing to write; close note history would change or its boundaries are ambiguous\n", 3);
+  if (!unchangedCandidate && (hasCloseNoteSignatures(loaded.lines) || hasCloseNoteSignatures(newLines))) {
+    const source = parseLedger(loaded.doc.text);
+    if (appendedNote) {
+      const old = inventoryCloseNotes(source);
+      const next = inventoryCloseNotes(parsed);
+      const added = next.notes.filter((note) => note.key === appendedNote.key);
+      const frames = (ledger: ReturnType<typeof parseLedger>, notes: typeof old.notes) => notes.map((note) => ledger.lines.slice(note.start - 1, note.end));
+      const withoutAdded = [...newLines];
+      if (added.length === 1) withoutAdded.splice(added[0]!.start - 2, appendedNote.lines.length + 2);
+      const restored = parseLedger(joinDocument(withoutAdded, loaded.doc));
+      if (added.length !== 1 || next.problems.length !== old.problems.length ||
+          JSON.stringify(parsed.lines.slice(added[0]!.start - 1, added[0]!.end)) !== JSON.stringify(appendedNote.lines) ||
+          JSON.stringify(frames(source, old.notes)) !== JSON.stringify(frames(parsed, next.notes.filter((note) => note.key !== appendedNote.key))) ||
+          !closeNotesPreserved(source, restored)) {
+        return err("issuemd: refusing to write; close note history would change or its boundaries are ambiguous\n", 3);
+      }
+    } else if (!closeNotesPreserved(source, parsed)) {
+      return err("issuemd: refusing to write; close note history would change or its boundaries are ambiguous\n", 3);
+    }
   }
   const checked = checkParsedLedger(parsed, file);
   const after = checked.errors;
@@ -1696,12 +1717,43 @@ function shortenNote(value: string, byteLimit = 120): string {
   return `${JSON.stringify(kept + "…")} (${Array.from(value).length} chars)`;
 }
 
+function closeNoteInput(v: Values): { lines: string[]; digest: string } | CliResult | undefined {
+  if (v.note != null && v["note-file"] != null) return err("issuemd close: choose --note or --note-file\n", 2);
+  if (v.note == null && v["note-file"] == null) return undefined;
+  let text: string;
+  if (v.note != null) {
+    text = v.note;
+    if (/[\r\n]/.test(text) || Array.from(text).some((char) => char.codePointAt(0) === 0x2028 || char.codePointAt(0) === 0x2029)) return err("issuemd close: --note must be one line\n", 2);
+  } else {
+    try {
+      const raw = readFileSync(v["note-file"] === "-" ? 0 : v["note-file"]!);
+      if (raw.length > 16 * 1024 + 3) return err("issuemd close: note exceeds 16 KiB\n", 2);
+      text = new TextDecoder("utf-8", { fatal: true }).decode(raw);
+    } catch {
+      return err("issuemd close: cannot read --note-file as UTF-8\n", 2);
+    }
+    if (/\r(?!\n)/.test(text)) return err("issuemd close: note contains a bare CR\n", 2);
+    text = text.replaceAll("\r\n", "\n");
+  }
+  if (/[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(text)) return err("issuemd close: note contains a control character\n", 2);
+  text = text.trim();
+  const lines = text.split("\n");
+  if (!text || lines.length > 300 || Buffer.byteLength(text) > 16 * 1024) return err("issuemd close: note must be nonempty and at most 300 lines / 16 KiB\n", 2);
+  return { lines, digest: createHash("sha256").update(text).digest("hex") };
+}
+
 function cmdClose(rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];
   if (file == null || idText == null || rest.length !== 2) {
     return err(`usage: ${COMMANDS.close.usage}\n`, 2);
   }
+  if (v["if-plan"] != null && (v.note == null && v["note-file"] == null || !/^v1:[0-9a-f]{64}$/.test(v["if-plan"]))) {
+    return err("issuemd close: --if-plan requires a note and a valid v1 token\n", 2);
+  }
+  if (v["if-plan"] != null && v["dry-run"]) return err("issuemd close: --if-plan cannot be combined with --dry-run\n", 2);
+  const note = closeNoteInput(v);
+  if (note && "code" in note) return note;
   // `--criteria "$CRIT"` with CRIT unset is the usual way to pass nothing;
   // that is --no-criteria by accident, so say so instead of writing it.
   if (v.criteria != null && v.criteria.trim() === "") {
@@ -1715,13 +1767,15 @@ function cmdClose(rest: string[], v: Values): CliResult {
   if ("code" in opened) return opened;
   const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
 
+  const execute = (): CliResult => {
   const found = findRow(ledger, idText);
-  if (!found) return missingIssue("close", idText);
+  if (!found) return v["if-plan"] ? err("issuemd close: --if-plan no longer matches the ledger\n", 4) : missingIssue("close", idText);
   // Same row, same diagnosis for every per-id verb: check the row shape
   // before "already closed", or a multi-id closed row reads as a state error.
   const refused = perIdRefusal("close", idText, found);
   if (refused) return refused;
   if (found.table === "closed") {
+    if (note) return v["if-plan"] ? err("issuemd close: --if-plan no longer matches the ledger\n", 4) : err(`issuemd close: #${idText} is already closed; --note cannot be appended\n`, 2);
     // A retried close must be a no-op when it asks for the state the row is
     // already in (dogfood #156). Check that before the "only --criteria"
     // guard, or the retry path depended on whether --status was passed.
@@ -1816,6 +1870,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     criteria = "";
   } else if (v["criteria-from-body"]) {
     if (fromBody == null) {
+      if (v["if-plan"]) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
       return err(
         `issuemd close: #${idText} has no non-empty **验收判据** in its body; ` +
           (hintText || "a label line inside a code fence is an example and does not count; ") +
@@ -1835,6 +1890,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
       2,
     );
   } else {
+    if (v["if-plan"]) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
     return err(
       `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **验收判据** in the body). ` +
         (labelHint ? `${labelHint.message}. ` : "") +
@@ -1935,6 +1991,45 @@ function cmdClose(rest: string[], v: Values): CliResult {
     formatRow([idText, status, found.row.priority, found.row.summary, criteria]),
   ]);
 
+  let noteKey: string | undefined;
+  let noteFrame: string[] | undefined;
+  let plan: string | undefined;
+  if (note) {
+    const sourceNotes = inventoryCloseNotes(ledger);
+    if (sourceNotes.problems.some((problem) => !problem.id || problem.id === idText)) return err("issuemd close: W273 close note history is ambiguous for this ID; repair it first\n", 3);
+    const used = new Set(sourceNotes.notes.filter((entry) => entry.id === idText).map((entry) => entry.key));
+    let sequence = 1;
+    while (used.has(`${idText}.${sequence}`)) sequence++;
+    const date = localDate();
+    noteKey = `${idText}.${sequence}`;
+    noteFrame = serializeCloseNote(idText, date, sequence, note.lines);
+    const beforeNote = parseLedger(joinDocument(lines, loaded.doc));
+    const index = discoverArchives(beforeNote);
+    const headings = beforeNote.sections.filter((section) => section.level === 2 && section.title === "附录");
+    const hiddenAppendix = lines.some((line, at) => /^ {0,3}##[ \t]+附录[ \t]*#*[ \t]*$/.test(line) &&
+      (index.masks.fenced[at] || index.masks.comments[at] || index.masks.rawHtml[at]));
+    if (hiddenAppendix || headings.some((section) => !index.appendices.some((visible) => visible.line_start === section.line_start)) || index.appendices.length > 1) {
+      return err("issuemd close: duplicate or hidden ## 附录; repair it before adding a note\n", 3);
+    }
+    const appendix = index.appendices[0];
+    if (appendix && endsInFence(lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
+    if (appendix) {
+      lines = insertLines(lines, appendix.line_start + 1, ["", ...noteFrame, ""]);
+    } else {
+      if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
+      lines = [...lines, "", "## 附录", "", ...noteFrame, "", APPENDIX_AUTO];
+    }
+    const finalLines = terminate(lines, loaded.doc, loaded.lines, preserveTrailingBlanks);
+    const candidateText = joinDocument(finalLines, loaded.doc);
+    const candidate = parseLedger(candidateText);
+    if (archivePayloadSnapshot(ledger, keepBody ? idText : undefined) !== archivePayloadSnapshot(candidate, keepBody ? idText : undefined) ||
+        archiveFramingSnapshot(ledger, keepBody ? idText : undefined) !== archiveFramingSnapshot(candidate, keepBody ? idText : undefined)) {
+      return err("issuemd close: existing archive payload or framing would change\n", 3);
+    }
+    plan = manifestPlanToken({ snapshot: loaded.snapshot, id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: v.criteria ?? null, keepBody: !!v["keep-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, candidate: candidateText });
+    if (v["if-plan"] != null && v["if-plan"] !== plan) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
+  }
+
   if (archive && archivedPayloadLines) {
     const candidate = parseLedger(joinDocument(lines, loaded.doc));
     const invalid = validateSerializedArchive(candidate, idText, archivedPayloadLines);
@@ -1946,7 +2041,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
     : undefined;
   let overLimit: Diagnostic | undefined;
   const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
-    report: overrideNote,
+    report: (overrideNote ?? "") + (noteKey ? `note: ${noteKey}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}` : ""),
+    ...(noteKey && noteFrame ? { appendedNote: { key: noteKey, lines: noteFrame } } : {}),
     observeCheck(report) { overLimit = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
     allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id === idText,
     preserveTrailingBlanks,
@@ -1960,6 +2056,9 @@ function cmdClose(rest: string[], v: Values): CliResult {
     };
   }
   return result.code === 0 && escapedNote ? { ...result, stderr: result.stderr + escapedNote } : result;
+  };
+  const result = execute();
+  return v["if-plan"] && result.code === 3 ? err("issuemd close: --if-plan no longer matches a safe candidate\n" + result.stderr, 4) : result;
 }
 
 function inlineCodeCommitHashes(text: string): string {

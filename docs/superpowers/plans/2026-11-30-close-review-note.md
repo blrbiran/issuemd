@@ -57,3 +57,13 @@
 - [ ] Normalize and validate input; derive unique key/date; compute one candidate with criteria promotion, closed row, optional kept body and note, using the shared guard. Keep already-closed requests with a note as exit 2; existing close no-ops remain unchanged.
 - [ ] Implement optional plan token binding original snapshot, exact options, note digest, date, key and final serialized candidate; preview remains side-effect free. On partial or uncertain results explain what can and cannot be inferred.
 - [ ] Run focused tests, `npm run typecheck`, `npm test`, real-ledger `check --json` and SHA-256 comparisons; obtain independent full diff review and address data-loss findings.
+
+## Controller rulings for Task 3
+
+- `--note`: one line, no CR; `--note-file`/stdin: strict UTF-8, optional BOM stripped, CRLF→LF, reject bare CR and control characters except tab, trim blanks, non-empty, at most 300 lines / 16 KiB. Notes are fenced, so label/heading syntax inside them is literal; no extra label ban.
+- Date uses the local date like `narrow`; the token binds that date string, so applying after midnight in a different date is a conflict (exit 4 when `--if-plan` is Opted in).
+- Sequence is the smallest unused positive integer for that ID among valid inventory records; if inventory reports any problem for that ID, refuse the note (exit 3) instead of guessing.
+- Insert the note at the start of the `## 附录` payload (after its heading and a blank line, before existing content and kept-body archives), creating the auto appendix when absent. Refuse duplicate/hidden appendix (W266/W270-style) and an appendix ending inside an unclosed fence; never place the note where a legacy archive's payload could grow.
+- `close` with a note on an already-closed id exits 2 naming `--note`; no-note close semantics (including #156 no-ops) are unchanged. `--note` may combine with `--keep-body` and with explicit criteria; missing-criteria refusals still apply.
+- `--if-plan` is optional and only valid with `--note`/`--note-file`; preview prints diff plus `note: <key>` and `plan: v1:<sha256>`; apply recomputes the token from the captured snapshot, options, note digest, key/date and the final candidate, mismatch exits 4. Use `manifestPlanToken` from `body-manifest.ts`.
+- Show/SKILL/spec examples must state that a direct close without `--if-plan` cannot prove which identical historical note was committed when the receipt is lost.
