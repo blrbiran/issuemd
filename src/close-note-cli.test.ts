@@ -191,12 +191,16 @@ test.each([
     expect(readFileSync(path, "utf8")).toBe(changed);
 });
 
-test("stale snapshot precedes already-closed note refusal", async () => {
+test("stale snapshot precedes the closed-issue note append", async () => {
   const path = fixture();
   const snapshot = JSON.parse((await run(["show", path, "2", "--json"])).stdout).snapshot;
   expect((await run(["close", path, "2", "--note", "review"])).code).toBe(0);
   expect((await run(["close", path, "2", "--note", "review", "--if-unchanged", snapshot])).code).toBe(4);
-  expect((await run(["close", path, "2", "--note", "review"])).code).toBe(2);
+  // dogfood #183: a later note on the closed row appends a new key instead of
+  // being refused, so a retried review note no longer needs a reopen.
+  const appended = await run(["close", path, "2", "--note", "review"]);
+  expect(appended.code).toBe(0);
+  expect(appended.stderr).toContain("note: 2.2");
 });
 
 test("note plan rejects changed content and stale snapshots", async () => {

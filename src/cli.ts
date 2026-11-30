@@ -1953,8 +1953,58 @@ function cmdClose(rest: string[], v: Values): CliResult {
   // before "already closed", or a multi-id closed row reads as a state error.
   const refused = perIdRefusal("close", idText, found);
   if (refused) return refused;
+  // A review note on an already closed issue: the record is an appendix frame
+  // independent of the row and criteria, so no reopen (and its body-restoring
+  // delete-on-reclose hazard, dogfood #183) is needed. Only --note/--note-file
+  // apply; every other write flag would mean "change the row" and is refused.
+  const appendClosedNote = (): CliResult => {
+    if (v["criteria"] != null || v["criteria-file"] != null || v["criteria-from-body"] || v["no-criteria"] || v["keep-body"]) {
+      return err(`issuemd close: #${idText} is already closed; only --note may be added to it (do not combine it with criteria flags)\n`, 2);
+    }
+    if (v["if-plan"] != null) {
+      // A plan token belongs to the close that already happened: a retry with
+      // the same token must stay a retry (exit 4, nothing written), never turn
+      // into a second note on the closed row.
+      return err(`issuemd close: --if-plan no longer matches a safe candidate\nissuemd close: #${idText} is already closed; a note append needs no plan token\n`, 4);
+    }
+    if (v.status != null && v.status !== found.row.status) {
+      return err(`issuemd close: #${idText} is already closed as '${found.row.status}'; --status '${v.status}' would change the closed state, which close cannot do\n`, 2);
+    }
+    const inventory = inventoryCloseNotes(ledger);
+    if (inventory.problems.some((problem) => !problem.id || problem.id === idText)) {
+      return err(`issuemd close: W273 close note history is ambiguous for #${idText}; repair it first\n`, 3);
+    }
+    const used = new Set(inventory.notes.filter((entry) => entry.id === idText).map((entry) => entry.key));
+    let sequence = 1;
+    while (used.has(`${idText}.${sequence}`)) sequence++;
+    const date = localDate();
+    const key = `${idText}.${sequence}`;
+    const frame = serializeCloseNote(idText, date, sequence, note!.lines);
+    const before = parseLedger(joinDocument(loaded.lines, loaded.doc));
+    const index = discoverArchives(before);
+    const headings = before.sections.filter((section) => section.level === 2 && section.title === "附录");
+    const hiddenAppendix = loaded.lines.some((line, at) => /^ {0,3}##[ \t]+附录[ \t]*#*[ \t]*$/.test(line) &&
+      (index.masks.fenced[at] || index.masks.comments[at] || index.masks.rawHtml[at]));
+    if (hiddenAppendix || headings.some((section) => !index.appendices.some((visible) => visible.line_start === section.line_start)) || index.appendices.length > 1) {
+      return err("issuemd close: duplicate or hidden ## 附录; repair it before adding a note\n", 3);
+    }
+    const appendix = index.appendices[0];
+    if (appendix && endsInFence(loaded.lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
+    let lines = loaded.lines;
+    if (appendix) {
+      lines = insertLines(lines, appendix.line_start + 1, ["", ...frame, ""]);
+    } else {
+      if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
+      lines = [...lines, "", "## 附录", "", ...frame, "", APPENDIX_AUTO];
+    }
+    return commit(file, loaded, errors, lines, !!v["dry-run"], {
+      report: `note: ${key}\nnote-sha256: ${note!.digest}\n`,
+      appendedNote: { key, lines: frame },
+      receipt: `#${idText} note ${key}`,
+    });
+  };
   if (found.table === "closed") {
-    if (note) return v["if-plan"] ? err("issuemd close: --if-plan no longer matches the ledger\n", 4) : err(`issuemd close: #${idText} is already closed; --note cannot be appended\n`, 2);
+    if (note) return appendClosedNote();
     // A retried close must be a no-op when it asks for the state the row is
     // already in (dogfood #156). Check that before the "only --criteria"
     // guard, or the retry path depended on whether --status was passed.
