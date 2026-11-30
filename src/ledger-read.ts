@@ -680,7 +680,7 @@ export function viewIssue(
   const view: IssueView = {
     closeNotes: noteInventory.notes.filter((note) => note.id === found.id).map(({ key, date, lines, line }) => ({ key, date, text: lines.join("\n"), line })),
     closeNotesComplete: noteOwner != null && !noteInventory.problems.some((problem) => !problem.id || problem.id === found.id) &&
-      [...ledger.rows.open, ...ledger.rows.closed].filter((row) => row.ids.some((span) => covers(span, noteOwner))).length === 1 &&
+      [...ledger.rows.open, ...ledger.rows.closed].flatMap((row) => row.ids).filter((span) => covers(span, noteOwner)).length === 1 &&
       !ledger.unreadable.some((row) => !row.ids || row.ids.some((span) => covers(span, noteOwner))),
     id: found.id,
     table: found.table,

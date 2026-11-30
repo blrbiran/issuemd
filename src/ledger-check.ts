@@ -7,6 +7,7 @@ import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { missingProseReferences } from "./ledger-search.js";
 import { inventoryCloseNotes } from "./close-notes.js";
+import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { ARCHIVE_HEADING, markerPair, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaLabelHint, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, labelBlocksIn, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
@@ -489,7 +490,7 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
   const w202: { line: number; column: number; id?: string; hash: string }[] = [];
   const fullFences = fencedLines(ledger.lines, true);
   const multilineCode = multilineInlineCodeRanges(ledger.lines, fullFences);
-  const archivePayloadLines = new Set<number>();
+  const archivePayloadLines = closeNoteProtectedLines(ledger);
   for (const { section } of archiveInventory(ledger).archives) {
     const range = archivePayloadRange(ledger, section, fullFences);
     if (!range) continue;
@@ -612,8 +613,8 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     }
   }
 
-  for (const problem of inventoryCloseNotes(parsed).problems) {
-    warnings.push({ code: "W273", ...problem });
+  if (hasCloseNoteSignatures(parsed.lines)) {
+    for (const problem of inventoryCloseNotes(parsed).problems) warnings.push({ code: "W273", ...problem });
   }
 
   if (!errors.some(({ code }) => code === "E120")) {

@@ -36,7 +36,7 @@ import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, joinDocument, readRaw, writeAtomically, type Document } from "./io.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { closeNotesPreserved } from "./close-note-protection.js";
+import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, summaryKey } from "./ledger-check.js";
 import { findLedgerText, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
@@ -918,7 +918,7 @@ function writeBlockReason(raw: Buffer): "utf8" | "eol" | undefined {
   const text = raw.toString("latin1");
   const crlf = (text.match(/\r\n/g) ?? []).length;
   const lf = (text.match(/\n/g) ?? []).length;
-  if (crlf > 0 && lf > crlf) return "eol";
+  if ((crlf > 0 && lf > crlf) || /\r(?!\n)/.test(text)) return "eol";
   return undefined;
 }
 
@@ -939,7 +939,7 @@ function loadWritable(file: string, expected?: string): Loaded | CliResult {
     }
     if (blocked === "eol") {
       return err(
-        `issuemd: refusing to write '${file}': it has mixed line endings, and this write would convert every line ` +
+        `issuemd: refusing to write '${file}': it has mixed line endings or a bare CR, and this write would convert every line ` +
           "to one style. Normalise the line endings first.\n",
         2,
       );
@@ -1037,7 +1037,8 @@ function commit(
   const content = joinDocument(newLines, loaded.doc);
   const parsed = parseLedger(content);
   const unchangedCandidate = newLines.length === loaded.lines.length && newLines.every((line, index) => line === loaded.lines[index]);
-  if (!unchangedCandidate && !closeNotesPreserved(parseLedger(loaded.doc.text), parsed)) {
+  if (!unchangedCandidate && (hasCloseNoteSignatures(loaded.lines) || hasCloseNoteSignatures(newLines)) &&
+      !closeNotesPreserved(parseLedger(loaded.doc.text), parsed)) {
     return err("issuemd: refusing to write; close note history would change or its boundaries are ambiguous\n", 3);
   }
   const checked = checkParsedLedger(parsed, file);
@@ -1531,6 +1532,8 @@ function cmdNew(rest: string[], v: Values): CliResult {
   }
   const historicMax = records.reduce((highest, record) => Math.max(highest, record.value ?? 0), 0);
   const noteInventory = inventoryCloseNotes(ledger);
+  const unknownNote = noteInventory.problems.find((problem) => !problem.id);
+  if (unknownNote) return err(`issuemd new: W273 at L${unknownNote.line} has an unknown close note owner; repair it before allocating an id\n`, 3);
   const noteReservations = new Set(noteInventory.reservedIds);
   const max = Math.max(maxIssueId(ledger.rows, ledger.unreadable), historicMax);
   // Ids cited by W225 tables are reserved but not issues: skip them one by
@@ -2747,8 +2750,19 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
   if (target !== joinDocument(loaded.lines, loaded.doc) && !closeNotesPreserved(sourceLedger, convertedLedger)) {
     return err("issuemd adopt: refusing to write; close note history would change or its boundaries are ambiguous\n", 3);
   }
-  if (inventoryCloseNotes(sourceLedger).reservedIds.some((id) => !findRow(sourceLedger, id) && findRow(convertedLedger, id))) {
-    return err("issuemd adopt: refusing to assign an orphan close note to a migrated row\n", 3);
+  for (const id of target === joinDocument(loaded.lines, loaded.doc) ? [] : inventoryCloseNotes(sourceLedger).reservedIds) {
+    const span = parseId(id)!;
+    const owners = (ledger: ReturnType<typeof parseLedger>) => (["open", "closed"] as const).flatMap((table) =>
+      ledger.rows[table].flatMap((row) => row.ids
+        .filter((candidate) => candidate.suffix === span.suffix && candidate.start <= span.start && span.end <= candidate.end)
+        .map(() => ({ row, table }))));
+    const sourceOwners = owners(sourceLedger);
+    const targetOwners = owners(convertedLedger);
+    const unknown = sourceLedger.unreadable.some((row) => !row.ids || row.ids.some((candidate) => candidate.suffix === span.suffix && candidate.start <= span.start && span.end <= candidate.end));
+    const identity = ({ row, table }: typeof sourceOwners[number]) => JSON.stringify([table, row.ids, row.status, row.priority, row.summary]);
+    if (unknown || sourceOwners.length !== 1 || targetOwners.length !== 1 || identity(sourceOwners[0]!) !== identity(targetOwners[0]!)) {
+      return err(`issuemd adopt: refusing ambiguous or changed close note owner #${id}\n`, 3);
+    }
   }
   for (const { id, lines: payloadLines } of result.archivePayloads ?? []) {
     const invalid = validateSerializedArchive(convertedLedger, id, payloadLines);
@@ -2924,6 +2938,7 @@ function syncFixHashes(
   const appendixLines = new Set<number>();
   const archivePayloadLines = new Set<number>();
   const malformedArchiveLines = new Set<number>();
+  const noteLines = closeNoteProtectedLines(ledger);
   const archiveIndex = discoverArchives(ledger);
   for (const appendix of archiveIndex.appendices) {
     for (let line = appendix.line_start + 1; line <= appendix.line_end; line++) appendixLines.add(line);
@@ -2952,6 +2967,7 @@ function syncFixHashes(
     let reason: string | undefined;
     if (tableLines.has(warning.line)) reason = "parsed table cell; preserve table ids and syntax";
     else if (headings.has(warning.line)) reason = "managed or structural heading";
+    else if (noteLines.has(warning.line)) reason = "frozen close note history";
     else if (malformedArchiveLines.has(warning.line)) reason = "malformed archive subtree is read-only";
     else if (archivePayloadLines.has(warning.line)) reason = "frozen archive payload";
     else if (hashRepairContextSkipReason(line, warning.line - 1, span, repairRanges) != null) {

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { parseLedger } from "./ledger.js";
 import { closeNotesPreserved } from "./close-note-protection.js";
+import { checkParsedLedger } from "./ledger-check.js";
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-note-protection-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -49,6 +50,17 @@ test("show marks a hidden note incomplete", async () => {
   expect(view.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W273", id: "1" }));
 });
 
+test("unknown note owner blocks automatic and explicit allocation", async () => {
+  const source = withNote(frame("1").replace("#1（", "（").replace("key=1.1", "key=?.1"));
+  const path = fixture(source);
+  for (const args of [["new", path, "--title", "next issue"], ["new", path, "--title", "next issue", "--id", "21"]]) {
+    const result = await run(args);
+    expect(result.code).toBe(3);
+    expect(result.stderr).toContain("W273");
+    expect(readFileSync(path, "utf8")).toBe(source);
+  }
+});
+
 test("orphan note owner cannot be explicitly reused", async () => {
   const path = fixture(withNote(frame("21")));
   const before = readFileSync(path, "utf8");
@@ -64,11 +76,33 @@ test("show marks history incomplete when its owner has overlapping rows", async 
   expect(view.closeNotesComplete).toBe(false);
 });
 
+test("show marks repeated IDs within one row incomplete", async () => {
+  const source = withNote(frame("1")).replace("| 1 | 已修 | P3 | 登录页闪烁", "| 1, 1 | 已修 | P3 | 登录页闪烁");
+  const path = fixture(source);
+  const result = await run(["show", path, "1", "--json"]);
+  expect(JSON.parse(result.stdout).closeNotesComplete).toBe(false);
+});
+
 test("adopt cannot assign an orphan note to a newly migrated row", async () => {
   const path = fixture(withNote(frame("21")) + "\n## 待处理\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 21 | 未决 | P2 | legacy |\n");
   const before = readFileSync(path, "utf8");
   expect((await run(["adopt", path])).code).not.toBe(0);
   expect(readFileSync(path, "utf8")).toBe(before);
+});
+
+test("adopt remains a no-op on an unchanged orphan history", async () => {
+  const source = withNote(frame("21"));
+  const path = fixture(source);
+  const result = await run(["adopt", path]);
+  expect(result.code).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(source);
+});
+
+test("adopt refuses an ambiguous existing owner across canonical and legacy rows", async () => {
+  const source = withNote(frame("1")) + "\n## 待处理\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 1 | 未决 | P2 | another issue |\n";
+  const path = fixture(source);
+  expect((await run(["adopt", path])).code).toBe(3);
+  expect(readFileSync(path, "utf8")).toBe(source);
 });
 
 test("reopen preserves an adjacent note and its bytes", async () => {
@@ -129,6 +163,23 @@ test("sync fix-hashes preserves note bytes while repairing unrelated prose", asy
   expect(content).toContain(note);
 });
 
+test("an orphan end marker protects preceding ambiguous appendix payload", async () => {
+  const path = fixture(withNote("见本台账 #21 abcdef123456\n<!-- issuemd:close-note:end -->\n"));
+  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(checked.warnings.filter((w: {code:string, id?:string, line:number}) => (w.code === "W271" && w.id === "21") || (w.code === "W202" && w.line > 80))).toEqual([]);
+});
+
+test("damaged note payload is excluded from reference and hash scans", async () => {
+  const note = frame("1", "见本台账 #21 abcdef123456").replaceAll("~~~\n", "");
+  const path = fixture(withNote(note).replace("侧栏固定 240px", "侧栏固定 240px 123456abcdef"));
+  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(checked.warnings.filter((w: {code:string, id?:string, line:number}) => (w.code === "W271" && w.id === "21") || (w.code === "W202" && w.line > 80))).toEqual([]);
+  const repaired = await run(["sync", path, "--fix-hashes"]);
+  expect(repaired.code).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain(note);
+  expect(readFileSync(path, "utf8")).toContain("`123456abcdef`");
+});
+
 test("frozen note payload does not reserve a prose reference", async () => {
   const path = fixture(withNote(frame("1", "见本台账 #21 的复核结论")));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
@@ -179,6 +230,25 @@ test.each(["legacy", "v2", "v3"]) ("prune preserves notes on both sides of a %s 
     expect(output).toContain(beforeNote);
     expect(output).toContain(afterNote);
     expect(output).not.toContain(payload);
+  }
+});
+
+test("E120 with 4000 archives and no note signatures returns promptly", () => {
+  const archives = Array.from({ length: 4000 }, (_, i) => `### #${i + 1} old（已关闭，正文保留）\nold\n<!-- issuemd:kept-body:end -->`).join("\n");
+  const ledger = parseLedger(`# broken\n## 附录\n${archives}\n`);
+  const start = performance.now();
+  const report = checkParsedLedger(ledger, "broken.md");
+  expect(report.errors.some((error) => error.code === "E120")).toBe(true);
+  expect(performance.now() - start).toBeLessThan(500);
+});
+
+test("adopt refuses a bare CR without rewriting any bytes", async () => {
+  const source = withNote(frame("1", "review\r")).replace(/\n/g, "\r\n");
+  const path = fixture(source);
+  for (const args of [["adopt", path, "--dry-run"], ["adopt", path]]) {
+    const result = await run(args);
+    expect(result.code).toBe(2);
+    expect(readFileSync(path, "utf8")).toBe(source);
   }
 });
 

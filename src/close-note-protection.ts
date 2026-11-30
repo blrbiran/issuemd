@@ -3,6 +3,26 @@ import { archiveInventory, type parseLedger } from "./ledger.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
+export function hasCloseNoteSignatures(lines: string[]): boolean {
+  return lines.some((line) => line.includes("issuemd:close-note") || line.includes("关闭复核记录"));
+}
+
+/** A damaged frame may have lost either boundary; protect its enclosing appendix. */
+export function closeNoteProtectedLines(ledger: Ledger): Set<number> {
+  const protectedLines = new Set<number>();
+  if (!hasCloseNoteSignatures(ledger.lines)) return protectedLines;
+  const inventory = inventoryCloseNotes(ledger);
+  const appendices = archiveInventory(ledger).appendices;
+  for (const note of inventory.notes) for (let line = note.start; line <= note.end; line++) protectedLines.add(line);
+  for (const problem of inventory.problems) {
+    const appendix = appendices.find((section) => problem.line > section.line_start && problem.line <= section.line_end);
+    const start = appendix ? appendix.line_start + 1 : 1;
+    const end = appendix?.line_end ?? ledger.lines.length;
+    for (let line = start; line <= end; line++) protectedLines.add(line);
+  }
+  return protectedLines;
+}
+
 /** Prove that existing note frames and any ambiguous history retain their context. */
 export function closeNotesPreserved(before: Ledger, after: Ledger): boolean {
   const old = inventoryCloseNotes(before);

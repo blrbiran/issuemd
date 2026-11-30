@@ -1,4 +1,5 @@
 import { IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
+import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { archiveInventory, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, splitCellsWithOffsets, type parseLedger, type TableKind } from "./ledger.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason } from "./hash-scan.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
@@ -187,6 +188,7 @@ function externalLedgerContext(text: string, column: number, inherited?: LedgerC
 export function proseReferences(ledger: Ledger, ranges = sourceRanges(ledger)): ProseReference[] {
   const { lines } = ledger;
   const candidates: ProseReference[] = [];
+  const noteLines = closeNoteProtectedLines(ledger);
   // A declaration only counts in visible prose: a heading, table row, fenced
   // code, HTML comment or archive text does not name the source of a later
   // sentence (and inheriting from one silently un-reserves ids, review B1).
@@ -209,6 +211,7 @@ export function proseReferences(ledger: Ledger, ranges = sourceRanges(ledger)): 
     for (let line = start; line <= end; line++) {
       const text = lines[line - 1]!;
       const prose = proseText[line - 1]!;
+      if (noteLines.has(line)) { inherited = undefined; continue; }
       if (text.trim() === "") {
         inherited = undefined;
         continue;
