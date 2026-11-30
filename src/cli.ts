@@ -1034,6 +1034,22 @@ const diagnosticKey = (d: Diagnostic) => `${d.code}|${d.id ?? ""}|${d.message}`;
  * 2. Validate in memory and refuse if any error is *new* (exit 3).
  * 3. `--dry-run` prints a diff; otherwise replace atomically (E130 on a race).
  */
+/**
+ * Name the close-note problems a refused candidate would introduce. The old
+ * message said only "history would change"; a user quoting a frame example or
+ * editing the wrong line had no line to look at (dogfood #187).
+ */
+function closeNoteRefusal(candidate: string[]): CliResult {
+  const problems = inventoryCloseNotes(parseLedger(candidate.join("\n"))).problems;
+  const detail = problems.slice(0, 8).map(({ line, id, message }) => `  L${line}${id ? ` #${id}` : ""} ${message}`).join("\n");
+  const more = problems.length > 8 ? `\n  … ${problems.length - 8} more` : "";
+  return err(
+    "issuemd: refusing to write; close note history would change or its boundaries are ambiguous" +
+      (detail ? `:\n${detail}${more}` : "") + "\n",
+    3,
+  );
+}
+
 function commit(
   file: string,
   loaded: Loaded,
@@ -1101,10 +1117,10 @@ function commit(
           JSON.stringify(candidateLines.slice(added[0]!.start - 1, added[0]!.end)) !== JSON.stringify(appendedNote.lines) ||
           JSON.stringify(frames(source, old.notes)) !== JSON.stringify(frames(parseLedger(joinDocument(candidateLines, loaded.doc)), next.notes.filter((note) => note.key !== appendedNote.key))) ||
           !closeNotesPreserved(source, restored)) {
-        return err("issuemd: refusing to write; close note history would change or its boundaries are ambiguous\n", 3);
+        return closeNoteRefusal(candidateLines);
       }
     } else if (!closeNotesPreserved(source, parseLedger(joinDocument(candidateLines, loaded.doc)))) {
-      return err("issuemd: refusing to write; close note history would change or its boundaries are ambiguous\n", 3);
+      return closeNoteRefusal(candidateLines);
     }
   }
   const checked = checkParsedLedger(parsed, file);

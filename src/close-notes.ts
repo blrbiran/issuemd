@@ -1,4 +1,4 @@
-import { archiveInventory, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, type parseLedger } from "./ledger.js";
+import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 
 export type CloseNote = { id: string; key: string; date: string; line: number; lines: string[]; start: number; end: number };
@@ -58,6 +58,14 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
   const { lines } = ledger;
   const { archives, appendices, masks } = archiveInventory(ledger);
   const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
+  // A frame printed inside a *body* code fence is an example the issue quotes
+  // (dogfood #187); it cannot change the appendix. Comments and raw HTML stay
+  // hidden history, and an appendix fence still claims lines. Only the body
+  // fence is exempt, and only while the whole frame sits inside it.
+  const bodyRanges = bodyBlocks(ledger).map(({ line, end }) => ({ start: line, end }));
+  const inAppendix = (line: number) => appendices.some(({ line_start, line_end }) => line > line_start && line <= line_end);
+  const bodyFenceExample = (line: number) =>
+    masks.fenced[line - 1] && !inAppendix(line) && bodyRanges.some(({ start, end }) => line > start && line <= end);
   const payloads: { start: number; end: number }[] = [];
   const disputedPayloads: { start: number; end: number }[] = [];
   const uncertainAfter = new Set<number>();
@@ -101,6 +109,10 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
   for (let line = 1; line <= lines.length; line++) {
     while (payloads[archive] && line > payloads[archive]!.end) archive++;
     const text = lines[line - 1]!;
+    if (bodyFenceExample(line) && bodyFenceExample(line + 1)) {
+      // The heading and its marker both sit in the body fence: a quoted example.
+      continue;
+    }
     const headSignature = headingSignature.exec(text);
     const markerText = headSignature ? lines[line] ?? "" : text;
     const hasMarker = markerSignature.test(markerText);
