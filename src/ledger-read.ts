@@ -13,6 +13,7 @@ import { scanSizeHeadings } from "./size-scan.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences } from "./ledger-edit.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { inventoryCloseNotes } from "./close-notes.js";
+import { criteriaItemsRecordFor, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
 
 export type ListedIssue = {
   /** The id cell as written: `7`, `20, 24, 29`, `7–20`. */
@@ -72,6 +73,8 @@ export type WithBodyIndex = {
   explicitRowsById: Map<string, Set<number>>;
   fallbackBodiesByRowLine: Map<number, BodyBlock | null>;
   archiveBodiesById: Map<string, ArchivedBody | null>;
+  /** Closed rows: the exact item list recorded at close time, keyed by cell. */
+  itemsRecords: CriteriaItemsRecord[];
 };
 
 /**
@@ -100,10 +103,33 @@ function criteriaBlockViews(occurrences: ReturnType<typeof criteriaOccurrences>)
   return occurrences.map(({ line, label, kind, lines }) => ({ line, label, kind, lines }));
 }
 
-/** A flat closed-table cell cannot be split non-destructively; flag that. */
+/**
+ * Items of a flat closed-table cell. `close` promotes a body list as
+ * `；`-joined cell text, so an item boundary is recoverable whenever the part
+ * after a `；` opens with a list marker (`1. 甲；2. 乙；3. 丙` → 3 items;
+ * dogfood #169/#173). A cell that merely contains a semicolon inside one
+ * criterion (`1. 只有一个条件…先做 A；再做 B。`) has no marker after it and
+ * stays one item, with `criteriaJoined` saying the boundary cannot be proven.
+ */
+const CELL_ITEM_MARKER = /^[ \t]*(?:\d{1,9}[.)]|[-*+])[ \t]+/u;
+const CELL_ITEM_SPLIT = /；[ \t]*(?=\d{1,9}[.)][ \t]|[-*+][ \t])/u;
+export function criteriaItemsFromCell(criteria: string): { items: string[]; joined?: true } {
+  const cell = criteria.trim();
+  if (cell === "") return { items: [] };
+  const parts = cell.split(CELL_ITEM_SPLIT).map((part) => part.trim()).filter((part) => part !== "");
+  const strip = (part: string) => part.replace(CELL_ITEM_MARKER, "").trim();
+  if (parts.length > 1) return { items: parts.map(strip) };
+  // One part that opens with a list marker is a proven single item: any
+  // semicolons inside it belong to that item. Without a marker the cell may
+  // be flattened multi-item text, so `；` is only "may be joined".
+  const marked = CELL_ITEM_MARKER.test(cell);
+  return { items: [strip(cell)], ...(!marked && cell.includes("；") ? { joined: true as const } : {}) };
+}
+
 function criteriaItemsFallback(criteria: string | undefined): { criteriaItems?: string[]; criteriaJoined?: true } {
   if (criteria == null || criteria === "") return {};
-  return { criteriaItems: [criteria], ...(criteria.includes("；") ? { criteriaJoined: true as const } : {}) };
+  const { items, joined } = criteriaItemsFromCell(criteria);
+  return { criteriaItems: items, ...(joined ? { criteriaJoined: true as const } : {}) };
 }
 
 type ArchivedBody = NonNullable<ListedIssue["body"]>;
@@ -265,6 +291,7 @@ export function indexWithBody(
     explicitRowsById,
     fallbackBodiesByRowLine: new Map(),
     archiveBodiesById,
+    itemsRecords: inventoryCriteriaItemsRecords(ledger).records,
   };
 }
 
@@ -394,9 +421,13 @@ export function withBody(
 ): ListedIssue {
   if (issue.criteria != null) {
     const first = issue.ids[0] ?? issue.id;
+    // The record written by close is authoritative (it survived the same
+    // snapshot); the cell heuristic is compatibility only (dogfood #169).
+    const recorded = criteriaItemsRecordFor({ records: index.itemsRecords, problems: [] }, first, issue.criteria);
+    const fromRecord = recorded ? { criteriaItems: recorded.items } : undefined;
     const row = index.rowsById.get(first);
     const archived = row ? indexedArchiveForRow(index, row.row, first) : index.archiveBodiesById.get(first) ?? undefined;
-    if (!archived) return { ...issue, criteriaSource: "table", ...criteriaItemsFallback(issue.criteria) };
+    if (!archived) return { ...issue, criteriaSource: "table", ...(fromRecord ?? criteriaItemsFallback(issue.criteria)) };
     const bodyLines = ledger.lines.slice(archived.line - 1, archived.end);
     const occurrences = criteriaOccurrences(bodyLines, archived.line - 1);
     const items = criteriaTextFromOccurrences(occurrences) === issue.criteria
@@ -407,7 +438,7 @@ export function withBody(
       criteriaSource: "table",
       body: archived,
       criteriaBlocks: criteriaBlockViews(occurrences),
-      ...(items ? { criteriaItems: items } : criteriaItemsFallback(issue.criteria)),
+      ...(fromRecord ?? (items ? { criteriaItems: items } : criteriaItemsFallback(issue.criteria))),
     };
   }
   const first = issue.ids[0];
@@ -658,6 +689,7 @@ export function viewIssue(
 ): IssueView | undefined {
   const found = findRow(ledger, id);
   if (!found) return undefined;
+  const criteriaItemsRecords = inventoryCriteriaItemsRecords(ledger).records;
   // A body block is identified by its full id (`2` and `2a` are distinct
   // issues). Prefer an exact match, then fall back to the row's other ids:
   // `| 4, 24 |` keeps one body under 4, and `show 24` should still find it —
@@ -741,6 +773,9 @@ export function viewIssue(
       if (items) view.criteriaItems = items;
     }
   }
-  if (found.table === "closed" && view.criteriaItems == null) Object.assign(view, criteriaItemsFallback(view.criteria));
+  if (found.table === "closed" && view.criteriaItems == null && view.criteria != null) {
+    const recorded = criteriaItemsRecordFor({ records: criteriaItemsRecords, problems: [] }, found.id, view.criteria);
+    Object.assign(view, recorded ? { criteriaItems: recorded.items } : criteriaItemsFallback(view.criteria));
+  }
   return view;
 }

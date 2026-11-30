@@ -41,6 +41,8 @@ import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } 
 import { archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, summaryKey } from "./ledger-check.js";
 import { findLedgerText, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
+import { criteriaItemsFromCell } from "./ledger-read.js";
+import { criteriaItemsRecordFor, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
   bodySkeleton,
@@ -60,6 +62,7 @@ import {
   type NearbyMerge,
   bodyLabels,
   criteriaItemsFromBlock,
+  criteriaItemsFromOccurrences,
   unescapeCell,
   formatRow,
   guideBlockLines,
@@ -2107,20 +2110,43 @@ function cmdClose(rest: string[], v: Values): CliResult {
 
   let noteKey: string | undefined;
   let noteFrame: string[] | undefined;
+  let itemsFrame: string[] | undefined;
   let plan: string | undefined;
-  if (note) {
+  // Items the body carried before this close; >1 means the cell alone cannot
+  // prove the boundaries (see the record below).
+  // `--keep-body` already keeps the full body in 附录, so its items are
+  // recoverable from the archive and a record would be redundant.
+  const criteriaItems = block && fromBody != null && criteria === fromBody && !keepBody
+    ? criteriaItemsFromOccurrences(criteriaOccurrences(bodyText, block.line - 1))
+    : undefined;
+  // Body criteria promoted as a `；`-joined cell lose their item boundaries in
+  // a way no reader can prove (dogfood #169). Record the exact items beside
+  // the row, keyed by a fingerprint of the cell, so reopen/read can restore
+  // them and a later criteria correction invalidates the record.
+  if (criteriaItems && criteriaItems.length > 1) {
+    const records = inventoryCriteriaItemsRecords(ledger);
+    if (records.problems.some((problem) => !problem.id || problem.id === idText)) {
+      return err("issuemd close: criteria items history is ambiguous for this ID; repair it first\n", 3);
+    }
+    const existing = records.records.find((record) => record.id === idText);
+    if (existing) {
+      return err(`issuemd close: 附录 already has a criteria items record for #${idText} (L${existing.start}); remove it before closing again\n`, 3);
+    }
+    itemsFrame = serializeCriteriaItemsRecord(idText, localDate(), criteria, criteriaItems);
+  }
+  if (note || itemsFrame) {
     const sourceNotes = inventoryCloseNotes(ledger);
     if (sourceNotes.problems.some((problem) => !problem.id || problem.id === idText)) return err("issuemd close: W273 close note history is ambiguous for this ID; repair it first\n", 3);
     const used = new Set(sourceNotes.notes.filter((entry) => entry.id === idText).map((entry) => entry.key));
     let sequence = 1;
     while (used.has(`${idText}.${sequence}`)) sequence++;
     const date = localDate();
-    noteKey = `${idText}.${sequence}`;
-    noteFrame = serializeCloseNote(idText, date, sequence, note.lines);
+    noteKey = note ? `${idText}.${sequence}` : undefined;
+    noteFrame = note ? serializeCloseNote(idText, date, sequence, note.lines) : undefined;
     const beforeNote = parseLedger(joinDocument(lines, loaded.doc));
     const index = discoverArchives(beforeNote);
     const headings = beforeNote.sections.filter((section) => section.level === 2 && section.title === "附录");
-    const noteFrames = inventoryCloseNotes(beforeNote).notes;
+    const noteFrames = [...inventoryCloseNotes(beforeNote).notes, ...inventoryCriteriaItemsRecords(beforeNote).records];
     const hiddenAppendix = lines.some((line, at) => !noteFrames.some(({ start, end }) => at + 1 >= start && at + 1 <= end) && /^ {0,3}##[ \t]+附录[ \t]*#*[ \t]*$/.test(line) &&
       (index.masks.fenced[at] || index.masks.comments[at] || index.masks.rawHtml[at]));
     if (hiddenAppendix || headings.some((section) => !index.appendices.some((visible) => visible.line_start === section.line_start)) || index.appendices.length > 1) {
@@ -2128,11 +2154,12 @@ function cmdClose(rest: string[], v: Values): CliResult {
     }
     const appendix = index.appendices[0];
     if (appendix && endsInFence(lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
+    const frames = [...(itemsFrame ?? []), ...(noteFrame ?? [])];
     if (appendix) {
-      lines = insertLines(lines, appendix.line_start + 1, ["", ...noteFrame, ""]);
+      lines = insertLines(lines, appendix.line_start + 1, ["", ...frames, ""]);
     } else {
       if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
-      lines = [...lines, "", "## 附录", "", ...noteFrame, "", APPENDIX_AUTO];
+      lines = [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
     }
     const finalLines = terminate(lines, loaded.doc, loaded.lines, preserveTrailingBlanks);
     const candidateText = joinDocument(finalLines, loaded.doc);
@@ -2141,8 +2168,10 @@ function cmdClose(rest: string[], v: Values): CliResult {
         archiveFramingSnapshot(ledger, keepBody ? idText : undefined) !== archiveFramingSnapshot(candidate, keepBody ? idText : undefined)) {
       return err("issuemd close: existing archive payload or framing would change\n", 3);
     }
-    plan = manifestPlanToken({ snapshot: loaded.snapshot, id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, candidate: candidateText });
-    if (v["if-plan"] != null && v["if-plan"] !== plan) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
+    if (note) {
+      plan = manifestPlanToken({ snapshot: loaded.snapshot, id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, candidate: candidateText });
+      if (v["if-plan"] != null && v["if-plan"] !== plan) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
+    }
   }
 
   if (archive && archivedPayloadLines) {
@@ -2157,7 +2186,9 @@ function cmdClose(rest: string[], v: Values): CliResult {
   let overLimit: Diagnostic | undefined;
   const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
     report: (overrideNote ?? "") + (noteKey ? `note: ${noteKey}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}` : ""),
-    ...(noteKey && noteFrame ? { appendedNote: { key: noteKey, lines: noteFrame } } : {}),
+    // A criteria items record (or no note) uses the generic close-note
+    // preservation check; only an actual note needs the appended-frame proof.
+    ...(noteKey && noteFrame && !itemsFrame ? { appendedNote: { key: noteKey, lines: noteFrame } } : {}),
     observeCheck(report) { overLimit = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
     allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id === idText,
     preserveTrailingBlanks,
@@ -2333,9 +2364,14 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   }
 
   // Remove the later block first so the earlier coordinates stay valid.
+  // The criteria-items record (and any close note) describes the closed row;
+  // reopening replaces that row with a body that carries the items again, so
+  // the record is reclaimed with it instead of being left stale.
+  const itemsRecord = inventoryCriteriaItemsRecords(ledger).records.find((record) => record.id === idText);
   const removals = [
     { line: found.row.line, count: 1 },
     ...(archiveSpan ? [{ line: archiveSpan.start, count: archiveSpan.end - archiveSpan.start + 1 }] : []),
+    ...(itemsRecord ? [{ line: itemsRecord.start - 1, count: itemsRecord.end - itemsRecord.start + 2 }] : []),
   ].sort((a, b) => b.line - a.line);
   let lines = loaded.lines;
   for (const removal of removals) lines = removeLines(lines, removal.line, removal.count);
@@ -2372,11 +2408,21 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   if (hasRestoredBody) {
     bodyLines = [`### Issue ${spanText(found.span)}: ${found.row.summary}`, ...restored!];
   } else {
-    const acceptance = found.row.status === "已修" ? criterionEvidence : "";
-    bodyLines = bodySkeleton(spanText(found.span), found.row.summary, acceptance);
-    if (found.row.status !== "已修" && criterionEvidence !== "") {
-      const criteriaAt = bodyLines.findIndex((line) => /^\*\*验收判据\*\*/.test(line));
-      if (criteriaAt >= 0) bodyLines[criteriaAt] = `**关闭理由**：${criterionEvidence}`;
+    bodyLines = bodySkeleton(spanText(found.span), found.row.summary);
+    // The record written at close time is authoritative: it was produced from
+    // the body items, not guessed from the flattened cell (dogfood #169).
+    // Cells with no record (closed before the record shipped, or corrected
+    // through `close --criteria`) fall back to the marker heuristic until the
+    // compatibility path is removed.
+    const recorded = criteriaItemsRecordFor(inventoryCriteriaItemsRecords(ledger), idText, found.row.criteria);
+    const { items } = recorded ? { items: recorded.items } : criteriaItemsFromCell(found.row.criteria.trim());
+    const evidence = (text: string) => inlineCodeCommitHashes(text);
+    const label = found.row.status === "已修" ? "验收判据" : "关闭理由";
+    const criteriaAt = bodyLines.findIndex((line) => /^\*\*验收判据\*\*/.test(line));
+    if (criteriaAt >= 0 && found.row.criteria.trim() !== "") {
+      bodyLines.splice(criteriaAt, 1, ...(items.length > 1
+        ? [`**${label}**：`, ...items.map((item, index) => `${index + 1}. ${evidence(item)}`)]
+        : [`**${label}**：${evidence(found.row.criteria)}`]));
     }
   }
   const restoreAtEof = appendToEnd;
