@@ -2259,9 +2259,18 @@ function cmdClose(rest: string[], v: Values): CliResult {
   const overrideNote = cellCriteria != null && fromBody != null && criteria !== fromBody
     ? `#${idText} closing criteria override: ${shortenNote(fromBody)} → ${shortenNote(criteria)}\n`
     : undefined;
+  // Close deletes the body by design (ADR-0003), but a silent deletion is how
+  // a reopen -> body --append -> close round loses the appended evidence
+  // (dogfood #183). Say what leaves the body and name the flag that keeps it.
+  const removedPayload = bodyText.slice(1);
+  const removedLines = removedPayload.length;
+  const removedBytes = Buffer.byteLength(removedPayload.join("\n"), "utf8");
+  const bodyNotice = block == null ? "" : keepBody
+    ? `kept ${removedLines} body line(s), ${removedBytes} bytes in 附录\n`
+    : `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (criteria promoted into the table); use --keep-body to keep the body in 附录\n`;
   let overLimit: Diagnostic | undefined;
   const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
-    report: (overrideNote ?? "") + (noteKey ? `note: ${noteKey}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}` : ""),
+    report: (overrideNote ?? "") + bodyNotice + (noteKey ? `note: ${noteKey}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}` : ""),
     // A criteria items record (or no note) uses the generic close-note
     // preservation check; only an actual note needs the appended-frame proof.
     ...(noteKey && noteFrame ? { appendedNote: { key: noteKey, lines: noteFrame } } : {}),
