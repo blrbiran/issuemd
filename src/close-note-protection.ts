@@ -1,5 +1,5 @@
 import { inventoryCloseNotes } from "./close-notes.js";
-import { archiveInventory, type parseLedger } from "./ledger.js";
+import { archiveInventory, locateArchivePayload, type parseLedger } from "./ledger.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -7,19 +7,35 @@ export function hasCloseNoteSignatures(lines: string[]): boolean {
   return lines.some((line) => line.includes("issuemd:close-note") || line.includes("关闭复核记录"));
 }
 
-/** A damaged frame may have lost either boundary; protect its enclosing appendix. */
+/** Protect identifiable frames without treating unrelated appendix prose as history. */
 export function closeNoteProtectedLines(ledger: Ledger): Set<number> {
   const protectedLines = new Set<number>();
-  if (!hasCloseNoteSignatures(ledger.lines)) return protectedLines;
-  const inventory = inventoryCloseNotes(ledger);
-  const appendices = archiveInventory(ledger).appendices;
-  for (const note of inventory.notes) for (let line = note.start; line <= note.end; line++) protectedLines.add(line);
-  for (const problem of inventory.problems) {
-    const appendix = appendices.find((section) => problem.line > section.line_start && problem.line <= section.line_end);
-    const start = appendix ? appendix.line_start + 1 : 1;
-    const end = appendix?.line_end ?? ledger.lines.length;
-    for (let line = start; line <= end; line++) protectedLines.add(line);
+  const lines = ledger.lines;
+  if (!hasCloseNoteSignatures(lines)) return protectedLines;
+  const changes = new Int32Array(lines.length + 2);
+  const add = (start: number, end: number) => { changes[start]++; changes[Math.min(end + 1, lines.length + 1)]--; };
+  let start: number | undefined;
+  for (let line = 1; line <= lines.length; line++) {
+    const text = lines[line - 1]!;
+    const signature = /(?:关闭复核记录|issuemd:close-note)/.test(text);
+    const end = /issuemd:close-note:end/.test(text);
+    if (signature) {
+      if (end) { add(start ?? line, line); start = undefined; }
+      else if (start == null) start = line;
+    }
   }
+  if (start != null) add(start, lines.length);
+  const archives = archiveInventory(ledger);
+  for (const { section, appendix } of archives.archives) {
+    const located = locateArchivePayload(ledger, { ...section, line_end: appendix.line_end }, archives.masks);
+    const range = located.range;
+    if (range?.version === "v3" && range.framingEnd > section.line_end &&
+        (archives.masks.fenced[range.framingEnd - 1] || archives.masks.comments[range.framingEnd - 1] || archives.masks.rawHtml[range.framingEnd - 1])) {
+      add(range.start, range.framingEnd);
+    }
+  }
+  let active = 0;
+  for (let line = 1; line <= lines.length; line++) { active += changes[line]!; if (active > 0) protectedLines.add(line); }
   return protectedLines;
 }
 

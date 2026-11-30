@@ -918,7 +918,7 @@ function writeBlockReason(raw: Buffer): "utf8" | "eol" | undefined {
   const text = raw.toString("latin1");
   const crlf = (text.match(/\r\n/g) ?? []).length;
   const lf = (text.match(/\n/g) ?? []).length;
-  if ((crlf > 0 && lf > crlf) || /\r(?!\n)/.test(text)) return "eol";
+  if ((crlf > 0 && lf > crlf) || (/\r(?!\n)/.test(text) && hasCloseNoteSignatures([raw.toString("utf8")]))) return "eol";
   return undefined;
 }
 
@@ -1035,6 +1035,7 @@ function commit(
 ): CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   const content = joinDocument(newLines, loaded.doc);
+  if (/\r(?!\n)/.test(content)) return err("issuemd: refusing to write a candidate containing a bare CR\n", 2);
   const parsed = parseLedger(content);
   const unchangedCandidate = newLines.length === loaded.lines.length && newLines.every((line, index) => line === loaded.lines[index]);
   if (!unchangedCandidate && (hasCloseNoteSignatures(loaded.lines) || hasCloseNoteSignatures(newLines)) &&
@@ -2729,6 +2730,9 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
   }
   const loaded = loadWritable(file, v["if-unchanged"]);
   if ("code" in loaded) return loaded;
+  if (hasCloseNoteSignatures(loaded.lines) && checkParsedLedger(parseLedger(loaded.doc.text), file).errors.length > 0) {
+    return err("issuemd adopt: 源台账存在结构错误；请先修复结构，再迁移关闭复核记录\n", 3);
+  }
   if (v.report != null) {
     const refused = reportTargetProblem(file, v.report);
     if (refused) return err(`issuemd adopt: refusing --report '${v.report}': ${refused}\n`, 2);
@@ -2745,6 +2749,7 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
     throw error;
   }
   const target = joinDocument(result.lines, loaded.doc);
+  if (/\r(?!\n)/.test(target)) return err("issuemd adopt: refusing a candidate containing a bare CR\n", 2);
   const convertedLedger = parseLedger(target);
   const sourceLedger = parseLedger(loaded.doc.text);
   if (target !== joinDocument(loaded.lines, loaded.doc) && !closeNotesPreserved(sourceLedger, convertedLedger)) {
@@ -2915,6 +2920,8 @@ function syncFixHashes(
   warnings: Diagnostic[],
   v: Values,
 ): CliResult {
+  const problem = hasCloseNoteSignatures(ledger.lines) ? inventoryCloseNotes(ledger).problems[0] : undefined;
+  if (problem) return err(`issuemd sync --fix-hashes: W273 at L${problem.line}; repair close note history first\n`, 3);
   const lines = [...loaded.lines];
   const hashWarnings = warnings.filter(({ code }) => code === "W202");
   const fenced = fencedLines(lines, true);
@@ -2967,7 +2974,7 @@ function syncFixHashes(
     let reason: string | undefined;
     if (tableLines.has(warning.line)) reason = "parsed table cell; preserve table ids and syntax";
     else if (headings.has(warning.line)) reason = "managed or structural heading";
-    else if (noteLines.has(warning.line)) reason = "frozen close note history";
+    else if (noteLines.has(warning.line) || hasCloseNoteSignatures([line])) reason = "frozen close note history";
     else if (malformedArchiveLines.has(warning.line)) reason = "malformed archive subtree is read-only";
     else if (archivePayloadLines.has(warning.line)) reason = "frozen archive payload";
     else if (hashRepairContextSkipReason(line, warning.line - 1, span, repairRanges) != null) {
