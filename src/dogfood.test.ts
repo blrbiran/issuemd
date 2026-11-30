@@ -52,8 +52,10 @@ describe("#35 adopt --report never clobbers files", () => {
     expect((await run(["adopt", path, "--report", report, "--dry-run"])).code).toBe(0);
     expect(text(report)).toStartWith("adopt: ");
     expect(text(path)).toBe(before);
-    // Re-running over its own previous report is allowed.
-    expect((await run(["adopt", path, "--report", report, "--dry-run"])).code).toBe(0);
+    // A previous report is user data too; a retry must choose a fresh path.
+    const prior = text(report);
+    expect((await run(["adopt", path, "--report", report, "--dry-run"])).code).toBe(2);
+    expect(text(report)).toBe(prior);
   });
 
   test("an existing unrelated file is not overwritten", async () => {

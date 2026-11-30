@@ -167,7 +167,7 @@ A write verb that cannot find the id exits `1` with the message on stderr, so a 
 
 Writes are optimistic: each command re-checks the file just before replacing it. If someone else wrote in between, it refuses with **exit `4`** (`E130 … changed after it was read`) and changes nothing. Then: re-read (`show` / `list`), decide again, retry the command. A read that races another writer's replace also exits `4` (`E130 … changed while it was being read`). Exit `4` is the only retryable code — `2` is your usage error, `3` is the ledger.
 
-A successful write (exit `0`) is never lost to a parallel writer: the final check-and-replace runs under a lock file `.FILE.issuemd-lock` beside the ledger (held for milliseconds). If an exit-`4` message names that lock and no issuemd process is running, delete the file.
+A successful write (exit `0`) is never lost to another cooperating CLI writer using the same path and lock protocol: the final check-and-replace runs under a lock file `.FILE.issuemd-lock` beside the ledger. Existing locks are never automatically removed, even when old or naming a dead process. Before manually clearing a leftover lock, stop all writers, confirm the original holder has exited rather than paused, and obtain explicit permission to remove it. A successful write whose lock cannot be released reports the committed snapshot and warns that the lock may remain; re-read before retrying. This guarantee excludes older CLI versions, non-cooperating editors, direct library writes and hard-link aliases.
 
 - `--dry-run` previews the file *as it is now*; it is not a lock. It prints `snapshot: S` on stderr. To apply exactly what you reviewed, run the real command with `--if-unchanged S`: if anyone wrote in between, it exits `4` and changes nothing — re-run the dry-run and review again. Every `--json` read view (`show`, `list`, `counts`, `check`) carries the same `snapshot` field, so "read, decide, write" works the same way: `show --json` → decide → `close … --if-unchanged S`.
 - Don't have two agents edit the same issue at once; if a `close` says "already closed", someone else closed it — re-read before acting.
@@ -211,12 +211,12 @@ Don't write status into the body. The table is the only place status exists, whi
 
 ```bash
 issuemd adopt OLD.md --dry-run --report decisions.md   # review first; the ledger is not touched
-issuemd adopt OLD.md --report decisions.md             # then convert
+issuemd adopt OLD.md --report decisions-applied.md     # then convert, using a fresh report path
 ```
 
 It does the mechanical part (add missing sections, merge a duplicated closed table, drop closed rows from the index, strip `（N）` from headings, add missing table separators, demote body `####` to bold labels, archive closed issues' bodies in the appendix) and **keeps everything else verbatim**: the H1's own prose stays in place, text around the controlled blocks stays, and notes, narrative sections and unmapped tables move to `## 附录`. It refuses to write if any input line would disappear, or if the result would still fail `check` (errors then name **source** lines). A ledger that already passes `check` is left untouched.
 
-The report has three parts: mechanical changes, content kept verbatim, and the semantic defaults it applied (title conflicts, closed statuses inferred from group headings or `决定不改：…` cells, unknown statuses as `未分类`, multi-id rows). Read the last part and fix what you disagree with. `--report` never overwrites the ledger or an unrelated file.
+The report has three parts: mechanical changes, content kept verbatim, and the semantic defaults it applied (title conflicts, closed statuses inferred from group headings or `决定不改：…` cells, unknown statuses as `未分类`, multi-id rows). Read the last part and fix what you disagree with. `--report` creates a new file exclusively; an existing path (including an older report) is never overwritten, so choose a fresh name. Names reserved for issuemd locks are refused.
 
 ## Quick reference
 

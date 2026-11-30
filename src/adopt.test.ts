@@ -5,7 +5,7 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -71,6 +71,26 @@ describe("adopt: cafe layout", () => {
     const result = await run(["adopt", path, "--dry-run"]);
     expect(result.code).toBe(0);
     expect(readFileSync(path)).toEqual(before);
+  });
+
+  test("--report never overwrites a prior report or targets a lock name", async () => {
+    const path = copy("cafe-shaped.md");
+    const report = join(dir, `old-report-${counter++}.md`);
+    const original = "adopt: another ledger\nvaluable content\n";
+    writeFileSync(report, original);
+    expect((await run(["adopt", path, "--dry-run", "--report", report])).code).toBe(2);
+    expect(readFileSync(report, "utf8")).toBe(original);
+    const alias = join(dir, `report-alias-${counter++}.md`);
+    symlinkSync(report, alias);
+    expect((await run(["adopt", path, "--dry-run", "--report", alias])).code).toBe(2);
+    expect(readFileSync(report, "utf8")).toBe(original);
+    const otherLedger = join(dir, `other-ledger-${counter++}.md`);
+    const otherText = "adopt: user ledger\n" + read("canonical-clean.md");
+    writeFileSync(otherLedger, otherText);
+    expect((await run(["adopt", path, "--dry-run", "--report", otherLedger])).code).toBe(2);
+    expect(readFileSync(otherLedger, "utf8")).toBe(otherText);
+    const lockName = join(dir, `.other.ISSUEMD-LOCK`);
+    expect((await run(["adopt", path, "--dry-run", "--report", lockName])).code).toBe(2);
   });
 
   test("--report writes the decision list to a file", async () => {

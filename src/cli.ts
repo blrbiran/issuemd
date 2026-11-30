@@ -1096,11 +1096,13 @@ function commit(
   if (unchanged) return ok("(no changes)\n");
   const readOnly = readOnlyRefusal(file, loaded);
   if (readOnly) return readOnly;
+  let releaseWarning = "";
   try {
     const written = lockedWrite(loaded.path, content, loaded.doc.stat);
     if ("locked" in written) return written.locked;
-    if (!written.ok) {
-      return err(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n`, 4);
+    releaseWarning = written.releaseWarning;
+    if (!written.result.ok) {
+      return err(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + releaseWarning, 4);
     }
   } catch (error) {
     return writeFailure(file, error);
@@ -1108,7 +1110,7 @@ function commit(
   // The caller learns what landed and which bytes to feed the next
   // --if-unchanged, without a second `show` (dogfood #122).
   const receiptLine = receipt ? writeReceipt(file, receipt, content) : "";
-  return { code: 0, stdout: "", stderr: (report ?? "") + receiptLine + hardLinkNote(file, loaded) };
+  return { code: 0, stdout: "", stderr: (report ?? "") + receiptLine + hardLinkNote(file, loaded) + releaseWarning };
 }
 
 function writeReceipt(file: string, description: string, content: string): string {
@@ -1117,17 +1119,6 @@ function writeReceipt(file: string, description: string, content: string): strin
 }
 
 const LOCK_WAIT_MS = 2000;
-const LOCK_STALE_MS = 30_000;
-
-function holderAlive(pid: number): boolean {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
 
 /**
  * writeAtomically re-checks the snapshot right before its rename, but two
@@ -1135,85 +1126,70 @@ function holderAlive(pid: number): boolean {
  * lost while its command exited 0 (round-ten probe: 7 of 29 parallel writes).
  * A lock file beside the ledger makes check + rename one critical section
  * among issuemd writers; the loser then sees the new snapshot and exits 4.
- * Held for milliseconds, so a waiter polls briefly; a lock whose holder is
- * gone (or that is far older than any write) is taken over.
+ * Held for milliseconds, so a waiter polls briefly. Existing locks are never
+ * removed by a waiter: a stale-check/unlink race could remove a new lock.
  */
 function lockedWrite(
   path: string,
   content: string,
   expected: Document["stat"],
-): ReturnType<typeof writeAtomically> | { locked: CliResult } {
+): { result: ReturnType<typeof writeAtomically>; releaseWarning: string } | { locked: CliResult } {
   const lock = join(dirname(path), `.${basename(path)}.issuemd-lock`);
-  const deadline = Date.now() + LOCK_WAIT_MS;
+  const deadline = performance.now() + LOCK_WAIT_MS;
   const pause = new Int32Array(new SharedArrayBuffer(4));
+  const timeout = () => ({
+    locked: err(
+      `issuemd: another issuemd write is in progress (lock '${lock}'); ` +
+        "nothing written. Retry; before manually clearing a leftover lock, stop all writers and confirm its owner exited\n",
+      4,
+    ),
+  });
   for (;;) {
+    if (performance.now() >= deadline) return timeout();
+    let fd: number | undefined;
     try {
-      const fd = openSync(lock, "wx", 0o600);
-      try {
-        writeSync(fd, `${process.pid}\n`);
-      } catch (error) {
-        closeSync(fd);
-        unlinkSync(lock);
-        throw error;
-      }
-      closeSync(fd);
-      break;
+      fd = openSync(lock, "wx", 0o600);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
-    let holder = NaN;
-    let age = 0;
-    // A lock path issuemd cannot read (a directory, a dangling link, mode
-    // 000) was not made by a writer: never take it over, but never spin on
-    // it either — wait out the deadline like any held lock.
-    let readable = true;
-    try {
-      holder = Number.parseInt(readFileSync(lock, "utf8"), 10);
-      age = Date.now() - statSync(lock).mtimeMs;
-    } catch (error) {
-      // ENOENT is "released meanwhile" only if the path itself is gone; a
-      // dangling symlink also reads as ENOENT and would spin forever.
-      let gone = false;
+    if (fd != null) {
       try {
-        lstatSync(lock);
-      } catch {
-        gone = true;
-      }
-      if (gone) continue;
-      readable = false;
-    }
-    // An empty file is a holder that has not written its pid yet.
-    const starting = Number.isNaN(holder) && age < LOCK_STALE_MS;
-    if (readable && !starting && (!holderAlive(holder) || age > LOCK_STALE_MS)) {
-      try {
-        unlinkSync(lock);
+        writeSync(fd, `${process.pid}\n`);
+        closeSync(fd);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        try { closeSync(fd); } catch { /* preserve the original error */ }
+        try { unlinkSync(lock); } catch (cleanupError) {
+          if (error instanceof Error) error.message += `; lock cleanup failed for '${lock}': ${(cleanupError as Error).message}`;
+        }
+        throw error;
       }
-      continue;
+      break;
     }
-    if (Date.now() >= deadline) {
-      return {
-        locked: err(
-          `issuemd: another issuemd write is in progress (lock '${lock}', pid ${Number.isNaN(holder) ? "?" : holder}); ` +
-            "nothing written. Retry; if no issuemd is running, delete the lock file\n",
-          4,
-        ),
-      };
-    }
+    // Never open an existing lock: it might be a FIFO whose read blocks.
+    if (performance.now() >= deadline) return timeout();
     Atomics.wait(pause, 0, 0, 10);
   }
+  let result: ReturnType<typeof writeAtomically> | undefined;
+  let failure: unknown;
+  let failed = false;
   try {
-    return writeAtomically(path, content, expected);
-  } finally {
-    // Release only our own lock: if it was taken over as stale meanwhile,
-    // the file now belongs to another writer.
-    try {
-      if (Number.parseInt(readFileSync(lock, "utf8"), 10) === process.pid) unlinkSync(lock);
-    } catch {
-      // Already gone: nothing to release.
-    }
+    result = writeAtomically(path, content, expected);
+  } catch (error) {
+    failed = true;
+    failure = error;
   }
+  let releaseWarning = "";
+  try {
+    if (Number.parseInt(readFileSync(lock, "utf8"), 10) !== process.pid) throw new Error("lock ownership changed");
+    unlinkSync(lock);
+  } catch (error) {
+    releaseWarning = `issuemd: could not release lock '${lock}': ${(error as Error).message}; re-read the ledger and stop all writers before resolving the lock\n`;
+  }
+  if (failed) {
+    if (failure instanceof Error && releaseWarning) failure.message += `; ${releaseWarning.trim()}`;
+    throw failure;
+  }
+  return { result: result!, releaseWarning };
 }
 
 function writeFailure(file: string, error: unknown, target: "file" | "directory" = "directory"): CliResult {
@@ -2790,7 +2766,7 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
   const writeReport = (): CliResult | null => {
     if (v.report == null) return null;
     try {
-      writeFileSync(v.report, report);
+      writeFileSync(v.report, report, { flag: "wx" });
       return null;
     } catch (error) {
       return err(`issuemd adopt: cannot write --report: ${(error as Error).message}\n`, 2);
@@ -2806,20 +2782,22 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
   }
   const unchanged = result.lines.length === loaded.lines.length &&
     result.lines.every((line, index) => line === loaded.lines[index]);
+  let releaseWarning = "";
   if (!unchanged) {
     const readOnly = readOnlyRefusal(file, loaded);
     if (readOnly) return readOnly;
     try {
       const written = lockedWrite(loaded.path, target, loaded.doc.stat);
       if ("locked" in written) return written.locked;
-      if (!written.ok) return err(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n`, 4);
+      releaseWarning = written.releaseWarning;
+      if (!written.result.ok) return err(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + releaseWarning, 4);
     } catch (error) {
       return writeFailure(file, error);
     }
   }
   // Written after the ledger so a failed conversion never leaves a report
   // that describes a write that did not happen.
-  const receipt = unchanged ? "" : writeReceipt(file, "adopted ledger", target) + hardLinkNote(file, loaded);
+  const receipt = unchanged ? "" : writeReceipt(file, "adopted ledger", target) + hardLinkNote(file, loaded) + releaseWarning;
   const failed = writeReport();
   if (failed) return { ...failed, stderr: receipt + failed.stderr };
   // Same words as every other no-op write, and as this command's --dry-run:
@@ -2831,12 +2809,9 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
   };
 }
 
-/**
- * `--report` used to be a bare `writeFileSync`: pointed at the ledger it
- * replaced the ledger with the report (even under --dry-run), and it truncated
- * any existing file. Only a new path, or a previous adopt report, is allowed.
- */
+/** Reports are new files: never overwrite an existing path or a lock name. */
 function reportTargetProblem(ledgerPath: string, reportPath: string): string | null {
+  if (/^\..*\.issuemd-lock$/iu.test(basename(reportPath))) return "the path is reserved for an issuemd lock";
   const real = (path: string) => {
     try {
       return realpathSync(path);
@@ -2845,14 +2820,13 @@ function reportTargetProblem(ledgerPath: string, reportPath: string): string | n
     }
   };
   if (real(reportPath) === real(ledgerPath)) return "it is the ledger being adopted";
-  let existing: string;
   try {
-    existing = readFileSync(reportPath, "utf8");
-  } catch {
-    return null; // a new file
+    lstatSync(reportPath);
+    return "the file exists; choose a new report path";
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    return `cannot inspect the report path: ${(error as Error).message}`;
   }
-  if (existing.startsWith("adopt: ")) return null; // our own previous report
-  return "the file exists and is not an earlier adopt report; choose a new path or remove it first";
 }
 
 /** Decisions that only record where unrecognised text was kept verbatim. */
