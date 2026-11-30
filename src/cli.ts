@@ -1739,11 +1739,18 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // must not move the next issue to 501).
   const proseReservations = new Map(reservedProseReferences(ledger).reverse().map((reference) => [reference.id, reference]));
   let next = max + 1;
+  // Ids allocation stepped over, for one explanatory note. A prose reference is
+  // named with its line; a cited span is reported once, never per id (dogfood
+  // #171: `new` silently filed #22 over `见本台账 #21`).
+  const skippedIds: { id: string; line?: number; cited?: true }[] = [];
   if (v.id == null) while (Number.isSafeInteger(next)) {
     const cited = unreadableHolding(ledger, String(next), ledger.cited);
-    if (!cited && !proseReservations.has(String(next)) && !noteReservations.has(String(next))) break;
+    const prose = proseReservations.get(String(next));
+    if (!cited && !prose && !noteReservations.has(String(next))) break;
+    if (prose) skippedIds.push({ id: String(next), line: prose.line });
     // Step over the whole cited span at once (`1–900000000` must not loop).
     const span = cited?.ids?.find((s) => s.suffix === "" && s.start <= next && next <= s.end);
+    if (cited && !prose) skippedIds.push({ id: span ? `${next}–${span.end}` : String(next), cited: true });
     next = span ? span.end + 1 : next + 1;
   }
   let idText = String(next);
@@ -1771,7 +1778,13 @@ function cmdNew(rest: string[], v: Values): CliResult {
     const bad = unreadableHolding(ledger, idText);
     if (bad) return err(`issuemd new: id ${idText} already exists in an unreadable row (L${bad.line}: ${bad.reason})\n`, 2);
     const reference = proseReservations.get(idText);
-    if (reference) return err(`issuemd new: id ${idText} is reserved by a prose reference at L${reference.line}; pick another id\n`, 2);
+    if (reference) {
+      return err(
+        `issuemd new: id ${idText} is reserved by a prose reference at L${reference.line} ('${ledger.lines[reference.line - 1]!.trim()}'); ` +
+          "nothing written. Remove that reference, or file under a different id\n",
+        2,
+      );
+    }
     const cited = unreadableHolding(ledger, idText, ledger.cited);
     if (cited) {
       return err(
@@ -1827,7 +1840,11 @@ function cmdNew(rest: string[], v: Values): CliResult {
       if (v.id != null) {
         const reference = reservedProseReferences(candidate, referenceCeiling(ledger)).find(({ id }) => id === idText);
         if (reference) {
-          return err(`issuemd new: id ${idText} is reserved by a prose reference at L${reference.line}; pick another --id or edit the incoming text\n`, 2);
+          return err(
+            `issuemd new: id ${idText} is reserved by a prose reference at L${reference.line} ('${ledger.lines[reference.line - 1]!.trim()}'); ` +
+              "nothing written. Remove that reference, or file under a different id\n",
+            2,
+          );
         }
       }
       // W225 table citations are still checked here: an inserted body cannot
@@ -1846,6 +1863,11 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // re-listing to guess "the newest row" races with other writers.
   const result = committed.code === 0 && !v["dry-run"] ? { ...committed, stdout: `${idText}\n` } : committed;
   const warnings: string[] = [];
+  if (committed.code === 0 && skippedIds.length > 0) {
+    const parts = skippedIds.map(({ id, line, cited }) =>
+      cited ? `#${id} (reserved by a cited table)` : line ? `#${id} (reserved by a prose reference at L${line})` : `#${id}`);
+    warnings.push(`note: skipped ${parts.join(", ")}; filed #${idText}\n`);
+  }
   if (reusedNumber) {
     warnings.push(`W211: id ${idText} is at or below the highest existing id ${max}; numbers are not recycled\n`);
   }
