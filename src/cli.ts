@@ -41,7 +41,7 @@ import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } 
 import { archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, summaryKey } from "./ledger-check.js";
 import { findLedgerText, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
-import { criteriaCellFingerprint, criteriaItemsFromCell, criteriaItemsRecordFor, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
+import { criteriaCellFingerprint, criteriaItemsFromCell, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
   bodySkeleton,
@@ -1986,7 +1986,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     const record = inventoryCriteriaItemsRecords(ledger).records.find((candidate) => candidate.id === idText);
     let lines = [...loaded.lines];
     lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 4, criteria);
-    if (record) lines = removeLines(lines, record.start, record.removeEnd - record.start + 1);
+    if (record) lines = removeLines(lines, record.removeStart, record.removeEnd - record.removeStart + 1);
     return commit(file, loaded, errors, lines, !!v["dry-run"], {
       report: `updated #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria!) +
         (record ? `removed the stale criteria items record at L${record.start}; item boundaries are now unknown\n` : ""),
@@ -2203,6 +2203,11 @@ function cmdClose(rest: string[], v: Values): CliResult {
     if (existing) {
       return err(`issuemd close: 附录 already has a criteria items record for #${idText} (L${existing.start}); remove it before closing again\n`, 3);
     }
+    // The record format has hard limits; exceeding them must be a named
+    // refusal, not an exception that kills the CLI (second independent review
+    // of #169).
+    const problem = criteriaItemsRecordProblem(criteriaItems);
+    if (problem) return err(`issuemd close: #${idText} cannot record its ${criteriaItems.length} criteria items: ${problem}; nothing written\n`, 3);
     itemsFrame = serializeCriteriaItemsRecord(idText, localDate(), criteria, criteriaItems);
   }
   if (note || itemsFrame) {
@@ -2442,11 +2447,15 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   // Remove only the exact generated frame: heading through end marker, plus
   // one trailing blank the writer emitted. Anything before or after belongs to
   // the user and stays (independent review of #169).
-  const itemsRecord = inventoryCriteriaItemsRecords(ledger).records.find((record) => record.id === idText);
+  const recordInv = inventoryCriteriaItemsRecords(ledger);
+  if (recordInv.problems.some((problem) => problem.id === idText)) {
+    return err(`issuemd reopen: criteria items history for #${idText} is ambiguous or malformed; repair it before reopening\n`, 3);
+  }
+  const itemsRecord = recordInv.records.find((record) => record.id === idText);
   const removals = [
     { line: found.row.line, count: 1 },
     ...(archiveSpan ? [{ line: archiveSpan.start, count: archiveSpan.end - archiveSpan.start + 1 }] : []),
-    ...(itemsRecord ? [{ line: itemsRecord.start, count: itemsRecord.removeEnd - itemsRecord.start + 1 }] : []),
+    ...(itemsRecord ? [{ line: itemsRecord.removeStart, count: itemsRecord.removeEnd - itemsRecord.removeStart + 1 }] : []),
   ].sort((a, b) => b.line - a.line);
   let lines = loaded.lines;
   for (const removal of removals) lines = removeLines(lines, removal.line, removal.count);
@@ -3482,10 +3491,15 @@ function syncCriteriaItems(
   if (candidates.length === 0) {
     return { code: 0, stdout: "(no changes)\n", stderr: skipped.length ? `issuemd sync --criteria-items: skipped ${skipped.join("; ")}\n` : "" };
   }
+  // The operator confirms these exact boundaries, so show the text, not a
+  // count: a heuristic split must be read before it becomes record truth.
   const preview = [
-    ...candidates.map(({ id, record, items }) => record
-      ? `replace #${id}: stale record at L${record.start} -> re-read from the current cell`
-      : `record #${id}: ${items.length} item(s)`),
+    ...candidates.map(({ id, record, items }) => {
+      const row = ledger.rows.closed.find((candidate) => `${candidate.ids[0]!.start}${candidate.ids[0]!.suffix}` === id)!;
+      const proposed = record ? criteriaItemsFromCell(row.criteria).items : items;
+      return [`${record ? "replace" : "record"} #${id} from cell '${shortenNote(row.criteria, 80)}':`,
+        ...proposed.map((item, index) => `  ${index + 1}. ${item}`)].join("\n");
+    }),
     ...skipped.map((entry) => `skip ${entry}`),
   ].join("\n") + "\n";
   if (!v["dry-run"] && !v.confirm) {
@@ -3503,7 +3517,7 @@ function syncCriteriaItems(
   const appendix = discoverArchives(ledger).appendices[0];
   let lines = loaded.lines;
   for (const record of [...priorRecords].sort((a, b) => b.start - a.start)) {
-    lines = removeLines(lines, record.start, record.removeEnd - record.start + 1);
+    lines = removeLines(lines, record.removeStart, record.removeEnd - record.removeStart + 1);
   }
   const fresh = parseLedger(lines.join("\n"));
   const target = discoverArchives(fresh).appendices[0];

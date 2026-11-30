@@ -44,7 +44,7 @@ test("reopen keeps prose that sits immediately after the record (finding 1)", as
   const at = text.indexOf(marker) + marker.length;
   // No blank line: the record's end marker is immediately followed by the
   // user's line, which is where the off-by-one removal reaches.
-  writeFileSync(path, `${text.slice(0, at)}紧跟在记录之后的用户文字。\n${text.slice(at)}`);
+  writeFileSync(path, `${text.slice(0, at)}\n紧跟在记录之后的用户文字。${text.slice(at)}`);
   expect((await run(["reopen", path, "2"])).code).toBe(0);
   expect(readFileSync(path, "utf8")).toContain("紧跟在记录之后的用户文字。");
 });

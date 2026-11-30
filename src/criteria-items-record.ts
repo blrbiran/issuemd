@@ -36,6 +36,8 @@ export type CriteriaItemsRecord = {
   start: number;
   /** 1-based line of the end marker. */
   end: number;
+  /** 1-based first line the record owns, including one leading blank separator. */
+  removeStart: number;
   /**
    * 1-based last line the record owns, including exactly one generated blank
    * separator after the end marker when present. Only this range is ever
@@ -123,6 +125,15 @@ function payloadValid(items: string[]): boolean {
     Buffer.byteLength(items.join("\n"), "utf8") <= MAX_BYTES;
 }
 
+/** Why these items cannot be recorded, or undefined when they fit. */
+export function criteriaItemsRecordProblem(items: string[]): string | undefined {
+  if (items.length === 0) return "no items to record";
+  if (items.length > MAX_ITEMS) return `${items.length} items exceed the record limit of ${MAX_ITEMS}`;
+  if (Buffer.byteLength(items.join("\n"), "utf8") > MAX_BYTES) return `items exceed the record limit of ${MAX_BYTES} bytes`;
+  if (items.some((item) => item.trim() === "" || /[\r\n]/.test(item))) return "an item is empty or spans lines";
+  return undefined;
+}
+
 export function serializeCriteriaItemsRecord(id: string, date: string, cell: string, items: string[]): string[] {
   const parsed = parseId(id);
   if (!parsed || idText(parsed) !== id) throw new Error("Invalid criteria items id");
@@ -177,7 +188,12 @@ export function inventoryCriteriaItemsRecords(ledger: ReturnType<typeof parseLed
       const id = head[1]!;
       const next = lines[index + 1] ?? "";
       const match = marker.exec(next);
-      if (!match || idText(parseId(match[1]!)!) !== id) continue;
+      if (!match || idText(parseId(match[1]!)!) !== id) {
+        // A record heading with no usable marker line is damage, not prose:
+        // silently skipping it would let reopen edit around a broken record.
+        if (inAppendix(lineNo)) problems.push({ line: lineNo, id, message: "criteria items heading has no valid marker line" });
+        continue;
+      }
       const frame = readFrame(lines, index + 1, Number(match[3]));
       if (!frame) {
         problems.push({ line: lineNo, id, message: "criteria items record frame is malformed" });
@@ -192,11 +208,17 @@ export function inventoryCriteriaItemsRecords(ledger: ReturnType<typeof parseLed
         continue;
       }
       seen.set(id, lineNo);
-      // The writer places one blank line after a frame. Claim it only when it
-      // is actually blank; a record followed directly by text owns no line
-      // beyond its own end marker (independent review of #169).
-      const removeEnd = lines[frame.end] === "" ? frame.end + 1 : frame.end;
-      records.push({ id, cell: match[2]!, lines: frame.items.length, items: frame.items, start: lineNo, end: frame.end, removeEnd });
+      // A frame owns the blank separators the writer puts around it: the one
+      // before its heading and the one after its end marker, and only while
+      // they are blank. Claiming both makes close -> reopen -> close byte
+      // stable; claiming only the trailing one leaked a blank per cycle
+      // (second independent review of #169).
+      const trailing = lines[frame.end] === "" ? frame.end + 1 : frame.end;
+      const removeStart = lineNo > 1 && lines[lineNo - 2] === "" ? lineNo - 1 : lineNo;
+      records.push({
+        id, cell: match[2]!, lines: frame.items.length, items: frame.items,
+        start: lineNo, end: frame.end, removeStart, removeEnd: trailing,
+      });
       index = frame.end - 1;
       continue;
     }
