@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-11-29（第三十轮，判据静默丢失守卫、prune 空行、close 幂等、已关闭读视图、W271 作用域与 advisory、`sync --merge-nearby`）。写给下一位接手者。
+更新于 2026-11-30（第三十一轮，dogfood 反馈收敛：指针合并保全、判据换型关闭保护、锁与报告安全、W203 残留提示、分节字节统计、find 位置与闭表判据、关闭复核记录、body manifest 输入捕获）。写给下一位接手者。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -15,7 +15,26 @@
 
 ## 一句话现状
 
-`issuemd` P0–P5 已完成。包版本为 `0.1.0`。外部 dogfooding 台账由测试者维护，本轮核对至 #152（Orca 测试台账当前位置不明）。
+`issuemd` P0–P5 已完成。包版本为 `0.1.0`。第三十一轮按 2026-11-30 的外部反馈处理了数据保全、写安全、可观测与精简入口的第一批；外部台账仍由测试者维护，本轮只读核对。
+
+## 第三十一轮（2026-11-30）
+
+依据 `issuemd_dogfooding/issue-20261124.md` 的最新开放项（#103–#167），按「先保数据、再补可用性」处理；每项设计经独立 subagent 审阅，实现后再复审，发现的可复现数据问题均先写失败回归。工作分支 `feat/dogfood-round31`，绿后合入 `main`。
+
+- **#167 / #104 指针合并保全**：`sync --merge-nearby` 接受换行写的纯指针（`**判据（不变）**` + 下一行 `同上。`）；带编号指针、标签括注条件、注释/围栏/缩进代码、无法证明同形的重复列表一律 skip 并点名；矛盾列表报出实际新增条目；canonical 之前的指针不再删除；合并只搬运原始列表行，不丢尾随空格/空行。`docs/superpowers/specs/2026-11-30-pointer-merge-design.md`。
+- **#124/#155 判据换型关闭保护**：句子形粗体后存在可见列表时，即使列表换型/重编号也报 W268；跨普通说明段、HTML 伪标签、注释内伪列表、缩进子列表、未闭合围栏与 raw-text HTML 的字面围栏都按可见性处理；复核/边界/实测类标题（含带日期的「第二十四轮复核：…」句子）不误报。默认 close 与 `--criteria-from-body` 拒绝删正文、字节不变；`--keep-body`、审阅后 `--criteria`、`--no-criteria` 仍可用。cafe 真实台账复测 W268 回到 0。
+- **写锁与报告安全**：`lockedWrite` 不再按 PID/年龄接管或删除任何现存锁（含 FIFO/目录/悬空链接），等待 2 秒后 exit 4，提示先停写者并确认持有者退出；释放锁失败时成功回执保留并附残锁警告；锁初始化错误不再被误判为竞争。`adopt --report` 改为只允许独占创建新文件（已有文件、软链、锁保留名一律拒绝），不再覆盖旧报告。`docs/superpowers/specs/2026-11-30-lock-safety-design.md`。
+- **#160 W203 残留提示**：`sync --guide`（含 `--dry-run`、真实 no-op）在成功后从最终候选收集全部 W203，按候选行号在 stderr 列出并给手改/恢复小节指引；写锁失败等非 0 结果不输出成功提示。
+- **#158 分节字节统计**：`check --json` 的 `size` 新增 `rawBytes`、`preambleBytes`、`unsectionedBytes`、`unattributedBytes`、`sectionsComplete`、`sections[]`；从原始 Buffer 计字节，BOM 归前言，未闭合围栏/显式 HTML 终止符令 `sectionsComplete:false`，分区加总恒等于 `rawBytes`。旧 `bytes`（解码字符串）与 snapshot 语义不变；三份真实台账分区加总等于文件大小。`docs/superpowers/specs/2026-11-30-ledger-size-design.md`。
+- **#165 / #127 find 位置与闭表判据**：`find --json` 每项新增 `column`/`columns`（源行 1-based Unicode code point，全部非重叠命中），表格转义映射回原始单元格；默认文本保持原格式，`--positions` 追加 `C列,列`；关闭表判据新增 `where:"criteria"` 可搜索；默认文本不分配全量列号，普通解析不再构建偏移数组。`docs/superpowers/specs/2026-11-30-search-positions-design.md`。
+- **#163 关闭复核记录**：`close FILE ID --note TEXT | --note-file PATH|-` 在同一次原子写中把带日期、带键的独立记录写入 `## 附录` 开头（`### 关闭复核记录 #ID（日期）` + v1 计数围栏帧）；不进判据列、不替代判据，可与 `--keep-body` 组合。`show --json` 提供 `closeNotes` 与 `closeNotesComplete`；`check` 新增 **W273**（畸形/隐藏/重复/边界歧义记录，核心节 E120 时也报）。备注 owner 参与默认与显式取号；无 owner 的 W273 阻断 `new`。共享 `commit` 与独立 `adopt` 比较备注库存：可证明无关时允许写入，歧义时拒绝；含备注签名且源有 error 时 `adopt` 拒绝；有 W273 时 `fix-hashes` 拒绝；备注区间不参与 W271/占号。`--if-plan TOKEN` 可绑定预演（快照、选项、备注摘要、日期、键、最终候选），不符 exit 4。`docs/superpowers/specs/2026-11-30-close-review-note-design.md` 与同名 plan。
+- **#159 批量入口（第一阶段）**：新增 `src/body-manifest.ts` 安全输入捕获（严格 JSON 去重键、UTF-8、拒绝软链/FIFO/别名/不可逆 Unicode 路径、目录身份与稳定读取、内容绑定 plan token）及其测试；**CLI 尚未接线**（`body --from-manifest` 是下一轮工作，设计已冻结）。`docs/superpowers/specs/2026-11-30-body-manifest-design.md`。
+- **文档**：`docs/spec.md` 更新 W203/W268/W271/W273、`find`、`size`、`close --note`、`adopt --report`、锁语义；`skills/issuemd/SKILL.md` 同步，并补精简流程说明（`--move-evidence` 不减少总量、`limits` 只改阈值）。
+- **有意行为变化（需知会消费者）**：`adopt --report` 不再覆盖旧报告（用新路径）；`close` 拒绝写入解码后含裸 CR 的台账/候选；W271 仍为 advisory（不使 `--strict` 失败，与第三十轮一致）；现存锁不再自动清理。
+- **验证**：`npm run typecheck`、`npm test` 1266 pass / 0 fail、`npm run build`；三份真实台账只读复测 0 error，dogfood W271×1、cafe W202×23、Orca 与第三十轮同组告警，SHA-256 前后不变。
+- **整分支复审修复**：补充判据粗体内括注（`**补充判据（仅在启用缓存时）**`）不再被合并删除；W268 的复核豁免收窄为“像小节标题”的标签，`**重启后必须保留窗口宽度。**（Windows）：…` 也按句子边界处理；备注载荷中的字面 `## 附录` 不再触发后续关闭的隐藏附录误报；`adopt` 只按库存记录判定备注历史（普通散文提及不拦）；合法 `--if-plan` 在台账变化后统一 exit 4；锁保留名判断改为大小写折叠的前后缀。
+- **未做 / 下一轮**：`body --from-manifest` CLI 接线与候选保护；`section FILE --move-to` 整节外移（设计门槛见 `2026-11-30-ledger-compaction-design.md`）；#158 判据 4「纯无改动轮次候选」；legacy→v3 升级（安全 legacy 已可 prune）；#164 写命令 `--json` 回执；#161 写路径增量；#123 闭表字面分号；#111 奇数反斜杠；#27 哈希识别。测试者复测后可在外部台账关闭对应条目。
+- **等后续裁定**：锁崩溃后不再自动恢复，需要用户明确同意后人工清残锁；这在多 agent 无人值守场景可能阻塞，若需要自动恢复需引入平台原生 OS 锁（另行设计）。W273 对损坏历史的写拒绝是保守策略，是否放宽取决于真实误报反馈。
 
 - **判据静默丢失守卫（第三十轮，#155）**：句子形状的粗体行（`**根因 A 已验证…**：…`、粗体 >12 字符、或冒号后内联文字以 `。！？` 结尾）若截断判据列表，报 W268 且 `close` 拒绝写；标签语法本身未改。
 - **prune 空行（#162）**：删除区间含块前分隔空行与块尾空行，保留恰好一个；连续 prune 不再在 `## 附录`/EOF 堆空行。
