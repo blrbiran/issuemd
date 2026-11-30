@@ -628,10 +628,14 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
         "Re-record with 'issuemd sync FILE --criteria-items', or delete the record",
     });
   }
-  for (const { id, line } of unrecordedSplitableCells(parsed)) {
-    warnings.push({ code: "W274", id, line,
-      message: "Closed criteria look like a flattened list with no record; item boundaries are guessed. " +
-        "Record them with 'issuemd sync FILE --criteria-items'",
+  // Flattened legacy cells are one upgrade task, not one finding per row:
+  // a ledger with 60 of them should say so once, not bury the rest of check.
+  const unrecorded = unrecordedSplitableCells(parsed);
+  if (unrecorded.length > 0) {
+    const ids = unrecorded.slice(0, 8).map(({ id }) => `#${id}`).join(", ") + (unrecorded.length > 8 ? ", …" : "");
+    warnings.push({ code: "W274", line: unrecorded[0]!.line,
+      message: `${unrecorded.length} closed criteria cell(s) look like a flattened list with no item record (${ids}); ` +
+        "item boundaries are guessed. Record them with 'issuemd sync FILE --criteria-items'",
     });
   }
 

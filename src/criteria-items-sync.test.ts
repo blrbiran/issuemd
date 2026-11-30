@@ -64,7 +64,9 @@ test("check warns about a splitable closed cell without a record", async () => {
   const path = await legacyClosed("1. 甲；2. 乙");
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
   const warning = report.warnings.find(({ code }: { code: string }) => code === "W274");
-  expect(warning?.id).toBe("2");
+  // One summary warning per ledger, naming the affected ids.
+  expect(warning?.message).toContain("#2");
+  expect(report.warnings.filter(({ code }: { code: string }) => code === "W274")).toHaveLength(1);
   // Advisory: --strict still passes on this warning alone.
   expect((await run(["check", path, "--strict"])).code).toBe(0);
 });
