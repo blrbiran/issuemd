@@ -1034,6 +1034,7 @@ function commit(
   } = {},
 ): CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
+  if (newLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
   const content = joinDocument(newLines, loaded.doc);
   if (/\r(?!\n)/.test(content)) return err("issuemd: refusing to write a candidate containing a bare CR\n", 2);
   const parsed = parseLedger(content);
@@ -1345,6 +1346,7 @@ function readBodyFile(spec: string, verb = "new"): { lines: string[] } | CliResu
     // A UTF-8 BOM is an encoding marker, not body text. Left in place it ends
     // up mid-document and breaks label matching on the first line.
     const src = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+    if (/\r(?!\n)/.test(src)) return err(`issuemd ${verb}: --body-file contains a bare CR\n`, 2);
     const lines = src.replaceAll("\r\n", "\n").split("\n");
     if (lines.at(-1) === "") lines.pop();
     // The heading is followed by exactly one blank line; leading blanks in
@@ -2748,6 +2750,7 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
     }
     throw error;
   }
+  if (result.lines.some((line) => line.includes("\r"))) return err("issuemd adopt: refusing a candidate containing a bare CR\n", 2);
   const target = joinDocument(result.lines, loaded.doc);
   if (/\r(?!\n)/.test(target)) return err("issuemd adopt: refusing a candidate containing a bare CR\n", 2);
   const convertedLedger = parseLedger(target);

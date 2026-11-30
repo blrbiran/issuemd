@@ -172,6 +172,19 @@ test("sync fix-hashes preserves note bytes while repairing unrelated prose", asy
   expect(content).toContain(note);
 });
 
+test("ordinary mention of close notes does not hide later prose references", async () => {
+  const path = fixture(withNote("说明关闭复核记录的使用方法。\n\n见本台账 #21\n"));
+  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
+});
+
+test("inline end-marker text in a counted frame cannot terminate its protected range", () => {
+  const source = frame("1", "first mentions issuemd:close-note:end inline\n见本台账 #21").replace("lines=1", "lines=2");
+  const ledger = parseLedger(withNote(source));
+  const payloadLine = ledger.lines.findIndex((line) => line === "见本台账 #21") + 1;
+  expect(closeNoteProtectedLines(ledger).has(payloadLine)).toBe(true);
+});
+
 test("unrelated appendix prose still reserves its referenced id before damaged history", async () => {
   const note = frame("1", "damaged").replaceAll("~~~\n", "");
   const path = fixture(withNote(`见本台账 #21\n\n${note}`));
@@ -195,11 +208,12 @@ test("fix-hashes refuses W273 even if payload introduces another appendix", asyn
   expect(readFileSync(path, "utf8")).toBe(source);
 });
 
-test("damaged note payload is excluded from reference and hash scans", async () => {
+test("unbounded damaged payload remains searchable but blocks hash repair", async () => {
   const note = frame("1", "见本台账 #21 abcdef123456").replaceAll("~~~\n", "");
   const path = fixture(withNote(note).replace("侧栏固定 240px", "侧栏固定 240px 123456abcdef"));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings.filter((w: {code:string, id?:string, line:number}) => (w.code === "W271" && w.id === "21") || (w.code === "W202" && w.line > 80))).toEqual([]);
+  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
+  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: expect.stringContaining("abcdef123456") }));
   const repaired = await run(["sync", path, "--fix-hashes"]);
   expect(repaired.code).toBe(3);
   expect(repaired.stderr).toContain("W273");
@@ -260,6 +274,14 @@ test.each(["legacy", "v2", "v3"]) ("prune preserves notes on both sides of a %s 
   }
 });
 
+test("2000 legacy archives with one note signature scan promptly", () => {
+  const archives = Array.from({ length: 2000 }, (_, i) => `### #${i + 1} old（已关闭，正文保留）\nold\n<!-- issuemd:kept-body:end -->`).join("\n");
+  const ledger = parseLedger(`# ledger\n## 附录\n${archives}\n${frame("1")}`);
+  const start = performance.now();
+  closeNoteProtectedLines(ledger);
+  expect(performance.now() - start).toBeLessThan(200);
+});
+
 test("8000 orphan markers are scanned within a generous linear-time budget", () => {
   const make = (n: number) => parseLedger(`# ledger\n## 附录\n${"<!-- issuemd:close-note:end -->\n".repeat(n)}`);
   const small = make(4000);
@@ -288,6 +310,15 @@ test("without note signatures adopt reaches the candidate bare CR check", async 
   const result = await run(["adopt", path, "--dry-run"]);
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("candidate containing a bare CR");
+});
+
+test("body dry-run refuses a bare CR before LF and leaves ledger unchanged", async () => {
+  const path = fixture(canonical);
+  const body = fixture("**现象**：hello\r\r\n\n**验收判据**：ok\n");
+  const before = readFileSync(path, "utf8");
+  const result = await run(["body", path, "2", "--body-file", body, "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(readFileSync(path, "utf8")).toBe(before);
 });
 
 test("body input cannot introduce a bare CR into candidate", async () => {
