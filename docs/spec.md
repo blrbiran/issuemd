@@ -338,6 +338,7 @@ Ledger
 | W267 | 台账前言的 `issuemd:limits` 格式无效或重复。使用默认值，`--strict` 失败。 |
 | W272 | 可见归档正文行数偏高：`archivedLines >= 500` 或 `archivedLines * 5 > 总行数`（即归档占全文 > 20%），二者任一成立。**advisory，不参与 `--strict`**。指向 `issuemd prune FILE ID`（v2/v3 或可安全删除的 legacy 归档）或把长证据外移到链接文件。只统计可见归档；只有隐藏归档时 `archivedLines = 0`、不报。（dogfood #115） |
 | W273 | 关闭复核记录签名畸形、被围栏/注释/raw HTML 遮住、键重复，或与唯一附录的边界无法证明；核心节 E120 早退时也会报告。`show --json` 的 `closeNotes` 只含可信记录，`closeNotesComplete:false` 表示历史不可判而非无历史。`--strict` 失败；可能改变歧义历史的写入会被拒绝。 |
+| W274 | 已关闭行的判据被压平且没有条目记录（`；` 后接列表标记、可机械切分），或已有记录但单元格指纹已变（记录过期）。**advisory，不参与 `--strict`**。用 `issuemd sync FILE --criteria-items` 记录或重记；记录帧本身畸形报 E131（error）。兼容旧数据的启发式切分与记录一起，在记录功能发布两个版本后移除。 |
 
 ### 6.3 `--verify-commits`（默认关）
 
@@ -428,7 +429,8 @@ issuemd close FILE 57 --criteria-from-body   # 或 --status 已修 --criteria "�
 
 | 参数 | 行为 |
 |---|---|
-| `--criteria TEXT` | 用给定文本；按标题约定解转义（`\|` 表示字面竖线），换行折叠为空格（单元格不能换行），二者都在第十四轮；空串或全空白 → exit 2（多半是变量没设，要空判据请用 `--no-criteria`） |
+| `--criteria TEXT` | 用给定文本；按标题约定解转义（`\|` 表示字面竖线）。**只接受一行**：含换行时 exit 2，点名 `--criteria-from-body` / `--keep-body` / `--criteria-file` 三个出口，不再静默折成空格（dogfood #174）。空串或全空白 → exit 2（多半是变量没设，要空判据请用 `--no-criteria`） |
+| `--criteria-file PATH\|-` | 读一个文件或 stdin；单元格只能存一行，所以多于一行同样 exit 2。仅供 CLI 对称，多行请走 `--criteria-from-body` |
 | `--criteria-from-body` | 提升正文的 `**验收判据**` 块（`**验收判据：**` 写法等同；标签下 fence 里的内容属于判据；多段或列表以 `；` 连接）。块不存在或为空（fence 里出现的标签行是示例，不算）→ exit 2，不写。若自动提升会删除多块判据、非空的后续判据别名，或 W268 标记的句子形粗体边界，也 exit 2；先审阅并用 `--status S --criteria TEXT` 明确完整结果，或用 `--keep-body` 保留原文。
 
 | `--no-criteria` | 明确以空判据关闭 |
@@ -441,6 +443,8 @@ issuemd close FILE 57 --criteria-from-body   # 或 --status 已修 --criteria "�
 `--keep-body` 的拒绝情形（exit 3，不写）：准备插入归档的目标 `## 附录` 小节末尾处于未闭合的 fence 里（归档会被吞进代码块，`check` 与 `reopen` 都看不到）；任一附录里已有该编号的归档（`reopen` 会恢复错的那份）；正文中的 v3 archive marker-shaped 文本由 payload line count 保留，不会被当作边界；若候选归档 end marker 被未闭合的 fence/raw-text HTML block 隐藏，close exit 3、不写。正文中的多行 HTML 注释由 v3 end marker 闭合，W262 仍报告其起始行。没有正文块时 `--keep-body` 无物可留，按「都不给」处理并在报错里说明。
 
 `--keep-body` 与提升判据同时发生时，附录归档里仍有一份原文判据：归档定义为**冻结的历史快照**（只读，`reopen` 用），不算判据的第二份；表格那一份是唯一的现行判据。
+
+从正文提升的多条判据在表格里是 `；` 连接的单元格，单元格本身无法证明条目边界（`1. 甲；2. 乙` 也可能是一条判据）。默认 `close --criteria-from-body` 因此在 `## 附录` 写一条**关闭判据记录**（`### 关闭判据记录 #ID（日期）` + `<!-- issuemd:criteria-items:v1 id=… cell=<单元格指纹前 16 位> lines=N -->` + 计数围栏帧），`show --json` 的 `criteriaItems` 与 `reopen` 优先用它重建原始条目；单元格被 `close --criteria` 改过时指纹不匹配，记录即失效（W274 提示重记）。`--keep-body` 不写该记录（归档已保存全文）。旧台账可用 `issuemd sync FILE --criteria-items` 显式记录可机械切分的已关闭单元格，无法证明的逐条列出而不猜。没有记录的单元格走**兼容启发式**（`；` 后紧跟列表标记才切分），该回退在记录功能发布两个版本后移除。
 
 正文晋升的判据若含「反斜杠紧邻竖线」（fence 里的 `echo a \| b` 是常见写法），表格单元格无法原样存储——读回时 `\|` 会被当成字面的 `|`，反斜杠丢失。`close` 因此拒绝写入（exit 2，不落盘），提示改用 `--criteria` 写表格里应显示的文本，或 `--keep-body --no-criteria` 把正文原样留在附录（第十四轮黑盒）。
 
@@ -469,7 +473,7 @@ error: #56 当前 观察（open），目标 已修（closed）跨分类，请用
 
 ### 7.5a `body` / `priority` / `split`（2026-11-24 补齐，设计见 `docs/superpowers/specs/2026-11-24-ledger-verbs-design.md`）
 
-- `body FILE ID --body-file PATH|- [--append]` 默认替换开放 issue 标题以下的正文。`--append` 在原文末尾新增一段，保留原有正文行和文档格式；若正文最后一个标签属于判据且追加内容不以标签开头，放入首个未使用的 `**复测记录**`、`**复测记录 2**` 等标签。追加段中的可见判据标签或会改变判据归属的写入 exit 2。引用判据原文时用代码围栏；修订判据时用正文替换。空白追加/替换都是无操作。判据块在已有列表项后遇到空行及普通段落时结束；缩进达到列表 marker 内容列的续行（制表符按 4 列 tab stop 计算）仍属该项。如果之后在同一标签范围内还有列表项或 fence，则这些内容仍属于判据。两种模式的输入规则同 `new --body-file`，已关闭 id exit 2，开放项缺正文块时可按编号位置新建。
+- `body FILE ID --body-file PATH|- [--append]` 默认替换开放 issue 标题以下的正文。`--append` 在原文末尾新增一段，保留原有正文行和文档格式；若正文最后一个标签属于判据且追加内容不以标签开头，放入首个未使用的 `**复测记录**`、`**复测记录 2**` 等标签。追加段首行若是粗体标题（含带括注、整句等 `bodyLabels` 认不出的形状），该标题折进注入的标签行（`**复测记录**：<原标题>`），不会留下一个只有冒号的空父标签（dogfood #172）。追加段中的可见判据标签或会改变判据归属的写入 exit 2。引用判据原文时用代码围栏；修订判据时用正文替换。空白追加/替换都是无操作。判据块在已有列表项后遇到空行及普通段落时结束；缩进达到列表 marker 内容列的续行（制表符按 4 列 tab stop 计算）仍属该项。如果之后在同一标签范围内还有列表项或 fence，则这些内容仍属于判据。两种模式的输入规则同 `new --body-file`，已关闭 id exit 2，开放项缺正文块时可按编号位置新建。**整体替换会比较写前/写后的 canonical 判据条目**（去列表标记、折叠空白后的多重集）：从 N>0 条变成 0 条时 exit 2、字节不变，点名条数与首行，要求保留、改用 `criteria`，或显式 `--drop-criteria`（只对替换有效，`--append` 不接受）；部分删除写入但 stderr 点名删掉的条目。条目重排不算删除（dogfood #182）。
 - `priority FILE ID P`：只改 `P` 单元格，开放/已关闭都行；`P` 只能是 `P0`–`P3` 或空。
 - `split FILE ID`：把 ID 所在的多号行或区间行拆成每号一行（字段原样复制、升序原位）。**不替任何号补正文**：原本没有正文的号拆分后仍然没有，E102 继续报出（区间行会从「第一个缺失号」变成逐号报出），split 在 stderr 提示用 `issuemd body` 补写。缺失编号超过 3 个时，提示只列总数、首尾编号和省略数，完整清单用 `issuemd check FILE --json` 里的 E102 获取（dogfood #64、#76）。如果拆分新增 W212，命令 exit 0 并在 stderr 概括受影响编号、建议拆分后用 `rename` 区分；完整诊断见 `check --json`（dogfood #90）。单号行 exit 2；超过 1000 个号 exit 2。只解析一次台账（dogfood #70）。
 - `reopen --status S`：S 必须是开放分类，默认 `未决`。
@@ -478,7 +482,7 @@ error: #56 当前 观察（open），目标 已修（closed）跨分类，请用
 
 - `body FILE ID --move-evidence LABEL` 把一个唯一可见的证据块移进同文件的附录，并在正文留下链接。用 `--dry-run` 审阅搬移范围和目标，再用 `--if-unchanged` 应用。移动减少活动正文体积，`check` 仍报告整份文件的大小。命令保护判据、编号引用和现有归档。
 - `body FILE ID --append --before LABEL` 把追加段插在唯一可见标签行之前，而不是正文末尾。`LABEL` 按标签名精确匹配（`验收判据` 与 `**验收判据**` 等价）；0 个匹配时 exit 2 并列出可用标签，多个匹配时列出各行号并拒绝。写前比较判据文本、各判据块的 `label/kind/lines` 与 `criteriaBoundaryHints` 的 `detail` 多重集合（不看绝对行号，因为插入点在判据之前）；任一变化或新增 W268/W264/W261 都 exit 2、字节不变。追加段必须自带标签（如 `**复核记录**：…`），否则会归属到前一标签块。`--before` 单独出现 exit 2。
-- `narrow FILE ID --criteria TEXT [--status S] [--note TEXT | --note-file PATH]` 一次完成收窄判据、切换到另一个开放状态、在判据前插入带日期复核记录。`--criteria` 与 `criteria` 同口径（一行正文、`\|` 保持字面）；`--status` 必须是开放状态，闭合状态 exit 2 并提示 `close`；`--note` 与 `--note-file` 互斥，note 不得含标签行、顶层标题或 HTML 注释定界符。三步之间重新解析，不依赖旧行号；复核记录标签在 `复核记录`、`复核记录 2`… 中取首个未使用名。写前比较目标判据（按读视图的空白折叠）并拒绝新增 W268/W264/W206/W261；三项都无变化时为 `(no changes)`。已关闭项 exit 2。
+- `narrow FILE ID --criteria TEXT [--status S] [--note TEXT | --note-file PATH]` 一次完成收窄判据、切换到另一个开放状态、在判据前插入带日期复核记录。`--criteria` 与 `criteria` 同口径（一行正文、`\|` 保持字面）；`--status` 必须是开放状态，闭合状态 exit 2 并提示 `close`；`--note` 与 `--note-file` 互斥。note 的首行可以是复核类标签（`**复核记录**：…`、`**第 N 轮复核**（日期）：…`）：原样插入，与已有标签重名时按 `复核记录 N` 改名并在回执标注，首行已含日期时不再补自动日期；首行不是标签时仍自动加 `**复核记录**：<日期> ` 前缀。其余行不得含标签行、顶层标题或 HTML 注释定界符，首行也不得是判据类标签（会制造竞争判据）。`close --note` 与 `body --append` 对同一段文本结论一致（dogfood #170 / #163）。三步之间重新解析，不依赖旧行号；复核记录标签在 `复核记录`、`复核记录 2`… 中取首个未使用名。写前比较目标判据（按读视图的空白折叠）并拒绝新增 W268/W264/W206/W261；三项都无变化时为 `(no changes)`。已关闭项 exit 2。
 
 ### 7.6 `counts`
 
@@ -501,7 +505,8 @@ issuemd counts FILE [--json | --markdown]
 | `--titles` | 对齐正文标题与索引摘要。摘要和正文标题相同时是 no-op；不同时必须明确选择：`--prefer table` 保留表格摘要并改正文标题；`--prefer body --move-progress` 把旧摘要完整保存为正文进展后改表格摘要；`--prefer body --drop-progress` 明确丢弃旧摘要并改表格摘要。只给 `--titles` 或只给 `--prefer body` 都 exit 3、不写。W260 护栏保留：正文优先需显式 move/drop，表格优先命中 W260 仍拒绝。所有真实或 dry-run 标题变化都在 stderr 点名旧值、新值。多号行仍跳过并点名，提示先拆行 |
 | `--criteria-labels` | 当开放项没有 `**验收判据**`、只有一个非空安全近似标签（`判据`、`验收判据…`、`追加判据…`、`修复判据…` 或以 `的判据` 结尾）时，将标签名改为 `验收判据`，保留正文行与内容。默认只改**含至少一个可见列表项**的块；单行散文需显式 `--force`，否则 skip 并提示，以免把状态句升级成判据。多个近似标签、已有正式标签、空块及历史标签（如 `关闭时判据`）不自动处理；纯指针块（`判据（不变）` 等）不是候选。每项在 stderr 报告，dry-run 与真实写入一致 |
 | `--merge-nearby` | 把开放项正文里 canonical `**验收判据**` 之后的补充判据块并入 canonical：纯指针（`判据（不变）` 且无列表、无内联条件）与条目完全相同的块只删除；含新列表项的块把列表项追加到 canonical 末尾。合并前验证 canonical 重新读取后仍包含全部条目，否则不写。散文形状、无法安全折入的块（含「标注不变但条目不在 canonical 中」的矛盾块）、带编号的指针及带注释、围栏或其他标记的块保留并在 stderr 点名；同一 issue 任一候选不安全时整条跳过，不影响其他 issue。与其它模式互斥。dry-run 与真实写入的合并和跳过报告一致 |
-| `--fix-hashes` | 把开放正文与普通附录文本中可安全包裹的 W202 命中包进行内代码，一次修复所有出现处。dry-run 显示精确 diff；真实写入报告每个改动位置和新 snapshot。跳过所有解析表格单元格、code fence、行内代码（含跨行 code span）、Markdown 链接目标、bare URL/autolink、raw HTML block/属性、无法安全闭合的行内代码，以及归档标题/正文；坏归档子树也不改，命中位置在 stderr 点名原因 |
+| `--fix-hashes` | 把开放正文与普通附录文本中可安全包裹的 W202 命中包进行内代码，一次修复所有出现处。dry-run 显示精确 diff；真实写入报告每个改动位置和新 snapshot。跳过所有解析表格单元格、code fence、行内代码（含跨行 code span）、Markdown 链接目标、bare URL/autolink、raw HTML block/属性、无法安全闭合的行内代码、归档标题/正文，以及**更长标识符内部**的命中（`g-a4533921`、`orca/g-7bc46b3e`、`v1.2.3-abcdef1`、`src/abc1234.ts`、`sha256:deadbeef`）：整段跳过并报 `part of a longer identifier: <token>`，`--require-complete` 因此 exit 3，不再把 id 拆成两段（dogfood #179）。坏归档子树也不改，命中位置在 stderr 点名原因 |
+| `--criteria-items` | 给可机械切分（`；` 后紧跟列表标记）但没有记录的已关闭单元格补写 §7.2 的关闭判据记录；无法证明边界的单元格逐条 skip 并点名，绝不猜。已有记录的行不动。dry-run 与真实写入一致 |
 | `--fix-tables` | 补 `\|---\|`（修 E122），列数按表头补齐或报 E108 |
 | `--guide` | 重写 `## 怎么用` 与 `## 状态口径` 受控块 |
 | `--move-progress` / `--drop-progress` | 仅与显式 `--prefer body` 配用：保留旧摘要为正文进展 / 明确丢弃旧摘要 |
@@ -562,19 +567,19 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 
 台账写（全部 --dry-run，原子写且保持 BOM/行尾/模式位）
   issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title]
-  issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-from-body | --no-criteria] [--keep-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN]
+  issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN]
   issuemd reopen  FILE ID [--status S] [--allow-duplicate-title]
   issuemd status  FILE ID NEW_STATUS
   issuemd rename  FILE ID "NEW TITLE" [--allow-duplicate-title]
-  issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL)
-  issuemd criteria FILE ID --criteria TEXT
-  issuemd narrow  FILE ID --criteria TEXT [--status S] [--note TEXT | --note-file PATH]
+  issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL) [--drop-criteria]
+  issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-)
+  issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH]
   issuemd priority FILE ID P0|P1|P2|P3|""
   issuemd split   FILE ID
   issuemd prune   FILE ID (--dry-run | --confirm --if-unchanged SNAPSHOT)
   issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table]
                         [--move-progress | --drop-progress] | --criteria-labels [--force]
-                        | --fix-hashes [--require-complete]]
+                        | --criteria-items | --fix-hashes [--require-complete]]
 
 迁移（一次性，不进运行时）
   issuemd adopt   FILE [--dry-run] [--report PATH]
@@ -596,7 +601,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 
 **已关闭项的 `--label`（dogfood #157）**：已关闭行有两个判据视图——表格 `判据` 列（权威，等于 `show --json .criteria`）与附录里的关闭时正文快照。`show FILE ID --label 验收判据` 默认输出**表格判据**（与 `show --json .criteria`、`判据:` 行一致，去掉标签行后逐字节相等）；`--archived` 改为读归档正文并在 stderr 标注来源。其他标签（如 `--label 现象`）仍读归档，但 stderr 提示「归档快照，表格判据才权威」。开放项 `--label` 行为不变。`--archived` 只能配 `--label`，不能与 `--body-only` 同用。
 
-**`list --json --with-body`（dogfood #67；lossless labels #125；criteria structure #120/#123）**：每项附 `labels` 的单行摘要及 `labelBlocks` 的原始 Markdown 行；含判据标签时，另附 `criteriaBlocks: [{ line, label, kind, lines }]`，保留每次 canonical 判据与首个 canonical 块之后的非空别名块。**新增可选 `criteriaItems: string[]`**：按 canonical 块的原始列表项切分，条目内保留分号；空行后的非缩进新段落也另起条目，缩进续行仍属当前条目；`criteria` 与 `criteriaBlocks` 不变。无法从扁平单元格恢复条目时，`criteriaItems` 为 `[criteria]` 并带 `criteriaJoined: true`；有唯一归档且提取文本与单元格逐字一致时，用归档恢复真条目。`line` 是台账中的 1-based 绝对行号；`lines` 含标签行及其正文，仅去掉块尾空行；`kind` 为 `canonical` 或 `supplement`。空 canonical 块和重复 canonical 块保留，历史标签 `关闭时判据` 不算补充判据。开放项带 `body.content`（不含正文标题，可回灌 `body --body-file -`），`criteria` / `criteriaSource: "body"`；已关闭项的 `criteria` 带 `criteriaSource: "table"`，且唯一 keep-body 归档会附 `body.archived: true`、payload 与从同一 payload 计算的 `criteriaBlocks`。未展开的闭合区间行仅在其中有唯一可用归档时附带正文结构；多归档保持歧义并省略。正文来自同行兄弟号时附 `bodyFrom`。`show --json` 同样附 `labelBlocks`、`body.content`、`criteriaItems` 与 `criteriaBlocks`，`body.text` 保持原有含标题语义；`show --json --label` 另附 `paragraphLines`。原有扁平 `labels` / `paragraph` / `criteria` 保持兼容。所有条目来自同一次解析，顶层 `snapshot` 一份，批量分析不必逐条 `show`。`--with-body` 必须配 `--json`（否则 exit 2）。
+**`list --json --with-body`（dogfood #67；lossless labels #125；criteria structure #120/#123）**：每项附 `labels` 的单行摘要及 `labelBlocks` 的原始 Markdown 行；含判据标签时，另附 `criteriaBlocks: [{ line, label, kind, lines }]`，保留每次 canonical 判据与首个 canonical 块之后的非空别名块。**新增可选 `criteriaItems: string[]`**：按 canonical 块的原始列表项切分，条目内保留分号；空行后的非缩进新段落也另起条目，缩进续行仍属当前条目；`criteria` 与 `criteriaBlocks` 不变。已关闭单元格的条目优先取 `close` 写入的关闭判据记录（§7.2），其次取与单元格逐字一致的唯一归档；两者都没有时才用兼容启发式：`；` 后紧跟列表标记处切分，切出多段即条目已恢复，只有一段且不以列表标记开头时 `criteriaItems` 为 `[criteria]` 并带 `criteriaJoined: true`（`criteriaJoined` 只表示「含 `；` 且无法证明条目边界」，不再等于「边界已丢失」，dogfood #173）。开放项没有判据时恒输出 `criteria: ""` 与 `criteriaItems: []`，与关闭项省略字段的旧口径区别开（dogfood #182）。`line` 是台账中的 1-based 绝对行号；`lines` 含标签行及其正文，仅去掉块尾空行；`kind` 为 `canonical` 或 `supplement`。空 canonical 块和重复 canonical 块保留，历史标签 `关闭时判据` 不算补充判据。开放项带 `body.content`（不含正文标题，可回灌 `body --body-file -`），`criteria` / `criteriaSource: "body"`；已关闭项的 `criteria` 带 `criteriaSource: "table"`，且唯一 keep-body 归档会附 `body.archived: true`、payload 与从同一 payload 计算的 `criteriaBlocks`。未展开的闭合区间行仅在其中有唯一可用归档时附带正文结构；多归档保持歧义并省略。正文来自同行兄弟号时附 `bodyFrom`。`show --json` 同样附 `labelBlocks`、`body.content`、`criteriaItems` 与 `criteriaBlocks`，`body.text` 保持原有含标题语义；`show --json --label` 另附 `paragraphLines`。原有扁平 `labels` / `paragraph` / `criteria` 保持兼容。所有条目来自同一次解析，顶层 `snapshot` 一份，批量分析不必逐条 `show`。`--with-body` 必须配 `--json`（否则 exit 2）。
 
 ### 9.1 不要把这些命令加回来
 
