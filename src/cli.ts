@@ -392,7 +392,14 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
   body.dryRun = meta?.dryRun ?? false;
   if (meta?.snapshot) body.snapshot = meta.snapshot;
   if (meta?.receipt) body.receipt = meta.receipt;
-  if (meta?.report) body.report = meta.report;
+  // Text mode carries notices on stderr (W250, skip notes, drop receipts,
+  // W201 hints). A --json caller must still see them; fold every non-receipt
+  // line into `report` so nothing a text user learns is lost (review finding 2).
+  const stray = result.stderr.split("\n")
+    .filter((line) => line !== "" && !line.startsWith("wrote ") && !line.startsWith("snapshot: "))
+    .join("\n");
+  const report = [meta?.report?.trimEnd(), stray].filter(Boolean).join("\n");
+  if (report) body.report = report + "\n";
   if (meta?.plan) body.plan = meta.plan;
   if (meta?.diff) body.diff = meta.diff;
   body.warnings = meta?.warnings ?? [];
@@ -432,18 +439,22 @@ export async function run(argv: string[]): Promise<CliResult> {
     const allowed: readonly string[] = COMMANDS[command].options;
     const stray = Object.keys(values).filter((name) => !allowed.includes(name));
     if (stray.length > 0) {
-      return err(
+      const refusal = err(
         `issuemd ${command}: ${stray.map((name) => `--${name}`).join(", ")} ${stray.length > 1 ? "are" : "is"} ` +
           `not supported by '${command}'\nusage: ${COMMANDS[command].usage}\n`,
         2,
       );
+      // A usage error after parsing is still a write result; a --json caller
+      // gets its envelope here too (review finding 3).
+      return WRITE_COMMANDS.has(command) && values.json ? jsonWriteResult(command, refusal) : refusal;
     }
   }
   // Hex is case-insensitive; snapshots are printed (and compared) in lower case.
   if (typeof values["if-unchanged"] === "string") values["if-unchanged"] = values["if-unchanged"].toLowerCase();
   const expected = values["if-unchanged"];
   if (expected != null && !SNAPSHOT.test(expected)) {
-    return err(`issuemd: --if-unchanged expects the 16-hex-digit snapshot printed by --dry-run or a --json view, got '${expected}'\n`, 2);
+    const refusal = err(`issuemd: --if-unchanged expects the 16-hex-digit snapshot printed by --dry-run or a --json view, got '${expected}'\n`, 2);
+    return head != null && WRITE_COMMANDS.has(head) && values.json ? jsonWriteResult(head, refusal) : refusal;
   }
 
   const dispatch = (): CliResult => {
@@ -1919,8 +1930,11 @@ function cmdNew(rest: string[], v: Values): CliResult {
       if (v.id != null) {
         const reference = reservedProseReferences(candidate, referenceCeiling(ledger)).find(({ id }) => id === idText);
         if (reference) {
+          // `reference.line` is a coordinate in the candidate; quote it from
+          // there, never from the pre-write ledger (indexing the wrong array
+          // crashed on a long body — review finding 1).
           return err(
-            `issuemd new: id ${idText} is reserved by a prose reference at L${reference.line} ('${ledger.lines[reference.line - 1]!.trim()}'); ` +
+            `issuemd new: id ${idText} is reserved by a prose reference at L${reference.line} ('${(candidate.lines[reference.line - 1] ?? "").trim()}'); ` +
               "nothing written. Remove that reference, or file under a different id\n",
             2,
           );
@@ -2095,6 +2109,12 @@ function cmdClose(rest: string[], v: Values): CliResult {
     if (v.status != null && v.status !== found.row.status) {
       return err(`issuemd close: #${idText} is already closed as '${found.row.status}'; --status '${v.status}' would change the closed state, which close cannot do\n`, 2);
     }
+    // The note must have exactly one owner row: two closed rows that both
+    // spell `1` would record history `show` cannot attribute (review finding 4).
+    const owners = ledger.rows.closed.filter((row) => row.ids.some((span) => spanText(span) === idText));
+    if (owners.length > 1) {
+      return err(`issuemd close: #${idText} is owned by ${owners.length} closed rows (L${owners.map((row) => row.line).join(", L")}); merge or split them before adding a note\n`, 3);
+    }
     const inventory = inventoryCloseNotes(ledger);
     if (inventory.problems.some((problem) => !problem.id || problem.id === idText)) {
       return err(`issuemd close: W273 close note history is ambiguous for #${idText}; repair it first\n`, 3);
@@ -2108,7 +2128,11 @@ function cmdClose(rest: string[], v: Values): CliResult {
     const before = parseLedger(joinDocument(loaded.lines, loaded.doc));
     const index = discoverArchives(before);
     const headings = before.sections.filter((section) => section.level === 2 && section.title === "附录");
-    const hiddenAppendix = loaded.lines.some((line, at) => /^ {0,3}##[ \t]+附录[ \t]*#*[ \t]*$/.test(line) &&
+    // A earlier note may quote a literal `## 附录` inside its own fence; that
+    // line is frozen note payload, not a second heading (review finding 4).
+    const noteFrames = [...inventoryCloseNotes(before).notes, ...inventoryCriteriaItemsRecords(before).records];
+    const insideFrame = (at: number) => noteFrames.some(({ start, end }) => at >= start && at <= end);
+    const hiddenAppendix = loaded.lines.some((line, at) => !insideFrame(at + 1) && /^ {0,3}##[ \t]+附录[ \t]*#*[ \t]*$/.test(line) &&
       (index.masks.fenced[at] || index.masks.comments[at] || index.masks.rawHtml[at]));
     if (hiddenAppendix || headings.some((section) => !index.appendices.some((visible) => visible.line_start === section.line_start)) || index.appendices.length > 1) {
       return err("issuemd close: duplicate or hidden ## 附录; repair it before adding a note\n", 3);
@@ -2451,7 +2475,9 @@ function cmdClose(rest: string[], v: Values): CliResult {
   const removedBytes = Buffer.byteLength(removedPayload.join("\n"), "utf8");
   const bodyNotice = block == null ? "" : keepBody
     ? `kept ${removedLines} body line(s), ${removedBytes} bytes in 附录\n`
-    : `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (criteria promoted into the table); use --keep-body to keep the body in 附录\n`;
+    : v["no-criteria"]
+      ? `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (closed with an empty criteria cell); use --keep-body to keep the body in 附录\n`
+      : `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (criteria promoted into the table); use --keep-body to keep the body in 附录\n`;
   let overLimit: Diagnostic | undefined;
   const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
     report: (overrideNote ?? "") + bodyNotice + (noteKey ? `note: ${noteKey}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}` : ""),
@@ -2467,6 +2493,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
   if (keepBody && result.code === 0) {
     const hint = overLimit ? `W201: #${idText} ${overLimit.message}\n` : "";
     return {
+      ...result,
       code: 0, stdout: result.stdout,
       stderr: result.stderr + `W250: kept the body of #${idText} by moving it into 附录; remove with 'issuemd prune FILE ID' when reopen is no longer needed\n` + escapedNote + hint,
     };
@@ -2477,6 +2504,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
   if (result.meta) {
     // `plan` is printed on stderr in text mode; a --json caller needs it on
     // stdout or it cannot drive --if-plan at all.
+    // Only --dry-run prints `plan:`; a real --if-plan run already had it.
     const planField = /^plan: (v1:[0-9a-f]{64})$/m.exec(result.stderr)?.[1];
     result.meta = { ...result.meta, id: idText, ...(planField ? { plan: planField } : {}) };
   }
@@ -3443,7 +3471,10 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
     const failed = writeReport();
     if (failed) return failed;
     const diff = unifiedDiff(loaded.lines, result.lines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
-    return { code: 0, stdout: (diff || "(no changes)\n") + "\n" + report, stderr: snapshotNote(loaded) };
+    return {
+      code: 0, stdout: (diff || "(no changes)\n") + "\n" + report, stderr: snapshotNote(loaded),
+      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", report, warnings: [] },
+    };
   }
   const unchanged = result.lines.length === loaded.lines.length &&
     result.lines.every((line, index) => line === loaded.lines[index]);
@@ -3471,7 +3502,7 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
     code: 0,
     stdout: (unchanged ? "(no changes)\n\n" : "") + report,
     stderr: receipt,
-    meta: { dryRun: !!v["dry-run"], snapshot: snapshotOf(target), report, warnings: [] },
+    meta: { dryRun: !!v["dry-run"], snapshot: v["dry-run"] ? loaded.snapshot : snapshotOf(target), report, warnings: [] },
   };
 }
 

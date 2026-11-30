@@ -109,9 +109,16 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
   for (let line = 1; line <= lines.length; line++) {
     while (payloads[archive] && line > payloads[archive]!.end) archive++;
     const text = lines[line - 1]!;
-    if (bodyFenceExample(line) && bodyFenceExample(line + 1)) {
-      // The heading and its marker both sit in the body fence: a quoted example.
-      continue;
+    // A quoted example needs the heading AND a frame marker line to sit in the
+    // fence; two arbitrary fenced lines must not lose W273 (review minor).
+    // Marker and end-marker lines inside such a fence are part of the example
+    // too, or the quoted frame would still be reported line by line.
+    if (bodyFenceExample(line)) {
+      if (headingSignature.test(text)) {
+        if (bodyFenceExample(line + 1) && markerSignature.test(lines[line] ?? "")) continue;
+      } else if (markerSignature.test(text) || endMarker === text.trim()) {
+        continue;
+      }
     }
     const headSignature = headingSignature.exec(text);
     const markerText = headSignature ? lines[line] ?? "" : text;

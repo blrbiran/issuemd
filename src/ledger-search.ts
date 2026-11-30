@@ -367,13 +367,23 @@ export function findScope(ledger: Ledger): FindScope {
   const ranges = sourceRanges(ledger);
   const bodies = ranges.filter((range) => range.where === "body" && range.id).length;
   const archives = ranges.filter((range) => range.where === "archive" && range.id).length;
-  const archivesSkipped = Math.max(0, archiveInventory(ledger).archives.length - archives);
+  const inventory = archiveInventory(ledger);
+  // Hidden (fence/comment/raw-HTML covered) archive headings are also archives
+  // `find` did not read; `check` calls them W269.
+  const archivesSkipped = Math.max(0, inventory.archives.length - archives) + inventory.hiddenArchives.length;
+  // A core table with no parsed row means find silently skipped its region:
+  // an empty table, a bare `## 索引` heading without a table, or a table that
+  // `check` already rejects. `check` names the cause (E112 etc.); find just
+  // must not claim `complete` (review finding 6).
+  const tableParsed = (table: "open" | "closed") =>
+    ledger.sections.some((section) => section.level === 2 && section.title === (table === "open" ? "索引" : "已关闭"));
+  const errors = ledger.errors.filter(({ code }) => code.startsWith("E1")).length;
   return {
     summaries: ledger.rows.open.length,
     criteria: ledger.rows.closed.length,
     bodies,
     archives,
     archivesSkipped,
-    complete: ledger.unreadable.length === 0 && archivesSkipped === 0,
+    complete: ledger.unreadable.length === 0 && archivesSkipped === 0 && errors === 0 && tableParsed("open") && tableParsed("closed"),
   };
 }

@@ -128,9 +128,12 @@ function criteriaItemsFallback(criteria: string | undefined): { criteriaItems?: 
 function preambleOf(
   bodyLines: string[],
   sourceBlocks: { line: number }[],
+  skipHeading = true,
 ): { preamble: string; preambleLines: string[] } | undefined {
   const first = sourceBlocks[0]?.line ?? bodyLines.length + 1;
-  const raw = bodyLines.slice(1, Math.max(1, first - 1));
+  // An open/archived body starts at the `### Issue N:` heading (skip it); an
+  // archive payload already starts after the framing, so nothing to skip.
+  const raw = bodyLines.slice(skipHeading ? 1 : 0, Math.max(skipHeading ? 1 : 0, first - 1));
   let start = 0;
   while (start < raw.length && raw[start]!.trim() === "") start++;
   let end = raw.length;
@@ -441,11 +444,17 @@ export function withBody(
     const items = criteriaTextFromOccurrences(occurrences) === issue.criteria
       ? criteriaItemsFromOccurrences(occurrences)
       : undefined;
+    // Only scan labels when this row will actually expose a preamble; an
+    // unconditional scan made the 12,800-row --expand --with-body benchmark
+    // cross its 1s budget (all archived rows, no labels).
+    const payload = ledger.lines.slice(archived.line - 1, archived.end);
+    const payloadBlocks = payload.some((line) => line.startsWith("**")) ? labelBlocksIn(payload, 1, payload.length) : [];
     return {
       ...issue,
       criteriaSource: "table",
       body: archived,
       criteriaBlocks: criteriaBlockViews(occurrences),
+      ...preambleOf(payload, payloadBlocks, false),
       ...(fromRecord ?? (items ? { criteriaItems: items } : criteriaItemsFallback(issue.criteria))),
     };
   }
@@ -771,7 +780,8 @@ export function viewIssue(
     const occurrences = criteriaOccurrencesFromLabelBlocks(sourceBlocks, displayedBody.line - 1);
     view.labels = labels;
     view.labelBlocks = labelBlocks;
-    Object.assign(view, preambleOf(bodyLines, sourceBlocks));
+    // A closed body shown from its archive has no heading line in the slice.
+    Object.assign(view, preambleOf(bodyLines, sourceBlocks, block != null));
     view.criteriaBlocks = criteriaBlockViews(occurrences);
     // Open issues keep their criteria in the body; expose them the same way
     // a closed issue exposes its column, so consumers need not parse Markdown.

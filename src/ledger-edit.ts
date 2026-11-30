@@ -1154,7 +1154,11 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   const visibility = bodyVisibility(body, fenced);
   const blocks = labelBlocksIn(body, 1, body.length, fenced, visibility);
   const canonicalBlocks = blocks.filter(({ label, text }) => label === "验收判据" && text !== "");
-  const emptyCanonical = blocks.find(({ label, text }) => label === "验收判据" && text === "");
+  const emptyCanonicals = blocks.filter(({ label, text }) => label === "验收判据" && text === "");
+  // Two empty `**验收判据**` blocks give no single destination; merging into
+  // the first would silently guess (review finding 5).
+  if (emptyCanonicals.length > 1) return { error: "has more than one empty **验收判据** block; review which one should hold the criteria" };
+  const emptyCanonical = emptyCanonicals[0];
   // An empty `**验收判据**` followed by a supplement list is the shape a
   // `new` skeleton leaves when the author only fills the supplement; close
   // refuses it as "no criteria" (dogfood #176). Folding the list into the
