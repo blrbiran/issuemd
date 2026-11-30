@@ -6,6 +6,7 @@ import { archiveInventory, hiddenArchiveReason, locateArchivePayload, archivePay
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { missingProseReferences } from "./ledger-search.js";
+import { inventoryCloseNotes } from "./close-notes.js";
 import { ARCHIVE_HEADING, markerPair, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaLabelHint, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, labelBlocksIn, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
@@ -609,6 +610,10 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     if (countSuffix(/^Issue\s+[^:\s]+\s*:\s*(.*)$/.exec(title)?.[1] ?? title)) {
       errors.push({ code: "E121", line, message: "Heading contains a count; use a stable title" });
     }
+  }
+
+  for (const problem of inventoryCloseNotes(parsed).problems) {
+    warnings.push({ code: "W273", ...problem });
   }
 
   if (!errors.some(({ code }) => code === "E120")) {

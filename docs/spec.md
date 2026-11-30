@@ -337,6 +337,7 @@ Ledger
 | W266 | 存在多个 `## 附录`，`check` 每个标题各报一条，`--strict` 失败。归档写入、恢复和 `read FILE 附录` 都报 W266、列出所有候选行号并拒绝猜选。 |
 | W267 | 台账前言的 `issuemd:limits` 格式无效或重复。使用默认值，`--strict` 失败。 |
 | W272 | 可见归档正文行数偏高：`archivedLines >= 500` 或 `archivedLines * 5 > 总行数`（即归档占全文 > 20%），二者任一成立。**advisory，不参与 `--strict`**。指向 `issuemd prune FILE ID`（v2/v3 或可安全删除的 legacy 归档）或把长证据外移到链接文件。只统计可见归档；只有隐藏归档时 `archivedLines = 0`、不报。（dogfood #115） |
+| W273 | 关闭复核记录签名畸形、被围栏/注释/raw HTML 遮住、键重复，或与唯一附录的边界无法证明；核心节 E120 早退时也会报告。`show --json` 的 `closeNotes` 只含可信记录，`closeNotesComplete:false` 表示历史不可判而非无历史。`--strict` 失败；可能改变歧义历史的写入会被拒绝。 |
 
 ### 6.3 `--verify-commits`（默认关）
 

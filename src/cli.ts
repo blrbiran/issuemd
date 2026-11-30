@@ -35,6 +35,8 @@ import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, joinDocument, readRaw, writeAtomically, type Document } from "./io.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
+import { inventoryCloseNotes } from "./close-notes.js";
+import { closeNotesPreserved } from "./close-note-protection.js";
 import { archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, summaryKey } from "./ledger-check.js";
 import { findLedgerText, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
@@ -833,10 +835,12 @@ function cmdShow(rest: string[], v: Values): CliResult {
   if (view.body) {
     lines.push(view.body.text);
   } else if (view.table === "closed") {
-    lines.push("(已关闭，只保留判据)");
+    lines.push("(已关闭，无保留正文)");
   } else {
     lines.push("(无正文块)");
   }
+  for (const note of view.closeNotes) lines.push("", `关闭复核记录 ${note.key}（${note.date}，L${note.line}）`, note.text);
+  if (!view.closeNotesComplete) lines.push("", "关闭复核记录不完整；请运行 check");
   return withNote(ok(lines.join("\n")));
 }
 
@@ -1032,6 +1036,10 @@ function commit(
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   const content = joinDocument(newLines, loaded.doc);
   const parsed = parseLedger(content);
+  const unchangedCandidate = newLines.length === loaded.lines.length && newLines.every((line, index) => line === loaded.lines[index]);
+  if (!unchangedCandidate && !closeNotesPreserved(parseLedger(loaded.doc.text), parsed)) {
+    return err("issuemd: refusing to write; close note history would change or its boundaries are ambiguous\n", 3);
+  }
   const checked = checkParsedLedger(parsed, file);
   const after = checked.errors;
   observeCheck?.(checked);
@@ -1522,6 +1530,8 @@ function cmdNew(rest: string[], v: Values): CliResult {
     return err("issuemd new: the allocation high-water mark is malformed; repair its preamble marker before allocating another id\n", 3);
   }
   const historicMax = records.reduce((highest, record) => Math.max(highest, record.value ?? 0), 0);
+  const noteInventory = inventoryCloseNotes(ledger);
+  const noteReservations = new Set(noteInventory.reservedIds);
   const max = Math.max(maxIssueId(ledger.rows, ledger.unreadable), historicMax);
   // Ids cited by W225 tables are reserved but not issues: skip them one by
   // one instead of jumping past the largest (an error-code table citing 500
@@ -1530,7 +1540,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
   let next = max + 1;
   if (v.id == null) while (Number.isSafeInteger(next)) {
     const cited = unreadableHolding(ledger, String(next), ledger.cited);
-    if (!cited && !proseReservations.has(String(next))) break;
+    if (!cited && !proseReservations.has(String(next)) && !noteReservations.has(String(next))) break;
     // Step over the whole cited span at once (`1–900000000` must not loop).
     const span = cited?.ids?.find((s) => s.suffix === "" && s.start <= next && next <= s.end);
     next = span ? span.end + 1 : next + 1;
@@ -1556,6 +1566,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
     // new; only a bare number at or below the current max can be a reuse.
     reusedNumber = /^\d+$/.test(idText) && Number.parseInt(idText, 10) <= max;
     if (findRow(ledger, idText)) return err(`issuemd new: id ${idText} already exists\n`, 2);
+    if (noteReservations.has(idText)) return err(`issuemd new: id ${idText} is reserved by close note history\n`, 2);
     const bad = unreadableHolding(ledger, idText);
     if (bad) return err(`issuemd new: id ${idText} already exists in an unreadable row (L${bad.line}: ${bad.reason})\n`, 2);
     const reference = proseReservations.get(idText);
@@ -2732,6 +2743,13 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
   }
   const target = joinDocument(result.lines, loaded.doc);
   const convertedLedger = parseLedger(target);
+  const sourceLedger = parseLedger(loaded.doc.text);
+  if (target !== joinDocument(loaded.lines, loaded.doc) && !closeNotesPreserved(sourceLedger, convertedLedger)) {
+    return err("issuemd adopt: refusing to write; close note history would change or its boundaries are ambiguous\n", 3);
+  }
+  if (inventoryCloseNotes(sourceLedger).reservedIds.some((id) => !findRow(sourceLedger, id) && findRow(convertedLedger, id))) {
+    return err("issuemd adopt: refusing to assign an orphan close note to a migrated row\n", 3);
+  }
   for (const { id, lines: payloadLines } of result.archivePayloads ?? []) {
     const invalid = validateSerializedArchive(convertedLedger, id, payloadLines);
     if (invalid) return err(`issuemd adopt: refusing v3 archive for #${id}: ${invalid}\n`, 3);

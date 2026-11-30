@@ -12,6 +12,7 @@ import { fencedLines } from "./scan.js";
 import { scanSizeHeadings } from "./size-scan.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences } from "./ledger-edit.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
+import { inventoryCloseNotes } from "./close-notes.js";
 
 export type ListedIssue = {
   /** The id cell as written: `7`, `20, 24, 29`, `7–20`. */
@@ -619,6 +620,8 @@ export function labelsIn(
 }
 
 export type IssueView = {
+  closeNotes: { key: string; date: string; text: string; line: number }[];
+  closeNotesComplete: boolean;
   id: string;
   table: TableKind;
   status: string;
@@ -672,7 +675,13 @@ export function viewIssue(
   const archived = found.table === "closed" && !block
     ? archivedBodyForRow(ledger, found.row, found.id)
     : undefined;
+  const noteInventory = inventoryCloseNotes(ledger);
+  const noteOwner = parseId(found.id);
   const view: IssueView = {
+    closeNotes: noteInventory.notes.filter((note) => note.id === found.id).map(({ key, date, lines, line }) => ({ key, date, text: lines.join("\n"), line })),
+    closeNotesComplete: noteOwner != null && !noteInventory.problems.some((problem) => !problem.id || problem.id === found.id) &&
+      [...ledger.rows.open, ...ledger.rows.closed].filter((row) => row.ids.some((span) => covers(span, noteOwner))).length === 1 &&
+      !ledger.unreadable.some((row) => !row.ids || row.ids.some((span) => covers(span, noteOwner))),
     id: found.id,
     table: found.table,
     status: found.row.status,
