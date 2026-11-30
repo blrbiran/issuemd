@@ -119,21 +119,21 @@ const COMMANDS = {
   show: { usage: "issuemd show    FILE ID [--body-only | [--json] [--label NAME [--archived]]]", options: ["json", "label", "archived", "body-only"] },
   counts: { usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
   find: { usage: "issuemd find    FILE PATTERN [--json] [--positions]", options: ["json", "positions"] },
-  limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged"] },
+  limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"] },
   read: { usage: "issuemd read    FILE <H2 heading>", options: [] },
-  new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged"] },
-  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN]", options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "note", "note-file", "if-plan", "dry-run", "if-unchanged"] },
-  reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title]", options: ["status", "allow-duplicate-title", "dry-run", "if-unchanged"] },
-  status: { usage: "issuemd status  FILE ID NEW_STATUS", options: ["dry-run", "if-unchanged"] },
-  rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title]", options: ["allow-duplicate-title", "dry-run", "if-unchanged"] },
-  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL) [--drop-criteria]", options: ["body-file", "append", "before", "move-evidence", "drop-criteria", "dry-run", "if-unchanged"] },
-  criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-)", options: ["criteria", "criteria-file", "dry-run", "if-unchanged"] },
-  narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged"] },
-  priority: { usage: "issuemd priority FILE ID P0|P1|P2|P3|\"\"", options: ["dry-run", "if-unchanged"] },
-  split: { usage: "issuemd split   FILE ID", options: ["dry-run", "if-unchanged"] },
-  prune: { usage: "issuemd prune   FILE ID (--dry-run | --confirm --if-unchanged SNAPSHOT)", options: ["confirm", "dry-run", "if-unchanged"] },
-  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--confirm] | --fix-hashes [--require-complete]]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged"] },
-  adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH]", options: ["dry-run", "report", "if-unchanged"] },
+  new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
+  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN]", options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "note", "note-file", "if-plan", "dry-run", "if-unchanged", "json"] },
+  reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--json]", options: ["status", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
+  status: { usage: "issuemd status  FILE ID NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
+  rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
+  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL) [--drop-criteria]", options: ["body-file", "append", "before", "move-evidence", "drop-criteria", "dry-run", "if-unchanged", "json"] },
+  criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-)", options: ["criteria", "criteria-file", "dry-run", "if-unchanged", "json"] },
+  narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
+  priority: { usage: "issuemd priority FILE ID P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
+  split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
+  prune: { usage: "issuemd prune   FILE ID (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["confirm", "dry-run", "if-unchanged", "json"] },
+  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--confirm] | --fix-hashes [--require-complete]]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
+  adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
 } as const satisfies Record<string, { usage: string; options: readonly string[] }>;
 type Command = keyof typeof COMMANDS;
 
@@ -256,7 +256,18 @@ function commandHelp(name: Command): string {
   return lines.join("\n");
 }
 
-export type CliResult = { code: number; stdout: string; stderr: string; rawStdout?: true };
+export type WriteMeta = {
+  id?: string;
+  dryRun: boolean;
+  /** The value to pass to the next --if-unchanged: post-write hash, or the current one for --dry-run/no-op. */
+  snapshot: string;
+  diff?: string;
+  receipt?: string;
+  report?: string;
+  plan?: string;
+  warnings: Diagnostic[];
+};
+export type CliResult = { code: number; stdout: string; stderr: string; rawStdout?: true; meta?: WriteMeta };
 
 function ok(s: string): CliResult {
   return { code: 0, stdout: s, stderr: "" };
@@ -355,6 +366,43 @@ const OPTIONS = {
   "with-body": { type: "boolean" },
 } satisfies NonNullable<ParseArgsConfig["options"]>;
 
+/** Commands that change the ledger; the only ones that accept `--json` receipts. */
+const WRITE_COMMANDS = new Set<string>([
+  "new", "close", "reopen", "status", "rename", "body", "criteria", "narrow",
+  "priority", "split", "prune", "sync", "adopt", "limits",
+]);
+
+/**
+ * One JSON object per write, so a script can read `snapshot`, `warnings` and
+ * the failure code without scraping stderr (dogfood #164). Text mode never
+ * reaches this function. On failure stdout still carries the envelope and
+ * stderr keeps the human text; the exit code is unchanged.
+ */
+function jsonWriteResult(command: string, result: CliResult): CliResult {
+  if (result.code !== 0) {
+    const body: Record<string, unknown> = { ok: false, code: result.code, command, error: result.stderr.trimEnd() };
+    if (result.meta?.id) body.id = result.meta.id;
+    if (result.meta?.snapshot) body.snapshot = result.meta.snapshot;
+    if (result.meta?.dryRun != null) body.dryRun = result.meta.dryRun;
+    return { code: result.code, stdout: JSON.stringify(body) + "\n", stderr: result.stderr };
+  }
+  const meta = result.meta;
+  const body: Record<string, unknown> = { ok: true, code: 0, command };
+  if (meta?.id) body.id = meta.id;
+  body.dryRun = meta?.dryRun ?? false;
+  if (meta?.snapshot) body.snapshot = meta.snapshot;
+  if (meta?.receipt) body.receipt = meta.receipt;
+  if (meta?.report) body.report = meta.report;
+  if (meta?.plan) body.plan = meta.plan;
+  if (meta?.diff) body.diff = meta.diff;
+  body.warnings = meta?.warnings ?? [];
+  // `new` prints only the id on stdout; keep it reachable for scripts.
+  const printed = result.stdout.trim();
+  if (printed && printed !== "(no changes)") body.stdout = printed;
+  if (printed === "(no changes)") body.noChanges = true;
+  return { code: 0, stdout: JSON.stringify(body) + "\n", stderr: "" };
+}
+
 export async function run(argv: string[]): Promise<CliResult> {
   let parsed;
   try {
@@ -398,6 +446,7 @@ export async function run(argv: string[]): Promise<CliResult> {
     return err(`issuemd: --if-unchanged expects the 16-hex-digit snapshot printed by --dry-run or a --json view, got '${expected}'\n`, 2);
   }
 
+  const dispatch = (): CliResult => {
   switch (head) {
     case "check":
       return cmdCheck(positionals.slice(1), values);
@@ -445,6 +494,9 @@ export async function run(argv: string[]): Promise<CliResult> {
         2,
       );
   }
+  };
+  const result = dispatch();
+  return WRITE_COMMANDS.has(head) && values.json ? jsonWriteResult(head, result) : result;
 }
 
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>["values"];
@@ -1144,6 +1196,22 @@ function commit(
     return false;
   });
   const refused = tolerate ? introduced.filter((diagnostic) => !tolerate(diagnostic)) : introduced;
+  // Warnings the candidate adds, for the --json receipt: existing noise (W274
+  // on every write, W202 on old text) must not be re-reported each time. The
+  // baseline is the same ledger re-checked before the change, counted like
+  // errors so one pre-existing copy buys exactly one identical candidate copy.
+  const warnBudget = new Map<string, number>();
+  for (const diagnostic of checkParsedLedger(parseLedger(loaded.doc.text), file).warnings) {
+    const key = diagnosticKey(diagnostic);
+    warnBudget.set(key, (warnBudget.get(key) ?? 0) + 1);
+  }
+  const introducedWarnings = checked.warnings.filter((diagnostic) => {
+    const key = diagnosticKey(diagnostic);
+    const remaining = warnBudget.get(key) ?? 0;
+    if (remaining === 0) return true;
+    warnBudget.set(key, remaining - 1);
+    return false;
+  });
   if (refused.length > 0) {
     return err(
       `issuemd: refusing to write; the change would introduce ${refused.length} error(s):\n` +
@@ -1180,7 +1248,10 @@ function commit(
   if (candidateRefusal) return candidateRefusal;
   if (dryRun) {
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
-    return { code: 0, stdout: diff || "(no changes)\n", stderr: (report ?? "") + snapshotNote(loaded) };
+    return {
+      code: 0, stdout: diff || "(no changes)\n", stderr: (report ?? "") + snapshotNote(loaded),
+      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt, report, warnings: introducedWarnings },
+    };
   }
   const unchanged = newLines.length === loaded.lines.length &&
     newLines.every((line, index) => line === loaded.lines[index]);
@@ -1188,7 +1259,12 @@ function commit(
   // say that on stdout (the same words `--dry-run` uses) instead of exiting 0
   // with empty output, which a retrying caller could not tell from a write
   // (dogfood #66).
-  if (unchanged) return ok("(no changes)\n");
+  if (unchanged) {
+    return {
+      ...ok("(no changes)\n"),
+      meta: { dryRun: false, snapshot: loaded.snapshot, receipt, report, warnings: [] },
+    };
+  }
   const readOnly = readOnlyRefusal(file, loaded);
   if (readOnly) return readOnly;
   let releaseWarning = "";
@@ -1205,7 +1281,10 @@ function commit(
   // The caller learns what landed and which bytes to feed the next
   // --if-unchanged, without a second `show` (dogfood #122).
   const receiptLine = receipt ? writeReceipt(file, receipt, content) : "";
-  return { code: 0, stdout: "", stderr: (report ?? "") + receiptLine + hardLinkNote(file, loaded) + releaseWarning };
+  return {
+    code: 0, stdout: "", stderr: (report ?? "") + receiptLine + hardLinkNote(file, loaded) + releaseWarning,
+    meta: { dryRun: false, snapshot: snapshotOf(content), receipt, report, warnings: introducedWarnings },
+  };
 }
 
 function writeReceipt(file: string, description: string, content: string): string {
@@ -1862,6 +1941,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // A caller that let `new` pick the id must learn it from this reply:
   // re-listing to guess "the newest row" races with other writers.
   const result = committed.code === 0 && !v["dry-run"] ? { ...committed, stdout: `${idText}\n` } : committed;
+  if (result.meta) result.meta = { ...result.meta, id: idText };
   const warnings: string[] = [];
   if (committed.code === 0 && skippedIds.length > 0) {
     const parts = skippedIds.map(({ id, line, cited }) =>
@@ -2394,6 +2474,12 @@ function cmdClose(rest: string[], v: Values): CliResult {
   return result.code === 0 && escapedNote ? { ...result, stderr: result.stderr + escapedNote } : result;
   };
   const result = execute();
+  if (result.meta) {
+    // `plan` is printed on stderr in text mode; a --json caller needs it on
+    // stdout or it cannot drive --if-plan at all.
+    const planField = /^plan: (v1:[0-9a-f]{64})$/m.exec(result.stderr)?.[1];
+    result.meta = { ...result.meta, id: idText, ...(planField ? { plan: planField } : {}) };
+  }
   return v["if-plan"] && result.code !== 0 && result.code !== 1 ? err("issuemd close: --if-plan no longer matches a safe candidate\n" + result.stderr, 4) : result;
 }
 
@@ -2965,7 +3051,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
     ? `W201: #${idText} ${overLimit.message}; move older evidence to a linked file\n`
     : "";
   const notes = `${aliasHint}${overLimitNote}${dropReceipt ? `${dropReceipt}\n` : ""}`;
-  return notes ? { ...result, stderr: result.stderr + notes } : result;
+  const tagged = result.meta ? { ...result, meta: { ...result.meta, id: idText } } : result;
+  return notes ? { ...tagged, stderr: tagged.stderr + notes } : tagged;
 }
 
 function cmdCriteria(rest: string[], v: Values): CliResult {
@@ -3384,6 +3471,7 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
     code: 0,
     stdout: (unchanged ? "(no changes)\n\n" : "") + report,
     stderr: receipt,
+    meta: { dryRun: !!v["dry-run"], snapshot: snapshotOf(target), report, warnings: [] },
   };
 }
 

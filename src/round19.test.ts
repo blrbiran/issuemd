@@ -195,7 +195,9 @@ test("#99 rename reports both drifted title copies in dry-run and real writes", 
   expect(result.stderr).toContain('body title: "正文旧标题" → "统一新标题"');
   expect(preview.stderr.split("\n").filter((line) => line.startsWith("updated "))).toEqual(result.stderr.split("\n").filter((line) => line.startsWith("updated ")));
   expect((await run(["check", ledger, "--strict"])).code).toBe(0);
-  expect(await run(args)).toEqual({ code: 0, stdout: "(no changes)\n", stderr: "" });
+  // `meta` is the internal --json receipt; strict-equality pins the text surface only.
+  const noop = await run(args);
+  expect({ code: noop.code, stdout: noop.stdout, stderr: noop.stderr }).toEqual({ code: 0, stdout: "(no changes)\n", stderr: "" });
 });
 
 test("#99 rename reports the previous archive title and suppresses success on refusal", async () => {

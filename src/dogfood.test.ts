@@ -395,8 +395,10 @@ describe("#48 new keeps a blank line before an appended body", () => {
 describe("#13/#14 options are checked per command", () => {
   test("an option the command does not take is a usage error", async () => {
     const path = await withIssue("**现象**：a\n\n**验收判据**：x\n");
-    for (const args of [["list", path, "--title", "x"], ["check", path, "--closed"], ["new", path, "--title", "j", "--json"],
-      ["close", path, "1", "--json"], ["show", path, "1", "--dry-run"]]) {
+    // Write verbs now take --json as a receipt (dogfood #164); read commands
+    // and their misplaced options still refuse.
+    for (const args of [["list", path, "--title", "x"], ["check", path, "--closed"], ["show", path, "1", "--dry-run"],
+      ["check", path, "--fix-tables"]]) {
       const before = text(path);
       const result = await run(args);
       expect(result.code).toBe(2);
@@ -411,8 +413,8 @@ describe("#13/#14 options are checked per command", () => {
     expect(result.stdout).toMatch(/issuemd close +FILE ID/);
     expect(result.stdout).toContain("--keep-body");
     expect(result.stdout).toContain("--status");
+    expect(result.stdout).toContain("--json");
     expect(result.stdout).not.toContain("--fix-tables");
-    expect(result.stdout).not.toContain("--json");
   });
 
   test("global --help documents --status for list, new and close", async () => {
