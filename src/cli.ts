@@ -48,6 +48,7 @@ import {
   bodyVisibility,
   escapeCell,
   criteriaLabelHint,
+  bareLabelHint,
   criteriaAliasRepair,
   criteriaOccurrences,
   criteriaTextFromOccurrences,
@@ -1645,12 +1646,17 @@ function criteriaAliasWriteHint(file: string, lines: string[], id: string): stri
   const block = bodyBlocks(candidate).find((entry) => `${entry.id.start}${entry.id.suffix}` === id);
   if (!block) return "";
   const bodyLines = candidate.lines.slice(block.line - 1, block.end);
+  // A generated body that forgot the bold markers is the most common way to
+  // write an issue that cannot be closed (dogfood #185). Name that line first.
+  const bare = bareLabelHint(bodyLines, block.line - 1);
+  const bareText = bare ? `L${bare.line}: '${bare.label}' is plain text; write **${bare.label}** (bold) so close can promote it` : "";
   // Share the checker's verdict: same code set, same id, same line. A
   // duplicate/pointer block that `check` calls covered must be silent here
   // too (dogfood #178).
   const occurrences = criteriaOccurrences(bodyLines, block.line - 1);
   const promoted = criteriaTextFromOccurrences(occurrences);
   if (promoted == null) {
+    if (bare) return `W261: #${id} has no non-empty **验收判据** at L${bare.line}: ${bareText}\n`;
     const hint = criteriaLabelHint(bodyLines, block.line - 1);
     if (!hint) return "";
     const repair = criteriaAliasRepair(bodyLines, block.line - 1);
@@ -2060,8 +2066,15 @@ function cmdClose(rest: string[], v: Values): CliResult {
     });
   }
   if (cellCriteria != null && v.status == null) {
-    return err(`issuemd close: #${idText} is open. To edit its acceptance criteria, use 'issuemd criteria FILE ID --criteria TEXT'. ` +
-      "To close it with supplied criteria, pass --status S explicitly and use --keep-body if you want to retain the body.\n", 2);
+    // Lead with the command that does what the caller asked for: close WITH
+    // criteria, which needs an explicit status. Only then mention the
+    // criteria-only verb (dogfood #188).
+    return err(
+      `issuemd close: #${idText} is open; to close it with supplied criteria pass --status S explicitly ` +
+        `(e.g. --status 已修), and add --keep-body if you want to retain the body. ` +
+        `To edit its criteria without closing, use 'issuemd criteria FILE ID --criteria TEXT'.\n`,
+      2,
+    );
   }
   const status = v.status ?? "已修";
   if (statusCategory(status) !== "closed") {
@@ -2104,6 +2117,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
   const criteriaRisks = baselineWarnings.filter((warning) => warning.id === idText &&
     (warning.code === "W268" || warning.code === "W264" ||
       (multipleCanonical && warning.code === "W206" && warning.message.startsWith("Duplicate body label: 验收判据;"))));
+  const bare = block ? bareLabelHint(bodyText, block.line - 1) : undefined;
+  const bareText = bare ? `L${bare.line}: make '${bare.label}' bold (**验收判据**) so close can promote it; ` : "";
   if (block && criteriaRisks.length > 0 && !keepBody && cellCriteria == null && !v["no-criteria"]) {
     const details = [...new Set(criteriaRisks.map(({ code, message }) => `${code} ${message}`))].join("; ");
     return err(
@@ -2125,7 +2140,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
       if (v["if-plan"]) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
       return err(
         `issuemd close: #${idText} has no non-empty **验收判据** in its body; ` +
-          (hintText || "a label line inside a code fence is an example and does not count; ") +
+          (bareText || hintText || "a label line inside a code fence is an example and does not count; ") +
           "pass --status S --criteria TEXT or --no-criteria\n",
         2,
       );
@@ -2145,7 +2160,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     if (v["if-plan"]) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
     return err(
       `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **验收判据** in the body). ` +
-        (labelHint ? `${labelHint.message}. ` : "") +
+        (bareText || (labelHint ? `${labelHint.message}. ` : "")) +
         "Pass --status S --criteria TEXT to record a conclusion, --no-criteria to leave the cell empty and delete the body (the file shrinks), " +
         "or --keep-body to retain evidence in 附录 (the file grows; prune later when reopen is no longer needed)\n",
       2,
@@ -3001,14 +3016,21 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
   // A note is a paragraph; a leading `**复核记录**：` label is allowed (SKILL
   // recommends it), but an inner label or a heading would split the block
   // (dogfood #170). Only line 1 may be a label, and it must be a review label.
-  const firstNoteLabel = noteLines.length > 0 ? [...bodyLabels([noteLines[0]!], 1, 1)][0] : undefined;
-  const inner = noteLines.some((line, index) =>
-    (index > 0 && [...bodyLabels([line], 1, 1)].length > 0) || /^ {0,3}#{1,2}(?:\s|$)/.test(line) || /<!--|-->/.test(line));
-  if (inner) {
-    return err("issuemd narrow: --note may not contain a heading or an HTML comment delimiter; only its first line may be a **label**\n", 2);
+  // A heading or comment delimiter is refused anywhere; an inner label only
+  // after line 1. Name the offending line: "may not contain labels" without a
+  // line made authors bisect the file (dogfood #184).
+  for (let index = 0; index < noteLines.length; index++) {
+    const line = noteLines[index]!;
+    const label = index > 0 ? [...bodyLabels([line], 1, 1)][0]?.label : undefined;
+    const kind = label ? `a **${label}** label` : /^ {0,3}#{1,2}(?:\s|$)/.test(line) ? "a heading" : /<!--|-->/.test(line) ? "an HTML comment delimiter" : undefined;
+    if (kind) {
+      const snippet = line.trim().slice(0, 40);
+      return err(`issuemd narrow: --note has ${kind} at input L${index + 1}: '${snippet}'; only its first line may be a **label**\n`, 2);
+    }
   }
   // A criteria-shaped label would create a competing criteria block; only a
   // review-style label may open a note.
+  const firstNoteLabel = noteLines.length > 0 ? [...bodyLabels([noteLines[0]!], 1, 1)][0] : undefined;
   if (firstNoteLabel && isCriteriaLabel(firstNoteLabel.label)) {
     return err(`issuemd narrow: --note may not open with the criteria label **${firstNoteLabel.label}**; use a review label such as **复核记录**\n`, 2);
   }

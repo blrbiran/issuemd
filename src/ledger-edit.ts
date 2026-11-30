@@ -317,6 +317,30 @@ export function criteriaLabelHint(lines: string[], offset = 0, fenced?: boolean[
   }
 }
 
+/**
+ * A known label word written as plain text on its own line, directly above a
+ * list. Authors generate bodies from scripts and forget the bold markers;
+ * `close` then refuses with no line to look at (dogfood #185). Shared by the
+ * write verbs, W261 and the close refusal so all three name the same line.
+ */
+const BARE_LABEL_WORDS = new Set(["验收判据", "判据", "现象", "根因", "期望"]);
+const BARE_LIST_ITEM = /^[ \t]*(?:\d{1,9}[.)]|[-*+])[ \t]+\S/u;
+export function bareLabelHint(lines: string[], offset = 0): { line: number; label: string } | undefined {
+  const fenced = fencedLines(lines, true);
+  const visibility = bodyVisibility(lines, fenced);
+  for (let index = 0; index < lines.length; index++) {
+    if (fenced[index] || visibility.hidden[index]) continue;
+    const text = visibility.text[index]!.trim();
+    if (!BARE_LABEL_WORDS.has(text)) continue;
+    let next = index + 1;
+    while (next < lines.length && (visibility.hidden[next] || visibility.text[next]!.trim() === "")) next++;
+    if (next < lines.length && !fenced[next] && BARE_LIST_ITEM.test(visibility.text[next]!)) {
+      return { line: index + 1 + offset, label: text };
+    }
+  }
+  return undefined;
+}
+
 export function isCriteriaAlias(label: string): boolean {
   return label === "判据" || label.endsWith("的判据") || ["验收判据", "追加判据", "修复判据", "判据（"].some((prefix) => label.startsWith(prefix));
 }
