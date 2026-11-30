@@ -59,6 +59,7 @@ import {
   mergeNearbyCriteria,
   type NearbyMerge,
   bodyLabels,
+  criteriaItemsFromBlock,
   unescapeCell,
   formatRow,
   guideBlockLines,
@@ -116,13 +117,13 @@ const COMMANDS = {
   limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged"] },
   read: { usage: "issuemd read    FILE <H2 heading>", options: [] },
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged"] },
-  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-from-body | --no-criteria] [--keep-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN]", options: ["status", "criteria", "criteria-from-body", "no-criteria", "keep-body", "note", "note-file", "if-plan", "dry-run", "if-unchanged"] },
+  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN]", options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "note", "note-file", "if-plan", "dry-run", "if-unchanged"] },
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title]", options: ["status", "allow-duplicate-title", "dry-run", "if-unchanged"] },
   status: { usage: "issuemd status  FILE ID NEW_STATUS", options: ["dry-run", "if-unchanged"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title]", options: ["allow-duplicate-title", "dry-run", "if-unchanged"] },
   body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL)", options: ["body-file", "append", "before", "move-evidence", "dry-run", "if-unchanged"] },
-  criteria: { usage: "issuemd criteria FILE ID --criteria TEXT", options: ["criteria", "dry-run", "if-unchanged"] },
-  narrow: { usage: "issuemd narrow  FILE ID --criteria TEXT [--status S] [--note TEXT | --note-file PATH]", options: ["criteria", "status", "note", "note-file", "dry-run", "if-unchanged"] },
+  criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-)", options: ["criteria", "criteria-file", "dry-run", "if-unchanged"] },
+  narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged"] },
   priority: { usage: "issuemd priority FILE ID P0|P1|P2|P3|\"\"", options: ["dry-run", "if-unchanged"] },
   split: { usage: "issuemd split   FILE ID", options: ["dry-run", "if-unchanged"] },
   prune: { usage: "issuemd prune   FILE ID (--dry-run | --confirm --if-unchanged SNAPSHOT)", options: ["confirm", "dry-run", "if-unchanged"] },
@@ -169,9 +170,12 @@ const OPTION_HELP: Record<string, string> = {
     "                            Pass '-' to read from stdin",
   append: "--append                  body: add text at the end of the existing issue body",
   "move-evidence": "--move-evidence <LABEL>   body: move one visible evidence block into 附录 and link it from the body",
-  criteria: "--criteria <TEXT>         criteria/narrow: body text, one Markdown line\n" +
+  criteria: "--criteria <TEXT>         criteria/narrow/close: one Markdown line, no newline\n" +
+    "                            use --criteria-file when the criteria are a list (one item per line)\n" +
     "                            close: table-cell text; on an open id, requires --status and removes the body unless --keep-body\n" +
     "                            close: on a closed id, correct the criteria cell only; \\| spells a literal pipe",
+  "criteria-file": "--criteria-file <path|->  criteria/narrow: read a criteria block (list lines stay items)\n" +
+    "                            Pass '-' to read from stdin; refuses empty input or a label/heading line",
   "criteria-from-body":
     "--criteria-from-body      close: lift the **验收判据** block into the column (the default\n" +
     "                            when the body has one); refuses if it is missing or empty",
@@ -311,6 +315,7 @@ const OPTIONS = {
   "move-evidence": { type: "string" },
   // close
   criteria: { type: "string" },
+  "criteria-file": { type: "string" },
   note: { type: "string" },
   "note-file": { type: "string" },
   "criteria-from-body": { type: "boolean" },
@@ -1407,6 +1412,88 @@ function readBodyFile(spec: string, verb = "new"): { lines: string[] } | CliResu
   }
 }
 
+const CRITERIA_ONE_LINE_HINT = "pass the criteria as a list with --criteria-file PATH|-";
+
+/**
+ * Read a criteria block from a file or stdin: the body-write entry point
+ * (`criteria`, `narrow`) accepts a list, one item per line (dogfood #168).
+ * A table cell cannot hold a newline, so `close` re-checks the line count.
+ */
+function readCriteriaFile(spec: string, verb: string): { lines: string[] } | CliResult {
+  let raw: string;
+  try {
+    raw = readFileSync(spec === "-" ? 0 : spec, "utf8");
+  } catch (e) {
+    return err(`issuemd ${verb}: cannot read --criteria-file: ${(e as Error).message}\n`, 2);
+  }
+  if (raw.charCodeAt(0) === 0xfeff) raw = raw.slice(1);
+  if (/\r(?!\n)/.test(raw)) return err(`issuemd ${verb}: --criteria-file contains a bare CR\n`, 2);
+  if (Buffer.byteLength(raw) > 64 * 1024) return err(`issuemd ${verb}: --criteria-file exceeds 64 KiB\n`, 2);
+  const lines = trimBlank(raw.replaceAll("\r\n", "\n").split("\n"));
+  if (lines.length === 0) return err(`issuemd ${verb}: --criteria-file is empty; write at least one criterion\n`, 2);
+  if (lines.length > 300) return err(`issuemd ${verb}: --criteria-file exceeds 300 lines\n`, 2);
+  return { lines };
+}
+
+/**
+ * Validate a criteria block written into a body (open issue). The block is
+ * either one line of inline text or a list with one item per line; anything
+ * else is refused rather than merged into an ambiguous shape. HTML comments
+ * and headings would break the label block, so they are refused too.
+ */
+function criteriaBlockProblem(lines: string[]): string | undefined {
+  if (lines.some((line) => /<!--|-->/.test(line))) return "it contains an HTML comment delimiter";
+  const nonEmpty = lines.filter((line) => line.trim() !== "");
+  if (nonEmpty.some((line) => /^ {0,3}#{1,6}(?:\s|$)/.test(line))) return "it contains a top-level heading";
+  if (nonEmpty.length === 1) {
+    const only = nonEmpty[0]!;
+    if (parseLabelLineSafe(only)) return "it looks like a bold label line, not criteria text";
+    return undefined;
+  }
+  // Multiple lines: every line must be a list item or an indented continuation
+  // of one, and the first line must open a list.
+  if (!LIST_ITEM_ANY.test(nonEmpty[0]!)) return "the first line of a multi-line block must be a list item (`1. …` or `- …`)";
+  for (const line of nonEmpty) {
+    if (parseLabelLineSafe(line)) return `'${line.trim()}' is a bold label line, not a list item`;
+    if (LIST_ITEM_ANY.test(line) || /^[ \t]+\S/.test(line)) continue;
+    return `'${line.trim()}' is plain prose; write one item per line (a line that is not a list item ends the block)`;
+  }
+  return undefined;
+}
+
+/** Resolve one criteria input for a body-write verb (`criteria`, `narrow`). */
+function criteriaInput(v: Values, verb: "criteria" | "narrow"): { lines: string[] } | CliResult {
+  if (v.criteria != null && v["criteria-file"] != null) {
+    return err(`issuemd ${verb}: choose --criteria or --criteria-file\n`, 2);
+  }
+  let lines: string[];
+  if (v["criteria-file"] != null) {
+    const read = readCriteriaFile(v["criteria-file"], verb);
+    if ("code" in read) return read;
+    lines = read.lines;
+  } else if (v.criteria != null) {
+    if (v.criteria.trim() === "") {
+      return err(`issuemd ${verb}: --criteria is empty; write the criteria text, or use --criteria-file\n`, 2);
+    }
+    if (/[\r\n\u2028\u2029]/.test(v.criteria)) {
+      return err(`issuemd ${verb}: --criteria must be one line; ${CRITERIA_ONE_LINE_HINT}\n`, 2);
+    }
+    lines = [v.criteria];
+  } else {
+    return err(`issuemd ${verb}: pass --criteria TEXT or --criteria-file PATH|-\n`, 2);
+  }
+  const problem = criteriaBlockProblem(lines);
+  if (problem) return err(`issuemd ${verb}: --criteria cannot be used here because ${problem}\n`, 2);
+  return { lines };
+}
+
+const LIST_ITEM_ANY = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
+function parseLabelLineSafe(line: string): boolean {
+  // Mirrors the reader's label grammar closely enough to refuse a label line
+  // that would split the criteria block; `bodyLabels` is the authority.
+  return [...bodyLabels([line], 1, 1)].length > 0;
+}
+
 function writeHighWaterMark(lines: string[], ledger: ReturnType<typeof parseLedger>, value: number): string[] {
   const marker = `${HIGH_WATER_MARKER} ${value} -->`;
   const records = highWaterRecords(ledger);
@@ -1754,14 +1841,42 @@ function cmdClose(rest: string[], v: Values): CliResult {
   if (v["if-plan"] != null && v["dry-run"]) return err("issuemd close: --if-plan cannot be combined with --dry-run\n", 2);
   const note = closeNoteInput(v);
   if (note && "code" in note) return note;
+  if (v.criteria != null && v["criteria-file"] != null) {
+    return err("issuemd close: choose --criteria or --criteria-file\n", 2);
+  }
   // `--criteria "$CRIT"` with CRIT unset is the usual way to pass nothing;
   // that is --no-criteria by accident, so say so instead of writing it.
   if (v.criteria != null && v.criteria.trim() === "") {
     return err("issuemd close: --criteria is empty; pass the criteria text, or --no-criteria to close without any\n", 2);
   }
-  const criteriaFlags = [v.criteria != null, !!v["criteria-from-body"], !!v["no-criteria"]].filter(Boolean).length;
+  // A table cell cannot hold a newline. Folding it to spaces silently joined
+  // items (`1. 甲 2. 乙 3. 丙`, dogfood #174); refuse and name the ways out.
+  if (v.criteria != null && /[\r\n\u2028\u2029]/.test(v.criteria)) {
+    return err(
+      "issuemd close: --criteria must be one line for a table cell (a cell cannot hold a newline). " +
+        "Use --criteria-from-body (default, keeps the items), --keep-body, a one-line --criteria-file, " +
+        "or join the items with '；' on one line\n",
+      2,
+    );
+  }
+  // The cell write path takes exactly one line; `--criteria-file` is accepted
+  // for a symmetric CLI, but a multi-line file is refused for the same reason.
+  let cellCriteria: string | undefined = v.criteria ?? undefined;
+  if (v["criteria-file"] != null) {
+    const read = readCriteriaFile(v["criteria-file"], "close");
+    if ("code" in read) return read;
+    if (read.lines.length !== 1) {
+      return err(
+        `issuemd close: --criteria-file has ${read.lines.length} lines and a table cell holds one. ` +
+          `Pass exactly one line, or use --criteria-from-body (keeps the items) / --keep-body\n`,
+        2,
+      );
+    }
+    cellCriteria = read.lines[0]!;
+  }
+  const criteriaFlags = [cellCriteria != null, !!v["criteria-from-body"], !!v["no-criteria"]].filter(Boolean).length;
   if (criteriaFlags > 1) {
-    return err("issuemd close: choose one of --criteria, --criteria-from-body, --no-criteria\n", 2);
+    return err("issuemd close: choose one of --criteria, --criteria-file, --criteria-from-body, --no-criteria\n", 2);
   }
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
@@ -1779,18 +1894,18 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // A retried close must be a no-op when it asks for the state the row is
     // already in (dogfood #156). Check that before the "only --criteria"
     // guard, or the retry path depended on whether --status was passed.
-    const requested = v.criteria == null ? undefined : unescapeCell(v.criteria).replace(/[\r\n]+/g, " ");
+    const requested = cellCriteria == null ? undefined : unescapeCell(cellCriteria);
     const sameState = (v.status == null || v.status === found.row.status) &&
       (requested == null || requested === (found.row.criteria ?? "")) &&
       !v["keep-body"] && !v["criteria-from-body"] && !v["no-criteria"];
     if (sameState) {
       // Keep the lossy-input notice on the retry too: a caller that only sees
       // this output must still learn the pipe was escaped (review #9).
-      const note = requested == null ? "" : criteriaPipeNote(requested, v.criteria!);
+      const note = requested == null ? "" : criteriaPipeNote(requested, cellCriteria!);
       const result = commit(file, loaded, errors, loaded.lines, !!v["dry-run"]);
       return note === "" ? result : { ...result, stderr: note + result.stderr };
     }
-    if (v.criteria == null) return err(`issuemd close: #${idText} is already closed\n`, 2);
+    if (cellCriteria == null) return err(`issuemd close: #${idText} is already closed\n`, 2);
     if (v.status != null || v["keep-body"] || v["criteria-from-body"] || v["no-criteria"]) {
       return err("issuemd close: on an already closed issue, only --criteria may update the recorded criteria\n", 2);
     }
@@ -1802,11 +1917,11 @@ function cmdClose(rest: string[], v: Values): CliResult {
     const lines = [...loaded.lines];
     lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 4, criteria);
     return commit(file, loaded, errors, lines, !!v["dry-run"], {
-      report: `updated #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, v.criteria),
+      report: `updated #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria!),
       receipt: `#${idText} criteria`,
     });
   }
-  if (v.criteria != null && v.status == null) {
+  if (cellCriteria != null && v.status == null) {
     return err(`issuemd close: #${idText} is open. To edit its acceptance criteria, use 'issuemd criteria FILE ID --criteria TEXT'. ` +
       "To close it with supplied criteria, pass --status S explicitly and use --keep-body if you want to retain the body.\n", 2);
   }
@@ -1851,7 +1966,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
   const criteriaRisks = baselineWarnings.filter((warning) => warning.id === idText &&
     (warning.code === "W268" || warning.code === "W264" ||
       (multipleCanonical && warning.code === "W206" && warning.message.startsWith("Duplicate body label: 验收判据;"))));
-  if (block && criteriaRisks.length > 0 && !keepBody && v.criteria == null && !v["no-criteria"]) {
+  if (block && criteriaRisks.length > 0 && !keepBody && cellCriteria == null && !v["no-criteria"]) {
     const details = [...new Set(criteriaRisks.map(({ code, message }) => `${code} ${message}`))].join("; ");
     return err(
       `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ` +
@@ -1860,12 +1975,11 @@ function cmdClose(rest: string[], v: Values): CliResult {
     );
   }
   let criteria: string;
-  if (v.criteria != null) {
+  if (cellCriteria != null) {
     // Input convention, as for titles: `\|` is how a caller spells a literal
-    // pipe (unescapeCell); the cell then stores the escaped form. A cell
-    // cannot hold a newline, so fold it here exactly as escapeCell would —
-    // otherwise the lossy check below would blame the wrong character.
-    criteria = unescapeCell(v.criteria).replace(/[\r\n]+/g, " ");
+    // pipe (unescapeCell); the cell then stores the escaped form. Newlines
+    // were refused above, so no folding happens here (dogfood #174).
+    criteria = unescapeCell(cellCriteria);
   } else if (v["no-criteria"]) {
     criteria = "";
   } else if (v["criteria-from-body"]) {
@@ -1903,7 +2017,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
   // `new`/`rename` tell the caller a pipe was escaped in the cell (W205);
   // `close --criteria` used to rewrite the input just as silently (dogfood
   // #111). Report it on the same terms.
-  const escapedNote = v.criteria == null ? "" : criteriaPipeNote(criteria, v.criteria);
+  const escapedNote = cellCriteria == null ? "" : criteriaPipeNote(criteria, cellCriteria);
   // A table cell cannot store a backslash directly before `|`: the reader
   // takes it as a pipe escape (`echo a \| b` reads back as `echo a | b`), so
   // promoting the text would change it silently. Refuse and name the ways
@@ -2027,7 +2141,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
         archiveFramingSnapshot(ledger, keepBody ? idText : undefined) !== archiveFramingSnapshot(candidate, keepBody ? idText : undefined)) {
       return err("issuemd close: existing archive payload or framing would change\n", 3);
     }
-    plan = manifestPlanToken({ snapshot: loaded.snapshot, id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: v.criteria ?? null, keepBody: !!v["keep-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, candidate: candidateText });
+    plan = manifestPlanToken({ snapshot: loaded.snapshot, id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, candidate: candidateText });
     if (v["if-plan"] != null && v["if-plan"] !== plan) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
   }
 
@@ -2037,7 +2151,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     if (invalid) return err(`issuemd close: refusing to write v3 archive for #${idText}: ${invalid}\n`, 3);
   }
 
-  const overrideNote = v.criteria != null && fromBody != null && criteria !== fromBody
+  const overrideNote = cellCriteria != null && fromBody != null && criteria !== fromBody
     ? `#${idText} closing criteria override: ${shortenNote(fromBody)} → ${shortenNote(criteria)}\n`
     : undefined;
   let overLimit: Diagnostic | undefined;
@@ -2563,12 +2677,10 @@ function cmdBody(rest: string[], v: Values): CliResult {
 
 function cmdCriteria(rest: string[], v: Values): CliResult {
   const [file, idText] = rest;
-  const value = v.criteria;
-  if (file == null || idText == null || rest.length !== 2 || value == null) {
+  const input = criteriaInput(v, "criteria");
+  if ("code" in input) return input;
+  if (file == null || idText == null || rest.length !== 2) {
     return err(`usage: ${COMMANDS.criteria.usage}\n`, 2);
-  }
-  if (value.trim() === "" || /[\r\n]|<!--|-->/.test(value)) {
-    return err("issuemd criteria: --criteria must be one nonempty Markdown line without HTML comment delimiters\n", 2);
   }
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
@@ -2587,7 +2699,7 @@ function cmdCriteria(rest: string[], v: Values): CliResult {
     return err(`issuemd criteria: #${idText} needs one unambiguous open row and its own body\n`, 2);
   }
   const block = bodies[0]!;
-  const edit = editOpenCriteria(loaded.lines.slice(block.line - 1, block.end), value, block.line - 1);
+  const edit = editOpenCriteria(loaded.lines.slice(block.line - 1, block.end), input.lines, block.line - 1);
   if ("error" in edit) return err(`issuemd criteria: #${idText} ${edit.error}\n`, 2);
   const lines = [...loaded.lines.slice(0, block.line - 1), ...edit.body, ...loaded.lines.slice(block.end)];
   return commit(file, loaded, errors, lines, !!v["dry-run"], {
@@ -2616,14 +2728,12 @@ function unusedReviewLabel(labels: string[]): string {
  */
 function cmdNarrow(rest: string[], v: Values): CliResult {
   const [file, idText] = rest;
-  const value = v.criteria?.trim();
-  if (file == null || idText == null || rest.length !== 2 || value == null) {
+  if (file == null || idText == null || rest.length !== 2) {
     return err(`usage: ${COMMANDS.narrow.usage}\n`, 2);
   }
   if (v.note != null && v["note-file"] != null) return err("issuemd narrow: choose --note or --note-file\n", 2);
-  if (value === "" || /[\r\n]|<!--|-->/.test(value)) {
-    return err("issuemd narrow: --criteria must be one nonempty Markdown line without HTML comment delimiters\n", 2);
-  }
+  const input = criteriaInput(v, "narrow");
+  if ("code" in input) return input;
   let noteLines: string[] = [];
   if (v.note != null) {
     if (/[\r\n]/.test(v.note)) return err("issuemd narrow: --note must be one line; use --note-file for more\n", 2);
@@ -2658,7 +2768,7 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
   }
 
   const block = bodies[0]!;
-  const edit = editOpenCriteria(loaded.lines.slice(block.line - 1, block.end), value, block.line - 1);
+  const edit = editOpenCriteria(loaded.lines.slice(block.line - 1, block.end), input.lines, block.line - 1);
   if ("error" in edit) return err(`issuemd narrow: #${idText} ${edit.error}\n`, 2);
   let lines = [...loaded.lines.slice(0, block.line - 1), ...edit.body, ...loaded.lines.slice(block.end)];
   const editedLedger = parseLedger(lines.join("\n"));
@@ -2698,10 +2808,13 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
     validateCandidate(candidate) {
       const view = viewIssue(candidate, idText);
       if (!view) return err(`issuemd narrow: the edited ledger no longer has #${idText}\n`, 3);
-      // The read view folds runs of spaces inside a line; compare the same way.
-      const sameLine = (text: string | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
-      if (sameLine(view.criteria) !== sameLine(value)) {
-        return err(`issuemd narrow: the edit did not land as one criteria line; nothing written\n`, 3);
+      // The read view reports the promoted criteria; compare item by item so a
+      // list block is checked as a list, not as one folded line.
+      const expected = criteriaItemsFromBlock(["**验收判据**", ...input.lines]);
+      const landed = view.criteriaItems ?? (view.criteria == null ? [] : [view.criteria]);
+      const normalize = (items: string[]) => items.map((item) => item.replace(/\s+/g, " ").trim());
+      if (JSON.stringify(normalize(landed)) !== JSON.stringify(normalize(expected))) {
+        return err(`issuemd narrow: the edit did not land as the criteria items given; nothing written\n`, 3);
       }
       const baseline = checkParsedLedger(ledger, file);
       const after = checkParsedLedger(candidate, file);

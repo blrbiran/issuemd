@@ -957,8 +957,15 @@ export function criteriaBoundaryHints(
   return hints;
 }
 
-/** Replace only the demonstrably owned portion of one acceptance-criteria block. */
-export function editOpenCriteria(body: string[], value: string, offset: number): { body: string[] } | { error: string } {
+/**
+ * Replace only the demonstrably owned portion of one acceptance-criteria block.
+ * `value` is either one line of inline criteria or a list block (one item per
+ * line, dogfood #168); the read-back check compares item by item so a list
+ * cannot silently collapse into inline text.
+ */
+export function editOpenCriteria(body: string[], value: string | string[], offset: number): { body: string[] } | { error: string } {
+  const values = (Array.isArray(value) ? value : [value]).filter((line) => line.trim() !== "");
+  if (values.length === 0) return { error: "criteria are empty" };
   const fenced = fencedLines(body, true);
   const blocks = labelBlocksIn(body, 1, body.length, fenced);
   const canonical = blocks.filter(({ label }) => label === "验收判据");
@@ -973,7 +980,17 @@ export function editOpenCriteria(body: string[], value: string, offset: number):
   let start = body.length;
   while (start > 1 && body[start - 1]!.trim() === "") start--;
   let count = 0;
-  let addition = ["", `**验收判据**：${value}`];
+  // A list block puts an empty label line first and one item per line below;
+  // that is the shape `criteriaItemsFromBlock` reads back item by item and the
+  // shape `close --criteria-from-body` promotes with `；` (dogfood #168/#169).
+  const additionLines = (labelPrefix: string): string[] => values.length === 1
+    ? [`${labelPrefix}${values[0]!.trimStart()}`]
+    : [labelPrefix, ...values];
+  // Inserting a new block needs one blank separator; replacing an existing
+  // block keeps the surrounding spacers untouched.
+  let addition = values.length === 1
+    ? ["", `**验收判据**：${values[0]!.trimStart()}`]
+    : ["", "**验收判据**", ...values];
   if (block) {
     start = block.line - 1;
     count = block.lines.length;
@@ -988,14 +1005,19 @@ export function editOpenCriteria(body: string[], value: string, offset: number):
     const prefix = /^ {0,3}\*\*(?:[^*]+[:：]\*\*[ \t]*|[^*]+\*\*(?:[ \t]*[:：][ \t]*)?)/.exec(block.lines[0]!)?.[0];
     if (!prefix) return { error: `cannot preserve the criteria label at L${block.line + offset}` };
     const delimiter = /[:：](?:\*\*)?[ \t]*$/.test(prefix) ? "" : "：";
-    addition = [`${prefix}${delimiter}${value}`];
+    addition = additionLines(`${prefix}${delimiter}`);
   }
   const candidate = [...body.slice(0, start), ...addition, ...body.slice(start + count)];
   const after = labelBlocksIn(candidate);
-  const criteriaAt = start + addition.length;
+  const labelRows = addition.filter((line) => parseLabelLine(line) != null);
+  const labelAt = addition.findIndex((line) => parseLabelLine(line) != null);
+  const criteriaAt = start + labelAt + 1; // 1-indexed line of the label line
   const edited = after.find(({ line }) => line === criteriaAt);
+  const readBack = edited ? criteriaItemsFromBlock(edited.lines) : [];
+  // The label line itself is not an item; compare against the items below it.
+  const expected = criteriaItemsFromBlock([...(labelRows.at(-1) ? [] : []), ...addition.slice(labelAt)]);
   const otherLabels = (entries: LabelBlock[]) => entries.filter(({ label }) => label !== "验收判据").map(({ label, inline }) => [label, inline]);
-  if (edited?.label !== "验收判据" || edited.inline !== value.trimStart() || edited.lines.length !== 1 ||
+  if (edited?.label !== "验收判据" || JSON.stringify(readBack) !== JSON.stringify(expected) ||
       JSON.stringify(otherLabels(after)) !== JSON.stringify(otherLabels(blocks))) {
     return { error: `edit would obscure content or change a label boundary at L${criteriaAt + offset}` };
   }

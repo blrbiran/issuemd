@@ -339,12 +339,15 @@ describe("review 14: follow-ups found by the independent review", () => {
     expect(range?.bodyFrom).toBeUndefined();
   });
 
-  test("a multi-line --criteria is folded instead of misdiagnosed", async () => {
+  test("a multi-line --criteria is refused instead of silently folded (#174)", async () => {
+    // A table cell cannot hold a newline. Folding used to join the items into
+    // `甲 乙` with no warning; now the write is refused and names the exits.
     const path = await withIssue("**验收判据**：x\n");
+    const before = readFileSync(path, "utf8");
     const result = await run(["close", path, "1", "--status", "已修", "--criteria", "甲\n乙"]);
-    expect(result.code).toBe(0);
-    const view = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
-    expect(view.criteria).toBe("甲 乙");
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("--criteria-from-body");
+    expect(readFileSync(path, "utf8")).toBe(before);
   });
 
   test("reopen without --status leaves an already-open status alone", async () => {
