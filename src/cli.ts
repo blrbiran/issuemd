@@ -2861,9 +2861,19 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
     if ("code" in read) return read;
     noteLines = trimBlank(read.lines);
   }
-  if (noteLines.some((line) =>
-    [...bodyLabels([line], 1, 1)].length > 0 || /^ {0,3}#{1,2}(?:\s|$)/.test(line) || /<!--|-->/.test(line))) {
-    return err("issuemd narrow: --note may not contain labels, top-level headings, or HTML comment delimiters\n", 2);
+  // A note is a paragraph; a leading `**复核记录**：` label is allowed (SKILL
+  // recommends it), but an inner label or a heading would split the block
+  // (dogfood #170). Only line 1 may be a label, and it must be a review label.
+  const firstNoteLabel = noteLines.length > 0 ? [...bodyLabels([noteLines[0]!], 1, 1)][0] : undefined;
+  const inner = noteLines.some((line, index) =>
+    (index > 0 && [...bodyLabels([line], 1, 1)].length > 0) || /^ {0,3}#{1,2}(?:\s|$)/.test(line) || /<!--|-->/.test(line));
+  if (inner) {
+    return err("issuemd narrow: --note may not contain a heading or an HTML comment delimiter; only its first line may be a **label**\n", 2);
+  }
+  // A criteria-shaped label would create a competing criteria block; only a
+  // review-style label may open a note.
+  if (firstNoteLabel && isCriteriaLabel(firstNoteLabel.label)) {
+    return err(`issuemd narrow: --note may not open with the criteria label **${firstNoteLabel.label}**; use a review label such as **复核记录**\n`, 2);
   }
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
@@ -2905,11 +2915,23 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
     const labels = [...bodyLabels(bodyLines, 1, bodyLines.length)];
     const canonical = labels.find(({ label }) => label === "验收判据");
     if (!canonical) return err("issuemd narrow: the criteria edit produced no **验收判据** block\n", 3);
-    const label = unusedReviewLabel(labels.map((entry) => entry.label));
-    const note = [`**${label}**：${localDate()} ${noteLines[0]}`, ...noteLines.slice(1)];
+    const used = labels.map((entry) => entry.label);
+    let label: string;
+    let note: string[];
+    const authorLabel = firstNoteLabel?.label;
+    if (authorLabel) {
+      // Keep the author's label; rename only when it collides with an
+      // existing one, and never add a second date (dogfood #170).
+      label = used.includes(authorLabel) ? unusedReviewLabel(used) : authorLabel;
+      note = [`**${label}**：${noteLines[0]!.replace(/^ {0,3}\*\*[^*]+\*\*[ \t]*[:：]?[ \t]*/u, "")}`, ...noteLines.slice(1)];
+    } else {
+      label = unusedReviewLabel(used);
+      const dated = /\d{4}-\d{2}-\d{2}/.test(noteLines[0]!) ? noteLines[0]! : `${localDate()} ${noteLines[0]}`;
+      note = [`**${label}**：${dated}`, ...noteLines.slice(1)];
+    }
     const at = bodyBlock.line - 1 + canonical.line;
     lines = insertBlock(lines, at, note);
-    changes.push(`note inserted at L${at} as **${label}**`);
+    changes.push(`note inserted at L${at} as **${label}**${authorLabel ? " (author label)" : ""}`);
   }
 
   if (v.status != null && v.status !== found.row.status) {
