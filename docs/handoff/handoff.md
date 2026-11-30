@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-11-30（第三十一轮，dogfood 反馈收敛：指针合并保全、判据换型关闭保护、锁与报告安全、W203 残留提示、分节字节统计、find 位置与闭表判据、关闭复核记录、body manifest 输入捕获）。写给下一位接手者。
+更新于 2026-12-01（第三十三轮，写安全回执与读视图真相：W202 元数据豁免、关闭删除回执、已关闭项追加复核记录、围栏内 close-note 示例、note 行号与裸标签提示、preamble、find 扫描范围、跳号提示、空 canonical 合并、写命令 `--json` 回执）。写给下一位接手者。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -15,7 +15,27 @@
 
 ## 一句话现状
 
-`issuemd` P0–P5 已完成。包版本为 `0.1.0`。第三十二轮处理判据写安全（C+A+B 组）：哈希修复不再拆标识符、判据文本入口统一并无损、关闭时记录判据条目、整体替换正文时拦截判据清空、写侧提示与 `check` 同源；外部台账仍由测试者维护，本轮只读核对。
+`issuemd` P0–P5 已完成。包版本为 `0.1.0`。第三十三轮处理第四十九轮 dogfood 反馈里的写安全与读视图问题（#27/#183/#184/#185/#187/#188/#180/#181/#171/#176/#164），并把 #155 的标签边界写成 spec（本轮不实现）。外部台账仍由测试者维护，本轮只读核对。
+
+## 第三十三轮（2026-12-01）
+
+依据 `issuemd_dogfooding/issue-20261124.md` 第四十九轮复测与 owner 会话裁定：A 组（写安全与回执）+ B 组（读视图真相）+ #164；#155 只出 spec。工作分支 `fix/write-safety-read-truth`，绿后 ff 合入 `main`。Spec：`docs/superpowers/specs/2026-11-30-write-safety-and-read-truth-design.md`；#155 spec：`docs/superpowers/specs/2026-11-30-label-boundary-design.md`；plan：`docs/superpowers/plans/2026-11-30-write-safety-and-read-truth.md`。
+
+- **#27 W202 元数据豁免**：`check` 的 W202 不再扫描工具自己写入的受控注释行（`<!-- issuemd:criteria-items:v1 … cell=<16hex> … -->`、`close-note:v1`、`kept-body:*`、`high-water`、`limits`）。判据是「整行是纯元数据注释」；行内夹带可见文本仍报。此前关闭一条多判据项就会因记录帧的 `cell=` 指纹多出一条 W202；真实 dogfood 台账 W202 10→0。裸 8 位十六进制（thread id 形状）的歧义**未改**。#202 判据 1 的「thread id 不报」仍是 owner 保留的已知歧义。
+- **#183 关闭回执 + 已关闭项 note**：`close` 在 stderr（以及 `--json.report`）点名删除/保留的正文行数与字节，并提示 `--keep-body`；`reopen → body --append → close` 不再无提示丢证据。已关闭行可直接 `close FILE ID --note TEXT | --note-file` 追加一个新序号的关闭复核帧（不动表格行与判据），不必再 reopen；不同 `--status` 或与 criteria 类选项组合仍 exit 2；带 `--if-plan` 保持过期 token 的 exit 4，绝不二次追加。同一文本重复追加得到新 key（owner 裁定：不做内容去重）。
+- **#187 正文围栏内 close-note 示例**：整帧（标题 + marker/end 都在正文代码围栏内、且不在附录）视为引用的示例，可写入；注释/raw HTML/附录内的帧仍报 W273。拒绝文案改为逐条列出 problems 行号。
+- **#184/#185/#188**：`narrow --note` 的内层标签/标题/注释报错带 `input Lx` 与片段（标题与注释对每行都拒，内层标签只从第 2 行起）；裸写 `验收判据`/`判据`/`现象`/`根因`/`期望`（独占一行、下一非空行是列表）由 `new`/`body` 写入提示、W261、`close` 缺判据失败共用并带行号；开放项 `close --criteria` 的拒绝文案首句给出可执行的 `--status S`。
+- **#180 preamble**：`show --json` 与 `list --json --with-body` 新增 `preamble` / `preambleLines`（首个标签前的正文，不含标题、保留内部空行）；开放正文与 keep-body 归档都输出（归档不再丢第一行）；为空时不出现字段。`paragraph`/`paragraphLines` 仍只在 `--label` 下。
+- **#181 find 扫描范围**：`find --json` 新增 `scope: {summaries, criteria, bodies, archives, archivesSkipped, complete}`；文本零命中打印 `(no matches; scanned N rows, N bodies, N archives, skipped N)`，退出码仍 0。`complete` 语义是「find 打算搜的区域都搜了」，核心表未解析或存在隐藏归档时 false。
+- **#171 跳号提示**：`new` 默认分配跳过 prose 保留的编号时在 stderr（`--dry-run` 与真写都有）给一行 `note: skipped #N (reserved by a prose reference at Lx); filed #M`；显式 `--id` 被拒的文案改为引用候选中的行号与原文。表占号/跨大区间只给一行汇总。
+- **#176 空 canonical 合并**：`sync --merge-nearby` 能把非空补充列表折进**唯一空的** `验收判据`；两个空 canonical 拒绝（不猜目的地）；散文补充仍 skip 并点名。W261/close 的提示指向该命令。
+- **#164 写命令 `--json`**：14 个写命令接受 `--json`，stdout 一行 `{ok, code, command, id?, dryRun, snapshot, receipt?, report?, plan?, diff?, warnings[], stdout?, noChanges?, error?}`。`snapshot` 是下一条 `--if-unchanged` 要用的值；`warnings` 只含本次新增；`--dry-run --json` 带 `diff`；`close --note --dry-run --json` 带 `plan`；失败时（含 exit 1 与解析后 usage 错误）仍输出信封、stderr 保留原文。文本模式逐字节不变。
+- **有意行为变化（需知会消费者）**：写命令 `--json` 从 exit 2 变为支持；`close` 成功 stderr 多一行正文删除/保留统计；已关闭项 `close --note` 从 exit 2 变为追加；正文围栏内 close-note 示例可写入；`new` 跳号多一行 note、显式拒绝文案改写；`show/list --json` 多 `preamble`；`find --json` 多 `scope`、文本零命中文案变化（退出码不变）；`sync --merge-nearby` 对「空 canonical + 纯列表补充」从报错变为可合并。
+- **验证**：`npm run typecheck`、`TZ=UTC npm test` **1391 pass / 0 fail**、`npm run build`。默认时区下 `npm test` 有 1–2 条与本轮无关的失败，见下条「等待/已知问题」。三份真实台账只读复测 0 errors、SHA 前后不变：dogfood（W274×1、W271×1，W202 由 10 降到 0）、cafe（W202×27 为正文里真实短 commit、W274×1）、orca（W274×1、W264×2、W268×1、W206×1、W271×2）。
+- **整分支独立复审**：7 Important + 4 Minor。Important 全部修复并加回归（`src/review-fixes.test.ts`，13 例）：`new --id` 自引用崩溃、`--json` 元数据在 keep-body/dry-run 路径丢失、解析后 usage 错误缺信封、已关闭 note 的归属与字面 `## 附录`、两个空 canonical 猜测、`find` 虚报覆盖、归档 preamble 丢首行。Minor 中「`--no-criteria` 回执措辞」已修；其余两条（`introducedWarnings` 行移误判、W202 元数据正则也匹配任意 `issuemd:` 名）按 Minor 记录、未改。
+- **已知问题（非本轮引入）**：`close-note-cli` 的 `two processes cannot both commit the same preview plan` 在默认时区下 `[4,4]`，同一测试在 `main` 的基线 commit 上同样失败、`TZ=UTC` 下通过；**默认时区跑全量请用 `TZ=UTC npm test`**；`round17` 的 12,800 行 `--expand --with-body` 基准在本机超 1 s（基线 2.2 s，本分支 1.2 s，仍超标）。两者都在本轮改动之前即存在，未在 src 中定位。若下一轮处理，建议分别查 plan token 的日期/时区依赖与 `indexWithBody` 的展开复杂度。
+- **未做 / 下一轮**：`body --from-manifest` 接线、整节外置 `section --move-to`、#158 `--archive-to`、#161 批量/增量、#155 标签边界实现（spec 已冻结：句子形粗体移出 `labelBlocks`/`--label`/`--before`，配 W275 兼容窗口）、#150/#154/#166 的 `references.ceiling` 字段。
+- **必须等人**：无。#155 的实现需要 owner 确认 spec 中的 24 字符阈值与 W275 兼容窗口；`--json` 属新增公开能力，发布前应提醒消费者。
 
 ## 第三十二轮（2026-11-30）
 
