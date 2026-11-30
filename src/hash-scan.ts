@@ -98,6 +98,39 @@ export function hashRepairContextSkipReason(
   return undefined;
 }
 
+const IDENT_CHAR = /[A-Za-z0-9_\-/:]/;
+
+/**
+ * The whole identifier a hash-shaped run sits inside, or undefined when the
+ * run stands alone. A run is embedded when an identifier character (or a dot
+ * that joins alphanumerics) touches it directly: `g-a4533921`, `v1.2.3-abcdef1`,
+ * `src/abc1234.ts`, `sha256:deadbeef`, `file.a1b2c3d`.
+ */
+function identifierAround(line: string, span: HashSpan): string | undefined {
+  const left = line[span.start - 1];
+  const right = line[span.end];
+  const leftJoined = left !== undefined &&
+    (IDENT_CHAR.test(left) || (left === "." && IDENT_CHAR.test(line[span.start - 2] ?? "")));
+  const rightJoined = right !== undefined &&
+    (IDENT_CHAR.test(right) || (right === "." && /[A-Za-z0-9]/.test(line[span.end + 1] ?? "")));
+  if (!leftJoined && !rightJoined) return undefined;
+  let start = span.start;
+  while (start > 0) {
+    const char = line[start - 1]!;
+    if (IDENT_CHAR.test(char)) start--;
+    else if (char === "." && IDENT_CHAR.test(line[start]!)) start--;
+    else break;
+  }
+  let end = span.end;
+  while (end < line.length) {
+    const char = line[end]!;
+    if (IDENT_CHAR.test(char)) end++;
+    else if (char === "." && /[A-Za-z0-9]/.test(line[end + 1] ?? "")) end++;
+    else break;
+  }
+  return line.slice(start, end);
+}
+
 /** Why an otherwise-W202 source span is unsafe to wrap in inline code. */
 export function hashRepairSkipReason(line: string, span: HashSpan): string | undefined {
   if (line.includes("<!--") || line.includes("-->")) return "HTML comment syntax";
@@ -128,6 +161,13 @@ export function hashRepairSkipReason(line: string, span: HashSpan): string | und
     const end = start + url[0].length;
     if (span.start >= start && span.end <= end) return "bare URL";
   }
+  // A hash-shaped run inside a longer identifier is not a hash: `g-a4533921`,
+  // `orca/g-7bc46b3e`, `v1.2.3-abcdef1`, `src/abc1234.ts`, `sha256:deadbeef`.
+  // Wrapping half of it makes the id unusable, so skip the whole token and
+  // name it (dogfood #179). Specific reasons above win: a bare URL's reason
+  // should not degrade to "part of a longer identifier".
+  const identifier = identifierAround(line, span);
+  if (identifier) return `part of a longer identifier: ${identifier}`;
   return undefined;
 }
 
