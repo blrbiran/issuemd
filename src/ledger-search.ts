@@ -1,12 +1,12 @@
 import { IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
-import { archiveInventory, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, type parseLedger, type TableKind } from "./ledger.js";
+import { archiveInventory, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, splitCellsWithOffsets, type parseLedger, type TableKind } from "./ledger.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason } from "./hash-scan.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type SourceRange = { start: number; end: number; id?: string; table?: TableKind; where: "body" | "archive" };
 export type ProseReference = { id: string; line: number; start: number; end: number; external?: string; local?: true };
-export type SearchMatch = { id: string; table: TableKind; line: number; where: "summary" | "body" | "archive" | "reference"; text: string };
+export type SearchMatch = { id: string; table: TableKind; line: number; where: "summary" | "criteria" | "body" | "archive" | "reference"; text: string; column: number; columns: number[] };
 
 function coverage(spans: IdSpan[]): (id: IdSpan) => number {
   const endpoints = new Map<string, { starts: number[]; ends: number[] }>();
@@ -288,7 +288,30 @@ export function missingProseReferences(ledger: Ledger): ProseReference[] {
   });
 }
 
-export function findLedgerText(ledger: Ledger, pattern: string): SearchMatch[] {
+/** Non-overlapping matches mapped to 1-based Unicode code-point columns. */
+function findColumns(text: string, pattern: string, source: string, offsets?: number[], all = true): number[] {
+  if (pattern === "") return [];
+  const columns: number[] = [];
+  let search = 0;
+  let sourceAt = 0;
+  let column = 1;
+  for (;;) {
+    const match = text.indexOf(pattern, search);
+    if (match < 0) break;
+    const target = offsets?.[match] ?? match;
+    while (sourceAt < target) {
+      const code = source.codePointAt(sourceAt)!;
+      sourceAt += code > 0xffff ? 2 : 1;
+      column++;
+    }
+    columns.push(column);
+    if (!all) break;
+    search = match + pattern.length;
+  }
+  return columns;
+}
+
+export function findLedgerText(ledger: Ledger, pattern: string, allPositions = true): SearchMatch[] {
   const ranges = sourceRanges(ledger);
   const references = new Map<number, ProseReference[]>();
   for (const reference of proseReferences(ledger, ranges)) {
@@ -299,9 +322,17 @@ export function findLedgerText(ledger: Ledger, pattern: string): SearchMatch[] {
   const hits: SearchMatch[] = [];
   for (const table of ["open", "closed"] as const) {
     for (const row of ledger.rows[table]) {
-      if (!row.summary.includes(pattern)) continue;
+      const fields: ["summary" | "criteria", string, number][] = [["summary", row.summary, 3]];
+      if (table === "closed") fields.push(["criteria", row.criteria, 4]);
+      if (!fields.some(([, text]) => text.includes(pattern))) continue;
+      const source = ledger.lines[row.line - 1]!;
+      const cells = splitCellsWithOffsets(source);
       const id = row.ids.map((span) => span.start === span.end ? idText(span) : `${span.start}–${span.end}`).join(", ");
-      hits.push({ id, table, line: row.line, where: "summary", text: row.summary });
+      for (const [where, text, index] of fields) {
+        if (!text.includes(pattern)) continue;
+        const columns = findColumns(text, pattern, source, cells[index]?.offsets, allPositions);
+        if (columns.length) hits.push({ id, table, line: row.line, where, text, column: columns[0]!, columns });
+      }
     }
   }
   for (const { start, end, id, table, where } of ranges) {
@@ -311,7 +342,8 @@ export function findLedgerText(ledger: Ledger, pattern: string): SearchMatch[] {
       const start = text.indexOf(pattern);
       if (start < 0) continue;
       const reference = references.get(line)?.some((token) => text.slice(token.start, token.end).includes(pattern));
-      hits.push({ id, table, line, where: reference ? "reference" : where, text });
+      const columns = findColumns(text, pattern, text, undefined, allPositions);
+      if (columns.length) hits.push({ id, table, line, where: reference ? "reference" : where, text, column: columns[0]!, columns });
     }
   }
   return hits.sort((a, b) => a.line - b.line);

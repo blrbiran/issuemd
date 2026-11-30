@@ -8,7 +8,7 @@ A CLI for **single-file issue ledgers** — the kind of Markdown where a table h
 issuemd check   FILE [--json] [--strict] [--verify-commits]
 issuemd list    FILE [--status S] [--priority P] [--closed] [--expand] [--json [--with-body]]
 issuemd show    FILE ID [--body-only | [--json] [--label 验收判据]]
-issuemd find    FILE PATTERN [--json]
+issuemd find    FILE PATTERN [--json] [--positions]
 issuemd counts  FILE [--json | --markdown]
 issuemd read    FILE <H2 heading>
 

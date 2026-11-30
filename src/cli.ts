@@ -109,7 +109,7 @@ const COMMANDS = {
   list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed] [--expand] [--json [--with-body]]", options: ["status", "priority", "closed", "expand", "json", "with-body"] },
   show: { usage: "issuemd show    FILE ID [--body-only | [--json] [--label NAME [--archived]]]", options: ["json", "label", "archived", "body-only"] },
   counts: { usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
-  find: { usage: "issuemd find    FILE PATTERN [--json]", options: ["json"] },
+  find: { usage: "issuemd find    FILE PATTERN [--json] [--positions]", options: ["json", "positions"] },
   limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged"] },
   read: { usage: "issuemd read    FILE <H2 heading>", options: [] },
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged"] },
@@ -131,6 +131,7 @@ type Command = keyof typeof COMMANDS;
 /** Option help, one entry per flag; continuation lines start with spaces. */
 const OPTION_HELP: Record<string, string> = {
   json: "--json                    machine-readable JSON output (read commands)",
+  positions: "--positions               find: include source column numbers in text output",
   version: "--version                 print the installed package version and the running build directory",
   strict: "--strict                  check: fail on warnings except the advisory set (W201, W202, W250, W264, W271, W272)",
   "verify-commits": "--verify-commits          check: verify commit references in the ledger directory (W240)",
@@ -272,6 +273,7 @@ function err(s: string, code = 1): CliResult {
 
 const OPTIONS = {
   json: { type: "boolean" },
+  positions: { type: "boolean" },
   "help": { type: "boolean", short: "h" },
   version: { type: "boolean" },
   strict: { type: "boolean" },
@@ -532,11 +534,11 @@ function cmdFind(rest: string[], v: Values): CliResult {
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const { errors, warnings } = checkParsedLedger(ledger, file);
-  const matches = findLedgerText(ledger, pattern);
+  const matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions);
   const stdout = v.json
     ? JSON.stringify({ file, snapshot: snapshotOf(loaded.src), diagnostics: { errors, warnings }, matches }, null, 2) + "\n"
     : matches.length
-      ? matches.map(({ id, table, line, where, text }) => `L${line}\t#${id}\t${table}\t${where}\t${text}`).join("\n") + "\n"
+      ? matches.map(({ id, table, line, where, text, columns }) => `L${line}\t${v.positions ? `C${columns.join(",")}\t` : ""}#${id}\t${table}\t${where}\t${text}`).join("\n") + "\n"
       : "(no matches)\n";
   return { code: 0, stdout, stderr: structureNote(errors) };
 }

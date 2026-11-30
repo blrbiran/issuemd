@@ -489,7 +489,7 @@ issuemd counts FILE [--json | --markdown]
 
 ### 7.6a `find`
 
-`find FILE PATTERN [--json]` 按大小写敏感的字面字符串匹配开放和已关闭摘要、开放正文以及唯一归属的可读归档。结果按源文件行序输出，每个字段的匹配行只输出一次。若行内命中可见的编号引用，`where` 为 `reference`，`id` 仍是引用所在的条目。JSON 顶层含 `file`、`snapshot`、`diagnostics` 和 `matches`。空结果 exit 0。以 `-` 开头的模式用 `issuemd find FILE --json -- PATTERN`。
+`find FILE PATTERN [--json] [--positions]` 按大小写敏感的字面字符串匹配开放和已关闭摘要、关闭表判据、开放正文以及唯一归属的可读归档。结果按源文件行序输出，每个字段的匹配行只输出一次；同一行摘要先于判据。JSON 每项有 `column` 和 `columns`（所有非重叠匹配，源行中从 1 开始按 Unicode code point 计数）；表格转义会映射回原始单元格列。正文/归档行内命中可见编号引用时 `where` 为 `reference`，`id` 仍是引用所在条目；关闭表判据为 `criteria`。文本默认保持原格式，`--positions` 加入 `C列,列` 字段。JSON 顶层含 `file`、`snapshot`、`diagnostics` 和 `matches`。空结果 exit 0。以 `-` 开头的模式用 `issuemd find FILE --json -- PATTERN`。
 
 ### 7.7 `sync`
 

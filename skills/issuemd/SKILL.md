@@ -33,7 +33,9 @@ Starting a brand-new ledger? Copy the packaged `TEMPLATE.md` (it already passes 
 issuemd list FILE               # open issues: id, status, priority, summary
 issuemd list FILE --status 未决
 issuemd list FILE --closed      # the closed table; text output includes 判据
-issuemd find FILE '关键词' --json  # search both tables, issue bodies and readable archives
+issuemd find FILE '关键词' --json  # search summaries, closed criteria, bodies and readable archives;
+                                  # column/columns locate all non-overlapping matches in the source line
+issuemd find FILE '关键词' --positions  # add source columns to text output
 issuemd list FILE --json        # each entry has ids[] and count; top level rowCount/issueCount
 issuemd list FILE --json --with-body   # + labels/criteria per issue, from the same parse (one snapshot)
 issuemd list FILE --expand      # one entry per id (`20, 24` and `7–20` rows are expanded)

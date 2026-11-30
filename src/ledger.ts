@@ -359,26 +359,47 @@ export function isLedger(src: string): boolean {
   return CORE.every((title) => titles.has(title));
 }
 
-/** Split a pipe row, decoding GFM's escape for literal pipes. */
-export function splitCells(line: string): string[] {
-  const cells: string[] = [];
+/** Decode a pipe row while retaining each decoded UTF-16 unit's source offset. */
+function scanPipeCells(line: string, trackOffsets: boolean): { text: string; offsets: number[] }[] {
+  const cells: { text: string; offsets: number[] }[] = [];
   let cell = "";
+  let offsets: number[] = [];
   let slashes = 0;
   let trailingPipe = false;
-  for (const char of line.trim().slice(1)) {
+  const trimmed = line.trim();
+  let source = line.length - line.trimStart().length + 1;
+  const flush = () => {
+    const leading = cell.length - cell.trimStart().length;
+    const text = cell.trim();
+    cells.push({ text, offsets: offsets.slice(leading, leading + text.length) });
+    cell = "";
+    offsets = [];
+  };
+  for (const char of trimmed.slice(1)) {
     if (char === "|" && slashes % 2 === 0) {
-      cells.push(cell.trim());
-      cell = "";
+      flush();
       trailingPipe = true;
     } else {
-      if (char === "|") cell = cell.slice(0, -1);
+      if (char === "|") { cell = cell.slice(0, -1); offsets.pop(); }
       cell += char;
+      for (let unit = 0; trackOffsets && unit < char.length; unit++) offsets.push(source + unit);
       trailingPipe = false;
     }
     slashes = char === "\\" ? slashes + 1 : 0;
+    source += char.length;
   }
-  if (!trailingPipe) cells.push(cell.trim());
+  if (!trailingPipe) flush();
   return cells;
+}
+
+/** Decode cells with source offsets for search. */
+export function splitCellsWithOffsets(line: string): { text: string; offsets: number[] }[] {
+  return scanPipeCells(line, true);
+}
+
+/** Split a pipe row, decoding GFM's escape for literal pipes. */
+export function splitCells(line: string): string[] {
+  return scanPipeCells(line, false).map(({ text }) => text);
 }
 
 function pipeBlocks(lines: string[], visible: Set<number>): PipeBlock[] {

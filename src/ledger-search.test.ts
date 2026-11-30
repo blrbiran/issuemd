@@ -83,6 +83,51 @@ test("literal # tokens do not reserve numbers", async () => {
   expect(result.stdout.trim()).toBe("5");
 });
 
+test("find records every non-overlapping match using source code point columns", async () => {
+  const file = await bodyFile("**验收判据**：可用。\n\n\tÁ🧪X aa aa\n\naaaa\n");
+  const found = JSON.parse((await run(["find", file, "aa", "--json"])).stdout);
+  expect(found.matches.filter((match: {text:string}) => match.text === "\tÁ🧪X aa aa")).toEqual([
+    expect.objectContaining({where: "body", column: 7, columns: [7, 10]}),
+  ]);
+  expect(found.matches.filter((match: {text:string}) => match.text === "aaaa")).toEqual([
+    expect.objectContaining({where: "body", column: 1, columns: [1, 3]}),
+  ]);
+  const plain = await run(["find", file, "aa"]);
+  const positioned = await run(["find", file, "aa", "--positions"]);
+  expect(positioned.code).toBe(0);
+  expect(positioned.stdout).toContain("\tC7,10\t");
+  expect(plain.stdout).not.toContain("\tC7,10\t");
+});
+
+test("find maps decoded summary and closed criteria matches to source cells", async () => {
+  const line = "  | 5 | 延后 | P1 | A\\|B | A\\|B";
+  const file = temporary(canonical.replace(/^\| 5 \|.*$/m, line));
+  const pipe = JSON.parse((await run(["find", file, "|", "--json"])).stdout);
+  const matches = pipe.matches.filter((match: {id:string}) => match.id === "5");
+  expect(matches.map((match: {where:string; columns:number[]}) => [match.where, match.columns])).toEqual([
+    ["summary", [21]], ["criteria", [28]],
+  ]);
+  const word = JSON.parse((await run(["find", file, "A|B", "--json"])).stdout);
+  expect(word.matches.filter((match: {id:string}) => match.id === "5").map((match: {columns:number[]}) => match.columns)).toEqual([[19], [26]]);
+});
+
+test("find maps escaped pipes with odd and even backslash runs", async () => {
+  const odd = " | 5 | 延后 | P1 | A" + "\\".repeat(3) + "|B | 原因 |";
+  const file = temporary(canonical.replace(/^\| 5 \|.*$/m, odd));
+  const pipe = JSON.parse((await run(["find", file, "|", "--json"])).stdout);
+  expect(pipe.matches.filter((hit: {id:string;where:string}) => hit.id === "5" && hit.where === "summary")).toEqual([
+    expect.objectContaining({text: "A\\\\|B", column: 22, columns: [22]}),
+  ]);
+  const slashPipe = JSON.parse((await run(["find", file, "\\\\|B", "--json"])).stdout);
+  expect(slashPipe.matches.filter((hit: {id:string;where:string}) => hit.id === "5" && hit.where === "summary")).toEqual([
+    expect.objectContaining({column: 19, columns: [19]}),
+  ]);
+  const even = temporary(canonical.replace(/^\| 5 \|.*$/m, " | 5 | 延后 | P1 | A" + "\\".repeat(2) + "|B | 原因 |"));
+  const malformed = JSON.parse((await run(["find", even, "原因", "--json"])).stdout);
+  expect(malformed.diagnostics.errors.length).toBeGreaterThan(0);
+  expect(malformed.matches.filter((hit: {id:string}) => hit.id === "5")).toEqual([]);
+});
+
 test("find classifies a line as a reference even when an earlier match is ordinary text", async () => {
   const file = await bodyFile("**验收判据**：可用。\n\nLiteral # before reference #5.\n");
   const found = JSON.parse((await run(["find", file, "#", "--json"])).stdout);
