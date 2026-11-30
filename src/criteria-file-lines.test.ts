@@ -47,3 +47,12 @@ test("a list file is written line for line", async () => {
   const body = await bodyOf(path);
   expect(body).toContain("1. first\n2. second");
 });
+// Edge blanks are separators of the file, not criteria text; they are dropped
+// deliberately (the interior blank rule above covers what would change shape).
+test("leading and trailing blank lines around a block are not part of it", async () => {
+  const path = await ledger();
+  expect((await run(["criteria", path, "2", "--criteria-file", fixture("\n\n1. first\n2. second\n\n\n")])).code).toBe(0);
+  const body = await bodyOf(path);
+  expect(body).toContain("1. first\n2. second");
+  expect(body).not.toContain("\n\n1. first");
+});

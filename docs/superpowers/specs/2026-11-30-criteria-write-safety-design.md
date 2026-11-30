@@ -60,6 +60,8 @@
 
 ### `reopen` 重建
 
+> 后续修订见 `2026-11-30-criteria-record-integrity-design.md`：`reopen` 只按记录重建，无记录时按单元格原文恢复，不再按启发式重建多行。
+
 - 无归档时，从表格 cell 取条目：
   - 条目 ≥2：正文写
     ```

@@ -3477,7 +3477,7 @@ function syncCriteriaItems(
     if (existing) {
       if (criteriaCellFingerprint(row.criteria) !== existing.cell) {
         if (cell.items.length > 1) replace.push(existing);
-        else skipped.push(`#${id} (L${row.line}): stale record, but the corrected cell has no provable split`);
+        else skipped.push(`#${id} (L${row.line}): stale record, and the corrected cell has no provable split; delete the record by hand`);
       }
       continue;
     }

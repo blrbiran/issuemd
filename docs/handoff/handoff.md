@@ -35,6 +35,7 @@
 - **验证**：`npm run typecheck`、`npm test` 1324 pass / 0 fail、`npm run build`；真实台账只读复测 dogfood `51fcebd5…`（0 error，W274×1、W271×1）、cafe `8446fbb3…`（0 error，W202×27、W274×1），SHA-256 前后不变。
 - **未做 / 下一轮**：`body --from-manifest` 接线；`section --move-to`；#158 `--archive-to` / legacy 升级；#161 批量/增量；#180 preamble 块；#181 `find` 扫描范围信封；#166 `references.ceiling`；#171 跳号死号；#176 空 canonical + 补充块；#155 标签边界（需独立 spec）；#164 写命令 `--json`。
 - **实现后独立复审**（`fix/criteria-record-integrity`）：7 条全部处理——reopen 只删定位到的记录帧、相邻用户文字保留；单条判据也记录；记录与 `--note` 同时写入时两帧分别校验；更正单元格即删除失效记录（A→B→A 不复活）；`sync --criteria-items` 预览+确认并替换过期记录；`--criteria-file` 拒绝内部空行、单行列表保持列表；reopen 不按启发式重建多行。同一轮补：W274 文案改为「预览+确认」，spec 同步。
+- **复审第二轮（`fix/record-review-round2`）**：记录上限超限改为 exit 3、不再抛异常；`reopen` 对重复/畸形记录 exit 3 且不改文件；记录帧连同前后各一个工具空行回收，close→reopen→close 逐字节相同；`sync --criteria-items` 预览逐条列出拟记录条目；校正后无法切分的过期记录给出可执行出路（手动删除记录）。`--criteria-file` 的首尾空行按分隔符丢弃、内部空行拒绝，已有测试固定口径。
 - **必须等人**：无。
 
 ## 第三十一轮（2026-11-30）
@@ -151,6 +152,7 @@
   - 测试者可复测关闭：#103/#104/#106/#107/#118/#120/#124/#127/#138/#140/#150/#152（多数已被此前轮次修好）。
   - 未做：#107 更细的构建身份（git sha）、#114 的 legacy「格式升级」路径（本轮只做安全删除）、#115 判据 3 的 `--strict` 失败原因分组。
   - **实现后独立复审**（`fix/criteria-record-integrity`）：7 条全部处理——reopen 只删定位到的记录帧、相邻用户文字保留；单条判据也记录；记录与 `--note` 同时写入时两帧分别校验；更正单元格即删除失效记录（A→B→A 不复活）；`sync --criteria-items` 预览+确认并替换过期记录；`--criteria-file` 拒绝内部空行、单行列表保持列表；reopen 不按启发式重建多行。同一轮补：W274 文案改为「预览+确认」，spec 同步。
+- **复审第二轮（`fix/record-review-round2`）**：记录上限超限改为 exit 3、不再抛异常；`reopen` 对重复/畸形记录 exit 3 且不改文件；记录帧连同前后各一个工具空行回收，close→reopen→close 逐字节相同；`sync --criteria-items` 预览逐条列出拟记录条目；校正后无法切分的过期记录给出可执行出路（手动删除记录）。`--criteria-file` 的首尾空行按分隔符丢弃、内部空行拒绝，已有测试固定口径。
 - **必须等人**：无。
 
 ## 第二十八轮（2026-11-28）
@@ -173,6 +175,7 @@
   - #103 的「列表续接」规则会缩短部分 `criteria`（只去掉被误吞的叙述）；若测试者认为某条真实判据被截断，需带样本反馈。
   - 仍未做：#115 的归档占比 warning、#138 的 `criteria --drop-block/--merge` 机械出口、#108/#144 的归档归一化视图（契约已写死，需测试者改判据）、#140 的通用 review 动词、#107 的 git sha 粒度。
   - **实现后独立复审**（`fix/criteria-record-integrity`）：7 条全部处理——reopen 只删定位到的记录帧、相邻用户文字保留；单条判据也记录；记录与 `--note` 同时写入时两帧分别校验；更正单元格即删除失效记录（A→B→A 不复活）；`sync --criteria-items` 预览+确认并替换过期记录；`--criteria-file` 拒绝内部空行、单行列表保持列表；reopen 不按启发式重建多行。同一轮补：W274 文案改为「预览+确认」，spec 同步。
+- **复审第二轮（`fix/record-review-round2`）**：记录上限超限改为 exit 3、不再抛异常；`reopen` 对重复/畸形记录 exit 3 且不改文件；记录帧连同前后各一个工具空行回收，close→reopen→close 逐字节相同；`sync --criteria-items` 预览逐条列出拟记录条目；校正后无法切分的过期记录给出可执行出路（手动删除记录）。`--criteria-file` 的首尾空行按分隔符丢弃、内部空行拒绝，已有测试固定口径。
 - **必须等人**：无。若测试者复测后认为 `--strict` 的 advisory 集合需要扩/缩，或 `high-water + 1` 上限要与「高水位防复用」再权衡，需要一条新的 owner 裁定。
 - **实现后独立复审（第二轮）**：无 blocker；4 条 should-fix 与 4 条 nit 已全部修复并加回归：嵌套子列表不再截断外层判据（只有最外层 marker 决定续接）、`criteriaItems` 不再把裸 marker 当条目且块内只有散文时退回 `[block.text]`、指针块永不作改名候选、W261 写入提示对单行块给 `--criteria-labels --force`、`narrow` 按 code 计数比较新增 warning、`counts --markdown` 不再依赖固定三空格、`narrow` 回执报判据行而非标题行。
 - **集成**：本轮改动逐阶段提交在 `feat/round28-strictness-refs-verbs`，全部完成后 fast-forward 合入本地 `main`、build，并按用户本轮临时授权 push 到 `origin main`（共 17 个提交，含复审修复）。已合并分支删除。下一轮从干净 `main` 开始；用 `git status --short --branch` 与 `git rev-list --left-right --count origin/main...main` 现查。

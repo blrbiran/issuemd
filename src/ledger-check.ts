@@ -625,7 +625,8 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
   for (const { id, line } of staleCriteriaItemsRecords(parsed)) {
     warnings.push({ code: "W274", id, line,
       message: "Closed criteria items record is stale: the cell was changed after the record was written. " +
-        "Preview a replacement with 'issuemd sync FILE --criteria-items', then apply it with --confirm --if-unchanged",
+        "Preview a replacement with 'issuemd sync FILE --criteria-items' and apply it with --confirm --if-unchanged; " +
+        "if the corrected cell has no provable split, delete the record by hand",
     });
   }
   // Flattened legacy cells are one upgrade task, not one finding per row:
