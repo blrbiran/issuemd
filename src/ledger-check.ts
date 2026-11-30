@@ -7,6 +7,7 @@ import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { missingProseReferences } from "./ledger-search.js";
 import { inventoryCloseNotes } from "./close-notes.js";
+import { inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { ARCHIVE_HEADING, markerPair, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaLabelHint, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, labelBlocksIn, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
@@ -19,7 +20,7 @@ export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
  * Advisory warnings: they have a mechanical exit (or are guarded by close /
  * prune) and must not make a long-lived ledger permanently fail `--strict`.
  */
-export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W250", "W264", "W271", "W272"]);
+export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W250", "W264", "W271", "W272", "W274"]);
 const STATUS_LINES = [
   "| 状态 | 分类 |", "|---|---|",
   ...Object.entries(STATUS_CLASSES).map(([status, kind]) => `| ${status} | ${kind} |`),
@@ -615,6 +616,23 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
 
   if (hasCloseNoteSignatures(parsed.lines)) {
     for (const problem of inventoryCloseNotes(parsed).problems) warnings.push({ code: "W273", ...problem });
+  }
+  // A malformed record frame is an error: a later close/reopen must not guess
+  // past it (E131). A stale record and an unrecorded flattened cell are
+  // advisory (W274): the first read uses the record or the compatibility
+  // heuristic, both of which `sync --criteria-items` can settle.
+  for (const problem of inventoryCriteriaItemsRecords(parsed).problems) errors.push({ code: "E131", ...problem });
+  for (const { id, line } of staleCriteriaItemsRecords(parsed)) {
+    warnings.push({ code: "W274", id, line,
+      message: "Closed criteria items record is stale: the cell was changed after the record was written. " +
+        "Re-record with 'issuemd sync FILE --criteria-items', or delete the record",
+    });
+  }
+  for (const { id, line } of unrecordedSplitableCells(parsed)) {
+    warnings.push({ code: "W274", id, line,
+      message: "Closed criteria look like a flattened list with no record; item boundaries are guessed. " +
+        "Record them with 'issuemd sync FILE --criteria-items'",
+    });
   }
 
   if (!errors.some(({ code }) => code === "E120")) {

@@ -41,8 +41,7 @@ import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } 
 import { archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, summaryKey } from "./ledger-check.js";
 import { findLedgerText, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
-import { criteriaItemsFromCell } from "./ledger-read.js";
-import { criteriaItemsRecordFor, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "./criteria-items-record.js";
+import { criteriaItemsFromCell, criteriaItemsRecordFor, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
   bodySkeleton,
@@ -130,7 +129,7 @@ const COMMANDS = {
   priority: { usage: "issuemd priority FILE ID P0|P1|P2|P3|\"\"", options: ["dry-run", "if-unchanged"] },
   split: { usage: "issuemd split   FILE ID", options: ["dry-run", "if-unchanged"] },
   prune: { usage: "issuemd prune   FILE ID (--dry-run | --confirm --if-unchanged SNAPSHOT)", options: ["confirm", "dry-run", "if-unchanged"] },
-  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --fix-hashes [--require-complete]]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged"] },
+  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items | --fix-hashes [--require-complete]]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged"] },
   adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH]", options: ["dry-run", "report", "if-unchanged"] },
 } as const satisfies Record<string, { usage: string; options: readonly string[] }>;
 type Command = keyof typeof COMMANDS;
@@ -191,6 +190,9 @@ const OPTION_HELP: Record<string, string> = {
   "merge-nearby":
     "--merge-nearby            sync: fold nearby criteria blocks into **验收判据** (pointer/duplicate\n" +
     "                            blocks are removed, new items appended; prose blocks are refused)",
+  "criteria-items":
+    "--criteria-items          sync: record the item boundaries of closed cells that were flattened\n" +
+    "                            by an older close (cells that cannot be proven are listed, not guessed)",
   force: "--force                   sync --criteria-labels: rename even when the block has no list items",
   "fix-hashes": "--fix-hashes              sync: wrap W202 literal hashes in safe body/appendix prose spans",
   "require-complete": "--require-complete       sync --fix-hashes: refuse if any W202 warning would remain",
@@ -330,6 +332,7 @@ const OPTIONS = {
   titles: { type: "boolean" },
   "criteria-labels": { type: "boolean" },
   "merge-nearby": { type: "boolean" },
+  "criteria-items": { type: "boolean" },
   force: { type: "boolean" },
   "fix-hashes": { type: "boolean" },
   "require-complete": { type: "boolean" },
@@ -3290,6 +3293,66 @@ function syncFixHashes(
   return { ...result, stderr: `${result.stderr}${summary}${notes.length ? `${notes.join("\n")}\n` : ""}` };
 }
 
+/**
+ * `sync --criteria-items`: record the item boundaries of closed cells that an
+ * older close flattened. Only cells whose `；`-parts all carry a list marker
+ * are recorded; anything else is listed as unprovable rather than guessed.
+ * Rows that already have a record are left alone (reopen reclaimed them).
+ */
+function syncCriteriaItems(
+  file: string,
+  loaded: Loaded,
+  ledger: ReturnType<typeof parseLedger>,
+  errors: Diagnostic[],
+  v: Values,
+): CliResult {
+  const recorded = new Set(inventoryCriteriaItemsRecords(ledger).records.map((record) => record.id));
+  const candidates: { id: string; items: string[] }[] = [];
+  const skipped: string[] = [];
+  for (const { id, line } of unrecordedSplitableCells(ledger)) {
+    const row = ledger.rows.closed.find((candidate) => candidate.line === line);
+    const items = criteriaItemsFromCell(row?.criteria ?? "").items;
+    if (items.length > 1) candidates.push({ id, items });
+  }
+  for (const row of ledger.rows.closed) {
+    if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
+    const id = `${row.ids[0]!.start}${row.ids[0]!.suffix}`;
+    if (recorded.has(id) || candidates.some((candidate) => candidate.id === id)) continue;
+    const cell = criteriaItemsFromCell(row.criteria);
+    if (cell.joined) {
+      skipped.push(`#${id} (L${row.line}): cannot prove item boundaries in '${shortenNote(row.criteria)}'; edit the cell or close the row again with --criteria-from-body`);
+    }
+  }
+  if (candidates.length === 0) {
+    return { code: 0, stdout: "(no changes)\n", stderr: skipped.length ? `issuemd sync --criteria-items: skipped ${skipped.join("; ")}\n` : "" };
+  }
+  const frames = candidates.flatMap(({ id, items }) => {
+    const row = ledger.rows.closed.find((candidate) => `${candidate.ids[0]!.start}${candidate.ids[0]!.suffix}` === id)!;
+    return ["", ...serializeCriteriaItemsRecord(id, localDate(), row.criteria, items)];
+  });
+  const before = discoverArchives(ledger);
+  const appendix = before.appendices[0];
+  let lines = loaded.lines;
+  if (appendix) {
+    lines = insertLines(lines, appendix.line_start + 1, [...frames, ""]);
+  } else {
+    if (endsInFence(lines, true)) return err("issuemd sync --criteria-items: ledger ends inside an unclosed fence\n", 3);
+    lines = [...lines, "", "## 附录", ...frames, "", APPENDIX_AUTO];
+  }
+  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+    receipt: `recorded criteria items for ${candidates.length} closed row(s)`,
+    validateCandidate(candidate) {
+      if (archiveFramingSnapshot(ledger) !== archiveFramingSnapshot(candidate)) {
+        return err("issuemd sync --criteria-items: refusing to write; existing archive framing would change\n", 3);
+      }
+      return undefined;
+    },
+  });
+  const summary = candidates.map(({ id, items }) => `recorded #${id}: ${items.length} item(s)`).join("\n");
+  const skippedNote = skipped.length ? `skipped ${skipped.join("; ")}\n` : "";
+  return { ...result, stderr: `${result.stderr}${summary}\n${skippedNote}` };
+}
+
 const errorIdentity = (diagnostics: Diagnostic[]) => diagnostics
   .map(({ code, id, message, expected, actual }) => `${code}|${id ?? ""}|${message}|${expected ?? ""}|${actual ?? ""}`)
   .sort()
@@ -3354,8 +3417,8 @@ function cmdSync(rest: string[], v: Values): CliResult {
   if (v["require-complete"] && !v["fix-hashes"]) {
     return err("issuemd sync: --require-complete requires --fix-hashes\n", 2);
   }
-  const modes = [!!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["merge-nearby"], !!v["fix-hashes"]].filter(Boolean).length;
-  if (modes === 0) return err("issuemd sync: choose --guide, --fix-tables, --titles, --criteria-labels, --merge-nearby or --fix-hashes\n", 2);
+  const modes = [!!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["merge-nearby"], !!v["criteria-items"], !!v["fix-hashes"]].filter(Boolean).length;
+  if (modes === 0) return err("issuemd sync: choose --guide, --fix-tables, --titles, --criteria-labels, --merge-nearby, --criteria-items or --fix-hashes\n", 2);
   if (modes > 1) return err("issuemd sync: run one mode at a time\n", 2);
   if ((v["move-progress"] || v["drop-progress"]) && !v.titles) {
     return err("issuemd sync: --move-progress/--drop-progress require --titles\n", 2);
@@ -3378,6 +3441,7 @@ function cmdSync(rest: string[], v: Values): CliResult {
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   if (v["fix-hashes"]) return syncFixHashes(file, loaded, ledger, errors, opened.warnings, v);
+  if (v["criteria-items"]) return syncCriteriaItems(file, loaded, ledger, errors, v);
   let lines = loaded.lines;
 
   if (v.guide) {

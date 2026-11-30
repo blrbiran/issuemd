@@ -45,6 +45,61 @@ const endMarker = "<!-- issuemd:criteria-items:end -->";
 const MAX_ITEMS = 500;
 const MAX_BYTES = 64 * 1024;
 
+// ---- compatibility heuristic (removed two releases after the record ships) ----
+// A legacy cell closed before records existed, or corrected through
+// `close --criteria`, has no record. Its `；`-separated parts can be split
+// only when a list marker follows the semicolon; otherwise the parts are
+// treated as one item and `joined` says the boundary cannot be proven.
+
+const CELL_ITEM_MARKER = /^[ \t]*(?:\d{1,9}[.)]|[-*+])[ \t]+/u;
+const CELL_ITEM_SPLIT = /；[ \t]*(?=\d{1,9}[.)][ \t]|[-*+][ \t])/u;
+
+export function criteriaItemsFromCell(criteria: string): { items: string[]; joined?: true } {
+  const cell = criteria.trim();
+  if (cell === "") return { items: [] };
+  const parts = cell.split(CELL_ITEM_SPLIT).map((part) => part.trim()).filter((part) => part !== "");
+  const strip = (part: string) => part.replace(CELL_ITEM_MARKER, "").trim();
+  if (parts.length > 1) return { items: parts.map(strip) };
+  // One part that opens with a list marker is a proven single item: any
+  // semicolons inside it belong to that item. Without a marker the cell may
+  // be flattened multi-item text, so `；` is only "may be joined".
+  const marked = CELL_ITEM_MARKER.test(cell);
+  return { items: [strip(cell)], ...(!marked && cell.includes("；") ? { joined: true as const } : {}) };
+}
+
+/**
+ * A record whose fingerprint no longer matches the cell is stale: a later
+ * `close --criteria` changed the text, so the items describe something else.
+ */
+export function staleCriteriaItemsRecords(
+  ledger: ReturnType<typeof parseLedger>,
+): { id: string; line: number }[] {
+  const inventory = inventoryCriteriaItemsRecords(ledger);
+  const stale: { id: string; line: number }[] = [];
+  for (const record of inventory.records) {
+    const span = parseId(record.id);
+    if (!span) continue;
+    const row = ledger.rows.closed.find((candidate) => candidate.ids.some((range) =>
+      range.start <= span.start && span.start <= range.end && range.suffix === span.suffix));
+    if (!row) continue; // the row reopened or was renamed away; not stale, just orphaned
+    if (criteriaCellFingerprint(row.criteria) !== record.cell) stale.push({ id: record.id, line: record.start });
+  }
+  return stale;
+}
+
+/** Closed cells that look like they were split and have no record yet. */
+export function unrecordedSplitableCells(ledger: ReturnType<typeof parseLedger>): { id: string; line: number }[] {
+  const recorded = new Set(inventoryCriteriaItemsRecords(ledger).records.map((record) => record.id));
+  const out: { id: string; line: number }[] = [];
+  for (const row of ledger.rows.closed) {
+    if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
+    const id = `${row.ids[0]!.start}${row.ids[0]!.suffix}`;
+    if (recorded.has(id)) continue;
+    if (criteriaItemsFromCell(row.criteria).items.length > 1) out.push({ id, line: row.line });
+  }
+  return out;
+}
+
 /** Fingerprint of the exact cell text a record describes. */
 export function criteriaCellFingerprint(cell: string): string {
   return createHash("sha256").update(cell, "utf8").digest("hex").slice(0, 16);

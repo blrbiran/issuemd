@@ -13,7 +13,7 @@ import { scanSizeHeadings } from "./size-scan.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences } from "./ledger-edit.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { criteriaItemsRecordFor, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
+import { criteriaItemsFromCell, criteriaItemsRecordFor, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
 
 export type ListedIssue = {
   /** The id cell as written: `7`, `20, 24, 29`, `7–20`. */
@@ -111,21 +111,6 @@ function criteriaBlockViews(occurrences: ReturnType<typeof criteriaOccurrences>)
  * criterion (`1. 只有一个条件…先做 A；再做 B。`) has no marker after it and
  * stays one item, with `criteriaJoined` saying the boundary cannot be proven.
  */
-const CELL_ITEM_MARKER = /^[ \t]*(?:\d{1,9}[.)]|[-*+])[ \t]+/u;
-const CELL_ITEM_SPLIT = /；[ \t]*(?=\d{1,9}[.)][ \t]|[-*+][ \t])/u;
-export function criteriaItemsFromCell(criteria: string): { items: string[]; joined?: true } {
-  const cell = criteria.trim();
-  if (cell === "") return { items: [] };
-  const parts = cell.split(CELL_ITEM_SPLIT).map((part) => part.trim()).filter((part) => part !== "");
-  const strip = (part: string) => part.replace(CELL_ITEM_MARKER, "").trim();
-  if (parts.length > 1) return { items: parts.map(strip) };
-  // One part that opens with a list marker is a proven single item: any
-  // semicolons inside it belong to that item. Without a marker the cell may
-  // be flattened multi-item text, so `；` is only "may be joined".
-  const marked = CELL_ITEM_MARKER.test(cell);
-  return { items: [strip(cell)], ...(!marked && cell.includes("；") ? { joined: true as const } : {}) };
-}
-
 function criteriaItemsFallback(criteria: string | undefined): { criteriaItems?: string[]; criteriaJoined?: true } {
   if (criteria == null || criteria === "") return {};
   const { items, joined } = criteriaItemsFromCell(criteria);
