@@ -351,3 +351,29 @@ export function findLedgerText(ledger: Ledger, pattern: string, allPositions = t
   }
   return hits.sort((a, b) => a.line - b.line);
 }
+
+export type FindScope = {
+  summaries: number; criteria: number; bodies: number; archives: number; archivesSkipped: number; complete: boolean;
+};
+
+/**
+ * What `find` searched, so an empty result can be told apart from "the place
+ * you meant was never searched" (dogfood #181). `complete` is not "every line
+ * of the file": appendix prose, the preamble and the guide sections are out of
+ * find's scope by design. It is "every region find intends to search was
+ * searched" — an unreadable row or an unowned archive makes it false.
+ */
+export function findScope(ledger: Ledger): FindScope {
+  const ranges = sourceRanges(ledger);
+  const bodies = ranges.filter((range) => range.where === "body" && range.id).length;
+  const archives = ranges.filter((range) => range.where === "archive" && range.id).length;
+  const archivesSkipped = Math.max(0, archiveInventory(ledger).archives.length - archives);
+  return {
+    summaries: ledger.rows.open.length,
+    criteria: ledger.rows.closed.length,
+    bodies,
+    archives,
+    archivesSkipped,
+    complete: ledger.unreadable.length === 0 && archivesSkipped === 0,
+  };
+}

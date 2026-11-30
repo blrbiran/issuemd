@@ -40,7 +40,7 @@ import { manifestPlanToken } from "./body-manifest.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, summaryKey } from "./ledger-check.js";
-import { findLedgerText, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
+import { findLedgerText, findScope, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
@@ -561,11 +561,12 @@ function cmdFind(rest: string[], v: Values): CliResult {
   if (unusable) return unusable;
   const { errors, warnings } = checkParsedLedger(ledger, file);
   const matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions);
+  const scope = findScope(ledger);
   const stdout = v.json
-    ? JSON.stringify({ file, snapshot: snapshotOf(loaded.src), diagnostics: { errors, warnings }, matches }, null, 2) + "\n"
+    ? JSON.stringify({ file, snapshot: snapshotOf(loaded.src), diagnostics: { errors, warnings }, scope, matches }, null, 2) + "\n"
     : matches.length
       ? matches.map(({ id, table, line, where, text, columns }) => `L${line}\t${v.positions ? `C${columns.join(",")}\t` : ""}#${id}\t${table}\t${where}\t${text}`).join("\n") + "\n"
-      : "(no matches)\n";
+      : `(no matches; scanned ${scope.summaries + scope.criteria} rows, ${scope.bodies} bodies, ${scope.archives} archives, skipped ${scope.archivesSkipped})\n`;
   return { code: 0, stdout, stderr: structureNote(errors) };
 }
 
