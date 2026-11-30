@@ -310,6 +310,17 @@ export function* bodyLabels(lines: string[], start: number, end: number, fenced 
 
 /** Suggest a correction without treating a loosely named block as criteria. */
 export function criteriaLabelHint(lines: string[], offset = 0, fenced?: boolean[]) {
+  const fenceMask = fenced ?? fencedLines(lines, true);
+  const blocks = labelBlocksIn(lines, 1, lines.length, fenceMask);
+  const emptyCanonical = blocks.find(({ label, text }) => label === "验收判据" && text === "");
+  if (emptyCanonical) {
+    const supplement = blocks.find(({ label, line, text }) =>
+      line > emptyCanonical.line && isCriteriaSupplement(label) && text !== "");
+    if (supplement) {
+      const at = supplement.line + offset;
+      return { line: at, message: `L${at}: merge **${supplement.label}** into the empty **验收判据** with 'issuemd sync FILE --merge-nearby'` };
+    }
+  }
   for (const { label, line } of bodyLabels(lines, 1, lines.length, fenced)) {
     if (label !== "验收判据" && label.includes("判据")) {
       return { line: line + offset, message: `L${line + offset}: rename **${label}** to **验收判据** if this block contains acceptance criteria` };
@@ -1143,10 +1154,14 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   const visibility = bodyVisibility(body, fenced);
   const blocks = labelBlocksIn(body, 1, body.length, fenced, visibility);
   const canonicalBlocks = blocks.filter(({ label, text }) => label === "验收判据" && text !== "");
-  if (canonicalBlocks.length !== 1) {
-    return { error: canonicalBlocks.length === 0 ? "has no non-empty **验收判据** block" : "has more than one **验收判据** block" };
-  }
-  const canonical = canonicalBlocks[0]!;
+  const emptyCanonical = blocks.find(({ label, text }) => label === "验收判据" && text === "");
+  // An empty `**验收判据**` followed by a supplement list is the shape a
+  // `new` skeleton leaves when the author only fills the supplement; close
+  // refuses it as "no criteria" (dogfood #176). Folding the list into the
+  // empty canonical is the mechanical fix; prose supplements still refuse.
+  if (canonicalBlocks.length > 1) return { error: "has more than one **验收判据** block" };
+  if (canonicalBlocks.length === 0 && !emptyCanonical) return { error: "has no non-empty **验收判据** block" };
+  const canonical = canonicalBlocks[0] ?? emptyCanonical!;
   // W264 intentionally ignores empty supplements. A cleanup operation must
   // still inspect their raw lines before changing another block in this issue.
   for (const block of blocks) {
@@ -1165,7 +1180,6 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   const additions: string[] = [];
   const expectedItems: string[] = criteriaItemsFromBlock(canonical.lines);
   const removals: NearbyMerge["removals"] = [];
-  const canonicalItems = criteriaItemsFromBlock(canonical.lines);
   for (const occurrence of supplements) {
     const labelLine = occurrence.lines[0] ?? "";
     const afterLabel = /^ {0,3}\*\*[^*]+\*\*(?:[ \t]*[（(][^（）()]*[）)])?[ \t]*[:：]?[ \t]*(.*)$/u.exec(labelLine)?.[1] ?? "";
@@ -1196,6 +1210,19 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
       return { error: `L${occurrence.line}: **${occurrence.label}** is not a safe no-change pointer; review it by hand` };
     }
     const empty = below.length === 0 && afterLabel.trim() === "";
+    // An empty supplement label followed (after blanks) by a bare list means
+    // the list itself is the block; removing the label folds it into the
+    // canonical block. Anything else after it is stranded content, and
+    // dropping the label would silently re-home it (dogfood #176).
+    if (empty && occurrence.kind === "supplement" && !pointerLabel) {
+      const end = (sourceBlock ? at + sourceBlock.lines.length - 1 : at);
+      let look = end + 1;
+      while (look <= body.length && (body[look - 1] ?? "").trim() === "") look++;
+      const first = look <= body.length ? body[look - 1]! : undefined;
+      if (first !== undefined && !LIST_ITEM.test(first) && !parseLabelLine(first) && !/^ {0,3}#{1,6}(?:\s|$)/.test(first)) {
+        return { error: `L${occurrence.line}: **${occurrence.label}** is empty and the text after it is not a list; review it by hand` };
+      }
+    }
     const items = criteriaItemsFromBlock(occurrence.lines);
     if (!listFree && (afterLabel.trim() !== "" || !below.every((line) => LIST_ITEM.test(line)))) {
       return { error: `L${occurrence.line}: **${occurrence.label}** contains content outside its list; review it by hand` };
