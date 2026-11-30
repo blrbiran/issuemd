@@ -62,6 +62,8 @@ import {
   bodyLabels,
   criteriaItemsFromBlock,
   criteriaItemsFromOccurrences,
+  criteriaOccurrencesFromLabelBlocks,
+  labelBlocksIn,
   unescapeCell,
   formatRow,
   guideBlockLines,
@@ -1592,18 +1594,35 @@ function criteriaAliasWriteHint(file: string, lines: string[], id: string): stri
   const block = bodyBlocks(candidate).find((entry) => `${entry.id.start}${entry.id.suffix}` === id);
   if (!block) return "";
   const bodyLines = candidate.lines.slice(block.line - 1, block.end);
-  const repair = criteriaAliasRepair(bodyLines, block.line - 1);
-  if (!repair) return "";
-  const locations = repair.candidates.map(({ label, line }) => `L${line} **${label}**`).join(", ");
-  const mapping = "闭表判据列只从正文 **验收判据** 标签提升";
-  if (repair.eligible) {
+  // Share the checker's verdict: same code set, same id, same line. A
+  // duplicate/pointer block that `check` calls covered must be silent here
+  // too (dogfood #178).
+  const occurrences = criteriaOccurrences(bodyLines, block.line - 1);
+  const promoted = criteriaTextFromOccurrences(occurrences);
+  if (promoted == null) {
+    const hint = criteriaLabelHint(bodyLines, block.line - 1);
+    if (!hint) return "";
+    const repair = criteriaAliasRepair(bodyLines, block.line - 1);
+    const mapping = "闭表判据列只从正文 **验收判据** 标签提升";
+    const base = `W261: #${id} has no non-empty **验收判据** at L${hint.line}; ${mapping}`;
+    if (!repair?.eligible) {
+      // Do not recommend a rename the verb would refuse (a canonical label
+      // already exists, or several candidates compete).
+      return `${base}; automatic label repair is unavailable because ${repair?.reason ?? "the body needs review"}; review or edit the body manually\n`;
+    }
     const quotedFile = `'${file.replace(/'/g, "'\\''")}'`;
     const aliasBlock = labelBlock(bodyLines, repair.eligible.line - block.line + 1, bodyLines.length, repair.eligible.label);
     const force = blockHasListItems(aliasBlock) ? "" : " --force";
-    return `W261: #${id} has a nearby criteria label at ${locations}; ${mapping}. Rename it with issuemd sync ${quotedFile} --criteria-labels${force}\n`;
+    return `${base}. Rename it with issuemd sync ${quotedFile} --criteria-labels${force}\n`;
   }
-  return `W261/W264: #${id} has nearby criteria labels at ${locations}; ${mapping}; ` +
-    `automatic label repair is unavailable because ${repair.reason}; review or edit the body manually\n`;
+  const uncovered = criteriaOccurrencesFromLabelBlocks(
+    labelBlocksIn(bodyLines, 1, bodyLines.length), block.line - 1,
+  ).filter((occurrence) => occurrence.kind === "supplement" && !occurrence.alreadyCovered);
+  if (uncovered.length === 0) return "";
+  const locations = uncovered.map(({ label, line }) => `L${line} **${label}**`).join(", ");
+  return `W264: #${id} has nearby criteria labels at ${locations}; ` +
+    "闭表判据列只从正文 **验收判据** 标签提升; merge it with 'issuemd sync FILE --merge-nearby', " +
+    "close with --keep-body, or pass reviewed --criteria TEXT\n";
 }
 
 function cmdNew(rest: string[], v: Values): CliResult {
