@@ -25,13 +25,17 @@ async function legacyClosed(cell: string): Promise<string> {
   return path;
 }
 
-test("sync --criteria-items records a splitable legacy cell", async () => {
+test("sync --criteria-items previews, then applies only with the previewed snapshot", async () => {
   const path = await legacyClosed("1. 甲；2. 乙；3. 丙");
-  const preview = await run(["sync", path, "--criteria-items", "--dry-run"]);
-  expect(preview.code).toBe(0);
+  const before = readFileSync(path, "utf8");
+  // Without --confirm it only states the proposed boundaries and the snapshot.
+  const preview = await run(["sync", path, "--criteria-items"]);
+  expect(preview.code).toBe(2);
   expect(preview.stderr).toContain("#2");
-  const result = await run(["sync", path, "--criteria-items"]);
-  expect(result.code).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before);
+  const snapshot = (await run(["check", path, "--json"]).then((r) => JSON.parse(r.stdout).snapshot)) as string;
+  const applied = await run(["sync", path, "--criteria-items", "--confirm", "--if-unchanged", snapshot]);
+  expect(applied.code).toBe(0);
   expect(readFileSync(path, "utf8")).toContain("criteria-items:v1 id=2");
   const view = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
   expect(view.criteriaItems).toEqual(["甲", "乙", "丙"]);
@@ -71,22 +75,34 @@ test("check warns about a splitable closed cell without a record", async () => {
   expect((await run(["check", path, "--strict"])).code).toBe(0);
 });
 
+async function upgrade(path: string): Promise<void> {
+  const snapshot = JSON.parse((await run(["check", path, "--json"])).stdout).snapshot as string;
+  expect((await run(["sync", path, "--criteria-items", "--confirm", "--if-unchanged", snapshot])).code).toBe(0);
+}
+
 test("check is quiet once the cell has a record", async () => {
   const path = await legacyClosed("1. 甲；2. 乙");
-  expect((await run(["sync", path, "--criteria-items"])).code).toBe(0);
+  await upgrade(path);
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
   expect(report.warnings.filter(({ code }: { code: string }) => code === "W274")).toHaveLength(0);
 });
 
-test("a stale record (cell corrected later) is reported, not trusted", async () => {
+test("a correctable stale record is replaced through the preview", async () => {
   const path = await legacyClosed("1. 甲；2. 乙");
-  expect((await run(["sync", path, "--criteria-items"])).code).toBe(0);
-  expect((await run(["close", path, "2", "--criteria", "1. 甲"])).code).toBe(0);
+  await upgrade(path);
+  // Hand-edit the cell (not `close --criteria`, which now removes the record),
+  // leaving a record whose fingerprint no longer matches.
+  const text = readFileSync(path, "utf8").replace("| 1. 甲；2. 乙 |", "| 1. 甲；2. 乙；3. 丙 |");
+  writeFileSync(path, text);
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  const warning = report.warnings.find(({ code }: { code: string }) => code === "W274");
-  expect(warning?.message).toContain("stale");
+  expect(report.warnings.find(({ code }: { code: string }) => code === "W274")?.message).toContain("stale");
+  const preview = await run(["sync", path, "--criteria-items"]);
+  expect(preview.code).toBe(2);
+  expect(preview.stderr).toContain("replace #2");
+  const snapshot = JSON.parse((await run(["check", path, "--json"])).stdout).snapshot as string;
+  expect((await run(["sync", path, "--criteria-items", "--confirm", "--if-unchanged", snapshot])).code).toBe(0);
   const view = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
-  expect(view.criteriaItems).toEqual(["甲"]);
+  expect(view.criteriaItems).toEqual(["甲", "乙", "丙"]);
 });
 
 test("a malformed record blocks writes and is reported as an error", async () => {

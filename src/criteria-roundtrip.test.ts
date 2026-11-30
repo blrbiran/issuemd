@@ -63,7 +63,8 @@ test("a single criterion containing a semicolon is not 'joined'", async () => {
   const view = await show(path);
   expect(view.criteriaItems).toEqual(["只有一个条件，但里面带分号：先做 A；再做 B。"]);
   expect(view.criteriaJoined).toBeUndefined();
-  expect(readFileSync(path, "utf8")).not.toContain("criteria-items:v1");
+  // A single item is recorded too: the cell cannot prove it is one item.
+  expect(readFileSync(path, "utf8")).toContain("criteria-items:v1");
 });
 
 test("an ambiguous cell is restored from the record, not the heuristic (#169)", async () => {
@@ -95,8 +96,10 @@ test("a legacy cell with no record uses the compatibility heuristic", async () =
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙"])).code).toBe(0);
   expect(readFileSync(path, "utf8")).not.toContain("criteria-items:v1");
   expect((await show(path)).criteriaItems).toEqual(["甲", "乙"]);
+  // The read view still reports the compatibility split, but reopen does not
+  // write a guess into the body; the corrected cell is restored verbatim.
   expect((await run(["reopen", path, "2"])).code).toBe(0);
-  expect((await run(["show", path, "2", "--body-only"])).stdout).toContain("1. 甲\n2. 乙");
+  expect((await run(["show", path, "2", "--body-only"])).stdout).toContain("**验收判据**：1. 甲；2. 乙");
 });
 
 test("a flat cell without list markers keeps the joined signal", async () => {

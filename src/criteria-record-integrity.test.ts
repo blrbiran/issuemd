@@ -82,10 +82,11 @@ test("a stale record can be re-recorded by the command W274 names (finding 4)", 
   const check = JSON.parse((await run(["check", path, "--json"])).stdout);
   const warning = check.warnings.find(({ code }: { code: string }) => code === "W274");
   expect(warning).toBeDefined();
-  // Re-recording must be possible through the named command, not a no-op.
+  // `close --criteria` removes the record it invalidates, so this cell looks
+  // unrecorded; the named command previews the boundaries it would record.
   const result = await run(["sync", path, "--criteria-items"]);
-  expect(result.code).toBe(0);
-  expect(result.stdout).not.toContain("(no changes)");
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("#2");
 });
 
 test("A -> B -> A does not resurrect the old item record (finding 5)", async () => {

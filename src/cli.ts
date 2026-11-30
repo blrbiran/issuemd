@@ -41,7 +41,7 @@ import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } 
 import { archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, summaryKey } from "./ledger-check.js";
 import { findLedgerText, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
-import { criteriaItemsFromCell, criteriaItemsRecordFor, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, unrecordedSplitableCells } from "./criteria-items-record.js";
+import { criteriaCellFingerprint, criteriaItemsFromCell, criteriaItemsRecordFor, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
   bodySkeleton,
@@ -131,7 +131,7 @@ const COMMANDS = {
   priority: { usage: "issuemd priority FILE ID P0|P1|P2|P3|\"\"", options: ["dry-run", "if-unchanged"] },
   split: { usage: "issuemd split   FILE ID", options: ["dry-run", "if-unchanged"] },
   prune: { usage: "issuemd prune   FILE ID (--dry-run | --confirm --if-unchanged SNAPSHOT)", options: ["confirm", "dry-run", "if-unchanged"] },
-  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items | --fix-hashes [--require-complete]]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged"] },
+  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--confirm] | --fix-hashes [--require-complete]]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged"] },
   adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH]", options: ["dry-run", "report", "if-unchanged"] },
 } as const satisfies Record<string, { usage: string; options: readonly string[] }>;
 type Command = keyof typeof COMMANDS;
@@ -197,12 +197,13 @@ const OPTION_HELP: Record<string, string> = {
     "--merge-nearby            sync: fold nearby criteria blocks into **验收判据** (pointer/duplicate\n" +
     "                            blocks are removed, new items appended; prose blocks are refused)",
   "criteria-items":
-    "--criteria-items          sync: record the item boundaries of closed cells that were flattened\n" +
-    "                            by an older close (cells that cannot be proven are listed, not guessed)",
+    "--criteria-items          sync: preview the item boundaries a flattened closed cell would be\n" +
+    "                            recorded with; apply only with --confirm --if-unchanged <previewed snapshot>",
   force: "--force                   sync --criteria-labels: rename even when the block has no list items",
   "fix-hashes": "--fix-hashes              sync: wrap W202 literal hashes in safe body/appendix prose spans",
   "require-complete": "--require-complete       sync --fix-hashes: refuse if any W202 warning would remain",
-  confirm: "--confirm                 prune: delete the reviewed archive (requires --if-unchanged snapshot)",
+  confirm: "--confirm                 prune: delete the reviewed archive; sync --criteria-items: apply the preview\n" +
+    "                            (both require --if-unchanged with the previewed snapshot)",
   prefer: "--prefer <body|table>     sync --titles: which side wins (default body)",
   "move-progress": "--move-progress           sync --titles: move progress text into the body",
   "drop-progress": "--drop-progress           sync --titles: discard progress text",
@@ -1039,7 +1040,7 @@ function commit(
   before: Diagnostic[],
   candidate: string[],
   dryRun: boolean,
-  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, receipt, appendedNote }: {
+  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, receipt, appendedNote, appendedItems }: {
     /** Split may name missing bodies individually instead of once per range. */
     tolerate?: (diagnostic: Diagnostic) => boolean;
     /** Existing errors a verb is allowed to resolve intentionally. */
@@ -1054,6 +1055,8 @@ function commit(
     /** One line describing what changed; printed with the post-write snapshot. */
     receipt?: string;
     appendedNote?: { key: string; lines: string[] };
+    /** A criteria items frame this write appends; proved like a close note. */
+    appendedItems?: { id: string; lines: string[] };
   } = {},
 ): CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
@@ -1062,23 +1065,45 @@ function commit(
   if (/\r(?!\n)/.test(content)) return err("issuemd: refusing to write a candidate containing a bare CR\n", 2);
   const parsed = parseLedger(content);
   const unchangedCandidate = newLines.length === loaded.lines.length && newLines.every((line, index) => line === loaded.lines[index]);
-  if (!unchangedCandidate && (hasCloseNoteSignatures(loaded.lines) || hasCloseNoteSignatures(newLines))) {
+  // An appended criteria-items frame is proved first, on its own: remove that
+  // exact frame from the candidate and require every other record to be
+  // byte-identical. The note proof then runs on the remainder, so a close that
+  // writes both frames is validated for both, not skipped (independent review
+  // of #169).
+  let candidateLines = newLines;
+  if (!unchangedCandidate && appendedItems) {
+    const source = parseLedger(loaded.doc.text);
+    const parsedWith = parseLedger(joinDocument(newLines, loaded.doc));
+    const added = inventoryCriteriaItemsRecords(parsedWith).records.filter((record) => record.id === appendedItems.id);
+    const withoutAdded = [...newLines];
+    if (added.length === 1) withoutAdded.splice(added[0]!.start - 1, added[0]!.end - added[0]!.start + 1);
+    const stripped = parseLedger(joinDocument(withoutAdded, loaded.doc));
+    const frames = (ledger: ReturnType<typeof parseLedger>) => inventoryCriteriaItemsRecords(ledger).records
+      .map((record) => ledger.lines.slice(record.start - 1, record.end).join("\n"));
+    if (added.length !== 1 ||
+        JSON.stringify(newLines.slice(added[0]!.start - 1, added[0]!.end)) !== JSON.stringify(appendedItems.lines) ||
+        JSON.stringify(frames(source)) !== JSON.stringify(frames(stripped))) {
+      return err("issuemd: refusing to write; criteria items history would change or its boundaries are ambiguous\n", 3);
+    }
+    candidateLines = withoutAdded;
+  }
+  if (!unchangedCandidate && (hasCloseNoteSignatures(loaded.lines) || hasCloseNoteSignatures(candidateLines))) {
     const source = parseLedger(loaded.doc.text);
     if (appendedNote) {
       const old = inventoryCloseNotes(source);
-      const next = inventoryCloseNotes(parsed);
+      const next = inventoryCloseNotes(parseLedger(joinDocument(candidateLines, loaded.doc)));
       const added = next.notes.filter((note) => note.key === appendedNote.key);
       const frames = (ledger: ReturnType<typeof parseLedger>, notes: typeof old.notes) => notes.map((note) => ledger.lines.slice(note.start - 1, note.end));
-      const withoutAdded = [...newLines];
+      const withoutAdded = [...candidateLines];
       if (added.length === 1) withoutAdded.splice(added[0]!.start - 2, appendedNote.lines.length + 2);
       const restored = parseLedger(joinDocument(withoutAdded, loaded.doc));
       if (added.length !== 1 || next.problems.length !== old.problems.length ||
-          JSON.stringify(parsed.lines.slice(added[0]!.start - 1, added[0]!.end)) !== JSON.stringify(appendedNote.lines) ||
-          JSON.stringify(frames(source, old.notes)) !== JSON.stringify(frames(parsed, next.notes.filter((note) => note.key !== appendedNote.key))) ||
+          JSON.stringify(candidateLines.slice(added[0]!.start - 1, added[0]!.end)) !== JSON.stringify(appendedNote.lines) ||
+          JSON.stringify(frames(source, old.notes)) !== JSON.stringify(frames(parseLedger(joinDocument(candidateLines, loaded.doc)), next.notes.filter((note) => note.key !== appendedNote.key))) ||
           !closeNotesPreserved(source, restored)) {
         return err("issuemd: refusing to write; close note history would change or its boundaries are ambiguous\n", 3);
       }
-    } else if (!closeNotesPreserved(source, parsed)) {
+    } else if (!closeNotesPreserved(source, parseLedger(joinDocument(candidateLines, loaded.doc)))) {
       return err("issuemd: refusing to write; close note history would change or its boundaries are ambiguous\n", 3);
     }
   }
@@ -1953,10 +1978,18 @@ function cmdClose(rest: string[], v: Values): CliResult {
       return err("issuemd close: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it\n", 2);
     }
     if (criteria === found.row.criteria) return commit(file, loaded, errors, loaded.lines, !!v["dry-run"]);
-    const lines = [...loaded.lines];
+    // A correction invalidates the item record it used to match. Deleting it
+    // here makes the invalidation permanent: without this, writing A -> B -> A
+    // makes the fingerprint match again and revives boundaries the correction
+    // withdrew (independent review of #169). The record is the only thing
+    // removed; the row edit is the same line.
+    const record = inventoryCriteriaItemsRecords(ledger).records.find((candidate) => candidate.id === idText);
+    let lines = [...loaded.lines];
     lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 4, criteria);
+    if (record) lines = removeLines(lines, record.start, record.removeEnd - record.start + 1);
     return commit(file, loaded, errors, lines, !!v["dry-run"], {
-      report: `updated #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria!),
+      report: `updated #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria!) +
+        (record ? `removed the stale criteria items record at L${record.start}; item boundaries are now unknown\n` : ""),
       receipt: `#${idText} criteria`,
     });
   }
@@ -2158,8 +2191,10 @@ function cmdClose(rest: string[], v: Values): CliResult {
   // Body criteria promoted as a `；`-joined cell lose their item boundaries in
   // a way no reader can prove (dogfood #169). Record the exact items beside
   // the row, keyed by a fingerprint of the cell, so reopen/read can restore
-  // them and a later criteria correction invalidates the record.
-  if (criteriaItems && criteriaItems.length > 1) {
+  // them and a later criteria correction invalidates the record. A single
+  // item is recorded too: `1. 甲；2. 乙` reads as two items to the fallback,
+  // and the body is gone by then (independent review of #169).
+  if (criteriaItems && criteriaItems.length > 0) {
     const records = inventoryCriteriaItemsRecords(ledger);
     if (records.problems.some((problem) => !problem.id || problem.id === idText)) {
       return err("issuemd close: criteria items history is ambiguous for this ID; repair it first\n", 3);
@@ -2224,7 +2259,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
     report: (overrideNote ?? "") + (noteKey ? `note: ${noteKey}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}` : ""),
     // A criteria items record (or no note) uses the generic close-note
     // preservation check; only an actual note needs the appended-frame proof.
-    ...(noteKey && noteFrame && !itemsFrame ? { appendedNote: { key: noteKey, lines: noteFrame } } : {}),
+    ...(noteKey && noteFrame ? { appendedNote: { key: noteKey, lines: noteFrame } } : {}),
+    ...(itemsFrame ? { appendedItems: { id: idText, lines: itemsFrame } } : {}),
     observeCheck(report) { overLimit = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
     allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id === idText,
     preserveTrailingBlanks,
@@ -2403,11 +2439,14 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   // The criteria-items record (and any close note) describes the closed row;
   // reopening replaces that row with a body that carries the items again, so
   // the record is reclaimed with it instead of being left stale.
+  // Remove only the exact generated frame: heading through end marker, plus
+  // one trailing blank the writer emitted. Anything before or after belongs to
+  // the user and stays (independent review of #169).
   const itemsRecord = inventoryCriteriaItemsRecords(ledger).records.find((record) => record.id === idText);
   const removals = [
     { line: found.row.line, count: 1 },
     ...(archiveSpan ? [{ line: archiveSpan.start, count: archiveSpan.end - archiveSpan.start + 1 }] : []),
-    ...(itemsRecord ? [{ line: itemsRecord.start - 1, count: itemsRecord.end - itemsRecord.start + 2 }] : []),
+    ...(itemsRecord ? [{ line: itemsRecord.start, count: itemsRecord.removeEnd - itemsRecord.start + 1 }] : []),
   ].sort((a, b) => b.line - a.line);
   let lines = loaded.lines;
   for (const removal of removals) lines = removeLines(lines, removal.line, removal.count);
@@ -2450,8 +2489,12 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     // Cells with no record (closed before the record shipped, or corrected
     // through `close --criteria`) fall back to the marker heuristic until the
     // compatibility path is removed.
+    // Only the record proves boundaries. Without one, the compatibility
+    // heuristic may *report* a split in the read view, but rebuilding a list
+    // from it would write a guess into the body as fact (independent review of
+    // #169); the cell is restored verbatim instead.
     const recorded = criteriaItemsRecordFor(inventoryCriteriaItemsRecords(ledger), idText, found.row.criteria);
-    const { items } = recorded ? { items: recorded.items } : criteriaItemsFromCell(found.row.criteria.trim());
+    const items = recorded ? recorded.items : [];
     const evidence = (text: string) => inlineCodeCommitHashes(text);
     const label = found.row.status === "已修" ? "验收判据" : "关闭理由";
     const criteriaAt = bodyLines.findIndex((line) => /^\*\*验收判据\*\*/.test(line));
@@ -3407,40 +3450,72 @@ function syncCriteriaItems(
   errors: Diagnostic[],
   v: Values,
 ): CliResult {
-  const recorded = new Set(inventoryCriteriaItemsRecords(ledger).records.map((record) => record.id));
-  const candidates: { id: string; items: string[] }[] = [];
+  // Heuristic splits describe what the cell *could* have been, not what it
+  // was; a frame written from them would turn a guess into record truth
+  // (independent review of #169). Preview lists the proposed items and the
+  // snapshot; applying needs --confirm --if-unchanged, so the operator has
+  // seen and accepted these exact boundaries.
+  const inventory = inventoryCriteriaItemsRecords(ledger);
+  const recorded = new Map(inventory.records.map((record) => [record.id, record]));
+  const replace: CriteriaItemsRecord[] = [];
+  const create: { id: string; row: (typeof ledger.rows.closed)[number]; items: string[] }[] = [];
   const skipped: string[] = [];
-  for (const { id, line } of unrecordedSplitableCells(ledger)) {
-    const row = ledger.rows.closed.find((candidate) => candidate.line === line);
-    const items = criteriaItemsFromCell(row?.criteria ?? "").items;
-    if (items.length > 1) candidates.push({ id, items });
-  }
   for (const row of ledger.rows.closed) {
     if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
     const id = `${row.ids[0]!.start}${row.ids[0]!.suffix}`;
-    if (recorded.has(id) || candidates.some((candidate) => candidate.id === id)) continue;
     const cell = criteriaItemsFromCell(row.criteria);
-    if (cell.joined) {
-      skipped.push(`#${id} (L${row.line}): cannot prove item boundaries in '${shortenNote(row.criteria)}'; edit the cell or close the row again with --criteria-from-body`);
+    const existing = recorded.get(id);
+    if (existing) {
+      if (criteriaCellFingerprint(row.criteria) !== existing.cell) {
+        if (cell.items.length > 1) replace.push(existing);
+        else skipped.push(`#${id} (L${row.line}): stale record, but the corrected cell has no provable split`);
+      }
+      continue;
     }
+    if (cell.items.length > 1) create.push({ id, row, items: cell.items });
+    else if (cell.joined) skipped.push(`#${id} (L${row.line}): cannot prove item boundaries in '${shortenNote(row.criteria)}'`);
   }
+  const candidates = [
+    ...replace.map((record) => ({ id: record.id, record: record as CriteriaItemsRecord | undefined, items: [] as string[] })),
+    ...create.map(({ id, items }) => ({ id, record: undefined as CriteriaItemsRecord | undefined, items })),
+  ];
   if (candidates.length === 0) {
     return { code: 0, stdout: "(no changes)\n", stderr: skipped.length ? `issuemd sync --criteria-items: skipped ${skipped.join("; ")}\n` : "" };
   }
-  const frames = candidates.flatMap(({ id, items }) => {
+  const preview = [
+    ...candidates.map(({ id, record, items }) => record
+      ? `replace #${id}: stale record at L${record.start} -> re-read from the current cell`
+      : `record #${id}: ${items.length} item(s)`),
+    ...skipped.map((entry) => `skip ${entry}`),
+  ].join("\n") + "\n";
+  if (!v["dry-run"] && !v.confirm) {
+    return err(`issuemd sync --criteria-items: review these item boundaries, then apply with --confirm --if-unchanged ${loaded.snapshot}\n${preview}`, 2);
+  }
+  if (!v["dry-run"] && v["if-unchanged"] !== loaded.snapshot) {
+    return err(`issuemd sync --criteria-items: --confirm needs --if-unchanged ${loaded.snapshot} (the snapshot of the previewed state)\n`, 2);
+  }
+  const frames = candidates.flatMap(({ id, record, items: proposed }) => {
     const row = ledger.rows.closed.find((candidate) => `${candidate.ids[0]!.start}${candidate.ids[0]!.suffix}` === id)!;
+    const items = record ? criteriaItemsFromCell(row.criteria).items : proposed;
     return ["", ...serializeCriteriaItemsRecord(id, localDate(), row.criteria, items)];
   });
-  const before = discoverArchives(ledger);
-  const appendix = before.appendices[0];
+  const priorRecords = candidates.flatMap(({ record }) => record ? [record] : []);
+  const appendix = discoverArchives(ledger).appendices[0];
   let lines = loaded.lines;
-  if (appendix) {
-    lines = insertLines(lines, appendix.line_start + 1, [...frames, ""]);
+  for (const record of [...priorRecords].sort((a, b) => b.start - a.start)) {
+    lines = removeLines(lines, record.start, record.removeEnd - record.start + 1);
+  }
+  const fresh = parseLedger(lines.join("\n"));
+  const target = discoverArchives(fresh).appendices[0];
+  const at = (target?.line_start ?? appendix?.line_start);
+  if (at != null) {
+    lines = insertLines(lines, at + 1, [...frames, ""]);
   } else {
     if (endsInFence(lines, true)) return err("issuemd sync --criteria-items: ledger ends inside an unclosed fence\n", 3);
     lines = [...lines, "", "## 附录", ...frames, "", APPENDIX_AUTO];
   }
   const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+    report: preview,
     receipt: `recorded criteria items for ${candidates.length} closed row(s)`,
     validateCandidate(candidate) {
       if (archiveFramingSnapshot(ledger) !== archiveFramingSnapshot(candidate)) {
@@ -3449,9 +3524,7 @@ function syncCriteriaItems(
       return undefined;
     },
   });
-  const summary = candidates.map(({ id, items }) => `recorded #${id}: ${items.length} item(s)`).join("\n");
-  const skippedNote = skipped.length ? `skipped ${skipped.join("; ")}\n` : "";
-  return { ...result, stderr: `${result.stderr}${summary}\n${skippedNote}` };
+  return result;
 }
 
 /** Items in `before` that `after` no longer has, by normalized text (order-free). */

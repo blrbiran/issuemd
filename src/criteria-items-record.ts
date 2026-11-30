@@ -32,8 +32,16 @@ export type CriteriaItemsRecord = {
   cell: string;
   lines: number;
   items: string[];
+  /** 1-based line of the record heading. */
   start: number;
+  /** 1-based line of the end marker. */
   end: number;
+  /**
+   * 1-based last line the record owns, including exactly one generated blank
+   * separator after the end marker when present. Only this range is ever
+   * removed; user lines beyond it are out of bounds.
+   */
+  removeEnd: number;
 };
 
 export type CriteriaItemsProblem = { line: number; id?: string; message: string };
@@ -184,7 +192,11 @@ export function inventoryCriteriaItemsRecords(ledger: ReturnType<typeof parseLed
         continue;
       }
       seen.set(id, lineNo);
-      records.push({ id, cell: match[2]!, lines: frame.items.length, items: frame.items, start: lineNo, end: frame.end });
+      // The writer places one blank line after a frame. Claim it only when it
+      // is actually blank; a record followed directly by text owns no line
+      // beyond its own end marker (independent review of #169).
+      const removeEnd = lines[frame.end] === "" ? frame.end + 1 : frame.end;
+      records.push({ id, cell: match[2]!, lines: frame.items.length, items: frame.items, start: lineNo, end: frame.end, removeEnd });
       index = frame.end - 1;
       continue;
     }
