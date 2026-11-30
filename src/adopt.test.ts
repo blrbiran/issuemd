@@ -122,6 +122,23 @@ describe("adopt: orca layout", () => {
   });
 });
 
+test("adopt permits ordinary prose mentioning close review records", async () => {
+  const path = copy("orca-shaped.md");
+  writeFileSync(path, "详细信息见关闭复核记录。\n\n" + readFileSync(path, "utf8"));
+  expect((await run(["adopt", path])).code).toBe(0);
+  expect((await run(["check", path])).code).toBe(0);
+});
+
+test("report rejects lock names containing line separators", async () => {
+  const path = copy("cafe-shaped.md");
+  for (const separator of ["\n", " ", " "]) {
+    const report = join(dir, `.other${separator}name.ISSUEMD-LOCK`);
+    const result = await run(["adopt", path, "--dry-run", "--report", report]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("reserved");
+  }
+});
+
 test("adopt writes closed body archives as v3 and readers agree on their payload", async () => {
   const path = copy("cafe-shaped.md");
   const result = await run(["adopt", path]);

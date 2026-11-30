@@ -927,11 +927,11 @@ export function criteriaBoundaryHints(
         const name = labelName(bold[1]!);
         const rest = bold[2]!.trim();
         const standalone = rest === "";
-        if (!standalone && !/^[:：]/u.test(rest)) continue;
+        if (!standalone && !/^(?:[（(][^（）]*[）)])?[ \t]*[:：]/u.test(rest)) continue;
         const sentence = /[。！？.!?]$/u.test(bold[1]!.trim()) ||
           (!standalone && ([...bold[1]!.trim()].length > SENTENCE_LABEL_CHARS || /[。！？]$/u.test(rest)));
         if (isCriteriaLabel(name) || ["复核记录", "非目标", "风险点"].includes(name) ||
-            (/(?:复核|复测|实测|核对|边界)/u.test(name) && !/^(?:本轮|下一轮)/u.test(name)) ||
+            (/^(?:\d{4}-\d{2}-\d{2}|第.+?轮|本轮|下一轮).*?(?:复核|复测|实测|核对|边界)/u.test(name) || /(?:复核|复测|实测|核对|边界)$/u.test(name)) ||
             (isReviewSectionLabel(name) && !/^(?:本轮|下一轮)/u.test(name) && !/[。！？.!?]$/u.test(name))) break;
         if (sentence) {
           if (sentenceLine == null) {
@@ -1129,6 +1129,9 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     // delete an entire source block based only on those projections.
     if (occurrence.lines.some((line, index) => /<!--|-->|<\/?[A-Za-z][\w:-]*(?:\s[^>]*)?\s*\/?\s*>|^[ \t]*(`{3,}|~{3,})/u.test(line) || (index > 0 && /^(?: {4}|\t)\S/u.test(line)))) {
       return { error: `L${occurrence.line}: **${occurrence.label}** contains markup or hidden content; review it by hand` };
+    }
+    if (!pointerLabel && /[（(].*[）)]/u.test(occurrence.label)) {
+      return { error: `L${occurrence.line}: **${occurrence.label}** contains a label qualifier; review it by hand` };
     }
     if (/^ {0,3}\*\*[^*]+\*\*[ \t]*[（(]/u.test(labelLine)) {
       return { error: `L${occurrence.line}: **${occurrence.label}** contains a label qualifier; review it by hand` };

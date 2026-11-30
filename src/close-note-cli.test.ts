@@ -167,6 +167,30 @@ test("stale plan exits 4 when the body criteria disappears", async () => {
   expect((await run(["close", path, "2", "--note", "review", "--criteria-from-body", "--if-plan", token])).code).toBe(4);
 });
 
+test("a literal appendix heading in an earlier note permits another note", async () => {
+  const path = fixture();
+  expect((await run(["close", path, "2", "--note", "## 附录", "--keep-body"])).code).toBe(0);
+  expect((await run(["reopen", path, "2"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--note", "second"])).code).toBe(0);
+  const notes = JSON.parse((await run(["show", path, "2", "--json"])).stdout).closeNotes;
+  expect(notes.map((note: {text: string}) => note.text).sort()).toEqual(["## 附录", "second"]);
+});
+
+test.each([
+  "**验收判据**：\n\n1. 甲条。\n\n**离线复核必须全部通过。**\n\n- 乙条。",
+  "**验收判据**：必须包含字面 \\| 字符。",
+])("stale plan reports a guard mismatch for %s", async (replacement) => {
+    const path = fixture();
+    const preview = await run(["close", path, "2", "--note", "review", "--dry-run"]);
+    const token = /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
+    const changed = canonical.replace("**验收判据**：重启后保持上次宽度。", replacement);
+    writeFileSync(path, changed);
+    const result = await run(["close", path, "2", "--note", "review", "--if-plan", token]);
+    expect(result.code).toBe(4);
+    expect(result.stderr).toContain("--if-plan no longer matches");
+    expect(readFileSync(path, "utf8")).toBe(changed);
+});
+
 test("stale snapshot precedes already-closed note refusal", async () => {
   const path = fixture();
   const snapshot = JSON.parse((await run(["show", path, "2", "--json"])).stdout).snapshot;

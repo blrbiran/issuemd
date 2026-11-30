@@ -104,6 +104,17 @@ test("merge preserves source distinctions and hidden candidates", async () => {
   }
 });
 
+test("qualified supplements retain their conditional meaning", async () => {
+  for (const qualifier of ["（仅在启用缓存时）", "(only with cache)"]) {
+    const path = await withBody(`**验收判据**：\n\n1. 甲条。\n\n**补充判据${qualifier}**：\n\n2. 乙条。\n`);
+    const before = readFileSync(path, "utf8");
+    const result = await run(["sync", path, "--merge-nearby"]);
+    expect(result.stderr).toContain("skipped #1");
+    expect(result.stderr).toContain(qualifier);
+    expect(readFileSync(path, "utf8")).toBe(before);
+  }
+});
+
 test("duplicate list with different paragraph spacing is not deleted", async () => {
   const path = await withBody("**验收判据**：\n\n1. 甲条。\n2. 乙条。\n\n**追加判据**：\n\n1. 甲条。\n\n2. 乙条。\n");
   const before = readFileSync(path, "utf8");

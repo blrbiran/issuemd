@@ -70,6 +70,15 @@ test("sentence boundaries followed by a different list still block destructive c
   }
 });
 
+test.each(["**离线复核必须全部通过。**", "**重启后必须保留窗口宽度。**（Windows）：下列情况也适用"])("sentence boundary %s cannot hide criteria", async (middle) => {
+    const path = ledger();
+    const text = `**验收判据**：\n\n1. 甲条。\n\n${middle}\n\n- 乙条。\n`;
+    expect((await run(["new", path, "--title", "sentence probe", "--body-file", body(text)])).code).toBe(0);
+    const expectedLine = readFileSync(path, "utf8").split("\n").findIndex((line) => line.includes(middle)) + 1;
+    expect((await warnings(path)).some(({ code, line }) => code === "W268" && line === expectedLine), middle).toBe(true);
+    expect((await run(["close", path, "1", "--criteria-from-body"])).code).toBe(2);
+});
+
 test("inline criteria list followed by a sentence and new list blocks close", async () => {
   const path = ledger();
   const text = "**验收判据**：1. 甲条。\n\n**必须离线通过。**\n\n- 乙条。\n";

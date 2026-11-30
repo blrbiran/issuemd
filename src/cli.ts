@@ -2006,7 +2006,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
     const beforeNote = parseLedger(joinDocument(lines, loaded.doc));
     const index = discoverArchives(beforeNote);
     const headings = beforeNote.sections.filter((section) => section.level === 2 && section.title === "附录");
-    const hiddenAppendix = lines.some((line, at) => /^ {0,3}##[ \t]+附录[ \t]*#*[ \t]*$/.test(line) &&
+    const noteFrames = inventoryCloseNotes(beforeNote).notes;
+    const hiddenAppendix = lines.some((line, at) => !noteFrames.some(({ start, end }) => at + 1 >= start && at + 1 <= end) && /^ {0,3}##[ \t]+附录[ \t]*#*[ \t]*$/.test(line) &&
       (index.masks.fenced[at] || index.masks.comments[at] || index.masks.rawHtml[at]));
     if (hiddenAppendix || headings.some((section) => !index.appendices.some((visible) => visible.line_start === section.line_start)) || index.appendices.length > 1) {
       return err("issuemd close: duplicate or hidden ## 附录; repair it before adding a note\n", 3);
@@ -2058,7 +2059,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
   return result.code === 0 && escapedNote ? { ...result, stderr: result.stderr + escapedNote } : result;
   };
   const result = execute();
-  return v["if-plan"] && result.code === 3 ? err("issuemd close: --if-plan no longer matches a safe candidate\n" + result.stderr, 4) : result;
+  return v["if-plan"] && result.code !== 0 && result.code !== 1 ? err("issuemd close: --if-plan no longer matches a safe candidate\n" + result.stderr, 4) : result;
 }
 
 function inlineCodeCommitHashes(text: string): string {
@@ -2831,7 +2832,9 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
   }
   const loaded = loadWritable(file, v["if-unchanged"]);
   if ("code" in loaded) return loaded;
-  if (hasCloseNoteSignatures(loaded.lines) && checkParsedLedger(parseLedger(loaded.doc.text), file).errors.length > 0) {
+  const sourceLedger = parseLedger(loaded.doc.text);
+  const sourceNotes = inventoryCloseNotes(sourceLedger);
+  if ((sourceNotes.notes.length > 0 || sourceNotes.problems.length > 0 || sourceNotes.reservedIds.length > 0) && checkParsedLedger(sourceLedger, file).errors.length > 0) {
     return err("issuemd adopt: 源台账存在结构错误；请先修复结构，再迁移关闭复核记录\n", 3);
   }
   if (v.report != null) {
@@ -2853,7 +2856,6 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
   const target = joinDocument(result.lines, loaded.doc);
   if (/\r(?!\n)/.test(target)) return err("issuemd adopt: refusing a candidate containing a bare CR\n", 2);
   const convertedLedger = parseLedger(target);
-  const sourceLedger = parseLedger(loaded.doc.text);
   if (target !== joinDocument(loaded.lines, loaded.doc) && !closeNotesPreserved(sourceLedger, convertedLedger)) {
     return err("issuemd adopt: refusing to write; close note history would change or its boundaries are ambiguous\n", 3);
   }
@@ -2952,7 +2954,8 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
 
 /** Reports are new files: never overwrite an existing path or a lock name. */
 function reportTargetProblem(ledgerPath: string, reportPath: string): string | null {
-  if (/^\..*\.issuemd-lock$/iu.test(basename(reportPath))) return "the path is reserved for an issuemd lock";
+  const base = basename(reportPath).toLowerCase();
+  if (base.startsWith(".") && base.endsWith(".issuemd-lock")) return "the path is reserved for an issuemd lock";
   const real = (path: string) => {
     try {
       return realpathSync(path);
