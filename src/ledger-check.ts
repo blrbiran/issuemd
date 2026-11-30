@@ -475,6 +475,18 @@ function checkDuplicateSummaries(ledger: Ledger) {
   }
 }
 
+/**
+ * A controlled `<!-- issuemd:kind[:vN] … -->` metadata line the tool writes
+ * itself (criteria-items and close-note frames, high-water, limits, kept-body
+ * envelopes). Its hex payloads — record fingerprints especially — are tool
+ * data, not author-pinned commits, so W202 must not flag them (dogfood #27).
+ * A comment with visible text beside it is not metadata and stays covered.
+ */
+const ISSUEMD_METADATA = /^ {0,3}<!-- issuemd:[a-z][a-z0-9-]*(?::[a-z0-9-]+)*[ \t][^>]*-->[ \t]*$/;
+function isIssuemdMetadataLine(line: string): boolean {
+  return ISSUEMD_METADATA.test(line);
+}
+
 function checkHashes(ledger: Ledger, file: string, verify: boolean) {
   // Where a hash is *meant* to be: the closed table's 判据 column records the
   // commit that closed an issue (GLOSSARY: "a test count, a commit, …").
@@ -509,6 +521,7 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
   ledger.lines.forEach((line, index) => {
     const lineNo = index + 1;
     if (!ledger.visible.has(lineNo)) return;
+    if (isIssuemdMetadataLine(line)) return;
     const codeRanges = inlineCodeRanges(line);
     const criteriaRange = closedLines.has(lineNo) ? lastCellRange(line) : undefined;
     for (const span of hashSpans(line)) {
