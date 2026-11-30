@@ -172,6 +172,21 @@ test("sync fix-hashes preserves note bytes while repairing unrelated prose", asy
   expect(content).toContain(note);
 });
 
+test("a close-note comment followed by prose and another comment does not hide diagnostics", async () => {
+  const text = "<!-- issuemd:close-note:v1 key=?.1 --> 见本台账 #21 abcdef123456 <!-- note -->";
+  const path = fixture(withNote(text + "\n"));
+  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
+  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: expect.stringContaining("abcdef123456") }));
+});
+
+test("a v3 tail hidden in a fence cannot suppress a visible payload hash", async () => {
+  const archive = ["### #1 old（已关闭，正文保留）", "<!-- issuemd:kept-body:v3 -->", "<!-- issuemd:kept-body:start -->", "<!-- issuemd:kept-body:lines:3 -->", "### Ordinary heading", "abcdef123456", "```", "", "<!-- issuemd:kept-body:end -->", "```"].join("\n");
+  const path = fixture(withNote(archive + "\n" + frame("5")));
+  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: expect.stringContaining("abcdef123456") }));
+});
+
 test("ordinary mention of close notes does not hide later prose references", async () => {
   const path = fixture(withNote("说明关闭复核记录的使用方法。\n\n见本台账 #21\n"));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);

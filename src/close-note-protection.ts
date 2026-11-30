@@ -15,7 +15,7 @@ export function closeNoteProtectedLines(ledger: Ledger): Set<number> {
   const changes = new Int32Array(lines.length + 2);
   const add = (start: number, end: number) => { changes[start]++; changes[Math.min(end + 1, lines.length + 1)]--; };
   const heading = /^ {0,3}### 关闭复核记录 #[1-9]\d*[a-z]?（\d{4}-\d{2}-\d{2}）$/;
-  const metadata = /^ {0,3}<!-- issuemd:close-note:v1 .* -->$/;
+  const metadata = /^ {0,3}<!-- issuemd:close-note:v1 (?:(?!-->).)* -->$/;
   const endMarker = /^ {0,3}<!-- issuemd:close-note:end -->$/;
   for (let index = 0; index < lines.length; index++) {
     const text = lines[index]!;
@@ -30,18 +30,6 @@ export function closeNoteProtectedLines(ledger: Ledger): Set<number> {
     if (lines.slice(index + 3, close).some((line) => (/^ {0,3}(~{3,})/.exec(line)?.[1]?.length ?? 0) >= fence.length)) continue;
     add(index + 1, close + 2);
     index = close + 1;
-  }
-  const archives = archiveInventory(ledger);
-  for (const { section, appendix } of archives.archives) {
-    const heading = section.line_start;
-    if (lines[heading]?.trim() !== "<!-- issuemd:kept-body:v3 -->" || lines[heading + 1]?.trim() !== "<!-- issuemd:kept-body:start -->") continue;
-    const countText = /^<!-- issuemd:kept-body:lines:(0|[1-9]\d*) -->$/.exec(lines[heading + 2] ?? "")?.[1];
-    const count = countText == null ? NaN : Number(countText);
-    if (!Number.isSafeInteger(count)) continue;
-    const start = heading + 4;
-    const end = start + count + 1;
-    if (end <= section.line_end || end > appendix.line_end || lines[end - 2] !== "" || lines[end - 1] !== "<!-- issuemd:kept-body:end -->") continue;
-    if ([end - 1, end].some((line) => archives.masks.fenced[line - 1] || archives.masks.comments[line - 1] || archives.masks.rawHtml[line - 1])) add(start, end);
   }
   let active = 0;
   for (let line = 1; line <= lines.length; line++) { active += changes[line]!; if (active > 0) protectedLines.add(line); }
