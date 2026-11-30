@@ -98,6 +98,20 @@ test("rejects symlinks, FIFOs and hard-link aliases without modifying inputs", (
   }
 });
 
+test("rejects two case spellings of one body on this file system", () => {
+  if (!supported) return;
+  const f = inputs();
+  const spelled = join(root, `Case-Body-${++sequence}.md`);
+  writeFileSync(spelled, "**验收判据**：可用。\n");
+  writeFileSync(f.manifest, JSON.stringify({version: 1, items: [{id: "2", file: spelled}, {id: "1", file: `case-body-${sequence}.md`}]}));
+  if (realpathSync(spelled) !== realpathSync(join(root, `case-body-${sequence}.md`))) {
+    // A case-sensitive file system has two different files: skip this case.
+    expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
+    return;
+  }
+  expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
+});
+
 test("rejects lossy surrogate paths and non-JSON plan values", () => {
   if (!supported) return;
   const f = inputs('{"version":1,"items":[{"id":"1","file":"\\ud800"}]}');

@@ -30,13 +30,13 @@ function captureRegular(input: string): Captured {
     const parent = realpathSync(dirname(original));
     directoryFd = openSync(parent, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
     const directory = fstatSync(directoryFd);
+    observed = true;
     if (!directory.isDirectory() || identity(directory) !== identity(lstatSync(parent))) {
       throw new ManifestError(`parent directory changed while opening: ${input}`, 4);
     }
     const path = join(parent, basename(original));
     const initial = lstatSync(path);
     if (!initial.isFile() || initial.isSymbolicLink()) throw new ManifestError(`not a regular non-symlink file: ${input}`);
-    observed = true;
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const before = fstatSync(fd);
     if (!before.isFile() || !sameFile(initial, before)) throw new ManifestError(`input changed while opening: ${input}`, 4);
@@ -48,7 +48,11 @@ function captureRegular(input: string): Captured {
         identity(lstatSync(parent)) !== identity(directory)) {
       throw new ManifestError(`input changed while being read: ${input}`, 4);
     }
-    return { path, parentIdentity: identity(directory), bytes, stat: before };
+    // Canonicalize the final component too: case-insensitive file systems give
+    // one directory entry two spellings, and a swap between captures would
+    // otherwise pass both the path and inode checks.
+    const canonical = realpathSync(path);
+    return { path: canonical, parentIdentity: identity(directory), bytes, stat: before };
   } catch (error) {
     const changed = observed && ["ENOENT", "ELOOP", "ENOTDIR", "ESTALE"].includes((error as NodeJS.ErrnoException).code ?? "");
     primary = error instanceof ManifestError ? error : new ManifestError(`cannot capture '${input}': ${(error as Error).message}`, changed ? 4 : 2);
@@ -147,16 +151,17 @@ function canonical(value: unknown, ancestors = new Set<object>()): string {
   if (value === null || typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
   if (typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0)) return JSON.stringify(value);
   if (Array.isArray(value)) {
-    if (ancestors.has(value) || Object.keys(value).length !== value.length) {
-      throw new ManifestError("plan contains a cyclic or sparse array");
+    if (ancestors.has(value) || Object.getPrototypeOf(value) !== Array.prototype || Object.keys(value).length !== value.length) {
+      throw new ManifestError("plan contains a cyclic, sparse, or non-plain array");
     }
     for (let index = 0; index < value.length; index++) {
       if (!Object.hasOwn(value, index)) throw new ManifestError("plan contains a sparse array");
     }
     ancestors.add(value);
-    const result = `[${value.map((item) => canonical(item, ancestors)).join(",")}]`;
+    const parts: string[] = [];
+    for (let index = 0; index < value.length; index++) parts.push(canonical(value[index], ancestors));
     ancestors.delete(value);
-    return result;
+    return `[${parts.join(",")}]`;
   }
   if (isRecord(value) && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) {
     if (ancestors.has(value)) throw new ManifestError("plan contains a cycle");
