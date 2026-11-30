@@ -3095,7 +3095,14 @@ function cmdSync(rest: string[], v: Values): CliResult {
       }
       lines = rewriteBlock(lines, block.begin, block.end, block.content, range);
     }
-    return commit(file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --guide" });
+    let remaining: Diagnostic[] = [];
+    const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+      receipt: "sync --guide",
+      observeCheck(report) { remaining = report.warnings.filter(({ code }) => code === "W203"); },
+    });
+    if (result.code !== 0 || remaining.length === 0) return result;
+    const heading = `issuemd sync --guide: ${v["dry-run"] ? "candidate " : ""}W203 references need manual review (correct or remove the reference, or restore the section):\n`;
+    return { ...result, stderr: result.stderr + heading + formatDiagnostics(remaining) + "\n" };
   }
 
   if (v["fix-tables"]) {
