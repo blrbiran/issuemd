@@ -146,7 +146,8 @@ const OPTION_HELP: Record<string, string> = {
   status:
     "--status <S>              list: filter; new/reopen/narrow: open status (未决); close: closed status (已修)",
   priority:
-    "--priority <P>            list: filter by priority; new: P0–P3 or \"\" (default P2); change later: issuemd priority FILE ID P",
+    "--priority <P>            list: filter; new/priority: P0–P3 or \"\" (default P2). issuemd stores the value\n" +
+    "                            and defines no tiers; a P1 that no longer matches the issue is yours to change",
   "body-bytes": "--body-bytes <N>          limits: W201 byte limit for one issue body (UTF-8; default 20480)",
   "body-lines": "--body-lines <N>          limits: W201 line limit for one issue body (default 300)",
   clear: "--clear                   limits: remove the marker and use the defaults",
