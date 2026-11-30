@@ -367,6 +367,7 @@ export function criteriaSupplementHint(lines: string[], offset = 0, fenced?: boo
 }
 
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
+const LIST_ITEM_ANY_EDIT = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
 type ListMarker = { ordered: boolean; number?: bigint };
 function listMarker(line: string): ListMarker | undefined {
   const match = /^[ \t]*([-*+]|\d+[.)])[ \t]+\S/.exec(line);
@@ -983,14 +984,17 @@ export function editOpenCriteria(body: string[], value: string | string[], offse
   // A list block puts an empty label line first and one item per line below;
   // that is the shape `criteriaItemsFromBlock` reads back item by item and the
   // shape `close --criteria-from-body` promotes with `；` (dogfood #168/#169).
-  const additionLines = (labelPrefix: string): string[] => values.length === 1
-    ? [`${labelPrefix}${values[0]!.trimStart()}`]
-    : [labelPrefix, ...values];
+  // A single line that is itself a list item keeps the list shape too: writing
+  // it inline would change how the item reads (independent review of #169).
+  const listShaped = values.length > 1 || LIST_ITEM_ANY_EDIT.test(values[0]!);
+  const additionLines = (labelPrefix: string): string[] => listShaped
+    ? [labelPrefix, ...values]
+    : [`${labelPrefix}${values[0]!.trimStart()}`];
   // Inserting a new block needs one blank separator; replacing an existing
   // block keeps the surrounding spacers untouched.
-  let addition = values.length === 1
-    ? ["", `**验收判据**：${values[0]!.trimStart()}`]
-    : ["", "**验收判据**", ...values];
+  let addition = listShaped
+    ? ["", "**验收判据**", ...values]
+    : ["", `**验收判据**：${values[0]!.trimStart()}`];
   if (block) {
     start = block.line - 1;
     count = block.lines.length;

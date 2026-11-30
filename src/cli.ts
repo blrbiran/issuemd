@@ -1456,8 +1456,17 @@ function readCriteriaFile(spec: string, verb: string): { lines: string[] } | Cli
  */
 function criteriaBlockProblem(lines: string[]): string | undefined {
   if (lines.some((line) => /<!--|-->/.test(line))) return "it contains an HTML comment delimiter";
+  // Interior blank lines change how the block reads as a list and would be
+  // filtered out on the way in; refuse rather than silently drop them
+  // (independent review of #169).
+  const interiorBlank = lines.findIndex((line, index) =>
+    line.trim() === "" && lines.slice(0, index).some((prior) => prior.trim() !== "") &&
+    lines.slice(index).some((later) => later.trim() !== ""));
+  if (interiorBlank >= 0) return "blank lines are not allowed inside the criteria block; write one item per line with no separators";
   const nonEmpty = lines.filter((line) => line.trim() !== "");
   if (nonEmpty.some((line) => /^ {0,3}#{1,6}(?:\s|$)/.test(line))) return "it contains a top-level heading";
+  // A single line that is itself a list item must stay a list: writing it
+  // inline (`**验收判据**：1. only`) changes how the item is read.
   if (nonEmpty.length === 1) {
     const only = nonEmpty[0]!;
     if (parseLabelLineSafe(only)) return "it looks like a bold label line, not criteria text";
