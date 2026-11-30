@@ -1,0 +1,173 @@
+import { createHash } from "node:crypto";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, type Stats } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { TextDecoder } from "node:util";
+import { idText, parseId } from "./issue-id.js";
+
+export class ManifestError extends Error {
+  constructor(message: string, public readonly code: 2 | 4 = 2) { super(message); }
+}
+
+type Captured = { path: string; parentIdentity: string; bytes: Buffer; stat: Stats };
+const identity = (stat: Stats) => `${stat.dev}:${stat.ino}`;
+const sameFile = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino && a.size === b.size &&
+  a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+
+/** Capture exactly one stable regular file, without following its final link. */
+function captureRegular(input: string): Captured {
+  const original = resolve(input);
+  let fd: number | undefined;
+  let directoryFd: number | undefined;
+  let observed = false;
+  let primary: ManifestError | undefined;
+  try {
+    if (Buffer.from(input, "utf8").toString("utf8") !== input || input.includes("\0")) {
+      throw new ManifestError("input path is not losslessly representable as UTF-8");
+    }
+    if (process.platform === "win32" || typeof constants.O_NOFOLLOW !== "number" || typeof constants.O_NONBLOCK !== "number" || typeof constants.O_DIRECTORY !== "number") {
+      throw new ManifestError("safe nonblocking, no-follow input reads are unavailable on this platform");
+    }
+    const parent = realpathSync(dirname(original));
+    directoryFd = openSync(parent, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    const directory = fstatSync(directoryFd);
+    if (!directory.isDirectory() || identity(directory) !== identity(lstatSync(parent))) {
+      throw new ManifestError(`parent directory changed while opening: ${input}`, 4);
+    }
+    const path = join(parent, basename(original));
+    const initial = lstatSync(path);
+    if (!initial.isFile() || initial.isSymbolicLink()) throw new ManifestError(`not a regular non-symlink file: ${input}`);
+    observed = true;
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const before = fstatSync(fd);
+    if (!before.isFile() || !sameFile(initial, before)) throw new ManifestError(`input changed while opening: ${input}`, 4);
+    const bytes = readFileSync(fd);
+    const after = fstatSync(fd);
+    const final = lstatSync(path);
+    if (!sameFile(before, after) || !sameFile(before, final) || bytes.length !== before.size ||
+        realpathSync(dirname(original)) !== parent || identity(fstatSync(directoryFd)) !== identity(directory) ||
+        identity(lstatSync(parent)) !== identity(directory)) {
+      throw new ManifestError(`input changed while being read: ${input}`, 4);
+    }
+    return { path, parentIdentity: identity(directory), bytes, stat: before };
+  } catch (error) {
+    const changed = observed && ["ENOENT", "ELOOP", "ENOTDIR", "ESTALE"].includes((error as NodeJS.ErrnoException).code ?? "");
+    primary = error instanceof ManifestError ? error : new ManifestError(`cannot capture '${input}': ${(error as Error).message}`, changed ? 4 : 2);
+    throw primary;
+  } finally {
+    const closeErrors: string[] = [];
+    for (const handle of [fd, directoryFd]) {
+      if (handle == null) continue;
+      try { closeSync(handle); } catch (error) { closeErrors.push((error as Error).message); }
+    }
+    if (closeErrors.length) {
+      const detail = `could not close input handle(s): ${closeErrors.join("; ")}`;
+      if (primary) primary.message += `; ${detail}`;
+      else throw new ManifestError(detail);
+    }
+  }
+}
+
+function decode(bytes: Buffer, path: string): string {
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { throw new ManifestError(`invalid UTF-8 in '${path}'`); }
+}
+
+/** JSON.parse accepts duplicate keys; reject them without losing escape semantics. */
+function rejectDuplicateKeys(source: string): void {
+  const stack: (Set<string> | null)[] = [];
+  for (let index = 0; index < source.length; index++) {
+    const char = source[index]!;
+    if (char === "{") { stack.push(new Set()); continue; }
+    if (char === "[") { stack.push(null); continue; }
+    if (char === "}" || char === "]") { stack.pop(); continue; }
+    if (char !== '"') continue;
+    const start = index++;
+    while (index < source.length) {
+      if (source[index] === "\\") { index += 2; continue; }
+      if (source[index] === '"') break;
+      index++;
+    }
+    let next = index + 1;
+    while (/\s/u.test(source[next] ?? "")) next++;
+    const object = stack.at(-1);
+    if (source[next] !== ":" || !object) continue;
+    const key = JSON.parse(source.slice(start, index + 1)) as string;
+    if (object.has(key)) throw new ManifestError(`duplicate JSON key: ${key}`);
+    object.add(key);
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function captureManifest(path: string, ledgerPath: string): {
+  ledger: Captured; manifestPath: string; manifestParentIdentity: string; manifestBytes: Buffer;
+  items: { id: string; path: string; parentIdentity: string; bytes: Buffer }[];
+} {
+  const ledger = captureRegular(ledgerPath);
+  const manifest = captureRegular(path);
+  if (ledger.path === manifest.path || identity(ledger.stat) === identity(manifest.stat)) throw new ManifestError("manifest aliases the ledger");
+  const source = decode(manifest.bytes, path);
+  let parsed: unknown;
+  try { parsed = JSON.parse(source); } catch { throw new ManifestError(`invalid JSON in '${path}'`); }
+  rejectDuplicateKeys(source);
+  if (!isRecord(parsed) || Object.keys(parsed).sort().join(",") !== "items,version" || parsed.version !== 1 ||
+      !Array.isArray(parsed.items) || parsed.items.length === 0) {
+    throw new ManifestError("manifest expects version 1 and a non-empty items array");
+  }
+  const ids = new Set<string>();
+  const files = new Set([identity(ledger.stat), identity(manifest.stat)]);
+  const paths = new Set([ledger.path, manifest.path]);
+  const items: { id: string; path: string; parentIdentity: string; bytes: Buffer }[] = [];
+  for (const [index, item] of parsed.items.entries()) {
+    if (!isRecord(item) || Object.keys(item).sort().join(",") !== "file,id" || typeof item.id !== "string" ||
+        typeof item.file !== "string" || item.file.trim() === "") {
+      throw new ManifestError(`invalid manifest item ${index + 1}`);
+    }
+    if (Buffer.from(item.file, "utf8").toString("utf8") !== item.file || item.file.includes("\0")) {
+      throw new ManifestError(`input item ${index + 1} path is not losslessly representable as UTF-8`);
+    }
+    const id = parseId(item.id);
+    if (!id || idText(id) !== item.id || ids.has(item.id)) throw new ManifestError(`invalid or duplicate ID in item ${index + 1}: ${item.id}`);
+    ids.add(item.id);
+    const inputPath = isAbsolute(item.file) ? item.file : resolve(dirname(manifest.path), item.file);
+    const captured = captureRegular(inputPath);
+    if (paths.has(captured.path) || files.has(identity(captured.stat))) throw new ManifestError(`input item ${index + 1} aliases another input or ledger`);
+    paths.add(captured.path);
+    files.add(identity(captured.stat));
+    const body = decode(captured.bytes, captured.path);
+    if (/\r(?!\n)/u.test(body)) throw new ManifestError(`body item ${index + 1} contains a bare CR`);
+    items.push({ id: item.id, path: captured.path, parentIdentity: captured.parentIdentity, bytes: captured.bytes });
+  }
+  return { ledger, manifestPath: manifest.path, manifestParentIdentity: manifest.parentIdentity, manifestBytes: manifest.bytes, items };
+}
+
+function canonical(value: unknown, ancestors = new Set<object>()): string {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0)) return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    if (ancestors.has(value) || Object.keys(value).length !== value.length) {
+      throw new ManifestError("plan contains a cyclic or sparse array");
+    }
+    for (let index = 0; index < value.length; index++) {
+      if (!Object.hasOwn(value, index)) throw new ManifestError("plan contains a sparse array");
+    }
+    ancestors.add(value);
+    const result = `[${value.map((item) => canonical(item, ancestors)).join(",")}]`;
+    ancestors.delete(value);
+    return result;
+  }
+  if (isRecord(value) && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) {
+    if (ancestors.has(value)) throw new ManifestError("plan contains a cycle");
+    ancestors.add(value);
+    const result = `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key], ancestors)}`).join(",")}}`;
+    ancestors.delete(value);
+    return result;
+  }
+  throw new ManifestError("plan contains a value that cannot be serialized canonically");
+}
+
+export function manifestPlanToken(value: unknown): string {
+  return `v1:${createHash("sha256").update(canonical(value)).digest("hex")}`;
+}

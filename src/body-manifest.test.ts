@@ -1,0 +1,118 @@
+import { afterAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { constants, linkSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { captureManifest, manifestPlanToken } from "./body-manifest.js";
+
+const root = mkdtempSync(join(tmpdir(), "issuemd-manifest-"));
+afterAll(() => rmSync(root, {recursive: true, force: true}));
+let sequence = 0;
+const supported = process.platform !== "win32" && typeof constants.O_NOFOLLOW === "number" &&
+  typeof constants.O_NONBLOCK === "number" && typeof constants.O_DIRECTORY === "number";
+function inputs(contents: string | Buffer = '{"version":1,"items":[{"id":"1","file":"body.md"}]}') {
+  const prefix = `case-${++sequence}`;
+  const ledger = join(root, `${prefix}-ledger.md`);
+  const manifest = join(root, `${prefix}-manifest.json`);
+  const body = join(root, "body.md");
+  writeFileSync(ledger, "ledger");
+  writeFileSync(body, "**验收判据**：可用。\n");
+  writeFileSync(manifest, contents);
+  return {ledger, manifest, body};
+}
+
+test("captures ordered regular bodies relative to the manifest", () => {
+  const f = inputs();
+  if (!supported) {
+    expect(() => captureManifest(f.manifest, f.ledger)).toThrow("unavailable");
+    return;
+  }
+  const result = captureManifest(f.manifest, f.ledger);
+  expect(result.manifestPath).toBe(realpathSync(f.manifest));
+  expect(result.ledger.path).toBe(realpathSync(f.ledger));
+  expect(result.ledger.bytes).toEqual(Buffer.from("ledger"));
+  expect(result.manifestParentIdentity).toBe(result.ledger.parentIdentity);
+  expect(result.items).toHaveLength(1);
+  expect(result.items[0]).toMatchObject({id: "1", path: realpathSync(f.body), bytes: Buffer.from("**验收判据**：可用。\n")});
+});
+
+test("rejects duplicate keys, duplicate IDs, invalid schema and invalid UTF-8", () => {
+  const bad: (string | Buffer)[] = [
+    '{"version":1,"version":1,"items":[{"id":"1","file":"body.md"}]}',
+    '{"version":1,"\\u0076ersion":1,"items":[{"id":"1","file":"body.md"}]}',
+    '{"version":1,"items":[{"id":"1","file":"body.md","file":"body.md"}]}',
+    '{"version":1,"items":[{"id":"1","file":"body.md"},{"id":"1","file":"body.md"}]}',
+    '{"version":1,"items":[{"id":"01","file":"body.md"}]}',
+    '{"version":1,"items":[]}',
+    '{"version":1,"items":[{"id":"1","file":""}]}',
+    '{"version":1,"extra":true,"items":[{"id":"1","file":"body.md"}]}',
+    Buffer.from([0xff]),
+  ];
+  for (const source of bad) {
+    const f = inputs(source);
+    expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
+  }
+});
+
+test("preserves item order and rejects repeated paths or hard links", () => {
+  if (!supported) return;
+  const f = inputs();
+  const second = join(root, `second-${++sequence}.md`);
+  writeFileSync(second, "second\n");
+  writeFileSync(f.manifest, JSON.stringify({version: 1, items: [{id:"2", file:second}, {id:"1", file:f.body}]}));
+  expect(captureManifest(f.manifest, f.ledger).items.map((item) => item.id)).toEqual(["2", "1"]);
+  writeFileSync(f.manifest, JSON.stringify({version: 1, items: [{id:"2", file:second}, {id:"1", file:second}]}));
+  expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
+  const alias = join(root, `body-alias-${++sequence}`);
+  linkSync(second, alias);
+  writeFileSync(f.manifest, JSON.stringify({version: 1, items: [{id:"2", file:second}, {id:"1", file:alias}]}));
+  expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
+});
+
+test("accepts a manifest BOM but rejects bare CR and invalid UTF-8 in a body", () => {
+  if (!supported) return;
+  const f = inputs(Buffer.from('﻿{"version":1,"items":[{"id":"1","file":"body.md"}]}'));
+  expect(captureManifest(f.manifest, f.ledger).items[0]!.bytes.length).toBeGreaterThan(0);
+  writeFileSync(f.body, Buffer.from([0xff]));
+  expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
+  writeFileSync(f.body, "a\rb");
+  expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
+});
+
+test("rejects symlinks, FIFOs and hard-link aliases without modifying inputs", () => {
+  if (!supported) return;
+  const f = inputs();
+  const link = join(root, `link-${++sequence}`);
+  symlinkSync(f.body, link);
+  writeFileSync(f.manifest, JSON.stringify({version: 1, items: [{id: "1", file: link}]}));
+  expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
+  const alias = join(root, `alias-${++sequence}`);
+  linkSync(f.ledger, alias);
+  writeFileSync(f.manifest, JSON.stringify({version: 1, items: [{id: "1", file: alias}]}));
+  expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
+  if (process.platform !== "win32") {
+    const fifo = join(root, `fifo-${++sequence}`);
+    expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
+    writeFileSync(f.manifest, JSON.stringify({version: 1, items: [{id: "1", file: fifo}]}));
+    expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
+  }
+});
+
+test("rejects lossy surrogate paths and non-JSON plan values", () => {
+  if (!supported) return;
+  const f = inputs('{"version":1,"items":[{"id":"1","file":"\\ud800"}]}');
+  writeFileSync(join(root, "�"), "**验收判据**：X\n");
+  expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
+  expect(() => manifestPlanToken(new Date("2026-11-30T00:00:00Z"))).toThrow();
+  expect(() => manifestPlanToken(Array(1))).toThrow();
+  const sparse = Array(1) as unknown[] & { extra?: number };
+  sparse.extra = 1;
+  expect(() => manifestPlanToken(sparse)).toThrow();
+  expect(() => manifestPlanToken(Buffer.from("a"))).toThrow();
+});
+
+test("plan tokens are canonical and bind the captured contents", () => {
+  expect(manifestPlanToken({b: 2, a: 1})).toBe(manifestPlanToken({a: 1, b: 2}));
+  expect(manifestPlanToken({a: 1})).not.toBe(manifestPlanToken({a: 2}));
+  expect(manifestPlanToken({a: 1})).toMatch(/^v1:[0-9a-f]{64}$/);
+});
