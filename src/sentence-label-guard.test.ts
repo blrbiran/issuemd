@@ -142,6 +142,14 @@ test("ordinary bold prose and literal HTML do not create a sentence boundary", a
   }
 });
 
+test("a punctuated review heading with a round is not treated as a criteria cut", async () => {
+  const path = ledger();
+  const text = "**验收判据**：\n\n1. 甲条。\n\n**2026-11-26 第二十四轮复核（`6fe42c8`）：部分达成，按「部分解决」保留。**\n\n已达成的内容。\n\n- 一项观察。\n";
+  expect((await run(["new", path, "--title", "review heading", "--body-file", body(text)])).code).toBe(0);
+  expect((await warnings(path)).some(({ code }) => code === "W268")).toBe(false);
+  expect((await run(["close", path, "1", "--criteria-from-body", "--dry-run"])).code).toBe(0);
+});
+
 test("a review-section label stays a legal boundary", async () => {
   const path = ledger();
   const created = await run(["new", path, "--title", "review boundary", "--body-file", body([

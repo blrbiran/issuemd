@@ -931,6 +931,7 @@ export function criteriaBoundaryHints(
         const sentence = /[。！？.!?]$/u.test(bold[1]!.trim()) ||
           (!standalone && ([...bold[1]!.trim()].length > SENTENCE_LABEL_CHARS || /[。！？]$/u.test(rest)));
         if (isCriteriaLabel(name) || ["复核记录", "非目标", "风险点"].includes(name) ||
+            (/(?:复核|复测|实测|核对|边界)/u.test(name) && !/^(?:本轮|下一轮)/u.test(name)) ||
             (isReviewSectionLabel(name) && !/^(?:本轮|下一轮)/u.test(name) && !/[。！？.!?]$/u.test(name))) break;
         if (sentence) {
           if (sentenceLine == null) {
