@@ -15,7 +15,26 @@
 
 ## 一句话现状
 
-`issuemd` P0–P5 已完成。包版本为 `0.1.0`。第三十一轮按 2026-11-30 的外部反馈处理了数据保全、写安全、可观测与精简入口的第一批；外部台账仍由测试者维护，本轮只读核对。
+`issuemd` P0–P5 已完成。包版本为 `0.1.0`。第三十二轮处理判据写安全（C+A+B 组）：哈希修复不再拆标识符、判据文本入口统一并无损、关闭时记录判据条目、整体替换正文时拦截判据清空、写侧提示与 `check` 同源；外部台账仍由测试者维护，本轮只读核对。
+
+## 第三十二轮（2026-11-30）
+
+依据 `issuemd_dogfooding/issue-20261124.md` 的开放项，按用户会话裁定取三组：**C** #179；**A** #182/#174/#168/#169/#173；**B** #178/#172/#170/#177/#163-判据3/#175。#155（句子形粗体成为标签）只保留 W268 守卫，另立 spec。`body --from-manifest` / `section --move-to` 未动。工作分支 `fix/criteria-write-safety`，绿后 ff 合入 `main`。Spec / plan：`docs/superpowers/specs/2026-11-30-criteria-write-safety-design.md`、`docs/superpowers/plans/2026-11-30-criteria-write-safety.md`。
+
+- **#179 哈希修复不拆标识符**：`hashRepairSkipReason()` 增加「更长标识符的一部分」判定（左右邻接 `[A-Za-z0-9_\-/:]`，或连接字母数字的 `.`），整段 skip 并报 `part of a longer identifier: <token>`；`--require-complete` 因此 exit 3。`hashSpans()` 未动，W202 计数不变。具体原因（bare URL 等）优先于该判定。
+- **#168/#174 判据文本输入**：新增 `--criteria-file PATH|-`（`criteria`、`narrow`、`close`）。`--criteria` 一律单行，换行（含 U+2028/U+2029）在三个动词报同一句并指向 `--criteria-file`；`close --criteria` 不再把换行折成空格，单元格只能存一行，多行文件同样拒绝。正文写入口（`criteria`/`narrow`）接受列表块：标签行独立、一行一条，写后按条目逐条校验读回。
+- **#169/#173 关闭条目边界（记录方案）**：默认 `close --criteria-from-body` 在 `## 附录` 写「关闭判据记录」（`### 关闭判据记录 #ID（日期）` + `<!-- issuemd:criteria-items:v1 id=… cell=<单元格指纹前16位> lines=N -->` + 计数围栏帧）。`show --json.criteriaItems` 与 `reopen` 优先用记录；单元格被 `close --criteria` 改过时指纹不符即失效。`reopen` 回收该记录。`--keep-body` 不写（归档已保全）。**兼容回退**：无记录的单元格走启发式（`；` 后紧跟列表标记才切分），记录功能发布两个版本后移除。`criteriaJoined` 语义收窄为「含 `；` 且无法证明条目边界」。**已知歧义**：某条判据文本自身以「`；`+列表标记」开头时，旧单元格无法与多条区分——启发式/升级动词拒绝而不猜。
+- **旧数据升级**：`sync --criteria-items` 给可机械切分的已关闭单元格补记录，无法证明的逐条 skip 并点名；已有记录的行不动；`--dry-run` 与真实写入一致。
+- **#182 正文替换闸门**：`body --body-file` 比较写前/写后的 canonical 条目多重集（去列表标记、折叠空白）。N>0 → 0 时 exit 2、字节不变，点名条数与首行，要求 `--drop-criteria`；部分删除写入但 stderr 点名删掉的条目；重排不算删除；`--append` 不触发。`show --json` 对**开放项**恒输出 `criteria:""` 与 `criteriaItems:[]`（关闭项省略字段的旧口径不变）。
+- **#178 写侧提示同源**：`criteriaAliasWriteHint` 改用 `criteriaOccurrences` + `alreadyCovered` 与 `check` 同源，逐字相同/纯指针块两侧都静默；既有 canonical 时不再推荐 `sync --criteria-labels`，改报 `manual`。W261 分支带行号。
+- **#172/#177 append 注入**：追加段首行是粗体标题时折进注入标签（`**复测记录**：<原标题>`），不再留空父标签；纯散文仍注入 `**复测记录**：`。SKILL 的 “attaches to the previous block” 已改为实际规则。
+- **#170/#163-判据3 note 规则**：`narrow --note` 首行可为复核类标签（原样保留、重名改 `复核记录 N`、已写日期不重复补）；判据类标签仍拒绝；`close --note` 与 `body --append` 对同一文本同结论。
+- **#175 优先级**：`priority --help`、SKILL、spec 明写「issuemd 只存值、不定义档位」，附一段标注为约定的参考映射。
+- **check 新诊断**：畸形记录帧 E131（error）；过期记录（per-row）与无记录的压平单元格（**每台账一条汇总**）为 W274（advisory）。
+- **有意行为变化（需知会消费者）**：`--criteria` 含换行由「静默折空格」变为 exit 2；默认 `close --criteria-from-body` 多一条附录记录；`criteriaItems` 对压平单元格可能返回多条；开放项无判据时 `criteria` 为 `""` 而非缺键；`body --body-file` 清空判据需 `--drop-criteria`。
+- **验证**：`npm run typecheck`、`npm test` 1324 pass / 0 fail、`npm run build`；真实台账只读复测 dogfood `51fcebd5…`（0 error，W274×1、W271×1）、cafe `8446fbb3…`（0 error，W202×27、W274×1），SHA-256 前后不变。
+- **未做 / 下一轮**：`body --from-manifest` 接线；`section --move-to`；#158 `--archive-to` / legacy 升级；#161 批量/增量；#180 preamble 块；#181 `find` 扫描范围信封；#166 `references.ceiling`；#171 跳号死号；#176 空 canonical + 补充块；#155 标签边界（需独立 spec）；#164 写命令 `--json`。
+- **必须等人**：无。
 
 ## 第三十一轮（2026-11-30）
 
@@ -42,7 +61,7 @@
 - **已关闭 `--label`（#157）**：`--label 验收判据` 默认读表格判据（权威），`--archived` 读归档正文并在 stderr 标注；其他标签读归档并提示。
 - **W271（#153/#154）**：ASCII 专有名词 + `的`（`Orca 的 #446`）与同段声明继承都算外部来源；**W271 移入 advisory 集合**；`new --id` 的上限取自写入前台账（本次正文不能自我占号）。dogfood 台账 W271 13 → 1（仅 `#149` 真本地），`--strict` exit 0；Orca 真悬空 `#454`/`#455` 仍报。
 - **`sync --merge-nearby`（#104）**：把补充判据块并入 `**验收判据**`；指针/重复块只删，散文/矛盾块逐条 skip 点名。
-- `--strict` 的 advisory 集合现为 W201、W202、W250、W264、W271、W272；W261/W265/W268/W269/W270 仍失败。
+- `--strict` 的 advisory 集合现为 W201、W202、W250、W264、W271、W272、W274；W261/W265/W268/W269/W270 仍失败。
 - **读视图字节契约收口（第二十九轮）**：归档态 `show --body-only` 与开放态逐字节相同；`body.content` 两态归一化、无尾换行；`body.text` 保留原始 payload 供 `reopen`。新增 **W272**；`prune` 可安全删除 legacy 归档。详见「第二十九轮」。
 - 新增 `criteriaItems`（JSON 读视图）、`narrow`、`body --append --before`、`counts --markdown`、`--version` 构建路径、`sync --criteria-labels --force`。
 - W264 识别纯指针（`判据（不变）` + 无变化断言）；判据块在「列表后空行 + 普通叙述」处结束，除非同一列表续接。
