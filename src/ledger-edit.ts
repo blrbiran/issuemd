@@ -9,7 +9,7 @@
  */
 
 import type { LedgerRow, TableKind } from "./ledger.js";
-import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END } from "./ledger.js";
+import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, htmlBlockLines } from "./ledger.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { inlineCodeRanges, fencedLines, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "./scan.js";
 export { fencedLines } from "./scan.js";
@@ -864,6 +864,94 @@ export function criteriaBoundaryHints(
     // list) can hide criteria behind the boundary.
     if (!continuesCriteriaList(block.lines, block.line, boundary.line, visibility, fenced)) continue;
     hints.push({ line: boundary.line + offset, detail: `standalone bold label **${standalone[1]}** separates possible criteria items` });
+  }
+  if (!blocks.some((block) => block.label === "验收判据" &&
+      (LIST_ITEM.test(block.inline) || block.lines.slice(1).some((line) => LIST_ITEM.test(line))))) return hints;
+  // A sentence-like boundary can precede a new list even when its marker or
+  // numbering changes. Diagnose this without changing the read projection.
+  // Raw-text HTML treats fence/comment markers inside it as literal. Mask its
+  // contents before computing this diagnostic's fence and comment state.
+  const rawText = Array(lines.length).fill(false) as boolean[];
+  let unresolvedRawText = false;
+  for (let pass = 0; pass < 8; pass++) {
+    const currentFenced = scanFences(lines, true, rawText).fenced;
+    const currentLines = lines.map((line, index) => rawText[index] ? "" : line);
+    const currentVisibility = bodyVisibility(currentLines, currentFenced);
+    let rawTag: string | undefined;
+    let changed = false;
+    for (let index = 0; index < lines.length; index++) {
+      if (rawText[index]) continue;
+      const text = lines[index]!;
+      if (!rawTag && !currentFenced[index] && !currentVisibility.hidden[index]) {
+        const open = /^ {0,3}<(pre|script|style|textarea)(?=[\s/>])/iu.exec(text);
+        if (open) rawTag = open[1]!.toLowerCase();
+      }
+      if (!rawTag) continue;
+      rawText[index] = true;
+      changed = true;
+      if (new RegExp(`</${rawTag}\\s*>`, "iu").test(text)) rawTag = undefined;
+    }
+    unresolvedRawText = changed && pass === 7;
+    if (!changed) break;
+  }
+  const diagnosticLines = lines.map((line, index) => rawText[index] ? "" : line);
+  const diagnosticFenced = fencedLines(diagnosticLines, true);
+  const diagnosticVisibility = bodyVisibility(diagnosticLines, diagnosticFenced);
+  const html = htmlBlockLines(diagnosticLines, diagnosticFenced);
+  for (const block of blocks) {
+    if (block.label !== "验收判据") continue;
+    const hasList = LIST_ITEM.test(block.inline) || block.lines.some((line, index) => {
+      const at = block.line + index - 1;
+      return !diagnosticFenced[at] && !html[at] && !rawText[at] && LIST_ITEM.test(diagnosticVisibility.text[at] ?? line);
+    });
+    if (!hasList) continue;
+    if (unresolvedRawText) {
+      hints.push({ line: block.line + offset, detail: "complex HTML and fence boundaries require criteria review" });
+      continue;
+    }
+    let sentenceLine: number | undefined;
+    let sentenceIndent = 0;
+    let hiddenBoundary = false;
+    for (let line = block.line + block.lines.length; line <= lines.length; line++) {
+      const index = line - 1;
+      if (rawText[index] || html[index]) {
+        if (block.boundary?.line === line || parseLabelLine(lines[index]!)) hiddenBoundary = true;
+        continue;
+      }
+      if (diagnosticFenced[index]) continue;
+      const text = diagnosticVisibility.text[index] ?? "";
+      if (diagnosticVisibility.hidden[index] && (!lines[index]!.includes("<!--") || text.trim() === "")) continue;
+      if (/^ {0,3}#{1,6}(?:\s|$)/u.test(text)) break;
+      const bold = /^ {0,3}\*\*([^*]+)\*\*(.*)$/u.exec(text);
+      if (bold) {
+        const name = labelName(bold[1]!);
+        const rest = bold[2]!.trim();
+        const standalone = rest === "";
+        if (!standalone && !/^[:：]/u.test(rest)) continue;
+        const sentence = /[。！？.!?]$/u.test(bold[1]!.trim()) ||
+          (!standalone && ([...bold[1]!.trim()].length > SENTENCE_LABEL_CHARS || /[。！？]$/u.test(rest)));
+        if (isCriteriaLabel(name) || ["复核记录", "非目标", "风险点"].includes(name) ||
+            (isReviewSectionLabel(name) && !/^(?:本轮|下一轮)/u.test(name) && !/[。！？.!?]$/u.test(name))) break;
+        if (sentence) {
+          if (sentenceLine == null) {
+            sentenceLine = line;
+            sentenceIndent = /^ */u.exec(text)?.[0].length ?? 0;
+          }
+          continue;
+        }
+        break;
+      }
+      const isThematic = /^(?:-(?:[ \t]*-){2,}|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,})$/u.test(text.trim());
+      const indent = /^[ \t]*/u.exec(text)?.[0] ?? "";
+      if ((advanceColumns(indent) >= 4 && (sentenceIndent === 0 || advanceColumns(indent) <= sentenceIndent)) || isThematic) continue;
+      if (LIST_ITEM.test(text) && (sentenceLine != null || hiddenBoundary)) {
+        const at = (sentenceLine ?? line) + offset;
+        if (!hints.some((hint) => hint.line === at)) {
+          hints.push({ line: at, detail: "a later list may contain criteria after a sentence or hidden boundary" });
+        }
+        break;
+      }
+    }
   }
   return hints;
 }
