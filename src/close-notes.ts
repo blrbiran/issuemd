@@ -1,0 +1,151 @@
+import { archiveInventory, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, type parseLedger } from "./ledger.js";
+import { idText, parseId } from "./issue-id.js";
+
+export type CloseNote = { id: string; key: string; date: string; line: number; lines: string[]; start: number; end: number };
+type Problem = { line: number; id?: string; message: string };
+
+const heading = /^### 关闭复核记录 #([1-9]\d*[a-z]?)（(\d{4}-\d{2}-\d{2})）$/;
+const headingSignature = /^[ \t]*(?:>[ \t]*)*#{1,6}[ \t]*关闭复核记录(?=[ \t#（(]|$)/;
+const ownerAfterHeading = /^[ \t]*#(\d+[a-z]?)(?![\w-])/;
+const marker = /^<!-- issuemd:close-note:v1 key=([1-9]\d*[a-z]?)\.([1-9]\d*) lines=([1-9]\d*) -->$/;
+const markerSignature = /^[ \t]*(?:>[ \t]*)*<!--[ \t]*issuemd:close-note(?=[:\s]|$)/;
+const endMarker = "<!-- issuemd:close-note:end -->";
+
+function owner(value: string | undefined): string | undefined {
+  const parsed = value == null ? undefined : parseId(value);
+  return parsed && idText(parsed);
+}
+
+function validDate(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === date;
+}
+
+function hasPayload(lines: string[]): boolean {
+  return lines.some((line) => line.trim() !== "") && lines.every((line) => !/[\r\n]/.test(line));
+}
+
+function tildeRun(line: string): number {
+  return /^ {0,3}(~{3,})/.exec(line)?.[1]?.length ?? 0;
+}
+
+export function serializeCloseNote(id: string, date: string, sequence: number, lines: string[]): string[] {
+  if (owner(id) !== id || !validDate(date) || !Number.isSafeInteger(sequence) || sequence < 1 || !hasPayload(lines)) {
+    throw new Error("Invalid close note identifier, date, sequence, or payload");
+  }
+  const fence = "~".repeat(lines.reduce((length, line) => Math.max(length, tildeRun(line) + 1), 3));
+  return [
+    `### 关闭复核记录 #${id}（${date}）`,
+    `<!-- issuemd:close-note:v1 key=${id}.${sequence} lines=${lines.length} -->`,
+    fence, ...lines, fence, endMarker,
+  ];
+}
+
+// A canonical body fence and tail must be at the exact offsets claimed by the
+// count. Never search forward for a replacement closing fence or tail marker.
+function readFrame(lines: string[], line: number, count: number): { end: number; lines: string[] } | undefined {
+  const fence = lines[line + 1] ?? "";
+  if (!/^~{3,}$/.test(fence) || !Number.isSafeInteger(count) || count > lines.length - line - 4) return undefined;
+  const close = line + 2 + count;
+  if (lines[close] !== fence || lines[close + 1] !== endMarker) return undefined;
+  const payload = lines.slice(line + 2, close);
+  if (!hasPayload(payload) || payload.some((item) => tildeRun(item) >= fence.length)) return undefined;
+  return { end: close + 2, lines: payload };
+}
+
+export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { notes: CloseNote[]; problems: Problem[]; reservedIds: string[] } {
+  const { lines } = ledger;
+  const { archives, appendices, masks } = archiveInventory(ledger);
+  const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
+  const payloads: { start: number; end: number }[] = [];
+  const uncertainAfter = new Set<number>();
+  for (const { section, appendix } of archives) {
+    const previous = payloads.at(-1);
+    if (previous && section.line_start <= previous.end) continue;
+    // A literal H3 can curtail the Markdown section of a counted v3 archive.
+    // Reuse its count/visibility proof up to the enclosing appendix boundary.
+    const counted = lines[section.line_start]?.trim() === KEPT_BODY_VERSION_V3;
+    const bounds = counted ? { ...section, line_end: appendix.line_end } : section;
+    const { range } = locateArchivePayload(ledger, bounds, masks);
+    const legacyEndIsUncertain = range?.version === "legacy" && (
+      lines[range.framingEnd - 1]?.trim() !== KEPT_BODY_END ||
+      lines.slice(range.start - 1, range.framingEnd - 1).some((text, index) =>
+        text.trim() === KEPT_BODY_END && !hidden(range.start + index))
+    );
+    if (!range || legacyEndIsUncertain) {
+      uncertainAfter.add(section.line_end + 1);
+      continue;
+    }
+    payloads.push({ start: range.start, end: range.end });
+  }
+
+  const notes: CloseNote[] = [];
+  const problems: Problem[] = [];
+  const reserved = new Set<string>();
+  const keyLines = new Map<string, Set<number>>();
+  const problem = (line: number, ids: Set<string>, message: string) => {
+    if (ids.size === 0) problems.push({ line, message });
+    for (const id of ids) problems.push({ line, id, message });
+  };
+
+  let archive = 0;
+  for (let line = 1; line <= lines.length; line++) {
+    while (payloads[archive] && line > payloads[archive]!.end) archive++;
+    if (payloads[archive] && line >= payloads[archive]!.start) continue;
+    const text = lines[line - 1]!;
+    const headSignature = headingSignature.exec(text);
+    const markerText = headSignature ? lines[line] ?? "" : text;
+    const hasMarker = markerSignature.test(markerText);
+    if (!headSignature && !hasMarker) continue;
+
+    const ids = new Set<string>();
+    const titleId = headSignature && owner(ownerAfterHeading.exec(text.slice(headSignature[0].length))?.[1]);
+    if (titleId) ids.add(titleId);
+    if (hasMarker) {
+      for (const match of markerText.matchAll(/(?:^|[ \t])key[ \t]*=[ \t]*(\d+[a-z]?)(?![\w-])(?:\.(\d*))?/g)) {
+        const id = owner(match[1]);
+        if (!id) continue;
+        ids.add(id);
+        const sequence = Number(match[2]);
+        if (!Number.isSafeInteger(sequence) || sequence < 1) continue;
+        const key = `${id}.${sequence}`;
+        const claims = keyLines.get(key) ?? new Set<number>();
+        claims.add(line);
+        keyLines.set(key, claims);
+      }
+    }
+    for (const id of ids) reserved.add(id);
+
+    const head = heading.exec(text);
+    const meta = headSignature && marker.exec(markerText);
+    const frame = meta ? readFrame(lines, line, Number(meta[3])) : undefined;
+    const appendix = appendices.find((section) => line > section.line_start && line <= section.line_end);
+    if (!head || !meta || !frame || owner(head[1]) !== head[1] || head[1] !== meta[1] ||
+        !validDate(head[2]!) || !Number.isSafeInteger(Number(meta[2]))) {
+      problem(line, ids, "Malformed or truncated close note frame");
+    } else if (hidden(line) || hidden(line + 1) || hidden(frame.end)) {
+      problem(line, ids, "Close note frame is hidden inside a literal block");
+    } else if (!appendix || frame.end > appendix.line_end || appendices.length !== 1 || uncertainAfter.has(line)) {
+      problem(line, ids, "Close note frame has no unambiguous appendix boundary");
+    } else {
+      notes.push({ id: head[1]!, key: `${head[1]}.${meta[2]}`, date: head[2]!, line, start: line, ...frame });
+    }
+    // Skip only a proven literal payload, or the already classified adjacent marker.
+    if (frame) line = frame.end;
+    else if (headSignature && hasMarker) line++;
+  }
+
+  const duplicateKeys = new Set<string>();
+  for (const [key, claims] of keyLines) {
+    if (claims.size < 2) continue;
+    duplicateKeys.add(key);
+    const id = key.split(".")[0]!;
+    for (const line of claims) problems.push({ line, id, message: `Duplicate close note key ${key}` });
+  }
+  return {
+    notes: notes.filter((note) => !duplicateKeys.has(note.key)),
+    problems: problems.sort((a, b) => a.line - b.line),
+    reservedIds: [...reserved],
+  };
+}
