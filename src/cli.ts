@@ -2663,6 +2663,12 @@ function cmdBody(rest: string[], v: Values): CliResult {
     if (v.append) {
       const currentBody = lines.slice(block.line - 1, block.end);
       const incomingLabels = [...bodyLabels(incoming, 1, incoming.length)];
+      // A block that opens with its own bold heading needs no empty parent
+      // label: fold that heading into the injected label instead, so the text
+      // stays inside a block the reader can address (dogfood #172).
+      const firstContent = incoming.findIndex((line) => line.trim() !== "");
+      const boldOpen = firstContent >= 0 ? /^ {0,3}\*\*(.+?)\*\*(.*)$/u.exec(incoming[firstContent]!) : null;
+      const opensWithLabel = boldOpen != null && incomingLabels[0]?.line === firstContent + 1;
       const incomingCriteria = incomingLabels.find(({ label }) => isCriteriaLabel(label));
       if (incomingCriteria) {
         return err(`issuemd body: append contains criteria label **${incomingCriteria.label}** at input L${incomingCriteria.line}; ` +
@@ -2671,11 +2677,16 @@ function cmdBody(rest: string[], v: Values): CliResult {
       const currentLabels = [...bodyLabels(currentBody, 1, currentBody.length)];
       const lastLabel = currentLabels.at(-1)?.label;
       let addition = incoming;
-      if (lastLabel && isCriteriaLabel(lastLabel) && incomingLabels[0]?.line !== 1) {
+      if (lastLabel && isCriteriaLabel(lastLabel) && incomingLabels[0]?.line !== 1 && !opensWithLabel) {
         const reserved = new Set([...currentLabels, ...incomingLabels].map(({ label }) => label));
         let reviewLabel = "复测记录";
         for (let suffix = 2; reserved.has(reviewLabel); suffix++) reviewLabel = `复测记录 ${suffix}`;
-        addition = [`**${reviewLabel}**：`, "", ...incoming];
+        if (boldOpen) {
+          const heading = incoming[firstContent]!.trim();
+          addition = [`**${reviewLabel}**：${heading}`, ...incoming.slice(firstContent + 1)];
+        } else {
+          addition = [`**${reviewLabel}**：`, "", ...incoming];
+        }
       }
       const end = bodyContentEnd(lines, block.line, block.end);
       if (v.before != null) {
