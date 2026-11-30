@@ -58,7 +58,7 @@ test("close leaves the override line out when the criteria did not change", asyn
 test("close explains the size consequence of each missing-criteria exit", async () => {
   const path = fixture(canonical);
   const body = fixture("**现象**：没有判据。\n");
-  expect((await run(["body", path, "2", "--body-file", body])).code).toBe(0);
+  expect((await run(["body", path, "2", "--body-file", body, "--drop-criteria"])).code).toBe(0);
   const result = await run(["close", path, "2"]);
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("file shrinks");
@@ -68,7 +68,7 @@ test("close explains the size consequence of each missing-criteria exit", async 
 test("the write-time alias hint names --force for a single-line block", async () => {
   const path = fixture(canonical);
   const body = fixture("**现象**：甲。\n\n**判据**：只是散文一句。\n");
-  const written = await run(["body", path, "2", "--body-file", body]);
+  const written = await run(["body", path, "2", "--body-file", body, "--drop-criteria"]);
   expect(written.code).toBe(0);
   expect(written.stderr).toContain("--criteria-labels --force");
   expect((await run(["check", path, "--json"])).stdout).toContain('"W261"');
@@ -77,7 +77,7 @@ test("the write-time alias hint names --force for a single-line block", async ()
 test("sync --criteria-labels skips prose that does not look like criteria", async () => {
   const path = fixture(canonical);
   const body = fixture("**现象**：甲。\n\n**判据**\n\n讨论中，尚未定稿。\n");
-  expect((await run(["body", path, "2", "--body-file", body])).code).toBe(0);
+  expect((await run(["body", path, "2", "--body-file", body, "--drop-criteria"])).code).toBe(0);
   const before = readFileSync(path, "utf8");
   const synced = await run(["sync", path, "--criteria-labels"]);
   expect(synced.code).toBe(0);
@@ -96,7 +96,7 @@ test("sync --criteria-labels skips prose that does not look like criteria", asyn
 test("sync --criteria-labels still renames a nearby label with a list", async () => {
   const path = fixture(canonical);
   const body = fixture("**现象**：甲。\n\n**修复判据**\n\n1. 必须通过。\n");
-  expect((await run(["body", path, "2", "--body-file", body])).code).toBe(0);
+  expect((await run(["body", path, "2", "--body-file", body, "--drop-criteria"])).code).toBe(0);
   const synced = await run(["sync", path, "--criteria-labels"]);
   expect(synced.code).toBe(0);
   expect(synced.stderr).toContain('"修复判据" → "验收判据"');

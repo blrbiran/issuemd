@@ -114,7 +114,9 @@ describe("#61 a label line inside a fence is an example, not criteria", () => {
   test("an empty criteria label followed by a fenced label line stays empty", async () => {
     const path = file(one("甲", "**现象**：x\n\n**验收判据**：\n\n```text\n**验收判据**：示例\n```\n"));
     const json = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
-    expect(json.criteria).toBeUndefined();
+    // Open rows now say "no criteria" explicitly (dogfood #182).
+    expect(json.criteria).toBe("");
+    expect(json.criteriaItems).toEqual([]);
     const closed = await run(["close", path, "1", "--criteria-from-body"]);
     expect(closed.code).toBe(2);
     expect(closed.stderr).toContain("验收判据");

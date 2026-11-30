@@ -752,6 +752,11 @@ export function viewIssue(
       if (owner !== found.id) view.criteriaFrom = owner;
       const items = criteriaItemsFromOccurrences(occurrences);
       if (items) view.criteriaItems = items;
+    } else if (found.table === "open") {
+      // An open issue without criteria says so explicitly: consumers must not
+      // have to tell "field absent" from "criteria empty" (dogfood #182).
+      view.criteria = "";
+      view.criteriaItems = [];
     }
     if (found.table === "closed" && archived && criteriaTextFromOccurrences(occurrences) === found.row.criteria) {
       const items = criteriaItemsFromOccurrences(occurrences);

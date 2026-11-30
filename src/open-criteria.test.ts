@@ -14,7 +14,8 @@ async function fixture(body: string) {
   const input = `${file}.body`;
   writeFileSync(file, canonical);
   writeFileSync(input, body);
-  expect((await run(["body", file, "2", "--body-file", input])).code).toBe(0);
+  // canonical row 2 already has a criterion; the fixture replaces it on purpose.
+  expect((await run(["body", file, "2", "--body-file", input, "--drop-criteria"])).code).toBe(0);
   return file;
 }
 

@@ -15,7 +15,8 @@ function fixture(text: string): string {
 }
 async function ledger(body: string): Promise<string> {
   const path = fixture(canonical);
-  expect((await run(["body", path, "2", "--body-file", fixture(body)])).code).toBe(0);
+  // canonical row 2 already has a criterion; the fixture replaces it on purpose.
+  expect((await run(["body", path, "2", "--body-file", fixture(body), "--drop-criteria"])).code).toBe(0);
   return path;
 }
 async function show(path: string, id = "2") {
@@ -103,9 +104,11 @@ test("a closed cell without a semicolon is a single item without the joined flag
   expect(view.criteriaJoined).toBeUndefined();
 });
 
-test("an issue without criteria exposes neither field", async () => {
+test("an open issue without criteria says so explicitly (#182)", async () => {
   const path = await ledger("**现象**：no criteria.\n");
   const view = await show(path);
-  expect(view.criteriaItems).toBeUndefined();
+  // An open issue always carries the fields, so "empty" is not "absent".
+  expect(view.criteria).toBe("");
+  expect(view.criteriaItems).toEqual([]);
   expect(view.criteriaJoined).toBeUndefined();
 });

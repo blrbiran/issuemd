@@ -16,7 +16,9 @@ function fixture(text: string): string {
 }
 async function ledger(body = criteria): Promise<string> {
   const path = fixture(canonical);
-  expect((await run(["body", path, "2", "--body-file", fixture(body)])).code).toBe(0);
+  // canonical row 2 already has a criterion; these fixtures set the baseline
+  // body on purpose, so they opt in to dropping it once.
+  expect((await run(["body", path, "2", "--body-file", fixture(body), "--drop-criteria"])).code).toBe(0);
   return path;
 }
 async function warning(path: string, code: string) {

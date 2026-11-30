@@ -14,7 +14,8 @@ function fixture(text: string): string {
   return path;
 }
 async function body(ledger: string, text: string): Promise<void> {
-  expect((await run(["body", ledger, "2", "--body-file", fixture(text)])).code).toBe(0);
+  // canonical row 2 already has a criterion; the fixture replaces it on purpose.
+  expect((await run(["body", ledger, "2", "--body-file", fixture(text), "--drop-criteria"])).code).toBe(0);
 }
 async function codes(path: string): Promise<string[]> {
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);

@@ -313,7 +313,7 @@ test("write guidance does not recommend sync when a canonical label blocks it", 
 test("body reports ambiguous nearby labels without recommending automatic sync", async () => {
   const ledger = fixture("body-multiple-nearby.md", canonical);
   const body = fixture("body-multiple-nearby.body", "**判据**：A\n\n**修复判据**：B\n");
-  const changed = await run(["body", ledger, "2", "--body-file", body]);
+  const changed = await run(["body", ledger, "2", "--body-file", body, "--drop-criteria"]);
   expect(changed.code).toBe(0);
   expect(changed.stderr).toContain("multiple");
   expect(changed.stderr).not.toContain("sync --criteria-labels");
@@ -322,7 +322,7 @@ test("body reports ambiguous nearby labels without recommending automatic sync",
 test("criteria-label sync receipts include the absolute source line", async () => {
   const ledger = fixture("sync-criteria-line.md", canonical);
   const body = fixture("sync-criteria-line.body", "**判据**：可验证。\n");
-  expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
+  expect((await run(["body", ledger, "2", "--body-file", body, "--drop-criteria"])).code).toBe(0);
   const aliasLine = readFileSync(ledger, "utf8").split("\n").findIndex((line) => line === "**判据**：可验证。") + 1;
 
   // A single-line alias is not list-shaped; the default guard requires --force.

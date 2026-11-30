@@ -323,7 +323,7 @@ test("high-water marker examples in preamble prose do not block new IDs", async 
 test("sync repairs one unambiguous nearby criteria label", async () => {
   const ledger = fixture("criteria-label-sync.md", readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8"));
   const body = fixture("criteria-label-sync-body.md", "**现象**：probe\n\n**判据**：\n1. 必须成功。\n");
-  expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
+  expect((await run(["body", ledger, "2", "--body-file", body, "--drop-criteria"])).code).toBe(0);
 
   const preview = await run(["sync", ledger, "--criteria-labels", "--dry-run"]);
   expect(preview.code).toBe(0);
@@ -345,7 +345,7 @@ test("sync repairs one unambiguous nearby criteria label", async () => {
 test("sync repairs an unambiguous descriptive 判据 alias", async () => {
   const ledger = fixture("criteria-descriptive-alias.md", readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8"));
   const body = fixture("criteria-descriptive-alias.txt", "**本案例可复现的判据**：\n1. 命令返回 0。\n");
-  expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
+  expect((await run(["body", ledger, "2", "--body-file", body, "--drop-criteria"])).code).toBe(0);
   expect((await run(["sync", ledger, "--criteria-labels"])).code).toBe(0);
   expect(JSON.parse((await run(["show", ledger, "2", "--json"])).stdout).criteria).toBe("1. 命令返回 0。");
 });
@@ -353,7 +353,7 @@ test("sync repairs an unambiguous descriptive 判据 alias", async () => {
 test("criteria-label sync does not rename historical closing criteria", async () => {
   const ledger = fixture("historical-criteria-label.md", readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8"));
   const body = fixture("historical-criteria-label-body.md", "**现象**：reopened issue\n\n**关闭时判据**：the old closed decision\n");
-  expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
+  expect((await run(["body", ledger, "2", "--body-file", body, "--drop-criteria"])).code).toBe(0);
   const before = readFileSync(ledger, "utf8");
 
   const sync = await run(["sync", ledger, "--criteria-labels"]);
@@ -400,7 +400,7 @@ test("JSON exposes lossless label lines alongside flattened labels", async () =>
 test("bold Q/A dialogue labels remain readable without duplicate-label warnings", async () => {
   const ledger = fixture("qa-labels-ledger.md", readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8"));
   const body = fixture("qa-labels-body.md", "**现象**：x\n\n**Q：** 为什么？\n**A：** 因为。\n**Q：** 还有？\n**A：** 没了。\n");
-  expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
+  expect((await run(["body", ledger, "2", "--body-file", body, "--drop-criteria"])).code).toBe(0);
 
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
   expect(shown.labels.Q).toContain("为什么？");
@@ -415,7 +415,7 @@ test("bold Q/A dialogue labels remain readable without duplicate-label warnings"
 test("JSON body.content is the machine-readable body-only form", async () => {
   const ledger = fixture("body-content-ledger.md", readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8"));
   const body = fixture("body-content-input.md", "**现象**：first paragraph\n\nsecond paragraph\n");
-  expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
+  expect((await run(["body", ledger, "2", "--body-file", body, "--drop-criteria"])).code).toBe(0);
   const expected = "**现象**：first paragraph\n\nsecond paragraph";
 
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);

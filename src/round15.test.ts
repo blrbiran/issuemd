@@ -88,7 +88,8 @@ test("a list-nested fence hides label examples at the list content margin", asyn
   writeFileSync(file, source);
   const show = JSON.parse((await run(["show", file, "2", "--json"])).stdout);
   expect(Object.keys(show.labels)).toEqual(["现象", "根因", "期望"]);
-  expect(show.criteria).toBeUndefined();
+  // Open rows now say "no criteria" explicitly (dogfood #182).
+  expect(show.criteria).toBe("");
   expect((await run(["show", file, "2", "--json", "--label", "追加判据"])).code).toBe(1);
   const check = await run(["check", file, "--json"]);
   const warnings = JSON.parse(check.stdout).warnings;

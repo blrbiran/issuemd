@@ -216,7 +216,10 @@ test.each(["延后", "决定不改", "不是缺陷", "范围外", "撤回", "并
   const result = await run(["reopen", file, "5"]);
   expect(result.code).toBe(0);
   const issue = JSON.parse((await run(["show", file, "5", "--json"])).stdout);
-  expect(issue.criteria).toBeUndefined();
+  // Open rows now say "no criteria" explicitly instead of omitting the field
+  // (dogfood #182): consumers must not have to tell absent from empty.
+  expect(issue.criteria).toBe("");
+  expect(issue.criteriaItems).toEqual([]);
   expect(issue.labels["关闭理由"]).toBe("产品裁决：只支持常青浏览器");
   expect(issue.labels["验收判据"]).toBeUndefined();
   const checked = JSON.parse((await run(["check", file, "--json"])).stdout);

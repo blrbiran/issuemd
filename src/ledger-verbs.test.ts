@@ -48,7 +48,9 @@ describe("body", () => {
   test("--dry-run prints a diff of the body only and writes nothing", async () => {
     const path = await ledgerWith("甲");
     const before = text(path);
-    const result = await run(["body", path, "1", "--body-file", file("**现象**：x\n", "txt"), "--dry-run"]);
+    // The fixture body has a criterion; dropping it needs the explicit opt-in
+    // (dogfood #182), and it stays a dry run either way.
+    const result = await run(["body", path, "1", "--body-file", file("**现象**：x\n", "txt"), "--dry-run", "--drop-criteria"]);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("+**现象**：x");
     expect(result.stdout).not.toMatch(/^[-+]\| 1 \|/m);

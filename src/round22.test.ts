@@ -97,7 +97,7 @@ describe("limits verb", () => {
 describe("W201 scope", () => {
   test("message names the measured value and the exceeded dimension", async () => {
     const path = ledgerFrom(fixture, "");
-    await run(["body", path, "2", "--body-file", bigBody(400)]);
+    await run(["body", path, "2", "--body-file", bigBody(400), "--drop-criteria"]);
     const warnings = JSON.parse((await run(["check", path, "--json"])).stdout).warnings;
     const w201 = warnings.find((w: { code: string }) => w.code === "W201");
     expect(w201.message).toMatch(/\d+ lines \(limit 300\)/);
@@ -105,7 +105,7 @@ describe("W201 scope", () => {
 
   test("a kept-body archive over the limit still reports W201 with its id", async () => {
     const path = ledgerFrom(fixture, "");
-    await run(["body", path, "2", "--body-file", bigBody(400)]);
+    await run(["body", path, "2", "--body-file", bigBody(400), "--drop-criteria"]);
     await run(["close", path, "2", "--status", "已修", "--criteria", "x", "--keep-body"]);
     const found = JSON.parse((await run(["check", path, "--json"])).stdout)
       .warnings.filter((w: { code: string; id?: string }) => w.code === "W201" && w.id === "2");
@@ -147,28 +147,28 @@ describe("write-time W201 hint", () => {
 
   test("body --body-file warns on a first crossing", async () => {
     const path = ledgerFrom(fixture, "");
-    const result = await run(["body", path, "2", "--body-file", bigBody(400)]);
+    const result = await run(["body", path, "2", "--body-file", bigBody(400), "--drop-criteria"]);
     expect(result.stderr).toContain("W201");
   });
 
   test("dry-run also warns and writes nothing", async () => {
     const path = ledgerFrom(fixture, "");
     const before = readFileSync(path, "utf8");
-    const result = await run(["body", path, "2", "--body-file", bigBody(400), "--dry-run"]);
+    const result = await run(["body", path, "2", "--body-file", bigBody(400), "--dry-run", "--drop-criteria"]);
     expect(result.stderr).toContain("W201");
     expect(readFileSync(path, "utf8")).toBe(before);
   });
 
   test("a body that stays under the limit says nothing about W201", async () => {
     const path = ledgerFrom(fixture, "");
-    const result = await run(["body", path, "2", "--body-file", bigBody(5)]);
+    const result = await run(["body", path, "2", "--body-file", bigBody(5), "--drop-criteria"]);
     expect(result.stderr).not.toContain("W201");
   });
 });
 
 test("close --keep-body warns when the archived body is over the limits", async () => {
   const path = ledgerFrom(fixture, "");
-  await run(["body", path, "2", "--body-file", bigBody(400)]);
+  await run(["body", path, "2", "--body-file", bigBody(400), "--drop-criteria"]);
   const result = await run(["close", path, "2", "--status", "已修", "--criteria", "x", "--keep-body"]);
   expect(result.code).toBe(0);
   expect(result.stderr).toContain("W201");
@@ -352,7 +352,7 @@ test("renaming keeps its change report and includes one new snapshot receipt", a
 test("replacing a missing body still reports introduced W201", async () => {
   const path = ledgerFrom(fixture);
   writeFileSync(path, text(path).replace(/^### Issue 2:[\s\S]*?(?=^### Issue 3:)/m, ""));
-  const result = await run(["body", path, "2", "--body-file", bigBody(400)]);
+  const result = await run(["body", path, "2", "--body-file", bigBody(400), "--drop-criteria"]);
   expect(result.code).toBe(0);
   expect(result.stderr).toContain("W201");
 });

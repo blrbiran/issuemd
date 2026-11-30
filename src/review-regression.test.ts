@@ -328,7 +328,7 @@ test("criteria alias repair ignores empty alias blocks when selecting one nonemp
   const ledger = fixture("empty-and-nonempty-alias.md", canonical);
   const body = fixture("empty-and-nonempty-alias.body", "**现象**：probe\n\n**判据**\n<!-- empty -->\n\n**追加判据**：可验证。\n");
 
-  const written = await run(["body", ledger, "2", "--body-file", body]);
+  const written = await run(["body", ledger, "2", "--body-file", body, "--drop-criteria"]);
   expect(written.code).toBe(0);
   expect(written.stderr).toContain("--criteria-labels");
 

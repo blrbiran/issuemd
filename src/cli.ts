@@ -123,7 +123,7 @@ const COMMANDS = {
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title]", options: ["status", "allow-duplicate-title", "dry-run", "if-unchanged"] },
   status: { usage: "issuemd status  FILE ID NEW_STATUS", options: ["dry-run", "if-unchanged"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title]", options: ["allow-duplicate-title", "dry-run", "if-unchanged"] },
-  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL)", options: ["body-file", "append", "before", "move-evidence", "dry-run", "if-unchanged"] },
+  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL) [--drop-criteria]", options: ["body-file", "append", "before", "move-evidence", "drop-criteria", "dry-run", "if-unchanged"] },
   criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-)", options: ["criteria", "criteria-file", "dry-run", "if-unchanged"] },
   narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged"] },
   priority: { usage: "issuemd priority FILE ID P0|P1|P2|P3|\"\"", options: ["dry-run", "if-unchanged"] },
@@ -171,6 +171,9 @@ const OPTION_HELP: Record<string, string> = {
   "body-file": "--body-file <path|->      new/body: use bold labels inside the body; no #, ##, or leading ### Issue heading\n" +
     "                            Pass '-' to read from stdin",
   append: "--append                  body: add text at the end of the existing issue body",
+  "drop-criteria":
+    "--drop-criteria           body --body-file: allow the replacement to delete criteria items\n" +
+    "                            (without it, a rewrite that loses items exits 2; --append never needs it)",
   "move-evidence": "--move-evidence <LABEL>   body: move one visible evidence block into 附录 and link it from the body",
   criteria: "--criteria <TEXT>         criteria/narrow/close: one Markdown line, no newline\n" +
     "                            use --criteria-file when the criteria are a list (one item per line)\n" +
@@ -315,6 +318,7 @@ const OPTIONS = {
   id: { type: "string" },
   "allow-duplicate-title": { type: "boolean" },
   "body-file": { type: "string" },
+  "drop-criteria": { type: "boolean" },
   append: { type: "boolean" },
   before: { type: "string" },
   "move-evidence": { type: "string" },
@@ -2593,6 +2597,9 @@ function cmdBody(rest: string[], v: Values): CliResult {
     return err(`usage: ${COMMANDS.body.usage}\n`, 2);
   }
   if (v.before != null && !v.append) return err("issuemd body: --before applies to --append\n", 2);
+  if (v["drop-criteria"] && (v.append || moving)) {
+    return err("issuemd body: --drop-criteria only applies to a body replacement (--body-file without --append)\n", 2);
+  }
   let incoming: string[] = [];
   let originalIncoming: string[] = [];
   if (!moving) {
@@ -2629,6 +2636,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   }
   const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
   let lines = loaded.lines;
+  let dropReceipt = "";
   if (incoming.length === 0) {
     return commit(file, loaded, errors, lines, !!v["dry-run"]);
   }
@@ -2698,6 +2706,37 @@ function cmdBody(rest: string[], v: Values): CliResult {
       if (current.length === incoming.length && current.every((line, index) => line === incoming[index])) {
         return commit(file, loaded, errors, lines, !!v["dry-run"]);
       }
+      // A whole-body rewrite is the only way to edit prose, and it can drop
+      // criteria without any structural error: W261 is advisory and does not
+      // say whether the criteria were deleted or never written (dogfood #182).
+      // Refuse a loss unless the caller opts in with --drop-criteria.
+      const before = criteriaItemsFromOccurrences(criteriaOccurrences(lines.slice(block.line - 1, block.end), block.line - 1)) ?? [];
+      // Parse the new body under its real heading at line 1: label blocks do
+      // not start inside the heading, but a leading item does depend on the
+      // block being seen from its label.
+      const after = criteriaItemsFromOccurrences(criteriaOccurrences([`### Issue ${idText}: x`, "", ...incoming], 0)) ?? [];
+      const lost = multisetDifference(before, after);
+      const shown = lost.slice(0, 3).map((item) => `'${shortenNote(item, 80)}'`).join(", ") + (lost.length > 3 ? ", …" : "");
+      // Deleting every criterion turns "closed by criteria" into "never had
+      // any": W261 is advisory and cannot tell the two apart (dogfood #182),
+      // so the full wipe is a hard refusal. A partial loss is named on stderr
+      // and written, as the issue asks; --drop-criteria is the explicit opt-in
+      // for the wipe.
+      // Only a real loss is refused: a fixture body that never had a criteria
+      // block is not "all criteria deleted". A body with an empty label line
+      // (`**验收判据**：` with nothing) counts as having none.
+      if (lost.length > 0 && before.length > 0 && after.length === 0 && !v["drop-criteria"]) {
+        return err(
+          `issuemd body: would remove all ${before.length} criteria items for #${idText}: ${shown}. ` +
+            "Keep them, edit only the criteria with 'issuemd criteria FILE ID --criteria TEXT', or pass --drop-criteria to delete them on purpose\n",
+          2,
+        );
+      }
+      if (lost.length > 0) {
+        dropReceipt = after.length === 0
+          ? `removed ${lost.length} of ${before.length} criteria items`
+          : `warning: removed ${lost.length} of ${before.length} criteria items for #${idText}: ${shown}\n`;
+      }
       const heading = lines[block.line - 1]!;
       lines = removeLines(lines, block.line, block.end - block.line + 1);
       lines = insertBlock(lines, block.line, [heading, "", ...incoming]);
@@ -2720,7 +2759,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const overLimitNote = overLimit && !warnings.some(({ code, id }) => code === "W201" && id === idText)
     ? `W201: #${idText} ${overLimit.message}; move older evidence to a linked file\n`
     : "";
-  const notes = `${aliasHint}${overLimitNote}`;
+  const notes = `${aliasHint}${overLimitNote}${dropReceipt ? `${dropReceipt}\n` : ""}`;
   return notes ? { ...result, stderr: result.stderr + notes } : result;
 }
 
@@ -3351,6 +3390,25 @@ function syncCriteriaItems(
   const summary = candidates.map(({ id, items }) => `recorded #${id}: ${items.length} item(s)`).join("\n");
   const skippedNote = skipped.length ? `skipped ${skipped.join("; ")}\n` : "";
   return { ...result, stderr: `${result.stderr}${summary}\n${skippedNote}` };
+}
+
+/** Items in `before` that `after` no longer has, by normalized text (order-free). */
+function multisetDifference(before: string[], after: string[]): string[] {
+  const remaining = new Map<string, { text: string; count: number }>();
+  for (const item of after) {
+    const key = item.replace(/\s+/g, " ").trim();
+    const entry = remaining.get(key) ?? { text: item, count: 0 };
+    entry.count++;
+    remaining.set(key, entry);
+  }
+  const lost: string[] = [];
+  for (const item of before) {
+    const key = item.replace(/\s+/g, " ").trim();
+    const entry = remaining.get(key);
+    if (entry && entry.count > 0) entry.count--;
+    else lost.push(item);
+  }
+  return lost;
 }
 
 const errorIdentity = (diagnostics: Diagnostic[]) => diagnostics
