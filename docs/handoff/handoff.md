@@ -24,7 +24,7 @@
 - **#179 哈希修复不拆标识符**：`hashRepairSkipReason()` 增加「更长标识符的一部分」判定（左右邻接 `[A-Za-z0-9_\-/:]`，或连接字母数字的 `.`），整段 skip 并报 `part of a longer identifier: <token>`；`--require-complete` 因此 exit 3。`hashSpans()` 未动，W202 计数不变。具体原因（bare URL 等）优先于该判定。
 - **#168/#174 判据文本输入**：新增 `--criteria-file PATH|-`（`criteria`、`narrow`、`close`）。`--criteria` 一律单行，换行（含 U+2028/U+2029）在三个动词报同一句并指向 `--criteria-file`；`close --criteria` 不再把换行折成空格，单元格只能存一行，多行文件同样拒绝。正文写入口（`criteria`/`narrow`）接受列表块：标签行独立、一行一条，写后按条目逐条校验读回。
 - **#169/#173 关闭条目边界（记录方案）**：默认 `close --criteria-from-body` 在 `## 附录` 写「关闭判据记录」（`### 关闭判据记录 #ID（日期）` + `<!-- issuemd:criteria-items:v1 id=… cell=<单元格指纹前16位> lines=N -->` + 计数围栏帧）。`show --json.criteriaItems` 与 `reopen` 优先用记录；单元格被 `close --criteria` 改过时指纹不符即失效。`reopen` 回收该记录。`--keep-body` 不写（归档已保全）。**兼容回退**：无记录的单元格走启发式（`；` 后紧跟列表标记才切分），记录功能发布两个版本后移除。`criteriaJoined` 语义收窄为「含 `；` 且无法证明条目边界」。**已知歧义**：某条判据文本自身以「`；`+列表标记」开头时，旧单元格无法与多条区分——启发式/升级动词拒绝而不猜。
-- **旧数据升级**：`sync --criteria-items` 给可机械切分的已关闭单元格补记录，无法证明的逐条 skip 并点名；已有记录的行不动；`--dry-run` 与真实写入一致。
+- **旧数据升级**：`sync --criteria-items` **只预览**可机械切分的已关闭单元格与过期记录的替换；真实写入必须 `--confirm --if-unchanged <预览快照>`。无法证明的逐条 skip 并点名，绝不用启发式猜测当记录。
 - **#182 正文替换闸门**：`body --body-file` 比较写前/写后的 canonical 条目多重集（去列表标记、折叠空白）。N>0 → 0 时 exit 2、字节不变，点名条数与首行，要求 `--drop-criteria`；部分删除写入但 stderr 点名删掉的条目；重排不算删除；`--append` 不触发。`show --json` 对**开放项**恒输出 `criteria:""` 与 `criteriaItems:[]`（关闭项省略字段的旧口径不变）。
 - **#178 写侧提示同源**：`criteriaAliasWriteHint` 改用 `criteriaOccurrences` + `alreadyCovered` 与 `check` 同源，逐字相同/纯指针块两侧都静默；既有 canonical 时不再推荐 `sync --criteria-labels`，改报 `manual`。W261 分支带行号。
 - **#172/#177 append 注入**：追加段首行是粗体标题时折进注入标签（`**复测记录**：<原标题>`），不再留空父标签；纯散文仍注入 `**复测记录**：`。SKILL 的 “attaches to the previous block” 已改为实际规则。
@@ -34,6 +34,7 @@
 - **有意行为变化（需知会消费者）**：`--criteria` 含换行由「静默折空格」变为 exit 2；默认 `close --criteria-from-body` 多一条附录记录；`criteriaItems` 对压平单元格可能返回多条；开放项无判据时 `criteria` 为 `""` 而非缺键；`body --body-file` 清空判据需 `--drop-criteria`。
 - **验证**：`npm run typecheck`、`npm test` 1324 pass / 0 fail、`npm run build`；真实台账只读复测 dogfood `51fcebd5…`（0 error，W274×1、W271×1）、cafe `8446fbb3…`（0 error，W202×27、W274×1），SHA-256 前后不变。
 - **未做 / 下一轮**：`body --from-manifest` 接线；`section --move-to`；#158 `--archive-to` / legacy 升级；#161 批量/增量；#180 preamble 块；#181 `find` 扫描范围信封；#166 `references.ceiling`；#171 跳号死号；#176 空 canonical + 补充块；#155 标签边界（需独立 spec）；#164 写命令 `--json`。
+- **实现后独立复审**（`fix/criteria-record-integrity`）：7 条全部处理——reopen 只删定位到的记录帧、相邻用户文字保留；单条判据也记录；记录与 `--note` 同时写入时两帧分别校验；更正单元格即删除失效记录（A→B→A 不复活）；`sync --criteria-items` 预览+确认并替换过期记录；`--criteria-file` 拒绝内部空行、单行列表保持列表；reopen 不按启发式重建多行。同一轮补：W274 文案改为「预览+确认」，spec 同步。
 - **必须等人**：无。
 
 ## 第三十一轮（2026-11-30）
@@ -149,7 +150,8 @@
   - W272 会在 cafe（16.5%）和 orca（13.1%）各新增 1 条，尽管占比均 <20%——触发的是「≥500 行」臂。这是 #115 要的「体积可见」，advisory 不阻塞 strict；若测试者认为 500 行阈值太敏感，需一条新的 owner 裁定调整（语义为 OR，分母为文件总行数）。
   - 测试者可复测关闭：#103/#104/#106/#107/#118/#120/#124/#127/#138/#140/#150/#152（多数已被此前轮次修好）。
   - 未做：#107 更细的构建身份（git sha）、#114 的 legacy「格式升级」路径（本轮只做安全删除）、#115 判据 3 的 `--strict` 失败原因分组。
-  - **必须等人**：无。
+  - **实现后独立复审**（`fix/criteria-record-integrity`）：7 条全部处理——reopen 只删定位到的记录帧、相邻用户文字保留；单条判据也记录；记录与 `--note` 同时写入时两帧分别校验；更正单元格即删除失效记录（A→B→A 不复活）；`sync --criteria-items` 预览+确认并替换过期记录；`--criteria-file` 拒绝内部空行、单行列表保持列表；reopen 不按启发式重建多行。同一轮补：W274 文案改为「预览+确认」，spec 同步。
+- **必须等人**：无。
 
 ## 第二十八轮（2026-11-28）
 
@@ -170,7 +172,8 @@
   - 裸写 `#149`（cafe 引用）仍在 high-water 内，按设计继续报 W271；测试者若要清零可加 `cafe 台账` 前缀。
   - #103 的「列表续接」规则会缩短部分 `criteria`（只去掉被误吞的叙述）；若测试者认为某条真实判据被截断，需带样本反馈。
   - 仍未做：#115 的归档占比 warning、#138 的 `criteria --drop-block/--merge` 机械出口、#108/#144 的归档归一化视图（契约已写死，需测试者改判据）、#140 的通用 review 动词、#107 的 git sha 粒度。
-  - **必须等人**：无。若测试者复测后认为 `--strict` 的 advisory 集合需要扩/缩，或 `high-water + 1` 上限要与「高水位防复用」再权衡，需要一条新的 owner 裁定。
+  - **实现后独立复审**（`fix/criteria-record-integrity`）：7 条全部处理——reopen 只删定位到的记录帧、相邻用户文字保留；单条判据也记录；记录与 `--note` 同时写入时两帧分别校验；更正单元格即删除失效记录（A→B→A 不复活）；`sync --criteria-items` 预览+确认并替换过期记录；`--criteria-file` 拒绝内部空行、单行列表保持列表；reopen 不按启发式重建多行。同一轮补：W274 文案改为「预览+确认」，spec 同步。
+- **必须等人**：无。若测试者复测后认为 `--strict` 的 advisory 集合需要扩/缩，或 `high-water + 1` 上限要与「高水位防复用」再权衡，需要一条新的 owner 裁定。
 - **实现后独立复审（第二轮）**：无 blocker；4 条 should-fix 与 4 条 nit 已全部修复并加回归：嵌套子列表不再截断外层判据（只有最外层 marker 决定续接）、`criteriaItems` 不再把裸 marker 当条目且块内只有散文时退回 `[block.text]`、指针块永不作改名候选、W261 写入提示对单行块给 `--criteria-labels --force`、`narrow` 按 code 计数比较新增 warning、`counts --markdown` 不再依赖固定三空格、`narrow` 回执报判据行而非标题行。
 - **集成**：本轮改动逐阶段提交在 `feat/round28-strictness-refs-verbs`，全部完成后 fast-forward 合入本地 `main`、build，并按用户本轮临时授权 push 到 `origin main`（共 17 个提交，含复审修复）。已合并分支删除。下一轮从干净 `main` 开始；用 `git status --short --branch` 与 `git rev-list --left-right --count origin/main...main` 现查。
 

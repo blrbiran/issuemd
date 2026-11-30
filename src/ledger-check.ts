@@ -625,7 +625,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
   for (const { id, line } of staleCriteriaItemsRecords(parsed)) {
     warnings.push({ code: "W274", id, line,
       message: "Closed criteria items record is stale: the cell was changed after the record was written. " +
-        "Re-record with 'issuemd sync FILE --criteria-items', or delete the record",
+        "Preview a replacement with 'issuemd sync FILE --criteria-items', then apply it with --confirm --if-unchanged",
     });
   }
   // Flattened legacy cells are one upgrade task, not one finding per row:
@@ -635,7 +635,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     const ids = unrecorded.slice(0, 8).map(({ id }) => `#${id}`).join(", ") + (unrecorded.length > 8 ? ", …" : "");
     warnings.push({ code: "W274", line: unrecorded[0]!.line,
       message: `${unrecorded.length} closed criteria cell(s) look like a flattened list with no item record (${ids}); ` +
-        "item boundaries are guessed. Record them with 'issuemd sync FILE --criteria-items'",
+        "item boundaries are guessed. Preview them with 'issuemd sync FILE --criteria-items', then apply with --confirm --if-unchanged",
     });
   }
 
