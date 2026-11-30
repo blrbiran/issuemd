@@ -73,7 +73,11 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
       lines.slice(range.start - 1, range.framingEnd - 1).some((text, index) =>
         text.trim() === KEPT_BODY_END && !hidden(range.start + index))
     );
-    if (!range || legacyEndIsUncertain) {
+    // The archive reader permits a v3 tail inside an HTML comment. Extending
+    // past an H3 to suppress potential note signatures needs a visible frame.
+    const extensionIsHidden = range?.version === "v3" && range.framingEnd > section.line_end &&
+      (hidden(range.framingEnd - 1) || hidden(range.framingEnd));
+    if (!range || legacyEndIsUncertain || extensionIsHidden) {
       uncertainAfter.add(section.line_end + 1);
       continue;
     }
@@ -103,7 +107,9 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
     const titleId = headSignature && owner(ownerAfterHeading.exec(text.slice(headSignature[0].length))?.[1]);
     if (titleId) ids.add(titleId);
     if (hasMarker) {
-      for (const match of markerText.matchAll(/(?:^|[ \t])key[ \t]*=[ \t]*(\d+[a-z]?)(?![\w-])(?:\.(\d*))?/g)) {
+      const commentEnd = markerText.indexOf("-->");
+      const comment = commentEnd === -1 ? markerText : markerText.slice(0, commentEnd);
+      for (const match of comment.matchAll(/(?:^|[ \t])key[ \t]*=[ \t]*(\d+[a-z]?)(?![\w-])(?:\.(\d*))?/g)) {
         const id = owner(match[1]);
         if (!id) continue;
         ids.add(id);
@@ -120,19 +126,24 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
     const head = heading.exec(text);
     const meta = headSignature && marker.exec(markerText);
     const frame = meta ? readFrame(lines, line, Number(meta[3])) : undefined;
+    // With exposed metadata the tilde opener starts outside any prior literal
+    // block. Check that the Markdown scan covers both delimiters and the payload.
+    const frameIsFenced = frame && !hidden(line) && !hidden(line + 1) && !hidden(frame.end) &&
+      masks.fenced[line + 1] && masks.fenced[frame.end - 2] &&
+      frame.lines.every((_, index) => masks.fenced[line + 2 + index]);
     const appendix = appendices.find((section) => line > section.line_start && line <= section.line_end);
     if (!head || !meta || !frame || owner(head[1]) !== head[1] || head[1] !== meta[1] ||
         !validDate(head[2]!) || !Number.isSafeInteger(Number(meta[2]))) {
       problem(line, ids, "Malformed or truncated close note frame");
-    } else if (hidden(line) || hidden(line + 1) || hidden(frame.end)) {
-      problem(line, ids, "Close note frame is hidden inside a literal block");
+    } else if (!frameIsFenced) {
+      problem(line, ids, "Close note frame is hidden or has an unproven literal fence");
     } else if (!appendix || frame.end > appendix.line_end || appendices.length !== 1 || uncertainAfter.has(line)) {
       problem(line, ids, "Close note frame has no unambiguous appendix boundary");
     } else {
       notes.push({ id: head[1]!, key: `${head[1]}.${meta[2]}`, date: head[2]!, line, start: line, ...frame });
     }
     // Skip only a proven literal payload, or the already classified adjacent marker.
-    if (frame) line = frame.end;
+    if (frameIsFenced) line = frame.end;
     else if (headSignature && hasMarker) line++;
   }
 

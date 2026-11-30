@@ -75,6 +75,33 @@ describe("close note inventory", () => {
       expect(result.problems.length).toBeGreaterThan(0);
     }
   });
+  test("does not skip a visible note claimed by a hidden frame's count", () => {
+    const visible = frame("8", "8.1");
+    const result = inventoryCloseNotes(ledger([
+      "```", `### 关闭复核记录 #7（2026-11-30）`,
+      `<!-- issuemd:close-note:v1 key=7.1 lines=${visible.length + 1} -->`,
+      "~~~~", "```", ...visible, "~~~~", "<!-- issuemd:close-note:end -->",
+    ]));
+    expect(result.notes.map((note) => note.key)).toEqual(["8.1"]);
+    expect(result.reservedIds).toEqual(["7", "8"]);
+    expect(result.problems.map((problem) => problem.id)).toContain("7");
+  });
+  test("requires a visible v3 tail before ignoring signatures across an H3", () => {
+    const visible = frame("8", "8.1");
+    const result = inventoryCloseNotes(ledger([
+      "### #1 archived（已关闭，正文保留）", "<!-- issuemd:kept-body:v3 -->", "<!-- issuemd:kept-body:start -->",
+      `<!-- issuemd:kept-body:lines:${visible.length + 1} -->`, ...visible,
+      "<!--", "", "<!-- issuemd:kept-body:end -->",
+    ]));
+    expect(result.reservedIds).toEqual(["8"]);
+    expect(result.problems.map((problem) => problem.id)).toContain("8");
+  });
+  test("extracts key claims only from within the marker comment", () => {
+    const result = inventoryCloseNotes(ledger([...frame(), "<!-- issuemd:close-note:end --> key=7.1 key=8.1"]));
+    expect(result.notes.map((note) => note.key)).toEqual(["7.1"]);
+    expect(result.reservedIds).toEqual(["7"]);
+    expect(result.problems).toEqual([expect.objectContaining({ line: 12 })]);
+  });
   test("protects note-shaped examples inside counted v3 payload", () => {
     const example = frame("8", "8.1");
     const archive = ["### #1 archived（已关闭，正文保留）", "<!-- issuemd:kept-body:v3 -->", "<!-- issuemd:kept-body:start -->", `<!-- issuemd:kept-body:lines:${example.length} -->`, ...example, "", "<!-- issuemd:kept-body:end -->"];
