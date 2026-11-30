@@ -123,7 +123,7 @@ describe("W201 scope", () => {
 describe("check size metrics", () => {
   test("text and JSON both report size", async () => {
     const json = JSON.parse((await run(["check", fixture, "--json"])).stdout);
-    expect(Object.keys(json.size).sort()).toEqual(["archivedBlocks", "archivedLines", "bodyLines", "bytes", "lines"]);
+    expect(Object.keys(json.size).sort()).toEqual(["archivedBlocks", "archivedLines", "bodyLines", "bytes", "lines", "preambleBytes", "rawBytes", "sections", "sectionsComplete", "unattributedBytes", "unsectionedBytes"]);
     expect(json.size.bytes).toBeGreaterThan(0);
     const plain = (await run(["check", fixture])).stdout;
     expect(plain).toMatch(/\d+ lines · body \d+/);

@@ -24,6 +24,15 @@
  *   That's the conservative choice — prefer under-counting to over-counting.
  */
 
+export const HTML_BLOCK_TAGS = new Set([
+  "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center", "col", "colgroup",
+  "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form",
+  "frame", "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr", "html", "iframe",
+  "legend", "li", "link", "main", "menu", "menuitem", "meta", "nav", "noframes", "ol", "optgroup", "option",
+  "p", "param", "pre", "script", "search", "section", "style", "summary", "table", "tbody", "td", "textarea",
+  "tfoot", "th", "thead", "title", "tr", "track", "ul",
+]);
+
 export type Heading = {
   /** 1..6 */
   level: number;
@@ -116,7 +125,7 @@ function matchFence(line: string): { char: number; len: number; rest: string } |
  * - EITHER end-of-line OR a space/tab followed by content
  * - optional closing sequence: whitespace + trailing `#`s (stripped)
  */
-function matchHeading(line: string, lineNo: number): Heading | null {
+export function matchHeading(line: string, lineNo: number): Heading | null {
   // Skip up to 3 leading spaces.
   let p = 0;
   while (p < 3 && line.charCodeAt(p) === 32) p++;

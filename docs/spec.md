@@ -396,7 +396,7 @@ error 28, warning 2。exit 3。
 
 `issuemd limits FILE --body-bytes N --body-lines N` 在首个 H2 之前写入 `<!-- issuemd:limits: body-bytes=N body-lines=N -->`。每个值为正安全整数，可只设置一维。`--clear` 删除标记并恢复默认值。支持 `--dry-run` 和 `--if-unchanged`。只有前言中可见、独立成行、且不在 fence、多行注释或 raw HTML block 里的标记才生效；示例内容（如 `<div>` 中的标记）保持用户原文，`limits --clear` 不会删除。`limits` 可按台账配置。行数更贴近阅读篇幅，UTF-8 字节数约束输入体积；文本密度会让两个维度在不同语料上先触发：英文约 34 B/行，300 行约 10 KiB；中文约 113 B/行，300 行约 33 KiB。它们不是等价尺度，读取 `--strict` 结果时应同时看 `size` 和生效 `limits`。
 
-`check --json` 提供 `limits: {bodyBytes, bodyLines, source}`（`source` 为 `default` 或 `ledger`）与 `size: {bytes, lines, bodyLines, archivedLines, archivedBlocks}`。`size.bytes` 包含 BOM 和原换行字节。`check` 的文本摘要也显示体积。`body` 在首次超限时提示，`close --keep-body` 在归档 payload 超限时提示，预演也显示提示。整理长正文时，可将历史证据存到单独文件，再使用 `body --body-file` 留下链接及判据。
+`check --json` 提供 `limits: {bodyBytes, bodyLines, source}`（`source` 为 `default` 或 `ledger`）与 `size`。既有 `bytes` 是 UTF-8 解码后字符串的字节数，遇无效 UTF-8 可能与原文件不同；`rawBytes` 始终是输入的原始字节。`preambleBytes`、`unsectionedBytes`、`unattributedBytes` 与 `sections[].bytes` 相加等于 `rawBytes`；每节还给出标题及 1-based 起止行。BOM 归前言，末尾 LF 不生成虚构行；未闭合围栏或明确终止符的 HTML/注释使 `sectionsComplete: false`，无法确认的区域计入 `unattributedBytes`。分节使用独立的可见标题扫描，不改变旧正文/归档行数或 check 的退出码。`check` 的文本摘要也显示体积。`body` 在首次超限时提示，`close --keep-body` 在归档 payload 超限时提示，预演也显示提示。整理长正文时，可将历史证据存到单独文件，再使用 `body --body-file` 留下链接及判据。
 
 ### 7.1 `new`
 

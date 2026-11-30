@@ -1,4 +1,4 @@
-import { fencedLines, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan } from "./scan.js";
+import { fencedLines, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
 import { idText, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
@@ -1048,14 +1048,6 @@ export function prunableArchive(
 export const LIMITS_MARKER = "<!-- issuemd:limits:";
 /** W201 defaults. Kept here so `check`, the write verbs and the docs agree. */
 export const DEFAULT_LIMITS = { bodyBytes: 20 * 1024, bodyLines: 300 } as const;
-const HTML_BLOCK_TAGS = new Set([
-  "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center", "col", "colgroup",
-  "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form",
-  "frame", "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr", "html", "iframe",
-  "legend", "li", "link", "main", "menu", "menuitem", "meta", "nav", "noframes", "ol", "optgroup", "option",
-  "p", "param", "pre", "script", "search", "section", "style", "summary", "table", "tbody", "td", "textarea",
-  "tfoot", "th", "thead", "title", "tr", "track", "ul",
-]);
 
 /** Lines inside raw HTML blocks; fences are supplied by the caller. */
 export function htmlBlockLines(

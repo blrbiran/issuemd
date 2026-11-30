@@ -427,10 +427,10 @@ type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>["values"
  * Read `file` from disk or stdin. Returns a CliResult on failure so callers
  * can just forward it — no raw ENOENT stack traces reach the user.
  */
-function loadFile(file: string): { src: string } | CliResult {
+function loadFile(file: string): { src: string; raw: Buffer } | CliResult {
   try {
-    const src = file === "-" ? readFileSync(0, "utf8") : readFileSync(file, "utf8");
-    return { src };
+    const raw = file === "-" ? readFileSync(0) : readFileSync(file);
+    return { src: raw.toString("utf8"), raw };
   } catch (e) {
     const msg = (e as NodeJS.ErrnoException).code === "ENOENT"
       ? `issuemd: cannot open '${file}': not found\n`
@@ -481,7 +481,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     if (v.json) {
       return {
         code,
-        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), size: ledgerSize(ledger, loaded.src), snapshot: snapshotOf(loaded.src) }, null, 2) + "\n",
+        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), size: ledgerSize(ledger, loaded.src, loaded.raw), snapshot: snapshotOf(loaded.src) }, null, 2) + "\n",
         stderr: "",
       };
     }

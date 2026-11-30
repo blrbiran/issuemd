@@ -9,6 +9,7 @@
 import { parseId, type IdSpan } from "./issue-id.js";
 import { archiveInventory, archivePayloadRange, bodyBlocks, parseLedger, type BodyBlock, type LedgerRow, type TableKind } from "./ledger.js";
 import { fencedLines } from "./scan.js";
+import { scanSizeHeadings } from "./size-scan.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences } from "./ledger-edit.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 
@@ -457,6 +458,45 @@ export function withBody(
 
 
 export type LedgerSize = { bytes: number; lines: number; bodyLines: number; archivedLines: number; archivedBlocks: number };
+export type LedgerSizeReport = LedgerSize & {
+  rawBytes: number; preambleBytes: number; unsectionedBytes: number; unattributedBytes: number;
+  sectionsComplete: boolean;
+  sections: { title: string; lineStart: number; lineEnd: number; bytes: number }[];
+};
+
+/** Partition the original bytes at visible H1/H2 line boundaries. */
+function sizeSections(src: string, raw: Buffer): Omit<LedgerSizeReport, keyof LedgerSize> {
+  const offsets = raw.length ? [0] : [];
+  for (let index = 0; index < raw.length; index++) if (raw[index] === 10 && index + 1 < raw.length) offsets.push(index + 1);
+  const lines = src === "" ? [] : src.split("\n");
+  if (src.endsWith("\n")) lines.pop();
+  const physical = lines.map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
+  const { headings, unclosedAt } = scanSizeHeadings(physical);
+  const bom = raw.length >= 3 && raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf ? 3 : 0;
+  const byteAt = (line: number) => line === 1 ? bom : offsets[line - 1] ?? raw.length;
+  let end = unclosedAt == null ? raw.length : byteAt(unclosedAt);
+  if (unclosedAt != null) {
+    const active = headings.filter((heading) => heading.line < unclosedAt).at(-1);
+    if (active?.level === 2) end = byteAt(active.line);
+  }
+  const certain = headings.filter((heading) => byteAt(heading.line) < end);
+  const firstH2 = certain.find((heading) => heading.level === 2);
+  const preambleBytes = firstH2 ? byteAt(firstH2.line) : end;
+  let unsectionedBytes = 0;
+  const sections: LedgerSizeReport["sections"] = [];
+  for (let index = 0; index < certain.length; index++) {
+    const heading = certain[index]!;
+    if (byteAt(heading.line) < preambleBytes) continue;
+    const next = certain[index + 1];
+    const start = byteAt(heading.line);
+    const stop = next ? byteAt(next.line) : end;
+    if (heading.level === 1) unsectionedBytes += stop - start;
+    else sections.push({ title: heading.title, lineStart: heading.line,
+      lineEnd: next ? next.line - 1 : (end === raw.length ? physical.length : offsets.indexOf(end)), bytes: stop - start });
+  }
+  return { rawBytes: raw.length, preambleBytes, unsectionedBytes, unattributedBytes: raw.length - end,
+    sectionsComplete: unclosedAt == null, sections };
+}
 
 /**
  * How big this ledger is, and how much of it is issue bodies versus frozen
@@ -464,7 +504,9 @@ export type LedgerSize = { bytes: number; lines: number; bodyLines: number; arch
  * can only tell "0 errors" from "0 errors": a 300-line ledger and a 12,000-line
  * one look the same.
  */
-export function ledgerSize(ledger: ReturnType<typeof parseLedger>, src: string): LedgerSize {
+export function ledgerSize(ledger: ReturnType<typeof parseLedger>, src: string): LedgerSize;
+export function ledgerSize(ledger: ReturnType<typeof parseLedger>, src: string, raw: Buffer): LedgerSizeReport;
+export function ledgerSize(ledger: ReturnType<typeof parseLedger>, src: string, raw?: Buffer): LedgerSize | LedgerSizeReport {
   const blocks = bodyBlocks(ledger);
   const bodyLines = blocks.reduce((total, block) => total + (block.end - block.line), 0);
   let archivedLines = 0;
@@ -478,7 +520,8 @@ export function ledgerSize(ledger: ReturnType<typeof parseLedger>, src: string):
       if (range) archivedLines += range.end - range.start + 1;
     }
   }
-  return { bytes: Buffer.byteLength(src), lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks };
+  const base = { bytes: Buffer.byteLength(src), lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks };
+  return raw ? { ...base, ...sizeSections(src, raw) } : base;
 }
 
 export function openStatusCounts(rows: LedgerRow[]): Record<string, number | null> {
