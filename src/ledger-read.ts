@@ -38,6 +38,9 @@ export type ListedIssue = {
   labels?: Record<string, string>;
   /** `--with-body`: original lines for each label block, including markup. */
   labelBlocks?: Record<string, string[]>;
+  /** `--with-body`: body text before the first label, heading excluded. */
+  preamble?: string;
+  preambleLines?: string[];
   /** `--with-body`: source-preserving canonical and later supplement criteria blocks. */
   criteriaBlocks?: { line: number; label: string; kind: "canonical" | "supplement"; lines: string[] }[];
   /** `--with-body`: an editable body payload, without its issue heading. */
@@ -115,6 +118,26 @@ function criteriaItemsFallback(criteria: string | undefined): { criteriaItems?: 
   if (criteria == null || criteria === "") return {};
   const { items, joined } = criteriaItemsFromCell(criteria);
   return { criteriaItems: items, ...(joined ? { criteriaJoined: true as const } : {}) };
+}
+
+/**
+ * The body's lines from after the `### Issue N:` heading up to the first label;
+ * leading/trailing blanks trimmed, interior blanks kept. `bodyLines` starts at
+ * the heading, hence the slice from 1. Empty → undefined so the field is absent.
+ */
+function preambleOf(
+  bodyLines: string[],
+  sourceBlocks: { line: number }[],
+): { preamble: string; preambleLines: string[] } | undefined {
+  const first = sourceBlocks[0]?.line ?? bodyLines.length + 1;
+  const raw = bodyLines.slice(1, Math.max(1, first - 1));
+  let start = 0;
+  while (start < raw.length && raw[start]!.trim() === "") start++;
+  let end = raw.length;
+  while (end > start && raw[end - 1]!.trim() === "") end--;
+  const lines = raw.slice(start, end);
+  if (lines.length === 0) return undefined;
+  return { preamble: lines.join("\n"), preambleLines: lines };
 }
 
 type ArchivedBody = NonNullable<ListedIssue["body"]>;
@@ -453,6 +476,7 @@ export function withBody(
     ...issue,
     labels,
     labelBlocks,
+    ...preambleOf(bodyLines, sourceBlocks),
     criteriaBlocks: criteriaBlockViews(occurrences),
     body: {
       line: block.line,
@@ -663,6 +687,12 @@ export type IssueView = {
   labels?: Record<string, string>;
   /** Original lines for each label block, including Markdown fences and blank lines. */
   labelBlocks?: Record<string, string[]>;
+  /**
+   * Body text before the first label, heading excluded, interior blanks kept.
+   * `labelBlocks` alone silently dropped it (dogfood #180).
+   */
+  preamble?: string;
+  preambleLines?: string[];
   /** Source-preserving canonical and later supplement criteria blocks. */
   criteriaBlocks?: { line: number; label: string; kind: "canonical" | "supplement"; lines: string[] }[];
 };
@@ -741,6 +771,7 @@ export function viewIssue(
     const occurrences = criteriaOccurrencesFromLabelBlocks(sourceBlocks, displayedBody.line - 1);
     view.labels = labels;
     view.labelBlocks = labelBlocks;
+    Object.assign(view, preambleOf(bodyLines, sourceBlocks));
     view.criteriaBlocks = criteriaBlockViews(occurrences);
     // Open issues keep their criteria in the body; expose them the same way
     // a closed issue exposes its column, so consumers need not parse Markdown.
