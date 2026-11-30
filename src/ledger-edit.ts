@@ -1008,11 +1008,19 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     return { error: canonicalBlocks.length === 0 ? "has no non-empty **验收判据** block" : "has more than one **验收判据** block" };
   }
   const canonical = canonicalBlocks[0]!;
+  // W264 intentionally ignores empty supplements. A cleanup operation must
+  // still inspect their raw lines before changing another block in this issue.
+  for (const block of blocks) {
+    if (block.line <= canonical.line || !isCriteriaSupplement(block.label) || block.text !== "") continue;
+    if (block.lines.slice(1).some((line) => line.trim() !== "") || /#\d/u.test(block.label)) {
+      return { error: `L${block.line + offset}: **${block.label}** has hidden content or a reference; review it by hand` };
+    }
+  }
   const occurrences = criteriaOccurrencesFromLabelBlocks(blocks, offset);
   // Pointer and duplicate blocks are already covered by W264's own rules, but
   // the user ran this verb explicitly to clean them up, so they are removed
   // too — never re-added to the canonical text.
-  const supplements = occurrences.filter(({ kind }) => kind === "supplement");
+  const supplements = occurrences.filter(({ kind, line }) => kind === "supplement" && line > canonical.line + offset);
   if (supplements.length === 0) return { edit: { removals: [] } };
 
   const additions: string[] = [];
@@ -1022,29 +1030,58 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   for (const occurrence of supplements) {
     const labelLine = occurrence.lines[0] ?? "";
     const afterLabel = /^ {0,3}\*\*[^*]+\*\*(?:[ \t]*[（(][^（）()]*[）)])?[ \t]*[:：]?[ \t]*(.*)$/u.exec(labelLine)?.[1] ?? "";
-    const below = occurrence.lines.slice(1).map((line) => line.replace(/[ \t]+$/u, "")).filter((line) => line.trim() !== "");
+    const rawBelow = occurrence.lines.slice(1);
+    const below = rawBelow.filter((line) => line.trim() !== "");
     const at = occurrence.line - offset;
     const pointerLabel = isCriteriaPointerLabel(occurrence.label);
-    const listFree = below.length === 0 && !LIST_ITEM.test(afterLabel);
-    // A pointer states no condition: it is a no-change sentence with no list.
-    // Real criteria written as prose (`**残留判据**：整段说明`) are skipped, not
-    // dropped — silently losing them is the class this round is fixing.
-    const pointer = listFree && CRITERIA_POINTER_TEXT.test(occurrence.text.trim());
+    const sourceBlock = blocks.find((block) => block.line === at);
+    const listFree = !LIST_ITEM.test(afterLabel) && !blockHasListItems(sourceBlock);
+    // Visibility and flattened criteria omit comments and fence markers. Never
+    // delete an entire source block based only on those projections.
+    if (occurrence.lines.some((line, index) => /<!--|-->|<\/?[A-Za-z][\w:-]*(?:\s[^>]*)?\s*\/?\s*>|^[ \t]*(`{3,}|~{3,})/u.test(line) || (index > 0 && /^(?: {4}|\t)\S/u.test(line)))) {
+      return { error: `L${occurrence.line}: **${occurrence.label}** contains markup or hidden content; review it by hand` };
+    }
+    if (/^ {0,3}\*\*[^*]+\*\*[ \t]*[（(]/u.test(labelLine)) {
+      return { error: `L${occurrence.line}: **${occurrence.label}** contains a label qualifier; review it by hand` };
+    }
+    if (pointerLabel && /#\d/u.test(occurrence.label)) {
+      return { error: `L${occurrence.line}: **${occurrence.label}** contains a reference; review it by hand` };
+    }
+    const pointerText = [afterLabel, ...below].map((line) => line.trim()).filter(Boolean).join(" ");
+    const safePointerText = /^(?:第[一二三四五六七八九十百0-9]+轮(?:复测|重测|复核)[，,][ \t]*)?(?:判据)?(?:不变|未变|照旧|同上|同上所述|与上文一致|仍然成立|依旧成立|就是上面那条|见上文|参见上文|见前文)[。.!！]?$/u;
+    const pointer = pointerLabel && listFree && !!sourceBlock && isCriteriaPointerBlock(sourceBlock) && safePointerText.test(pointerText);
+    if (pointerLabel && listFree && !pointer) {
+      return { error: `L${occurrence.line}: **${occurrence.label}** is not a safe no-change pointer; review it by hand` };
+    }
     const empty = below.length === 0 && afterLabel.trim() === "";
     const items = criteriaItemsFromBlock(occurrence.lines);
+    if (!listFree && (afterLabel.trim() !== "" || !below.every((line) => LIST_ITEM.test(line)))) {
+      return { error: `L${occurrence.line}: **${occurrence.label}** contains content outside its list; review it by hand` };
+    }
     // Compare against what the merged block will hold (canonical + additions
     // so far): a second supplement repeating an earlier addition must not be
     // appended twice (review #2).
     const textOf = (item: string) => item.replace(/^(?:[-*+]|\d{1,9}[.)])[ \t]+/u, "").trim();
     const have = new Set([...expectedItems.map(textOf)]);
-    const covered = items.every((item) => have.has(textOf(item)));
+    const rawItem = (line: string) => line.replace(/^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/u, "");
+    const rawHave = new Set([...canonical.lines.slice(1), ...additions].filter((line) => LIST_ITEM.test(line)).map(rawItem));
+    const covered = below.length > 0 && below.every((line) => LIST_ITEM.test(line) && rawHave.has(rawItem(line)));
     const duplicate = !listFree && covered;
+    const firstItem = rawBelow.findIndex((line) => LIST_ITEM.test(line));
+    const lastItem = rawBelow.length - 1 - [...rawBelow].reverse().findIndex((line) => LIST_ITEM.test(line));
+    if (duplicate && rawBelow.slice(firstItem, lastItem + 1).some((line) => line.trim() === "")) {
+      return { error: `L${occurrence.line}: **${occurrence.label}** has list paragraph spacing; review it by hand` };
+    }
+    if (!listFree && !covered && items.length > 0 && items.every((item) => have.has(textOf(item)))) {
+      return { error: `L${occurrence.line}: **${occurrence.label}** differs in source formatting; review it by hand` };
+    }
     // `**判据（不变）**` followed by a list contradicts itself: the label says
     // the criteria did not change, but the items are not all in the canonical
     // block. Merging would duplicate them and dropping would lose them, so the
     // block is reported for review instead (orca #523).
     if (pointerLabel && !listFree && !covered) {
-      return { error: `L${occurrence.line}: **${occurrence.label}** is labelled as unchanged but adds items; review it by hand` };
+      const added = items.filter((item) => !have.has(textOf(item)));
+      return { error: `L${occurrence.line}: **${occurrence.label}** is labelled as unchanged but adds items: ${added.join("；")}; review it by hand` };
     }
     if (pointer || empty || duplicate || (pointerLabel && covered)) {
       removals.push({ line: at, count: occurrence.lines.length, reason: pointer || empty || pointerLabel ? "pointer" : "duplicate", label: occurrence.label });
@@ -1056,7 +1093,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     for (const item of criteriaItemsFromBlock(occurrence.lines)) {
       if (!expectedItems.includes(item)) expectedItems.push(item);
     }
-    additions.push(...below);
+    additions.push(...rawBelow);
     removals.push({ line: at, count: occurrence.lines.length, reason: "merged", label: occurrence.label });
   }
 
