@@ -59,6 +59,7 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
   const { archives, appendices, masks } = archiveInventory(ledger);
   const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
   const payloads: { start: number; end: number }[] = [];
+  const disputedPayloads: { start: number; end: number }[] = [];
   const uncertainAfter = new Set<number>();
   for (const { section, appendix } of archives) {
     const previous = payloads.at(-1);
@@ -75,9 +76,12 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
     );
     // The archive reader permits a v3 tail inside an HTML comment. Extending
     // past an H3 to suppress potential note signatures needs a visible frame.
-    const extensionIsHidden = range?.version === "v3" && range.framingEnd > section.line_end &&
-      (hidden(range.framingEnd - 1) || hidden(range.framingEnd));
-    if (!range || legacyEndIsUncertain || extensionIsHidden) {
+    if (range?.version === "v3" && range.framingEnd > section.line_end &&
+        (hidden(range.framingEnd - 1) || hidden(range.framingEnd))) {
+      disputedPayloads.push({ start: range.start, end: range.framingEnd });
+      continue;
+    }
+    if (!range || legacyEndIsUncertain) {
       uncertainAfter.add(section.line_end + 1);
       continue;
     }
@@ -96,12 +100,15 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
   let archive = 0;
   for (let line = 1; line <= lines.length; line++) {
     while (payloads[archive] && line > payloads[archive]!.end) archive++;
-    if (payloads[archive] && line >= payloads[archive]!.start) continue;
     const text = lines[line - 1]!;
     const headSignature = headingSignature.exec(text);
     const markerText = headSignature ? lines[line] ?? "" : text;
     const hasMarker = markerSignature.test(markerText);
     if (!headSignature && !hasMarker) continue;
+    // A nested archive cannot settle ownership inside a disputed outer range.
+    const disputed = disputedPayloads.some(({ start, end }) => line >= start && line <= end);
+    const payload = payloads[archive];
+    if (!disputed && payload && line >= payload.start) continue;
 
     const ids = new Set<string>();
     const titleId = headSignature && owner(ownerAfterHeading.exec(text.slice(headSignature[0].length))?.[1]);
@@ -132,7 +139,9 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
       masks.fenced[line + 1] && masks.fenced[frame.end - 2] &&
       frame.lines.every((_, index) => masks.fenced[line + 2 + index]);
     const appendix = appendices.find((section) => line > section.line_start && line <= section.line_end);
-    if (!head || !meta || !frame || owner(head[1]) !== head[1] || head[1] !== meta[1] ||
+    if (disputed) {
+      problem(line, ids, "Close note signature has an ambiguous v3 archive boundary");
+    } else if (!head || !meta || !frame || owner(head[1]) !== head[1] || head[1] !== meta[1] ||
         !validDate(head[2]!) || !Number.isSafeInteger(Number(meta[2]))) {
       problem(line, ids, "Malformed or truncated close note frame");
     } else if (!frameIsFenced) {
