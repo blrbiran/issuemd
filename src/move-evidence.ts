@@ -70,7 +70,7 @@ function visibleAppendixProblem(ledger: Ledger): string | undefined {
   return undefined;
 }
 
-export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: string): MoveEvidenceResult {
+export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: string, occurrence?: number): MoveEvidenceResult {
   if (!requestedLabel || requestedLabel.trim() !== requestedLabel || /[\r\n]/.test(requestedLabel)) {
     return fail("provide one exact, non-empty visible label");
   }
@@ -95,13 +95,17 @@ export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: st
   const fence = fencedLines(source, true);
   const visibility = bodyVisibility(source, fence);
   const matches = [...bodyLabels(source, 1, source.length, fence, visibility)].filter(({ label }) => label === requestedLabel);
-  if (matches.length !== 1) return fail(matches.length === 0
-    ? `no visible **${requestedLabel}** label in #${id}`
-    : `#${id} has ${matches.length} visible **${requestedLabel}** labels; to rename one copy: issuemd show FILE ${id} --body-only > b.md, edit that label in b.md, then issuemd body FILE ${id} --body-file b.md`);
+  if (matches.length === 0) return fail(`no visible **${requestedLabel}** label in #${id}`);
+  if (occurrence != null && occurrence > matches.length) {
+    return fail(`#${id} has ${matches.length} visible **${requestedLabel}** label${matches.length === 1 ? "" : "s"}; --occurrence ${occurrence} is out of range`);
+  }
+  if (matches.length > 1 && occurrence == null) {
+    return fail(`#${id} has ${matches.length} visible **${requestedLabel}** labels; pick one copy with --occurrence N (1–${matches.length}), or to rename one copy: issuemd show FILE ${id} --body-only > b.md, edit that label in b.md, then issuemd body FILE ${id} --body-file b.md`);
+  }
   if (isCriteriaLabel(requestedLabel) || requestedLabel === "关闭时判据") {
     return fail(`**${requestedLabel}** is criteria and cannot be moved`);
   }
-  const found = labelBlock(source, matches[0]!.line, source.length, requestedLabel, fence, visibility);
+  const found = labelBlock(source, matches[(occurrence ?? 1) - 1]!.line, source.length, requestedLabel, fence, visibility);
   if (!found || (found.inline.trim() === "" && !found.lines.slice(1).some((line) => line.trim() !== ""))) {
     return fail(`**${requestedLabel}** has no content to move`);
   }

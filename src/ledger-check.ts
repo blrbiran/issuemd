@@ -224,7 +224,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
       for (const current of positions.slice(1)) {
         warnings.push(criteria
           ? { code: "W206", line: line + current - 1, id, message: `Duplicate body label: ${name}; occurrences at ${locations}` }
-          : { code: "W275", line: line + current - 1, id, message: `Duplicate label **${name}** (${locations}); show --label returns the first, --before/--move-evidence/--drop-block refuse; to rename one copy: issuemd show FILE ${id} --body-only > b.md, edit that label in b.md, then issuemd body FILE ${id} --body-file b.md` });
+          : { code: "W275", line: line + current - 1, id, message: `Duplicate label **${name}** (${locations}); show --label returns the first, --before/--move-evidence/--drop-block refuse unless given --occurrence N; to rename one copy: issuemd show FILE ${id} --body-only > b.md, edit that label in b.md, then issuemd body FILE ${id} --body-file b.md` });
       }
     }
     const visibility = bodyVisibility(bodyLines, fenced);

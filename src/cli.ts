@@ -58,6 +58,7 @@ import {
   labelBlock,
   blockHasListItems,
   isCriteriaLabel,
+  isSentenceLikeLabel,
   extractCriteria,
   editOpenCriteria,
   mergeNearbyCriteria,
@@ -123,7 +124,7 @@ const EXIT_CODES =
 export const COMMANDS = {
   check: { usage: "issuemd check   FILE [--json] [--strict] [--verify-commits]", options: ["json", "strict", "verify-commits"] },
   list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed] [--expand] [--json [--with-body [--fields LIST]]]", options: ["status", "priority", "closed", "expand", "json", "with-body", "fields"] },
-  show: { usage: "issuemd show    FILE ID [--body-only | [--json] [--label NAME [--archived]]]", options: ["json", "label", "archived", "body-only"] },
+  show: { usage: "issuemd show    FILE ID [--body-only | [--json] [--label NAME [--occurrence N] [--archived]]]", options: ["json", "label", "occurrence", "archived", "body-only"] },
   counts: { usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
   find: { usage: "issuemd find    FILE PATTERN [--json] [--positions]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions"] },
   limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"] },
@@ -133,7 +134,7 @@ export const COMMANDS = {
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL | --drop-block LABEL) [--drop-criteria] [--json]\n                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]", options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "drop-criteria", "dry-run", "if-unchanged", "if-plan", "json"] },
+  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL | --drop-block LABEL) [--drop-criteria] [--json]\n                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]", options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "occurrence", "drop-criteria", "dry-run", "if-unchanged", "if-plan", "json"] },
   criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]", options: ["criteria", "criteria-file", "dry-run", "if-unchanged", "json"] },
   narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
   priority: { usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
@@ -235,6 +236,8 @@ const OPTION_HELP: Record<string, string> = {
   confirm: "--confirm                 prune: delete the reviewed archive; sync --criteria-items: apply the preview\n" +
     "                            (both require --if-unchanged with the previewed snapshot);\n" +
     "                            unlock: remove a leftover lock after every check passes",
+  occurrence: "--occurrence <N>          show --label, body --before/--drop-block/--move-evidence: pick the Nth copy\n" +
+    "                            (1-based) of a label that occurs more than once",
   legacy: "--legacy                  unlock: remove a pid-only lock from an older issuemd when its pid is not\n" +
     "                            running on this host and its mtime is at least 10 min old (it records no host)",
   prefer: "--prefer <body|table>     sync --titles: which side wins (default body)",
@@ -366,6 +369,7 @@ const OPTIONS = {
   closed: { type: "boolean" },
   // show
   label: { type: "string" },
+  occurrence: { type: "string" },
   archived: { type: "boolean" },
   "body-only": { type: "boolean" },
   // shared write options
@@ -1144,6 +1148,9 @@ function cmdShow(rest: string[], v: Values): CliResult {
     return withNote({ ...ok(body.join(eol) + eol), rawStdout: true });
   }
 
+  const occurrence = parseOccurrence(v, "show");
+  if (typeof occurrence === "object") return occurrence;
+  if (occurrence != null && v.label == null) return err("issuemd show: --occurrence needs --label NAME\n", 2);
   if (v.label != null) {
     const range = view.body ?? { line: view.line, end: view.line };
     // `--before` accepts `**LABEL**`, but `--label` used to hand the raw text
@@ -1172,7 +1179,11 @@ function cmdShow(rest: string[], v: Values): CliResult {
       if (v.json) return withNote(ok(JSON.stringify({ ...view, paragraph: cell, paragraphLines, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
       return withNote(ok(paragraphLines.join("\n")));
     }
-    const found = findLabel(ledger.lines, range.line, range.end, wantedLabel);
+    const copies = [...bodyLabels(ledger.lines, range.line, range.end)].filter(({ label }) => label === wantedLabel).map(({ line }) => line);
+    if (occurrence != null && occurrence > Math.max(copies.length, 1)) {
+      return withNote(err(`issuemd show: **${wantedLabel}** occurs ${copies.length} time${copies.length === 1 ? "" : "s"} in #${view.id}${copies.length ? ` (L${copies.join(", L")})` : ""}; --occurrence ${occurrence} is out of range\n`, 2));
+    }
+    const found = findLabel(ledger.lines, occurrence != null && copies.length > 0 ? copies[occurrence - 1]! : range.line, range.end, wantedLabel);
     if (!found) {
       const known = labelsIn(ledger.lines, range.line, range.end);
       // One label per line, each ready to copy (dogfood #192): names with a
@@ -1192,12 +1203,14 @@ function cmdShow(rest: string[], v: Values): CliResult {
     }
     // A repeated label is ambiguous; say which copy this is instead of
     // silently returning the first (dogfood #216).
-    const copies = [...bodyLabels(ledger.lines, range.line, range.end)].filter(({ label }) => label === wantedLabel).map(({ line }) => line);
     const duplicateNote = copies.length > 1
-      ? `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing the first (L${found.line}). ${renameCopyHint(file, view.id)}\n`
+      ? occurrence != null
+        ? `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing occurrence ${occurrence} (L${found.line})\n`
+        : `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing the first (L${found.line}). Pick another with --occurrence N, or ${renameCopyHint(file, view.id)}\n`
       : "";
+    const sentenceNote = sentenceAnchorNote(wantedLabel, "--label");
     const archivedResult = (result: CliResult): CliResult =>
-      archivedNote === "" && duplicateNote === "" ? result : { ...result, stderr: archivedNote + duplicateNote + result.stderr };
+      archivedNote === "" && duplicateNote === "" && sentenceNote === "" ? result : { ...result, stderr: archivedNote + duplicateNote + sentenceNote + result.stderr };
     if (v.json) return archivedResult(withNote(ok(JSON.stringify({ ...view, paragraph: found.text, paragraphLines: found.lines, ...(copies.length > 1 ? { labelOccurrences: copies } : {}), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2))));
     return archivedResult(withNote(ok(found.lines.join("\n"))));
   }
@@ -3855,6 +3868,11 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];
   const moving = v["move-evidence"] != null;
+  const occurrence = parseOccurrence(v, "body");
+  if (typeof occurrence === "object") return occurrence;
+  if (occurrence != null && v.before == null && v["drop-block"] == null && !moving) {
+    return err("issuemd body: --occurrence needs --before, --drop-block or --move-evidence\n", 2);
+  }
   if (v["drop-block"] != null) {
     if (moving || v["body-file"] != null || v.append || v.before != null || v["drop-criteria"]) {
       return err("issuemd body: --drop-block is its own mode; do not combine it with --body-file, --append, --move-evidence or --drop-criteria\n", 2);
@@ -3894,7 +3912,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
     // Same label spelling rules as show --label / --before: `**根因**`, `根因：`
     // and `根因` name one label (dogfood #194).
     const requested = labelName(v["move-evidence"]!.trim().replace(/^\*+|\*+$/g, "").trim());
-    const built = buildMoveEvidence(ledger, idText, requested);
+    const built = buildMoveEvidence(ledger, idText, requested, occurrence);
     if ("error" in built) {
       const owned = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
       const available = owned ? [...new Set(visibleBlocks(trimBlank(ledger.lines.slice(owned.line, owned.end))).map((block) => block.label))] : [];
@@ -3921,6 +3939,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   }
   const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
   let lines = loaded.lines;
+  let anchorNote = "";
   let dropReceipt = "";
   let duplicateNotice = "";
   let changedNotice = "";
@@ -3969,10 +3988,14 @@ function cmdBody(rest: string[], v: Values): CliResult {
           const available = [...new Set(labels.map(({ label }) => label))];
           return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestLabel(wanted, available)}\n${formatLabelChoices(available, `issuemd show ${file} ${idText} --json`)}\n--before LABEL inserts the new text just before that label\n`, 2);
         }
-        if (matches.length > 1) {
-          return err(`issuemd body: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => `L${block.line + line - 1}`).join(", ")}); ${renameCopyHint(file, idText)}\n`, 2);
+        if (occurrence != null && occurrence > matches.length) {
+          return err(`issuemd body: **${wanted}** occurs ${matches.length} time${matches.length === 1 ? "" : "s"} in #${idText}; --occurrence ${occurrence} is out of range\n`, 2);
         }
-        const at = block.line - 1 + matches[0]!.line;
+        if (matches.length > 1 && occurrence == null) {
+          return err(`issuemd body: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => `L${block.line + line - 1}`).join(", ")}); ${occurrenceHint(matches.length)}${renameCopyHint(file, idText)}\n`, 2);
+        }
+        anchorNote = sentenceAnchorNote(wanted, "--before");
+        const at = block.line - 1 + matches[(occurrence ?? 1) - 1]!.line;
         const candidate = insertBlock(lines, at, addition);
         const candidateLedger = parseLedger(candidate.join("\n"));
         const candidateBlock = bodyBlocks(candidateLedger).find((entry) => `${entry.id.start}${entry.id.suffix}` === idText);
@@ -4073,7 +4096,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const overLimitNote = overLimit && !warnings.some(({ code, id }) => code === "W201" && id === idText)
     ? `W201: #${idText} ${overLimit.message}; move older evidence to a linked file\n`
     : "";
-  const notes = `${aliasHint}${overLimitNote}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}`;
+  const notes = `${anchorNote}${aliasHint}${overLimitNote}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}`;
   const extra = {
     ...(blockChange ? { blocks: blockChange } : {}),
     ...(criteriaChanged.length > 0 ? { criteriaChanged } : {}),
@@ -4115,6 +4138,29 @@ function blockChanges(before: { label: string; lines: string[] }[], after: { lab
 export function renameCopyHint(file: string, id: string): string {
   const quoted = shellQuote(file);
   return `to rename one copy: issuemd show ${quoted} ${id} --body-only > b.md, edit that label in b.md, then issuemd body ${quoted} ${id} --body-file b.md`;
+}
+
+/** The duplicate-label exit that needs no rewrite (#201/#216, round 37). */
+function occurrenceHint(count: number): string {
+  return `pick one copy with --occurrence N (1–${count}), or `;
+}
+
+/**
+ * `--occurrence N` (round 37, #201/#216): a separate flag rather than a
+ * `LABEL#2` suffix, because label text may itself end in `#12` (an issue
+ * reference), and a flag never changes how an existing label string parses.
+ */
+function parseOccurrence(v: Values, verb: string): number | undefined | CliResult {
+  if (v.occurrence == null) return undefined;
+  if (!/^[1-9]\d{0,5}$/.test(v.occurrence)) return err(`issuemd ${verb}: --occurrence expects a positive integer, got '${v.occurrence}'\n`, 2);
+  return Number(v.occurrence);
+}
+
+/** stderr note for an anchor whose label key reads as a sentence (round 37 B4). */
+function sentenceAnchorNote(label: string, flag: string): string {
+  return isSentenceLikeLabel(label)
+    ? `note: **${label}** is a sentence, not a label (sentenceLabels); ${flag} still anchors on it\n`
+    : "";
 }
 
 /** Text a block carries besides its own label line. */
@@ -4301,7 +4347,9 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   const refused = perIdRefusal("body", idText, found);
   if (refused) return refused;
   if (found.table === "closed") return err(`issuemd body: #${idText} is closed; a closed issue has no body\n`, 2);
-  const plan = planBlockDrop(ledger, idText, v["drop-block"]!);
+  const occurrence = parseOccurrence(v, "body");
+  if (typeof occurrence === "object") return occurrence;
+  const plan = planBlockDrop(ledger, idText, v["drop-block"]!, occurrence);
   if ("error" in plan) {
     const wanted = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
     const miss = plan.candidates?.length ? `${suggestLabel(wanted, plan.candidates)}\n${formatLabelChoices(plan.candidates, `issuemd show ${file} ${idText} --json`)}` : "";
@@ -4779,6 +4827,7 @@ function compactWithBody(issue: ListedIssue, fields: Set<string>): ListedIssue {
   const out = { ...issue } as ListedIssue & Record<string, unknown>;
   if (!fields.has("labels")) delete out.labels;
   if (!fields.has("labelBlocks")) delete out.labelBlocks;
+  if (!fields.has("labels") && !fields.has("labelBlocks")) delete out.sentenceLabels;
   if (!fields.has("criteriaBlocks")) delete out.criteriaBlocks;
   if (!fields.has("preamble")) { delete out.preamble; delete out.preambleLines; }
   if (out.body && !fields.has("bodyText")) {

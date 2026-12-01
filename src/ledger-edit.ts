@@ -413,7 +413,7 @@ export function criteriaLabelHint(lines: string[], offset = 0, fenced?: boolean[
     // A sentence that merely mentions 判据 (`**第三十九轮复核（x）：主形态已修，
     // 判据不变**`) is not a misspelt label; renaming it would make prose a
     // second criteria label (dogfood #176).
-    const sentence = [...label].length > SENTENCE_LABEL_CHARS || /[。！？.!?，,；;：:]/u.test(label);
+    const sentence = sentenceShaped(label);
     if (label !== "验收判据" && (label.includes("判据") || CRITERIA_SYNONYMS.includes(label)) && !sentence) {
       return { line: line + offset, message: `L${line + offset}: rename **${label}** to **验收判据** if this block contains acceptance criteria ('issuemd sync FILE --criteria-labels' renames a listed block)` };
     }
@@ -944,6 +944,28 @@ export function criteriaOccurrences(
 
 /** A bold label longer than this reads as a sentence, not a field name. */
 const SENTENCE_LABEL_CHARS = 12;
+/** Clause punctuation that a field name does not carry. */
+const SENTENCE_PUNCTUATION = /[。！？.!?，,；;：:]/u;
+
+/** The round-30 sentence shape: longer than a field name, or clause punctuation. */
+function sentenceShaped(text: string): boolean {
+  return [...text].length > SENTENCE_LABEL_CHARS || SENTENCE_PUNCTUATION.test(text);
+}
+
+/**
+ * Whether a label key reads as a sentence rather than a field name (round 37
+ * B4, dogfood #155). Label syntax and W268 are unchanged; this only tags the
+ * key for consumers and anchors. The same shape `criteriaLabelHint` uses,
+ * judged on the name without one trailing parenthetical, so a dated review
+ * label like `**复核记录（2026-12-01 第三轮）**` stays a label while
+ * `**第六十轮真实 team 任务实测（…）**` or `**它依赖 PATH 里有 node。**` do not.
+ */
+export function isSentenceLikeLabel(label: string): boolean {
+  const name = label.trim();
+  if (/[。！？.!?]$/u.test(name)) return true;
+  const core = name.replace(/[ \t]*[（(][^（）()]*[）)]$/u, "").trim();
+  return sentenceShaped(core === "" ? name : core);
+}
 
 export function criteriaBoundaryHints(
   lines: string[],

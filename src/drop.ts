@@ -205,7 +205,7 @@ export function planSectionDrop(ledger: Ledger, title: string): DropPlan | DropR
   return managedProblem(ledger, from, to) ?? finish(ledger, from, to);
 }
 
-export function planBlockDrop(ledger: Ledger, idText: string, requested: string): DropPlan | DropRefusal {
+export function planBlockDrop(ledger: Ledger, idText: string, requested: string, occurrence?: number): DropPlan | DropRefusal {
   const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
   if (!block) return { code: 1, error: `#${idText} has no body block` };
   const payload = ledger.lines.slice(block.line, block.end);
@@ -218,10 +218,13 @@ export function planBlockDrop(ledger: Ledger, idText: string, requested: string)
   if (wanted === "验收判据" || wanted === "关闭时判据" || isCriteriaLabel(wanted)) {
     return { code: 2, error: `**${wanted}** is criteria; edit it with 'issuemd criteria' or 'narrow'` };
   }
-  if (matches.length > 1) {
-    return { code: 2, error: `**${wanted}** occurs ${matches.length} times in #${idText} (L${matches.map((entry) => block.line + entry.line).join(", L")}); to rename one copy: issuemd show FILE ${idText} --body-only > b.md, edit that label in b.md, then issuemd body FILE ${idText} --body-file b.md` };
+  if (occurrence != null && occurrence > matches.length) {
+    return { code: 2, error: `**${wanted}** occurs ${matches.length} time${matches.length === 1 ? "" : "s"} in #${idText}; --occurrence ${occurrence} is out of range` };
   }
-  const found = matches[0]!;
+  if (matches.length > 1 && occurrence == null) {
+    return { code: 2, error: `**${wanted}** occurs ${matches.length} times in #${idText} (L${matches.map((entry) => block.line + entry.line).join(", L")}); pick one copy with --occurrence N (1–${matches.length}), or to rename one copy: issuemd show FILE ${idText} --body-only > b.md, edit that label in b.md, then issuemd body FILE ${idText} --body-file b.md` };
+  }
+  const found = matches[(occurrence ?? 1) - 1]!;
   let last = found.lines.length;
   while (last > 1 && found.lines[last - 1]!.trim() === "") last--;
   const from = block.line + found.line;

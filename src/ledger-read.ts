@@ -10,7 +10,7 @@ import { parseId, type IdSpan } from "./issue-id.js";
 import { archiveInventory, archivePayloadRange, bodyBlocks, parseLedger, type BodyBlock, type LedgerRow, type TableKind } from "./ledger.js";
 import { fencedLines } from "./scan.js";
 import { scanSizeHeadings } from "./size-scan.js";
-import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences } from "./ledger-edit.js";
+import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, isSentenceLikeLabel } from "./ledger-edit.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { criteriaItemsFromCell, criteriaItemsRecordFor, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -38,6 +38,8 @@ export type ListedIssue = {
   labels?: Record<string, string>;
   /** `--with-body`: original lines for each label block, including markup. */
   labelBlocks?: Record<string, string[]>;
+  /** `--with-body`: the label keys that read as sentences, not field names (round 37 B4). */
+  sentenceLabels?: string[];
   /** `--with-body`: body text before the first label, heading excluded. */
   preamble?: string;
   preambleLines?: string[];
@@ -500,6 +502,7 @@ export function withBody(
     ...issue,
     labels,
     labelBlocks,
+    sentenceLabels: Object.keys(labels).filter(isSentenceLikeLabel),
     ...preambleOf(bodyLines, sourceBlocks),
     criteriaBlocks: criteriaBlockViews(occurrences),
     body: {
@@ -712,6 +715,12 @@ export type IssueView = {
   /** Original lines for each label block, including Markdown fences and blank lines. */
   labelBlocks?: Record<string, string[]>;
   /**
+   * Keys of `labels`/`labelBlocks` that read as sentences rather than field
+   * names (round 37 B4, dogfood #155). Structure is unchanged; this only lets
+   * a consumer tell a field from a bold conclusion.
+   */
+  sentenceLabels?: string[];
+  /**
    * Body text before the first label, heading excluded, interior blanks kept.
    * `labelBlocks` alone silently dropped it (dogfood #180).
    */
@@ -799,6 +808,7 @@ export function viewIssue(
     const occurrences = criteriaOccurrencesFromLabelBlocks(sourceBlocks, displayedBody.line - 1);
     view.labels = labels;
     view.labelBlocks = labelBlocks;
+    view.sentenceLabels = Object.keys(labels).filter(isSentenceLikeLabel);
     // A closed body shown from its archive has no heading line in the slice.
     Object.assign(view, preambleOf(bodyLines, sourceBlocks, block != null));
     view.criteriaBlocks = criteriaBlockViews(occurrences);
