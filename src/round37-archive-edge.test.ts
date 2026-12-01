@@ -110,6 +110,17 @@ test("a pointer next to a kept body: the kept body is shown and the conflict nam
   expect(shown.stderr).toMatch(/#2 also has an archive pointer \(L\d+\).*W278/);
 });
 
+test("label line numbers in an archive-file body are archive-file lines", async () => {
+  const text = canonical.replace("**期望**：可拖拽并记忆。", "**备注**：甲\n**备注**：乙");
+  const { path, archive } = await closed(text);
+  const shown = await run(["show", path, "2", "--label", "备注", "--occurrence", "2"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stdout).toBe("**备注**：乙");
+  const lines = readFileSync(archive, "utf8").split("\n");
+  const expected = lines.flatMap((line, at) => line.startsWith("**备注**") ? [`L${at + 1}`] : []);
+  expect(shown.stderr).toContain(`(${expected.join(", ")}); showing occurrence 2 (${expected[1]})`);
+});
+
 test("stdin ledger: the warning asks for a real path, never 'issuemd check -'", async () => {
   const { path } = await closed();
   const child = Bun.spawn(["bun", "run", "bin/issuemd.ts", "show", "-", "2"], { stdin: Bun.file(path), stdout: "pipe", stderr: "pipe" });

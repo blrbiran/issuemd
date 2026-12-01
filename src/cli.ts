@@ -1168,11 +1168,11 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const withNote = (result: CliResult): CliResult =>
     baseNote === "" && twinNote === "" ? result : { ...result, stderr: baseNote + twinNote + result.stderr };
 
-  // Label scans address lines by number; an archive-file payload is placed at
-  // its own archive-file line numbers so reported L-numbers point there.
-  const sourceLines = externalBody
-    ? [...new Array<string>(externalBody.payloadLine - 1).fill(""), ...externalBody.payload]
-    : ledger.lines;
+  // Label scans address lines by number. An archive-file payload is scanned
+  // as its own array (1-based); `lineOffset` turns those numbers into
+  // archive-file lines for every L-number reported.
+  const sourceLines = externalBody ? externalBody.payload : ledger.lines;
+  const lineOffset = externalBody ? externalBody.payloadLine - 1 : 0;
 
   if (v["body-only"]) {
     if (view.bodyUnavailable) {
@@ -1190,7 +1190,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     // blank lines, then exactly one trailing EOL. The archived branch no longer
     // prints the raw payload, which keeps framing blanks reopen depends on.
     const slice = view.body.archived
-      ? sourceLines.slice(view.body.line - 1, view.body.end)
+      ? sourceLines.slice(view.body.line - 1 - lineOffset, view.body.end - lineOffset)
       : ledger.lines.slice(view.body.line, bodyContentEnd(ledger.lines, view.body.line, view.body.end));
     const body = bodyContentLines(slice);
     if (body.length === 0) return withNote(ok(""));
@@ -1201,7 +1201,9 @@ function cmdShow(rest: string[], v: Values): CliResult {
   if (typeof occurrence === "object") return occurrence;
   if (occurrence != null && v.label == null) return err("issuemd show: --occurrence needs --label NAME\n", 2);
   if (v.label != null) {
-    const range = view.body ?? { line: view.line, end: view.line };
+    const range = view.body
+      ? { line: view.body.line - lineOffset, end: view.body.end - lineOffset }
+      : { line: view.line, end: view.line };
     // `--before` accepts `**LABEL**`, but `--label` used to hand the raw text
     // to findLabel, so the starred form the docs teach failed here (dogfood
     // #194). Normalize both to the same bare name.
@@ -1235,11 +1237,12 @@ function cmdShow(rest: string[], v: Values): CliResult {
       if (v.json) return withNote(ok(JSON.stringify({ ...withJsonBody(view), paragraph: cell, paragraphLines, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
       return withNote(ok(paragraphLines.join("\n")));
     }
-    const copies = [...bodyLabels(sourceLines, range.line, range.end)].filter(({ label }) => label === wantedLabel).map(({ line }) => line);
+    const copyLines = [...bodyLabels(sourceLines, range.line, range.end)].filter(({ label }) => label === wantedLabel).map(({ line }) => line);
+    const copies = copyLines.map((line) => line + lineOffset);
     if (occurrence != null && occurrence > Math.max(copies.length, 1)) {
       return withNote(err(`issuemd show: **${wantedLabel}** occurs ${copies.length} time${copies.length === 1 ? "" : "s"} in #${view.id}${copies.length ? ` (L${copies.join(", L")})` : ""}; --occurrence ${occurrence} is out of range\n`, 2));
     }
-    const found = findLabel(sourceLines, occurrence != null && copies.length > 0 ? copies[occurrence - 1]! : range.line, range.end, wantedLabel);
+    const found = findLabel(sourceLines, occurrence != null && copyLines.length > 0 ? copyLines[occurrence - 1]! : range.line, range.end, wantedLabel);
     if (!found) {
       const known = labelsIn(sourceLines, range.line, range.end);
       // One label per line, each ready to copy (dogfood #192): names with a
@@ -1253,15 +1256,15 @@ function cmdShow(rest: string[], v: Values): CliResult {
     if (found.text === "") {
       // An empty label is not a successful read: `close --criteria-from-body`
       // would promote it as an empty cell.
-      const why = `label ${v.label} in #${view.id} exists but is empty (L${found.line})\n`;
-      return labelMiss(`(empty label: ${v.label})\n`, why, { line: found.line });
+      const why = `label ${v.label} in #${view.id} exists but is empty (L${found.line + lineOffset})\n`;
+      return labelMiss(`(empty label: ${v.label})\n`, why, { line: found.line + lineOffset });
     }
     // A repeated label is ambiguous; say which copy this is instead of
     // silently returning the first (dogfood #216).
     const duplicateNote = copies.length > 1
       ? occurrence != null
-        ? `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing occurrence ${occurrence} (L${found.line})\n`
-        : `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing the first (L${found.line}). Pick another with --occurrence N, or ${renameCopyHint(file, view.id)}\n`
+        ? `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing occurrence ${occurrence} (L${found.line + lineOffset})\n`
+        : `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing the first (L${found.line + lineOffset}). Pick another with --occurrence N, or ${renameCopyHint(file, view.id)}\n`
       : "";
     const sentenceNote = sentenceAnchorNote(wantedLabel, "--label");
     const archivedResult = (result: CliResult): CliResult =>
