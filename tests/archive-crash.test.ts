@@ -267,3 +267,143 @@ test("a frame written on another day is reused: the date is not part of its iden
   // The ledger matches an uninterrupted same-day run byte for byte.
   expect(bytes(join(dir, "x.md"))).toBe(references.present.ledger);
 });
+
+// ---- round 37: multi-frame writes (spec §9, §12) ---------------------------
+//
+// One commit may publish several frames: `body --to-archive` moves each run of
+// old rounds as its own frame, `--all-open` does so for every open id, and
+// `compact` adds criteria and section frames to the same write. A kill after
+// the archive holds every new frame but before the ledger is renamed must
+// resolve, on a rerun of the same command, to the bytes of one clean run —
+// each frame exactly once.
+
+const FRAME_LINE = /^<!-- issuemd:archive:v1 kind=(\S+) key=(\S+) sha256=([0-9a-f]{64}) /gm;
+const frameIds = (text: string | null) => [...(text ?? "").matchAll(FRAME_LINE)].map((match) => `${match[1]} ${match[2]} ${match[3]}`);
+
+/** #2: two runs of old rounds (a stop label splits them) and a latest one; #3: two old rounds and a latest one. */
+const ROUNDS2 = [
+  "",
+  "**第一轮复核（2026-11-01）**：仍可复现，见 #3。",
+  "",
+  "- 步骤 a",
+  "",
+  "**结论**：先改 CSS。",
+  "",
+  "**第二轮复核（2026-11-10）**：仍可复现，换了浏览器。",
+  "",
+  "**第三轮复核（2026-11-20）**：已修一半。",
+];
+const ROUNDS3 = [
+  "",
+  "**第一轮复核（2026-11-02）**：仍丢空行。",
+  "",
+  "**第二轮复核（2026-11-12）**：仍丢空行，换了样本。",
+  "",
+  "**第三轮复核（2026-11-22）**：只剩尾部空行。",
+];
+const CRITERIA2 = "**验收判据**：重启后保持上次宽度。\n";
+const CRITERIA3 = "**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n";
+const SECTION = ["第一段，提到 #4。", "", "### 2026-11-01", "", "- a"];
+const compactable = canonical
+  .replace(CRITERIA2, CRITERIA2 + ROUNDS2.join("\n") + "\n")
+  .replace(CRITERIA3, CRITERIA3 + ROUNDS3.join("\n") + "\n")
+  .replace("## 附录\n", `## 复核记录\n\n${SECTION.join("\n")}\n\n## 附录\n`);
+
+/** The compactable ledger, plus a manifest; `withArchive` closes #4 first so the moves append. */
+function compactFixture(withArchive: boolean): string {
+  const dir = join(root, `${++seq}`);
+  mkdirSync(dir);
+  writeFileSync(join(dir, "x.md"), compactable);
+  writeFileSync(join(dir, "m.json"), JSON.stringify([{ id: "5", summary: "只支持常青" }]));
+  if (withArchive) must(cli(dir, ["close", "x.md", "4"]), "back up #4");
+  return dir;
+}
+/** A copy of a fixture directory, manifest included. */
+function copyOf(from: string): string {
+  const dir = workspace(from);
+  if (existsSync(join(from, "m.json"))) copyFileSync(join(from, "m.json"), join(dir, "m.json"));
+  return dir;
+}
+
+type Verb = { name: string; dry: string[]; gate: (stderr: string) => string[]; frames: number };
+const gated = (dry: string[], flag: "--if-unchanged" | "--if-plan", pattern: RegExp) =>
+  (stderr: string) => [...dry, flag, pattern.exec(stderr)![1]!];
+const SNAPSHOT = /snapshot: ([0-9a-f]{16})/;
+const PLAN = /plan: (v1:[0-9a-f]{64})/;
+const BODY_ONE = ["body", "x.md", "2", "--to-archive", "--keep-latest", "1"];
+const BODY_ALL = ["body", "x.md", "--all-open", "--to-archive", "--keep-latest", "1"];
+const COMPACT = ["compact", "x.md", "--criteria-manifest", "m.json", "--section", "复核记录", "--bodies", "keep-latest=1"];
+const verbs: Verb[] = [
+  // #2's two runs: two evidence frames in one write.
+  { name: "body --to-archive (one id)", dry: BODY_ONE, gate: gated(BODY_ONE, "--if-unchanged", SNAPSHOT), frames: 2 },
+  // #2's two runs and #3's one run: three evidence frames in one write.
+  { name: "body --to-archive --all-open", dry: BODY_ALL, gate: gated(BODY_ALL, "--if-unchanged", SNAPSHOT), frames: 3 },
+  // criteria #5, the section, and the three evidence frames.
+  { name: "compact", dry: COMPACT, gate: gated(COMPACT, "--if-plan", PLAN), frames: 5 },
+];
+
+/** The gated command for a fixture: preview it once, take the snapshot or plan it prints. */
+function gatedArgs(fixture: string, verb: Verb): string[] {
+  const preview = cli(fixture, [...verb.dry, "--dry-run"]);
+  must(preview, `preview ${verb.name}`);
+  return verb.gate(preview.stderr);
+}
+
+// Create path (`linked`: the new archive is in place, the tmp still linked)
+// and append path (`archive-renamed`, `verified`: every frame published and
+// read back) — all before the ledger rename. Then the ledger rename itself.
+const multiStages: [string, boolean][] = [["linked", false], ["archive-renamed", true], ["verified", true], ["ledger-renamed", true]];
+
+for (const verb of verbs) {
+  for (const [stage, withArchive] of multiStages) {
+    test(`${verb.name} killed at ${stage}: unlock, rerun the same command, same bytes as one clean run, no duplicate frame`, () => {
+      const fixture = compactFixture(withArchive);
+      const clean = copyOf(fixture);
+      // A compact plan binds the manifest's path, so each copy previews for itself.
+      const cleanRun = cli(clean, gatedArgs(clean, verb));
+      expect({ code: cleanRun.status, stderr: cleanRun.stderr }).toMatchObject({ code: 0 });
+      const after = state(clean);
+      const before = state(fixture);
+      // The clean run really is multi-frame, each frame once.
+      const added = frameIds(after.archive).filter((id) => !frameIds(before.archive).includes(id));
+      expect(added).toHaveLength(verb.frames);
+      expect(new Set(frameIds(after.archive)).size).toBe(frameIds(after.archive).length);
+
+      const dir = copyOf(fixture);
+      const args = gatedArgs(dir, verb);
+      expect(cli(dir, args, { ISSUEMD_TEST_FAULT: stage }).signal).toBe("SIGKILL");
+      const crashed = state(dir);
+      expect(crashed.lock).toBe(true);
+      // Before the ledger rename: every new frame is already in the archive,
+      // the ledger is untouched. After it: both are final.
+      expect(crashed.ledger).toBe(stage === "ledger-renamed" ? after.ledger : before.ledger);
+      expect(crashed.archive).toBe(after.archive);
+
+      expect(cli(dir, ["unlock", "x.md", "--confirm"], LOCK_AGE).status).toBe(0);
+      const retry = cli(dir, args);
+      if (stage === "ledger-renamed") {
+        // The ledger already holds the result: the reviewed snapshot or plan
+        // no longer matches (4), and a fresh preview has nothing left to do.
+        expect(retry.status).toBe(4);
+        const preview = cli(dir, [...verb.dry, "--dry-run"]);
+        expect({ code: preview.status, stdout: preview.stdout }).toEqual({ code: 0, stdout: "(no changes)\n" });
+      } else {
+        expect({ code: retry.status, stderr: retry.stderr }).toMatchObject({ code: 0 });
+        // A rerun that only reused the frames still says the archive file is
+        // new when this command is what created it (parked item 2).
+        if (!withArchive) expect(retry.stderr).toContain("note: created x.archive.md — commit it together with the ledger");
+      }
+
+      const final = state(dir);
+      expect(final.ledger).toBe(after.ledger);
+      expect(final.archive).toBe(after.archive);
+      expect(new Set(frameIds(final.archive)).size).toBe(frameIds(final.archive).length);
+      expect(final.nlink).toBe(1);
+      expect(final.lock).toBe(false);
+      expect(final.tmps).toBe(0);
+      const checked = JSON.parse(cli(dir, ["check", "x.md", "--json"]).stdout);
+      expect(checked.errors).toEqual([]);
+      expect(checked.warnings.filter(({ code }: { code: string }) => code === "W278")).toEqual([]);
+    });
+  }
+}

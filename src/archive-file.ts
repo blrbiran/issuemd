@@ -133,7 +133,9 @@ export function archiveWritesSupported(platform: NodeJS.Platform = process.platf
 
 // ---- frames ------------------------------------------------------------
 
-export type FrameKind = "body" | "evidence" | "section" | "criteria";
+/** Every frame kind this version writes (round 37 spec §3). */
+export const FRAME_KINDS = ["body", "evidence", "section", "criteria"] as const;
+export type FrameKind = typeof FRAME_KINDS[number];
 /**
  * One frame to write. `label`/`blocks` (evidence) and `title` (section) only
  * feed the human-readable heading (round 37 spec §3); the frame marker carries
@@ -192,7 +194,7 @@ const canonicalKey = (key: string) => {
 };
 
 /** A section key is `s-` + 12 hex; every other kind is keyed by a canonical issue id. */
-const validFrameKey = (kind: FrameKind, key: string) => kind === "section" ? SECTION_KEY.test(key) : canonicalKey(key);
+const validFrameKey = (kind: FrameKind, key: string) => FRAME_KINDS.includes(kind) && (kind === "section" ? SECTION_KEY.test(key) : canonicalKey(key));
 
 /** Heading text a person typed: one line, and never a comment terminator (round 36 spec §2). */
 function headingText(what: string, text: string | undefined): string {
@@ -229,7 +231,7 @@ export function archiveFrameHeading(kind: FrameKind, key: string, extra: { label
 
 /** Serialize one frame. The date is for people only; it is not part of the frame's identity. */
 export function serializeArchiveFrame({ kind, key, date, payload, label, title, blocks }: FrameInput): string[] {
-  if (!["body", "evidence", "section", "criteria"].includes(kind) || !validFrameKey(kind, key) || !validDate(date)) {
+  if (!validFrameKey(kind, key) || !validDate(date)) {
     throw new Error("Invalid archive frame kind, key or date");
   }
   const heading = archiveFrameHeading(kind, key, { label, title, blocks });
@@ -464,6 +466,12 @@ export type PublishedArchive = {
   code?: string;
   frames: PublishedFrame[];
   notes: string[];
+  /**
+   * The archive holds nothing but this write's frames: it was created now,
+   * or by a crashed earlier run of the same command whose frames this one
+   * reused. Either way it is new to the repository (parked item 2).
+   */
+  newFile: boolean;
 };
 
 const ISSUEMD_TMP = /^\.issuemd-[^/]*\.tmp$/;
@@ -749,5 +757,6 @@ export function publishFrames(prepared: PreparedArchive, frames: readonly FrameI
     ...(sync.code ? { code: sync.code } : {}),
     frames: described,
     notes: prepared.notes,
+    newFile: !prepared.current || parsed.frames.every((frame) => described.some((own) => own.kind === frame.kind && own.key === frame.key && own.sha256 === frame.sha256)),
   };
 }

@@ -2171,6 +2171,11 @@ function commitWithArchive(
   };
 }
 
+/** The archive file is new to the repository (created now, or by a crashed run this one resumed): say to commit it. */
+function createdNote(written: PublishedArchive | undefined): string {
+  return written?.newFile ? `note: created ${written.name} — commit it together with the ledger\n` : "";
+}
+
 /** A `beforePublish` refusal: a failed proof is exit 3; an input that changed since the preview (`stale`) is exit 4. */
 function publishRefusal(refusal: string | { stale: string }): CliResult {
   return typeof refusal === "string"
@@ -3666,7 +3671,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     }
     if (backedUp.code !== 0 || !written) return backedUp;
     const described = written.frames[0]!;
-    const created = written.created ? `note: created ${written.name} — commit it together with the ledger\n` : "";
+    const created = createdNote(written);
     return {
       ...backedUp,
       stderr: backedUp.stderr + created + escapedNote,
@@ -3979,7 +3984,7 @@ function commitCriteriaMoves(
     ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
     : preview ? { file: preview.name, created: preview.created, frames: preview.frames } : undefined;
   const items = criteriaMoveItems(moves);
-  const created = written?.created ? `note: created ${written.name} — commit it together with the ledger\n` : "";
+  const created = createdNote(written);
   return {
     ...result,
     stderr: result.stderr + created,
@@ -4820,7 +4825,7 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
   const archive = written
     ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
     : planned ? { file: planned.name, created: planned.created, frames: planned.frames } : undefined;
-  const created = written?.created ? `note: created ${written.name} — commit it together with the ledger\n` : "";
+  const created = createdNote(written);
   return {
     ...result,
     stderr: result.stderr + created,
@@ -6080,7 +6085,7 @@ function sectionArchive(file: string, title: string, v: Values): CliResult {
   const archive = written
     ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
     : planned ? { file: planned.name, created: planned.created, frames: planned.frames } : undefined;
-  const created = written?.created ? `note: created ${written.name} — commit it together with the ledger\n` : "";
+  const created = createdNote(written);
   return {
     ...result,
     stderr: result.stderr + created,
@@ -6288,7 +6293,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   const archive = written
     ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
     : preview ? { file: preview.name, created: preview.created, frames: preview.frames } : undefined;
-  const created = written?.created ? `note: created ${written.name} — commit it together with the ledger\n` : "";
+  const created = createdNote(written);
   return {
     ...result,
     stderr: result.stderr + created,
@@ -7099,7 +7104,7 @@ function cmdPrune(rest: string[], v: Values): CliResult {
   if (result.code !== 0 || !written || !result.meta) return result;
   // Same `archive` envelope as a backing-up close, so scripts read one shape.
   const described = written.frames[0]!;
-  const created = written.created ? `note: created ${written.name} — commit it together with the ledger\n` : "";
+  const created = createdNote(written);
   return {
     ...result,
     stderr: result.stderr + created,
