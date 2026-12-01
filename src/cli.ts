@@ -34,7 +34,7 @@ import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, ha
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
-import { archiveBytesAfter, archiveHeaderLedger, archiveNameOf, payloadSha, readArchivedFrame, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveBytesAfter, archiveHeaderLedger, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, type ArchiveRead, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
@@ -744,6 +744,20 @@ function trimBlank(lines: string[]): string[] {
 
 // ---- read commands -----------------------------------------------------
 
+/**
+ * The archive file for `check`, resolved like a write resolves the ledger (a
+ * symlinked ledger's archive sits beside its target). Absent and pointer-free
+ * is the common case and reports nothing.
+ */
+function archiveForCheck(file: string): ArchiveRead | undefined {
+  try {
+    const path = lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
+    return readArchiveFor(path);
+  } catch (error) {
+    return { problem: `cannot read the archive file: ${(error as Error).message}` };
+  }
+}
+
 function cmdCheck(rest: string[], v: Values): CliResult {
   const file = rest[0];
   if (file == null || rest.length !== 1) {
@@ -753,15 +767,23 @@ function cmdCheck(rest: string[], v: Values): CliResult {
   if ("code" in loaded) return loaded;
   try {
     const ledger = parseLedger(loaded.src);
+    // The archive file beside a named ledger (stdin has none). Reading it
+    // never changes the exit code by itself; it only adds W277/W278.
+    const archive = file === "-" ? undefined : archiveForCheck(file);
     const report = checkParsedLedger(ledger, file, {
       strict: v.strict,
       verifyCommits: v["verify-commits"],
+      ...(archive ? { archive } : {}),
     });
     const code = report.ok ? 0 : 3;
+    const archiveFile = archive?.parsed && archive.name
+      ? { name: archive.name, bytes: archive.bytes ?? 0, frames: archive.parsed.frames.length, ...(archive.parsed.duplicates > 0 ? { duplicates: archive.parsed.duplicates } : {}) }
+      : undefined;
     if (v.json) {
+      const size = { ...ledgerSize(ledger, loaded.src, loaded.raw), ...(archiveFile ? { archiveFile } : {}) };
       return {
         code,
-        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size: ledgerSize(ledger, loaded.src, loaded.raw), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
+        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
         stderr: "",
       };
     }
@@ -786,7 +808,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       }
     }
     const size = ledgerSize(ledger, loaded.src);
-    const archive = size.archivedBlocks > 0 ? ` · archived ${size.archivedLines} in ${size.archivedBlocks} block(s)` : "";
+    const archived = size.archivedBlocks > 0 ? ` · archived ${size.archivedLines} in ${size.archivedBlocks} block(s)` : "";
     const warningGroups = [
       ["format", report.warnings.filter(({ code }) => code === "W202").length],
       ["artifacts", report.warnings.filter(({ code }) => code === "W201" || code === "W250").length],
@@ -802,8 +824,11 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       }
       lines.push(`--strict fails on: ${[...blocking].map(([name, count]) => `${name} x${count}`).join(", ")} (advisory warnings do not count)`);
     }
+    if (archiveFile?.duplicates) {
+      lines.push(`note: ${archiveFile.name} has ${archiveFile.duplicates} duplicate frame(s) (identical copies, e.g. from a git merge); each counts once`);
+    }
     lines.push(
-      `${report.errors.length} errors, ${report.warnings.length} warnings${warningGroups ? ` · ${warningGroups}` : ""} · ${(size.bytes / 1024).toFixed(1)} KiB / ${size.lines} lines · body ${size.bodyLines}${archive}`,
+      `${report.errors.length} errors, ${report.warnings.length} warnings${warningGroups ? ` · ${warningGroups}` : ""} · ${(size.bytes / 1024).toFixed(1)} KiB / ${size.lines} lines · body ${size.bodyLines}${archived}`,
     );
     return { code, stdout: lines.join("\n") + "\n", stderr: "" };
   } catch (error) {

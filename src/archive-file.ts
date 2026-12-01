@@ -333,7 +333,7 @@ export function findFrame(
 
 // ---- reading (reopen, check, find) --------------------------------------
 
-export type ArchiveRead = { name?: string; parsed?: ParsedArchive; missing?: true; problem?: string };
+export type ArchiveRead = { name?: string; parsed?: ParsedArchive; bytes?: number; missing?: true; problem?: string };
 
 /**
  * Read the archive file of `ledgerPath` for a read path. Never refuses the
@@ -356,7 +356,8 @@ export function readArchiveFor(ledgerPath: string): ArchiveRead {
   if (!read) return { name, missing: true, problem: `'${name}' is missing` };
   const parsed = parseArchive(read.raw);
   const owner = archiveOwnerProblem(parsed, entriesName(ledgerPath, ledger.ino) ?? basename(ledgerPath));
-  return owner ? { name, parsed, problem: `'${name}': ${owner}` } : { name, parsed };
+  const bytes = read.raw.length;
+  return owner ? { name, parsed, bytes, problem: `'${name}': ${owner}` } : { name, parsed, bytes };
 }
 
 function entriesName(ledgerPath: string, ino: number | bigint): string | undefined {

@@ -108,7 +108,9 @@ test("bad ids or sha prefixes are refused", () => {
   expect(() => set(lines, "2", "abc")).toThrow();
 });
 
-test("check sees pointers as plain comments: no new diagnostics", async () => {
+// Since T7, check reads the archive file: these pointers lead nowhere (there
+// is no archive file, and #2 is open), so W278 is the only new diagnostic.
+test("pointers add no diagnostics except W278", async () => {
   const dir = mkdtempSync(join(tmpdir(), "issuemd-archive-pointer-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const plain = join(dir, "plain.md");
@@ -120,5 +122,7 @@ test("check sees pointers as plain comments: no new diagnostics", async () => {
     const json = JSON.parse(stdout);
     return { code, errors: json.errors, warnings: json.warnings.map(({ code: c }: { code: string }) => c) };
   };
-  expect(await report(pointed)).toEqual(await report(plain));
+  const withPointers = await report(pointed);
+  expect({ ...withPointers, warnings: withPointers.warnings.filter((c: string) => c !== "W278") }).toEqual(await report(plain));
+  expect(withPointers.warnings.filter((c: string) => c === "W278")).toHaveLength(2);
 });

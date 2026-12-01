@@ -2,7 +2,8 @@ import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, type IdSpan } from "./issue-id.js";
-import { archiveInventory, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
+import { findFrame, type ArchiveRead } from "./archive-file.js";
+import { archivedPointers, archiveInventory, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { missingProseReferences } from "./ledger-search.js";
@@ -27,7 +28,16 @@ const STATUS_LINES = [
 ];
 
 type Ledger = ReturnType<typeof parseLedger>;
-type Options = { strict?: boolean; verifyCommits?: boolean };
+type Options = {
+  strict?: boolean;
+  verifyCommits?: boolean;
+  /**
+   * The ledger's archive file as read by the CLI `check` (round 36 §9). Absent
+   * for `check -` and for the write gate's in-memory check, so a damaged
+   * archive file never blocks an unrelated ledger write.
+   */
+  archive?: ArchiveRead;
+};
 type RowId = { span: IdSpan; row: LedgerRow };
 const flatten = (rows: LedgerRow[]): RowId[] => rows.flatMap((row) => row.ids.map((span) => ({ span, row })));
 
@@ -596,6 +606,60 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
   }
 }
 
+/**
+ * W277: the archive file itself is damaged or not this ledger's. W278: a
+ * pointer in 附录 does not lead to exactly one frame — the only signal that a
+ * backed-up body is gone (spec §9). Both are reported against the ledger
+ * line they concern; archive-file lines are named in the message.
+ */
+function checkArchiveFile(ledger: Ledger, archive: ArchiveRead) {
+  const { warnings } = ledger;
+  const pointers = archivedPointers(ledger);
+  const name = archive.name ?? "the archive file";
+  const anchorLine = pointers[0]?.line ?? 1;
+  const parsed = archive.parsed;
+  // A file that could not be read at all (no derivable name, e.g. a
+  // hard-linked ledger; not a regular file) only matters to a pointer that
+  // relies on it, so it is reported once per pointer as W278 below, never as
+  // W277 on a ledger that does not use an archive file.
+  if (parsed) {
+    const w277 = (message: string) => warnings.push({ code: "W277", line: anchorLine, message });
+    if (archive.problem) w277(archive.problem);
+    if (parsed) {
+      if (parsed.encoding !== "ok") {
+        const what = { bom: "starts with a BOM", crlf: "has CRLF line endings", "invalid-utf8": "is not valid UTF-8" }[parsed.encoding];
+        w277(`${name} ${what}; archive files are LF-only UTF-8 without a BOM, and appends are refused until it is fixed`);
+      }
+      for (const problem of parsed.problems) w277(`${name}:L${problem.line}: ${problem.message}`);
+      if (parsed.tornTail !== undefined) {
+        w277(`${name}:L${parsed.tornTail}: the tail from here is not a complete frame; delete or complete it by hand (appends are refused until then)`);
+      }
+    }
+  }
+
+  const byId = new Map<string, typeof pointers>();
+  for (const pointer of pointers) byId.set(pointer.id, [...(byId.get(pointer.id) ?? []), pointer]);
+  const kept = new Set(archiveInventory(ledger).archives.map(({ id }) => id));
+  for (const [id, own] of byId) {
+    const w278 = (message: string) => warnings.push({ code: "W278", id, line: own[0]!.line, message });
+    if (own.length > 1) {
+      w278(`#${id} has ${own.length} archive pointers (${own.map(({ line }) => `L${line}`).join(", ")}); keep the one for the current frame`);
+      continue;
+    }
+    const found = parseId(id);
+    const closed = found !== undefined && ledger.rows.closed.some((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
+    const open = found !== undefined && ledger.rows.open.some((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
+    if (open) { w278(`#${id} is open but 附录 still has its archive pointer; remove the stale pointer`); continue; }
+    if (!closed) { w278(`#${id} is not in the ledger but 附录 has an archive pointer for it`); continue; }
+    if (kept.has(id)) { w278(`#${id} has both a kept-body archive and an archive pointer; keep one`); continue; }
+    if (archive.missing) { w278(`#${id}'s backed-up body is in ${name}, which is missing; restore it (for example from git)`); continue; }
+    if (!parsed || archive.problem) { w278(`#${id}'s backed-up body cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    const frame = findFrame(parsed, "body", id, own[0]!.sha16);
+    if ("missing" in frame) w278(`#${id}'s pointer names no body frame with sha256 ${own[0]!.sha16} in ${name}; the backup is gone or was edited`);
+    else if ("ambiguous" in frame) w278(`#${id}'s pointer sha256 ${own[0]!.sha16} matches ${frame.ambiguous.length} body frames in ${name}`);
+  }
+}
+
 export function checkLedger(src: string, file: string, options: Options = {}) {
   return checkParsedLedger(parseLedger(src), file, options);
 }
@@ -745,6 +809,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
       });
     }
   }
+  if (options.archive) checkArchiveFile(ledger, options.archive);
   const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);
   errors.sort(compare);
   warnings.sort(compare);
