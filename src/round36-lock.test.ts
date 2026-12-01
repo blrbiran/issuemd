@@ -61,3 +61,18 @@ test("a successful write leaves no lock and the new lock format round-trips", as
   expect(existsSync(lockOf(path))).toBe(false);
   expect((await run(["unlock", path, "--dry-run"])).stdout).toBe("(no changes)\n");
 });
+
+test("the test-only age override is inert without the hook switch", async () => {
+  const path = ledger();
+  const content = `${dead}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=ff\n`;
+  writeFileSync(lockOf(path), content);
+  process.env.ISSUEMD_TEST_LOCK_AGE_MS = "999999999";
+  try {
+    expect((await run(["unlock", path, "--confirm"])).code).toBe(2);
+    process.env.ISSUEMD_TEST_HOOKS = "1";
+    expect((await run(["unlock", path, "--confirm"])).code).toBe(0);
+  } finally {
+    delete process.env.ISSUEMD_TEST_LOCK_AGE_MS;
+    delete process.env.ISSUEMD_TEST_HOOKS;
+  }
+});

@@ -80,7 +80,9 @@ export function readLock(ledgerPath: string, now = Date.now()): LockInfo {
   const host = field("host");
   const started = field("started");
   const startedMs = started ? Date.parse(started) : Number.NaN;
-  const testAge = process.env.ISSUEMD_TEST_LOCK_AGE_MS;
+  // Test-only clock override; inert unless the test-hook switch is also set,
+  // so it cannot become a production bypass of the age check.
+  const testAge = process.env.ISSUEMD_TEST_HOOKS === "1" ? process.env.ISSUEMD_TEST_LOCK_AGE_MS : undefined;
   const ageMs = testAge != null && /^\d+$/.test(testAge) ? Number(testAge) : now - (Number.isFinite(startedMs) ? startedMs : mtimeMs);
   const liveness = pid == null || host == null || host !== hostname() ? "unknown" : pidState(pid);
   return { path, kind: "file", raw, ...(pid != null ? { pid } : {}), ...(host ? { host } : {}), ...(started ? { started } : {}), ageMs, liveness };
