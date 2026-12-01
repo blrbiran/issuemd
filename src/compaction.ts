@@ -432,19 +432,25 @@ export function applyEvidencePlans(lines: string[], plans: EvidencePlan[]): stri
   return out;
 }
 
+export type EvidenceSwap = {
+  /** 0-based ledger index of the `**外移记录[ k]**` line; the marker is the next line. */
+  label: number;
+  marker: number;
+  sha16: string;
+  frame: Frame;
+};
+
 /**
- * §5.7: put every evidence pointer block of open issue `id` back, each at its
- * own place, from the frame `(evidence, id, sha256 prefix)`. A missing or
- * ambiguous frame, or a marker without its label line, is code 3 and nothing
- * is restored.
+ * Every evidence pointer block in open issue `id`'s body, each matched to its
+ * one frame `(evidence, id, sha256 prefix)`, in document order. A missing or
+ * ambiguous frame, or a marker without its label line, is code 3. Shared by
+ * `--from-archive` (§5.7) and the `show --archived` read view (§7).
  */
-export function planEvidenceRestore(ledger: Ledger, id: string, frames: Frame[]): { lines: string[] } | PlanError {
-  const verb = "issuemd body --from-archive";
+export function evidenceSwaps(ledger: Ledger, id: string, frames: readonly Frame[], verb: string): { swaps: EvidenceSwap[] } | PlanError {
   const body = openBody(ledger, id, verb);
   if ("error" in body) return body;
-  const pointers = pointerBlocks(ledger, body);
-  const swaps: { from: number; payload: string[] }[] = [];
-  for (const pointer of pointers) {
+  const swaps: EvidenceSwap[] = [];
+  for (const pointer of pointerBlocks(ledger, body)) {
     if (pointer.k === undefined) {
       return { error: `${verb}: evidence marker at L${pointer.marker + 1} has no **外移记录** line above it`, code: 3 };
     }
@@ -456,11 +462,28 @@ export function planEvidenceRestore(ledger: Ledger, id: string, frames: Frame[])
       const what = matches.size === 0 ? "no archive frame" : `${matches.size} archive frames`;
       return { error: `${verb}: ${what} for evidence ${id} sha256=${pointer.sha16} (L${pointer.marker + 1}); see 'issuemd check' W278`, code: 3 };
     }
-    swaps.push({ from: pointer.label, payload: [...matches.values()][0]!.payload });
+    swaps.push({ label: pointer.label, marker: pointer.marker, sha16: pointer.sha16, frame: [...matches.values()][0]! });
   }
-  const out = [...ledger.lines];
-  for (const swap of swaps.sort((a, b) => b.from - a.from)) out.splice(swap.from, 2, ...swap.payload);
-  return { lines: out };
+  return { swaps };
+}
+
+/** `lines` with each swap's two pointer lines replaced by its frame payload. */
+export function applyEvidenceSwaps(lines: readonly string[], swaps: readonly EvidenceSwap[]): string[] {
+  const out = [...lines];
+  for (const swap of [...swaps].sort((a, b) => b.label - a.label)) out.splice(swap.label, 2, ...swap.frame.payload);
+  return out;
+}
+
+/**
+ * §5.7: put every evidence pointer block of open issue `id` back, each at its
+ * own place, from the frame `(evidence, id, sha256 prefix)`. A missing or
+ * ambiguous frame, or a marker without its label line, is code 3 and nothing
+ * is restored.
+ */
+export function planEvidenceRestore(ledger: Ledger, id: string, frames: Frame[]): { lines: string[] } | PlanError {
+  const found = evidenceSwaps(ledger, id, frames, "issuemd body --from-archive");
+  if ("error" in found) return found;
+  return { lines: applyEvidenceSwaps(ledger.lines, found.swaps) };
 }
 
 /**

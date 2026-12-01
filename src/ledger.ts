@@ -796,6 +796,33 @@ export function inPlaceMarkers(ledger: ReturnType<typeof parseLedger>): (Archive
   return out;
 }
 
+/**
+ * Evidence markers outside their own open body (round 37 spec §7): under
+ * another issue, in a closed issue's body, or outside ## 正文 altogether.
+ * A kept body's frozen payload is exempt (first-draft S5), and so is any
+ * hidden line. `owner` names the body the marker sits in, if any.
+ */
+export function strayEvidenceMarkers(ledger: ReturnType<typeof parseLedger>): (ArchivedPointer & { owner?: string })[] {
+  const { lines } = ledger;
+  if (!lines.some((text) => text.startsWith("<!-- issuemd:archived kind=evidence "))) return [];
+  const { hidden, inPayload } = markerScope(ledger);
+  const bodies = bodyBlocks(ledger);
+  const open = (id: IdSpan) => ledger.rows.open.some((row) => row.ids.some((span) =>
+    span.suffix === id.suffix && span.start <= id.start && id.start <= span.end));
+  const out: (ArchivedPointer & { owner?: string })[] = [];
+  for (let line = 1; line <= lines.length; line++) {
+    const text = lines[line - 1]!;
+    if (!text.startsWith("<!-- issuemd:archived kind=evidence ")) continue;
+    const marker = parseArchivedMarker(text);
+    if (!marker || hidden(line) || inPayload(line)) continue;
+    const body = bodies.find(({ line: start, end }) => line > start && line <= end);
+    const owner = body ? idText(body.id) : undefined;
+    if (body && owner === marker.id && open(body.id)) continue;
+    out.push({ ...marker, line, ...(owner !== undefined ? { owner } : {}) });
+  }
+  return out;
+}
+
 /** Discover genuine appendix/archive headings after applying shared visibility masks. */
 export function archiveInventory(ledger: ReturnType<typeof parseLedger>): ArchiveInventory {
   const lines = ledger.lines;

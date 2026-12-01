@@ -7,7 +7,7 @@
  */
 
 import { parseId, type IdSpan } from "./issue-id.js";
-import { archiveInventory, archivePayloadRange, bodyBlocks, parseLedger, type BodyBlock, type LedgerRow, type TableKind } from "./ledger.js";
+import { archivedPointers, archiveInventory, archivePayloadRange, inPlaceMarkers, bodyBlocks, parseLedger, type BodyBlock, type LedgerRow, type TableKind } from "./ledger.js";
 import { fencedLines } from "./scan.js";
 import { scanSizeHeadings } from "./size-scan.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, isSentenceLikeLabel } from "./ledger-edit.js";
@@ -575,7 +575,11 @@ export function withBody(
 }
 
 
-export type LedgerSize = { bytes: number; lines: number; bodyLines: number; archivedLines: number; archivedBlocks: number };
+export type LedgerSize = {
+  bytes: number; lines: number; bodyLines: number; archivedLines: number; archivedBlocks: number;
+  /** Live markers of content moved to the archive file (round 37 §7); a kept body's frozen copies do not count. */
+  archivedOut: { evidence: number; section: number; criteria: number };
+};
 export type LedgerSizeReport = LedgerSize & {
   rawBytes: number; preambleBytes: number; unsectionedBytes: number; unattributedBytes: number;
   sectionsComplete: boolean;
@@ -638,7 +642,14 @@ export function ledgerSize(ledger: ReturnType<typeof parseLedger>, src: string, 
       if (range) archivedLines += range.end - range.start + 1;
     }
   }
-  const base = { bytes: Buffer.byteLength(src), lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks };
+  const archivedOut = { evidence: 0, section: 0, criteria: 0 };
+  if (ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived "))) {
+    for (const { kind, inKeptBody } of inPlaceMarkers(ledger)) {
+      if (!inKeptBody && (kind === "evidence" || kind === "section")) archivedOut[kind]++;
+    }
+    archivedOut.criteria = archivedPointers(ledger).filter(({ kind }) => kind === "criteria").length;
+  }
+  const base = { bytes: Buffer.byteLength(src), lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks, archivedOut };
   return raw ? { ...base, ...sizeSections(src, raw) } : base;
 }
 

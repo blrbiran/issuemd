@@ -10,8 +10,9 @@
  */
 
 import { findFrame, type ArchiveRead } from "./archive-file.js";
+import { applyEvidenceSwaps, evidenceSwaps } from "./compaction.js";
 import { parseId, type IdSpan } from "./issue-id.js";
-import { archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
+import { archivedPointers, inPlaceMarkers, type ArchivedPointer, type parseLedger } from "./ledger.js";
 
 export type ArchiveFileBody = {
   id: string;
@@ -115,4 +116,68 @@ export function archiveFileProblemNote(problem: ArchiveFileBodyProblem, file: st
   }
   return `warning: #${problem.id}'s body was backed up${problem.archiveFile ? ` to '${problem.archiveFile}'` : ""} (pointer L${problem.pointerLine}) ` +
     `but cannot be read: ${problem.problem}; see W277/W278 in: issuemd check ${quoted(file)}\n`;
+}
+
+// ---- moved evidence (round 37 C, spec §7) ----------------------------------
+
+type Ledger = ReturnType<typeof parseLedger>;
+
+/** Why the archive file cannot serve a frame, or undefined when it can. */
+function unusableArchive(archive: ArchiveRead | undefined): string | undefined {
+  if (!archive) return "the ledger was read from stdin, so its archive file cannot be located; pass the ledger's path instead of '-'";
+  if (!archive.parsed || archive.problem) return archive.problem ?? `${archive.name ?? "the archive file"} is unreadable`;
+  return undefined;
+}
+
+/** The live evidence markers of `id` (a kept body's frozen copies excluded). */
+const evidenceMarkersOf = (ledger: Ledger, id: string) =>
+  inPlaceMarkers(ledger).filter((marker) => marker.kind === "evidence" && marker.id === id && !marker.inKeptBody);
+
+/**
+ * `ledger.lines` with every evidence pointer block of open issue `id` put back
+ * as its frame payload — the bytes `body --from-archive` would write, so a
+ * read view of them equals the pre-move view (§4.1 byte conservation).
+ * `sources` names each expanded block: the marker's ledger line and the
+ * frame heading's archive-file line. An id without pointers comes back
+ * unchanged; a pointer that leads nowhere is a `problem` (W278).
+ */
+export function expandEvidence(
+  ledger: Ledger,
+  archive: ArchiveRead | undefined,
+  id: string,
+): { lines: string[]; sources: { pointerLine: number; frameLine: number }[] } | { problem: string } {
+  if (evidenceMarkersOf(ledger, id).length === 0) return { lines: ledger.lines, sources: [] };
+  const unusable = unusableArchive(archive);
+  if (unusable) return { problem: `#${id} has moved evidence but ${unusable}` };
+  const found = evidenceSwaps(ledger, id, archive!.parsed!.frames, "issuemd show --archived");
+  if ("error" in found) return { problem: found.error.replace(/^issuemd show --archived: /, "") };
+  return {
+    lines: applyEvidenceSwaps(ledger.lines, found.swaps),
+    sources: found.swaps.map((swap) => ({ pointerLine: swap.marker + 1, frameLine: swap.frame.line })),
+  };
+}
+
+export type ArchivedEvidence =
+  | { file: string; sha256: string; lines: number; bytes: number; line: number }
+  | { file?: string; sha256: string; line: number; problem: string };
+
+/**
+ * `show --json`'s `archivedEvidence` (§7): one entry per evidence pointer
+ * block of `id`, in ledger order, naming its frame without inlining it.
+ * `line` is the marker's ledger line. A pointer whose frame cannot be found
+ * keeps its 16-hex sha prefix and says why.
+ */
+export function archivedEvidence(ledger: Ledger, archive: ArchiveRead | undefined, id: string): ArchivedEvidence[] {
+  const markers = evidenceMarkersOf(ledger, id);
+  if (markers.length === 0) return [];
+  const unusable = unusableArchive(archive);
+  const named = archive?.name ? { file: archive.name } : {};
+  return markers.map(({ sha16, line }): ArchivedEvidence => {
+    if (unusable) return { ...named, sha256: sha16, line, problem: unusable };
+    const found = findFrame(archive!.parsed!, "evidence", id, sha16);
+    if ("missing" in found) return { ...named, sha256: sha16, line, problem: `no evidence frame for #${id} with sha256 ${sha16}` };
+    if ("ambiguous" in found) return { ...named, sha256: sha16, line, problem: `sha256 ${sha16} matches ${found.ambiguous.length} evidence frames for #${id}` };
+    const { payload, sha256 } = found.frame;
+    return { file: archive!.name!, sha256, lines: payload.length, bytes: Buffer.byteLength(payload.join("\n")), line };
+  });
 }

@@ -1,3 +1,4 @@
+import { sectionFrameTitle } from "./archive-file.js";
 import { IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
@@ -9,15 +10,18 @@ type Ledger = ReturnType<typeof parseLedger>;
 type SourceRange = { start: number; end: number; id?: string; table?: TableKind; where: "body" | "archive" | "evidence" | "close-note" };
 export type ProseReference = { id: string; line: number; start: number; end: number; external?: string; local?: true; archived?: { kind: string; key: string } };
 export type SearchMatch = {
-  id: string; table: TableKind; line: number;
+  /** null only for a section frame in the archive file, which belongs to no issue (round 37 §7). */
+  id: string | null; table: TableKind; line: number;
   where: "id" | "summary" | "criteria" | "body" | "archive" | "evidence" | "close-note" | "reference" | "archive-file";
   text: string; column: number; columns: number[];
   /** archive-file hits only: the frame kind and the archive file name; `line` is a line of that file. */
   kind?: string; file?: string;
+  /** archive-file section-frame hits only: the moved section's title, from the frame heading. */
+  section?: string;
 };
 
 /** The archive file's frames handed to `find` (round 36 §9); lines are the file's own. */
-export type ArchiveSearch = { name: string; frames: readonly { kind: string; key: string; line: number; payload: readonly string[] }[] };
+export type ArchiveSearch = { name: string; frames: readonly { kind: string; key: string; line: number; payload: readonly string[]; heading?: string }[] };
 
 function coverage(spans: IdSpan[]): (id: IdSpan) => number {
   const endpoints = new Map<string, { starts: number[]; ends: number[] }>();
@@ -458,11 +462,14 @@ export function findLedgerText(ledger: Ledger, pattern: string, allPositions = t
     const parsed = parseId(frame.key);
     const table: TableKind = parsed && ledger.rows.open.some((row) => row.ids.some((span) => span.suffix === parsed.suffix && span.start <= parsed.start && parsed.start <= span.end))
       ? "open" : "closed";
+    // A section frame belongs to no issue: its key is a content hash, so the
+    // hit names the section's title instead (round 37 §7, review Q4).
+    const owner = frame.kind === "section" ? { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key } : { id: frame.key };
     frame.payload.forEach((text, index) => {
       if (!text.includes(pattern)) return;
       const columns = findColumns(text, pattern, text, undefined, allPositions);
       // Heading, marker and opening fence precede the payload.
-      if (columns.length) hits.push({ id: frame.key, table, line: frame.line + 3 + index, where: "archive-file", kind: frame.kind, file: archive!.name, text, column: columns[0]!, columns });
+      if (columns.length) hits.push({ ...owner, table, line: frame.line + 3 + index, where: "archive-file", kind: frame.kind, file: archive!.name, text, column: columns[0]!, columns });
     });
   }
   return hits;

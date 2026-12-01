@@ -150,6 +150,8 @@ export type Frame = {
   line: number;
   /** 1-indexed line of the end marker. */
   end: number;
+  /** The human-readable heading line (round 37 §3); not part of the frame's identity. */
+  heading?: string;
 };
 export type ArchiveProblem = { line: number; message: string };
 export type ParsedArchive = {
@@ -203,6 +205,13 @@ function headingText(what: string, text: string | undefined): string {
  * The human-readable heading of a frame (round 37 spec §3). Throws on a key
  * that does not fit the kind, or on missing or unsafe label/title text.
  */
+const SECTION_HEADING = /^### 外移的小节「(.*)」（issuemd 外置，勿手改）$/;
+
+/** The title a section frame's heading names (`### 外移的小节「TITLE」（…）`), or undefined. */
+export function sectionFrameTitle(heading: string | undefined): string | undefined {
+  return heading === undefined ? undefined : SECTION_HEADING.exec(heading)?.[1];
+}
+
 export function archiveFrameHeading(kind: FrameKind, key: string, extra: { label?: string; title?: string; blocks?: number } = {}): string {
   if (!validFrameKey(kind, key)) throw new Error(`Invalid archive frame key for kind=${kind}: ${key}`);
   switch (kind) {
@@ -270,7 +279,7 @@ function readFrame(lines: string[], at: number): { frame: Frame } | { problem: s
   }
   if (!validDate(date)) return { problem: "archive frame date is invalid" };
   if (payloadSha(payload) !== sha256) return { problem: "archive frame sha256 does not match its payload (edited by hand?)" };
-  return { frame: { kind, key, sha256, date, payload, line: at + 1, end: close + 2 } };
+  return { frame: { kind, key, sha256, date, payload, line: at + 1, end: close + 2, heading } };
 }
 
 function encodingOf(raw: Buffer): ParsedArchive["encoding"] {

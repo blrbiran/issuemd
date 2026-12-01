@@ -45,7 +45,10 @@ issuemd show FILE 65 --body-only     # extract editable body text
 issuemd show FILE 65 --label 验收判据  # just that labelled block (closed issue: the table criteria;
                                       # add --archived to read the archived pre-close body)
 issuemd show FILE 65 --json          # row + criteria + body.text (heading-inclusive) + body.content (body-only) + labelBlocks + criteriaBlocks
+issuemd show FILE 65 --archived      # the body with moved-out evidence (**外移记录** pointers) expanded in place
 ```
+
+`show FILE ID --archived` (no `--label`) prints an open body exactly as `--body-only` did before its old rounds were moved to `<stem>.archive.md`; stderr names each expansion (`note: L<n> expanded from x.archive.md frame L<m>`). A pointer whose frame is missing exits `3` and points at W278. On a closed issue it prints the backed-up body like `--body-only`. `show --json` on an open issue with moved evidence adds `archivedEvidence: [{file, sha256, lines, bytes, line}]` (`line` = the marker's ledger line; the text is not inlined). `find` also searches moved evidence, section and criteria frames (`where: "archive-file"`, `kind`); a section frame's hit has `id: null` and `section: "<title>"`.
 
 A labelled block starts with a standalone `**标签**` line or a line that separates the bold label from its text with `:` / `：`; it ends at the next recognized label or heading.
 

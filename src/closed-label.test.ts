@@ -96,9 +96,13 @@ test("an open issue still reads its body label", async () => {
   expect(shown.stderr).toBe("");
 });
 
-test("--archived requires --label and cannot combine with --body-only", async () => {
+test("--archived cannot combine with --body-only; without --label it prints the body (round 37 §7)", async () => {
   const path = ledger();
   await closedWithOldBody(path);
-  expect((await run(["show", path, "1", "--archived"])).code).toBe(2);
+  const archived = await run(["show", path, "1", "--archived"]);
+  expect(archived.code).toBe(0);
+  expect(archived.stdout).toBe((await run(["show", path, "1", "--body-only"])).stdout);
+  expect((await run(["show", path, "1", "--archived", "--body-only"])).code).toBe(2);
+  expect((await run(["show", path, "1", "--archived", "--json"])).code).toBe(2);
   expect((await run(["show", path, "1", "--label", "验收判据", "--archived", "--body-only"])).code).toBe(2);
 });

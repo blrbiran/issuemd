@@ -34,7 +34,7 @@ import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, ha
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
-import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote } from "./archive-body.js";
+import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archivedEvidence, expandEvidence } from "./archive-body.js";
 import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
@@ -127,7 +127,7 @@ const EXIT_CODES =
 export const COMMANDS = {
   check: { usage: "issuemd check   FILE [--json] [--strict] [--verify-commits]", options: ["json", "strict", "verify-commits"] },
   list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed] [--expand] [--json [--with-body [--fields LIST]]]", options: ["status", "priority", "closed", "expand", "json", "with-body", "fields"] },
-  show: { usage: "issuemd show    FILE ID [--body-only | [--json] [--label NAME [--occurrence N] [--archived]]]", options: ["json", "label", "occurrence", "archived", "body-only"] },
+  show: { usage: "issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]", options: ["json", "label", "occurrence", "archived", "body-only"] },
   counts: { usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
   find: { usage: "issuemd find    FILE PATTERN [--json] [--positions]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions"] },
   limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"] },
@@ -183,7 +183,8 @@ const OPTION_HELP: Record<string, string> = {
   label: "--label <NAME>            show: print only the **NAME** block",
   archived:
     "--archived                show --label: read the archived body of a closed issue instead\n" +
-    "                            of its table criteria (the table cell is authoritative by default)",
+    "                            of its table criteria (the table cell is authoritative by default);\n" +
+    "                            show FILE ID --archived: the body with moved evidence expanded in place",
   "body-only": "--body-only               show: print only this issue’s body, ready for --body-file",
   before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
   note: "--note <TEXT>             close/narrow: one-line review note",
@@ -914,8 +915,8 @@ function cmdFind(rest: string[], v: Values): CliResult {
   const stdout = v.json
     ? JSON.stringify({ file, snapshot: snapshotOf(loaded.src), diagnostics: { errors, warnings }, scope, matches }, null, 2) + "\n"
     : matches.length
-      ? matches.map(({ id, table, line, where, text, columns, file: inFile }) =>
-        `${inFile ? `${inFile}:` : ""}L${line}\t${v.positions ? `C${columns.join(",")}\t` : ""}#${id}\t${table}\t${where}\t${text}`).join("\n") + "\n"
+      ? matches.map(({ id, section, table, line, where, text, columns, file: inFile }) =>
+        `${inFile ? `${inFile}:` : ""}L${line}\t${v.positions ? `C${columns.join(",")}\t` : ""}${id === null ? `「${section}」` : `#${id}`}\t${table}\t${where}\t${text}`).join("\n") + "\n"
       : `(no matches; scanned ${scope.summaries + scope.criteria} rows, ${scope.bodies} bodies, ${scope.archives} archives, ${scope.frames} note/evidence frames, ` +
         `${scope.archiveFrames} archive-file frames, skipped ${scope.archivesSkipped + scope.framesSkipped + (scope.archiveFileSkipped ? 1 : 0)})\n`;
   return { code: 0, stdout, stderr: structureNote(errors) };
@@ -1132,10 +1133,14 @@ function cmdShow(rest: string[], v: Values): CliResult {
   if (v["body-only"] && (v.json || v.label != null)) {
     return err("issuemd show: cannot combine --body-only with --json or --label\n", 2);
   }
-  if (v.archived && (v.label == null || rest.length !== 2)) {
-    return err("issuemd show: --archived applies to --label on a closed issue (issuemd show FILE ID --label NAME --archived)\n", 2);
-  }
   if (v.archived && v["body-only"]) return err("issuemd show: cannot combine --body-only with --archived\n", 2);
+  // Round 37 §7: without --label, --archived prints the body with every
+  // moved-evidence pointer expanded in place (open) or the backed-up body
+  // (closed). JSON names the frames instead: show --json → archivedEvidence.
+  const archivedBody = v.archived === true && v.label == null;
+  if (archivedBody && v.json) {
+    return err("issuemd show: --archived without --label prints the body as text; show --json lists moved evidence in archivedEvidence\n", 2);
+  }
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
   const ledger = parseLedger(loaded.src);
@@ -1199,7 +1204,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const sourceLines = externalBody ? externalBody.payload : ledger.lines;
   const lineOffset = externalBody ? externalBody.payloadLine - 1 : 0;
 
-  if (v["body-only"]) {
+  if (v["body-only"] || archivedBody) {
     if (view.bodyUnavailable) {
       return withNote(err(`issuemd show: #${id}'s backed-up body cannot be printed (see the warning above)\n`));
     }
@@ -1211,15 +1216,31 @@ function cmdShow(rest: string[], v: Values): CliResult {
       return withNote(err(`issuemd show: #${id} has no body of its own\n`));
     }
     const eol = loaded.src.includes("\r\n") ? "\r\n" : "\n";
+    // `--archived` on an open body reads the bytes `body --from-archive` would
+    // restore; every pointer block lies inside this body, so its end moves by
+    // the length difference alone.
+    let openLines = ledger.lines;
+    let evidenceNote = "";
+    if (archivedBody && !view.body.archived) {
+      const archive = file === "-" ? undefined : archiveForCheck(file);
+      const expanded = expandEvidence(ledger, archive, view.body.id);
+      if ("problem" in expanded) {
+        return withNote(err(`issuemd show: ${expanded.problem}; see W278 in: issuemd check ${shellQuote(file)}\n`, 3));
+      }
+      openLines = expanded.lines;
+      evidenceNote = expanded.sources.map(({ pointerLine, frameLine }) => `note: L${pointerLine} expanded from ${archive!.name} frame L${frameLine}\n`).join("");
+    }
+    const openEnd = view.body.end + openLines.length - ledger.lines.length;
     // One read-view rule for both states (dogfood #144): trim leading/trailing
     // blank lines, then exactly one trailing EOL. The archived branch no longer
     // prints the raw payload, which keeps framing blanks reopen depends on.
     const slice = view.body.archived
       ? sourceLines.slice(view.body.line - 1 - lineOffset, view.body.end - lineOffset)
-      : ledger.lines.slice(view.body.line, bodyContentEnd(ledger.lines, view.body.line, view.body.end));
+      : openLines.slice(view.body.line, bodyContentEnd(openLines, view.body.line, openEnd));
     const body = bodyContentLines(slice);
-    if (body.length === 0) return withNote(ok(""));
-    return withNote({ ...ok(body.join(eol) + eol), rawStdout: true });
+    const withEvidence = (result: CliResult): CliResult => evidenceNote === "" ? result : { ...result, stderr: result.stderr + evidenceNote };
+    if (body.length === 0) return withEvidence(withNote(ok("")));
+    return withEvidence(withNote({ ...ok(body.join(eol) + eol), rawStdout: true }));
   }
 
   const occurrence = parseOccurrence(v, "show");
@@ -1298,7 +1319,13 @@ function cmdShow(rest: string[], v: Values): CliResult {
     return archivedResult(withNote(ok(found.lines.join("\n"))));
   }
 
-  if (v.json) return withNote(ok(JSON.stringify({ ...withJsonBody(view), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
+  if (v.json) {
+    // Moved evidence of an open body (§7): where each frame is, never its text.
+    const evidence = view.table === "open" && view.body && !view.body.inherited && loaded.src.includes("<!-- issuemd:archived kind=evidence ")
+      ? archivedEvidence(ledger, file === "-" ? undefined : archiveForCheck(file), view.body.id)
+      : [];
+    return withNote(ok(JSON.stringify({ ...withJsonBody(view), ...(evidence.length ? { archivedEvidence: evidence } : {}), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
+  }
 
   const lines = [`#${view.id}  ${view.status}  ${view.priority || "-"}  ${view.summary}`];
   lines.push(view.body?.source === "archive-file"

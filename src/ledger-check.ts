@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, type IdSpan } from "./issue-id.js";
 import { findFrame, type ArchiveRead } from "./archive-file.js";
-import { archivedPointers, archiveInventory, inPlaceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
+import { archivedPointers, archiveInventory, inPlaceMarkers, parseArchivedMarker, strayEvidenceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { missingProseReferences } from "./ledger-search.js";
@@ -21,7 +21,7 @@ export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
  * Advisory warnings: they have a mechanical exit (or are guarded by close /
  * prune) and must not make a long-lived ledger permanently fail `--strict`.
  */
-export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275"]);
+export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279"]);
 const STATUS_LINES = [
   "| 状态 | 分类 |", "|---|---|",
   ...Object.entries(STATUS_CLASSES).map(([status, kind]) => `| ${status} | ${kind} |`),
@@ -618,35 +618,136 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
   }
 }
 
+const openId = (ledger: Ledger, id: string) => {
+  const found = parseId(id);
+  return found !== undefined && ledger.rows.open.some((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
+};
+
+/**
+ * The W278 findings that need only the ledger (round 37 spec §7, §15.1), so
+ * `check -` and the write gate see them too: an in-place marker repeated, an
+ * evidence marker outside its own open body, a criteria pointer on an open id.
+ */
+function checkArchiveMarkers(ledger: Ledger) {
+  const { warnings } = ledger;
+  if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived "))) return;
+  // Evidence and section markers may repeat per key (one per moved run);
+  // only the same (kind, key, sha16) twice is a duplicate (§15.1). Markers
+  // frozen in a kept body are that body's text, not live markers.
+  const inPlace = new Map<string, ReturnType<typeof inPlaceMarkers>>();
+  for (const marker of inPlaceMarkers(ledger)) {
+    if (marker.inKeptBody) continue;
+    const group = `${marker.kind}\0${marker.id}\0${marker.sha16}`;
+    inPlace.set(group, [...(inPlace.get(group) ?? []), marker]);
+  }
+  for (const own of inPlace.values()) {
+    if (own.length < 2) continue;
+    const { kind, id, sha16, line } = own[0]!;
+    warnings.push({
+      code: "W278", line, ...(kind === "section" ? {} : { id }),
+      message: `${kind} marker ${kind === "section" ? id : `#${id}`} sha256 ${sha16} appears ${own.length} times (${own.map(({ line: at }) => `L${at}`).join(", ")}); each moved run has its own frame, so keep one`,
+    });
+  }
+  // `body --from-archive` and `show --archived` read only the open body's own
+  // markers; anywhere else the moved text has no way back.
+  for (const { id, sha16, line, owner } of strayEvidenceMarkers(ledger)) {
+    const where = owner === undefined ? "outside any issue body" : owner === id ? `in #${id}'s body, which is not open` : `in #${owner}'s body`;
+    warnings.push({
+      code: "W278", id, line,
+      message: `evidence marker for #${id} (sha256 ${sha16}) sits ${where}; only a marker inside #${id}'s own open body can be read back or restored ` +
+        "(show --archived, body --from-archive). Move the **外移记录** line and the marker back into that body by hand",
+    });
+  }
+  for (const pointer of archivedPointers(ledger)) {
+    if (pointer.kind !== "criteria" || !openId(ledger, pointer.id)) continue;
+    warnings.push({
+      code: "W278", id: pointer.id, line: pointer.line,
+      message: `#${pointer.id} is open but 附录 has a criteria archive pointer for it (frame sha256 ${pointer.sha16}); criteria move out only from a closed row — restore the cell by hand or remove the pointer`,
+    });
+  }
+}
+
+/** An evidence, section or criteria frame nothing in the ledger leads to (W279). */
+export type OrphanFrame = { kind: string; key: string; sha16: string };
+
+const MOVED_OUT_SUFFIX = "（全文已外移）";
+
+/**
+ * W279 (round 37 spec §7, §15.5): evidence, section and criteria frames that
+ * nothing leads to. A frame is kept when a marker in the ledger or in any
+ * frame's payload (a closed body's, a kept body's) names it; when its payload
+ * still stands verbatim in the ledger (restored); or, for criteria, when the
+ * id is open again or its cell no longer says `（全文已外移）`. Body frames
+ * are never reported (round 36 §14.4).
+ */
+export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): OrphanFrame[] {
+  if (!archive?.parsed || archive.problem) return [];
+  const { frames } = archive.parsed;
+  const candidates = frames.filter(({ kind }) => kind === "evidence" || kind === "section" || kind === "criteria");
+  if (candidates.length === 0) return [];
+  const named = new Set<string>();
+  const note = (text: string) => {
+    if (!text.startsWith("<!-- issuemd:archived ")) return;
+    const marker = parseArchivedMarker(text);
+    if (marker) named.add(`${marker.kind}\0${marker.id}\0${marker.sha16}`);
+  };
+  for (const line of ledger.lines) note(line);
+  for (const frame of frames) for (const line of frame.payload) note(line);
+  let index: Map<string, number[]> | undefined;
+  const standsInLedger = (payload: readonly string[]) => {
+    if (!index) {
+      index = new Map();
+      ledger.lines.forEach((line, at) => index!.set(line, [...(index!.get(line) ?? []), at]));
+    }
+    return (index.get(payload[0]!) ?? []).some((at) => payload.every((line, offset) => ledger.lines[at + offset] === line));
+  };
+  const closedRow = (id: string) => {
+    const found = parseId(id);
+    return found === undefined ? undefined : ledger.rows.closed.find((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
+  };
+  const out: OrphanFrame[] = [];
+  for (const { kind, key, sha256, payload } of candidates) {
+    const sha16 = sha256.slice(0, 16);
+    if (named.has(`${kind}\0${key}\0${sha16}`)) continue;
+    if (kind === "criteria") {
+      if (openId(ledger, key)) continue;
+      const row = closedRow(key);
+      if (row && !(row.criteria ?? "").trimEnd().endsWith(MOVED_OUT_SUFFIX)) continue;
+    } else if (standsInLedger(payload)) continue;
+    out.push({ kind, key, sha16 });
+  }
+  return out;
+}
+
 /**
  * W277: the archive file itself is damaged or not this ledger's. W278: a
- * pointer in 附录 does not lead to exactly one frame — the only signal that a
- * backed-up body is gone (spec §9) — or one in-place marker repeats (round
- * 37 spec §15.1). Both are reported against the ledger line they concern;
- * archive-file lines are named in the message.
+ * pointer in 附录 or an in-place marker does not lead to exactly one frame —
+ * the only signal that moved text is gone (spec §9, round 37 §7). W279: one
+ * advisory summary of frames nothing leads to. All are reported against the
+ * ledger line they concern; archive-file lines are named in the message.
  */
-function checkArchiveFile(ledger: Ledger, archive: ArchiveRead) {
+function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
+  const inPlace = inPlaceMarkers(ledger);
   const name = archive.name ?? "the archive file";
-  const anchorLine = pointers[0]?.line ?? 1;
+  const anchorLine = pointers[0]?.line ?? Math.min(...inPlace.map(({ line }) => line), Infinity);
+  const anchor = Number.isFinite(anchorLine) ? anchorLine : 1;
   const parsed = archive.parsed;
   // A file that could not be read at all (no derivable name, e.g. a
   // hard-linked ledger; not a regular file) only matters to a pointer that
   // relies on it, so it is reported once per pointer as W278 below, never as
   // W277 on a ledger that does not use an archive file.
   if (parsed) {
-    const w277 = (message: string) => warnings.push({ code: "W277", line: anchorLine, message });
+    const w277 = (message: string) => warnings.push({ code: "W277", line: anchor, message });
     if (archive.problem) w277(archive.problem);
-    if (parsed) {
-      if (parsed.encoding !== "ok") {
-        const what = { bom: "starts with a BOM", crlf: "has CRLF line endings", "invalid-utf8": "is not valid UTF-8" }[parsed.encoding];
-        w277(`${name} ${what}; archive files are LF-only UTF-8 without a BOM, and appends are refused until it is fixed`);
-      }
-      for (const problem of parsed.problems) w277(`${name}:L${problem.line}: ${problem.message}`);
-      if (parsed.tornTail !== undefined) {
-        w277(`${name}:L${parsed.tornTail}: the tail from here is not a complete frame; delete or complete it by hand (appends are refused until then)`);
-      }
+    if (parsed.encoding !== "ok") {
+      const what = { bom: "starts with a BOM", crlf: "has CRLF line endings", "invalid-utf8": "is not valid UTF-8" }[parsed.encoding];
+      w277(`${name} ${what}; archive files are LF-only UTF-8 without a BOM, and appends are refused until it is fixed`);
+    }
+    for (const problem of parsed.problems) w277(`${name}:L${problem.line}: ${problem.message}`);
+    if (parsed.tornTail !== undefined) {
+      w277(`${name}:L${parsed.tornTail}: the tail from here is not a complete frame; delete or complete it by hand (appends are refused until then)`);
     }
   }
 
@@ -668,7 +769,7 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead) {
     }
     const found = parseId(id);
     const closed = found !== undefined && ledger.rows.closed.some((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
-    const open = found !== undefined && ledger.rows.open.some((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
+    const open = openId(ledger, id);
     if (kind === "body" && open) {
       // The frame may hold text the open body no longer has (an older client
       // reopened it without restoring): never advise deleting it blind.
@@ -676,6 +777,8 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead) {
         `compare it with the open body ('issuemd find FILE <text>') before restoring it by hand or removing the pointer`);
       continue;
     }
+    // A criteria pointer on an open id is a ledger-only finding (checkArchiveMarkers).
+    if (kind === "criteria" && open) continue;
     if (!closed && !open) { w278(`#${id} is not in the ledger but 附录 has an ${what} for it`); continue; }
     if (kind === "body" && kept.has(id)) { w278(`#${id} has both a kept-body archive and an archive pointer; keep one`); continue; }
     const backup = kind === "body" ? "backed-up body" : `archived ${kind}`;
@@ -686,23 +789,30 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead) {
     else if ("ambiguous" in frame) w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} sha256 ${own[0]!.sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`);
   }
 
-  // Evidence and section markers may repeat per key (one per moved run);
-  // only the same (kind, key, sha16) twice is a duplicate (§15.1). Markers
-  // frozen in a kept body are that body's text, not live markers.
-  const inPlace = new Map<string, ReturnType<typeof inPlaceMarkers>>();
-  for (const marker of inPlaceMarkers(ledger)) {
-    if (marker.inKeptBody) continue;
-    const group = `${marker.kind}\0${marker.id}\0${marker.sha16}`;
-    inPlace.set(group, [...(inPlace.get(group) ?? []), marker]);
+  // In-place markers (evidence, section, and any marker frozen in a kept
+  // body) rely on the archive file just as 附录 pointers do (§7).
+  for (const { kind, id, sha16, line, inKeptBody } of inPlace) {
+    const who = kind === "section" ? `section ${id}` : `#${id}'s ${kind}`;
+    const where = inKeptBody ? " (in a kept body)" : "";
+    const w278 = (message: string) => warnings.push({ code: "W278", line, ...(kind === "section" ? {} : { id }), message });
+    if (archive.missing) { w278(`${who} marker${where} names a frame in ${name}, which is missing; restore it (for example from git)`); continue; }
+    if (!parsed || archive.problem) { w278(`${who} marker${where} cannot be resolved: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    const frame = findFrame(parsed, kind, id, sha16);
+    if ("missing" in frame) w278(`${who} marker${where} names no ${kind} frame with sha256 ${sha16} in ${name}; the moved text is gone or was edited`);
+    else if ("ambiguous" in frame) w278(`${who} marker${where} sha256 ${sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`);
   }
-  for (const own of inPlace.values()) {
-    if (own.length < 2) continue;
-    const { kind, id, sha16, line } = own[0]!;
+
+  const orphans = orphanFrames(ledger, archive);
+  if (orphans.length > 0) {
+    const shown = orphans.slice(0, 8).map(({ kind, key, sha16 }) => `${kind} ${kind === "section" ? key : `#${key}`} ${sha16}`).join(", ") +
+      (orphans.length > 8 ? `, … ${orphans.length - 8} more` : "");
     warnings.push({
-      code: "W278", line, ...(kind === "section" ? {} : { id }),
-      message: `${kind} marker ${kind === "section" ? id : `#${id}`} sha256 ${sha16} appears ${own.length} times (${own.map(({ line: at }) => `L${at}`).join(", ")}); each moved run has its own frame, so keep one`,
+      code: "W279", line: anchor,
+      message: `${orphans.length} archive frame(s) in ${name} have no marker in the ledger and were not restored (${shown}); ` +
+        "the text is still there and 'issuemd find FILE TEXT' searches it — put a pointer back or restore the text by hand, or leave it (check --json: archive.orphanFrames)",
     });
   }
+  return orphans;
 }
 
 export function checkLedger(src: string, file: string, options: Options = {}) {
@@ -855,7 +965,8 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
       });
     }
   }
-  if (options.archive) checkArchiveFile(ledger, options.archive);
+  checkArchiveMarkers(ledger);
+  const orphans = options.archive ? checkArchiveFile(ledger, options.archive) : undefined;
   const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);
   errors.sort(compare);
   warnings.sort(compare);
@@ -863,5 +974,8 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
   // `--strict` on it would leave every ledger that used the escape hatch
   // permanently red, so it is reported but does not affect `ok`.
   const strictFailures = warnings.filter(({ code }) => !STRICT_EXEMPT_WARNINGS.has(code));
-  return { file, counts, errors, warnings, ok: errors.length === 0 && (!options.strict || strictFailures.length === 0) };
+  return {
+    file, counts, errors, warnings, ok: errors.length === 0 && (!options.strict || strictFailures.length === 0),
+    ...(orphans ? { archive: { orphanFrames: orphans } } : {}),
+  };
 }
