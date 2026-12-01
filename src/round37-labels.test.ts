@@ -119,6 +119,12 @@ test("#216 --drop-block and --move-evidence accept --occurrence", async () => {
   expect(body2).not.toContain("second");
 });
 
+test("body usage names --occurrence", async () => {
+  const help = await run(["body", "--help"]);
+  const usage = (help.stdout + help.stderr).split("\n").find((line) => line.startsWith("usage: issuemd body"))!;
+  expect(usage).toContain("[--occurrence N]");
+});
+
 test("--occurrence without a label selector is refused", async () => {
   const path = await duplicated();
   const result = await run(["show", path, "1", "--occurrence", "2"]);
