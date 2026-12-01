@@ -1,0 +1,63 @@
+import { afterAll, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
+import { join } from "node:path";
+import { run } from "./cli.js";
+
+// Dogfood #222: a leftover lock says who held it, and `unlock` clears it only
+// when it is provably stale. Waiters still never remove a lock themselves.
+
+const dir = mkdtempSync(join(tmpdir(), "issuemd-r36-lock-"));
+afterAll(() => { rmSync(dir, { recursive: true, force: true }); delete process.env.ISSUEMD_TEST_LOCK_AGE_MS; });
+const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
+let seq = 0;
+const ledger = () => { const p = join(dir, `${++seq}.md`); writeFileSync(p, template); return p; };
+const lockOf = (path: string) => join(dir, `.${path.split("/").at(-1)}.issuemd-lock`);
+const dead = 999_999;
+
+test("a timeout names the holder and says the pid is gone", async () => {
+  const path = ledger();
+  writeFileSync(lockOf(path), `${dead}\nhost=${hostname()}\nstarted=2026-01-01T00:00:00.000Z\ntoken=aa\n`);
+  const result = await run(["new", path, "--title", "t"]);
+  expect(result.code).toBe(4);
+  expect(result.stderr).toContain(`pid ${dead} on ${hostname()}`);
+  expect(result.stderr).toContain("not running on this host");
+  expect(result.stderr).toContain("issuemd unlock");
+  expect(existsSync(lockOf(path))).toBe(true);
+});
+
+test("unlock --dry-run lists the checks; --confirm removes a stale lock", async () => {
+  const path = ledger();
+  writeFileSync(lockOf(path), `${dead}\nhost=${hostname()}\nstarted=2026-01-01T00:00:00.000Z\ntoken=bb\n`);
+  const dry = await run(["unlock", path, "--dry-run"]);
+  expect(dry.code).toBe(0);
+  expect(dry.stderr).toContain("ok   owner exited");
+  expect(existsSync(lockOf(path))).toBe(true);
+  expect((await run(["unlock", path, "--confirm"])).code).toBe(0);
+  expect(existsSync(lockOf(path))).toBe(false);
+  expect((await run(["new", path, "--title", "t"])).code).toBe(0);
+});
+
+test("unlock refuses a live pid, another host, a legacy pid-only lock, and a young lock", async () => {
+  const cases = [
+    `${process.pid}\nhost=${hostname()}\nstarted=2026-01-01T00:00:00.000Z\ntoken=cc\n`,
+    `${dead}\nhost=some-other-host\nstarted=2026-01-01T00:00:00.000Z\ntoken=dd\n`,
+    `${dead}\n`,
+    `${dead}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=ee\n`,
+  ];
+  for (const content of cases) {
+    const path = ledger();
+    writeFileSync(lockOf(path), content);
+    const result = await run(["unlock", path, "--confirm"]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("not removed");
+    expect(readFileSync(lockOf(path), "utf8")).toBe(content);
+  }
+});
+
+test("a successful write leaves no lock and the new lock format round-trips", async () => {
+  const path = ledger();
+  expect((await run(["new", path, "--title", "t"])).code).toBe(0);
+  expect(existsSync(lockOf(path))).toBe(false);
+  expect((await run(["unlock", path, "--dry-run"])).stdout).toBe("(no changes)\n");
+});

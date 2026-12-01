@@ -104,6 +104,7 @@ import {
 } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
 import { adopt, type Decision } from "./adopt.js";
+import { describeLock, lockContent, lockPath, readLock, removeCheckedLock, unlockChecks } from "./lock.js";
 
 /** Exit codes, shared by the global and per-command help. */
 const EXIT_CODES =
@@ -137,6 +138,7 @@ export const COMMANDS = {
   sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--confirm] | --fix-hashes [--require-complete]] [--json]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { usage: "issuemd section FILE \"TITLE\" --drop (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "dry-run", "if-unchanged", "json"] },
   adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
+  unlock: { usage: "issuemd unlock  FILE (--dry-run | --confirm) [--json]", options: ["dry-run", "confirm", "json"] },
 } as const satisfies Record<string, { usage: string; options: readonly string[] }>;
 type Command = keyof typeof COMMANDS;
 
@@ -213,7 +215,8 @@ const OPTION_HELP: Record<string, string> = {
   "fix-hashes": "--fix-hashes              sync: wrap W202 literal hashes in safe body/appendix prose spans",
   "require-complete": "--require-complete       sync --fix-hashes: refuse if any W202 warning would remain",
   confirm: "--confirm                 prune: delete the reviewed archive; sync --criteria-items: apply the preview\n" +
-    "                            (both require --if-unchanged with the previewed snapshot)",
+    "                            (both require --if-unchanged with the previewed snapshot);\n" +
+    "                            unlock: remove a leftover lock after every check passes",
   prefer: "--prefer <body|table>     sync --titles: which side wins (default body)",
   "move-progress": "--move-progress           sync --titles: move progress text into the body",
   "drop-progress": "--drop-progress           sync --titles: discard progress text",
@@ -649,6 +652,8 @@ export async function run(argv: string[]): Promise<CliResult> {
       return cmdSync(positionals.slice(1), values);
     case "adopt":
       return cmdAdopt(positionals.slice(1), values);
+    case "unlock":
+      return cmdUnlock(positionals.slice(1), values);
     default:
       return err(
         `issuemd: unknown command '${head}'. Try 'issuemd list FILE' or 'issuemd --help'\n`,
@@ -1553,16 +1558,23 @@ function lockedWrite(
   content: string,
   expected: Document["stat"],
 ): { result: ReturnType<typeof writeAtomically>; releaseWarning: string } | { locked: CliResult } {
-  const lock = join(dirname(path), `.${basename(path)}.issuemd-lock`);
+  const lock = lockPath(path);
+  const mine = lockContent();
   const deadline = performance.now() + LOCK_WAIT_MS;
   const pause = new Int32Array(new SharedArrayBuffer(4));
-  const timeout = () => ({
-    locked: err(
-      `issuemd: another issuemd write is in progress (lock '${lock}'); ` +
-        "nothing written. Retry; before manually clearing a leftover lock, stop all writers and confirm its owner exited\n",
-      4,
-    ),
-  });
+  const timeout = () => {
+    // Report who holds it (dogfood #222). readLock never follows a link or
+    // blocks on a FIFO; a lock it cannot read is reported as such.
+    let holder = "";
+    try { holder = describeLock(readLock(path), path); } catch { /* keep the plain message */ }
+    return {
+      locked: err(
+        `issuemd: another issuemd write is in progress (lock '${lock}'); nothing written. Retry` +
+          (holder ? `.\n${holder}` : "; before manually clearing a leftover lock, stop all writers and confirm its owner exited\n"),
+        4,
+      ),
+    };
+  };
   for (;;) {
     if (performance.now() >= deadline) return timeout();
     let fd: number | undefined;
@@ -1573,7 +1585,7 @@ function lockedWrite(
     }
     if (fd != null) {
       try {
-        writeSync(fd, `${process.pid}\n`);
+        writeSync(fd, mine);
         closeSync(fd);
       } catch (error) {
         try { closeSync(fd); } catch { /* preserve the original error */ }
@@ -1599,7 +1611,7 @@ function lockedWrite(
   }
   let releaseWarning = "";
   try {
-    if (Number.parseInt(readFileSync(lock, "utf8"), 10) !== process.pid) throw new Error("lock ownership changed");
+    if (readFileSync(lock, "utf8") !== mine) throw new Error("lock ownership changed");
     unlinkSync(lock);
   } catch (error) {
     releaseWarning = `issuemd: could not release lock '${lock}': ${(error as Error).message}; re-read the ledger and stop all writers before resolving the lock\n`;
@@ -4187,6 +4199,39 @@ function cmdPriority(rest: string[], v: Values): CliResult {
   return commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} priority ${found.row.priority || "(none)"} → ${next || "(none)"}`,
   });
+}
+
+/**
+ * `unlock FILE (--dry-run | --confirm)`: clear a leftover writer lock only
+ * when it is a regular file written on this host, its pid is gone, it is old
+ * enough, and its bytes are unchanged right before removal (dogfood #222).
+ * Never automatic: a waiting writer still exits 4.
+ */
+function cmdUnlock(rest: string[], v: Values): CliResult {
+  const [file] = rest;
+  if (file == null || rest.length !== 1 || !!v["dry-run"] === !!v.confirm) return err(`usage: ${COMMANDS.unlock.usage}\n`, 2);
+  const info = readLock(file);
+  const checks = unlockChecks(info);
+  const passed = checks.every((check) => check.ok);
+  const lines = info.kind === "missing" ? [`no lock for ${file}`] : [
+    `lock ${info.path}`,
+    ...(info.raw != null ? info.raw.trimEnd().split("\n").map((line) => `  | ${line}`) : []),
+    ...checks.map((check) => `${check.ok ? "ok  " : "FAIL"} ${check.name}: ${check.detail}`),
+  ];
+  const envelope = (code: number, removed: boolean) => v.json
+    ? { code, stdout: JSON.stringify({ ok: code === 0, code, command: "unlock", lock: { ...info, raw: undefined }, checks, removed, dryRun: !!v["dry-run"] }) + "\n", stderr: code === 0 ? "" : lines.join("\n") + "\n" }
+    : undefined;
+  if (info.kind === "missing") return envelope(0, false) ?? ok("(no changes)\n");
+  if (!passed) {
+    const reason = `issuemd unlock: not removed; ${checks.filter((check) => !check.ok).map((check) => check.name).join(", ")} failed. ` +
+      "If you are sure no writer is running anywhere, remove the lock by hand\n";
+    return envelope(2, false) ?? err(lines.join("\n") + "\n" + reason, 2);
+  }
+  if (v["dry-run"]) return envelope(0, false) ?? { code: 0, stdout: "", stderr: lines.join("\n") + "\nwould remove the lock; re-run with --confirm\n" };
+  if (removeCheckedLock(file, info) === "changed") {
+    return envelope(4, false) ?? err("issuemd unlock: the lock changed while it was checked; nothing removed. Re-run --dry-run\n", 4);
+  }
+  return envelope(0, true) ?? { code: 0, stdout: "", stderr: lines.join("\n") + `\nremoved ${info.path}\n` };
 }
 
 /**

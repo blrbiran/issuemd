@@ -1,0 +1,120 @@
+/**
+ * The writer lock beside a ledger (`.<name>.issuemd-lock`): who holds it, and
+ * whether a leftover one can be cleared safely (dogfood #222).
+ *
+ * A waiter never removes a lock on its own: a stale-check/unlink race could
+ * delete a lock a live writer just took (round 31). What changed is that the
+ * lock now says who wrote it, the timeout message reports that, and an
+ * explicit `issuemd unlock FILE --confirm` clears it only when every check
+ * passes. While the leftover lock exists, no writer can take a new one
+ * (creation is exclusive), so the remaining race is two concurrent unlockers;
+ * the content re-read right before unlink narrows that to the same window a
+ * manual `rm` has, without the guesswork.
+ */
+import { randomBytes } from "node:crypto";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, unlinkSync } from "node:fs";
+import { hostname } from "node:os";
+import { basename, dirname, join } from "node:path";
+
+export const UNLOCK_MIN_AGE_MS = 60_000;
+
+export function lockPath(ledgerPath: string): string {
+  return join(dirname(ledgerPath), `.${basename(ledgerPath)}.issuemd-lock`);
+}
+
+/** First line stays the bare pid so older builds still read their own locks. */
+export function lockContent(): string {
+  return `${process.pid}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=${randomBytes(8).toString("hex")}\n`;
+}
+
+export type LockInfo = {
+  path: string;
+  /** "file" for a regular lock file; anything else is reported, never read. */
+  kind: "file" | "missing" | "other";
+  raw?: string;
+  pid?: number;
+  host?: string;
+  started?: string;
+  ageMs?: number;
+  /** alive/dead on this host; unknown when the host differs or is not recorded. */
+  liveness?: "alive" | "dead" | "unknown";
+};
+
+function pidState(pid: number): "alive" | "dead" {
+  try {
+    process.kill(pid, 0);
+    return "alive";
+  } catch (error) {
+    // EPERM: the process exists but belongs to someone else.
+    return (error as NodeJS.ErrnoException).code === "EPERM" ? "alive" : "dead";
+  }
+}
+
+/** Read a lock without following links or blocking on a FIFO. */
+export function readLock(ledgerPath: string, now = Date.now()): LockInfo {
+  const path = lockPath(ledgerPath);
+  let stat;
+  try {
+    stat = lstatSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { path, kind: "missing" };
+    throw error;
+  }
+  if (!stat.isFile()) return { path, kind: "other" };
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  let raw: string;
+  let mtimeMs: number;
+  try {
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev) return { path, kind: "other" };
+    const buffer = Buffer.alloc(Math.min(opened.size, 4096));
+    const read = readSync(fd, buffer, 0, buffer.length, 0);
+    raw = buffer.subarray(0, read).toString("utf8");
+    mtimeMs = opened.mtimeMs;
+  } finally {
+    closeSync(fd);
+  }
+  const [first = "", ...rest] = raw.split("\n");
+  const field = (name: string) => rest.find((line) => line.startsWith(`${name}=`))?.slice(name.length + 1).trim();
+  const pid = /^\d+$/.test(first.trim()) ? Number(first.trim()) : undefined;
+  const host = field("host");
+  const started = field("started");
+  const startedMs = started ? Date.parse(started) : Number.NaN;
+  const testAge = process.env.ISSUEMD_TEST_LOCK_AGE_MS;
+  const ageMs = testAge != null && /^\d+$/.test(testAge) ? Number(testAge) : now - (Number.isFinite(startedMs) ? startedMs : mtimeMs);
+  const liveness = pid == null || host == null || host !== hostname() ? "unknown" : pidState(pid);
+  return { path, kind: "file", raw, ...(pid != null ? { pid } : {}), ...(host ? { host } : {}), ...(started ? { started } : {}), ageMs, liveness };
+}
+
+/** One line for the "lock is held" timeout: who holds it and what to do. */
+export function describeLock(info: LockInfo, file: string): string {
+  if (info.kind === "missing") return "";
+  if (info.kind === "other") return `the lock path is not a regular file; inspect '${info.path}' by hand\n`;
+  const who = `held by pid ${info.pid ?? "?"}${info.host ? ` on ${info.host}` : " (no host recorded)"}` +
+    `${info.ageMs != null ? `, ${Math.round(info.ageMs / 1000)} s old` : ""}`;
+  if (info.liveness === "dead") {
+    return `lock ${who}; that pid is not running on this host. If no other machine writes this file, clear it with 'issuemd unlock ${file} --dry-run' then '--confirm'\n`;
+  }
+  if (info.liveness === "alive") return `lock ${who}; that process is still running — wait for it to finish\n`;
+  return `lock ${who}; its owner cannot be checked from this host. Confirm no writer is running, then remove '${info.path}' by hand\n`;
+}
+
+export type UnlockCheck = { name: string; ok: boolean; detail: string };
+
+export function unlockChecks(info: LockInfo): UnlockCheck[] {
+  if (info.kind !== "file") return [{ name: "regular file", ok: false, detail: info.kind === "missing" ? "no lock" : "not a regular file" }];
+  return [
+    { name: "regular file", ok: true, detail: info.path },
+    { name: "same host", ok: info.host != null && info.host === hostname(), detail: info.host ? `lock host ${info.host}, this host ${hostname()}` : "no host recorded (lock from an older issuemd)" },
+    { name: "owner exited", ok: info.liveness === "dead", detail: info.pid == null ? "no pid recorded" : `pid ${info.pid} ${info.liveness === "dead" ? "is not running" : info.liveness === "alive" ? "is running" : "cannot be checked"}` },
+    { name: "old enough", ok: (info.ageMs ?? 0) >= UNLOCK_MIN_AGE_MS, detail: `${Math.round((info.ageMs ?? 0) / 1000)} s old (needs ${UNLOCK_MIN_AGE_MS / 1000} s)` },
+  ];
+}
+
+/** Remove the lock only if its bytes are still exactly what was checked. */
+export function removeCheckedLock(ledgerPath: string, checked: LockInfo): "removed" | "changed" {
+  const again = readLock(ledgerPath);
+  if (again.kind !== "file" || again.raw !== checked.raw) return "changed";
+  unlinkSync(checked.path);
+  return "removed";
+}
