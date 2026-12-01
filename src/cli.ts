@@ -34,7 +34,7 @@ import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, ha
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
-import { archiveBytesAfter, archiveHeaderLedger, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveBytesAfter, archiveHeaderLedger, plannedFrames, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
@@ -1658,7 +1658,7 @@ function commitWithArchive(
     /** Turn an archive-file refusal (reason, exit code) into the verb's own message. */
     archiveRefusal?: (reason: string, code: number) => CliResult;
   } = {},
-): { result: CliResult; archive?: PublishedArchive } {
+): { result: CliResult; archive?: PublishedArchive; preview?: { name: string; created: boolean; frames: PublishedFrame[] } } {
   const refuse = (reason: string, code: number) => options.archiveRefusal?.(reason, code) ?? err(`issuemd: ${reason}\n`, code);
   if (!archiveWritesSupported()) {
     return { result: refuse("archive file writes are not supported on this platform; use --keep-body or --drop-body", 2) };
@@ -1672,7 +1672,7 @@ function commitWithArchive(
   try {
     // A pointer for a key this write publishes is being replaced, not relied on.
     const relied = archivedPointers(parseLedger(source)).filter((pointer) => !frames.some((frame) => frame.key === pointer.id));
-    prepared = prepareArchive(loaded.path, { pointers: relied.length });
+    prepared = prepareArchive(loaded.path, { pointers: relied });
   } catch (error) {
     return { result: writeFailure(file, error) };
   }
@@ -1691,6 +1691,7 @@ function commitWithArchive(
         code: 0, stdout: shown, stderr: (report ?? "") + notes + archiveSnapshot + snapshotNote(loaded),
         meta: { dryRun: true, snapshot: loaded.snapshot, diff: shown, receipt, report, warnings: [...introducedWarnings, ...writeWarnings] },
       },
+      preview: { name: prepared.name, created: !prepared.current, frames: plannedFrames(prepared, frames) },
     };
   }
   if (unchangedLedger && !fresh) {
@@ -1701,6 +1702,9 @@ function commitWithArchive(
 
   const sourceSha = createHash("sha256").update(source, "utf8").digest("hex");
   let locked: ReturnType<typeof withLedgerLock<{ refusal: CliResult } | { archive: PublishedArchive; ledgerNote: string }>>;
+  // Set once the frames are on disk: a ledger write that throws after that
+  // point must not claim "nothing written" (review #7).
+  let landed: PublishedArchive | undefined;
   try {
     locked = withLedgerLock(loaded.path, () => {
       testStage("ledger-locked");
@@ -1710,7 +1714,9 @@ function commitWithArchive(
       if (now !== sourceSha) return { refusal: err(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, 4) };
       const published = publishFrames(prepared, frames);
       if ("refusal" in published) return { refusal: refuse(published.refusal, published.code) };
+      landed = published;
       if (unchangedLedger) return { archive: published, ledgerNote: "" };
+      testStage("ledger-write");
       const written = writeAtomically(loaded.path, content, loaded.doc.stat);
       if (!written.ok) {
         const frameState = published.appended ? `the backup frame was written to '${published.name}' (harmless; a retry reuses it)` : `'${published.name}' was not changed`;
@@ -1720,6 +1726,12 @@ function commitWithArchive(
       return { archive: published, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
     });
   } catch (error) {
+    if (landed) {
+      const { code, message } = error as NodeJS.ErrnoException;
+      return {
+        result: err(`issuemd: backup frame written to ${landed.name} (harmless; a retry reuses it); the ledger was not changed: ${code ? `${code}: ` : ""}${message}\n`, 2),
+      };
+    }
     return { result: writeFailure(file, error) };
   }
   if ("locked" in locked) return { result: locked.locked };
@@ -2712,14 +2724,20 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // close resumes (spec §4 B2/S9), and the default close carries
     // --criteria-from-body: the body is gone now, so the row's own cell is
     // the answer. --no-criteria is the same state only when the cell is empty.
+    // Only a backed-up close resumes that way: the id has an archive pointer.
+    // Without one, "#N is already closed" (exit 2) stays the signal that
+    // someone else closed it first (SKILL: racing agents).
+    const own = archivedPointers(ledger).filter((pointer) => pointer.id === idText);
+    const resumable = own.length > 0;
     const sameState = (v.status == null || v.status === found.row.status) &&
       (requested == null || requested === (found.row.criteria ?? "")) &&
-      !v["keep-body"] && (!v["no-criteria"] || (found.row.criteria ?? "") === "");
+      !v["keep-body"] &&
+      (!v["criteria-from-body"] || resumable) &&
+      (!v["no-criteria"] || (resumable && (found.row.criteria ?? "") === ""));
     if (sameState) {
       // "Already done" for a default close means the row is closed AND its
       // backup frame exists (spec §4 B2); a pointer to a frame that is gone
       // is the W278 failure, not a no-op.
-      const own = archivedPointers(ledger).filter((pointer) => pointer.id === idText);
       if (own.length > 1) {
         return err(`issuemd close: #${idText} has ${own.length} archive pointers (${own.map(({ line }) => `L${line}`).join(", ")}); keep one by hand (W278)\n`, 3);
       }
@@ -2889,12 +2907,18 @@ function cmdClose(rest: string[], v: Values): CliResult {
     if (prose.lines > 0) {
       const what = promotes ? "besides the criteria it promotes"
         : v["no-criteria"] ? "(the whole body: the criteria cell is left empty)" : "(the whole body: the criteria come from the command line, not the body)";
-      const refusal = (reason: string, code: number): CliResult => ({
+      const refusal = (reason: string, code: number): CliResult => code === 4 ? {
+        // A race is not a reason to delete without a backup: offering
+        // --drop-body here would turn a transient conflict into data loss.
+        code, stdout: "",
+        stderr: `issuemd close: #${idText}: the archive file changed while closing; nothing was deleted — retry the same command (${reason})\n`,
+        meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] },
+      } : {
         code, stdout: "",
         stderr: `issuemd close: #${idText} body has ${prose.lines} line(s), ${prose.bytes} bytes ${what} (labels: ${prose.labels.slice(0, 6).join(", ")}${prose.labels.length > 6 ? `, … ${prose.labels.length - 6} more` : ""}); it cannot be backed up: ${reason}.\n` +
           "Choose: --keep-body (archive the body in 附录; reopen restores it) or --drop-body (delete it; git history keeps it)\n",
         meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], prose },
-      });
+      };
       if (!archiveWritesSupported()) return refusal("archive file writes are not supported on this platform", 2);
       backup = { payload: bodyText.slice(1), refusal };
     }
@@ -3117,7 +3141,17 @@ function cmdClose(rest: string[], v: Values): CliResult {
   if (backup && frame) {
     closeOptions.report = (closeOptions.report ?? "") + freedNote;
     const published = commitWithArchive(file, loaded, errors, lines, !!v["dry-run"], [frame], { ...closeOptions, archiveRefusal: backup.refusal });
-    const { result: backedUp, archive: written } = published;
+    const { result: backedUp, archive: written, preview } = published;
+    if (backedUp.code === 0 && preview && backedUp.meta) {
+      const planned = preview.frames[0]!;
+      return {
+        ...backedUp,
+        meta: { ...backedUp.meta, extra: { ...backedUp.meta.extra, archive: {
+          file: preview.name, kind: planned.kind, key: planned.key, sha256: planned.sha256, lines: planned.lines,
+          bytes: planned.bytes, appended: planned.appended, created: preview.created,
+        } } },
+      };
+    }
     if (backedUp.code !== 0 || !written) return backedUp;
     const described = written.frames[0]!;
     const created = written.created ? `note: created ${written.name} — commit it together with the ledger\n` : "";
@@ -3347,6 +3381,11 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   let skeletonReason: string | undefined;
   if (pointer) {
     const frame = readArchivedFrame(loaded.path, "body", idText, pointer.sha16);
+    if ("problem" in frame && frame.foreign) {
+      // The archive file is there; only its header names another ledger
+      // (a rename). A skeleton would throw away a body that is one edit away.
+      return err(`issuemd reopen: #${idText}'s backed-up body is in ${frame.name ? `'${frame.name}'` : "the archive file"}, but ${frame.problem}\n`, 3);
+    }
     if ("problem" in frame) {
       if (!v.skeleton) {
         return err(
@@ -5390,16 +5429,19 @@ function cmdPrune(rest: string[], v: Values): CliResult {
   if (freed) {
     return err(`issuemd prune: moving #${idText}'s kept body out would free ids it reserves by reference (${freed}); nothing written\n`, 3);
   }
+  const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
   const { result, archive: written } = commitWithArchive(file, loaded, errors, moved, dry, [frame], {
-    report: `moved #${idText} kept body (L${start}-L${end}, ${payload.length} lines) to the archive file\n`,
-    receipt: `#${idText} kept body moved to the archive file`,
+    report: `moved #${idText} kept body (L${start}-L${end}, ${payload.length} lines) to ${archiveName}\n`,
+    receipt: `#${idText} kept body moved to ${archiveName}`,
     archiveRefusal: (reason, code) => err(`issuemd prune: ${reason}; nothing written\n`, code),
   });
   if (result.code !== 0 || !written || !result.meta) return result;
   // Same `archive` envelope as a backing-up close, so scripts read one shape.
   const described = written.frames[0]!;
+  const created = written.created ? `note: created ${written.name} — commit it together with the ledger\n` : "";
   return {
     ...result,
+    stderr: result.stderr + created,
     meta: { ...result.meta, extra: { ...result.meta.extra, archive: {
       file: written.name, kind: described.kind, key: described.key, sha256: described.sha256, lines: described.lines,
       bytes: described.bytes, appended: described.appended, created: written.created, durable: written.durable,

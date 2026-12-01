@@ -343,8 +343,8 @@ Ledger
 | W274 | 已关闭行的判据被压平且没有条目记录（`；` 后接列表标记、可机械切分；每台账一条汇总），或已有记录但单元格指纹已变（记录过期，逐条），或已有记录与单元格的一种**未经证明的切分**一致（逐条，`record matches an unproven split of its cell`：旧版切分器把引号、代码或散文里的「`；` + 列表标记」切开了；核对记录与单元格，若单元格本是一条判据，手工删除该记录；第三十六轮，dogfood #211）。**advisory，不参与 `--strict`**。用 `issuemd sync FILE --criteria-items` **预览**拟记录的条目边界，再以 `--confirm --if-unchanged <预览快照>` 应用；该命令不接受无确认的写入，因为启发式切分只是候选。记录帧本身畸形报 E131（error）。兼容旧数据的启发式切分与记录一起，在记录功能发布两个版本后移除。 |
 | W275 | 同一条正文内非判据标签重复（第三十五轮，#155）：`Duplicate label **X** (L…, L…); show --label returns the first, --before/--move-evidence/--drop-block refuse — rename one`。**advisory，不参与 `--strict`**；`narrow` 仍拒绝会新增它的编辑。Q/A 对话豁免。第三十六轮（dogfood #216）：W275 与 `--drop-block`、`--move-evidence`、`--before` 的拒绝都写出可执行的往返：`issuemd show FILE ID --body-only > b.md`，在 `b.md` 里改掉其中一处标签，再 `issuemd body FILE ID --body-file b.md`。 |
 | W276 | **只在写入时出现，`check` 永不报告**（它只看一份文件，看不到历史）。`body --body-file`、`body --from-manifest`、`criteria`、`narrow` 删掉判据条目时，`--json` 的 `warnings` 带 `{code:"W276", id, line, message, removed:[…], from, to}`，文本模式打印 `warning: removed N of M criteria items for #ID: …`。全部删除需显式选择（`--drop-criteria` 或 manifest 条目的 `"dropCriteria": true`），此时 message 为 `removed all N criteria items on purpose (--drop-criteria)`。第三十六轮（dogfood #217/#220/#225）。 |
-| W277 | 归档文件 `<stem>.archive.md`（§7.2a）有问题：归属头缺失、损坏或指向别的台账；尾部不是完整帧（`the tail from here is not a complete frame`）；中间有畸形帧或帧间夹杂文本；含 BOM、CRLF 或非法 UTF-8；目录里有只在大小写或 NFC 规范化上相同的名字（歧义）。诊断的 `line` 是台账里的行（附录指针处）；涉及帧的消息另带归档文件自己的行号（`<name>:Lx`）。**不是 advisory，`--strict` 失败**。尾部不完整只阻止会追加归档的写入（默认 close、`prune --to-archive`）；工具从不截断，手工删除或补齐后重试。`check -`（stdin）不读归档文件，不报 W277/W278。第三十六轮。 |
-| W278 | 指针 `<!-- issuemd:archived … -->` 有问题：指向的帧不存在或 sha 前缀不唯一；归档文件缺失或不可读；指针挂在开放 id 或不存在的 id 上（`#N is open but 附录 still has its archive pointer`）；同一 id 多条指针；该 id 同时有附录 kept-body 归档。**不是 advisory，`--strict` 失败**。这是「备份没了」的唯一信号。手工删掉的指针（帧还在）不报：`--drop-body` 本就不留标记，二者无法区分。第三十六轮。 |
+| W277 | 归档文件 `<stem>.archive.md`（§7.2a）有问题：归属头缺失、损坏或指向别的台账；尾部不是完整帧（`the tail from here is not a complete frame`）；中间有畸形帧或帧间夹杂文本；含 BOM、CRLF 或非法 UTF-8。归属头指向别的台账时消息为 `'<name>' records ledger 'x.md'; after renaming the ledger, rename the archive and edit its line 2 to \`ledger=y.md\``。名字无法推导（台账是硬链接，或目录里有只在大小写或 NFC 规范化上相同的名字）不报 W277，而由依赖它的指针报 W278。诊断的 `line` 是台账里的行（附录指针处）；涉及帧的消息另带归档文件自己的行号（`<name>:Lx`）。**不是 advisory，`--strict` 失败**。尾部不完整只阻止会追加归档的写入（默认 close、`prune --to-archive`）；工具从不截断，手工删除或补齐后重试。`check -`（stdin）不读归档文件，不报 W277/W278。第三十六轮。 |
+| W278 | 指针 `<!-- issuemd:archived … -->` 有问题：指向的帧不存在或 sha 前缀不唯一；归档文件缺失或不可读；指针挂在开放 id 或不存在的 id 上（开放 id 的消息点名帧：`the backed-up body is frame sha256 <16 位> in <name>; compare it with the open body … before restoring it by hand or removing the pointer`，不建议直接删指针）；同一 id 多条指针；该 id 同时有附录 kept-body 归档。**不是 advisory，`--strict` 失败**。这是「备份没了」的唯一信号。手工删掉的指针（帧还在）不报：`--drop-body` 本就不留标记，二者无法区分。第三十六轮。 |
 
 ### 6.3 `--verify-commits`（默认关）
 
@@ -473,27 +473,30 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 | 有散文，不带 flag | 先把正文作为一帧追加到 `<stem>.archive.md` 并落盘、回读核对，再删正文；`## 附录` 开头写（或替换）该 id 的指针 | `#ID body backed up to <stem>.archive.md (K lines, B bytes, sha256 <前 8 位>); reopen restores it`；本次新建归档文件时另有 `note: created <stem>.archive.md — commit it together with the ledger` |
 | `--keep-body` | 照旧留在 `## 附录`（kept-body v3，W250） | 不变 |
 | `--drop-body` | 删除，不备份、不写指针 | 不变 |
-| 有散文，但归档文件不可用 | **不退回静默删除**：exit 2（Windows、归档文件只读、文件系统不支持 link）或 exit 3（不属于本台账、尾部不完整、BOM/CRLF、符号链接/硬链接、台账有指针但归档文件缺失），字节不变 | `… it cannot be backed up: <原因>.` + `Choose: --keep-body (…) or --drop-body (…)` |
+| 有散文，但归档文件不可用 | **不退回静默删除**：exit 2（Windows、归档文件只读、文件系统不支持 link）或 exit 3（不属于本台账、尾部不完整、BOM/CRLF、符号链接/硬链接、台账有指针但归档文件缺失、台账依赖的指针在归档文件里找不到帧——例如旧的检出），字节不变 | `… it cannot be backed up: <原因>.` + `Choose: --keep-body (…) or --drop-body (…)` |
+| 有散文，归档文件在本次关闭途中被改动（exit 4，竞争） | 什么都没删 | `#ID: the archive file changed while closing; nothing was deleted — retry the same command (…)`；**不**给 `--drop-body` 选项，避免把短暂竞争变成无备份删除 |
 
 - **陈旧指针**：每条关闭路径（默认备份、`--keep-body`、`--drop-body`）都先删掉该 id 已有的指针；只有默认备份再写新指针。旧客户端 reopen 后留下的指针因此不会在 `--drop-body` 之后让下一次 reopen 恢复旧帧。
-- **`--json`**：信封多 `archive: {file, kind, key, sha256, lines, bytes, appended, created, durable}`。`sha256` 是完整 64 位；`appended:false` 表示同一帧已在文件里、本次复用；`created:true` 表示本次新建了归档文件；`durable:false` 对应下文「持久性未确认」。
+- **`--json`**：信封多 `archive: {file, kind, key, sha256, lines, bytes, appended, created, durable}`；`--dry-run --json` 给预测值，没有 `durable`。`sha256` 是完整 64 位；`appended:false` 表示同一帧已在文件里、本次复用；`created:true` 表示本次新建了归档文件；`durable:false` 对应下文「持久性未确认」。
 - **`--dry-run`**：stdout 先给台账 diff，再给归档文件 diff（只含尾部新增部分，头为 `+++ b/<stem>.archive.md`）；stderr 给帧摘要与 `archive: <name> sha256 <前 16 位>`（文件不存在时为 `absent`）。
 - **释放的编号**：正文里散文引用（`#N`）保留的编号在正文移出后不再保留，close 不拒绝，只给 `note: no longer reserved after the body moved out: #N, …`。
-- **已关闭项重试**：对已是后态的 id（已关闭且有指针）重复 close 仍是 `(no changes)`，但要核对指针指向的帧存在且唯一，否则 exit 3，原因同 W278。
+- **已关闭项重试**：对已是后态的 id（已关闭且有指针）重复 close 仍是 `(no changes)`，但要核对指针指向的帧存在且唯一，否则 exit 3，原因同 W278。带 `--criteria-from-body`（或 `--no-criteria`）的重复 close 只有在该 id 有指针时才是 `(no changes)`（续做被中断的备份关闭）；没有指针时照旧 exit 2 `#N is already closed`，这是「别人先关了」的信号。
 - **`--note`**：note plan token 照旧绑定日期（note 帧带日期，跨天重试 exit 4）；归档帧本身不含日期身份，不进 token。
 
 ### 7.2a 归档文件 `<stem>.archive.md`（第三十六轮）
 
 设计与审阅见 `docs/superpowers/specs/2026-12-01-round36-archive-file-design.md`（§17 优先）。ADR-0006 增补：归档文件是台账的附属件，不是通用多文件能力。
 
-**名字与归属**：每本台账最多一个归档文件，与台账同目录，由台账的真实文件名推导（目录里与台账 dev/ino 相同的那一项）：`issue-x.md` → `issue-x.archive.md`，无 `.md` 后缀则直接加 `.archive.md`。只在大小写或 NFC 规范化上相同的名字视为歧义（exit 3，W277）。文件前两行固定为：
+**名字与归属**：每本台账最多一个归档文件，与台账同目录，由台账的真实文件名推导（目录里与台账 dev/ino 相同的那一项）：`issue-x.md` → `issue-x.archive.md`，无 `.md` 后缀则直接加 `.archive.md`。只在大小写或 NFC 规范化上相同的名字视为歧义（写入 exit 3；`check` 在依赖它的指针上报 W278）。文件前两行固定为：
 
 ```
 # issue-x.md 归档
 <!-- issuemd:archive-file:v1 ledger=issue-x.md -->
 ```
 
-缺这个头、或 `ledger=` 指向别的台账，issuemd 不接管（写入 exit 3，`check` 报 W277）。把归档文件当 FILE 传给任何台账命令 exit 2：`'issue-x.archive.md' is the archive file of 'issue-x.md'; pass the ledger`。台账自身是硬链接（nlink>1）时，会写归档文件的写入 exit 3。
+缺这个头、或 `ledger=` 指向别的台账，issuemd 不接管（写入 exit 3，`check` 报 W277）。只有第 2 行决定归属，第 1 行只需是 `# … 归档` 形式的标题；帧的 sha 不覆盖归属头。
+
+**台账改名**：把归档文件一并改名（`git mv x.md y.md`、`git mv x.archive.md y.archive.md`），再把它第 2 行改成 `ledger=y.md`。改好之前写入 exit 3，消息为 `'y.archive.md' records ledger 'x.md'; after renaming the ledger, rename the archive and edit its line 2 to \`ledger=y.md\``；reopen 同样 exit 3 且**不**提示 `--skeleton`（帧还在，只差一行头）。把归档文件当 FILE 传给任何台账命令 exit 2：`'issue-x.archive.md' is the archive file of 'issue-x.md'; pass the ledger`。台账自身是硬链接（nlink>1）时，会写归档文件的写入 exit 3。
 
 **帧**（只由工具写，**勿手改**——改动会让 sha 对不上并触发 W277/W278）：
 
@@ -516,7 +519,7 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 
 **写入顺序**：锁外读台账、构造候选并跑完 commit 的全部门禁，读归档文件（`O_NOFOLLOW`，要求普通文件、与台账同 dev、`nlink === 1`）→ 加台账锁 → 锁内重读台账与归档文件字节，sha 与锁外不同则 exit 4、什么都不写 → 写归档（新建：同目录 `wx` 临时文件 → 继承台账权限位 → fsync → `link` 发布，不覆盖 → 删临时文件 → fsync 目录；追加：整文件原子替换，旧字节逐字节保留；复用：不写，但 fsync 文件与目录）→ 用新 fd 回读核对（旧字节是前缀、帧唯一、sha 匹配，否则 exit 3、台账不动）→ 替换台账并 fsync 目录 → 释放锁。reopen 只写台账，不碰归档文件。
 
-**崩溃与恢复**：任何一步失败都不删除已有数据。被杀后**重跑同一条命令**即可：帧已在时走复用路径补齐落盘后续做；`link` 之后、删临时文件之前被杀留下的同 inode `.issuemd-*.tmp` 会被识别并删除后续做；残留的普通 `.issuemd-*.tmp` 不影响正确性，可手工删除。持锁期间被杀会留下锁，之后的写超时 exit 4 并给出锁诊断，用 `issuemd unlock FILE --dry-run` / `--confirm` 清除（§8）。台账在替换前被别的写者改动时 exit 4，回执写明 `the backup frame was written to '<name>' (harmless; a retry reuses it)`，重读后重跑。
+**崩溃与恢复**：任何一步失败都不删除已有数据。被杀后**重跑同一条命令**即可：帧已在时走复用路径补齐落盘后续做；`link` 之后、删临时文件之前被杀留下的同 inode `.issuemd-*.tmp` 会被识别并删除后续做；残留的普通 `.issuemd-*.tmp` 不影响正确性，可手工删除。持锁期间被杀会留下锁，之后的写超时 exit 4 并给出锁诊断，用 `issuemd unlock FILE --dry-run` / `--confirm` 清除（§8）。台账在替换前被别的写者改动时 exit 4，回执写明 `the backup frame was written to '<name>' (harmless; a retry reuses it)`，重读后重跑。帧已落盘后台账写入本身抛错（ENOSPC、EIO 等）时 exit 2，回执为 `backup frame written to <name> (harmless; a retry reuses it); the ledger was not changed: <错误>`，不说「nothing written」。
 
 **持久性**：rename 或 link 已成功、而目录 fsync 返回 EINVAL/ENOTSUP/EISDIR 时，退出码不变，回执多一行 `note: written; durability not confirmed (directory fsync: <code>)`，`--json` 带 `durable:false`。这与「平台不支持」（exit 2，什么都没写）是两回事。
 
@@ -549,7 +552,7 @@ error: #56 当前 观察（open），目标 已修（closed）跨分类，请用
 
 1. 同一 id 既有 `## 附录` 里的 kept-body 归档、又有指针（只可能来自手改或版本错位）→ exit 3，点名两处行号，手工删掉陈旧的那个后重试。
 2. 只有 kept-body 归档 → 照旧恢复。
-3. 只有指针 → 从归档文件取 sha 前缀匹配、去重后唯一的帧，逐行恢复正文并删除指针行；归档文件不动（只追加）。帧缺失、前缀不唯一、文件缺失或不可读 → exit 3，点名原因并给出 `issuemd reopen FILE ID --skeleton`。同一 id 多条指针 → exit 3。
+3. 只有指针 → 从归档文件取 sha 前缀匹配、去重后唯一的帧，逐行恢复正文并删除指针行；归档文件不动（只追加）。帧缺失、前缀不唯一、文件缺失或不可读 → exit 3，点名原因并给出 `issuemd reopen FILE ID --skeleton`。归档文件在、只是归属头指向别的台账（改名）→ exit 3，给出改头的办法，不提示 `--skeleton`。同一 id 多条指针 → exit 3。
 4. 都没有 → 照旧用骨架重建。
 
 `reopen --skeleton` 只在第 3 种失败时有意义：用骨架重开，删除指针，归档文件原样保留（stderr 说明这一点）。往返承诺：默认 close → reopen 后，正文块的行与 close 前逐行相同（块间空行按现有规则规范化），不承诺整份文件逐字节相同。
@@ -634,7 +637,7 @@ issuemd prune FILE ID --confirm --if-unchanged SNAPSHOT
 
 真实删除必须使用预览得到的 snapshot；两个参数缺失、同时给 `--dry-run --confirm`、`--confirm` 无 snapshot、或 snapshot 单独出现都 exit 2，过期 snapshot exit 4。写入前重新检查：既有 error 的多重集合（code/id/message/expected/actual，忽略行号漂移）必须不变，其他归档的 id、payload 与 framing 必须逐字节不变（忽略删块后前一块尾部多出的分隔空行），否则 exit 3。预览与落盘共用同一候选字节。**删除区间**包含块前的分隔空行与 end marker 后已证明全空的块尾空行，删除后若上下都是非空行则补回恰好一个空行；因此连续 prune 不会在 `## 附录` 或 EOF 堆积空行（dogfood #162）。`terminate` 的 EOF 归一化对 prune 生效（`preserveTrailingBlanks` 只用于 `reopen` 的 `restoreAtEof`、`criteria` 编辑与 close 的 EOF 归档三处）。成功后 stderr 给出 `wrote … #ID archive pruned (snapshot S)`。
 
-**`prune FILE ID --to-archive (--dry-run | --confirm --if-unchanged S)`（第三十六轮）**：不删除，而是把该 id 在 `## 附录` 里的 kept-body 归档（v2/v3，以及 prune 能证明边界的 legacy）迁成归档文件里的一帧，台账里的归档块换成一行指针，reopen 照旧能恢复。单个 id，门禁与普通 `prune` 相同。预演 stdout 依次给台账 diff 与归档文件 diff，stderr 给 `moved #ID kept body (Lx-Ly, K lines) to the archive file` 与 `archive: <name> sha256 <前 16 位>`。归档文件尾部必须完整；相同帧已存在则复用。迁出会让正文里的散文引用不再保留编号时 exit 3 并点名编号（与 `section --drop` 一致）。已有的附录归档不会自动迁出。
+**`prune FILE ID --to-archive (--dry-run | --confirm --if-unchanged S)`（第三十六轮）**：不删除，而是把该 id 在 `## 附录` 里的 kept-body 归档（v2/v3，以及 prune 能证明边界的 legacy）迁成归档文件里的一帧，台账里的归档块换成一行指针，reopen 照旧能恢复。单个 id，门禁与普通 `prune` 相同。预演 stdout 依次给台账 diff 与归档文件 diff，stderr 给 `moved #ID kept body (Lx-Ly, K lines) to <name>` 与 `archive: <name> sha256 <前 16 位>`；真写回执为 `#ID kept body moved to <name>`，新建归档文件时另有 `note: created <name> — commit it together with the ledger`，`--json` 带与 close 相同的 `archive{…}`。归档文件尾部必须完整；相同帧已存在则复用。迁出会让正文里的散文引用不再保留编号时 exit 3 并点名编号（与 `section --drop` 一致）。已有的附录归档不会自动迁出。
 
 对**只有指针、没有附录归档**的 id 跑普通 `prune` → exit 2：`#N's kept body is in <stem>.archive.md; frames there are never pruned (v1)`。v1 不定义删帧。
 

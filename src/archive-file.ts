@@ -119,7 +119,7 @@ export function archiveHeaderLedger(text: string): string | undefined {
   const first = strip(text.slice(start, firstEnd));
   const second = strip(text.slice(firstEnd + 1, secondEnd < 0 ? text.length : secondEnd));
   const marker = HEADER_MARKER.exec(second);
-  return marker && first === `# ${marker[1]} 归档` ? marker[1] : undefined;
+  return marker && /^# .+ 归档$/.test(first) ? marker[1] : undefined;
 }
 
 /**
@@ -266,7 +266,9 @@ export function parseArchive(raw: Buffer): ParsedArchive {
   let ledger: string | undefined;
   let at = 0;
   const marker = HEADER_MARKER.exec(lines[1] ?? "");
-  if (marker && lines[0] === `# ${marker[1]} 归档`) {
+  // Line 2 alone names the owner: after a ledger rename the user edits that
+  // one line (spec §1), and line 1 is a heading for people.
+  if (marker && /^# .+ 归档$/.test(lines[0] ?? "")) {
     ledger = marker[1];
     at = 2;
   }
@@ -309,11 +311,16 @@ export function parseArchive(raw: Buffer): ParsedArchive {
   return { ...(ledger !== undefined ? { ledger } : {}), frames, problems, ...(tornTail !== undefined ? { tornTail } : {}), duplicates, finalNewline, encoding };
 }
 
-/** Why this archive is not `ledgerName`'s, or undefined when it is. */
-export function archiveOwnerProblem(archive: Pick<ParsedArchive, "ledger">, ledgerName: string): string | undefined {
-  if (archive.ledger === undefined) return "archive file header is missing or damaged; issuemd will not take it over";
+/**
+ * Why this archive is not `ledgerName`'s, or undefined when it is. A header
+ * naming another ledger is usually a rename (`git mv x.md y.md` plus the
+ * archive): the header is not covered by any frame sha, so editing line 2 is
+ * the whole fix, and the message says exactly that.
+ */
+export function archiveOwnerProblem(archive: Pick<ParsedArchive, "ledger">, ledgerName: string, archiveName = "the archive file"): string | undefined {
+  if (archive.ledger === undefined) return `${archiveName}: archive file header is missing or damaged; issuemd will not take it over`;
   if (archive.ledger !== ledgerName) {
-    return `archive file belongs to '${archive.ledger}', not '${ledgerName}'; issuemd will not take it over`;
+    return `'${archiveName}' records ledger '${archive.ledger}'; after renaming the ledger, rename the archive and edit its line 2 to \`ledger=${ledgerName}\``;
   }
   return undefined;
 }
@@ -333,7 +340,11 @@ export function findFrame(
 
 // ---- reading (reopen, check, find) --------------------------------------
 
-export type ArchiveRead = { name?: string; parsed?: ParsedArchive; bytes?: number; missing?: true; problem?: string };
+export type ArchiveRead = {
+  name?: string; parsed?: ParsedArchive; bytes?: number; missing?: true; problem?: string;
+  /** The file is there and readable, but its header names another ledger (usually a rename). */
+  foreign?: true;
+};
 
 /**
  * Read the archive file of `ledgerPath` for a read path. Never refuses the
@@ -355,9 +366,10 @@ export function readArchiveFor(ledgerPath: string): ArchiveRead {
   }
   if (!read) return { name, missing: true, problem: `'${name}' is missing` };
   const parsed = parseArchive(read.raw);
-  const owner = archiveOwnerProblem(parsed, entriesName(ledgerPath, ledger.ino) ?? basename(ledgerPath));
+  const owner = archiveOwnerProblem(parsed, entriesName(ledgerPath, ledger.ino) ?? basename(ledgerPath), name);
   const bytes = read.raw.length;
-  return owner ? { name, parsed, bytes, problem: `'${name}': ${owner}` } : { name, parsed, bytes };
+  if (!owner) return { name, parsed, bytes };
+  return { name, parsed, bytes, problem: owner, ...(parsed.ledger !== undefined ? { foreign: true as const } : {}) };
 }
 
 function entriesName(ledgerPath: string, ino: number | bigint): string | undefined {
@@ -365,9 +377,11 @@ function entriesName(ledgerPath: string, ino: number | bigint): string | undefin
 }
 
 /** The frame an archive pointer names, or why it cannot be used. */
-export function readArchivedFrame(ledgerPath: string, kind: string, key: string, sha16: string): { name: string; frame: Frame } | { name?: string; problem: string } {
+export function readArchivedFrame(ledgerPath: string, kind: string, key: string, sha16: string): { name: string; frame: Frame } | { name?: string; problem: string; foreign?: true } {
   const archive = readArchiveFor(ledgerPath);
-  if (archive.problem || !archive.parsed) return { ...(archive.name ? { name: archive.name } : {}), problem: archive.problem ?? "unreadable" };
+  if (archive.problem || !archive.parsed) {
+    return { ...(archive.name ? { name: archive.name } : {}), problem: archive.problem ?? "unreadable", ...(archive.foreign ? { foreign: true as const } : {}) };
+  }
   const found = findFrame(archive.parsed, kind, key, sha16);
   if ("missing" in found) return { name: archive.name!, problem: `no ${kind} frame for #${key} with sha256 ${sha16} in '${archive.name}'` };
   if ("ambiguous" in found) return { name: archive.name!, problem: `sha256 ${sha16} matches ${found.ambiguous.length} ${kind} frames for #${key} in '${archive.name}'` };
@@ -435,7 +449,10 @@ function readError(name: string, error: unknown): ArchiveRefusal {
  * no archive file, the backups went missing, and creating a fresh file would
  * hide that (SHOULD-FIX 7).
  */
-export function prepareArchive(ledgerPath: string, { pointers = 0 }: { pointers?: number } = {}): PreparedArchive | ArchiveRefusal {
+export function prepareArchive(
+  ledgerPath: string,
+  { pointers = [] }: { pointers?: readonly { id: string; sha16: string }[] } = {},
+): PreparedArchive | ArchiveRefusal {
   const dir = dirname(ledgerPath);
   const ledger = lstatSync(ledgerPath);
   if (ledger.nlink !== 1) {
@@ -455,9 +472,9 @@ export function prepareArchive(ledgerPath: string, { pointers = 0 }: { pointers?
     return readError(named.name, error);
   }
   if (!read) {
-    if (pointers > 0) {
+    if (pointers.length > 0) {
       return {
-        refusal: `the ledger points to ${pointers} frame(s) in '${named.name}', but that file is missing; restore it (for example from git) and retry. issuemd will not create a new one`,
+        refusal: `the ledger points to ${pointers.length} frame(s) in '${named.name}', but that file is missing; restore it (for example from git) and retry. issuemd will not create a new one`,
         code: 3,
       };
     }
@@ -485,11 +502,23 @@ export function prepareArchive(ledgerPath: string, { pointers = 0 }: { pointers?
     const what = { bom: "a BOM", crlf: "CRLF line endings", "invalid-utf8": "invalid UTF-8" }[parsed.encoding];
     return { refusal: `'${named.name}' has ${what}; archive files are LF-only UTF-8 without a BOM. Fix it by hand before appending (W277)`, code: 3 };
   }
-  const owner = archiveOwnerProblem(parsed, ledgerName);
-  if (owner) return { refusal: `'${named.name}': ${owner}`, code: 3 };
+  const owner = archiveOwnerProblem(parsed, ledgerName, named.name);
+  if (owner) return { refusal: owner, code: 3 };
   if (parsed.tornTail !== undefined) {
     return {
       refusal: `'${named.name}': the tail from L${parsed.tornTail} is not a complete frame; delete or complete it by hand and retry (W277). issuemd never truncates it`,
+      code: 3,
+    };
+  }
+  // Every frame the ledger relies on must be here. A file that lacks one is
+  // usually an older copy (a partial git checkout): appending to it would
+  // bury the regression under new frames (review #4).
+  const dangling = pointers.filter(({ id, sha16 }) => !("frame" in findFrame(parsed, "body", id, sha16)));
+  if (dangling.length > 0) {
+    const named8 = dangling.slice(0, 6).map(({ id, sha16 }) => `#${id} sha256 ${sha16}`).join(", ") + (dangling.length > 6 ? `, … ${dangling.length - 6} more` : "");
+    return {
+      refusal: `the ledger points to frames that '${named.name}' does not hold (${named8}); it may be an older copy (for example after a git checkout). ` +
+        "Restore the matching archive file and retry (W278); issuemd will not append to it",
       code: 3,
     };
   }
@@ -516,6 +545,11 @@ function planFrames(prepared: PreparedArchive, frames: readonly FrameInput[]) {
     described.push({ kind: frame.kind, key: frame.key, sha256, lines: frame.payload.length, bytes: Buffer.byteLength(frame.payload.join("\n")), appended });
   }
   return { fresh, described };
+}
+
+/** What a publish of `frames` would do, for a `--dry-run` receipt. */
+export function plannedFrames(prepared: PreparedArchive, frames: readonly FrameInput[]): PublishedFrame[] {
+  return planFrames(prepared, frames).described;
 }
 
 /**
@@ -656,7 +690,7 @@ export function publishFrames(prepared: PreparedArchive, frames: readonly FrameI
   const expected = next ?? prepared.current!.raw;
   if (!back.raw.equals(expected)) return verifyFailed("bytes differ");
   const parsed = parseArchive(back.raw);
-  if (archiveOwnerProblem(parsed, prepared.ledgerName)) return verifyFailed("header");
+  if (archiveOwnerProblem(parsed, prepared.ledgerName, prepared.name)) return verifyFailed("header");
   for (const frame of described) {
     if (!("frame" in findFrame(parsed, frame.kind, frame.key, frame.sha256))) return verifyFailed(`frame #${frame.key}`);
   }

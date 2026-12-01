@@ -649,7 +649,13 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead) {
     const found = parseId(id);
     const closed = found !== undefined && ledger.rows.closed.some((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
     const open = found !== undefined && ledger.rows.open.some((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
-    if (open) { w278(`#${id} is open but 附录 still has its archive pointer; remove the stale pointer`); continue; }
+    if (open) {
+      // The frame may hold text the open body no longer has (an older client
+      // reopened it without restoring): never advise deleting it blind.
+      w278(`#${id} is open but 附录 still has its archive pointer: the backed-up body is frame sha256 ${own[0]!.sha16} in ${name}; ` +
+        `compare it with the open body ('issuemd find FILE <text>') before restoring it by hand or removing the pointer`);
+      continue;
+    }
     if (!closed) { w278(`#${id} is not in the ledger but 附录 has an archive pointer for it`); continue; }
     if (kept.has(id)) { w278(`#${id} has both a kept-body archive and an archive pointer; keep one`); continue; }
     if (archive.missing) { w278(`#${id}'s backed-up body is in ${name}, which is missing; restore it (for example from git)`); continue; }

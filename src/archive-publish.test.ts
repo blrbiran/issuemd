@@ -36,7 +36,7 @@ const setup = (archive?: string | Buffer) => {
 const body = (key: string, payload: string[]): FrameInput => ({ kind: "body", key, date: "2026-12-01", payload });
 const text = (...frames: FrameInput[]) =>
   [ARCHIVE_HEADER("x.md"), ...frames.map(serializeArchiveFrame)].map((block) => block.join("\n")).join("\n\n") + "\n";
-const prepared = (ledger: string, options?: { pointers?: number }) => {
+const prepared = (ledger: string, options?: Parameters<typeof prepareArchive>[1]) => {
   const result = prepareArchive(ledger, options);
   if ("refusal" in result) throw new Error(`unexpected refusal: ${result.refusal}`);
   return result as PreparedArchive;
@@ -117,7 +117,7 @@ test("a hard-linked ledger is refused with 3", () => {
 
 test("pointers in the ledger but no archive file: 3, nothing is created", () => {
   const { ledger, archivePath } = setup();
-  const result = prepareArchive(ledger, { pointers: 2 });
+  const result = prepareArchive(ledger, { pointers: [{ id: "2", sha16: "a".repeat(16) }, { id: "3", sha16: "b".repeat(16) }] });
   expect(refusal(result).code).toBe(3);
   expect(refusal(result).refusal).toContain("2 frame");
   expect(existsSync(archivePath)).toBe(false);
