@@ -747,13 +747,14 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     warnings.push({ code: "W274", id, line,
       message: "Closed criteria items record is stale: the cell was changed after the record was written. " +
         "Preview a replacement with 'issuemd sync FILE --criteria-items' and apply it with --confirm --if-unchanged; " +
-        "if the corrected cell has no provable split, delete the record by hand",
+        `if the corrected cell has no provable split, remove the record with 'issuemd sync FILE --criteria-items --drop-record ${id}'`,
     });
   }
   for (const { id, line } of unprovenCriteriaItemsRecords(parsed)) {
     warnings.push({ code: "W274", id, line,
       message: "Closed criteria items record matches an unproven split of its cell (a `；` with a list marker inside quotes, code or prose was cut). " +
-        "Check the record against the cell; if the cell is one criterion, delete the record by hand",
+        `Check the record against the cell; if the cell is one criterion, remove the record with 'issuemd sync FILE --criteria-items --drop-record ${id}' ` +
+        "(preview first, then --confirm --if-unchanged SNAPSHOT)",
     });
   }
   // Flattened legacy cells are one upgrade task, not one finding per row:

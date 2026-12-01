@@ -43,7 +43,7 @@ import { freedIds, planBlockDrop, planSectionDrop } from "./drop.js";
 import { APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
-import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
+import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
   bodySkeleton,
@@ -139,7 +139,7 @@ export const COMMANDS = {
   priority: { usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
   split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
-  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--confirm] | --fix-hashes [--require-complete]] [--json]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
+  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete]] [--json]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { usage: "issuemd section FILE \"TITLE\" --drop (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "dry-run", "if-unchanged", "json"] },
   adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
   unlock: { usage: "issuemd unlock  FILE (--dry-run | --confirm) [--json]", options: ["dry-run", "confirm", "json"] },
@@ -226,6 +226,9 @@ const OPTION_HELP: Record<string, string> = {
   "criteria-items":
     "--criteria-items          sync: preview the item boundaries a flattened closed cell would be\n" +
     "                            recorded with; apply only with --confirm --if-unchanged <previewed snapshot>",
+  "drop-record":
+    "--drop-record <ID>        sync --criteria-items: remove ID's criteria items record (e.g. a wrong split\n" +
+    "                            W274 names); preview first, apply with --confirm --if-unchanged <snapshot>",
   force: "--force                   sync --criteria-labels: rename even when the block has no list items",
   "fix-hashes": "--fix-hashes              sync: wrap W202 literal hashes in safe body/appendix prose spans",
   "require-complete": "--require-complete       sync --fix-hashes: refuse if any W202 warning would remain",
@@ -396,6 +399,7 @@ const OPTIONS = {
   "criteria-labels": { type: "boolean" },
   "merge-nearby": { type: "boolean" },
   "criteria-items": { type: "boolean" },
+  "drop-record": { type: "string" },
   force: { type: "boolean" },
   "fix-hashes": { type: "boolean" },
   "require-complete": { type: "boolean" },
@@ -5316,6 +5320,17 @@ function syncCriteriaItems(
   // snapshot; applying needs --confirm --if-unchanged, so the operator has
   // seen and accepted these exact boundaries.
   const inventory = inventoryCriteriaItemsRecords(ledger);
+  if (v["drop-record"] != null) return syncDropCriteriaRecord(file, loaded, ledger, errors, inventory, v["drop-record"], v);
+  // A record the pre-#211 splitter wrote is fingerprint-valid, so nothing
+  // here would replace it. Name it in the preview, and refuse --confirm while
+  // it exists: applying other boundaries would look like "the ledger's items
+  // are now verified" while a wrong split is still record truth (#211
+  // criterion 3). The exit is --drop-record ID.
+  const wrong = unprovenCriteriaItemsRecords(ledger).map(({ id, line, cell }) => {
+    const offsets = unprovenCutOffsets(cell);
+    return `wrong-split record #${id} (L${line}): cut at offset ${offsets.join(", ")} of '${clip(cell)}' is not a provable boundary; ` +
+      `remove it with --drop-record ${id}`;
+  });
   const recorded = new Map(inventory.records.map((record) => [record.id, record]));
   const replace: CriteriaItemsRecord[] = [];
   const create: { id: string; row: (typeof ledger.rows.closed)[number]; items: string[] }[] = [];
@@ -5328,7 +5343,7 @@ function syncCriteriaItems(
     if (existing) {
       if (criteriaCellFingerprint(row.criteria) !== existing.cell) {
         if (cell.items.length > 1) replace.push(existing);
-        else skipped.push(`#${id} (L${row.line}): stale record, and the corrected cell has no provable split; delete the record by hand`);
+        else skipped.push(`#${id} (L${row.line}): stale record, and the corrected cell has no provable split; remove it with --drop-record ${id}`);
       }
       continue;
     }
@@ -5340,7 +5355,11 @@ function syncCriteriaItems(
     ...create.map(({ id, items }) => ({ id, record: undefined as CriteriaItemsRecord | undefined, items })),
   ];
   if (candidates.length === 0) {
-    return { code: 0, stdout: "(no changes)\n", stderr: skipped.length ? `issuemd sync --criteria-items: skipped ${skipped.join("; ")}\n` : "" };
+    const notes = [...(skipped.length ? [`skipped ${skipped.join("; ")}`] : []), ...wrong];
+    if (v.confirm && wrong.length > 0) {
+      return err(`issuemd sync --criteria-items: refusing --confirm while a wrong-split record exists:\n${wrong.map((line) => `  ${line}`).join("\n")}\n`, 2);
+    }
+    return { code: 0, stdout: "(no changes)\n", stderr: notes.length ? notes.map((line) => `issuemd sync --criteria-items: ${line}\n`).join("") : "" };
   }
   // The operator confirms these exact boundaries, so show the text, not a
   // count: a heuristic split must be read before it becomes record truth.
@@ -5352,6 +5371,7 @@ function syncCriteriaItems(
         ...proposed.map((item, index) => `  ${index + 1}. ${item}`)].join("\n");
     }),
     ...skipped.map((entry) => `skip ${entry}`),
+    ...wrong,
   ].join("\n") + "\n";
   if (!v["dry-run"] && !v.confirm) {
     // A script needs the snapshot and the exact next command as fields, not
@@ -5367,6 +5387,9 @@ function syncCriteriaItems(
   }
   if (!v["dry-run"] && v["if-unchanged"] !== loaded.snapshot) {
     return err(`issuemd sync --criteria-items: --confirm needs --if-unchanged ${loaded.snapshot} (the snapshot of the previewed state)\n`, 2);
+  }
+  if (!v["dry-run"] && wrong.length > 0) {
+    return err(`issuemd sync --criteria-items: refusing --confirm while a wrong-split record exists; nothing written:\n${wrong.map((line) => `  ${line}`).join("\n")}\n`, 2);
   }
   const frames = candidates.flatMap(({ id, record, items: proposed }) => {
     const row = ledger.rows.closed.find((candidate) => `${candidate.ids[0]!.start}${candidate.ids[0]!.suffix}` === id)!;
@@ -5402,6 +5425,75 @@ function syncCriteriaItems(
     result.meta = { ...result.meta, nextCommand: `issuemd sync ${shellQuote(file)} --criteria-items --confirm --if-unchanged ${loaded.snapshot}` };
   }
   return result;
+}
+
+/**
+ * `sync --criteria-items --drop-record ID` (round 37 B2): remove one id's
+ * criteria items record, with the blank separators the writer owns (the same
+ * range reopen reclaims). After it the read falls back to the cell itself.
+ * Same protocol as recording: preview (exit 2) or --dry-run, then
+ * --confirm --if-unchanged <previewed snapshot>.
+ */
+function syncDropCriteriaRecord(
+  file: string,
+  loaded: Loaded,
+  ledger: ReturnType<typeof parseLedger>,
+  errors: Diagnostic[],
+  inventory: ReturnType<typeof inventoryCriteriaItemsRecords>,
+  idText: string,
+  v: Values,
+): CliResult {
+  const ownProblems = inventory.problems.filter((problem) => problem.id === idText);
+  if (ownProblems.length > 0) {
+    return err(`issuemd sync --criteria-items --drop-record: #${idText}'s record is malformed (${ownProblems.map((p) => `L${p.line}: ${p.message}`).join("; ")}); nothing written\n`, 3);
+  }
+  const record = inventory.records.find((candidate) => candidate.id === idText);
+  if (!record) return err(`issuemd sync --criteria-items --drop-record: no criteria items record for #${idText}; nothing written\n`, 2);
+  const row = ledger.rows.closed.find((candidate) => candidate.ids.length === 1 && `${candidate.ids[0]!.start}${candidate.ids[0]!.suffix}` === idText);
+  const fallback = row ? criteriaItemsFromCell(row.criteria).items : [];
+  const preview = [
+    `drop record #${idText} (L${record.start}-L${record.end}) with ${record.items.length} item(s):`,
+    ...record.items.map((item, index) => `  ${index + 1}. ${item}`),
+    row
+      ? `after: #${idText} reads its cell '${clip(row.criteria)}' as ${fallback.length} item(s)`
+      : `after: no closed row #${idText} uses this record`,
+  ].join("\n") + "\n";
+  const nextCommand = `issuemd sync ${shellQuote(file)} --criteria-items --drop-record ${shellQuote(idText)} --confirm --if-unchanged ${loaded.snapshot}`;
+  if (!v["dry-run"] && !v.confirm) {
+    const lead = `issuemd sync --criteria-items --drop-record: review this removal, then apply with --confirm --if-unchanged ${loaded.snapshot}\n`;
+    return { ...err(v.json ? lead : lead + preview, 2), meta: { dryRun: true, snapshot: loaded.snapshot, report: preview, nextCommand, warnings: [] } };
+  }
+  if (!v["dry-run"] && v["if-unchanged"] !== loaded.snapshot) {
+    return err(`issuemd sync --criteria-items --drop-record: --confirm needs --if-unchanged ${loaded.snapshot} (the snapshot of the previewed state)\n`, 2);
+  }
+  let lines = removeLines(loaded.lines, record.removeStart, record.removeEnd - record.removeStart + 1);
+  // Two non-blank neighbours would merge into one paragraph; keep one blank.
+  const above = lines[record.removeStart - 2];
+  const below = lines[record.removeStart - 1];
+  if (above !== undefined && above.trim() !== "" && below !== undefined && below.trim() !== "") {
+    lines = insertLines(lines, record.removeStart, [""]);
+  }
+  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+    report: preview,
+    receipt: `#${idText} criteria items record dropped`,
+    validateCandidate(candidate) {
+      const others = (inv: ReturnType<typeof inventoryCriteriaItemsRecords>) =>
+        JSON.stringify(inv.records.filter((r) => r.id !== idText).map(({ id, cell, items }) => ({ id, cell, items })));
+      const after = inventoryCriteriaItemsRecords(candidate);
+      if (others(after) !== others(inventory) || after.records.some((r) => r.id === idText)) {
+        return err("issuemd sync --criteria-items --drop-record: refusing to write; another record would change\n", 3);
+      }
+      return undefined;
+    },
+  });
+  if (v["dry-run"] && result.code === 0 && result.meta) result.meta = { ...result.meta, nextCommand };
+  return result.meta ? { ...result, meta: { ...result.meta, id: idText } } : result;
+}
+
+/** Quote a one-line cell verbatim (no JSON escaping), clipped for a message. */
+function clip(text: string, max = 100): string {
+  const chars = [...text];
+  return chars.length > max ? `${chars.slice(0, max).join("")}…` : text;
 }
 
 /** Items in `before` that `after` no longer has, by normalized text (order-free). */
@@ -5539,6 +5631,9 @@ function cmdSync(rest: string[], v: Values): CliResult {
   const file = rest[0];
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.sync.usage}\n`, 2);
+  }
+  if (v["drop-record"] != null && !v["criteria-items"]) {
+    return err("issuemd sync: --drop-record requires --criteria-items\n", 2);
   }
   if (v["require-complete"] && !v["fix-hashes"]) {
     return err("issuemd sync: --require-complete requires --fix-hashes\n", 2);

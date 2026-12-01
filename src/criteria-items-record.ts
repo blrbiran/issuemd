@@ -160,8 +160,8 @@ export function legacyCriteriaSplit(criteria: string): string[] {
  */
 export function unprovenCriteriaItemsRecords(
   ledger: ReturnType<typeof parseLedger>,
-): { id: string; line: number }[] {
-  const out: { id: string; line: number }[] = [];
+): { id: string; line: number; cell: string }[] {
+  const out: { id: string; line: number; cell: string }[] = [];
   for (const record of inventoryCriteriaItemsRecords(ledger).records) {
     const span = parseId(record.id);
     if (!span) continue;
@@ -173,7 +173,7 @@ export function unprovenCriteriaItemsRecords(
     if (!legacy.every((item, index) => item === record.items[index])) continue;
     const current = criteriaItemsFromCell(row.criteria).items;
     if (current.length === legacy.length && current.every((item, index) => item === legacy[index])) continue;
-    out.push({ id: record.id, line: record.start });
+    out.push({ id: record.id, line: record.start, cell: row.criteria });
   }
   return out;
 }
