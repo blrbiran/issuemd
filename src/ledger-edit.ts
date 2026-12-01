@@ -195,7 +195,8 @@ export function serializeKeptBodyV3(id: string, summary: string, payloadLines: s
 // ---- archive pointers (round 36 spec §3) --------------------------------
 
 export type AppendixPointerKind = "body" | "criteria";
-export const archivedPointerLine = (id: string, sha16: string, kind: AppendixPointerKind = "body") => `<!-- issuemd:archived kind=${kind} key=${id} sha256=${sha16} -->`;
+/** Any marker kind; only `body`/`criteria` belong in the appendix pointer block, `evidence`/`section` stay in place. */
+export const archivedPointerLine = (id: string, sha16: string, kind: AppendixPointerKind | "evidence" | "section" = "body") => `<!-- issuemd:archived kind=${kind} key=${id} sha256=${sha16} -->`;
 
 /**
  * Rewrite the pointer block at the top of 附录 with `(kind, id)` set to

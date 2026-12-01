@@ -1,5 +1,7 @@
-import { bodyBlocks, type parseLedger } from "./ledger.js";
-import { bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel } from "./ledger-edit.js";
+import { payloadSha, type Frame } from "./archive-file.js";
+import { idText, parseId } from "./issue-id.js";
+import { bodyBlocks, inPlaceMarkers, type parseLedger } from "./ledger.js";
+import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
 // Round 37 C: which bold-label blocks of an open body are review rounds
@@ -144,8 +146,21 @@ export function comparable(a: RoundOrder, b: RoundOrder): boolean {
 }
 
 const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
-/** Blank lines and thematic breaks (`---`, `* * *`) at a block's tail stay in the ledger. */
-const TAIL_SEPARATOR = /^\s*(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})?$/;
+/** §15.10: a line of only whitespace is blank. */
+const isBlank = (line: string) => line.trim() === "";
+const THEMATIC_BREAK = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+/**
+ * Blank lines and thematic breaks (`---`, `* * *`) at a block's tail stay in
+ * the ledger. A break counts only below a blank line (or another break): with
+ * text directly above, `---` is a setext underline and belongs to the block.
+ */
+function isTailSeparator(lines: readonly string[], at: number): boolean {
+  const line = lines[at]!;
+  if (isBlank(line)) return true;
+  if (!THEMATIC_BREAK.test(line)) return false;
+  const above = lines[at - 1];
+  return above !== undefined && (isBlank(above) || THEMATIC_BREAK.test(above));
+}
 
 function managedReason(lines: string[]): string | undefined {
   if (lines.some((line) => /\]\(#issuemd-evidence-[^)]+\)/.test(line))) return "contains a --move-evidence link";
@@ -179,7 +194,7 @@ export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[];
   const close = (end: number) => {
     if (!open) return;
     let to = end;
-    while (to > open.from + 1 && TAIL_SEPARATOR.test(ledger.lines[to - 1]!)) to--;
+    while (to > open.from + 1 && isTailSeparator(ledger.lines, to - 1)) to--;
     const managed = managedReason(ledger.lines.slice(open.from, to));
     blocks.push({ ...open, to, ...(managed ? { managed } : {}) });
     open = undefined;
@@ -208,4 +223,263 @@ export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[];
   }
   close(offset + source.length);
   return { blocks, stops };
+}
+
+// ---- evidence runs: plan, apply, restore (spec §4.1, §5.2, §5.3, §5.6, §5.7) ----
+
+export type EvidenceSelect = { keepLatest: number; keep: string[] } | { block: string[]; occurrence?: number };
+export type PlannedRun = {
+  id: string;
+  /** 0-based half-open range in `ledger.lines` the two pointer lines replace. */
+  from: number;
+  to: number;
+  blocks: RoundBlock[];
+  /** `lines.slice(from, to)`, verbatim. */
+  payload: string[];
+  sha256: string;
+  /** The visible line and the marker line. */
+  pointer: string[];
+};
+export type EvidencePlan = {
+  id: string;
+  runs: PlannedRun[];
+  kept: { label: string; reason: string }[];
+  skipped: { label: string; reason: string }[];
+  unordered?: boolean;
+};
+type PlanError = { error: string; code: 2 | 3 };
+
+/** §15.4 order of two comparable blocks: date, then round; an absent part sorts first. */
+export function compareRoundOrder(a: RoundOrder, b: RoundOrder): number {
+  if (a.date !== b.date) return (a.date ?? "") < (b.date ?? "") ? -1 : 1;
+  return (a.round ?? -1) - (b.round ?? -1);
+}
+
+const POINTER_LABEL = /^\*\*外移记录(?: ([1-9]\d*))?\*\*/u;
+
+type OpenBody = { id: string; start: number; end: number };
+
+/**
+ * The single body of open issue `id`, as 0-based `[start, end)` in
+ * `ledger.lines` (the heading excluded). A row that holds several ids or a
+ * range, or an id with more than one body, is refused: split first (§15.6).
+ */
+function openBody(ledger: Ledger, id: string, verb: string): OpenBody | PlanError {
+  const parsed = parseId(id);
+  if (!parsed || idText(parsed) !== id) return { error: `${verb}: invalid issue id ${JSON.stringify(id)}`, code: 2 };
+  const covers = (span: { start: number; end: number; suffix: string }) =>
+    span.suffix === parsed.suffix && span.start <= parsed.start && parsed.start <= span.end;
+  const row = ledger.rows.open.find((candidate) => candidate.ids.some(covers));
+  if (!row) return { error: `${verb}: #${id} is not an open issue`, code: 2 };
+  if (row.ids.length > 1 || row.ids.some((span) => covers(span) && span.start !== span.end)) {
+    return { error: `${verb}: #${id} shares open row L${row.line} with other ids; split the row first: issuemd split FILE ${id}`, code: 2 };
+  }
+  const bodies = bodyBlocks(ledger).filter((block) => idText(block.id) === id);
+  if (bodies.length === 0) return { error: `${verb}: #${id} has no body`, code: 2 };
+  if (bodies.length > 1) {
+    return { error: `${verb}: #${id} has ${bodies.length} bodies (L${bodies.map((body) => body.line).join(", L")}); split first: issuemd split FILE ${id}`, code: 2 };
+  }
+  return { id, start: bodies[0]!.line, end: bodies[0]!.end };
+}
+
+/** Evidence pointer blocks of `id` in its open body: 0-based label and marker lines. */
+function pointerBlocks(ledger: Ledger, body: OpenBody): { label: number; marker: number; sha16: string; k?: number }[] {
+  const out: { label: number; marker: number; sha16: string; k?: number }[] = [];
+  for (const marker of inPlaceMarkers(ledger)) {
+    if (marker.kind !== "evidence" || marker.id !== body.id || marker.inKeptBody) continue;
+    const at = marker.line - 1;
+    if (at <= body.start || at >= body.end) continue;
+    const label = POINTER_LABEL.exec(ledger.lines[at - 1] ?? "");
+    out.push({ label: at - 1, marker: at, sha16: marker.sha16, ...(label ? { k: label[1] ? Number(label[1]) : 1 } : {}) });
+  }
+  return out;
+}
+
+function pointerLines(id: string, k: number, blocks: number, payload: string[], file: string): { sha256: string; pointer: string[] } {
+  const sha256 = payloadSha(payload);
+  const label = k === 1 ? "外移记录" : `外移记录 ${k}`;
+  return {
+    sha256,
+    pointer: [
+      `**${label}**：${blocks} 块旧轮次已外移到归档文件（逐字保留；\`issuemd show ${file} ${id} --archived\` 可读）`,
+      archivedPointerLine(id, sha256.slice(0, 16), "evidence"),
+    ],
+  };
+}
+
+/**
+ * Group moving blocks (document order) into runs: two blocks share a run when
+ * only blank lines and thematic breaks lie between them. Pointer labels go to
+ * the k-th run as `外移记录 k`, continuing after the body's existing pointer
+ * blocks and skipping any k already in use.
+ */
+function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[], file: string): PlannedRun[] {
+  const groups: RoundBlock[][] = [];
+  for (const block of [...moving].sort((a, b) => a.from - b.from)) {
+    const last = groups.at(-1)?.at(-1);
+    const joins = last !== undefined && ledger.lines.slice(last.to, block.from).every((line) => isBlank(line) || THEMATIC_BREAK.test(line));
+    if (joins) groups.at(-1)!.push(block);
+    else groups.push([block]);
+  }
+  const existing = pointerBlocks(ledger, body);
+  const used = new Set(existing.flatMap((pointer) => pointer.k === undefined ? [] : [pointer.k]));
+  let k = existing.length;
+  return groups.map((blocks) => {
+    do k++; while (used.has(k));
+    const from = blocks[0]!.from;
+    const to = blocks.at(-1)!.to;
+    const payload = ledger.lines.slice(from, to);
+    return { id: body.id, from, to, blocks, payload, ...pointerLines(body.id, k, blocks.length, payload, file) };
+  });
+}
+
+/**
+ * Plan moving old round blocks of open issue `id` to the archive (§5.2,
+ * §5.3). Code 2: bad input (unknown/closed id, merged row, stop label, N=0,
+ * a --keep that is not a round head). Code 3: --block on managed content.
+ * An id whose round blocks cannot all be ordered (§15.4) comes back
+ * `unordered` with no runs.
+ */
+export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSelect, file = "FILE"): EvidencePlan | PlanError {
+  const verb = "issuemd body --to-archive";
+  const body = openBody(ledger, id, verb);
+  if ("error" in body) return body;
+  const { blocks, stops } = roundBlocks(ledger, id);
+  const heads = () => blocks.length > 0 ? blocks.map((block) => `**${block.label}**`).join(", ") : "(none)";
+
+  if ("keepLatest" in select) {
+    const { keepLatest, keep } = select;
+    if (!Number.isSafeInteger(keepLatest) || keepLatest < 1) {
+      return { error: `${verb}: --keep-latest must be at least 1; to move every round use --block`, code: 2 };
+    }
+    for (const label of keep) {
+      if (!blocks.some((block) => block.label === label)) {
+        return { error: `${verb}: --keep **${label}** is not a round head of #${id}; round heads: ${heads()}`, code: 2 };
+      }
+    }
+    const kept = stops.map(({ label }) => ({ label, reason: "stop label" }));
+    for (let a = 0; a < blocks.length; a++) {
+      for (let b = a + 1; b < blocks.length; b++) {
+        if (!comparable(blocks[a]!.order, blocks[b]!.order)) return { id, runs: [], kept, skipped: [], unordered: true };
+      }
+    }
+    const keepSet = new Set(keep);
+    const ranked = blocks.filter((block) => !keepSet.has(block.label)).sort((a, b) => compareRoundOrder(a.order, b.order));
+    const latest = new Set(ranked.slice(Math.max(0, ranked.length - keepLatest)));
+    const skipped: EvidencePlan["skipped"] = [];
+    const moving: RoundBlock[] = [];
+    for (const block of blocks) {
+      if (keepSet.has(block.label)) kept.push({ label: block.label, reason: "--keep" });
+      else if (latest.has(block)) kept.push({ label: block.label, reason: `latest ${keepLatest}` });
+      else if (block.managed) skipped.push({ label: block.label, reason: block.managed });
+      else moving.push(block);
+    }
+    return { id, runs: buildRuns(ledger, body, moving, file), kept, skipped };
+  }
+
+  const { block: wanted, occurrence } = select;
+  if (wanted.length === 0) return { error: `${verb}: --block needs a label`, code: 2 };
+  if (occurrence !== undefined && wanted.length !== 1) return { error: `${verb}: --occurrence applies to a single --block`, code: 2 };
+  // Body lines after the heading; source index k = ledger index body.start + k.
+  const source = ledger.lines.slice(body.start, body.end);
+  const fenced = fencedLines(source, true);
+  const visibility = bodyVisibility(source, fenced);
+  const labels = [...bodyLabels(source, 1, source.length, fenced, visibility)];
+  const chosen: RoundBlock[] = [];
+  for (const label of wanted) {
+    const hits = labels.filter((candidate) => candidate.label === label);
+    if (hits.length === 0) return { error: `${verb}: no label **${label}** in #${id}; round heads: ${heads()}`, code: 2 };
+    if (classifyLabel(label, isSentenceLikeLabel(label)) === "stop") {
+      return { error: `${verb}: **${label}** is a stop label (skeleton, criteria, decision or pointer) and never moves`, code: 2 };
+    }
+    if (hits.length > 1 && occurrence === undefined) {
+      return { error: `${verb}: **${label}** appears ${hits.length} times in #${id} (L${hits.map((hit) => hit.line + body.start).join(", L")}); pass --occurrence N`, code: 2 };
+    }
+    const hit = hits[(occurrence ?? 1) - 1];
+    if (!hit) return { error: `${verb}: **${label}** has ${hits.length} occurrence(s) in #${id}; --occurrence ${occurrence} is out of range`, code: 2 };
+    const at = body.start + hit.line - 1;
+    let range = blocks.find((block) => block.from === at);
+    if (!range) {
+      const own = labelBlock(source, hit.line, source.length, label, fenced, visibility)!;
+      let to = at + own.lines.length;
+      while (to > at + 1 && isTailSeparator(ledger.lines, to - 1)) to--;
+      const managed = managedReason(ledger.lines.slice(at, to));
+      range = { label, line: at + 1, from: at, to, order: roundOrder(label), riding: [], ...(managed ? { managed } : {}) };
+    }
+    if (range.managed) return { error: `${verb}: **${label}** ${range.managed}; it cannot move`, code: 3 };
+    if (chosen.some((other) => other.from < range.to && range.from < other.to)) {
+      return { error: `${verb}: --block **${label}** overlaps another selected block`, code: 2 };
+    }
+    chosen.push(range);
+  }
+  return { id, runs: buildRuns(ledger, body, chosen, file), kept: [], skipped: [] };
+}
+
+/** Replace each run's range by its two pointer lines, last first so earlier indexes hold. */
+export function applyEvidencePlans(lines: string[], plans: EvidencePlan[]): string[] {
+  const runs = plans.flatMap((plan) => plan.runs).sort((a, b) => b.from - a.from);
+  for (let at = 1; at < runs.length; at++) {
+    if (runs[at]!.to > runs[at - 1]!.from) throw new Error("applyEvidencePlans: overlapping runs");
+  }
+  const out = [...lines];
+  for (const run of runs) out.splice(run.from, run.to - run.from, ...run.pointer);
+  return out;
+}
+
+/**
+ * §5.7: put every evidence pointer block of open issue `id` back, each at its
+ * own place, from the frame `(evidence, id, sha256 prefix)`. A missing or
+ * ambiguous frame, or a marker without its label line, is code 3 and nothing
+ * is restored.
+ */
+export function planEvidenceRestore(ledger: Ledger, id: string, frames: Frame[]): { lines: string[] } | PlanError {
+  const verb = "issuemd body --from-archive";
+  const body = openBody(ledger, id, verb);
+  if ("error" in body) return body;
+  const pointers = pointerBlocks(ledger, body);
+  const swaps: { from: number; payload: string[] }[] = [];
+  for (const pointer of pointers) {
+    if (pointer.k === undefined) {
+      return { error: `${verb}: evidence marker at L${pointer.marker + 1} has no **外移记录** line above it`, code: 3 };
+    }
+    const matches = new Map<string, Frame>();
+    for (const frame of frames) {
+      if (frame.kind === "evidence" && frame.key === id && frame.sha256.startsWith(pointer.sha16)) matches.set(frame.sha256, frame);
+    }
+    if (matches.size !== 1) {
+      const what = matches.size === 0 ? "no archive frame" : `${matches.size} archive frames`;
+      return { error: `${verb}: ${what} for evidence ${id} sha256=${pointer.sha16} (L${pointer.marker + 1}); see 'issuemd check' W278`, code: 3 };
+    }
+    swaps.push({ from: pointer.label, payload: [...matches.values()][0]!.payload });
+  }
+  const out = [...ledger.lines];
+  for (const swap of swaps.sort((a, b) => b.from - a.from)) out.splice(swap.from, 2, ...swap.payload);
+  return { lines: out };
+}
+
+/**
+ * §5.6.1: swapping each pointer block (marker at 1-based `pointerLine` in
+ * `candidate`, label on the line above) back to its payload must give
+ * `original` line for line. Returns what went wrong, or undefined.
+ */
+export function conservationProblem(
+  original: string[],
+  candidate: string[],
+  restored: { pointerLine: number; payload: string[] }[],
+): string | undefined {
+  const swaps = [...restored].sort((a, b) => b.pointerLine - a.pointerLine);
+  const out = [...candidate];
+  let previous = Number.POSITIVE_INFINITY;
+  for (const { pointerLine, payload } of swaps) {
+    const marker = pointerLine - 1;
+    if (marker < 1 || marker >= candidate.length || !candidate[marker]!.startsWith("<!-- issuemd:archived kind=evidence ")) {
+      return `no evidence pointer block at L${pointerLine}`;
+    }
+    if (pointerLine >= previous) return `two pointer blocks restored at L${pointerLine}`;
+    previous = pointerLine - 1;
+    out.splice(marker - 1, 2, ...payload);
+  }
+  if (out.length !== original.length) return `restored ledger has ${out.length} lines, original has ${original.length}`;
+  const at = out.findIndex((line, index) => line !== original[index]);
+  return at < 0 ? undefined : `restored ledger differs from the original at L${at + 1}`;
 }
