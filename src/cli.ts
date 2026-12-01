@@ -34,7 +34,7 @@ import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, ha
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
-import { archiveBytesAfter, archiveHeaderLedger, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, type ArchiveRead, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveBytesAfter, archiveHeaderLedger, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
@@ -138,7 +138,7 @@ export const COMMANDS = {
   narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
   priority: { usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
   split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
-  prune: { usage: "issuemd prune   FILE ID (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["confirm", "dry-run", "if-unchanged", "json"] },
+  prune: { usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
   sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--confirm] | --fix-hashes [--require-complete]] [--json]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { usage: "issuemd section FILE \"TITLE\" --drop (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "dry-run", "if-unchanged", "json"] },
   adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
@@ -208,6 +208,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            when the body has one); refuses if it is missing or empty",
   "no-criteria": "--no-criteria             close: leave the criteria cell empty and delete the body (unless kept)",
   "keep-body": "--keep-body               close: retain the body as evidence in 附录; the archived text stays in the file (reopen restores it)",
+  "to-archive": "--to-archive              prune: move the kept body into the archive file (a frame + a pointer) instead of deleting it",
   skeleton: "--skeleton                reopen: rebuild a skeleton body when the archive frame the pointer names is unavailable",
   "drop-body": "--drop-body               close: delete a body that holds prose, on purpose (git history keeps it); a no-op when nothing would be deleted",
   guide: "--guide                   sync: rewrite the controlled guide and status blocks",
@@ -382,6 +383,7 @@ const OPTIONS = {
   "keep-body": { type: "boolean" },
   "drop-body": { type: "boolean" },
   skeleton: { type: "boolean" },
+  "to-archive": { type: "boolean" },
   // sync
   guide: { type: "boolean" },
   "fix-tables": { type: "boolean" },
@@ -5303,8 +5305,21 @@ function cmdPrune(rest: string[], v: Values): CliResult {
   const opened = openLedger(file, confirm ? v["if-unchanged"] : undefined);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
+  const toArchive = !!v["to-archive"];
   const found = prunableArchive(ledger, idText);
   if (found.refusal) {
+    // A body already moved to the archive file has a pointer instead of a
+    // kept-body archive (round 36 spec §8). Frames are never deleted in v1;
+    // re-running --to-archive is a no-op once the frame is proven present.
+    const own = archivedPointers(ledger).filter((pointer) => pointer.id === idText);
+    if (found.refusal.code === 1 && own.length === 1) {
+      const frame = readArchivedFrame(loaded.path, "body", idText, own[0]!.sha16);
+      if (!toArchive) {
+        return err(`issuemd prune: #${idText}'s kept body is in ${frame.name ?? "the archive file"}; frames there are never pruned (v1)\n`, 2);
+      }
+      if ("problem" in frame) return err(`issuemd prune: #${idText}'s pointer leads nowhere: ${frame.problem} (W278); nothing written\n`, 3);
+      return dry ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(loaded), meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } } : ok("(no changes)\n");
+    }
     const locations = found.refusal.lines.map((line) => `L${line}`).join(", ");
     const where = locations ? ` (${locations})` : "";
     return err(`issuemd prune: #${idText}: ${found.refusal.reason}${where}; nothing written\n`, found.refusal.code);
@@ -5332,10 +5347,41 @@ function cmdPrune(rest: string[], v: Values): CliResult {
       JSON.stringify(archiveFramingSnapshot(candidateDoc, idText)) !== JSON.stringify(archiveFramingSnapshot(ledger, idText))) {
     return err("issuemd prune: refusing to write; another archive's payload or framing would change\n", 3);
   }
-  return commit(file, loaded, errors, candidateLines, dry, {
-    report: `pruned #${idText} archive at L${start}-L${end}\n`,
-    receipt: `#${idText} archive pruned`,
+  if (!toArchive) {
+    return commit(file, loaded, errors, candidateLines, dry, {
+      report: `pruned #${idText} archive at L${start}-L${end}\n`,
+      receipt: `#${idText} archive pruned`,
+    });
+  }
+  // --to-archive: the frame payload is exactly what reopen would restore from
+  // this archive (spec §2): the v2/v3 payload, or for legacy the lines after
+  // the heading, original H3 and provenance included.
+  const inventory = discoverArchives(ledger);
+  const located = locateArchivePayload(ledger, found.target.section, inventory.masks).range!;
+  const payload = located.version === "legacy"
+    ? loaded.lines.slice(found.target.section.line_start, located.end)
+    : loaded.lines.slice(located.start - 1, located.end);
+  let frame: FrameInput;
+  let moved: string[];
+  try {
+    frame = { kind: "body", key: idText, date: localDate(), payload };
+    serializeArchiveFrame(frame);
+    moved = setArchivedPointer(candidateLines, parseLedger(candidateLines.join("\n")), idText, payloadSha(payload).slice(0, 16));
+  } catch (error) {
+    return err(`issuemd prune: #${idText}'s kept body cannot become an archive frame: ${(error as Error).message}; nothing written\n`, 3);
+  }
+  // Unlike close, moving a kept body is optional: refuse rather than let
+  // `new` reuse ids that only its prose kept reserved (same rule as section --drop).
+  const freed = freedIds(ledger, parseLedger(joinDocument(moved, loaded.doc)));
+  if (freed) {
+    return err(`issuemd prune: moving #${idText}'s kept body out would free ids it reserves by reference (${freed}); nothing written\n`, 3);
+  }
+  const { result } = commitWithArchive(file, loaded, errors, moved, dry, [frame], {
+    report: `moved #${idText} kept body (L${start}-L${end}, ${payload.length} lines) to the archive file\n`,
+    receipt: `#${idText} kept body moved to the archive file`,
+    archiveRefusal: (reason, code) => err(`issuemd prune: ${reason}; nothing written\n`, code),
   });
+  return result;
 }
 
 function cmdSync(rest: string[], v: Values): CliResult {
