@@ -6,13 +6,17 @@
  * (kind, key, sha256 of its payload), so a retry after a crash recognises a
  * frame it already wrote instead of writing a second copy.
  *
- * Everything in this module is pure except `directoryEntries`; the CLI owns
- * reads, the lock and the writes.
+ * The model (names, header, frames, parser) is pure. `prepareArchive` reads
+ * outside the ledger lock; `publishFrames` writes and must run inside it
+ * (spec §4). The CLI owns the lock and the ledger write.
  */
 
-import { createHash } from "node:crypto";
-import { lstatSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, unlinkSync, writeSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { fsyncDir, fsyncFile, readBytesNoFollow, testStage, writeBufferAtomically } from "./io.js";
 import { idText, parseId } from "./issue-id.js";
 
 // ---- names -------------------------------------------------------------
@@ -287,4 +291,302 @@ export function findFrame(
   if (matches.length === 0) return { missing: true };
   if (matches.length > 1) return { ambiguous: matches };
   return { frame: matches[0]! };
+}
+
+// ---- publishing (spec §4) ----------------------------------------------
+
+export type ArchiveRefusal = { refusal: string; code: 2 | 3 | 4 };
+
+export type PreparedArchive = {
+  /** The archive file's name and path, derived from the ledger's real entry. */
+  name: string;
+  path: string;
+  /** The ledger's real directory entry name, recorded in a new header. */
+  ledgerName: string;
+  ledgerMode: number;
+  /** "absent", or the sha256 of the bytes read here; re-checked under the lock. */
+  sha: string;
+  current?: { raw: Buffer; parsed: ParsedArchive; dev: number; ino: number };
+  /** A `.issuemd-*.tmp` twin left by a crash between link and unlink (BL-2). */
+  recoverTmp?: string;
+  /** Receipt notes, e.g. damage an append leaves in place. */
+  notes: string[];
+};
+
+export type PublishedFrame = { kind: string; key: string; sha256: string; lines: number; bytes: number; appended: boolean };
+export type PublishedArchive = {
+  name: string;
+  appended: boolean;
+  created: boolean;
+  /** false when the directory fsync could not confirm durability (`code` says why). */
+  durable: boolean;
+  code?: string;
+  frames: PublishedFrame[];
+  notes: string[];
+};
+
+const ISSUEMD_TMP = /^\.issuemd-[^/]*\.tmp$/;
+const sha256Hex = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+
+/** Kill the process at a named stage when ISSUEMD_TEST_HOOKS=1 and ISSUEMD_TEST_FAULT names it. */
+export function faultPoint(stage: string): void {
+  testStage(stage);
+}
+
+const exits = "use --keep-body or --drop-body";
+
+function readError(name: string, error: unknown): ArchiveRefusal {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === "ENOTREG") {
+    return { refusal: `'${name}' is not a regular file (a symbolic link or special file); issuemd will not read or write it`, code: 3 };
+  }
+  if (code === "EACCES" || code === "EPERM") return { refusal: `cannot read '${name}': ${code}; ${exits}`, code: 2 };
+  throw error;
+}
+
+/**
+ * Everything an archive write can check before taking the lock: the ledger
+ * has one name, the archive name is unambiguous, and the archive file (if
+ * any) is a regular, writable, single-named file on the ledger's device that
+ * belongs to this ledger and ends in a complete frame.
+ *
+ * `pointers` is how many archive pointers the ledger holds: with pointers but
+ * no archive file, the backups went missing, and creating a fresh file would
+ * hide that (SHOULD-FIX 7).
+ */
+export function prepareArchive(ledgerPath: string, { pointers = 0 }: { pointers?: number } = {}): PreparedArchive | ArchiveRefusal {
+  const dir = dirname(ledgerPath);
+  const ledger = lstatSync(ledgerPath);
+  if (ledger.nlink !== 1) {
+    return { refusal: `'${basename(ledgerPath)}' has ${ledger.nlink - 1} other hard link(s); one ledger lock would not cover every writer of its archive file`, code: 3 };
+  }
+  const entries = directoryEntries(dir);
+  const named = archiveNameFor(basename(ledgerPath), entries, ledger.ino);
+  if ("refusal" in named) return named;
+  const ledgerName = entries.find((entry) => entry.ino === ledger.ino)!.name;
+  const path = join(dir, named.name);
+  const base = { name: named.name, path, ledgerName, ledgerMode: ledger.mode & 0o7777, notes: [] as string[] };
+
+  let read: ReturnType<typeof readBytesNoFollow>;
+  try {
+    read = readBytesNoFollow(path);
+  } catch (error) {
+    return readError(named.name, error);
+  }
+  if (!read) {
+    if (pointers > 0) {
+      return {
+        refusal: `the ledger points to ${pointers} frame(s) in '${named.name}', but that file is missing; restore it (for example from git) and retry. issuemd will not create a new one`,
+        code: 3,
+      };
+    }
+    return { ...base, sha: "absent" };
+  }
+  const { raw, stat } = read;
+  if (stat.dev !== ledger.dev) return { refusal: `'${named.name}' is on another device than the ledger`, code: 3 };
+  let recoverTmp: string | undefined;
+  if (stat.nlink === 2) {
+    // A crash after link() and before unlink(tmp) leaves exactly this shape.
+    const twins = entries.filter((entry) => entry.ino === stat.ino && entry.name !== named.name);
+    if (twins.length === 1 && ISSUEMD_TMP.test(twins[0]!.name)) recoverTmp = join(dir, twins[0]!.name);
+  }
+  if (stat.nlink !== 1 && !recoverTmp) {
+    return { refusal: `'${named.name}' has ${stat.nlink - 1} other hard link(s); issuemd will not append to a shared file`, code: 3 };
+  }
+  try {
+    accessSync(path, constants.W_OK);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? "EACCES";
+    return { refusal: `cannot write '${named.name}': ${code}: the file is read-only or write permission was denied; nothing written; ${exits}`, code: 2 };
+  }
+  const parsed = parseArchive(raw);
+  if (parsed.encoding !== "ok") {
+    const what = { bom: "a BOM", crlf: "CRLF line endings", "invalid-utf8": "invalid UTF-8" }[parsed.encoding];
+    return { refusal: `'${named.name}' has ${what}; archive files are LF-only UTF-8 without a BOM. Fix it by hand before appending (W277)`, code: 3 };
+  }
+  const owner = archiveOwnerProblem(parsed, ledgerName);
+  if (owner) return { refusal: `'${named.name}': ${owner}`, code: 3 };
+  if (parsed.tornTail !== undefined) {
+    return {
+      refusal: `'${named.name}': the tail from L${parsed.tornTail} is not a complete frame; delete or complete it by hand and retry (W277). issuemd never truncates it`,
+      code: 3,
+    };
+  }
+  if (parsed.problems.length > 0) {
+    const at = parsed.problems.slice(0, 3).map(({ line }) => `L${line}`).join(", ") + (parsed.problems.length > 3 ? `, … ${parsed.problems.length - 3} more` : "");
+    base.notes.push(`note: existing W277 left unchanged (${at}) in '${named.name}'\n`);
+  }
+  return { ...base, sha: sha256Hex(raw), current: { raw, parsed, dev: stat.dev, ino: stat.ino }, ...(recoverTmp ? { recoverTmp } : {}) };
+}
+
+/** The frames not already present, serialized, with what each one is. */
+function planFrames(prepared: PreparedArchive, frames: readonly FrameInput[]) {
+  const present = new Set((prepared.current?.parsed.frames ?? []).map((frame) => `${frame.kind}\0${frame.key}\0${frame.sha256}`));
+  const fresh: string[][] = [];
+  const described: PublishedFrame[] = [];
+  for (const frame of frames) {
+    const sha256 = payloadSha(frame.payload);
+    const identity = `${frame.kind}\0${frame.key}\0${sha256}`;
+    const appended = !present.has(identity);
+    if (appended) {
+      present.add(identity);
+      fresh.push(serializeArchiveFrame(frame));
+    }
+    described.push({ kind: frame.kind, key: frame.key, sha256, lines: frame.payload.length, bytes: Buffer.byteLength(frame.payload.join("\n")), appended });
+  }
+  return { fresh, described };
+}
+
+/**
+ * The archive bytes after appending `frames`: old bytes verbatim, then frames
+ * with exactly one blank line before each (spec §4 step 4). Undefined when
+ * every frame is already present.
+ */
+export function archiveBytesAfter(prepared: PreparedArchive, frames: readonly FrameInput[]): Buffer | undefined {
+  const { fresh } = planFrames(prepared, frames);
+  if (fresh.length === 0) return undefined;
+  const body = fresh.map((lines) => lines.join("\n")).join("\n\n") + "\n";
+  if (!prepared.current) return Buffer.from(`${ARCHIVE_HEADER(prepared.ledgerName).join("\n")}\n\n${body}`);
+  const old = prepared.current.raw;
+  const text = old.toString("utf8");
+  const separator = text.endsWith("\n\n") || old.length === 0 ? "" : text.endsWith("\n") ? "\n" : "\n\n";
+  return Buffer.concat([old, Buffer.from(separator + body)]);
+}
+
+/** The archive part of a `--dry-run`: only the lines this write adds. */
+export function archiveTailDiff(prepared: PreparedArchive, frames: readonly FrameInput[]): string {
+  const next = archiveBytesAfter(prepared, frames);
+  if (!next) return "";
+  const old = prepared.current?.raw ?? Buffer.alloc(0);
+  const countLines = (data: Buffer) => data.length === 0 ? 0 : data.toString("utf8").split("\n").length - (data.at(-1) === 0x0a ? 1 : 0);
+  const added = next.subarray(old.length).toString("utf8").replace(/\n$/, "").split("\n");
+  const start = countLines(old);
+  return [
+    prepared.current ? `--- a/${prepared.name}` : "--- /dev/null",
+    `+++ b/${prepared.name}`,
+    `@@ -${start},0 +${start + 1},${added.length} @@`,
+    ...added.map((line) => `+${line}`),
+  ].join("\n") + "\n";
+}
+
+function sameIdentity(prepared: PreparedArchive, stat: { dev: number; ino: number }): boolean {
+  return prepared.current !== undefined && stat.dev === prepared.current.dev && stat.ino === prepared.current.ino;
+}
+
+/** Create the archive file without ever overwriting one (S3): tmp → fsync → link → unlink. */
+function createArchive(prepared: PreparedArchive, data: Buffer): ArchiveRefusal | { durable: boolean; code?: string } {
+  const temp = join(dirname(prepared.path), `.issuemd-${randomUUID()}.tmp`);
+  const fd = openSync(temp, "wx", 0o600);
+  let linked = false;
+  try {
+    try {
+      let written = 0;
+      while (written < data.length) written += writeSync(fd, data, written, data.length - written);
+      faultPoint("tmp-written");
+      fchmodSync(fd, prepared.ledgerMode);
+      fsyncFile(fd);
+    } finally {
+      closeSync(fd);
+    }
+    faultPoint("tmp-fsynced");
+    try {
+      testStage("archive-link");
+      linkSync(temp, prepared.path);
+      linked = true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EEXIST") return { refusal: `'${prepared.name}' appeared while this write was running; nothing written. Retry`, code: 4 };
+      if (code === "EPERM" || code === "ENOTSUP" || code === "EXDEV" || code === "EOPNOTSUPP") {
+        return { refusal: `this filesystem cannot publish '${prepared.name}' without overwrite (hard links unsupported: ${code}); nothing written; ${exits}`, code: 2 };
+      }
+      throw error;
+    }
+    faultPoint("linked");
+  } finally {
+    // Before the link the tmp is the only copy of nothing; after it, the
+    // archive name holds the inode and the tmp name is just a second link.
+    unlinkSync(temp);
+  }
+  faultPoint("tmp-unlinked");
+  return fsyncDir(dirname(prepared.path));
+}
+
+/**
+ * Publish frames into the archive file. Runs under the ledger lock, after the
+ * caller re-checked the ledger bytes (spec §4 steps 3–5):
+ *
+ * - the archive bytes must still be the ones `prepareArchive` read (else 4);
+ * - create, append, or — when every frame is already there — reuse, which
+ *   still fsyncs the file and directory: a crashed earlier run may have left
+ *   the frame only in the page cache (BL-1);
+ * - read the file back and prove every frame is present exactly once.
+ */
+export function publishFrames(prepared: PreparedArchive, frames: readonly FrameInput[]): PublishedArchive | ArchiveRefusal {
+  let now: ReturnType<typeof readBytesNoFollow>;
+  try {
+    now = readBytesNoFollow(prepared.path);
+  } catch (error) {
+    return readError(prepared.name, error);
+  }
+  const changed = { refusal: `'${prepared.name}' changed after it was read; nothing written. Re-read and retry`, code: 4 as const };
+  if (now ? sha256Hex(now.raw) !== prepared.sha || !sameIdentity(prepared, now.stat) : prepared.sha !== "absent") return changed;
+
+  if (prepared.recoverTmp) {
+    const twin = lstatSync(prepared.recoverTmp, { throwIfNoEntry: false });
+    if (!twin || !now || twin.ino !== now.stat.ino || twin.dev !== now.stat.dev) return changed;
+    unlinkSync(prepared.recoverTmp);
+    fsyncDir(dirname(prepared.path));
+  }
+
+  const { described } = planFrames(prepared, frames);
+  const next = archiveBytesAfter(prepared, frames);
+  let sync: { durable: boolean; code?: string };
+  if (!prepared.current) {
+    const created = createArchive(prepared, next!);
+    if ("refusal" in created) return created;
+    sync = created;
+  } else if (next) {
+    const written = writeBufferAtomically(prepared.path, next, prepared.sha, prepared.ledgerMode, "archive-renamed");
+    if (!written.ok) return changed;
+    sync = written;
+  } else {
+    const fd = openSync(prepared.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile() || !sameIdentity(prepared, stat)) return changed;
+      fsyncFile(fd);
+    } finally {
+      closeSync(fd);
+    }
+    sync = fsyncDir(dirname(prepared.path));
+  }
+  faultPoint("archive-dir-fsynced");
+
+  // Read back through a new fd (B3): old bytes are a prefix, the header is
+  // ours, and every frame parses to exactly one copy with its sha.
+  const verifyFailed = (why: string): ArchiveRefusal => ({ refusal: `'${prepared.name}' did not read back as written (${why}); the ledger was not changed`, code: 3 });
+  let back: ReturnType<typeof readBytesNoFollow>;
+  try {
+    back = readBytesNoFollow(prepared.path);
+  } catch (error) {
+    return readError(prepared.name, error);
+  }
+  if (!back) return verifyFailed("file missing");
+  const expected = next ?? prepared.current!.raw;
+  if (!back.raw.equals(expected)) return verifyFailed("bytes differ");
+  const parsed = parseArchive(back.raw);
+  if (archiveOwnerProblem(parsed, prepared.ledgerName)) return verifyFailed("header");
+  for (const frame of described) {
+    if (!("frame" in findFrame(parsed, frame.kind, frame.key, frame.sha256))) return verifyFailed(`frame #${frame.key}`);
+  }
+  faultPoint("verified");
+  return {
+    name: prepared.name,
+    appended: described.some((frame) => frame.appended),
+    created: !prepared.current,
+    durable: sync.durable,
+    ...(sync.code ? { code: sync.code } : {}),
+    frames: described,
+    notes: prepared.notes,
+  };
 }

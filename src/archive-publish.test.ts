@@ -1,0 +1,199 @@
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  ARCHIVE_HEADER, parseArchive, payloadSha, prepareArchive, publishFrames, serializeArchiveFrame,
+  type ArchiveRefusal, type FrameInput, type PreparedArchive,
+} from "./archive-file.js";
+import { __setTestHook } from "./io.js";
+
+// Round 36 T3: publishing frames into the archive file (spec §4, §5). These
+// call the primitives directly; the lock and the ledger write are the CLI's.
+
+const root = mkdtempSync(join(tmpdir(), "issuemd-archive-publish-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  __setTestHook(undefined);
+  delete process.env.ISSUEMD_TEST_HOOKS;
+  delete process.env.ISSUEMD_TEST_FAULT;
+});
+let seq = 0;
+/** A fresh directory with `x.md` (mode 0640) and an optional archive. */
+const setup = (archive?: string | Buffer) => {
+  const dir = join(root, `${++seq}`);
+  mkdirSync(dir);
+  const ledger = join(dir, "x.md");
+  writeFileSync(ledger, "# ledger\n");
+  chmodSync(ledger, 0o640);
+  const archivePath = join(dir, "x.archive.md");
+  if (archive !== undefined) writeFileSync(archivePath, archive);
+  return { dir, ledger, archivePath };
+};
+const body = (key: string, payload: string[]): FrameInput => ({ kind: "body", key, date: "2026-12-01", payload });
+const text = (...frames: FrameInput[]) =>
+  [ARCHIVE_HEADER("x.md"), ...frames.map(serializeArchiveFrame)].map((block) => block.join("\n")).join("\n\n") + "\n";
+const prepared = (ledger: string, options?: { pointers?: number }) => {
+  const result = prepareArchive(ledger, options);
+  if ("refusal" in result) throw new Error(`unexpected refusal: ${result.refusal}`);
+  return result as PreparedArchive;
+};
+const refusal = (value: unknown) => value as ArchiveRefusal;
+const leftovers = (dir: string) => readdirSync(dir).filter((name) => name.startsWith(".issuemd-"));
+
+test("create: header + frame, ledger mode, no tmp left, read back", () => {
+  const { dir, ledger, archivePath } = setup();
+  const prep = prepared(ledger);
+  expect(prep.name).toBe("x.archive.md");
+  expect(prep.sha).toBe("absent");
+  const result = publishFrames(prep, [body("1", ["", "**现象**：散文"])]);
+  expect(result).toMatchObject({ created: true, appended: true, durable: true });
+  expect(readFileSync(archivePath, "utf8")).toBe(text(body("1", ["", "**现象**：散文"])));
+  expect(statSync(archivePath).mode & 0o7777).toBe(0o640);
+  expect(statSync(archivePath).nlink).toBe(1);
+  expect(leftovers(dir)).toEqual([]);
+  expect("frames" in result && result.frames[0]).toMatchObject({ key: "1", sha256: payloadSha(["", "**现象**：散文"]), lines: 2, appended: true });
+});
+
+test("append: old bytes are a prefix and exactly one blank line separates frames", () => {
+  const old = text(body("1", ["a"]));
+  const { archivePath, ledger } = setup(old);
+  const result = publishFrames(prepared(ledger), [body("2", ["b"])]);
+  expect(result).toMatchObject({ created: false, appended: true });
+  const after = readFileSync(archivePath, "utf8");
+  expect(after.startsWith(old)).toBe(true);
+  expect(after).toBe(text(body("1", ["a"]), body("2", ["b"])));
+});
+
+test("reuse: an existing frame is not written again, but the file and the directory are fsynced", () => {
+  const old = text(body("1", ["a"]));
+  const { archivePath, ledger } = setup(old);
+  const prep = prepared(ledger);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  const stages: string[] = [];
+  __setTestHook((stage) => { if (stage.startsWith("fsync-")) stages.push(stage); });
+  const result = publishFrames(prep, [body("1", ["a"])]);
+  expect(result).toMatchObject({ created: false, appended: false, durable: true });
+  expect(stages).toEqual(["fsync-file", "fsync-dir"]);
+  expect(readFileSync(archivePath, "utf8")).toBe(old);
+});
+
+test("nlink 2 with an issuemd tmp twin (crash after link) is recovered; the tmp is removed", () => {
+  const old = text(body("1", ["a"]));
+  const { dir, ledger, archivePath } = setup(old);
+  const tmp = join(dir, ".issuemd-00000000-0000-0000-0000-000000000000.tmp");
+  linkSync(archivePath, tmp);
+  const prep = prepared(ledger);
+  const result = publishFrames(prep, [body("1", ["a"])]);
+  expect(result).toMatchObject({ appended: false });
+  expect(existsSync(tmp)).toBe(false);
+  expect(statSync(archivePath).nlink).toBe(1);
+});
+
+test("any other hard link, a symlink or a FIFO archive is refused with 3", () => {
+  const linked = setup(text(body("1", ["a"])));
+  linkSync(linked.archivePath, join(linked.dir, "other.md"));
+  expect(refusal(prepareArchive(linked.ledger)).code).toBe(3);
+
+  const sym = setup();
+  writeFileSync(join(sym.dir, "real.md"), text(body("1", ["a"])));
+  symlinkSync(join(sym.dir, "real.md"), sym.archivePath);
+  expect(refusal(prepareArchive(sym.ledger)).code).toBe(3);
+
+  const fifo = setup();
+  if (spawnSync("mkfifo", [fifo.archivePath]).status === 0) expect(refusal(prepareArchive(fifo.ledger)).code).toBe(3);
+});
+
+test("a hard-linked ledger is refused with 3", () => {
+  const { dir, ledger } = setup();
+  linkSync(ledger, join(dir, "y.md"));
+  const result = prepareArchive(ledger);
+  expect(refusal(result).code).toBe(3);
+  expect(refusal(result).refusal).toContain("hard link");
+});
+
+test("pointers in the ledger but no archive file: 3, nothing is created", () => {
+  const { ledger, archivePath } = setup();
+  const result = prepareArchive(ledger, { pointers: 2 });
+  expect(refusal(result).code).toBe(3);
+  expect(refusal(result).refusal).toContain("2 frame");
+  expect(existsSync(archivePath)).toBe(false);
+});
+
+test("archive bytes that changed after prepare: 4, nothing written", () => {
+  const { ledger, archivePath } = setup(text(body("1", ["a"])));
+  const prep = prepared(ledger);
+  writeFileSync(archivePath, text(body("1", ["a"]), body("9", ["z"])));
+  const changed = readFileSync(archivePath);
+  expect(refusal(publishFrames(prep, [body("2", ["b"])])).code).toBe(4);
+  expect(readFileSync(archivePath).equals(changed)).toBe(true);
+  // An archive that appeared after an "absent" prepare is also a race.
+  const fresh = setup();
+  const absent = prepared(fresh.ledger);
+  writeFileSync(fresh.archivePath, text(body("1", ["a"])));
+  expect(refusal(publishFrames(absent, [body("2", ["b"])])).code).toBe(4);
+});
+
+test("a torn tail refuses with 3; a malformed frame in the middle allows the append with a note", () => {
+  const torn = setup(text(body("1", ["a"])) + "\n### #2 关闭正文（issuemd 外置，勿手改）\n");
+  const tornResult = refusal(prepareArchive(torn.ledger));
+  expect(tornResult.code).toBe(3);
+  expect(tornResult.refusal).toMatch(/L\d+/);
+
+  const bad = serializeArchiveFrame(body("2", ["b"]));
+  bad[1] = bad[1]!.replace(/sha256=[0-9a-f]{64}/, `sha256=${"0".repeat(64)}`);
+  const middle = [ARCHIVE_HEADER("x.md"), serializeArchiveFrame(body("1", ["a"])), bad, serializeArchiveFrame(body("3", ["c"]))]
+    .map((block) => block.join("\n")).join("\n\n") + "\n";
+  const { ledger, archivePath } = setup(middle);
+  const prep = prepared(ledger);
+  expect(prep.notes.join("")).toContain("existing W277 left unchanged (L");
+  const result = publishFrames(prep, [body("4", ["d"])]);
+  expect(result).toMatchObject({ appended: true });
+  const after = readFileSync(archivePath, "utf8");
+  expect(after.startsWith(middle)).toBe(true);
+  expect(parseArchive(Buffer.from(after)).frames.map(({ key }) => key)).toEqual(["1", "3", "4"]);
+});
+
+test("a read-only archive file is refused with 2", () => {
+  const { ledger, archivePath } = setup(text(body("1", ["a"])));
+  chmodSync(archivePath, 0o444);
+  if (process.getuid?.() === 0) return; // root ignores the mode
+  const result = refusal(prepareArchive(ledger));
+  expect(result.code).toBe(2);
+  expect(result.refusal).toContain("--keep-body");
+});
+
+test("a filesystem without hard links: link EPERM is 2, the tmp is cleaned, nothing published", () => {
+  const { dir, ledger, archivePath } = setup();
+  const prep = prepared(ledger);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook((stage) => {
+    if (stage === "archive-link") throw Object.assign(new Error("injected"), { code: "EPERM" });
+  });
+  const result = refusal(publishFrames(prep, [body("1", ["a"])]));
+  expect(result.code).toBe(2);
+  expect(result.refusal).toContain("hard links unsupported");
+  expect(existsSync(archivePath)).toBe(false);
+  expect(leftovers(dir)).toEqual([]);
+});
+
+test("BOM, CRLF and a foreign or missing header are refused with 3", () => {
+  const clean = text(body("1", ["a"]));
+  expect(refusal(prepareArchive(setup("﻿" + clean).ledger)).code).toBe(3);
+  expect(refusal(prepareArchive(setup(clean.replaceAll("\n", "\r\n")).ledger)).code).toBe(3);
+  const foreign = refusal(prepareArchive(setup(clean.replace("x.md", "y.md").replace("ledger=x.md", "ledger=y.md")).ledger));
+  expect(foreign.code).toBe(3);
+  expect(foreign.refusal).toContain("y.md");
+  expect(refusal(prepareArchive(setup(serializeArchiveFrame(body("1", ["a"])).join("\n") + "\n").ledger)).code).toBe(3);
+});
+
+test("ISSUEMD_TEST_FAULT is inert unless ISSUEMD_TEST_HOOKS=1", () => {
+  const { ledger, archivePath } = setup();
+  process.env.ISSUEMD_TEST_FAULT = "linked";
+  const result = publishFrames(prepared(ledger), [body("1", ["a"])]);
+  expect(result).toMatchObject({ created: true });
+  expect(existsSync(archivePath)).toBe(true);
+});

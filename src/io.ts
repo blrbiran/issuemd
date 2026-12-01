@@ -100,8 +100,16 @@ export function writeAtomically(
 // ---- byte-level writes (round 36: the archive file) --------------------
 
 /**
- * Test-only interception points. A hook runs only while ISSUEMD_TEST_HOOKS=1,
- * so a stray assignment can never change what a real command writes.
+ * Test-only interception points. Nothing here does anything unless
+ * ISSUEMD_TEST_HOOKS=1, so a stray assignment or environment variable can
+ * never change what a real command writes.
+ *
+ * - An in-process hook (`__setTestHook`) sees every stage name and may throw
+ *   to simulate an fs error at that point.
+ * - `ISSUEMD_TEST_FAULT=<stage>` SIGKILLs the process at that stage (round 36
+ *   spec §13): no finally blocks run, the lock stays, files stay where they
+ *   are — what a real kill leaves behind. It can only end the process early,
+ *   never fake a success.
  */
 export type TestHook = (stage: string) => void;
 let testHook: TestHook | undefined;
@@ -109,7 +117,15 @@ export function __setTestHook(hook: TestHook | undefined): void {
   testHook = hook;
 }
 export function testStage(stage: string): void {
-  if (testHook && process.env.ISSUEMD_TEST_HOOKS === "1") testHook(stage);
+  if (process.env.ISSUEMD_TEST_HOOKS !== "1") return;
+  testHook?.(stage);
+  if (process.env.ISSUEMD_TEST_FAULT === stage) process.kill(process.pid, "SIGKILL");
+}
+
+/** fsync an open file; a named stage so tests can observe that it happened. */
+export function fsyncFile(fd: number): void {
+  testStage("fsync-file");
+  fsyncSync(fd);
 }
 
 function notRegular(path: string): Error {
@@ -186,6 +202,8 @@ export function writeBufferAtomically(
   data: Buffer,
   expectedSha: string | "absent",
   mode = 0o644,
+  /** Stage name reported right after the rename, before the directory fsync. */
+  renamedStage = "buffer-renamed",
 ): { ok: true; durable: boolean; code?: string } | { ok: false; stale: true } {
   const shaNow = () => {
     const current = readBytesNoFollow(path);
@@ -203,7 +221,7 @@ export function writeBufferAtomically(
       while (written < data.length) written += writeSync(fd, data, written, data.length - written);
       // An existing archive keeps its own mode; a new one takes the ledger's (S4).
       fchmodSync(fd, before.current ? before.current.stat.mode & 0o7777 : mode);
-      fsyncSync(fd);
+      fsyncFile(fd);
     } finally {
       closeSync(fd);
     }
@@ -211,6 +229,7 @@ export function writeBufferAtomically(
     if (shaNow().sha !== expectedSha) return { ok: false, stale: true };
     renameSync(temp, path);
     renamed = true;
+    testStage(renamedStage);
     return { ok: true, ...fsyncDir(dirname(path)) };
   } finally {
     if (!renamed) unlinkSync(temp);

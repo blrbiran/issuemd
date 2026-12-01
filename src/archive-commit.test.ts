@@ -1,0 +1,108 @@
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { __commitWithArchiveForTest } from "./cli.js";
+import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type FrameInput } from "./archive-file.js";
+import { __setTestHook } from "./io.js";
+import { lockPath } from "./lock.js";
+import { setArchivedPointer } from "./ledger-edit.js";
+import { parseLedger } from "./ledger.js";
+
+// Round 36 T3: commitWithArchive — the ledger gate, then archive and ledger
+// under one lock, the archive first (spec §4). No verb uses it yet.
+
+const root = mkdtempSync(join(tmpdir(), "issuemd-archive-commit-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  __setTestHook(undefined);
+  delete process.env.ISSUEMD_TEST_HOOKS;
+});
+const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+let seq = 0;
+const setup = (archive?: string) => {
+  const dir = join(root, `${++seq}`);
+  mkdirSync(dir);
+  const ledger = join(dir, "x.md");
+  writeFileSync(ledger, canonical);
+  const archivePath = join(dir, "x.archive.md");
+  if (archive !== undefined) writeFileSync(archivePath, archive);
+  return { ledger, archivePath };
+};
+const frame: FrameInput = { kind: "body", key: "2", date: "2026-12-01", payload: ["", "**现象**：侧栏固定 240px，无法拖拽。"] };
+const sha16 = payloadSha(frame.payload).slice(0, 16);
+/** Candidate: add #2's pointer to 附录 (a stand-in for a real close). */
+const build = (ledger: ReturnType<typeof parseLedger>, lines: string[]) => ({
+  candidate: setArchivedPointer(lines, ledger, "2", sha16),
+  frames: [frame],
+});
+
+test("writes the archive frame, then the ledger, and releases the lock", async () => {
+  const { ledger, archivePath } = setup();
+  const { result, archive } = await __commitWithArchiveForTest(ledger, build, false);
+  expect(result.code).toBe(0);
+  expect(archive).toMatchObject({ name: "x.archive.md", created: true, appended: true, durable: true });
+  expect(readFileSync(ledger, "utf8")).toContain(`sha256=${sha16} -->`);
+  const parsed = parseArchive(readFileSync(archivePath));
+  expect(parsed.ledger).toBe("x.md");
+  expect(parsed.frames.map(({ key }) => key)).toEqual(["2"]);
+  expect(existsSync(lockPath(ledger))).toBe(false);
+});
+
+test("--dry-run prints the ledger diff and the archive tail diff, and writes nothing", async () => {
+  const { ledger, archivePath } = setup();
+  const { result } = await __commitWithArchiveForTest(ledger, build, true);
+  expect(result.code).toBe(0);
+  expect(result.stdout).toContain(`+<!-- issuemd:archived kind=body key=2 sha256=${sha16} -->`);
+  expect(result.stdout).toContain("--- /dev/null\n+++ b/x.archive.md\n@@ -0,0 +1,");
+  expect(result.stdout).toContain("+<!-- issuemd:archive:end -->");
+  expect(result.stderr).toContain("archive: x.archive.md absent");
+  expect(readFileSync(ledger, "utf8")).toBe(canonical);
+  expect(existsSync(archivePath)).toBe(false);
+});
+
+test("an existing frame is reused; a ledger already in the target state is (no changes)", async () => {
+  const existing = [ARCHIVE_HEADER("x.md"), serializeArchiveFrame(frame)].map((block) => block.join("\n")).join("\n\n") + "\n";
+  const { ledger, archivePath } = setup(existing);
+  const first = await __commitWithArchiveForTest(ledger, build, false);
+  expect(first.result.code).toBe(0);
+  expect(first.archive).toMatchObject({ appended: false, created: false });
+  expect(readFileSync(archivePath, "utf8")).toBe(existing);
+  const again = await __commitWithArchiveForTest(ledger, build, false);
+  expect(again.result.code).toBe(0);
+  expect(again.result.stdout).toBe("(no changes)\n");
+});
+
+test("a ledger changed before the lock re-read: 4, and the archive is not created", async () => {
+  const { ledger, archivePath } = setup();
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook((stage) => {
+    if (stage === "ledger-locked") writeFileSync(ledger, canonical + "\n<!-- edited -->\n");
+  });
+  const { result } = await __commitWithArchiveForTest(ledger, build, false);
+  expect(result.code).toBe(4);
+  expect(existsSync(archivePath)).toBe(false);
+  expect(existsSync(lockPath(ledger))).toBe(false);
+});
+
+test("a ledger replaced after the frame landed: 4, saying the frame is written and a retry reuses it", async () => {
+  const { ledger, archivePath } = setup();
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook((stage) => {
+    if (stage === "verified") writeFileSync(ledger, canonical + "\n<!-- edited -->\n");
+  });
+  const { result } = await __commitWithArchiveForTest(ledger, build, false);
+  expect(result.code).toBe(4);
+  expect(result.stderr).toContain("x.archive.md");
+  expect(result.stderr).toContain("retry reuses it");
+  expect(parseArchive(readFileSync(archivePath)).frames).toHaveLength(1);
+});
+
+test("an archive refusal is returned with its exit code and nothing is written", async () => {
+  const { ledger, archivePath } = setup("not an archive\n");
+  const { result } = await __commitWithArchiveForTest(ledger, build, false);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("x.archive.md");
+  expect(readFileSync(ledger, "utf8")).toBe(canonical);
+  expect(readFileSync(archivePath, "utf8")).toBe("not an archive\n");
+});
