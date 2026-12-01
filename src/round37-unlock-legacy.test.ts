@@ -65,6 +65,22 @@ test("B3 --legacy does not apply to a lock that records a host", async () => {
   expect(existsSync(lock)).toBe(true);
 });
 
+test("B3 --legacy: lock bytes that change between check and removal exit 4 and keep the new lock", async () => {
+  const { path, lock } = legacyLock();
+  const { __setTestHook } = await import("./io.js");
+  const previous = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook((stage) => { if (stage === "unlock-checked") writeFileSync(lock, "424242\n"); });
+  try {
+    const result = await run(["unlock", path, "--confirm", "--legacy"]);
+    expect(result.code).toBe(4);
+    expect(readFileSync(lock, "utf8")).toBe("424242\n");
+  } finally {
+    __setTestHook(undefined);
+    if (previous === undefined) delete process.env.ISSUEMD_TEST_HOOKS; else process.env.ISSUEMD_TEST_HOOKS = previous;
+  }
+});
+
 test("B3 --json --dry-run --legacy carries the checks", async () => {
   const { path } = legacyLock();
   const result = await run(["unlock", path, "--dry-run", "--legacy", "--json"]);

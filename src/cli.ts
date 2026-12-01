@@ -4885,6 +4885,9 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
     return envelope(3, false) ?? err(lines.join("\n") + "\n" + reason, 3);
   }
   if (v["dry-run"]) return envelope(0, false) ?? { code: 0, stdout: "", stderr: lines.join("\n") + "\nwould remove the lock; re-run with --confirm\n" };
+  // Test-only seam (inert unless ISSUEMD_TEST_HOOKS=1): a lock rewritten
+  // after the checks must be kept, exit 4.
+  testStage("unlock-checked");
   if (removeCheckedLock(file, info) === "changed") {
     return envelope(4, false) ?? err("issuemd unlock: the lock changed while it was checked; nothing removed. Re-run --dry-run\n", 4);
   }
