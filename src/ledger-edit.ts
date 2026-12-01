@@ -9,7 +9,8 @@
  */
 
 import type { LedgerRow, TableKind } from "./ledger.js";
-import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, htmlBlockLines } from "./ledger.js";
+import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, htmlBlockLines, APPENDIX_AUTO, archiveInventory, archivedPointers, type parseLedger } from "./ledger.js";
+import { compareIds, idText, parseId } from "./issue-id.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { inlineCodeRanges, fencedLines, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "./scan.js";
 export { fencedLines } from "./scan.js";
@@ -189,6 +190,90 @@ export function serializeKeptBodyV3(id: string, summary: string, payloadLines: s
     "",
     KEPT_BODY_END,
   ];
+}
+
+// ---- archive pointers (round 36 spec §3) --------------------------------
+
+export const archivedPointerLine = (id: string, sha16: string) => `<!-- issuemd:archived kind=body key=${id} sha256=${sha16} -->`;
+
+/**
+ * Rewrite the pointer block at the top of 附录 with `id` set to `sha16`
+ * (or removed when `sha16` is undefined).
+ *
+ * The block is the run of pointer lines that starts at the first non-blank
+ * line after `## 附录` (and after APPENDIX_AUTO when it directly follows the
+ * heading). It is rebuilt sorted by id, with exactly one blank line on each
+ * side; nothing below it moves except by the block's own size. A pointer for
+ * `id` found anywhere else in 附录 (an older client, a merge) is removed, so
+ * one id never ends up with two pointers.
+ */
+function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>, id: string, sha16: string | undefined): string[] {
+  const parsed = parseId(id);
+  if (!parsed || idText(parsed) !== id) throw new Error(`Invalid issue id for an archive pointer: ${id}`);
+  if (sha16 !== undefined && !/^[0-9a-f]{16}$/.test(sha16)) throw new Error(`Invalid archive pointer sha256 prefix: ${sha16}`);
+  const { appendices } = archiveInventory(ledger);
+  const headings = ledger.sections.filter((section) => section.level === 2 && section.title === "附录");
+  // A second or hidden 附录 makes "the top of 附录" ambiguous; callers refuse
+  // that first (W266), so reaching here is a programming error.
+  if (appendices.length > 1 || headings.length !== appendices.length) throw new Error("Archive pointers need exactly one visible ## 附录");
+  const appendix = appendices[0];
+  const pointers = archivedPointers(ledger);
+  // Nothing to remove: leave every byte, including odd spacing, alone.
+  if (sha16 === undefined && !pointers.some((pointer) => pointer.id === id)) return lines;
+
+  if (!appendix) {
+    if (sha16 === undefined) return lines;
+    // Same placement as `close --keep-body` creating 附录: after the last
+    // non-blank line, keeping the document's trailing blank lines after it.
+    let last = lines.length;
+    while (last > 0 && lines[last - 1] === "") last--;
+    if (endsInFence(lines.slice(0, last))) throw new Error("Ledger ends inside an unclosed fence; a new ## 附录 would be swallowed");
+    return insertLines(lines, last + 1, ["", "## 附录", APPENDIX_AUTO, "", archivedPointerLine(id, sha16)]);
+  }
+
+  // 1-indexed: the block starts after `anchor`, at the first non-blank line.
+  const anchor = lines[appendix.line_start] === APPENDIX_AUTO ? appendix.line_start + 1 : appendix.line_start;
+  let first = anchor + 1;
+  while (first <= appendix.line_end && lines[first - 1]!.trim() === "") first++;
+  const pointerLines = new Set(pointers.map(({ line }) => line));
+  let after = first;
+  while (after <= appendix.line_end && pointerLines.has(after)) after++;
+  const block = pointers.filter(({ line }) => line >= first && line < after);
+  const strays = pointers.filter(({ id: other, line }) => other === id && (line < first || line >= after));
+
+  // Strays all sit below the block; dropping them bottom-up keeps the block's
+  // line numbers valid. A stray between two blank lines takes one along.
+  let out = lines;
+  for (const { line } of [...strays].sort((left, right) => right.line - left.line)) {
+    const blankBefore = out[line - 2]?.trim() === "";
+    const blankAfter = line >= out.length || out[line]?.trim() === "";
+    out = removeLines(out, blankBefore && blankAfter ? line - 1 : line, blankBefore && blankAfter ? 2 : 1);
+  }
+
+  const entries = block.filter(({ id: other }) => other !== id).map(({ id: other, line }) => ({ id: other, text: out[line - 1]! }));
+  if (sha16 !== undefined) entries.push({ id, text: archivedPointerLine(id, sha16) });
+  entries.sort((left, right) => compareIds(parseId(left.id)!, parseId(right.id)!));
+
+  let next = after;
+  while (next <= out.length && out[next - 1]!.trim() === "") next++;
+  const prefix = out.slice(0, anchor);
+  if (next > out.length) {
+    // Nothing follows: keep the document's trailing blank lines as they were.
+    const tail = out.slice(after > first ? after - 1 : anchor);
+    return entries.length === 0 ? [...prefix, ...tail] : [...prefix, "", ...entries.map(({ text }) => text), ...tail];
+  }
+  const rest = out.slice(next - 1);
+  return entries.length === 0 ? [...prefix, "", ...rest] : [...prefix, "", ...entries.map(({ text }) => text), "", ...rest];
+}
+
+/** Write or replace `id`'s archive pointer at the top of 附录, creating 附录 if needed. */
+export function setArchivedPointer(lines: string[], ledger: ReturnType<typeof parseLedger>, id: string, sha16: string): string[] {
+  return rewritePointers(lines, ledger, id, sha16);
+}
+
+/** Remove every visible archive pointer for `id`; other bytes keep their order. */
+export function removeArchivedPointer(lines: string[], ledger: ReturnType<typeof parseLedger>, id: string): string[] {
+  return rewritePointers(lines, ledger, id, undefined);
 }
 
 export function bodySkeleton(id: string, title: string, criteria = ""): string[] {

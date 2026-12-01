@@ -15,6 +15,13 @@ export const keptBodyLinesMarker = (count: number) => `${KEPT_BODY_LINES_PREFIX}
 export const KEPT_BODY_SEPARATOR = "<!-- issuemd:kept-body:separator -->";
 export const KEPT_BODY_END = "<!-- issuemd:kept-body:end -->";
 export const HIGH_WATER_MARKER = "<!-- issuemd:high-water:";
+/** Marks a 附录 that issuemd created, so the last archive leaving can take it along. */
+export const APPENDIX_AUTO = "<!-- issuemd:appendix:auto -->";
+/**
+ * One line in 附录 per body backed up to the archive file (round 36 spec §3).
+ * No date: a retry on another day must produce the same ledger bytes (B1).
+ */
+export const ARCHIVED_POINTER = /^<!-- issuemd:archived kind=(body) key=([1-9]\d*[a-z]?) sha256=([0-9a-f]{16}) -->$/;
 
 const CORE = ["索引", "已关闭", "正文"] as const;
 
@@ -705,6 +712,35 @@ export function hiddenArchiveRefusal(inventory: ArchiveInventory, id: string): A
     reason: `${reasons.join(", ")}; review the masked archive before retrying`,
     lines: candidates.map(({ line }) => line),
   };
+}
+
+export type ArchivedPointer = { id: string; sha16: string; line: number };
+
+/**
+ * Archive pointers visible in 附录. A pointer quoted in a code fence, inside a
+ * multi-line comment or raw HTML, or inside a kept body's frozen payload is
+ * text, not a pointer: counting it would let an example restore or shadow a
+ * real backup.
+ */
+export function archivedPointers(ledger: ReturnType<typeof parseLedger>): ArchivedPointer[] {
+  const { lines } = ledger;
+  const { appendices, archives, masks } = archiveInventory(ledger);
+  const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
+  const payloads = archives.flatMap(({ section, appendix }) => {
+    // A counted v3 payload may run past a literal H3 inside it (see close-notes).
+    const counted = lines[section.line_start]?.trim() === KEPT_BODY_VERSION_V3;
+    const { range } = locateArchivePayload(ledger, counted ? { ...section, line_end: appendix.line_end } : section, masks);
+    return range ? [{ start: range.start, end: range.end }] : [];
+  });
+  const out: ArchivedPointer[] = [];
+  for (const appendix of appendices) {
+    for (let line = appendix.line_start + 1; line <= appendix.line_end; line++) {
+      const match = ARCHIVED_POINTER.exec(lines[line - 1] ?? "");
+      if (!match || hidden(line) || payloads.some(({ start, end }) => line >= start && line <= end)) continue;
+      out.push({ id: match[2]!, sha16: match[3]!, line });
+    }
+  }
+  return out;
 }
 
 /** Discover genuine appendix/archive headings after applying shared visibility masks. */
