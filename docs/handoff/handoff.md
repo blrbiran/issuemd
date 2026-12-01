@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-01（第三十三轮，写安全回执与读视图真相：W202 元数据豁免、关闭删除回执、已关闭项追加复核记录、围栏内 close-note 示例、note 行号与裸标签提示、preamble、find 扫描范围、跳号提示、空 canonical 合并、写命令 `--json` 回执）。写给下一位接手者。
+更新于 2026-12-01（第三十四轮，写安全收口与读写一致性：reopen 无归档提示、`body --body-file` 块级回执、append 重复标签闸门、`check --json.diagnostics`、`counts.byPriority`、list 多值、`show --label` 星号、find `-` 模式、prune/W250 文案、W203 advisory、TEMPLATE 尾换行、`body --from-manifest` 批量接线）。写给下一位接手者。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -15,7 +15,28 @@
 
 ## 一句话现状
 
-`issuemd` P0–P5 已完成。包版本为 `0.1.0`。第三十三轮处理第四十九轮 dogfood 反馈里的写安全与读视图问题（#27/#183/#184/#185/#187/#188/#180/#181/#171/#176/#164），并把 #155 的标签边界写成 spec（本轮不实现）。外部台账仍由测试者维护，本轮只读核对。
+`issuemd` P0–P5 已完成。包版本为 `0.1.0`。第三十四轮处理第五十五轮后 dogfood 反馈的写安全与读写一致性（#189/#190/#191/#192/#193/#194/#196/#197/#199/#200/#201 + `body --from-manifest`），并把 #188 维持 rc=2（只改测试者判据口径）。外部台账仍由测试者维护，本轮只读核对。
+
+## 第三十四轮（2026-12-01）
+
+依据 `issuemd_dogfooding/issue-20261124.md` 第五十五轮后开放项与 owner 会话裁定（范围 = A + B + `body --from-manifest`；#191 走 A；#188 维持 rc=2；#200 并集）。工作分支 `fix/write-safety-read-consistency`，绿后 ff 合入 `main`。Spec：`docs/superpowers/specs/2026-12-01-write-safety-and-read-consistency-design.md`；plan：`docs/superpowers/plans/2026-12-01-write-safety-and-read-consistency.md`。设计经独立 subagent 两轮审阅（1 blocker + 8 should-fix 全部折入：C1 token 绑定与守恒证明、A1 去掉 W276、A3 新标签不误伤、B5 多值口径）。
+
+- **#189 `check --json.diagnostics`**：顶层新增 `diagnostics: {errors, warnings}`，与 `list`/`show`/`counts` 同形；旧 `errors`/`warnings` 保留。新增跨视图回归。
+- **#190 TEMPLATE 尾换行**：`TEMPLATE.md` 以单个 `\n` 结尾，新台账从此 POSIX。写路径不变（既有文件尾字节逐字节保留）；改了两处依赖「TEMPLATE 无尾换行」的测试输入。
+- **#194 `show --label` 星号 + 顺序 + close 归档行号**：`--label '**根因**'` 与裸名等价；`show` 把关闭复核记录排在判据之后、正文之前；`close --keep-body` 回执带 `at L<n>`。
+- **#199/#192 标签未命中**：`--before` 给 `did you mean`、≤6 条候选、`--before` 语义；`show --label` 未命中逐行带 `**` 输出，可直接复制。
+- **#200 list 多值与 counts.byPriority**：`list` 的 `--priority`/`--status` 接受重复 flag 与逗号，取并集（单值输出不变）；`counts --json.counts` 新增 `byPriority`（golden json 已更新）。
+- **#197 find `-` 模式**：错误文案重建完整可执行命令 `issuemd find FILE -- '-x'`；help 与 SKILL 各一例。
+- **#193 prune/W250 三类文案**：开放项说「只有已关闭项才有归档」，合并行点名 `split`，区间 id 点名用法；W250 在合并行提示先 split。
+- **#160 W203 advisory**：加入 `STRICT_EXEMPT_WARNINGS`；`--strict` 不再因删/改节名变红；SKILL 补「删节后手改引用」。
+- **#196 body --body-file 块级回执**：整篇替换报告 `body blocks: +a -b (标签…)`，删除非空块另起 warning；`--dry-run`/`--json` 一致。
+- **#201 append 重复标签闸门**：`after > max(1, before)` 即 exit 2（Q/A 豁免，`复测记录 N` 不受影响）；写入端与 `--before` 共用唯一性规则。
+- **#191 reopen 无归档提示**：合成骨架时 stderr 明说「本次正文是骨架…原自由正文不在库里」，给 `git log -p`、`--keep-body`、`--note` 出路；**未加 W276**（开放表行无判据列，纯骨架与新建项不可区分）。
+- **`body --from-manifest` 接线（#159/#161 批量面）**：复用 `body-manifest.ts` 捕获与 `manifestPlanToken`；每 id 必须唯一开放单号 + 唯一归属正文；候选守恒证明（剔除替换区间后逐字节相同）+ 链接引用不重定向 + 归档不变；预演给整批 diff 与 `plan: v1:…`，`--if-plan` 重算比对，不一致 exit 4，全批 no-op 在 token 核对之后。
+- **有意行为变化（需知会消费者）**：`check --json` 多 `diagnostics`；`counts --json` 多 `byPriority`；`list` 多值/逗号；`show --label` 接受星号、关闭记录改到正文前；`--before`/`show --label` 未命中文案改写；`prune`/W250 文案改写；`reopen` 多一行骨架提示；`close --keep-body` 回执多 `at L<n>`；W203 不再使 `--strict` 失败；TEMPLATE 以换行结尾。
+- **验证**：`npm run typecheck`、`TZ=UTC npm test` **1436 pass / 0 fail**、`npm run build`。三份真实台账只读复测 0 error、SHA 前后不变：dogfood（W202×2 真实短 commit、W271×1、W274×1，`--strict` exit 0）、cafe（730.7 KiB，28 warning，`--strict` exit 0）、orca（819.2 KiB，7 warning，`--strict` exit 0）。
+- **未做 / 下一轮**：`section --move-to/--drop`（#159 整节）、`body --archive-to` / 轮次块候选 / legacy→v3（#158）、`priority/status` 批量与 manifest 扩展（#198）、W271 占号一族（#150/#154/#166）、写路径增量（#161 性能）、#155 标签边界实现（spec 已冻结，需 owner 确认 24 字符阈值与 W275）。
+- **必须等人**：#155 阈值与兼容窗口；#188 测试者判据需从 rc=0 改为 rc=2（owner 已裁定维持拒绝）。
 
 ## 第三十三轮（2026-12-01）
 
@@ -102,7 +123,7 @@
 
 ## 等待用户决策 / 动作
 
-1. **push 默认由用户手动执行**。第三十一轮会话内的临时 push 授权被权限分类器拦截（需要来自会话正文而非粘贴块的明确授权），且当时 `git fetch` 因网络失败，无法核实远端。本轮已 ff 合入本地 `main`、`npm run build` 完成；请用户在终端执行 `git push origin main`（若显示 `Everything up-to-date` 说明远端已含本轮）。是否有待推送提交以 `git rev-list --left-right --count origin/main...main` 现查为准。
+1. **push 默认由用户手动执行**。第三十一轮会话内的临时 push 授权被权限分类器拦截（需要来自会话正文而非粘贴块的明确授权），且当时 `git fetch` 因网络失败，无法核实远端。第三十四轮 owner 已在会话正文中临时授权本轮结束后 push `origin main`；若分类器仍拦截，请用户在终端执行 `git push origin main`（若显示 `Everything up-to-date` 说明远端已含本轮）。是否有待推送提交以 `git rev-list --left-right --count origin/main...main` 现查为准。
 2. **发版（用户决定时机，2026-11-25 明确「暂不发版」）**：`npm version minor` → `npm publish`（`prepack` 会自动 build `dist/`）→ `git push --follow-tags`。发布前冒烟：`npm pack --pack-destination <scratch>` → 临时目录 `npm install <tgz>` → `npx issuemd new/check` + `import('@blrbiran/issuemd')`；包内不能出现 `.cafe`、`scripts/`、`.dist-test`。
 3. dogfooding 台账状态由测试者更新，**我们不写**（用户 2026-11-24 裁定）。#53 建议把已达标条目与「owner 裁定不做」的判据在台账里标注出来，这同样留给测试者。
 4. `.cafe` 已移出版本库并加入 `.gitignore`（本地文件保留）。其他 clone 拉到那次提交时，git 会删掉它们工作区里的 `.cafe`，需从上一提交恢复（`git show <移出前的提交>:.cafe > .cafe`）。
