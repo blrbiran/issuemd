@@ -35,12 +35,13 @@ import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote } from "./archive-body.js";
-import { archiveBytesAfter, archiveHeaderLedger, plannedFrames, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIds, planBlockDrop, planSectionDrop } from "./drop.js";
+import { applyEvidencePlans, comparable, conservationProblem, planEvidenceMove, planEvidenceRestore, roundBlocks, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { APPENDIX_AUTO, archivedPointers, inPlaceMarkers, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
@@ -136,7 +137,12 @@ export const COMMANDS = {
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N] | --drop-block LABEL [--occurrence N]) [--drop-criteria] [--json]\n                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]", options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "occurrence", "drop-criteria", "dry-run", "if-unchanged", "if-plan", "json"] },
+  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N] | --drop-block LABEL [--occurrence N]) [--drop-criteria] [--json]\n" +
+    "                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
+    "                or: issuemd body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged S) [--json]\n" +
+    "                or: issuemd body FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-unchanged S) [--json]\n" +
+    "                or: issuemd body FILE ID --from-archive (--dry-run | --if-unchanged S) [--json]",
+  options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "occurrence", "drop-criteria", "to-archive", "from-archive", "all-open", "keep-latest", "keep", "block", "dry-run", "if-unchanged", "if-plan", "json"] },
   criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]", options: ["criteria", "criteria-file", "dry-run", "if-unchanged", "json"] },
   narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
   priority: { usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
@@ -214,7 +220,16 @@ const OPTION_HELP: Record<string, string> = {
   "keep-body": "--keep-body               close: keep the body in 附录 instead of backing it up to <stem>.archive.md (W250;\n" +
     "                            reopen restores it; prune --to-archive moves it out later)",
   "to-archive": "--to-archive              prune: move the kept body from 附录 into <stem>.archive.md (a frame + a pointer;\n" +
-    "                            reopen still restores it) instead of deleting it",
+    "                            reopen still restores it) instead of deleting it\n" +
+    "                            body: move old review-round blocks of an open body into <stem>.archive.md (one frame\n" +
+    "                            and one **外移记录** pointer block per run); needs --dry-run or --if-unchanged",
+  "from-archive": "--from-archive            body: put every evidence pointer block of an open body back from <stem>.archive.md\n" +
+    "                            (the frames stay there); needs --dry-run or --if-unchanged",
+  "all-open": "--all-open                body --to-archive: every open issue, with --keep-latest N and no ID; ids whose rounds\n" +
+    "                            cannot be ordered are skipped and named",
+  "keep-latest": "--keep-latest <N>         body --to-archive: keep the newest N review rounds (by date, then round number); N ≥ 1",
+  keep: "--keep <LABEL>            body --to-archive --keep-latest: also keep this round head (repeatable; not counted in N)",
+  block: "--block <LABEL>           body --to-archive: move exactly this block (repeatable; --occurrence needs a single --block)",
   skeleton: "--skeleton                reopen: rebuild a skeleton body when the archive-file frame the pointer names is\n" +
     "                            missing or unreadable (the pointer is removed; the archive file is left as it is)",
   "drop-body": "--drop-body               close: delete a body that holds prose with no backup and no pointer (git history keeps it);\n" +
@@ -239,7 +254,7 @@ const OPTION_HELP: Record<string, string> = {
   confirm: "--confirm                 prune: delete the reviewed archive; sync --criteria-items: apply the preview\n" +
     "                            (both require --if-unchanged with the previewed snapshot);\n" +
     "                            unlock: remove a leftover lock after every check passes",
-  occurrence: "--occurrence <N>          show --label, body --before/--drop-block/--move-evidence: pick the Nth copy\n" +
+  occurrence: "--occurrence <N>          show --label, body --before/--drop-block/--move-evidence/--block: pick the Nth copy\n" +
     "                            (1-based) of a label that occurs more than once; section: the Nth heading with that title",
   legacy: "--legacy                  unlock: remove a pid-only lock from an older issuemd when its pid is not\n" +
     "                            running on this host and its mtime is at least 10 min old (it records no host)",
@@ -402,6 +417,11 @@ const OPTIONS = {
   "drop-body": { type: "boolean" },
   skeleton: { type: "boolean" },
   "to-archive": { type: "boolean" },
+  "from-archive": { type: "boolean" },
+  "all-open": { type: "boolean" },
+  "keep-latest": { type: "string" },
+  keep: { type: "string", multiple: true },
+  block: { type: "string", multiple: true },
   // sync
   guide: { type: "boolean" },
   "fix-tables": { type: "boolean" },
@@ -1730,6 +1750,25 @@ function commit(
   };
 }
 
+type CommitWithArchiveOptions = CommitOptions & {
+  /** Turn an archive-file refusal (reason, exit code) into the verb's own message. */
+  archiveRefusal?: (reason: string, code: number) => CliResult;
+  /**
+   * Last check before anything is published (round 37 spec §9): runs under the
+   * lock once the ledger bytes are proven unchanged, with those ledger lines,
+   * the archive as read (re-proven by `publishFrames`) and the final candidate
+   * lines. A returned string is the reason to refuse: exit 3, nothing written.
+   * `--dry-run` runs it too, so a preview never promises a write it refuses.
+   */
+  beforePublish?: (lockedLines: string[], lockedArchive: ParsedArchive | undefined, finalLines: string[]) => string | undefined;
+  /**
+   * `--dry-run` shows each new frame's heading and size instead of the
+   * archive payload diff (round 37 spec §5.5): the payload is already the
+   * ledger diff's removed lines.
+   */
+  archiveSummary?: boolean;
+};
+
 /**
  * `commit` for a write that also publishes frames to the archive file
  * (round 36 spec §4). The ledger passes the same gate; then, under one lock:
@@ -1744,10 +1783,7 @@ function commitWithArchive(
   candidate: string[],
   dryRun: boolean,
   frames: FrameInput[],
-  options: CommitOptions & {
-    /** Turn an archive-file refusal (reason, exit code) into the verb's own message. */
-    archiveRefusal?: (reason: string, code: number) => CliResult;
-  } = {},
+  options: CommitWithArchiveOptions = {},
 ): { result: CliResult; archive?: PublishedArchive; preview?: { name: string; created: boolean; frames: PublishedFrame[] } } {
   const refuse = (reason: string, code: number) => options.archiveRefusal?.(reason, code) ?? err(`issuemd: ${reason}\n`, code);
   if (!archiveWritesSupported()) {
@@ -1761,11 +1797,16 @@ function commitWithArchive(
   let prepared: ReturnType<typeof prepareArchive>;
   try {
     // Every marker kind relies on the archive file, in place and inside kept
-    // bodies too (round 37 spec §9, §15.8); a (kind, key) this write
-    // publishes is being replaced, not relied on.
+    // bodies too (round 37 spec §9, §15.8). A body or criteria pointer whose
+    // (kind, key) this write publishes is being replaced, not relied on. An
+    // evidence or section key holds several runs, so only the exact
+    // (kind, key, sha16) this write publishes is excused: an older archive
+    // copy that lacks an earlier run of the same key is still refused.
     const current = parseLedger(source);
-    const relied = [...archivedPointers(current), ...inPlaceMarkers(current)]
-      .filter((pointer) => !frames.some((frame) => frame.kind === pointer.kind && frame.key === pointer.id));
+    const publishes = (pointer: { kind: string; id: string; sha16: string }) => frames.some((frame) =>
+      frame.kind === pointer.kind && frame.key === pointer.id &&
+      (pointer.kind !== "evidence" && pointer.kind !== "section" || payloadSha(frame.payload).startsWith(pointer.sha16)));
+    const relied = [...archivedPointers(current), ...inPlaceMarkers(current)].filter((pointer) => !publishes(pointer));
     prepared = prepareArchive(loaded.path, { pointers: relied });
   } catch (error) {
     return { result: writeFailure(file, error) };
@@ -1777,8 +1818,10 @@ function commitWithArchive(
   const fresh = archiveBytesAfter(prepared, frames) !== undefined;
 
   if (dryRun) {
+    const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
+    if (refusal) return { result: err(`issuemd: refusing to write; ${refusal}; nothing written\n`, 3) };
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
-    const tail = archiveTailDiff(prepared, frames);
+    const tail = options.archiveSummary ? archiveFrameSummary(prepared, frames) : archiveTailDiff(prepared, frames);
     const shown = (diff + tail) || "(no changes)\n";
     return {
       result: {
@@ -1806,6 +1849,9 @@ function commitWithArchive(
       // what is on disk now, so it need not run again under the lock.
       const now = createHash("sha256").update(readRaw(loaded.path).raw).digest("hex");
       if (now !== sourceSha) return { refusal: err(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, 4) };
+      // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
+      const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
+      if (refusal) return { refusal: err(`issuemd: refusing to write; ${refusal}; nothing written\n`, 3) };
       const published = publishFrames(prepared, frames);
       if ("refusal" in published) return { refusal: refuse(published.refusal, published.code) };
       landed = published;
@@ -1845,16 +1891,30 @@ function commitWithArchive(
   };
 }
 
-/** Test-only entry to commitWithArchive until a verb uses it (round 36 T5). */
+/** Test-only entry to commitWithArchive (round 36 T5; options since round 37 T4). */
 export async function __commitWithArchiveForTest(
   file: string,
   build: (ledger: ReturnType<typeof parseLedger>, lines: string[]) => { candidate: string[]; frames: FrameInput[] },
   dryRun: boolean,
+  options: CommitWithArchiveOptions = {},
 ): Promise<{ result: CliResult; archive?: PublishedArchive }> {
   const opened = openLedger(file);
   if ("code" in opened) return { result: opened };
   const { candidate, frames } = build(opened.ledger, opened.loaded.lines);
-  return commitWithArchive(file, opened.loaded, opened.errors, candidate, dryRun, frames);
+  return commitWithArchive(file, opened.loaded, opened.errors, candidate, dryRun, frames, options);
+}
+
+/** §5.5: the archive part of a preview — each new frame's heading and size, no payload. */
+function archiveFrameSummary(prepared: PreparedArchive, frames: FrameInput[]): string {
+  const planned = plannedFrames(prepared, frames);
+  const fresh = frames.filter((_, at) => planned[at]!.appended);
+  if (fresh.length === 0) return "";
+  const lines = [`archive ${prepared.name}${prepared.current ? "" : " (new file)"}: append ${fresh.length} frame(s); payloads are the ledger diff's removed lines`];
+  for (const frame of fresh) {
+    const shown = planned[frames.indexOf(frame)]!;
+    lines.push(`  ${archiveFrameHeading(frame.kind, frame.key, frame)} — ${shown.lines} lines, ${shown.bytes.toLocaleString("en-US")} bytes, sha256 ${shown.sha256.slice(0, 16)}`);
+  }
+  return lines.join("\n") + "\n";
 }
 
 function writeReceipt(file: string, description: string, content: string): string {
@@ -2008,7 +2068,6 @@ function hardLinkNote(file: string, loaded: Loaded): string {
     "(an atomic write replaces the file). Use one path, or a symlink, for a shared ledger.\n";
 }
 
-/** Ledger view plus the exact bytes it came from, for write verbs. */
 /**
  * The sibling archive's frames, for id reservation (round 37 §15.2). An absent
  * archive is normal; one that exists but cannot be used warns and allocates
@@ -2018,8 +2077,9 @@ function archiveForReservations(file: string): { archive?: ParsedArchive; warnin
   let read: ArchiveRead;
   try {
     read = readArchiveFor(file);
-  } catch {
-    return { warning: "" };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return { warning: `warning: the archive file next to '${file}' could not be read${code ? ` (${code})` : ""}; ids cited only inside it are not reserved\n` };
   }
   const warning = read.problem && !read.missing && read.name
     ? `warning: archive file ${read.name} is not usable (${read.problem}); ids cited only inside it are not reserved\n`
@@ -2027,6 +2087,7 @@ function archiveForReservations(file: string): { archive?: ParsedArchive; warnin
   return { ...(read.parsed ? { archive: read.parsed } : {}), warning };
 }
 
+/** Ledger view plus the exact bytes it came from, for write verbs. */
 function openLedger(
   file: string,
   expected?: string,
@@ -3984,7 +4045,287 @@ function extraArguments(verb: "body" | "new", extra: string[]): CliResult {
     "Pass the text with --body-file PATH, or --body-file - to read stdin\n", 2);
 }
 
+// ---- body --to-archive / --all-open / --from-archive (round 37 spec §5) ----
+
+/** `**根因**`, `根因：` and `根因` name one label, as for --move-evidence. */
+const labelArgument = (raw: string) => labelName(raw.trim().replace(/^\*+|\*+$/g, "").trim());
+const thousands = (value: number) => value.toLocaleString("en-US");
+const orderText = (order: RoundOrder) => [order.round != null ? `round ${order.round}` : undefined, order.date].filter(Boolean).join(", ");
+
+function cmdBodyArchive(rest: string[], v: Values): CliResult {
+  const toArchive = !!v["to-archive"];
+  const fromArchive = !!v["from-archive"];
+  if (toArchive && fromArchive) return err("issuemd body: --to-archive and --from-archive are mutually exclusive\n", 2);
+  if (!toArchive && !fromArchive) return err("issuemd body: --all-open, --keep-latest, --keep and --block apply to --to-archive\n", 2);
+  const mode = toArchive ? "--to-archive" : "--from-archive";
+  const mixed = ([
+    ["body-file", v["body-file"] != null], ["append", !!v.append], ["before", v.before != null],
+    ["move-evidence", v["move-evidence"] != null], ["drop-block", v["drop-block"] != null],
+    ["from-manifest", v["from-manifest"] != null], ["drop-criteria", !!v["drop-criteria"]], ["if-plan", v["if-plan"] != null],
+  ] as const).filter(([, given]) => given).map(([name]) => `--${name}`);
+  if (mixed.length > 0) return err(`issuemd body: ${mode} is its own mode; do not combine it with ${mixed.join(", ")}\n`, 2);
+  if (!v["dry-run"] && v["if-unchanged"] == null) {
+    return err(`issuemd body: ${mode} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`, 2);
+  }
+  const file = rest[0];
+  if (file == null) return err(`usage: ${COMMANDS.body.usage}\n`, 2);
+  const occurrence = parseOccurrence(v, "body");
+  if (typeof occurrence === "object") return occurrence;
+
+  if (fromArchive) {
+    if (v["all-open"] || v["keep-latest"] != null || v.keep != null || v.block != null || occurrence != null) {
+      return err("issuemd body: --from-archive restores every evidence pointer block of one issue; it takes no --all-open, --keep-latest, --keep, --block or --occurrence\n", 2);
+    }
+    if (rest.length !== 2) return err(`usage: ${COMMANDS.body.usage}\n`, 2);
+    return bodyFromArchive(file, rest[1]!, v);
+  }
+
+  const keep = (v.keep ?? []).map(labelArgument);
+  const block = (v.block ?? []).map(labelArgument);
+  const allOpen = !!v["all-open"];
+  if (allOpen) {
+    if (rest.length !== 1) return err("issuemd body: --all-open takes no ID; it runs --keep-latest on every open issue\n", 2);
+    if (v["keep-latest"] == null) return err("issuemd body: --all-open needs --keep-latest N\n", 2);
+    if (block.length > 0 || occurrence != null) return err("issuemd body: --block and --occurrence name blocks of one issue; they do not combine with --all-open\n", 2);
+  } else {
+    if (rest.length !== 2) return err(`usage: ${COMMANDS.body.usage}\n`, 2);
+    if ((v["keep-latest"] != null) === (block.length > 0)) {
+      return err("issuemd body: --to-archive needs exactly one of --keep-latest N or --block LABEL (repeatable)\n", 2);
+    }
+  }
+  if (keep.length > 0 && v["keep-latest"] == null) return err("issuemd body: --keep applies to --keep-latest\n", 2);
+  if (occurrence != null && block.length !== 1) return err("issuemd body: --occurrence applies to a single --block\n", 2);
+  let select: EvidenceSelect;
+  if (v["keep-latest"] != null) {
+    if (!/^\d{1,6}$/.test(v["keep-latest"])) return err(`issuemd body: --keep-latest expects a whole number, got '${v["keep-latest"]}'\n`, 2);
+    select = { keepLatest: Number(v["keep-latest"]), keep };
+  } else {
+    select = { block, ...(occurrence != null ? { occurrence } : {}) };
+  }
+  return bodyToArchive(file, allOpen ? undefined : rest[1]!, select, v);
+}
+
+/** A pair of round blocks of `id` that cannot be ordered (spec §15.4), described for a message. */
+function unorderedPair(ledger: ReturnType<typeof parseLedger>, id: string): string {
+  const { blocks } = roundBlocks(ledger, id);
+  const shown = (block: RoundBlock) => `**${block.label}** (L${block.line}, ${orderText(block.order) || "no date or round number"})`;
+  for (let a = 0; a < blocks.length; a++) {
+    for (let b = a + 1; b < blocks.length; b++) {
+      if (!comparable(blocks[a]!.order, blocks[b]!.order)) return `${shown(blocks[a]!)} and ${shown(blocks[b]!)} cannot be compared`;
+    }
+  }
+  return "its round blocks cannot be ordered";
+}
+
+/** Spec §5.5: one id's preview lines (moves with excerpts, keeps, skips, total). */
+function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan): string[] {
+  const { id } = plan;
+  const out: string[] = [];
+  for (const run of plan.runs) {
+    for (const block of run.blocks) {
+      const text = ledger.lines.slice(block.from, block.to);
+      const bytes = Buffer.byteLength(text.join("\n"));
+      const order = orderText(block.order);
+      out.push(`#${id} move L${block.from + 1}-L${block.to} (${text.length} lines, ${thousands(bytes)} bytes) **${block.label}**${order ? ` [${order}]` : ""}`);
+      // First non-blank prose: the text after the label, else the next non-blank line.
+      let at = 0;
+      let excerpt = text[0]!.replace(/^\s*\*\*.*?\*\*\s*[：:]?\s*/u, "").trim();
+      if (excerpt === "") {
+        at = text.findIndex((line, index) => index > 0 && line.trim() !== "");
+        excerpt = at > 0 ? text[at]!.trim() : "";
+      }
+      if (excerpt !== "") out.push(`     | ${clip(excerpt, 120)}`);
+      const more = at < 0 ? 0 : text.length - at - 1;
+      const tail = [
+        more > 0 ? `… ${more} more lines` : "",
+        block.riding.length > 0 ? `riding labels: ${block.riding.map((label) => `**${label}**`).join(", ")}` : "",
+      ].filter(Boolean).join("; ");
+      if (tail) out.push(`     | ${tail}`);
+    }
+  }
+  const { blocks, stops } = roundBlocks(ledger, id);
+  const usedBlocks = new Set<RoundBlock>();
+  const usedStops = new Set<number>();
+  const where = (label: string, stop: boolean) => {
+    if (stop) {
+      const found = stops.find((candidate) => candidate.label === label && !usedStops.has(candidate.line));
+      if (found) {
+        usedStops.add(found.line);
+        return `L${found.line}`;
+      }
+    }
+    const found = blocks.find((candidate) => candidate.label === label && !usedBlocks.has(candidate));
+    if (!found) return "";
+    usedBlocks.add(found);
+    return found.to - found.from > 1 ? `L${found.from + 1}-L${found.to}` : `L${found.from + 1}`;
+  };
+  for (const { label, reason } of plan.kept) out.push(`#${id} keep ${where(label, reason === "stop label")} **${label}** [${reason}]`);
+  for (const { label, reason } of plan.skipped) out.push(`#${id} skip ${where(label, false)} **${label}** [${reason}]`);
+  const moving = plan.runs.reduce((count, run) => count + run.blocks.length, 0);
+  const bytes = plan.runs.reduce((sum, run) => sum + Buffer.byteLength(run.payload.join("\n")), 0);
+  out.push(`#${id} total: move ${moving} blocks in ${plan.runs.length} runs, ${thousands(bytes)} bytes; keep ${plan.kept.length}; skip ${plan.skipped.length}`);
+  return out;
+}
+
+/** Spec §5.5 `--json` item: runs with each block's full text. */
+function evidenceItem(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan) {
+  return {
+    id: plan.id,
+    runs: plan.runs.map((run: PlannedRun) => ({
+      from: run.from + 1, to: run.to, lines: run.payload.length, bytes: Buffer.byteLength(run.payload.join("\n")), sha256: run.sha256,
+      blocks: run.blocks.map((block) => ({ label: block.label, order: block.order, riding: block.riding, lines: ledger.lines.slice(block.from, block.to) })),
+    })),
+    kept: plan.kept,
+    skipped: plan.skipped,
+    ...(plan.unordered ? { unordered: true } : {}),
+  };
+}
+
+/** 1-based marker line of each run's pointer block in the applied candidate, with the payload it replaced. */
+function pointerPositions(plans: EvidencePlan[], frames: Map<PlannedRun, FrameInput>): { pointerLine: number; payload: string[] }[] {
+  let shift = 0;
+  return plans.flatMap((plan) => plan.runs).sort((a, b) => a.from - b.from).map((run) => {
+    const pointerLine = run.from + shift + run.pointer.length;
+    shift += run.pointer.length - (run.to - run.from);
+    return { pointerLine, payload: frames.get(run)!.payload };
+  });
+}
+
+function bodyToArchive(file: string, idText: string | undefined, select: EvidenceSelect, v: Values): CliResult {
+  const verb = "issuemd body --to-archive";
+  const dry = !!v["dry-run"];
+  const opened = openLedger(file, v["if-unchanged"]);
+  if ("code" in opened) return opened;
+  const { loaded, ledger, errors } = opened;
+  const plans: EvidencePlan[] = [];
+  const notes: string[] = [];
+  if (idText !== undefined) {
+    const found = findRow(ledger, idText);
+    if (!found) return missingIssue("body", idText);
+    if (found.table === "closed") {
+      return err(`${verb}: #${idText} is closed; old rounds move out of open bodies only (a closed body is already in ${archiveNameHint(file)} or 附录)\n`, 2);
+    }
+    const planned = planEvidenceMove(ledger, idText, select);
+    if ("error" in planned) return err(`${planned.error}\n`, planned.code);
+    if (planned.unordered) {
+      return err(`${verb}: #${idText}: ${unorderedPair(ledger, idText)} (spec: both dated, or both undated with a round number); ` +
+        `--keep-latest cannot pick the newest. Name the blocks to move instead: issuemd body ${file} ${idText} --to-archive --block LABEL (repeatable)\n`, 3);
+    }
+    plans.push(planned);
+  } else {
+    const { keepLatest, keep } = select as { keepLatest: number; keep: string[] };
+    for (const row of ledger.rows.open) {
+      const single = row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
+      if (!single) {
+        notes.push(`#${row.ids.map(spanText).join(", ")} skip: the ids share open row L${row.line}; split it first (issuemd split ${file} ID)`);
+        continue;
+      }
+      const id = spanText(row.ids[0]!);
+      if (!bodyBlocks(ledger).some((body) => `${body.id.start}${body.id.suffix}` === id)) continue;
+      const heads = new Set(roundBlocks(ledger, id).blocks.map((block) => block.label));
+      for (const label of keep.filter((label) => !heads.has(label))) notes.push(`#${id} note: --keep **${label}** is not a round head here; ignored`);
+      const planned = planEvidenceMove(ledger, id, { keepLatest, keep: keep.filter((label) => heads.has(label)) });
+      if ("error" in planned) return err(`${planned.error}; nothing written\n`, planned.code);
+      if (planned.unordered) {
+        notes.push(`#${id} skip: unordered — ${unorderedPair(ledger, id)}; move its rounds by name: issuemd body ${file} ${id} --to-archive --block LABEL`);
+        plans.push(planned);
+        continue;
+      }
+      if (planned.runs.length > 0 || planned.skipped.length > 0 || planned.kept.some(({ reason }) => reason !== "stop label")) plans.push(planned);
+    }
+  }
+
+  const date = localDate();
+  const frameOf = new Map<PlannedRun, FrameInput>();
+  for (const plan of plans) {
+    for (const run of plan.runs) {
+      const frame: FrameInput = { kind: "evidence", key: plan.id, date, payload: run.payload, label: run.blocks[0]!.label, blocks: run.blocks.length };
+      try {
+        serializeArchiveFrame(frame);
+      } catch (error) {
+        return err(`${verb}: #${plan.id} **${frame.label}** cannot become an archive frame: ${(error as Error).message}; nothing written\n`, 3);
+      }
+      frameOf.set(run, frame);
+    }
+  }
+  const frames = [...frameOf.values()];
+  const preview = [...plans.flatMap((plan) => plan.unordered ? [] : evidencePreview(ledger, plan)), ...notes];
+  const report = preview.length > 0 ? preview.join("\n") + "\n" : undefined;
+  const items = plans.map((plan) => evidenceItem(ledger, plan));
+  const extra = { items };
+  if (frames.length === 0) {
+    const meta = { dryRun: dry, snapshot: loaded.snapshot, report, warnings: [], extra };
+    return { code: 0, stdout: "(no changes)\n", stderr: (report ?? "") + (dry ? snapshotNote(loaded) : ""), meta };
+  }
+
+  const candidate = applyEvidencePlans(loaded.lines, plans);
+  const restored = pointerPositions(plans, frameOf);
+  const conservation = (original: string[], final: string[]) => conservationProblem(original, final, restored);
+  const early = conservation(loaded.lines, candidate);
+  if (early) return err(`${verb}: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
+  // Ids cited only in the moved prose stay reserved by the new frames (spec §15.2).
+  const reservations = archiveForReservations(file);
+  const archiveAfter = { frames: [...(reservations.archive?.frames ?? []), ...frames] };
+  const freed = freedIds(ledger, parseLedger(joinDocument(candidate, loaded.doc)), reservations.archive, archiveAfter);
+  if (freed) return err(`${verb}: moving these rounds out would free ids they reserve by reference (${freed}); nothing written\n`, 3);
+
+  const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
+  const ids = plans.filter((plan) => plan.runs.length > 0).map((plan) => `#${plan.id}`);
+  const { result, archive: written, preview: planned } = commitWithArchive(file, loaded, errors, candidate, dry, frames, {
+    report: (report ?? "") + reservations.warning,
+    receipt: `${ids.join(", ")}: ${frames.length} evidence run(s) moved to ${archiveName}`,
+    archiveRefusal: (reason, code) => err(`issuemd body: ${reason}; nothing written\n`, code),
+    beforePublish: (lockedLines, _archive, finalLines) => {
+      const problem = conservation(lockedLines, finalLines);
+      return problem ? `conservation check failed: ${problem}` : undefined;
+    },
+    archiveSummary: true,
+  });
+  if (result.code !== 0 || !result.meta) return result;
+  const archive = written
+    ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
+    : planned ? { file: planned.name, created: planned.created, frames: planned.frames } : undefined;
+  const created = written?.created ? `note: created ${written.name} — commit it together with the ledger\n` : "";
+  return {
+    ...result,
+    stderr: result.stderr + created,
+    meta: { ...result.meta, extra: { ...result.meta.extra, ...extra, ...(archive ? { archive } : {}) } },
+  };
+}
+
+function bodyFromArchive(file: string, idText: string, v: Values): CliResult {
+  const verb = "issuemd body --from-archive";
+  const dry = !!v["dry-run"];
+  const opened = openLedger(file, v["if-unchanged"]);
+  if ("code" in opened) return opened;
+  const { loaded, ledger, errors } = opened;
+  const found = findRow(ledger, idText);
+  if (!found) return missingIssue("body", idText);
+  if (found.table === "closed") {
+    return err(`${verb}: #${idText} is closed; its body, pointer blocks included, is in its body frame. ` +
+      `Reopen it first (issuemd reopen ${file} ${idText}), then run --from-archive\n`, 2);
+  }
+  const pointers = inPlaceMarkers(ledger).filter((marker) => marker.kind === "evidence" && marker.id === idText && !marker.inKeptBody);
+  if (pointers.length === 0) {
+    const meta = { dryRun: dry, snapshot: loaded.snapshot, warnings: [] };
+    return { code: 0, stdout: "(no changes)\n", stderr: dry ? snapshotNote(loaded) : "", meta };
+  }
+  const read = readArchiveFor(loaded.path);
+  if (!read.parsed || read.problem) {
+    return err(`${verb}: #${idText} has ${pointers.length} evidence pointer block(s) but ${read.problem ?? "the archive file cannot be read"}; nothing restored (see 'issuemd check' W278)\n`, 3);
+  }
+  const restored = planEvidenceRestore(ledger, idText, read.parsed.frames);
+  if ("error" in restored) return err(`${restored.error}; nothing restored\n`, restored.code);
+  return commit(file, loaded, errors, restored.lines, dry, {
+    report: `#${idText} restore ${pointers.length} evidence pointer block(s) from ${read.name} (the frames stay there)\n`,
+    receipt: `#${idText} evidence restored from ${read.name}`,
+  });
+}
+
 function cmdBody(rest: string[], v: Values): CliResult {
+  if (v["to-archive"] || v["from-archive"] || v["all-open"] || v["keep-latest"] != null || v.keep != null || v.block != null) {
+    return cmdBodyArchive(rest, v);
+  }
   if (v["from-manifest"] != null) return cmdBodyFromManifest(rest, v);
   if (rest.length > 2) return extraArguments("body", rest.slice(2));
   const file = rest[0];

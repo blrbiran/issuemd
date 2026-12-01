@@ -89,7 +89,8 @@ test("reservedProseReferences reads frame payloads with the prose rules", () => 
   expect(ids).toEqual(["19"]);
 });
 
-test("unreadable archive file: new warns and still allocates", async () => {
+// root reads a mode-000 file anyway, so the refusal cannot be staged there.
+test.skipIf(process.getuid?.() === 0)("unreadable archive file: new warns and still allocates", async () => {
   const f = moved();
   chmodSync(f.archive, 0o000);
   try {
