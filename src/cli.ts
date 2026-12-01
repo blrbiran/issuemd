@@ -36,7 +36,7 @@ import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, joinDocument, readRaw, writeAtomically, type Document } from "./io.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
-import { manifestPlanToken } from "./body-manifest.js";
+import { captureManifest, manifestPlanToken } from "./body-manifest.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, summaryKey } from "./ledger-check.js";
@@ -127,7 +127,7 @@ const COMMANDS = {
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--json]", options: ["status", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL) [--drop-criteria]", options: ["body-file", "append", "before", "move-evidence", "drop-criteria", "dry-run", "if-unchanged", "json"] },
+  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL) [--drop-criteria]\n                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN)", options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-criteria", "dry-run", "if-unchanged", "if-plan", "json"] },
   criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-)", options: ["criteria", "criteria-file", "dry-run", "if-unchanged", "json"] },
   narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
   priority: { usage: "issuemd priority FILE ID P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
@@ -167,14 +167,17 @@ const OPTION_HELP: Record<string, string> = {
   before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
   note: "--note <TEXT>             close/narrow: one-line review note",
   "note-file": "--note-file <path|->      close/narrow: read the review note from a file or stdin",
-  "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan; requires the same note and options\n" +
-    "                            Without a plan, a lost receipt cannot identify one of several identical notes.",
+  "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan; body --from-manifest: apply the preview\n" +
+    "                            Requires the same inputs; exits 4 when anything changed since the preview.",
   title: "--title <T>               new: summary/body title (starts with '-'? write --title=\"-…\")",
   id: "--id <N>                  new: explicit issue id",
   "allow-duplicate-title":
     "--allow-duplicate-title   write it even though another open issue has the same summary",
   "body-file": "--body-file <path|->      new/body: use bold labels inside the body; no #, ##, or leading ### Issue heading\n" +
     "                            Pass '-' to read from stdin",
+  "from-manifest":
+    "--from-manifest <path>    body: replace several bodies from {\"version\":1,\"items\":[{id,file}]} in one\n" +
+    "                            commit; preview with --dry-run, apply with --if-plan <token> from the preview",
   append: "--append                  body: add text at the end of the existing issue body",
   "drop-criteria":
     "--drop-criteria           body --body-file: allow the replacement to delete criteria items\n" +
@@ -335,6 +338,7 @@ const OPTIONS = {
   id: { type: "string" },
   "allow-duplicate-title": { type: "boolean" },
   "body-file": { type: "string" },
+  "from-manifest": { type: "string" },
   "drop-criteria": { type: "boolean" },
   append: { type: "boolean" },
   before: { type: "string" },
@@ -1606,50 +1610,60 @@ function titleEndsWithHash(title: string): string | null {
 function readBodyFile(spec: string, verb = "new"): { lines: string[] } | CliResult {
   try {
     const raw = spec === "-" ? readFileSync(0, "utf8") : readFileSync(spec, "utf8");
-    // A UTF-8 BOM is an encoding marker, not body text. Left in place it ends
-    // up mid-document and breaks label matching on the first line.
-    const src = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
-    if (/\r(?!\n)/.test(src)) return err(`issuemd ${verb}: --body-file contains a bare CR\n`, 2);
-    const lines = src.replaceAll("\r\n", "\n").split("\n");
-    if (lines.at(-1) === "") lines.pop();
-    // The heading is followed by exactly one blank line; leading blanks in
-    // the input (`show --json` body.text minus its heading starts with one)
-    // would otherwise pile up on every edit.
-    while (lines.length > 0 && lines[0]!.trim() === "") lines.shift();
-    // An unclosed fence would swallow every heading after the body — including
-    // `## 附录` — and `check` would still pass, so refuse it up front.
-    if (endsInFence(lines)) {
-      return err(`issuemd ${verb}: --body-file ends inside an unclosed code fence\n`, 2);
-    }
-    // The most common slip: piping `show --json` body.text (which includes
-    // the heading) straight back. The gate would only say E105/E106.
-    if (lines.length > 0 && /^ {0,3}#{1,6}[ \t]+Issue\s+\S+?\s*:/.test(lines[0]!)) {
-      return err(
-        `issuemd ${verb}: --body-file starts with an issue heading ('${lines[0]!.trim()}'); ` +
-          "the body is the text below the heading, which issuemd writes itself. " +
-          "Use show --body-only or extract body.content from show --json (body.text includes the heading)\n",
-        2,
-      );
-    }
-    // A top-level heading inside a body ends the issue block early: `show`
-    // stops at it and `close` leaves it behind as orphaned content, all while
-    // `check` stays green.
-    const fenced = fencedLines(lines, true);
-    const heading = lines.findIndex((line, index) => !fenced[index] && /^ {0,3}#{1,2}(?:[ \t]|$)/.test(line));
-    if (heading !== -1) {
-      return err(
-        `issuemd ${verb}: --body-file may not contain a top-level heading (## or #): '${lines[heading]!.trim()}'.\n` +
-          "Use **bold labels** inside an issue body.\n",
-        2,
-      );
-    }
-    return { lines };
+    return normaliseBody(raw, verb);
   } catch (e) {
     return err(`issuemd: cannot read --body-file: ${(e as Error).message}\n`, 2);
   }
 }
 
 const CRITERIA_ONE_LINE_HINT = "pass the criteria as a list with --criteria-file PATH|-";
+
+/**
+ * Turn a body file's bytes into trimmed lines, refusing the shapes that would
+ * silently break the ledger (bare CR, unclosed fence, a heading where a label
+ * belongs). Shared by `--body-file` and `--from-manifest` so both apply the
+ * same rules (dogfood #159).
+ */
+function normaliseBody(raw: string, verb: string): { lines: string[] } | CliResult {
+  // A UTF-8 BOM is an encoding marker, not body text. Left in place it ends
+  // up mid-document and breaks label matching on the first line.
+  const src = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+  if (/\r(?!\n)/.test(src)) return err(`issuemd ${verb}: --body-file contains a bare CR\n`, 2);
+  const lines = src.replaceAll("\r\n", "\n").split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  // The heading is followed by exactly one blank line; leading blanks in the
+  // input (`show --json` body.text minus its heading starts with one) would
+  // otherwise pile up on every edit.
+  while (lines.length > 0 && lines[0]!.trim() === "") lines.shift();
+  // An unclosed fence would swallow every heading after the body — including
+  // `## 附录` — and `check` would still pass, so refuse it up front.
+  if (endsInFence(lines)) {
+    return err(`issuemd ${verb}: --body-file ends inside an unclosed code fence\n`, 2);
+  }
+  // The most common slip: piping `show --json` body.text (which includes the
+  // heading) straight back. The gate would only say E105/E106.
+  if (lines.length > 0 && /^ {0,3}#{1,6}[ \t]+Issue\s+\S+?\s*:/.test(lines[0]!)) {
+    return err(
+      `issuemd ${verb}: --body-file starts with an issue heading ('${lines[0]!.trim()}'); ` +
+        "the body is the text below the heading, which issuemd writes itself. " +
+        "Use show --body-only or extract body.content from show --json (body.text includes the heading)\n",
+      2,
+    );
+  }
+  // A top-level heading inside a body ends the issue block early: `show` stops
+  // at it and `close` leaves it behind as orphaned content, all while `check`
+  // stays green.
+  const fenced = fencedLines(lines, true);
+  const heading = lines.findIndex((line, index) => !fenced[index] && /^ {0,3}#{1,2}(?:[ \t]|$)/.test(line));
+  if (heading !== -1) {
+    return err(
+      `issuemd ${verb}: --body-file may not contain a top-level heading (## or #): '${lines[heading]!.trim()}'.\n` +
+        "Use **bold labels** inside an issue body.\n",
+      2,
+    );
+  }
+  return { lines };
+}
 
 /**
  * Read a criteria block from a file or stdin: the body-write entry point
@@ -3130,6 +3144,7 @@ function formatLabelChoices(available: string[], more: string): string {
 }
 
 function cmdBody(rest: string[], v: Values): CliResult {
+  if (v["from-manifest"] != null) return cmdBodyFromManifest(rest, v);
   const file = rest[0];
   const idText = rest[1];
   const moving = v["move-evidence"] != null;
@@ -3325,6 +3340,194 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const notes = `${aliasHint}${overLimitNote}${blockDelta}${dropReceipt ? `${dropReceipt}\n` : ""}`;
   const tagged = result.meta ? { ...result, meta: { ...result.meta, id: idText } } : result;
   return notes ? { ...tagged, stderr: tagged.stderr + notes } : tagged;
+}
+
+/**
+ * `body FILE --from-manifest MANIFEST (--dry-run | --if-plan TOKEN)`: replace
+ * several bodies in one commit (dogfood #159/#161). Every input is captured
+ * once, the whole batch is proved against the same snapshot, and a plan token
+ * binds the exact bytes that were reviewed. Any failure leaves the file
+ * byte-identical.
+ */
+function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
+  const file = rest[0];
+  const manifest = v["from-manifest"]!;
+  if (file == null || rest.length !== 1) {
+    return err(`usage: ${COMMANDS.body.usage}\n`, 2);
+  }
+  if (v["body-file"] != null || v.append || v.before != null || v["move-evidence"] != null || v["drop-criteria"]) {
+    return err("issuemd body --from-manifest: use the manifest alone (no ID, --body-file, --append, --before, --move-evidence, --drop-criteria)\n", 2);
+  }
+  const dry = !!v["dry-run"];
+  const plan = v["if-plan"];
+  if (dry === (plan != null)) {
+    return err("issuemd body --from-manifest: choose exactly one of --dry-run or --if-plan TOKEN\n", 2);
+  }
+  if (plan != null && !/^v1:[0-9a-f]{64}$/.test(plan)) {
+    return err("issuemd body --from-manifest: --if-plan expects a v1: token from the preview\n", 2);
+  }
+  let captured;
+  try {
+    captured = captureManifest(manifest, file);
+  } catch (error) {
+    return err(`issuemd body --from-manifest: ${(error as Error).message}\n`, 2);
+  }
+  const blocked = writeBlockReason(captured.ledger.bytes);
+  // writeBlockReason only treats a bare CR as a line-ending problem when close
+  // notes are present; the manifest path refuses it unconditionally.
+  if (blocked === "utf8" || blocked === "eol" || captured.ledger.bytes.toString("latin1").includes("\r") && !captured.ledger.bytes.toString("latin1").includes("\r\n")) {
+    return err("issuemd body --from-manifest: the ledger is not clean UTF-8 with one line-ending style; normalise it first\n", 2);
+  }
+  const doc: Document = { ...decodeDocument(captured.ledger.bytes), stat: captured.ledger.stat };
+  const lines = doc.text === "" ? [] : (doc.finalNewline ? doc.text.slice(0, -1) : doc.text).split("\n");
+  const loaded: Loaded = { doc, lines, path: captured.ledger.path, links: 1, snapshot: snapshotOf(joinDocument(lines, doc)) };
+  const ledger = parseLedger(joinDocument(lines, doc));
+  const unusable = unusableLedger(ledger);
+  if (unusable) return unusable;
+  const errors = checkParsedLedger(ledger, file).errors;
+
+  // Resolve each manifest item to one open, uniquely-owned body block.
+  const blocks = bodyBlocks(ledger);
+  type Target = { id: string; incoming: string[]; block: (typeof blocks)[number] };
+  const targets: Target[] = [];
+  for (const item of captured.items) {
+    const ownerRows = [
+      ...ledger.rows.open.map((row) => ({ table: "open" as const, row })),
+      ...ledger.rows.closed.map((row) => ({ table: "closed" as const, row })),
+    ].filter(({ row }) => row.ids.some((span) => spanText(span) === item.id));
+    const unreadable = ledger.unreadable.filter((row) => (row.ids ?? []).some((span) => spanText(span) === item.id));
+    const owners = ownerRows.length + unreadable.length;
+    if (owners !== 1) return err(`issuemd body --from-manifest: #${item.id} has ${owners} owners; each id must appear exactly once\n`, 2);
+    if (unreadable.length > 0 || ownerRows[0]!.table !== "open") {
+      return err(`issuemd body --from-manifest: #${item.id} is not an open issue\n`, 2);
+    }
+    const owned = blocks.filter((block) => spanText(block.id) === item.id);
+    if (owned.length !== 1) return err(`issuemd body --from-manifest: #${item.id} has ${owned.length} body blocks; expected exactly one\n`, 2);
+    const normalised = normaliseBody(item.bytes.toString("utf8"), "body --from-manifest");
+    if ("code" in normalised) return { ...normalised, stderr: `issuemd body --from-manifest: #${item.id}: ${normalised.stderr}` };
+    // Identical bodies are a no-op; skipping them keeps the original spacing
+    // instead of re-normalising it through insertBlock.
+    const current = trimBlank(lines.slice(owned[0]!.line, owned[0]!.end));
+    if (current.length === normalised.lines.length && current.every((line, index) => line === normalised.lines[index])) continue;
+    targets.push({ id: item.id, incoming: normalised.lines, block: owned[0]! });
+  }
+  // Overlapping payloads would make the reverse-order splice ambiguous.
+  const spans = targets.map((target) => [target.block.line, target.block.end] as const).sort((a, b) => a[0] - b[0]);
+  for (let index = 1; index < spans.length; index++) {
+    if (spans[index]![0] <= spans[index - 1]![1]) {
+      return err("issuemd body --from-manifest: two selected bodies overlap; split the row first\n", 2);
+    }
+  }
+
+  // Build the candidate by replacing each block's content in reverse order.
+  let candidate = [...lines];
+  const criteriaReports: string[] = [];
+  const blockReports: string[] = [];
+  for (const target of [...targets].sort((a, b) => b.block.line - a.block.line)) {
+    const { block, incoming } = target;
+    const heading = candidate[block.line - 1]!;
+    const beforeBody = candidate.slice(block.line, block.end);
+    const beforeItems = criteriaItemsFromOccurrences(criteriaOccurrences([`### Issue ${target.id}: x`, "", ...beforeBody], 0)) ?? [];
+    const afterItems = criteriaItemsFromOccurrences(criteriaOccurrences([`### Issue ${target.id}: x`, "", ...incoming], 0)) ?? [];
+    if (beforeItems.length !== afterItems.length) criteriaReports.push(`#${target.id} criteria: ${beforeItems.length} → ${afterItems.length}`);
+    blockReports.push(diffBlocks(visibleBlocks(beforeBody), visibleBlocks([heading, "", ...incoming])));
+    candidate = [
+      ...candidate.slice(0, block.line - 1),
+      heading, "", ...incoming,
+      ...candidate.slice(block.end),
+    ];
+  }
+  const candidateDoc = parseLedger(joinDocument(candidate, doc));
+
+  // Proof 1: everything outside the selected bodies is byte-identical. Remove
+  // the selected blocks from both sides and compare what is left.
+  const strip = (source: string[], selected: (typeof targets)[number]["block"][]) => {
+    const sorted = [...selected].sort((a, b) => b.line - a.line);
+    let out = [...source];
+    for (const block of sorted) out = [...out.slice(0, block.line - 1), ...out.slice(block.end)];
+    return out;
+  };
+  const oldSelected = targets.map((target) => target.block);
+  const newBlocks = bodyBlocks(candidateDoc);
+  const newSelected = targets.map((target) => {
+    const found = newBlocks.find((block) => spanText(block.id) === target.id);
+    if (!found) return undefined;
+    return found;
+  });
+  if (newSelected.some((block) => block == null)) {
+    return err("issuemd body --from-manifest: a selected body vanished from the candidate; nothing written\n", 3);
+  }
+  const oldRemainder = strip(lines, oldSelected);
+  const newRemainder = strip(candidate, newSelected as (typeof targets)[number]["block"][]);
+  if (JSON.stringify(oldRemainder) !== JSON.stringify(newRemainder)) {
+    return err("issuemd body --from-manifest: the batch would change bytes outside the selected bodies; nothing written\n", 3);
+  }
+  // Proof 2: a selected body must not (re)define a link reference that already
+// exists elsewhere in the ledger with a different target — an untouched
+// `[x][ref]` elsewhere would then silently follow the new definition. The body
+// being replaced does not carry that definition away, so comparing the whole
+// document's old/new maps misses it; compare selected-body definitions against
+// everything outside the selected bodies.
+  const refDefs = (source: string[]) => {
+    const map = new Map<string, string>();
+    for (const line of source) {
+      const match = /^\s{0,3}\[([^\]]+)\]:\s*(\S.*)$/.exec(line);
+      if (match) map.set(match[1]!.trim().toLowerCase(), match[2]!.trim());
+    }
+    return map;
+  };
+  const outsideRefs = refDefs(oldRemainder);
+  for (const target of targets) {
+    for (const [name, targetUrl] of refDefs([`### Issue ${target.id}: x`, "", ...target.incoming])) {
+      const existing = outsideRefs.get(name);
+      if (existing != null && existing !== targetUrl) {
+        return err(`issuemd body --from-manifest: #${target.id} retargets link reference [${name}] (already ${existing}); nothing written\n`, 3);
+      }
+    }
+  }
+  // Proof 3: no archive (visible, hidden or malformed) changes its framing or payload.
+  if (archiveFramingSnapshot(ledger) !== archiveFramingSnapshot(candidateDoc) ||
+      archivePayloadSnapshot(ledger) !== archivePayloadSnapshot(candidateDoc)) {
+    return err("issuemd body --from-manifest: the batch would change a kept-body archive; nothing written\n", 3);
+  }
+
+  const token = manifestPlanToken({
+    version: 1,
+    ledger: { path: captured.ledger.path, parent: captured.ledger.parentIdentity, hash: createHash("sha256").update(captured.ledger.bytes).digest("hex") },
+    manifest: { path: captured.manifestPath, parent: captured.manifestParentIdentity, hash: createHash("sha256").update(captured.manifestBytes).digest("hex") },
+    items: captured.items.map((item) => ({ id: item.id, path: item.path, parent: item.parentIdentity, hash: createHash("sha256").update(item.bytes).digest("hex") })),
+    candidate: createHash("sha256").update(joinDocument(terminate(candidate, doc, lines), doc), "utf8").digest("hex"),
+    options: { apply: true },
+  });
+  const report = [
+    ...targets.map((target) => `#${target.id} body replaced, ${Buffer.byteLength(target.incoming.join("\n"), "utf8")} bytes`),
+    ...criteriaReports,
+    ...blockReports.filter(Boolean),
+  ].join("\n");
+
+  if (dry) {
+    if (targets.length === 0) {
+      return { code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: true, snapshot: loaded.snapshot, diff: "(no changes)", plan: token, warnings: [] } };
+    }
+    const diff = unifiedDiff(lines, candidate, file, doc.finalNewline, doc.eol, doc.bom ? "﻿" : "");
+    return {
+      code: 0,
+      stdout: diff || "(no changes)\n",
+      stderr: `${report}\nplan: ${token}\nsnapshot: ${loaded.snapshot}\n`,
+      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", plan: token, report, warnings: [] },
+    };
+  }
+  // The plan binds the exact inputs; a mismatch means something changed after
+  // review, so refuse with exit 4 (retryable), never write half a batch.
+  if (token !== plan) {
+    return err("issuemd body --from-manifest: the ledger, manifest or a body changed since the preview; re-run --dry-run and retry\n", 4);
+  }
+  if (targets.length === 0) {
+    return { code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: false, snapshot: loaded.snapshot, warnings: [] } };
+  }
+  const result = commit(file, loaded, errors, candidate, false, { receipt: `body --from-manifest (${targets.length} bodies)` });
+  if (result.code !== 0) return result;
+  return { ...result, stderr: result.stderr + (report ? `${report}\n` : "") };
 }
 
 function cmdCriteria(rest: string[], v: Values): CliResult {

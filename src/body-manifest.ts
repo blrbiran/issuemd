@@ -8,7 +8,7 @@ export class ManifestError extends Error {
   constructor(message: string, public readonly code: 2 | 4 = 2) { super(message); }
 }
 
-type Captured = { path: string; parentIdentity: string; bytes: Buffer; stat: Stats };
+export type Captured = { path: string; parentIdentity: string; bytes: Buffer; stat: Stats };
 const identity = (stat: Stats) => `${stat.dev}:${stat.ino}`;
 const sameFile = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino && a.size === b.size &&
   a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
