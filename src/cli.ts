@@ -3064,6 +3064,51 @@ function inlineCodeCommitHashes(text: string): string {
   return result;
 }
 
+/**
+ * The body lines reopen puts under `### Issue N:` from an archived payload.
+ * A table-only close criterion stays history separate from the payload: it
+ * is appended as `**关闭时判据**` unless the payload already states it. The
+ * line is derived at reopen time, never part of an archived payload.
+ */
+function restoreArchivedBody(criteria: string, payload: string[], criterionEvidence: string): string[] {
+  const restored = [...payload];
+  const archivedCriteria = extractCriteria(restored);
+  const archivedHistory = findLabel(restored, 1, restored.length, "关闭时判据")?.text.trim();
+  if (criteria !== "" && archivedCriteria !== criteria && archivedHistory !== criteria) {
+    restored.push("", `**关闭时判据**：${criterionEvidence}`);
+  }
+  return restored;
+}
+
+/**
+ * Prove a reopen candidate puts `payload` back line for line right under the
+ * issue heading, and leaves every other kept-body archive as it was.
+ */
+function verifyRestoredPayload(
+  loaded: Loaded,
+  ledger: ReturnType<typeof parseLedger>,
+  lines: string[],
+  restoreAtEof: boolean,
+  idText: string,
+  payload: string[],
+  what: string,
+): CliResult | undefined {
+  const candidateLines = terminate(lines, loaded.doc, loaded.lines, restoreAtEof);
+  const candidateLedger = parseLedger(joinDocument(candidateLines, loaded.doc));
+  const restoredBlock = bodyBlocks(candidateLedger).find((candidate) =>
+    `${candidate.id.start}${candidate.id.suffix}` === idText);
+  const actual = restoredBlock
+    ? candidateLedger.lines.slice(restoredBlock.line, restoredBlock.line + payload.length)
+    : [];
+  if (!restoredBlock || actual.length !== payload.length || actual.some((line, index) => line !== payload[index])) {
+    return err(`issuemd reopen: refusing to write; restored ${what} for #${idText} would change line records\n`, 3);
+  }
+  if (archivePayloadSnapshot(candidateLedger, idText) !== archivePayloadSnapshot(ledger, idText)) {
+    return err(`issuemd reopen: refusing to write; reopening #${idText} would hide or alter another archive\n`, 3);
+  }
+  return undefined;
+}
+
 function cmdReopen(rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];
@@ -3170,13 +3215,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
       // Legacy keeps its original H3 and provenance note as restored body text.
       restored = loaded.lines.slice(archived.line_start, range.end);
     }
-    // A table-only close criterion remains history separate from the archived
-    // payload, preserving the existing reopen contract.
-    const archivedCriteria = extractCriteria(restored);
-    const archivedHistory = findLabel(restored, 1, restored.length, "关闭时判据")?.text.trim();
-    if (criteria !== "" && archivedCriteria !== criteria && archivedHistory !== criteria) {
-      restored.push("", `**关闭时判据**：${criterionEvidence}`);
-    }
+    restored = restoreArchivedBody(criteria, restored, criterionEvidence);
     const start = archived.line_start > 1 && loaded.lines[archived.line_start - 2] === ""
       ? archived.line_start - 1
       : archived.line_start;
@@ -3281,20 +3320,8 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     : insertBlock(lines, bodyAt, bodyLines);
 
   if (archivedPayloadLines) {
-    const candidateLines = terminate(lines, loaded.doc, loaded.lines, restoreAtEof);
-    const candidateLedger = parseLedger(joinDocument(candidateLines, loaded.doc));
-    const restoredBlock = bodyBlocks(candidateLedger).find((candidate) =>
-      `${candidate.id.start}${candidate.id.suffix}` === idText);
-    const actual = restoredBlock
-      ? candidateLedger.lines.slice(restoredBlock.line, restoredBlock.line + archivedPayloadLines.length)
-      : [];
-    if (!restoredBlock || actual.length !== archivedPayloadLines.length ||
-        actual.some((line, index) => line !== archivedPayloadLines![index])) {
-      return err(`issuemd reopen: refusing to write; restored v2/v3 payload for #${idText} would change line records\n`, 3);
-    }
-    if (archivePayloadSnapshot(candidateLedger, idText) !== archivePayloadSnapshot(ledger, idText)) {
-      return err(`issuemd reopen: refusing to write; reopening #${idText} would hide or alter another archive\n`, 3);
-    }
+    const refusal = verifyRestoredPayload(loaded, ledger, lines, restoreAtEof, idText, archivedPayloadLines, "v2/v3 payload");
+    if (refusal) return refusal;
   }
 
   const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
