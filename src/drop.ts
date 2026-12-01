@@ -182,7 +182,7 @@ export function planBlockDrop(ledger: Ledger, idText: string, requested: string)
     return { code: 2, error: `**${wanted}** is criteria; edit it with 'issuemd criteria' or 'narrow'` };
   }
   if (matches.length > 1) {
-    return { code: 2, error: `**${wanted}** occurs ${matches.length} times in #${idText} (L${matches.map((entry) => block.line + entry.line).join(", L")}); rename one first` };
+    return { code: 2, error: `**${wanted}** occurs ${matches.length} times in #${idText} (L${matches.map((entry) => block.line + entry.line).join(", L")}); to rename one copy: issuemd show FILE ${idText} --body-only > b.md, edit that label in b.md, then issuemd body FILE ${idText} --body-file b.md` };
   }
   const found = matches[0]!;
   let last = found.lines.length;

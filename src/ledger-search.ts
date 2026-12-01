@@ -1,13 +1,14 @@
 import { IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
+import { inventoryCloseNotes } from "./close-notes.js";
 import { archiveInventory, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, splitCellsWithOffsets, type parseLedger, type TableKind } from "./ledger.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason } from "./hash-scan.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
-type SourceRange = { start: number; end: number; id?: string; table?: TableKind; where: "body" | "archive" };
+type SourceRange = { start: number; end: number; id?: string; table?: TableKind; where: "body" | "archive" | "evidence" | "close-note" };
 export type ProseReference = { id: string; line: number; start: number; end: number; external?: string; local?: true };
-export type SearchMatch = { id: string; table: TableKind; line: number; where: "id" | "summary" | "criteria" | "body" | "archive" | "reference"; text: string; column: number; columns: number[] };
+export type SearchMatch = { id: string; table: TableKind; line: number; where: "id" | "summary" | "criteria" | "body" | "archive" | "evidence" | "close-note" | "reference"; text: string; column: number; columns: number[] };
 
 function coverage(spans: IdSpan[]): (id: IdSpan) => number {
   const endpoints = new Map<string, { starts: number[]; ends: number[] }>();
@@ -68,7 +69,48 @@ function sourceRanges(ledger: Ledger): SourceRange[] {
     }
     if (next <= appendix.line_end) ranges.push({ start: next, end: appendix.line_end, where: "archive" });
   }
-  return ranges;
+  return [...ranges, ...toolFrames(ledger, ranges).ranges];
+}
+
+/**
+ * Frames issuemd itself writes into 附录 besides kept-body archives: close
+ * notes (`close --note`) and moved evidence (`body --move-evidence`). They are
+ * records, not appendix prose, so `find` searches them under their owner id
+ * (dogfood #219). A frame whose owner row cannot be resolved is counted as
+ * skipped rather than silently ignored.
+ */
+function toolFrames(ledger: Ledger, ranges: SourceRange[]): { ranges: SourceRange[]; skipped: number } {
+  const owner = (id: string): TableKind | undefined => {
+    const span = parseId(id);
+    if (!span) return undefined;
+    const tables = (["open", "closed"] as const).filter((table) =>
+      ledger.rows[table].some((row) => row.ids.some((range) => range.suffix === span.suffix && range.start <= span.start && span.start <= range.end)));
+    return tables.length === 1 ? tables[0] : undefined;
+  };
+  const prose = ranges.filter((range) => range.where === "archive" && !range.id);
+  const inProse = (line: number) => prose.some(({ start, end }) => line >= start && line <= end);
+  const out: SourceRange[] = [];
+  let skipped = 0;
+  for (const note of inventoryCloseNotes(ledger).notes) {
+    if (!inProse(note.start)) continue;
+    const table = owner(note.id);
+    if (table) out.push({ start: note.start, end: note.end, id: note.id, table, where: "close-note" });
+    else skipped++;
+  }
+  const masks = archiveInventory(ledger).masks;
+  for (let line = 1; line <= ledger.lines.length; line++) {
+    const heading = /^### Evidence from Issue #([1-9]\d*[a-z]?)$/.exec(ledger.lines[line - 1]!);
+    if (!heading || !inProse(line) || masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1]) continue;
+    // Heading, blank, an opening tilde fence, payload, the same fence.
+    let open = line + 1;
+    while (open <= ledger.lines.length && ledger.lines[open - 1]!.trim() === "") open++;
+    const fence = /^(~{3,})$/.exec(ledger.lines[open - 1] ?? "")?.[1];
+    const close = fence ? ledger.lines.findIndex((text, index) => index >= open && text === fence) + 1 : 0;
+    const table = owner(heading[1]!);
+    if (close > 0 && table) out.push({ start: line, end: close, id: heading[1]!, table, where: "evidence" });
+    else skipped++;
+  }
+  return { ranges: out, skipped };
 }
 
 const SELF_LEDGER = /^(?:本|该|这|此|同一|当前|current|本文|本文件|本文档|本份|这份|该份|当前这份|this)$/iu;
@@ -377,7 +419,10 @@ export function findLedgerText(ledger: Ledger, pattern: string, allPositions = t
 }
 
 export type FindScope = {
-  summaries: number; criteria: number; bodies: number; archives: number; archivesSkipped: number; complete: boolean;
+  summaries: number; criteria: number; bodies: number; archives: number; archivesSkipped: number;
+  /** Close-note and moved-evidence frames searched, and those whose owner could not be resolved (dogfood #219). */
+  frames: number; framesSkipped: number;
+  complete: boolean;
 };
 
 /**
@@ -395,6 +440,8 @@ export function findScope(ledger: Ledger): FindScope {
   // Hidden (fence/comment/raw-HTML covered) archive headings are also archives
   // `find` did not read; `check` calls them W269.
   const archivesSkipped = Math.max(0, inventory.archives.length - archives) + inventory.hiddenArchives.length;
+  const frames = ranges.filter((range) => range.where === "evidence" || range.where === "close-note").length;
+  const framesSkipped = toolFrames(ledger, ranges.filter((range) => range.where !== "evidence" && range.where !== "close-note")).skipped;
   // A core table with no parsed row means find silently skipped its region:
   // an empty table, a bare `## 索引` heading without a table, or a table that
   // `check` already rejects. `check` names the cause (E112 etc.); find just
@@ -408,6 +455,8 @@ export function findScope(ledger: Ledger): FindScope {
     bodies,
     archives,
     archivesSkipped,
-    complete: ledger.unreadable.length === 0 && archivesSkipped === 0 && errors === 0 && tableParsed("open") && tableParsed("closed"),
+    frames,
+    framesSkipped,
+    complete: ledger.unreadable.length === 0 && archivesSkipped === 0 && framesSkipped === 0 && errors === 0 && tableParsed("open") && tableParsed("closed"),
   };
 }

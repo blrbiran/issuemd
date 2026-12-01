@@ -765,7 +765,7 @@ function cmdFind(rest: string[], v: Values): CliResult {
     ? JSON.stringify({ file, snapshot: snapshotOf(loaded.src), diagnostics: { errors, warnings }, scope, matches }, null, 2) + "\n"
     : matches.length
       ? matches.map(({ id, table, line, where, text, columns }) => `L${line}\t${v.positions ? `C${columns.join(",")}\t` : ""}#${id}\t${table}\t${where}\t${text}`).join("\n") + "\n"
-      : `(no matches; scanned ${scope.summaries + scope.criteria} rows, ${scope.bodies} bodies, ${scope.archives} archives, skipped ${scope.archivesSkipped})\n`;
+      : `(no matches; scanned ${scope.summaries + scope.criteria} rows, ${scope.bodies} bodies, ${scope.archives} archives, ${scope.frames} note/evidence frames, skipped ${scope.archivesSkipped + scope.framesSkipped})\n`;
   return { code: 0, stdout, stderr: structureNote(errors) };
 }
 
@@ -1075,9 +1075,15 @@ function cmdShow(rest: string[], v: Values): CliResult {
         ? { code: 1, stdout: "", stderr: `(empty label: ${v.label})\n${why}` }
         : { code: 1, stdout: `(empty label: ${v.label})\n`, stderr: why });
     }
+    // A repeated label is ambiguous; say which copy this is instead of
+    // silently returning the first (dogfood #216).
+    const copies = [...bodyLabels(ledger.lines, range.line, range.end)].filter(({ label }) => label === wantedLabel).map(({ line }) => line);
+    const duplicateNote = copies.length > 1
+      ? `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing the first (L${found.line}). ${renameCopyHint(file, view.id)}\n`
+      : "";
     const archivedResult = (result: CliResult): CliResult =>
-      archivedNote === "" ? result : { ...result, stderr: archivedNote + result.stderr };
-    if (v.json) return archivedResult(withNote(ok(JSON.stringify({ ...view, paragraph: found.text, paragraphLines: found.lines, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2))));
+      archivedNote === "" && duplicateNote === "" ? result : { ...result, stderr: archivedNote + duplicateNote + result.stderr };
+    if (v.json) return archivedResult(withNote(ok(JSON.stringify({ ...view, paragraph: found.text, paragraphLines: found.lines, ...(copies.length > 1 ? { labelOccurrences: copies } : {}), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2))));
     return archivedResult(withNote(ok(found.lines.join("\n"))));
   }
 
@@ -3431,7 +3437,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
           return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestLabel(wanted, available)}\n${formatLabelChoices(available, `issuemd show ${file} ${idText} --json`)}\n--before LABEL inserts the new text just before that label\n`, 2);
         }
         if (matches.length > 1) {
-          return err(`issuemd body: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => `L${block.line + line - 1}`).join(", ")}); edit the body instead\n`, 2);
+          return err(`issuemd body: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => `L${block.line + line - 1}`).join(", ")}); ${renameCopyHint(file, idText)}\n`, 2);
         }
         const at = block.line - 1 + matches[0]!.line;
         const candidate = insertBlock(lines, at, addition);
@@ -3560,6 +3566,15 @@ function blockChanges(before: { label: string; lines: string[] }[], after: { lab
     added: added.map((block) => block.label),
     removed: removed.map((block) => ({ label: block.label, lines: block.lines.length, bytes: Buffer.byteLength(block.lines.join("\n"), "utf8") })),
   };
+}
+
+/**
+ * The one executable way to make a repeated label unique (dogfood #216): no
+ * verb renames a label, so name the round trip instead of "rename one".
+ */
+export function renameCopyHint(file: string, id: string): string {
+  const quoted = shellQuote(file);
+  return `to rename one copy: issuemd show ${quoted} ${id} --body-only > b.md, edit that label in b.md, then issuemd body ${quoted} ${id} --body-file b.md`;
 }
 
 /** Text a block carries besides its own label line. */

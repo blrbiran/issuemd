@@ -50,3 +50,44 @@ test("#221 a note on a closed issue previews a plan and applies it once", async 
   const notes = JSON.parse((await run(["show", path, "1", "--json"])).stdout).closeNotes;
   expect(notes.length).toBe(1);
 });
+
+test("#216 a repeated label: show --label says which copy, every refusal names the round trip", async () => {
+  const path = ledger();
+  const body = write("b.md", "**复核记录**：first\n\n**复核记录**：second\n\n**验收判据**\n- a\n");
+  expect((await run(["new", path, "--title", "t1", "--body-file", body])).code).toBe(0);
+  const shown = await run(["show", path, "1", "--label", "复核记录"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stderr).toContain("occurs 2 times in #1");
+  expect(shown.stderr).toContain("showing the first");
+  const json = JSON.parse((await run(["show", path, "1", "--label", "复核记录", "--json"])).stdout);
+  expect(json.labelOccurrences.length).toBe(2);
+  const refusals = [
+    await run(["body", path, "1", "--drop-block", "复核记录", "--dry-run"]),
+    await run(["body", path, "1", "--move-evidence", "复核记录", "--dry-run"]),
+    await run(["body", path, "1", "--append", "--before", "复核记录", "--body-file", write("x.md", "**复测记录**：x\n")]),
+  ];
+  for (const refusal of refusals) {
+    expect(refusal.code).toBe(2);
+    expect(refusal.stderr).toContain("--body-only > b.md");
+    expect(refusal.stderr).not.toMatch(/rename one first|choose a unique label|edit the body instead/);
+  }
+  const check = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(check.warnings.find((w: { code: string }) => w.code === "W275").message).toContain("--body-only > b.md");
+});
+
+test("#219 find searches moved-evidence and close-note frames under their owner id", async () => {
+  const path = ledger();
+  const body = write("b.md", "**背景**：p\n**取证**：ZZMOVED123 只在此段\n**验收判据**\n- a\n");
+  expect((await run(["new", path, "--title", "t1", "--body-file", body])).code).toBe(0);
+  expect((await run(["body", path, "1", "--move-evidence", "取证"])).code).toBe(0);
+  const moved = JSON.parse((await run(["find", path, "ZZMOVED123", "--json"])).stdout);
+  expect(moved.matches.map((m: { id: string; where: string }) => [m.id, m.where])).toEqual([["1", "evidence"]]);
+  expect(moved.scope.frames).toBe(1);
+  expect(moved.scope.framesSkipped).toBe(0);
+  expect((await run(["close", path, "1", "--criteria-from-body", "--keep-body", "--note", "ZZNOTE123 conclusion"])).code).toBe(0);
+  const noted = JSON.parse((await run(["find", path, "ZZNOTE123", "--json"])).stdout);
+  expect(noted.matches.length).toBe(1);
+  expect(noted.matches[0].id).toBe("1");
+  expect(noted.matches[0].where).toBe("close-note");
+  expect(readFileSync(path, "utf8").split("\n")[noted.matches[0].line - 1]).toContain("ZZNOTE123");
+});

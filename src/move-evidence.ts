@@ -97,7 +97,7 @@ export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: st
   const matches = [...bodyLabels(source, 1, source.length, fence, visibility)].filter(({ label }) => label === requestedLabel);
   if (matches.length !== 1) return fail(matches.length === 0
     ? `no visible **${requestedLabel}** label in #${id}`
-    : `#${id} has ${matches.length} visible **${requestedLabel}** labels; choose a unique label`);
+    : `#${id} has ${matches.length} visible **${requestedLabel}** labels; to rename one copy: issuemd show FILE ${id} --body-only > b.md, edit that label in b.md, then issuemd body FILE ${id} --body-file b.md`);
   if (isCriteriaLabel(requestedLabel) || requestedLabel === "关闭时判据") {
     return fail(`**${requestedLabel}** is criteria and cannot be moved`);
   }
