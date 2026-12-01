@@ -111,6 +111,27 @@ export type ManifestItem = {
   allowRemove?: string[];
 };
 
+/**
+ * Why one manifest item is malformed, or undefined. The bare "invalid
+ * manifest item 1" left a numeric `"id": 2` unexplained (round 37).
+ */
+function manifestItemProblem(item: unknown): string | undefined {
+  if (!isRecord(item)) return "each item must be an object";
+  const allowedKeys = new Set(["id", "file", "dropCriteria", "allowRemove"]);
+  const unknown = Object.keys(item).find((key) => !allowedKeys.has(key));
+  if (unknown !== undefined) return `unknown key '${unknown}'`;
+  if (typeof item.id !== "string") {
+    return typeof item.id === "number" ? `"id" must be a string (write "id": "${item.id}")` : `"id" must be a string`;
+  }
+  if (typeof item.file !== "string" || item.file.trim() === "") return `"file" must be a non-empty string`;
+  if ("dropCriteria" in item && item.dropCriteria !== true) return `"dropCriteria" may only be true`;
+  if ("allowRemove" in item && (!Array.isArray(item.allowRemove) || item.allowRemove.length === 0 ||
+      item.allowRemove.some((label: unknown) => typeof label !== "string" || label.trim() === ""))) {
+    return `"allowRemove" must be a non-empty array of label names`;
+  }
+  return undefined;
+}
+
 export function captureManifest(path: string, ledgerPath: string): {
   ledger: Captured; manifestPath: string; manifestParentIdentity: string; manifestBytes: Buffer;
   items: ManifestItem[];
@@ -133,13 +154,9 @@ export function captureManifest(path: string, ledgerPath: string): {
   for (const [index, item] of parsed.items.entries()) {
     // `dropCriteria` and `allowRemove` are per-item opt-ins (dogfood #215/#217):
     // one item's deliberate deletion must not ride on a batch-wide switch.
-    const allowedKeys = new Set(["id", "file", "dropCriteria", "allowRemove"]);
-    if (!isRecord(item) || Object.keys(item).some((key) => !allowedKeys.has(key)) || typeof item.id !== "string" ||
-        typeof item.file !== "string" || item.file.trim() === "" ||
-        ("dropCriteria" in item && item.dropCriteria !== true) ||
-        ("allowRemove" in item && (!Array.isArray(item.allowRemove) || item.allowRemove.length === 0 ||
-          item.allowRemove.some((label: unknown) => typeof label !== "string" || label.trim() === "")))) {
-      throw new ManifestError(`invalid manifest item ${index + 1} (keys: id, file, optional dropCriteria: true, optional allowRemove: [labels])`);
+    const reason = manifestItemProblem(item);
+    if (reason !== undefined || !isRecord(item) || typeof item.id !== "string" || typeof item.file !== "string") {
+      throw new ManifestError(`invalid manifest item ${index + 1}: ${reason ?? "malformed"} (keys: id, file, optional dropCriteria: true, optional allowRemove: [labels])`);
     }
     if (Buffer.from(item.file, "utf8").toString("utf8") !== item.file || item.file.includes("\0")) {
       throw new ManifestError(`input item ${index + 1} path is not losslessly representable as UTF-8`);
@@ -153,7 +170,8 @@ export function captureManifest(path: string, ledgerPath: string): {
     paths.add(captured.path);
     files.add(identity(captured.stat));
     const body = decode(captured.bytes, captured.path);
-    if (/\r(?!\n)/u.test(body)) throw new ManifestError(`body item ${index + 1} contains a bare CR`);
+    // Same prefix as every other per-item error (dogfood #209).
+    if (/\r(?!\n)/u.test(body)) throw new ManifestError(`#${item.id}: item file '${basename(captured.path)}' contains a bare CR`);
     items.push({
       id: item.id, path: captured.path, parentIdentity: captured.parentIdentity, bytes: captured.bytes,
       ...(item.dropCriteria === true ? { dropCriteria: true as const } : {}),
