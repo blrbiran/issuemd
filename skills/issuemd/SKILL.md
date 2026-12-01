@@ -36,6 +36,7 @@ issuemd list FILE --closed      # the closed table; text output includes 判据
 issuemd find FILE '关键词' --json  # search summaries, closed criteria, bodies and readable archives;
                                   # column/columns locate all non-overlapping matches in the source line
 issuemd find FILE '关键词' --positions  # add source columns to text output
+issuemd find FILE -- '--file'      # a pattern that starts with '-' must follow '--' (else it reads as an option)
 issuemd list FILE --json        # each entry has ids[] and count; top level rowCount/issueCount
 issuemd list FILE --json --with-body   # + labels/criteria per issue, from the same parse (one snapshot)
 issuemd list FILE --expand      # one entry per id (`20, 24` and `7–20` rows are expanded)

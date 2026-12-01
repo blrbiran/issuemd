@@ -119,7 +119,7 @@ const COMMANDS = {
   list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed] [--expand] [--json [--with-body]]", options: ["status", "priority", "closed", "expand", "json", "with-body"] },
   show: { usage: "issuemd show    FILE ID [--body-only | [--json] [--label NAME [--archived]]]", options: ["json", "label", "archived", "body-only"] },
   counts: { usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
-  find: { usage: "issuemd find    FILE PATTERN [--json] [--positions]", options: ["json", "positions"] },
+  find: { usage: "issuemd find    FILE PATTERN [--json] [--positions]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions"] },
   limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"] },
   read: { usage: "issuemd read    FILE <H2 heading>", options: [] },
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
@@ -458,6 +458,29 @@ function mergeListFilters(argv: string[]): string[] {
   return out;
 }
 
+/** Shell-state safety: wrap an argument in single quotes so it pastes back as one word. */
+const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+/**
+ * When `find FILE PATTERN` gets a `-`-prefixed pattern, parseArgs reports it as
+ * an unknown option and its suggested snippet cannot be run (dogfood #197).
+ * Recover the pattern and the FILE from argv and print the working command.
+ */
+function findDashPatternHint(argv: string[], error: Error): string | undefined {
+  if (argv[0] !== "find") return undefined;
+  if ((error as NodeJS.ErrnoException).code !== "ERR_PARSE_ARGS_UNKNOWN_OPTION") return undefined;
+  const token = /Unknown option '(.+?)'/.exec(error.message)?.[1];
+  if (!token || !token.startsWith("-")) return undefined;
+  const positionals = argv.slice(1).filter((arg) => !arg.startsWith("-"));
+  const file = positionals[0];
+  if (!file) return undefined;
+  return `issuemd: Unknown option '${token}'.\n` +
+    "To search for a pattern starting with '-', put it after FILE and '--':\n" +
+    `  issuemd find ${shellQuote(file)} -- ${shellQuote(token)}\n` +
+    `If '${token}' was meant as an option, run 'issuemd find --help'.\n` +
+    "Try 'issuemd --help'.\n";
+}
+
 export async function run(argv: string[]): Promise<CliResult> {
   argv = mergeListFilters(argv);
   let parsed;
@@ -469,6 +492,11 @@ export async function run(argv: string[]): Promise<CliResult> {
       strict: true,
     });
   } catch (e) {
+    // A pattern that starts with '-' is read as an unknown option. Node's own
+    // hint (`'-- "--file'`) cannot be pasted as a command; rebuild the real one
+    // from the original argv so it can be copied and run (dogfood #197).
+    const dash = findDashPatternHint(argv, e as Error);
+    if (dash) return err(dash, 2);
     const message = (e as Error).message;
     const hint = /ambiguous/.test(message)
       ? "A value that starts with '-' must be attached with '=', e.g. --title=\"--body-file is confusing\".\n"
