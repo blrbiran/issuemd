@@ -8,7 +8,16 @@ import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } fr
 type Ledger = ReturnType<typeof parseLedger>;
 type SourceRange = { start: number; end: number; id?: string; table?: TableKind; where: "body" | "archive" | "evidence" | "close-note" };
 export type ProseReference = { id: string; line: number; start: number; end: number; external?: string; local?: true };
-export type SearchMatch = { id: string; table: TableKind; line: number; where: "id" | "summary" | "criteria" | "body" | "archive" | "evidence" | "close-note" | "reference"; text: string; column: number; columns: number[] };
+export type SearchMatch = {
+  id: string; table: TableKind; line: number;
+  where: "id" | "summary" | "criteria" | "body" | "archive" | "evidence" | "close-note" | "reference" | "archive-file";
+  text: string; column: number; columns: number[];
+  /** archive-file hits only: the frame kind and the archive file name; `line` is a line of that file. */
+  kind?: string; file?: string;
+};
+
+/** The archive file's frames handed to `find` (round 36 §9); lines are the file's own. */
+export type ArchiveSearch = { name: string; frames: readonly { kind: string; key: string; line: number; payload: readonly string[] }[] };
 
 function coverage(spans: IdSpan[]): (id: IdSpan) => number {
   const endpoints = new Map<string, { starts: number[]; ends: number[] }>();
@@ -365,7 +374,7 @@ function findColumns(text: string, pattern: string, source: string, offsets?: nu
   return columns;
 }
 
-export function findLedgerText(ledger: Ledger, pattern: string, allPositions = true): SearchMatch[] {
+export function findLedgerText(ledger: Ledger, pattern: string, allPositions = true, archive?: ArchiveSearch): SearchMatch[] {
   const ranges = sourceRanges(ledger);
   const references = new Map<number, ProseReference[]>();
   for (const reference of proseReferences(ledger, ranges)) {
@@ -417,13 +426,29 @@ export function findLedgerText(ledger: Ledger, pattern: string, allPositions = t
       if (columns.length) hits.push({ id, table, line, where: reference ? "reference" : where, text, column: columns[0]!, columns });
     }
   }
-  return hits.sort((a, b) => a.line - b.line);
+  hits.sort((a, b) => a.line - b.line);
+  // Archive-file hits come after the ledger's: their line numbers belong to
+  // another file, so interleaving by line would mean nothing.
+  for (const frame of archive?.frames ?? []) {
+    const parsed = parseId(frame.key);
+    const table: TableKind = parsed && ledger.rows.open.some((row) => row.ids.some((span) => span.suffix === parsed.suffix && span.start <= parsed.start && parsed.start <= span.end))
+      ? "open" : "closed";
+    frame.payload.forEach((text, index) => {
+      if (!text.includes(pattern)) return;
+      const columns = findColumns(text, pattern, text, undefined, allPositions);
+      // Heading, marker and opening fence precede the payload.
+      if (columns.length) hits.push({ id: frame.key, table, line: frame.line + 3 + index, where: "archive-file", kind: frame.kind, file: archive!.name, text, column: columns[0]!, columns });
+    });
+  }
+  return hits;
 }
 
 export type FindScope = {
   summaries: number; criteria: number; bodies: number; archives: number; archivesSkipped: number;
   /** Close-note and moved-evidence frames searched, and those whose owner could not be resolved (dogfood #219). */
   frames: number; framesSkipped: number;
+  /** Frames searched in the archive file; skipped is true when it exists but could not be read. */
+  archiveFrames: number; archiveFileSkipped: boolean;
   complete: boolean;
 };
 
@@ -434,7 +459,7 @@ export type FindScope = {
  * find's scope by design. It is "every region find intends to search was
  * searched" — an unreadable row or an unowned archive makes it false.
  */
-export function findScope(ledger: Ledger): FindScope {
+export function findScope(ledger: Ledger, archive: { frames: number; skipped: boolean } = { frames: 0, skipped: false }): FindScope {
   const ranges = sourceRanges(ledger);
   const bodies = ranges.filter((range) => range.where === "body" && range.id).length;
   const archives = ranges.filter((range) => range.where === "archive" && range.id).length;
@@ -459,6 +484,9 @@ export function findScope(ledger: Ledger): FindScope {
     archivesSkipped,
     frames,
     framesSkipped,
-    complete: ledger.unreadable.length === 0 && archivesSkipped === 0 && framesSkipped === 0 && errors === 0 && tableParsed("open") && tableParsed("closed"),
+    archiveFrames: archive.frames,
+    archiveFileSkipped: archive.skipped,
+    complete: ledger.unreadable.length === 0 && archivesSkipped === 0 && framesSkipped === 0 && errors === 0 && tableParsed("open") && tableParsed("closed") &&
+      !archive.skipped,
   };
 }

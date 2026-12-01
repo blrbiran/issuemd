@@ -847,13 +847,21 @@ function cmdFind(rest: string[], v: Values): CliResult {
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const { errors, warnings } = checkParsedLedger(ledger, file);
-  const matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions);
-  const scope = findScope(ledger);
+  // Bodies a default close backed up live in the archive file (#219). A file
+  // that exists but cannot be used (unreadable, another ledger's) is skipped
+  // and makes the scope incomplete; a missing one is simply not there.
+  const archive = file === "-" ? undefined : archiveForCheck(file);
+  const usable = archive?.parsed && archive.name && !archive.problem ? { name: archive.name, frames: archive.parsed.frames } : undefined;
+  const skipped = archive != null && !archive.missing && !usable && (archive.parsed != null || archive.name != null);
+  const matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, usable);
+  const scope = findScope(ledger, { frames: usable?.frames.length ?? 0, skipped });
   const stdout = v.json
     ? JSON.stringify({ file, snapshot: snapshotOf(loaded.src), diagnostics: { errors, warnings }, scope, matches }, null, 2) + "\n"
     : matches.length
-      ? matches.map(({ id, table, line, where, text, columns }) => `L${line}\t${v.positions ? `C${columns.join(",")}\t` : ""}#${id}\t${table}\t${where}\t${text}`).join("\n") + "\n"
-      : `(no matches; scanned ${scope.summaries + scope.criteria} rows, ${scope.bodies} bodies, ${scope.archives} archives, ${scope.frames} note/evidence frames, skipped ${scope.archivesSkipped + scope.framesSkipped})\n`;
+      ? matches.map(({ id, table, line, where, text, columns, file: inFile }) =>
+        `${inFile ? `${inFile}:` : ""}L${line}\t${v.positions ? `C${columns.join(",")}\t` : ""}#${id}\t${table}\t${where}\t${text}`).join("\n") + "\n"
+      : `(no matches; scanned ${scope.summaries + scope.criteria} rows, ${scope.bodies} bodies, ${scope.archives} archives, ${scope.frames} note/evidence frames, ` +
+        `${scope.archiveFrames} archive-file frames, skipped ${scope.archivesSkipped + scope.framesSkipped + (scope.archiveFileSkipped ? 1 : 0)})\n`;
   return { code: 0, stdout, stderr: structureNote(errors) };
 }
 
