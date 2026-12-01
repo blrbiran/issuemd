@@ -1,0 +1,183 @@
+/**
+ * Closed criteria moved to the archive file (round 37 C, spec §4.3, §6.2,
+ * §6.3). A long closed cell, with its criteria-items record frame when it
+ * has one, moves verbatim into one `kind=criteria` frame; the cell becomes a
+ * short summary ending in `（全文已外移）` and a marker joins the 附录
+ * pointer block.
+ *
+ * `closedCriteriaSource` is the one place every read path asks "what are this
+ * closed id's criteria": `show --json`, `list --with-body`, `show --archived`,
+ * reopen's `**关闭时判据**`, `sync --criteria-items` and W274 all read the
+ * original cell and record through it, so `criteriaItems` and reopen are the
+ * same before and after a move (§2 non-goal).
+ */
+
+import { findFrame, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
+import {
+  archivedCriteriaPointers,
+  criteriaCellFingerprint,
+  criteriaItemsFromCell,
+  criteriaItemsRecordFor,
+  criteriaItemsRecordFromLines,
+  CRITERIA_MOVED_SUFFIX,
+  inventoryCriteriaItemsRecords,
+  type CriteriaItemsRecord,
+} from "./criteria-items-record.js";
+import { escapeCell, insertLines, rawCellAt, removeLines, replaceCell, setArchivedPointer, unescapeCell } from "./ledger-edit.js";
+import { parseId } from "./issue-id.js";
+import { parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
+
+export { CRITERIA_MOVED_SUFFIX, archivedCriteriaPointers } from "./criteria-items-record.js";
+
+type Ledger = ReturnType<typeof parseLedger>;
+
+export type ClosedCriteriaSource = {
+  /** The original cell text, decoded (`\|` → `|`): the frame's for a moved cell, else the row's. */
+  cell: string;
+  /** The item list a criteria-items record proves for `cell`. */
+  record?: string[];
+  /** Set when the cell moved and its frame was found. */
+  archived?: { file: string; sha256: string; frameLine: number };
+  /** Set when the cell moved but its frame cannot be read; `cell` is then the short summary and must not be split. */
+  unavailable?: string;
+};
+
+/** Precomputed indexes for callers that resolve many ids from one parse. */
+export type CriteriaSourceIndex = {
+  pointers?: Map<string, ArchivedPointer[]>;
+  records?: CriteriaItemsRecord[];
+};
+
+/** A decoded cell from its source bytes, the way the table reader decodes it. */
+const decodeCell = (raw: string) => splitCells(`|${raw}|`)[0] ?? "";
+
+/**
+ * The criteria of closed `id`. `cell` is the row's current cell; callers that
+ * already hold it pass it (a range or multi-id row has no single-id lookup).
+ * `archive` is read only when the id actually has a criteria pointer.
+ */
+export function closedCriteriaSource(
+  ledger: Ledger,
+  archive: ArchiveRead | undefined | (() => ArchiveRead | undefined),
+  id: string,
+  cell: string,
+  index: CriteriaSourceIndex = {},
+): ClosedCriteriaSource {
+  const pointers = (index.pointers ?? archivedCriteriaPointers(ledger)).get(id);
+  if (!pointers) {
+    const records = index.records ?? inventoryCriteriaItemsRecords(ledger).records;
+    const recorded = criteriaItemsRecordFor({ records, problems: [] }, id, cell);
+    return { cell, ...(recorded ? { record: recorded.items } : {}) };
+  }
+  if (pointers.length > 1) {
+    return { cell, unavailable: `#${id} has ${pointers.length} criteria pointers (${pointers.map(({ line }) => `L${line}`).join(", ")}); see W278` };
+  }
+  const read = typeof archive === "function" ? archive() : archive;
+  if (!read) return { cell, unavailable: "the ledger was read from stdin, so its archive file cannot be located; pass the ledger's path instead of '-'" };
+  if (!read.parsed || read.problem) return { cell, unavailable: read.problem ?? `${read.name ?? "the archive file"} is unreadable` };
+  const sha16 = pointers[0]!.sha16;
+  const found = findFrame(read.parsed, "criteria", id, sha16);
+  if ("missing" in found) return { cell, unavailable: `no criteria frame for #${id} with sha256 ${sha16} in '${read.name}'` };
+  if ("ambiguous" in found) return { cell, unavailable: `sha256 ${sha16} matches ${found.ambiguous.length} criteria frames for #${id} in '${read.name}'` };
+  const { payload, sha256, line } = found.frame;
+  const original = decodeCell(payload[0]!);
+  const archived = { file: read.name!, sha256, frameLine: line };
+  // Payload: line 1 is the cell; a record, when there was one, follows one
+  // blank line and applies only while it still fingerprints that cell.
+  const carried = payload.length > 2 && payload[1] === "" ? criteriaItemsRecordFromLines(payload.slice(2)) : undefined;
+  const record = carried && carried.id === id && carried.cell === criteriaCellFingerprint(original) ? carried.items : undefined;
+  return { cell: original, ...(record ? { record } : {}), archived };
+}
+
+export type PlannedCriteriaMove = {
+  candidate: string[];
+  frame: FrameInput;
+  /** The new cell, as read back (decoded). */
+  summary: string;
+  /** The original cell, decoded. */
+  original: string;
+  /** The record frame that moved with the cell, if any (1-based ledger lines). */
+  record?: { start: number; end: number };
+  warnings: string[];
+};
+
+/**
+ * Move closed `id`'s criteria cell out (spec §4.3, §6.2). `summary` null is
+ * `--summary auto` (「N 条判据」, N from the record, else the cell heuristic).
+ * `{unchanged: true}` when the cell already moved.
+ */
+export function planCriteriaMove(
+  ledger: Ledger,
+  id: string,
+  summary: string | null,
+  date: string,
+): PlannedCriteriaMove | { unchanged: true } | { error: string; code: 2 | 3 } {
+  const wanted = parseId(id);
+  if (!wanted) return { error: `'${id}' is not an issue id`, code: 2 };
+  const holds = (row: Ledger["rows"]["closed"][number]) => row.ids.some((span) =>
+    span.suffix === wanted.suffix && span.start <= wanted.start && wanted.start <= span.end);
+  const owners = ledger.rows.closed.filter(holds);
+  const open = ledger.rows.open.some(holds);
+  if (open) return { error: `#${id} is open; only a closed row's criteria cell can move to the archive file`, code: 2 };
+  if (owners.length === 0) return { error: `#${id} is not in the closed table`, code: 2 };
+  if (owners.length > 1) return { error: `#${id} is owned by ${owners.length} closed rows (L${owners.map((row) => row.line).join(", L")}); merge or split them first`, code: 2 };
+  const row = owners[0]!;
+  if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) {
+    return { error: `#${id} shares closed row L${row.line} with other ids; split it first (issuemd split FILE ${id})`, code: 2 };
+  }
+  if (archivedCriteriaPointers(ledger).has(id)) return { unchanged: true };
+  if (row.criteria.trim() === "") return { error: `#${id} records no criteria; nothing to move`, code: 2 };
+
+  let text: string;
+  if (summary === null) {
+    const inventory = inventoryCriteriaItemsRecords(ledger);
+    const recorded = criteriaItemsRecordFor(inventory, id, row.criteria);
+    text = `${(recorded?.items ?? criteriaItemsFromCell(row.criteria).items).length} 条判据`;
+  } else {
+    if (/[\r\n\u2028\u2029]/.test(summary)) return { error: `#${id}: --summary must be one line (a table cell cannot hold a newline)`, code: 2 };
+    text = summary.trim();
+    if (text === "") return { error: `#${id}: --summary is empty; pass a short text or 'auto'`, code: 2 };
+    if (/[\x00-\x08\x0b-\x1f\x7f]/.test(text)) return { error: `#${id}: --summary contains a control character`, code: 2 };
+    if (unescapeCell(escapeCell(text)) !== text) {
+      return { error: `#${id}: --summary contains '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it`, code: 2 };
+    }
+  }
+  const next = text.endsWith(CRITERIA_MOVED_SUFFIX) ? text : `${text}${CRITERIA_MOVED_SUFFIX}`;
+  const warnings: string[] = [];
+  if ([...next].length > [...row.criteria].length) {
+    warnings.push(`#${id}: the new cell (${[...next].length} characters) is longer than the original cell (${[...row.criteria].length}); moving it out saves nothing`);
+  }
+
+  const inventory = inventoryCriteriaItemsRecords(ledger);
+  if (inventory.problems.some((problem) => problem.id === id)) {
+    return { error: `#${id}'s criteria items record is malformed or duplicated; repair it first (see 'issuemd check' E131)`, code: 3 };
+  }
+  const record = inventory.records.find((candidate) => candidate.id === id);
+  const raw = rawCellAt(ledger.lines[row.line - 1]!, 4);
+  const payload = [raw, ...(record ? ["", ...ledger.lines.slice(record.start - 1, record.end)] : [])];
+  if (payload.some((line) => /[\r\n]/.test(line))) return { error: `#${id}: the cell contains a CR; normalise the ledger's line endings first`, code: 3 };
+  const frame: FrameInput = { kind: "criteria", key: id, date, payload };
+
+  let lines = [...ledger.lines];
+  lines[row.line - 1] = replaceCell(lines[row.line - 1]!, 4, next);
+  if (record) {
+    // The record's own range (one generated blank on each side), as reopen
+    // and `--drop-record` reclaim it; two non-blank neighbours keep a blank.
+    lines = removeLines(lines, record.removeStart, record.removeEnd - record.removeStart + 1);
+    const above = lines[record.removeStart - 2];
+    const below = lines[record.removeStart - 1];
+    if (above !== undefined && above.trim() !== "" && below !== undefined && below.trim() !== "") {
+      lines = insertLines(lines, record.removeStart, [""]);
+    }
+  }
+  try {
+    lines = setArchivedPointer(lines, parseLedger(lines.join("\n")), id, payloadSha(payload).slice(0, 16), "criteria");
+  } catch (error) {
+    return { error: `#${id}: ${(error as Error).message}`, code: 3 };
+  }
+  return {
+    candidate: lines, frame, summary: next, original: row.criteria, warnings,
+    ...(record ? { record: { start: record.start, end: record.end } } : {}),
+  };
+}
+

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { archiveInventory, type parseLedger } from "./ledger.js";
+import { archiveInventory, archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 
 /**
@@ -198,14 +198,42 @@ export function staleCriteriaItemsRecords(
   return stale;
 }
 
+/** The fixed tail of a closed cell whose full text moved to the archive file (round 37 §4.3). */
+export const CRITERIA_MOVED_SUFFIX = "（全文已外移）";
+
+/**
+ * Closed ids whose criteria cell moved to the archive file (round 37 §4.3):
+ * a `kind=criteria` pointer in the 附录 pointer block AND a single-id closed
+ * row whose cell still ends with `（全文已外移）`. A cell rewritten since
+ * (by hand; `close --criteria` also drops the pointer) is read as written,
+ * the same reading W279 uses. Several pointers for one id stay listed so the
+ * reader can say "ambiguous" instead of guessing.
+ */
+export function archivedCriteriaPointers(ledger: ReturnType<typeof parseLedger>): Map<string, ArchivedPointer[]> {
+  const out = new Map<string, ArchivedPointer[]>();
+  // Most ledgers have no criteria marker; skip the 附录 scan (it builds masks).
+  if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=criteria "))) return out;
+  const pointers = archivedPointers(ledger).filter((pointer) => pointer.kind === "criteria");
+  if (pointers.length === 0) return out;
+  for (const pointer of pointers) {
+    const row = ledger.rows.closed.find((candidate) => candidate.ids.length === 1 &&
+      candidate.ids[0]!.start === candidate.ids[0]!.end && `${candidate.ids[0]!.start}${candidate.ids[0]!.suffix}` === pointer.id);
+    if (!row || !row.criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) continue;
+    out.set(pointer.id, [...(out.get(pointer.id) ?? []), pointer]);
+  }
+  return out;
+}
+
 /** Closed cells that look like they were split and have no record yet. */
 export function unrecordedSplitableCells(ledger: ReturnType<typeof parseLedger>): { id: string; line: number }[] {
   const recorded = new Set(inventoryCriteriaItemsRecords(ledger).records.map((record) => record.id));
+  // A moved cell is a short summary; its items live in the frame (§6.3).
+  const moved = archivedCriteriaPointers(ledger);
   const out: { id: string; line: number }[] = [];
   for (const row of ledger.rows.closed) {
     if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
     const id = `${row.ids[0]!.start}${row.ids[0]!.suffix}`;
-    if (recorded.has(id)) continue;
+    if (recorded.has(id) || moved.has(id)) continue;
     if (criteriaItemsFromCell(row.criteria).items.length > 1) out.push({ id, line: row.line });
   }
   return out;
@@ -328,6 +356,20 @@ export function inventoryCriteriaItemsRecords(ledger: ReturnType<typeof parseLed
     }
   }
   return { records, problems };
+}
+
+/**
+ * A record frame carried verbatim in a criteria archive frame's payload
+ * (round 37 §3: heading through end marker, nothing else), or undefined when
+ * the lines are not exactly one well-formed record.
+ */
+export function criteriaItemsRecordFromLines(lines: string[]): { id: string; cell: string; items: string[] } | undefined {
+  const head = heading.exec(lines[0] ?? "");
+  const match = marker.exec(lines[1] ?? "");
+  if (!head || !match || match[1] !== head[1]) return undefined;
+  const frame = readFrame(lines, 1, Number(match[3]));
+  if (!frame || frame.end !== lines.length) return undefined;
+  return { id: head[1]!, cell: match[2]!, items: frame.items };
 }
 
 /** The record that describes this exact closed cell, if any. */

@@ -58,6 +58,29 @@ export function unescapeCell(text: string): string {
   return text.replace(/(\\+)\|/g, (_, slashes: string) => slashes.length % 2 === 1 ? `${slashes.slice(1)}|` : `${slashes}|`);
 }
 
+/** Data cell `index` exactly as written (escapes kept), padding trimmed. */
+export function rawCellAt(line: string, index: number): string {
+  return (rawCellsEscaped(line)[index + 1] ?? "").trim();
+}
+
+/** Like `rawCells`, but a `\|` keeps its backslash: the cell's source bytes. */
+function rawCellsEscaped(line: string): string[] {
+  const cells: string[] = [];
+  let cell = "";
+  let slashes = 0;
+  for (const char of line.trim()) {
+    if (char === "|" && slashes % 2 === 0) {
+      cells.push(cell);
+      cell = "";
+    } else {
+      cell += char;
+    }
+    slashes = char === "\\" ? slashes + 1 : 0;
+  }
+  cells.push(cell);
+  return cells;
+}
+
 /** Unescaped text of data cell `index` (0 = `#`, 1 = `状态`, …). */
 export function cellAt(line: string, index: number): string {
   const raw = rawCells(line)[index + 1];

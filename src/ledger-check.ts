@@ -8,7 +8,7 @@ import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { missingProseReferences } from "./ledger-search.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
+import { CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaLabelHint, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
@@ -692,14 +692,13 @@ function misplacedSectionMarkers(ledger: Ledger) {
 /** An evidence, section or criteria frame nothing in the ledger leads to (W279). */
 export type OrphanFrame = { kind: string; key: string; sha16: string };
 
-const MOVED_OUT_SUFFIX = "（全文已外移）";
-
 /**
  * W279 (round 37 spec §7, §15.5): evidence, section and criteria frames that
  * nothing leads to. A frame is kept when a marker in the ledger or in any
  * frame's payload (a closed body's, a kept body's) names it; when its payload
  * stands verbatim in the ledger or inside a body frame (restored); or, for criteria, when the
- * id is open again or its cell no longer says `（全文已外移）`. Body frames
+ * id is open again or its cell no longer ends with `（全文已外移）` (rewritten by
+ * `close --criteria`, which also drops the pointer, or by hand). Body frames
  * are never reported (round 36 §14.4).
  */
 export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): OrphanFrame[] {
@@ -744,7 +743,7 @@ export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): 
     if (kind === "criteria") {
       if (openId(ledger, key)) continue;
       const row = closedRow(key);
-      if (row && !(row.criteria ?? "").trimEnd().endsWith(MOVED_OUT_SUFFIX)) continue;
+      if (row && !(row.criteria ?? "").trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) continue;
     } else if (standsVerbatim(payload)) continue;
     out.push({ kind, key, sha16 });
   }

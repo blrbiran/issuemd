@@ -14,7 +14,8 @@ import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlock
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import type { ArchiveBodyResolver, ArchiveFileBody } from "./archive-body.js";
-import { criteriaItemsFromCell, criteriaItemsRecordFor, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
+import { archivedCriteriaPointers, criteriaItemsFromCell, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
+import { closedCriteriaSource, type ClosedCriteriaSource } from "./criteria-source.js";
 
 export type ListedIssue = {
   /** The id cell as written: `7`, `20, 24, 29`, `7–20`. */
@@ -31,6 +32,10 @@ export type ListedIssue = {
   criteriaItems?: string[];
   /** The criteria came from a flat table cell; `；` item boundaries are lost. */
   criteriaJoined?: true;
+  /** `--with-body`: the closed cell moved to the archive file (round 37 §6.3); `criteria` is the short summary. */
+  criteriaArchived?: CriteriaArchived;
+  /** `--with-body`: the cell moved but its frame cannot be read; `criteriaItems` is then `[]`. */
+  criteriaUnavailable?: string;
   /** `--with-body`: where `criteria` came from (open: the body; closed: the column). */
   criteriaSource?: "body" | "table";
   /** `--with-body`: the id whose body supplied labels/criteria when it is a sibling's. */
@@ -51,6 +56,18 @@ export type ListedIssue = {
   /** A closed body backed up to the archive file whose frame cannot be read (round 37 A1). */
   bodyUnavailable?: BodyUnavailable;
 };
+
+export type CriteriaArchived = { file: string; sha256: string };
+
+/**
+ * The items fields of a closed row from its criteria source (round 37 §6.3):
+ * a moved cell reads its frame; a frame that cannot be read gives `[]` plus
+ * the reason, and the short summary is never split.
+ */
+function closedCriteriaFields(source: ClosedCriteriaSource): { criteriaArchived?: CriteriaArchived; criteriaUnavailable?: string } {
+  if (source.unavailable) return { criteriaUnavailable: source.unavailable };
+  return source.archived ? { criteriaArchived: { file: source.archived.file, sha256: source.archived.sha256 } } : {};
+}
 
 /**
  * Marks a body read from `<stem>.archive.md` (round 37 A1). `line`/`end` are
@@ -125,6 +142,8 @@ export type WithBodyIndex = {
   archiveBodiesById: Map<string, ArchivedBody | null>;
   /** Closed rows: the exact item list recorded at close time, keyed by cell. */
   itemsRecords: CriteriaItemsRecord[];
+  /** Closed rows whose cell moved to the archive file (round 37 §4.3); built on first use. */
+  criteriaPointers?: ReturnType<typeof archivedCriteriaPointers>;
 };
 
 /**
@@ -495,21 +514,25 @@ export function withBody(
 ): ListedIssue {
   if (issue.criteria != null) {
     const first = issue.ids[0] ?? issue.id;
-    // The record written by close is authoritative (it survived the same
-    // snapshot); the cell heuristic is compatibility only (dogfood #169).
-    const recorded = criteriaItemsRecordFor({ records: index.itemsRecords, problems: [] }, first, issue.criteria);
-    const fromRecord = recorded ? { criteriaItems: recorded.items } : undefined;
+    // One source for closed criteria (round 37 §6.3): a moved cell reads its
+    // frame. The record written by close is authoritative (it survived the
+    // same snapshot); the cell heuristic is compatibility only (dogfood #169).
+    index.criteriaPointers ??= archivedCriteriaPointers(ledger);
+    const source = closedCriteriaSource(ledger, () => archiveFile?.archive(), first, issue.criteria,
+      { pointers: index.criteriaPointers, records: index.itemsRecords });
+    const sourceFields = closedCriteriaFields(source);
+    const fromRecord = source.unavailable ? { criteriaItems: [] as string[] } : source.record ? { criteriaItems: source.record } : undefined;
     const row = index.rowsById.get(first);
     const kept = row ? indexedArchiveForRow(index, row.row, first) : index.archiveBodiesById.get(first) ?? undefined;
     const external = kept ? undefined : archiveFile?.forRow(row?.row.ids ?? [], first);
     if (external && "problem" in external) {
-      return { ...issue, criteriaSource: "table", bodyUnavailable: bodyUnavailable(external), ...(fromRecord ?? criteriaItemsFallback(issue.criteria)) };
+      return { ...issue, criteriaSource: "table", ...sourceFields, bodyUnavailable: bodyUnavailable(external), ...(fromRecord ?? criteriaItemsFallback(source.cell)) };
     }
     const archived = kept ?? (external ? archiveFileBodyView(external) : undefined);
-    if (!archived) return { ...issue, criteriaSource: "table", ...(fromRecord ?? criteriaItemsFallback(issue.criteria)) };
+    if (!archived) return { ...issue, criteriaSource: "table", ...sourceFields, ...(fromRecord ?? criteriaItemsFallback(source.cell)) };
     const payload = external ? external.payload : ledger.lines.slice(archived.line - 1, archived.end);
     const occurrences = criteriaOccurrences(payload, archived.line - 1);
-    const items = criteriaTextFromOccurrences(occurrences) === issue.criteria
+    const items = criteriaTextFromOccurrences(occurrences) === source.cell
       ? criteriaItemsFromOccurrences(occurrences)
       : undefined;
     // Only scan labels when this row will actually expose a preamble; an
@@ -522,7 +545,8 @@ export function withBody(
       body: archived,
       criteriaBlocks: criteriaBlockViews(occurrences),
       ...preambleOf(payload, payloadBlocks, false),
-      ...(fromRecord ?? (items ? { criteriaItems: items } : criteriaItemsFallback(issue.criteria))),
+      ...sourceFields,
+      ...(fromRecord ?? (items ? { criteriaItems: items } : criteriaItemsFallback(source.cell))),
     };
   }
   const first = issue.ids[0];
@@ -762,6 +786,10 @@ export type IssueView = {
   criteriaJoined?: true;
   /** Where `criteria` came from: the closed table's column, or the open body's **验收判据**. */
   criteriaSource?: "table" | "body";
+  /** The closed cell moved to the archive file (round 37 §6.3); `criteria` is the short summary. */
+  criteriaArchived?: CriteriaArchived;
+  /** The cell moved but its frame cannot be read; `criteriaItems` is then `[]` and the summary is not split. */
+  criteriaUnavailable?: string;
   /** The id whose body supplied `criteria`, when that body is a row sibling's. */
   criteriaFrom?: string;
   line: number;
@@ -842,9 +870,15 @@ export function viewIssue(
     line: found.row.line,
     end: found.row.line,
   };
+  // One source for closed criteria (round 37 §6.3): a moved cell reads its frame.
+  const source = found.table === "closed"
+    ? closedCriteriaSource(ledger, () => archiveFile?.archive(), found.id, found.row.criteria, { records: criteriaItemsRecords })
+    : undefined;
   if (found.table === "closed") {
     view.criteria = found.row.criteria;
     view.criteriaSource = "table";
+    Object.assign(view, closedCriteriaFields(source!));
+    if (source!.unavailable) view.criteriaItems = [];
   }
   const displayedBody = block ?? archived;
   if (displayedBody) {
@@ -897,15 +931,14 @@ export function viewIssue(
       view.criteria = "";
       view.criteriaItems = [];
     }
-    if (found.table === "closed" && archived && criteriaTextFromOccurrences(occurrences) === found.row.criteria) {
+    if (found.table === "closed" && archived && !source!.unavailable && criteriaTextFromOccurrences(occurrences) === source!.cell) {
       const items = criteriaItemsFromOccurrences(occurrences);
       if (items) view.criteriaItems = items;
     }
   }
   if (external && "problem" in external) view.bodyUnavailable = bodyUnavailable(external);
   if (found.table === "closed" && view.criteriaItems == null && view.criteria != null) {
-    const recorded = criteriaItemsRecordFor({ records: criteriaItemsRecords, problems: [] }, found.id, view.criteria);
-    Object.assign(view, recorded ? { criteriaItems: recorded.items } : criteriaItemsFallback(view.criteria));
+    Object.assign(view, source!.record ? { criteriaItems: source!.record } : criteriaItemsFallback(source!.cell));
   }
   return view;
 }

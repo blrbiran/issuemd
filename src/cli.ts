@@ -38,7 +38,8 @@ import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archi
 import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
-import { captureManifest, manifestPlanToken } from "./body-manifest.js";
+import { captureJsonManifest, captureManifest, criteriaManifestItems, ManifestError, manifestPlanToken, type CapturedJson, type CriteriaManifestItem } from "./body-manifest.js";
+import { archivedCriteriaPointers, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIds, locateSection, planBlockDrop, planSectionDrop } from "./drop.js";
 import { applyEvidencePlans, applySectionRun, comparable, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
@@ -133,7 +134,10 @@ export const COMMANDS = {
   limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"] },
   read: { usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\" --archived [--occurrence N]", options: ["archived", "occurrence"] },
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN] [--json]", options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "if-plan", "dry-run", "if-unchanged", "json"] },
+  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN] [--json]\n" +
+    "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto] (--dry-run | --if-unchanged S) [--json]\n" +
+    "                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]",
+  options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "criteria-to-archive", "summary", "criteria-manifest", "if-plan", "dry-run", "if-unchanged", "json"] },
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
@@ -190,7 +194,16 @@ const OPTION_HELP: Record<string, string> = {
   before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
   note: "--note <TEXT>             close/narrow: one-line review note",
   "note-file": "--note-file <path|->      close/narrow: read the review note from a file or stdin",
-  "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan; body --from-manifest: apply the preview\n" +
+  "criteria-to-archive": "--criteria-to-archive     close: move a closed row's criteria cell (and its criteria items record) into\n" +
+    "                            <stem>.archive.md; the cell becomes a short summary ending in （全文已外移） and a\n" +
+    "                            kind=criteria pointer joins 附录. criteriaItems, show --archived and reopen keep\n" +
+    "                            reading the original. Closed single-id rows only; needs --dry-run or --if-unchanged",
+  summary: "--summary <TEXT|auto>     close --criteria-to-archive: the short cell text (one line; '|' is escaped);\n" +
+    "                            auto (the default) writes 「N 条判据」; a summary longer than the cell warns",
+  "criteria-manifest": "--criteria-manifest <path> close: move several closed criteria cells in one commit; the manifest is\n" +
+    "                            [{\"id\": \"191\", \"summary\": \"TEXT\" | null}] (null = auto), or {\"version\": 1, \"items\": [...]};\n" +
+    "                            any bad item writes nothing; preview with --dry-run, apply with --if-plan",
+  "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan or --criteria-manifest preview; body --from-manifest: apply the preview\n" +
     "                            Requires the same inputs; exits 4 when anything changed since the preview.",
   title: "--title <T>               new: summary/body title (starts with '-'? write --title=\"-…\")",
   id: "--id <N>                  new: explicit issue id",
@@ -428,6 +441,9 @@ const OPTIONS = {
   "drop-body": { type: "boolean" },
   skeleton: { type: "boolean" },
   "to-archive": { type: "boolean" },
+  "criteria-to-archive": { type: "boolean" },
+  summary: { type: "string" },
+  "criteria-manifest": { type: "string" },
   "from-archive": { type: "boolean" },
   "all-open": { type: "boolean" },
   "keep-latest": { type: "string" },
@@ -1016,6 +1032,14 @@ function cmdList(rest: string[], v: Values): CliResult {
       noted.add(problem.id);
       cutNote += archiveFileProblemNote(problem, file);
     }
+    // Round 37 §6.3: a moved criteria cell whose frame cannot be read.
+    const unavailable = new Set<string>();
+    for (const issue of issues) {
+      if (!issue.criteriaUnavailable || unavailable.has(issue.id)) continue;
+      unavailable.add(issue.id);
+      cutNote += `warning: #${issue.id}'s criteria were moved to the archive file but cannot be read: ${issue.criteriaUnavailable}; ` +
+        `criteriaItems is empty (see W278 in: issuemd check ${shellQuote(file)})\n`;
+    }
   }
   if (v.json) {
     const unreadableRows = ledger.unreadable
@@ -1201,8 +1225,14 @@ function cmdShow(rest: string[], v: Values): CliResult {
       ? `note: showing #${view.body!.id}'s kept body in 附录; #${view.body!.id} also has an archive pointer (L${strayPointers.map(({ line }) => line).join(", L")}), ` +
         "which 'issuemd check' reports as W278 — remove the stale one by hand\n"
       : "");
+  // Round 37 §6.3: a moved criteria cell whose frame cannot be read leaves
+  // criteriaItems empty; say why instead of letting [] look like "no criteria".
+  const criteriaNote = view.criteriaUnavailable
+    ? `warning: #${view.id}'s criteria were moved to the archive file but cannot be read: ${view.criteriaUnavailable}; ` +
+      `criteriaItems is empty (see W278 in: issuemd check ${shellQuote(file)})\n`
+    : "";
   const baseNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) + inheritedNote +
-    criteriaCutNote(report.warnings, new Set([view.id])) + externalNote;
+    criteriaCutNote(report.warnings, new Set([view.id])) + externalNote + criteriaNote;
   const withNote = (result: CliResult): CliResult =>
     baseNote === "" && twinNote === "" ? result : { ...result, stderr: baseNote + twinNote + result.stderr };
 
@@ -1212,6 +1242,24 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const sourceLines = externalBody ? externalBody.payload : ledger.lines;
   const lineOffset = externalBody ? externalBody.payloadLine - 1 : 0;
 
+  // `show --archived` on a closed id (§7): the body frame plus the original
+  // criteria of a moved cell, as one `**判据（外移原文）**` line after the body.
+  const movedCriteria = archivedBody && view.table === "closed" && (view.criteriaArchived || view.criteriaUnavailable)
+    ? closedCriteriaSource(ledger, () => archiveFile.archive(), view.id, view.criteria ?? "")
+    : undefined;
+  if (movedCriteria?.unavailable) {
+    return withNote(err(`issuemd show: #${id}'s original criteria cannot be printed (see the warning above)\n`, 3));
+  }
+  const criteriaTail = movedCriteria?.archived ? [`**判据（外移原文）**：${movedCriteria.cell}`] : [];
+  const criteriaFrameNote = movedCriteria?.archived
+    ? `note: #${view.id} criteria read from ${movedCriteria.archived.file} (frame L${movedCriteria.archived.frameLine}, sha256 ${movedCriteria.archived.sha256.slice(0, 16)})\n`
+    : "";
+  const withCriteria = (result: CliResult): CliResult => criteriaFrameNote === "" ? result : { ...result, stderr: result.stderr + criteriaFrameNote };
+  if (criteriaTail.length > 0 && (!view.body || view.body.inherited || !view.body.archived) && !view.bodyUnavailable) {
+    // No body of its own: the original criteria are the whole archived view.
+    const eol = loaded.src.includes("\r\n") ? "\r\n" : "\n";
+    return withCriteria(withNote({ ...ok(criteriaTail.join(eol) + eol), rawStdout: true }));
+  }
   if (v["body-only"] || archivedBody) {
     if (view.bodyUnavailable) {
       return withNote(err(`issuemd show: #${id}'s backed-up body cannot be printed (see the warning above)\n`));
@@ -1247,8 +1295,9 @@ function cmdShow(rest: string[], v: Values): CliResult {
       : openLines.slice(view.body.line, bodyContentEnd(openLines, view.body.line, openEnd));
     const body = bodyContentLines(slice);
     const withEvidence = (result: CliResult): CliResult => evidenceNote === "" ? result : { ...result, stderr: result.stderr + evidenceNote };
-    if (body.length === 0) return withEvidence(withNote(ok("")));
-    return withEvidence(withNote({ ...ok(body.join(eol) + eol), rawStdout: true }));
+    const shown = criteriaTail.length > 0 ? [...body, ...(body.length > 0 ? [""] : []), ...criteriaTail] : body;
+    if (shown.length === 0) return withEvidence(withNote(ok("")));
+    return withCriteria(withEvidence(withNote({ ...ok(shown.join(eol) + eol), rawStdout: true })));
   }
 
   if (v.label != null) {
@@ -1969,10 +2018,11 @@ type CommitWithArchiveOptions = CommitOptions & {
    * Last check before anything is published (round 37 spec §9): runs under the
    * lock once the ledger bytes are proven unchanged, with those ledger lines,
    * the archive as read (re-proven by `publishFrames`) and the final candidate
-   * lines. A returned string is the reason to refuse: exit 3, nothing written.
+   * lines. A returned string is the reason to refuse: exit 3, nothing written;
+   * `{ stale }` says an input changed since the preview: exit 4.
    * `--dry-run` runs it too, so a preview never promises a write it refuses.
    */
-  beforePublish?: (lockedLines: string[], lockedArchive: ParsedArchive | undefined, finalLines: string[]) => string | undefined;
+  beforePublish?: (lockedLines: string[], lockedArchive: ParsedArchive | undefined, finalLines: string[]) => string | { stale: string } | undefined;
   /**
    * `--dry-run` shows each new frame's heading and size instead of the
    * archive payload diff (round 37 spec §5.5): the payload is already the
@@ -2034,7 +2084,7 @@ function commitWithArchive(
 
   if (dryRun) {
     const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
-    if (refusal) return { result: err(`issuemd: refusing to write; ${refusal}; nothing written\n`, 3) };
+    if (refusal) return { result: publishRefusal(refusal) };
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
     const tail = options.archiveSummary ? archiveFrameSummary(prepared, frames) : archiveTailDiff(prepared, frames);
     const shown = (diff + tail) || "(no changes)\n";
@@ -2066,7 +2116,7 @@ function commitWithArchive(
       if (now !== sourceSha) return { refusal: err(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, 4) };
       // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
       const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
-      if (refusal) return { refusal: err(`issuemd: refusing to write; ${refusal}; nothing written\n`, 3) };
+      if (refusal) return { refusal: publishRefusal(refusal) };
       const published = publishFrames(prepared, frames);
       if ("refusal" in published) return { refusal: refuse(published.refusal, published.code) };
       landed = published;
@@ -2104,6 +2154,13 @@ function commitWithArchive(
     },
     archive,
   };
+}
+
+/** A `beforePublish` refusal: a failed proof is exit 3; an input that changed since the preview (`stale`) is exit 4. */
+function publishRefusal(refusal: string | { stale: string }): CliResult {
+  return typeof refusal === "string"
+    ? err(`issuemd: refusing to write; ${refusal}; nothing written\n`, 3)
+    : err(`issuemd: ${refusal.stale}; nothing written\n`, 4);
 }
 
 /** Test-only entry to commitWithArchive (round 36 T5; options since round 37 T4). */
@@ -3011,6 +3068,8 @@ function closeNoteInput(v: Values): { lines: string[]; digest: string } | CliRes
 }
 
 function cmdClose(rest: string[], v: Values): CliResult {
+  if (v["criteria-to-archive"] || v["criteria-manifest"] != null) return closeCriteriaArchive(rest, v);
+  if (v.summary != null) return err("issuemd close: --summary applies to --criteria-to-archive\n", 2);
   const file = rest[0];
   const idText = rest[1];
   if (file == null || idText == null || rest.length !== 2) {
@@ -3194,9 +3253,15 @@ function cmdClose(rest: string[], v: Values): CliResult {
     let lines = [...loaded.lines];
     lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 4, criteria);
     if (record) lines = removeLines(lines, record.removeStart, record.removeEnd - record.removeStart + 1);
+    // A moved cell (round 37 §6.3): the new text replaces the short summary,
+    // so the criteria pointer goes; the frame stays as history (W279 does not
+    // count a frame whose cell was rewritten).
+    const moved = archivedPointers(ledger).some((pointer) => pointer.kind === "criteria" && pointer.id === idText);
+    if (moved) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText, "criteria"));
     return commit(file, loaded, errors, lines, !!v["dry-run"], {
       report: `updated #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria!) +
-        (record ? `removed the stale criteria items record at L${record.start}; item boundaries are now unknown\n` : ""),
+        (record ? `removed the stale criteria items record at L${record.start}; item boundaries are now unknown\n` : "") +
+        (moved ? `note: #${idText} criteria were archived; the new cell replaces the short summary, the archived frame stays\n` : ""),
       receipt: `#${idText} criteria`,
     });
   }
@@ -3713,6 +3778,173 @@ function reclaimEmptyAutoAppendix(lines: string[]): string[] {
   return removeLines(lines, start, appendix.line_end - start + 1);
 }
 
+// ---- close --criteria-to-archive / --criteria-manifest (round 37 spec §6.2, §6.3) ----
+
+/**
+ * `close FILE ID --criteria-to-archive [--summary TEXT|auto]` and
+ * `close FILE --criteria-manifest PATH`: move closed criteria cells (with
+ * their criteria-items record) into `kind=criteria` frames. The status, the
+ * body pointer and every other row stay as they are.
+ */
+function closeCriteriaArchive(rest: string[], v: Values): CliResult {
+  const manifest = v["criteria-manifest"];
+  const verb = manifest != null ? "issuemd close --criteria-manifest" : "issuemd close --criteria-to-archive";
+  if (manifest != null && v["criteria-to-archive"]) return err("issuemd close: --criteria-to-archive moves one id; --criteria-manifest moves a batch. Choose one\n", 2);
+  const mixed = ([
+    ["status", v.status != null], ["criteria", v.criteria != null], ["criteria-file", v["criteria-file"] != null],
+    ["criteria-from-body", !!v["criteria-from-body"]], ["no-criteria", !!v["no-criteria"]], ["keep-body", !!v["keep-body"]],
+    ["drop-body", !!v["drop-body"]], ["note", v.note != null], ["note-file", v["note-file"] != null],
+  ] as const).filter(([, given]) => given).map(([name]) => `--${name}`);
+  if (mixed.length > 0) return err(`${verb}: moves criteria only; do not combine it with ${mixed.join(", ")}\n`, 2);
+  const file = rest[0];
+  const dry = !!v["dry-run"];
+  if (manifest != null) {
+    if (file == null || rest.length !== 1) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
+    if (v.summary != null) return err(`${verb}: each item carries its own "summary"; --summary applies to --criteria-to-archive\n`, 2);
+    if (v["if-unchanged"] != null) return err(`${verb}: --if-unchanged does not apply here; the --if-plan token from --dry-run binds the ledger and the manifest\n`, 2);
+    const plan = v["if-plan"];
+    if (dry === (plan != null)) return err(`${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n`, 2);
+    if (plan != null && !/^v1:[0-9a-f]{64}$/.test(plan)) return err(`${verb}: --if-plan expects a v1: token from the preview\n`, 2);
+    return closeCriteriaManifest(file, manifest, plan, v);
+  }
+  if (file == null || rest.length !== 2) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
+  if (v["if-plan"] != null) return err(`${verb}: one id is gated by --if-unchanged SNAPSHOT; --if-plan applies to --criteria-manifest\n`, 2);
+  if (!dry && v["if-unchanged"] == null) {
+    return err(`${verb}: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`, 2);
+  }
+  const idText = rest[1]!;
+  const summary = v.summary == null || v.summary === "auto" ? null : v.summary;
+  const opened = openLedger(file, v["if-unchanged"]);
+  if ("code" in opened) return opened;
+  const planned = planCriteriaMove(opened.ledger, idText, summary, localDate());
+  if ("error" in planned) return err(`${verb}: ${planned.error}; nothing written\n`, planned.code);
+  if ("unchanged" in planned) {
+    const note = `note: #${idText}'s criteria are already in the archive file\n`;
+    return { code: 0, stdout: "(no changes)\n", stderr: note + (dry ? snapshotNote(opened.loaded) : ""), meta: { dryRun: dry, snapshot: opened.loaded.snapshot, warnings: [] } };
+  }
+  return commitCriteriaMoves(file, opened, [planned], planned.candidate, dry, verb);
+}
+
+function closeCriteriaManifest(file: string, manifestPath: string, plan: string | undefined, v: Values): CliResult {
+  const verb = "issuemd close --criteria-manifest";
+  const dry = !!v["dry-run"];
+  let captured: CapturedJson;
+  let items: CriteriaManifestItem[];
+  try {
+    captured = captureJsonManifest(manifestPath, file);
+    items = criteriaManifestItems(captured.parsed);
+  } catch (error) {
+    return err(`${verb}: ${(error as Error).message}; nothing written\n`, error instanceof ManifestError ? error.code : 2);
+  }
+  const opened = openLedger(file);
+  if ("code" in opened) return opened;
+  const { loaded } = opened;
+  const date = localDate();
+  // Apply the items in order on one in-memory ledger; any refusal refuses
+  // the batch, and every refused item is named.
+  let ledger = opened.ledger;
+  const moves: PlannedCriteriaMove[] = [];
+  const refusals: { line: string; code: number }[] = [];
+  const unchanged: string[] = [];
+  for (const item of items) {
+    const planned = planCriteriaMove(ledger, item.id, item.summary, date);
+    if ("error" in planned) {
+      refusals.push({ line: planned.error, code: planned.code });
+      continue;
+    }
+    if ("unchanged" in planned) {
+      unchanged.push(item.id);
+      continue;
+    }
+    moves.push(planned);
+    ledger = parseLedger(joinDocument(planned.candidate, loaded.doc));
+  }
+  if (refusals.length > 0) {
+    const code = refusals.some((refusal) => refusal.code === 2) ? 2 : 3;
+    return err(`${verb}: nothing written:\n${refusals.map(({ line }) => `  ${line}`).join("\n")}\n`, code);
+  }
+  const candidate = moves.at(-1)?.candidate ?? loaded.lines;
+  const manifestHash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+  const token = manifestPlanToken({
+    version: 1,
+    mode: "criteria-manifest",
+    snapshot: loaded.snapshot,
+    manifest: { path: captured.manifest.path, parent: captured.manifest.parentIdentity, hash: manifestHash(captured.manifest.bytes) },
+    items,
+    candidate: createHash("sha256").update(joinDocument(terminate(candidate, loaded.doc, loaded.lines), loaded.doc), "utf8").digest("hex"),
+  });
+  const already = unchanged.length > 0 ? `note: already in the archive file: ${unchanged.map((id) => `#${id}`).join(", ")}\n` : "";
+  if (plan != null && plan !== token) {
+    return err(`${verb}: the ledger or the manifest changed since the preview; re-run --dry-run and retry\n`, 4);
+  }
+  if (moves.length === 0) {
+    const meta = { dryRun: dry, snapshot: loaded.snapshot, diff: "(no changes)", plan: token, warnings: [] };
+    return { code: 0, stdout: "(no changes)\n", stderr: already + (dry ? snapshotNote(loaded) : ""), meta };
+  }
+  // Under the lock the ledger bytes are re-proven by commitWithArchive; the
+  // manifest is re-captured here, so an edit after the preview is exit 4.
+  const recheck = () => {
+    try {
+      const again = captureJsonManifest(manifestPath, file);
+      return manifestHash(again.manifest.bytes) === manifestHash(captured.manifest.bytes) && again.manifest.path === captured.manifest.path
+        ? undefined
+        : { stale: `${verb}: the manifest changed since the preview; re-run --dry-run and retry` };
+    } catch (error) {
+      return { stale: `${verb}: the manifest can no longer be read (${(error as Error).message}); re-run --dry-run and retry` };
+    }
+  };
+  return commitCriteriaMoves(file, opened, moves, candidate, dry, verb, { plan: token, already, recheck });
+}
+
+/** The shared write of `--criteria-to-archive` and `--criteria-manifest`: one commit, one frame per id. */
+function commitCriteriaMoves(
+  file: string,
+  opened: { loaded: Loaded; ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] },
+  moves: PlannedCriteriaMove[],
+  candidate: string[],
+  dry: boolean,
+  verb: string,
+  batch?: { plan: string; already: string; recheck: () => { stale: string } | undefined },
+): CliResult {
+  const { loaded, errors } = opened;
+  const frames = moves.map((move) => move.frame);
+  for (const frame of frames) {
+    try {
+      serializeArchiveFrame(frame);
+    } catch (error) {
+      return err(`${verb}: #${frame.key} cannot become an archive frame: ${(error as Error).message}; nothing written\n`, 3);
+    }
+  }
+  const lines = moves.flatMap((move) => [
+    `#${move.frame.key} criteria → ${archiveNameOf(loaded.path) ?? "the archive file"}: cell ${shortenNote(move.summary)} (was ${[...move.original].length} characters` +
+      `${move.record ? `; the criteria items record at L${move.record.start}-L${move.record.end} moves with it` : ""})`,
+    ...move.warnings.map((warning) => `warning: ${warning}`),
+  ]);
+  const report = `${lines.join("\n")}\n${batch?.already ?? ""}${dry && batch ? `plan: ${batch.plan}\n` : ""}`;
+  const ids = moves.map((move) => `#${move.frame.key}`).join(", ");
+  const { result, archive: written, preview } = commitWithArchive(file, loaded, errors, candidate, dry, frames, {
+    report,
+    receipt: `${ids}: criteria moved to ${archiveNameOf(loaded.path) ?? "the archive file"}`,
+    archiveRefusal: (reason, code) => err(`${verb}: ${reason}; nothing written\n`, code),
+    archiveSummary: true,
+    ...(batch ? { beforePublish: () => batch.recheck() } : {}),
+  });
+  if (result.code !== 0 || !result.meta) return result;
+  const archive = written
+    ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
+    : preview ? { file: preview.name, created: preview.created, frames: preview.frames } : undefined;
+  const items = moves.map((move) => ({
+    id: move.frame.key, summary: move.summary, original: move.original, record: move.record != null,
+    sha256: payloadSha(move.frame.payload), ...(move.warnings.length ? { warnings: move.warnings } : {}),
+  }));
+  const created = written?.created ? `note: created ${written.name} — commit it together with the ledger\n` : "";
+  return {
+    ...result,
+    stderr: result.stderr + created,
+    meta: { ...result.meta, ...(batch ? { plan: batch.plan } : {}), extra: { ...result.meta.extra, items, ...(archive ? { archive } : {}) } },
+  };
+}
+
 function cmdReopen(rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];
@@ -3772,7 +4004,15 @@ function cmdReopen(rest: string[], v: Values): CliResult {
 
   // "" is a legal priority (most open rows in real ledgers have none).
   const priority = found.row.priority;
-  const criteria = found.row.criteria.trim();
+  // One source for closed criteria (round 37 §6.3): a moved cell reopens with
+  // its original text and record, read from the criteria frame.
+  const criteriaSource = closedCriteriaSource(ledger, () => archiveForCheck(loaded.path), idText, found.row.criteria);
+  if (criteriaSource.unavailable) {
+    return err(`issuemd reopen: #${idText}'s criteria were moved to the archive file but cannot be read: ${criteriaSource.unavailable}. ` +
+      "Restore the archive file (for example from git) and retry; reopening now would replace the criteria with the short summary\n", 3);
+  }
+  const closedCell = criteriaSource.cell;
+  const criteria = closedCell.trim();
   const criterionEvidence = inlineCodeCommitHashes(criteria);
   // `close --keep-body` archived the body in 附录 precisely so it could be
   // recovered. Restore it instead of leaving an empty skeleton and a W250
@@ -3907,6 +4147,10 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   let lines = loaded.lines;
   for (const removal of removals) lines = removeLines(lines, removal.line, removal.count);
   if (pointer) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText));
+  // The criteria marker goes with the closed row; its frame stays (§6.3).
+  if (archivedPointers(ledger).some((marker) => marker.kind === "criteria" && marker.id === idText)) {
+    lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText, "criteria"));
+  }
 
   const fresh = parseLedger(lines.join("\n"));
   const index = tableRange(fresh, "open");
@@ -3950,15 +4194,14 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     // heuristic may *report* a split in the read view, but rebuilding a list
     // from it would write a guess into the body as fact (independent review of
     // #169); the cell is restored verbatim instead.
-    const recorded = criteriaItemsRecordFor(inventoryCriteriaItemsRecords(ledger), idText, found.row.criteria);
-    const items = recorded ? recorded.items : [];
+    const items = criteriaSource.record ?? [];
     const evidence = (text: string) => inlineCodeCommitHashes(text);
     const label = found.row.status === "已修" ? "验收判据" : "关闭理由";
     const criteriaAt = bodyLines.findIndex((line) => /^\*\*验收判据\*\*/.test(line));
-    if (criteriaAt >= 0 && found.row.criteria.trim() !== "") {
+    if (criteriaAt >= 0 && closedCell.trim() !== "") {
       bodyLines.splice(criteriaAt, 1, ...(items.length > 1
         ? [`**${label}**：`, ...items.map((item, index) => `${index + 1}. ${evidence(item)}`)]
-        : [`**${label}**：${evidence(found.row.criteria)}`]));
+        : [`**${label}**：${evidence(closedCell)}`]));
     }
   }
   const restoreAtEof = appendToEnd;
@@ -6241,9 +6484,13 @@ function syncCriteriaItems(
   const replace: CriteriaItemsRecord[] = [];
   const create: { id: string; row: (typeof ledger.rows.closed)[number]; items: string[] }[] = [];
   const skipped: string[] = [];
+  // A cell moved to the archive file is a short summary; its items are in
+  // the frame (round 37 §6.3), so it never gets a record of its own.
+  const moved = archivedCriteriaPointers(ledger);
   for (const row of ledger.rows.closed) {
     if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
     const id = `${row.ids[0]!.start}${row.ids[0]!.suffix}`;
+    if (moved.has(id)) continue;
     const cell = criteriaItemsFromCell(row.criteria);
     const existing = recorded.get(id);
     if (existing) {

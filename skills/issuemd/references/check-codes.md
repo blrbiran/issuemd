@@ -24,6 +24,7 @@ Exit code **3** means structural errors. Fix them before reporting anything as d
 - `W275` — an ordinary label (not criteria) appears twice in one body; advisory. `show --label` returns the first copy and `--before`/`--move-evidence`/`--drop-block` refuse it unless given `--occurrence N`. W275 and each refusal spell out the rename round trip: `issuemd show FILE ID --body-only > b.md`, edit that label in `b.md`, then `issuemd body FILE ID --body-file b.md`. A repeated *criteria* label is still `W206` and fails `--strict`.
 - `W274` — advisory, about closed-table criteria cells flattened with `；`:
   - one summary warning when cells could be split but have no criteria-items record (preview with `sync FILE --criteria-items`);
+  - a cell moved to the archive file (`close --criteria-to-archive`, ending in `（全文已外移）`) is never counted; its items are read from the frame;
   - per record, a record that is stale (the cell changed after it was written);
   - per record, "record matches an unproven split of its cell": an older issuemd split a cell the current rule would keep whole. Check the record against the cell; if the cell is one criterion, delete the record by hand.
 - `W276` is never reported by `check`: it exists only in write receipts (see `criteria` / `body --body-file` in [writing.md](writing.md)).

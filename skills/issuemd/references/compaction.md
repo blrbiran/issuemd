@@ -1,4 +1,4 @@
-# Compaction: the archive file, prune, section --drop / --to-archive, --move-evidence, manifests
+# Compaction: the archive file, prune, section --drop / --to-archive, close --criteria-to-archive, --move-evidence, manifests
 
 Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rules this file assumes. Batch body rewrites (`body --from-manifest`) are described in [writing.md](writing.md).
 
@@ -47,6 +47,18 @@ Preview moving a unique evidence label out of an open issue with `issuemd body F
 - `read FILE "TITLE" --archived [--occurrence N]` prints the moved content frame by frame in marker order (one blank line between frames). `find` searches it too; a section-frame hit has `id: null`, `section: "<title>"` and no `table`.
 - `section FILE "TITLE" --from-archive` puts every pointer block of the section back in place (the frames stay in the archive file). A missing frame is exit `3` and nothing is restored.
 - Any other write that would drop a section marker is refused (exit `2`) and names `issuemd section FILE "TITLE" --from-archive`. `check` reports W278 for a marker whose frame is gone, or one sitting under the wrong heading (a ledger section, or a section whose title differs from the frame's).
+
+## Moving closed criteria to the archive file
+
+A closed row's last cell can hold pages of criteria. `close FILE ID --criteria-to-archive [--summary TEXT | --summary auto]` moves that cell, with its criteria-items record when it has one, into a `kind=criteria` frame in `<stem>.archive.md`. Preview with `--dry-run`, apply with `--if-unchanged SNAPSHOT`.
+
+- The cell becomes a short summary plus the fixed suffix `（全文已外移）`. `--summary auto` (the default) writes `N 条判据`. A custom summary must be one line (a newline is exit `2`); a `|` in it is escaped; a summary longer than the original cell prints a warning.
+- A marker `<!-- issuemd:archived kind=criteria key=ID sha256=… -->` joins the pointer block at the top of `## 附录`. The `### 关闭判据记录 #ID` record leaves 附录; it is in the frame.
+- Only closed single-id rows: an open id is exit `2`; a merged row (`| 3, 5 |` or a range) is exit `2` — `split` it first. Running it again is `(no changes)`.
+- Nothing reads differently: `show --json` and `list --json --with-body` keep `criteriaItems` exactly as before (and add `criteriaArchived: {file, sha256}`), reopen restores the original criteria (and drops the marker), and `show FILE ID --archived` prints the body, a blank line, then `**判据（外移原文）**：<original cell>`. `sync --criteria-items` and W274 skip moved cells.
+- If the archive file or the frame is gone, `criteriaItems` is `[]` with `criteriaUnavailable` and a warning — the short summary is never split into items — and `check` reports W278. Restore the archive file (for example from git); reopen refuses (exit `3`) until then.
+- `close FILE ID --criteria "TEXT"` on a moved cell replaces the summary, drops the marker and says `#ID criteria were archived; the new cell replaces the short summary, the archived frame stays`.
+- Batch: `close FILE --criteria-manifest m.json (--dry-run | --if-plan TOKEN)`, where `m.json` is `[{"id": "191", "summary": "TEXT"}, {"id": "192", "summary": null}]` (`null` = auto; `{"version": 1, "items": [...]}` also works). Any bad item writes nothing. The dry-run prints `plan: v1:…`; the token binds the ledger, the manifest bytes and the items, so a change to either since the preview — including one made while the write waits for the lock — is exit `4`.
 
 ## The archive file
 

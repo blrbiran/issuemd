@@ -58,6 +58,6 @@ Exit codes: `0` ok · `1` no such issue / empty result · `2` usage or I/O error
 - [references/reading.md](references/reading.md) — when you list, show, find, count, or parse `--json` fields.
 - [references/writing.md](references/writing.md) — before any write: new, body, criteria, narrow, close, reopen, status, rename, priority, split, receipts.
 - [references/check-codes.md](references/check-codes.md) — when `check` reports an E/W code, `--strict` fails, or you run `sync`.
-- [references/compaction.md](references/compaction.md) — when a ledger is too large or W201 fires; prune, section --drop, --move-evidence, the archive file.
+- [references/compaction.md](references/compaction.md) — when a ledger is too large or W201 fires; prune, section --drop, --move-evidence, moving closed criteria out (`close --criteria-to-archive`), the archive file.
 - [references/concurrency.md](references/concurrency.md) — when agents share a ledger, a write exits `4`, or a lock is held.
 - [references/format-and-adopt.md](references/format-and-adopt.md) — installing; on format errors (E1xx), hand-written cells or titles, or `adopt`.

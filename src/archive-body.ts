@@ -33,6 +33,8 @@ export type ArchiveBodyResolver = {
   forRow(rowIds: readonly IdSpan[], requestedId: string): ArchiveFileLookup | undefined;
   /** A lookup already resolved by `forRow`, by the pointer's id. */
   resolved(id: string): ArchiveFileLookup | undefined;
+  /** The archive file as read for this command (read once, on first use); undefined for stdin. */
+  archive(): ArchiveRead | undefined;
 };
 
 const covers = (span: IdSpan, id: IdSpan) => span.suffix === id.suffix && span.start <= id.start && id.start <= span.end;
@@ -95,6 +97,10 @@ export function archiveBodyResolver(
       return result;
     },
     resolved: (id) => cache.get(id),
+    archive() {
+      archive ??= { read: readArchive() };
+      return archive.read;
+    },
   };
 }
 
