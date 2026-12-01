@@ -1153,7 +1153,16 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const externalId = view.body?.source === "archive-file" ? view.body.id : view.bodyUnavailable?.id;
   const external = externalId === undefined ? undefined : archiveFile.resolved(externalId);
   const externalBody = external && !("problem" in external) ? external : undefined;
-  const externalNote = !external ? "" : "problem" in external ? archiveFileProblemNote(external, file) : archiveFileBodyNote(external, view.id);
+  // A kept body wins over a pointer for the same id (reopen refuses the pair
+  // with exit 3); say so instead of hiding the pointer.
+  const strayPointers = view.body?.archived && view.body.source !== "archive-file"
+    ? archivedPointers(ledger).filter((pointer) => pointer.id === view.body!.id)
+    : [];
+  const externalNote = (!external ? "" : "problem" in external ? archiveFileProblemNote(external, file) : archiveFileBodyNote(external, view.id)) +
+    (strayPointers.length
+      ? `note: showing #${view.body!.id}'s kept body in 附录; #${view.body!.id} also has an archive pointer (L${strayPointers.map(({ line }) => line).join(", L")}), ` +
+        "which 'issuemd check' reports as W278 — remove the stale one by hand\n"
+      : "");
   const baseNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) + inheritedNote +
     criteriaCutNote(report.warnings, new Set([view.id])) + externalNote;
   const withNote = (result: CliResult): CliResult =>
