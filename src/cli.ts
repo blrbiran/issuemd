@@ -2906,6 +2906,52 @@ function bodyContentEnd(lines: string[], heading: number, end: number): number {
 }
 
 /** Replace or append text under an open issue's heading (dogfood #16/#24/#97). */
+/** Normalise a label for near-match comparison: NFKC, no spaces, lower case. */
+const labelKey = (value: string) => labelName(value).normalize("NFKC").replace(/\s+/gu, "").toLowerCase();
+
+/** Levenshtein distance, bounded: callers only care about 0/1/2. */
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let prev = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(prev[j]! + 1, next[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = next;
+  }
+  return prev[b.length]!;
+}
+
+/**
+ * The closest existing label to a misspelled one, or "" when nothing is close
+ * (dogfood #199: `**验收标准**` got "no visible label" with no hint).
+ */
+function suggestLabel(wanted: string, available: string[]): string {
+  const key = labelKey(wanted);
+  let best: { label: string; score: number } | undefined;
+  for (const label of available) {
+    const other = labelKey(label);
+    if (other === key) continue;
+    const score = other.includes(key) || key.includes(other) ? 1 : editDistance(key, other);
+    if (score <= 2 && (!best || score < best.score)) best = { label, score };
+  }
+  return best && best.score <= 2 ? `; did you mean **${best.label}**?` : "";
+}
+
+/**
+ * Labels one per line, quoted so a name with a comma, parenthesis, backtick or
+ * hash can be copied whole; long lists truncate instead of flooding stderr
+ * (dogfood #199/#192). `more` is the command that prints the full list.
+ */
+function formatLabelChoices(available: string[], more: string): string {
+  if (available.length === 0) return "no labels";
+  const shown = available.slice(0, 6);
+  const lines = [`available (${available.length}):`, ...shown.map((label) => `  **${label}**`)];
+  if (available.length > shown.length) lines.push(`  … ${available.length - shown.length} more; use '${more}' to list them`);
+  return lines.join("\n");
+}
+
 function cmdBody(rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];
@@ -2994,7 +3040,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
         const matches = labels.filter(({ label }) => label === wanted);
         if (matches.length === 0) {
           const available = [...new Set(labels.map(({ label }) => label))];
-          return err(`issuemd body: no visible label **${wanted}** in #${idText}; available: ${available.length ? available.map((label) => `**${label}**`).join(", ") : "(none)"}\n`, 2);
+          return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestLabel(wanted, available)}\n${formatLabelChoices(available, `issuemd show ${file} ${idText} --label NAME`)}\n--before LABEL inserts the new text just before that label\n`, 2);
         }
         if (matches.length > 1) {
           return err(`issuemd body: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => `L${block.line + line - 1}`).join(", ")}); edit the body instead\n`, 2);
