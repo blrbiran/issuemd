@@ -38,6 +38,7 @@ import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
+import { planBlockDrop, planSectionDrop } from "./drop.js";
 import { archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
@@ -127,13 +128,14 @@ export const COMMANDS = {
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--json]", options: ["status", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL) [--drop-criteria] [--json]\n                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]", options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-criteria", "dry-run", "if-unchanged", "if-plan", "json"] },
+  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL | --drop-block LABEL) [--drop-criteria] [--json]\n                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]", options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "drop-criteria", "dry-run", "if-unchanged", "if-plan", "json"] },
   criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]", options: ["criteria", "criteria-file", "dry-run", "if-unchanged", "json"] },
   narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
   priority: { usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
   split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { usage: "issuemd prune   FILE ID (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["confirm", "dry-run", "if-unchanged", "json"] },
   sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--confirm] | --fix-hashes [--require-complete]] [--json]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
+  section: { usage: "issuemd section FILE \"TITLE\" --drop (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "dry-run", "if-unchanged", "json"] },
   adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
 } as const satisfies Record<string, { usage: string; options: readonly string[] }>;
 type Command = keyof typeof COMMANDS;
@@ -183,6 +185,8 @@ const OPTION_HELP: Record<string, string> = {
     "--drop-criteria           body --body-file: allow the replacement to delete criteria items\n" +
     "                            (without it, a rewrite that loses items exits 2; --append never needs it)",
   "move-evidence": "--move-evidence <LABEL>   body: move one visible evidence block into 附录 and link it from the body",
+  "drop-block": "--drop-block <LABEL>      body: delete one visible non-criteria label block from an open body",
+  drop: "--drop                    section: delete a custom H2 section (preview with --dry-run, apply with --if-unchanged)",
   criteria: "--criteria <TEXT>         criteria/narrow/close: one Markdown line, no newline\n" +
     "                            use --criteria-file when the criteria are a list (one item per line)\n" +
     "                            close: table-cell text; on an open id, requires --status and removes the body unless --keep-body\n" +
@@ -265,6 +269,8 @@ export type WriteMeta = {
   id?: string;
   /** Several ids changed by one write (priority/status batches, dogfood #198). */
   ids?: string[];
+  /** Extra envelope fields a verb adds (section summary, dropped blocks). */
+  extra?: Record<string, unknown>;
   /** What a refused close would have deleted (round 35 D1). */
   prose?: { lines: number; bytes: number; labels: string[] };
   dryRun: boolean;
@@ -350,6 +356,8 @@ const OPTIONS = {
   append: { type: "boolean" },
   before: { type: "string" },
   "move-evidence": { type: "string" },
+  "drop-block": { type: "string" },
+  drop: { type: "boolean" },
   // close
   criteria: { type: "string" },
   "criteria-file": { type: "string" },
@@ -382,7 +390,7 @@ const OPTIONS = {
 /** Commands that change the ledger; the only ones that accept `--json` receipts. */
 const WRITE_COMMANDS = new Set<string>([
   "new", "close", "reopen", "status", "rename", "body", "criteria", "narrow",
-  "priority", "split", "prune", "sync", "adopt", "limits",
+  "priority", "split", "prune", "sync", "adopt", "limits", "section",
 ]);
 /** Write commands whose second positional (after FILE) is one issue id. */
 const PER_ID_WRITES = new Set<string>(["close", "reopen", "status", "rename", "body", "criteria", "narrow", "priority", "split", "prune"]);
@@ -430,6 +438,7 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
   if (report) body.report = report + "\n";
   if (meta?.plan) body.plan = meta.plan;
   if (meta?.diff) body.diff = meta.diff;
+  if (meta?.extra) Object.assign(body, meta.extra);
   body.warnings = meta?.warnings ?? [];
   // `new` prints only the id on stdout; keep it reachable for scripts.
   const printed = result.stdout.trim();
@@ -603,6 +612,8 @@ export async function run(argv: string[]): Promise<CliResult> {
       return cmdSplit(positionals.slice(1), values);
     case "prune":
       return cmdPrune(positionals.slice(1), values);
+    case "section":
+      return cmdSection(positionals.slice(1), values);
     case "sync":
       return cmdSync(positionals.slice(1), values);
     case "adopt":
@@ -3293,6 +3304,13 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];
   const moving = v["move-evidence"] != null;
+  if (v["drop-block"] != null) {
+    if (moving || v["body-file"] != null || v.append || v.before != null || v["drop-criteria"]) {
+      return err("issuemd body: --drop-block is its own mode; do not combine it with --body-file, --append, --move-evidence or --drop-criteria\n", 2);
+    }
+    if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.body.usage}\n`, 2);
+    return bodyDropBlock(file, idText, v);
+  }
   if (file == null || idText == null || rest.length !== 2 ||
       (moving ? (v.append || v["body-file"] != null) : v["body-file"] == null)) {
     return err(`usage: ${COMMANDS.body.usage}\n`, 2);
@@ -3509,6 +3527,31 @@ function cmdBody(rest: string[], v: Values): CliResult {
  * binds the exact bytes that were reviewed. Any failure leaves the file
  * byte-identical.
  */
+/** `body FILE ID --drop-block LABEL` (round 35, dogfood #196). */
+function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
+  const opened = openLedger(file, v["if-unchanged"]);
+  if ("code" in opened) return opened;
+  const { loaded, ledger, errors } = opened;
+  const found = findRow(ledger, idText);
+  if (!found) return missingIssue("body", idText);
+  const refused = perIdRefusal("body", idText, found);
+  if (refused) return refused;
+  if (found.table === "closed") return err(`issuemd body: #${idText} is closed; a closed issue has no body\n`, 2);
+  const plan = planBlockDrop(ledger, idText, v["drop-block"]!);
+  if ("error" in plan) {
+    const wanted = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
+    const miss = plan.candidates?.length ? `${suggestLabel(wanted, plan.candidates)}\n${formatLabelChoices(plan.candidates, `issuemd show ${file} ${idText} --json`)}` : "";
+    return err(`issuemd body --drop-block: ${plan.error}${miss}; nothing written\n`, plan.code);
+  }
+  const label = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
+  const kept = plan.removed.filter((line) => line.trim() !== "");
+  const bytes = Buffer.byteLength(kept.join("\n"), "utf8");
+  const result = commit(file, loaded, errors, plan.lines, !!v["dry-run"], {
+    receipt: `dropped **${label}** (${kept.length} lines, ${bytes} bytes) from #${idText}`,
+  });
+  return result.meta ? { ...result, meta: { ...result.meta, id: idText, extra: { blocks: { removed: [{ label, lines: kept.length, bytes }] } } } } : result;
+}
+
 function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   const file = rest[0];
   const manifest = v["from-manifest"]!;
@@ -3898,6 +3941,39 @@ function cmdPriority(rest: string[], v: Values): CliResult {
   return commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} priority ${found.row.priority || "(none)"} → ${next || "(none)"}`,
   });
+}
+
+/**
+ * `section FILE "TITLE" --drop (--dry-run | --if-unchanged S)` (round 35,
+ * dogfood #159): delete one custom H2 section in place. Export it first with
+ * `issuemd read FILE "TITLE"`; cross-file moves are a later round.
+ */
+function cmdSection(rest: string[], v: Values): CliResult {
+  const [file, title] = rest;
+  if (file == null || title == null || rest.length !== 2 || !v.drop) return err(`usage: ${COMMANDS.section.usage}\n`, 2);
+  if (!v["dry-run"] && v["if-unchanged"] == null) {
+    return err("issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT\n", 2);
+  }
+  const opened = openLedger(file, v["if-unchanged"]);
+  if ("code" in opened) return opened;
+  const { loaded, ledger, errors } = opened;
+  const plan = planSectionDrop(ledger, title);
+  if ("error" in plan) {
+    const more = plan.candidates?.length ? `\nsections: ${plan.candidates.map((name) => `'${name}'`).join(", ")}` : "";
+    return err(`issuemd section: ${plan.error}; nothing written${more}\n`, plan.code);
+  }
+  const bytes = Buffer.byteLength(plan.removed.join("\n"), "utf8");
+  const wanted = title.trim();
+  const references = loaded.lines.map((line, index) => ({ line, at: index + 1 }))
+    .filter(({ line, at }) => (at < plan.from || at >= plan.to) && line.includes(wanted) && /`|##/.test(line))
+    .map(({ at }) => `L${at}`);
+  const report = `section "${wanted}": L${plan.from}–L${plan.to - 1}, ${plan.removed.length} lines, ${bytes} bytes\n` +
+    (references.length ? `note: ${references.join(", ")} refer to "${wanted}"; W203 will report a guide reference after the drop (edit it by hand)\n` : "");
+  const result = commit(file, loaded, errors, plan.lines, !!v["dry-run"], {
+    report,
+    receipt: `dropped section "${wanted}" (${plan.removed.length} lines, ${bytes} bytes)`,
+  });
+  return result.meta ? { ...result, meta: { ...result.meta, extra: { section: { title: wanted, lines: plan.removed.length, bytes } } } } : result;
 }
 
 /**

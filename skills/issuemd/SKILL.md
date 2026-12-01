@@ -99,6 +99,10 @@ issuemd priority FILE 16 17 P1                             # several ids in one 
 issuemd split  FILE 24                                     # `20, 24, 29` → three rows (no bodies invented)
 issuemd prune  FILE 57 --dry-run                          # preview deleting one kept-body archive
 issuemd prune  FILE 57 --confirm --if-unchanged SNAPSHOT  # then delete exactly that archive
+issuemd read    FILE "复核记录" > review.md                # export a custom section verbatim…
+issuemd section FILE "复核记录" --drop --dry-run           # …preview deleting it (lines, bytes, guide refs)
+issuemd section FILE "复核记录" --drop --if-unchanged S    # …then delete exactly that preview
+issuemd body    FILE 57 --drop-block 根因                  # delete one non-criteria label block
 ```
 
 Every one of these is atomic and supports `--dry-run` (a unified diff, one hunk per changed region). Use `--dry-run` first whenever the file is not a scratch copy.
@@ -162,6 +166,18 @@ Exit code **3** means structural errors. Fix them before reporting anything as d
 ### 5. Fix drift mechanically
 
 Preview moving a unique evidence label out of an open issue with `issuemd body FILE ID --move-evidence LABEL --dry-run` (`LABEL`, `**LABEL**` and `LABEL：` are the same; a miss suggests the nearest label and lists the available ones). Apply the reviewed diff with `--if-unchanged SNAPSHOT`. The source stays in the same ledger under `## 附录`; the active body retains a link. This can clear W201 by shortening the active body, but it does **not** reduce the ledger's total size and may make it larger. `limits` changes only the warning thresholds; it also does not remove content.
+
+**Deleting a section or a block.** `section FILE "TITLE" --drop` deletes one custom H2 section (heading included); it requires a `--dry-run` preview and `--if-unchanged SNAPSHOT`. It refuses core sections (`索引`/`已关闭`/`正文`/`附录`/`怎么用`/`状态口径`; trim 附录 with `prune`), duplicate titles, and anything the ledger manages inside the section: issue headings (exit `2`), kept-body archives, close notes, criteria records, `issuemd:` markers, link definitions/anchors/footnotes or a heading linked from elsewhere, and a table or reference whose ids are still reserved (exit `3`). `body FILE ID --drop-block LABEL` deletes one visible, unique, non-criteria label block of an open body with the same protections, keeping the criteria read exactly as before. To move a section to another file, export it with `issuemd read FILE "TITLE" > other.md`, check it, then drop it — cross-file moves in one command are not provided yet.
+
+**Which verb records a note.** They differ on purpose:
+
+| Verb | Where the text goes | Label added to unlabeled text | Refuses |
+|---|---|---|---|
+| `body --append` | end of the open body (or `--before LABEL`) | `**复测记录**：` (after criteria / with `--before`) | duplicate labels, criteria labels |
+| `narrow --note` | before the criteria, while narrowing them | `**复核记录**：<date>` | headings and comments on any line; an inner label from line 2 on |
+| `close --note` | a counted, frozen frame in 附录 | none (stored verbatim) | nothing in the text; one line for `--note`, any for `--note-file` |
+
+**Write cost grows with the file.** Every write re-parses and rewrites the whole ledger (about 0.4–0.5 s per `body` on an 824 KiB ledger). To change many bodies, use one `body FILE --from-manifest PATH` batch (10 bodies: 0.74 s, against 5.5 s for 10 single writes).
 
 To reduce the file, first inspect `check --json` → `size.sections` and back up or export evidence you still need. Preview each safe `prune` and apply it only after deciding the retained body is no longer needed for `reopen`; use a fresh snapshot after each write. For an open body, preserve needed evidence in a separate file, then review a `body --body-file ... --dry-run` replacement that keeps the current criteria and a clear link. Re-run `check` and compare `size.rawBytes` afterward. To rewrite several open bodies at once, use `body FILE --from-manifest PATH` (one reviewed plan, one commit).
 
