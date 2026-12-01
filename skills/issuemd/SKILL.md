@@ -146,6 +146,7 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - text mode prints `warning: removed N of M criteria items for #ID: …`;
   - `--json` adds `{code:"W276", id, line, message, removed:[…], from, to}` to `warnings`;
   - `--dry-run` also prints `criteria items: A → B` when the count changes.
+  - "Removed" means no counterpart: W276 appears only when the item count drops. Rewording an item (same count) prints `note: reworded N criteria item(s) for #ID: 'old' → 'new'` and `--json` adds `criteriaChanged: [{id, from, to}]`; it is not a W276.
   - Do not feed `show --json`'s `.criteria` (the flat `；`-joined string) back into `criteria --criteria`: it collapses the list into one item, and W276 names every item it removed. Write the items to a file as a list and pass `--criteria-file`.
   - W276 exists only at write time; `check` never reports it.
 - **`body --append --before LABEL`** inserts a block before a unique visible label without touching the criteria. Give the incoming block its own label (`**复核记录**：…`); unlabeled text is wrapped in a `**复测记录**：` label when it goes in with `--before`, or at the end of the body right after the criteria block (at the end after any other block it simply continues that block), and a bold heading on the first line is folded into that label (never left as an empty parent). A missing label lists the nearest candidate (`did you mean …`) and the available labels one per line; an ambiguous label is refused. An append that would make an existing label appear a second time is refused — that would leave the label unaddressable for every later `--before`; rename it, use a different label before the block, or replace the body. `Q`/`A` dialogue is exempt (it may repeat).
@@ -160,7 +161,7 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - Removing or emptying a non-empty block other than the criteria needs its label in that item's `allowRemove`; otherwise the whole batch exits `2` naming `#id` and the labels.
   - Unlabelled prose before the first label counts as the block `(preamble)`: list `"(preamble)"` in `allowRemove` to drop it. One `body --body-file` names the same loss as `warning: #ID loses text in …` and still writes.
   - Removing all criteria items needs `"dropCriteria": true` (W276 still reports it).
-  - `--json` (dry-run and apply) carries `items: [{id, bytes, blocks:{added, removed:[{label, lines, bytes, emptied?}]}, criteria:{from, to, removed}}]`.
+  - `--json` (dry-run and apply) carries `items: [{id, bytes, blocks:{added, removed:[{label, lines, bytes, emptied?}]}, criteria:{from, to, removed, changed?}}]`.
   - `--if-unchanged` is refused here (exit `2`): the `--if-plan` token from `--dry-run` is the guard.
   - Errors name the item file once, e.g. `issuemd body --from-manifest: #2: item file 'x.md' may not contain…`.
   - Moving text between files (cross-file section moves) is not provided; export with `issuemd read`, then drop.

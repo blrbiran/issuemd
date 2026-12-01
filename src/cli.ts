@@ -1430,6 +1430,8 @@ type CommitOptions = {
     appendedItems?: { id: string; lines: string[] };
     /** Write-time findings check cannot recompute (W276); added to the --json warnings. */
     writeWarnings?: Diagnostic[];
+    /** Extra top-level --json fields (e.g. `criteriaChanged`). */
+    extra?: Record<string, unknown>;
 };
 
 type GatedCandidate = {
@@ -1599,11 +1601,12 @@ function commit(
   if ("code" in gated) return gated;
   const { newLines, content, report, introducedWarnings } = gated;
   const { receipt, writeWarnings = [] } = options;
+  const extra = options.extra ? { extra: options.extra } : {};
   if (dryRun) {
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
     return {
       code: 0, stdout: diff || "(no changes)\n", stderr: (report ?? "") + snapshotNote(loaded),
-      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt, report, warnings: [...introducedWarnings, ...writeWarnings] },
+      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt, report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
     };
   }
   const unchanged = newLines.length === loaded.lines.length &&
@@ -1636,7 +1639,7 @@ function commit(
   const receiptLine = receipt ? writeReceipt(file, receipt, content) : "";
   return {
     code: 0, stdout: "", stderr: (report ?? "") + receiptLine + hardLinkNote(file, loaded) + releaseWarning,
-    meta: { dryRun: false, snapshot: snapshotOf(content), receipt, report, warnings: [...introducedWarnings, ...writeWarnings] },
+    meta: { dryRun: false, snapshot: snapshotOf(content), receipt, report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
   };
 }
 
@@ -3901,6 +3904,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
   let lines = loaded.lines;
   let dropReceipt = "";
   let duplicateNotice = "";
+  let changedNotice = "";
+  let criteriaChanged: { id: string; from: string; to: string }[] = [];
   const bodyWarnings: Diagnostic[] = [];
   let blockDelta = "";
   let blockChange: ReturnType<typeof blockChanges> | undefined;
@@ -4015,6 +4020,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
           : criteriaLossLine(idText, loss).trimEnd();
         bodyWarnings.push(criteriaLossDiagnostic(idText, block.line, loss, after.length === 0));
       }
+      changedNotice = criteriaChangedLine(idText, loss);
+      criteriaChanged = criteriaChangedJson(idText, loss);
       duplicateNotice = duplicateLabelNotice(idText, [lines[block.line - 1]!, "", ...incoming], block.line - 1);
       const heading = lines[block.line - 1]!;
       // Name the visible blocks this rewrite adds or drops: a whole-body
@@ -4047,9 +4054,13 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const overLimitNote = overLimit && !warnings.some(({ code, id }) => code === "W201" && id === idText)
     ? `W201: #${idText} ${overLimit.message}; move older evidence to a linked file\n`
     : "";
-  const notes = `${aliasHint}${overLimitNote}${blockDelta}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}`;
+  const notes = `${aliasHint}${overLimitNote}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}`;
+  const extra = {
+    ...(blockChange ? { blocks: blockChange } : {}),
+    ...(criteriaChanged.length > 0 ? { criteriaChanged } : {}),
+  };
   const tagged = result.meta
-    ? { ...result, meta: { ...result.meta, id: idText, ...(blockChange ? { extra: { blocks: blockChange } } : {}) } }
+    ? { ...result, meta: { ...result.meta, id: idText, ...(Object.keys(extra).length > 0 ? { extra } : {}) } }
     : result;
   return notes ? { ...tagged, stderr: tagged.stderr + notes } : tagged;
 }
@@ -4155,23 +4166,80 @@ function duplicateLabelNotice(id: string, body: string[], offset: number): strin
  * The report lines and W276 for a criteria replacement (criteria, narrow):
  * narrowing is allowed (#140), so a loss is named, never refused (#220).
  */
-function criteriaLossReport(id: string, line: number, loss: CriteriaLoss): { report?: string; writeWarnings: Diagnostic[] } {
+function criteriaLossReport(id: string, line: number, loss: CriteriaLoss): { report?: string; writeWarnings: Diagnostic[]; extra?: Record<string, unknown> } {
   const counts = loss.before.length !== loss.after.length ? `criteria items: ${loss.before.length} → ${loss.after.length}\n` : "";
-  if (loss.lost.length === 0) return { ...(counts ? { report: counts } : {}), writeWarnings: [] };
-  return { report: counts + criteriaLossLine(id, loss), writeWarnings: [criteriaLossDiagnostic(id, line, loss)] };
+  const changed = criteriaChangedLine(id, loss);
+  const extra = loss.changed.length > 0 ? { extra: { criteriaChanged: criteriaChangedJson(id, loss) } } : {};
+  if (loss.lost.length === 0) return { ...(counts + changed ? { report: counts + changed } : {}), writeWarnings: [], ...extra };
+  return { report: counts + changed + criteriaLossLine(id, loss), writeWarnings: [criteriaLossDiagnostic(id, line, loss)], ...extra };
 }
 
-type CriteriaLoss = { before: string[]; after: string[]; lost: string[] };
+type CriteriaLoss = { before: string[]; after: string[]; lost: string[]; changed: { from: string; to: string }[] };
 
 /**
  * Criteria items an edit removes (dogfood #182/#217/#220/#225). Both bodies are
  * full issue blocks (heading first); offsets only shift reported line numbers.
  * Every verb that replaces criteria uses this one comparison.
+ *
+ * `lost` is only the items with no counterpart (round 37 A2): an item whose
+ * text changed while another took its place is a reword, paired with the most
+ * similar new item and reported in `changed`, never as a W276 removal. So
+ * `lost.length` is exactly how many items the count dropped by.
  */
 function criteriaLoss(beforeBlock: string[], afterBlock: string[]): CriteriaLoss {
   const before = criteriaItemsFromOccurrences(criteriaOccurrences(beforeBlock, 0)) ?? [];
   const after = criteriaItemsFromOccurrences(criteriaOccurrences(afterBlock, 0)) ?? [];
-  return { before, after, lost: multisetDifference(before, after) };
+  const gone = multisetDifference(before, after);
+  const added = multisetDifference(after, before);
+  const changed: { from: string; to: string }[] = [];
+  const paired = new Set<number>();
+  for (const to of added) {
+    let best = -1;
+    let score = -1;
+    gone.forEach((from, index) => {
+      if (paired.has(index)) return;
+      const similarity = textSimilarity(from, to);
+      if (similarity > score) { best = index; score = similarity; }
+    });
+    if (best === -1) break;
+    paired.add(best);
+    changed.push({ from: gone[best]!, to });
+  }
+  // Keep document order for the reworded pairs.
+  changed.sort((a, b) => gone.indexOf(a.from) - gone.indexOf(b.from));
+  return { before, after, lost: gone.filter((_, index) => !paired.has(index)), changed };
+}
+
+/** Dice coefficient over character bigrams; 0 for no overlap, 1 for equal. */
+function textSimilarity(a: string, b: string): number {
+  const grams = (text: string) => {
+    const chars = [...text.replace(/\s+/g, " ").trim()];
+    const out = new Map<string, number>();
+    for (let index = 0; index + 1 < chars.length; index++) {
+      const gram = chars[index]! + chars[index + 1]!;
+      out.set(gram, (out.get(gram) ?? 0) + 1);
+    }
+    return { out, total: Math.max(chars.length - 1, 0) };
+  };
+  const left = grams(a);
+  const right = grams(b);
+  if (left.total + right.total === 0) return a === b ? 1 : 0;
+  let shared = 0;
+  for (const [gram, count] of left.out) shared += Math.min(count, right.out.get(gram) ?? 0);
+  return (2 * shared) / (left.total + right.total);
+}
+
+/** An informational line for reworded items (not a loss; round 37 A2). */
+function criteriaChangedLine(id: string, loss: CriteriaLoss): string {
+  if (loss.changed.length === 0) return "";
+  const shown = loss.changed.slice(0, 3).map(({ from, to }) => `'${shortenNote(from, 60)}' → '${shortenNote(to, 60)}'`).join(", ");
+  const n = loss.changed.length;
+  return `note: reworded ${n} criteria item${n === 1 ? "" : "s"} for #${id}: ${shown}${n > 3 ? ", …" : ""}\n`;
+}
+
+/** The --json form of reworded items: `criteriaChanged: [{id, from, to}]`. */
+function criteriaChangedJson(id: string, loss: CriteriaLoss): { id: string; from: string; to: string }[] {
+  return loss.changed.map(({ from, to }) => ({ id, from, to }));
 }
 
 function shownItems(items: string[]): string {
@@ -4187,11 +4255,11 @@ function criteriaLossLine(id: string, loss: CriteriaLoss): string {
  * `check` cannot report this later (it sees one file, not its history), so the
  * write that removes items is the only place to say so (dogfood #225).
  */
-function criteriaLossDiagnostic(id: string, line: number, loss: CriteriaLoss, acknowledged = false): Diagnostic {
+function criteriaLossDiagnostic(id: string, line: number, loss: CriteriaLoss, acknowledged = false, optIn = "--drop-criteria"): Diagnostic {
   return {
     code: "W276", id, line,
     message: acknowledged
-      ? `removed all ${loss.before.length} criteria items on purpose (--drop-criteria)`
+      ? `removed all ${loss.before.length} criteria items on purpose (${optIn})`
       : `removed ${loss.lost.length} of ${loss.before.length} criteria items (${loss.before.length} → ${loss.after.length})`,
     removed: loss.lost, from: loss.before.length, to: loss.after.length,
   };
@@ -4327,8 +4395,10 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     if (loss.before.length !== loss.after.length) criteriaReports.push(`#${target.id} criteria: ${loss.before.length} → ${loss.after.length}`);
     if (loss.lost.length > 0) {
       if (loss.after.length > 0) criteriaReports.push(criteriaLossLine(target.id, loss).trimEnd());
-      batchWarnings.push(criteriaLossDiagnostic(target.id, block.line, loss, loss.after.length === 0));
+      batchWarnings.push(criteriaLossDiagnostic(target.id, block.line, loss, loss.after.length === 0, "\"dropCriteria\": true"));
     }
+    const reworded = criteriaChangedLine(target.id, loss).trimEnd();
+    if (reworded) criteriaReports.push(reworded);
     // A batch can drop the newest review round with no structural error
     // (dogfood #215); every removed or emptied non-empty block must be named
     // in the item's "allowRemove". Criteria blocks follow the criteria rule.
@@ -4351,7 +4421,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
       id: target.id,
       bytes: Buffer.byteLength(incoming.join("\n"), "utf8"),
       blocks: { added: blockChanges(beforeBlocks, afterBlocks)?.added ?? [], removed },
-      criteria: { from: loss.before.length, to: loss.after.length, removed: loss.lost },
+      criteria: { from: loss.before.length, to: loss.after.length, removed: loss.lost, ...(loss.changed.length > 0 ? { changed: loss.changed } : {}) },
     });
     // Same splice as a single `body --body-file`, so a batch and the
     // equivalent serial writes leave identical bytes (separator blank line
@@ -4623,6 +4693,7 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
     receipt: `#${idText} narrowed`,
     report: `${changes.join("\n")}\n${lossReport.report ?? ""}`,
     writeWarnings: lossReport.writeWarnings,
+    ...(lossReport.extra ? { extra: lossReport.extra } : {}),
     validateCandidate(candidate) {
       const view = viewIssue(candidate, idText);
       if (!view) return err(`issuemd narrow: the edited ledger no longer has #${idText}\n`, 3);

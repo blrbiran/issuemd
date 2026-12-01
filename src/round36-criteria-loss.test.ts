@@ -49,7 +49,10 @@ test("#220 criteria: dry-run shows the item count change; feeding the flat strin
   expect(dry.stderr).toContain("criteria items: 3 → 1");
   const real = await run(["criteria", path, "1", "--criteria", flat]);
   expect(real.code).toBe(0);
-  expect(real.stderr).toContain("warning: removed 3 of 3 criteria items for #1");
+  // Round 37 A2: 3 → 1 removes two items; the third became the joined text
+  // (a reword, reported as a note, not a removal).
+  expect(real.stderr).toContain("warning: removed 2 of 3 criteria items for #1");
+  expect(real.stderr).toContain("note: reworded 1 criteria item for #1");
 });
 
 test("#220 criteria without a loss stays quiet", async () => {
