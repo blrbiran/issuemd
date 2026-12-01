@@ -1280,9 +1280,27 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   // `new` skeleton leaves when the author only fills the supplement; close
   // refuses it as "no criteria" (dogfood #176). Folding the list into the
   // empty canonical is the mechanical fix; prose supplements still refuse.
-  if (canonicalBlocks.length > 1) return { error: "has more than one **验收判据** block" };
   if (canonicalBlocks.length === 0 && !emptyCanonical) return { error: "has no non-empty **验收判据** block" };
   const canonical = canonicalBlocks[0] ?? emptyCanonical!;
+  // A repeated canonical block (#123, round 37) folds into the first only
+  // when every extra copy is a plain list under a bare label: anything else
+  // (inline text, prose, markup) may be a competing version of the criteria,
+  // and choosing between them is the author's call.
+  const extraCanonicals = canonicalBlocks.slice(1);
+  for (const extra of extraCanonicals) {
+    const rest = (parseLabelLine(extra.lines[0] ?? "")?.rest ?? "").trim();
+    const below = extra.lines.slice(1).filter((line) => line.trim() !== "");
+    const hidden = extra.lines.some((line, index) => /<!--|-->|<\/?[A-Za-z][\w:-]*(?:\s[^>]*)?\s*\/?\s*>|^[ \t]*(`{3,}|~{3,})/u.test(line) || (index > 0 && /^(?: {4}|\t)\S/u.test(line)));
+    if (rest !== "" || below.length === 0 || hidden || !below.every((line) => LIST_ITEM.test(line) && !/^\s/.test(line))) {
+      return { error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** is not a plain list (prose, inline text or markup); review which block holds the criteria` };
+    }
+    const items = extra.lines.slice(1).filter((line) => line.trim() !== "");
+    const firstItem = extra.lines.findIndex((line, index) => index > 0 && LIST_ITEM.test(line));
+    const lastItem = extra.lines.length - 1 - [...extra.lines].reverse().findIndex((line) => LIST_ITEM.test(line));
+    if (items.length > 0 && extra.lines.slice(firstItem, lastItem + 1).some((line) => line.trim() === "")) {
+      return { error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** has list paragraph spacing; review it by hand` };
+    }
+  }
   // W264 intentionally ignores empty supplements. A cleanup operation must
   // still inspect their raw lines before changing another block in this issue.
   for (const block of blocks) {
@@ -1296,11 +1314,39 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   // the user ran this verb explicitly to clean them up, so they are removed
   // too — never re-added to the canonical text.
   const supplements = occurrences.filter(({ kind, line }) => kind === "supplement" && line > canonical.line + offset);
-  if (supplements.length === 0) return { edit: { removals: [] } };
+  if (supplements.length === 0 && extraCanonicals.length === 0) return { edit: { removals: [] } };
 
   const additions: string[] = [];
   const expectedItems: string[] = criteriaItemsFromBlock(canonical.lines);
   const removals: NearbyMerge["removals"] = [];
+  // Extra canonical copies first, in document order: append their items,
+  // drop exact duplicates, and continue an ordered list's numbering so the
+  // flat cell does not read `1. A；2. B；1. C` (#123).
+  const ORDERED = /^(\d{1,9})([.)])([ \t]+)(.*)$/u;
+  const itemText = (line: string) => line.replace(/^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/u, "").trim();
+  for (const extra of extraCanonicals) {
+    const have = new Set([...canonical.lines.slice(1), ...additions].filter((line) => LIST_ITEM.test(line)).map(itemText));
+    const fresh = extra.lines.slice(1).filter((line) => line.trim() !== "" && !have.has(itemText(line)));
+    if (fresh.length > 0) {
+      const listed = [...canonical.lines.slice(1), ...additions].filter((line) => LIST_ITEM.test(line) && !/^\s/.test(line));
+      const last = ORDERED.exec(listed.at(-1) ?? "");
+      let next = last ? Number(last[1]) + 1 : undefined;
+      for (const line of fresh) {
+        const ordered = ORDERED.exec(line);
+        if (ordered && last && next != null && ordered[2] === last[2]) {
+          additions.push(`${next++}${ordered[2]}${ordered[3]}${ordered[4]}`);
+        } else {
+          additions.push(line);
+        }
+        const item = criteriaItemsFromBlock(["**验收判据**", line])[0];
+        if (item != null && !expectedItems.includes(item)) expectedItems.push(item);
+      }
+    }
+    removals.push({ line: extra.line, count: extra.lines.length, reason: fresh.length > 0 ? "merged" : "duplicate", label: "验收判据" });
+  }
+  // Items continuing the canonical list join it without a blank line; a
+  // supplement merge below keeps its separate paragraph as before.
+  const tightAdditions = additions.length;
   for (const occurrence of supplements) {
     const labelLine = occurrence.lines[0] ?? "";
     const afterLabel = /^ {0,3}\*\*[^*]+\*\*(?:[ \t]*[（(][^（）()]*[）)])?[ \t]*[:：]?[ \t]*(.*)$/u.exec(labelLine)?.[1] ?? "";
@@ -1398,7 +1444,8 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     : (() => {
       const lines = [...canonical.lines];
       while (lines.length > 1 && lines.at(-1)!.trim() === "") lines.pop();
-      lines.push("", ...additions);
+      const tight = tightAdditions === additions.length && LIST_ITEM.test(lines.at(-1) ?? "");
+      lines.push(...(tight ? [] : [""]), ...additions);
       return lines;
     })();
   if (canonicalLines) {
