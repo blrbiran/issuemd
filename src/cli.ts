@@ -572,7 +572,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     if (v.json) {
       return {
         code,
-        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), size: ledgerSize(ledger, loaded.src, loaded.raw), snapshot: snapshotOf(loaded.src) }, null, 2) + "\n",
+        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), size: ledgerSize(ledger, loaded.src, loaded.raw), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
         stderr: "",
       };
     }
