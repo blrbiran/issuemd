@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { classifyLabel, comparable, roundBlocks, roundOrder, type LabelClass } from "./compaction.js";
-import { parseLedger } from "./ledger.js";
+import { bodyBlocks, parseLedger } from "./ledger.js";
 import { isSentenceLikeLabel } from "./ledger-edit.js";
 
 // Round 37 C (spec §5.1, §15.3, §15.4, §15.9): which bold-label blocks of an
@@ -69,6 +69,9 @@ test("§15.3 head/outer: families 2/3 only look outside parentheses and before t
   // A sentence label that is not a round head stops the previous block.
   expect(classify("它依赖 PATH 里有 `node`。")).toBe("stop");
   expect(classifyLabel("注", false)).toBe("other");
+  // Family 4 (pointer) matches the whole label, prose after the colon included.
+  expect(classify("2026-11-26 21:2x 现场：不是历史组")).toBe("stop");
+  expect(classify("第三十九轮复核（2026-11-29）：更早的读数作废")).toBe("stop");
 });
 
 test("roundOrder reads the date and the round number from the head", () => {
@@ -214,4 +217,50 @@ test("roundBlocks flags issuemd markers and unclosed fences as managed", async (
 test("roundBlocks returns nothing for an unknown id", async () => {
   const ledger = await ledgerWith("**现象**：p\n\n**验收判据**\n- 甲\n");
   expect(roundBlocks(ledger, "99")).toEqual({ blocks: [], stops: [] });
+});
+
+test("roundBlocks returns nothing for an id with more than one body", async () => {
+  const ledger = await ledgerWith("**第一轮复核**：a\n");
+  const heading = ledger.lines.findIndex((line) => line.startsWith("### Issue 1:"));
+  const copy = ledger.lines.slice(heading, ledger.lines.findIndex((line, at) => at > heading && /^#{2,3} /.test(line)));
+  const lines = [...ledger.lines.slice(0, heading), ...copy, ...ledger.lines.slice(heading)];
+  const doubled = parseLedger(`${lines.join("\n")}\n`);
+  expect(bodyBlocks(doubled).filter((block) => block.id.start === 1)).toHaveLength(2);
+  expect(roundBlocks(doubled, "1")).toEqual({ blocks: [], stops: [] });
+});
+
+test("roundBlocks flags an unclosed HTML comment as managed", async () => {
+  const ledger = await ledgerWith([
+    "**第一轮复核**：a <!-- closed --> b",
+    "",
+    "**第二轮复核**：c",
+    "<!-- never closed",
+    "",
+  ].join("\n"));
+  const { blocks } = roundBlocks(ledger, "1");
+  expect(blocks.map((block) => [block.label, block.managed])).toEqual([
+    ["第一轮复核", undefined],
+    ["第二轮复核", "contains an unclosed HTML comment"],
+  ]);
+});
+
+test("a trailing thematic break stays outside the block", async () => {
+  const ledger = await ledgerWith([
+    "**第一轮复核**：a",
+    "",
+    "---",
+    "",
+    "**第二轮复核**：b",
+    "- x",
+    "",
+    "* * *",
+    "___",
+    "",
+  ].join("\n"));
+  const at = (text: string) => ledger.lines.findIndex((line) => line.startsWith(text));
+  const { blocks } = roundBlocks(ledger, "1");
+  expect(blocks.map((block) => [block.from, block.to])).toEqual([
+    [at("**第一轮"), at("**第一轮") + 1],
+    [at("**第二轮"), at("- x") + 1],
+  ]);
 });

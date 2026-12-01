@@ -86,7 +86,8 @@ export function classifyLabel(label: string, sentence: boolean): LabelClass {
   if (SKELETON.test(outer)) return "stop";
   if (CRITERIA_FAMILY.test(outer)) return "stop";
   if (DECISION_START.test(outer) || DECISION_ANYWHERE.test(outer)) return "stop";
-  if (POINTER_FAMILY.test(head)) return "stop";
+  // Families 1 and 4 are unchanged by §15.3: the pointer words match the whole label.
+  if (POINTER_FAMILY.test(label)) return "stop";
   if (CONTINUATION.test(outer)) return sentence ? "stop" : "continue";
   if (STARTS_WITH_SEQUENCE.test(outer) || (SEQUENCE.test(head) && REVIEW.test(outer))) return "round";
   return sentence ? "stop" : "other";
@@ -143,6 +144,8 @@ export function comparable(a: RoundOrder, b: RoundOrder): boolean {
 }
 
 const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
+/** Blank lines and thematic breaks (`---`, `* * *`) at a block's tail stay in the ledger. */
+const TAIL_SEPARATOR = /^\s*(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})?$/;
 
 function managedReason(lines: string[]): string | undefined {
   if (lines.some((line) => /\]\(#issuemd-evidence-[^)]+\)/.test(line))) return "contains a --move-evidence link";
@@ -176,7 +179,7 @@ export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[];
   const close = (end: number) => {
     if (!open) return;
     let to = end;
-    while (to > open.from + 1 && ledger.lines[to - 1]!.trim() === "") to--;
+    while (to > open.from + 1 && TAIL_SEPARATOR.test(ledger.lines[to - 1]!)) to--;
     const managed = managedReason(ledger.lines.slice(open.from, to));
     blocks.push({ ...open, to, ...(managed ? { managed } : {}) });
     open = undefined;
