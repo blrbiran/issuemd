@@ -1678,10 +1678,35 @@ const markerIdentity = (marker: { kind: string; id: string; sha16: string }) => 
 const trackedMarker = (kind: string): kind is LostMarker["kind"] => kind === "evidence" || kind === "section";
 
 /**
+ * Where a live marker sits, for the marker guard: an evidence marker's
+ * owning body (its own id while the body covers that id, so a merge or
+ * split keeps it), a section marker's owning section. A marker in a kept
+ * body's payload has no owner here: it moves with the body.
+ */
+function markerOwners(ledger: ReturnType<typeof parseLedger>): (marker: { kind: string; id: string; line: number; inKeptBody: boolean }) => string | undefined {
+  const bodies = bodyBlocks(ledger);
+  let sections: ReturnType<typeof sectionOwners> | undefined;
+  return (marker) => {
+    if (marker.inKeptBody) return undefined;
+    if (marker.kind === "section") {
+      const heading = (sections ??= sectionOwners(ledger))(marker.line);
+      return heading ? `${heading.level} ${heading.title}` : "";
+    }
+    const body = bodies.find(({ line, end }) => marker.line > line && marker.line <= end);
+    if (!body) return "";
+    const own = parseId(marker.id);
+    return own && spanCovers(body.id, own) ? marker.id : spanText(body.id);
+  };
+}
+
+/**
  * Evidence and section markers of `before` that `after` (plus `intoFrames`)
- * no longer holds, compared as a `(kind, key, sha16)` multiset: one copy
- * buys one copy, so losing one of two identical pointers is still a loss.
- * Markers inside a kept body's payload count; they still rely on the frame.
+ * no longer holds, compared as a `(owner, kind, key, sha16)` multiset: one
+ * copy buys one copy, so losing one of two identical pointers is still a
+ * loss, and a pointer block moved into another body or section is lost to
+ * the one it left (its reads and restores look only at their own). Markers
+ * inside a kept body's payload, and in the payloads this write publishes as
+ * frames, count for any owner; they still rely on the frame.
  *
  * A live marker is half of a pointer block: one that keeps its line but
  * loses the `**外移记录[ k]**` label above it can no longer be read or
@@ -1693,33 +1718,39 @@ export function lostArchiveMarkers(
   after: ReturnType<typeof parseLedger>,
   intoFrames: string[][] = [],
 ): LostMarker[] {
-  const tracked = (ledger: ReturnType<typeof parseLedger>) => inPlaceMarkers(ledger)
-    .filter((marker): marker is typeof marker & { kind: LostMarker["kind"] } => trackedMarker(marker.kind))
-    .map((marker) => ({ ...marker, whole: marker.inKeptBody || hasPointerLabel(ledger.lines, marker.line) }));
+  type Credit = { identity: string; owner?: string; whole: boolean; used?: true };
+  const tracked = (ledger: ReturnType<typeof parseLedger>) => {
+    const owner = markerOwners(ledger);
+    return inPlaceMarkers(ledger)
+      .filter((marker): marker is typeof marker & { kind: LostMarker["kind"] } => trackedMarker(marker.kind))
+      .map((marker) => {
+        const where = owner(marker);
+        return { ...marker, identity: markerIdentity(marker), whole: marker.inKeptBody || hasPointerLabel(ledger.lines, marker.line), ...(where !== undefined ? { owner: where } : {}) };
+      });
+  };
   const old = tracked(before);
   if (old.length === 0) return [];
-  // Per identity: whole pointer blocks (or frame payloads), and bare markers.
-  const whole = new Map<string, number>();
-  const bare = new Map<string, number>();
-  const credit = (pool: Map<string, number>, marker: { kind: string; id: string; sha16: string }) =>
-    pool.set(markerIdentity(marker), (pool.get(markerIdentity(marker)) ?? 0) + 1);
-  for (const marker of tracked(after)) credit(marker.whole ? whole : bare, marker);
+  const credits: Credit[] = tracked(after).map(({ identity, owner, whole }) => ({ identity, ...(owner !== undefined ? { owner } : {}), whole }));
   for (const payload of intoFrames) {
     for (const line of payload) {
       const marker = parseArchivedMarker(line);
-      if (marker && trackedMarker(marker.kind)) credit(whole, marker);
+      if (marker && trackedMarker(marker.kind)) credits.push({ identity: markerIdentity(marker), whole: true });
     }
   }
-  const take = (pool: Map<string, number>, key: string) => {
-    const left = pool.get(key) ?? 0;
-    if (left === 0) return false;
-    pool.set(key, left - 1);
-    return true;
+  const byIdentity = new Map<string, Credit[]>();
+  for (const credit of credits) byIdentity.set(credit.identity, [...(byIdentity.get(credit.identity) ?? []), credit]);
+  /** Use one unused credit that `fits`, preferring the marker's own owner over an owner-free one. */
+  const take = (marker: (typeof old)[number], fits: (credit: Credit) => boolean) => {
+    const pool = (byIdentity.get(marker.identity) ?? []).filter((credit) => !credit.used && fits(credit));
+    const found = marker.owner === undefined ? pool[0] : pool.find((credit) => credit.owner === marker.owner) ?? pool.find((credit) => credit.owner === undefined);
+    if (found) found.used = true;
+    return found !== undefined;
   };
   const lost = new Set<(typeof old)[number]>();
-  // Whole blocks first, so a bare marker never takes the credit a whole one needs.
-  for (const marker of old) if (marker.whole && !take(whole, markerIdentity(marker))) lost.add(marker);
-  for (const marker of old) if (!marker.whole && !take(whole, markerIdentity(marker)) && !take(bare, markerIdentity(marker))) lost.add(marker);
+  // Strictest first, so a looser marker never takes the credit a stricter one needs.
+  for (const marker of old) if (marker.owner !== undefined && marker.whole && !take(marker, (credit) => credit.whole)) lost.add(marker);
+  for (const marker of old) if (marker.owner !== undefined && !marker.whole && !take(marker, () => true)) lost.add(marker);
+  for (const marker of old) if (marker.owner === undefined && !take(marker, () => true)) lost.add(marker);
   return old.filter((marker) => lost.has(marker)).map(({ kind, id, sha16, line }) => ({ kind, id, sha16, line }));
 }
 

@@ -193,3 +193,60 @@ test("item 4: new warns when the ledger has archive markers but the archive file
   expect(quiet.code).toBe(0);
   expect(quiet.stderr).not.toContain("not reserved");
 });
+
+// ---- item 5: the guard scores markers per owning body / section -------------
+
+/** `lines` with the two-line pointer block ending at `marker` moved to just after the line `anchor`. */
+const movePointer = (lines: string[], marker: string, anchor: string) => {
+  const at = lines.indexOf(marker);
+  const block = lines.slice(at - 1, at + 1);
+  const rest = [...lines.slice(0, at - 1), ...lines.slice(at + 1)];
+  const to = rest.indexOf(anchor) + 1;
+  return [...rest.slice(0, to), ...block, ...rest.slice(to)];
+};
+
+test("item 5: moving #2's pointer block into #3's body counts as lost for #2", async () => {
+  const f = await movedLedger();
+  const { __commitWithArchiveForTest } = await import("./cli.js");
+  const { result } = await __commitWithArchiveForTest(f.path, (_ledger, current) => ({
+    candidate: movePointer(current, f.marker, "**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。"), frames: [],
+  }), false);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("#2 evidence");
+  expect(read(f.path)).toBe(f.text);
+});
+
+test("item 5: a manifest that moves the pointer block into another body is refused", async () => {
+  const f = await movedLedger();
+  const lines = f.text.split("\n");
+  const bodyOf = (heading: string) => {
+    const start = lines.indexOf(heading) + 1;
+    let end = start;
+    while (end < lines.length && !/^#{2,3} /.test(lines[end]!)) end++;
+    return lines.slice(start, end);
+  };
+  const two = bodyOf("### Issue 2: 侧栏宽度不可调").filter((line) => line !== f.label && line !== f.marker);
+  const three = [...bodyOf("### Issue 3: 导出 CSV 丢空行"), f.label, f.marker, ""];
+  writeFileSync(join(f.dir, "2.md"), two.join("\n"));
+  writeFileSync(join(f.dir, "3.md"), three.join("\n"));
+  writeFileSync(join(f.dir, "m.json"), JSON.stringify({ version: 1, items: [{ id: "2", file: "2.md", allowRemove: ["外移记录"] }, { id: "3", file: "3.md" }] }));
+  const result = await run(["body", f.path, "--from-manifest", join(f.dir, "m.json"), "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("#2 evidence");
+  expect(read(f.path)).toBe(f.text);
+});
+
+test("item 5: moving a section's pointer block under another section counts as lost", async () => {
+  const text = canonical.replace("## 附录\n", "## 复核记录\n\n第一段。\n\n## 备忘\n\n别的内容。\n\n## 附录\n");
+  const f = fresh(text);
+  await applied(f.path, ["section", f.path, "复核记录", "--to-archive"]);
+  const moved = read(f.path);
+  const marker = moved.split("\n").find((line) => line.startsWith("<!-- issuemd:archived kind=section "))!;
+  const { __commitWithArchiveForTest } = await import("./cli.js");
+  const { result } = await __commitWithArchiveForTest(f.path, (_ledger, current) => ({
+    candidate: movePointer(current, marker, "别的内容。"), frames: [],
+  }), false);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("section");
+  expect(read(f.path)).toBe(moved);
+});
