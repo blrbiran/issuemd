@@ -41,7 +41,7 @@ test("an indented code example does not hide subsequent body labels", async () =
   expect(Object.keys(issue.labels)).toEqual(["现象", "根因", "期望", "验收判据"]);
   expect(issue.criteria).toBe("重启后保持上次宽度。");
   expect((await run(["check", file, "--strict"])).code).toBe(0);
-  expect((await run(["close", file, "2", "--criteria-from-body", "--dry-run"])).code).toBe(0);
+  expect((await run(["close", file, "2", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(0);
 });
 
 test.each(["验收判据（复测用）", "追加判据", "判据 / 建议"])("reports a near-match criteria label %s at its line", async (label) => {
@@ -54,7 +54,7 @@ test.each(["验收判据（复测用）", "追加判据", "判据 / 建议"])("r
   expect(warning.line).toBe(line);
   expect(warning.message).toContain(`**${label}**`);
   for (const extra of [[], ["--criteria-from-body"]]) {
-    const close = await run(["close", file, "2", "--dry-run", ...extra]);
+    const close = await run(["close", file, "2", "--dry-run", ...extra, "--drop-body"]);
     expect(close.code).toBe(2);
     expect(close.stderr).toContain(`**${label}**`);
     expect(close.stderr).toContain(`L${line}`);
@@ -103,7 +103,7 @@ test("an exact criteria label takes precedence over a descriptive label", async 
   const file = join(dir, "exact.md");
   writeFileSync(file, canonical.replace("**验收判据**", "**追加判据**：留作建议\n**验收判据**"));
   expect((await run(["check", file, "--strict"])).code).toBe(0);
-  const close = await run(["close", file, "2"]);
+  const close = await run(["close", file, "2", "--drop-body"]);
   expect(close.code).toBe(0);
   const issue = JSON.parse((await run(["show", file, "2", "--json"])).stdout);
   expect(issue.criteria).toBe("重启后保持上次宽度。");

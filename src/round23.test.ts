@@ -117,14 +117,14 @@ test("close refuses to promote criteria cut by a sentence-shaped bold boundary",
   expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
   const before = readFileSync(ledger, "utf8");
 
-  const refused = await run(["close", ledger, "2", "--criteria-from-body"]);
+  const refused = await run(["close", ledger, "2", "--criteria-from-body", "--drop-body"]);
 
   expect(refused.code).toBe(2);
   expect(refused.stderr).toContain("W268");
   expect(refused.stderr).toContain("重启后必须保留窗口宽度");
   expect(readFileSync(ledger, "utf8")).toBe(before);
 
-  const explicit = await run(["close", ledger, "2", "--status", "已修", "--criteria", "reviewed complete criteria"]);
+  const explicit = await run(["close", ledger, "2", "--status", "已修", "--criteria", "reviewed complete criteria", "--drop-body"]);
   expect(explicit.code).toBe(0);
   expect(readFileSync(ledger, "utf8")).toContain("reviewed complete criteria");
 });
@@ -155,7 +155,7 @@ test("close requires review before flattening multiple criteria blocks and repor
   expect(duplicate?.message).toContain("L");
   expect(checked.warnings.filter((warning: { code: string; id?: string }) => warning.code === "W264" && warning.id === "2")).toHaveLength(2);
 
-  const refused = await run(["close", ledger, "2"]);
+  const refused = await run(["close", ledger, "2", "--drop-body"]);
   expect(refused.code).toBe(2);
   expect(refused.stderr).toContain("验收判据");
   expect(refused.stderr).toContain("追加判据");
@@ -176,7 +176,7 @@ test("comment-only supplemental criteria do not block close", async () => {
 
   const check = JSON.parse((await run(["check", ledger, "--json"])).stdout);
   expect(check.warnings).not.toContainEqual(expect.objectContaining({ code: "W264", id: "2" }));
-  expect((await run(["close", ledger, "2"])).code).toBe(0);
+  expect((await run(["close", ledger, "2", "--drop-body"])).code).toBe(0);
 });
 
 test("criteriaOccurrences returns source-preserving canonical and supplement occurrences", async () => {
@@ -251,7 +251,7 @@ test("closed show and batch list expose criteria blocks from the same unique arc
   ].join("\n"));
   expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
   expect((await run(["close", ledger, "2", "--keep-body"])).code).toBe(0);
-  expect((await run(["close", ledger, "2", "--criteria", "table-only value"])).code).toBe(0);
+  expect((await run(["close", ledger, "2", "--criteria", "table-only value", "--drop-body"])).code).toBe(0);
 
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
   const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body"])).stdout);

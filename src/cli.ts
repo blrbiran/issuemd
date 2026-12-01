@@ -123,7 +123,7 @@ export const COMMANDS = {
   limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"] },
   read: { usage: "issuemd read    FILE <H2 heading>", options: [] },
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN] [--json]", options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "note", "note-file", "if-plan", "dry-run", "if-unchanged", "json"] },
+  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN] [--json]", options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "if-plan", "dry-run", "if-unchanged", "json"] },
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--json]", options: ["status", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
@@ -193,7 +193,8 @@ const OPTION_HELP: Record<string, string> = {
     "--criteria-from-body      close: lift the **验收判据** block into the column (the default\n" +
     "                            when the body has one); refuses if it is missing or empty",
   "no-criteria": "--no-criteria             close: leave the criteria cell empty and delete the body (unless kept)",
-  "keep-body": "--keep-body               close: retain the body as evidence in 附录; the archived text stays in the file",
+  "keep-body": "--keep-body               close: retain the body as evidence in 附录; the archived text stays in the file (reopen restores it)",
+  "drop-body": "--drop-body               close: delete a body that holds prose, on purpose (git history keeps it); a no-op when nothing would be deleted",
   guide: "--guide                   sync: rewrite the controlled guide and status blocks",
   "fix-tables": "--fix-tables              sync: add missing table separator rows",
   titles: "--titles                  sync: align body headings with index summaries",
@@ -264,6 +265,8 @@ export type WriteMeta = {
   id?: string;
   /** Several ids changed by one write (priority/status batches, dogfood #198). */
   ids?: string[];
+  /** What a refused close would have deleted (round 35 D1). */
+  prose?: { lines: number; bytes: number; labels: string[] };
   dryRun: boolean;
   /** The value to pass to the next --if-unchanged: post-write hash, or the current one for --dry-run/no-op. */
   snapshot: string;
@@ -355,6 +358,7 @@ const OPTIONS = {
   "criteria-from-body": { type: "boolean" },
   "no-criteria": { type: "boolean" },
   "keep-body": { type: "boolean" },
+  "drop-body": { type: "boolean" },
   // sync
   guide: { type: "boolean" },
   "fix-tables": { type: "boolean" },
@@ -394,6 +398,7 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
     const body: Record<string, unknown> = { ok: false, code: result.code, command, error: result.stderr.trimEnd() };
     if (result.meta?.id) body.id = result.meta.id;
     if (result.meta?.ids) body.ids = result.meta.ids;
+    if (result.meta?.prose) body.prose = result.meta.prose;
     if (result.meta?.snapshot) body.snapshot = result.meta.snapshot;
     if (result.meta?.dryRun != null) body.dryRun = result.meta.dryRun;
     return { code: result.code, stdout: JSON.stringify(body) + "\n", stderr: result.stderr };
@@ -2146,6 +2151,29 @@ function cmdNew(rest: string[], v: Values): CliResult {
   return result.code === 0 && warnings.length > 0 ? { ...result, stderr: result.stderr + warnings.join("") } : result;
 }
 
+/**
+ * What a body-deleting close would lose (round 35 D1): every non-blank raw
+ * payload line — fences, comments and rules included — minus empty skeleton
+ * label lines and, when the criteria come from the body, the canonical
+ * `**验收判据**` blocks being promoted (identical repeats included).
+ */
+function proseOf(payload: string[], promotes: boolean): { lines: number; bytes: number; labels: string[] } {
+  const fenced = fencedLines(payload, true);
+  const blocks = labelBlocksIn(payload, 1, payload.length, fenced, bodyVisibility(payload, fenced));
+  const skip = new Set<number>();
+  const owner = new Map<number, string>();
+  for (const block of blocks) {
+    const span = block.lines.map((_, index) => block.line + index);
+    for (const at of span) owner.set(at, block.label);
+    const empty = block.inline.trim() === "" && block.lines.slice(1).every((line) => line.trim() === "");
+    if (empty) skip.add(block.line);
+    if (promotes && block.label === "验收判据") for (const at of span) skip.add(at);
+  }
+  const counted = payload.map((line, index) => ({ line, at: index + 1 })).filter(({ line, at }) => line.trim() !== "" && !skip.has(at));
+  const labels = [...new Set(counted.map(({ at }) => owner.get(at) ?? "preamble"))];
+  return { lines: counted.length, bytes: Buffer.byteLength(counted.map(({ line }) => line).join("\n"), "utf8"), labels };
+}
+
 /** True when a `**验收判据**` line exists only as fenced example text (dogfood #104). */
 function fencedCriteriaLabel(body: string[]): boolean {
   const fenced = fencedLines(body, true);
@@ -2234,6 +2262,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     return err("issuemd close: --if-plan requires a note and a valid v1 token\n", 2);
   }
   if (v["if-plan"] != null && v["dry-run"]) return err("issuemd close: --if-plan cannot be combined with --dry-run\n", 2);
+  if (v["keep-body"] && v["drop-body"]) return err("issuemd close: choose --keep-body (archive the body) or --drop-body (delete it), not both\n", 2);
   const note = closeNoteInput(v);
   if (note && "code" in note) return note;
   if (v.criteria != null && v["criteria-file"] != null) {
@@ -2391,7 +2420,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // criteria-only verb (dogfood #188).
     return err(
       `issuemd close: #${idText} is open; to close it with supplied criteria pass --status S explicitly ` +
-        `(e.g. --status 已修), and add --keep-body if you want to retain the body. ` +
+        `(e.g. --status 已修), plus --keep-body to retain the body or --drop-body to delete it. ` +
         `To edit its criteria without closing, use 'issuemd criteria FILE ID --criteria TEXT'.\n`,
       2,
     );
@@ -2443,7 +2472,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
     const details = [...new Set(criteriaRisks.map(({ code, message }) => `${code} ${message}`))].join("; ");
     return err(
       `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ` +
-        "review and merge with --status S --criteria TEXT, use --no-criteria intentionally, or preserve the body with --keep-body\n",
+        "review and merge with --status S --criteria TEXT, use --no-criteria intentionally, or preserve the body with --keep-body " +
+          "(a body with prose also needs --keep-body or --drop-body)\n",
       2,
     );
   }
@@ -2461,7 +2491,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
       return err(
         `issuemd close: #${idText} has no non-empty **验收判据** in its body; ` +
           (bareText || hintText || (fencedCriteriaLabel(bodyText) ? "a label line inside a code fence is an example and does not count; " : "")) +
-          "pass --status S --criteria TEXT or --no-criteria\n",
+          "pass --status S --criteria TEXT or --no-criteria (a body with prose also needs --keep-body or --drop-body)\n",
         2,
       );
     }
@@ -2481,7 +2511,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     return err(
       `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **验收判据** in the body). ` +
         (bareText || (labelHint ? `${labelHint.message}. ` : "")) +
-        "Pass --status S --criteria TEXT to record a conclusion, --no-criteria to leave the cell empty and delete the body (the file shrinks), " +
+        "Pass --status S --criteria TEXT to record a conclusion, --no-criteria --drop-body to leave the cell empty and delete the body (the file shrinks), " +
         "or --keep-body to retain evidence in 附录 (the file grows; prune later when reopen is no longer needed)\n",
       2,
     );
@@ -2501,6 +2531,23 @@ function cmdClose(rest: string[], v: Values): CliResult {
         "pass --status S --criteria with the text as it should read in the table, or close with --keep-body --no-criteria to keep the body verbatim in 附录\n",
       2,
     );
+  }
+
+  // Round 35 D1 (#191, #183): deleting a body that holds prose is an explicit
+  // choice. Runs after the criteria are resolved and their risks checked, and
+  // returns exit 2 directly (never rewritten to --if-plan's exit 4).
+  if (block && !keepBody && !v["drop-body"]) {
+    const promotes = fromBody != null && criteria === fromBody;
+    const prose = proseOf(bodyText.slice(1), promotes);
+    if (prose.lines > 0) {
+      const what = promotes ? "besides the criteria it promotes" : "(the whole body: the criteria come from the command line, not the body)";
+      return {
+        code: 2, stdout: "",
+        stderr: `issuemd close: #${idText} body has ${prose.lines} line(s), ${prose.bytes} bytes ${what} (labels: ${prose.labels.join(", ")}); closing deletes them.\n` +
+          "Choose: --keep-body (archive the body in 附录; reopen restores it) or --drop-body (delete it; git history keeps it)\n",
+        meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], prose },
+      };
+    }
   }
 
   // Highest line number first so earlier coordinates stay valid.
@@ -2651,7 +2698,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
       return err("issuemd close: existing archive payload or framing would change\n", 3);
     }
     if (note) {
-      plan = manifestPlanToken({ snapshot: loaded.snapshot, id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, candidate: candidateText });
+      plan = manifestPlanToken({ snapshot: loaded.snapshot, id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, candidate: candidateText });
       if (v["if-plan"] != null && v["if-plan"] !== plan) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
     }
   }
@@ -2679,9 +2726,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
   const removedBytes = Buffer.byteLength(removedPayload.join("\n"), "utf8");
   const bodyNotice = block == null ? "" : keepBody
     ? `kept ${removedLines} body line(s), ${removedBytes} bytes in 附录${archiveLine ? ` at L${archiveLine}` : ""}\n`
-    : v["no-criteria"]
-      ? `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (closed with an empty criteria cell); use --keep-body to keep the body in 附录\n`
-      : `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (criteria promoted into the table); use --keep-body to keep the body in 附录\n`;
+    : `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (${v["no-criteria"] ? "closed with an empty criteria cell" : "criteria promoted into the table"})` +
+      (v["drop-body"] ? "\n" : "; use --keep-body to keep the body in 附录\n");
   let overLimit: Diagnostic | undefined;
   const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
     report: (overrideNote ?? "") + bodyNotice + (noteKey ? `note: ${noteKey}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}` : ""),

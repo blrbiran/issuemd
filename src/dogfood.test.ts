@@ -106,7 +106,7 @@ describe("#29 labels span blank lines and lists", () => {
 
   test("close --criteria-from-body lifts every list item into the cell", async () => {
     const path = await withIssue(listBody);
-    expect((await run(["close", path, "1", "--criteria-from-body"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--criteria-from-body", "--drop-body"])).code).toBe(0);
     const criteria = await closedCriteria(path);
     expect(criteria).toContain("条一");
     expect(criteria).toContain("条二");
@@ -124,14 +124,14 @@ describe("#29 labels span blank lines and lists", () => {
 describe("#8/#22 close never silently drops criteria", () => {
   test("no criteria flag: criteria in the body are promoted", async () => {
     const path = await withIssue("**现象**：a\n\n**验收判据**：重启后保持宽度\n");
-    expect((await run(["close", path, "1"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--drop-body"])).code).toBe(0);
     expect(await closedCriteria(path)).toBe("重启后保持宽度");
   });
 
   test("no criteria anywhere and no flag: refused, bytes unchanged", async () => {
     const path = await withIssue("**现象**：a\n");
     const before = text(path);
-    const result = await run(["close", path, "1"]);
+    const result = await run(["close", path, "1", "--drop-body"]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("--no-criteria");
     expect(text(path)).toBe(before);
@@ -139,14 +139,14 @@ describe("#8/#22 close never silently drops criteria", () => {
 
   test("--no-criteria closes with an empty cell on purpose", async () => {
     const path = await withIssue("**现象**：a\n");
-    expect((await run(["close", path, "1", "--no-criteria"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--no-criteria", "--drop-body"])).code).toBe(0);
     expect(await closedCriteria(path)).toBe("");
   });
 
   test("--criteria-from-body with no criteria in the body is refused", async () => {
     const path = await withIssue("**现象**：a\n\n```\n**验收判据**：示例\n```\n");
     const before = text(path);
-    expect((await run(["close", path, "1", "--criteria-from-body"])).code).toBe(2);
+    expect((await run(["close", path, "1", "--criteria-from-body", "--drop-body"])).code).toBe(2);
     expect(text(path)).toBe(before);
   });
 
@@ -157,8 +157,8 @@ describe("#8/#22 close never silently drops criteria", () => {
 
   test("--no-criteria conflicts with the other criteria flags", async () => {
     const path = await withIssue("**现象**：a\n");
-    expect((await run(["close", path, "1", "--no-criteria", "--criteria", "x"])).code).toBe(2);
-    expect((await run(["close", path, "1", "--no-criteria", "--criteria-from-body"])).code).toBe(2);
+    expect((await run(["close", path, "1", "--no-criteria", "--criteria", "x", "--drop-body"])).code).toBe(2);
+    expect((await run(["close", path, "1", "--no-criteria", "--criteria-from-body", "--drop-body"])).code).toBe(2);
   });
 });
 
@@ -408,7 +408,7 @@ describe("#13/#14 options are checked per command", () => {
   });
 
   test("issuemd <command> --help prints that command's usage and options only", async () => {
-    const result = await run(["close", "--help"]);
+    const result = await run(["close", "--help", "--drop-body"]);
     expect(result.code).toBe(0);
     expect(result.stdout).toMatch(/issuemd close +FILE ID/);
     expect(result.stdout).toContain("--keep-body");
@@ -519,7 +519,7 @@ describe("#31 list reports how many ids a row holds", () => {
 describe("#11 list --closed text shows criteria", () => {
   test("the criteria column is printed", async () => {
     const path = await withIssue("**现象**：a\n\n**验收判据**：唯一判据\n");
-    await run(["close", path, "1"]);
+    await run(["close", path, "1", "--drop-body"]);
     expect((await run(["list", path, "--closed"])).stdout).toContain("唯一判据");
   });
 });
@@ -531,7 +531,7 @@ describe("#32 show --json exposes labels and open criteria", () => {
     expect(view.labels["现象"]).toBe("a");
     expect(view.criteria).toBe("x；y");
     expect(view.criteriaSource).toBe("body");
-    await run(["close", path, "1"]);
+    await run(["close", path, "1", "--drop-body"]);
     const closed = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
     expect(closed.criteria).toBe("x；y");
     expect(closed.criteriaSource).toBe("table");
@@ -649,7 +649,7 @@ describe("#34 duplicate titles", () => {
 
   test("rename of a closed issue, or onto a closed summary, is not blocked", async () => {
     const path = await withIssue("**现象**：a\n\n**验收判据**：x\n");
-    expect((await run(["close", path, "1"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--drop-body"])).code).toBe(0);
     expect((await run(["new", path, "--title", "乙"])).code).toBe(0);
     expect((await run(["rename", path, "2", "甲"])).code).toBe(0);
     expect((await run(["rename", path, "1", "甲"])).code).toBe(0);
@@ -657,7 +657,7 @@ describe("#34 duplicate titles", () => {
 
   test("a closed issue with the same title does not block", async () => {
     const path = await withIssue("**现象**：a\n\n**验收判据**：x\n");
-    expect((await run(["close", path, "1"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--drop-body"])).code).toBe(0);
     expect((await run(["new", path, "--title", "甲"])).code).toBe(0);
   });
 });
@@ -666,7 +666,7 @@ describe("#27 W202 only for hashes that would rot", () => {
   test("criteria-column commits and UUIDs are not W202; body hashes still are", async () => {
     const path = await withIssue("**现象**：thread 550e8400-e29b-41d4-a716-446655440000 和 deadbee\n\n**验收判据**：x\n");
     expect((await run(["new", path, "--title", "乙", "--body-file", body("**现象**：a\n\n**验收判据**：y\n")])).code).toBe(0);
-    await run(["close", path, "2", "--status", "已修", "--criteria", "commit 1a131d6 修复"]);
+    await run(["close", path, "2", "--status", "已修", "--criteria", "commit 1a131d6 修复", "--drop-body"]);
     const report = JSON.parse((await run(["check", path, "--json"])).stdout);
     const flagged = report.warnings.filter((w: { code: string }) => w.code === "W202").map((w: { message: string }) => w.message);
     expect(flagged.some((m: string) => m.includes("deadbee"))).toBe(true);
@@ -758,14 +758,14 @@ describe("review: write verbs", () => {
     const path = file(TEMPLATE.replace(/\n## 附录[\s\S]*$/, "\n").replace(/\n+$/, "\n"));
     expect((await run(["new", path, "--title", "甲", "--body-file", body("**现象**：a\n\n**验收判据**：x\n")])).code).toBe(0);
     expect(text(path).endsWith("\n\n")).toBe(false);
-    expect((await run(["close", path, "1"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--drop-body"])).code).toBe(0);
     expect(text(path).endsWith("\n\n")).toBe(false);
   });
 
   test("reopen keeps 2 before 2a in the index", async () => {
     const path = file();
     for (const id of ["2", "2a"]) await run(["new", path, "--id", id, "--title", `t${id}`, "--body-file", body("**验收判据**：x\n")]);
-    await run(["close", path, "2"]);
+    await run(["close", path, "2", "--drop-body"]);
     await run(["reopen", path, "2"]);
     const ids = JSON.parse((await run(["list", path, "--json"])).stdout).issues.map((i: { id: string }) => i.id);
     expect(ids).toEqual(["2", "2a"]);
@@ -774,7 +774,7 @@ describe("review: write verbs", () => {
   test("W212 ignores a duplicate that was already closed as 并入", async () => {
     const path = await withIssue("**现象**：a\n\n**验收判据**：x\n");
     await run(["new", path, "--title", "甲", "--allow-duplicate-title", "--body-file", body("**验收判据**：y\n")]);
-    await run(["close", path, "2", "--status", "并入", "--criteria", "dup of #1"]);
+    await run(["close", path, "2", "--status", "并入", "--criteria", "dup of #1", "--drop-body"]);
     expect((await run(["check", path, "--strict"])).code).toBe(0);
   });
 });
@@ -1011,10 +1011,10 @@ describe("#18 --if-unchanged applies exactly what was reviewed", () => {
 
   test("a write in between makes the reviewed run exit 4, bytes untouched", async () => {
     const path = await withIssue("**现象**：a\n\n**验收判据**：x\n");
-    const token = snapshotOf((await run(["close", path, "1", "--dry-run"])).stderr)!;
+    const token = snapshotOf((await run(["close", path, "1", "--dry-run", "--drop-body"])).stderr)!;
     expect((await run(["status", path, "1", "部分解决"])).code).toBe(0);
     const before = text(path);
-    for (const args of [["close", path, "1"], ["close", path, "1", "--dry-run"]]) {
+    for (const args of [["close", path, "1", "--drop-body"], ["close", path, "1", "--dry-run", "--drop-body"]]) {
       const result = await run([...args, "--if-unchanged", token]);
       expect(result.code).toBe(4);
       expect(result.stderr).toContain("changed since");
@@ -1080,7 +1080,7 @@ describe("probe: adopt never turns extra columns into criteria", () => {
     expect(text(path)).toContain("**原表格判据**：负责人：alice");
     expect(result.stdout).toContain("extra-columns");
     // A plain close must not promote the owner column as criteria.
-    expect((await run(["close", path, "1"])).code).toBe(2);
+    expect((await run(["close", path, "1", "--drop-body"])).code).toBe(2);
   });
 
   test("a real criteria column still fills the skeleton's 验收判据", async () => {
@@ -1213,7 +1213,7 @@ describe("probe: write verbs (round nine)", () => {
     const path = await withIssue("**验收判据**：重启后保持宽度\n");
     const before = text(path);
     for (const value of ["", "   "]) {
-      const result = await run(["close", path, "1", "--criteria", value]);
+      const result = await run(["close", path, "1", "--criteria", value, "--drop-body"]);
       expect(result.code).toBe(2);
       expect(result.stderr).toContain("--no-criteria");
     }
@@ -1223,12 +1223,12 @@ describe("probe: write verbs (round nine)", () => {
   test("multiple non-empty 验收判据 blocks require explicit review before close", async () => {
     const path = await withIssue("**验收判据**：A\n\n**验收判据**：B\n");
     const before = text(path);
-    const refused = await run(["close", path, "1"]);
+    const refused = await run(["close", path, "1", "--drop-body"]);
     expect(refused.code).toBe(2);
     expect(refused.stderr).toContain("L");
     expect(text(path)).toBe(before);
 
-    expect((await run(["close", path, "1", "--status", "已修", "--criteria", "A；B"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--status", "已修", "--criteria", "A；B", "--drop-body"])).code).toBe(0);
     expect(await closedCriteria(path)).toBe("A；B");
   });
 
@@ -1322,7 +1322,7 @@ test("probe: writes refuse a read-only ledger; dry-run still previews", async ()
 describe("probe: CLI surface (round nine)", () => {
   test("a write verb's 'no such issue' goes to stderr, even under --dry-run", async () => {
     const path = file();
-    for (const args of [["close", path, "9", "--no-criteria"], ["rename", path, "9", "x", "--dry-run"], ["status", path, "9", "观察"]]) {
+    for (const args of [["close", path, "9", "--no-criteria", "--drop-body"], ["rename", path, "9", "x", "--dry-run"], ["status", path, "9", "观察"]]) {
       const result = await run(args);
       expect(result.code).toBe(1);
       expect(result.stdout).toBe("");
@@ -1331,7 +1331,7 @@ describe("probe: CLI surface (round nine)", () => {
   });
 
   test("usage lines come from the command table (close lists --no-criteria)", async () => {
-    const result = await run(["close", file()]);
+    const result = await run(["close", file(), "--drop-body"]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("--no-criteria");
   });
@@ -1365,13 +1365,13 @@ test("probe: a pipe after an escaped backslash is still escaped in cells", async
   const path = await withIssue("**验收判据**：x\\\\|y\n");
   expect((await run(["rename", path, "1", "a \\\\| b"])).code).toBe(0);
   expect((await run(["check", path])).code).toBe(0);
-  expect((await run(["close", path, "1"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--drop-body"])).code).toBe(0);
   expect((await run(["check", path])).code).toBe(0);
 });
 
 test("probe: reopen of a closed summary that cannot be a heading says to rename first", async () => {
   const base = await withIssue("**验收判据**：x\n");
-  expect((await run(["close", base, "1"])).code).toBe(0);
+  expect((await run(["close", base, "1", "--drop-body"])).code).toBe(0);
   for (const summary of ["甲（2）", "甲 #"]) {
     const path = file(text(base).replace("| 1 | 已修 | P2 | 甲 |", `| 1 | 已修 | P2 | ${summary} |`));
     const result = await run(["reopen", path, "1"]);
@@ -1385,8 +1385,8 @@ test("probe: a malformed id is a usage error (2), an absent one is 1", async () 
   const path = await withIssue("**验收判据**：x\n");
   expect((await run(["show", path, "4-x"])).code).toBe(2);
   expect((await run(["show", path, "9"])).code).toBe(1);
-  expect((await run(["close", path, "abc", "--no-criteria"])).code).toBe(2);
-  expect((await run(["close", path, "9", "--no-criteria"])).code).toBe(1);
+  expect((await run(["close", path, "abc", "--no-criteria", "--drop-body"])).code).toBe(2);
+  expect((await run(["close", path, "9", "--no-criteria", "--drop-body"])).code).toBe(1);
 });
 
 test("review: negated or doubtful status cells are not read as closed", async () => {
@@ -1464,7 +1464,7 @@ describe("review9: adopt gaps that made it refuse its own output", () => {
 test("reopen refuses a summary another open issue already has, like new/rename", async () => {
   const path = file();
   expect((await run(["new", path, "--title", "缓存失效", "--body-file", body("**验收判据**：x\n")])).code).toBe(0);
-  expect((await run(["close", path, "1", "--status", "并入", "--no-criteria"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--status", "并入", "--no-criteria", "--drop-body"])).code).toBe(0);
   expect((await run(["new", path, "--title", "缓存失效"])).code).toBe(0);
   const before = text(path);
   const refused = await run(["reopen", path, "1"]);
@@ -1577,7 +1577,7 @@ test("probe10: list items ending in ；/; are joined without a doubled separator
   expect((await run(["new", path, "--title", "乙", "--body-file", body("**验收判据**：\n\n- 不再白屏；\n- 日志无报错;\n- 第三条\n")])).code).toBe(0);
   const shown = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
   expect(shown.criteria).toBe("不再白屏；日志无报错;第三条");
-  expect((await run(["close", path, "1"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--drop-body"])).code).toBe(0);
   expect(text(path)).toContain("| 不再白屏；日志无报错;第三条 |");
 });
 
@@ -1588,7 +1588,7 @@ test("probe10: a colon inside the bold label (**验收判据：**) is the same l
     const shown = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
     expect(shown.criteria).toBe("甲");
     expect(Object.keys(shown.labels)).toEqual(["现象", "验收判据"]);
-    expect((await run(["close", path, "1"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--drop-body"])).code).toBe(0);
     expect(text(path)).toContain("| 乙 | 甲 |");
   }
 });
@@ -1898,13 +1898,13 @@ describe("review13: header rule, cited ranges, diffs, kept rows", () => {
     const path = file(noAppendix);
     expect((await run(["new", path, "--title", "甲", "--body-file", body("**现象**：x\n\n**验收判据**：y\n")])).code).toBe(0);
     expect(text(path).endsWith("\n")).toBe(false);
-    await applies(text(path), ["close", "1"]);
+    await applies(text(path), ["close", "1", "--drop-body"]);
   });
 
   test("a dry-run diff of a CRLF ledger applies with patch(1)", async () => {
     const path = file();
     expect((await run(["new", path, "--title", "甲", "--body-file", body("**验收判据**：y\n")])).code).toBe(0);
-    await applies(text(path).replaceAll("\n", "\r\n") + "\r\n", ["close", "1"]);
+    await applies(text(path).replaceAll("\n", "\r\n") + "\r\n", ["close", "1", "--drop-body"]);
   });
 
   test("a header-less block under a header-shaped first row: check and adopt agree", async () => {
@@ -1950,7 +1950,7 @@ describe("round 12 Q3: a year in a title is not a count", () => {
     expect(created.code).toBe(0);
     expect(text(path)).toContain("### Issue 1: 版本（2026）");
     expect((await run(["rename", path, "1", "发布 (1999)"])).code).toBe(0);
-    expect((await run(["close", path, "1"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--drop-body"])).code).toBe(0);
     expect((await run(["reopen", path, "1"])).code).toBe(0);
     expect((await run(["check", path])).code).toBe(0);
     expect((await run(["new", file(), "--title", "缓存（3）"])).code).toBe(2);
@@ -2078,7 +2078,7 @@ test("round 12 probe: a conservation refusal quotes the source line, not the con
 
 test("round 12 probe: reopen of a closed row with an empty summary says to rename first", async () => {
   const base = await withIssue("**验收判据**：x\n");
-  expect((await run(["close", base, "1"])).code).toBe(0);
+  expect((await run(["close", base, "1", "--drop-body"])).code).toBe(0);
   const path = file(text(base).replace("| 1 | 已修 | P2 | 甲 |", "| 1 | 已修 | P2 |  |"));
   expect(text(path)).toContain("| 1 | 已修 | P2 |  |");
   const result = await run(["reopen", path, "1"]);

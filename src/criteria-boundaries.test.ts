@@ -34,13 +34,13 @@ test.each([
   const path = await ledger(`${criteria}\n\n${tail}\n`);
   expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).criteria).toBe("1. 判据一。；2. 判据二。");
   expect(await warning(path, "W268")).toBeUndefined();
-  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(0);
 });
 
 test("the exact 非目标 section ends the criteria list without W268", async () => {
   const path = await ledger(`${criteria}\n\n**非目标**\n\n- Do not add a new command.`);
   expect(await warning(path, "W268")).toBeUndefined();
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).criteria).toBe("1. 判据一。；2. 判据二。");
 });
 
@@ -55,14 +55,14 @@ test.each([
 ])("review section headings after criteria do not raise W268 (%j)", async (tail) => {
   const path = await ledger(`${criteria}\n\n${tail}\n`);
   expect(await warning(path, "W268")).toBeUndefined();
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).criteria).toBe("1. 判据一。；2. 判据二。");
 });
 
 test("a non-review heading followed by a different list kind stays quiet", async () => {
   const path = await ledger(`${criteria}\n\n**风险点**\n\n- 甲\n- 乙`);
   expect(await warning(path, "W268")).toBeUndefined();
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
 });
 
 test.each(["   **非目标**\n\n3. 仍属判据。", "**注意**\n\n3. 仍属判据。", "复核状态。\n\n```md\nSample\n```"])(
@@ -70,8 +70,8 @@ test.each(["   **非目标**\n\n3. 仍属判据。", "**注意**\n\n3. 仍属判
     const path = await ledger(`${criteria}\n\n${tail}\n`);
     const before = readFileSync(path, "utf8");
     expect(await warning(path, "W268")).toEqual(expect.objectContaining({ line: before.split("\n").indexOf(tail.split("\n")[0]!) + 1 }));
-    expect((await run(["close", path, "2", "--dry-run"])).code).toBe(2);
-    expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(2);
+    expect((await run(["close", path, "2", "--dry-run", "--drop-body"])).code).toBe(2);
+    expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(2);
     expect(readFileSync(path, "utf8")).toBe(before);
   },
 );
@@ -80,7 +80,7 @@ test("an ordered list restart after prose starts a new section", async () => {
   const path = await ledger(`${criteria}\n\n复核状态。\n\n1. 另一个新列表。`);
   expect(await warning(path, "W268")).toBeUndefined();
   expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).criteria).toBe("1. 判据一。；2. 判据二。");
-  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(0);
 });
 
 test.each(["**验收判据**：New", "**复核**\n\n**补充判据**：New", "散文\n\n**判定标准**\n\nNew"])(
@@ -110,14 +110,14 @@ test("a bold criterion with explanatory prose can still cut off a later criterio
   const path = await ledger(`${criteria}\n\n**必须离线通过。**\n\nExplanation.\n\n3. Second case.`);
   const before = readFileSync(path, "utf8");
   expect(await warning(path, "W268")).toBeDefined();
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(2);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(2);
   expect(readFileSync(path, "utf8")).toBe(before);
 });
 
 test("a generic colon heading cannot suppress a continuing criteria list", async () => {
   const path = await ledger("**验收判据**\n\n1. A\n2. B\n\n**补充：**\n\n3. C");
   expect(await warning(path, "W268")).toBeDefined();
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(2);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(2);
 });
 
 test("a fenced example marker cannot masquerade as the criteria list tail", async () => {
@@ -136,20 +136,20 @@ test("a fenced example marker cannot masquerade as the criteria list tail", asyn
     "3. C",
   ].join("\n"));
   expect(await warning(path, "W268")).toBeDefined();
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(2);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(2);
 });
 
 test("large ordered list markers remain exactly comparable", async () => {
   const path = await ledger("**验收判据**\n\n9007199254740992. A\n\n**注意**\n\n9007199254740993. B");
   expect(await warning(path, "W268")).toBeDefined();
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(2);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(2);
 });
 
 test("source equality cannot hide a supplement with a different projection", async () => {
   const block = "```md\n**验收判据**：Must work offline.\n```\n\nOnline passes.";
   const path = await ledger(`**验收判据**\n\n${block}\n\n**补充判据**\n\n${block}`);
   expect(await warning(path, "W264")).toBeDefined();
-  expect((await run(["close", path, "2", "--dry-run"])).code).toBe(2);
+  expect((await run(["close", path, "2", "--dry-run", "--drop-body"])).code).toBe(2);
 });
 
 test("bold emphasis with an internal colon and sentence punctuation stays in its parent block", async () => {
@@ -192,7 +192,7 @@ test("canonical label syntax and ordinary standalone labels remain labels", asyn
 test("qualified review labels can have balanced nested parentheses", async () => {
   const path = await ledger(`${criteria}\n\n**复核**（第二轮（离线））：通过\n\n\`\`\`md\nSample\n\`\`\``);
   expect(await warning(path, "W268")).toBeUndefined();
-  expect((await run(["close", path, "2", "--dry-run"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--dry-run", "--drop-body"])).code).toBe(0);
 });
 
 test("sync cannot claim to rename a qualified alias it cannot canonicalize", async () => {
@@ -209,10 +209,10 @@ test("only complete source-identical criteria repeats skip W264", async () => {
   expect(await warning(repeated, "W264")).toBeUndefined();
   const view = JSON.parse((await run(["show", repeated, "2", "--json"])).stdout);
   expect(view.criteriaBlocks).toHaveLength(2);
-  expect((await run(["close", repeated, "2", "--dry-run"])).code).toBe(0);
+  expect((await run(["close", repeated, "2", "--dry-run", "--drop-body"])).code).toBe(0);
   for (const tail of ["1. 判据一。", "1. 判据一。；2. 判据二。", "同上，但还需离线通过。"] ) {
     const path = await ledger(`${criteria}\n\n**判据（不变）**\n\n${tail}`);
     expect(await warning(path, "W264")).toBeDefined();
-    expect((await run(["close", path, "2", "--dry-run"])).code).toBe(2);
+    expect((await run(["close", path, "2", "--dry-run", "--drop-body"])).code).toBe(2);
   }
 });

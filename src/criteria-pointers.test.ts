@@ -32,7 +32,7 @@ test.each([
 ])("a pure pointer %s / %s is already covered", async (label, text) => {
   const path = await ledger(`**验收判据**\n\n1. A\n\n**${label}**\n\n${text}\n`);
   expect(await warning(path, "W264")).toBeUndefined();
-  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(0);
   const synced = await run(["sync", path, "--criteria-labels"]);
   expect(synced.code).toBe(0);
   expect(synced.stdout).toContain("(no changes)");
@@ -44,13 +44,13 @@ test.each([
 ])("a pointer that adds a condition %s / %s still warns", async (label, text) => {
   const path = await ledger(`**验收判据**\n\n1. A\n\n**${label}**\n\n${text}\n`);
   expect(await warning(path, "W264")).toBeDefined();
-  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run"])).code).toBe(2);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(2);
 });
 
 test("a pointer with a list is not treated as a pure pointer", async () => {
   const path = await ledger("**验收判据**\n\n1. A\n\n**判据（不变）**\n\n1. B\n");
   expect(await warning(path, "W264")).toBeDefined();
-  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run"])).code).toBe(2);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(2);
 });
 
 test("a lone pointer block is never a rename candidate", async () => {
@@ -64,13 +64,13 @@ test("a lone pointer block is never a rename candidate", async () => {
 test("a real supplement still blocks close", async () => {
   const path = await ledger("**验收判据**\n\n1. A\n\n**追加判据**\n\n1. B\n");
   expect(await warning(path, "W264")).toBeDefined();
-  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run"])).code).toBe(2);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(2);
 });
 
 test("a source-identical supplement remains covered", async () => {
   const path = await ledger("**验收判据**\n\n1. A\n2. B\n\n**追加判据**\n\n1. A\n2. B\n");
   expect(await warning(path, "W264")).toBeUndefined();
-  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(0);
 });
 
 test("W264 names the rename trap and the supported exits", async () => {

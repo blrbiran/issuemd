@@ -94,6 +94,6 @@ describe("controlled blocks", () => {
   test("the status block matches the checker's pinned table", () => {
     expect(statusBlockLines()[0]).toBe("| 状态 | 分类 |");
     expect(statusBlockLines()).toContain("| 未决 | open |");
-    expect(guideBlockLines()).toContain("| 关闭 | `issuemd close FILE ID --criteria-from-body` |");
+    expect(guideBlockLines()).toContain("| 关闭 | `issuemd close FILE ID --criteria-from-body --keep-body` |");
   });
 });

@@ -33,14 +33,14 @@ test.each(["补充判据", "新增判据", "收窄判据", "判定标准", "完�
     const before = readFileSync(ledger, "utf8");
 
     for (const flags of [[], ["--criteria-from-body"]]) {
-      const result = await run(["close", ledger, "2", "--dry-run", ...flags]);
+      const result = await run(["close", ledger, "2", "--dry-run", ...flags, "--drop-body"]);
       expect(result.code).toBe(2);
       expect(result.stderr).toContain(`L${lineOf(before, heading)}`);
       expect(result.stderr).toContain(heading);
       expect(result.stderr).toContain("--keep-body");
       expect(result.stdout).toBe("");
     }
-    const refused = await run(["close", ledger, "2", "--criteria-from-body"]);
+    const refused = await run(["close", ledger, "2", "--criteria-from-body", "--drop-body"]);
     expect(refused.code).toBe(2);
     expect(readFileSync(ledger, "utf8")).toBe(before);
 
@@ -59,7 +59,7 @@ test("a reviewed override or preserved body can close with an overlooked criteri
   const body = "**验收判据**：Works online.\n\n**补充判据**：Works offline.\n";
   for (const flags of [["--status", "已修", "--criteria", "Works online and offline."], ["--no-criteria"]]) {
     const ledger = await ledgerWithBody(body);
-    expect((await run(["close", ledger, "2", ...flags])).code).toBe(0);
+    expect((await run(["close", ledger, "2", ...flags, "--drop-body"])).code).toBe(0);
     expect(readFileSync(ledger, "utf8")).not.toContain("**补充判据**");
   }
   const ledger = await ledgerWithBody(body);
@@ -74,7 +74,7 @@ test("historical, earlier, and comment-only labels do not block automatic close"
   ].join("\n"));
   const report = JSON.parse((await run(["check", ledger, "--json"])).stdout);
   expect(report.warnings).not.toContainEqual(expect.objectContaining({ code: "W264", id: "2" }));
-  expect((await run(["close", ledger, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", ledger, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
 });
 
 const archiveHeading = "### #2 侧栏宽度不可调（已关闭，正文保留）";
@@ -83,7 +83,7 @@ const archive = [...archivePrefix, "<!-- issuemd:kept-body:lines:1 -->", "Archiv
 
 async function closedLedgerWithAppendix(content: string): Promise<string> {
   const ledger = await ledgerWithBody("**验收判据**：Works online.\n");
-  expect((await run(["close", ledger, "2"])).code).toBe(0);
+  expect((await run(["close", ledger, "2", "--drop-body"])).code).toBe(0);
   return fixture(`${readFileSync(ledger, "utf8").trimEnd()}\n\n${content}\n`);
 }
 
@@ -140,7 +140,7 @@ test("lookalikes without a corroborating prefix do not hide missing archives", a
 test("automatic close protects supplemental criteria after an inline comment", async () => {
   const ledger = await ledgerWithBody("**验收判据**：Works online.\n\n<!-- context --> **补充判据**：Works offline.\n");
   const before = readFileSync(ledger, "utf8");
-  const closed = await run(["close", ledger, "2", "--criteria-from-body"]);
+  const closed = await run(["close", ledger, "2", "--criteria-from-body", "--drop-body"]);
   expect(closed.code).toBe(2);
   expect(closed.stderr).toContain("**补充判据**");
   expect(readFileSync(ledger, "utf8")).toBe(before);

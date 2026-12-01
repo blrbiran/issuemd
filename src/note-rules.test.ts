@@ -69,7 +69,7 @@ test("a colliding author label is renamed and the receipt says so", async () => 
 
 test("close --note accepts the same author label as narrow", async () => {
   const path = fixture(canonical);
-  const closed = await run(["close", path, "2", "--criteria-from-body", "--note", "**复核记录**：结论"]);
+  const closed = await run(["close", path, "2", "--criteria-from-body", "--note", "**复核记录**：结论", "--drop-body"]);
   expect(closed.code).toBe(0);
   expect(readFileSync(path, "utf8")).toContain("**复核记录**：结论");
 });

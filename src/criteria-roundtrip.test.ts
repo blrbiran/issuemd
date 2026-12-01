@@ -33,7 +33,7 @@ test("default close keeps three items and reopen restores the list", async () =>
   const before = (await show(path)).criteriaItems;
   expect(before).toEqual(["甲", "乙；乙里含分号", "丙"]);
 
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   const closed = await show(path);
   expect(closed.criteriaItems).toEqual(["甲", "乙；乙里含分号", "丙"]);
   expect(closed.criteriaJoined).toBeUndefined();
@@ -48,16 +48,16 @@ test("default close keeps three items and reopen restores the list", async () =>
 
 test("close → reopen → close leaves the cell byte-identical", async () => {
   const path = await ledger(THREE);
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   const first = (await show(path)).criteria;
   expect((await run(["reopen", path, "2"])).code).toBe(0);
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   expect((await show(path)).criteria).toBe(first);
 });
 
 test("a single criterion containing a semicolon is not 'joined'", async () => {
   const path = await ledger("**验收判据**\n\n1. 只有一个条件，但里面带分号：先做 A；再做 B。\n");
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   // One item: the close writes no record, and the cell opens with a marker,
   // so the compatibility heuristic treats it as a proven single item.
   const view = await show(path);
@@ -71,7 +71,7 @@ test("an ambiguous cell is restored from the record, not the heuristic (#169)", 
   // The flattened cell `1. 甲；2. 乙` is also one criterion reading "甲；2. 乙".
   // Only the record written at close time can tell; reopen must use it.
   const path = await ledger("**验收判据**\n\n1. 甲\n2. 乙\n");
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   expect(readFileSync(path, "utf8")).toContain("criteria-items:v1 id=2");
   expect((await show(path)).criteriaItems).toEqual(["甲", "乙"]);
   expect((await run(["reopen", path, "2"])).code).toBe(0);
@@ -81,8 +81,8 @@ test("an ambiguous cell is restored from the record, not the heuristic (#169)", 
 
 test("a criteria correction invalidates the stale record", async () => {
   const path = await ledger("**验收判据**\n\n1. 甲\n2. 乙\n");
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
-  expect((await run(["close", path, "2", "--criteria", "单一判据；含分号"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria", "单一判据；含分号", "--drop-body"])).code).toBe(0);
   const view = await show(path);
   expect(view.criteria).toBe("单一判据；含分号");
   // The recorded items no longer describe this cell; the cell is one item.
@@ -93,7 +93,7 @@ test("a criteria correction invalidates the stale record", async () => {
 test("a legacy cell with no record uses the compatibility heuristic", async () => {
   const path = fixture(canonical);
   // Simulate a ledger closed by an older build: cell only, no record frame.
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
   expect(readFileSync(path, "utf8")).not.toContain("criteria-items:v1");
   expect((await show(path)).criteriaItems).toEqual(["甲", "乙"]);
   // The read view still reports the compatibility split, but reopen does not
@@ -104,7 +104,7 @@ test("a legacy cell with no record uses the compatibility heuristic", async () =
 
 test("a flat cell without list markers keeps the joined signal", async () => {
   const path = fixture(canonical);
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "甲；乙"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "甲；乙", "--drop-body"])).code).toBe(0);
   const view = await show(path);
   expect(view.criteriaItems).toEqual(["甲；乙"]);
   expect(view.criteriaJoined).toBe(true);
@@ -119,13 +119,13 @@ test("a flat cell without a semicolon is one clean item", async () => {
 
 test("partial items (2 of 3) still separate", async () => {
   const path = await ledger("**验收判据**\n\n1. 甲\n2. 乙\n");
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   expect((await show(path)).criteriaItems).toEqual(["甲", "乙"]);
 });
 
 test("a closed row reopened with a non-已修 status keeps the list under 关闭理由", async () => {
   const path = await ledger(THREE);
-  expect((await run(["close", path, "2", "--status", "决定不改", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--status", "决定不改", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   expect((await run(["reopen", path, "2"])).code).toBe(0);
   const body = (await run(["show", path, "2", "--body-only"])).stdout;
   expect(body).toContain("**关闭理由**");

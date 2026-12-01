@@ -56,7 +56,7 @@ test("sync --guide reports unresolved outside references even when nothing chang
 });
 
 test("sync --guide reports final candidate warnings with shifted line numbers", async () => {
-  const input = template.replace("| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n", "")
+  const input = template.replace("| 关闭 | `issuemd close FILE ID --criteria-from-body --keep-body` |\n", "")
     .replace("| 校验 | `issuemd check FILE` |", "| 复核 | 见 `## 块内缺失` |")
     .replace("<!-- issuemd:guide:end -->", "<!-- issuemd:guide:end -->\n\n参见 `## 缺一` 与 `## 缺二`。");
   const path = ledger(input);

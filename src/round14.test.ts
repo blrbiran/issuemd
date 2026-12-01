@@ -45,7 +45,7 @@ describe("close: a criteria a table cell cannot store is refused, not changed", 
   test("default promotion refuses instead of dropping the backslash", async () => {
     const path = await withIssue(fenced);
     const before = text(path);
-    const result = await run(["close", path, "1"]);
+    const result = await run(["close", path, "1", "--drop-body"]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("\\|");
     expect(result.stderr).toContain("--keep-body");
@@ -54,8 +54,8 @@ describe("close: a criteria a table cell cannot store is refused, not changed", 
 
   test("--criteria-from-body refuses the same way", async () => {
     const path = await withIssue(fenced);
-    expect((await run(["close", path, "1", "--criteria-from-body"])).code).toBe(2);
-    expect((await run(["close", path, "1", "--criteria-from-body", "--dry-run"])).code).toBe(2);
+    expect((await run(["close", path, "1", "--criteria-from-body", "--drop-body"])).code).toBe(2);
+    expect((await run(["close", path, "1", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(2);
   });
 
   test("--keep-body --no-criteria archives the body verbatim and closes", async () => {
@@ -69,7 +69,7 @@ describe("close: a criteria a table cell cannot store is refused, not changed", 
 
   test("--criteria input keeps the title convention: \\| means a literal pipe", async () => {
     const path = await withIssue("**验收判据**：x\n");
-    expect((await run(["close", path, "1", "--status", "已修", "--criteria", "echo a \\| b"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--status", "已修", "--criteria", "echo a \\| b", "--drop-body"])).code).toBe(0);
     // The cell stores the escaped form; reading it back yields the logical text.
     expect(text(path)).toContain("| 1 | 已修 | P2 | 甲 | echo a \\| b |");
     const view = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
@@ -100,7 +100,7 @@ describe("reopen: a no-op says so instead of failing", () => {
 
   test("a closed issue still reopens", async () => {
     const path = await withIssue("**验收判据**：x\n");
-    expect((await run(["close", path, "1"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--drop-body"])).code).toBe(0);
     expect((await run(["reopen", path, "1"])).code).toBe(0);
     expect(text(path)).toContain("| 1 | 未决 |");
   });
@@ -280,14 +280,14 @@ describe("W261: a criteria block holding only an HTML comment is not criteria", 
     const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
     expect(checked.warnings.some((warning: { code: string }) => warning.code === "W261")).toBe(true);
     expect((await run(["check", path, "--strict"])).code).toBe(3);
-    expect((await run(["close", path, "1", "--criteria-from-body"])).code).toBe(2);
+    expect((await run(["close", path, "1", "--criteria-from-body", "--drop-body"])).code).toBe(2);
   });
 
   test("a comment next to real content does not warn", async () => {
     const path = await withIssue("**验收判据**：\n\n<!-- 说明 -->\n实际命令\n");
     const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
     expect(checked.warnings.some((warning: { code: string }) => warning.code === "W261")).toBe(false);
-    expect((await run(["close", path, "1", "--criteria-from-body"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   });
 });
 describe("review 14: follow-ups found by the independent review", () => {
@@ -310,7 +310,7 @@ describe("review 14: follow-ups found by the independent review", () => {
     expect((await run(["check", inline, "--json"])).stdout).not.toContain("W261");
     const fenced = await withIssue("**验收判据**\n\n```html\n<!-- x -->\n```\n");
     expect((await run(["check", fenced, "--json"])).stdout).not.toContain("W261");
-    expect((await run(["close", fenced, "1", "--criteria-from-body"])).code).toBe(0);
+    expect((await run(["close", fenced, "1", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   });
 
   test("renaming to the summary already shown keeps the escaped heading bytes", async () => {
@@ -344,7 +344,7 @@ describe("review 14: follow-ups found by the independent review", () => {
     // `甲 乙` with no warning; now the write is refused and names the exits.
     const path = await withIssue("**验收判据**：x\n");
     const before = readFileSync(path, "utf8");
-    const result = await run(["close", path, "1", "--status", "已修", "--criteria", "甲\n乙"]);
+    const result = await run(["close", path, "1", "--status", "已修", "--criteria", "甲\n乙", "--drop-body"]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("--criteria-from-body");
     expect(readFileSync(path, "utf8")).toBe(before);

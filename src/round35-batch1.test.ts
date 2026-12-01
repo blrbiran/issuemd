@@ -41,9 +41,9 @@ const w273 = async (path: string) =>
 
 test("#202 an existing W273 does not block close paths that write the appendix", async () => {
   for (const args of [
-    ["close", "3", "--status", "已修", "--criteria", "x", "--note", "n"],
+    ["close", "3", "--status", "已修", "--criteria", "x", "--note", "n", "--drop-body"],
     ["close", "3", "--status", "已修", "--criteria", "x", "--keep-body"],
-    ["close", "2", "--criteria-from-body"],
+    ["close", "2", "--criteria-from-body", "--drop-body"],
   ]) {
     const path = damagedLedger();
     const before = await w273(path);
@@ -98,7 +98,7 @@ test("#204 narrow --json reports 'criteria replaced' once", async () => {
 
 test("#204 close --note --json reports the removal and the note key once", async () => {
   const path = fixture();
-  const result = JSON.parse((await run(["close", path, "3", "--status", "已修", "--criteria", "x", "--note", "n", "--json"])).stdout);
+  const result = JSON.parse((await run(["close", path, "3", "--status", "已修", "--criteria", "x", "--note", "n", "--json", "--drop-body"])).stdout);
   expect(lineCount(result.report, "removed ")).toBe(1);
   expect(lineCount(result.report, "note: 3.1")).toBe(1);
 });
@@ -194,7 +194,7 @@ test("#176 an empty canonical plus **判据（不变）** list merges and then c
   const merged = await run(["sync", path, "--merge-nearby"]);
   expect({ code: merged.code, stderr: merged.stderr }).toMatchObject({ code: 0 });
   expect(merged.stderr).not.toContain("skipped #2");
-  const closed = await run(["close", path, "2", "--criteria-from-body"]);
+  const closed = await run(["close", path, "2", "--criteria-from-body", "--drop-body"]);
   expect(closed.code).toBe(0);
   expect((await run(["list", path, "--closed"])).stdout).toMatch(/^2 .*1\. 甲；2\. 乙/m);
 });
@@ -229,12 +229,12 @@ test("#171 a body citing its own id is accepted the same way with and without --
 test("#104 close without criteria only mentions code fences when one hides a label", async () => {
   const plain = fixture();
   await run(["body", plain, "2", "--body-file", write("nc.md", "**现象**：x\n"), "--drop-criteria"]);
-  const refused = await run(["close", plain, "2", "--criteria-from-body"]);
+  const refused = await run(["close", plain, "2", "--criteria-from-body", "--drop-body"]);
   expect(refused.code).toBe(2);
   expect(refused.stderr).not.toContain("code fence");
   const fenced = fixture();
   await run(["body", fenced, "2", "--body-file", write("fc.md", "**现象**：x\n\n```md\n**验收判据**：example\n```\n"), "--drop-criteria"]);
-  expect((await run(["close", fenced, "2", "--criteria-from-body"])).stderr).toContain("code fence");
+  expect((await run(["close", fenced, "2", "--criteria-from-body", "--drop-body"])).stderr).toContain("code fence");
 });
 
 test("#104 standard synonyms (验收标准/完成标准/判定标准/必须满足) get a hint and a mechanical rename", async () => {
@@ -244,7 +244,7 @@ test("#104 standard synonyms (验收标准/完成标准/判定标准/必须满�
     const w261 = JSON.parse((await run(["check", path, "--json"])).stdout).warnings.find((w: { code: string; id: string }) => w.code === "W261" && w.id === "2");
     expect({ label, message: w261?.message ?? "" }).toEqual({ label, message: expect.stringContaining("--criteria-labels") });
     expect((await run(["sync", path, "--criteria-labels"])).code).toBe(0);
-    expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+    expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   }
 });
 

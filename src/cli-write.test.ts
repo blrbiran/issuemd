@@ -167,7 +167,7 @@ describe("new", () => {
 describe("close", () => {
   test("moves the row, deletes the body and keeps check clean", async () => {
     const path = ledger();
-    const result = await run(["close", path, "3", "--criteria-from-body"]);
+    const result = await run(["close", path, "3", "--criteria-from-body", "--drop-body"]);
     expect(result.code).toBe(0);
     const after = text(path);
     expect(after).not.toContain("| 3 | 部分解决 |");
@@ -178,13 +178,13 @@ describe("close", () => {
 
   test("--criteria-from-body lifts the 验收判据 paragraph into the column", async () => {
     const path = ledger();
-    await run(["close", path, "2", "--criteria-from-body"]);
+    await run(["close", path, "2", "--criteria-from-body", "--drop-body"]);
     expect(text(path)).toContain("重启后保持上次宽度。");
   });
 
   test("--criteria writes the column verbatim", async () => {
     const path = ledger();
-    await run(["close", path, "4", "--status", "已修", "--criteria", "手工验收通过"]);
+    await run(["close", path, "4", "--status", "已修", "--criteria", "手工验收通过", "--drop-body"]);
     expect(text(path)).toContain("| 4 | 已修 | P3 | 长列表滚动掉帧 | 手工验收通过 |");
     expect((await clean(path)).code).toBe(0);
   });
@@ -219,23 +219,23 @@ describe("close", () => {
   test("closing an id inside a retired range exits 2", async () => {
     const path = ledger();
     const before = readFileSync(path);
-    expect((await run(["close", path, "8"])).code).toBe(2);
+    expect((await run(["close", path, "8", "--drop-body"])).code).toBe(2);
     expect(readFileSync(path)).toEqual(before);
   });
 
   test("closing twice is a no-op; an unknown id exits 1", async () => {
     const path = ledger();
-    await run(["close", path, "2"]);
+    await run(["close", path, "2", "--drop-body"]);
     // Retrying a close asks for the state the row is already in (dogfood #156).
-    const retry = await run(["close", path, "2"]);
+    const retry = await run(["close", path, "2", "--drop-body"]);
     expect(retry.code).toBe(0);
     expect(retry.stdout.trim()).toBe("(no changes)");
-    expect((await run(["close", path, "999"])).code).toBe(1);
+    expect((await run(["close", path, "999", "--drop-body"])).code).toBe(1);
   });
 
   test("--criteria and --criteria-from-body together are a usage error", async () => {
     const path = ledger();
-    expect((await run(["close", path, "2", "--criteria", "x", "--criteria-from-body"])).code).toBe(2);
+    expect((await run(["close", path, "2", "--criteria", "x", "--criteria-from-body", "--drop-body"])).code).toBe(2);
   });
 
   test("a CRLF+BOM ledger survives new as well", async () => {
@@ -255,7 +255,7 @@ describe("close", () => {
     const path = join(dir, "crlf-close.md");
     writeFileSync(path, readFileSync(new URL("../fixtures/crlf-bom.md", import.meta.url)));
     const before = readFileSync(path);
-    const result = await run(["close", path, "2"]);
+    const result = await run(["close", path, "2", "--drop-body"]);
     expect(result.code).toBe(0);
     const after = readFileSync(path);
     expect([...after.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
@@ -368,7 +368,7 @@ describe("multi-id rows", () => {
   test("close refuses instead of splitting the row", async () => {
     const path = await shared();
     const before = readFileSync(path);
-    const result = await run(["close", path, "4"]);
+    const result = await run(["close", path, "4", "--drop-body"]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("24");
     expect(readFileSync(path)).toEqual(before);
@@ -443,11 +443,11 @@ describe("sync --guide", () => {
   test("a marker lookalike outside the section does not disable the rewrite", async () => {
     const path = ledger();
     writeFileSync(path, text(path)
-      .replace("| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n", "")
+      .replace("| 关闭 | `issuemd close FILE ID --criteria-from-body --keep-body` |\n", "")
       .replace("## 附录", "## 附录\n\n- 标记示例\n\n  <!-- issuemd:guide:begin -->\n  <!-- issuemd:guide:end -->"));
     const result = await run(["sync", path, "--guide"]);
     expect(result.code).toBe(0);
-    expect(text(path)).toContain("| 关闭 | `issuemd close FILE ID --criteria-from-body` |");
+    expect(text(path)).toContain("| 关闭 | `issuemd close FILE ID --criteria-from-body --keep-body` |");
     // The lookalike stays where it was.
     expect(text(path)).toContain("  <!-- issuemd:guide:begin -->");
   });
@@ -593,7 +593,7 @@ describe("regressions found in review", () => {
       "### Issue 2: 侧栏宽度不可调\n\n**现象**",
       "### Issue 2: 侧栏宽度不可调\n\n```\n**验收判据**：示例\n```\n\n**现象**",
     ));
-    expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+    expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
     expect(text(path)).toContain("| 2 | 已修 | P1 | 侧栏宽度不可调 | 重启后保持上次宽度。 |");
   });
 
@@ -626,14 +626,14 @@ describe("regressions found in review", () => {
     expect((await clean(path)).code).toBe(0);
     expect((await run(["show", path, "3"])).stdout).toContain("原三号");
     expect((await run(["show", path, "3a"])).stdout).toContain("三号后缀");
-    expect((await run(["close", path, "3a", "--criteria-from-body"])).code).toBe(0);
+    expect((await run(["close", path, "3a", "--criteria-from-body", "--drop-body"])).code).toBe(0);
     expect(text(path)).toContain("### Issue 3: 导出 CSV 丢空行");
     expect(text(path)).not.toContain("### Issue 3a:");
   });
 
   test("an unterminated ledger stays unterminated after new, reopen and close", async () => {
     const base = readFileSync(fixture, "utf8").split("## 附录")[0]!.replace(/\n+$/, "");
-    for (const [id, args] of [["new", ["--title", "X"]], ["reopen", ["6"]], ["close", ["4"]]] as const) {
+    for (const [id, args] of [["new", ["--title", "X"]], ["reopen", ["6"]], ["close", ["4", "--drop-body"]]] as const) {
       const path = join(dir, `unterminated-${id}.md`);
       writeFileSync(path, base);
       expect((await run([id, path, ...args])).code).toBe(0);

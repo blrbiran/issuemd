@@ -59,7 +59,7 @@ describe("body", () => {
 
   test("refuses closed ids, headings in the input, and a missing --body-file", async () => {
     const path = await ledgerWith("甲", "乙");
-    await run(["close", path, "2"]);
+    await run(["close", path, "2", "--drop-body"]);
     const before = text(path);
     expect((await run(["body", path, "2", "--body-file", file("x\n", "txt")])).code).toBe(2);
     expect((await run(["body", path, "1", "--body-file", file("## 复盘\n", "txt")])).code).toBe(2);
@@ -74,7 +74,7 @@ describe("priority", () => {
     const path = await ledgerWith("甲", "乙");
     expect((await run(["priority", path, "1", "P0"])).code).toBe(0);
     expect(text(path)).toContain("| 1 | 未决 | P0 | 甲 |");
-    await run(["close", path, "2"]);
+    await run(["close", path, "2", "--drop-body"]);
     expect((await run(["priority", path, "2", ""])).code).toBe(0);
     expect(text(path)).toContain("| 2 | 已修 |  | 乙 |");
     expect(await clean(path)).toBe(true);
@@ -91,7 +91,7 @@ describe("priority", () => {
 describe("split", () => {
   const multi = async () => {
     const path = await ledgerWith("甲");
-    await run(["close", path, "1"]);
+    await run(["close", path, "1", "--drop-body"]);
     writeFileSync(path, text(path).replace("| 1 | 已修 | P2 | 甲 | 甲 通过 |", "| 20, 24, 29 | 决定不改 |  | 产品取舍 | 不是 bug |"));
     expect(await clean(path)).toBe(true);
     return path;
@@ -140,7 +140,7 @@ describe("split", () => {
 
   test("per-id refusals point at the split command", async () => {
     const path = await multi();
-    for (const args of [["close", path, "20"], ["reopen", path, "20"], ["status", path, "20", "延后"], ["rename", path, "20", "x"]]) {
+    for (const args of [["close", path, "20", "--drop-body"], ["reopen", path, "20"], ["status", path, "20", "延后"], ["rename", path, "20", "x"]]) {
       const result = await run(args);
       expect(result.code).toBe(2);
       expect(result.stderr).toContain("issuemd split");
@@ -151,7 +151,7 @@ describe("split", () => {
 describe("reopen --status", () => {
   test("lands in the given open status", async () => {
     const path = await ledgerWith("甲");
-    await run(["close", path, "1"]);
+    await run(["close", path, "1", "--drop-body"]);
     expect((await run(["reopen", path, "1", "--status", "观察"])).code).toBe(0);
     expect(text(path)).toContain("| 1 | 观察 | P2 | 甲 |");
     expect(await clean(path)).toBe(true);
@@ -159,7 +159,7 @@ describe("reopen --status", () => {
 
   test("a closed status is refused", async () => {
     const path = await ledgerWith("甲");
-    await run(["close", path, "1"]);
+    await run(["close", path, "1", "--drop-body"]);
     const before = text(path);
     expect((await run(["reopen", path, "1", "--status", "已修"])).code).toBe(2);
     expect(text(path)).toBe(before);

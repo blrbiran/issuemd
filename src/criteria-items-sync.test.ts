@@ -20,7 +20,7 @@ function fixture(text: string): string {
 
 async function legacyClosed(cell: string): Promise<string> {
   const path = fixture(canonical);
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", cell])).code).toBe(0);
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", cell, "--drop-body"])).code).toBe(0);
   expect(readFileSync(path, "utf8")).not.toContain("criteria-items:v1");
   return path;
 }
@@ -57,7 +57,7 @@ test("sync --criteria-items leaves recorded rows alone", async () => {
   const path = fixture(canonical);
   const body = fixture("**验收判据**\n\n1. 甲\n2. 乙\n");
   expect((await run(["body", path, "2", "--body-file", body])).code).toBe(0);
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   const before = readFileSync(path, "utf8");
   const result = await run(["sync", path, "--criteria-items"]);
   expect(result.code).toBe(0);

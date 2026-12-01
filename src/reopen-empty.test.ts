@@ -19,7 +19,7 @@ const body = (text: string) => { const p = join(dir, `b-${++seq}.md`); writeFile
 test("reopen without an archive says the body is a skeleton", async () => {
   const path = fixture();
   expect((await run(["new", path, "--title", "p", "--body-file", body("**现象**：KEEP.\n\n**验收判据**：x\n")])).code).toBe(0);
-  expect((await run(["close", path, "1", "--status", "已修"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--status", "已修", "--drop-body"])).code).toBe(0);
   const reopened = await run(["reopen", path, "1"]);
   expect(reopened.code).toBe(0);
   expect(reopened.stderr).toContain("had no kept-body archive");
@@ -30,7 +30,7 @@ test("reopen without an archive says the body is a skeleton", async () => {
 test("the same note appears on a reopen dry-run", async () => {
   const path = fixture();
   expect((await run(["new", path, "--title", "p", "--body-file", body("**现象**：KEEP.\n\n**验收判据**：x\n")])).code).toBe(0);
-  expect((await run(["close", path, "1", "--status", "已修"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--status", "已修", "--drop-body"])).code).toBe(0);
   const preview = await run(["reopen", path, "1", "--dry-run"]);
   expect(preview.code).toBe(0);
   expect(preview.stderr).toContain("had no kept-body archive");
@@ -50,7 +50,7 @@ test("the note precedes the W261 hint when both apply", async () => {
   const path = fixture();
   // Close with --no-criteria leaves the reopened skeleton without criteria.
   expect((await run(["new", path, "--title", "p", "--body-file", body("**现象**：KEEP.\n")])).code).toBe(0);
-  expect((await run(["close", path, "1", "--status", "已修", "--no-criteria"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--status", "已修", "--no-criteria", "--drop-body"])).code).toBe(0);
   const reopened = await run(["reopen", path, "1"]);
   expect(reopened.code).toBe(0);
   const skeletonAt = reopened.stderr.indexOf("had no kept-body archive");

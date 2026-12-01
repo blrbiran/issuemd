@@ -27,7 +27,7 @@ test("a ledger copied from TEMPLATE keeps the newline after new/body/close", asy
   expect(readFileSync(path, "utf8").endsWith("\n")).toBe(true);
   expect((await run(["body", path, "1", "--append", "--body-file", file("note\n")])).code).toBe(0);
   expect(readFileSync(path, "utf8").endsWith("\n")).toBe(true);
-  expect((await run(["close", path, "1", "--status", "已修", "--criteria", "ok"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--status", "已修", "--criteria", "ok", "--drop-body"])).code).toBe(0);
   expect(readFileSync(path, "utf8").endsWith("\n")).toBe(true);
 });
 

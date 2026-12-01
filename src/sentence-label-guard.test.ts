@@ -39,7 +39,7 @@ test("a sentence-shaped bold label that cuts the criteria block warns W268 and b
   expect(found.length).toBe(1);
   expect(found[0]!.line).toBe(60);
   const before = readFileSync(path, "utf8");
-  const closed = await run(["close", path, "1", "--criteria-from-body"]);
+  const closed = await run(["close", path, "1", "--criteria-from-body", "--drop-body"]);
   expect(closed.code).toBe(2);
   expect(readFileSync(path, "utf8")).toBe(before);
 });
@@ -60,12 +60,12 @@ test("sentence boundaries followed by a different list still block destructive c
     expect((await run(["check", path, "--strict"])).code).toBe(3);
     const before = readFileSync(path);
     for (const args of [[], ["--criteria-from-body"], ["--dry-run"], ["--criteria-from-body", "--dry-run"]]) {
-      expect((await run(["close", path, "1", ...args])).code).toBe(2);
+      expect((await run(["close", path, "1", ...args, "--drop-body"])).code).toBe(2);
       expect(readFileSync(path).equals(before)).toBe(true);
     }
     expect((await run(["close", path, "1", "--keep-body", "--dry-run"])).code).toBe(0);
-    expect((await run(["close", path, "1", "--status", "已修", "--criteria", "甲乙均已审阅", "--dry-run"])).code).toBe(0);
-    expect((await run(["close", path, "1", "--no-criteria", "--dry-run"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--status", "已修", "--criteria", "甲乙均已审阅", "--dry-run", "--drop-body"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--no-criteria", "--dry-run", "--drop-body"])).code).toBe(0);
     expect(readFileSync(path).equals(before)).toBe(true);
   }
 });
@@ -76,7 +76,7 @@ test.each(["**离线复核必须全部通过。**", "**重启后必须保留窗�
     expect((await run(["new", path, "--title", "sentence probe", "--body-file", body(text)])).code).toBe(0);
     const expectedLine = readFileSync(path, "utf8").split("\n").findIndex((line) => line.includes(middle)) + 1;
     expect((await warnings(path)).some(({ code, line }) => code === "W268" && line === expectedLine), middle).toBe(true);
-    expect((await run(["close", path, "1", "--criteria-from-body"])).code).toBe(2);
+    expect((await run(["close", path, "1", "--criteria-from-body", "--drop-body"])).code).toBe(2);
 });
 
 test("inline criteria list followed by a sentence and new list blocks close", async () => {
@@ -84,7 +84,7 @@ test("inline criteria list followed by a sentence and new list blocks close", as
   const text = "**验收判据**：1. 甲条。\n\n**必须离线通过。**\n\n- 乙条。\n";
   expect((await run(["new", path, "--title", "inline list", "--body-file", body(text)])).code).toBe(0);
   expect((await warnings(path)).some(({ code }) => code === "W268")).toBe(true);
-  expect((await run(["close", path, "1", "--criteria-from-body", "--dry-run"])).code).toBe(2);
+  expect((await run(["close", path, "1", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(2);
 });
 
 test("sentence scan sees real items but ignores literal examples", async () => {
@@ -109,7 +109,7 @@ test("a hidden HTML label cannot hide a following visible criteria item", async 
   expect((await run(["new", path, "--title", "hidden label probe", "--body-file", body(text)])).code).toBe(0);
   expect((await warnings(path)).some(({ code }) => code === "W268")).toBe(true);
   const before = readFileSync(path);
-  expect((await run(["close", path, "1", "--criteria-from-body"])).code).toBe(2);
+  expect((await run(["close", path, "1", "--criteria-from-body", "--drop-body"])).code).toBe(2);
   expect(readFileSync(path).equals(before)).toBe(true);
 });
 
@@ -134,7 +134,7 @@ test("nested items and literal HTML markers cannot bypass the close guard", asyn
     writeFileSync(path, readFileSync(path, "utf8").replace("PLACEHOLDER", middle));
     expect((await warnings(path)).some(({ code }) => code === "W268"), middle).toBe(true);
     const before = readFileSync(path);
-    expect((await run(["close", path, "1", "--criteria-from-body", "--dry-run"])).code).toBe(2);
+    expect((await run(["close", path, "1", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(2);
     expect(readFileSync(path).equals(before)).toBe(true);
   }
 });
@@ -156,7 +156,7 @@ test("a punctuated review heading with a round is not treated as a criteria cut"
   const text = "**验收判据**：\n\n1. 甲条。\n\n**2026-11-26 第二十四轮复核（`6fe42c8`）：部分达成，按「部分解决」保留。**\n\n已达成的内容。\n\n- 一项观察。\n";
   expect((await run(["new", path, "--title", "review heading", "--body-file", body(text)])).code).toBe(0);
   expect((await warnings(path)).some(({ code }) => code === "W268")).toBe(false);
-  expect((await run(["close", path, "1", "--criteria-from-body", "--dry-run"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(0);
 });
 
 test("a review-section label stays a legal boundary", async () => {
@@ -223,6 +223,6 @@ test("a short bold label followed by a sentence ending in 。 also warns", async
   expect(created.code).toBe(0);
   const found = (await warnings(path)).filter(({ code }) => code === "W268");
   expect(found.length).toBe(1);
-  const closed = await run(["close", path, "1", "--criteria-from-body"]);
+  const closed = await run(["close", path, "1", "--criteria-from-body", "--drop-body"]);
   expect(closed.code).toBe(2);
 });

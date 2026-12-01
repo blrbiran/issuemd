@@ -24,7 +24,7 @@ test("a supplement list folds into an empty canonical block", async () => {
   expect(preview.stdout).toContain("-**补充判据**：");
   const snapshot = /snapshot: (\w+)/.exec(preview.stderr)![1]!;
   expect((await run(["sync", path, "--merge-nearby", "--if-unchanged", snapshot])).code).toBe(0);
-  const closed = await run(["close", path, "21", "--status", "已修"]);
+  const closed = await run(["close", path, "21", "--status", "已修", "--drop-body"]);
   expect(closed.code).toBe(0);
   const view = JSON.parse((await run(["show", path, "21", "--json"])).stdout);
   expect(view.criteriaItems).toEqual(["甲。", "乙。"]);
@@ -45,7 +45,7 @@ test("W261 and close point at merge-nearby when an empty canonical has a supplem
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
   const w261 = report.warnings.find((w: { code: string; id?: string }) => w.code === "W261" && w.id === "21");
   expect(w261.message).toContain("--merge-nearby");
-  const closed = await run(["close", path, "21", "--criteria-from-body"]);
+  const closed = await run(["close", path, "21", "--criteria-from-body", "--drop-body"]);
   expect(closed.code).toBe(2);
   expect(closed.stderr).toContain("--merge-nearby");
 });

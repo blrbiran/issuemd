@@ -59,10 +59,10 @@ test("new --json surfaces a prose skip notice", async () => {
 // 3. Pre-dispatch usage failures still carry the envelope.
 test("a stray option and a bad snapshot on a write still emit JSON", async () => {
   const path = fixture();
-  const stray = await run(["close", path, "2", "--json", "--title", "x"]);
+  const stray = await run(["close", path, "2", "--json", "--title", "x", "--drop-body"]);
   expect(stray.code).toBe(2);
   expect(JSON.parse(stray.stdout)).toMatchObject({ ok: false, command: "close" });
-  const bad = await run(["close", path, "2", "--json", "--if-unchanged", "zzz"]);
+  const bad = await run(["close", path, "2", "--json", "--if-unchanged", "zzz", "--drop-body"]);
   expect(bad.code).toBe(2);
   expect(JSON.parse(bad.stdout).ok).toBe(false);
 });
@@ -70,8 +70,8 @@ test("a stray option and a bad snapshot on a write still emit JSON", async () =>
 // 4. Closed-note append ownership.
 test("a note containing a literal appendix heading does not poison the next append", async () => {
   const path = fixture();
-  expect((await run(["close", path, "1", "--note", "## 附录" ])).code).toBe(0);
-  const second = await run(["close", path, "1", "--note", "second"]);
+  expect((await run(["close", path, "1", "--note", "## 附录" , "--drop-body"])).code).toBe(0);
+  const second = await run(["close", path, "1", "--note", "second", "--drop-body"]);
   expect(second.code).toBe(0);
   expect(second.stderr).toContain("note: 1.2");
 });
@@ -80,7 +80,7 @@ test("an id owned by two closed rows refuses the note append", async () => {
   const dup = canonical.replace("| 1 | 已修 |", "| 1 | 已修 |")
     .replace("## 已关闭\n", "## 已关闭\n| 1 | 已修 | P3 | duplicate row | x |\n");
   const path = fixture(dup);
-  const result = await run(["close", path, "1", "--note", "n"]);
+  const result = await run(["close", path, "1", "--note", "n", "--drop-body"]);
   expect(result.code).not.toBe(0);
   expect(result.stderr).toMatch(/owned by 2 closed rows/i);
 });
@@ -127,7 +127,7 @@ test("list --closed --with-body reports an archived preamble", async () => {
 // Minor: wording for --no-criteria.
 test("--no-criteria does not claim criteria were promoted", async () => {
   const path = fixture();
-  const result = await run(["close", path, "3", "--no-criteria", "--dry-run"]);
+  const result = await run(["close", path, "3", "--no-criteria", "--dry-run", "--drop-body"]);
   expect(result.stderr).not.toContain("criteria promoted");
   expect(result.stderr).toContain("removed 6 body line(s)");
 });

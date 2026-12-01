@@ -71,7 +71,7 @@ test("close --criteria with a newline refuses instead of folding to spaces", asy
   const open = fixture("**验收判据**：1. x。\n");
   expect((await run(["new", path, "--id", "40", "--title", "gate", "--body-file", open])).code).toBe(0);
   const before = readFileSync(path, "utf8");
-  const result = await run(["close", path, "40", "--status", "已修", "--criteria", "1. 甲\n2. 乙\n3. 丙"]);
+  const result = await run(["close", path, "40", "--status", "已修", "--criteria", "1. 甲\n2. 乙\n3. 丙", "--drop-body"]);
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("--criteria-file");
   expect(result.stderr).toContain("--criteria-from-body");
@@ -82,7 +82,7 @@ test("close --criteria-file with more than one line refuses", async () => {
   const path = await ledger();
   expect((await run(["new", path, "--id", "40", "--title", "gate", "--body-file", fixture("**验收判据**：1. x。\n")])).code).toBe(0);
   const source = fixture("甲\n乙\n", "two-lines.txt");
-  const result = await run(["close", path, "40", "--status", "已修", "--criteria-file", source]);
+  const result = await run(["close", path, "40", "--status", "已修", "--criteria-file", source, "--drop-body"]);
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("one");
 });
@@ -90,7 +90,7 @@ test("close --criteria-file with more than one line refuses", async () => {
 test("close --criteria-file with exactly one line still works", async () => {
   const path = await ledger();
   expect((await run(["new", path, "--id", "40", "--title", "gate", "--body-file", fixture("**验收判据**：1. x。\n")])).code).toBe(0);
-  const result = await run(["close", path, "40", "--status", "已修", "--criteria-file", fixture("收尾判据。\n", "one.txt")]);
+  const result = await run(["close", path, "40", "--status", "已修", "--criteria-file", fixture("收尾判据。\n", "one.txt"), "--drop-body"]);
   expect(result.code).toBe(0);
   const view = JSON.parse((await run(["show", path, "40", "--json"])).stdout);
   expect(view.criteria).toBe("收尾判据。");

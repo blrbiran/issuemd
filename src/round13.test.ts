@@ -117,7 +117,7 @@ describe("#61 a label line inside a fence is an example, not criteria", () => {
     // Open rows now say "no criteria" explicitly (dogfood #182).
     expect(json.criteria).toBe("");
     expect(json.criteriaItems).toEqual([]);
-    const closed = await run(["close", path, "1", "--criteria-from-body"]);
+    const closed = await run(["close", path, "1", "--criteria-from-body", "--drop-body"]);
     expect(closed.code).toBe(2);
     expect(closed.stderr).toContain("验收判据");
   });
@@ -441,7 +441,7 @@ describe("review 13", () => {
     const path = file(one("甲", "**现象**：x\n\n**验收判据**：\n\n```gherkin\n**Given** a ledger\n**When** I run check\n**Then** exit 0\n```\n"));
     const json = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
     expect(json.criteria).toContain("**Given** a ledger");
-    expect((await run(["close", path, "1", "--criteria-from-body"])).code).toBe(0);
+    expect((await run(["close", path, "1", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   });
 
   test("a label example in a fence indented under a list item stays out of criteria", async () => {

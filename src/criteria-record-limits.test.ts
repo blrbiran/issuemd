@@ -28,7 +28,7 @@ test("a body above the record limit is refused cleanly, not a crash", async () =
   const items = Array.from({ length: 501 }, (_, index) => `${index + 1}. 条目${index + 1}。`).join("\n");
   expect((await run(["body", path, "2", "--body-file", fixture(`**验收判据**\n\n${items}\n`), "--drop-criteria"])).code).toBe(0);
   const before = readFileSync(path, "utf8");
-  const result = await run(["close", path, "2", "--criteria-from-body"]);
+  const result = await run(["close", path, "2", "--criteria-from-body", "--drop-body"]);
   expect(result.code).toBe(3);
   expect(result.stderr).toContain("500");
   expect(readFileSync(path, "utf8")).toBe(before);
@@ -39,7 +39,7 @@ test("a body above the record limit is refused cleanly, not a crash", async () =
 test("reopen refuses when a record is duplicated", async () => {
   const path = await ledgerWithCriterion();
   expect((await run(["body", path, "2", "--body-file", fixture("**验收判据**\n\n1. 甲\n2. 乙\n"), "--drop-criteria"])).code).toBe(0);
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   const text = readFileSync(path, "utf8");
   const start = text.indexOf("### 关闭判据记录 #2");
   const marker = "<!-- issuemd:criteria-items:end -->";
@@ -55,7 +55,7 @@ test("reopen refuses when a record is duplicated", async () => {
 test("reopen refuses when a record is malformed", async () => {
   const path = await ledgerWithCriterion();
   expect((await run(["body", path, "2", "--body-file", fixture("**验收判据**\n\n1. 甲\n2. 乙\n"), "--drop-criteria"])).code).toBe(0);
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   const text = readFileSync(path, "utf8").replace(/<!-- issuemd:criteria-items:v1 id=2 cell=[0-9a-f]{16} lines=\d+ -->/, "<!-- issuemd:criteria-items:v1 id=2 cell=0123456789abcdef lines=9 -->");
   writeFileSync(path, text);
   const before = readFileSync(path, "utf8");
@@ -67,18 +67,18 @@ test("reopen refuses when a record is malformed", async () => {
 test("close -> reopen -> close is byte-identical with a user appendix", async () => {
   const path = await ledgerWithCriterion();
   expect((await run(["body", path, "2", "--body-file", fixture("**验收判据**\n\n1. 甲\n2. 乙\n"), "--drop-criteria"])).code).toBe(0);
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   const closed = readFileSync(path, "utf8");
   for (let cycle = 0; cycle < 3; cycle++) {
     expect((await run(["reopen", path, "2"])).code).toBe(0);
-    expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+    expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   }
   expect(readFileSync(path, "utf8")).toBe(closed);
 });
 
 test("sync --criteria-items previews the proposed items", async () => {
   const path = fixture(canonical);
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
   const preview = await run(["sync", path, "--criteria-items"]);
   expect(preview.code).toBe(2);
   expect(preview.stderr).toContain("甲");

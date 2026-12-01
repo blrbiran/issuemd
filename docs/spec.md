@@ -280,7 +280,7 @@ Ledger
 
 ## 6. check 规则
 
-文本输出末行是汇总：`N errors, M warnings · format a, artifacts b, strict c, other d · …`。`format` = W202，`artifacts` = W201/W250，`strict` = 会使 `--strict` 失败的 warning，`other` = 其余 advisory（W203/W264/W271/W272/W274）；为 0 的组省略。`--strict` 因 warning 失败时，汇总前多一行 `--strict fails on: W261 x1, … (advisory warnings do not count)`（第三十五轮，dogfood #115）。advisory 集合：W201、W202、W203、W250、W264、W271、W272、W274。
+文本输出末行是汇总：`N errors, M warnings · format a, artifacts b, strict c, other d · …`。`format` = W202，`artifacts` = W201/W250，`strict` = 会使 `--strict` 失败的 warning，`other` = 其余 advisory（W203/W264/W271/W272/W274/W275）；为 0 的组省略。`--strict` 因 warning 失败时，汇总前多一行 `--strict fails on: W261 x1, … (advisory warnings do not count)`（第三十五轮，dogfood #115）。advisory 集合：W201、W202、W203、W250、W264、W271、W272、W274、W275。
 
 ### 6.1 errors（退出码 3）
 
@@ -313,7 +313,7 @@ Ledger
 | W202 | 正文/附录可见内容（包括 raw HTML 标记与属性）中出现疑似写死的短哈希（每个出现处单独报告，带 1-based 行号和列号；位于开放 issue 正文时带完整 id）。不报 UUID、7–39 位纯数字、行内代码（含跨行 code span）、fence（含列表内缩进 fence）、已关闭表判据，、有效 keep-body 归档 payload，以及工具自己写入的受控元数据行（`<!-- issuemd:criteria-items:v1 … cell=<16 hex> … -->`、`<!-- issuemd:close-note:v1 … -->`、`kept-body:*`、`high-water`、`limits`；整行必须是纯注释，行内夹带可见文本仍报）。`--fix-hashes` 还将链接目标/标题、裸 URL、www/email autolink、raw HTML 标签属性与 block、无法安全闭合的 inline-code 视为只读并报告跳过原因；这些位置的 hash 仍可能被 `check` 报告以便人工处理。保留 W240 的独立验证资格与锚点规则：`--verify-commits` 仍验证闭表判据、inline-code、归档和列表 fence 中出现的 hash。 |
 | W203 | guide 里点名的标题在文档中不存在（**只查存在性**）。受控块内的引用可用 `sync FILE --guide` 重写；块外的只能手改。**advisory，不参与 `--strict`**（删除/改名小节是合法编辑，修复只能手改文案）。 |
 | W205 | 单元格含未转义 `\|` 或换行 |
-| W206 | 同一条正文内标签重复；每个重复诊断都列出该标签全部出现行号。粗体 Q/A 对话行仍可通过 `show --label` 读取，但重复的问答轮次不视为重复台账标签 |
+| W206 | 同一条正文内**判据类标签**（`验收判据` 及别名/补充）重复，`--strict` 失败；其余标签重复报 **W275**（advisory：`show --label` 返回第一处，`--before`/`--move-evidence`/`--drop-block` 拒绝，第三十五轮 #155）。每个重复诊断都列出该标签全部出现行号。粗体 Q/A 对话行仍可通过 `show --label` 读取，但重复的问答轮次不视为重复台账标签 |
 | W210 | 已关闭表的 `并入` 目标编号不存在 |
 | W212 | 两条**开放**行（单号）的摘要规范化后相同（NFKC、大小写，**所有空白字符都删除**——`甲 乙` / `甲乙` / `甲　乙` 视为同一条，`导出 CSV` / `导出CSV` 也是），疑似同一 issue 记了两次；`new` 默认用同一个键拒绝与开放项同名的摘要（exit 2，点名已有编号），`--allow-duplicate-title` 放行后由 `check` 持续报出。已关闭的行不参与（重复项以 `并入` 关闭即视为已解决） |
 | W211 | 新编号 ≤ 当前表格最大编号或 allocation high-water mark（疑似复用）。带后缀的号（`20a`、`393b`）仍是独立 issue。只在 `new --id` 时打到 stderr；显式号低于持久化高水位但未占用时允许写入并提示 |
@@ -341,6 +341,7 @@ Ledger
 | W272 | 可见归档正文行数偏高：`archivedLines >= 500` 或 `archivedLines * 5 > 总行数`（即归档占全文 > 20%），二者任一成立。**advisory，不参与 `--strict`**。指向 `issuemd prune FILE ID`（v2/v3 或可安全删除的 legacy 归档）或把长证据外移到链接文件。只统计可见归档；只有隐藏归档时 `archivedLines = 0`、不报。（dogfood #115） |
 | W273 | 关闭复核记录签名畸形、被围栏/注释/raw HTML 遮住、键重复，或与唯一附录的边界无法证明；核心节 E120 早退时也会报告。`show --json` 的 `closeNotes` 只含可信记录，`closeNotesComplete:false` 表示历史不可判而非无历史。`--strict` 失败；可能改变歧义历史的写入会被拒绝。第三十五轮（dogfood #202）起保护区间收窄为「坏帧之前最近的完整边界（附录标题或某个完整备注/归档的末行）到 EOF」：写入可以在该边界之前插入一个块（新备注、criteria 记录），也可以在该区间末尾、尾随空行之前追加一个块（`--keep-body` 归档）；区间内任何字节、遮罩或 problem 的改动/移动/删除仍 exit 3。通过时回执多一行 `note: existing W273 left unchanged (Lx)`；拒绝时按**源文件**行号点名坏帧并给出手修指引。 |
 | W274 | 已关闭行的判据被压平且没有条目记录（`；` 后接列表标记、可机械切分；每台账一条汇总），或已有记录但单元格指纹已变（记录过期，逐条）。**advisory，不参与 `--strict`**。用 `issuemd sync FILE --criteria-items` **预览**拟记录的条目边界，再以 `--confirm --if-unchanged <预览快照>` 应用；该命令不接受无确认的写入，因为启发式切分只是候选。记录帧本身畸形报 E131（error）。兼容旧数据的启发式切分与记录一起，在记录功能发布两个版本后移除。 |
+| W275 | 同一条正文内非判据标签重复（第三十五轮，#155）：`Duplicate label **X** (L…, L…); show --label returns the first, --before/--move-evidence/--drop-block refuse — rename one`。**advisory，不参与 `--strict`**；`narrow` 仍拒绝会新增它的编辑。Q/A 对话豁免。 |
 
 ### 6.3 `--verify-commits`（默认关）
 
@@ -424,8 +425,10 @@ issuemd new FILE --id 77 --title "…"        # 显式给号（撞号报错）
 ### 7.2 `close`
 
 ```bash
-issuemd close FILE 57 --criteria-from-body   # 或 --status 已修 --criteria "…"
+issuemd close FILE 57 --criteria-from-body --keep-body   # 或 --drop-body；或 --status 已修 --criteria "…"
 ```
+
+**散文闸门（第三十五轮 D1，dogfood #191/#183）**：会删除开放项正文的 `close`（默认、`--criteria-from-body`、`--criteria`/`--criteria-file`、`--no-criteria`，含 `--note` 组合）在正文含散文时 exit 2、字节不变，除非带 `--keep-body` 或 `--drop-body`。散文 = 正文载荷所有非空原始行（围栏、注释、分隔线都算），扣除空骨架标签行，以及判据来自正文时被提升的 canonical `**验收判据**` 各次出现（含逐字重复）。拒绝文案给出行数、字节、所在标签（标签前的行记作 `preamble`）与两个出口，按模式区分「besides the criteria it promotes」与「the whole body」；`--json` 失败信封带 `prose: {lines, bytes, labels}`。判定在判据解析与 W264/W268 风险检查之后，直接 exit 2（不改写为 `--if-plan` 的 exit 4）。`--keep-body` 与 `--drop-body` 互斥（exit 2）；`--drop-body` 对已关闭行（追加 note、幂等重试、改判据）是 no-op；plan token 的 `options` 含 `dropBody`。只有骨架 + 判据的正文照旧无需 flag。带 `--drop-body` 的删除回执不再提示 `--keep-body`。guide 受控块（`sync --guide`、`adopt`、TEMPLATE）的关闭行改为 `issuemd close FILE ID --criteria-from-body --keep-body`。ADR-0003 有同名修订。
 
 事务：从索引删行 → 从正文删块（`--keep-body` 时把该块移入 `## 附录` 并 warn W250；归档以 `&lt;!-- issuemd:kept-body:v3 -->`、`&lt;!-- issuemd:kept-body:lines:N -->` 保存 exact payload line count，N 条 payload 后有一个独立空 frame 和 `&lt;!-- issuemd:kept-body:end -->`；`reopen` 用同一 locator 恢复原始 N 条记录）→ 已关闭表按编号插入 → 把正文 `**验收判据**` 块提升为判据列（**判据去重的关键**：开放时在正文，关闭后在表）。
 

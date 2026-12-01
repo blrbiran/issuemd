@@ -91,7 +91,7 @@ test("a closed archive with the same criteria recovers real items", async () => 
 
 test("a flat closed cell reports joined items", async () => {
   const path = fixture(canonical);
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "甲；乙"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "甲；乙", "--drop-body"])).code).toBe(0);
   const view = await show(path);
   expect(view.criteriaItems).toEqual(["甲；乙"]);
   expect(view.criteriaJoined).toBe(true);

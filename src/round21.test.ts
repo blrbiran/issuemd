@@ -40,7 +40,7 @@ test("bold prose inside criteria remains content instead of ending the block", a
   expect(issue.criteria).toContain("2. 第二条。");
   expect(issue.criteria).toContain("3. 第三条。");
 
-  const closed = await run(["close", ledger, "2", "--criteria-from-body", "--dry-run"]);
+  const closed = await run(["close", ledger, "2", "--criteria-from-body", "--dry-run", "--drop-body"]);
   expect(closed.code).toBe(2);
   expect(closed.stderr).toContain("W268");
   expect(closed.stdout).toBe("");
@@ -82,7 +82,7 @@ test("nearby criteria blocks are reported and block lossy close", async () => {
     message: expect.stringContaining("验收判据（追加）"),
   }));
 
-  const close = await run(["close", ledger, "2", "--criteria-from-body"]);
+  const close = await run(["close", ledger, "2", "--criteria-from-body", "--drop-body"]);
   expect(close.code).toBe(2);
   expect(close.stderr).toContain("验收判据（追加）");
   expect(readFileSync(ledger, "utf8")).toContain("2. 第二条。");
@@ -101,7 +101,7 @@ test("supplemental 判据 labels after canonical criteria block lossy close", as
   expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
   const report = JSON.parse((await run(["check", ledger, "--json"])).stdout);
   expect(report.warnings).toContainEqual(expect.objectContaining({ code: "W264", id: "2" }));
-  const close = await run(["close", ledger, "2", "--criteria-from-body"]);
+  const close = await run(["close", ledger, "2", "--criteria-from-body", "--drop-body"]);
   expect(close.code).toBe(2);
   expect(close.stderr).toContain("追加判据");
   expect(readFileSync(ledger, "utf8")).toContain("second");
@@ -247,13 +247,13 @@ test("archive reads ignore an H1 named 附录 and require a real appendix H2", a
 test("close with criteria updates an existing closed row without reopening", async () => {
   const ledger = fixture("closed-criteria-update.md", readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8"));
   const before = readFileSync(ledger, "utf8");
-  const preview = await run(["close", ledger, "1", "--criteria", "corrected criterion", "--dry-run"]);
+  const preview = await run(["close", ledger, "1", "--criteria", "corrected criterion", "--dry-run", "--drop-body"]);
   expect(preview.code).toBe(0);
   expect(preview.stdout).toContain("corrected criterion");
   expect(preview.stderr).toContain("updated #1 criteria:");
   expect(readFileSync(ledger, "utf8")).toBe(before);
 
-  const updated = await run(["close", ledger, "1", "--criteria", "corrected criterion"]);
+  const updated = await run(["close", ledger, "1", "--criteria", "corrected criterion", "--drop-body"]);
   expect(updated.code).toBe(0);
   expect(updated.stderr).toContain('"`a1b2c3d`：连续 3 轮 12/12" → "corrected criterion"');
   expect(readFileSync(ledger, "utf8")).toContain("| 1 | 已修 | P3 | 登录页闪烁 | corrected criterion |");
@@ -266,7 +266,7 @@ test("closed criteria update preserves trailing backslashes on compact table row
     "| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |",
     "|1|已修|P3|登录页闪烁|old|",
   ));
-  const result = await run(["close", ledger, "1", "--criteria", "evidence\\"]);
+  const result = await run(["close", ledger, "1", "--criteria", "evidence\\", "--drop-body"]);
   expect(result.code).toBe(0);
   const shown = JSON.parse((await run(["show", ledger, "1", "--json"])).stdout);
   expect(shown.criteria).toBe("evidence\\");
@@ -279,7 +279,7 @@ test("closed criteria update preserves trailing backslashes on padded table rows
     "| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |",
     "| 1 | 已修 | P3 | 登录页闪烁 | old |",
   ));
-  const result = await run(["close", ledger, "1", "--criteria", "evidence\\"]);
+  const result = await run(["close", ledger, "1", "--criteria", "evidence\\", "--drop-body"]);
   expect(result.code).toBe(0);
   expect(JSON.parse((await run(["show", ledger, "1", "--json"])).stdout).criteria).toBe("evidence\\");
 });
@@ -290,7 +290,7 @@ test("new preserves its high-water id after a closed row is removed", async () =
   expect(first.code).toBe(0);
   const retired = first.stdout.trim();
   expect(readFileSync(ledger, "utf8")).toContain(`<!-- issuemd:high-water: ${retired} -->`);
-  expect((await run(["close", ledger, retired, "--status", "已修", "--criteria", "recorded"])).code).toBe(0);
+  expect((await run(["close", ledger, retired, "--status", "已修", "--criteria", "recorded", "--drop-body"])).code).toBe(0);
 
   const withoutRow = readFileSync(ledger, "utf8")
     .split("\n")
@@ -456,7 +456,7 @@ test("criteria ends after its final list before ordinary status prose", async ()
   const expectedCriteria = "1. 重启后保持上次宽度。；2. 拖拽到 1000px。；恢复后的宽度必须保持精确的 1000px。";
   expect(shown.criteria).toBe(expectedCriteria);
   expect(shown.body.text).toContain("当前状态：判据 1 已达标");
-  const close = await run(["close", ledger, "2", "--criteria-from-body", "--dry-run"]);
+  const close = await run(["close", ledger, "2", "--criteria-from-body", "--dry-run", "--drop-body"]);
   expect(close.stdout).toContain("拖拽到 1000px");
   expect(close.stdout).toContain(`+| 2 | 已修 | P1 | 侧栏宽度不可调 | ${expectedCriteria} |`);
 });
@@ -494,7 +494,7 @@ test("criteria keeps bullet-list continuations at their marker content column", 
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
   expect(shown.criteria).toBe("Restart succeeds.；The restored width must be exactly 900px.");
   expect(shown.criteria).not.toContain("Current status:");
-  const close = await run(["close", ledger, "2", "--criteria-from-body", "--dry-run"]);
+  const close = await run(["close", ledger, "2", "--criteria-from-body", "--dry-run", "--drop-body"]);
   expect(close.stdout).toContain("The restored width must be exactly 900px.");
   expect(close.stdout).not.toContain("+| 2 | 已修 | P1 | 侧栏宽度不可调 | Restart succeeds.；The restored width must be exactly 900px.；Current status:");
 });
@@ -517,7 +517,7 @@ test("criteria keeps parent-list continuations after nested list items", async (
   expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
   expect(shown.criteria).toBe("Restart succeeds.；Check the restored window.；100. example；The restored width must be exactly 900px.");
-  const close = await run(["close", ledger, "2", "--criteria-from-body", "--dry-run"]);
+  const close = await run(["close", ledger, "2", "--criteria-from-body", "--dry-run", "--drop-body"]);
   expect(close.stdout).toContain("+| 2 | 已修 | P1 | 侧栏宽度不可调 | Restart succeeds.；Check the restored window.；100. example；The restored width must be exactly 900px. |");
 });
 

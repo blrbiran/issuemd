@@ -28,13 +28,13 @@ test("close with supplied criteria requires explicit status on open issues", asy
     expect(result.stderr).toContain("issuemd criteria");
     expect(readFileSync(file, "utf8")).toBe(before);
   }
-  expect((await run(["close", file, "2", "--status", "已修", "--criteria", "Reviewed"])).code).toBe(0);
-  expect((await run(["close", file, "2", "--criteria", "Correction"])).code).toBe(0);
+  expect((await run(["close", file, "2", "--status", "已修", "--criteria", "Reviewed", "--drop-body"])).code).toBe(0);
+  expect((await run(["close", file, "2", "--criteria", "Correction", "--drop-body"])).code).toBe(0);
 });
 
 test("an explicit close with different criteria reports both values in the preview and receipt", async () => {
   const file = await fixture("**验收判据**：Original criterion");
-  const args = ["close", file, "2", "--status", "已修", "--criteria", "Reviewed criterion"];
+  const args = ["close", file, "2", "--status", "已修", "--criteria", "Reviewed criterion", "--drop-body"];
   for (const call of [[...args, "--dry-run"], args]) {
     const result = await run(call);
     expect(result.code).toBe(0);

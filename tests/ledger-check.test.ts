@@ -191,13 +191,17 @@ describe("issuemd check", () => {
     expect(report.warnings).toContainEqual(expect.objectContaining({ code: "W260", id: "2" }));
   });
 
-  test("W206 fires for a duplicated body label", () => {
+  // Round 35 (#155): a repeated ordinary label is W275 (advisory); W206 is
+  // kept for repeated criteria labels.
+  test("W275 fires for a duplicated ordinary body label, W206 for criteria", () => {
     const source = canonical.replace(
       "**现象**：侧栏固定 240px，无法拖拽。",
       "**现象**：侧栏固定 240px，无法拖拽。\n**现象**：重复的标签。",
     );
     const { report } = check(source);
-    expect(report.warnings).toContainEqual(expect.objectContaining({ code: "W206", id: "2" }));
+    expect(report.warnings).toContainEqual(expect.objectContaining({ code: "W275", id: "2" }));
+    const criteria = check(canonical.replace("**验收判据**：重启后保持上次宽度。", "**验收判据**：重启后保持上次宽度。\n**验收判据**：另一条。")).report;
+    expect(criteria.warnings).toContainEqual(expect.objectContaining({ code: "W206", id: "2" }));
   });
 
   test("W203 fires when the guide names a heading that is missing", () => {

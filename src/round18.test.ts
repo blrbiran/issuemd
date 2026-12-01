@@ -99,7 +99,7 @@ test("close refuses to make a pre-existing E106 disappear", async () => {
   const source = canonical.replace("### Issue 2: 侧栏宽度不可调", "### Issue 2: 侧栏宽度不可调（旧）");
   const file = ledgerFile("close-e106.md", source);
   const before = readFileSync(file, "utf8");
-  const result = await run(["close", file, "2", "--status", "已修", "--criteria", "closed"]);
+  const result = await run(["close", file, "2", "--status", "已修", "--criteria", "closed", "--drop-body"]);
   expect(result.code).toBe(3);
   expect(result.stderr).toContain("E106");
   expect(result.stderr).toContain("#2");
@@ -121,7 +121,7 @@ test("close refuses to erase a baseline heading-count error", async () => {
   const file = ledgerFile("close-e121.md", source);
   expect(JSON.parse((await run(["check", file, "--json"])).stdout).errors.some(({ code }: { code: string }) => code === "E121")).toBe(true);
   const before = readFileSync(file, "utf8");
-  const result = await run(["close", file, "2", "--status", "已修", "--criteria", "closed"]);
+  const result = await run(["close", file, "2", "--status", "已修", "--criteria", "closed", "--drop-body"]);
   expect(result.code).toBe(3);
   expect(result.stderr).toContain("E121");
   expect(readFileSync(file, "utf8")).toBe(before);
@@ -131,7 +131,7 @@ test("close may resolve the selected issue's own missing-body E102", async () =>
   const source = canonical.replace("### Issue 2: 侧栏宽度不可调\n\n", "");
   const file = ledgerFile("close-own-e102.md", source);
   expect(JSON.parse((await run(["check", file, "--json"])).stdout).errors.some(({ code, id }: { code: string; id?: string }) => code === "E102" && id === "2")).toBe(true);
-  const result = await run(["close", file, "2", "--status", "已修", "--criteria", "closed"]);
+  const result = await run(["close", file, "2", "--status", "已修", "--criteria", "closed", "--drop-body"]);
   expect(result.code).toBe(0);
   expect((await run(["check", file])).code).toBe(0);
 });
@@ -228,7 +228,7 @@ test.each(["延后", "决定不改", "不是缺陷", "范围外", "撤回", "并
 
 test("reopen of a no-criteria row succeeds and points out the missing acceptance criteria", async () => {
   const file = ledgerFile("reopen-no-criteria.md", canonical);
-  expect((await run(["close", file, "2", "--no-criteria"])).code).toBe(0);
+  expect((await run(["close", file, "2", "--no-criteria", "--drop-body"])).code).toBe(0);
   const result = await run(["reopen", file, "2"]);
   expect(result.code).toBe(0);
   expect(result.stderr).toContain("acceptance criteria");

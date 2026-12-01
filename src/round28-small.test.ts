@@ -38,7 +38,7 @@ test("close truncates a long old criteria override in stderr", async () => {
   const path = await ledger();
   const long = "长".repeat(941);
   expect((await run(["criteria", path, "2", "--criteria", long])).code).toBe(0);
-  const result = await run(["close", path, "2", "--status", "已修", "--criteria", "短。", "--dry-run"]);
+  const result = await run(["close", path, "2", "--status", "已修", "--criteria", "短。", "--dry-run", "--drop-body"]);
   expect(result.code).toBe(0);
   const first = result.stderr.split("\n")[0]!;
   expect(Buffer.byteLength(first)).toBeLessThan(200);
@@ -49,7 +49,7 @@ test("close truncates a long old criteria override in stderr", async () => {
 test("close leaves the override line out when the criteria did not change", async () => {
   const path = await ledger();
   const view = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
-  const result = await run(["close", path, "1", "--criteria", view.criteria]);
+  const result = await run(["close", path, "1", "--criteria", view.criteria, "--drop-body"]);
   expect(result.code).toBe(0);
   expect(result.stdout).toContain("(no changes)");
   expect(result.stderr).not.toContain("criteria override");
@@ -59,7 +59,7 @@ test("close explains the size consequence of each missing-criteria exit", async 
   const path = fixture(canonical);
   const body = fixture("**现象**：没有判据。\n");
   expect((await run(["body", path, "2", "--body-file", body, "--drop-criteria"])).code).toBe(0);
-  const result = await run(["close", path, "2"]);
+  const result = await run(["close", path, "2", "--drop-body"]);
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("file shrinks");
   expect(result.stderr).toContain("file grows");

@@ -1,0 +1,102 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { run } from "./cli.js";
+
+// Round 35 D1 (#191, #183): closing an issue whose body holds prose is an
+// explicit choice — --keep-body or --drop-body — never a silent deletion.
+
+const dir = mkdtempSync(join(tmpdir(), "issuemd-round35-close-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+let seq = 0;
+const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
+const file = (text: string) => { const p = join(dir, `${++seq}-b.md`); writeFileSync(p, text); return p; };
+const withBody = async (body: string) => {
+  const path = fixture();
+  const result = await run(["body", path, "2", "--body-file", file(body), "--drop-criteria"]);
+  expect(result.code).toBe(0);
+  return path;
+};
+
+test("every body-deleting close refuses when the body has prose, byte for byte", async () => {
+  for (const args of [
+    [],
+    ["--criteria-from-body"],
+    ["--status", "已修", "--criteria", "x"],
+    ["--no-criteria"],
+    ["--status", "已修", "--criteria", "x", "--note", "n"],
+    ["--criteria-from-body", "--dry-run"],
+  ]) {
+    const path = fixture();
+    const before = readFileSync(path);
+    const result = await run(["close", path, "2", ...args]);
+    expect({ args, code: result.code }).toEqual({ args, code: 2 });
+    expect(result.stderr).toMatch(/#2 body has \d+ line\(s\), \d+ bytes/);
+    expect(result.stderr).toContain("--keep-body");
+    expect(result.stderr).toContain("--drop-body");
+    expect(readFileSync(path)).toEqual(before);
+  }
+});
+
+test("the refusal names the mode: promoted criteria versus the whole body", async () => {
+  const promoted = await run(["close", fixture(), "2", "--criteria-from-body"]);
+  expect(promoted.stderr).toContain("besides the criteria it promotes");
+  expect(promoted.stderr).toContain("(labels: 现象, 根因, 期望)");
+  const whole = await run(["close", fixture(), "2", "--status", "已修", "--criteria", "x"]);
+  expect(whole.stderr).toContain("the whole body");
+});
+
+test("--drop-body closes and says nothing about --keep-body", async () => {
+  const path = fixture();
+  const result = await run(["close", path, "2", "--criteria-from-body", "--drop-body"]);
+  expect(result.code).toBe(0);
+  expect(result.stderr).toMatch(/removed \d+ body line\(s\)/);
+  expect(result.stderr).not.toContain("use --keep-body");
+  expect(readFileSync(path, "utf8")).not.toContain("### Issue 2:");
+});
+
+test("--keep-body behaves as before; both flags together are a usage error", async () => {
+  expect((await run(["close", fixture(), "2", "--criteria-from-body", "--keep-body"])).code).toBe(0);
+  expect((await run(["close", fixture(), "2", "--keep-body", "--drop-body"])).code).toBe(2);
+});
+
+test("a skeleton-plus-criteria body closes without a flag", async () => {
+  const path = await withBody("**现象**：\n\n**根因**：\n\n**期望**：\n\n**验收判据**：1. 甲\n");
+  const result = await run(["close", path, "2"]);
+  expect(result.code).toBe(0);
+});
+
+test("fenced logs and HTML comments count as prose", async () => {
+  for (const extra of ["```text\nlog line\n```\n", "<!-- 待查：xyz -->\n"]) {
+    const path = await withBody(`**现象**：\n\n${extra}\n**验收判据**：1. 甲\n`);
+    const result = await run(["close", path, "2"]);
+    expect({ extra, code: result.code }).toEqual({ extra, code: 2 });
+  }
+});
+
+test("a repeated identical canonical criteria block is not prose", async () => {
+  const path = await withBody("**验收判据**：1. 甲\n\n**验收判据**：1. 甲\n");
+  const result = await run(["close", path, "2", "--status", "已修", "--criteria-from-body"]);
+  expect(result.stderr).not.toContain("body has");
+});
+
+test("--drop-body is ignored on already closed rows (note, retry, criteria update)", async () => {
+  const path = fixture();
+  expect((await run(["close", path, "1", "--note", "n", "--drop-body"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--drop-body"])).stdout).toBe("(no changes)\n");
+  expect((await run(["close", path, "1", "--criteria", "新判据", "--drop-body"])).code).toBe(0);
+});
+
+test("--json refusal carries the prose summary", async () => {
+  const envelope = JSON.parse((await run(["close", fixture(), "2", "--json"])).stdout);
+  expect(envelope).toMatchObject({ ok: false, code: 2, prose: { lines: expect.any(Number), bytes: expect.any(Number), labels: ["现象", "根因", "期望"] } });
+});
+
+test("hints that used to suggest --no-criteria name both body choices", async () => {
+  const path = await withBody("**现象**：x\n");
+  const result = await run(["close", path, "2", "--criteria-from-body"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("--drop-body");
+});

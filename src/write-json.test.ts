@@ -25,20 +25,20 @@ test("a write command returns one JSON object with a chainable snapshot", async 
 
 test("a failing write still emits JSON and keeps its exit code", async () => {
   const path = canonicalCopy();
-  const missing = await run(["close", path, "999", "--json"]);
+  const missing = await run(["close", path, "999", "--json", "--drop-body"]);
   expect(missing.code).toBe(1);
   expect(JSON.parse(missing.stdout)).toMatchObject({ ok: false, code: 1, command: "close" });
-  const usage = await run(["close", path, "2", "--criteria", "x", "--json"]);
+  const usage = await run(["close", path, "2", "--criteria", "x", "--json", "--drop-body"]);
   expect(usage.code).toBe(2);
   expect(JSON.parse(usage.stdout).ok).toBe(false);
 });
 
 test("a close-note dry run exposes the plan token", async () => {
   const path = canonicalCopy();
-  const preview = await run(["close", path, "2", "--note", "r", "--dry-run", "--json"]);
+  const preview = await run(["close", path, "2", "--note", "r", "--dry-run", "--json", "--drop-body"]);
   const json = JSON.parse(preview.stdout);
   expect(json.plan).toMatch(/^v1:[0-9a-f]{64}$/);
-  const applied = await run(["close", path, "2", "--note", "r", "--if-plan", json.plan, "--json"]);
+  const applied = await run(["close", path, "2", "--note", "r", "--if-plan", json.plan, "--json", "--drop-body"]);
   expect(applied.code).toBe(0);
 });
 
