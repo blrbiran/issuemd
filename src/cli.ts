@@ -2625,6 +2625,21 @@ function duplicateAppendixRefusal(verb: string, appendices: { line_start: number
   return err(`issuemd ${verb}: W266 multiple ## 附录 sections (${locations}); resolve the duplicate headings before writing archives\n`, 2);
 }
 
+/**
+ * `criteria`/`narrow` write criteria items into the body, where `\|` is fine;
+ * `close --criteria-from-body` later refuses it because a table cell cannot
+ * store a backslash before a pipe (dogfood #111). Say so at write time and
+ * name the way out, without refusing the write.
+ */
+function withBackslashPipeNote<T extends { report?: string }>(id: string, items: string[], result: T): T {
+  const notes = items.flatMap((item, index) => unescapeCell(escapeCell(item)) === item ? [] : [
+    `warning: #${id} criteria item ${index + 1} contains '\\|' (a backslash directly before a pipe); a later ` +
+      "'close --criteria-from-body' will refuse it because a table cell cannot store it. Write the pipe without the backslash, " +
+      "or close with --status S --criteria TEXT (or --no-criteria, which backs the body up verbatim)\n",
+  ]);
+  return notes.length ? { ...result, report: (result.report ?? "") + notes.join("") } : result;
+}
+
 function criteriaPipeNote(criteria: string, raw: string): string {
   const pipe = criteria.includes("|")
     ? "W205: pipes in --criteria are escaped in the Markdown cell; input \\| denotes a literal pipe\n"
@@ -4691,7 +4706,7 @@ function cmdCriteria(rest: string[], v: Values): CliResult {
   if ("error" in edit) return err(`issuemd criteria: #${idText} ${edit.error}\n`, 2);
   const lines = [...loaded.lines.slice(0, block.line - 1), ...edit.body, ...loaded.lines.slice(block.end)];
   const loss = criteriaLoss(loaded.lines.slice(block.line - 1, block.end), edit.body);
-  const lossReport = criteriaLossReport(idText, block.line, loss);
+  const lossReport = withBackslashPipeNote(idText, loss.after, criteriaLossReport(idText, block.line, loss));
   const report = (input.note ?? "") + (lossReport.report ?? "");
   return commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} acceptance criteria updated`,
@@ -4786,7 +4801,7 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
   if ("error" in edit) return err(`issuemd narrow: #${idText} ${edit.error}\n`, 2);
   let lines = [...loaded.lines.slice(0, block.line - 1), ...edit.body, ...loaded.lines.slice(block.end)];
   const loss = criteriaLoss(loaded.lines.slice(block.line - 1, block.end), edit.body);
-  const lossReport = criteriaLossReport(idText, block.line, loss);
+  const lossReport = withBackslashPipeNote(idText, loss.after, criteriaLossReport(idText, block.line, loss));
   const editedLedger = parseLedger(lines.join("\n"));
   const editedBlock = bodyBlocks(editedLedger).find(({ id }) => spanText(id) === idText);
   const editedBody = editedBlock ? lines.slice(editedBlock.line - 1, editedBlock.end) : [];
