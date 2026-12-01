@@ -143,7 +143,7 @@ const MANAGED_H3 = /^(?:Evidence from Issue #|关闭复核记录(?=[\s#（(]|$)|
  * H3 subsection inside the visible `## 附录` (dogfood #214), where history
  * snapshots live. An H3 ends at the next visible H1–H3 or the end of 附录.
  */
-export function planSectionDrop(ledger: Ledger, title: string, atLine?: number): DropPlan | DropRefusal {
+export function planSectionDrop(ledger: Ledger, title: string, occurrence?: number): DropPlan | DropRefusal {
   const inventory = archiveInventory(ledger);
   const masks = inventory.masks;
   const hidden = (line: number) => masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1];
@@ -171,16 +171,17 @@ export function planSectionDrop(ledger: Ledger, title: string, atLine?: number):
       ? { code: 1, error: `no visible section '## ${wanted}'`, candidates: headings.filter((heading) => heading.level === 2).map((heading) => heading.title) }
       : { code: 1, error: `no visible '### ${wanted}' inside ## 附录 (only H3 subsections of 附录 can be dropped)`, candidates: subsections.map((heading) => `### ${heading.title}`) };
   }
-  // No verb renames a heading, so a duplicate is picked by its line (round
-  // 37, dogfood #214); the --if-unchanged snapshot pins the numbering.
+  // No verb renames a heading, so a duplicate is picked by --occurrence N,
+  // the same 1-based selector labels use (round 37, dogfood #214).
   const where = `L${matches.map((heading) => heading.line).join(", L")}`;
-  if (atLine !== undefined) {
-    const picked = matches.find((heading) => heading.line === atLine);
-    if (!picked) return { code: 2, error: `L${atLine} is not a '${mark} ${wanted}' heading; matches: ${where}` };
-    matches.splice(0, matches.length, picked);
+  if (occurrence !== undefined) {
+    if (occurrence > matches.length) {
+      return { code: 2, error: `'${mark} ${wanted}' occurs ${matches.length} time${matches.length === 1 ? "" : "s"} (${where}); --occurrence ${occurrence} is out of range` };
+    }
+    matches.splice(0, matches.length, matches[occurrence - 1]!);
   }
   if (matches.length > 1) {
-    return { code: 2, error: `'${mark} ${wanted}' occurs ${matches.length} times (${where}); pick one with --line (e.g. --line ${matches.at(-1)!.line})` };
+    return { code: 2, error: `'${mark} ${wanted}' occurs ${matches.length} times (${where}); pick one with --occurrence N (1-based, in document order)` };
   }
   if (level === 2 && (CORE_SECTIONS.has(wanted) || isTableSection(wanted))) {
     return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === "附录" ? "; trim kept-body archives with 'issuemd prune', drop one of its ### subsections with \"### TITLE\"" : ""}` };
