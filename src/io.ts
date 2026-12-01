@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
-  closeSync, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync,
-  readFileSync, renameSync, unlinkSync, writeFileSync, type Stats,
+  closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync,
+  readFileSync, renameSync, unlinkSync, writeFileSync, writeSync, type Stats,
 } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -92,6 +92,125 @@ export function writeAtomically(
     renameSync(temp, path);
     renamed = true;
     return { ok: true };
+  } finally {
+    if (!renamed) unlinkSync(temp);
+  }
+}
+
+// ---- byte-level writes (round 36: the archive file) --------------------
+
+/**
+ * Test-only interception points. A hook runs only while ISSUEMD_TEST_HOOKS=1,
+ * so a stray assignment can never change what a real command writes.
+ */
+export type TestHook = (stage: string) => void;
+let testHook: TestHook | undefined;
+export function __setTestHook(hook: TestHook | undefined): void {
+  testHook = hook;
+}
+export function testStage(stage: string): void {
+  if (testHook && process.env.ISSUEMD_TEST_HOOKS === "1") testHook(stage);
+}
+
+function notRegular(path: string): Error {
+  return Object.assign(new Error(`expected a regular file (symbolic links and special files are unsupported): '${path}'`), { code: "ENOTREG" });
+}
+
+/**
+ * Read a file's exact bytes without following a symbolic link or blocking on
+ * a FIFO. `readRaw` follows links and opens before it checks the type, which
+ * is fine for a ledger the user named but not for a sidecar issuemd derives:
+ * a planted link would redirect an append to any file the user can write.
+ * The lstat/fstat identity check closes the swap-between-calls window.
+ */
+export function readBytesNoFollow(path: string): { raw: Buffer; stat: Stats } | undefined {
+  const linked = currentFile(path);
+  if (!linked) return undefined;
+  if (!linked.isFile()) throw notRegular(path);
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return undefined;
+    if (code === "ELOOP") throw notRegular(path);
+    throw error;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.dev !== linked.dev || stat.ino !== linked.ino) throw notRegular(path);
+    const raw = readFileSync(fd);
+    if (!sameSnapshot(stat, fstatSync(fd))) throw new Error("E130 file changed while being read");
+    return { raw, stat };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * fsync a directory so a rename or link in it survives power loss. Some
+ * filesystems cannot sync a directory (EINVAL/ENOTSUP, or EISDIR where a
+ * directory cannot be opened): the entry is already published, so that is
+ * reported as "durability not confirmed" rather than as a failed write.
+ */
+export function fsyncDir(dir: string): { durable: boolean; code?: string } {
+  let fd: number | undefined;
+  try {
+    fd = openSync(dir, "r");
+    fsyncSync(fd);
+    return { durable: true };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EINVAL" || code === "ENOTSUP" || code === "EISDIR") return { durable: false, code };
+    throw error;
+  } finally {
+    if (fd != null) closeSync(fd);
+  }
+}
+
+const sha256Hex = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+
+/**
+ * Replace `path` with `data` byte for byte, but only while its current bytes
+ * still hash to `expectedSha` ("absent": the file must not exist).
+ *
+ * Unlike `writeAtomically`, the guard is a content hash, not a stat
+ * snapshot: the archive's caller proved its plan against the bytes it read
+ * outside the lock, so the bytes are what must not have moved (spec §4 B4).
+ * The hash is checked on entry and again right before the rename; only the
+ * rename itself is unguarded, the same window `writeAtomically` leaves.
+ */
+export function writeBufferAtomically(
+  path: string,
+  data: Buffer,
+  expectedSha: string | "absent",
+  mode = 0o644,
+): { ok: true; durable: boolean; code?: string } | { ok: false; stale: true } {
+  const shaNow = () => {
+    const current = readBytesNoFollow(path);
+    return { current, sha: current ? sha256Hex(current.raw) : "absent" };
+  };
+  const before = shaNow();
+  if (before.sha !== expectedSha) return { ok: false, stale: true };
+
+  const temp = join(dirname(path), `.issuemd-${randomUUID()}.tmp`);
+  const fd = openSync(temp, "wx", 0o600);
+  let renamed = false;
+  try {
+    try {
+      let written = 0;
+      while (written < data.length) written += writeSync(fd, data, written, data.length - written);
+      // An existing archive keeps its own mode; a new one takes the ledger's (S4).
+      fchmodSync(fd, before.current ? before.current.stat.mode & 0o7777 : mode);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    testStage("buffer-before-rename");
+    if (shaNow().sha !== expectedSha) return { ok: false, stale: true };
+    renameSync(temp, path);
+    renamed = true;
+    return { ok: true, ...fsyncDir(dirname(path)) };
   } finally {
     if (!renamed) unlinkSync(temp);
   }
