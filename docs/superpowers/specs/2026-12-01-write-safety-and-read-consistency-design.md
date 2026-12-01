@@ -52,15 +52,18 @@
 
 ### A1. reopen 的无归档提示（#191）
 
-`cmdReopen` 在 `archived == null`（没有可还原的 kept-body 归档）时，在成功回执的 stderr 追加一行：
+`cmdReopen` 在 `archived == null`（没有可还原的 kept-body 归档、本次生成的是合成骨架）时，在成功回执的 stderr 追加：
 
 ```
-note: #N has no kept-body archive; its body was removed when it was closed.
-      This reopened body is an empty skeleton. Recover the old text from git
-      (git log -p -- FILE), or keep bodies with 'close --keep-body' / record evidence with 'close --note'.
+note: #N had no kept-body archive, so this reopened body is a skeleton rebuilt
+      from the table row; its acceptance criteria (and closure reason, if any) were
+      restored, but the previous free-form body is not available here. Recover it
+      from git (git log -p -- FILE), or keep bodies with 'close --keep-body' / record evidence with 'close --note'.
 ```
 
-- 仅在无归档时出现；`--keep-body` 还原路径不变；`--dry-run` 也打印（与既有 W261 提示并列）。
+- 措辞只声明「没有归档可用」，不声称「close 时删除」——归档也可能已被 `prune` 删除，工具无法证明删除时机。
+- 仅在合成骨架分支（`archived == null`）出现；`--keep-body` 还原路径不变；`--dry-run` 也打印。
+- 若该行有判据或 `关闭理由` 被还原，文案点名「criteria（and closure reason）were restored」。
 - 既有 W261 提示（重建后无判据时）保留，两者都在；顺序固定为「无归档提示 → W261」。
 - `--json` 模式进 `report`。
 
@@ -93,7 +96,7 @@ warning: removed non-empty block(s) from #ID: 根因 (L12, 5 lines, 120 bytes); 
 
 `cmdBody` 的 `--append` 分支，在注入/插入**之后**对最终候选正文取可见标签出现，与执行前正文比较：
 
-- 若任一标签的出现次数增加，或新块与现有同名块并列（`Q`/`A` 对话块按 W206 口径豁免），exit 2：
+- 若**非豁免标签**在插入后出现次数 `after > max(1, before)`（`before` 为插入前该标签的出现次数），exit 2。`before == 0` 时 `after` 必须 ≤ 1，所以全新标签只出现一次是允许的（含自动注入的 `复测记录 N`）；只有把已有标签变成并列的第二次出现才拒绝。`Q`/`A` 对话块按 W206 口径豁免。
 
 ```
 issuemd body: append would create duplicate label **X** in #ID (existing at L56, new at L61);
@@ -212,12 +215,13 @@ issuemd body FILE --from-manifest MANIFEST --if-plan TOKEN [--if-unchanged SNAPS
 
 **构建候选**
 
-1. 用捕获的台账字节解码；先做与 `loadWritable` 相同的编码/行尾闸门（非法 UTF-8、混合行尾、裸 CR → exit 2）。
+1. 用捕获的台账字节解码；先做与 `loadWritable` 相同的编码/行尾闸门（非法 UTF-8、混合行尾），并**无条件**拒绝裸 CR（`writeBlockReason` 只在有 close-note 签名时才查裸 CR，不能依赖它）。
 2. 每个 item：id 经 `idText` 比对 `bodyBlocks`；必须**恰好一个**可见归属正文块；id 是唯一 owner（开放/关闭/不可读行合计恰好 1 个 owner，且为开放表行）。正文按单项规则规范化（去 BOM、折 CRLF、去首行空行、拒绝未闭合围栏、拒绝 `#`/`##` 标题、拒绝 `### Issue …` 首行）。
 3. 目标正文载荷区间两两不重叠；按**逆序**替换载荷（保留 `### Issue N: title` 标题行），得到候选行数组。
-4. **守恒证明（核心）**：从旧行数组与候选行数组中分别剔除所有被替换的载荷区间，剩余数组必须逐字节相同。这同时覆盖未选正文、表格、受控块、参考/链接语义、可见/隐藏/损坏归档、块状态掩码——任何区间外的改动都会使它不等。
-5. 每个替换区间写回后，重新解析候选并从该块读回，必须逐字节等于输入正文（规范化后）。
-6. 任一条件不成立 → 整批拒绝，点名 ID/行号；文件字节不变。
+4. **守恒证明（核心）**：从旧行数组与候选行数组中分别剔除所有被替换的载荷区间，剩余数组必须逐字节相同。这同时覆盖未选正文、表格、受控块、可见/隐藏/损坏归档、块状态掩码。
+5. **引用定义守恒**：`--body-file` 只替换正文载荷，但选中正文可以重定义一条链接引用（`[ref]: /old` → `[ref]: /new`），从而悄悄改变未选正文或附录里 `[x][ref]` 的指向。对每个选中正文，抽出一条正文内**引用定义**（`^\s{0,3}\[[^\]]+\]:\s*\S` 行）的多重集；同一台账内的引用定义按「定义名 → 目标」比较写前/写后必须完全相等，否则拒绝并点名定义名（预览也拒绝）。
+6. 每个替换区间写回后，重新解析候选并从该块读回，必须逐字节等于输入正文（规范化后）。
+7. 任一条件不成立 → 整批拒绝，点名 ID/行号；文件字节不变。
 
 **判据变化报告**：对每个选中正文，用 `criteriaOccurrences`（含 canonical 与补充）计算 `before → after` 的条目多重集差异，预览逐项列出 `#ID criteria: N → M`，有删除列出前 3 条首行。仅报告，不新增拒绝（与 `body --body-file` 的 `--drop-criteria` 口径一致：单项替换允许改判据，批量同样允许并逐项可见）。
 
@@ -231,6 +235,7 @@ issuemd body FILE --from-manifest MANIFEST --if-plan TOKEN [--if-unchanged SNAPS
 
 - 先校验 token 语法（`/^v1:[0-9a-f]{64}$/`），不合法 → exit 2。
 - 重新 `captureManifest`、重建候选、重算 token；不一致 → **exit 4**，点名能定位到的变化输入（manifest / 某个正文 / 台账），要求重新预演。
+- 锁内复核：`commit` 写入时，在 rename 前核对捕获时的台账 inode/parent dev+ino 仍与磁盘一致；否则 exit 4。这与既有 `lockedWrite` 的 E130 路径一致。
 - token 一致 → 走共享 `commit`（锁、原子写、新错误拒绝）。
 - 全批 no-op（所有正文与当前一致）→ `(no changes)`，exit 0；plan 核对在 no-op 之前。
 - 重建过程中的结构性失败（id 非开放单号、正文非法、守恒证明失败）→ exit 2（输入非法）或 3（候选校验失败），零写入；区别只在 token 有效且原计划本可重建、但当前输入已变时用 4。

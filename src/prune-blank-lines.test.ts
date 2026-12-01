@@ -10,9 +10,9 @@ const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8"
 let sequence = 0;
 function ledger(): string {
   const path = join(dir, `${++sequence}.md`);
-  // Real ledgers end with a newline; the template does not, and a document
+  // Real ledgers end with a newline; TEMPLATE.md now does too, and a document
   // without a final newline lets `terminate` absorb the residue silently.
-  writeFileSync(path, `${template}\n`);
+  writeFileSync(path, template);
   return path;
 }
 

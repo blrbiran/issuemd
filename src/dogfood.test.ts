@@ -1844,7 +1844,7 @@ describe("probe11: black-box findings after round eleven", () => {
   });
 
   test("a dry-run diff of a file without a final newline applies with patch(1)", async () => {
-    const path = file();
+    const path = file(TEMPLATE.replace(/\n$/, ""));
     expect((await run(["new", path, "--title", "甲"])).code).toBe(0);
     expect(text(path).endsWith("\n")).toBe(false);
     const dry = await run(["close", path, "1", "--status", "已修", "--criteria", "x", "--keep-body", "--dry-run"]);
