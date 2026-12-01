@@ -747,7 +747,11 @@ export function viewIssue(
   const noteInventory = inventoryCloseNotes(ledger);
   const noteOwner = parseId(found.id);
   const view: IssueView = {
-    closeNotes: noteInventory.notes.filter((note) => note.id === found.id).map(({ key, date, lines, line }) => ({ key, date, text: lines.join("\n"), line })),
+    // Key order is time order (D3, dogfood #204); older files stored notes
+    // newest first at the top of 附录.
+    closeNotes: noteInventory.notes.filter((note) => note.id === found.id)
+      .sort((left, right) => Number(left.key.split(".").at(-1)) - Number(right.key.split(".").at(-1)))
+      .map(({ key, date, lines, line }) => ({ key, date, text: lines.join("\n"), line })),
     closeNotesComplete: noteOwner != null && !noteInventory.problems.some((problem) => !problem.id || problem.id === found.id) &&
       [...ledger.rows.open, ...ledger.rows.closed].flatMap((row) => row.ids).filter((span) => covers(span, noteOwner)).length === 1 &&
       !ledger.unreadable.some((row) => !row.ids || row.ids.some((span) => covers(span, noteOwner))),

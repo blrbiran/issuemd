@@ -1336,9 +1336,16 @@ function commit(
       const next = inventoryCloseNotes(parseLedger(joinDocument(candidateLines, loaded.doc)));
       const added = next.notes.filter((note) => note.key === appendedNote.key);
       const frames = (ledger: ReturnType<typeof parseLedger>, notes: typeof old.notes) => notes.map((note) => ledger.lines.slice(note.start - 1, note.end));
-      const withoutAdded = [...candidateLines];
-      if (added.length === 1) withoutAdded.splice(added[0]!.start - 2, appendedNote.lines.length + 2);
-      const restored = parseLedger(joinDocument(withoutAdded, loaded.doc));
+      // The frame was inserted with one blank line before it and, at the top
+      // of 附录, one after; after an earlier note of the same id insertBlock
+      // pads only where a neighbour is non-blank (D3). Strip whichever padding
+      // restores a preserved history.
+      const strip = (after: number) => {
+        const out = [...candidateLines];
+        if (added.length === 1) out.splice(added[0]!.start - 2, appendedNote.lines.length + 1 + after);
+        return parseLedger(joinDocument(out, loaded.doc));
+      };
+      const restored = [strip(1), strip(0)].find((candidate) => closeNotesPreserved(source, candidate)) ?? strip(1);
       if (added.length !== 1 || next.problems.length !== old.problems.length ||
           JSON.stringify(candidateLines.slice(added[0]!.start - 1, added[0]!.end)) !== JSON.stringify(appendedNote.lines) ||
           JSON.stringify(frames(source, old.notes)) !== JSON.stringify(frames(parseLedger(joinDocument(candidateLines, loaded.doc)), next.notes.filter((note) => note.key !== appendedNote.key))) ||
@@ -2142,6 +2149,18 @@ function fencedCriteriaLabel(body: string[]): boolean {
   return body.some((line, index) => fenced[index] && /\*\*验收判据\*\*/u.test(line));
 }
 
+/**
+ * Where a new close-review frame goes: right after the last valid note of the
+ * same id, so one issue's notes read oldest first (dogfood #204); otherwise at
+ * the top of 附录 as before. `ledger` must be the parse of `lines`.
+ */
+function insertNoteFrames(lines: string[], ledger: ReturnType<typeof parseLedger>, appendixLine: number, idText: string, frames: string[]): string[] {
+  const own = inventoryCloseNotes(ledger).notes.filter((note) => note.id === idText);
+  const last = own.reduce<(typeof own)[number] | undefined>((latest, note) => !latest || note.end > latest.end ? note : latest, undefined);
+  if (last) return insertBlock(lines, last.end + 1, frames);
+  return insertLines(lines, appendixLine + 1, ["", ...frames, ""]);
+}
+
 const APPENDIX_AUTO = "<!-- issuemd:appendix:auto -->";
 
 function duplicateAppendixRefusal(verb: string, appendices: { line_start: number }[]): CliResult | undefined {
@@ -2308,7 +2327,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     if (appendix && endsInFence(loaded.lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
     let lines = loaded.lines;
     if (appendix) {
-      lines = insertLines(lines, appendix.line_start + 1, ["", ...frame, ""]);
+      lines = insertNoteFrames(lines, before, appendix.line_start, idText, frame);
     } else {
       if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
       lines = [...lines, "", "## 附录", "", ...frame, "", APPENDIX_AUTO];
@@ -2611,7 +2630,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     if (appendix && endsInFence(lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
     const frames = [...(itemsFrame ?? []), ...(noteFrame ?? [])];
     if (appendix) {
-      lines = insertLines(lines, appendix.line_start + 1, ["", ...frames, ""]);
+      lines = insertNoteFrames(lines, beforeNote, appendix.line_start, idText, frames);
     } else {
       if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
       lines = [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];

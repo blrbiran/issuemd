@@ -87,3 +87,33 @@ test("check --json exposes the reference ceiling W271 uses", async () => {
   const warned = JSON.parse((await run(["check", path, "--json"])).stdout).warnings.filter((w: { code: string }) => w.code === "W271").map((w: { id: string }) => w.id);
   expect(warned).toEqual(["21"]);
 });
+
+// D3 (#204 problem 2): notes for one id read oldest first, in the file too.
+test("repeated close notes for one id are stored and listed in key order", async () => {
+  const path = fixture();
+  expect((await run(["close", path, "3", "--status", "已修", "--criteria", "x", "--note", "FIRST"])).code).toBe(0);
+  expect((await run(["close", path, "3", "--note", "SECOND"])).code).toBe(0);
+  expect((await run(["close", path, "3", "--note", "THIRD"])).code).toBe(0);
+  const notes = JSON.parse((await run(["show", path, "3", "--json"])).stdout).closeNotes as { key: string; line: number; text: string }[];
+  expect(notes.map((note) => note.key)).toEqual(["3.1", "3.2", "3.3"]);
+  expect(notes.map((note) => note.text)).toEqual(["FIRST", "SECOND", "THIRD"]);
+  expect(notes[0]!.line).toBeLessThan(notes[2]!.line);
+  expect(readFileSync(path, "utf8")).toContain("<!-- issuemd:close-note:end -->\n\n### 关闭复核记录 #3");
+  expect(readFileSync(path, "utf8")).not.toMatch(/close-note:end -->\n\n\n### 关闭复核记录/);
+  expect(JSON.parse((await run(["check", path, "--json"])).stdout).warnings.filter((w: { code: string }) => w.code === "W273")).toEqual([]);
+});
+
+test("a note for another id still goes to the top of 附录", async () => {
+  const path = fixture();
+  expect((await run(["close", path, "3", "--status", "已修", "--criteria", "x", "--note", "three"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--note", "one"])).code).toBe(0);
+  const text = readFileSync(path, "utf8");
+  expect(text.indexOf("关闭复核记录 #1")).toBeLessThan(text.indexOf("关闭复核记录 #3"));
+});
+
+test("closeNotes is key-ordered even for an older file written newest first", async () => {
+  const frame = (key: string, text: string) => `### 关闭复核记录 #1（2026-11-30）\n<!-- issuemd:close-note:v1 key=${key} lines=1 -->\n~~~\n${text}\n~~~\n<!-- issuemd:close-note:end -->\n`;
+  const path = fixture(canonical.replace("## 附录\n", `## 附录\n\n${frame("1.2", "second")}\n${frame("1.1", "first")}`));
+  const notes = JSON.parse((await run(["show", path, "1", "--json"])).stdout).closeNotes as { key: string }[];
+  expect(notes.map((note) => note.key)).toEqual(["1.1", "1.2"]);
+});
