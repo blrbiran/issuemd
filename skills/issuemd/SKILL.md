@@ -288,7 +288,7 @@ Preview moving a unique evidence label out of an open issue with `issuemd body F
 
 **Deleting a section or a block.** `section FILE "TITLE" --drop` deletes one custom H2 section (heading included); it requires a `--dry-run` preview and `--if-unchanged SNAPSHOT`.
 
-- It refuses core sections (`索引`/`已关闭`/`正文`/`附录`/`怎么用`/`状态口径`) and duplicate titles. Dropping `## 附录` itself points you to `prune` (for archives) and `"### TITLE"` (for one subsection).
+- It refuses core sections (`索引`/`已关闭`/`正文`/`附录`/`怎么用`/`状态口径`). A title that occurs more than once (H2 or H3) is exit `2` listing each line; pick one with `--line L` (one of those lines; the `--if-unchanged` snapshot pins the numbering). Dropping `## 附录` itself points you to `prune` (for archives) and `"### TITLE"` (for one subsection).
 - It refuses anything the ledger manages inside the section: issue headings (exit `2`), kept-body archives, close notes, criteria records, `issuemd:` markers, link definitions/anchors/footnotes or a heading linked from elsewhere, and a table or reference whose ids are still reserved (exit `3`).
 - `section FILE "### TITLE" --drop (--dry-run | --if-unchanged S)` drops one H3 subsection inside the visible `## 附录`. It ends at the next visible H1–H3 or the end of 附录.
   - issuemd's own frames are refused: kept-body archives (use `prune`), close notes, criteria records and moved evidence.

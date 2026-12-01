@@ -142,7 +142,7 @@ export const COMMANDS = {
   split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
   sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete]] [--json]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
-  section: { usage: "issuemd section FILE \"TITLE\" --drop (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "dry-run", "if-unchanged", "json"] },
+  section: { usage: "issuemd section FILE \"TITLE\" --drop [--line L] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "line", "dry-run", "if-unchanged", "json"] },
   adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
   unlock: { usage: "issuemd unlock  FILE (--dry-run | --confirm) [--legacy] [--json]", options: ["dry-run", "confirm", "legacy", "json"] },
 } as const satisfies Record<string, { usage: string; options: readonly string[] }>;
@@ -198,7 +198,9 @@ const OPTION_HELP: Record<string, string> = {
     "                            (without it, a rewrite that loses items exits 2; --append never needs it)",
   "move-evidence": "--move-evidence <LABEL>   body: move one visible evidence block into 附录 and link it from the body",
   "drop-block": "--drop-block <LABEL>      body: delete one visible non-criteria label block from an open body",
-  drop: "--drop                    section: delete a custom H2 section (preview with --dry-run, apply with --if-unchanged)",
+  drop: "--drop                    section: delete a custom H2 section, or with \"### TITLE\" one H3 subsection inside ## 附录\n" +
+    "                            (not frames issuemd manages); preview with --dry-run, apply with --if-unchanged",
+  line: "--line <L>                section: pick the heading at line L when the title occurs more than once",
   criteria: "--criteria <TEXT>         criteria/narrow/close: one Markdown line, no newline\n" +
     "                            use --criteria-file when the criteria are a list (one item per line)\n" +
     "                            close: table-cell text; on an open id, requires --status; a prose body is backed up to <stem>.archive.md unless --keep-body/--drop-body\n" +
@@ -420,6 +422,8 @@ const OPTIONS = {
   expand: { type: "boolean" },
   "with-body": { type: "boolean" },
   fields: { type: "string" },
+  // section
+  line: { type: "string" },
 } satisfies NonNullable<ParseArgsConfig["options"]>;
 
 /** Commands that change the ledger; the only ones that accept `--json` receipts. */
@@ -4958,7 +4962,8 @@ function cmdSection(rest: string[], v: Values): CliResult {
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
-  const plan = planSectionDrop(ledger, title);
+  if (v.line != null && !/^[1-9]\d*$/.test(v.line)) return err(`issuemd section: --line takes a line number, got '${v.line}'\n`, 2);
+  const plan = planSectionDrop(ledger, title, v.line == null ? undefined : Number(v.line));
   if ("error" in plan) {
     const more = plan.candidates?.length ? `\nsections: ${plan.candidates.map((name) => `'${name}'`).join(", ")}` : "";
     return err(`issuemd section: ${plan.error}; nothing written${more}\n`, plan.code);
