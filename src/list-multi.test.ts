@@ -1,0 +1,65 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { run } from "./cli.js";
+
+// #200: `list --priority P0 --priority P1` silently kept the last value, so a
+// "P0 ∪ P1" query returned only P1. `counts` had no byPriority at all.
+
+const dir = mkdtempSync(join(tmpdir(), "issuemd-list-multi-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
+let seq = 0;
+const fixture = () => { const p = join(dir, `${++seq}.md`); writeFileSync(p, template); return p; };
+const body = () => { const p = join(dir, `b-${++seq}.txt`); writeFileSync(p, "**验收判据**：x\n"); return p; };
+
+async function seeded(): Promise<string> {
+  const path = fixture();
+  for (const [title, priority, status] of [["a", "P0", "未决"], ["b", "P1", "未决"], ["c", "P1", "观察"], ["d", "P2", "未决"]] as const) {
+    expect((await run(["new", path, "--title", title, "--priority", priority, "--status", status, "--body-file", body()])).code).toBe(0);
+  }
+  return path;
+}
+
+test("repeated --priority is a union, matching the comma form", async () => {
+  const path = await seeded();
+  const repeated = await run(["list", path, "--priority", "P0", "--priority", "P1"]);
+  const comma = await run(["list", path, "--priority", "P0,P1"]);
+  expect(repeated.code).toBe(0);
+  expect(repeated.stdout).toBe(comma.stdout);
+  const ids = repeated.stdout.trim().split("\n").map((line) => line.split(/\s+/)[0]);
+  expect(ids.sort()).toEqual(["1", "2", "3"]);
+});
+
+test("repeated --status is a union, matching the comma form", async () => {
+  const path = await seeded();
+  const repeated = await run(["list", path, "--status", "未决", "--status", "观察"]);
+  const comma = await run(["list", path, "--status", "未决,观察"]);
+  expect(repeated.code).toBe(0);
+  expect(repeated.stdout).toBe(comma.stdout);
+});
+
+test("an unknown value in a comma list exits 2 and names it", async () => {
+  const path = await seeded();
+  const result = await run(["list", path, "--priority", "P9,P1"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("P9");
+});
+
+test("single-value and --closed output are unchanged", async () => {
+  const path = await seeded();
+  expect((await run(["list", path, "--priority", "P1"])).stdout.trim().split("\n")).toHaveLength(2);
+  expect((await run(["list", path, "--closed"])).code).toBe(1);
+});
+
+test("counts --json exposes byPriority summing to the table total", async () => {
+  const path = await seeded();
+  const counts = JSON.parse((await run(["counts", path, "--json"])).stdout).counts;
+  expect(counts.byPriority).toEqual({ P0: 1, P1: 2, P2: 1 });
+  const total = Object.values(counts.byPriority as Record<string, number>).reduce((a, b) => a + b, 0);
+  expect(total).toBe(counts.open + counts.closed);
+  // check --json shares the same counts object.
+  const check = JSON.parse((await run(["check", path, "--json"])).stdout).counts;
+  expect(check.byPriority).toEqual(counts.byPriority);
+});

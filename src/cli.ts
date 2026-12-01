@@ -85,6 +85,7 @@ import {
 } from "./ledger-edit.js";
 import {
   filterRows,
+  splitFilter,
   findLabel,
   findRow,
   expandIssues,
@@ -410,7 +411,55 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
   return { code: 0, stdout: JSON.stringify(body) + "\n", stderr: "" };
 }
 
+/**
+ * `list` is the only verb where a filter names a set (dogfood #200). Node's
+ * parseArgs keeps only the last value of a repeated option, so
+ * `--priority P0 --priority P1` silently dropped P0. Fold repeats and commas
+ * into one comma string before parsing; every other command keeps the
+ * last-value rule.
+ */
+function mergeListFilters(argv: string[]): string[] {
+  if (argv[0] !== "list") return argv;
+  const out: string[] = [];
+  const seen = new Map<string, { index: number; values: string[] }>();
+  for (let index = 0; index < argv.length; index++) {
+    const token = argv[index]!;
+    let consumed = false;
+    for (const name of ["--priority", "--status"] as const) {
+      if (token === name && index + 1 < argv.length) {
+        const entry = seen.get(name);
+        if (entry) {
+          entry.values.push(argv[index + 1]!);
+          out[entry.index] = `${name}=${entry.values.join(",")}`;
+        } else {
+          seen.set(name, { index: out.push(`${name}=${argv[index + 1]}`) - 1, values: [argv[index + 1]!] });
+        }
+        index++;
+        consumed = true;
+        break;
+      }
+      if (token.startsWith(`${name}=`)) {
+        const value = token.slice(name.length + 1);
+        const entry = seen.get(name);
+        if (entry) {
+          entry.values.push(value);
+          out[entry.index] = `${name}=${entry.values.join(",")}`;
+        } else {
+          seen.set(name, { index: out.push(token) - 1, values: [value] });
+        }
+        consumed = true;
+        break;
+      }
+    }
+    // A lone `--priority` (no value) falls through so parseArgs still reports
+    // the missing argument; everything not merged passes through untouched.
+    if (!consumed) out.push(token);
+  }
+  return out;
+}
+
 export async function run(argv: string[]): Promise<CliResult> {
+  argv = mergeListFilters(argv);
   let parsed;
   try {
     parsed = parseArgs({
@@ -651,30 +700,38 @@ function cmdList(rest: string[], v: Values): CliResult {
   const table = v.closed ? "closed" : "open";
   // A typo'd filter used to look exactly like an empty result (dogfood #33).
   // A word that really occurs in the ledger is always allowed: that is how
-  // rows with an undeclared status (W220) are found.
+  // rows with an undeclared status (W220) are found. Multiple values (repeat
+  // or comma, dogfood #200) are a union: every value must be valid on its own.
   const everyRow = [...ledger.rows.open, ...ledger.rows.closed];
-  if (v.status != null && !statusCategory(v.status) && !everyRow.some((row) => row.status === v.status)) {
-    return err(
-      `issuemd list: unknown status '${v.status}'; statuses: ${Object.keys(STATUS_CLASSES).join(" / ")}\n`,
-      2,
-    );
+  const statuses = splitFilter(v.status);
+  const priorities = splitFilter(v.priority);
+  for (const status of statuses) {
+    if (!statusCategory(status) && !everyRow.some((row) => row.status === status)) {
+      return err(`issuemd list: unknown status '${status}'; statuses: ${Object.keys(STATUS_CLASSES).join(" / ")}\n`, 2);
+    }
   }
-  if (v.priority != null && !PRIORITIES.includes(v.priority) && !everyRow.some((row) => row.priority === v.priority)) {
-    return err(`issuemd list: unknown priority '${v.priority}'; priorities: ${PRIORITIES.filter(Boolean).join(" / ")}\n`, 2);
+  for (const priority of priorities) {
+    if (!PRIORITIES.includes(priority) && !everyRow.some((row) => row.priority === priority)) {
+      return err(`issuemd list: unknown priority '${priority}'; priorities: ${PRIORITIES.filter(Boolean).join(" / ")}\n`, 2);
+    }
   }
-  const rows = filterRows(ledger.rows[table], { status: v.status, priority: v.priority });
-  const wrongTable = v.status != null && statusCategory(v.status) != null && statusCategory(v.status) !== table
-    ? `'${v.status}' is ${statusCategory(v.status)}; ${table === "open" ? "add --closed" : "drop --closed"} to list it\n`
+  const rows = filterRows(ledger.rows[table], { status: statuses, priority: priorities });
+  // Only warn that everything belongs to the other table when the whole set
+  // does; one value on the wrong side should not hide the rows you asked for.
+  const declaredKinds = [...new Set(statuses.map((status) => statusCategory(status)).filter((kind) => kind != null))];
+  const wrongTable = statuses.length > 0 && declaredKinds.length > 0 &&
+      !declaredKinds.includes(table) && !statuses.some((status) => statusCategory(status) === table)
+    ? `'${statuses.join(",")}' is ${declaredKinds.join("/")}; ${table === "open" ? "add --closed" : "drop --closed"} to list it\n`
     : "";
   const otherTable = table === "open" ? "closed" : "open";
-  const wrongPriority = v.priority != null &&
-      !ledger.rows[table].some((row) => row.priority === v.priority) &&
-      ledger.rows[otherTable].some((row) => row.priority === v.priority)
-    ? `'${v.priority}' only occurs in the ${otherTable} table; ${table === "open" ? "add --closed" : "drop --closed"} to list it\n`
+  const wrongPriority = priorities.length > 0 &&
+      !ledger.rows[table].some((row) => priorities.includes(row.priority)) &&
+      ledger.rows[otherTable].some((row) => priorities.includes(row.priority))
+    ? `'${priorities.join(",")}' only occurs in the ${otherTable} table; ${table === "open" ? "add --closed" : "drop --closed"} to list it\n`
     : "";
-  const undeclaredStatus = v.status != null && statusCategory(v.status) == null &&
-      everyRow.some((row) => row.status === v.status)
-    ? `warning W220: status '${v.status}' is undeclared; this filter matches the existing row as written\n`
+  const undeclared = statuses.filter((status) => statusCategory(status) == null && everyRow.some((row) => row.status === status));
+  const undeclaredStatus = undeclared.length
+    ? `warning W220: status '${undeclared.join("', '")}' is undeclared; this filter matches the existing row as written\n`
     : "";
   const incomplete = unreadableNote(ledger);
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +

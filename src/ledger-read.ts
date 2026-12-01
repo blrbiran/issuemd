@@ -357,13 +357,26 @@ function indexedBody(index: WithBodyIndex, row: FoundRow): BodyBlock | undefined
 
 export function filterRows(
   rows: LedgerRow[],
-  opts: { status?: string; priority?: string },
+  opts: { status?: string | string[]; priority?: string | string[] },
 ): LedgerRow[] {
+  const asSet = (value: string | string[] | undefined) => {
+    if (value == null) return undefined;
+    const list = (Array.isArray(value) ? value : value.split(",")).map((item) => item.trim()).filter((item) => item !== "");
+    return list.length ? new Set(list) : undefined;
+  };
+  const status = asSet(opts.status);
+  const priority = asSet(opts.priority);
   return rows.filter(
     (row) =>
-      (opts.status == null || row.status === opts.status) &&
-      (opts.priority == null || row.priority === opts.priority),
+      (status == null || status.has(row.status)) &&
+      (priority == null || priority.has(row.priority)),
   );
+}
+
+/** Split a CLI filter value into its distinct members, preserving order. */
+export function splitFilter(value: string | undefined): string[] {
+  if (value == null) return [];
+  return [...new Set(value.split(",").map((item) => item.trim()).filter((item) => item !== ""))];
 }
 
 /** `20, 24, 29` — every id in a row, spelled the way the cell spells them. */
