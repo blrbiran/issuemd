@@ -232,7 +232,15 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   // An unclosed fence/comment/HTML block hides every heading after it, so the
   // range would run on and swallow them (review #2): refuse a range that
   // hides a heading-shaped line or ends while a container is still open.
-  const swallowed = ledger.lines.slice(from, to - 1).findIndex((text, index) => boundary.test(text) && hidden(from + 1 + index));
+  // A container that closes inside the range is fine (a `# comment` in a
+  // closed ```sh fence); only one still open at the range end swallows.
+  const CLOSER = /^ {0,3}(?:`{3,}|~{3,})\s*$|-->\s*$|^ {0,3}<\/[A-Za-z][^>]*>\s*$/;
+  const stillOpen = (line: number) => {
+    let end = line;
+    while (end + 1 < to && hidden(end + 1)) end++;
+    return end === to - 1 && !CLOSER.test(ledger.lines[end - 1]!);
+  };
+  const swallowed = ledger.lines.slice(from, to - 1).findIndex((text, index) => boundary.test(text) && hidden(from + 1 + index) && stillOpen(from + 1 + index));
   if (swallowed >= 0) {
     return { code: 3, error: `an unclosed fence, comment or HTML block in it hides L${from + 1 + swallowed} ('${ledger.lines[from + swallowed]!.trim()}'); close it first` };
   }

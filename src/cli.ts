@@ -42,7 +42,7 @@ import { captureManifest, manifestPlanToken } from "./body-manifest.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIds, locateSection, planBlockDrop, planSectionDrop } from "./drop.js";
 import { applyEvidencePlans, applySectionRun, comparable, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
-import { APPENDIX_AUTO, archivedPointers, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, type Diagnostic } from "./ledger.js";
+import { APPENDIX_AUTO, archivedPointers, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -1412,6 +1412,9 @@ function readArchivedSection(file: string, src: string, title: string, v: Values
   const pointers = sectionPointers(ledger, located);
   if (pointers.length === 0) return err(`${verb}: section "${located.title}" (L${located.from}) has no **外移记录** pointer block; read it without --archived\n`, 1);
   const archive = archiveForCheck(file);
+  if (archive?.missing) {
+    return err(`${verb}: section "${located.title}" has ${pointers.length} pointer block(s) but the archive file ${archive.name ? `'${archive.name}' ` : ""}is missing; restore it (for example from git) (see 'issuemd check' W278)\n`, 3);
+  }
   if (!archive?.parsed || archive.problem) {
     return err(`${verb}: ${archive?.problem ?? "the archive file cannot be read"} (see 'issuemd check' W278)\n`, 3);
   }
@@ -1674,7 +1677,9 @@ function archivedDropExits(file: string, lost: LostMarker[], before?: ReturnType
   const owner = before && lost.some((marker) => marker.kind === "section") ? sectionOwners(before) : undefined;
   const sections = [...new Set(lost.filter((marker) => marker.kind === "section").map((marker) => {
     const heading = owner?.(marker.line);
-    return heading ? (heading.level === 3 ? `### ${heading.title}` : heading.title) : "TITLE";
+    // A marker under a ledger section (e.g. in an issue body) is misplaced; its section is unknown here.
+    const ledgerSection = heading?.level === 2 && (CORE_SECTIONS.has(heading.title) || isTableSection(heading.title));
+    return heading && !ledgerSection ? (heading.level === 3 ? `### ${heading.title}` : heading.title) : "TITLE";
   }))];
   const sectionExit = sections.length === 0 ? "" :
     `Put the moved section text back first with ${sections.map((title) => `'issuemd section ${file} ${shellQuoteTitle(title)} --from-archive'`).join(", ")} (then edit it)` +
@@ -1690,7 +1695,9 @@ function archivedDropExits(file: string, lost: LostMarker[], before?: ReturnType
 /** A title in double quotes, as a person types it on the command line. */
 const shellQuoteTitle = (title: string) => `"${title.replace(/(["\\$`])/g, "\\$1")}"`;
 
-function markerLossRefusal(file: string, lost: LostMarker[], hint = archivedDropExits(file, lost)): CliResult {
+/** `before` (the ledger as read) lets the default hint name each lost section marker's section. */
+function markerLossRefusal(file: string, lost: LostMarker[], hint?: string, before?: ReturnType<typeof parseLedger>): CliResult {
+  hint ??= archivedDropExits(file, lost, before);
   return err(
     `issuemd: refusing to write; the change would drop ${lost.length} archive marker(s), and the archived text they point at ` +
       `would become unreachable:\n${markerList(lost)}\n${hint}`,
@@ -1767,7 +1774,7 @@ function gateCandidate(
     const source = parseLedger(loaded.doc.text);
     const lost = lostArchiveMarkers(source, parsed, archivedMarkers?.intoFrames);
     const refused = unexcusedMarkers(lost, archivedMarkers?.allowDrop);
-    if (refused.length > 0) return markerLossRefusal(file, refused, archivedMarkers?.hint ?? archivedDropExits(file, refused, source));
+    if (refused.length > 0) return markerLossRefusal(file, refused, archivedMarkers?.hint, source);
     const warning = archivedMarkers?.warn ? orphanWarning(lost, archivedMarkers.warn) : "";
     if (warning) report = report ? `${report.endsWith("\n") ? report : `${report}\n`}${warning}` : warning;
   }
@@ -5219,7 +5226,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   const lostMarkers = lostArchiveMarkers(ledger, candidateDoc);
   const unexcused = unexcusedMarkers(lostMarkers, archivedAllowed);
   if (unexcused.length > 0) {
-    const refusal = markerLossRefusal(file, unexcused);
+    const refusal = markerLossRefusal(file, unexcused, undefined, ledger);
     return { ...refusal, stderr: refusal.stderr.replace(/^issuemd:/, "issuemd body --from-manifest:") };
   }
   const orphaned = orphanWarning(lostMarkers, 'allowRemove: ["(archived)"]');
@@ -5616,9 +5623,11 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
 }
 
 /**
- * `section FILE "TITLE" --drop (--dry-run | --if-unchanged S)` (round 35,
- * dogfood #159): delete one custom H2 section in place. Export it first with
- * `issuemd read FILE "TITLE"`; cross-file moves are a later round.
+ * `section FILE "TITLE"|"### TITLE" (--drop | --to-archive | --from-archive)
+ * [--occurrence N] (--dry-run | --if-unchanged S)`. `--drop` (round 35,
+ * dogfood #159; 附录 H3s since round 36) deletes a custom H2 or one 附录 H3
+ * in place. `--to-archive` / `--from-archive` (round 37 §6.1) move its content
+ * into <stem>.archive.md behind a pointer block and back (`sectionArchive`).
  */
 function cmdSection(rest: string[], v: Values): CliResult {
   const [file, title] = rest;

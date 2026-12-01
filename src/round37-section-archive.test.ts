@@ -257,3 +257,89 @@ test("--to-archive needs a gate and is exclusive with --drop / --from-archive", 
   const json = JSON.parse((await run(["section", f.path, "复核记录", "--to-archive", "--dry-run", "--json"])).stdout);
   expect(json.section).toMatchObject({ title: "复核记录", lines: 9, k: 1, refs: { issues: ["3"] } });
 });
+
+// ---- Task 8 review fixes ----
+
+const FENCED = ["复跑命令：", "", "```sh", "# comment in fence", "npm test", "```", "", "结果 12/12"];
+
+test("a closed fence holding '# x' moves and round-trips (H2), and --drop accepts it", async () => {
+  const original = withSection(FENCED);
+  const f = fresh(original);
+  const moved = await section(f.path, "复核记录", "--to-archive");
+  expect(moved.code).toBe(0);
+  expect(read(f.path)).not.toContain("# comment in fence");
+  expect((await section(f.path, "复核记录", "--from-archive")).code).toBe(0);
+  expect(read(f.path)).toBe(original);
+  expect((await section(f.path, "复核记录", "--drop")).code).toBe(0);
+  expect(read(f.path)).not.toContain("# comment in fence");
+});
+
+test("an unclosed fence still refuses (H2)", async () => {
+  const f = fresh(withSection(["```sh", "# comment in fence", "npm test"]));
+  for (const mode of ["--to-archive", "--drop"]) {
+    const refused = await run(["section", f.path, "复核记录", mode, "--dry-run"]);
+    expect(refused.code).toBe(3);
+    expect(refused.stderr).toContain("unclosed");
+  }
+});
+
+test("a closed fence holding '## x' in a 附录 H3 moves and drops; an unclosed one refuses", async () => {
+  const title = "### 2026-11-21 复核";
+  const original = canonical.trimEnd() + `\n\n${title}\n\n\`\`\`\n## 不是标题\n\`\`\`\n\n尾巴\n`;
+  const f = fresh(original);
+  expect((await section(f.path, title, "--to-archive")).code).toBe(0);
+  expect(read(f.path)).not.toContain("## 不是标题");
+  expect((await section(f.path, title, "--from-archive")).code).toBe(0);
+  expect(read(f.path)).toBe(original);
+  expect((await section(f.path, title, "--drop")).code).toBe(0);
+  expect(read(f.path)).not.toContain("不是标题");
+
+  const open = fresh(canonical.trimEnd() + `\n\n${title}\n\n\`\`\`\n## 不是标题\n尾巴\n`);
+  for (const mode of ["--to-archive", "--drop"]) {
+    expect((await run(["section", open.path, title, mode, "--dry-run"])).code).toBe(3);
+  }
+});
+
+test("read --archived names a missing archive file", async () => {
+  const f = fresh(withSection());
+  expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
+  rmSync(f.archive);
+  const result = await run(["read", f.path, "复核记录", "--archived"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("x.archive.md");
+  expect(result.stderr).toContain("missing");
+});
+
+// The manifest path rewrites issue bodies only, so the section marker it can lose sits under ## 正文:
+// the hint must not name that ledger section as if it were the moved one.
+test("a manifest write that drops a misplaced section marker does not name ## 正文", async () => {
+  const f = fresh(withSection());
+  expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
+  // Put a section's pointer block inside #2's body by hand, then rewrite #2 from a manifest without it.
+  const text = read(f.path);
+  const block = /\*\*外移记录\*\*[^\n]*\n<!-- issuemd:archived kind=section [^\n]*-->\n/.exec(text)![0];
+  writeFileSync(f.path, text.replace("**验收判据**：重启后保持上次宽度。\n", `**验收判据**：重启后保持上次宽度。\n\n${block}`).replace(`\n${block}\n## 附录`, "\n## 附录").replace(`## 复核记录\n\n${block}`, "## 复核记录\n\n"));
+  const body = join(f.dir, "b.md");
+  writeFileSync(body, "**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死在 CSS 变量。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n");
+  const manifest = join(f.dir, "m.json");
+  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "2", file: body }] }));
+  const result = await run(["body", f.path, "--from-manifest", manifest, "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).not.toContain('"正文"');
+  expect(result.stderr).toContain('"TITLE" --from-archive');
+});
+
+test("a 附录 H3 ending with its own section marker: moving again is (no changes), --drop refuses", async () => {
+  const f = fresh(canonical);
+  const title = "### 2026-11-20 复核记录";
+  expect((await section(f.path, title, "--to-archive")).code).toBe(0);
+  expect(read(f.path).trimEnd().endsWith("-->")).toBe(true);
+  const again = await run(["section", f.path, title, "--to-archive", "--dry-run"]);
+  expect(again.code).toBe(0);
+  expect(again.stdout).toBe("(no changes)\n");
+  const before = read(f.path);
+  const dropped = await run(["section", f.path, title, "--drop", "--dry-run"]);
+  expect(dropped.code).toBe(3);
+  expect(dropped.stderr).toContain("--from-archive");
+  expect(read(f.path)).toBe(before);
+});
