@@ -137,3 +137,19 @@ test("body --body-file --json names added and removed blocks structurally", asyn
   const same = JSON.parse((await run(["body", path, "2", "--body-file", file("**现象**：z\n**新块**：y\n**验收判据**：重启后保持上次宽度。\n"), "--json"])).stdout);
   expect(same.blocks).toBeUndefined();
 });
+
+test("review: section --drop refuses a section whose unclosed fence or comment hides later headings", async () => {
+  for (const opener of ["```\nbar\n", "<!--\nbar\n"]) {
+    const path = withSection(`## 杂记\n\n${opener}`);
+    const before = readFileSync(path);
+    const result = await run(["section", path, "杂记", "--drop", "--dry-run"]);
+    expect({ opener, code: result.code }).toEqual({ opener, code: 3 });
+    expect(readFileSync(path)).toEqual(before);
+  }
+});
+
+test("review: drop-block miss ends with the candidates, not a dangling suffix", async () => {
+  const miss = await run(["body", fixture(), "2", "--drop-block", "根原"]);
+  expect(miss.stderr.trimEnd().endsWith("nothing written")).toBe(false);
+  expect(miss.stderr).toContain("nothing written");
+});

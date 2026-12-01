@@ -153,6 +153,18 @@ export function planSectionDrop(ledger: Ledger, title: string): DropPlan | DropR
   }
   const from = matches[0]!.line;
   const to = headings.find((heading) => heading.line > from)?.line ?? ledger.lines.length + 1;
+  // An unclosed fence/comment/HTML block hides every heading after it, so the
+  // range would run on and swallow them (review #2): refuse a range that
+  // hides a heading-shaped line or ends while a container is still open.
+  const swallowed = ledger.lines.slice(from, to - 1).findIndex((text, index) => H1_H2.test(text) && hidden(from + 1 + index));
+  if (swallowed >= 0) {
+    return { code: 3, error: `an unclosed fence, comment or HTML block in it hides L${from + 1 + swallowed} ('${ledger.lines[from + swallowed]!.trim()}'); close it first` };
+  }
+  let lastText = to - 1;
+  while (lastText > from && ledger.lines[lastText - 1]!.trim() === "") lastText--;
+  if (to > ledger.lines.length && lastText > from && hidden(lastText) && !/^ {0,3}(?:`{3,}|~{3,})\s*$|-->\s*$/.test(ledger.lines[lastText - 1]!)) {
+    return { code: 3, error: "it ends inside an unclosed fence, comment or HTML block; close it first" };
+  }
   return managedProblem(ledger, from, to) ?? finish(ledger, from, to);
 }
 

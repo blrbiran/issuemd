@@ -109,3 +109,19 @@ test("a long label list is capped in text and complete in JSON", async () => {
   const envelope = JSON.parse((await run(["close", path, "2", "--json"])).stdout);
   expect(envelope.prose.labels).toHaveLength(9);
 });
+
+test("review: a comment inside or after the criteria block is prose", async () => {
+  const path = await withBody("**验收判据**：重启后保持上次宽度。\n<!--\n调查记录：花了三天定位。\n-->\n");
+  const before = readFileSync(path);
+  const result = await run(["close", path, "2"]);
+  expect(result.code).toBe(2);
+  expect(readFileSync(path)).toEqual(before);
+});
+
+test("review: text after the criteria with no label is not called preamble; --no-criteria wording", async () => {
+  const path = await withBody("**现象**：\n\n**验收判据**：\n\n1. 甲\n\n```text\nlog\n```\n");
+  const result = await run(["close", path, "2", "--no-criteria"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).not.toContain("preamble");
+  expect(result.stderr).not.toContain("command line");
+});

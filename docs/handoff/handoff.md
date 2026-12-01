@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-01（第三十四轮，写安全收口与读写一致性：reopen 无归档提示、`body --body-file` 块级回执、append 重复标签闸门、`check --json.diagnostics`、`counts.byPriority`、list 多值、`show --label` 星号、find `-` 模式、prune/W250 文案、W203 advisory、TEMPLATE 尾换行、`body --from-manifest` 批量接线）。写给下一位接手者。
+更新于 2026-12-01（第三十五轮，按真实用户视角复核 dogfood 反馈：坏关闭备注不再锁死整本台账、`close` 不再默认丢散文、W206/W275 拆分、批量 priority/status、`section --drop` / `body --drop-block`、关闭备注按时间顺序、一批回执与提示的死路修复）。写给下一位接手者。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -15,7 +15,25 @@
 
 ## 一句话现状
 
-`issuemd` P0–P5 已完成。包版本为 `0.1.0`。第三十四轮处理第五十五轮后 dogfood 反馈的写安全与读写一致性（#189/#190/#191/#192/#193/#194/#196/#197/#199/#200/#201 + `body --from-manifest`），并把 #188 维持 rc=2（只改测试者判据口径）。外部台账仍由测试者维护，本轮只读核对。
+`issuemd` P0–P5 已完成。包版本为 `0.1.0`（未发版）。第三十五轮先用三个只读子代理把 dogfood 台账（最后编辑于第三十三/三十四轮之前）逐条对照当前代码复跑判据，再按用户裁定 D1–D5 实现；两份 spec 各经独立审阅（spec A 2 blocker、spec B 4 blocker，全部采纳或收窄）。外部台账仍由测试者维护，本轮只读核对。
+
+## 第三十五轮（2026-12-01）
+
+依据 `issuemd_dogfooding/issue-20261124.md` 全部开放项的**当前代码复跑**（三个只读子代理按判据逐条核对，关键结论亲手复现）与 owner 会话裁定（D1–D5 采纳推荐；本轮执行中因证据修订 D2，见下）。工作分支 `fix/round35-batch1`，绿后 ff 合入 `main`。Spec：`docs/superpowers/specs/2026-12-01-round35-close-labels-design.md`（§7 为审阅修订，优先于前文）、`docs/superpowers/specs/2026-12-01-round35-compaction-batch-design.md`（审阅后收窄为同文件删除）；plan：`docs/superpowers/plans/2026-12-01-round35.md`。
+
+- **#202 坏关闭备注锁死整本台账（真实 cafe 台账复现）**：一行手写、无 marker 的 `### 关闭复核记录 #191` 被判 W273 后，旧守卫要求「附录从标题到 EOF 逐字节不变」，于是所有会写附录的动词（默认 close、`--keep-body`、`--note`、`--move-evidence`、prune）都 exit 3。守卫收窄为「坏帧之前最近的完整边界 → EOF」：允许在该边界前插入一个块、或在区间末尾追加一个块；区间内任何改动仍拒绝。通过时回执 `note: existing W273 left unchanged (Lx)`；拒绝时按**源文件**行号点名并给手修指引。cafe 副本上三种 close 路径恢复可用；该节之后归档的 prune 仍按设计拒绝（需先手修那一行）。
+- **D1 `close` 不再默认丢散文（#191 P0、#183）**：会删正文的 close 在正文含散文（空骨架与被提升判据之外的任何非空原始行，含围栏、注释）时 exit 2、字节不变，要求 `--keep-body`（常规）或新增 `--drop-body`（有意删除）；纯骨架 + 判据照旧直接关。`--drop-body` 对已关闭行是 no-op；与 `--keep-body` 互斥；`--json` 拒绝带 `prose:{lines,bytes,labels}`。guide 受控块 / TEMPLATE / `adopt` / `sync --guide` 的关闭行改为 `--criteria-from-body --keep-body`。ADR-0003 增补修订。约 245 处既有测试显式加了 `--drop-body`（只能移除 D1 拒绝，原断言意图不变）。
+- **D2′ #155（与会话推荐不同，证据驱动）**：三份真实台账 1,154 个不同标签中大量合法自定义标签（`影响`×54、`结论先行`×53、`建议`×37…），词表/声明方案会全部误伤；冻结 spec 的 24 字阈值连自己的首例都拦不住；独立审阅还证明「句子不再是标签」会让紧贴列表的句子粗体不再截断判据块、**绕过 W268**。故本轮不改标签语法，只把 W206 收窄为「判据类标签重复」（`--strict` 失败），其余标签重复改报 **W275**（advisory）。cafe `--strict` 因此只剩真实的 W273。冻结 spec `2026-11-30-label-boundary-design.md` 被取代。
+- **D3 关闭备注按时间顺序（#204-2）**：同 id 新备注插在其最后一个备注帧之后（插入点前有 W273 时退回附录顶部），key 取 max+1；`closeNotes` 按 key 升序（旧文件新→旧也正序读出）。
+- **D4（#200）**：`counts/check --json.counts.byPriority` 改为 `{open:{…}, closed:{…}}`；`list --priority ""` 单独使用表示「未设」（以前被忽略、返回全部）；列表含空元素 exit 2。
+- **#198 批量**：`priority FILE ID [ID…] VALUE`、`status FILE ID [ID…] STATUS` 一次写、一个 snapshot，任一 id 失败整批不写并逐条点名；信封恒用 `ids`；逗号写法与 `rename` 多 id 给出明确出口。
+- **#159/#196 删除动词**：新命令 `section FILE "TITLE" --drop (--dry-run | --if-unchanged S)`（ADR-0006 增补：它不是通用 rm）与 `body FILE ID --drop-block LABEL`；共享 `src/drop.ts` 的区间、拼接不变量、受管数据/链接/占号保护。跨文件外移（`--move-to`、`--archive-to`）因审阅 4 个 blocker 推迟，清单在 spec B §7；导出用 `issuemd read FILE "TITLE"`。
+- **第一批机械修复**：manifest 与单条 body 字节不一致（缺分隔空行，第三十四轮引入）；#204 `--json` report 重复、未知选项无信封、`reopen` 无 `id`；#205 usage/help 与 `--json` 同步（有单测守护）；#195 已关闭项 `body` 拒绝文案点名 `close --note`；#194 `--keep-body --note` 回执行号、`--move-evidence` 接受星号并列候选、不再虚报 `W201 cleared`；#199 溢出提示改指 `show --json`；#201 文件行号；#176 空 canonical + `判据（不变）` 列表可合并、句子不再被建议改名；#104 同义词（验收标准/完成标准/判定标准/必须满足）可 `sync --criteria-labels`、无围栏时不再说围栏；#171 W271 的「登记」可执行：`new --id N` 对仅被散文保留的编号直接登记并说明；#115 `check` 汇总新增 `strict N` 组与 `--strict fails on:` 行；#124 W268 截断在文本 `show`/`list --json --with-body` 给 note；#127 `find FILE 91` 命中该编号的行；`check --json.references`（#154/#166）；`body --json.blocks`（#196）。
+- **有意行为变化（需知会消费者）**：close 有散文需显式 flag；guide/`adopt` 输出的关闭行变化；W206 → W206/W275；`byPriority` 形状；`list --priority ""` 语义；`new --id` 可登记散文保留号；W271 文案；`check` 汇总分组与 `--strict` 原因行；`find --json` 新 `where:"id"`；新命令 `section`、新选项 `--drop-body`/`--drop-block`/`--drop`；`priority`/`status` 多 id；`--json` 新字段 `ids`/`prose`/`blocks`/`section`/`references`。
+- **验证**：`npm run typecheck`、`TZ=UTC npm test` **1512 pass / 0 fail**、`npm run build`。三份真实台账只读复测 0 error、SHA 前后不变：dogfood 5 warning（`--strict` 0）；cafe 32 warning，`--strict` 仅因真实 W273 失败（W206 假重复已转 W275）；orca 7 warning，`--strict` 因 1 条 W268 失败。
+- **整分支独立复审**：2 important + 4 minor，全部修复并加回归。important：① D1 散文判定把整个 `验收判据` 标签块都扣除，块内/块后的注释会被不问即删 → 只扣除会进入单元格的可见行；② `section --drop` 遇节内未闭合围栏/注释会一路吞到 EOF（含 `## 附录`）→ 区间内出现被遮的标题或以未闭合容器收尾时 exit 3。minor：SKILL W271 旧文案、spec `--json` 命令表漏 `section`、拒绝文案的 `preamble`/`--no-criteria` 措辞、`--drop-block` 未命中后缀位置。
+- **测试者可直接关闭**（复跑判据已绿或仅剩判据措辞）：#120、#134、#146、#150、#160、#188、#189、#190、#197、#199、#200，以及本轮修复的 #195、#202、#204、#205；其余按各条判据复测。
+- **未做 / 下一轮**：跨文件外移（spec B §7 清单）；#155「句子不可寻址但仍是块边界」的解析拆分（需先证明三份台账判据不变）；#158 legacy→v3 升级与「纯无改动轮次」候选；#161 写路径增量（批量已有 manifest）；#134 附带观察（短标签 + `- ` 列表不报 W268，D1 后已不会静默删）；#111 奇数反斜杠（已提示，未拒绝）；#27 thread id 形状提示。
 
 ## 第三十四轮（2026-12-01）
 
@@ -123,6 +141,12 @@
 
 ## 等待用户决策 / 动作
 
+0. **第三十五轮报审（均已按推荐执行，请复核；任何一条想改说一声即可，改动都小）**：
+   - Q1（D2 偏离会话推荐）#155 没有改成「词表 + 台账声明」：实测会误伤大量合法自定义标签；且「句子不是标签」会绕过 W268（审阅实测）。改为 W206 只管判据类重复、其余重复报 W275（advisory）。推荐维持；「句子不可寻址但仍是边界」留作下一轮。
+   - Q2（#171）`new --id N` 对仅被散文引用保留的编号改为**直接登记**（附 note），因为 W271 的建议就是「登记」；行/备注/被引用表格占用的编号仍拒绝。推荐维持。
+   - Q3（D1 摩擦）真实台账几乎每条开放项都有散文，所以几乎每次 close 都要选 `--keep-body`/`--drop-body`。文档与 guide 教 `--keep-body` 为常规（可 reopen、可 prune），`--drop-body` 为逐条有意选择。若嫌附录增长太快，可考虑「有散文时默认 keep」（零摩擦、零丢失，但 W250 与附录增长）——需要你拍板。
+   - Q4（`adopt`/`sync --guide` 输出变化）guide 的关闭行改为 `--criteria-from-body --keep-body`，因此 `adopt` 的输出与上一构建不再逐字节相同（仅这一行）。若要保持 adopt 字节兼容，可只改 TEMPLATE 不改生成器（代价：新老台账的 guide 不一致）。推荐维持现状。
+   - Q5（spec B 收窄）跨文件外移推迟；本轮只给同文件 `section --drop` / `body --drop-block`，导出靠 `issuemd read`。下一轮按 spec B §7 清单重写外移。
 1. **push 默认由用户手动执行**。第三十一轮会话内的临时 push 授权被权限分类器拦截（需要来自会话正文而非粘贴块的明确授权），且当时 `git fetch` 因网络失败，无法核实远端。第三十四轮 owner 已在会话正文中临时授权本轮结束后 push `origin main`；若分类器仍拦截，请用户在终端执行 `git push origin main`（若显示 `Everything up-to-date` 说明远端已含本轮）。是否有待推送提交以 `git rev-list --left-right --count origin/main...main` 现查为准。
 2. **发版（用户决定时机，2026-11-25 明确「暂不发版」）**：`npm version minor` → `npm publish`（`prepack` 会自动 build `dist/`）→ `git push --follow-tags`。发布前冒烟：`npm pack --pack-destination <scratch>` → 临时目录 `npm install <tgz>` → `npx issuemd new/check` + `import('@blrbiran/issuemd')`；包内不能出现 `.cafe`、`scripts/`、`.dist-test`。
 3. dogfooding 台账状态由测试者更新，**我们不写**（用户 2026-11-24 裁定）。#53 建议把已达标条目与「owner 裁定不做」的判据在台账里标注出来，这同样留给测试者。

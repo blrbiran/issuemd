@@ -331,7 +331,10 @@ test("an empty duplicate criteria label does not block close", async () => {
   expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
   const check = JSON.parse((await run(["check", ledger, "--json"])).stdout);
   expect(check.warnings).toContainEqual(expect.objectContaining({ code: "W206", id: "2" }));
-  expect((await run(["close", ledger, "2"])).code).toBe(0);
+  // Round 35 D1: the comment in the empty block would be deleted, so the
+  // close names that choice; W206 itself still does not block it.
+  expect((await run(["close", ledger, "2"])).code).toBe(2);
+  expect((await run(["close", ledger, "2", "--drop-body"])).code).toBe(0);
 });
 
 test("readRaw returns the exact bytes and stat from one stable read", async () => {

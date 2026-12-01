@@ -2170,7 +2170,8 @@ function cmdNew(rest: string[], v: Values): CliResult {
  */
 function proseOf(payload: string[], promotes: boolean): { lines: number; bytes: number; labels: string[] } {
   const fenced = fencedLines(payload, true);
-  const blocks = labelBlocksIn(payload, 1, payload.length, fenced, bodyVisibility(payload, fenced));
+  const visibility = bodyVisibility(payload, fenced);
+  const blocks = labelBlocksIn(payload, 1, payload.length, fenced, visibility);
   const skip = new Set<number>();
   const owner = new Map<number, string>();
   for (const block of blocks) {
@@ -2178,10 +2179,13 @@ function proseOf(payload: string[], promotes: boolean): { lines: number; bytes: 
     for (const at of span) owner.set(at, block.label);
     const empty = block.inline.trim() === "" && block.lines.slice(1).every((line) => line.trim() === "");
     if (empty) skip.add(block.line);
-    if (promotes && block.label === "验收判据") for (const at of span) skip.add(at);
+    // Only what the cell will hold is deducted: a comment inside the criteria
+    // block is hidden from the promoted text and would be lost (review #1).
+    if (promotes && block.label === "验收判据") for (const at of span) if (!visibility.hidden[at - 1]) skip.add(at);
   }
+  const first = blocks[0]?.line ?? payload.length + 1;
   const counted = payload.map((line, index) => ({ line, at: index + 1 })).filter(({ line, at }) => line.trim() !== "" && !skip.has(at));
-  const labels = [...new Set(counted.map(({ at }) => owner.get(at) ?? "preamble"))];
+  const labels = [...new Set(counted.map(({ at }) => owner.get(at) ?? (at < first ? "preamble" : "unlabelled")))];
   return { lines: counted.length, bytes: Buffer.byteLength(counted.map(({ line }) => line).join("\n"), "utf8"), labels };
 }
 
@@ -2551,7 +2555,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
     const promotes = fromBody != null && criteria === fromBody;
     const prose = proseOf(bodyText.slice(1), promotes);
     if (prose.lines > 0) {
-      const what = promotes ? "besides the criteria it promotes" : "(the whole body: the criteria come from the command line, not the body)";
+      const what = promotes ? "besides the criteria it promotes"
+        : v["no-criteria"] ? "(the whole body: the criteria cell is left empty)" : "(the whole body: the criteria come from the command line, not the body)";
       return {
         code: 2, stdout: "",
         stderr: `issuemd close: #${idText} body has ${prose.lines} line(s), ${prose.bytes} bytes ${what} (labels: ${prose.labels.slice(0, 6).join(", ")}${prose.labels.length > 6 ? `, … ${prose.labels.length - 6} more` : ""}); closing deletes them.\n` +
@@ -3569,7 +3574,7 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   if ("error" in plan) {
     const wanted = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
     const miss = plan.candidates?.length ? `${suggestLabel(wanted, plan.candidates)}\n${formatLabelChoices(plan.candidates, `issuemd show ${file} ${idText} --json`)}` : "";
-    return err(`issuemd body --drop-block: ${plan.error}${miss}; nothing written\n`, plan.code);
+    return err(`issuemd body --drop-block: ${plan.error}; nothing written${miss}\n`, plan.code);
   }
   const label = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
   const kept = plan.removed.filter((line) => line.trim() !== "");
