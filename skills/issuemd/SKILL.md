@@ -155,6 +155,7 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
 - **`body FILE --from-manifest PATH`** replaces several bodies in one commit. Every id must be a unique open issue with one body. The batch is proved to touch nothing outside the selected bodies (archives and link-reference targets included) and writes nothing when it fails. One plan covers the batch.
   - Each item takes `id`, `file` (relative to the manifest), and optionally `"dropCriteria": true` and `"allowRemove": ["LABEL", …]`.
   - Removing or emptying a non-empty block other than the criteria needs its label in that item's `allowRemove`; otherwise the whole batch exits `2` naming `#id` and the labels.
+  - Unlabelled prose before the first label counts as the block `(preamble)`: list `"(preamble)"` in `allowRemove` to drop it. One `body --body-file` names the same loss as `warning: #ID loses text in …` and still writes.
   - Removing all criteria items needs `"dropCriteria": true` (W276 still reports it).
   - `--json` (dry-run and apply) carries `items: [{id, bytes, blocks:{added, removed:[{label, lines, bytes, emptied?}]}, criteria:{from, to, removed}}]`.
   - `--if-unchanged` is refused here (exit `2`): the `--if-plan` token from `--dry-run` is the guard.
@@ -343,7 +344,7 @@ issuemd unlock FILE --confirm     # remove the lock only if every check passes
 - it is at least 60 s old;
 - its bytes are unchanged right before removal.
 
-Otherwise it exits `2` and lists the failed checks. A legacy pid-only lock (from an older issuemd) is never removed by `unlock`. If a check fails and you are sure no writer is running anywhere, stop all writers and get explicit permission before removing the lock by hand.
+Otherwise it exits `3` and lists the failed checks (a ledger path that does not exist exits `1`). Removal renames the lock aside first and puts it back if its bytes changed, so it never deletes a lock a writer took meanwhile. A legacy pid-only lock (from an older issuemd) is never removed by `unlock`. If a check fails and you are sure no writer is running anywhere, stop all writers and get explicit permission before removing the lock by hand.
 
 ## Format rules that will bite you
 

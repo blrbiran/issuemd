@@ -487,7 +487,7 @@ error: #56 当前 观察（open），目标 已修（closed）跨分类，请用
 
 - `body FILE ID --body-file PATH|- [--append]` 默认替换开放 issue 标题以下的正文。`--append` 在原文末尾新增一段，保留原有正文行和文档格式；若正文最后一个标签属于判据且追加内容不以标签开头，放入首个未使用的 `**复测记录**`、`**复测记录 2**` 等标签。追加段首行若是粗体标题（含带括注、整句等 `bodyLabels` 认不出的形状），该标题折进注入的标签行（`**复测记录**：<原标题>`），不会留下一个只有冒号的空父标签（dogfood #172）。追加段中的可见判据标签或会改变判据归属的写入 exit 2。引用判据原文时用代码围栏；修订判据时用正文替换。空白追加/替换都是无操作。判据块在已有列表项后遇到空行及普通段落时结束；缩进达到列表 marker 内容列的续行（制表符按 4 列 tab stop 计算）仍属该项。如果之后在同一标签范围内还有列表项或 fence，则这些内容仍属于判据。两种模式的输入规则同 `new --body-file`，已关闭 id exit 2，开放项缺正文块时可按编号位置新建。**整体替换会比较写前/写后的 canonical 判据条目**（去列表标记、折叠空白后的多重集）：从 N>0 条变成 0 条时 exit 2、字节不变，点名条数与首行，要求保留、改用 `criteria`，或显式 `--drop-criteria`（只对替换有效，`--append` 不接受）；部分删除写入但 stderr 点名删掉的条目（`warning: removed N of M criteria items for #ID: …`，`--json` 为 W276，见 §6.2）；`--drop-criteria` 的全部删除同样报 W276（message 注明 on purpose）。条目重排不算删除（dogfood #182）。新正文让某个标签重复时，stderr 打印 `warning: duplicate label **X** in #ID (Lx, Ly)`（第三十六轮）。
 - `body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN)`：一次替换多条正文，单快照、原子提交（dogfood #159/#161）。manifest 为严格 JSON `{"version":1,"items":[{"id":"…","file":"…"}]}`（复用 `body-manifest.ts` 的捕获：严格 UTF-8、拒绝重复键/别名/软链/FIFO/裸 CR，路径相对 manifest 目录）。每个 id 必须是唯一开放单号、恰好一个归属正文块；正文按 `--body-file` 同一套规则规范化。写前证明：剔除被替换区间后旧/新行数组逐字节相同；选中正文不得把已存在于其他位置的链接引用 `[ref]:` 重定向到不同目标；所有 kept-body 归档 framing/payload 不变。预演给整批 diff 与 `plan: v1:…`；`--if-plan` 重算并比对 token，不一致 exit 4，全批 no-op 在 token 核对之后才判。`--dry-run`/`--if-plan` 互斥，均不得与 ID、`--body-file`、`--append`、`--before`、`--move-evidence`、`--drop-criteria` 同用。第三十六轮（dogfood #210）：
-  - 条目字段为 `id`、`file`，可选 `"dropCriteria": true` 与 `"allowRemove": ["LABEL", …]`。删除或清空一个非空的非判据块，必须把它的标签列进该条目的 `allowRemove`，否则整批 exit 2，点名 `#id` 与标签；删除全部判据条目必须 `"dropCriteria": true`（仍报 W276）。
+  - 条目字段为 `id`、`file`，可选 `"dropCriteria": true` 与 `"allowRemove": ["LABEL", …]`。删除或清空一个非空的非判据块，必须把它的标签列进该条目的 `allowRemove`，否则整批 exit 2，点名 `#id` 与标签；删除全部判据条目必须 `"dropCriteria": true`（仍报 W276）。第一个标签之前的无标签散文记作块 `(preamble)`，同样须列进 `allowRemove`；单条 `body --body-file` 对同类丢失给 `warning: #ID loses text in …` 但照写。
   - `--json`（预演与真写）带 `items: [{id, bytes, blocks:{added, removed:[{label, lines, bytes, emptied?}]}, criteria:{from, to, removed}}]`，删掉的判据条目另报 W276。
   - manifest 模式拒绝 `--if-unchanged`（exit 2）：守卫是预演给出的 `--if-plan` token。token 绑定路径与字节；在副本上预演的 token 用到原文件 exit 4。
   - 错误只带一次前缀并点名条目文件，如 `issuemd body --from-manifest: #2: item file 'x.md' may not contain…`。
@@ -576,7 +576,7 @@ issuemd prune FILE ID --confirm --if-unchanged SNAPSHOT
 
 lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 直接覆盖 + 正则扫全文**；issuemd 改为「先按 fence 感知切块，再行级拼接，最后原子写」。
 
-**残锁清除（第三十六轮，dogfood #222）**：`issuemd unlock FILE (--dry-run | --confirm) [--json]` 只在以下各项**全部**成立时删除 `.<文件名>.issuemd-lock`：是普通文件；记录的 host 是本机；记录的 pid 不在运行；锁龄至少 60 秒；删除前一刻锁文件字节未变。任一项不成立 exit 2 并逐项列出未通过的检查（`ok`/`FAIL` 行；`--json` 为 `checks: [{name, ok, detail}]` 与 `removed`）。只有 pid 的旧版锁永不由 `unlock` 删除。写命令本身仍从不删锁。
+**残锁清除（第三十六轮，dogfood #222）**：`issuemd unlock FILE (--dry-run | --confirm) [--json]` 只在以下各项**全部**成立时删除 `.<文件名>.issuemd-lock`：是普通文件；记录的 host 是本机；记录的 pid 不在运行；锁龄至少 60 秒；删除前一刻锁文件字节未变。台账路径不存在 exit 1；任一项不成立 exit 3 并逐项列出未通过的检查（删除时先把锁改名移开，字节有变则用 link 放回，绝不删掉期间新建的锁）（`ok`/`FAIL` 行；`--json` 为 `checks: [{name, ok, detail}]` 与 `removed`）。只有 pid 的旧版锁永不由 `unlock` 删除。写命令本身仍从不删锁。
 
 **快照与计划的作用域（第三十六轮，dogfood #213）**：`--if-unchanged S` 只表示「内容仍与审阅时逐字节相同」，不绑定路径——在副本上预演、再有意应用到原文件是允许的。`--if-plan` token 则绑定路径。
 
