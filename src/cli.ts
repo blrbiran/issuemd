@@ -1134,6 +1134,9 @@ function cmdShow(rest: string[], v: Values): CliResult {
     return err("issuemd show: cannot combine --body-only with --json or --label\n", 2);
   }
   if (v.archived && v["body-only"]) return err("issuemd show: cannot combine --body-only with --archived\n", 2);
+  const occurrence = parseOccurrence(v, "show");
+  if (typeof occurrence === "object") return occurrence;
+  if (occurrence != null && v.label == null) return err("issuemd show: --occurrence needs --label NAME\n", 2);
   // Round 37 §7: without --label, --archived prints the body with every
   // moved-evidence pointer expanded in place (open) or the backed-up body
   // (closed). JSON names the frames instead: show --json → archivedEvidence.
@@ -1243,9 +1246,6 @@ function cmdShow(rest: string[], v: Values): CliResult {
     return withEvidence(withNote({ ...ok(body.join(eol) + eol), rawStdout: true }));
   }
 
-  const occurrence = parseOccurrence(v, "show");
-  if (typeof occurrence === "object") return occurrence;
-  if (occurrence != null && v.label == null) return err("issuemd show: --occurrence needs --label NAME\n", 2);
   if (v.label != null) {
     const range = view.body
       ? { line: view.body.line - lineOffset, end: view.body.end - lineOffset }

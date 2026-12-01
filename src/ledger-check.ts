@@ -676,7 +676,7 @@ const MOVED_OUT_SUFFIX = "（全文已外移）";
  * W279 (round 37 spec §7, §15.5): evidence, section and criteria frames that
  * nothing leads to. A frame is kept when a marker in the ledger or in any
  * frame's payload (a closed body's, a kept body's) names it; when its payload
- * still stands verbatim in the ledger (restored); or, for criteria, when the
+ * stands verbatim in the ledger or inside a body frame (restored); or, for criteria, when the
  * id is open again or its cell no longer says `（全文已外移）`. Body frames
  * are never reported (round 36 §14.4).
  */
@@ -693,14 +693,24 @@ export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): 
   };
   for (const line of ledger.lines) note(line);
   for (const frame of frames) for (const line of frame.payload) note(line);
-  let index: Map<string, number[]> | undefined;
-  const standsInLedger = (payload: readonly string[]) => {
+  // Restored text counts wherever it now stands: in the ledger (a kept
+  // body's payload is ledger text) or inside a closed body's frame, where a
+  // default close carried it after `--from-archive` (§7, review ruling).
+  const texts: readonly (readonly string[])[] = [ledger.lines, ...frames.filter(({ kind }) => kind === "body").map(({ payload }) => payload)];
+  const indexes: (Map<string, number[]> | undefined)[] = [];
+  const standsVerbatim = (payload: readonly string[]) => texts.some((text, which) => {
+    let index = indexes[which];
     if (!index) {
       index = new Map();
-      ledger.lines.forEach((line, at) => index!.set(line, [...(index!.get(line) ?? []), at]));
+      text.forEach((line, at) => {
+        const seen = index!.get(line);
+        if (seen) seen.push(at);
+        else index!.set(line, [at]);
+      });
+      indexes[which] = index;
     }
-    return (index.get(payload[0]!) ?? []).some((at) => payload.every((line, offset) => ledger.lines[at + offset] === line));
-  };
+    return (index.get(payload[0]!) ?? []).some((at) => payload.every((line, offset) => text[at + offset] === line));
+  });
   const closedRow = (id: string) => {
     const found = parseId(id);
     return found === undefined ? undefined : ledger.rows.closed.find((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
@@ -713,7 +723,7 @@ export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): 
       if (openId(ledger, key)) continue;
       const row = closedRow(key);
       if (row && !(row.criteria ?? "").trimEnd().endsWith(MOVED_OUT_SUFFIX)) continue;
-    } else if (standsInLedger(payload)) continue;
+    } else if (standsVerbatim(payload)) continue;
     out.push({ kind, key, sha16 });
   }
   return out;
@@ -791,7 +801,10 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
 
   // In-place markers (evidence, section, and any marker frozen in a kept
   // body) rely on the archive file just as 附录 pointers do (§7).
+  // A stray evidence marker is already W278 for its place (checkArchiveMarkers).
+  const stray = new Set(strayEvidenceMarkers(ledger).map(({ line }) => line));
   for (const { kind, id, sha16, line, inKeptBody } of inPlace) {
+    if (stray.has(line)) continue;
     const who = kind === "section" ? `section ${id}` : `#${id}'s ${kind}`;
     const where = inKeptBody ? " (in a kept body)" : "";
     const w278 = (message: string) => warnings.push({ code: "W278", line, ...(kind === "section" ? {} : { id }), message });

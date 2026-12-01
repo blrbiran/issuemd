@@ -258,3 +258,52 @@ test("size.archivedOut counts markers", async () => {
   await moveOld(f.path);
   expect((await checkJson(f.path)).size.archivedOut).toEqual({ evidence: 2, section: 0, criteria: 0 });
 });
+
+// ---- review fixes ----------------------------------------------------------
+
+test("restored evidence that later closed into a body frame is not an orphan", async () => {
+  const f = fresh(with2());
+  await moveOld(f.path);
+  await apply(f.path, ["2", "--from-archive"]);
+  expect((await run(["close", f.path, "2", "--status", "已修", "--criteria", "ok"])).code).toBe(0);
+  const json = await checkJson(f.path);
+  expect(json.archive.orphanFrames).toEqual([]);
+  expect(codes(json.warnings, "W279")).toEqual([]);
+});
+
+test("close then reopen with evidence pointers: no W278, no W279, still readable", async () => {
+  const f = fresh(with2());
+  const before = (await run(["show", f.path, "2", "--body-only"])).stdout;
+  await moveOld(f.path);
+  expect((await run(["close", f.path, "2", "--status", "已修", "--criteria", "ok"])).code).toBe(0);
+  const reopened = await run(["reopen", f.path, "2"]);
+  expect(reopened.code).toBe(0);
+  expect(markerLines(read(f.path))).toHaveLength(2);
+  const json = await checkJson(f.path);
+  expect(json.archive.orphanFrames).toEqual([]);
+  expect(codes(json.warnings, "W278")).toEqual([]);
+  expect(codes(json.warnings, "W279")).toEqual([]);
+  // reopen adds its own **关闭时判据** note; the moved rounds read back verbatim.
+  const shown = await run(["show", f.path, "2", "--archived"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stdout.startsWith(before.trimEnd())).toBe(true);
+});
+
+test("a stray evidence marker is reported once, not also as a missing frame", async () => {
+  const f = fresh(with2());
+  await moveOld(f.path);
+  const text = read(f.path);
+  const marker = text.split("\n")[markerLines(text)[0]! - 1]!;
+  // Copy the marker into #4's body: misplaced, and its frame does exist.
+  const stray = text.replace("**验收判据**：2000 行滚动", `${marker.replace(/sha256=[0-9a-f]{16}/, "sha256=0123456789abcdef")}\n**验收判据**：2000 行滚动`);
+  writeFileSync(f.path, stray);
+  const w278 = codes((await checkJson(f.path)).warnings, "W278");
+  expect(w278).toHaveLength(1);
+  expect(w278[0].message).toContain("#4's body");
+});
+
+test("show --occurrence without --label is refused with --archived or --body-only", async () => {
+  const f = fresh(with2());
+  expect((await run(["show", f.path, "2", "--archived", "--occurrence", "1"])).code).toBe(2);
+  expect((await run(["show", f.path, "2", "--body-only", "--occurrence", "1"])).code).toBe(2);
+});
