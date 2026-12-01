@@ -39,7 +39,7 @@ import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
-import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, summaryKey } from "./ledger-check.js";
+import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findLedgerText, findScope, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
@@ -114,7 +114,7 @@ const EXIT_CODES =
  * other option (exit 2) instead of silently ignoring it (dogfood #13/#14):
  * `list --title x` or `new --json` used to "work" and do nothing.
  */
-const COMMANDS = {
+export const COMMANDS = {
   check: { usage: "issuemd check   FILE [--json] [--strict] [--verify-commits]", options: ["json", "strict", "verify-commits"] },
   list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed] [--expand] [--json [--with-body]]", options: ["status", "priority", "closed", "expand", "json", "with-body"] },
   show: { usage: "issuemd show    FILE ID [--body-only | [--json] [--label NAME [--archived]]]", options: ["json", "label", "archived", "body-only"] },
@@ -123,24 +123,24 @@ const COMMANDS = {
   limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"] },
   read: { usage: "issuemd read    FILE <H2 heading>", options: [] },
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN]", options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "note", "note-file", "if-plan", "dry-run", "if-unchanged", "json"] },
+  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN] [--json]", options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "note", "note-file", "if-plan", "dry-run", "if-unchanged", "json"] },
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--json]", options: ["status", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL) [--drop-criteria]\n                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN)", options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-criteria", "dry-run", "if-unchanged", "if-plan", "json"] },
-  criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-)", options: ["criteria", "criteria-file", "dry-run", "if-unchanged", "json"] },
-  narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
+  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL) [--drop-criteria] [--json]\n                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]", options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-criteria", "dry-run", "if-unchanged", "if-plan", "json"] },
+  criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]", options: ["criteria", "criteria-file", "dry-run", "if-unchanged", "json"] },
+  narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
   priority: { usage: "issuemd priority FILE ID P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
   split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { usage: "issuemd prune   FILE ID (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["confirm", "dry-run", "if-unchanged", "json"] },
-  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--confirm] | --fix-hashes [--require-complete]]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
+  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--confirm] | --fix-hashes [--require-complete]] [--json]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
 } as const satisfies Record<string, { usage: string; options: readonly string[] }>;
 type Command = keyof typeof COMMANDS;
 
 /** Option help, one entry per flag; continuation lines start with spaces. */
 const OPTION_HELP: Record<string, string> = {
-  json: "--json                    machine-readable JSON output (read commands)",
+  json: "--json                    machine-readable JSON: read views, and a one-line receipt envelope for write commands",
   positions: "--positions               find: include source column numbers in text output",
   version: "--version                 print the installed package version and the running build directory",
   strict: "--strict                  check: fail on warnings except the advisory set (W201, W202, W203, W250, W264, W271, W272, W274)",
@@ -376,6 +376,8 @@ const WRITE_COMMANDS = new Set<string>([
   "new", "close", "reopen", "status", "rename", "body", "criteria", "narrow",
   "priority", "split", "prune", "sync", "adopt", "limits",
 ]);
+/** Write commands whose second positional (after FILE) is one issue id. */
+const PER_ID_WRITES = new Set<string>(["close", "reopen", "status", "rename", "body", "criteria", "narrow", "priority", "split", "prune"]);
 
 /**
  * One JSON object per write, so a script can read `snapshot`, `warnings` and
@@ -400,8 +402,18 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
   // Text mode carries notices on stderr (W250, skip notes, drop receipts,
   // W201 hints). A --json caller must still see them; fold every non-receipt
   // line into `report` so nothing a text user learns is lost (review finding 2).
+  // `commit` prints meta.report on stderr too; subtract it line by line (as a
+  // multiset) so each notice appears once in `report` (dogfood #204).
+  const reported = new Map<string, number>();
+  for (const line of (meta?.report ?? "").split("\n")) if (line) reported.set(line, (reported.get(line) ?? 0) + 1);
   const stray = result.stderr.split("\n")
-    .filter((line) => line !== "" && !line.startsWith("wrote ") && !line.startsWith("snapshot: "))
+    .filter((line) => {
+      if (line === "" || line.startsWith("wrote ") || line.startsWith("snapshot: ")) return false;
+      const left = reported.get(line) ?? 0;
+      if (left === 0) return true;
+      reported.set(line, left - 1);
+      return false;
+    })
     .join("\n");
   const report = [meta?.report?.trimEnd(), stray].filter(Boolean).join("\n");
   if (report) body.report = report + "\n";
@@ -505,7 +517,11 @@ export async function run(argv: string[]): Promise<CliResult> {
     const hint = /ambiguous/.test(message)
       ? "A value that starts with '-' must be attached with '=', e.g. --title=\"--body-file is confusing\".\n"
       : "";
-    return err(`issuemd: ${message}\n${hint}Try 'issuemd --help'.\n`, 2);
+    const refusal = err(`issuemd: ${message}\n${hint}Try 'issuemd --help'.\n`, 2);
+    // parseArgs failed, so read the command word and --json from raw argv: a
+    // write command asked for JSON still gets its envelope (dogfood #204).
+    const word = argv.find((token) => !token.startsWith("-"));
+    return word != null && WRITE_COMMANDS.has(word) && argv.includes("--json") ? jsonWriteResult(word, refusal) : refusal;
   }
 
   const { values, positionals } = parsed;
@@ -588,7 +604,14 @@ export async function run(argv: string[]): Promise<CliResult> {
   }
   };
   const result = dispatch();
-  return WRITE_COMMANDS.has(head) && values.json ? jsonWriteResult(head, result) : result;
+  if (!(WRITE_COMMANDS.has(head) && values.json)) return result;
+  // Every per-id write names its id in the envelope, even when the verb did
+  // not set meta.id itself (reopen did not, dogfood #204).
+  const id = PER_ID_WRITES.has(head) ? positionals[2] : undefined;
+  const tagged = id != null && /^[0-9]+[a-z]?$/i.test(id) && !result.meta?.id
+    ? { ...result, meta: { ...(result.meta ?? {}), id } } as CliResult
+    : result;
+  return jsonWriteResult(head, tagged);
 }
 
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>["values"];
@@ -682,8 +705,18 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     const warningGroups = [
       ["format", report.warnings.filter(({ code }) => code === "W202").length],
       ["artifacts", report.warnings.filter(({ code }) => code === "W201" || code === "W250").length],
-      ["other", report.warnings.filter(({ code }) => code !== "W202" && code !== "W201" && code !== "W250").length],
+      // `strict` counts the warnings that fail --strict; `other` is advisory
+      // only, so the summary says what actually blocks (dogfood #115).
+      ["strict", report.warnings.filter(({ code }) => !STRICT_EXEMPT_WARNINGS.has(code)).length],
+      ["other", report.warnings.filter(({ code }) => STRICT_EXEMPT_WARNINGS.has(code) && code !== "W202" && code !== "W201" && code !== "W250").length],
     ].filter(([, count]) => Number(count) > 0).map(([name, count]) => `${String(name)} ${Number(count)}`).join(", ");
+    if (v.strict && report.errors.length === 0 && !report.ok) {
+      const blocking = new Map<string, number>();
+      for (const { code: blocker } of report.warnings) {
+        if (!STRICT_EXEMPT_WARNINGS.has(blocker)) blocking.set(blocker, (blocking.get(blocker) ?? 0) + 1);
+      }
+      lines.push(`--strict fails on: ${[...blocking].map(([name, count]) => `${name} x${count}`).join(", ")} (advisory warnings do not count)`);
+    }
     lines.push(
       `${report.errors.length} errors, ${report.warnings.length} warnings${warningGroups ? ` · ${warningGroups}` : ""} · ${(size.bytes / 1024).toFixed(1)} KiB / ${size.lines} lines · body ${size.bodyLines}${archive}`,
     );
@@ -769,6 +802,7 @@ function cmdList(rest: string[], v: Values): CliResult {
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
     wrongTable + wrongPriority + undeclaredStatus + incomplete;
   let issues = rows.map((row) => toListedIssue(row, table));
+  const cutNote = v["with-body"] ? criteriaCutNote(report.warnings, new Set(rows.flatMap((row) => row.ids.map(spanText)))) : "";
   if (v.expand) {
     const expanded = expandIssues(issues);
     if (!expanded) return err("issuemd list: --expand would produce more than 100000 entries\n", 2);
@@ -799,10 +833,10 @@ function cmdList(rest: string[], v: Values): CliResult {
       null,
       2,
     );
-    return { code: rows.length === 0 ? 1 : 0, stdout: body + "\n", stderr };
+    return { code: rows.length === 0 ? 1 : 0, stdout: body + "\n", stderr: stderr + cutNote };
   }
-  if (rows.length === 0) return { code: 1, stdout: "(no issues)\n", stderr };
-  return { code: 0, stdout: issues.map(formatListedIssue).join("\n") + "\n", stderr };
+  if (rows.length === 0) return { code: 1, stdout: "(no issues)\n", stderr: stderr + cutNote };
+  return { code: 0, stdout: issues.map(formatListedIssue).join("\n") + "\n", stderr: stderr + cutNote };
 }
 
 /** The unreadable row whose first cell names `id`, if any. */
@@ -837,6 +871,16 @@ function structureNote(errors: Diagnostic[], known: Set<number> = new Set()): st
   const first = errors.find(({ line }) => !known.has(line)) ?? errors[0]!;
   return `note: 'issuemd check' reports ${errors.length} error(s) (first: ${first.code} L${first.line}` +
     `${first.id ? ` #${first.id}` : ""}); this view may not reflect the ledger\n`;
+}
+
+/**
+ * A W268 boundary means the criteria a reader sees stop early; the JSON views
+ * carry the diagnostic, and the text views say it on stderr (dogfood #124).
+ */
+function criteriaCutNote(warnings: Diagnostic[], ids: Set<string>): string {
+  return warnings.filter(({ code, id }) => code === "W268" && id != null && ids.has(id))
+    .map(({ id, line }) => `note: #${id} criteria end at L${line} (W268); the list items after that bold line are not criteria — see 'issuemd check FILE'\n`)
+    .join("");
 }
 
 function diagnosticJson(diagnostic: Diagnostic): Record<string, unknown> {
@@ -930,7 +974,8 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const inheritedNote = view.body?.inherited
     ? `note: the body shown belongs to #${view.body.id} (same row; #${view.id} has no body block of its own)\n`
     : "";
-  const baseNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) + inheritedNote;
+  const baseNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) + inheritedNote +
+    criteriaCutNote(report.warnings, new Set([view.id]));
   const withNote = (result: CliResult): CliResult =>
     baseNote === "" && twinNote === "" ? result : { ...result, stderr: baseNote + twinNote + result.stderr };
 
@@ -1199,13 +1244,23 @@ const diagnosticKey = (d: Diagnostic) => `${d.code}|${d.id ?? ""}|${d.message}`;
  * message said only "history would change"; a user quoting a frame example or
  * editing the wrong line had no line to look at (dogfood #187).
  */
-function closeNoteRefusal(candidate: string[]): CliResult {
-  const problems = inventoryCloseNotes(parseLedger(candidate.join("\n"))).problems;
+function closeNoteRefusal(source: string[], candidate: string[]): CliResult {
+  // Name damage that already exists at its source line (stable across verbs,
+  // dogfood #202); only a problem this write would introduce is located in
+  // the candidate.
+  const existing = inventoryCloseNotes(parseLedger(source.join("\n"))).problems;
+  const problems = existing.length > 0 ? existing : inventoryCloseNotes(parseLedger(candidate.join("\n"))).problems;
   const detail = problems.slice(0, 8).map(({ line, id, message }) => `  L${line}${id ? ` #${id}` : ""} ${message}`).join("\n");
   const more = problems.length > 8 ? `\n  … ${problems.length - 8} more` : "";
+  const hint = existing.length > 0
+    ? "\nThe history above is already damaged (W273). A write may add a block before it, or append one at the end of 附录, " +
+      "but not change, move or delete bytes at or after it. Repair it by hand first: a hand-written `### 关闭复核记录 #N` " +
+      "heading without its `<!-- issuemd:close-note:v1 … -->` frame is the usual cause — rename it (for example `### 复核记录 #N`) " +
+      "or remove it, then re-run 'issuemd check FILE'.\n"
+    : "\n";
   return err(
     "issuemd: refusing to write; close note history would change or its boundaries are ambiguous" +
-      (detail ? `:\n${detail}${more}` : "") + "\n",
+      (detail ? `:\n${detail}${more}` : "") + hint,
     3,
   );
 }
@@ -1277,10 +1332,18 @@ function commit(
           JSON.stringify(candidateLines.slice(added[0]!.start - 1, added[0]!.end)) !== JSON.stringify(appendedNote.lines) ||
           JSON.stringify(frames(source, old.notes)) !== JSON.stringify(frames(parseLedger(joinDocument(candidateLines, loaded.doc)), next.notes.filter((note) => note.key !== appendedNote.key))) ||
           !closeNotesPreserved(source, restored)) {
-        return closeNoteRefusal(candidateLines);
+        return closeNoteRefusal(loaded.lines, candidateLines);
       }
     } else if (!closeNotesPreserved(source, parseLedger(joinDocument(candidateLines, loaded.doc)))) {
-      return closeNoteRefusal(candidateLines);
+      return closeNoteRefusal(loaded.lines, candidateLines);
+    }
+    // Damaged history the write proved untouched is named, not passed silently
+    // (dogfood #202 criterion 6).
+    const kept = inventoryCloseNotes(parseLedger(joinDocument(newLines, loaded.doc))).problems;
+    if (kept.length > 0) {
+      const at = kept.slice(0, 3).map((problem) => `L${problem.line}`).join(", ") + (kept.length > 3 ? `, … ${kept.length - 3} more` : "");
+      const line = `note: existing W273 left unchanged (${at}); fix it by hand or see 'issuemd check FILE'\n`;
+      report = report ? `${report.endsWith("\n") ? report : `${report}\n`}${line}` : line;
     }
   }
   const checked = checkParsedLedger(parsed, file);
@@ -1959,6 +2022,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // historical maximum is the only place a "new number" can be a reused one,
   // so W211 is raised here rather than by the history-free `check`.
   let reusedNumber = false;
+  let registersNote = "";
   if (v.id != null) {
     // Ids are `\d+[a-z]?` (the real ledgers contain `393b`), not plain ints.
     if (!/^[1-9]\d*[a-z]?$/.test(v.id) || parseId(v.id) == null) {
@@ -1972,13 +2036,12 @@ function cmdNew(rest: string[], v: Values): CliResult {
     if (noteReservations.has(idText)) return err(`issuemd new: id ${idText} is reserved by close note history\n`, 2);
     const bad = unreadableHolding(ledger, idText);
     if (bad) return err(`issuemd new: id ${idText} already exists in an unreadable row (L${bad.line}: ${bad.reason})\n`, 2);
+    // A number reserved only by prose (`见 #21`, W271) is what W271 asks the
+    // user to register; an explicit --id does exactly that and says so
+    // (dogfood #171). Rows, notes and cited tables still refuse.
     const reference = proseReservations.get(idText);
     if (reference) {
-      return err(
-        `issuemd new: id ${idText} is reserved by a prose reference at L${reference.line} ('${ledger.lines[reference.line - 1]!.trim()}'); ` +
-          "nothing written. Remove that reference, or file under a different id\n",
-        2,
-      );
+      registersNote = `note: registers #${idText} referenced at L${reference.line} ('${ledger.lines[reference.line - 1]!.trim()}')\n`;
     }
     const cited = unreadableHolding(ledger, idText, ledger.cited);
     if (cited) {
@@ -2024,27 +2087,8 @@ function cmdNew(rest: string[], v: Values): CliResult {
   const committed = commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} new`,
     validateCandidate(candidate) {
-      // An explicit --id asks to claim a known number; refuse when the body
-      // about to be written cites that same number, which would make the new
-      // issue collide with the text it carries. The ceiling must come from the
-      // PRE-WRITE ledger: reading it from the candidate let the incoming text
-      // raise its own limit, turning an external `Orca 的 #900` into a local
-      // reservation and rejecting the write against itself (dogfood #154).
-      // With default allocation the author wrote the body before the number
-      // existed, so a mention of the assigned id cannot be a real collision.
-      if (v.id != null) {
-        const reference = reservedProseReferences(candidate, referenceCeiling(ledger)).find(({ id }) => id === idText);
-        if (reference) {
-          // `reference.line` is a coordinate in the candidate; quote it from
-          // there, never from the pre-write ledger (indexing the wrong array
-          // crashed on a long body — review finding 1).
-          return err(
-            `issuemd new: id ${idText} is reserved by a prose reference at L${reference.line} ('${(candidate.lines[reference.line - 1] ?? "").trim()}'); ` +
-              "nothing written. Remove that reference, or file under a different id\n",
-            2,
-          );
-        }
-      }
+      // A body citing its own new id is not a collision, with or without
+      // --id (dogfood #171); only a table citation in the candidate reserves.
       // W225 table citations are still checked here: an inserted body cannot
       // create one, and the candidate is where the row now lives.
       const cited = unreadableHolding(candidate, idText, candidate.cited);
@@ -2067,6 +2111,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
       cited ? `#${id} (reserved by a cited table)` : line ? `#${id} (reserved by a prose reference at L${line})` : `#${id}`);
     warnings.push(`note: skipped ${parts.join(", ")}; filed #${idText}\n`);
   }
+  if (result.code === 0 && registersNote) warnings.push(registersNote);
   if (reusedNumber) {
     warnings.push(`W211: id ${idText} is at or below the highest existing id ${max}; numbers are not recycled\n`);
   }
@@ -2078,6 +2123,12 @@ function cmdNew(rest: string[], v: Values): CliResult {
     if (aliasHint) warnings.push(aliasHint);
   }
   return result.code === 0 && warnings.length > 0 ? { ...result, stderr: result.stderr + warnings.join("") } : result;
+}
+
+/** True when a `**验收判据**` line exists only as fenced example text (dogfood #104). */
+function fencedCriteriaLabel(body: string[]): boolean {
+  const fenced = fencedLines(body, true);
+  return body.some((line, index) => fenced[index] && /\*\*验收判据\*\*/u.test(line));
 }
 
 const APPENDIX_AUTO = "<!-- issuemd:appendix:auto -->";
@@ -2372,7 +2423,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
       if (v["if-plan"]) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
       return err(
         `issuemd close: #${idText} has no non-empty **验收判据** in its body; ` +
-          (bareText || hintText || "a label line inside a code fence is an example and does not count; ") +
+          (bareText || hintText || (fencedCriteriaLabel(bodyText) ? "a label line inside a code fence is an example and does not count; " : "")) +
           "pass --status S --criteria TEXT or --no-criteria\n",
         2,
       );
@@ -2581,6 +2632,12 @@ function cmdClose(rest: string[], v: Values): CliResult {
   // (dogfood #183). Say what leaves the body and name the flag that keeps it.
   const removedPayload = bodyText.slice(1);
   const removedLines = removedPayload.length;
+  // Locate the archive in the final candidate: a note or criteria record
+  // inserted at the top of 附录 after the archive moved it down (dogfood #194).
+  if (archive) {
+    const index = lines.findIndex((_, at) => archive!.every((text, offset) => lines[at + offset] === text));
+    if (index >= 0) archiveLine = index + 1;
+  }
   const removedBytes = Buffer.byteLength(removedPayload.join("\n"), "utf8");
   const bodyNotice = block == null ? "" : keepBody
     ? `kept ${removedLines} body line(s), ${removedBytes} bytes in 附录${archiveLine ? ` at L${archiveLine}` : ""}\n`
@@ -3104,7 +3161,7 @@ function diffBlocks(before: { label: string; lines: string[] }[], after: { label
  * brand-new label (count 0→1) is fine, and Q/A dialogue is exempt exactly as
  * W206 exempts it. Returns the refusal text, or "" when the append is safe.
  */
-function appendedDuplicate(before: string[], after: string[], idText: string): string {
+function appendedDuplicate(before: string[], after: string[], idText: string, offset = 0): string {
   const count = (body: string[]) => {
     const map = new Map<string, number[]>();
     for (const { label, line } of bodyLabels(body, 1, body.length)) {
@@ -3119,8 +3176,8 @@ function appendedDuplicate(before: string[], after: string[], idText: string): s
   for (const [label, lines] of count(after)) {
     const was = old.get(label)?.length ?? 0;
     if (lines.length > Math.max(1, was)) {
-      const existing = old.get(label)?.map((line) => `L${line}`).join(", ");
-      const added = lines.slice(was).map((line) => `L${line}`).join(", ");
+      const existing = old.get(label)?.map((line) => `L${line + offset}`).join(", ");
+      const added = lines.slice(was).map((line) => `L${line + offset}`).join(", ");
       return `issuemd body: append would create duplicate label **${label}** in #${idText}` +
         `${existing ? ` (existing at ${existing}` : " ("}${added ? `, new at ${added})` : ")"}; ` +
         "rename it (e.g. a new label), insert before the existing block with --before **LABEL** (only when the appended text uses a different label), " +
@@ -3139,7 +3196,7 @@ function formatLabelChoices(available: string[], more: string): string {
   if (available.length === 0) return "no labels";
   const shown = available.slice(0, 6);
   const lines = [`available (${available.length}):`, ...shown.map((label) => `  **${label}**`)];
-  if (available.length > shown.length) lines.push(`  … ${available.length - shown.length} more; use '${more}' to list them`);
+  if (available.length > shown.length) lines.push(`  … ${available.length - shown.length} more; '${more}' lists them all (its labels field)`);
   return lines.join("\n");
 }
 
@@ -3172,11 +3229,24 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const refused = perIdRefusal("body", idText, found);
   if (refused) return refused;
   if (found.table === "closed") {
-    return err(`issuemd body: #${idText} is closed; a closed issue has no body (reopen it first)\n`, 2);
+    return err(`issuemd body: #${idText} is closed; a closed issue has no body. ` +
+      `To record a review or retest, append a note without reopening: issuemd close ${file} ${idText} --note TEXT (or --note-file PATH|-). ` +
+      `To edit the body itself: issuemd reopen ${file} ${idText}, edit, then close again with --keep-body so the body is kept in 附录\n`, 2);
   }
   if (moving) {
-    const built = buildMoveEvidence(ledger, idText, v["move-evidence"]!);
-    if ("error" in built) return err(`issuemd body --move-evidence: ${built.error}\n`, built.code);
+    // Same label spelling rules as show --label / --before: `**根因**`, `根因：`
+    // and `根因` name one label (dogfood #194).
+    const requested = labelName(v["move-evidence"]!.trim().replace(/^\*+|\*+$/g, "").trim());
+    const built = buildMoveEvidence(ledger, idText, requested);
+    if ("error" in built) {
+      const owned = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
+      const available = owned ? [...new Set(visibleBlocks(trimBlank(ledger.lines.slice(owned.line, owned.end))).map((block) => block.label))] : [];
+      const miss = built.error.startsWith("no visible ") && available.length > 0
+        ? `${suggestLabel(requested, available)}\n${formatLabelChoices(available, `issuemd show ${file} ${idText} --json`)}`
+        : "";
+      return err(`issuemd body --move-evidence: ${built.error}${miss}\n`, built.code);
+    }
+    const hadW201 = checkParsedLedger(ledger, file).warnings.some(({ code, id }) => code === "W201" && id === idText);
     let remaining: Diagnostic | undefined;
     const result = commit(file, loaded, errors, built.move.lines, !!v["dry-run"], {
       receipt: `#${idText} evidence moved to ${built.move.anchor}`,
@@ -3187,8 +3257,10 @@ function cmdBody(rest: string[], v: Values): CliResult {
       },
     });
     if (result.code !== 0) return result;
-    const state = remaining ? `W201 remains active for #${idText}: ${remaining.message}` : `W201 cleared for #${idText}`;
-    return { ...result, stderr: `${result.stderr}${state}\n` };
+    // Only report W201 when the issue had it: "cleared" on a body that was
+    // never over the limit reads as a fix that did not happen (dogfood #194).
+    const state = remaining ? `W201 remains active for #${idText}: ${remaining.message}\n` : hadW201 ? `W201 cleared for #${idText}\n` : "";
+    return { ...result, stderr: `${result.stderr}${state}` };
   }
   const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
   let lines = loaded.lines;
@@ -3233,7 +3305,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
         const matches = labels.filter(({ label }) => label === wanted);
         if (matches.length === 0) {
           const available = [...new Set(labels.map(({ label }) => label))];
-          return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestLabel(wanted, available)}\n${formatLabelChoices(available, `issuemd show ${file} ${idText} --label NAME`)}\n--before LABEL inserts the new text just before that label\n`, 2);
+          return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestLabel(wanted, available)}\n${formatLabelChoices(available, `issuemd show ${file} ${idText} --json`)}\n--before LABEL inserts the new text just before that label\n`, 2);
         }
         if (matches.length > 1) {
           return err(`issuemd body: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => `L${block.line + line - 1}`).join(", ")}); edit the body instead\n`, 2);
@@ -3244,7 +3316,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
         const candidateBlock = bodyBlocks(candidateLedger).find((entry) => `${entry.id.start}${entry.id.suffix}` === idText);
         if (!candidateBlock) return err("issuemd body: could not locate the body after inserting\n", 3);
         const candidateBody = candidate.slice(candidateBlock.line - 1, candidateBlock.end);
-        const duplicate = appendedDuplicate(currentBody, candidateBody, idText);
+        const duplicate = appendedDuplicate(currentBody, candidateBody, idText, block.line - 1);
         if (duplicate) return err(duplicate, 2);
         const beforeOccurrences = criteriaOccurrences(currentBody);
         const afterOccurrences = criteriaOccurrences(candidateBody);
@@ -3259,7 +3331,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
       } else {
         const candidate = insertBlock(lines, end + 1, addition);
         const candidateBody = candidate.slice(block.line - 1, block.end + candidate.length - lines.length);
-        const duplicate = appendedDuplicate(currentBody, candidateBody, idText);
+        const duplicate = appendedDuplicate(currentBody, candidateBody, idText, block.line - 1);
         if (duplicate) return err(duplicate, 2);
         const before = criteriaOccurrences(currentBody);
         const after = criteriaOccurrences(candidateBody);
@@ -3431,11 +3503,10 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     const afterItems = criteriaItemsFromOccurrences(criteriaOccurrences([`### Issue ${target.id}: x`, "", ...incoming], 0)) ?? [];
     if (beforeItems.length !== afterItems.length) criteriaReports.push(`#${target.id} criteria: ${beforeItems.length} → ${afterItems.length}`);
     blockReports.push(diffBlocks(visibleBlocks(beforeBody), visibleBlocks([heading, "", ...incoming])));
-    candidate = [
-      ...candidate.slice(0, block.line - 1),
-      heading, "", ...incoming,
-      ...candidate.slice(block.end),
-    ];
+    // Same splice as a single `body --body-file`, so a batch and the
+    // equivalent serial writes leave identical bytes (separator blank line
+    // before the next heading included).
+    candidate = insertBlock(removeLines(candidate, block.line, block.end - block.line + 1), block.line, [heading, "", ...incoming]);
   }
   const candidateDoc = parseLedger(joinDocument(candidate, doc));
 

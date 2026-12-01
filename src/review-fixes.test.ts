@@ -12,12 +12,13 @@ const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writ
 const body = (text: string) => { const p = join(dir, `${seq}-b.md`); writeFileSync(p, text); return p; };
 
 // 1. new --id self-reference must not index the pre-write ledger with a candidate line.
-test("new --id quoting a reference in a long body refuses cleanly", async () => {
+// Round 35 (#171): a body citing its own new id is accepted with --id, as it
+// already was with default allocation; the long-body crash must stay fixed.
+test("new --id quoting its own id in a long body is accepted cleanly", async () => {
   const path = fixture();
   const long = `${"**现象**：x\n\n".repeat(40)}见本台账 #21\n\n**验收判据**：1. works\n`;
   const result = await run(["new", path, "--id", "21", "--title", "self ref", "--body-file", body(long)]);
-  expect(result.code).toBe(2);
-  expect(result.stderr).toContain("reserved by a prose reference");
+  expect(result.code).toBe(0);
   expect(result.stderr).not.toContain("TypeError");
 });
 

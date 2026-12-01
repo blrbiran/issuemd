@@ -280,6 +280,8 @@ Ledger
 
 ## 6. check 规则
 
+文本输出末行是汇总：`N errors, M warnings · format a, artifacts b, strict c, other d · …`。`format` = W202，`artifacts` = W201/W250，`strict` = 会使 `--strict` 失败的 warning，`other` = 其余 advisory（W203/W264/W271/W272/W274）；为 0 的组省略。`--strict` 因 warning 失败时，汇总前多一行 `--strict fails on: W261 x1, … (advisory warnings do not count)`（第三十五轮，dogfood #115）。advisory 集合：W201、W202、W203、W250、W264、W271、W272、W274。
+
 ### 6.1 errors（退出码 3）
 
 | 码 | 规则 | 依据 |
@@ -332,12 +334,12 @@ Ledger
 | W264 | 正文已有可提升的 `**验收判据**`，其后另有未计入的非空判据块。候选标签包括已有判据别名、以「判据」结尾的标签（可带括注）及 `判定标准`、`完成标准`、`验收标准`、`必须满足`，每块各报行号，**advisory，不参与 `--strict`**。排除正式判据之前的描述性标签、`关闭时判据`、空块和仅注释块；内容与正式判据逐字相同或来源键一致的块不报。纯指针块（`**判据（不变）**` / `**判据（同 #N）**` 且无列表项、文本为无变化断言）也不报，但引入新条件的指针或任何含列表的块仍报。`sync --criteria-labels` 仍用较窄的别名规则，且默认只改带列表项的候选。默认 close 与 `--criteria-from-body` 拒绝移除正文；文案说明改名会产生重复标签。`--keep-body` 保留原文。审阅后可以用显式 `--criteria` 或 `--no-criteria` 选定判据列的值并关闭。 |
 | W268 | 判据列表后出现可能分隔判据条目的独立粗体标签；普通标签以列表续接为判断，句子形粗体后即使列表换型也可能报警；复核、边界、非目标、复测记录等小节标题不报。**判据块终点规则**：列表后的空行 + 普通叙述结束块，除非后续列表续接同一列表（有序编号递增，或同为无序列表）；类型不同或从 `1.` 重新开始一般视为新节；若中间有句子形粗体且后续存在可见列表，仍报 W268 供审阅。缩进续行与围栏属于判据，仍报可能歧义。保留已有判据读取结果并指出歧义行，`--strict` 失败。用 `**复核记录**：` 写复核内容可明确边界。**句子形状的粗体行**同样算边界：粗体文本以 `。！？.!?` 结尾、超过 12 个字符、或冒号后的内联文字以 `。！？` 结尾，且边界之后仍有可见列表项时，报警并阻止 `close` 自动删正文（dogfood #155）；判据别名与复核类标签不受影响。默认 close 与 `--criteria-from-body` 拒绝删正文，可用审阅后的 `--status S --criteria TEXT`、`--no-criteria` 或 `--keep-body`。 |
 | W270 | 正文或可见附录以未闭合代码围栏收尾，指出起始行。修复围栏后再写入；否则 `close --keep-body` 与 `reopen` 拒绝操作。`--strict` 失败。 |
-| W271 | 正文或附录中的可见 `#N` / `#Na` 引用了本台账未登记的编号。显式跨台账引用（如 `Orca 台账 #558`、`ledger #12`、`…/issue-*.md #N`）豁免；`本台账 #N`、`this ledger #N` 及动词前缀形式（`见本台账 #N`、`登记在本台账 #N`）仍按本台账引用。**裸写**引用只有当编号 ≤ high-water + 1（无标记时为表格最大号 + 1）才保留；更高的裸写视为历史或外部引用，不报、不占号。带编号和首次引用的位置；W271 为 advisory，不使 `--strict` 失败。`new` 顺序跳过本地引用，显式 `--id` 拒绝占用，也会复核将要写入的正文。持久化高水位继续独立追踪已分配号码。 |
+| W271 | 正文或附录中的可见 `#N` / `#Na` 引用了本台账未登记的编号。显式跨台账引用（如 `Orca 台账 #558`、`ledger #12`、`…/issue-*.md #N`）豁免；`本台账 #N`、`this ledger #N` 及动词前缀形式（`见本台账 #N`、`登记在本台账 #N`）仍按本台账引用。**裸写**引用只有当编号 ≤ high-water + 1（无标记时为表格最大号 + 1）才保留；更高的裸写视为历史或外部引用，不报、不占号。带编号和首次引用的位置；W271 为 advisory，不使 `--strict` 失败。`new` 顺序跳过本地引用；显式 `--id N` 对**仅被散文引用保留**的编号视为「登记」并在 stderr 打 `note: registers #N referenced at Lx ('…')`（第三十五轮，dogfood #171；行、关闭备注、被引用表格占用的编号仍拒绝）；新正文提及自身新编号不算冲突，默认分配与 `--id` 一致。持久化高水位继续独立追踪已分配号码。 |
 | W265 | 前言里的 `issuemd:high-water` 标记重复/格式错误，或它高于当前表格最大编号（可能有历史行被删）；`new` 使用该高水位避免重新分配编号。 |
 | W266 | 存在多个 `## 附录`，`check` 每个标题各报一条，`--strict` 失败。归档写入、恢复和 `read FILE 附录` 都报 W266、列出所有候选行号并拒绝猜选。 |
 | W267 | 台账前言的 `issuemd:limits` 格式无效或重复。使用默认值，`--strict` 失败。 |
 | W272 | 可见归档正文行数偏高：`archivedLines >= 500` 或 `archivedLines * 5 > 总行数`（即归档占全文 > 20%），二者任一成立。**advisory，不参与 `--strict`**。指向 `issuemd prune FILE ID`（v2/v3 或可安全删除的 legacy 归档）或把长证据外移到链接文件。只统计可见归档；只有隐藏归档时 `archivedLines = 0`、不报。（dogfood #115） |
-| W273 | 关闭复核记录签名畸形、被围栏/注释/raw HTML 遮住、键重复，或与唯一附录的边界无法证明；核心节 E120 早退时也会报告。`show --json` 的 `closeNotes` 只含可信记录，`closeNotesComplete:false` 表示历史不可判而非无历史。`--strict` 失败；可能改变歧义历史的写入会被拒绝。 |
+| W273 | 关闭复核记录签名畸形、被围栏/注释/raw HTML 遮住、键重复，或与唯一附录的边界无法证明；核心节 E120 早退时也会报告。`show --json` 的 `closeNotes` 只含可信记录，`closeNotesComplete:false` 表示历史不可判而非无历史。`--strict` 失败；可能改变歧义历史的写入会被拒绝。第三十五轮（dogfood #202）起保护区间收窄为「坏帧之前最近的完整边界（附录标题或某个完整备注/归档的末行）到 EOF」：写入可以在该边界之前插入一个块（新备注、criteria 记录），也可以在该区间末尾、尾随空行之前追加一个块（`--keep-body` 归档）；区间内任何字节、遮罩或 problem 的改动/移动/删除仍 exit 3。通过时回执多一行 `note: existing W273 left unchanged (Lx)`；拒绝时按**源文件**行号点名坏帧并给出手修指引。 |
 | W274 | 已关闭行的判据被压平且没有条目记录（`；` 后接列表标记、可机械切分；每台账一条汇总），或已有记录但单元格指纹已变（记录过期，逐条）。**advisory，不参与 `--strict`**。用 `issuemd sync FILE --criteria-items` **预览**拟记录的条目边界，再以 `--confirm --if-unchanged <预览快照>` 应用；该命令不接受无确认的写入，因为启发式切分只是候选。记录帧本身畸形报 E131（error）。兼容旧数据的启发式切分与记录一起，在记录功能发布两个版本后移除。 |
 
 ### 6.3 `--verify-commits`（默认关）
@@ -394,7 +396,7 @@ error 28, warning 2。exit 3。
 
 真实落盘后 stderr 增加一行 `wrote FILE <操作> (snapshot S)`。S 根据写后的字节生成，可传给下一条 `--if-unchanged`。预演和无操作没有写入回执。`new` 的 stdout 仍只含分配的编号。
 
-7. **`--json` 回执**：写命令（`new`/`close`/`reopen`/`status`/`rename`/`body`/`criteria`/`narrow`/`priority`/`split`/`prune`/`sync`/`adopt`/`limits`）接受 `--json`，在 stdout 输出一行 JSON，stderr 为空（成功时）：`{ok, code, command, id?, dryRun, snapshot, receipt?, report?, plan?, diff?, warnings[], stdout?, noChanges?, error?}`。`snapshot` 是下一条 `--if-unchanged` 要用的值（写后哈希；`--dry-run`/no-op 为当前哈希）。`warnings` 只含**本次写入新增**的 warning（既有 W274/W202 不重复输出）；自由文本提示并入 `report`。`--dry-run --json` 带 `diff`；`close --note --dry-run --json` 带 `plan`（可交给 `--if-plan`）。失败时退出码不变（1/2/3/4），stdout 是 `{ok:false, code, command, error}`，stderr 仍保留原文。不带 `--json` 的输出逐字节不变。
+7. **`--json` 回执**：写命令（`new`/`close`/`reopen`/`status`/`rename`/`body`/`criteria`/`narrow`/`priority`/`split`/`prune`/`sync`/`adopt`/`limits`）接受 `--json`，在 stdout 输出一行 JSON，stderr 为空（成功时）：`{ok, code, command, id?, dryRun, snapshot, receipt?, report?, plan?, diff?, warnings[], stdout?, noChanges?, error?}`。`snapshot` 是下一条 `--if-unchanged` 要用的值（写后哈希；`--dry-run`/no-op 为当前哈希）。`warnings` 只含**本次写入新增**的 warning（既有 W274/W202 不重复输出）；自由文本提示并入 `report`。`--dry-run --json` 带 `diff`；`close --note --dry-run --json` 带 `plan`（可交给 `--if-plan`）。失败时退出码不变（1/2/3/4），stdout 是 `{ok:false, code, command, error}`，stderr 仍保留原文（解析脚本勿用 `2>&1` 合并两路）。第三十五轮（dogfood #204）：`report` 中同一提示只出现一次（扣除已在 `meta.report` 中的 stderr 行）；参数解析失败（未知选项等）也输出信封；按单号操作的写命令（`close`/`reopen`/`status`/`rename`/`body`/`criteria`/`narrow`/`priority`/`split`/`prune`）信封恒带 `id`。不带 `--json` 的输出逐字节不变。
 
 ### `limits`
 
@@ -501,7 +503,7 @@ issuemd counts FILE [--json | --markdown]
 
 ### 7.6a `find`
 
-`find FILE PATTERN [--json] [--positions]` 按大小写敏感的字面字符串匹配开放和已关闭摘要、关闭表判据、开放正文以及唯一归属的可读归档。结果按源文件行序输出，每个字段的匹配行只输出一次；同一行摘要先于判据。JSON 每项有 `column` 和 `columns`（所有非重叠匹配，源行中从 1 开始按 Unicode code point 计数）；表格转义会映射回原始单元格列。正文/归档行内命中可见编号引用时 `where` 为 `reference`，`id` 仍是引用所在条目；关闭表判据为 `criteria`。文本默认保持原格式，`--positions` 加入 `C列,列` 字段。JSON 顶层含 `file`、`snapshot`、`diagnostics`、`scope` 和 `matches`；`scope` = `{summaries, criteria, bodies, archives, archivesSkipped, complete}`：分别统计扫描的开放行、关闭行、开放正文块、成功归属的归档载荷，以及未搜索的归档（归属不唯一/不可定位/被隐藏），`complete` 表示「find 打算搜索的每个区域都搜索了」，因存在不可读表行或未搜索归档而为 false，不表示全文每行都扫过（附录散文、前言、guide/状态口径本就不在范围）。文本零命中打印 `(no matches; scanned N rows, N bodies, N archives, skipped N)`。空结果 exit 0（不是 1）。以 `-` 开头的模式用 `issuemd find FILE --json -- PATTERN`。
+`find FILE PATTERN [--json] [--positions]` 按大小写敏感的字面字符串匹配开放和已关闭摘要、关闭表判据、开放正文以及唯一归属的可读归档。结果按源文件行序输出，每个字段的匹配行只输出一次；同一行摘要先于判据。JSON 每项有 `column` 和 `columns`（所有非重叠匹配，源行中从 1 开始按 Unicode code point 计数）；表格转义会映射回原始单元格列。正文/归档行内命中可见编号引用时 `where` 为 `reference`，`id` 仍是引用所在条目；关闭表判据为 `criteria`；模式本身是编号（`91`、`#91`、`393b`）时，持有该编号的表格行（含区间行）另报一条 `where:"id"`（第三十五轮，dogfood #127）。文本默认保持原格式，`--positions` 加入 `C列,列` 字段。JSON 顶层含 `file`、`snapshot`、`diagnostics`、`scope` 和 `matches`；`scope` = `{summaries, criteria, bodies, archives, archivesSkipped, complete}`：分别统计扫描的开放行、关闭行、开放正文块、成功归属的归档载荷，以及未搜索的归档（归属不唯一/不可定位/被隐藏），`complete` 表示「find 打算搜索的每个区域都搜索了」，因存在不可读表行或未搜索归档而为 false，不表示全文每行都扫过（附录散文、前言、guide/状态口径本就不在范围）。文本零命中打印 `(no matches; scanned N rows, N bodies, N archives, skipped N)`。空结果 exit 0（不是 1）。以 `-` 开头的模式用 `issuemd find FILE --json -- PATTERN`。
 
 ### 7.7 `sync`
 
@@ -510,8 +512,8 @@ issuemd counts FILE [--json | --markdown]
 | 开关 | 行为 |
 |---|---|
 | `--titles` | 对齐正文标题与索引摘要。摘要和正文标题相同时是 no-op；不同时必须明确选择：`--prefer table` 保留表格摘要并改正文标题；`--prefer body --move-progress` 把旧摘要完整保存为正文进展后改表格摘要；`--prefer body --drop-progress` 明确丢弃旧摘要并改表格摘要。只给 `--titles` 或只给 `--prefer body` 都 exit 3、不写。W260 护栏保留：正文优先需显式 move/drop，表格优先命中 W260 仍拒绝。所有真实或 dry-run 标题变化都在 stderr 点名旧值、新值。多号行仍跳过并点名，提示先拆行 |
-| `--criteria-labels` | 当开放项没有 `**验收判据**`、只有一个非空安全近似标签（`判据`、`验收判据…`、`追加判据…`、`修复判据…` 或以 `的判据` 结尾）时，将标签名改为 `验收判据`，保留正文行与内容。默认只改**含至少一个可见列表项**的块；单行散文需显式 `--force`，否则 skip 并提示，以免把状态句升级成判据。多个近似标签、已有正式标签、空块及历史标签（如 `关闭时判据`）不自动处理；纯指针块（`判据（不变）` 等）不是候选。每项在 stderr 报告，dry-run 与真实写入一致 |
-| `--merge-nearby` | 把开放项正文里 canonical `**验收判据**` 之后的补充判据块并入 canonical：纯指针（`判据（不变）` 且无列表、无内联条件）与条目完全相同的块只删除；含新列表项的块把列表项追加到 canonical 末尾。合并前验证 canonical 重新读取后仍包含全部条目，否则不写。散文形状、无法安全折入的块（含「标注不变但条目不在 canonical 中」的矛盾块）、带编号的指针及带注释、围栏或其他标记的块保留并在 stderr 点名；同一 issue 任一候选不安全时整条跳过，不影响其他 issue。与其它模式互斥。dry-run 与真实写入的合并和跳过报告一致 |
+| `--criteria-labels` | 当开放项没有 `**验收判据**`、只有一个非空安全近似标签（`判据`、`验收判据…`、`追加判据…`、`修复判据…`、以 `的判据` 结尾，或整词同义词 `验收标准`/`完成标准`/`判定标准`/`必须满足`）时，将标签名改为 `验收判据`，保留正文行与内容。默认只改**含至少一个可见列表项**的块；单行散文需显式 `--force`，否则 skip 并提示，以免把状态句升级成判据。多个近似标签、已有正式标签、空块及历史标签（如 `关闭时判据`）不自动处理；纯指针块（`判据（不变）` 等）不是候选。每项在 stderr 报告，dry-run 与真实写入一致 |
+| `--merge-nearby` | 把开放项正文里 canonical `**验收判据**` 之后的补充判据块并入 canonical：纯指针（`判据（不变）` 且无列表、无内联条件）与条目完全相同的块只删除；含新列表项的块把列表项追加到 canonical 末尾。合并前验证 canonical 重新读取后仍包含全部条目，否则不写。散文形状、无法安全折入的块（含「标注不变但条目不在 canonical 中」的矛盾块；canonical 为空时 `判据（不变）` + 列表没有可矛盾的对象，按补充块并入，dogfood #176）、带编号的指针及带注释、围栏或其他标记的块保留并在 stderr 点名；同一 issue 任一候选不安全时整条跳过，不影响其他 issue。与其它模式互斥。dry-run 与真实写入的合并和跳过报告一致 |
 | `--fix-hashes` | 把开放正文与普通附录文本中可安全包裹的 W202 命中包进行内代码，一次修复所有出现处。dry-run 显示精确 diff；真实写入报告每个改动位置和新 snapshot。跳过所有解析表格单元格、code fence、行内代码（含跨行 code span）、Markdown 链接目标、bare URL/autolink、raw HTML block/属性、无法安全闭合的行内代码、归档标题/正文，以及**更长标识符内部**的命中（`g-a4533921`、`orca/g-7bc46b3e`、`v1.2.3-abcdef1`、`src/abc1234.ts`、`sha256:deadbeef`）：整段跳过并报 `part of a longer identifier: <token>`，`--require-complete` 因此 exit 3，不再把 id 拆成两段（dogfood #179）。坏归档子树也不改，命中位置在 stderr 点名原因 |
 | `--criteria-items` | 预览可机械切分（`；` 后紧跟列表标记）但没有记录的已关闭单元格，及需替换的过期记录；真实写入必须 `--confirm --if-unchanged <预览快照>`，无法证明边界的单元格逐条 skip 并点名，绝不猜 |
 | `--fix-tables` | 补 `\|---\|`（修 E122），列数按表头补齐或报 E108 |

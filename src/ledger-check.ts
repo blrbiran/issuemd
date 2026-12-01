@@ -695,7 +695,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     for (const { id, line, start } of missingProseReferences(parsed)) {
       warnings.push({ code: "W271", id, line, column: Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1,
         message: `Prose references #${id}, which is not tracked in this ledger. This ID is reserved against reuse here. ` +
-          "Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise register the id",
+          `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise file it with 'issuemd new FILE --id ${id} --title …'`,
       });
     }
     const highWater = highWaterRecords(ledger);

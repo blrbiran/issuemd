@@ -52,18 +52,53 @@ export function closeNotesPreserved(before: Ledger, after: Ledger): boolean {
 
   const left = archiveInventory(before);
   const right = archiveInventory(after);
-  const appendix = left.appendices.find((section) => old.problems[0]!.line > section.line_start && old.problems[0]!.line <= section.line_end);
+  const first = old.problems[0]!.line;
+  const appendix = left.appendices.find((section) => first > section.line_start && first <= section.line_end);
   if (!appendix) return false;
-  const start = appendix.line_start;
+  // Protect the damaged history from the last intact boundary before it to
+  // EOF (dogfood #202). Earlier boundaries are the appendix heading and the end
+  // of a valid note frame or archive that does not contain the problem; a
+  // boundary inside a fence/comment/raw HTML, or inside a frame that reaches
+  // the problem, is skipped. A block inserted above that boundary (a new note,
+  // a kept-body archive, moved evidence) leaves every damaged byte and its
+  // masks where they were, so it is allowed; the caller already proved the
+  // inserted frames and the problem list. Anything at or after the boundary
+  // must be byte-identical, shifted by `delta`.
+  const masked = (line: number) => left.masks.fenced[line - 1] || left.masks.comments[line - 1] || left.masks.rawHtml[line - 1];
+  const containers = [
+    ...old.notes.map((note) => [note.start, note.end] as const),
+    ...left.archives.map(({ section }) => [section.line_start, section.line_end] as const),
+  ];
+  const candidates = [appendix.line_start, ...containers.map(([, end]) => end)]
+    .filter((line) => line >= appendix.line_start && line < first)
+    .sort((a, b) => b - a);
+  const start = candidates.find((line) => (line === appendix.line_start || !masked(line)) &&
+    !containers.some(([from, to]) => from <= line && to > line)) ?? appendix.line_start;
   const newStart = start + delta;
-  if (!right.appendices.some((section) => section.line_start === newStart)) return false;
-  if (JSON.stringify(before.lines.slice(start - 1)) !== JSON.stringify(after.lines.slice(newStart - 1))) return false;
+  if (newStart < 1 || before.lines[start - 1] !== after.lines[newStart - 1]) return false;
+  if (!right.appendices.some((section) => section.line_start <= newStart && section.line_end >= newStart &&
+      section.line_end - newStart >= appendix.line_end - start)) return false;
+  // The protected region R runs from the boundary to the last non-blank line;
+  // the trailing blanks T stay at EOF. One block may be appended between R and
+  // T (close --keep-body puts its archive at the end of 附录), so the new tail
+  // must be R + inserted + T with R and T byte-identical.
+  const oldTail = before.lines.slice(start - 1);
+  const newTail = after.lines.slice(newStart - 1);
+  let r = oldTail.length;
+  while (r > 1 && oldTail[r - 1]!.trim() === "") r--;
+  const trailing = oldTail.slice(r);
+  if (newTail.length < oldTail.length ||
+      JSON.stringify(newTail.slice(0, r)) !== JSON.stringify(oldTail.slice(0, r)) ||
+      JSON.stringify(newTail.slice(newTail.length - trailing.length)) !== JSON.stringify(trailing)) return false;
+  const until = (from: number) => from + r - 1;
+  const clip = (line: number, from: number) => Math.min(Math.max(line, from), until(from)) - from;
   const context = (inventory: ReturnType<typeof archiveInventory>, from: number) => ({
-    masks: [inventory.masks.fenced.slice(from - 1), inventory.masks.comments.slice(from - 1), inventory.masks.rawHtml.slice(from - 1)],
-    appendices: inventory.appendices.filter((section) => section.line_end >= from).map((section) => [section.line_start - from, section.line_end - from]),
-    archives: inventory.archives.filter(({ section }) => section.line_end >= from).map(({ id, section, appendix: parent }) =>
-      [id, section.line_start - from, section.line_end - from, parent.line_start - from, parent.line_end - from]),
-    hidden: inventory.hiddenArchives.filter(({ line }) => line >= from).map(({ id, line, mask }) => [id, line - from, mask]),
+    masks: [inventory.masks.fenced.slice(from - 1, until(from)), inventory.masks.comments.slice(from - 1, until(from)), inventory.masks.rawHtml.slice(from - 1, until(from))],
+    appendices: inventory.appendices.filter((section) => section.line_end >= from && section.line_start <= until(from))
+      .map((section) => [clip(section.line_start, from), clip(section.line_end, from)]),
+    archives: inventory.archives.filter(({ section }) => section.line_end >= from && section.line_start <= until(from)).map(({ id, section, appendix: parent }) =>
+      [id, clip(section.line_start, from), clip(section.line_end, from), clip(parent.line_start, from), clip(parent.line_end, from)]),
+    hidden: inventory.hiddenArchives.filter(({ line }) => line >= from && line <= until(from)).map(({ id, line, mask }) => [id, line - from, mask]),
   });
   return JSON.stringify(context(left, start)) === JSON.stringify(context(right, newStart));
 }

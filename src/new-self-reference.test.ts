@@ -41,15 +41,15 @@ test("an explicit --id that the new body references is accepted", async () => {
   expect(created.stdout.trim()).toBe("900");
 });
 
-test("a genuinely reserved prose id is still refused for --id", async () => {
+// Round 35 (#171): W271 tells the user to register a prose-reserved id; an
+// explicit --id now does that (with a note) instead of refusing.
+test("an explicit --id registers a prose-reserved id and names the reference", async () => {
   const path = fixture(canonical);
-  // #21 is above the ceiling (21) but inside it once written? Use a local one:
-  // `见 #21` makes 21 reserved (≤ ceiling + 1), so an explicit --id 21 is refused.
   const withRef = await run(["body", path, "2", "--body-file", body("**现象**：见 #21 的做法。\n\n**验收判据**：1. works\n")]);
   expect(withRef.code).toBe(0);
-  const refused = await run(["new", path, "--id", "21", "--title", "reserved", "--body-file", body("**现象**：x\n\n**验收判据**：1. works\n")]);
-  expect(refused.code).toBe(2);
-  expect(refused.stderr).toContain("reserved");
+  const created = await run(["new", path, "--id", "21", "--title", "reserved", "--body-file", body("**现象**：x\n\n**验收判据**：1. works\n")]);
+  expect(created.code).toBe(0);
+  expect(created.stderr).toMatch(/registers #21 referenced at L\d+/);
 });
 
 test("default allocation still skips a reserved prose id", async () => {

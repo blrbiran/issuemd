@@ -34,11 +34,13 @@ test("a new issue without a skip keeps stderr free of the note", async () => {
   expect(created.stderr).not.toContain("skipped #");
 });
 
-test("the explicit refusal quotes the reference line and its text", async () => {
+// Round 35 (#171): W271 says "register the id"; an explicit --id now does
+// exactly that, naming the reference it registers.
+test("an explicit --id registers the prose-reserved number and quotes the reference", async () => {
   const path = fixture();
   await run(["body", path, "2", "--body-file", body("**现象**：见本台账 #21 的做法。\n\n**验收判据**：1. works\n")]);
-  const refused = await run(["new", path, "--id", "21", "--title", "reserved", "--body-file", body("**现象**：x\n\n**验收判据**：1. works\n")]);
-  expect(refused.code).toBe(2);
-  expect(refused.stderr).toMatch(/reserved by a prose reference at L\d+/);
-  expect(refused.stderr).toContain("见本台账 #21");
+  const created = await run(["new", path, "--id", "21", "--title", "reserved", "--body-file", body("**现象**：x\n\n**验收判据**：1. works\n")]);
+  expect(created.code).toBe(0);
+  expect(created.stderr).toMatch(/registers #21 referenced at L\d+/);
+  expect(created.stderr).toContain("见本台账 #21");
 });

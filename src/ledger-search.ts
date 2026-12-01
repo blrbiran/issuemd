@@ -7,7 +7,7 @@ import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } fr
 type Ledger = ReturnType<typeof parseLedger>;
 type SourceRange = { start: number; end: number; id?: string; table?: TableKind; where: "body" | "archive" };
 export type ProseReference = { id: string; line: number; start: number; end: number; external?: string; local?: true };
-export type SearchMatch = { id: string; table: TableKind; line: number; where: "summary" | "criteria" | "body" | "archive" | "reference"; text: string; column: number; columns: number[] };
+export type SearchMatch = { id: string; table: TableKind; line: number; where: "id" | "summary" | "criteria" | "body" | "archive" | "reference"; text: string; column: number; columns: number[] };
 
 function coverage(spans: IdSpan[]): (id: IdSpan) => number {
   const endpoints = new Map<string, { starts: number[]; ends: number[] }>();
@@ -323,6 +323,23 @@ export function findLedgerText(ledger: Ledger, pattern: string, allPositions = t
     references.set(reference.line, onLine);
   }
   const hits: SearchMatch[] = [];
+  // A pattern that is an issue id (`91`, `#91`, `393b`) also finds the row
+  // that holds it, ranges included: searching for an issue by its own number
+  // found only the prose that cites it (dogfood #127).
+  const asId = /^#?([1-9]\d*)([a-z]?)$/.exec(pattern);
+  if (asId) {
+    const wanted = Number.parseInt(asId[1]!, 10);
+    for (const table of ["open", "closed"] as const) {
+      for (const row of ledger.rows[table]) {
+        const span = row.ids.find((candidate) => candidate.suffix === asId[2] && candidate.start <= wanted && wanted <= candidate.end);
+        if (!span) continue;
+        const source = ledger.lines[row.line - 1]!;
+        const cell = splitCellsWithOffsets(source)[0];
+        const column = cell?.offsets?.[0] != null ? Array.from(source.slice(0, cell.offsets[0])).length + 1 : 1;
+        hits.push({ id: `${wanted}${asId[2]}`, table, line: row.line, where: "id", text: source.trim(), column, columns: [column] });
+      }
+    }
+  }
   for (const table of ["open", "closed"] as const) {
     for (const row of ledger.rows[table]) {
       const fields: ["summary" | "criteria", string, number][] = [["summary", row.summary, 3]];

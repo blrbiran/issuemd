@@ -74,7 +74,9 @@ test("a later self-ledger context overrides an external file mention on the same
   const created = await run(["new", path, "--title", "next issue"]);
   expect(created.code).toBe(0);
   expect(created.stdout.trim()).toBe("559");
+  // Round 35 (#171): explicit --id registers the referenced id (with a note).
   const explicit = await run(["new", path, "--id", "558", "--title", "reused reference"]);
-  expect(explicit.code).toBe(2);
+  expect(explicit.code).toBe(0);
+  expect(explicit.stderr).toContain("registers #558");
 });
 

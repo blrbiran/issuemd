@@ -31,23 +31,24 @@ test("prose references reserve exact missing issue IDs during new", async () => 
   const before = readFileSync(file, "utf8");
   const checked = JSON.parse((await run(["check", file, "--json"])).stdout);
   expect(checked.warnings.filter(({ code }: { code: string }) => code === "W271").map(({ id }: { id: string }) => id)).toEqual(["5", "5a"]);
-  const refused = await run(["new", file, "--title", "新问题", "--id", "5a"]);
-  expect(refused.code).toBe(2);
-  expect(refused.stderr).toMatch(/L\d+/);
+  // Round 35 (#171): an explicit --id registers a prose-reserved number and
+  // names the reference; default allocation still steps over #5.
+  const registered = await run(["new", file, "--title", "新问题", "--id", "5a", "--dry-run"]);
+  expect(registered.code).toBe(0);
+  expect(registered.stderr).toMatch(/registers #5a referenced at L\d+/);
   expect(readFileSync(file, "utf8")).toBe(before);
   const inserted = await run(["new", file, "--title", "新问题"]);
   expect(inserted.code).toBe(0);
   expect(inserted.stdout.trim()).toBe("6");
 });
 
-test("a new body cannot claim a number it cites in the candidate", async () => {
+// Round 35 (#171): a body mentioning the number it is filed under is treated
+// the same with and without --id (default allocation always accepted it).
+test("a new body citing the number it is filed under is accepted with --id", async () => {
   const file = await bodyFile("**验收判据**：可用。\n");
-  const before = readFileSync(file, "utf8");
   const body = temporary("**现象**：历史条目 #5。\n\n**验收判据**：可用。\n");
-  for (const flags of [[], ["--dry-run"]]) {
-    expect((await run(["new", file, "--title", "新问题", "--id", "5", "--body-file", body, ...flags])).code).toBe(2);
-    expect(readFileSync(file, "utf8")).toBe(before);
-  }
+  expect((await run(["new", file, "--title", "新问题", "--id", "5", "--body-file", body, "--dry-run"])).code).toBe(0);
+  expect((await run(["new", file, "--title", "新问题", "--id", "5", "--body-file", body])).code).toBe(0);
 });
 
 test("a comment beside a citation and a code example above it do not hide the citation", async () => {

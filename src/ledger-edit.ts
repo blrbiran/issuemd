@@ -322,8 +322,12 @@ export function criteriaLabelHint(lines: string[], offset = 0, fenced?: boolean[
     }
   }
   for (const { label, line } of bodyLabels(lines, 1, lines.length, fenced)) {
-    if (label !== "验收判据" && label.includes("判据")) {
-      return { line: line + offset, message: `L${line + offset}: rename **${label}** to **验收判据** if this block contains acceptance criteria` };
+    // A sentence that merely mentions 判据 (`**第三十九轮复核（x）：主形态已修，
+    // 判据不变**`) is not a misspelt label; renaming it would make prose a
+    // second criteria label (dogfood #176).
+    const sentence = [...label].length > SENTENCE_LABEL_CHARS || /[。！？.!?，,；;：:]/u.test(label);
+    if (label !== "验收判据" && (label.includes("判据") || CRITERIA_SYNONYMS.includes(label)) && !sentence) {
+      return { line: line + offset, message: `L${line + offset}: rename **${label}** to **验收判据** if this block contains acceptance criteria ('issuemd sync FILE --criteria-labels' renames a listed block)` };
     }
   }
 }
@@ -352,8 +356,11 @@ export function bareLabelHint(lines: string[], offset = 0): { line: number; labe
   return undefined;
 }
 
+/** Whole-word synonyms authors use for 验收判据; renamed like 判据 aliases (dogfood #104). */
+const CRITERIA_SYNONYMS = ["判定标准", "完成标准", "验收标准", "必须满足"];
+
 export function isCriteriaAlias(label: string): boolean {
-  return label === "判据" || label.endsWith("的判据") || ["验收判据", "追加判据", "修复判据", "判据（"].some((prefix) => label.startsWith(prefix));
+  return label === "判据" || CRITERIA_SYNONYMS.includes(label) || label.endsWith("的判据") || ["验收判据", "追加判据", "修复判据", "判据（"].some((prefix) => label.startsWith(prefix));
 }
 
 export type CriteriaAliasRepair = {
@@ -788,7 +795,7 @@ export function criteriaItemsFromOccurrences(occurrences: CriteriaOccurrence[]):
 function isCriteriaSupplement(label: string): boolean {
   if (label === "关闭时判据") return false;
   return isCriteriaAlias(label) || /判据(?:（[^）]*）|\([^)]*\))?$/.test(label) ||
-    ["判定标准", "完成标准", "验收标准", "必须满足"].includes(label);
+    CRITERIA_SYNONYMS.includes(label);
 }
 
 export function isCriteriaLabel(label: string): boolean {
@@ -1252,7 +1259,11 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     // the criteria did not change, but the items are not all in the canonical
     // block. Merging would duplicate them and dropping would lose them, so the
     // block is reported for review instead (orca #523).
-    if (pointerLabel && !listFree && !covered) {
+    // With an empty canonical there is nothing for "unchanged" to contradict:
+    // the list under the pointer label is the criteria (dogfood #176).
+    const canonicalEmpty = have.size === 0 && additions.length === 0 &&
+      !canonical.lines.slice(1).some((line) => line.trim() !== "") && (parseLabelLine(canonical.lines[0] ?? "")?.rest ?? "").trim() === "";
+    if (pointerLabel && !listFree && !covered && !canonicalEmpty) {
       const added = items.filter((item) => !have.has(textOf(item)));
       return { error: `L${occurrence.line}: **${occurrence.label}** is labelled as unchanged but adds items: ${added.join("；")}; review it by hand` };
     }

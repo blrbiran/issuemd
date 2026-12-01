@@ -104,7 +104,10 @@ test("check, default allocation and --id share one pre-write ceiling", async () 
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
   expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "558" }));
   expect((await run(["new", path, "--title", "next"])).stdout.trim()).toBe("559");
-  expect((await run(["new", path, "--title", "explicit", "--id", "558"])).code).toBe(2);
+  // Round 35 (#171): explicit --id registers the referenced number (with a note).
+  const explicit = await run(["new", path, "--title", "explicit", "--id", "558"]);
+  expect(explicit.code).toBe(0);
+  expect(explicit.stderr).toContain("registers #558");
   // 559 is above the pre-write ceiling, so it is not reserved and stays usable.
   expect((await run(["new", path, "--title", "above", "--id", "560"])).code).toBe(0);
 });
