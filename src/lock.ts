@@ -107,7 +107,10 @@ export function describeLock(info: LockInfo, file: string): string {
     `${info.ageMs != null ? `, ${Math.round(info.ageMs / 1000)} s old` : ""}`;
   if (info.liveness === "dead") {
     const quoted = `'${file.replaceAll("'", "'\\''")}'`;
-    return `lock ${who}; that pid is not running on this host. If no other machine writes this file, clear it with 'issuemd unlock ${quoted} --dry-run' then '--confirm'\n`;
+    // Two whole commands, never wrapped in another pair of quotes: a quoted
+    // path inside '…' does not paste back into a shell (round 37 A3c).
+    return `lock ${who}; that pid is not running on this host. If no other machine writes this file, check it with: issuemd unlock ${quoted} --dry-run\n` +
+      `then clear it with: issuemd unlock ${quoted} --confirm\n`;
   }
   if (info.liveness === "alive") return `lock ${who}; that process is still running — wait for it to finish\n`;
   if (info.legacy) {

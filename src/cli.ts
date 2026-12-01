@@ -201,7 +201,7 @@ const OPTION_HELP: Record<string, string> = {
   drop: "--drop                    section: delete a custom H2 section (preview with --dry-run, apply with --if-unchanged)",
   criteria: "--criteria <TEXT>         criteria/narrow/close: one Markdown line, no newline\n" +
     "                            use --criteria-file when the criteria are a list (one item per line)\n" +
-    "                            close: table-cell text; on an open id, requires --status and removes the body unless --keep-body\n" +
+    "                            close: table-cell text; on an open id, requires --status; a prose body is backed up to <stem>.archive.md unless --keep-body/--drop-body\n" +
     "                            close: on a closed id, correct the criteria cell only; \\| spells a literal pipe",
   "criteria-file": "--criteria-file <path|->  criteria/narrow: read a criteria block (list lines stay items)\n" +
     "                            Pass '-' to read from stdin; refuses empty input or a label/heading line",
@@ -531,6 +531,15 @@ function mergeListFilters(argv: string[]): string[] {
     if (!consumed) out.push(token);
   }
   return out;
+}
+
+/** The archive file a default close would write for `file`, for hints. */
+function archiveNameHint(file: string): string {
+  try {
+    return archiveNameOf(lstatSync(file).isSymbolicLink() ? realpathSync(file) : file) ?? "<stem>.archive.md";
+  } catch {
+    return "<stem>.archive.md";
+  }
 }
 
 /** Shell-state safety: wrap an argument in single quotes so it pastes back as one word. */
@@ -2845,7 +2854,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // criteria-only verb (dogfood #188).
     return err(
       `issuemd close: #${idText} is open; to close it with supplied criteria pass --status S explicitly ` +
-        `(e.g. --status 已修), plus --keep-body to retain the body or --drop-body to delete it. ` +
+        `(e.g. --status 已修); a body with prose is backed up to ${archiveNameHint(file)} by default (reopen restores it), ` +
+        `--keep-body keeps it inline in 附录 instead, --drop-body deletes it without a backup. ` +
         `To edit its criteria without closing, use 'issuemd criteria FILE ID --criteria TEXT'.\n`,
       2,
     );
@@ -2936,8 +2946,9 @@ function cmdClose(rest: string[], v: Values): CliResult {
     return err(
       `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **验收判据** in the body). ` +
         (bareText || (labelHint ? `${labelHint.message}. ` : "")) +
-        "Pass --status S --criteria TEXT to record a conclusion, --no-criteria --drop-body to leave the cell empty and delete the body (the file shrinks), " +
-        "or --keep-body to retain evidence in 附录 (the file grows; prune later when reopen is no longer needed)\n",
+        "Pass --status S --criteria TEXT to record a conclusion, or --no-criteria to leave the cell empty " +
+        `(the body is backed up to ${archiveNameHint(file)}, and reopen restores it; add --drop-body to delete it without a backup, ` +
+        "or --keep-body to keep it inline in 附录)\n",
       2,
     );
   }
@@ -2953,7 +2964,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
   if (unescapeCell(escapeCell(criteria)) !== criteria) {
     return err(
       `issuemd close: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it; ` +
-        "pass --status S --criteria with the text as it should read in the table, or close with --keep-body --no-criteria to keep the body verbatim in 附录\n",
+        "pass --status S --criteria with the text as it should read in the table, or close with --no-criteria: the body, criteria included, " +
+        `is then backed up verbatim to ${archiveNameHint(file)} (add --keep-body to keep it inline in 附录 instead)\n`,
       2,
     );
   }
@@ -3180,7 +3192,9 @@ function cmdClose(rest: string[], v: Values): CliResult {
   const bodyNotice = block == null ? "" : keepBody
     ? `kept ${removedLines} body line(s), ${removedBytes} bytes in 附录${archiveLine ? ` at L${archiveLine}` : ""}\n`
     : backup
-    ? `#${idText} body backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen restores it\n`
+    ? v["dry-run"]
+      ? `#${idText} body would be backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen would restore it\n`
+      : `#${idText} body backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen restores it\n`
     : `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (${v["no-criteria"] ? "closed with an empty criteria cell" : "criteria promoted into the table"})` +
       (v["drop-body"] ? "\n" : "; use --keep-body to keep the body in 附录\n");
   // Prose references (#N) in the body kept those ids reserved for `new`;
@@ -3617,7 +3631,8 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     : archived == null && framePayload == null
     ? `note: #${idText} had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; ` +
       `its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. ` +
-      `Recover it from git (git log -p -- ${file}), or keep bodies with 'close --keep-body' / record evidence with 'close --note'.\n`
+      `Recover it from git (git log -p -- ${file}). A default close backs a prose body up to ${archiveNameHint(file)} so reopen can restore it; ` +
+      `'close --note' records evidence without reopening.\n`
     : "";
   if (extractCriteria(bodyLines.slice(1)) != null) {
     return skeletonNote ? { ...result, stderr: result.stderr + skeletonNote } : result;
@@ -3933,7 +3948,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
   if (found.table === "closed") {
     return err(`issuemd body: #${idText} is closed; a closed issue has no body. ` +
       `To record a review or retest, append a note without reopening: issuemd close ${file} ${idText} --note TEXT (or --note-file PATH|-). ` +
-      `To edit the body itself: issuemd reopen ${file} ${idText}, edit, then close again with --keep-body so the body is kept in 附录\n`, 2);
+      `To edit the body itself: issuemd reopen ${file} ${idText}, edit, then close again; the default close backs the body up to ${archiveNameHint(file)} ` +
+      `(reopen restores it; --keep-body only if you want it inline in 附录)\n`, 2);
   }
   if (moving) {
     // Same label spelling rules as show --label / --before: `**根因**`, `根因：`
