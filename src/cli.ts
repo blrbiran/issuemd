@@ -3882,8 +3882,10 @@ function appendedDuplicate(before: string[], after: string[], idText: string, of
     if (lines.length > Math.max(1, was)) {
       const existing = old.get(label)?.map((line) => `L${line + offset}`).join(", ");
       const added = lines.slice(was).map((line) => `L${line + offset}`).join(", ");
+      // A label new in both appended copies has no "existing" part (round 37).
+      const where = [existing ? `existing at ${existing}` : "", added ? `new at ${added}` : ""].filter(Boolean).join(", ");
       return `issuemd body: append would create duplicate label **${label}** in #${idText}` +
-        `${existing ? ` (existing at ${existing}` : " ("}${added ? `, new at ${added})` : ")"}; ` +
+        `${where ? ` (${where})` : ""}; ` +
         "rename it (e.g. a new label), insert before the existing block with --before **LABEL** (only when the appended text uses a different label), " +
         "or replace the whole body with --body-file\n";
     }

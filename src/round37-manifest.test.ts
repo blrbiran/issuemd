@@ -46,3 +46,14 @@ test("a bare CR in an item file uses the #ID: item file prefix", async () => {
   expect(result.code).toBe(2);
   expect(result.stderr).toBe("issuemd body --from-manifest: #2: item file 'b.md' contains a bare CR\n");
 });
+
+// Round 37 misc: the append-path duplicate-label refusal rendered `(, new at L61, L65)`
+// when the appended text itself held two copies of a new label.
+test("append duplicate-label refusal formats a label that is new in both copies", async () => {
+  const dir = fresh();
+  writeFileSync(join(dir, "a.md"), "**笔记**：甲\n\n**笔记**：乙\n");
+  const result = await run(["body", join(dir, "x.md"), "2", "--append", "--body-file", join(dir, "a.md")]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).not.toContain("(, ");
+  expect(result.stderr).toMatch(/duplicate label \*\*笔记\*\* in #2 \(new at L\d+, L\d+\)/);
+});
