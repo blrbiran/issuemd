@@ -21,6 +21,7 @@ import {
   criteriaItemsRecordFromLines,
   CRITERIA_MOVED_SUFFIX,
   inventoryCriteriaItemsRecords,
+  unprovenCriteriaItemsRecords,
   type CriteriaItemsRecord,
 } from "./criteria-items-record.js";
 import { escapeCell, insertLines, rawCellAt, removeLines, replaceCell, setArchivedPointer, unescapeCell } from "./ledger-edit.js";
@@ -111,6 +112,7 @@ export function planCriteriaMove(
   id: string,
   summary: string | null,
   date: string,
+  file = "FILE",
 ): PlannedCriteriaMove | { unchanged: true } | { error: string; code: 2 | 3 } {
   const wanted = parseId(id);
   if (!wanted) return { error: `'${id}' is not an issue id`, code: 2 };
@@ -125,8 +127,17 @@ export function planCriteriaMove(
   if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) {
     return { error: `#${id} shares closed row L${row.line} with other ids; split it first (issuemd split FILE ${id})`, code: 2 };
   }
-  if (archivedCriteriaPointers(ledger).has(id)) return { unchanged: true };
+  const moved = archivedCriteriaPointers(ledger).get(id);
+  if (moved && moved.length > 1) {
+    return { error: `#${id} has ${moved.length} criteria pointers (${moved.map(({ line }) => `L${line}`).join(", ")}); keep the one naming its frame by hand (W278)`, code: 3 };
+  }
+  if (moved) return { unchanged: true };
   if (row.criteria.trim() === "") return { error: `#${id} records no criteria; nothing to move`, code: 2 };
+  // A 并入 row's cell is the merge pointer W210 reads (`并入 #N`), not
+  // criteria: moving it would hide the target and leave nothing worth moving.
+  if (row.status === "并入" || /^\s*并入\s*#\d/.test(row.criteria)) {
+    return { error: `#${id}'s cell is a merge pointer ('${row.criteria.trim()}'), not criteria; there is nothing to move`, code: 2 };
+  }
 
   let text: string;
   if (summary === null) {
@@ -153,6 +164,15 @@ export function planCriteriaMove(
     return { error: `#${id}'s criteria items record is malformed or duplicated; repair it first (see 'issuemd check' E131)`, code: 3 };
   }
   const record = inventory.records.find((candidate) => candidate.id === id);
+  // A record that no longer fingerprints the cell, or that freezes an
+  // unproven split, would move into the frame as if it were truth.
+  const dropFirst = `review it, then drop it first: issuemd sync ${quoteArg(file)} --criteria-items --drop-record ${id}`;
+  if (record && record.cell !== criteriaCellFingerprint(row.criteria)) {
+    return { error: `#${id}'s criteria items record (L${record.start}) is stale: the cell changed after it was written; ${dropFirst}`, code: 3 };
+  }
+  if (unprovenCriteriaItemsRecords(ledger).some((entry) => entry.id === id)) {
+    return { error: `#${id}'s criteria items record (L${record?.start ?? "?"}) matches an unproven split of its cell; ${dropFirst}`, code: 3 };
+  }
   const raw = rawCellAt(ledger.lines[row.line - 1]!, 4);
   const payload = [raw, ...(record ? ["", ...ledger.lines.slice(record.start - 1, record.end)] : [])];
   if (payload.some((line) => /[\r\n]/.test(line))) return { error: `#${id}: the cell contains a CR; normalise the ledger's line endings first`, code: 3 };
@@ -181,3 +201,6 @@ export function planCriteriaMove(
   };
 }
 
+
+/** A path for a copy-paste command: bare when safe, otherwise single-quoted. */
+const quoteArg = (value: string) => /^[\w./@%+=:,-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;

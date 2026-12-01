@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -173,6 +173,8 @@ test("missing archive: criteriaItems [] with criteriaUnavailable; the summary is
   expect(entry.criteriaUnavailable).toContain("missing");
   const reopen = await run(["reopen", f.path, "1"]);
   expect(reopen.code).toBe(3);
+  const check = await checkJson(f.path);
+  expect(check.warnings.some((warning: { code: string }) => warning.code === "W278")).toBe(true);
 });
 
 test("close --criteria rewrites an archived cell: marker removed, note given", async () => {
@@ -319,4 +321,87 @@ test("show - (stdin) on a moved cell: criteriaUnavailable, never a split summary
   const view = JSON.parse(result.stdout);
   expect(view.criteriaItems).toEqual([]);
   expect(view.criteriaUnavailable).toContain("stdin");
+});
+
+test("review: a merge-pointer cell (并入 #N) is not criteria; exit 2, check --strict stays clean", async () => {
+  const f = fresh(base());
+  const before = await run(["check", f.path, "--strict"]);
+  const result = await run(["close", f.path, "6", "--criteria-to-archive", "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("merge pointer");
+  expect(read(f.path)).toBe(base());
+  const after = await run(["check", f.path, "--strict"]);
+  expect(after.code).toBe(before.code);
+  expect(after.code).toBe(0);
+});
+
+test("review: reopen's unreadable-frame message names the close --criteria escape", async () => {
+  const f = fresh(base());
+  await moveOut(f.path, "1");
+  unlinkSync(f.archive);
+  const reopen = await run(["reopen", f.path, "1"]);
+  expect(reopen.code).toBe(3);
+  expect(reopen.stderr).toContain(`issuemd close '${f.path}' 1 --criteria "TEXT"`);
+  expect(reopen.stderr).toContain("--skeleton does not cover criteria");
+  // The named escape works.
+  expect((await run(["close", f.path, "1", "--criteria", "重写的判据"])).code).toBe(0);
+  expect((await run(["reopen", f.path, "1"])).code).toBe(0);
+});
+
+test("review: a stale or unproven-split record refuses the move (exit 3) and names --drop-record", async () => {
+  const f = await closedLedger();
+  // Stale: the cell changed by hand after the record was written.
+  writeFileSync(f.path, read(f.path).replace("1. 重启后保持宽度；2. 拖拽；松手后生效；3. 双击复位 |", "1. 重启后保持宽度；2. 拖拽 |"));
+  const stale = await run(["close", f.path, "2", "--criteria-to-archive", "--dry-run"]);
+  expect(stale.code).toBe(3);
+  expect(stale.stderr).toContain("stale");
+  expect(stale.stderr).toContain(`issuemd sync ${f.path} --criteria-items --drop-record 2`);
+  // Unproven: a record matching the old splitter's cut inside code.
+  const cell = "1. 用 `a；2. b` 测；2. 第二条";
+  const g = fresh(base().replace(`| 1 | 已修 | P3 | 登录页闪烁 | ${FLAT} |`, `| 1 | 已修 | P3 | 登录页闪烁 | ${cell} |`));
+  const { serializeCriteriaItemsRecord, legacyCriteriaSplit } = await import("./criteria-items-record.js");
+  const record = serializeCriteriaItemsRecord("1", "2026-11-30", cell, legacyCriteriaSplit(cell));
+  writeFileSync(g.path, read(g.path).replace("## 附录\n", `## 附录\n\n${record.join("\n")}\n`));
+  const unproven = await run(["close", g.path, "1", "--criteria-to-archive", "--dry-run"]);
+  expect(unproven.code).toBe(3);
+  expect(unproven.stderr).toContain("unproven split");
+  expect(unproven.stderr).toContain("--drop-record 1");
+});
+
+test("review: two criteria pointers for one id are exit 3, not (no changes)", async () => {
+  const f = fresh(base());
+  await moveOut(f.path, "1");
+  const text = read(f.path);
+  const marker = /<!-- issuemd:archived kind=criteria key=1 sha256=[0-9a-f]{16} -->/.exec(text)![0];
+  writeFileSync(f.path, text.replace(marker, `${marker}\n<!-- issuemd:archived kind=criteria key=1 sha256=${"a".repeat(16)} -->`));
+  const result = await run(["close", f.path, "1", "--criteria-to-archive", "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("2 criteria pointers");
+});
+
+test("review: a manifest swapped for another file under the lock is exit 4", async () => {
+  const f = await closedLedger();
+  const sub = join(f.dir, "sub");
+  mkdirSync(sub);
+  const manifest = join(sub, "m.json");
+  const content = JSON.stringify([{ id: "2", summary: null }]);
+  writeFileSync(manifest, content);
+  const plan = /plan: (v1:[0-9a-f]{64})/.exec((await run(["close", f.path, "--criteria-manifest", manifest, "--dry-run"])).stderr)![1]!;
+  const ledger = read(f.path);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  // Same path, same bytes, but a different parent directory.
+  __setTestHook((stage) => {
+    if (stage !== "ledger-locked") return;
+    renameSync(sub, join(f.dir, "old-sub"));
+    mkdirSync(sub);
+    writeFileSync(manifest, content);
+  });
+  try {
+    const result = await run(["close", f.path, "--criteria-manifest", manifest, "--if-plan", plan]);
+    expect(result.code).toBe(4);
+  } finally {
+    __setTestHook(undefined);
+    delete process.env.ISSUEMD_TEST_HOOKS;
+  }
+  expect(read(f.path)).toBe(ledger);
 });

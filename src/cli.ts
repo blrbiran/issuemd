@@ -3816,7 +3816,7 @@ function closeCriteriaArchive(rest: string[], v: Values): CliResult {
   const summary = v.summary == null || v.summary === "auto" ? null : v.summary;
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const planned = planCriteriaMove(opened.ledger, idText, summary, localDate());
+  const planned = planCriteriaMove(opened.ledger, idText, summary, localDate(), file);
   if ("error" in planned) return err(`${verb}: ${planned.error}; nothing written\n`, planned.code);
   if ("unchanged" in planned) {
     const note = `note: #${idText}'s criteria are already in the archive file\n`;
@@ -3847,7 +3847,7 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
   const refusals: { line: string; code: number }[] = [];
   const unchanged: string[] = [];
   for (const item of items) {
-    const planned = planCriteriaMove(ledger, item.id, item.summary, date);
+    const planned = planCriteriaMove(ledger, item.id, item.summary, date, file);
     if ("error" in planned) {
       refusals.push({ line: planned.error, code: planned.code });
       continue;
@@ -3886,7 +3886,8 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
   const recheck = () => {
     try {
       const again = captureJsonManifest(manifestPath, file);
-      return manifestHash(again.manifest.bytes) === manifestHash(captured.manifest.bytes) && again.manifest.path === captured.manifest.path
+      return manifestHash(again.manifest.bytes) === manifestHash(captured.manifest.bytes) && again.manifest.path === captured.manifest.path &&
+        again.manifest.parentIdentity === captured.manifest.parentIdentity
         ? undefined
         : { stale: `${verb}: the manifest changed since the preview; re-run --dry-run and retry` };
     } catch (error) {
@@ -4009,7 +4010,9 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   const criteriaSource = closedCriteriaSource(ledger, () => archiveForCheck(loaded.path), idText, found.row.criteria);
   if (criteriaSource.unavailable) {
     return err(`issuemd reopen: #${idText}'s criteria were moved to the archive file but cannot be read: ${criteriaSource.unavailable}. ` +
-      "Restore the archive file (for example from git) and retry; reopening now would replace the criteria with the short summary\n", 3);
+      "Restore the archive file (for example from git) and retry; reopening now would replace the criteria with the short summary. " +
+      `If the frame is lost for good, rewrite the cell first: issuemd close ${shellQuote(file)} ${idText} --criteria "TEXT", then reopen ` +
+      "(--skeleton does not cover criteria; it only replaces a lost body)\n", 3);
   }
   const closedCell = criteriaSource.cell;
   const criteria = closedCell.trim();
