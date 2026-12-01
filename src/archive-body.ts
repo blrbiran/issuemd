@@ -1,0 +1,110 @@
+/**
+ * Read views of a body that a default `close` backed up to `<stem>.archive.md`
+ * (round 37 A1). The ledger keeps only a pointer in 附录; `show`, `show
+ * --body-only`, `show --label` and `list --with-body` resolve it to the frame
+ * exactly as `reopen` does: one pointer, one frame matching kind, key and the
+ * sha256 prefix, whose payload hashes to its recorded sha256 (`parseArchive`
+ * rejects a frame edited by hand).
+ *
+ * The archive file is read at most once per resolver, i.e. once per command.
+ */
+
+import { findFrame, type ArchiveRead } from "./archive-file.js";
+import { parseId, type IdSpan } from "./issue-id.js";
+import { archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
+
+export type ArchiveFileBody = {
+  id: string;
+  payload: string[];
+  archiveFile: string;
+  /** 1-indexed archive-file line of the frame heading. */
+  frameLine: number;
+  /** 1-indexed archive-file line of the first payload line. */
+  payloadLine: number;
+  sha256: string;
+  pointerLine: number;
+};
+export type ArchiveFileBodyProblem = { id: string; archiveFile?: string; pointerLine: number; problem: string };
+export type ArchiveFileLookup = ArchiveFileBody | ArchiveFileBodyProblem;
+
+export type ArchiveBodyResolver = {
+  /** The backed-up body for a closed row, or undefined when it has no pointer. */
+  forRow(rowIds: readonly IdSpan[], requestedId: string): ArchiveFileLookup | undefined;
+  /** A lookup already resolved by `forRow`, by the pointer's id. */
+  resolved(id: string): ArchiveFileLookup | undefined;
+};
+
+const covers = (span: IdSpan, id: IdSpan) => span.suffix === id.suffix && span.start <= id.start && id.start <= span.end;
+
+export function archiveBodyResolver(
+  ledger: ReturnType<typeof parseLedger>,
+  readArchive: () => ArchiveRead | undefined,
+): ArchiveBodyResolver {
+  let pointers: Map<string, ArchivedPointer[]> | undefined;
+  let archive: { read: ArchiveRead | undefined } | undefined;
+  const cache = new Map<string, ArchiveFileLookup>();
+  const lookup = (id: string, own: ArchivedPointer[]): ArchiveFileLookup => {
+    const pointerLine = own[0]!.line;
+    if (own.length > 1) {
+      return { id, pointerLine, problem: `#${id} has ${own.length} archive pointers (${own.map(({ line }) => `L${line}`).join(", ")}); see W278` };
+    }
+    archive ??= { read: readArchive() };
+    const read = archive.read;
+    if (!read) return { id, pointerLine, problem: "the ledger was read from stdin, so its archive file cannot be located" };
+    const named = read.name ? { archiveFile: read.name } : {};
+    if (!read.parsed || read.problem) return { id, ...named, pointerLine, problem: read.problem ?? "the archive file is unreadable" };
+    const sha16 = own[0]!.sha16;
+    const found = findFrame(read.parsed, "body", id, sha16);
+    if ("missing" in found) {
+      return { id, ...named, pointerLine, problem: `no body frame for #${id} with sha256 ${sha16} in '${read.name}' (the backup is gone or was edited by hand)` };
+    }
+    if ("ambiguous" in found) {
+      return { id, ...named, pointerLine, problem: `sha256 ${sha16} matches ${found.ambiguous.length} body frames for #${id} in '${read.name}'` };
+    }
+    const { frame } = found;
+    return {
+      id, payload: frame.payload, archiveFile: read.name!, frameLine: frame.line,
+      payloadLine: frame.line + 3, sha256: frame.sha256, pointerLine,
+    };
+  };
+  return {
+    forRow(rowIds, requestedId) {
+      if (!pointers) {
+        pointers = new Map();
+        for (const pointer of archivedPointers(ledger)) pointers.set(pointer.id, [...(pointers.get(pointer.id) ?? []), pointer]);
+      }
+      if (pointers.size === 0) return undefined;
+      let id: string | undefined = pointers.has(requestedId) ? requestedId : undefined;
+      if (id === undefined) {
+        // A multi-id row keeps one body; its pointer may name a sibling id.
+        const candidates = [...pointers.keys()].filter((key) => {
+          const span = parseId(key);
+          return span !== undefined && rowIds.some((range) => covers(range, span));
+        });
+        if (candidates.length === 1) id = candidates[0];
+      }
+      if (id === undefined) return undefined;
+      let result = cache.get(id);
+      if (!result) {
+        result = lookup(id, pointers.get(id)!);
+        cache.set(id, result);
+      }
+      return result;
+    },
+    resolved: (id) => cache.get(id),
+  };
+}
+
+/** Stderr note naming where a read view's body came from. */
+export function archiveFileBodyNote(body: ArchiveFileBody, shownId: string): string {
+  const owner = body.id === shownId ? "" : ` (backed up under #${body.id})`;
+  return `note: #${shownId} body read from ${body.archiveFile} (frame L${body.frameLine}, sha256 ${body.sha256.slice(0, 16)})${owner}\n`;
+}
+
+const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+/** Stderr note for a pointer that leads nowhere usable. */
+export function archiveFileProblemNote(problem: ArchiveFileBodyProblem, file: string): string {
+  return `warning: #${problem.id}'s body was backed up${problem.archiveFile ? ` to '${problem.archiveFile}'` : ""} (pointer L${problem.pointerLine}) ` +
+    `but cannot be read: ${problem.problem}; see W277/W278 in: issuemd check ${quoted(file)}\n`;
+}

@@ -13,6 +13,7 @@ import { scanSizeHeadings } from "./size-scan.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, isSentenceLikeLabel } from "./ledger-edit.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { inventoryCloseNotes } from "./close-notes.js";
+import type { ArchiveBodyResolver, ArchiveFileBody } from "./archive-body.js";
 import { criteriaItemsFromCell, criteriaItemsRecordFor, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
 
 export type ListedIssue = {
@@ -46,8 +47,40 @@ export type ListedIssue = {
   /** `--with-body`: source-preserving canonical and later supplement criteria blocks. */
   criteriaBlocks?: { line: number; label: string; kind: "canonical" | "supplement"; lines: string[] }[];
   /** `--with-body`: an editable body payload, without its issue heading. */
-  body?: { archived?: true; line: number; end: number; lineCount?: number; text: string; content: string; id: string };
+  body?: { archived?: true; line: number; end: number; lineCount?: number; text: string; content: string; id: string } & ArchiveFileSource;
+  /** A closed body backed up to the archive file whose frame cannot be read (round 37 A1). */
+  bodyUnavailable?: BodyUnavailable;
 };
+
+/**
+ * Marks a body read from `<stem>.archive.md` (round 37 A1). `line`/`end` are
+ * then lines of that file, not of the ledger. Absent for in-ledger bodies, so
+ * kept-body JSON is unchanged.
+ */
+export type ArchiveFileSource = { source?: "archive-file"; archiveFile?: string; frameLine?: number; sha256?: string };
+export type BodyUnavailable = { source: "archive-file"; id: string; archiveFile?: string; pointerLine: number; problem: string };
+
+/** An archive-file frame in the shape of a kept-body payload. */
+function archiveFileBodyView(external: ArchiveFileBody) {
+  const { payload } = external;
+  return {
+    archived: true as const,
+    id: external.id,
+    line: external.payloadLine,
+    end: external.payloadLine + payload.length - 1,
+    lineCount: payload.length,
+    text: payload.join("\n") + "\n",
+    content: bodyContentText(payload),
+    source: "archive-file" as const,
+    archiveFile: external.archiveFile,
+    frameLine: external.frameLine,
+    sha256: external.sha256,
+  };
+}
+
+function bodyUnavailable(problem: { id: string; archiveFile?: string; pointerLine: number; problem: string }): BodyUnavailable {
+  return { source: "archive-file", id: problem.id, ...(problem.archiveFile ? { archiveFile: problem.archiveFile } : {}), pointerLine: problem.pointerLine, problem: problem.problem };
+}
 
 /** Render a span the way the table spells it: `7`, `393b`, or `7–20`. */
 export function spanText(span: IdSpan): string {
@@ -446,6 +479,7 @@ export function withBody(
   ledger: ReturnType<typeof parseLedger>,
   issue: ListedIssue,
   index = indexWithBody(ledger),
+  archiveFile?: ArchiveBodyResolver,
 ): ListedIssue {
   if (issue.criteria != null) {
     const first = issue.ids[0] ?? issue.id;
@@ -454,17 +488,21 @@ export function withBody(
     const recorded = criteriaItemsRecordFor({ records: index.itemsRecords, problems: [] }, first, issue.criteria);
     const fromRecord = recorded ? { criteriaItems: recorded.items } : undefined;
     const row = index.rowsById.get(first);
-    const archived = row ? indexedArchiveForRow(index, row.row, first) : index.archiveBodiesById.get(first) ?? undefined;
+    const kept = row ? indexedArchiveForRow(index, row.row, first) : index.archiveBodiesById.get(first) ?? undefined;
+    const external = kept ? undefined : archiveFile?.forRow(row?.row.ids ?? [], first);
+    if (external && "problem" in external) {
+      return { ...issue, criteriaSource: "table", bodyUnavailable: bodyUnavailable(external), ...(fromRecord ?? criteriaItemsFallback(issue.criteria)) };
+    }
+    const archived = kept ?? (external ? archiveFileBodyView(external) : undefined);
     if (!archived) return { ...issue, criteriaSource: "table", ...(fromRecord ?? criteriaItemsFallback(issue.criteria)) };
-    const bodyLines = ledger.lines.slice(archived.line - 1, archived.end);
-    const occurrences = criteriaOccurrences(bodyLines, archived.line - 1);
+    const payload = external ? external.payload : ledger.lines.slice(archived.line - 1, archived.end);
+    const occurrences = criteriaOccurrences(payload, archived.line - 1);
     const items = criteriaTextFromOccurrences(occurrences) === issue.criteria
       ? criteriaItemsFromOccurrences(occurrences)
       : undefined;
     // Only scan labels when this row will actually expose a preamble; an
     // unconditional scan made the 12,800-row --expand --with-body benchmark
     // cross its 1s budget (all archived rows, no labels).
-    const payload = ledger.lines.slice(archived.line - 1, archived.end);
     const payloadBlocks = payload.some((line) => line.startsWith("**")) ? labelBlocksIn(payload, 1, payload.length) : [];
     return {
       ...issue,
@@ -709,7 +747,9 @@ export type IssueView = {
    * The body block shown for this id. `id` names the issue the block belongs
    * to; `archived` marks a payload read from a unique kept-body archive.
    */
-  body?: { line: number; end: number; lineCount?: number; text: string; content: string; id: string; inherited?: true; archived?: true };
+  body?: { line: number; end: number; lineCount?: number; text: string; content: string; id: string; inherited?: true; archived?: true } & ArchiveFileSource;
+  /** A closed body backed up to the archive file whose frame cannot be read. */
+  bodyUnavailable?: BodyUnavailable;
   /** Every `**label**` block in the body, one-line form (as `--label` and `close` read them). */
   labels?: Record<string, string>;
   /** Original lines for each label block, including Markdown fences and blank lines. */
@@ -734,6 +774,7 @@ export type IssueView = {
 export function viewIssue(
   ledger: ReturnType<typeof parseLedger>,
   id: string,
+  archiveFile?: ArchiveBodyResolver,
 ): IssueView | undefined {
   const found = findRow(ledger, id);
   if (!found) return undefined;
@@ -752,9 +793,13 @@ export function viewIssue(
   const block = exact ?? blocks.find((candidate) =>
     found.row.ids.some((span) => covers(span, candidate.id)) && mayBorrow(ledger, found.row.line, candidate));
   const owner = block ? key(block.id) : undefined;
-  const archived = found.table === "closed" && !block
+  const kept = found.table === "closed" && !block
     ? archivedBodyForRow(ledger, found.row, found.id)
     : undefined;
+  // Round 37 A1: a default close leaves only a pointer; read its frame.
+  const external = found.table === "closed" && !block && !kept ? archiveFile?.forRow(found.row.ids, found.id) : undefined;
+  const externalBody = external && !("problem" in external) ? external : undefined;
+  const archived = kept ?? (externalBody ? archiveFileBodyView(externalBody) : undefined);
   const noteInventory = inventoryCloseNotes(ledger);
   const noteOwner = parseId(found.id);
   const view: IssueView = {
@@ -789,11 +834,12 @@ export function viewIssue(
       content: block ? bodyContent(ledger.lines, block.line, block.end) : archived!.content,
       id: block ? owner! : archived!.id,
       ...(archived ? { archived: true as const, lineCount: archived.lineCount } : {}),
+      ...(externalBody ? { source: "archive-file" as const, archiveFile: externalBody.archiveFile, frameLine: externalBody.frameLine, sha256: externalBody.sha256 } : {}),
     };
     if (owner && owner !== found.id) view.body!.inherited = true;
     // Work on the body's own slice: `fencedLines` and the label scan then cost
     // O(body), not O(file) per label (review 13 performance finding).
-    const bodyLines = ledger.lines.slice(displayedBody.line - 1, displayedBody.end);
+    const bodyLines = externalBody ? externalBody.payload : ledger.lines.slice(displayedBody.line - 1, displayedBody.end);
     const fenced = fencedLines(bodyLines, true);
     const visibility = bodyVisibility(bodyLines, fenced);
     const sourceBlocks = labelBlocksIn(bodyLines, 1, bodyLines.length, fenced, visibility);
@@ -833,6 +879,7 @@ export function viewIssue(
       if (items) view.criteriaItems = items;
     }
   }
+  if (external && "problem" in external) view.bodyUnavailable = bodyUnavailable(external);
   if (found.table === "closed" && view.criteriaItems == null && view.criteria != null) {
     const recorded = criteriaItemsRecordFor({ records: criteriaItemsRecords, problems: [] }, found.id, view.criteria);
     Object.assign(view, recorded ? { criteriaItems: recorded.items } : criteriaItemsFallback(view.criteria));

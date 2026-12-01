@@ -34,6 +34,7 @@ import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, ha
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
+import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote } from "./archive-body.js";
 import { archiveBytesAfter, archiveHeaderLedger, plannedFrames, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
@@ -951,7 +952,7 @@ function cmdList(rest: string[], v: Values): CliResult {
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
     wrongTable + wrongPriority + undeclaredStatus + incomplete;
   let issues = rows.map((row) => toListedIssue(row, table));
-  const cutNote = v["with-body"] ? criteriaCutNote(report.warnings, new Set(rows.flatMap((row) => row.ids.map(spanText)))) : "";
+  let cutNote = v["with-body"] ? criteriaCutNote(report.warnings, new Set(rows.flatMap((row) => row.ids.map(spanText)))) : "";
   if (v.expand) {
     const expanded = expandIssues(issues);
     if (!expanded) return err("issuemd list: --expand would produce more than 100000 entries\n", 2);
@@ -960,7 +961,13 @@ function cmdList(rest: string[], v: Values): CliResult {
   if (v["with-body"]) {
     const blocks = bodyBlocks(ledger);
     const index = indexWithBody(ledger, issues, blocks);
-    issues = issues.map((issue) => compactWithBody(withBody(ledger, issue, index), extraFields));
+    // One resolver per invocation: the archive file is read at most once.
+    const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
+    issues = issues.map((issue) => compactWithBody(withBody(ledger, issue, index, archiveFile), extraFields));
+    for (const issue of issues) {
+      const problem = issue.bodyUnavailable && archiveFile.resolved(issue.bodyUnavailable.id);
+      if (problem && "problem" in problem) cutNote += archiveFileProblemNote(problem, file);
+    }
   }
   if (v.json) {
     const unreadableRows = ledger.unreadable
@@ -1093,7 +1100,8 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const report = checkParsedLedger(ledger, file);
-  const view = viewIssue(ledger, id);
+  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
+  const view = viewIssue(ledger, id, archiveFile);
   if (!view) {
     const bad = unreadableHolding(ledger, id);
     if (bad) {
@@ -1123,12 +1131,27 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const inheritedNote = view.body?.inherited
     ? `note: the body shown belongs to #${view.body.id} (same row; #${view.id} has no body block of its own)\n`
     : "";
+  // Round 37 A1: a body read from the archive file says so; a pointer that
+  // leads nowhere is named, never reported as "no body".
+  const externalId = view.body?.source === "archive-file" ? view.body.id : view.bodyUnavailable?.id;
+  const external = externalId === undefined ? undefined : archiveFile.resolved(externalId);
+  const externalBody = external && !("problem" in external) ? external : undefined;
+  const externalNote = !external ? "" : "problem" in external ? archiveFileProblemNote(external, file) : archiveFileBodyNote(external, view.id);
   const baseNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) + inheritedNote +
-    criteriaCutNote(report.warnings, new Set([view.id]));
+    criteriaCutNote(report.warnings, new Set([view.id])) + externalNote;
   const withNote = (result: CliResult): CliResult =>
     baseNote === "" && twinNote === "" ? result : { ...result, stderr: baseNote + twinNote + result.stderr };
 
+  // Label scans address lines by number; an archive-file payload is placed at
+  // its own archive-file line numbers so reported L-numbers point there.
+  const sourceLines = externalBody
+    ? [...new Array<string>(externalBody.payloadLine - 1).fill(""), ...externalBody.payload]
+    : ledger.lines;
+
   if (v["body-only"]) {
+    if (view.bodyUnavailable) {
+      return withNote(err(`issuemd show: #${id}'s backed-up body cannot be printed (see the warning above)\n`));
+    }
     if (view.table === "closed" && (!view.body?.archived || view.body.id !== view.id)) {
       const hidden = hiddenArchiveNote(discoverArchives(ledger), view.id, ledger);
       if (hidden) return withNote(err(`issuemd show: ${hidden}\n`));
@@ -1141,7 +1164,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     // blank lines, then exactly one trailing EOL. The archived branch no longer
     // prints the raw payload, which keeps framing blanks reopen depends on.
     const slice = view.body.archived
-      ? ledger.lines.slice(view.body.line - 1, view.body.end)
+      ? sourceLines.slice(view.body.line - 1, view.body.end)
       : ledger.lines.slice(view.body.line, bodyContentEnd(ledger.lines, view.body.line, view.body.end));
     const body = bodyContentLines(slice);
     if (body.length === 0) return withNote(ok(""));
@@ -1179,13 +1202,13 @@ function cmdShow(rest: string[], v: Values): CliResult {
       if (v.json) return withNote(ok(JSON.stringify({ ...view, paragraph: cell, paragraphLines, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
       return withNote(ok(paragraphLines.join("\n")));
     }
-    const copies = [...bodyLabels(ledger.lines, range.line, range.end)].filter(({ label }) => label === wantedLabel).map(({ line }) => line);
+    const copies = [...bodyLabels(sourceLines, range.line, range.end)].filter(({ label }) => label === wantedLabel).map(({ line }) => line);
     if (occurrence != null && occurrence > Math.max(copies.length, 1)) {
       return withNote(err(`issuemd show: **${wantedLabel}** occurs ${copies.length} time${copies.length === 1 ? "" : "s"} in #${view.id}${copies.length ? ` (L${copies.join(", L")})` : ""}; --occurrence ${occurrence} is out of range\n`, 2));
     }
-    const found = findLabel(ledger.lines, occurrence != null && copies.length > 0 ? copies[occurrence - 1]! : range.line, range.end, wantedLabel);
+    const found = findLabel(sourceLines, occurrence != null && copies.length > 0 ? copies[occurrence - 1]! : range.line, range.end, wantedLabel);
     if (!found) {
-      const known = labelsIn(ledger.lines, range.line, range.end);
+      const known = labelsIn(sourceLines, range.line, range.end);
       // One label per line, each ready to copy (dogfood #192): names with a
       // comma or parenthesis were cut in half by a `, `-joined list.
       const knownNote = known.length ? `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n` : "";
@@ -1218,7 +1241,9 @@ function cmdShow(rest: string[], v: Values): CliResult {
   if (v.json) return withNote(ok(JSON.stringify({ ...view, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
 
   const lines = [`#${view.id}  ${view.status}  ${view.priority || "-"}  ${view.summary}`];
-  lines.push(`L${view.body?.line ?? view.line}-${view.body?.end ?? view.end}`);
+  lines.push(view.body?.source === "archive-file"
+    ? `L${view.line}-${view.end}; body ${view.body.archiveFile} L${view.body.line}-${view.body.end}`
+    : `L${view.body?.line ?? view.line}-${view.body?.end ?? view.end}`);
   if (view.body?.inherited) lines.push(`正文属于 #${view.body.id}（同一行；本号没有自己的正文块）`);
   if (view.criteria) lines.push(`判据: ${view.criteria}`);
   // The close note explains why the row is closed; put it before the body so a
@@ -1228,6 +1253,8 @@ function cmdShow(rest: string[], v: Values): CliResult {
   lines.push("");
   if (view.body) {
     lines.push(view.body.text);
+  } else if (view.bodyUnavailable) {
+    lines.push(`(已关闭，正文备份在 ${view.bodyUnavailable.archiveFile ?? "归档文件"}，但无法读取；见 stderr 与 issuemd check 的 W277/W278)`);
   } else if (view.table === "closed") {
     lines.push("(已关闭，无保留正文)");
   } else {
