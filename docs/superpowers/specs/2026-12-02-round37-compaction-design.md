@@ -224,9 +224,9 @@ stderr 示例：
 
 ## 6. 入口二、三
 
-### 6.1 `section F "TITLE" --to-archive [--line L] (--dry-run | --if-unchanged S)`
+### 6.1 `section F "TITLE" --to-archive [--occurrence N] (--dry-run | --if-unchanged S)`
 
-- 定位与拒绝规则沿用 `section --drop`（第三十五轮 B §2；第三十七轮 X 的 `--line` 用于重复标题），但放行本节自己的 section 标记（§4.2）。
+- 定位与拒绝规则沿用 `section --drop`（第三十五轮 B §2；重复标题用 `--occurrence N`，与标签一致），但放行本节自己的 section 标记（§4.2）。
 - 编号保留与 §5.6.3 相同（抬 high-water）。
 - 预演打印行号范围、行数、字节、节内 issue 引用与 guide 引用。
 - `read F "TITLE" --archived`：按标记顺序打印本节各帧载荷。不带 `--archived` 照旧打印台账里的内容。
@@ -388,3 +388,40 @@ issuemd compact F [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE �
 | **Q5** `--block` 与 `--keep` 的范围 | §5.2、§5.3 |
 | **Q6** compact 的 manifest 重读、归档 diff | `beforePublish` 钩子；归档只打印帧头 |
 | **NIT** auto 文本重复；可见行含文件名；`--all-open --keep` 语义 | 分别见 C4、C7、§5.2 |
+
+## 15. 二审修订（第二版 → 实现版，本节优先于前文）
+
+1. **W278 的多指针规则（二审 B1）**：body、criteria 两种 kind 每个 id 只许一个指针；evidence、section 两种 kind 每个 key 可以有多个指针块，只有同一个 `(kind, key, sha16)` 出现两次才报 W278。§5.6.4 的「W278 不增加」按此口径计算。
+2. **编号保留（二审 B2，C3 再修订）**：不改 high-water。新规则：`allocation()` 与 `reservedProseReferences` 把归档文件里 evidence、section、criteria 帧载荷中的散文引用也计为保留号（读取失败时按「保留来源不完整」处理，与现有 W271 的保守口径一致）。归档文件读取失败时，`new` 给出警告但不阻止分配。这样一来，§5.6.1 的逐字节守恒严格成立，没有例外行。`freedIds` 字段与相关 note 取消。
+3. **轮次头分类（二审 S1，取代 §5.1 的判定部分）**：
+   - 记 `head` = 标签中第一个 `：`/`:` 之前的部分，`outer` = head 去掉全部括注后的文本。
+   - **停止标签**的第 2、3 族（判据族、结论/决策族）只在 `outer` 上匹配，并新增停止词 `现状|答案`。骨架族、指针族的规则不变。
+   - **轮次头**满足以下任一条件，且不是停止标签：
+     - (i) `outer` 以序号（`第…轮` 或日期）开头；
+     - (ii) head 中任意位置有序号，且 `outer` 中有复核词。
+   - 不满足以上条件、但 head 括注里含序号的标签（例如 `量化（第X轮取证）`、`已修的一半（…复核仍在）`）不是轮次头，随前一块移动。
+   - 续接规则（`本轮|补充|同轮` 开头）不变。
+   - 二审列出的真实台账样例全部写成回归用例：orca #498/#508/#518/#527/#543/#576，cafe #127/#176/#200/#266，dogfood #104/#115/#123/#124/#127/#134/#159/#213。
+4. **排序（二审 S2，取代 §5.1 的排序部分）**：两个轮次块**可比**，当且仅当两者都有日期（先比日期，再比轮次数），或两者都没有日期但都有轮次数。只要有不可比的一对，该 id 就是 `unordered`：单 id 时 exit 3，`--all-open` 时跳过并点名，出口是 `--block`。
+5. **W279（二审 S3）**：以下帧不计为孤儿：
+   - 载荷逐字出现在台账里的帧（已搬回）；
+   - criteria 帧所属 id 当前是开放项，或单元格已被改写的帧。
+
+   W279 改为**每台账一条汇总**（advisory，不使 `--strict` 失败），`check --json` 给出 `archive.orphanFrames: [{kind, key, sha16}]`。
+6. **标记消失守卫（二审 S4，取代 §8 的逐动词清单）**：
+   - 共享的候选闸门（`gateCandidate`/`validateCandidate` 一带）比较写前、写后台账中 evidence、section 标记的多重集 `(kind, key, sha16)`。只要有标记消失，就 exit 2。
+   - 以下情形放行：
+     - 本轮的外移、搬回动词；
+     - 默认 close：标记随正文进入 body 帧载荷，闸门在载荷里核对它确实存在；
+     - `--keep-body`：标记随正文进入附录载荷；
+     - `close --drop-body`：放行，但给出 warning；
+     - `body --body-file --allow-archived-drop`；
+     - manifest 的 `allowRemove: ["(archived)"]`。
+   - 合并的开放行（一个正文对应多个 id）执行 evidence 外移时 exit 2，提示先 `split`。
+7. **section 的区间（二审 S5）**：
+   - 区间从标题之后（或该节最后一个指针块之后）的第一个非空行开始，到下一个同级或更高级标题之前的最后一个非空行为止。H2 的区间包含其下的 H3/H4。
+   - 多个指针块按位置各自换回，因为它们在节内本来就是按时间先后排列的。
+   - 与 §4.1 一样，区间不含尾随空行。
+8. **relied（二审 S6）**：`relied` 包含 kept-body 载荷里的标记；过滤条件改为 `(kind, key)` 而不是只看 key。
+9. **块的终点（二审 Q1）**：轮次块和 `--block` 的范围遇到任何标题行（`#` 到 `######`）即结束，否则延续到正文结束。
+10. **空行与换行（二审 Q2）**：只含空白字符的行算空行。指针块沿用台账既有的行模型与换行写法，与现有写路径同一套。守恒在字节层面校验。
