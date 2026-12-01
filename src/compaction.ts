@@ -319,8 +319,13 @@ function pointerLines(id: string, k: number, blocks: number, payload: string[]):
  * only blank lines and thematic breaks lie between them. Pointer labels go to
  * the k-th run as `外移记录 k`, continuing after the body's existing pointer
  * blocks and skipping any k already in use.
+ *
+ * A run whose payload is identical to an earlier run of this write, or to a
+ * run this body already moved (same sha256 prefix), would leave a second
+ * marker with the same `(kind, key, sha16)` (W278 "keep one"): it stays in
+ * the ledger and comes back in `kept`, one entry per block.
  */
-function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[]): PlannedRun[] {
+function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[]): { runs: PlannedRun[]; kept: { label: string; reason: string }[] } {
   const groups: RoundBlock[][] = [];
   for (const block of [...moving].sort((a, b) => a.from - b.from)) {
     const last = groups.at(-1)?.at(-1);
@@ -330,14 +335,25 @@ function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[]): Planne
   }
   const existing = pointerBlocks(ledger, body);
   const used = new Set(existing.flatMap((pointer) => pointer.k === undefined ? [] : [pointer.k]));
+  const moved = new Map(existing.map((pointer) => [pointer.sha16, `identical to the run already moved at L${pointer.marker + 1}`]));
+  const kept: { label: string; reason: string }[] = [];
+  const runs: PlannedRun[] = [];
   let k = existing.length;
-  return groups.map((blocks) => {
-    do k++; while (used.has(k));
+  for (const blocks of groups) {
     const from = blocks[0]!.from;
     const to = blocks.at(-1)!.to;
     const payload = ledger.lines.slice(from, to);
-    return { id: body.id, from, to, blocks, payload, ...pointerLines(body.id, k, blocks.length, payload) };
-  });
+    const sha16 = payloadSha(payload).slice(0, 16);
+    const twin = moved.get(sha16);
+    if (twin) {
+      for (const block of blocks) kept.push({ label: block.label, reason: twin });
+      continue;
+    }
+    moved.set(sha16, `identical to another run moved in this write (L${from + 1})`);
+    do k++; while (used.has(k));
+    runs.push({ id: body.id, from, to, blocks, payload, ...pointerLines(body.id, k, blocks.length, payload) });
+  }
+  return { runs, kept };
 }
 
 /**
@@ -381,7 +397,8 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
       else if (block.managed) skipped.push({ label: block.label, reason: block.managed });
       else moving.push(block);
     }
-    return { id, runs: buildRuns(ledger, body, moving), kept, skipped };
+    const built = buildRuns(ledger, body, moving);
+    return { id, runs: built.runs, kept: [...kept, ...built.kept], skipped };
   }
 
   const { block: wanted, occurrence } = select;
@@ -419,7 +436,8 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
     }
     chosen.push(range);
   }
-  return { id, runs: buildRuns(ledger, body, chosen), kept: [], skipped: [] };
+  const built = buildRuns(ledger, body, chosen);
+  return { id, runs: built.runs, kept: built.kept, skipped: [] };
 }
 
 /** Replace each run's range by its two pointer lines, last first so earlier indexes hold. */
