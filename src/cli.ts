@@ -22,7 +22,7 @@
 import { createHash } from "node:crypto";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import {
-  accessSync, closeSync, constants as fsConstants, lstatSync, openSync, readFileSync, realpathSync, statSync,
+  accessSync, closeSync, constants as fsConstants, existsSync, lstatSync, openSync, readFileSync, realpathSync, statSync,
   unlinkSync, writeFileSync, writeSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -148,7 +148,8 @@ const OPTION_HELP: Record<string, string> = {
   json: "--json                    machine-readable JSON: read views, and a one-line receipt envelope for write commands",
   positions: "--positions               find: include source column numbers in text output",
   version: "--version                 print the installed package version and the running build directory",
-  strict: "--strict                  check: fail on warnings except the advisory set (W201, W202, W203, W250, W264, W271, W272, W274, W275)",
+  // Built from the one advisory set so help cannot drift from check (dogfood #207).
+  strict: `--strict                  check: fail on warnings except the advisory set (${[...STRICT_EXEMPT_WARNINGS].sort().join(", ")})`,
   "verify-commits": "--verify-commits          check: verify commit references in the ledger directory (W240)",
   status:
     "--status <S>              list: filter; new/reopen/narrow: open status (未决); close: closed status (已修)",
@@ -449,6 +450,7 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
   const report = [meta?.report?.trimEnd(), stray].filter(Boolean).join("\n");
   if (report) body.report = report + "\n";
   if (meta?.plan) body.plan = meta.plan;
+  if (meta?.nextCommand) body.nextCommand = meta.nextCommand;
   if (meta?.diff) body.diff = meta.diff;
   if (meta?.extra) Object.assign(body, meta.extra);
   body.warnings = meta?.warnings ?? [];
@@ -3593,7 +3595,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
       const beforeBlocks = visibleBlocks(trimBlank(lines.slice(block.line, block.end)));
       lines = removeLines(lines, block.line, block.end - block.line + 1);
       lines = insertBlock(lines, block.line, [heading, "", ...incoming]);
-      blockDelta = diffBlocks(beforeBlocks, visibleBlocks([heading, "", ...incoming]));
+      blockDelta = diffBlocks(beforeBlocks, visibleBlocks([heading, "", ...incoming])) +
+        removedTextNotice(idText, removedContentBlocks(contentBlocks([heading, "", ...trimBlank(loaded.lines.slice(block.line, block.end))]), contentBlocks([heading, "", ...incoming])));
       blockChange = blockChanges(beforeBlocks, visibleBlocks([heading, "", ...incoming]));
     }
   } else {
@@ -3680,6 +3683,30 @@ function removedContentBlocks(before: { label: string; lines: string[] }[], afte
     else if (blockContent(match) === "") out.push({ ...size, emptied: true });
   }
   return out;
+}
+
+/**
+ * The visible blocks plus the unlabelled prose before the first label as a
+ * pseudo-block `(preamble)`, so a rewrite that drops the opening paragraph is
+ * named like any other block (round 36 review of #215).
+ */
+const PREAMBLE_BLOCK = "(preamble)";
+function contentBlocks(block: string[]): { label: string; lines: string[] }[] {
+  const body = block.slice(1);
+  const fenced = fencedLines(body, true);
+  const visibility = bodyVisibility(body, fenced);
+  const labelled = labelBlocksIn(body, 1, body.length, fenced, visibility);
+  const firstLabel = labelled[0]?.line ?? body.length + 1;
+  const preamble = body.slice(0, firstLabel - 1);
+  const head = preamble.some((line) => line.trim() !== "") ? [{ label: PREAMBLE_BLOCK, lines: preamble }] : [];
+  return [...head, ...visibleBlocks(block)];
+}
+
+/** One rule for both body paths: which non-empty text a rewrite removes or empties. */
+function removedTextNotice(id: string, removed: { label: string; emptied?: true }[]): string {
+  const extra = removed.filter((block) => block.emptied || block.label === PREAMBLE_BLOCK);
+  return extra.length === 0 ? "" :
+    `warning: #${id} loses text in ${extra.map((block) => block.label === PREAMBLE_BLOCK ? PREAMBLE_BLOCK : `**${block.label}** (emptied)`).join(", ")}\n`;
 }
 
 /** Labels that occur more than once among a body's visible blocks. */
@@ -3878,15 +3905,19 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     // in the item's "allowRemove". Criteria blocks follow the criteria rule.
     const beforeBlocks = visibleBlocks([heading, "", ...beforeBody]);
     const afterBlocks = visibleBlocks([heading, "", ...incoming]);
-    const removed = removedContentBlocks(beforeBlocks, afterBlocks);
+    const removed = removedContentBlocks(contentBlocks([heading, "", ...beforeBody]), contentBlocks([heading, "", ...incoming]));
     const unlisted = removed.filter(({ label }) => !isCriteriaLabel(label) && !target.allowRemove.includes(label));
     if (unlisted.length > 0) {
-      refusals.push(`#${target.id} would remove non-empty block(s) ${unlisted.map(({ label, emptied }) => `**${label}**${emptied ? " (emptied)" : ""}`).join(", ")}; ` +
+      refusals.push(`#${target.id} would remove non-empty block(s) ${unlisted.map(({ label, emptied }) => label === PREAMBLE_BLOCK ? PREAMBLE_BLOCK : `**${label}**${emptied ? " (emptied)" : ""}`).join(", ")}; ` +
         `list them in that item's "allowRemove" to delete them on purpose`);
     }
     const duplicate = duplicateLabelNotice(target.id, [heading, "", ...incoming], block.line - 1);
     if (duplicate) blockReports.push(duplicate.trimEnd());
-    blockReports.push(diffBlocks(beforeBlocks, afterBlocks).trimEnd());
+    // Name the item on every block line: a batch report mixes several ids.
+    const delta = diffBlocks(beforeBlocks, afterBlocks).trimEnd();
+    if (delta) blockReports.push(delta.split("\n").map((line) => `#${target.id} ${line}`).join("\n"));
+    const emptied = removedTextNotice(target.id, removed).trimEnd();
+    if (emptied) blockReports.push(emptied);
     itemViews.unshift({
       id: target.id,
       bytes: Buffer.byteLength(incoming.join("\n"), "utf8"),
@@ -4240,6 +4271,8 @@ function compactWithBody(issue: ListedIssue, fields: Set<string>): ListedIssue {
 function cmdUnlock(rest: string[], v: Values): CliResult {
   const [file] = rest;
   if (file == null || rest.length !== 1 || !!v["dry-run"] === !!v.confirm) return err(`usage: ${COMMANDS.unlock.usage}\n`, 2);
+  // A mistyped FILE must not read as "nothing to unlock".
+  if (!existsSync(file)) return err(`issuemd unlock: no such ledger '${file}'\n`, 1);
   const info = readLock(file);
   const checks = unlockChecks(info);
   const passed = checks.every((check) => check.ok);
@@ -4255,7 +4288,7 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
   if (!passed) {
     const reason = `issuemd unlock: not removed; ${checks.filter((check) => !check.ok).map((check) => check.name).join(", ")} failed. ` +
       "If you are sure no writer is running anywhere, remove the lock by hand\n";
-    return envelope(2, false) ?? err(lines.join("\n") + "\n" + reason, 2);
+    return envelope(3, false) ?? err(lines.join("\n") + "\n" + reason, 3);
   }
   if (v["dry-run"]) return envelope(0, false) ?? { code: 0, stdout: "", stderr: lines.join("\n") + "\nwould remove the lock; re-run with --confirm\n" };
   if (removeCheckedLock(file, info) === "changed") {
@@ -4805,8 +4838,11 @@ function syncCriteriaItems(
     // A script needs the snapshot and the exact next command as fields, not
     // inside prose (dogfood #212).
     const nextCommand = `issuemd sync ${shellQuote(file)} --criteria-items --confirm --if-unchanged ${loaded.snapshot}`;
+    // Text mode prints the preview once on stderr; --json keeps `error` to
+    // the one-line instruction and carries the preview once in `report`.
+    const lead = `issuemd sync --criteria-items: review these item boundaries, then apply with --confirm --if-unchanged ${loaded.snapshot}\n`;
     return {
-      ...err(`issuemd sync --criteria-items: review these item boundaries, then apply with --confirm --if-unchanged ${loaded.snapshot}\n${preview}`, 2),
+      ...err(v.json ? lead : lead + preview, 2),
       meta: { dryRun: true, snapshot: loaded.snapshot, report: preview, nextCommand, warnings: [] },
     };
   }
@@ -4843,6 +4879,9 @@ function syncCriteriaItems(
       return undefined;
     },
   });
+  if (v["dry-run"] && result.code === 0 && result.meta) {
+    result.meta = { ...result.meta, nextCommand: `issuemd sync ${shellQuote(file)} --criteria-items --confirm --if-unchanged ${loaded.snapshot}` };
+  }
   return result;
 }
 

@@ -12,7 +12,7 @@
  * manual `rm` has, without the guesswork.
  */
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, unlinkSync } from "node:fs";
+import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readFileSync, readSync, renameSync, unlinkSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -95,7 +95,8 @@ export function describeLock(info: LockInfo, file: string): string {
   const who = `held by pid ${info.pid ?? "?"}${info.host ? ` on ${info.host}` : " (no host recorded)"}` +
     `${info.ageMs != null ? `, ${Math.round(info.ageMs / 1000)} s old` : ""}`;
   if (info.liveness === "dead") {
-    return `lock ${who}; that pid is not running on this host. If no other machine writes this file, clear it with 'issuemd unlock ${file} --dry-run' then '--confirm'\n`;
+    const quoted = `'${file.replaceAll("'", "'\\''")}'`;
+    return `lock ${who}; that pid is not running on this host. If no other machine writes this file, clear it with 'issuemd unlock ${quoted} --dry-run' then '--confirm'\n`;
   }
   if (info.liveness === "alive") return `lock ${who}; that process is still running — wait for it to finish\n`;
   return `lock ${who}; its owner cannot be checked from this host. Confirm no writer is running, then remove '${info.path}' by hand\n`;
@@ -113,10 +114,32 @@ export function unlockChecks(info: LockInfo): UnlockCheck[] {
   ];
 }
 
-/** Remove the lock only if its bytes are still exactly what was checked. */
+/**
+ * Remove the lock only if its bytes are still exactly what was checked. The
+ * lock is first renamed to a private name, so a second unlocker racing this
+ * one cannot make it delete a lock a writer took in between: whatever was
+ * renamed is compared, and anything other than the checked bytes is put back
+ * with link(2), which never overwrites a lock created meanwhile.
+ */
 export function removeCheckedLock(ledgerPath: string, checked: LockInfo): "removed" | "changed" {
   const again = readLock(ledgerPath);
   if (again.kind !== "file" || again.raw !== checked.raw) return "changed";
-  unlinkSync(checked.path);
-  return "removed";
+  const aside = join(dirname(checked.path), `.issuemd-unlock-${randomBytes(6).toString("hex")}`);
+  try {
+    renameSync(checked.path, aside);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "changed";
+    throw error;
+  }
+  let taken: string | undefined;
+  try {
+    taken = readFileSync(aside, "utf8");
+  } catch { /* fall through: treat as changed and try to restore */ }
+  if (taken === checked.raw) {
+    unlinkSync(aside);
+    return "removed";
+  }
+  try { linkSync(aside, checked.path); } catch { /* a newer lock exists; leave it */ }
+  try { unlinkSync(aside); } catch { /* already restored or gone */ }
+  return "changed";
 }

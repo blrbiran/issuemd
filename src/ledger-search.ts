@@ -90,8 +90,10 @@ function toolFrames(ledger: Ledger, ranges: SourceRange[]): { ranges: SourceRang
   const prose = ranges.filter((range) => range.where === "archive" && !range.id);
   const inProse = (line: number) => prose.some(({ start, end }) => line >= start && line <= end);
   const out: SourceRange[] = [];
-  let skipped = 0;
-  for (const note of inventoryCloseNotes(ledger).notes) {
+  const inventory = inventoryCloseNotes(ledger);
+  // A damaged note frame is neither searched nor silently ignored (round 36 review).
+  let skipped = inventory.problems.filter(({ line }) => inProse(line)).length;
+  for (const note of inventory.notes) {
     if (!inProse(note.start)) continue;
     const table = owner(note.id);
     if (table) out.push({ start: note.start, end: note.end, id: note.id, table, where: "close-note" });

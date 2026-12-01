@@ -49,7 +49,7 @@ test("unlock refuses a live pid, another host, a legacy pid-only lock, and a you
     const path = ledger();
     writeFileSync(lockOf(path), content);
     const result = await run(["unlock", path, "--confirm"]);
-    expect(result.code).toBe(2);
+    expect(result.code).toBe(3);
     expect(result.stderr).toContain("not removed");
     expect(readFileSync(lockOf(path), "utf8")).toBe(content);
   }
@@ -68,11 +68,23 @@ test("the test-only age override is inert without the hook switch", async () => 
   writeFileSync(lockOf(path), content);
   process.env.ISSUEMD_TEST_LOCK_AGE_MS = "999999999";
   try {
-    expect((await run(["unlock", path, "--confirm"])).code).toBe(2);
+    expect((await run(["unlock", path, "--confirm"])).code).toBe(3);
     process.env.ISSUEMD_TEST_HOOKS = "1";
     expect((await run(["unlock", path, "--confirm"])).code).toBe(0);
   } finally {
     delete process.env.ISSUEMD_TEST_LOCK_AGE_MS;
     delete process.env.ISSUEMD_TEST_HOOKS;
   }
+});
+
+test("unlock: a missing ledger exits 1; a lock replaced between check and removal is kept", async () => {
+  expect((await run(["unlock", join(dir, "nope.md"), "--dry-run"])).code).toBe(1);
+  const { readLock, removeCheckedLock } = await import("./lock.js");
+  const path = ledger();
+  writeFileSync(lockOf(path), `${dead}\nhost=${hostname()}\nstarted=2026-01-01T00:00:00.000Z\ntoken=gg\n`);
+  const checked = readLock(path);
+  const fresh = `${process.pid}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=hh\n`;
+  writeFileSync(lockOf(path), fresh);
+  expect(removeCheckedLock(path, checked)).toBe("changed");
+  expect(readFileSync(lockOf(path), "utf8")).toBe(fresh);
 });

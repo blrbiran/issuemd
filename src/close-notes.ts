@@ -1,5 +1,6 @@
 import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
+import { endsInFence } from "./ledger-edit.js";
 
 export type CloseNote = { id: string; key: string; date: string; line: number; lines: string[]; start: number; end: number };
 type Problem = { line: number; id?: string; message: string };
@@ -62,7 +63,12 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
   // (dogfood #187); it cannot change the appendix. Comments and raw HTML stay
   // hidden history, and an appendix fence still claims lines. Only the body
   // fence is exempt, and only while the whole frame sits inside it.
-  const bodyRanges = bodyBlocks(ledger).map(({ line, end }) => ({ start: line, end }));
+  // Only a body whose fences all close inside it can quote a frame: an
+  // unclosed body fence can swallow ## 附录 itself, and a real damaged frame
+  // behind it must not pass as a quoted example (round 36 review).
+  const bodyRanges = appendices.length === 0 ? [] : bodyBlocks(ledger)
+    .filter(({ line, end }) => !endsInFence(lines.slice(line, end), true))
+    .map(({ line, end }) => ({ start: line, end }));
   const inAppendix = (line: number) => appendices.some(({ line_start, line_end }) => line > line_start && line <= line_end);
   const bodyFenceExample = (line: number) =>
     masks.fenced[line - 1] && !inAppendix(line) && bodyRanges.some(({ start, end }) => line > start && line <= end);

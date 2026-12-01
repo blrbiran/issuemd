@@ -180,7 +180,15 @@ export function planSectionDrop(ledger: Ledger, title: string): DropPlan | DropR
   }
   const from = matches[0]!.line;
   const nextHeading = headings.find((heading) => heading.line > from && heading.level <= level)?.line;
-  const to = level === 3 ? Math.min(nextHeading ?? Infinity, appendix!.line_end + 1) : nextHeading ?? ledger.lines.length + 1;
+  let to = level === 3 ? Math.min(nextHeading ?? Infinity, appendix!.line_end + 1) : nextHeading ?? ledger.lines.length + 1;
+  // An H3 that ends 附录 runs into the tool's trailing `<!-- issuemd:… -->`
+  // marker (APPENDIX_AUTO); stop before it instead of refusing a range that
+  // only touches it (round 36 review).
+  if (level === 3) {
+    let last = to - 1;
+    while (last > from && ledger.lines[last - 1]!.trim() === "") last--;
+    if (last > from && /^<!-- issuemd:/.test(ledger.lines[last - 1]!.trim()) && !hidden(last - 1 >= 1 ? last - 1 : last)) to = last;
+  }
   const boundary = level === 3 ? /^ {0,3}#{1,3}[ \t]/ : H1_H2;
   // An unclosed fence/comment/HTML block hides every heading after it, so the
   // range would run on and swallow them (review #2): refuse a range that
