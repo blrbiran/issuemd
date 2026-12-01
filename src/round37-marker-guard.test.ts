@@ -144,7 +144,10 @@ test("body --from-manifest: refused without \"(archived)\", allowed with it", as
   expect(applied.stderr).toContain(`#2 evidence ${sha16}`);
 });
 
-test("criteria and narrow do not lose a marker inside the criteria block", async () => {
+// Regression tests (parked item 12): the three below passed before the
+// guard existed — these verbs already refuse or keep the marker for reasons
+// of their own — so they pin today's behaviour rather than prove the guard.
+test("regression: criteria and narrow do not lose a marker inside the criteria block", async () => {
   for (const verb of ["criteria", "narrow"]) {
     const text = inCriteria();
     const f = fresh(text);
@@ -154,7 +157,7 @@ test("criteria and narrow do not lose a marker inside the criteria block", async
   }
 });
 
-test("sync --merge-nearby does not remove a nearby block holding a marker", async () => {
+test("regression: sync --merge-nearby does not remove a nearby block holding a marker", async () => {
   const text = moved.replace(`${pointerLabel}\n${marker}\n`, `**验收标准**：重启后保持上次宽度。\n${marker}\n`);
   const f = fresh(text);
   const result = await run(["sync", f.path, "--merge-nearby"]);
@@ -162,7 +165,7 @@ test("sync --merge-nearby does not remove a nearby block holding a marker", asyn
   expect(result.code === 0 || result.code === 2).toBe(true);
 });
 
-test("split leaves the markers of a merged row's body in place", async () => {
+test("regression: split leaves the markers of a merged row's body in place", async () => {
   const text = moved.replace("| 2 | 未决 | P1 | 侧栏宽度不可调 |", "| 2, 8 | 未决 | P1 | 侧栏宽度不可调 |").replace("| 7–20 |", "| 7, 9–20 |");
   const f = fresh(text);
   const result = await run(["split", f.path, "2"]);
@@ -296,4 +299,54 @@ test("--allow-archived-drop is refused outside a --body-file replacement", async
     expect(result.stderr).toContain("--allow-archived-drop");
   }
   expectUnchanged(f);
+});
+
+// Parked item 6 (T6): adopt writes without gateCandidate, so it runs the
+// marker guard itself. An orphan body (no table row) is moved out of 正文 by
+// adopt; an evidence marker in it would no longer point from a body.
+test("adopt refuses to move an evidence marker out of a body", async () => {
+  const dir = dirOf();
+  const path = join(dir, "y.md");
+  const legacy = canonical.replace("## 附录\n",
+    "### Issue 30: 孤儿正文\n\n**现象**：x。\n\n**外移记录**：y\n<!-- issuemd:archived kind=evidence key=30 sha256=0123456789abcdef -->\n\n## 附录\n");
+  writeFileSync(path, legacy);
+  for (const args of [["--dry-run"], []]) {
+    const result = await run(["adopt", path, ...args]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("would drop 1 archive marker(s)");
+    expect(result.stderr).toContain("#30 evidence 0123456789abcdef");
+  }
+  expect(read(path)).toBe(legacy);
+
+  // Without the marker the same ledger adopts.
+  writeFileSync(path, legacy.replace("**外移记录**：y\n<!-- issuemd:archived kind=evidence key=30 sha256=0123456789abcdef -->\n", ""));
+  expect((await run(["adopt", path, "--dry-run"])).code).toBe(0);
+});
+
+// Parked item 8 (T6): with --occurrence, only the chosen copy decides. A
+// hand-written **外移记录** block before the pointer block is ordinary text.
+test("--drop-block / --move-evidence honour --occurrence: only the pointer copy is refused", async () => {
+  const text = moved.replace("**根因**：宽度写死在 CSS 变量。\n", "**根因**：宽度写死在 CSS 变量。\n**外移记录**：手写的说明，不是指针。\n");
+  for (const flag of ["--drop-block", "--move-evidence"]) {
+    const f = fresh(text);
+    const pointer = await run(["body", f.path, "2", flag, "外移记录", "--occurrence", "2", "--dry-run"]);
+    expect(pointer.code).toBe(2);
+    expect(pointer.stderr).toContain("这是外移指针");
+    expectUnchanged(f, text);
+  }
+  const f = fresh(text);
+  const own = await run(["body", f.path, "2", "--drop-block", "外移记录", "--occurrence", "1", "--dry-run"]);
+  expect({ code: own.code, stderr: own.stderr }).toMatchObject({ code: 0 });
+  expect(own.stdout).toContain("-**外移记录**：手写的说明，不是指针。");
+  expect(own.stdout).not.toContain(`-${marker}`);
+});
+
+// Parked item 9 (T6): a marker-shaped line inside a code fence is example
+// text, not a pointer; the refusal must not call it one.
+test("--drop-block over a fenced marker-shaped line does not call it an archive pointer", async () => {
+  const text = canonical.replace(CRITERIA2, `${CRITERIA2}\n**示例**：指针长这样\n\n\`\`\`\n${"<!-- issuemd:archived kind=evidence key=2 sha256=0123456789abcdef -->"}\n\`\`\`\n`);
+  const f = fresh(text);
+  const result = await run(["body", f.path, "2", "--drop-block", "示例", "--dry-run"]);
+  expect(result.stderr).not.toContain("archive pointer");
+  expect(result.stderr).not.toContain("这是外移指针");
 });

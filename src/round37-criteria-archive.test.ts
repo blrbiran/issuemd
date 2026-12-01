@@ -335,6 +335,19 @@ test("review: a merge-pointer cell (并入 #N) is not criteria; exit 2, check --
   expect(after.code).toBe(0);
 });
 
+// Parked item 11 (T9): the merge-pointer refusal keys on the status 并入
+// only. A fixed row whose criteria happen to start with "并入 #N" or cite
+// "#12" is ordinary criteria and moves.
+test("a non-并入 closed row whose criteria mention 并入 #3 and #12 moves", async () => {
+  const cell = "并入 #3 的补丁后复测通过，见 #12";
+  const f = fresh(base().replace("| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |", `| 5 | 决定不改 | | 支持 IE11 | ${cell} |`));
+  const preview = await run(["close", f.path, "5", "--criteria-to-archive", "--dry-run"]);
+  expect({ code: preview.code, stderr: preview.stderr }).toMatchObject({ code: 0 });
+  const applied = await run(["close", f.path, "5", "--criteria-to-archive", "--if-unchanged", snapshot(preview.stderr)]);
+  expect(applied.code).toBe(0);
+  expect(frames(f.archive).map((frame) => [frame.kind, frame.key, frame.payload[0]])).toEqual([["criteria", "5", cell]]);
+});
+
 test("review: reopen's unreadable-frame message names the close --criteria escape", async () => {
   const f = fresh(base());
   await moveOut(f.path, "1");
@@ -355,7 +368,7 @@ test("review: a stale or unproven-split record refuses the move (exit 3) and nam
   const stale = await run(["close", f.path, "2", "--criteria-to-archive", "--dry-run"]);
   expect(stale.code).toBe(3);
   expect(stale.stderr).toContain("stale");
-  expect(stale.stderr).toContain(`issuemd sync ${f.path} --criteria-items --drop-record 2`);
+  expect(stale.stderr).toContain(`issuemd sync '${f.path}' --criteria-items --drop-record 2`);
   // Unproven: a record matching the old splitter's cut inside code.
   const cell = "1. 用 `a；2. b` 测；2. 第二条";
   const g = fresh(base().replace(`| 1 | 已修 | P3 | 登录页闪烁 | ${FLAT} |`, `| 1 | 已修 | P3 | 登录页闪烁 | ${cell} |`));

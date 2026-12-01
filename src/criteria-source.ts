@@ -25,7 +25,7 @@ import {
   type CriteriaItemsRecord,
 } from "./criteria-items-record.js";
 import { escapeCell, insertLines, rawCellAt, removeLines, replaceCell, setArchivedPointer, unescapeCell } from "./ledger-edit.js";
-import { parseId } from "./issue-id.js";
+import { parseId, spanCovers } from "./issue-id.js";
 import { parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
 
 export { CRITERIA_MOVED_SUFFIX, archivedCriteriaPointers } from "./criteria-items-record.js";
@@ -112,12 +112,12 @@ export function planCriteriaMove(
   id: string,
   summary: string | null,
   date: string,
-  file = "FILE",
+  /** The ledger as a copy-paste hint names it, already shell-quoted by the caller. */
+  quotedFile = "FILE",
 ): PlannedCriteriaMove | { unchanged: true } | { error: string; code: 2 | 3 } {
   const wanted = parseId(id);
   if (!wanted) return { error: `'${id}' is not an issue id`, code: 2 };
-  const holds = (row: Ledger["rows"]["closed"][number]) => row.ids.some((span) =>
-    span.suffix === wanted.suffix && span.start <= wanted.start && wanted.start <= span.end);
+  const holds = (row: Ledger["rows"]["closed"][number]) => row.ids.some((span) => spanCovers(span, wanted));
   const owners = ledger.rows.closed.filter(holds);
   const open = ledger.rows.open.some(holds);
   if (open) return { error: `#${id} is open; only a closed row's criteria cell can move to the archive file`, code: 2 };
@@ -135,7 +135,8 @@ export function planCriteriaMove(
   if (row.criteria.trim() === "") return { error: `#${id} records no criteria; nothing to move`, code: 2 };
   // A 并入 row's cell is the merge pointer W210 reads (`并入 #N`), not
   // criteria: moving it would hide the target and leave nothing worth moving.
-  if (row.status === "并入" || /^\s*并入\s*#\d/.test(row.criteria)) {
+  // The status decides; any other row's text is criteria, whatever it cites.
+  if (row.status === "并入") {
     return { error: `#${id}'s cell is a merge pointer ('${row.criteria.trim()}'), not criteria; there is nothing to move`, code: 2 };
   }
 
@@ -166,7 +167,7 @@ export function planCriteriaMove(
   const record = inventory.records.find((candidate) => candidate.id === id);
   // A record that no longer fingerprints the cell, or that freezes an
   // unproven split, would move into the frame as if it were truth.
-  const dropFirst = `review it, then drop it first: issuemd sync ${quoteArg(file)} --criteria-items --drop-record ${id}`;
+  const dropFirst = `review it, then drop it first: issuemd sync ${quotedFile} --criteria-items --drop-record ${id}`;
   if (record && record.cell !== criteriaCellFingerprint(row.criteria)) {
     return { error: `#${id}'s criteria items record (L${record.start}) is stale: the cell changed after it was written; ${dropFirst}`, code: 3 };
   }
@@ -201,6 +202,3 @@ export function planCriteriaMove(
   };
 }
 
-
-/** A path for a copy-paste command: bare when safe, otherwise single-quoted. */
-const quoteArg = (value: string) => /^[\w./@%+=:,-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;

@@ -280,7 +280,7 @@ test("review: a duplicate --section title names the section --occurrence route",
   const f = fresh(ledger().replace("## 附录\n", "## 复核记录\n\n第二份。\n\n## 附录\n"));
   const result = await run(["compact", f.path, "--section", "复核记录", "--dry-run"]);
   expect(result.code).toBe(2);
-  expect(result.stderr).toContain(`issuemd section ${f.path} "复核记录" --to-archive --occurrence N`);
+  expect(result.stderr).toContain(`issuemd section '${f.path}' "复核记录" --to-archive --occurrence N`);
 });
 
 test("review: nothing to move still carries plan in --json; --keep repeats are one", async () => {

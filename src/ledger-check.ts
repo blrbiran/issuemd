@@ -1,7 +1,7 @@
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
-import { compareIds, idText, IdSet, parseId, type IdSpan } from "./issue-id.js";
+import { compareIds, idText, IdSet, parseId, rowHolding, type IdSpan } from "./issue-id.js";
 import { findFrame, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
 import { archivedPointers, archiveInventory, CORE_SECTIONS, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
@@ -618,10 +618,7 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
   }
 }
 
-const openId = (ledger: Ledger, id: string) => {
-  const found = parseId(id);
-  return found !== undefined && ledger.rows.open.some((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
-};
+const openId = (ledger: Ledger, id: string) => rowHolding(ledger.rows.open, id) !== undefined;
 
 /**
  * The W278 findings that need only the ledger (round 37 spec §7, §15.1), so
@@ -732,10 +729,7 @@ export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): 
     }
     return (index.get(payload[0]!) ?? []).some((at) => payload.every((line, offset) => text[at + offset] === line));
   });
-  const closedRow = (id: string) => {
-    const found = parseId(id);
-    return found === undefined ? undefined : ledger.rows.closed.find((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
-  };
+  const closedRow = (id: string) => rowHolding(ledger.rows.closed, id);
   const out: OrphanFrame[] = [];
   for (const { kind, key, sha256, payload } of candidates) {
     const sha16 = sha256.slice(0, 16);
@@ -798,8 +792,7 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
       w278(`#${id} has ${own.length} ${what}s (${own.map(({ line }) => `L${line}`).join(", ")}); keep the one for the current frame`);
       continue;
     }
-    const found = parseId(id);
-    const closed = found !== undefined && ledger.rows.closed.some((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
+    const closed = rowHolding(ledger.rows.closed, id) !== undefined;
     const open = openId(ledger, id);
     if (kind === "body" && open) {
       // The frame may hold text the open body no longer has (an older client

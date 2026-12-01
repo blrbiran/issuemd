@@ -36,7 +36,7 @@ import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archivedEvidence, expandEvidence } from "./archive-body.js";
 import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
-import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
+import { parseId, parseIds, compareIds, IdSet, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ManifestError, manifestPlanToken, type CapturedJson, type CriteriaManifestItem } from "./body-manifest.js";
 import { archivedCriteriaPointers, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
@@ -843,9 +843,19 @@ function archiveForCheck(file: string): ArchiveRead | undefined {
     const path = lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
     return readArchiveFor(path);
   } catch (error) {
-    return { problem: `cannot read the archive file: ${(error as Error).message}` };
+    return archiveReadThrew(error);
   }
 }
+
+/** `readArchiveFor` that reports a throw (an unlistable directory, say) as a problem instead (parked item 5). */
+function readArchiveOrProblem(path: string): ArchiveRead {
+  try {
+    return readArchiveFor(path);
+  } catch (error) {
+    return archiveReadThrew(error);
+  }
+}
+const archiveReadThrew = (error: unknown): ArchiveRead => ({ problem: `cannot read the archive file: ${(error as Error).message}` });
 
 function cmdCheck(rest: string[], v: Values): CliResult {
   const file = rest[0];
@@ -1083,8 +1093,7 @@ function cmdList(rest: string[], v: Values): CliResult {
 function unreadableHolding(ledger: ReturnType<typeof parseLedger>, id: string, rows = ledger.unreadable) {
   const wanted = parseId(id);
   if (!wanted) return undefined;
-  return rows.find((row) => (row.ids ?? []).some((span) =>
-    span.suffix === wanted.suffix && span.start <= wanted.start && wanted.start <= span.end));
+  return rows.find((row) => (row.ids ?? []).some((span) => spanCovers(span, wanted)));
 }
 
 /** A stderr note for read views when some table rows could not be parsed. */
@@ -3836,7 +3845,7 @@ function closeCriteriaArchive(rest: string[], v: Values): CliResult {
   const summary = v.summary == null || v.summary === "auto" ? null : v.summary;
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const planned = planCriteriaMove(opened.ledger, idText, summary, localDate(), file);
+  const planned = planCriteriaMove(opened.ledger, idText, summary, localDate(), shellQuote(file));
   if ("error" in planned) return err(`${verb}: ${planned.error}; nothing written\n`, planned.code);
   if ("unchanged" in planned) {
     const note = `note: #${idText}'s criteria are already in the archive file\n`;
@@ -3910,7 +3919,7 @@ function planCriteriaBatch(ledger: ReturnType<typeof parseLedger>, loaded: Loade
   const refusals: { line: string; code: number }[] = [];
   const unchanged: string[] = [];
   for (const item of items) {
-    const planned = planCriteriaMove(ledger, item.id, item.summary, date, file);
+    const planned = planCriteriaMove(ledger, item.id, item.summary, date, shellQuote(file));
     if ("error" in planned) {
       refusals.push({ line: planned.error, code: planned.code });
       continue;
@@ -4715,7 +4724,11 @@ function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: strin
   for (const row of ledger.rows.open) {
     const single = row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
     if (!single) {
-      notes.push(`#${row.ids.map(spanText).join(", ")} skip: the ids share open row L${row.line}; split it first (issuemd split ${file} ID)`);
+      // Only a row with rounds to move has anything to skip (parked item 3).
+      const hasRounds = bodyBlocks(ledger)
+        .filter((body) => row.ids.some((span) => body.id.start >= span.start && body.id.start <= span.end && (span.start !== span.end || body.id.suffix === span.suffix)))
+        .some((body) => roundBlocks(ledger, `${body.id.start}${body.id.suffix}`).blocks.length > 0);
+      if (hasRounds) notes.push(`#${row.ids.map(spanText).join(", ")} skip: the ids share open row L${row.line}; split it first (issuemd split ${shellQuote(file)} ID)`);
       continue;
     }
     const id = spanText(row.ids[0]!);
@@ -4850,7 +4863,7 @@ function bodyFromArchive(file: string, idText: string, v: Values): CliResult {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, warnings: [] };
     return { code: 0, stdout: "(no changes)\n", stderr: dry ? snapshotNote(loaded) : "", meta };
   }
-  const read = readArchiveFor(loaded.path);
+  const read = readArchiveOrProblem(loaded.path);
   if (!read.parsed || read.problem) {
     return err(`${verb}: #${idText} has ${pointers.length} evidence pointer block(s) but ${read.problem ?? "the archive file cannot be read"}; nothing restored (see 'issuemd check' W278)\n`, 3);
   }
@@ -4921,7 +4934,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
     // Same label spelling rules as show --label / --before: `**根因**`, `根因：`
     // and `根因` name one label (dogfood #194).
     const requested = labelName(v["move-evidence"]!.trim().replace(/^\*+|\*+$/g, "").trim());
-    const pointer = pointerBlockRefusal(ledger, file, idText, requested, "--move-evidence");
+    const pointer = pointerBlockRefusal(ledger, file, idText, requested, "--move-evidence", occurrence);
     if (pointer) return pointer;
     const built = buildMoveEvidence(ledger, idText, requested, occurrence);
     if ("error" in built) {
@@ -5353,27 +5366,33 @@ function criteriaLossDiagnostic(id: string, line: number, loss: CriteriaLoss, ac
 }
 
 /**
- * `body FILE --from-manifest MANIFEST (--dry-run | --if-plan TOKEN)`: replace
- * several bodies in one commit (dogfood #159/#161). Every input is captured
- * once, the whole batch is proved against the same snapshot, and a plan token
- * binds the exact bytes that were reviewed. Any failure leaves the file
- * byte-identical.
- */
-/** `body FILE ID --drop-block LABEL` (round 35, dogfood #196). */
-/**
  * `--move-evidence` / `--drop-block` naming an evidence pointer block (spec
  * §8): the block is a pointer, not evidence; moving or deleting it would
- * strand its frame. Exit 2 and point at --from-archive.
+ * strand its frame. Exit 2 and point at --from-archive. With `--occurrence N`
+ * only the chosen copy of the label decides (parked item 8): a hand-written
+ * block that shares the label is ordinary text.
  */
-function pointerBlockRefusal(ledger: ReturnType<typeof parseLedger>, file: string, idText: string, label: string, flag: string): CliResult | undefined {
+function pointerBlockRefusal(ledger: ReturnType<typeof parseLedger>, file: string, idText: string, label: string, flag: string, occurrence?: number): CliResult | undefined {
   if (!isPointerLabel(label)) return undefined;
+  let chosen: number | undefined;
+  if (occurrence !== undefined) {
+    const body = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
+    if (!body) return undefined;
+    const payload = ledger.lines.slice(body.line, body.end);
+    const fenced = fencedLines(payload, true);
+    const copy = labelBlocksIn(payload, 1, payload.length, fenced, bodyVisibility(payload, fenced)).filter((entry) => entry.label === label)[occurrence - 1];
+    // Out of range: the verb itself names the valid range.
+    if (!copy) return undefined;
+    chosen = body.line + copy.line;
+  }
   const pointer = inPlaceMarkers(ledger).find((marker) => marker.kind === "evidence" && marker.id === idText && !marker.inKeptBody &&
-    (ledger.lines[marker.line - 2] ?? "").startsWith(`**${label}**`));
+    (chosen === undefined ? (ledger.lines[marker.line - 2] ?? "").startsWith(`**${label}**`) : marker.line - 1 === chosen));
   if (!pointer) return undefined;
   return err(`issuemd body ${flag}: **${label}** at L${pointer.line - 1} is an archive pointer (#${idText} evidence ${pointer.sha16}), not evidence; ` +
     `这是外移指针，用 \`--from-archive\`: put the archived rounds back with 'issuemd body ${file} ${idText} --from-archive', then edit them\n`, 2);
 }
 
+/** `body FILE ID --drop-block LABEL` (round 35, dogfood #196). */
 function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
@@ -5385,7 +5404,7 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   if (found.table === "closed") return err(`issuemd body: #${idText} is closed; a closed issue has no body\n`, 2);
   const occurrence = parseOccurrence(v, "body");
   if (typeof occurrence === "object") return occurrence;
-  const pointer = pointerBlockRefusal(ledger, file, idText, labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim()), "--drop-block");
+  const pointer = pointerBlockRefusal(ledger, file, idText, labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim()), "--drop-block", occurrence);
   if (pointer) return pointer;
   const plan = planBlockDrop(ledger, idText, v["drop-block"]!, occurrence, archiveForReservations(file).archive);
   if ("error" in plan) {
@@ -5402,6 +5421,13 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   return result.meta ? { ...result, meta: { ...result.meta, id: idText, extra: { blocks: { removed: [{ label, lines: kept.length, bytes }] } } } } : result;
 }
 
+/**
+ * `body FILE --from-manifest MANIFEST (--dry-run | --if-plan TOKEN)`: replace
+ * several bodies in one commit (dogfood #159/#161). Every input is captured
+ * once, the whole batch is proved against the same snapshot, and a plan token
+ * binds the exact bytes that were reviewed. Any failure leaves the file
+ * byte-identical.
+ */
 function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   const file = rest[0];
   const manifest = v["from-manifest"]!;
@@ -6039,7 +6065,7 @@ function sectionArchive(file: string, title: string, v: Values): CliResult {
     if ("error" in located) return refusal(located);
     const pointers = sectionPointers(ledger, located);
     if (pointers.length === 0) return noChanges();
-    const archive = readArchiveFor(loaded.path);
+    const archive = readArchiveOrProblem(loaded.path);
     if (!archive.parsed || archive.problem) {
       return err(`${verb}: section "${located.title}" has ${pointers.length} pointer block(s) but ${archive.problem ?? "the archive file cannot be read"}; nothing restored (see 'issuemd check' W278)\n`, 3);
     }
@@ -6128,7 +6154,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   const sections = v.section ?? [];
   const manifestPath = v["criteria-manifest"];
   // The plan binds what the run does, not how it was spelled.
-  const options = { bodies: keepLatest ?? null, keep: [...new Set(keep)].sort(), sections, criteriaManifest: manifestPath != null };
+  const options = { bodies: keepLatest ?? null, keep: [...keep].sort(), sections, criteriaManifest: manifestPath != null };
 
   const refusals: { line: string; code: number }[] = [];
   let captured: CapturedJson | undefined;
@@ -6182,7 +6208,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
       let message = move.error.replace(/^issuemd section --to-archive: /, "");
       // compact takes no --occurrence: name the single-section route instead.
       message = message.replace(/; pick one with --occurrence N \(1-based, in document order\)$/,
-        `; move that section first with: issuemd section ${file} ${shellQuoteTitle(title)} --to-archive --occurrence N (then --if-unchanged)`);
+        `; move that section first with: issuemd section ${shellQuote(file)} ${shellQuoteTitle(title)} --to-archive --occurrence N (then --if-unchanged)`);
       const more = move.candidates?.length ? ` (sections: ${move.candidates.map((name) => `'${name}'`).join(", ")})` : "";
       refusals.push({ line: `section "${title}": ${message}${more}`, code: move.code });
       continue;
@@ -6521,6 +6547,10 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
     const invalid = validateSerializedArchive(convertedLedger, id, payloadLines);
     if (invalid) return err(`issuemd adopt: refusing v3 archive for #${id}: ${invalid}\n`, 3);
   }
+  // adopt writes without gateCandidate, so it runs the marker guard itself
+  // (spec §15.6; parked item 6): no evidence or section marker may be lost.
+  const lostMarkers = lostArchiveMarkers(sourceLedger, convertedLedger);
+  if (lostMarkers.length > 0) return markerLossRefusal(file, lostMarkers, undefined, sourceLedger);
   const checked = checkLedger(target, file);
   const after = checked.errors;
   // Tables adopt keeps as text although they look like issue tables (W225):

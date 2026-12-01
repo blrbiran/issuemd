@@ -75,7 +75,9 @@ export function managedProblem(
   if (marker >= 0) {
     // An archive pointer (spec §8, §15.6): deleting it strands its frame.
     // Name it and the verb that puts the archived text back.
-    const archived = parseArchivedMarker(lines[marker]!);
+    // Only a real marker is a pointer; a marker-shaped line in a code fence
+    // is example text (parked item 9).
+    const archived = archiveInventory(ledger).masks.fenced[from + marker - 1] ? undefined : parseArchivedMarker(lines[marker]!);
     if (archived) {
       const who = archived.kind === "section" ? archived.id : `#${archived.id}`;
       return mode === "block"
@@ -154,6 +156,13 @@ function finish(ledger: Ledger, from: number, to: number, archive?: ArchivedFram
   if (freed) return { code: 3, error: `deleting it would free reserved id(s) ${freed}; 'issuemd new' could then reuse them` };
   return { lines, from, to, removed: ledger.lines.slice(from - 1, to - 1) };
 }
+
+/**
+ * A line that ends a fence, a comment or an HTML block. Shared by the
+ * swallowed-heading check and the range-end check of `locateSection`, so both
+ * agree on what "closed" means (parked item 9).
+ */
+const CLOSER = /^ {0,3}(?:`{3,}|~{3,})\s*$|-->\s*$|^ {0,3}<\/[A-Za-z][^>]*>\s*$/;
 
 const H1_H3 = /^ {0,3}(#{1,3})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
 /** H3 frames issuemd writes; they have their own verbs (prune, a later archive move). */
@@ -234,7 +243,6 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   // hides a heading-shaped line or ends while a container is still open.
   // A container that closes inside the range is fine (a `# comment` in a
   // closed ```sh fence); only one still open at the range end swallows.
-  const CLOSER = /^ {0,3}(?:`{3,}|~{3,})\s*$|-->\s*$|^ {0,3}<\/[A-Za-z][^>]*>\s*$/;
   const stillOpen = (line: number) => {
     let end = line;
     while (end + 1 < to && hidden(end + 1)) end++;
@@ -246,7 +254,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   }
   let lastText = to - 1;
   while (lastText > from && ledger.lines[lastText - 1]!.trim() === "") lastText--;
-  if ((to > ledger.lines.length || level === 3) && lastText > from && hidden(lastText) && !/^ {0,3}(?:`{3,}|~{3,})\s*$|-->\s*$/.test(ledger.lines[lastText - 1]!)) {
+  if ((to > ledger.lines.length || level === 3) && lastText > from && hidden(lastText) && !CLOSER.test(ledger.lines[lastText - 1]!)) {
     return { code: 3, error: "it ends inside an unclosed fence, comment or HTML block; close it first" };
   }
   return { from, to, level, title: wanted };

@@ -1,5 +1,5 @@
 import { archiveInventory, bodyBlocks, parseLedger } from "./ledger.js";
-import { parseId } from "./issue-id.js";
+import { parseId, spanCovers } from "./issue-id.js";
 import { bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaOccurrences, endsInFence, fencedLines, insertBlock, insertLines, isCriteriaLabel, labelBlock, removeLines } from "./ledger-edit.js";
 import { proseReferences } from "./ledger-search.js";
 
@@ -76,8 +76,7 @@ export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: st
   }
   const target = parseId(id);
   if (!target) return fail(`#${id} is not a valid issue id`);
-  const contains = (span: { start: number; end: number; suffix: string }) =>
-    span.suffix === target.suffix && span.start <= target.start && target.start <= span.end;
+  const contains = (span: { start: number; end: number; suffix: string }) => spanCovers(span, target);
   const owners = ledger.rows.open.flatMap((row) => row.ids.filter(contains).map((span) => ({ row, span })));
   if (owners.length !== 1 || owners[0]!.row.ids.length !== 1 || owners[0]!.span.start !== target.start ||
       owners[0]!.span.end !== target.start || owners[0]!.span.suffix !== target.suffix) {

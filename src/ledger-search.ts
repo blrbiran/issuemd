@@ -1,5 +1,5 @@
 import { sectionFrameTitle } from "./archive-file.js";
-import { IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
+import { IdSet, idText, parseId, rowHolding, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { archiveInventory, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
@@ -460,9 +460,7 @@ export function findLedgerText(ledger: Ledger, pattern: string, allPositions = t
   // Archive-file hits come after the ledger's: their line numbers belong to
   // another file, so interleaving by line would mean nothing.
   for (const frame of archive?.frames ?? []) {
-    const parsed = parseId(frame.key);
-    const table: TableKind = parsed && ledger.rows.open.some((row) => row.ids.some((span) => span.suffix === parsed.suffix && span.start <= parsed.start && parsed.start <= span.end))
-      ? "open" : "closed";
+    const table: TableKind = rowHolding(ledger.rows.open, frame.key) ? "open" : "closed";
     // A section frame belongs to no issue: its key is a content hash, so the
     // hit names the section's title instead (round 37 §7, review Q4).
     const owner = frame.kind === "section" ? { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key } : { id: frame.key, table };

@@ -1,6 +1,6 @@
 import { fencedLines, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
-import { idText, parseId, parseIds, type IdSpan } from "./issue-id.js";
+import { idText, parseId, parseIds, spanCovers, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
 
 export const ARCHIVE_HEADING = /^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)（已关闭，正文保留）(?:[ \t]+#+)?[ \t]*$/;
@@ -807,8 +807,7 @@ export function strayEvidenceMarkers(ledger: ReturnType<typeof parseLedger>): (A
   if (!lines.some((text) => text.startsWith("<!-- issuemd:archived kind=evidence "))) return [];
   const { hidden, inPayload } = markerScope(ledger);
   const bodies = bodyBlocks(ledger);
-  const open = (id: IdSpan) => ledger.rows.open.some((row) => row.ids.some((span) =>
-    span.suffix === id.suffix && span.start <= id.start && id.start <= span.end));
+  const open = (id: IdSpan) => ledger.rows.open.some((row) => row.ids.some((span) => spanCovers(span, id)));
   const out: (ArchivedPointer & { owner?: string })[] = [];
   for (let line = 1; line <= lines.length; line++) {
     const text = lines[line - 1]!;
@@ -858,8 +857,24 @@ export function sectionOwners(ledger: ReturnType<typeof parseLedger>): (line: nu
   };
 }
 
+/**
+ * One inventory per parsed ledger (parked item 10): `check` and the marker
+ * scans ask for it many times over the same parse. Keyed by the ledger object
+ * and guarded by its `lines` array, which no caller mutates; a ledger whose
+ * lines were replaced is inventoried again.
+ */
+const inventories = new WeakMap<object, { lines: readonly string[]; inventory: ArchiveInventory }>();
+
 /** Discover genuine appendix/archive headings after applying shared visibility masks. */
 export function archiveInventory(ledger: ReturnType<typeof parseLedger>): ArchiveInventory {
+  const cached = inventories.get(ledger);
+  if (cached && cached.lines === ledger.lines) return cached.inventory;
+  const inventory = computeArchiveInventory(ledger);
+  inventories.set(ledger, { lines: ledger.lines, inventory });
+  return inventory;
+}
+
+function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): ArchiveInventory {
   const lines = ledger.lines;
   const masks = archiveMasks(lines);
   const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];

@@ -6,7 +6,7 @@
  * module writes to disk.
  */
 
-import { parseId, type IdSpan } from "./issue-id.js";
+import { parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { archivedPointers, archiveInventory, archivePayloadRange, inPlaceMarkers, bodyBlocks, parseLedger, type BodyBlock, type LedgerRow, type TableKind } from "./ledger.js";
 import { fencedLines } from "./scan.js";
 import { scanSizeHeadings } from "./size-scan.js";
@@ -118,7 +118,7 @@ export function spanText(span: IdSpan): string {
 
 /** True when `id` is one of the numbers a row cell's span covers. */
 function covers(span: IdSpan, id: IdSpan): boolean {
-  return span.suffix === id.suffix && span.start <= id.start && id.start <= span.end;
+  return spanCovers(span, id);
 }
 
 /**

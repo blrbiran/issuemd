@@ -50,3 +50,15 @@ test("--occurrence must be in range and a positive integer", async () => {
   expect(bad.code).toBe(2);
   expect((await run(["section", path, "### 同名", "--drop", "--line", "3", "--dry-run"])).code).toBe(2);
 });
+
+// Parked item 9 (T8): the range-end check and the swallowed-heading check
+// share one closer rule — a closing `</tag>` ends an HTML block for both.
+test("an H3 that ends with a closed HTML block can be dropped", async () => {
+  const path = write(canonical.trimEnd() + "\n\n### 旧快照\n\n<div>\n<p>旧</p>\n</div>\n");
+  const result = await run(["section", path, "### 旧快照", "--drop", "--dry-run"]);
+  expect({ code: result.code, stderr: result.stderr }).toMatchObject({ code: 0 });
+  expect(result.stdout).toContain("-</div>");
+  // Still open at the end: refused as before.
+  const open = write(canonical.trimEnd() + "\n\n### 旧快照\n\n<div>\n<p>旧</p>\n");
+  expect((await run(["section", open, "### 旧快照", "--drop", "--dry-run"])).code).toBe(3);
+});

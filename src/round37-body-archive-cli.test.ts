@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { __commitWithArchiveForTest, run } from "./cli.js";
@@ -290,5 +290,43 @@ test("help lists the new body options", async () => {
   const help = await run(["body", "--help"]);
   for (const option of ["--to-archive", "--from-archive", "--all-open", "--keep-latest", "--keep ", "--block"]) {
     expect(help.stdout).toContain(option);
+  }
+});
+
+// Parked item 3 (T4b): a merged open row is named as skipped only when one of
+// its ids has a body with round blocks — otherwise there is nothing to skip.
+test("all-open names a merged open row as skipped only when its body has round blocks", async () => {
+  const merged = (text: string) => text.replace("| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n| 4 | 观察 | P3 | 长列表滚动掉帧 |\n", "| 3, 4 | 部分解决 | P2 | 导出 CSV 丢空行 |\n");
+  const quiet = fresh(merged(with2()));
+  const plain = await run(["body", quiet.path, "--all-open", "--to-archive", "--keep-latest", "1", "--dry-run"]);
+  expect(plain.code).toBe(0);
+  expect(plain.stderr).not.toContain("skip: the ids share open row");
+  expect(plain.stderr).toContain("#2 move ");
+
+  const loud = fresh(merged(with2(canonical.replace(CRITERIA4, CRITERIA4 + "\n**第一轮复核（2026-11-01）**：旧。\n\n**第二轮复核（2026-11-10）**：新。\n"))));
+  const named = await run(["body", loud.path, "--all-open", "--to-archive", "--keep-latest", "1", "--dry-run"]);
+  expect(named.code).toBe(0);
+  expect(named.stderr).toMatch(/#3, 4 skip: the ids share open row L\d+; split it first \(issuemd split '[^']+x\.md' ID\)/);
+});
+
+// Parked item 5 (T4d): an archive file that cannot even be looked up (the
+// directory cannot be listed) is a refusal like every other archive read, not
+// an uncaught exception.
+test("--from-archive refuses when the archive file cannot be looked up", async () => {
+  const text = with2().replace("## 附录\n", "## 复核记录\n\n- 旧记录\n\n## 附录\n");
+  const f = fresh(text);
+  expect((await apply(f.path, ["2", "--to-archive", "--keep-latest", "1"])).code).toBe(0);
+  const s = await run(["section", f.path, "复核记录", "--to-archive", "--dry-run"]);
+  expect((await run(["section", f.path, "复核记录", "--to-archive", "--if-unchanged", snapshot(s.stderr)])).code).toBe(0);
+  chmodSync(f.dir, 0o100); // files open by name; the directory cannot be listed
+  try {
+    const body = await run(["body", f.path, "2", "--from-archive", "--dry-run"]);
+    expect(body.code).toBe(3);
+    expect(body.stderr).toMatch(/evidence pointer block\(s\) but .*EACCES.*nothing restored/);
+    const section = await run(["section", f.path, "复核记录", "--from-archive", "--dry-run"]);
+    expect(section.code).toBe(3);
+    expect(section.stderr).toMatch(/pointer block\(s\) but .*EACCES.*nothing restored/);
+  } finally {
+    chmodSync(f.dir, 0o700);
   }
 });

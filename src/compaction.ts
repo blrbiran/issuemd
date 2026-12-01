@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { payloadSha, type Frame } from "./archive-file.js";
 import { locateSection, managedProblem, type SectionRange } from "./drop.js";
-import { idText, parseId } from "./issue-id.js";
+import { idText, parseId, spanCovers } from "./issue-id.js";
 import { bodyBlocks, inPlaceMarkers, sectionOwners, type parseLedger } from "./ledger.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
@@ -274,8 +274,7 @@ type OpenBody = { id: string; start: number; end: number };
 function openBody(ledger: Ledger, id: string, verb: string): OpenBody | PlanError {
   const parsed = parseId(id);
   if (!parsed || idText(parsed) !== id) return { error: `${verb}: invalid issue id ${JSON.stringify(id)}`, code: 2 };
-  const covers = (span: { start: number; end: number; suffix: string }) =>
-    span.suffix === parsed.suffix && span.start <= parsed.start && parsed.start <= span.end;
+  const covers = (span: { start: number; end: number; suffix: string }) => spanCovers(span, parsed);
   const row = ledger.rows.open.find((candidate) => candidate.ids.some(covers));
   if (!row) return { error: `${verb}: #${id} is not an open issue`, code: 2 };
   if (row.ids.length > 1 || row.ids.some((span) => covers(span) && span.start !== span.end)) {

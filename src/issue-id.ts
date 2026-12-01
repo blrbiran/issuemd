@@ -1,5 +1,16 @@
 export type IdSpan = { start: number; end: number; suffix: string };
 
+/** `span` (a row cell's id or range) covers the single id `id`. */
+export function spanCovers(span: IdSpan, id: IdSpan): boolean {
+  return span.suffix === id.suffix && span.start <= id.start && id.start <= span.end;
+}
+
+/** The first of `rows` whose id cell covers the id text `id`, if any. */
+export function rowHolding<R extends { ids: readonly IdSpan[] }>(rows: readonly R[], id: string): R | undefined {
+  const wanted = parseId(id);
+  return wanted === undefined ? undefined : rows.find((row) => row.ids.some((span) => spanCovers(span, wanted)));
+}
+
 export function parseId(value: string): IdSpan | undefined {
   const match = /^(\d+)([a-z]?)$/.exec(value);
   if (!match) return undefined;

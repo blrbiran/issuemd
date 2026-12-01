@@ -11,7 +11,7 @@
 
 import { findFrame, type ArchiveRead } from "./archive-file.js";
 import { applyEvidenceSwaps, evidenceSwaps } from "./compaction.js";
-import { parseId, type IdSpan } from "./issue-id.js";
+import { parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { archivedPointers, inPlaceMarkers, type ArchivedPointer, type parseLedger } from "./ledger.js";
 
 export type ArchiveFileBody = {
@@ -37,7 +37,7 @@ export type ArchiveBodyResolver = {
   archive(): ArchiveRead | undefined;
 };
 
-const covers = (span: IdSpan, id: IdSpan) => span.suffix === id.suffix && span.start <= id.start && id.start <= span.end;
+const covers = spanCovers;
 
 export function archiveBodyResolver(
   ledger: ReturnType<typeof parseLedger>,
