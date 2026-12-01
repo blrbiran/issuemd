@@ -2554,7 +2554,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
       const what = promotes ? "besides the criteria it promotes" : "(the whole body: the criteria come from the command line, not the body)";
       return {
         code: 2, stdout: "",
-        stderr: `issuemd close: #${idText} body has ${prose.lines} line(s), ${prose.bytes} bytes ${what} (labels: ${prose.labels.join(", ")}); closing deletes them.\n` +
+        stderr: `issuemd close: #${idText} body has ${prose.lines} line(s), ${prose.bytes} bytes ${what} (labels: ${prose.labels.slice(0, 6).join(", ")}${prose.labels.length > 6 ? `, … ${prose.labels.length - 6} more` : ""}); closing deletes them.\n` +
           "Choose: --keep-body (archive the body in 附录; reopen restores it) or --drop-body (delete it; git history keeps it)\n",
         meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], prose },
       };

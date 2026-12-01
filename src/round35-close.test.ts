@@ -100,3 +100,12 @@ test("hints that used to suggest --no-criteria name both body choices", async ()
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("--drop-body");
 });
+
+test("a long label list is capped in text and complete in JSON", async () => {
+  const many = Array.from({ length: 9 }, (_, index) => `**块${index}**：x\n`).join("\n");
+  const path = await withBody(`${many}\n**验收判据**：1. 甲\n`);
+  const text = await run(["close", path, "2"]);
+  expect(text.stderr).toContain("… 3 more");
+  const envelope = JSON.parse((await run(["close", path, "2", "--json"])).stdout);
+  expect(envelope.prose.labels).toHaveLength(9);
+});
