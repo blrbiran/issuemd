@@ -2818,7 +2818,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     return err(
       `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ` +
         "review and merge with --status S --criteria TEXT, use --no-criteria intentionally, or preserve the body with --keep-body " +
-          "(a body with prose also needs --keep-body or --drop-body)\n",
+          "(the default close then backs the body up to the archive file)\n",
       2,
     );
   }
@@ -2836,7 +2836,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
       return err(
         `issuemd close: #${idText} has no non-empty **验收判据** in its body; ` +
           (bareText || hintText || (fencedCriteriaLabel(bodyText) ? "a label line inside a code fence is an example and does not count; " : "")) +
-          "pass --status S --criteria TEXT or --no-criteria (a body with prose also needs --keep-body or --drop-body)\n",
+          "pass --status S --criteria TEXT or --no-criteria (the default close then backs the body up to the archive file)\n",
         2,
       );
     }

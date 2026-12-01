@@ -116,11 +116,13 @@ test("--json refusal carries the prose summary", async () => {
   expect(envelope).toMatchObject({ ok: false, code: 2, prose: { lines: expect.any(Number), bytes: expect.any(Number), labels: ["现象", "根因", "期望"] } });
 });
 
-test("hints that used to suggest --no-criteria name both body choices", async () => {
+test("hints that used to suggest --no-criteria say what happens to the body", async () => {
+  // Round 36: the default close backs a prose body up, so the hint says so
+  // instead of demanding --keep-body/--drop-body.
   const path = await withBody("**现象**：x\n");
   const result = await run(["close", path, "2", "--criteria-from-body"]);
   expect(result.code).toBe(2);
-  expect(result.stderr).toContain("--drop-body");
+  expect(result.stderr).toContain("backs the body up to the archive file");
 });
 
 test("a long label list is capped in text and complete in JSON", async () => {
