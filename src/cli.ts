@@ -839,11 +839,12 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     const archived = size.archivedBlocks > 0 ? ` · archived ${size.archivedLines} in ${size.archivedBlocks} block(s)` : "";
     const warningGroups = [
       ["format", report.warnings.filter(({ code }) => code === "W202").length],
-      ["artifacts", report.warnings.filter(({ code }) => code === "W201" || code === "W250").length],
+      // W272 (archive volume) is an artifact count like W250, not "other" (dogfood #193).
+      ["artifacts", report.warnings.filter(({ code }) => code === "W201" || code === "W250" || code === "W272").length],
       // `strict` counts the warnings that fail --strict; `other` is advisory
       // only, so the summary says what actually blocks (dogfood #115).
       ["strict", report.warnings.filter(({ code }) => !STRICT_EXEMPT_WARNINGS.has(code)).length],
-      ["other", report.warnings.filter(({ code }) => STRICT_EXEMPT_WARNINGS.has(code) && code !== "W202" && code !== "W201" && code !== "W250").length],
+      ["other", report.warnings.filter(({ code }) => STRICT_EXEMPT_WARNINGS.has(code) && code !== "W202" && code !== "W201" && code !== "W250" && code !== "W272").length],
     ].filter(([, count]) => Number(count) > 0).map(([name, count]) => `${String(name)} ${Number(count)}`).join(", ");
     if (v.strict && report.errors.length === 0 && !report.ok) {
       const blocking = new Map<string, number>();

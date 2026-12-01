@@ -280,7 +280,7 @@ Ledger
 
 ## 6. check 规则
 
-文本输出末行是汇总：`N errors, M warnings · format a, artifacts b, strict c, other d · …`。`format` = W202，`artifacts` = W201/W250，`strict` = 会使 `--strict` 失败的 warning，`other` = 其余 advisory（W203/W264/W271/W272/W274/W275）；为 0 的组省略。`--strict` 因 warning 失败时，汇总前多一行 `--strict fails on: W261 x1, … (advisory warnings do not count)`（第三十五轮，dogfood #115）。advisory 集合：W201、W202、W203、W250、W264、W271、W272、W274、W275。
+文本输出末行是汇总：`N errors, M warnings · format a, artifacts b, strict c, other d · …`。`format` = W202，`artifacts` = W201/W250/W272（W272 第三十七轮起归入此组），`strict` = 会使 `--strict` 失败的 warning，`other` = 其余 advisory（W203/W264/W271/W274/W275）；为 0 的组省略。`--strict` 因 warning 失败时，汇总前多一行 `--strict fails on: W261 x1, … (advisory warnings do not count)`（第三十五轮，dogfood #115）。advisory 集合：W201、W202、W203、W250、W264、W271、W272、W274、W275。
 
 ### 6.1 errors（退出码 3）
 
@@ -338,7 +338,7 @@ Ledger
 | W265 | 前言里的 `issuemd:high-water` 标记重复/格式错误，或它高于当前表格最大编号（可能有历史行被删）；`new` 使用该高水位避免重新分配编号。 |
 | W266 | 存在多个 `## 附录`，`check` 每个标题各报一条，`--strict` 失败。归档写入、恢复和 `read FILE 附录` 都报 W266、列出所有候选行号并拒绝猜选。 |
 | W267 | 台账前言的 `issuemd:limits` 格式无效或重复。使用默认值，`--strict` 失败。 |
-| W272 | 可见归档正文行数偏高：`archivedLines >= 500` 或 `archivedLines * 5 > 总行数`（即归档占全文 > 20%），二者任一成立。**advisory，不参与 `--strict`**。指向 `issuemd prune FILE ID`（v2/v3 或可安全删除的 legacy 归档）或把长证据外移到链接文件。只统计可见归档；只有隐藏归档时 `archivedLines = 0`、不报。（dogfood #115） |
+| W272 | 可见归档正文行数偏高：`archivedLines >= 500` 或 `archivedLines * 5 > 总行数`（即归档占全文 > 20%），二者任一成立。**advisory，不参与 `--strict`**。消息列出最大的 5 块（按行数）`#ID (N lines, B bytes)`，其余记为 `and K more`（第三十七轮，dogfood #193），并指向 `issuemd prune FILE ID --to-archive`（迁入归档文件，reopen 仍可恢复）、`issuemd prune FILE ID`（v2/v3 或可安全删除的 legacy 归档）或把长证据外移到链接文件。只统计可见归档；只有隐藏归档时 `archivedLines = 0`、不报。（dogfood #115） |
 | W273 | 关闭复核记录签名畸形、被围栏/注释/raw HTML 遮住、键重复，或与唯一附录的边界无法证明；核心节 E120 早退时也会报告。`show --json` 的 `closeNotes` 只含可信记录，`closeNotesComplete:false` 表示历史不可判而非无历史。`--strict` 失败；可能改变歧义历史的写入会被拒绝。第三十五轮（dogfood #202）起保护区间收窄为「坏帧之前最近的完整边界（附录标题或某个完整备注/归档的末行）到 EOF」：写入可以在该边界之前插入一个块（新备注、criteria 记录），也可以在该区间末尾、尾随空行之前追加一个块（`--keep-body` 归档）；区间内任何字节、遮罩或 problem 的改动/移动/删除仍 exit 3。通过时回执多一行 `note: existing W273 left unchanged (Lx)`；拒绝时按**源文件**行号点名坏帧并给出手修指引。第三十六轮（dogfood #206）：开放项正文 code fence 内任何形似关闭复核记录的行（标题、marker 或 end marker）都是引用示例，可以写入；fence 外仍拒绝。 |
 | W274 | 已关闭行的判据被压平且没有条目记录（`；` 后接列表标记、可机械切分；每台账一条汇总），或已有记录但单元格指纹已变（记录过期，逐条），或已有记录与单元格的一种**未经证明的切分**一致（逐条，`record matches an unproven split of its cell`：旧版切分器把引号、代码或散文里的「`；` + 列表标记」切开了；核对记录与单元格，若单元格本是一条判据，用 `issuemd sync FILE --criteria-items --drop-record ID` 删除该记录（第三十七轮 B2；预览后 `--confirm --if-unchanged`）；第三十六轮，dogfood #211）。**advisory，不参与 `--strict`**。用 `issuemd sync FILE --criteria-items` **预览**拟记录的条目边界，再以 `--confirm --if-unchanged <预览快照>` 应用；该命令不接受无确认的写入，因为启发式切分只是候选。记录帧本身畸形报 E131（error）。兼容旧数据的启发式切分与记录一起，在记录功能发布两个版本后移除。 |
 | W275 | 同一条正文内非判据标签重复（第三十五轮，#155）：`Duplicate label **X** (L…, L…); show --label returns the first, --before/--move-evidence/--drop-block refuse — rename one`。**advisory，不参与 `--strict`**；`narrow` 仍拒绝会新增它的编辑。Q/A 对话豁免。第三十六轮（dogfood #216）：W275 与 `--drop-block`、`--move-evidence`、`--before` 的拒绝都写出可执行的往返：`issuemd show FILE ID --body-only > b.md`，在 `b.md` 里改掉其中一处标签，再 `issuemd body FILE ID --body-file b.md`。第三十七轮（#201/#216）：`--occurrence N`（从 1 起）选第 N 处，适用于 `show --label` 与 `body --before`/`--drop-block`/`--move-evidence`，重复拒绝文案点名它；选独立参数而不是 `LABEL#2` 后缀，因为标签文字本身可能以 `#12` 这类编号引用结尾。 |

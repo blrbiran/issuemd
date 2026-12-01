@@ -425,16 +425,28 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
   // backticking hashes; the archived-body share cannot, so a ledger that keeps
   // growing is reported rather than only "0 errors". Advisory (never --strict).
   let archivedLines = 0;
-  for (const { section } of archives) {
+  const blocks: { id: string; lines: number; bytes: number }[] = [];
+  for (const { section, id } of archives) {
     const located = locateArchivePayload(ledger, section, masks);
-    if (located.range) archivedLines += located.range.end - located.range.start + 1;
+    if (!located.range) continue;
+    const count = located.range.end - located.range.start + 1;
+    archivedLines += count;
+    // Payload bytes as written (LF-joined plus each line's newline).
+    blocks.push({ id, lines: count, bytes: Buffer.byteLength(lines.slice(located.range.start - 1, located.range.end).join("\n"), "utf8") + count });
   }
   if (archivedLines > 0 && (archivedLines >= 500 || archivedLines * 5 > lines.length)) {
     const first = archives[0]?.section.line_start;
     const detail = `${archivedLines} of ${lines.length} lines`;
+    // Name the blocks worth moving (round 37, dogfood #193): "N lines" alone
+    // left the reader to find them by hand.
+    const top = 5;
+    const largest = [...blocks].sort((left, right) => right.lines - left.lines || right.bytes - left.bytes);
+    const listed = largest.slice(0, top).map(({ id, lines: count, bytes }) => `#${id} (${count} lines, ${bytes} bytes)`).join(", ");
+    const rest = largest.length > top ? ` and ${largest.length - top} more` : "";
     warnings.push({
       code: "W272", line: first ?? 1,
-      message: `Archived bodies hold ${detail}; prune with 'issuemd prune FILE ID' or move long evidence to a linked file`,
+      message: `Archived bodies hold ${detail}; largest: ${listed}${rest}. Move one out of the ledger with ` +
+        "'issuemd prune FILE ID --to-archive' (reopen still restores it), prune it with 'issuemd prune FILE ID', or move long evidence to a linked file",
     });
   }
 }
