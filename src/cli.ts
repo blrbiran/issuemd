@@ -2865,10 +2865,21 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     preserveTrailingBlanks: restoreAtEof,
     receipt: `#${idText} reopened as ${reopenStatus}`,
   });
-  if (result.code !== 0 || extractCriteria(bodyLines.slice(1)) != null) return result;
+  if (result.code !== 0) return result;
+  // With no kept-body archive the reopened body is a skeleton rebuilt from the
+  // row, not the text that was there before close. Say so instead of letting an
+  // empty `**现象**：` look like the real (now-deleted) body (dogfood #191).
+  const skeletonNote = archived == null
+    ? `note: #${idText} had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; ` +
+      `its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. ` +
+      `Recover it from git (git log -p -- ${file}), or keep bodies with 'close --keep-body' / record evidence with 'close --note'.\n`
+    : "";
+  if (extractCriteria(bodyLines.slice(1)) != null) {
+    return skeletonNote ? { ...result, stderr: result.stderr + skeletonNote } : result;
+  }
   return {
     ...result,
-    stderr: result.stderr + `issuemd reopen: #${idText} has no acceptance criteria; add **验收判据** before closing (W261)\n`,
+    stderr: result.stderr + skeletonNote + `issuemd reopen: #${idText} has no acceptance criteria; add **验收判据** before closing (W261)\n`,
   };
 }
 
