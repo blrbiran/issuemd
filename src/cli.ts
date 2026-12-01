@@ -3025,6 +3025,53 @@ function suggestLabel(wanted: string, available: string[]): string {
 }
 
 /**
+ * The non-empty visible label blocks of a body, each with its raw lines. A
+ * whole-body rewrite compares these to name what it added or removed
+ * (dogfood #196); same-label repeats stay as separate entries so a multiset
+ * pairing sees one dropped copy of a duplicated block.
+ */
+function visibleBlocks(body: string[]): { label: string; lines: string[] }[] {
+  const fenced = fencedLines(body, true);
+  const visibility = bodyVisibility(body, fenced);
+  return labelBlocksIn(body, 1, body.length, fenced, visibility)
+    .filter((block) => block.lines.some((line) => line.trim() !== ""))
+    .map((block) => ({ label: block.label, lines: block.lines }));
+}
+
+/**
+ * One report line naming the labels a whole-body rewrite added or removed, or
+ * "" when the set of labels is unchanged. Matching is by label, not by text:
+ * editing a block's prose must not read as "removed + added", while a label
+ * that disappears entirely (the real data loss, dogfood #196) does. Repeated
+ * labels are matched one-for-one, so dropping one copy of a duplicate counts.
+ */
+function diffBlocks(before: { label: string; lines: string[] }[], after: { label: string; lines: string[] }[]): string {
+  const remaining = new Map<string, number>();
+  for (const block of after) remaining.set(block.label, (remaining.get(block.label) ?? 0) + 1);
+  const removed = before.filter((block) => {
+    const count = remaining.get(block.label) ?? 0;
+    if (count > 0) { remaining.set(block.label, count - 1); return false; }
+    return true;
+  });
+  const seenBefore = new Map<string, number>();
+  for (const block of before) seenBefore.set(block.label, (seenBefore.get(block.label) ?? 0) + 1);
+  const added = after.filter((block) => {
+    const count = seenBefore.get(block.label) ?? 0;
+    if (count > 0) { seenBefore.set(block.label, count - 1); return false; }
+    return true;
+  });
+  if (removed.length === 0 && added.length === 0) return "";
+  const labels = [...new Set([...removed, ...added].map((block) => block.label))];
+  const summary = `body blocks: +${added.length} -${removed.length} (${labels.join(", ")})\n`;
+  if (removed.length === 0) return summary;
+  const names = removed.map((block) => {
+    const bytes = Buffer.byteLength(block.lines.join("\n"), "utf8");
+    return `${block.label} (${block.lines.length} lines, ${bytes} bytes)`;
+  }).join("; ");
+  return summary + `removed non-empty block(s) from this body: ${names}; use --append or edit only that block if this was accidental\n`;
+}
+
+/**
  * Labels one per line, quoted so a name with a comma, parenthesis, backtick or
  * hash can be copied whole; long lists truncate instead of flooding stderr
  * (dogfood #199/#192). `more` is the command that prints the full list.
@@ -3086,6 +3133,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
   let lines = loaded.lines;
   let dropReceipt = "";
+  let blockDelta = "";
   if (incoming.length === 0) {
     return commit(file, loaded, errors, lines, !!v["dry-run"]);
   }
@@ -3198,8 +3246,14 @@ function cmdBody(rest: string[], v: Values): CliResult {
           : `warning: removed ${lost.length} of ${before.length} criteria items for #${idText}: ${shown}\n`;
       }
       const heading = lines[block.line - 1]!;
+      // Name the visible blocks this rewrite adds or drops: a whole-body
+      // replacement can delete a `**根因**` block with no structural error and
+      // `check` stays green (dogfood #196). Report only; a deliberate trim
+      // keeps working, but the removal is visible in the receipt either way.
+      const beforeBlocks = visibleBlocks(trimBlank(lines.slice(block.line, block.end)));
       lines = removeLines(lines, block.line, block.end - block.line + 1);
       lines = insertBlock(lines, block.line, [heading, "", ...incoming]);
+      blockDelta = diffBlocks(beforeBlocks, visibleBlocks([heading, "", ...incoming]));
     }
   } else {
     const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
@@ -3219,7 +3273,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const overLimitNote = overLimit && !warnings.some(({ code, id }) => code === "W201" && id === idText)
     ? `W201: #${idText} ${overLimit.message}; move older evidence to a linked file\n`
     : "";
-  const notes = `${aliasHint}${overLimitNote}${dropReceipt ? `${dropReceipt}\n` : ""}`;
+  const notes = `${aliasHint}${overLimitNote}${blockDelta}${dropReceipt ? `${dropReceipt}\n` : ""}`;
   const tagged = result.meta ? { ...result, meta: { ...result.meta, id: idText } } : result;
   return notes ? { ...tagged, stderr: tagged.stderr + notes } : tagged;
 }
