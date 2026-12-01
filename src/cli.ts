@@ -34,12 +34,12 @@ import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, ha
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
-import { archiveBytesAfter, archiveHeaderLedger, readArchivedFrame, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveBytesAfter, archiveHeaderLedger, archiveNameOf, payloadSha, readArchivedFrame, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { planBlockDrop, planSectionDrop } from "./drop.js";
+import { freedIds, planBlockDrop, planSectionDrop } from "./drop.js";
 import { APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
@@ -1614,10 +1614,14 @@ function commitWithArchive(
   candidate: string[],
   dryRun: boolean,
   frames: FrameInput[],
-  options: CommitOptions = {},
+  options: CommitOptions & {
+    /** Turn an archive-file refusal (reason, exit code) into the verb's own message. */
+    archiveRefusal?: (reason: string, code: number) => CliResult;
+  } = {},
 ): { result: CliResult; archive?: PublishedArchive } {
+  const refuse = (reason: string, code: number) => options.archiveRefusal?.(reason, code) ?? err(`issuemd: ${reason}\n`, code);
   if (!archiveWritesSupported()) {
-    return { result: err("issuemd: archive file writes are not supported on this platform; use --keep-body or --drop-body\n", 2) };
+    return { result: refuse("archive file writes are not supported on this platform; use --keep-body or --drop-body", 2) };
   }
   const gated = gateCandidate(file, loaded, before, candidate, options);
   if ("code" in gated) return { result: gated };
@@ -1626,11 +1630,13 @@ function commitWithArchive(
   const source = joinDocument(loaded.lines, loaded.doc);
   let prepared: ReturnType<typeof prepareArchive>;
   try {
-    prepared = prepareArchive(loaded.path, { pointers: archivedPointers(parseLedger(source)).length });
+    // A pointer for a key this write publishes is being replaced, not relied on.
+    const relied = archivedPointers(parseLedger(source)).filter((pointer) => !frames.some((frame) => frame.key === pointer.id));
+    prepared = prepareArchive(loaded.path, { pointers: relied.length });
   } catch (error) {
     return { result: writeFailure(file, error) };
   }
-  if ("refusal" in prepared) return { result: err(`issuemd: ${prepared.refusal}\n`, prepared.code) };
+  if ("refusal" in prepared) return { result: refuse(prepared.refusal, prepared.code) };
   const notes = prepared.notes.join("");
   const archiveSnapshot = `archive: ${prepared.name} ${prepared.sha === "absent" ? "absent" : `sha256 ${prepared.sha.slice(0, 16)}`}\n`;
   const unchangedLedger = newLines.length === loaded.lines.length && newLines.every((line, index) => line === loaded.lines[index]);
@@ -1663,7 +1669,7 @@ function commitWithArchive(
       const now = createHash("sha256").update(readRaw(loaded.path).raw).digest("hex");
       if (now !== sourceSha) return { refusal: err(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, 4) };
       const published = publishFrames(prepared, frames);
-      if ("refusal" in published) return { refusal: err(`issuemd: ${published.refusal}\n`, published.code) };
+      if ("refusal" in published) return { refusal: refuse(published.refusal, published.code) };
       if (unchangedLedger) return { archive: published, ledgerNote: "" };
       const written = writeAtomically(loaded.path, content, loaded.doc.stat);
       if (!written.ok) {
@@ -2666,6 +2672,19 @@ function cmdClose(rest: string[], v: Values): CliResult {
       (requested == null || requested === (found.row.criteria ?? "")) &&
       !v["keep-body"] && !v["criteria-from-body"] && !v["no-criteria"];
     if (sameState) {
+      // "Already done" for a default close means the row is closed AND its
+      // backup frame exists (spec §4 B2); a pointer to a frame that is gone
+      // is the W278 failure, not a no-op.
+      const own = archivedPointers(ledger).filter((pointer) => pointer.id === idText);
+      if (own.length > 1) {
+        return err(`issuemd close: #${idText} has ${own.length} archive pointers (${own.map(({ line }) => `L${line}`).join(", ")}); keep one by hand (W278)\n`, 3);
+      }
+      if (own.length === 1) {
+        const frame = readArchivedFrame(loaded.path, "body", idText, own[0]!.sha16);
+        if ("problem" in frame) {
+          return err(`issuemd close: #${idText} is closed, but its backed-up body cannot be found: ${frame.problem} (W278); restore the archive file (for example from git)\n`, 3);
+        }
+      }
       // Keep the lossy-input notice on the retry too: a caller that only sees
       // this output must still learn the pipe was escaped (review #9).
       const note = requested == null ? "" : criteriaPipeNote(requested, cellCriteria!);
@@ -2815,21 +2834,25 @@ function cmdClose(rest: string[], v: Values): CliResult {
     );
   }
 
-  // Round 35 D1 (#191, #183): deleting a body that holds prose is an explicit
-  // choice. Runs after the criteria are resolved and their risks checked, and
-  // returns exit 2 directly (never rewritten to --if-plan's exit 4).
+  // Round 36 (spec §6, revising round 35 D1): a body that holds prose is
+  // backed up to the archive file before it is deleted, unless --keep-body or
+  // --drop-body says otherwise. When the archive file cannot take it, the
+  // close is refused with both exits — never a silent fallback to deleting.
+  let backup: { payload: string[]; refusal: (reason: string, code: number) => CliResult } | undefined;
   if (block && !keepBody && !v["drop-body"]) {
     const promotes = fromBody != null && criteria === fromBody;
     const prose = proseOf(bodyText.slice(1), promotes);
     if (prose.lines > 0) {
       const what = promotes ? "besides the criteria it promotes"
         : v["no-criteria"] ? "(the whole body: the criteria cell is left empty)" : "(the whole body: the criteria come from the command line, not the body)";
-      return {
-        code: 2, stdout: "",
-        stderr: `issuemd close: #${idText} body has ${prose.lines} line(s), ${prose.bytes} bytes ${what} (labels: ${prose.labels.slice(0, 6).join(", ")}${prose.labels.length > 6 ? `, … ${prose.labels.length - 6} more` : ""}); closing deletes them.\n` +
+      const refusal = (reason: string, code: number): CliResult => ({
+        code, stdout: "",
+        stderr: `issuemd close: #${idText} body has ${prose.lines} line(s), ${prose.bytes} bytes ${what} (labels: ${prose.labels.slice(0, 6).join(", ")}${prose.labels.length > 6 ? `, … ${prose.labels.length - 6} more` : ""}); it cannot be backed up: ${reason}.\n` +
           "Choose: --keep-body (archive the body in 附录; reopen restores it) or --drop-body (delete it; git history keeps it)\n",
         meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], prose },
-      };
+      });
+      if (!archiveWritesSupported()) return refusal("archive file writes are not supported on this platform", 2);
+      backup = { payload: bodyText.slice(1), refusal };
     }
   }
 
@@ -2986,6 +3009,22 @@ function cmdClose(rest: string[], v: Values): CliResult {
     }
   }
 
+  // The pointer block opens 附录, so it goes in after any note or criteria
+  // frame inserted at the top. Every close path drops a stale pointer for
+  // this id first (spec §17 N1): one left behind by an older client would
+  // make a later reopen restore an old frame after --drop-body.
+  let frame: FrameInput | undefined;
+  try {
+    if (backup) {
+      frame = { kind: "body", key: idText, date: localDate(), payload: backup.payload };
+      lines = setArchivedPointer(lines, parseLedger(lines.join("\n")), idText, payloadSha(backup.payload).slice(0, 16));
+    } else {
+      lines = removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText);
+    }
+  } catch (error) {
+    return err(`issuemd close: cannot update the archive pointer in 附录: ${(error as Error).message}\n`, 3);
+  }
+
   if (archive && archivedPayloadLines) {
     const candidate = parseLedger(joinDocument(lines, loaded.doc));
     const invalid = validateSerializedArchive(candidate, idText, archivedPayloadLines);
@@ -3007,12 +3046,20 @@ function cmdClose(rest: string[], v: Values): CliResult {
     if (index >= 0) archiveLine = index + 1;
   }
   const removedBytes = Buffer.byteLength(removedPayload.join("\n"), "utf8");
+  const archiveName = backup ? archiveNameOf(loaded.path) ?? "the archive file" : undefined;
   const bodyNotice = block == null ? "" : keepBody
     ? `kept ${removedLines} body line(s), ${removedBytes} bytes in 附录${archiveLine ? ` at L${archiveLine}` : ""}\n`
+    : backup
+    ? `#${idText} body backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen restores it\n`
     : `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (${v["no-criteria"] ? "closed with an empty criteria cell" : "criteria promoted into the table"})` +
       (v["drop-body"] ? "\n" : "; use --keep-body to keep the body in 附录\n");
+  // Prose references (#N) in the body kept those ids reserved for `new`;
+  // with the body moved out they are free again. Closing deletes the body
+  // anyway, so this is a note, not a refusal (spec §6).
+  const freed = backup ? freedIds(ledger, parseLedger(joinDocument(lines, loaded.doc))) : "";
+  const freedNote = freed ? `note: no longer reserved after the body moved out: ${freed}\n` : "";
   let overLimit: Diagnostic | undefined;
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+  const closeOptions: CommitOptions = {
     report: (overrideNote ?? "") + bodyNotice + (noteKey ? `note: ${noteKey}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}` : ""),
     // A criteria items record (or no note) uses the generic close-note
     // preservation check; only an actual note needs the appended-frame proof.
@@ -3022,7 +3069,30 @@ function cmdClose(rest: string[], v: Values): CliResult {
     allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id === idText,
     preserveTrailingBlanks,
     receipt: `#${idText} closed as ${status}`,
-  });
+  };
+  if (backup && frame) {
+    closeOptions.report = (closeOptions.report ?? "") + freedNote;
+    const published = commitWithArchive(file, loaded, errors, lines, !!v["dry-run"], [frame], { ...closeOptions, archiveRefusal: backup.refusal });
+    const { result: backedUp, archive: written } = published;
+    if (backedUp.code !== 0 || !written) return backedUp;
+    const described = written.frames[0]!;
+    const created = written.created ? `note: created ${written.name} — commit it together with the ledger\n` : "";
+    return {
+      ...backedUp,
+      stderr: backedUp.stderr + created + escapedNote,
+      meta: {
+        ...backedUp.meta!,
+        extra: {
+          ...backedUp.meta?.extra,
+          archive: {
+            file: written.name, kind: described.kind, key: described.key, sha256: described.sha256, lines: described.lines,
+            bytes: described.bytes, appended: described.appended, created: written.created, durable: written.durable,
+          },
+        },
+      },
+    };
+  }
+  const result = commit(file, loaded, errors, lines, !!v["dry-run"], closeOptions);
   if (keepBody && result.code === 0) {
     const hint = overLimit ? `W201: #${idText} ${overLimit.message}\n` : "";
     return {
@@ -4333,6 +4403,10 @@ function cmdCriteria(rest: string[], v: Values): CliResult {
 }
 
 function localDate(): string {
+  // Test hook (round 36 T10): pin the date so crash-and-retry runs compare
+  // byte for byte. Inert unless ISSUEMD_TEST_HOOKS=1.
+  const pinned = process.env.ISSUEMD_TEST_HOOKS === "1" ? process.env.ISSUEMD_TEST_DATE : undefined;
+  if (pinned && /^\d{4}-\d{2}-\d{2}$/.test(pinned)) return pinned;
   const now = new Date();
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;

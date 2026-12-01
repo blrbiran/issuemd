@@ -76,6 +76,16 @@ export function archiveNameFor(
   return { name };
 }
 
+/** The archive file name for a ledger path, or undefined when it cannot be derived. */
+export function archiveNameOf(ledgerPath: string): string | undefined {
+  try {
+    const named = archiveNameFor(basename(ledgerPath), directoryEntries(dirname(ledgerPath)), lstatSync(ledgerPath).ino);
+    return "name" in named ? named.name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // ---- header ------------------------------------------------------------
 
 const HEADER_MARKER = /^<!-- issuemd:archive-file:v1 ledger=(.+) -->$/;

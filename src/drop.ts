@@ -34,7 +34,7 @@ function allocation(ledger: Ledger): { max: number; reserved: Set<string> } {
 }
 
 /** Reserved ids the candidate would free, named for the refusal; "" when none. */
-function freedIds(before: Ledger, after: Ledger): string {
+export function freedIds(before: Ledger, after: Ledger): string {
   const left = allocation(before);
   const right = allocation(after);
   const freed = [...left.reserved].filter((key) => !right.reserved.has(key)).map((key) => key.replace(/^(?:cited|note):/, "#"));

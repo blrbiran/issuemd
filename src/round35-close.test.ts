@@ -1,17 +1,29 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
 
-// Round 35 D1 (#191, #183): closing an issue whose body holds prose is an
-// explicit choice — --keep-body or --drop-body — never a silent deletion.
+// Round 35 D1 (#191, #183): closing an issue whose body holds prose is never
+// a silent deletion. Since round 36 the default backs the body up to the
+// archive file; the D1 refusal (with its prose summary and both exits) is
+// what a close gets when that file cannot take the backup. These tests keep
+// exercising the prose classification through that refusal: each fixture
+// gets a read-only archive file, which refuses with exit 2 like D1 did.
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-round35-close-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 let seq = 0;
-const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
+/** A ledger whose archive file exists, is valid, and is read-only. */
+const fixture = (text = canonical) => {
+  const p = join(dir, `${++seq}.md`);
+  writeFileSync(p, text);
+  const archive = join(dir, `${seq}.archive.md`);
+  writeFileSync(archive, `# ${seq}.md 归档\n<!-- issuemd:archive-file:v1 ledger=${seq}.md -->\n`);
+  chmodSync(archive, 0o444);
+  return p;
+};
 const file = (text: string) => { const p = join(dir, `${++seq}-b.md`); writeFileSync(p, text); return p; };
 const withBody = async (body: string) => {
   const path = fixture();
@@ -34,6 +46,7 @@ test("every body-deleting close refuses when the body has prose, byte for byte",
     const result = await run(["close", path, "2", ...args]);
     expect({ args, code: result.code }).toEqual({ args, code: 2 });
     expect(result.stderr).toMatch(/#2 body has \d+ line\(s\), \d+ bytes/);
+    expect(result.stderr).toContain("cannot be backed up");
     expect(result.stderr).toContain("--keep-body");
     expect(result.stderr).toContain("--drop-body");
     expect(readFileSync(path)).toEqual(before);
@@ -87,6 +100,15 @@ test("--drop-body is ignored on already closed rows (note, retry, criteria updat
   expect((await run(["close", path, "1", "--note", "n", "--drop-body"])).code).toBe(0);
   expect((await run(["close", path, "1", "--drop-body"])).stdout).toBe("(no changes)\n");
   expect((await run(["close", path, "1", "--criteria", "新判据", "--drop-body"])).code).toBe(0);
+});
+
+test("with a usable archive file the default close backs the body up instead of refusing", async () => {
+  const path = join(dir, "usable.md");
+  writeFileSync(path, canonical);
+  const result = await run(["close", path, "2"]);
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain("#2 body backed up to usable.archive.md");
+  expect(readFileSync(path, "utf8")).not.toContain("### Issue 2:");
 });
 
 test("--json refusal carries the prose summary", async () => {

@@ -203,9 +203,9 @@ export const archivedPointerLine = (id: string, sha16: string) => `<!-- issuemd:
  * The block is the run of pointer lines that starts at the first non-blank
  * line after `## 附录` (and after APPENDIX_AUTO when it directly follows the
  * heading). It is rebuilt sorted by id, with exactly one blank line on each
- * side; nothing below it moves except by the block's own size. A pointer for
- * `id` found anywhere else in 附录 (an older client, a merge) is removed, so
- * one id never ends up with two pointers.
+ * side; nothing below it moves except by the block's own size. Pointers found
+ * anywhere else in 附录 (an older client, a merge, a frame inserted above the
+ * block) are gathered into it, and `id` keeps exactly one pointer.
  */
 function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>, id: string, sha16: string | undefined): string[] {
   const parsed = parseId(id);
@@ -239,7 +239,10 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
   let after = first;
   while (after <= appendix.line_end && pointerLines.has(after)) after++;
   const block = pointers.filter(({ line }) => line >= first && line < after);
-  const strays = pointers.filter(({ id: other, line }) => other === id && (line < first || line >= after));
+  // Every pointer outside the top block moves into it (spec §3: one sorted
+  // block). A note or criteria frame inserted at the top of 附录 can push the
+  // block down; the next rewrite gathers it back above that frame.
+  const strays = pointers.filter(({ line }) => line < first || line >= after);
 
   // Strays all sit below the block; dropping them bottom-up keeps the block's
   // line numbers valid. A stray between two blank lines takes one along.
@@ -250,7 +253,7 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
     out = removeLines(out, blankBefore && blankAfter ? line - 1 : line, blankBefore && blankAfter ? 2 : 1);
   }
 
-  const entries = block.filter(({ id: other }) => other !== id).map(({ id: other, line }) => ({ id: other, text: out[line - 1]! }));
+  const entries = [...block, ...strays].filter(({ id: other }) => other !== id).map(({ id: other, line }) => ({ id: other, text: lines[line - 1]! }));
   if (sha16 !== undefined) entries.push({ id, text: archivedPointerLine(id, sha16) });
   entries.sort((left, right) => compareIds(parseId(left.id)!, parseId(right.id)!));
 
