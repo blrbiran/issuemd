@@ -304,7 +304,7 @@ Preview moving a unique evidence label out of an open issue with `issuemd body F
 | `narrow --note` | before the criteria, while narrowing them | `**复核记录**：<date>` | headings and comments on any line; an inner label from line 2 on |
 | `close --note` | a counted, frozen frame in 附录 | none (stored verbatim) | nothing in the text; one line for `--note`, any for `--note-file` |
 
-**Write cost grows with the file.** Every write re-parses and rewrites the whole ledger (about 0.4–0.5 s per `body` on an 824 KiB ledger). To change many bodies, use one `body FILE --from-manifest PATH` batch (10 bodies: 0.74 s, against 5.5 s for 10 single writes).
+**Write cost grows with the file.** Every write re-parses, re-checks and rewrites the whole ledger: one `body --append` took 0.5–0.7 s on a synthetic 803 KiB ledger and on an 847 KiB real one (round 37, idle machine), about twice a full `check`; budget roughly 1 s per write on ~850 KiB ledgers. To change many bodies, use one `body FILE --from-manifest PATH` batch (10 bodies: 0.74 s, against 5.5 s for 10 single writes).
 
 To reduce the file, first inspect `check --json` → `size.sections` and back up or export evidence you still need. `prune FILE ID --to-archive` moves a kept body out of the ledger without losing `reopen`. Preview each safe `prune` and apply it only after deciding the retained body is no longer needed for `reopen`; use a fresh snapshot after each write. For an open body, preserve needed evidence in a separate file, then review a `body --body-file ... --dry-run` replacement that keeps the current criteria and a clear link. Re-run `check` and compare `size.rawBytes` afterward. To rewrite several open bodies at once, use `body FILE --from-manifest PATH` (one reviewed plan, one commit).
 
