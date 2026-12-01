@@ -4,6 +4,8 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 
 ## The write verbs
 
+The rule that matters: **never hand-edit a ledger.** A ledger has structure; use the command that changes all affected places at once, then prove it with `check`. That includes body prose: `issuemd body` replaces an open issue's body through the same gate.
+
 ```bash
 issuemd new    FILE --title "…" --priority P2              # id defaults to max+1; status 未决
 issuemd new    FILE --title "…" --body-file body.md        # body.md: text *under* the heading

@@ -1,6 +1,17 @@
-# Ledger format rules and adopting an old ledger
+# Installing, ledger format rules, and adopting an old ledger
 
 Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rules this file assumes.
+
+## Installing, and starting a new ledger
+
+If it is missing:
+
+- `npm install -g @blrbiran/issuemd` (Node.js 20+).
+- **Inside an issuemd checkout**: `npm ci && npm run build && npm link` (or run `node dist/bin/issuemd.js` directly).
+
+If neither works, fall back to `lilmd` + a manual consistency pass, and say so once. Don't burn turns reinstalling.
+
+Starting a brand-new ledger? Copy the packaged `TEMPLATE.md` (it already passes `check`) and add the first issue with `issuemd new`.
 
 ## Format rules that will bite you
 

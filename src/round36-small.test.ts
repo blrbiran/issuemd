@@ -239,7 +239,7 @@ test("#224 no skill line runs past 1,000 characters", () => {
 
 test("#224 SKILL.md is a small core that says how to load it and indexes every reference", () => {
   const core = readFileSync(new URL("SKILL.md", skillDir));
-  expect(core.byteLength).toBeLessThanOrEqual(12_000);
+  expect(core.byteLength).toBeLessThanOrEqual(8_000);
   const text = core.toString("utf8");
   expect(text).toMatch(/^name: issuemd$/m);
   expect(text).toContain("How to load this skill");
