@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { payloadSha, type Frame } from "./archive-file.js";
+import { locateSection, managedProblem, type SectionRange } from "./drop.js";
 import { idText, parseId } from "./issue-id.js";
-import { bodyBlocks, inPlaceMarkers, type parseLedger } from "./ledger.js";
+import { bodyBlocks, inPlaceMarkers, sectionOwners, type parseLedger } from "./ledger.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
@@ -432,13 +434,41 @@ export function applyEvidencePlans(lines: string[], plans: EvidencePlan[]): stri
   return out;
 }
 
-export type EvidenceSwap = {
+export type PointerSwap = {
   /** 0-based ledger index of the `**外移记录[ k]**` line; the marker is the next line. */
   label: number;
   marker: number;
   sha16: string;
   frame: Frame;
 };
+export type EvidenceSwap = PointerSwap;
+
+type FoundPointer = { label: number; marker: number; sha16: string; k?: number };
+
+/**
+ * Match each pointer block to its one frame `(kind, key, sha256 prefix)`, in
+ * document order. A missing or ambiguous frame, or a marker without its label
+ * line, is code 3. Shared by evidence and section restore and read views.
+ */
+function matchSwaps(pointers: FoundPointer[], frames: readonly Frame[], kind: "evidence" | "section", key: string, verb: string): { swaps: PointerSwap[] } | PlanError {
+  const swaps: PointerSwap[] = [];
+  const who = kind === "evidence" ? `evidence ${key}` : `section ${key}`;
+  for (const pointer of pointers) {
+    if (pointer.k === undefined) {
+      return { error: `${verb}: ${kind} marker at L${pointer.marker + 1} has no **外移记录** line above it`, code: 3 };
+    }
+    const matches = new Map<string, Frame>();
+    for (const frame of frames) {
+      if (frame.kind === kind && frame.key === key && frame.sha256.startsWith(pointer.sha16)) matches.set(frame.sha256, frame);
+    }
+    if (matches.size !== 1) {
+      const what = matches.size === 0 ? "no archive frame" : `${matches.size} archive frames`;
+      return { error: `${verb}: ${what} for ${who} sha256=${pointer.sha16} (L${pointer.marker + 1}); see 'issuemd check' W278`, code: 3 };
+    }
+    swaps.push({ label: pointer.label, marker: pointer.marker, sha16: pointer.sha16, frame: [...matches.values()][0]! });
+  }
+  return { swaps };
+}
 
 /**
  * Every evidence pointer block in open issue `id`'s body, each matched to its
@@ -449,26 +479,11 @@ export type EvidenceSwap = {
 export function evidenceSwaps(ledger: Ledger, id: string, frames: readonly Frame[], verb: string): { swaps: EvidenceSwap[] } | PlanError {
   const body = openBody(ledger, id, verb);
   if ("error" in body) return body;
-  const swaps: EvidenceSwap[] = [];
-  for (const pointer of pointerBlocks(ledger, body)) {
-    if (pointer.k === undefined) {
-      return { error: `${verb}: evidence marker at L${pointer.marker + 1} has no **外移记录** line above it`, code: 3 };
-    }
-    const matches = new Map<string, Frame>();
-    for (const frame of frames) {
-      if (frame.kind === "evidence" && frame.key === id && frame.sha256.startsWith(pointer.sha16)) matches.set(frame.sha256, frame);
-    }
-    if (matches.size !== 1) {
-      const what = matches.size === 0 ? "no archive frame" : `${matches.size} archive frames`;
-      return { error: `${verb}: ${what} for evidence ${id} sha256=${pointer.sha16} (L${pointer.marker + 1}); see 'issuemd check' W278`, code: 3 };
-    }
-    swaps.push({ label: pointer.label, marker: pointer.marker, sha16: pointer.sha16, frame: [...matches.values()][0]! });
-  }
-  return { swaps };
+  return matchSwaps(pointerBlocks(ledger, body), frames, "evidence", id, verb);
 }
 
 /** `lines` with each swap's two pointer lines replaced by its frame payload. */
-export function applyEvidenceSwaps(lines: readonly string[], swaps: readonly EvidenceSwap[]): string[] {
+export function applyEvidenceSwaps(lines: readonly string[], swaps: readonly PointerSwap[]): string[] {
   const out = [...lines];
   for (const swap of [...swaps].sort((a, b) => b.label - a.label)) out.splice(swap.label, 2, ...swap.frame.payload);
   return out;
@@ -495,14 +510,15 @@ export function conservationProblem(
   original: string[],
   candidate: string[],
   restored: { pointerLine: number; payload: string[] }[],
+  kind: "evidence" | "section" = "evidence",
 ): string | undefined {
   const swaps = [...restored].sort((a, b) => b.pointerLine - a.pointerLine);
   const out = [...candidate];
   let previous = Number.POSITIVE_INFINITY;
   for (const { pointerLine, payload } of swaps) {
     const marker = pointerLine - 1;
-    if (marker < 1 || marker >= candidate.length || !candidate[marker]!.startsWith("<!-- issuemd:archived kind=evidence ")) {
-      return `no evidence pointer block at L${pointerLine}`;
+    if (marker < 1 || marker >= candidate.length || !candidate[marker]!.startsWith(`<!-- issuemd:archived kind=${kind} `)) {
+      return `no ${kind} pointer block at L${pointerLine}`;
     }
     if (pointerLine >= previous) return `two pointer blocks restored at L${pointerLine}`;
     previous = pointerLine - 1;
@@ -511,4 +527,128 @@ export function conservationProblem(
   if (out.length !== original.length) return `restored ledger has ${out.length} lines, original has ${original.length}`;
   const at = out.findIndex((line, index) => line !== original[index]);
   return at < 0 ? undefined : `restored ledger differs from the original at L${at + 1}`;
+}
+
+// ---- section runs: plan, apply, restore (spec §4.2, §6.1, §15.7) ----
+
+export type SectionPointer = FoundPointer & { key: string };
+/** Code 1: no such section (with `candidates`); 2: bad input; 3: managed content or a missing frame. */
+export type SectionError = { error: string; code: 1 | 2 | 3; candidates?: string[] };
+export type SectionRun = {
+  /** `s-` + 12 hex: the first move's key, reused by later moves of the same section. */
+  key: string;
+  /** 0-based half-open range in `ledger.lines` the two pointer lines replace. */
+  from: number;
+  to: number;
+  /** `lines.slice(from, to)`, verbatim. */
+  payload: string[];
+  sha256: string;
+  /** The visible line and the marker line. */
+  pointer: string[];
+  /** `外移记录 k`. */
+  k: number;
+};
+export type SectionMove = {
+  section: SectionRange;
+  /** undefined when only pointer blocks (or nothing) follow the heading: `(no changes)`. */
+  run?: SectionRun;
+  /** Lines outside the section that mention its title (guide prose), and ids the payload cites. */
+  refs: { guide: number[]; issues: string[] };
+  pointers: SectionPointer[];
+};
+
+/** The section's own pointer blocks (§4.2): section markers the section owns by position, in order. */
+export function sectionPointers(ledger: Ledger, section: SectionRange): SectionPointer[] {
+  const owner = sectionOwners(ledger);
+  const out: SectionPointer[] = [];
+  for (const marker of inPlaceMarkers(ledger)) {
+    if (marker.kind !== "section" || marker.inKeptBody || marker.line <= section.from || marker.line >= section.to) continue;
+    if (owner(marker.line)?.line !== section.from) continue;
+    const at = marker.line - 1;
+    const label = POINTER_LABEL.exec(ledger.lines[at - 1] ?? "");
+    out.push({ key: marker.id, label: at - 1, marker: at, sha16: marker.sha16, ...(label ? { k: label[1] ? Number(label[1]) : 1 } : {}) });
+  }
+  return out;
+}
+
+/** How `read` names the section: `TITLE` for an H2, `### TITLE` for a 附录 H3. */
+export const sectionArgument = (section: SectionRange) => section.level === 3 ? `### ${section.title}` : section.title;
+
+const thousands = (value: number) => value.toLocaleString("en-US");
+
+/**
+ * Plan moving one section's content to the archive (§6.1, §15.7). Location
+ * and refusals are `section --drop`'s, except the section's own section
+ * markers stay. The run starts at the first non-blank line after the heading,
+ * or after the section's last pointer block, and ends at the last non-blank
+ * line before the next heading of the same or a higher level.
+ */
+export function planSectionMove(ledger: Ledger, title: string, occurrence?: number): SectionMove | SectionError {
+  const verb = "issuemd section --to-archive";
+  const section = locateSection(ledger, title, occurrence, "move");
+  if ("error" in section) return section;
+  const pointers = sectionPointers(ledger, section);
+  const managed = managedProblem(ledger, section.from, section.to, "section", {
+    ownMarkers: new Set(pointers.map((pointer) => pointer.marker + 1)), keepsHeading: true,
+  });
+  if (managed) return managed;
+  for (const pointer of pointers) {
+    if (pointer.k === undefined) return { error: `${verb}: section marker at L${pointer.marker + 1} has no **外移记录** line above it`, code: 3 };
+  }
+  // Prose elsewhere that names the section (`## TITLE`, "TITLE", 「TITLE」); another heading that merely contains the words is not a reference.
+  const names = [`${"#".repeat(section.level)} ${section.title}`, `"${section.title}"`, `「${section.title}」`];
+  const guide = ledger.lines.flatMap((line, index) => (index + 1 < section.from || index + 1 >= section.to) && !/^ {0,3}#{1,6}[ \t]/.test(line) &&
+    names.some((name) => line.includes(name)) ? [index + 1] : []);
+  // 0-based: the heading is ledger.lines[section.from - 1].
+  let from = (pointers.at(-1)?.marker ?? section.from - 1) + 1;
+  let to = section.to - 1;
+  while (from < to && isBlank(ledger.lines[from]!)) from++;
+  while (to > from && isBlank(ledger.lines[to - 1]!)) to--;
+  if (from >= to) return { section, refs: { guide, issues: [] }, pointers };
+  const payload = ledger.lines.slice(from, to);
+  const issues = [...new Set([...payload.join("\n").matchAll(/(?<![\w#&])#([1-9]\d*[a-z]?)\b/g)].map((match) => match[1]!))];
+  const used = new Set(pointers.map((pointer) => pointer.k!));
+  let k = pointers.length;
+  do k++; while (used.has(k));
+  const heading = ledger.lines[section.from - 1]!;
+  const key = pointers[0]?.key ?? `s-${createHash("sha256").update(`${heading}\n${payload.join("\n")}`, "utf8").digest("hex").slice(0, 12)}`;
+  const sha256 = payloadSha(payload);
+  const label = k === 1 ? "外移记录" : `外移记录 ${k}`;
+  const bytes = Buffer.byteLength(payload.join("\n"), "utf8");
+  const pointer = [
+    `**${label}**：本节 ${payload.length} 行（${thousands(bytes)} 字节）已外移到归档文件（逐字保留；\`issuemd read FILE "${sectionArgument(section)}" --archived\` 可读）`,
+    archivedPointerLine(key, sha256.slice(0, 16), "section"),
+  ];
+  return { section, run: { key, from, to, payload, sha256, pointer, k }, refs: { guide, issues }, pointers };
+}
+
+/** `lines` with the run replaced by its two pointer lines. */
+export function applySectionRun(lines: readonly string[], run: SectionRun): string[] {
+  return [...lines.slice(0, run.from), ...run.pointer, ...lines.slice(run.to)];
+}
+
+/**
+ * The section's pointer blocks, each matched to its frame (§4.2): every
+ * block of one section shares the key, and the sha prefix picks the frame.
+ * Code 3 when a frame is missing or ambiguous; nothing is partly restored.
+ */
+export function sectionSwaps(ledger: Ledger, title: string, occurrence: number | undefined, frames: readonly Frame[], verb: string):
+  { section: SectionRange; swaps: PointerSwap[] } | SectionError {
+  const section = locateSection(ledger, title, occurrence, verb.includes("read") ? "read" : "restore");
+  if ("error" in section) return section;
+  const swaps: PointerSwap[] = [];
+  for (const pointer of sectionPointers(ledger, section)) {
+    const found = matchSwaps([pointer], frames, "section", pointer.key, verb);
+    if ("error" in found) return found;
+    swaps.push(...found.swaps);
+  }
+  return { section, swaps };
+}
+
+/** §6.1 `--from-archive`: every pointer block of the section back in place, from its frame. */
+export function planSectionRestore(ledger: Ledger, title: string, occurrence: number | undefined, frames: readonly Frame[]):
+  { section: SectionRange; lines: string[]; restored: number } | SectionError {
+  const found = sectionSwaps(ledger, title, occurrence, frames, "issuemd section --from-archive");
+  if ("error" in found) return found;
+  return { section: found.section, lines: applyEvidenceSwaps(ledger.lines, found.swaps), restored: found.swaps.length };
 }

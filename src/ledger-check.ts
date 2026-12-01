@@ -2,8 +2,8 @@ import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, type IdSpan } from "./issue-id.js";
-import { findFrame, type ArchiveRead } from "./archive-file.js";
-import { archivedPointers, archiveInventory, inPlaceMarkers, parseArchivedMarker, strayEvidenceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
+import { findFrame, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
+import { archivedPointers, archiveInventory, CORE_SECTIONS, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { missingProseReferences } from "./ledger-search.js";
@@ -648,6 +648,16 @@ function checkArchiveMarkers(ledger: Ledger) {
       message: `${kind} marker ${kind === "section" ? id : `#${id}`} sha256 ${sha16} appears ${own.length} times (${own.map(({ line: at }) => `L${at}`).join(", ")}); each moved run has its own frame, so keep one`,
     });
   }
+  // A section marker belongs right under the heading it was moved from
+  // (§4.2): `section --from-archive` and `read --archived` find it by its
+  // position, never under a ledger section or outside any section.
+  for (const { line, id, sha16, owner } of misplacedSectionMarkers(ledger)) {
+    warnings.push({
+      code: "W278", line,
+      message: `section marker ${id} sha256 ${sha16} sits ${owner ? `under '${"#".repeat(owner.level)} ${owner.title}', a ledger section` : "outside any section"}; ` +
+        "a section marker must follow the heading of the section it was moved from. Move the **外移记录** line and the marker back under that heading by hand",
+    });
+  }
   // `body --from-archive` and `show --archived` read only the open body's own
   // markers; anywhere else the moved text has no way back.
   for (const { id, sha16, line, owner } of strayEvidenceMarkers(ledger)) {
@@ -665,6 +675,18 @@ function checkArchiveMarkers(ledger: Ledger) {
       message: `#${pointer.id} is open but 附录 has a criteria archive pointer for it (frame sha256 ${pointer.sha16}); criteria move out only from a closed row — restore the cell by hand or remove the pointer`,
     });
   }
+}
+
+/** Live section markers whose owning section (by position) is a ledger section or none at all. */
+function misplacedSectionMarkers(ledger: Ledger) {
+  if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=section "))) return [];
+  const owner = sectionOwners(ledger);
+  return inPlaceMarkers(ledger).flatMap((marker) => {
+    if (marker.kind !== "section" || marker.inKeptBody) return [];
+    const heading = owner(marker.line);
+    const ledgerSection = heading?.level === 2 && (CORE_SECTIONS.has(heading.title) || isTableSection(heading.title));
+    return !heading || ledgerSection ? [{ ...marker, owner: heading }] : [];
+  });
 }
 
 /** An evidence, section or criteria frame nothing in the ledger leads to (W279). */
@@ -803,6 +825,8 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
   // body) rely on the archive file just as 附录 pointers do (§7).
   // A stray evidence marker is already W278 for its place (checkArchiveMarkers).
   const stray = new Set(strayEvidenceMarkers(ledger).map(({ line }) => line));
+  const misplaced = new Set(misplacedSectionMarkers(ledger).map(({ line }) => line));
+  const sectionOwner = sectionOwners(ledger);
   for (const { kind, id, sha16, line, inKeptBody } of inPlace) {
     if (stray.has(line)) continue;
     const who = kind === "section" ? `section ${id}` : `#${id}'s ${kind}`;
@@ -813,6 +837,15 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
     const frame = findFrame(parsed, kind, id, sha16);
     if ("missing" in frame) w278(`${who} marker${where} names no ${kind} frame with sha256 ${sha16} in ${name}; the moved text is gone or was edited`);
     else if ("ambiguous" in frame) w278(`${who} marker${where} sha256 ${sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`);
+    else if (kind === "section" && !inKeptBody && !misplaced.has(line)) {
+      // §4.2: the frame heading names the section it came from; the marker must sit under that heading.
+      const title = sectionFrameTitle(frame.frame.heading);
+      const heading = sectionOwner(line);
+      if (title !== undefined && heading && heading.title !== title) {
+        w278(`${who} marker sits under '${"#".repeat(heading.level)} ${heading.title}' but its frame was moved from section 「${title}」; ` +
+          `move the **外移记录** line and the marker back under the heading of 「${title}」 by hand`);
+      }
+    }
   }
 
   const orphans = orphanFrames(ledger, archive);

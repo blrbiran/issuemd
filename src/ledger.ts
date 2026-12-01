@@ -823,6 +823,41 @@ export function strayEvidenceMarkers(ledger: ReturnType<typeof parseLedger>): (A
   return out;
 }
 
+/** Ledger H2 sections no verb drops or moves as a whole (round 35 B §2). */
+export const CORE_SECTIONS: ReadonlySet<string> = new Set(["索引", "已关闭", "正文", "附录", "怎么用", "状态口径"]);
+
+export type OwnerHeading = { line: number; level: number; title: string };
+
+/**
+ * Round 37 §4.2: the section a line belongs to, as `section --to-archive`
+ * sees it — the nearest visible H2 above it, or, inside the single visible
+ * `## 附录`, the nearest H3 under it. undefined before the first H2 or below
+ * an H1. A section marker belongs to the section that owns its line.
+ */
+export function sectionOwners(ledger: ReturnType<typeof parseLedger>): (line: number) => OwnerHeading | undefined {
+  const inventory = archiveInventory(ledger);
+  const { masks } = inventory;
+  const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
+  const headings = ledger.sections.filter((section) => section.level <= 3 && !hidden(section.line_start))
+    .sort((left, right) => left.line_start - right.line_start);
+  const appendix = inventory.appendices.length === 1 ? inventory.appendices[0]! : undefined;
+  return (line) => {
+    let top: Section | undefined;
+    let sub: Section | undefined;
+    for (const heading of headings) {
+      if (heading.line_start >= line) break;
+      if (heading.level <= 2) {
+        top = heading;
+        sub = undefined;
+      } else if (top && top.line_start === appendix?.line_start) {
+        sub = heading;
+      }
+    }
+    const owner = sub ?? top;
+    return !owner || owner.level === 1 ? undefined : { line: owner.line_start, level: owner.level, title: owner.title };
+  };
+}
+
 /** Discover genuine appendix/archive headings after applying shared visibility masks. */
 export function archiveInventory(ledger: ReturnType<typeof parseLedger>): ArchiveInventory {
   const lines = ledger.lines;

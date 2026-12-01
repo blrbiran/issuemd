@@ -1,4 +1,4 @@
-# Compaction: the archive file, prune, section --drop, --move-evidence, manifests
+# Compaction: the archive file, prune, section --drop / --to-archive, --move-evidence, manifests
 
 Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rules this file assumes. Batch body rewrites (`body --from-manifest`) are described in [writing.md](writing.md).
 
@@ -34,6 +34,19 @@ Preview moving a unique evidence label out of an open issue with `issuemd body F
   - A bare title with no H2 match but an H3 match in 附录 is exit `1`, and the error suggests `"### TITLE"`.
 - `body FILE ID --drop-block LABEL` deletes one visible, unique, non-criteria label block of an open body with the same protections, keeping the criteria read exactly as before.
 - To move a section to another file, export it with `issuemd read FILE "TITLE" > other.md`, check it, then drop it — cross-file moves in one command are not provided yet.
+
+## Moving a section to the archive file
+
+`section FILE "TITLE" --to-archive` (or `"### TITLE"` for an H3 inside `## 附录`) moves a section's content into `<stem>.archive.md` and keeps the heading, so guide references still resolve (no W203). Preview with `--dry-run`, apply with `--if-unchanged SNAPSHOT`.
+
+- The heading is followed by a two-line pointer block: `**外移记录**：本节 N 行（B 字节）已外移到归档文件（逐字保留；…可读）` and `<!-- issuemd:archived kind=section key=s-… sha256=… -->`. Do not edit or move these two lines: the marker's position ties it to its section.
+- What moves: from the first non-blank line after the heading (or after the section's last pointer block) to the last non-blank line before the next heading of the same or a higher level. An H2 takes its H3/H4 with it. Blank lines around the run stay, so restoring is byte-for-byte.
+- Run it again on a log-like section that kept growing: only the text after the last pointer block moves, and a new `**外移记录 2**` block takes its place. A section holding only pointer blocks is `(no changes)`.
+- Refusals are `--drop`'s: core sections including `## 附录` itself, and table sections (exit `2`); issue headings (exit `2`); kept-body archives, close notes, criteria records, other `issuemd:` markers, an unclosed fence (exit `3`). Duplicate titles need `--occurrence N`.
+- The dry-run prints `section "TITLE": move La–Lb (N lines, B bytes) as **外移记录 k**`, the issue ids the section cites and the guide lines that mention it; the archive part shows frame headings only. Ids cited only inside the moved text stay reserved (the frame still counts for `new`).
+- `read FILE "TITLE" --archived [--occurrence N]` prints the moved content frame by frame in marker order (one blank line between frames). `find` searches it too; a section-frame hit has `id: null`, `section: "<title>"` and no `table`.
+- `section FILE "TITLE" --from-archive` puts every pointer block of the section back in place (the frames stay in the archive file). A missing frame is exit `3` and nothing is restored.
+- Any other write that would drop a section marker is refused (exit `2`) and names `issuemd section FILE "TITLE" --from-archive`. `check` reports W278 for a marker whose frame is gone, or one sitting under the wrong heading (a ledger section, or a section whose title differs from the frame's).
 
 ## The archive file
 

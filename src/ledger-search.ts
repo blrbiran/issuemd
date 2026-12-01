@@ -11,7 +11,8 @@ type SourceRange = { start: number; end: number; id?: string; table?: TableKind;
 export type ProseReference = { id: string; line: number; start: number; end: number; external?: string; local?: true; archived?: { kind: string; key: string } };
 export type SearchMatch = {
   /** null only for a section frame in the archive file, which belongs to no issue (round 37 §7). */
-  id: string | null; table: TableKind; line: number;
+  /** Absent only for a section frame in the archive file: it belongs to no issue, so to no table. */
+  id: string | null; table?: TableKind; line: number;
   where: "id" | "summary" | "criteria" | "body" | "archive" | "evidence" | "close-note" | "reference" | "archive-file";
   text: string; column: number; columns: number[];
   /** archive-file hits only: the frame kind and the archive file name; `line` is a line of that file. */
@@ -464,12 +465,12 @@ export function findLedgerText(ledger: Ledger, pattern: string, allPositions = t
       ? "open" : "closed";
     // A section frame belongs to no issue: its key is a content hash, so the
     // hit names the section's title instead (round 37 §7, review Q4).
-    const owner = frame.kind === "section" ? { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key } : { id: frame.key };
+    const owner = frame.kind === "section" ? { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key } : { id: frame.key, table };
     frame.payload.forEach((text, index) => {
       if (!text.includes(pattern)) return;
       const columns = findColumns(text, pattern, text, undefined, allPositions);
       // Heading, marker and opening fence precede the payload.
-      if (columns.length) hits.push({ ...owner, table, line: frame.line + 3 + index, where: "archive-file", kind: frame.kind, file: archive!.name, text, column: columns[0]!, columns });
+      if (columns.length) hits.push({ ...owner, line: frame.line + 3 + index, where: "archive-file", kind: frame.kind, file: archive!.name, text, column: columns[0]!, columns });
     });
   }
   return hits;

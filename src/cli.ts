@@ -40,9 +40,9 @@ import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { freedIds, planBlockDrop, planSectionDrop } from "./drop.js";
-import { applyEvidencePlans, comparable, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, roundBlocks, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
-import { APPENDIX_AUTO, archivedPointers, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
+import { freedIds, locateSection, planBlockDrop, planSectionDrop } from "./drop.js";
+import { applyEvidencePlans, applySectionRun, comparable, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
+import { APPENDIX_AUTO, archivedPointers, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -131,7 +131,7 @@ export const COMMANDS = {
   counts: { usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
   find: { usage: "issuemd find    FILE PATTERN [--json] [--positions]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions"] },
   limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"] },
-  read: { usage: "issuemd read    FILE <H2 heading>", options: [] },
+  read: { usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\" --archived [--occurrence N]", options: ["archived", "occurrence"] },
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN] [--json]", options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "if-plan", "dry-run", "if-unchanged", "json"] },
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
@@ -149,7 +149,7 @@ export const COMMANDS = {
   split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
   sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete]] [--json]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
-  section: { usage: "issuemd section FILE \"TITLE\" --drop [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "occurrence", "dry-run", "if-unchanged", "json"] },
+  section: { usage: "issuemd section FILE \"TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
   adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
   unlock: { usage: "issuemd unlock  FILE (--dry-run | --confirm) [--legacy] [--json]", options: ["dry-run", "confirm", "legacy", "json"] },
 } as const satisfies Record<string, { usage: string; options: readonly string[] }>;
@@ -184,7 +184,8 @@ const OPTION_HELP: Record<string, string> = {
   archived:
     "--archived                show --label: read the archived body of a closed issue instead\n" +
     "                            of its table criteria (the table cell is authoritative by default);\n" +
-    "                            show FILE ID --archived: the body with moved evidence expanded in place",
+    "                            show FILE ID --archived: the body with moved evidence expanded in place;\n" +
+    "                            read FILE \"TITLE\" --archived: the moved content of a section, frame by frame in marker order",
   "body-only": "--body-only               show: print only this issue’s body, ready for --body-file",
   before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
   note: "--note <TEXT>             close/narrow: one-line review note",
@@ -227,9 +228,13 @@ const OPTION_HELP: Record<string, string> = {
   "to-archive": "--to-archive              prune: move the kept body from 附录 into <stem>.archive.md (a frame + a pointer;\n" +
     "                            reopen still restores it) instead of deleting it\n" +
     "                            body: move old review-round blocks of an open body into <stem>.archive.md (one frame\n" +
-    "                            and one **外移记录** pointer block per run); needs --dry-run or --if-unchanged",
+    "                            and one **外移记录** pointer block per run); needs --dry-run or --if-unchanged\n" +
+    "                            section: move a custom H2 (with its H3/H4) or a 附录 \"### TITLE\" into <stem>.archive.md;\n" +
+    "                            the heading stays, followed by one **外移记录** pointer block; a later run moves only\n" +
+    "                            what follows the last pointer block (**外移记录 k**)",
   "from-archive": "--from-archive            body: put every evidence pointer block of an open body back from <stem>.archive.md\n" +
-    "                            (the frames stay there); needs --dry-run or --if-unchanged",
+    "                            (the frames stay there); needs --dry-run or --if-unchanged\n" +
+    "                            section: put every pointer block of the section back in place",
   "all-open": "--all-open                body --to-archive: every open issue, with --keep-latest N and no ID; ids whose rounds\n" +
     "                            cannot be ordered are skipped and named",
   "keep-latest": "--keep-latest <N>         body --to-archive: keep the newest N review rounds (by date, then round number); N ≥ 1",
@@ -260,7 +265,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            (both require --if-unchanged with the previewed snapshot);\n" +
     "                            unlock: remove a leftover lock after every check passes",
   occurrence: "--occurrence <N>          show --label, body --before/--drop-block/--move-evidence/--block: pick the Nth copy\n" +
-    "                            (1-based) of a label that occurs more than once; section: the Nth heading with that title",
+    "                            (1-based) of a label that occurs more than once; section/read --archived: the Nth heading with that title",
   legacy: "--legacy                  unlock: remove a pid-only lock from an older issuemd when its pid is not\n" +
     "                            running on this host and its mtime is at least 10 min old (it records no host)",
   prefer: "--prefer <body|table>     sync --titles: which side wins (default body)",
@@ -691,7 +696,7 @@ export async function run(argv: string[]): Promise<CliResult> {
     case "limits":
       return cmdLimits(positionals.slice(1), values);
     case "read":
-      return cmdRead(positionals.slice(1));
+      return cmdRead(positionals.slice(1), values);
     case "new":
       return cmdNew(positionals.slice(1), values);
     case "close":
@@ -916,7 +921,7 @@ function cmdFind(rest: string[], v: Values): CliResult {
     ? JSON.stringify({ file, snapshot: snapshotOf(loaded.src), diagnostics: { errors, warnings }, scope, matches }, null, 2) + "\n"
     : matches.length
       ? matches.map(({ id, section, table, line, where, text, columns, file: inFile }) =>
-        `${inFile ? `${inFile}:` : ""}L${line}\t${v.positions ? `C${columns.join(",")}\t` : ""}${id === null ? `「${section}」` : `#${id}`}\t${table}\t${where}\t${text}`).join("\n") + "\n"
+        `${inFile ? `${inFile}:` : ""}L${line}\t${v.positions ? `C${columns.join(",")}\t` : ""}${id === null ? `「${section}」` : `#${id}`}\t${table ?? "-"}\t${where}\t${text}`).join("\n") + "\n"
       : `(no matches; scanned ${scope.summaries + scope.criteria} rows, ${scope.bodies} bodies, ${scope.archives} archives, ${scope.frames} note/evidence frames, ` +
         `${scope.archiveFrames} archive-file frames, skipped ${scope.archivesSkipped + scope.framesSkipped + (scope.archiveFileSkipped ? 1 : 0)})\n`;
   return { code: 0, stdout, stderr: structureNote(errors) };
@@ -1359,15 +1364,17 @@ function cmdShow(rest: string[], v: Values): CliResult {
  * Read one top-level section by its exact H2 title. No selectors: the ledger
  * only ever needs "give me `## 附录`" or "give me this named section".
  */
-function cmdRead(rest: string[]): CliResult {
+function cmdRead(rest: string[], v: Values): CliResult {
   const file = rest[0];
   const title = rest[1];
   if (file == null || title == null || rest.length !== 2) {
     return err(`usage: ${COMMANDS.read.usage}\n`, 2);
   }
+  if (v.occurrence != null && !v.archived) return err("issuemd read: --occurrence applies to --archived\n", 2);
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
   const { src } = loaded;
+  if (v.archived) return readArchivedSection(file, src, title, v);
   const sections = buildSections(scan(src), countLines(src));
   const h2s = sections.filter((section) => section.level === 2);
   const matches = h2s.filter((section) => section.title === title);
@@ -1384,6 +1391,34 @@ function cmdRead(rest: string[]): CliResult {
   const lines = src.replace(/^﻿/, "").split(/\r?\n/);
   if (lines.at(-1) === "") lines.pop();
   return ok(lines.slice(section.line_start - 1, section.line_end).join("\n"));
+}
+
+/**
+ * `read FILE "TITLE" --archived` (round 37 §6.1): the section's moved content,
+ * each frame's payload in marker order, one blank line between frames. stderr
+ * names the frame each part comes from.
+ */
+function readArchivedSection(file: string, src: string, title: string, v: Values): CliResult {
+  const verb = "issuemd read --archived";
+  if (file === "-") return err(`${verb}: the archive file sits next to the ledger; pass the ledger path, not stdin\n`, 2);
+  const occurrence = parseOccurrence(v, "read");
+  if (typeof occurrence === "object") return occurrence;
+  const ledger = parseLedger(src);
+  const located = locateSection(ledger, title, occurrence, "read");
+  if ("error" in located) {
+    const more = located.candidates?.length ? `\nsections: ${located.candidates.map((name) => `'${name}'`).join(", ")}` : "";
+    return err(`${verb}: ${located.error}${more}\n`, located.code === 1 ? 2 : located.code);
+  }
+  const pointers = sectionPointers(ledger, located);
+  if (pointers.length === 0) return err(`${verb}: section "${located.title}" (L${located.from}) has no **外移记录** pointer block; read it without --archived\n`, 1);
+  const archive = archiveForCheck(file);
+  if (!archive?.parsed || archive.problem) {
+    return err(`${verb}: ${archive?.problem ?? "the archive file cannot be read"} (see 'issuemd check' W278)\n`, 3);
+  }
+  const found = sectionSwaps(ledger, title, occurrence, archive.parsed.frames, verb);
+  if ("error" in found) return err(`${found.error}\n`, found.code);
+  const notes = found.swaps.map((swap) => `${archive.name}:L${swap.frame.line} section ${swap.frame.key} sha256 ${swap.sha16} (pointer L${swap.marker + 1}, ${swap.frame.payload.length} lines)`);
+  return { code: 0, stdout: found.swaps.map((swap) => swap.frame.payload.join("\n")).join("\n\n") + "\n", stderr: notes.join("\n") + "\n" };
 }
 
 // ---- shared write plumbing --------------------------------------------
@@ -1631,15 +1666,30 @@ export function markerLossProblem(
 /** The manifest `allowRemove` token that lets an item drop evidence pointers. */
 const ARCHIVED_REMOVE = "(archived)";
 
-/** The exits a marker refusal names, `--from-archive` first (spec §15.6). */
-function archivedDropExits(file: string, lost: LostMarker[]): string {
+/**
+ * The exits a marker refusal names, `--from-archive` first (spec §15.6). A
+ * lost section marker names its section, found by position in `before`.
+ */
+function archivedDropExits(file: string, lost: LostMarker[], before?: ReturnType<typeof parseLedger>): string {
+  const owner = before && lost.some((marker) => marker.kind === "section") ? sectionOwners(before) : undefined;
+  const sections = [...new Set(lost.filter((marker) => marker.kind === "section").map((marker) => {
+    const heading = owner?.(marker.line);
+    return heading ? (heading.level === 3 ? `### ${heading.title}` : heading.title) : "TITLE";
+  }))];
+  const sectionExit = sections.length === 0 ? "" :
+    `Put the moved section text back first with ${sections.map((title) => `'issuemd section ${file} ${shellQuoteTitle(title)} --from-archive'`).join(", ")} (then edit it)` +
+    (lost.some((marker) => marker.kind === "evidence") ? "; " : "\n");
+  if (!lost.some((marker) => marker.kind === "evidence")) return sectionExit;
   const id = lost.find((marker) => marker.kind === "evidence")?.id ?? "ID";
-  return `Put the archived text back first with 'issuemd body ${file} ${id} --from-archive' (then edit it), ` +
+  return sectionExit + `Put the archived text back first with 'issuemd body ${file} ${id} --from-archive' (then edit it), ` +
     `or drop the pointer on purpose: 'issuemd body ${file} ${id} --body-file PATH --allow-archived-drop', ` +
     "or a manifest item's allowRemove: [\"(archived)\"]\n";
 }
 
 /** The gate's refusal: exit 2, each lost marker named, then the exits. */
+/** A title in double quotes, as a person types it on the command line. */
+const shellQuoteTitle = (title: string) => `"${title.replace(/(["\\$`])/g, "\\$1")}"`;
+
 function markerLossRefusal(file: string, lost: LostMarker[], hint = archivedDropExits(file, lost)): CliResult {
   return err(
     `issuemd: refusing to write; the change would drop ${lost.length} archive marker(s), and the archived text they point at ` +
@@ -1717,7 +1767,7 @@ function gateCandidate(
     const source = parseLedger(loaded.doc.text);
     const lost = lostArchiveMarkers(source, parsed, archivedMarkers?.intoFrames);
     const refused = unexcusedMarkers(lost, archivedMarkers?.allowDrop);
-    if (refused.length > 0) return markerLossRefusal(file, refused, archivedMarkers?.hint);
+    if (refused.length > 0) return markerLossRefusal(file, refused, archivedMarkers?.hint ?? archivedDropExits(file, refused, source));
     const warning = archivedMarkers?.warn ? orphanWarning(lost, archivedMarkers.warn) : "";
     if (warning) report = report ? `${report.endsWith("\n") ? report : `${report}\n`}${warning}` : warning;
   }
@@ -5572,7 +5622,10 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
  */
 function cmdSection(rest: string[], v: Values): CliResult {
   const [file, title] = rest;
-  if (file == null || title == null || rest.length !== 2 || !v.drop) return err(`usage: ${COMMANDS.section.usage}\n`, 2);
+  const modes = (["drop", "to-archive", "from-archive"] as const).filter((mode) => !!v[mode]);
+  if (modes.length > 1) return err(`issuemd section: ${modes.map((mode) => `--${mode}`).join(", ")} are mutually exclusive\n`, 2);
+  if (file == null || title == null || rest.length !== 2 || modes.length === 0) return err(`usage: ${COMMANDS.section.usage}\n`, 2);
+  if (v["to-archive"] || v["from-archive"]) return sectionArchive(file, title, v);
   if (!v["dry-run"] && v["if-unchanged"] == null) {
     return err("issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT\n", 2);
   }
@@ -5598,6 +5651,103 @@ function cmdSection(rest: string[], v: Values): CliResult {
     receipt: `dropped section "${wanted}" (${plan.removed.length} lines, ${bytes} bytes)`,
   });
   return result.meta ? { ...result, meta: { ...result.meta, extra: { section: { title: wanted, lines: plan.removed.length, bytes } } } } : result;
+}
+
+// ---- section --to-archive / --from-archive (round 37 spec §4.2, §6.1, §15.7) ----
+
+function sectionArchive(file: string, title: string, v: Values): CliResult {
+  const mode = v["to-archive"] ? "--to-archive" : "--from-archive";
+  const verb = `issuemd section ${mode}`;
+  if (!v["dry-run"] && v["if-unchanged"] == null) {
+    return err(`issuemd section: ${mode} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`, 2);
+  }
+  const occurrence = parseOccurrence(v, "section");
+  if (typeof occurrence === "object") return occurrence;
+  const dry = !!v["dry-run"];
+  const opened = openLedger(file, v["if-unchanged"]);
+  if ("code" in opened) return opened;
+  const { loaded, ledger, errors } = opened;
+  const refusal = (plan: { error: string; code: number; candidates?: string[] }) => {
+    const more = plan.candidates?.length ? `\nsections: ${plan.candidates.map((name) => `'${name}'`).join(", ")}` : "";
+    const message = plan.error.startsWith("issuemd ") ? plan.error : `${verb}: ${plan.error}`;
+    return err(`${message}; nothing written${more}\n`, plan.code);
+  };
+  const noChanges = (report = "") => ({
+    code: 0, stdout: "(no changes)\n", stderr: report + (dry ? snapshotNote(loaded) : ""),
+    meta: { dryRun: dry, snapshot: loaded.snapshot, report: report || undefined, warnings: [] },
+  });
+
+  if (mode === "--from-archive") {
+    const located = locateSection(ledger, title, occurrence, "restore");
+    if ("error" in located) return refusal(located);
+    const pointers = sectionPointers(ledger, located);
+    if (pointers.length === 0) return noChanges();
+    const archive = readArchiveFor(loaded.path);
+    if (!archive.parsed || archive.problem) {
+      return err(`${verb}: section "${located.title}" has ${pointers.length} pointer block(s) but ${archive.problem ?? "the archive file cannot be read"}; nothing restored (see 'issuemd check' W278)\n`, 3);
+    }
+    const restored = planSectionRestore(ledger, title, occurrence, archive.parsed.frames);
+    if ("error" in restored) return refusal(restored);
+    const own = new Set(pointers.map((pointer) => pointer.marker + 1));
+    const result = commit(file, loaded, errors, restored.lines, dry, {
+      report: `section "${located.title}": restore ${restored.restored} pointer block(s) from ${archive.name} (the frames stay there)\n`,
+      receipt: `section "${located.title}" restored from ${archive.name}`,
+      // The restored pointers go; their frames stay and now match ledger text.
+      archivedMarkers: { allowDrop: (marker) => marker.kind === "section" && own.has(marker.line) },
+    });
+    return result.meta ? { ...result, meta: { ...result.meta, extra: { section: { title: located.title, restored: restored.restored } } } } : result;
+  }
+
+  const plan = planSectionMove(ledger, title, occurrence);
+  if ("error" in plan) return refusal(plan);
+  const { section, run, refs } = plan;
+  if (!run) return noChanges(`section "${section.title}": nothing after its pointer blocks to move\n`);
+  const label = run.k === 1 ? "外移记录" : `外移记录 ${run.k}`;
+  const bytes = Buffer.byteLength(run.payload.join("\n"), "utf8");
+  const report = `section "${section.title}": move L${run.from + 1}–L${run.to} (${run.payload.length} lines, ${thousands(bytes)} bytes) as **${label}**\n` +
+    (refs.issues.length ? `issue references in it: ${refs.issues.map((id) => `#${id}`).join(", ")}\n` : "") +
+    (refs.guide.length ? `guide references: ${refs.guide.map((line) => `L${line}`).join(", ")} (the heading stays, so they still resolve)\n` : "");
+  const frame: FrameInput = { kind: "section", key: run.key, date: localDate(), payload: run.payload, title: section.title };
+  try {
+    serializeArchiveFrame(frame);
+  } catch (error) {
+    return err(`${verb}: section "${section.title}" (L${section.from}) cannot become an archive frame: ${(error as Error).message}; nothing written\n`, 2);
+  }
+  const candidate = applySectionRun(loaded.lines, run);
+  const restoredAt = [{ pointerLine: run.from + run.pointer.length, payload: run.payload }];
+  const conservation = (original: string[], final: string[]) => conservationProblem(original, final, restoredAt, "section");
+  const early = conservation(loaded.lines, candidate);
+  if (early) return err(`${verb}: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
+  // Ids cited only in the moved text stay reserved by the new frame (spec §15.2).
+  const reservations = archiveForReservations(file);
+  const archiveAfter = { frames: [...(reservations.archive?.frames ?? []), frame] };
+  const freed = freedIds(ledger, parseLedger(joinDocument(candidate, loaded.doc)), reservations.archive, archiveAfter);
+  if (freed) return err(`${verb}: moving this section out would free ids it reserves by reference (${freed}); nothing written\n`, 3);
+
+  const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
+  const { result, archive: written, preview: planned } = commitWithArchive(file, loaded, errors, candidate, dry, [frame], {
+    report: report + reservations.warning,
+    receipt: `section "${section.title}": ${run.payload.length} lines moved to ${archiveName}`,
+    archiveRefusal: (reason, code) => err(`issuemd section: ${reason}; nothing written\n`, code),
+    beforePublish: (lockedLines, _archive, finalLines) => {
+      const problem = conservation(lockedLines, finalLines);
+      return problem ? `conservation check failed: ${problem}` : undefined;
+    },
+    // Nothing is dropped: the section's earlier pointer blocks stay in place.
+    archivedMarkers: { allowDrop: false },
+    archiveSummary: true,
+  });
+  if (result.code !== 0 || !result.meta) return result;
+  const archive = written
+    ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
+    : planned ? { file: planned.name, created: planned.created, frames: planned.frames } : undefined;
+  const created = written?.created ? `note: created ${written.name} — commit it together with the ledger\n` : "";
+  const item = { title: section.title, level: section.level, key: run.key, from: run.from + 1, to: run.to, lines: run.payload.length, bytes, sha256: run.sha256, k: run.k, refs };
+  return {
+    ...result,
+    stderr: result.stderr + created,
+    meta: { ...result.meta, extra: { ...result.meta.extra, section: item, ...(archive ? { archive } : {}) } },
+  };
 }
 
 /**

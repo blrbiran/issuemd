@@ -8,7 +8,7 @@
  */
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { archiveInventory, bodyBlocks, highWaterRecords, isTableSection, maxIssueId, parseArchivedMarker, parseLedger } from "./ledger.js";
+import { archiveInventory, bodyBlocks, CORE_SECTIONS, highWaterRecords, isTableSection, maxIssueId, parseArchivedMarker, parseLedger } from "./ledger.js";
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
@@ -19,7 +19,6 @@ type Ledger = ReturnType<typeof parseLedger>;
 export type DropPlan = { lines: string[]; from: number; to: number; removed: string[] };
 export type DropRefusal = { error: string; code: 1 | 2 | 3; candidates?: string[] };
 
-const CORE_SECTIONS = new Set(["索引", "已关闭", "正文", "附录", "怎么用", "状态口径"]);
 const ISSUE_HEADING = /^ {0,3}#{1,6}[ \t]+Issue\s+\S+?\s*:/;
 const H1_H2 = /^ {0,3}(#{1,2})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
 
@@ -45,23 +44,34 @@ export function freedIds(before: Ledger, after: Ledger, archive?: ArchivedFrames
 /** GitHub-style heading slug, close enough to refuse a broken `](#slug)`. */
 const slug = (text: string) => text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, "").replace(/\s+/g, "-");
 
-function linkProblem(all: string[], from: number, to: number): string | undefined {
+function linkProblem(all: string[], from: number, to: number, keepsHeading = false): string | undefined {
   const inside = all.slice(from - 1, to - 1);
+  // A moved section keeps its heading line, so links to the heading's slug still resolve.
+  const sluggable = keepsHeading ? inside.slice(1) : inside;
   if (inside.some((line) => /^\s{0,3}\[[^\]]+\]:\s*\S/.test(line))) return "it defines a reference-style link that text elsewhere may use";
   if (inside.some((line) => /\[\^[^\]]+\]/.test(line))) return "it holds a footnote";
   if (inside.some((line) => /\{#[^}]+\}|<a\s[^>]*\b(?:id|name)\s*=/i.test(line))) return "it defines an anchor";
-  const slugs = inside.map((line) => /^ {0,3}#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line)?.[1]).filter((text): text is string => !!text).map(slug);
+  const slugs = sluggable.map((line) => /^ {0,3}#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line)?.[1]).filter((text): text is string => !!text).map(slug);
   const outside = [...all.slice(0, from - 1), ...all.slice(to - 1)];
   const target = slugs.find((name) => name && outside.some((line) => line.includes(`](#${name})`)));
   return target ? `text elsewhere links to #${target} inside it` : undefined;
 }
 
-function managedProblem(ledger: Ledger, from: number, to: number, mode: "section" | "block"): DropRefusal | undefined {
+/**
+ * What the range `[from, to)` holds that the ledger manages. `ownMarkers`
+ * (1-based lines) are the section's own section markers, which `section
+ * --to-archive` keeps in place (round 37 §4.2); every other managed line
+ * still refuses. `keepsHeading`: the first line stays (a moved section).
+ */
+export function managedProblem(
+  ledger: Ledger, from: number, to: number, mode: "section" | "block",
+  { ownMarkers, keepsHeading }: { ownMarkers?: ReadonlySet<number>; keepsHeading?: boolean } = {},
+): DropRefusal | undefined {
   const inRange = (line: number) => line >= from && line < to;
   const lines = ledger.lines.slice(from - 1, to - 1);
   const issue = lines.findIndex((line) => ISSUE_HEADING.test(line));
   if (issue >= 0) return { code: 2, error: `L${from + issue} is an issue heading ('${lines[issue]!.trim()}'); issue bodies are not deleted this way` };
-  const marker = lines.findIndex((line) => line.includes("<!-- issuemd:"));
+  const marker = lines.findIndex((line, index) => line.includes("<!-- issuemd:") && !ownMarkers?.has(from + index));
   if (marker >= 0) {
     // An archive pointer (spec §8, §15.6): deleting it strands its frame.
     // Name it and the verb that puts the archived text back.
@@ -85,7 +95,7 @@ function managedProblem(ledger: Ledger, from: number, to: number, mode: "section
   if (inventoryCriteriaItemsRecords(ledger).records.some((record) => record.start < to && record.end >= from)) {
     return { code: 3, error: "it holds a criteria items record" };
   }
-  const link = linkProblem(ledger.lines, from, to);
+  const link = linkProblem(ledger.lines, from, to, keepsHeading);
   if (link) return { code: 3, error: link };
   return undefined;
 }
@@ -149,12 +159,18 @@ const H1_H3 = /^ {0,3}(#{1,3})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
 /** H3 frames issuemd writes; they have their own verbs (prune, a later archive move). */
 const MANAGED_H3 = /^(?:Evidence from Issue #|关闭复核记录(?=[\s#（(]|$)|关闭判据记录(?=[\s#（(]|$)|#[1-9]\d*[a-z]?\b.*（已关闭，正文保留）$)/u;
 
+/** A located section: heading at 1-based `from`, content up to `to` (exclusive). */
+export type SectionRange = { from: number; to: number; level: 2 | 3; title: string };
+
 /**
- * `section FILE "TITLE"` deletes a custom H2 section; `"### TITLE"` deletes one
- * H3 subsection inside the visible `## 附录` (dogfood #214), where history
- * snapshots live. An H3 ends at the next visible H1–H3 or the end of 附录.
+ * Find the section `section FILE "TITLE"` names and its raw range, with the
+ * refusals every whole-section verb shares (round 35 B §2, round 37 §6.1).
+ * A plain title names a custom H2; `"### TITLE"` one H3 subsection inside the
+ * visible `## 附录` (dogfood #214), where history snapshots live. An H2 runs
+ * to the next visible H1/H2 and takes its H3/H4 with it; an H3 ends at the
+ * next visible H1–H3 or the end of 附录. `verb` words the not-found hints.
  */
-export function planSectionDrop(ledger: Ledger, title: string, occurrence?: number, archive?: ArchivedFrames): DropPlan | DropRefusal {
+export function locateSection(ledger: Ledger, title: string, occurrence?: number, verb = "drop"): SectionRange | DropRefusal {
   const inventory = archiveInventory(ledger);
   const masks = inventory.masks;
   const hidden = (line: number) => masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1];
@@ -164,7 +180,7 @@ export function planSectionDrop(ledger: Ledger, title: string, occurrence?: numb
     if (match && !hidden(index + 1)) headings.push({ line: index + 1, level: match[1]!.length, title: match[2]!.trim() });
   });
   const prefix = /^(#{2,3})[ \t]+/.exec(title.trim());
-  const level = prefix ? prefix[1]!.length : 2;
+  const level = prefix ? prefix[1]!.length as 2 | 3 : 2;
   const wanted = title.trim().slice(prefix?.[0].length ?? 0).trim();
   const appendix = inventory.appendices.length === 1 ? inventory.appendices[0]! : undefined;
   const inAppendix = (line: number) => !!appendix && line > appendix.line_start && line <= appendix.line_end;
@@ -176,11 +192,11 @@ export function planSectionDrop(ledger: Ledger, title: string, occurrence?: numb
   if (matches.length === 0) {
     const h3 = subsections.filter((heading) => heading.title === wanted);
     if (level === 2 && h3.length > 0) {
-      return { code: 1, error: `no visible section '## ${wanted}'; 附录 has '### ${wanted}' (L${h3.map((heading) => heading.line).join(", L")}) — pass "### ${wanted}" to drop it` };
+      return { code: 1, error: `no visible section '## ${wanted}'; 附录 has '### ${wanted}' (L${h3.map((heading) => heading.line).join(", L")}) — pass "### ${wanted}" to ${verb} it` };
     }
     return level === 2
       ? { code: 1, error: `no visible section '## ${wanted}'`, candidates: headings.filter((heading) => heading.level === 2).map((heading) => heading.title) }
-      : { code: 1, error: `no visible '### ${wanted}' inside ## 附录 (only H3 subsections of 附录 can be dropped)`, candidates: subsections.map((heading) => `### ${heading.title}`) };
+      : { code: 1, error: `no visible '### ${wanted}' inside ## 附录 (only H3 subsections of 附录 can be named this way)`, candidates: subsections.map((heading) => `### ${heading.title}`) };
   }
   // No verb renames a heading, so a duplicate is picked by --occurrence N,
   // the same 1-based selector labels use (round 37, dogfood #214).
@@ -195,7 +211,7 @@ export function planSectionDrop(ledger: Ledger, title: string, occurrence?: numb
     return { code: 2, error: `'${mark} ${wanted}' occurs ${matches.length} times (${where}); pick one with --occurrence N (1-based, in document order)` };
   }
   if (level === 2 && (CORE_SECTIONS.has(wanted) || isTableSection(wanted))) {
-    return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === "附录" ? "; trim kept-body archives with 'issuemd prune', drop one of its ### subsections with \"### TITLE\"" : ""}` };
+    return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === "附录" ? `; trim kept-body archives with 'issuemd prune', ${verb} one of its ### subsections with "### TITLE"` : ""}` };
   }
   if (level === 3 && MANAGED_H3.test(wanted)) {
     return { code: 2, error: `'### ${wanted}' is a frame issuemd manages; use 'issuemd prune' for kept-body archives, and leave close notes, criteria records and moved evidence in place` };
@@ -209,7 +225,8 @@ export function planSectionDrop(ledger: Ledger, title: string, occurrence?: numb
   if (level === 3) {
     let last = to - 1;
     while (last > from && ledger.lines[last - 1]!.trim() === "") last--;
-    if (last > from && /^<!-- issuemd:/.test(ledger.lines[last - 1]!.trim()) && !hidden(last - 1 >= 1 ? last - 1 : last)) to = last;
+    if (last > from && /^<!-- issuemd:/.test(ledger.lines[last - 1]!.trim()) && !/^<!-- issuemd:archived /.test(ledger.lines[last - 1]!.trim()) &&
+      !hidden(last - 1 >= 1 ? last - 1 : last)) to = last;
   }
   const boundary = level === 3 ? /^ {0,3}#{1,3}[ \t]/ : H1_H2;
   // An unclosed fence/comment/HTML block hides every heading after it, so the
@@ -224,6 +241,17 @@ export function planSectionDrop(ledger: Ledger, title: string, occurrence?: numb
   if ((to > ledger.lines.length || level === 3) && lastText > from && hidden(lastText) && !/^ {0,3}(?:`{3,}|~{3,})\s*$|-->\s*$/.test(ledger.lines[lastText - 1]!)) {
     return { code: 3, error: "it ends inside an unclosed fence, comment or HTML block; close it first" };
   }
+  return { from, to, level, title: wanted };
+}
+
+/**
+ * `section FILE "TITLE"` deletes a custom H2 section; `"### TITLE"` deletes one
+ * H3 subsection inside the visible `## 附录` (see `locateSection`).
+ */
+export function planSectionDrop(ledger: Ledger, title: string, occurrence?: number, archive?: ArchivedFrames): DropPlan | DropRefusal {
+  const located = locateSection(ledger, title, occurrence);
+  if ("error" in located) return located;
+  const { from, to } = located;
   return managedProblem(ledger, from, to, "section") ?? finish(ledger, from, to, archive);
 }
 
