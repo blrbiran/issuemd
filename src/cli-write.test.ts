@@ -443,11 +443,11 @@ describe("sync --guide", () => {
   test("a marker lookalike outside the section does not disable the rewrite", async () => {
     const path = ledger();
     writeFileSync(path, text(path)
-      .replace("| 关闭 | `issuemd close FILE ID --criteria-from-body --keep-body` |\n", "")
+      .replace("| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n", "")
       .replace("## 附录", "## 附录\n\n- 标记示例\n\n  <!-- issuemd:guide:begin -->\n  <!-- issuemd:guide:end -->"));
     const result = await run(["sync", path, "--guide"]);
     expect(result.code).toBe(0);
-    expect(text(path)).toContain("| 关闭 | `issuemd close FILE ID --criteria-from-body --keep-body` |");
+    expect(text(path)).toContain("| 关闭 | `issuemd close FILE ID --criteria-from-body` |");
     // The lookalike stays where it was.
     expect(text(path)).toContain("  <!-- issuemd:guide:begin -->");
   });

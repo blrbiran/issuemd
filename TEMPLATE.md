@@ -11,7 +11,7 @@
 | 查看开放项 | `issuemd list FILE` |
 | 读一条 | `issuemd show FILE ID` |
 | 新增 | `issuemd new FILE --title "…"` |
-| 关闭 | `issuemd close FILE ID --criteria-from-body --keep-body` |
+| 关闭 | `issuemd close FILE ID --criteria-from-body` |
 | 改状态 | `issuemd status FILE ID 状态` |
 | 重命名 | `issuemd rename FILE ID "新标题"` |
 | 校验 | `issuemd check FILE` |
