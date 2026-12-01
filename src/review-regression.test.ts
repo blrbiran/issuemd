@@ -326,17 +326,17 @@ test("escaped HTML comment openers remain visible prose", async () => {
 
 test("criteria alias repair ignores empty alias blocks when selecting one nonempty alias", async () => {
   const ledger = fixture("empty-and-nonempty-alias.md", canonical);
-  const body = fixture("empty-and-nonempty-alias.body", "**现象**：probe\n\n**判据**\n<!-- empty -->\n\n**追加判据**：可验证。\n");
+  const body = fixture("empty-and-nonempty-alias.body", "**现象**：probe\n\n**判据**\n<!-- empty -->\n\n**追加判据**：\n- 可验证。\n");
 
   const written = await run(["body", ledger, "2", "--body-file", body, "--drop-criteria"]);
   expect(written.code).toBe(0);
   expect(written.stderr).toContain("--criteria-labels");
 
-  // The nonempty alias is a single line, not a list; the default guard now
-  // requires --force for that shape (dogfood #104).
-  const preview = await run(["sync", ledger, "--criteria-labels", "--force", "--dry-run"]);
+  // The nonempty alias is a list, so it is renamed without --force; a
+  // prose-only alias is covered in round37-criteria-hints (dogfood #104).
+  const preview = await run(["sync", ledger, "--criteria-labels", "--dry-run"]);
   expect(preview.code).toBe(0);
-  expect(preview.stdout).toContain("**验收判据**：可验证。");
+  expect(preview.stdout).toContain("+**验收判据**：");
 });
 
 test("sync --fix-hashes leaves Markdown link titles intact", async () => {

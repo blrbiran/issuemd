@@ -130,7 +130,7 @@ test("--dry-run prints the ledger diff and the archive diff and writes neither",
   expect(result.code).toBe(0);
   expect(result.stdout).toContain("-### Issue 2: 侧栏宽度不可调");
   expect(result.stdout).toContain("+++ b/x.archive.md");
-  expect(result.stderr).toContain("#2 body backed up to x.archive.md");
+  expect(result.stderr).toContain("#2 body would be backed up to x.archive.md"); // round 37: future tense
   expect(read(path)).toBe(canonical);
   expect(existsSync(archive)).toBe(false);
 });

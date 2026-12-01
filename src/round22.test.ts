@@ -336,8 +336,10 @@ test("closing without criteria explains how each option handles the body", async
   writeFileSync(path, text(path).replace("**验收判据**：重启后保持上次宽度。", ""));
   const result = await run(["close", path, "2", "--drop-body"]);
   expect(result.code).toBe(2);
-  expect(result.stderr).toMatch(/--no-criteria.*deletes? the body/);
-  expect(result.stderr).toMatch(/--keep-body.*retain/);
+  // Round 37: --no-criteria backs the body up by default; --drop-body deletes, --keep-body keeps it inline.
+  expect(result.stderr).toMatch(/--no-criteria.*backed up/);
+  expect(result.stderr).toMatch(/--drop-body to delete it/);
+  expect(result.stderr).toMatch(/--keep-body to keep it inline/);
 });
 
 

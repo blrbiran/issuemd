@@ -288,7 +288,8 @@ test("range rows resolve a unique archived criteria body consistently in show an
 
 test("new reports an eligible nearby criteria-label repair with its final source line", async () => {
   const ledger = fixture("new-nearby-criteria.md", canonical);
-  const body = fixture("new-nearby-criteria.body", "**现象**：probe\n\n**判据**：可验证。\n");
+  // A list block: prose-only aliases get a "write real criteria" hint instead (round 37, #104).
+  const body = fixture("new-nearby-criteria.body", "**现象**：probe\n\n**判据**：\n- 可验证。\n");
   const created = await run(["new", ledger, "--title", "近邻判据", "--priority", "P2", "--body-file", body]);
   expect(created.code).toBe(0);
   expect(created.stdout.trim()).toBeTruthy();
@@ -297,7 +298,7 @@ test("new reports an eligible nearby criteria-label repair with its final source
   expect(created.stderr).toContain("判据");
   expect(created.stderr).toContain("验收判据");
   expect(created.stderr).toContain("闭表判据列");
-  const aliasLine = readFileSync(ledger, "utf8").split("\n").findIndex((line) => line === "**判据**：可验证。") + 1;
+  const aliasLine = readFileSync(ledger, "utf8").split("\n").findIndex((line) => line === "**判据**：") + 1;
   expect(created.stderr).toContain(`L${aliasLine}`);
 });
 
