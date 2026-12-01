@@ -295,13 +295,14 @@ function pointerBlocks(ledger: Ledger, body: OpenBody): { label: number; marker:
   return out;
 }
 
-function pointerLines(id: string, k: number, blocks: number, payload: string[], file: string): { sha256: string; pointer: string[] } {
+/** §4.1 / C7: the visible line never names the ledger file; it always says `FILE`. */
+function pointerLines(id: string, k: number, blocks: number, payload: string[]): { sha256: string; pointer: string[] } {
   const sha256 = payloadSha(payload);
   const label = k === 1 ? "外移记录" : `外移记录 ${k}`;
   return {
     sha256,
     pointer: [
-      `**${label}**：${blocks} 块旧轮次已外移到归档文件（逐字保留；\`issuemd show ${file} ${id} --archived\` 可读）`,
+      `**${label}**：${blocks} 块旧轮次已外移到归档文件（逐字保留；\`issuemd show FILE ${id} --archived\` 可读）`,
       archivedPointerLine(id, sha256.slice(0, 16), "evidence"),
     ],
   };
@@ -313,7 +314,7 @@ function pointerLines(id: string, k: number, blocks: number, payload: string[], 
  * the k-th run as `外移记录 k`, continuing after the body's existing pointer
  * blocks and skipping any k already in use.
  */
-function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[], file: string): PlannedRun[] {
+function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[]): PlannedRun[] {
   const groups: RoundBlock[][] = [];
   for (const block of [...moving].sort((a, b) => a.from - b.from)) {
     const last = groups.at(-1)?.at(-1);
@@ -329,7 +330,7 @@ function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[], file: s
     const from = blocks[0]!.from;
     const to = blocks.at(-1)!.to;
     const payload = ledger.lines.slice(from, to);
-    return { id: body.id, from, to, blocks, payload, ...pointerLines(body.id, k, blocks.length, payload, file) };
+    return { id: body.id, from, to, blocks, payload, ...pointerLines(body.id, k, blocks.length, payload) };
   });
 }
 
@@ -340,7 +341,7 @@ function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[], file: s
  * An id whose round blocks cannot all be ordered (§15.4) comes back
  * `unordered` with no runs.
  */
-export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSelect, file = "FILE"): EvidencePlan | PlanError {
+export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSelect): EvidencePlan | PlanError {
   const verb = "issuemd body --to-archive";
   const body = openBody(ledger, id, verb);
   if ("error" in body) return body;
@@ -374,7 +375,7 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
       else if (block.managed) skipped.push({ label: block.label, reason: block.managed });
       else moving.push(block);
     }
-    return { id, runs: buildRuns(ledger, body, moving, file), kept, skipped };
+    return { id, runs: buildRuns(ledger, body, moving), kept, skipped };
   }
 
   const { block: wanted, occurrence } = select;
@@ -412,7 +413,7 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
     }
     chosen.push(range);
   }
-  return { id, runs: buildRuns(ledger, body, chosen, file), kept: [], skipped: [] };
+  return { id, runs: buildRuns(ledger, body, chosen), kept: [], skipped: [] };
 }
 
 /** Replace each run's range by its two pointer lines, last first so earlier indexes hold. */

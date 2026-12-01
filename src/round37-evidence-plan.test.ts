@@ -85,13 +85,6 @@ test("keep-latest 1 keeps the newest by order not position", async () => {
   expect(applied.length).toBe(ledger.lines.length);
 });
 
-test("the file name fills the visible line when given", async () => {
-  const ledger = await ledgerWith("**第一轮复核**：a\n\n**第二轮复核**：b\n");
-  const result = planEvidenceMove(ledger, "1", { keepLatest: 1, keep: [] }, "issue.md");
-  if ("error" in result) throw new Error(result.error);
-  expect(result.runs[0]!.pointer[0]).toContain("`issuemd show issue.md 1 --archived`");
-});
-
 test("kept block splits runs", async () => {
   const ledger = await ledgerWith([
     "**第一轮复核**：a",
@@ -346,6 +339,21 @@ test("restore refuses a missing or ambiguous frame with code 3", async () => {
   // The same frame twice is not ambiguous.
   const dup = planEvidenceRestore(moved, "1", [real, { ...real, line: 9 }]);
   expect("lines" in dup && dup.lines).toEqual(ledger.lines);
+});
+
+test("restore refuses a marker whose 外移记录 line was renamed or deleted", async () => {
+  const ledger = await ledgerWith("**第一轮复核**：a\n\n**第二轮复核**：b\n");
+  const result = plan(ledger, "1", { keepLatest: 1, keep: [] });
+  const applied = applyEvidencePlans(ledger.lines, [result]);
+  const label = applied.findIndex((line) => line.startsWith("**外移记录**"));
+  expect(label).toBeGreaterThan(0);
+  const renamed = [...applied];
+  renamed[label] = renamed[label]!.replace("**外移记录**", "**旧轮次**");
+  const deleted = applied.filter((_, at) => at !== label);
+  for (const lines of [renamed, deleted]) {
+    const restored = planEvidenceRestore(parseLedger(`${lines.join("\n")}\n`), "1", framesOf([result]));
+    expect("error" in restored && restored.code).toBe(3);
+  }
 });
 
 test("conservationProblem checks the byte round-trip", async () => {
