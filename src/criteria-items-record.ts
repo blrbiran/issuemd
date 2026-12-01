@@ -62,19 +62,93 @@ const MAX_BYTES = 64 * 1024;
 // treated as one item and `joined` says the boundary cannot be proven.
 
 const CELL_ITEM_MARKER = /^[ \t]*(?:\d{1,9}[.)]|[-*+])[ \t]+/u;
-const CELL_ITEM_SPLIT = /；[ \t]*(?=\d{1,9}[.)][ \t]|[-*+][ \t])/u;
+const CELL_ITEM_SPLIT = /；[ \t]*(?=\d{1,9}[.)][ \t]|[-*+][ \t])/gu;
+const MARKER_SHAPE = /^[ \t]*(?:(\d{1,9})([.)])|([-*+]))[ \t]+/u;
 
+/** Offsets of `；`+marker separators that sit outside inline code spans. */
+function separatorsOutsideCode(cell: string): number[] {
+  const inCode: boolean[] = new Array(cell.length).fill(false);
+  for (let i = 0; i < cell.length;) {
+    if (cell[i] !== "`") { i++; continue; }
+    let run = 0;
+    while (cell[i + run] === "`") run++;
+    const fence = "`".repeat(run);
+    let close = cell.indexOf(fence, i + run);
+    while (close !== -1 && cell[close + run] === "`") close = cell.indexOf(fence, close + run + 1);
+    if (close === -1) { i += run; continue; }
+    for (let k = i; k < close + run; k++) inCode[k] = true;
+    i = close + run;
+  }
+  const out: number[] = [];
+  for (const match of cell.matchAll(CELL_ITEM_SPLIT)) if (!inCode[match.index!]) out.push(match.index!);
+  return out;
+}
+
+/**
+ * Split a flattened cell only when the split is provable (dogfood #211): the
+ * cell opens with a list marker, every part continues that same list (all
+ * bullets, or numbers counting up by one with the same delimiter), and no
+ * separator sits inside a code span. Anything else is one item; a `；` in it
+ * means the boundary "may be joined" and stays unproven.
+ */
 export function criteriaItemsFromCell(criteria: string): { items: string[]; joined?: true } {
   const cell = criteria.trim();
   if (cell === "") return { items: [] };
-  const parts = cell.split(CELL_ITEM_SPLIT).map((part) => part.trim()).filter((part) => part !== "");
   const strip = (part: string) => part.replace(CELL_ITEM_MARKER, "").trim();
-  if (parts.length > 1) return { items: parts.map(strip) };
-  // One part that opens with a list marker is a proven single item: any
-  // semicolons inside it belong to that item. Without a marker the cell may
-  // be flattened multi-item text, so `；` is only "may be joined".
-  const marked = CELL_ITEM_MARKER.test(cell);
-  return { items: [strip(cell)], ...(!marked && cell.includes("；") ? { joined: true as const } : {}) };
+  const first = MARKER_SHAPE.exec(cell);
+  const cuts = separatorsOutsideCode(cell);
+  if (first && cuts.length > 0) {
+    const parts: string[] = [];
+    let from = 0;
+    for (const cut of cuts) { parts.push(cell.slice(from, cut)); from = cut + 1; }
+    parts.push(cell.slice(from));
+    const shapes = parts.map((part) => MARKER_SHAPE.exec(part.trim()));
+    const proven = shapes.every((shape, index) => {
+      if (!shape || parts[index]!.trim() === "") return false;
+      if (first[3] !== undefined) return shape[3] !== undefined;
+      return shape[1] !== undefined && shape[2] === first[2] && Number(shape[1]) === Number(first[1]) + index;
+    });
+    if (proven) return { items: parts.map((part) => strip(part.trim())) };
+    return { items: [strip(cell)], joined: true };
+  }
+  // One part that opens with a list marker is a proven single item unless a
+  // separator-shaped `；` remains in it. Without a marker the cell may be
+  // flattened multi-item text, so `；` is only "may be joined".
+  const marked = first !== null;
+  const ambiguous = marked ? cuts.length > 0 : cell.includes("；");
+  return { items: [marked ? strip(cell) : cell], ...(ambiguous ? { joined: true as const } : {}) };
+}
+
+/** The pre-#211 splitter: any `；`+marker was a boundary. Used only to recognise records it wrote. */
+export function legacyCriteriaSplit(criteria: string): string[] {
+  const cell = criteria.trim();
+  const parts = cell.split(/；[ \t]*(?=\d{1,9}[.)][ \t]|[-*+][ \t])/u).map((part) => part.trim()).filter((part) => part !== "");
+  return parts.map((part) => part.replace(CELL_ITEM_MARKER, "").trim());
+}
+
+/**
+ * Records whose items equal the old splitter's guess while the current rule
+ * cannot prove that split: a `sync --criteria-items` before #211 may have
+ * frozen a cut inside quotes or code. Advisory; the owner verifies or deletes.
+ */
+export function unprovenCriteriaItemsRecords(
+  ledger: ReturnType<typeof parseLedger>,
+): { id: string; line: number }[] {
+  const out: { id: string; line: number }[] = [];
+  for (const record of inventoryCriteriaItemsRecords(ledger).records) {
+    const span = parseId(record.id);
+    if (!span) continue;
+    const row = ledger.rows.closed.find((candidate) => candidate.ids.some((range) =>
+      range.start <= span.start && span.start <= range.end && range.suffix === span.suffix));
+    if (!row || criteriaCellFingerprint(row.criteria) !== record.cell) continue;
+    const legacy = legacyCriteriaSplit(row.criteria);
+    if (legacy.length < 2 || legacy.length !== record.items.length) continue;
+    if (!legacy.every((item, index) => item === record.items[index])) continue;
+    const current = criteriaItemsFromCell(row.criteria).items;
+    if (current.length === legacy.length && current.every((item, index) => item === legacy[index])) continue;
+    out.push({ id: record.id, line: record.start });
+  }
+  return out;
 }
 
 /**
