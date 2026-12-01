@@ -5519,6 +5519,11 @@ function syncDropCriteriaRecord(
     return err(`issuemd sync --criteria-items --drop-record: #${idText}'s record is malformed (${ownProblems.map((p) => `L${p.line}: ${p.message}`).join("; ")}); nothing written\n`, 3);
   }
   const record = inventory.records.find((candidate) => candidate.id === idText);
+  // A retry of an applied drop, guarded by the current snapshot, asks for the
+  // state the ledger is already in: same answer as every other write verb.
+  if (!record && v.confirm && v["if-unchanged"] === loaded.snapshot) {
+    return { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, warnings: [], id: idText } };
+  }
   if (!record) return err(`issuemd sync --criteria-items --drop-record: no criteria items record for #${idText}; nothing written\n`, 2);
   const row = ledger.rows.closed.find((candidate) => candidate.ids.length === 1 && `${candidate.ids[0]!.start}${candidate.ids[0]!.suffix}` === idText);
   const fallback = row ? criteriaItemsFromCell(row.criteria).items : [];

@@ -63,6 +63,17 @@ test("B2 --drop-record previews, then removes the frame byte-exactly with --conf
   expect(view.criteriaItems).toEqual([CELL]);
 });
 
+test("B2 retrying an applied --drop-record with the current snapshot is (no changes), exit 0", async () => {
+  const [path, clean] = await wrongSplit();
+  const preview = await run(["sync", path, "--criteria-items", "--drop-record", "2"]);
+  expect((await run(["sync", path, "--criteria-items", "--drop-record", "2", "--confirm", "--if-unchanged", snapshotOf(preview.stderr)])).code).toBe(0);
+  const now = JSON.parse((await run(["show", path, "2", "--json"])).stdout).snapshot;
+  const retry = await run(["sync", path, "--criteria-items", "--drop-record", "2", "--confirm", "--if-unchanged", now]);
+  expect(retry.code).toBe(0);
+  expect(retry.stdout).toBe("(no changes)\n");
+  expect(readFileSync(path, "utf8")).toBe(clean);
+});
+
 test("B2 --drop-record on an id with no record is refused", async () => {
   const [path] = await wrongSplit();
   const result = await run(["sync", path, "--criteria-items", "--drop-record", "3", "--dry-run"]);
