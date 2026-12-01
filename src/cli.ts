@@ -3072,6 +3072,40 @@ function diffBlocks(before: { label: string; lines: string[] }[], after: { label
 }
 
 /**
+ * An append must not turn a unique label into a duplicate: `--before` then
+ * refuses to target a label that occurs twice, so one "successful" write would
+ * make it permanently unaddressable (dogfood #201). Compare occurrence counts
+ * before and after; a label already present may not gain a second copy. A
+ * brand-new label (count 0→1) is fine, and Q/A dialogue is exempt exactly as
+ * W206 exempts it. Returns the refusal text, or "" when the append is safe.
+ */
+function appendedDuplicate(before: string[], after: string[], idText: string): string {
+  const count = (body: string[]) => {
+    const map = new Map<string, number[]>();
+    for (const { label, line } of bodyLabels(body, 1, body.length)) {
+      if (label === "Q" || label === "A") continue;
+      const lines = map.get(label) ?? [];
+      lines.push(line);
+      map.set(label, lines);
+    }
+    return map;
+  };
+  const old = count(before);
+  for (const [label, lines] of count(after)) {
+    const was = old.get(label)?.length ?? 0;
+    if (lines.length > Math.max(1, was)) {
+      const existing = old.get(label)?.map((line) => `L${line}`).join(", ");
+      const added = lines.slice(was).map((line) => `L${line}`).join(", ");
+      return `issuemd body: append would create duplicate label **${label}** in #${idText}` +
+        `${existing ? ` (existing at ${existing}` : " ("}${added ? `, new at ${added})` : ")"}; ` +
+        "rename it (e.g. a new label), insert before the existing block with --before **LABEL** (only when the appended text uses a different label), " +
+        "or replace the whole body with --body-file\n";
+    }
+  }
+  return "";
+}
+
+/**
  * Labels one per line, quoted so a name with a comma, parenthesis, backtick or
  * hash can be copied whole; long lists truncate instead of flooding stderr
  * (dogfood #199/#192). `more` is the command that prints the full list.
@@ -3184,6 +3218,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
         const candidateBlock = bodyBlocks(candidateLedger).find((entry) => `${entry.id.start}${entry.id.suffix}` === idText);
         if (!candidateBlock) return err("issuemd body: could not locate the body after inserting\n", 3);
         const candidateBody = candidate.slice(candidateBlock.line - 1, candidateBlock.end);
+        const duplicate = appendedDuplicate(currentBody, candidateBody, idText);
+        if (duplicate) return err(duplicate, 2);
         const beforeOccurrences = criteriaOccurrences(currentBody);
         const afterOccurrences = criteriaOccurrences(candidateBody);
         const normalized = (occurrences: typeof beforeOccurrences) => occurrences.map(({ label, kind, lines }) => ({ label, kind, lines }));
@@ -3197,6 +3233,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
       } else {
         const candidate = insertBlock(lines, end + 1, addition);
         const candidateBody = candidate.slice(block.line - 1, block.end + candidate.length - lines.length);
+        const duplicate = appendedDuplicate(currentBody, candidateBody, idText);
+        if (duplicate) return err(duplicate, 2);
         const before = criteriaOccurrences(currentBody);
         const after = criteriaOccurrences(candidateBody);
         const previousHints = new Set(criteriaBoundaryHints(currentBody).map(({ line, detail }) => `${line}:${detail}`));
