@@ -98,17 +98,8 @@ export function criteriaItemsFromCell(criteria: string): { items: string[]; join
   const first = MARKER_SHAPE.exec(cell);
   const cuts = separatorsOutsideCode(cell);
   if (first && cuts.length > 0) {
-    const parts: string[] = [];
-    let from = 0;
-    for (const cut of cuts) { parts.push(cell.slice(from, cut)); from = cut + 1; }
-    parts.push(cell.slice(from));
-    const shapes = parts.map((part) => MARKER_SHAPE.exec(part.trim()));
-    const proven = shapes.every((shape, index) => {
-      if (!shape || parts[index]!.trim() === "") return false;
-      if (first[3] !== undefined) return shape[3] !== undefined;
-      return shape[1] !== undefined && shape[2] === first[2] && Number(shape[1]) === Number(first[1]) + index;
-    });
-    if (proven) return { items: parts.map((part) => strip(part.trim())) };
+    const parts = provenCellParts(cell);
+    if (parts) return { items: parts.map(strip) };
     return { items: [strip(cell)], joined: true };
   }
   // One part that opens with a list marker is a proven single item unless a
@@ -117,6 +108,42 @@ export function criteriaItemsFromCell(criteria: string): { items: string[]; join
   const marked = first !== null;
   const ambiguous = marked ? cuts.length > 0 : cell.includes("；");
   return { items: [marked ? strip(cell) : cell], ...(ambiguous ? { joined: true as const } : {}) };
+}
+
+/**
+ * The list items of a flat cell, markers kept, when the #211 rule proves the
+ * split (opens with a list marker, every part continues the same list, no cut
+ * inside inline code); undefined otherwise. Shared by `sync --criteria-items`
+ * and the `criteria`/`narrow` input (round 37 B1), so one rule decides both.
+ */
+export function provenCellParts(criteria: string): string[] | undefined {
+  const cell = criteria.trim();
+  const first = MARKER_SHAPE.exec(cell);
+  const cuts = separatorsOutsideCode(cell);
+  if (!first || cuts.length === 0) return undefined;
+  const parts: string[] = [];
+  let from = 0;
+  for (const cut of cuts) { parts.push(cell.slice(from, cut)); from = cut + 1; }
+  parts.push(cell.slice(from));
+  const shapes = parts.map((part) => MARKER_SHAPE.exec(part.trim()));
+  const proven = shapes.every((shape, index) => {
+    if (!shape || parts[index]!.trim() === "") return false;
+    if (first[3] !== undefined) return shape[3] !== undefined;
+    return shape[1] !== undefined && shape[2] === first[2] && Number(shape[1]) === Number(first[1]) + index;
+  });
+  return proven ? parts.map((part) => part.trim()) : undefined;
+}
+
+/** Offsets (UTF-16 index into the trimmed cell) of the old splitter's cuts the current rule does not prove. */
+export function unprovenCutOffsets(criteria: string): number[] {
+  const cell = criteria.trim();
+  if (provenCellParts(cell)) return [];
+  const inCode = new Set(separatorsOutsideCode(cell));
+  const out: number[] = [];
+  for (const match of cell.matchAll(CELL_ITEM_SPLIT)) out.push(match.index!);
+  // Prefer the cuts that sit inside code; otherwise every cut is unproven.
+  const coded = out.filter((offset) => !inCode.has(offset));
+  return coded.length > 0 ? coded : out;
 }
 
 /** The pre-#211 splitter: any `；`+marker was a boundary. Used only to recognise records it wrote. */

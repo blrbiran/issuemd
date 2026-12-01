@@ -43,7 +43,7 @@ import { freedIds, planBlockDrop, planSectionDrop } from "./drop.js";
 import { APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
-import { criteriaCellFingerprint, criteriaItemsFromCell, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
+import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
   bodySkeleton,
@@ -2145,7 +2145,7 @@ function criteriaBlockProblem(lines: string[]): string | undefined {
 }
 
 /** Resolve one criteria input for a body-write verb (`criteria`, `narrow`). */
-function criteriaInput(v: Values, verb: "criteria" | "narrow"): { lines: string[] } | CliResult {
+function criteriaInput(v: Values, verb: "criteria" | "narrow"): { lines: string[]; note?: string } | CliResult {
   if (v.criteria != null && v["criteria-file"] != null) {
     return err(`issuemd ${verb}: choose --criteria or --criteria-file\n`, 2);
   }
@@ -2165,9 +2165,21 @@ function criteriaInput(v: Values, verb: "criteria" | "narrow"): { lines: string[
   } else {
     return err(`issuemd ${verb}: pass --criteria TEXT or --criteria-file PATH|-\n`, 2);
   }
+  // The flat `；`-joined form that show/find print is not a list, but when the
+  // #211 rule proves its boundaries (same splitter as sync --criteria-items),
+  // write it back as the list it came from instead of collapsing it into one
+  // item (round 37 B1, dogfood #220 criterion 3). Unprovable text stays one item.
+  let note: string | undefined;
+  if (v.criteria != null) {
+    const parts = provenCellParts(v.criteria);
+    if (parts && criteriaBlockProblem(parts) === undefined) {
+      lines = parts;
+      note = `note: split flat criteria into ${parts.length} items\n`;
+    }
+  }
   const problem = criteriaBlockProblem(lines);
   if (problem) return err(`issuemd ${verb}: --criteria cannot be used here because ${problem}\n`, 2);
-  return { lines };
+  return { lines, ...(note ? { note } : {}) };
 }
 
 const LIST_ITEM_ANY = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
@@ -4553,10 +4565,13 @@ function cmdCriteria(rest: string[], v: Values): CliResult {
   if ("error" in edit) return err(`issuemd criteria: #${idText} ${edit.error}\n`, 2);
   const lines = [...loaded.lines.slice(0, block.line - 1), ...edit.body, ...loaded.lines.slice(block.end)];
   const loss = criteriaLoss(loaded.lines.slice(block.line - 1, block.end), edit.body);
+  const lossReport = criteriaLossReport(idText, block.line, loss);
+  const report = (input.note ?? "") + (lossReport.report ?? "");
   return commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} acceptance criteria updated`,
     preserveTrailingBlanks: true,
-    ...criteriaLossReport(idText, block.line, loss),
+    ...lossReport,
+    ...(report ? { report } : {}),
   });
 }
 
@@ -4691,7 +4706,7 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
 
   return commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} narrowed`,
-    report: `${changes.join("\n")}\n${lossReport.report ?? ""}`,
+    report: `${input.note ?? ""}${changes.join("\n")}\n${lossReport.report ?? ""}`,
     writeWarnings: lossReport.writeWarnings,
     ...(lossReport.extra ? { extra: lossReport.extra } : {}),
     validateCandidate(candidate) {
