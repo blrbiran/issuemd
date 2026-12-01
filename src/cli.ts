@@ -3184,7 +3184,12 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
   const archivedCriteria = extractCriteria(restored);
   const archivedHistory = findLabel(restored, 1, restored.length, "关闭时判据")?.text.trim();
   if (criteria !== "" && archivedCriteria !== criteria && archivedHistory !== criteria) {
-    restored.push("", `**关闭时判据**：${criterionEvidence}`);
+    // Insert before the payload's trailing blank lines, so the line keeps one
+    // blank before it and the next heading keeps its separator (a push after
+    // the trailing blank left a double blank above and none below).
+    let end = restored.length;
+    while (end > 0 && restored[end - 1]!.trim() === "") end--;
+    restored.splice(end, 0, "", `**关闭时判据**：${criterionEvidence}`);
   }
   return restored;
 }
