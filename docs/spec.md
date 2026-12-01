@@ -345,7 +345,7 @@ Ledger
 | W276 | **只在写入时出现，`check` 永不报告**（它只看一份文件，看不到历史）。`body --body-file`、`body --from-manifest`、`criteria`、`narrow` 删掉判据条目时，`--json` 的 `warnings` 带 `{code:"W276", id, line, message, removed:[…], from, to}`，文本模式打印 `warning: removed N of M criteria items for #ID: …`。全部删除需显式选择（`--drop-criteria` 或 manifest 条目的 `"dropCriteria": true`），此时 message 为 `removed all N criteria items on purpose (--drop-criteria)`（manifest 路径写 `("dropCriteria": true)`）。「删除」只指**没有对应项**的条目：条数不变的改写不算 W276，文本打印 `note: reworded N criteria item(s) for #ID: '旧' → '新'`，`--json` 顶层带 `criteriaChanged: [{id, from, to}]`（manifest 的 `items[].criteria.changed`）；被删条目与新增条目按字符 bigram 相似度（加首尾标记，≥ 0.3，取全局最高者优先）配对为改写，配不上的才是 `removed`（无关的替换 = 删除 + 新增）。第三十六轮（dogfood #217/#220/#225），第三十七轮 A2。 |
 | W277 | 归档文件 `<stem>.archive.md`（§7.2a）有问题：归属头缺失、损坏或指向别的台账；尾部不是完整帧（`the tail from here is not a complete frame`）；中间有畸形帧或帧间夹杂文本；含 BOM、CRLF 或非法 UTF-8。归属头指向别的台账时消息为 `'<name>' records ledger 'x.md'; after renaming the ledger, rename the archive and edit its line 2 to \`ledger=y.md\``。名字无法推导（台账是硬链接，或目录里有只在大小写或 NFC 规范化上相同的名字）不报 W277，而由依赖它的指针报 W278。诊断的 `line` 是台账里的行（附录指针处）；涉及帧的消息另带归档文件自己的行号（`<name>:Lx`）。**不是 advisory，`--strict` 失败**。尾部不完整只阻止会追加归档的写入（默认 close、`prune --to-archive`）；工具从不截断，手工删除或补齐后重试。`check -`（stdin）不读归档文件，不报 W277/W278。第三十六轮。 |
 | W278 | 指针 `<!-- issuemd:archived … -->` 有问题：指向的帧不存在或 sha 前缀不唯一；归档文件缺失或不可读；指针挂在开放 id 或不存在的 id 上（开放 id 的消息点名帧：`the backed-up body is frame sha256 <16 位> in <name>; compare it with the open body … before restoring it by hand or removing the pointer`，不建议直接删指针）；同一 id 多条指针；该 id 同时有附录 kept-body 归档。**不是 advisory，`--strict` 失败**。这是「备份没了」的唯一信号。手工删掉的 **body 指针**（帧还在）不报：`--drop-body` 本就不留标记，二者无法区分（第三十六轮）；手工删掉的 evidence/section/criteria 指针不报 W278，而是由 W279 汇总报出（第三十七轮）。第三十七轮扩展：evidence/section 标记（及 kept-body 载荷内的任何标记）指向的帧缺失或 sha 不唯一；evidence 标记不在自己的开放项正文内（kept-body 载荷除外）；同一 `(kind, key, sha16)` 的就地标记出现两次；criteria 指针挂在开放 id 上；section 标记位置不对：落在核心节或表格节里（例如 `## 正文` 的正文内、附录指针块）或任何节之外，或所在节的标题与帧标题「…」不符（标记必须跟在它被搬走的那一节的标题之后）。只依赖台账的几项在 `check -` 也报。 |
-| W279 | **advisory**，每台账一条汇总（第三十七轮）：evidence、section、criteria 帧没有任何标记指向（台账、body 帧载荷、kept-body 载荷都没有），载荷也没有逐字出现在台账里；criteria 帧另外要求 id 仍是关闭项且单元格仍以 `（全文已外移）` 结尾。`check --json` 给 `archive.orphanFrames: [{kind, key, sha16}]`。body 帧不报。 |
+| W279 | **advisory**，每台账一条汇总（第三十七轮）：evidence、section、criteria 帧没有任何标记指向（台账、body 帧载荷、kept-body 载荷都没有），载荷也没有逐字出现在台账里或某个关闭项的 body 帧里（搬回后又默认关闭，文本随正文进了 body 帧）；criteria 帧另外要求 id 仍是关闭项且单元格仍以 `（全文已外移）` 结尾。`check --json` 给 `archive.orphanFrames: [{kind, key, sha16}]`。body 帧不报。 |
 
 ### 6.3 `--verify-commits`（默认关）
 
@@ -518,6 +518,20 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 
 **指针**（台账里，每条 ≤ 80 字节，无日期）：`<!-- issuemd:archived kind=body key=191 sha256=<前 16 位> -->`。写在 `## 附录` 开头，所有指针连成一块，按编号排序；没有 `## 附录` 时按 `--keep-body` 的方式新建。手工删掉指针后 reopen 只能得到骨架，而 `check` 不报（帧还在，与 `--drop-body` 无法区分）。
 
+**四种指针**（第三十七轮 C §3/§4，§15 优先）：标记统一为 `<!-- issuemd:archived kind=<kind> key=<key> sha256=<前 16 位> -->`，key 是 issue id，section 为 `s-<12 位 hex>`。帧头格式不变（不加字段，旧客户端照常解析），人读信息只在帧标题行。
+
+| kind | 标记在哪 | 帧载荷 | 写入命令 | 撤销 |
+|---|---|---|---|---|
+| `body` | `## 附录` 开头的指针块 | 关闭时的正文 | 默认 `close`、`prune --to-archive` | `reopen` |
+| `criteria` | 同一指针块（与 body 一起按 `(kind, id)` 排序） | 判据单元格原文；有条目记录时空一行后附记录帧 | `close --criteria-to-archive`、`close --criteria-manifest`、`compact --criteria-manifest` | `reopen`（恢复原判据并删标记）；不重开时 `close FILE ID --criteria "TEXT"` 改写单元格，帧留作历史 |
+| `evidence` | 开放项正文里，原位，前一行是可见的 `**外移记录**`（第 k 个为 `**外移记录 k**`） | 一个连续区间的原始行（不含区间后的空行） | `body --to-archive`、`body --all-open --to-archive`、`compact --bodies` | `body FILE ID --from-archive` |
+| `section` | 节标题之后，原位，前一行同上 | 节内容（不含标题行） | `section --to-archive`、`compact --section` | `section FILE "TITLE" --from-archive` |
+
+- 附录指针块只放 `body`、`criteria`：每个 id 每种 kind 只许一个指针。`evidence`、`section` 是就地标记，工具从不收拢或移动它们；同一 key 可有多个指针块（分几次外移），只有同一 `(kind, key, sha16)` 出现两次才报 W278。
+- 标记按位置识别，不按标签文字：手写的 `**更早的复测**`、`**历史轮次复核（外置）**` 是普通标签。可见行写「归档文件」不写文件名，可由工具重写；恢复只看标记。
+- 搬回是把指针块两行换回帧载荷，与外移前的台账逐字节相同；帧留在归档文件里，W279 不再报它（载荷已逐字出现在台账里）。
+- 「备份是否还在」只看标记：会写归档的命令统计台账里全部 kind 的标记（含 kept-body 载荷里的），有标记而归档文件缺失时 exit 3、不新建文件。其他写命令丢掉 evidence/section 标记由标记守卫拒绝（exit 2，`adopt` 同样适用），出口见 §7.5a。
+
 **写入顺序**：锁外读台账、构造候选并跑完 commit 的全部门禁，读归档文件（`O_NOFOLLOW`，要求普通文件、与台账同 dev、`nlink === 1`）→ 加台账锁 → 锁内重读台账与归档文件字节，sha 与锁外不同则 exit 4、什么都不写 → 写归档（新建：同目录 `wx` 临时文件 → 继承台账权限位 → fsync → `link` 发布，不覆盖 → 删临时文件 → fsync 目录；追加：整文件原子替换，旧字节逐字节保留；复用：不写，但 fsync 文件与目录）→ 用新 fd 回读核对（旧字节是前缀、帧唯一、sha 匹配，否则 exit 3、台账不动）→ 替换台账并 fsync 目录 → 释放锁。reopen 只写台账，不碰归档文件。
 
 **崩溃与恢复**：任何一步失败都不删除已有数据。被杀后**重跑同一条命令**即可：帧已在时走复用路径补齐落盘后续做；`link` 之后、删临时文件之前被杀留下的同 inode `.issuemd-*.tmp` 会被识别并删除后续做；残留的普通 `.issuemd-*.tmp` 不影响正确性，可手工删除。持锁期间被杀会留下锁，之后的写超时 exit 4 并给出锁诊断，用 `issuemd unlock FILE --dry-run` / `--confirm` 清除（§8）。台账在替换前被别的写者改动时 exit 4，回执写明 `the backup frame was written to '<name>' (harmless; a retry reuses it)`，重读后重跑。帧已落盘后台账写入本身抛错（ENOSPC、EIO 等）时 exit 2，回执为 `backup frame written to <name> (harmless; a retry reuses it); the ledger was not changed: <错误>`，不说「nothing written」。
@@ -579,6 +593,16 @@ error: #56 当前 观察（open），目标 已修（closed）跨分类，请用
 
 - `body FILE ID --move-evidence LABEL` 把一个唯一可见的证据块移进同文件的附录，并在正文留下链接。用 `--dry-run` 审阅搬移范围和目标，再用 `--if-unchanged` 应用。移动减少活动正文体积，`check` 仍报告整份文件的大小。命令保护判据、编号引用和现有归档。
 - `body FILE ID --drop-block LABEL [--dry-run] [--if-unchanged S]`（第三十五轮，dogfood #196）：删除开放项正文里一个唯一可见的非判据标签块（标签拼写同 `--before`，未命中给 did-you-mean 与候选）。判据类标签、`关闭时判据`、重复标签 exit 2；未命中 exit 2（第三十七轮起，与 `--before`、`--move-evidence` 一致：标签拼写不对是用法错误；此前为 1）；块内含受管数据、链接定义/锚点/脚注、被别处链接的标题、会释放仍被保留的编号，或删除后判据读法（`extractCriteria` 与 W268 边界）变化，exit 3。与 `--body-file`/`--append`/`--move-evidence`/`--drop-criteria` 互斥。回执 `dropped **LABEL** (N lines, B bytes) from #ID`；`--json` 带 `blocks.removed`。相邻标签行保持相邻（只有下一行是标题时才补空行）。
+- `body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged S) [--json]`（第三十七轮 C §5，§15.3/§15.4 优先）：把开放项正文里的旧复核轮次搬进 `<stem>.archive.md`。**轮次头**是同时带序号（`第N轮` 或日期）与复核词（`复核|复测|复跑|补记|实测|现场验收|踩中`）的标签，且不是停止标签；**停止标签**（骨架 `现象/根因/期望/影响/诚实边界`、判据族、结论/决策族、指针族 `外置|外移|历史|历轮|更早`）永不搬走并结束前一轮；`本轮|补充|同轮` 开头的标签随前一轮。轮次块从轮次头到下一个轮次头、停止标签或任何标题为止，块内其他标签是「随行标签」。
+  - `--keep-latest N`（N ≥ 1；0 exit 2，要全搬用 `--block`）：按序号（先日期、再轮次数）保留最新 N 轮，其余搬走；`--keep LABEL` 另外保留一个轮次头（不计入 N，不是轮次头 exit 2 并列出轮次头）。两个块只有都带日期、或都无日期但都有轮次数时可比；有不可比的一对时该 id 是 `unordered`，单 id exit 3，出口是 `--block`。含受控内容（`--move-evidence` 链接、其他 `issuemd:` 行、未闭合围栏或注释）的块不搬，预演写明原因。
+  - `--block LABEL`（可重复，与 `--keep-latest` 互斥）：搬走指定块；标签是轮次头时取轮次块，否则取标签块。停止标签 exit 2，块含受控内容 exit 3，重复标签用 `--occurrence N`（只能配一个 `--block`）。
+  - 每个连续区间一帧（`kind=evidence key=ID`，帧标题 `### #ID 外移的旧轮次：<首个轮次头>（N 块；issuemd 外置，勿手改）`）、一个原位指针块（两行，替换区间本身，区间前后的空行留在台账）。预演 stderr 每块一行 `#ID move La-Lb (N lines, B bytes) **LABEL** [round n, date]`，附首行正文、剩余行数与随行标签；另列 `keep`/`skip` 行与 `#ID total: move K blocks in R runs, B bytes; keep k; skip s`。stdout 给台账 diff 与新帧的帧头摘要（不打印载荷 diff）。
+  - 锁内对最终候选核对：把每个指针块换回载荷后与原台账逐字节相同；该 id 的 `criteria`/`criteriaItems` 不变；其他 id 不变；任一不成立 exit 3、不写。搬走的散文里引用的编号仍计为保留号（§15.2），`new` 不会重发。
+  - 合并的开放行（`| 3, 4 |` 或区间）exit 2，提示先 `split`；已关闭 id exit 2。
+- `body FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-unchanged S) [--json]`：对每个开放 id 跑一遍 `--keep-latest`，一个快照、一次提交。逐 id 的跳过不算错误，在预演里点名：序号不可比的 id（`#ID skip: unordered — …`，给出 `--block` 命令）、本身有轮次块的合并开放行（`#3, 4 skip: the ids share open row Ln; split it first`；没有轮次块的合并行不提）、某个 id 里不是轮次头的 `--keep`（`note: … ignored`）、含受控内容的块。**整批退出码**：任一 id 有输入错误（例如一个 id 有两段正文）→ exit 2；结构错误（搬走的轮次标签无法写成帧标题、锁内守恒核对失败）→ exit 3；两种情况都什么都不写。没有可搬的轮次 → `(no changes)`。
+- `body FILE ID --from-archive (--dry-run | --if-unchanged S) [--json]`：把该 id 正文里每个 evidence 指针块原位换回帧载荷（帧留在归档文件里）。帧缺失、sha 前缀不唯一或归档文件读不到 exit 3，提示看 W278，不做部分恢复；没有指针块 `(no changes)`；已关闭 id exit 2（关闭项的正文连同指针块在 body 帧里，先 `reopen` 再搬回）。
+- 读回：`show FILE ID --archived`（不带 `--label`）把开放项正文里的指针块原位展开，stderr 逐处注明 `note: L<n> expanded from <name> frame L<m>`；`show --json` 带 `archivedEvidence: [{file, sha256, lines, bytes, line}]`（`line` 是标记在台账里的行号，不内联全文）；`find` 搜索 evidence 帧（`where:"evidence"`，记在所属 id 下）。
+- 标记守卫（§15.6）：其他写命令丢掉 evidence 标记 exit 2 并给出口：先 `body FILE ID --from-archive`；整篇替换确实要丢时 `body --body-file … --allow-archived-drop` 或 manifest 条目 `allowRemove: ["(archived)"]`（stderr 列出成为孤儿的帧，W279 继续报）。`--move-evidence`/`--drop-block` 指向指针块 exit 2（`这是外移指针，用 --from-archive`；带 `--occurrence N` 时只看被选中的那一份）。默认 `close` 时标记随正文进入 body 帧，`--keep-body` 时随正文进入附录载荷，`--drop-body` 放行但给 warning。
 - `section FILE "TITLE" --drop (--dry-run | --if-unchanged S)`（第三十五轮，dogfood #159）：删除一个可见、唯一的自定义 H2 节（含标题，至下一个可见 H1/H2）。真写必须带 `--if-unchanged`（缺则 exit 2）。核心节与表格节 exit 2（附录用 `prune`）；标题不存在 exit 1、重复 exit 2；节内 Issue 标题 exit 2；归档、关闭备注、criteria 记录、`issuemd:` 标记、链接安全、占号变化、接缝可见性不变量失败 exit 3。预演 stderr 给 `section "TITLE": La–Lb, N lines, B bytes`，并点名引用该标题的行（删除后会出现 W203）。`--json` 带 `section: {title, lines, bytes}`。跨文件外移（`--move-to`、`--archive-to`）推迟，见 round35 spec B §7；导出用 `issuemd read FILE "TITLE"`。
 - `section FILE "### TITLE" --drop (--dry-run | --if-unchanged S)`（第三十六轮，dogfood #214）：删除可见 `## 附录` 内的一个 H3 小节，到下一个可见 H1–H3 或附录结尾为止。issuemd 自己的帧拒绝：kept-body 归档（用 `prune`）、关闭复核记录、关闭判据记录、外移证据。同名 H3（或 H2）exit 2 并列出各行号，提示 `--occurrence N`；`--occurrence N` 选按文档顺序第 N 处同名标题（从 1 起，与标签选择器同名同义），超出范围 exit 2 并列出匹配行，非正整数 exit 2（第三十七轮，dogfood #214：没有改名标题的命令，「rename one first」无路可走）。只给裸标题、没有 H2 命中但附录里有同名 H3 时 exit 1，错误提示改传 `"### TITLE"`。删除 `## 附录` 本身仍 exit 2，并指向 `prune` 与 `"### TITLE"`。
 - `section FILE "TITLE"|"### TITLE" --to-archive [--occurrence N] (--dry-run | --if-unchanged S)`（第三十七轮 C §4.2/§6.1/§15.7）：把一节的内容搬进 `<stem>.archive.md`，**标题行留在台账**，后面换成两行指针块：`` **外移记录**：本节 N 行（B 字节）已外移到归档文件（逐字保留；`issuemd read FILE "TITLE" --archived` 可读） `` 加 `<!-- issuemd:archived kind=section key=s-<12 位> sha256=<16 位> -->`（附录 H3 写 `"### TITLE"`）。定位、`--occurrence` 与拒绝规则同 `--drop`（核心节含 `## 附录` 与表格节 exit 2，节内 Issue 标题 exit 2，未闭合围栏、kept-body 归档、关闭备注、criteria 记录、其他 `issuemd:` 标记、链接安全 exit 3），但放行**本节自己的** section 标记。区间（§15.7）：从标题（或本节最后一个指针块）之后的第一个非空行，到下一个同级或更高级标题前的最后一个非空行；H2 含其下 H3/H4；不含首尾空行，所以把指针块两行换回载荷即与原文逐字节相同（写入前与锁内各校验一次，否则 exit 3）。key = `s-` + sha256(标题行 + "\n" + 载荷) 前 12 位；同一节再次外移只搬最后一个指针块之后的内容，沿用首次的 key，新指针块标 `**外移记录 k**`，写在被搬走的位置。只剩指针块（或空节）时 `(no changes)`，exit 0。节与帧的对应以标记所在位置为准：section 标记属于它上方最近的可见 H2，或可见 `## 附录` 内最近的 H3。只在被搬走的文字里引用的编号仍然保留（帧载荷计入保留号）。预演 stderr 给 `section "TITLE": move La–Lb (N lines, B bytes) as **外移记录 k**`、节内 issue 引用与 guide 引用；stdout 的归档部分只列帧头。`--json` 带 `section: {title, level, key, from, to, lines, bytes, sha256, k, refs: {guide, issues}}` 与 `archive{…}`。
@@ -681,7 +705,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 台账读
   issuemd check   FILE [--json] [--strict] [--verify-commits]
   issuemd list    FILE [--status S] [--priority P] [--closed] [--expand] [--json [--with-body [--fields LIST|all]]]
-  issuemd show    FILE ID [--body-only | [--json] [--label NAME [--archived]]]
+  issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]
   issuemd counts  FILE [--json | --markdown]
   issuemd read    FILE <H2 标题>          # 精确匹配顶层标题，无选择器/正则
   issuemd read    FILE "TITLE"|"### TITLE" --archived [--occurrence N]  # 该节已外移的内容
@@ -697,6 +721,9 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd rename  FILE ID "NEW TITLE" [--allow-duplicate-title]
   issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL) [--drop-criteria]
   issuemd body    FILE --from-manifest PATH (--dry-run | --if-plan TOKEN)
+  issuemd body    FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged SNAPSHOT)
+  issuemd body    FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-unchanged SNAPSHOT)
+  issuemd body    FILE ID --from-archive (--dry-run | --if-unchanged SNAPSHOT)
   issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-)
   issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH]
   issuemd priority FILE ID P0|P1|P2|P3|""
@@ -836,7 +863,7 @@ SKILL 的机械约束（第三十六轮，dogfood #207/#224；由 `src/round36-s
 - `SKILL.md` ≤ 8,000 B，开头说明加载方式（核心整篇读，分册按需打开）；`## Quick reference` 是「任务 → 命令 → 分册」表；`## Reference index` 链接 `references/` 下的每个文件且只链接存在的文件。
 - 核心保留不可违反的规则：不手改表与正文、写后 `check`、`--dry-run` → `--if-unchanged S` / `--if-plan TOKEN`、归档文件与台账一起提交。
 - skill 里反引号或代码块中的每个 `issuemd <命令>` 都必须出现在 `issuemd --help` 的命令列表里。
-- 分册：`reading.md`（list/show/find/counts 与 JSON 字段）、`writing.md`（new/body/criteria/narrow/close/reopen 及闸门）、`check-codes.md`（E/W 码、strict 与 advisory、sync）、`compaction.md`（归档文件、prune、section --drop、--move-evidence）、`concurrency.md`（快照、plan token、锁、unlock）、`format-and-adopt.md`（格式规则与 adopt）。npm 包的 `files` 含整个 `skills/issuemd`。
+- 分册：`reading.md`（list/show/find/counts 与 JSON 字段）、`writing.md`（new/body/criteria/narrow/close/reopen 及闸门）、`check-codes.md`（E/W 码、strict 与 advisory、sync）、`compaction.md`（精简流程与撤销、compact、body/section --to-archive、判据外移、归档文件、prune、section --drop、--move-evidence）、`concurrency.md`（快照、plan token、锁、unlock）、`format-and-adopt.md`（格式规则与 adopt）。npm 包的 `files` 含整个 `skills/issuemd`。
 
 ---
 

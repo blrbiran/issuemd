@@ -1,10 +1,60 @@
-# Compaction: the archive file, prune, section --drop / --to-archive, close --criteria-to-archive, compact, --move-evidence, manifests
+# Compaction: the workflow, compact, body / section --to-archive, close --criteria-to-archive, the archive file, prune, section --drop, --move-evidence
 
 Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rules this file assumes. Batch body rewrites (`body --from-manifest`) are described in [writing.md](writing.md).
 
 ## Reducing the file
 
 To reduce the file, first inspect `check --json` → `size.sections` and back up or export evidence you still need. `prune FILE ID --to-archive` moves a kept body out of the ledger without losing `reopen`. Preview each safe `prune` and apply it only after deciding the retained body is no longer needed for `reopen`; use a fresh snapshot after each write. For an open body, preserve needed evidence in a separate file, then review a `body --body-file ... --dry-run` replacement that keeps the current criteria and a clear link. Re-run `check` and compare `size.rawBytes` afterward. To rewrite several open bodies at once, use `body FILE --from-manifest PATH` (one reviewed plan, one commit).
+
+## Compaction workflow
+
+Moving history out of a large ledger into `<stem>.archive.md` keeps every byte: the ledger keeps a two-line pointer block where the text was, and the text can always be moved back. One reviewed preview, one write:
+
+```bash
+# 1. Preview. Nothing is written; stderr lists each move and ends with `plan: v1:…`.
+issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --criteria-manifest m.json --dry-run
+#    m.json (optional): [{"id": "191", "summary": null}]   (null = "N 条判据")
+
+# 2. Review the excerpts: each "#ID move …" line shows the round's label, its first line and
+#    its riding labels; "keep"/"skip" lines say what stays and why. Rounds that cannot be
+#    ordered are skipped ("#ID skip: unordered — …"); move them by name with --block.
+
+# 3. Apply exactly that preview.
+issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --criteria-manifest m.json --if-plan v1:…
+
+# 4. Prove it and commit both files together.
+issuemd check x.md
+git add x.md x.archive.md && git commit -m "compact issue ledger"
+```
+
+- Reading moved text: `issuemd show x.md 120 --archived` (an open body with its old rounds expanded in place), `issuemd read x.md "复核记录" --archived` (a section), `issuemd show x.md 191 --archived` (a closed body plus its original criteria). `find` searches every frame.
+- A crash mid-write is recovered by `issuemd unlock x.md --confirm` (if the lock is left) and rerunning the same command: frames already written are reused, never duplicated.
+- One part at a time works the same way: `body --to-archive` (below), `section --to-archive`, `close --criteria-to-archive`. `compact` gives the same bytes as running them in its fixed order.
+
+**Undoing each kind** (every frame stays in the archive file; undoing only rewrites the ledger):
+
+| Moved with | Pointer | Undo |
+|---|---|---|
+| `body --to-archive`, `--all-open`, `compact --bodies` | `**外移记录**` + `kind=evidence` in the open body | `issuemd body FILE ID --from-archive --dry-run`, then `--if-unchanged S` |
+| `section --to-archive`, `compact --section` | `**外移记录**` + `kind=section` under the heading | `issuemd section FILE "TITLE" --from-archive --dry-run`, then `--if-unchanged S` |
+| `close --criteria-to-archive`, `--criteria-manifest`, `compact --criteria-manifest` | cell `…（全文已外移）` + `kind=criteria` in the 附录 pointer block | `issuemd reopen FILE ID` restores the original cell (and the body); without reopening, `close FILE ID --criteria "TEXT"` rewrites the cell — there is no criteria `--from-archive` |
+| default `close`, `prune --to-archive` | `kind=body` in the 附录 pointer block | `issuemd reopen FILE ID` |
+
+Restoring evidence and sections is byte-for-byte: after `--from-archive` the ledger equals the one before the move. A closed issue's evidence pointers travel inside its body frame: `reopen` first, then `body --from-archive`.
+
+## Moving old review rounds to the archive file
+
+`body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged S)` moves old review rounds of an open body into `<stem>.archive.md`.
+
+- **A round head** is a label with both an order (`第N轮` or a date) and a review word (`复核`, `复测`, `复跑`, `补记`, `实测`, `现场验收`, `踩中`). A round runs to the next round head, stop label or heading; other labels inside it ride along and are listed as "riding labels". Labels starting with `本轮`/`补充`/`同轮` continue the previous round.
+- **Stop labels never move** and end the round before them: the skeleton (`现象`, `根因…`, `期望`, `影响`, `诚实边界`), criteria words (`判据`, `验收`, `未达标`…), conclusions/decisions (`结论`, `建议`, `修法`, `裁定`, `口径`…), and pointer words (`外置`, `外移`, `历史`, `历轮`, `更早`).
+- `--keep-latest N` (N ≥ 1) keeps the newest N rounds, by date and then round number; `--keep LABEL` keeps one more round head (not counted in N). Two rounds can be compared only when both have a date, or neither has one and both have a round number; an id with a pair that cannot be compared is `unordered` — exit `3` for one id, skipped and named under `--all-open`. Use `--block LABEL` to name rounds yourself. A round holding a `--move-evidence` link, another `issuemd:` line or an unclosed fence is kept and the preview says why (`--block` on it is exit `3`).
+- Each contiguous run of moved rounds becomes one frame and one pointer block in its place: `**外移记录**：N 块旧轮次已外移到归档文件（…）` and `<!-- issuemd:archived kind=evidence key=ID sha256=… -->` (the k-th block is `**外移记录 k**`). Do not edit or move these lines.
+- The dry-run prints `#ID move La-Lb (N lines, B bytes) **LABEL** [round n, date]` with the first line and riding labels, `keep`/`skip` lines with reasons, and `#ID total: …`; stdout has the ledger diff and only the new frames' headings. Under the lock the write proves that putting each pointer block back gives the original ledger byte for byte and that the id's criteria read the same; otherwise exit `3`, nothing written. Ids cited only in moved text stay reserved for `new`.
+- **`--all-open`** (`body FILE --all-open --to-archive --keep-latest N [--keep LABEL …]`) runs `--keep-latest` on every open id in one snapshot and one write. Per-id skips never fail the batch and are named in the preview: unordered ids, merged open rows whose body has rounds (`split` first; a merged row without rounds is not mentioned), a `--keep` that is not a round head in that id (ignored), rounds holding managed content. **Batch exit codes**: an input error in any id (for example an id with two bodies) is exit `2`; a structural one (a moved round's label cannot become a frame heading, the conservation proof fails under the lock) is exit `3`; either way nothing is written. Nothing to move is `(no changes)`.
+- `body FILE ID --from-archive (--dry-run | --if-unchanged S)` puts every evidence pointer block of the open body back in place. A missing frame, an ambiguous sha or an unreadable archive file is exit `3` and nothing is restored (see W278); a closed id is exit `2`.
+- Other writes that would drop an evidence pointer are refused (exit `2`): `--move-evidence`/`--drop-block` on the pointer block (with `--occurrence N`, only the chosen copy counts), a `--body-file` rewrite without it (opt in with `--allow-archived-drop`, or `allowRemove: ["(archived)"]` in a manifest item), and `adopt`. `close --drop-body` deletes it with a warning naming the orphaned frames (W279).
+- Merged open rows (`| 3, 4 |`, ranges) and closed ids are exit `2`; `split` or `reopen` first.
 
 ## prune
 
