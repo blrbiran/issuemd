@@ -867,12 +867,16 @@ function cmdShow(rest: string[], v: Values): CliResult {
 
   if (v.label != null) {
     const range = view.body ?? { line: view.line, end: view.line };
+    // `--before` accepts `**LABEL**`, but `--label` used to hand the raw text
+    // to findLabel, so the starred form the docs teach failed here (dogfood
+    // #194). Normalize both to the same bare name.
+    const wantedLabel = labelName(v.label.trim().replace(/^\*+|\*+$/g, "").trim());
     // A closed issue has two criteria views: the table cell (authoritative,
     // `show --json .criteria`) and the archived pre-close body. `--label
     // 验收判据` used to read only the archive and silently disagree with
     // `show` (dogfood #157); read the table by default, the archive on
     // explicit --archived, and say so for every other archived label.
-    const closedCriteriaLabel = view.table === "closed" && ["验收判据", "判据"].includes(labelName(v.label));
+    const closedCriteriaLabel = view.table === "closed" && ["验收判据", "判据"].includes(wantedLabel);
     const archivedNote = view.table === "closed" && !closedCriteriaLabel || (closedCriteriaLabel && v.archived)
       ? `note: reading the archived body of #${view.id} (closed); the table criteria is authoritative\n`
       : "";
@@ -889,12 +893,12 @@ function cmdShow(rest: string[], v: Values): CliResult {
       if (v.json) return withNote(ok(JSON.stringify({ ...view, paragraph: cell, paragraphLines, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
       return withNote(ok(paragraphLines.join("\n")));
     }
-    const found = findLabel(ledger.lines, range.line, range.end, labelName(v.label));
+    const found = findLabel(ledger.lines, range.line, range.end, wantedLabel);
     if (!found) {
       const known = labelsIn(ledger.lines, range.line, range.end);
-      // With --json, stdout is JSON or nothing — a caller parsing it must not
-      // receive the text-mode placeholder (same rule as "no such issue").
-      const knownNote = known.length ? `labels in #${view.id}: ${known.join(", ")}\n` : "";
+      // One label per line, each ready to copy (dogfood #192): names with a
+      // comma or parenthesis were cut in half by a `, `-joined list.
+      const knownNote = known.length ? `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n` : "";
       return withNote(v.json
         ? { code: 1, stdout: "", stderr: `(no label: ${v.label})\n${knownNote}` }
         : { code: 1, stdout: `(no label: ${v.label})\n`, stderr: knownNote });
@@ -919,6 +923,10 @@ function cmdShow(rest: string[], v: Values): CliResult {
   lines.push(`L${view.body?.line ?? view.line}-${view.body?.end ?? view.end}`);
   if (view.body?.inherited) lines.push(`正文属于 #${view.body.id}（同一行；本号没有自己的正文块）`);
   if (view.criteria) lines.push(`判据: ${view.criteria}`);
+  // The close note explains why the row is closed; put it before the body so a
+  // long archived payload cannot push it off-screen (dogfood #194).
+  for (const note of view.closeNotes) lines.push("", `关闭复核记录 ${note.key}（${note.date}，L${note.line}）`, note.text);
+  if (!view.closeNotesComplete) lines.push("", "关闭复核记录不完整；请运行 check");
   lines.push("");
   if (view.body) {
     lines.push(view.body.text);
@@ -927,8 +935,6 @@ function cmdShow(rest: string[], v: Values): CliResult {
   } else {
     lines.push("(无正文块)");
   }
-  for (const note of view.closeNotes) lines.push("", `关闭复核记录 ${note.key}（${note.date}，L${note.line}）`, note.text);
-  if (!view.closeNotesComplete) lines.push("", "关闭复核记录不完整；请运行 check");
   return withNote(ok(lines.join("\n")));
 }
 
@@ -2317,6 +2323,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
   // must not contain issue headings (E123), so the id moves into the text.
   let archive: string[] | undefined;
   let archivedPayloadLines: string[] | undefined;
+  /** 1-indexed line of the archive heading in the candidate, once inserted. */
+  let archiveLine: number | undefined;
   if (block) {
     if (keepBody) {
       // Preserve the source block's lines exactly after its heading. The first
@@ -2367,8 +2375,10 @@ function cmdClose(rest: string[], v: Values): CliResult {
     }
     if (target) {
       lines = insertLines(lines, insertAt, ["", ...archive]);
+      archiveLine = insertAt + 1;
     } else {
       lines = insertLines(lines, insertAt, ["", "## 附录", APPENDIX_AUTO, "", ...archive]);
+      archiveLine = insertAt + 4;
     }
   }
   // The row is located again after the archive insertion: 附录 may sit above
@@ -2474,7 +2484,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
   const removedLines = removedPayload.length;
   const removedBytes = Buffer.byteLength(removedPayload.join("\n"), "utf8");
   const bodyNotice = block == null ? "" : keepBody
-    ? `kept ${removedLines} body line(s), ${removedBytes} bytes in 附录\n`
+    ? `kept ${removedLines} body line(s), ${removedBytes} bytes in 附录${archiveLine ? ` at L${archiveLine}` : ""}\n`
     : v["no-criteria"]
       ? `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (closed with an empty criteria cell); use --keep-body to keep the body in 附录\n`
       : `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (criteria promoted into the table); use --keep-body to keep the body in 附录\n`;
