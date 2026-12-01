@@ -4832,6 +4832,12 @@ function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: st
   return { frames, candidate: applyEvidencePlans(lines, plans), restored: pointerPositions(plans, frameOf), report, items };
 }
 
+/** A receipt's id list: the first 10, then `… and N more`; `--json` keeps every id. */
+function receiptIds(ids: string[], json: boolean): string {
+  if (json || ids.length <= 10) return ids.join(", ");
+  return `${ids.slice(0, 10).join(", ")} … and ${ids.length - 10} more`;
+}
+
 function bodyToArchive(file: string, idText: string | undefined, select: EvidenceSelect, v: Values): CliResult {
   const verb = "issuemd body --to-archive";
   const dry = !!v["dry-run"];
@@ -4880,10 +4886,10 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
   if (freed) return err(`${verb}: moving these rounds out would free ids they reserve by reference (${freed}); nothing written\n`, 3);
 
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
-  const ids = plans.filter((plan) => plan.runs.length > 0).map((plan) => `#${plan.id}`);
+  const ids = receiptIds(plans.filter((plan) => plan.runs.length > 0).map((plan) => `#${plan.id}`), !!v.json);
   const { result, archive: written, preview: planned } = commitWithArchive(file, loaded, errors, candidate, dry, frames, {
     report: (report ?? "") + reservations.warning,
-    receipt: `${ids.join(", ")}: ${frames.length} evidence run(s) moved to ${archiveName}`,
+    receipt: `${ids}: ${frames.length} evidence run(s) moved to ${archiveName}`,
     archiveRefusal: (reason, code) => err(`issuemd body: ${reason}; nothing written\n`, code),
     beforePublish: (lockedLines, _archive, finalLines) => {
       const problem = conservation(lockedLines, finalLines);
@@ -6364,7 +6370,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
     .map((item) => `#${item.id}`);
   const { result, archive: written, preview } = commitWithArchive(file, loaded, errors, lines, dry, frames, {
     report: shown + already + reservations.warning + (dry ? `plan: ${token}\n` : ""),
-    receipt: `compact: ${frames.length} frame(s) moved to ${archiveName}${ids.length ? ` (${[...new Set(ids)].join(", ")})` : ""}`,
+    receipt: `compact: ${frames.length} frame(s) moved to ${archiveName}${ids.length ? ` (${receiptIds([...new Set(ids)], !!v.json)})` : ""}`,
     archiveRefusal: (reason, code) => err(`${verb}: ${reason}; nothing written\n`, code),
     beforePublish,
     // The same allowance as the three verbs: nothing is dropped.

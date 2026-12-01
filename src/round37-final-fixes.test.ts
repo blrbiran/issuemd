@@ -261,3 +261,41 @@ test("item 7: archiveInventory is computed once per parse, even through { ...par
   // A ledger whose lines were replaced is inventoried again.
   expect(archiveInventory({ ...parsed, lines: [...parsed.lines] })).not.toBe(first);
 });
+
+// ---- item 8: long receipts list the first 10 ids ---------------------------
+
+/** canonical plus open issues #21–#32, each with two dated rounds. */
+function manyRounds(): string {
+  const ids = Array.from({ length: 12 }, (_, at) => 21 + at);
+  let text = canonical.replace("| 4 | 观察 | P3 | 长列表滚动掉帧 |\n", `| 4 | 观察 | P3 | 长列表滚动掉帧 |\n${ids.map((id) => `| ${id} | 未决 | P2 | 问题 ${id} |`).join("\n")}\n`);
+  const bodies = ids.map((id) => [
+    `### Issue ${id}: 问题 ${id}`, "", "**现象**：x。", "**验收判据**：y。", "",
+    `**第一轮复核（2026-11-01）**：旧的 ${id}。`, "", `**第二轮复核（2026-11-10）**：新的 ${id}。`, "",
+  ].join("\n")).join("\n");
+  text = text.replace("## 附录\n", `${bodies}\n## 附录\n`);
+  return text;
+}
+
+test("item 8: body --all-open and compact receipts cap the id list at 10; --json keeps them all", async () => {
+  for (const verb of [["body", "--all-open", "--to-archive", "--keep-latest", "1"], ["compact", "--bodies", "keep-latest=1"]]) {
+    for (const json of [false, true]) {
+      const f = fresh(manyRounds());
+      const args = verb[0] === "body" ? ["body", f.path, ...verb.slice(1)] : ["compact", f.path, ...verb.slice(1)];
+      const preview = await run([...args, "--dry-run"]);
+      expect(preview.code).toBe(0);
+      const bind = verb[0] === "body" ? ["--if-unchanged", snapshot(preview.stderr)] : ["--if-plan", /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)![1]!];
+      const result = await run([...args, ...bind, ...(json ? ["--json"] : [])]);
+      expect(result.code).toBe(0);
+      if (json) {
+        const receipt = JSON.parse(result.stdout).receipt as string;
+        expect(receipt).toContain("#32");
+        expect(receipt).not.toContain("more");
+      } else {
+        const out = (result.stdout + result.stderr).split("\n").find((line) => line.startsWith("wrote "))!;
+        expect(out).toContain("#30");
+        expect(out).not.toContain("#31,");
+        expect(out).toContain("… and 2 more");
+      }
+    }
+  }
+});
