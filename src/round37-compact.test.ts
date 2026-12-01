@@ -245,3 +245,51 @@ test("--bodies skips unordered ids and merged rows, as --all-open does", async (
   expect(result.stderr).toMatch(/#3 skip: unordered/);
   expect(result.stderr).toMatch(/#2 move /);
 });
+
+test("review: the receipt names only ids that moved; skipped ids are not listed", async () => {
+  const text = ledger()
+    .replace("**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n", "**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n\n**第一轮复核**：仍可复现。\n\n**2026-11-05 复核**：仍可复现。\n");
+  const f = fresh(text);
+  const { applied } = await compact(f.path, ["--bodies", "keep-latest=1"]);
+  expect(applied.code).toBe(0);
+  const receipt = applied.stderr.split("\n").find((line) => line.startsWith("wrote "))!;
+  expect(receipt).toContain("compact: 1 frame(s) moved to x.archive.md (#2)");
+  expect(receipt).not.toContain("#3");
+  expect(receipt).not.toContain("#4");
+});
+
+test("review: plan-gated previews say --if-plan TOKEN, not --if-unchanged", async () => {
+  const f = fresh(ledger());
+  writeFileSync(f.manifest, MANIFEST);
+  const preview = await run(["compact", f.path, ...ALL(f), "--dry-run"]);
+  expect(preview.stderr).toContain(`add --if-plan ${planOf(preview.stderr)}`);
+  expect(preview.stderr).not.toContain("add --if-unchanged");
+  const none = await run(["compact", fresh(canonical).path, "--dry-run"]);
+  expect(none.stderr).toMatch(/add --if-plan v1:[0-9a-f]{64}/);
+  expect(none.stderr).not.toContain("add --if-unchanged");
+  const close = await run(["close", f.path, "--criteria-manifest", f.manifest, "--dry-run"]);
+  expect(close.code).toBe(0);
+  expect(close.stderr).toContain(`add --if-plan ${planOf(close.stderr)}`);
+  expect(close.stderr).not.toContain("add --if-unchanged");
+  // The single-id verb stays snapshot-gated.
+  const single = await run(["close", f.path, "5", "--criteria-to-archive", "--dry-run"]);
+  expect(single.stderr).toContain("add --if-unchanged");
+});
+
+test("review: a duplicate --section title names the section --occurrence route", async () => {
+  const f = fresh(ledger().replace("## 附录\n", "## 复核记录\n\n第二份。\n\n## 附录\n"));
+  const result = await run(["compact", f.path, "--section", "复核记录", "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain(`issuemd section ${f.path} "复核记录" --to-archive --occurrence N`);
+});
+
+test("review: nothing to move still carries plan in --json; --keep repeats are one", async () => {
+  const f = fresh(canonical);
+  const json = JSON.parse((await run(["compact", f.path, "--bodies", "keep-latest=1", "--dry-run", "--json"])).stdout);
+  expect(json.noChanges).toBe(true);
+  expect(json.plan).toMatch(/^v1:[0-9a-f]{64}$/);
+  const g = fresh(ledger());
+  const result = await run(["compact", g.path, "--bodies", "keep-latest=1", "--keep", "不存在", "--keep", "**不存在**", "--dry-run"]);
+  expect(result.code).toBe(0);
+  expect(result.stderr.split("\n").filter((line) => line === "#2 note: --keep **不存在** is not a round head here; ignored")).toHaveLength(1);
+});

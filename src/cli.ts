@@ -1506,8 +1506,9 @@ export function snapshotOf(text: string): string {
 }
 const SNAPSHOT = /^[0-9a-f]{16}$/;
 
-function snapshotNote(loaded: Loaded): string {
-  return `snapshot: ${loaded.snapshot} (apply exactly this preview: add --if-unchanged ${loaded.snapshot})\n`;
+function snapshotNote(loaded: Loaded, plan?: string): string {
+  // A plan-gated verb (compact, close --criteria-manifest) applies with --if-plan, not --if-unchanged.
+  return `snapshot: ${loaded.snapshot} (apply exactly this preview: add ${plan ? `--if-plan ${plan}` : `--if-unchanged ${loaded.snapshot}`})\n`;
 }
 
 /** Load a file for writing. Stdin is refused: there is nothing to write back. */
@@ -2041,6 +2042,8 @@ type CommitWithArchiveOptions = CommitOptions & {
    * ledger diff's removed lines.
    */
   archiveSummary?: boolean;
+  /** A plan-gated verb's token: the dry-run hint names `--if-plan TOKEN` instead of `--if-unchanged`. */
+  planToken?: string;
 };
 
 /**
@@ -2102,7 +2105,7 @@ function commitWithArchive(
     const shown = (diff + tail) || "(no changes)\n";
     return {
       result: {
-        code: 0, stdout: shown, stderr: (report ?? "") + notes + archiveSnapshot + snapshotNote(loaded),
+        code: 0, stdout: shown, stderr: (report ?? "") + notes + archiveSnapshot + snapshotNote(loaded, options.planToken),
         meta: { dryRun: true, snapshot: loaded.snapshot, diff: shown, receipt, report, warnings: [...introducedWarnings, ...writeWarnings] },
       },
       preview: { name: prepared.name, created: !prepared.current, frames: plannedFrames(prepared, frames) },
@@ -3872,7 +3875,7 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
   }
   if (moves.length === 0) {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, diff: "(no changes)", plan: token, warnings: [] };
-    return { code: 0, stdout: "(no changes)\n", stderr: already + (dry ? snapshotNote(loaded) : ""), meta };
+    return { code: 0, stdout: "(no changes)\n", stderr: already + (dry ? snapshotNote(loaded, token) : ""), meta };
   }
   // Under the lock the ledger bytes are re-proven by commitWithArchive; the
   // manifest is re-captured here, so an edit after the preview is exit 4.
@@ -3969,7 +3972,7 @@ function commitCriteriaMoves(
     receipt: `${ids}: criteria moved to ${archiveNameOf(loaded.path) ?? "the archive file"}`,
     archiveRefusal: (reason, code) => err(`${verb}: ${reason}; nothing written\n`, code),
     archiveSummary: true,
-    ...(batch ? { beforePublish: () => batch.recheck() } : {}),
+    ...(batch ? { beforePublish: () => batch.recheck(), planToken: batch.plan } : {}),
   });
   if (result.code !== 0 || !result.meta) return result;
   const archive = written
@@ -6115,7 +6118,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
     keepLatest = Number(match[1]);
     if (keepLatest < 1) return err(`${verb}: --bodies keep-latest=0 would move every round; N must be at least 1\n`, 2);
   }
-  const keep = (v.keep ?? []).map(labelArgument);
+  const keep = [...new Set((v.keep ?? []).map(labelArgument))];
   if (keep.length > 0 && keepLatest === undefined) return err(`${verb}: --keep applies to --bodies keep-latest=N\n`, 2);
   const sections = v.section ?? [];
   const manifestPath = v["criteria-manifest"];
@@ -6171,7 +6174,10 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   for (const title of sections) {
     const move = planSectionCandidate(ledger, lines, title, undefined, date);
     if ("error" in move) {
-      const message = move.error.replace(/^issuemd section --to-archive: /, "");
+      let message = move.error.replace(/^issuemd section --to-archive: /, "");
+      // compact takes no --occurrence: name the single-section route instead.
+      message = message.replace(/; pick one with --occurrence N \(1-based, in document order\)$/,
+        `; move that section first with: issuemd section ${file} ${shellQuoteTitle(title)} --to-archive --occurrence N (then --if-unchanged)`);
       const more = move.candidates?.length ? ` (sections: ${move.candidates.map((name) => `'${name}'`).join(", ")})` : "";
       refusals.push({ line: `section "${title}": ${message}${more}`, code: move.code });
       continue;
@@ -6227,8 +6233,8 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   }
   const shown = report.length > 0 ? report.join("\n") + "\n" : "";
   if (frames.length === 0) {
-    const meta = { dryRun: dry, snapshot: loaded.snapshot, report: shown || undefined, warnings: [], extra: { items: jsonItems } };
-    return { code: 0, stdout: "(no changes)\n", stderr: shown + already + (dry ? snapshotNote(loaded) : ""), meta };
+    const meta = { dryRun: dry, snapshot: loaded.snapshot, report: shown || undefined, plan: token, warnings: [], extra: { items: jsonItems } };
+    return { code: 0, stdout: "(no changes)\n", stderr: shown + already + (dry ? snapshotNote(loaded, token) : ""), meta };
   }
 
   // Ids cited only in the moved text stay reserved by the new frames (spec §15.2).
@@ -6238,8 +6244,10 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   if (freed) return err(`${verb}: this compaction would free ids the moved text reserves by reference (${freed}); nothing written\n`, 3);
 
   // Under the lock (ledger bytes re-proven by commitWithArchive): the
-  // manifest is re-read and the plan recomputed (exit 4 on change), then
-  // every pointer block is restored in reverse order back to the original.
+  // manifest is re-read and the plan recomputed (exit 4 on change), then the
+  // parts are undone in reverse order — evidence and section pointer blocks
+  // restored by position, the criteria part re-planned from the original
+  // bytes and required to match (no byte-exact criteria inverse exists).
   const beforePublish = (lockedLines: string[], _archive: ParsedArchive | undefined, finalLines: string[]) => {
     let digest: string | undefined;
     if (manifestPath != null) {
@@ -6263,7 +6271,9 @@ function cmdCompact(rest: string[], v: Values): CliResult {
     });
   };
 
-  const ids = jsonItems.filter((item) => item.kind !== "section").map((item) => `#${item.id}`);
+  // Only ids that move: criteria items, and evidence items with at least one run (skipped/unordered ids stay out).
+  const ids = jsonItems.filter((item) => item.kind === "criteria" || (item.kind === "evidence" && (item.runs as unknown[]).length > 0))
+    .map((item) => `#${item.id}`);
   const { result, archive: written, preview } = commitWithArchive(file, loaded, errors, lines, dry, frames, {
     report: shown + already + reservations.warning + (dry ? `plan: ${token}\n` : ""),
     receipt: `compact: ${frames.length} frame(s) moved to ${archiveName}${ids.length ? ` (${[...new Set(ids)].join(", ")})` : ""}`,
@@ -6272,6 +6282,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
     // The same allowance as the three verbs: nothing is dropped.
     archivedMarkers: { allowDrop: false },
     archiveSummary: true,
+    planToken: token,
   });
   if (result.code !== 0 || !result.meta) return result;
   const archive = written
