@@ -226,7 +226,7 @@ test("show and batch list expose identical occurrence-based criteriaBlocks", asy
   expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
 
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
-  const listed = JSON.parse((await run(["list", ledger, "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", ledger, "--json", "--with-body", "--fields", "all"])).stdout);
   const batch = listed.issues.find(({ id }: { id: string }) => id === "2");
   expect(shown.criteriaBlocks).toHaveLength(3);
   expect(shown.criteriaBlocks.map(({ kind }: { kind: string }) => kind)).toEqual(["canonical", "canonical", "supplement"]);
@@ -254,7 +254,7 @@ test("closed show and batch list expose criteria blocks from the same unique arc
   expect((await run(["close", ledger, "2", "--criteria", "table-only value", "--drop-body"])).code).toBe(0);
 
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
-  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
   const batch = listed.issues.find(({ id }: { id: string }) => id === "2");
   expect(shown.criteria).toBe("table-only value");
   expect(shown.criteriaSource).toBe("table");
@@ -278,7 +278,7 @@ test("range rows resolve a unique archived criteria body consistently in show an
   const ledger = fixture("criteria-blocks-range-archive.md", source);
 
   const shown = JSON.parse((await run(["show", ledger, "30–31", "--json"])).stdout);
-  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
   const batch = listed.issues.find(({ id }: { id: string }) => id === "30–31");
   expect(shown.body.archived).toBe(true);
   expect(shown.criteriaBlocks).toHaveLength(1);

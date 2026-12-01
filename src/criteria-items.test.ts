@@ -75,7 +75,7 @@ test("a criteria block with only prose still exposes one item", async () => {
 
 test("list --json --with-body carries the same items", async () => {
   const path = await ledger("**验收判据**\n\n1. A；带分号\n2. B\n");
-  const batch = JSON.parse((await run(["list", path, "--json", "--with-body"])).stdout);
+  const batch = JSON.parse((await run(["list", path, "--json", "--with-body", "--fields", "all"])).stdout);
   const issue = batch.issues.find(({ id }: { id: string }) => id === "2");
   expect(issue.criteriaItems).toEqual((await show(path)).criteriaItems);
 });

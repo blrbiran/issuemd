@@ -119,7 +119,7 @@ test("list --closed --with-body reports an archived preamble", async () => {
   writeFileSync(join(dir, "pre2.md"), "alpha\n\n**验收判据**：y\n");
   await run(["new", path, "--title", "pre2", "--body-file", join(dir, "pre2.md")]);
   await run(["close", path, "21", "--keep-body"]);
-  const listed = JSON.parse((await run(["list", path, "--closed", "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", path, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
   const row = listed.issues.find((issue: { ids: string[] }) => issue.ids.includes("21"));
   expect(row.preamble).toBe("alpha");
 });

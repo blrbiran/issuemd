@@ -33,7 +33,7 @@ test("no preamble field when the body opens with a label", async () => {
 
 test("list --json --with-body reports the same preamble", async () => {
   const path = await issueWithBody("only preface\n\n**验收判据**：y\n");
-  const listed = JSON.parse((await run(["list", path, "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", path, "--json", "--with-body", "--fields", "all"])).stdout);
   const row = listed.issues.find((issue: { ids: string[] }) => issue.ids.includes("21"));
   expect(row.preamble).toBe("only preface");
 });

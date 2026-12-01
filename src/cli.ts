@@ -97,6 +97,7 @@ import {
   ledgerSize,
   summaryLine,
   toListedIssue,
+  type ListedIssue,
   viewIssue,
   withBody,
   indexWithBody,
@@ -118,7 +119,7 @@ const EXIT_CODES =
  */
 export const COMMANDS = {
   check: { usage: "issuemd check   FILE [--json] [--strict] [--verify-commits]", options: ["json", "strict", "verify-commits"] },
-  list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed] [--expand] [--json [--with-body]]", options: ["status", "priority", "closed", "expand", "json", "with-body"] },
+  list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed] [--expand] [--json [--with-body [--fields LIST]]]", options: ["status", "priority", "closed", "expand", "json", "with-body", "fields"] },
   show: { usage: "issuemd show    FILE ID [--body-only | [--json] [--label NAME [--archived]]]", options: ["json", "label", "archived", "body-only"] },
   counts: { usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
   find: { usage: "issuemd find    FILE PATTERN [--json] [--positions]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions"] },
@@ -161,8 +162,11 @@ const OPTION_HELP: Record<string, string> = {
   markdown: "--markdown                counts: print one Markdown bullet with the same counts",
   expand: "--expand                  list: one entry per id (a `20, 24` or `7–20` row becomes several)",
   "with-body":
-    "--with-body               list --json: add each issue's body labels and 验收判据 from one parse\n" +
-    "                            (the `show --json` fields, without 61 separate calls)",
+    "--with-body               list --json: add each issue's body.content and criteriaItems from one parse\n" +
+    "                            (instead of one `show --json` call per issue)",
+  fields:
+    "--fields <list>           list --json --with-body: also include labels, labelBlocks, criteriaBlocks,\n" +
+    "                            preamble and/or bodyText (comma-separated), or 'all' for every show --json view",
   label: "--label <NAME>            show: print only the **NAME** block",
   archived:
     "--archived                show --label: read the archived body of a closed issue instead\n" +
@@ -390,6 +394,7 @@ const OPTIONS = {
   // list
   expand: { type: "boolean" },
   "with-body": { type: "boolean" },
+  fields: { type: "string" },
 } satisfies NonNullable<ParseArgsConfig["options"]>;
 
 /** Commands that change the ledger; the only ones that accept `--json` receipts. */
@@ -815,6 +820,11 @@ function cmdList(rest: string[], v: Values): CliResult {
   const ledger = parseLedger(loaded.src);
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
+  if (v.fields != null && !v["with-body"]) return err("issuemd list: --fields applies to --json --with-body\n", 2);
+  const extraFields = v.fields == null ? new Set<string>() : new Set(v.fields.split(",").map((field) => field.trim()).filter(Boolean));
+  const knownFields = ["labels", "labelBlocks", "criteriaBlocks", "preamble", "bodyText", "all"];
+  const unknownField = [...extraFields].find((field) => !knownFields.includes(field));
+  if (unknownField) return err(`issuemd list: unknown --fields entry '${unknownField}'; choose from ${knownFields.join(", ")}\n`, 2);
   if (v["with-body"] && !v.json) {
     return err("issuemd list: --with-body applies to --json output; add --json\n", 2);
   }
@@ -877,7 +887,7 @@ function cmdList(rest: string[], v: Values): CliResult {
   if (v["with-body"]) {
     const blocks = bodyBlocks(ledger);
     const index = indexWithBody(ledger, issues, blocks);
-    issues = issues.map((issue) => withBody(ledger, issue, index));
+    issues = issues.map((issue) => compactWithBody(withBody(ledger, issue, index), extraFields));
   }
   if (v.json) {
     const unreadableRows = ledger.unreadable
@@ -4199,6 +4209,26 @@ function cmdPriority(rest: string[], v: Values): CliResult {
   return commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} priority ${found.row.priority || "(none)"} → ${next || "(none)"}`,
   });
+}
+
+/**
+ * `list --json --with-body` returns what a batch reader needs: body.content
+ * (ready for `body --body-file -`) and criteriaItems. The other show --json
+ * views repeat the same Markdown up to four times (dogfood #223: 3.6–4× the
+ * ledger), so they are opt-in with --fields.
+ */
+function compactWithBody(issue: ListedIssue, fields: Set<string>): ListedIssue {
+  if (fields.has("all")) return issue;
+  const out = { ...issue } as ListedIssue & Record<string, unknown>;
+  if (!fields.has("labels")) delete out.labels;
+  if (!fields.has("labelBlocks")) delete out.labelBlocks;
+  if (!fields.has("criteriaBlocks")) delete out.criteriaBlocks;
+  if (!fields.has("preamble")) { delete out.preamble; delete out.preambleLines; }
+  if (out.body && !fields.has("bodyText")) {
+    const { text: _text, ...rest } = out.body as { text?: string } & Record<string, unknown>;
+    out.body = rest as ListedIssue["body"];
+  }
+  return out;
 }
 
 /**

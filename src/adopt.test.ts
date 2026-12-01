@@ -150,7 +150,7 @@ test("adopt writes closed body archives as v3 and readers agree on their payload
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
   expect(checked.warnings.filter(({ code }: { code: string }) => code === "W269")).toEqual([]);
 
-  const closed = JSON.parse((await run(["list", path, "--closed", "--json", "--with-body"])).stdout);
+  const closed = JSON.parse((await run(["list", path, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
   const archive = closed.issues.find(({ body }: { body?: { archived?: boolean } }) => body?.archived);
   expect(archive?.body?.lineCount).toBeGreaterThan(0);
   expect((await run(["reopen", path, archive!.id])).code).toBe(0);

@@ -186,3 +186,23 @@ test("#226 --body and inline text on body/new name --body-file -, never exit 0",
   expect(created.code).toBe(2);
   expect(created.stderr).toContain("takes no inline text");
 });
+
+test("#223 list --json --with-body is compact by default; --fields opts views back in", async () => {
+  const path = ledger();
+  const body = write("b.md", "前言一行\n\n**背景**：p\n\n**验收判据**\n- 甲\n- 乙\n");
+  expect((await run(["new", path, "--title", "t1", "--body-file", body])).code).toBe(0);
+  const compact = JSON.parse((await run(["list", path, "--json", "--with-body"])).stdout).issues[0];
+  expect(compact.body.content).toContain("**背景**：p");
+  expect(compact.body.text).toBeUndefined();
+  expect(compact.criteriaItems).toEqual(["甲", "乙"]);
+  for (const key of ["labels", "labelBlocks", "criteriaBlocks", "preamble"]) expect(compact[key]).toBeUndefined();
+  const some = JSON.parse((await run(["list", path, "--json", "--with-body", "--fields", "labelBlocks,bodyText"])).stdout).issues[0];
+  expect(some.labelBlocks["背景"]).toEqual(["**背景**：p"]);
+  expect(some.body.text).toContain("### Issue 1:");
+  expect(some.labels).toBeUndefined();
+  const all = JSON.parse((await run(["list", path, "--json", "--with-body", "--fields", "all"])).stdout).issues[0];
+  const shown = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
+  expect(all.labels).toEqual(shown.labels);
+  expect((await run(["list", path, "--json", "--with-body", "--fields", "nope"])).code).toBe(2);
+  expect((await run(["list", path, "--json", "--fields", "labels"])).code).toBe(2);
+});

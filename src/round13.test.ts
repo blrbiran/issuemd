@@ -348,7 +348,7 @@ describe("#64/#70 split does not invent bodies, and parses once", () => {
 describe("#67 list --json --with-body", () => {
   test("one call carries labels and criteria for every issue", async () => {
     const path = file(CANONICAL);
-    const result = await run(["list", path, "--json", "--with-body"]);
+    const result = await run(["list", path, "--json", "--with-body", "--fields", "all"]);
     expect(result.code).toBe(0);
     const doc = JSON.parse(result.stdout);
     const two = doc.issues.find((issue: { id: string }) => issue.id === "2");
@@ -462,7 +462,7 @@ describe("review 13", () => {
       .replace("| # | 状态 | P | 摘要 |\n|---|---|---|---|\n", `| # | 状态 | P | 摘要 |\n|---|---|---|---|\n${rows.join("\n")}\n`)
       .replace("## 正文\n", `## 正文\n\n${bodies.join("\n")}`));
     const started = performance.now();
-    const result = await run(["list", path, "--json", "--with-body"]);
+    const result = await run(["list", path, "--json", "--with-body", "--fields", "all"]);
     const elapsed = performance.now() - started;
     expect(result.code).toBe(0);
     const doc = JSON.parse(result.stdout);
@@ -476,7 +476,7 @@ describe("review 13", () => {
       .replace("| # | 状态 | P | 摘要 |\n|---|---|---|---|\n",
         "| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 5–7 | 未决 | P2 | 大区间 |\n")
       .replace("## 正文\n", "## 正文\n\n### Issue 6: 大区间\n\n**现象**：x\n\n**验收判据**：六号判据\n"));
-    const doc = JSON.parse((await run(["list", path, "--json", "--with-body"])).stdout);
+    const doc = JSON.parse((await run(["list", path, "--json", "--with-body", "--fields", "all"])).stdout);
     expect(doc.issues[0]).toMatchObject({ id: "5–7", bodyFrom: "6", criteria: "六号判据" });
   });
 

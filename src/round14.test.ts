@@ -169,7 +169,7 @@ describe("show: a range row's body may sit under an interior id", () => {
 
   test("list --with-body and show agree on the owner", async () => {
     const path = ranged();
-    const listed = JSON.parse((await run(["list", path, "--json", "--with-body"])).stdout);
+    const listed = JSON.parse((await run(["list", path, "--json", "--with-body", "--fields", "all"])).stdout);
     const issue = listed.issues.find((entry: { id: string }) => entry.id === "5–7");
     expect(issue.bodyFrom).toBe("6");
     expect(issue.criteria).toBe("六号判据。");
@@ -179,7 +179,7 @@ describe("show: a range row's body may sit under an interior id", () => {
 describe("list --json --with-body: closed rows name their criteria source", () => {
   test("closed items carry criteriaSource 'table', matching show", async () => {
     const path = file(CANONICAL);
-    const listed = JSON.parse((await run(["list", path, "--closed", "--json", "--with-body"])).stdout);
+    const listed = JSON.parse((await run(["list", path, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
     const withCriteria = (listed.issues as { criteria?: string; criteriaSource?: string }[])
       .filter((issue) => issue.criteria != null);
     expect(withCriteria.length).toBeGreaterThan(0);
@@ -334,7 +334,7 @@ describe("review 14: follow-ups found by the independent review", () => {
     const shown = JSON.parse((await run(["show", path, "5", "--json"])).stdout);
     expect(shown.body).toBeUndefined();
     expect(shown.criteria).toBeUndefined();
-    const listed = JSON.parse((await run(["list", path, "--json", "--with-body"])).stdout);
+    const listed = JSON.parse((await run(["list", path, "--json", "--with-body", "--fields", "all"])).stdout);
     const range = (listed.issues as { id: string; bodyFrom?: string }[]).find((issue) => issue.id === "5–7");
     expect(range?.bodyFrom).toBeUndefined();
   });

@@ -137,7 +137,7 @@ test("find classifies a line as a reference even when an earlier match is ordina
 
 test("closed batch read finds an archive owned by a non-first ID", async () => {
   const file = temporary(`${canonical.trimEnd().replace("| 7–20 |", "| 7–20, 21 |")}\n\n### #21 无记录（已关闭，正文保留）\n\nHistorical evidence\n`);
-  const listed = JSON.parse((await run(["list", file, "--closed", "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", file, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
   const row = listed.issues.find(({ id }: { id: string }) => id === "7–20, 21");
   expect(row.body.id).toBe("21");
   expect(row.body.text).toBe("\nHistorical evidence\n");

@@ -134,7 +134,7 @@ test("closed keep-body archives are readable by show and list", async () => {
   expect(bodyOnly.code).toBe(0);
   expect(bodyOnly.stdout).toBe(normalized + "\n");
 
-  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
   expect(listed.issues.find(({ id }: { id: string }) => id === "2")?.body).toEqual(shown.body);
 });
 
@@ -154,7 +154,7 @@ test("archive reads refuse duplicate copies across appendix sections", async () 
   const bodyOnly = await run(["show", ledger, "2", "--body-only"]);
   expect(bodyOnly.code).toBe(1);
   expect(bodyOnly.stdout).toBe("");
-  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
   expect(listed.issues.find(({ id }: { id: string }) => id === "2")?.body).toBeUndefined();
 });
 
@@ -164,7 +164,7 @@ test("archive reads withhold malformed v2 payload boundaries", async () => {
   writeFileSync(ledger, readFileSync(ledger, "utf8").replace("<!-- issuemd:kept-body:start -->", "<!-- issuemd:kept-body:start-broken -->"));
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
   expect(shown.body).toBeUndefined();
-  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
   expect(listed.issues.find(({ id }: { id: string }) => id === "2")?.body).toBeUndefined();
 });
 
@@ -186,7 +186,7 @@ test("legacy archive reads preserve literal end markers and following content", 
   const normalized = "> 关闭时以 --keep-body 保留了原正文；状态见「已关闭」表。\nlegacy before\n<!-- issuemd:kept-body:end -->\nliteral legacy marker and following text";
   expect(shown.body).toMatchObject({ archived: true, id: "1", text: expectedPayload, content: normalized });
   expect((await run(["show", ledger, "1", "--body-only"])).stdout).toBe(normalized + "\n");
-  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
   expect(listed.issues.find(({ id }: { id: string }) => id === "1")?.body.text).toBe(expectedPayload);
 });
 
@@ -199,7 +199,7 @@ test.each([true, false])("markerless legacy archive at EOF preserves final-newli
   const shown = JSON.parse((await run(["show", ledger, "1", "--json"])).stdout);
   expect(shown.body.text).toBe(expected);                    // raw payload keeps EOF newline state
   expect((await run(["show", ledger, "1", "--body-only"])).stdout).toBe("legacy payload\n"); // normalized read view
-  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
   expect(listed.issues.find(({ id }: { id: string }) => id === "1")?.body.text).toBe(expected);
 });
 
@@ -240,7 +240,7 @@ test("archive reads ignore an H1 named 附录 and require a real appendix H2", a
   const shown = JSON.parse((await run(["show", ledger, "1", "--json"])).stdout);
   expect(shown.body.text).toContain("actual archive payload");
   expect(shown.body.text).not.toContain("This is an example");
-  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
   expect(listed.issues.find(({ id }: { id: string }) => id === "1")?.body.text).toContain("actual archive payload");
 });
 
@@ -392,7 +392,7 @@ test("JSON exposes lossless label lines alongside flattened labels", async () =>
   const labeled = JSON.parse((await run(["show", ledger, "2", "--json", "--label", "现象"])).stdout);
   expect(labeled.paragraphLines).toEqual(shown.labelBlocks["现象"]);
 
-  const listed = JSON.parse((await run(["list", ledger, "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", ledger, "--json", "--with-body", "--fields", "all"])).stdout);
   expect(listed.issues.find(({ id }: { id: string }) => id === "2")?.labelBlocks["现象"])
     .toEqual(shown.labelBlocks["现象"]);
 });
@@ -423,7 +423,7 @@ test("JSON body.content is the machine-readable body-only form", async () => {
   expect(shown.body.text).toContain("### Issue 2:");
   const bodyOnly = await run(["show", ledger, "2", "--body-only"]);
   expect(bodyOnly.stdout).toBe(`${expected}\n`);
-  const listed = JSON.parse((await run(["list", ledger, "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", ledger, "--json", "--with-body", "--fields", "all"])).stdout);
   expect(listed.issues.find(({ id }: { id: string }) => id === "2")?.body.content).toBe(expected);
 
   const before = readFileSync(ledger, "utf8");

@@ -179,7 +179,7 @@ test("with-body keeps exact, sibling, range, and overlap ownership", async () =>
     "## 附录", "",
   ].join("\n");
   const file = ledgerFile("body-ownership.md", source);
-  const listed = JSON.parse((await run(["list", file, "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", file, "--json", "--with-body", "--fields", "all"])).stdout);
   expect(listed.issues[0]).toMatchObject({ id: "2, 4", bodyFrom: "4", criteria: "comma criteria" });
   expect(listed.issues[1]).toMatchObject({ id: "5–7", bodyFrom: "6", criteria: "range criteria" });
   expect(listed.issues[2]).toMatchObject({ id: "8, 9" });
@@ -198,7 +198,7 @@ test("with-body keeps original range ownership when a later row overlaps", async
     "## 附录", "",
   ].join("\n");
   const file = ledgerFile("overlapping-large-range.md", source);
-  const listed = JSON.parse((await run(["list", file, "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", file, "--json", "--with-body", "--fields", "all"])).stdout);
   expect(listed.issues[1]).toMatchObject({ id: "3", bodyFrom: "2", criteria: "range criteria" });
 });
 
@@ -217,7 +217,7 @@ test("with-body reuses a sparse range fallback across expanded IDs", async () =>
   ].join("\n");
   const file = ledgerFile("sparse-expanded-range.md", source);
   const started = performance.now();
-  const result = await run(["list", file, "--expand", "--json", "--with-body"]);
+  const result = await run(["list", file, "--expand", "--json", "--with-body", "--fields", "all"]);
   const elapsed = performance.now() - started;
   expect(result.code).toBe(0);
   console.log(`benchmark with-body expanded sparse range ${count}: ${elapsed.toFixed(1)} ms`);
@@ -260,7 +260,7 @@ test("with-body batch lookup stays below one second for 12,800 rows", async () =
   const file = ledgerFile("large-batch.md", source);
   const started = performance.now();
   const cpuStarted = process.cpuUsage();
-  const result = await run(["list", file, "--json", "--with-body"]);
+  const result = await run(["list", file, "--json", "--with-body", "--fields", "all"]);
   const cpu = process.cpuUsage(cpuStarted);
   const elapsed = performance.now() - started;
   const cpuMs = (cpu.user + cpu.system) / 1000;
@@ -300,7 +300,7 @@ test("with-body batch benchmark covers larger single and paired rows", async () 
     ].join("\n");
     const file = ledgerFile(`${name.replaceAll("/", "-")}.md`, source);
     const started = performance.now();
-    const result = await run(["list", file, "--json", "--with-body"]);
+    const result = await run(["list", file, "--json", "--with-body", "--fields", "all"]);
     const elapsed = performance.now() - started;
     expect(result.code).toBe(0);
     const listed = JSON.parse(result.stdout);

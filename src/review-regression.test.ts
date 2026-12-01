@@ -441,7 +441,7 @@ test("v3 archive record counts preserve empty and trailing payload lines in ever
     const ledger = fixture(`v3-records-${name}.md`, canonical.replace(/## 附录[\s\S]*$/, `## 附录\n\n${archive}\n`));
 
     const shown = JSON.parse((await run(["show", ledger, "1", "--json"])).stdout);
-    const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body"])).stdout);
+    const listed = JSON.parse((await run(["list", ledger, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
     const batch = listed.issues.find(({ id }: { id: string }) => id === "1");
     const checked = JSON.parse((await run(["check", ledger, "--json"])).stdout);
 

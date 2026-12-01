@@ -36,7 +36,7 @@ test("#108 body.content 开放/归档一致且 content + EOL == --body-only", as
   const closedJson = JSON.parse((await run(["show", f, "2", "--json"])).stdout);
   expect(closedJson.body.content).toBe(openJson.body.content);
   expect((await run(["show", f, "2", "--body-only"])).stdout).toBe(closedJson.body.content + "\n");
-  const listed = JSON.parse((await run(["list", f, "--closed", "--json", "--with-body"])).stdout);
+  const listed = JSON.parse((await run(["list", f, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
   const item = listed.issues.find((x: { id: string }) => x.id === "2");
   expect(item.body.content).toBe(closedJson.body.content);
 });

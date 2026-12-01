@@ -267,7 +267,7 @@ test("#124 text show and list --with-body say when W268 cuts the criteria", asyn
   const path = fixture();
   await run(["body", path, "2", "--body-file", write("w268.md", "**现象**：x\n\n**验收判据**：\n\n1. 甲\n\n**根因 A 已验证是纯环境。**：说明\n\n2. 乙\n"), "--drop-criteria"]);
   expect(JSON.parse((await run(["check", path, "--json"])).stdout).warnings.some((w: { code: string }) => w.code === "W268")).toBe(true);
-  for (const args of [["show", path, "2"], ["show", path, "2", "--body-only"], ["list", path, "--json", "--with-body"]]) {
+  for (const args of [["show", path, "2"], ["show", path, "2", "--body-only"], ["list", path, "--json", "--with-body", "--fields", "all"]]) {
     const result = await run(args);
     expect({ args, stderr: result.stderr }).toEqual({ args, stderr: expect.stringMatching(/note: #2 criteria end at L\d+ \(W268\)/) });
   }
