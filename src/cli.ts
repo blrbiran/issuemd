@@ -3372,6 +3372,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   let lines = loaded.lines;
   let dropReceipt = "";
   let blockDelta = "";
+  let blockChange: ReturnType<typeof blockChanges> | undefined;
   if (incoming.length === 0) {
     return commit(file, loaded, errors, lines, !!v["dry-run"]);
   }
@@ -3496,6 +3497,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
       lines = removeLines(lines, block.line, block.end - block.line + 1);
       lines = insertBlock(lines, block.line, [heading, "", ...incoming]);
       blockDelta = diffBlocks(beforeBlocks, visibleBlocks([heading, "", ...incoming]));
+      blockChange = blockChanges(beforeBlocks, visibleBlocks([heading, "", ...incoming]));
     }
   } else {
     const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
@@ -3516,8 +3518,34 @@ function cmdBody(rest: string[], v: Values): CliResult {
     ? `W201: #${idText} ${overLimit.message}; move older evidence to a linked file\n`
     : "";
   const notes = `${aliasHint}${overLimitNote}${blockDelta}${dropReceipt ? `${dropReceipt}\n` : ""}`;
-  const tagged = result.meta ? { ...result, meta: { ...result.meta, id: idText } } : result;
+  const tagged = result.meta
+    ? { ...result, meta: { ...result.meta, id: idText, ...(blockChange ? { extra: { blocks: blockChange } } : {}) } }
+    : result;
   return notes ? { ...tagged, stderr: tagged.stderr + notes } : tagged;
+}
+
+/**
+ * The same multiset pairing as diffBlocks, as data for the --json envelope
+ * (round 35, dogfood #196 criterion 2); undefined when the label set is equal.
+ */
+function blockChanges(before: { label: string; lines: string[] }[], after: { label: string; lines: string[] }[]):
+  { added: string[]; removed: { label: string; lines: number; bytes: number }[] } | undefined {
+  const pair = (from: typeof before, against: typeof before) => {
+    const left = new Map<string, number>();
+    for (const block of against) left.set(block.label, (left.get(block.label) ?? 0) + 1);
+    return from.filter((block) => {
+      const count = left.get(block.label) ?? 0;
+      if (count > 0) { left.set(block.label, count - 1); return false; }
+      return true;
+    });
+  };
+  const removed = pair(before, after);
+  const added = pair(after, before);
+  if (removed.length === 0 && added.length === 0) return undefined;
+  return {
+    added: added.map((block) => block.label),
+    removed: removed.map((block) => ({ label: block.label, lines: block.lines.length, bytes: Buffer.byteLength(block.lines.join("\n"), "utf8") })),
+  };
 }
 
 /**

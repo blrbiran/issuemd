@@ -126,3 +126,14 @@ test("section --drop of the last section before EOF leaves the file well formed"
   expect(applied.code).toBe(0);
   expect(readFileSync(path, "utf8")).toBe(`${canonical.trimEnd()}\n`);
 });
+
+test("body --body-file --json names added and removed blocks structurally", async () => {
+  const path = fixture();
+  const envelope = JSON.parse((await run(["body", path, "2", "--body-file", file("**现象**：x\n**新块**：y\n**验收判据**：重启后保持上次宽度。\n"), "--json"])).stdout);
+  expect(envelope.blocks).toEqual({
+    added: ["新块"],
+    removed: [expect.objectContaining({ label: "根因", lines: 1 }), expect.objectContaining({ label: "期望", lines: 1 })],
+  });
+  const same = JSON.parse((await run(["body", path, "2", "--body-file", file("**现象**：z\n**新块**：y\n**验收判据**：重启后保持上次宽度。\n"), "--json"])).stdout);
+  expect(same.blocks).toBeUndefined();
+});
