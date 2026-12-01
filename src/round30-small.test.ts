@@ -49,7 +49,9 @@ test("sync --guide reports unresolved outside references even when nothing chang
   expect(result.stderr).toContain("by hand");
   expect(statSync(path).ino).toBe(inode);
   expect(readFileSync(path)).toEqual(before);
-  expect((await run(["check", path, "--strict"])).code).toBe(3);
+  // W203 became advisory (#160, round 34): a deleted section is a legal edit
+  // and only a hand edit of the prose fixes it, so it warns without failing.
+  expect((await run(["check", path, "--strict"])).code).toBe(0);
   expect((await run(["sync", ledger(), "--guide"])).stderr).not.toContain("W203");
 });
 

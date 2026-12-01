@@ -143,7 +143,7 @@ const OPTION_HELP: Record<string, string> = {
   json: "--json                    machine-readable JSON output (read commands)",
   positions: "--positions               find: include source column numbers in text output",
   version: "--version                 print the installed package version and the running build directory",
-  strict: "--strict                  check: fail on warnings except the advisory set (W201, W202, W250, W264, W271, W272)",
+  strict: "--strict                  check: fail on warnings except the advisory set (W201, W202, W203, W250, W264, W271, W272, W274)",
   "verify-commits": "--verify-commits          check: verify commit references in the ledger directory (W240)",
   status:
     "--status <S>              list: filter; new/reopen/narrow: open status (未决); close: closed status (已修)",

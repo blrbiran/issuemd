@@ -309,7 +309,7 @@ Ledger
 |---|---|
 | W201 | 单条正文或归档 payload 超过生效阈值。默认 20 KiB（20,480 UTF-8 字节）或 300 行。消息列出实测值及超限维度。按 LF 计量正文，排除标题及归档封装。手写附录内容不计。**advisory，不参与 `--strict`**；用 `body --move-evidence LABEL` 外移证据或调整 `limits`。 |
 | W202 | 正文/附录可见内容（包括 raw HTML 标记与属性）中出现疑似写死的短哈希（每个出现处单独报告，带 1-based 行号和列号；位于开放 issue 正文时带完整 id）。不报 UUID、7–39 位纯数字、行内代码（含跨行 code span）、fence（含列表内缩进 fence）、已关闭表判据，、有效 keep-body 归档 payload，以及工具自己写入的受控元数据行（`<!-- issuemd:criteria-items:v1 … cell=<16 hex> … -->`、`<!-- issuemd:close-note:v1 … -->`、`kept-body:*`、`high-water`、`limits`；整行必须是纯注释，行内夹带可见文本仍报）。`--fix-hashes` 还将链接目标/标题、裸 URL、www/email autolink、raw HTML 标签属性与 block、无法安全闭合的 inline-code 视为只读并报告跳过原因；这些位置的 hash 仍可能被 `check` 报告以便人工处理。保留 W240 的独立验证资格与锚点规则：`--verify-commits` 仍验证闭表判据、inline-code、归档和列表 fence 中出现的 hash。 |
-| W203 | guide 里点名的标题在文档中不存在（**只查存在性**） |
+| W203 | guide 里点名的标题在文档中不存在（**只查存在性**）。受控块内的引用可用 `sync FILE --guide` 重写；块外的只能手改。**advisory，不参与 `--strict`**（删除/改名小节是合法编辑，修复只能手改文案）。 |
 | W205 | 单元格含未转义 `\|` 或换行 |
 | W206 | 同一条正文内标签重复；每个重复诊断都列出该标签全部出现行号。粗体 Q/A 对话行仍可通过 `show --label` 读取，但重复的问答轮次不视为重复台账标签 |
 | W210 | 已关闭表的 `并入` 目标编号不存在 |
