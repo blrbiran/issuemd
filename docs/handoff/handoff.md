@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-01（第三十六轮：dogfood #206–#226 批次修复；close 默认「先备份到外置归档文件 `<stem>.archive.md` 再删除」；`issuemd unlock`；W276 写时判据丢失；`list --with-body` 精简）。写给下一位接手者。
+更新于 2026-12-02（第三十七轮：默认 close 后可读回备份正文；W276/判据/锁/标签若干修复；SKILL 拆分；**台账精简**：`body/section/close … --to-archive`、`compact` 把旧轮次、整节、长判据搬进 `<stem>.archive.md` 并可逐字节搬回）。写给下一位接手者。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -15,7 +15,152 @@
 
 ## 一句话现状
 
-`issuemd` P0–P5 已完成。包版本为 `0.1.0`（未发版）。第三十六轮按 owner 裁定修完 dogfood #206–#226（批次 1），并实现方案 A「外置归档文件」：close 遇到散文时先把正文备份进同目录的 `<stem>.archive.md`、再从台账删除，reopen 可从中恢复。两份 spec/实现各经独立审阅，问题全部修复或记录。外部台账仍由测试者维护，本轮只读核对。
+`issuemd` P0–P5 已完成，包版本 `0.1.0`（未发版）。第三十七轮修了第三十六轮留下的读路径回归（默认 close 后 `show` 读不到备份），按 owner 裁定处理了 #155/#211/#220/#222/#224 等，并实现台账精简：开放项旧轮次、整节、已关闭项长判据都能用工具搬进同目录 `<stem>.archive.md`，原位留指针，`show`/`read`/`find` 可读回，`--from-archive`/reopen 可逐字节搬回，`compact` 一次预演一次提交。外部台账仍由测试者维护，本轮只读核对。
+
+## 第三十七轮（2026-12-02）
+
+依据：
+- `issuemd_dogfooding/issue-20261124.md` 全部 46 条开放项的**当前代码复测**：三个只读子代理逐条核对，关键结论亲手复现；
+- owner 在会话中的裁定：
+  - 范围同意；
+  - B1–B5 按建议走；
+  - C（精简）选甲（只用 `<stem>.archive.md`）；
+  - 选块用「只留最新 N 轮为主、按标签点名兜底」；
+  - 判据外移选甲；
+  - 实现用「方案一」：通用原语挂三个入口，再包一层 `compact`；
+- owner 离开前「全部做完、按推荐执行、最后报审、本轮结束后 push」的授权。
+
+三条分支依次 ff 合入 `main`：
+- `fix/round37-read-hints`（X）
+- `fix/round37-criteria-labels`（Y）
+- `docs/round37-skill-split`（B5）
+- `feat/round37-compaction`（C）
+
+文档：
+- spec：`docs/superpowers/specs/2026-12-02-round37-compaction-design.md`。两轮独立审阅：一审 4 blocker + 7 should-fix，二审 2 blocker + 6 should-fix，全部折入 §14/§15，**§15 优先**。
+- plan：`docs/superpowers/plans/2026-12-02-round37-compaction.md`。
+- 真实台账演练记录：`docs/superpowers/plans/2026-12-02-round37-rehearsal.md`。
+
+### X/Y：第三十六轮遗留与小修
+
+- **A1：默认 close 后读不到备份正文。** 这是第三十六轮引入的回归，影响此后每一次默认 close。
+  - 现在 `show`（文本、`--body-only`、`--json`、`--label`、`--archived`）与 `list --with-body` 都顺着附录指针读归档帧，sha 校验与 reopen 同口径。
+  - JSON 带 `body.source:"archive-file"`、`frameLine`/`payloadLine`/`payloadEnd`；这种情况下**不再给** `line`/`end`，避免消费者拿归档行号切台账。
+  - 帧缺失时给 `bodyUnavailable` 并提示去看 W277/W278。
+- **W276 误报**：只改措辞、条数不变时，不再报「removed 1 of 1」。
+  - 改写的条目按 bigram 相似度 ≥ 0.3 配对，记为 `criteriaChanged`/note。
+  - 只有真正没有对应项的条目才报 W276。
+- **#220**：`criteria`/`narrow` 收到可证明的扁平串（`1. 甲；2. 乙；3. 丙`）时，写回为多条列表，并给 note。
+- **#211**：新增 `sync --criteria-items --drop-record ID`（预览 → `--confirm --if-unchanged`，可重放）。存在旧切分器写下的错误记录时，`--confirm` exit 2 并点名。W274 指向该命令。
+- **#222**：新增 `unlock --confirm --legacy`，用于只记 pid 的旧锁。条件是本机 pid 已死、锁龄 ≥ 10 分钟、删前字节未变。不带 `--legacy` 时拒绝文案会说明旧锁不记主机名的风险。
+- **#155**：标签语法不变。`show --json`/`list --with-body` 新增 `sentenceLabels`；对句子形锚点使用 `--before`/`--label` 时给 note。
+- **#201/#216**：统一用 `--occurrence N` 选重复标签或重复标题，适用于：
+  - `show --label`
+  - `--before`
+  - `--drop-block`
+  - `--move-evidence`
+  - `section`
+- **#123**：`sync --merge-nearby` 可以合并重复的 `验收判据` 块，前提是纯列表且标记同型；标记不同时跳过并说明。
+- **#192**：`show --label --json` 失败时输出错误信封，并给 did-you-mean。这推翻了第十四轮「stdout 为空」的口径。
+- **#193/#115**：W272 列出最大的几块及其字节，提示 `prune --to-archive`，在 check 汇总里计入 `artifacts`。
+- **其他**：
+  - #188/#195 等提示语按新的 close 默认改写；
+  - dry-run 改用将来时；
+  - 锁提示的引号修正；
+  - manifest 报错说明原因；
+  - `--drop-block` 未命中改为 exit 2；
+  - #104 提示改写；
+  - #111 `criteria` 写入含 `\|` 的条目时提前警告；
+  - #161 SKILL 写入耗时改为实测值（约为 check 的 2 倍，~850 KiB 台账按 1 s 估）。
+
+### B5：SKILL 拆分（#224）
+
+- `skills/issuemd/SKILL.md` 从 74 KB 拆为约 6 KB 的核心文件，加上 `references/` 下 6 个文件：
+  - `reading`
+  - `writing`
+  - `check-codes`
+  - `compaction`
+  - `concurrency`
+  - `format-and-adopt`
+- 测试守护：核心 ≤ 8,000 B；无超过 1,000 字符的行；索引与文件一致；SKILL 里写到的命令都存在。
+- `package.json` 的 `files` 改为整个 `skills/issuemd` 目录。
+- #224 判据 2（新建 + 关闭任务只读 ≤ 8 KB）只部分满足：核心本身覆盖这两个命令，但 `references/writing.md` 有 25 KB。
+
+### C：台账精简（#158/#159/#214 的「外移」）
+
+- **新命令**：
+  - `body FILE ID --to-archive (--keep-latest N [--keep L…] | --block L…)`
+  - `body FILE --all-open --to-archive --keep-latest N`
+  - `body FILE ID --from-archive`
+  - `section FILE "TITLE" --to-archive | --from-archive [--occurrence N]`
+  - `read FILE "TITLE" --archived`
+  - `close FILE ID --criteria-to-archive [--summary TEXT|auto]`
+  - `close FILE --criteria-manifest m.json`
+  - `compact FILE [--bodies keep-latest=N] [--keep L…] [--section T…] [--criteria-manifest m.json]`
+- **门禁**：一律要求 `--dry-run`，或 `--if-unchanged`（manifest 和 `compact` 用 `--if-plan`）。
+- **帧与指针**：
+  - 归档文件新增三种帧：`evidence`、`section`、`criteria`。帧头不加字段，第三十六轮客户端仍能解析。
+  - 指针分四种 kind。body/criteria 放在附录指针块；evidence/section 就地留两行：`**外移记录[ k]**：…` 加机器标记。
+  - 每个连续区间一帧一指针，换回即逐字节守恒。锁内用 `beforePublish` 重算守恒。
+- **轮次分类与排序**：
+  - 轮次块的识别：序号（第 N 轮或日期）加复核词；停止标签族（骨架、判据、结论/裁定、外置指针、`现状|答案`）；续接规则（`本轮|补充|同轮`）。
+  - 按「日期 → 轮次数」排序；不可比的 id 记为 unordered，单 id 时 exit 3，`--all-open` 时跳过。
+  - 预演逐块给出摘录和随行标签，可用 `--keep` 排除。
+- **安全**：
+  - 共享闸门对 evidence/section 标记做多重集比对，按 owner 记分；标记丢失、丢了标签行、搬到别的正文都 exit 2。显式出口：`--allow-archived-drop`、manifest `allowRemove:["(archived)"]`、`close --drop-body`（给 warning）。
+  - 外移内容里引用的 `#N` 继续占号（读归档帧）。
+  - 帧缺失或歧义时 exit 3。
+- **check**：
+  - W278 扩展：位置非法、帧缺失、缺标签行、「全文已外移」单元格没有指针、开放 id 上的 criteria 指针。
+  - 新增 **W279** 孤儿帧，每台账一条汇总，advisory。
+  - `size.archivedOut`；`check --json.archive.orphanFrames`。
+- **判据单一来源**：`closedCriteriaSource`。外移前后 `criteriaItems` 相同，reopen 用原文。合并行、`并入` 行、记录过期或未证明切分的行拒绝外移。
+- **故障矩阵**：新增 12 个场景，覆盖 `body --to-archive`、`--all-open`、`compact` 的多帧写入在各阶段被 SIGKILL。重跑后字节与一次成功运行相同，且无重复帧。
+- **真实台账演练**（副本）：
+  - cafe/dogfood/orca 的 `--keep-latest 1` 分别外移 8/5/22 KB（测试者早已用脚本精简过）。
+  - `check` 与 `criteriaItems` 不变；全部 `--from-archive` 之后逐字节复原。
+  - orca 组合 `compact`（判据 10 条 + 一节 + 正文）一次写入 35 帧。
+- **ADR-0006** 增补：归档文件现在承载这三种帧。
+
+### 有意行为变化（需知会消费者）
+
+- 默认 close 之后，`show`/`list` 会读出备份正文，并带 `body.source`。
+- W276 只报真正丢失的条目，改写另报。
+- 新增 `--occurrence`。旧的 `section --line` 已不存在（本轮先引入、后被替换）。
+- `show --label --json` 失败时输出错误信封。
+- W272 计入 `artifacts`。
+- `--drop-block` 未命中改为 exit 2。
+- SKILL 拆分，`package.json` 的 `files` 随之变化。
+- 新命令与选项见上；新增 W279；W278 的范围扩大。
+- 普通 `prune` 遇到 kept-body 里含外移标记时拒绝，请改用 `--to-archive`。
+- 改写、替换正文时丢掉外移指针会被拒绝。
+
+### 验证
+
+- `npm run typecheck`、`TZ=UTC npm test` **1956 pass / 0 fail**、`npm run build`。
+- round17 计时基准与 `close-note-cli` 的并发用例在机器高负载（load 50–250）时偶发失败，base 上同样如此；空闲时全绿。
+- 三份真实台账只读复测：0 error，warning 与上轮相同，SHA 前后不变。orca 的 `--strict` 仍只因那 1 条既有 W268 失败。
+- 审阅：
+  - spec 两轮；
+  - 11 个任务每个都经独立 spec+质量审阅，多数有一轮修复；
+  - 整分支终审 3 important + 5 minor，全部修复，复审通过。
+
+### 测试者可复测或关闭
+
+- **第三十六轮修复（#206–#226）**，子代理按判据复跑：
+  - FIXED 12 条：#206–#210、#212、#216–#219、#221、#223、#226；
+  - 本轮补完：#211、#214、#215（单条丢块已有结构化 warning）、#220、#222、#224（部分）、#225；
+  - 按裁定改判：#213。
+- **本轮新做**：#158/#159 判据 1/2（外移动词）、#155（`sentenceLabels`，建议降 P3）、#127（默认 close 后可读）、#192、#193、#201、#123、#104、#111（写时警告）。
+- **只需改判据或已达标**：#27、#120、#134、#146、#160、#164、#177、#184、#188（判据改为 rc=2）、#190、#195、#199。
+
+### 未做 / 下一轮
+
+- section 路径的「同内容二次外移」会写出重复标记，`--strict` 报 W278。终审复审时发现，罕见，没有数据丢失，本轮停放。修法与 evidence 相同：planner 跳过与已有指针同 sha 的区间。
+- 指针可见行 `本节 N 行` 在 k ≥ 2 时只计本次区间，措辞待定。
+- `--summary auto` 对单条长判据只生成「1 条判据」，信息量低，SKILL 已建议自写。
+- 只读的 `ArchiveInventory` 类型；adopt 孤儿正文的提示措辞。
+- #161 写路径增量、#158 判据 4（无改动轮次候选）、#111 往返、#27、#123 扁平串口径。
 
 ## 第三十六轮（2026-12-01）
 
@@ -252,7 +397,17 @@
 
 ## 等待用户决策 / 动作
 
-0. **第三十六轮报审（均已按推荐执行，请复核）**：
+0. **第三十七轮报审（均已按推荐执行，请复核；完整清单见本轮 spec §13 与下列）**：
+   - C1 section 外移保留标题行（不触发 W203）；C2 所有外移写入必须预演或带门禁；C3 外移内容里的 `#N` 读归档帧继续占号（不改 high-water）；C4 `--summary auto`=「N 条判据」+「（全文已外移）」；C5 轮次词族固定不可配置；C6 按日期→轮次排序，不可比的 id 跳过；C7 可见指针标签 `外移记录`、不写文件名；C8 `close --drop-body` 遇外移指针只警告。
+   - 句子形标签若不满足轮次条件一律算停止标签（保守，少搬）；规范字面判定为轮次的几类（cafe #18「代码级能力矩阵」、dog #146「第X轮数据」、dog #223/#224「实测（…）」、orca #596「收尾更正」）保留为轮次，靠预演与 `--keep` 兜底。
+   - `--all-open`/`compact` 遇合并开放行或无法排序的 id 是跳过并点名，不是整批失败。
+   - 普通 `prune` 遇含外移标记的 kept-body 拒绝（改用 `--to-archive`）；`sync --merge-nearby` 跳过即 exit 0。
+   - 判据 manifest 接受裸数组与 `{version,items}` 两种形状；判据外移的整体校验对判据部分是「从原字节重新规划再比对」，不是逐字节换回。
+   - 标记丢失守卫按 owner 计分：把指针块挪到别的正文/小节会被拒；已经缺标签行的旧标记只要求保留。
+   - #222 `--legacy` 的年龄阈值 10 分钟；#211 `--confirm` 在存在错误切分记录时 exit 2。
+   - `section --line` 本轮先引入、合入前已改为 `--occurrence`，以与标签一致。
+   - 停放到下一轮：section 同内容二次外移的重复标记（见本轮「未做」）。
+0a. **第三十六轮报审（均已按推荐执行，请复核）**：
    - Q1（#211 偏离会话表述）：会话里说「不可证明的单元格留在 W274 里」，实际做法是：它们算一条（`criteriaJoined`），不进 W274 汇总。原因是 `sync --criteria-items` 无法消除它们，留在 W274 里就成了永久噪声。由旧切分器写下的错误记录，另由逐条 W274 报出。推荐维持。
    - Q2（#215）：manifest 删除或清空非空块必须列进 `allowRemove`（含 `(preamble)`），否则整批 exit 2；单条 `body --body-file` 只给 warning。这是对批量脚本的破坏性变化。推荐维持。
    - Q3（#223）：`list --json --with-body` 默认字段收窄，旧消费者需加 `--fields all`。0.1.0 未发版，推荐维持。
