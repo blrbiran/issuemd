@@ -1272,7 +1272,12 @@ function cmdShow(rest: string[], v: Values): CliResult {
   if (view.body) {
     lines.push(view.body.text);
   } else if (view.bodyUnavailable) {
-    lines.push(`(已关闭，正文备份在 ${view.bodyUnavailable.archiveFile ?? "归档文件"}，但无法读取；见 stderr 与 issuemd check 的 W277/W278)`);
+    const { archiveFile: where } = view.bodyUnavailable;
+    lines.push(file === "-"
+      ? "(已关闭，正文已备份到外置归档文件；台账从 stdin 读取，无法定位它，改传台账路径)"
+      : where
+      ? `(已关闭，正文备份在 ${where}，但无法读取；见 stderr 与 issuemd check 的 W277/W278)`
+      : "(已关闭，正文已备份到外置归档文件，但无法定位它；见 stderr 与 issuemd check 的 W278)");
   } else if (view.table === "closed") {
     lines.push("(已关闭，无保留正文)");
   } else {

@@ -105,6 +105,12 @@ const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 /** Stderr note for a pointer that leads nowhere usable. */
 export function archiveFileProblemNote(problem: ArchiveFileBodyProblem, file: string): string {
+  // A stdin ledger has no directory: `check -` cannot read the archive file
+  // either, so ask for the path instead of pointing at it (round 37 review).
+  if (file === "-") {
+    return `warning: #${problem.id}'s body was backed up to the ledger's archive file (pointer L${problem.pointerLine}); ` +
+      "a ledger read from stdin has no directory, so pass the ledger's path instead of '-' to read it\n";
+  }
   return `warning: #${problem.id}'s body was backed up${problem.archiveFile ? ` to '${problem.archiveFile}'` : ""} (pointer L${problem.pointerLine}) ` +
     `but cannot be read: ${problem.problem}; see W277/W278 in: issuemd check ${quoted(file)}\n`;
 }
