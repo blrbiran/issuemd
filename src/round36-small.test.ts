@@ -91,3 +91,38 @@ test("#219 find searches moved-evidence and close-note frames under their owner 
   expect(noted.matches[0].where).toBe("close-note");
   expect(readFileSync(path, "utf8").split("\n")[noted.matches[0].line - 1]).toContain("ZZNOTE123");
 });
+
+test("#214 section --drop takes '### TITLE' inside 附录 and refuses issuemd frames", async () => {
+  const path = write("L.md", template.trimEnd() + "\n\n### 小节甲\n\n内容甲\n\n### 小节乙\n\n内容乙\n");
+  const hint = await run(["section", path, "小节甲", "--drop", "--dry-run"]);
+  expect(hint.code).toBe(1);
+  expect(hint.stderr).toContain('pass "### 小节甲"');
+  expect(hint.stderr).not.toContain("## ###");
+  const dry = await run(["section", path, "### 小节甲", "--drop", "--dry-run"]);
+  expect(dry.code).toBe(0);
+  expect(dry.stderr).toMatch(/section "小节甲": L\d+–L\d+, \d+ lines, \d+ bytes/);
+  const snapshot = /snapshot: ([0-9a-f]{16})/.exec(dry.stderr)![1]!;
+  expect((await run(["section", path, "### 小节甲", "--drop", "--if-unchanged", snapshot])).code).toBe(0);
+  const text = readFileSync(path, "utf8");
+  expect(text).not.toContain("小节甲");
+  expect(text).toContain("### 小节乙\n\n内容乙");
+  expect(JSON.parse((await run(["check", path, "--json"])).stdout).errors).toEqual([]);
+  const appendix = await run(["section", path, "附录", "--drop", "--dry-run"]);
+  expect(appendix.code).toBe(2);
+  expect(appendix.stderr).toContain("### TITLE");
+});
+
+test("#214 a duplicate H3 lists both lines; a close-note frame is refused", async () => {
+  const path = write("L.md", template.trimEnd() + "\n\n### 同名\n\na\n\n### 同名\n\nb\n");
+  const dup = await run(["section", path, "### 同名", "--drop", "--dry-run"]);
+  expect(dup.code).toBe(2);
+  expect(dup.stderr).toMatch(/occurs 2 times \(L\d+, L\d+\)/);
+  const body = write("b.md", "**背景**：p\n\n**验收判据**\n- a\n");
+  const noted = write("N.md", template);
+  expect((await run(["new", noted, "--title", "t", "--body-file", body])).code).toBe(0);
+  expect((await run(["close", noted, "1", "--criteria-from-body", "--drop-body", "--note", "n"])).code).toBe(0);
+  const heading = readFileSync(noted, "utf8").split("\n").find((line) => line.startsWith("### 关闭复核记录"))!;
+  const refused = await run(["section", noted, heading, "--drop", "--dry-run"]);
+  expect(refused.code).toBe(2);
+  expect(refused.stderr).toContain("frame issuemd manages");
+});

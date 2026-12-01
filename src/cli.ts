@@ -4153,7 +4153,7 @@ function cmdSection(rest: string[], v: Values): CliResult {
     return err(`issuemd section: ${plan.error}; nothing written${more}\n`, plan.code);
   }
   const bytes = Buffer.byteLength(plan.removed.join("\n"), "utf8");
-  const wanted = title.trim();
+  const wanted = title.trim().replace(/^#{2,3}[ \t]+/, "");
   const references = loaded.lines.map((line, index) => ({ line, at: index + 1 }))
     .filter(({ line, at }) => (at < plan.from || at >= plan.to) && line.includes(wanted) && /`|##/.test(line))
     .map(({ at }) => `L${at}`);

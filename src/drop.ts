@@ -134,35 +134,64 @@ function finish(ledger: Ledger, from: number, to: number): DropPlan | DropRefusa
   return { lines, from, to, removed: ledger.lines.slice(from - 1, to - 1) };
 }
 
+const H1_H3 = /^ {0,3}(#{1,3})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
+/** H3 frames issuemd writes; they have their own verbs (prune, a later archive move). */
+const MANAGED_H3 = /^(?:Evidence from Issue #|关闭复核记录(?=[\s#（(]|$)|关闭判据记录(?=[\s#（(]|$)|#[1-9]\d*[a-z]?\b.*（已关闭，正文保留）$)/u;
+
+/**
+ * `section FILE "TITLE"` deletes a custom H2 section; `"### TITLE"` deletes one
+ * H3 subsection inside the visible `## 附录` (dogfood #214), where history
+ * snapshots live. An H3 ends at the next visible H1–H3 or the end of 附录.
+ */
 export function planSectionDrop(ledger: Ledger, title: string): DropPlan | DropRefusal {
-  const masks = archiveInventory(ledger).masks;
+  const inventory = archiveInventory(ledger);
+  const masks = inventory.masks;
   const hidden = (line: number) => masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1];
   const headings: { line: number; level: number; title: string }[] = [];
   ledger.lines.forEach((text, index) => {
-    const match = H1_H2.exec(text);
+    const match = H1_H3.exec(text);
     if (match && !hidden(index + 1)) headings.push({ line: index + 1, level: match[1]!.length, title: match[2]!.trim() });
   });
-  const wanted = title.trim();
-  const matches = headings.filter((heading) => heading.level === 2 && heading.title === wanted);
+  const prefix = /^(#{2,3})[ \t]+/.exec(title.trim());
+  const level = prefix ? prefix[1]!.length : 2;
+  const wanted = title.trim().slice(prefix?.[0].length ?? 0).trim();
+  const appendix = inventory.appendices.length === 1 ? inventory.appendices[0]! : undefined;
+  const inAppendix = (line: number) => !!appendix && line > appendix.line_start && line <= appendix.line_end;
+  const subsections = headings.filter((heading) => heading.level === 3 && inAppendix(heading.line));
+  const matches = level === 2
+    ? headings.filter((heading) => heading.level === 2 && heading.title === wanted)
+    : subsections.filter((heading) => heading.title === wanted);
+  const mark = "#".repeat(level);
   if (matches.length === 0) {
-    return { code: 1, error: `no visible section '## ${wanted}'`, candidates: headings.filter((heading) => heading.level === 2).map((heading) => heading.title) };
+    const h3 = subsections.filter((heading) => heading.title === wanted);
+    if (level === 2 && h3.length > 0) {
+      return { code: 1, error: `no visible section '## ${wanted}'; 附录 has '### ${wanted}' (L${h3.map((heading) => heading.line).join(", L")}) — pass "### ${wanted}" to drop it` };
+    }
+    return level === 2
+      ? { code: 1, error: `no visible section '## ${wanted}'`, candidates: headings.filter((heading) => heading.level === 2).map((heading) => heading.title) }
+      : { code: 1, error: `no visible '### ${wanted}' inside ## 附录 (only H3 subsections of 附录 can be dropped)`, candidates: subsections.map((heading) => `### ${heading.title}`) };
   }
-  if (matches.length > 1) return { code: 2, error: `'## ${wanted}' occurs ${matches.length} times (L${matches.map((heading) => heading.line).join(", L")}); rename one first` };
-  if (CORE_SECTIONS.has(wanted) || isTableSection(wanted)) {
-    return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === "附录" ? "; trim archives with 'issuemd prune'" : ""}` };
+  if (matches.length > 1) return { code: 2, error: `'${mark} ${wanted}' occurs ${matches.length} times (L${matches.map((heading) => heading.line).join(", L")}); rename one first` };
+  if (level === 2 && (CORE_SECTIONS.has(wanted) || isTableSection(wanted))) {
+    return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === "附录" ? "; trim kept-body archives with 'issuemd prune', drop one of its ### subsections with \"### TITLE\"" : ""}` };
+  }
+  if (level === 3 && MANAGED_H3.test(wanted)) {
+    return { code: 2, error: `'### ${wanted}' is a frame issuemd manages; use 'issuemd prune' for kept-body archives, and leave close notes, criteria records and moved evidence in place` };
   }
   const from = matches[0]!.line;
-  const to = headings.find((heading) => heading.line > from)?.line ?? ledger.lines.length + 1;
+  const nextHeading = headings.find((heading) => heading.line > from && heading.level <= level)?.line;
+  const to = level === 3 ? Math.min(nextHeading ?? Infinity, appendix!.line_end + 1) : nextHeading ?? ledger.lines.length + 1;
+  const boundary = level === 3 ? /^ {0,3}#{1,3}[ \t]/ : H1_H2;
   // An unclosed fence/comment/HTML block hides every heading after it, so the
   // range would run on and swallow them (review #2): refuse a range that
   // hides a heading-shaped line or ends while a container is still open.
-  const swallowed = ledger.lines.slice(from, to - 1).findIndex((text, index) => H1_H2.test(text) && hidden(from + 1 + index));
+  const swallowed = ledger.lines.slice(from, to - 1).findIndex((text, index) => boundary.test(text) && hidden(from + 1 + index));
   if (swallowed >= 0) {
     return { code: 3, error: `an unclosed fence, comment or HTML block in it hides L${from + 1 + swallowed} ('${ledger.lines[from + swallowed]!.trim()}'); close it first` };
   }
   let lastText = to - 1;
   while (lastText > from && ledger.lines[lastText - 1]!.trim() === "") lastText--;
-  if (to > ledger.lines.length && lastText > from && hidden(lastText) && !/^ {0,3}(?:`{3,}|~{3,})\s*$|-->\s*$/.test(ledger.lines[lastText - 1]!)) {
+  if ((to > ledger.lines.length || level === 3) && lastText > from && hidden(lastText) && !/^ {0,3}(?:`{3,}|~{3,})\s*$|-->\s*$/.test(ledger.lines[lastText - 1]!)) {
     return { code: 3, error: "it ends inside an unclosed fence, comment or HTML block; close it first" };
   }
   return managedProblem(ledger, from, to) ?? finish(ledger, from, to);
