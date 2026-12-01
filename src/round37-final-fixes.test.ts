@@ -152,3 +152,29 @@ test("item 2: a section marker without its label line is W278 and its loss is re
   expect(w278[0]!.message).toContain("section marker");
   expect(w278[0]!.message).toContain("**外移记录**");
 });
+
+// ---- item 3: a moved-criteria summary whose pointer is gone ----------------
+
+test("item 3: a 全文已外移 cell without its criteria pointer is unavailable, not criteria", async () => {
+  const f = fresh(canonical);
+  await applied(f.path, ["close", f.path, "1", "--criteria-to-archive"]);
+  const moved = read(f.path);
+  const pointer = moved.split("\n").find((line) => line.startsWith("<!-- issuemd:archived kind=criteria key=1 "))!;
+  expect(pointer).toBeDefined();
+  const broken = moved.replace(`${pointer}\n`, "");
+  writeFileSync(f.path, broken);
+
+  const shown = JSON.parse((await run(["show", f.path, "1", "--json"])).stdout);
+  expect(shown.criteriaItems).toEqual([]);
+  expect(shown.criteriaUnavailable).toContain("全文已外移");
+
+  const reopened = await run(["reopen", f.path, "1", "--dry-run"]);
+  expect(reopened.code).toBe(3);
+  expect(reopened.stderr).toContain("--criteria");
+  expect(read(f.path)).toBe(broken);
+
+  const w278 = (await checkJson(f.path)).warnings.filter((warning) => warning.code === "W278");
+  expect(w278.length).toBe(1);
+  expect(w278[0]!.message).toContain("全文已外移");
+  expect(w278[0]!.message).toContain("criteria pointer");
+});

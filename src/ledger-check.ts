@@ -8,7 +8,7 @@ import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { missingProseReferences } from "./ledger-search.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
+import { archivedCriteriaPointers, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaLabelHint, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
@@ -620,13 +620,34 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
 
 const openId = (ledger: Ledger, id: string) => rowHolding(ledger.rows.open, id) !== undefined;
 
+/** W278: a closed cell ending in （全文已外移） with no criteria pointer (round 37 §6.3). */
+function checkMovedCriteriaCells(ledger: Ledger) {
+  const { warnings } = ledger;
+  // A closed cell that says its text moved needs the pointer that leads to
+  // the frame; without it reads give no criteria and reopen refuses (§6.3).
+  const criteriaPointers = archivedCriteriaPointers(ledger);
+  for (const row of ledger.rows.closed) {
+    if (!row.criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) continue;
+    const single = row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
+    const id = idText(row.ids[0]!);
+    if (single && criteriaPointers.has(id)) continue;
+    warnings.push({
+      code: "W278", id, line: row.line,
+      message: `#${row.ids.map(idText).join(", ")}'s criteria cell ends with ${CRITERIA_MOVED_SUFFIX} but 附录 has no criteria pointer for it, so the full criteria cannot be read and reopen refuses. ` +
+        `Put the \`<!-- issuemd:archived kind=criteria key=${id} sha256=… -->\` line back in 附录 (for example from git), or rewrite the cell: issuemd close FILE ${id} --criteria "TEXT"`,
+    });
+  }
+}
+
 /**
  * The W278 findings that need only the ledger (round 37 spec §7, §15.1), so
  * `check -` and the write gate see them too: an in-place marker repeated, an
- * evidence marker outside its own open body, a criteria pointer on an open id.
+ * evidence marker outside its own open body, a criteria pointer on an open id,
+ * a marker without its label line, a moved-criteria cell without its pointer.
  */
 function checkArchiveMarkers(ledger: Ledger) {
   const { warnings } = ledger;
+  checkMovedCriteriaCells(ledger);
   if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived "))) return;
   // Evidence and section markers may repeat per key (one per moved run);
   // only the same (kind, key, sha16) twice is a duplicate (§15.1). Markers

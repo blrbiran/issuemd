@@ -66,6 +66,12 @@ export function closedCriteriaSource(
 ): ClosedCriteriaSource {
   const pointers = (index.pointers ?? archivedCriteriaPointers(ledger)).get(id);
   if (!pointers) {
+    // The cell says its text moved, yet nothing leads to the frame: the
+    // summary is not the criteria, and reading it as such would turn it into
+    // the criteria on reopen (W278 names the state).
+    if (cell.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) {
+      return { cell, unavailable: `#${id}'s cell ends with ${CRITERIA_MOVED_SUFFIX} but 附录 has no criteria pointer for it; see W278` };
+    }
     const records = index.records ?? inventoryCriteriaItemsRecords(ledger).records;
     const recorded = criteriaItemsRecordFor({ records, problems: [] }, id, cell);
     return { cell, ...(recorded ? { record: recorded.items } : {}) };
@@ -132,6 +138,9 @@ export function planCriteriaMove(
     return { error: `#${id} has ${moved.length} criteria pointers (${moved.map(({ line }) => `L${line}`).join(", ")}); keep the one naming its frame by hand (W278)`, code: 3 };
   }
   if (moved) return { unchanged: true };
+  if (row.criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) {
+    return { error: `#${id}'s cell ends with ${CRITERIA_MOVED_SUFFIX} but 附录 has no criteria pointer for it (W278); restore the pointer, or rewrite the cell first: issuemd close ${quotedFile} ${id} --criteria "TEXT"`, code: 3 };
+  }
   if (row.criteria.trim() === "") return { error: `#${id} records no criteria; nothing to move`, code: 2 };
   // A 并入 row's cell is the merge pointer W210 reads (`并入 #N`), not
   // criteria: moving it would hide the target and leave nothing worth moving.
