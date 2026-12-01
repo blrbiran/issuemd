@@ -62,7 +62,7 @@ note: #N had no kept-body archive, so this reopened body is a skeleton rebuilt
 ```
 
 - 措辞只声明「没有归档可用」，不声称「close 时删除」——归档也可能已被 `prune` 删除，工具无法证明删除时机。
-- 仅在合成骨架分支（`archived == null`）出现；`--keep-body` 还原路径不变；`--dry-run` 也打印。
+- 仅在**成功生成骨架**的分支（`archived == null` 且本次实际写入）出现；`--keep-body` 还原路径不变；`--dry-run` 也打印。
 - 若该行有判据或 `关闭理由` 被还原，文案点名「criteria（and closure reason）were restored」。
 - 既有 W261 提示（重建后无判据时）保留，两者都在；顺序固定为「无归档提示 → W261」。
 - `--json` 模式进 `report`。
@@ -235,7 +235,7 @@ issuemd body FILE --from-manifest MANIFEST --if-plan TOKEN [--if-unchanged SNAPS
 
 - 先校验 token 语法（`/^v1:[0-9a-f]{64}$/`），不合法 → exit 2。
 - 重新 `captureManifest`、重建候选、重算 token；不一致 → **exit 4**，点名能定位到的变化输入（manifest / 某个正文 / 台账），要求重新预演。
-- 锁内复核：`commit` 写入时，在 rename 前核对捕获时的台账 inode/parent dev+ino 仍与磁盘一致；否则 exit 4。这与既有 `lockedWrite` 的 E130 路径一致。
+- 锁内复核：`commit` 的 `loaded.doc.stat` 取自 `captureManifest` 捕获的台账 `stat`；`writeAtomically` 在 rename 前按 dev/ino/size/mtime/ctime 比对，变化即 exit 4。这与其余所有写命令同一保证（不额外声称检测父目录在两次核验间被替换）。
 - token 一致 → 走共享 `commit`（锁、原子写、新错误拒绝）。
 - 全批 no-op（所有正文与当前一致）→ `(no changes)`，exit 0；plan 核对在 no-op 之前。
 - 重建过程中的结构性失败（id 非开放单号、正文非法、守恒证明失败）→ exit 2（输入非法）或 3（候选校验失败），零写入；区别只在 token 有效且原计划本可重建、但当前输入已变时用 4。
