@@ -194,20 +194,22 @@ export function serializeKeptBodyV3(id: string, summary: string, payloadLines: s
 
 // ---- archive pointers (round 36 spec §3) --------------------------------
 
-export const archivedPointerLine = (id: string, sha16: string) => `<!-- issuemd:archived kind=body key=${id} sha256=${sha16} -->`;
+export type AppendixPointerKind = "body" | "criteria";
+export const archivedPointerLine = (id: string, sha16: string, kind: AppendixPointerKind = "body") => `<!-- issuemd:archived kind=${kind} key=${id} sha256=${sha16} -->`;
 
 /**
- * Rewrite the pointer block at the top of 附录 with `id` set to `sha16`
- * (or removed when `sha16` is undefined).
+ * Rewrite the pointer block at the top of 附录 with `(kind, id)` set to
+ * `sha16` (or removed when `sha16` is undefined).
  *
  * The block is the run of pointer lines that starts at the first non-blank
  * line after `## 附录` (and after APPENDIX_AUTO when it directly follows the
- * heading). It is rebuilt sorted by id, with exactly one blank line on each
- * side; nothing below it moves except by the block's own size. Pointers found
- * anywhere else in 附录 (an older client, a merge, a frame inserted above the
- * block) are gathered into it, and `id` keeps exactly one pointer.
+ * heading). It is rebuilt sorted by (kind, id), with exactly one blank line
+ * on each side; nothing below it moves except by the block's own size. Pointers found anywhere else in 附录 (an older client, a merge, a
+ * frame inserted above the block) are gathered into it, and `(kind, id)`
+ * keeps exactly one pointer. Only body and criteria pointers live in the
+ * block (round 37 spec §4.0): evidence and section markers stay in place.
  */
-function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>, id: string, sha16: string | undefined): string[] {
+function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>, kind: AppendixPointerKind, id: string, sha16: string | undefined): string[] {
   const parsed = parseId(id);
   if (!parsed || idText(parsed) !== id) throw new Error(`Invalid issue id for an archive pointer: ${id}`);
   if (sha16 !== undefined && !/^[0-9a-f]{16}$/.test(sha16)) throw new Error(`Invalid archive pointer sha256 prefix: ${sha16}`);
@@ -219,7 +221,8 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
   const appendix = appendices[0];
   const pointers = archivedPointers(ledger);
   // Nothing to remove: leave every byte, including odd spacing, alone.
-  if (sha16 === undefined && !pointers.some((pointer) => pointer.id === id)) return lines;
+  const own = (pointer: { kind: string; id: string }) => pointer.kind === kind && pointer.id === id;
+  if (sha16 === undefined && !pointers.some(own)) return lines;
 
   if (!appendix) {
     if (sha16 === undefined) return lines;
@@ -228,7 +231,7 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
     let last = lines.length;
     while (last > 0 && lines[last - 1] === "") last--;
     if (endsInFence(lines.slice(0, last))) throw new Error("Ledger ends inside an unclosed fence; a new ## 附录 would be swallowed");
-    return insertLines(lines, last + 1, ["", "## 附录", APPENDIX_AUTO, "", archivedPointerLine(id, sha16)]);
+    return insertLines(lines, last + 1, ["", "## 附录", APPENDIX_AUTO, "", archivedPointerLine(id, sha16, kind)]);
   }
 
   // 1-indexed: the block starts after `anchor`, at the first non-blank line.
@@ -253,9 +256,9 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
     out = removeLines(out, blankBefore && blankAfter ? line - 1 : line, blankBefore && blankAfter ? 2 : 1);
   }
 
-  const entries = [...block, ...strays].filter(({ id: other }) => other !== id).map(({ id: other, line }) => ({ id: other, text: lines[line - 1]! }));
-  if (sha16 !== undefined) entries.push({ id, text: archivedPointerLine(id, sha16) });
-  entries.sort((left, right) => compareIds(parseId(left.id)!, parseId(right.id)!));
+  const entries = [...block, ...strays].filter((pointer) => !own(pointer)).map(({ kind: otherKind, id: other, line }) => ({ kind: otherKind, id: other, text: lines[line - 1]! }));
+  if (sha16 !== undefined) entries.push({ kind, id, text: archivedPointerLine(id, sha16, kind) });
+  entries.sort((left, right) => left.kind < right.kind ? -1 : left.kind > right.kind ? 1 : compareIds(parseId(left.id)!, parseId(right.id)!));
 
   let next = after;
   while (next <= out.length && out[next - 1]!.trim() === "") next++;
@@ -269,14 +272,14 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
   return entries.length === 0 ? [...prefix, "", ...rest] : [...prefix, "", ...entries.map(({ text }) => text), "", ...rest];
 }
 
-/** Write or replace `id`'s archive pointer at the top of 附录, creating 附录 if needed. */
-export function setArchivedPointer(lines: string[], ledger: ReturnType<typeof parseLedger>, id: string, sha16: string): string[] {
-  return rewritePointers(lines, ledger, id, sha16);
+/** Write or replace `id`'s `kind` pointer at the top of 附录, creating 附录 if needed. */
+export function setArchivedPointer(lines: string[], ledger: ReturnType<typeof parseLedger>, id: string, sha16: string, kind: AppendixPointerKind = "body"): string[] {
+  return rewritePointers(lines, ledger, kind, id, sha16);
 }
 
-/** Remove every visible archive pointer for `id`; other bytes keep their order. */
-export function removeArchivedPointer(lines: string[], ledger: ReturnType<typeof parseLedger>, id: string): string[] {
-  return rewritePointers(lines, ledger, id, undefined);
+/** Remove every visible `kind` pointer for `id`; other bytes keep their order. */
+export function removeArchivedPointer(lines: string[], ledger: ReturnType<typeof parseLedger>, id: string, kind: AppendixPointerKind = "body"): string[] {
+  return rewritePointers(lines, ledger, kind, id, undefined);
 }
 
 export function bodySkeleton(id: string, title: string, criteria = ""): string[] {

@@ -117,7 +117,7 @@ test("a hard-linked ledger is refused with 3", () => {
 
 test("pointers in the ledger but no archive file: 3, nothing is created", () => {
   const { ledger, archivePath } = setup();
-  const result = prepareArchive(ledger, { pointers: [{ id: "2", sha16: "a".repeat(16) }, { id: "3", sha16: "b".repeat(16) }] });
+  const result = prepareArchive(ledger, { pointers: [{ kind: "body", id: "2", sha16: "a".repeat(16) }, { kind: "body", id: "3", sha16: "b".repeat(16) }] });
   expect(refusal(result).code).toBe(3);
   expect(refusal(result).refusal).toContain("2 frame");
   expect(existsSync(archivePath)).toBe(false);

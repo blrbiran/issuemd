@@ -33,7 +33,7 @@ test("insert: the first pointer opens a block at the top of 附录 with one blan
   const after = set(before, "2", A);
   expect(appendixOf(after).slice(0, 5)).toEqual(["## 附录", "", pointer("2", A), "", "### 2026-11-20 复核记录"]);
   expect(after.length).toBe(before.length + 2);
-  expect(archivedPointers(parseLedger(after.join("\n") + "\n"))).toEqual([{ id: "2", sha16: A, line: after.indexOf(pointer("2", A)) + 1 }]);
+  expect(archivedPointers(parseLedger(after.join("\n") + "\n"))).toEqual([{ kind: "body", id: "2", sha16: A, line: after.indexOf(pointer("2", A)) + 1 }]);
 });
 
 test("sort, replace and remove: 2 < 2a < 10, one pointer per id", () => {

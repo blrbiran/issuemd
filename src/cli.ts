@@ -41,7 +41,7 @@ import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIds, planBlockDrop, planSectionDrop } from "./drop.js";
-import { APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
+import { APPENDIX_AUTO, archivedPointers, inPlaceMarkers, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -1156,7 +1156,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   // A kept body wins over a pointer for the same id (reopen refuses the pair
   // with exit 3); say so instead of hiding the pointer.
   const strayPointers = view.body?.archived && view.body.source !== "archive-file"
-    ? archivedPointers(ledger).filter((pointer) => pointer.id === view.body!.id)
+    ? archivedPointers(ledger).filter((pointer) => pointer.kind === "body" && pointer.id === view.body!.id)
     : [];
   const externalNote = (!external ? "" : "problem" in external ? archiveFileProblemNote(external, file) : archiveFileBodyNote(external, view.id)) +
     (strayPointers.length
@@ -1760,8 +1760,12 @@ function commitWithArchive(
   const source = joinDocument(loaded.lines, loaded.doc);
   let prepared: ReturnType<typeof prepareArchive>;
   try {
-    // A pointer for a key this write publishes is being replaced, not relied on.
-    const relied = archivedPointers(parseLedger(source)).filter((pointer) => !frames.some((frame) => frame.key === pointer.id));
+    // Every marker kind relies on the archive file, in place and inside kept
+    // bodies too (round 37 spec §9, §15.8); a (kind, key) this write
+    // publishes is being replaced, not relied on.
+    const current = parseLedger(source);
+    const relied = [...archivedPointers(current), ...inPlaceMarkers(current)]
+      .filter((pointer) => !frames.some((frame) => frame.kind === pointer.kind && frame.key === pointer.id));
     prepared = prepareArchive(loaded.path, { pointers: relied });
   } catch (error) {
     return { result: writeFailure(file, error) };
@@ -2849,7 +2853,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // Only a backed-up close resumes that way: the id has an archive pointer.
     // Without one, "#N is already closed" (exit 2) stays the signal that
     // someone else closed it first (SKILL: racing agents).
-    const own = archivedPointers(ledger).filter((pointer) => pointer.id === idText);
+    const own = archivedPointers(ledger).filter((pointer) => pointer.kind === "body" && pointer.id === idText);
     const resumable = own.length > 0;
     const sameState = (v.status == null || v.status === found.row.status) &&
       (requested == null || requested === (found.row.criteria ?? "")) &&
@@ -3492,7 +3496,9 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   // Round 36 spec §7: a body backed up to the archive file is named by one
   // pointer in 附录. A kept body and a pointer together only come from hand
   // edits or an older client; neither is preferred silently.
-  const pointers = archivedPointers(ledger).filter((pointer) => pointer.id === idText);
+  // Only the body pointer restores the body; a criteria pointer beside it is
+  // a different kind, not a duplicate (round 37 spec §4.0).
+  const pointers = archivedPointers(ledger).filter((pointer) => pointer.kind === "body" && pointer.id === idText);
   if (archived && pointers.length > 0) {
     return err(
       `issuemd reopen: #${idText} has both a kept-body archive in 附录 (L${archived.line_start}) and an archive pointer ` +
@@ -5720,7 +5726,7 @@ function cmdPrune(rest: string[], v: Values): CliResult {
     // A body already moved to the archive file has a pointer instead of a
     // kept-body archive (round 36 spec §8). Frames are never deleted in v1;
     // re-running --to-archive is a no-op once the frame is proven present.
-    const own = archivedPointers(ledger).filter((pointer) => pointer.id === idText);
+    const own = archivedPointers(ledger).filter((pointer) => pointer.kind === "body" && pointer.id === idText);
     if (found.refusal.code === 1 && own.length === 1) {
       const frame = readArchivedFrame(loaded.path, "body", idText, own[0]!.sha16);
       if (!toArchive) {

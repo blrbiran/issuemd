@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, type IdSpan } from "./issue-id.js";
 import { findFrame, type ArchiveRead } from "./archive-file.js";
-import { archivedPointers, archiveInventory, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
+import { archivedPointers, archiveInventory, inPlaceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { missingProseReferences } from "./ledger-search.js";
@@ -621,8 +621,9 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
 /**
  * W277: the archive file itself is damaged or not this ledger's. W278: a
  * pointer in 附录 does not lead to exactly one frame — the only signal that a
- * backed-up body is gone (spec §9). Both are reported against the ledger
- * line they concern; archive-file lines are named in the message.
+ * backed-up body is gone (spec §9) — or one in-place marker repeats (round
+ * 37 spec §15.1). Both are reported against the ledger line they concern;
+ * archive-file lines are named in the message.
  */
 function checkArchiveFile(ledger: Ledger, archive: ArchiveRead) {
   const { warnings } = ledger;
@@ -649,32 +650,58 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead) {
     }
   }
 
-  const byId = new Map<string, typeof pointers>();
-  for (const pointer of pointers) byId.set(pointer.id, [...(byId.get(pointer.id) ?? []), pointer]);
+  // Round 37 spec §15.1: body and criteria allow one pointer per id; a kept
+  // body only conflicts with the body pointer (§4.0).
+  const byKindId = new Map<string, typeof pointers>();
+  for (const pointer of pointers) {
+    const group = `${pointer.kind}\0${pointer.id}`;
+    byKindId.set(group, [...(byKindId.get(group) ?? []), pointer]);
+  }
   const kept = new Set(archiveInventory(ledger).archives.map(({ id }) => id));
-  for (const [id, own] of byId) {
+  for (const own of byKindId.values()) {
+    const { kind, id } = own[0]!;
+    const what = kind === "body" ? "archive pointer" : `${kind} archive pointer`;
     const w278 = (message: string) => warnings.push({ code: "W278", id, line: own[0]!.line, message });
     if (own.length > 1) {
-      w278(`#${id} has ${own.length} archive pointers (${own.map(({ line }) => `L${line}`).join(", ")}); keep the one for the current frame`);
+      w278(`#${id} has ${own.length} ${what}s (${own.map(({ line }) => `L${line}`).join(", ")}); keep the one for the current frame`);
       continue;
     }
     const found = parseId(id);
     const closed = found !== undefined && ledger.rows.closed.some((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
     const open = found !== undefined && ledger.rows.open.some((row) => row.ids.some((span) => span.suffix === found.suffix && span.start <= found.start && found.start <= span.end));
-    if (open) {
+    if (kind === "body" && open) {
       // The frame may hold text the open body no longer has (an older client
       // reopened it without restoring): never advise deleting it blind.
       w278(`#${id} is open but 附录 still has its archive pointer: the backed-up body is frame sha256 ${own[0]!.sha16} in ${name}; ` +
         `compare it with the open body ('issuemd find FILE <text>') before restoring it by hand or removing the pointer`);
       continue;
     }
-    if (!closed) { w278(`#${id} is not in the ledger but 附录 has an archive pointer for it`); continue; }
-    if (kept.has(id)) { w278(`#${id} has both a kept-body archive and an archive pointer; keep one`); continue; }
-    if (archive.missing) { w278(`#${id}'s backed-up body is in ${name}, which is missing; restore it (for example from git)`); continue; }
-    if (!parsed || archive.problem) { w278(`#${id}'s backed-up body cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
-    const frame = findFrame(parsed, "body", id, own[0]!.sha16);
-    if ("missing" in frame) w278(`#${id}'s pointer names no body frame with sha256 ${own[0]!.sha16} in ${name}; the backup is gone or was edited`);
-    else if ("ambiguous" in frame) w278(`#${id}'s pointer sha256 ${own[0]!.sha16} matches ${frame.ambiguous.length} body frames in ${name}`);
+    if (!closed && !open) { w278(`#${id} is not in the ledger but 附录 has an ${what} for it`); continue; }
+    if (kind === "body" && kept.has(id)) { w278(`#${id} has both a kept-body archive and an archive pointer; keep one`); continue; }
+    const backup = kind === "body" ? "backed-up body" : `archived ${kind}`;
+    if (archive.missing) { w278(`#${id}'s ${backup} is in ${name}, which is missing; restore it (for example from git)`); continue; }
+    if (!parsed || archive.problem) { w278(`#${id}'s ${backup} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    const frame = findFrame(parsed, kind, id, own[0]!.sha16);
+    if ("missing" in frame) w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} names no ${kind} frame with sha256 ${own[0]!.sha16} in ${name}; the backup is gone or was edited`);
+    else if ("ambiguous" in frame) w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} sha256 ${own[0]!.sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`);
+  }
+
+  // Evidence and section markers may repeat per key (one per moved run);
+  // only the same (kind, key, sha16) twice is a duplicate (§15.1). Markers
+  // frozen in a kept body are that body's text, not live markers.
+  const inPlace = new Map<string, ReturnType<typeof inPlaceMarkers>>();
+  for (const marker of inPlaceMarkers(ledger)) {
+    if (marker.inKeptBody) continue;
+    const group = `${marker.kind}\0${marker.id}\0${marker.sha16}`;
+    inPlace.set(group, [...(inPlace.get(group) ?? []), marker]);
+  }
+  for (const own of inPlace.values()) {
+    if (own.length < 2) continue;
+    const { kind, id, sha16, line } = own[0]!;
+    warnings.push({
+      code: "W278", line, ...(kind === "section" ? {} : { id }),
+      message: `${kind} marker ${kind === "section" ? id : `#${id}`} sha256 ${sha16} appears ${own.length} times (${own.map(({ line: at }) => `L${at}`).join(", ")}); each moved run has its own frame, so keep one`,
+    });
   }
 }
 

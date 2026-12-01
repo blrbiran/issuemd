@@ -18,10 +18,13 @@ export const HIGH_WATER_MARKER = "<!-- issuemd:high-water:";
 /** Marks a 附录 that issuemd created, so the last archive leaving can take it along. */
 export const APPENDIX_AUTO = "<!-- issuemd:appendix:auto -->";
 /**
- * One line in 附录 per body backed up to the archive file (round 36 spec §3).
- * No date: a retry on another day must produce the same ledger bytes (B1).
+ * One archive marker line (round 36 spec §3, round 37 spec §4.0): kind, key
+ * and the first 16 hex of the frame's payload sha256. No date: a retry on
+ * another day must produce the same ledger bytes (B1). A section key is
+ * `s-` + 12 hex; every other kind is keyed by an issue id. Use
+ * `parseArchivedMarker`, which also rejects a key that does not fit its kind.
  */
-export const ARCHIVED_POINTER = /^<!-- issuemd:archived kind=(body) key=([1-9]\d*[a-z]?) sha256=([0-9a-f]{16}) -->$/;
+export const ARCHIVED_POINTER = /^<!-- issuemd:archived kind=(body|evidence|section|criteria) key=([1-9]\d*[a-z]?|s-[0-9a-f]{12}) sha256=([0-9a-f]{16}) -->$/;
 
 const CORE = ["索引", "已关闭", "正文"] as const;
 
@@ -714,30 +717,80 @@ export function hiddenArchiveRefusal(inventory: ArchiveInventory, id: string): A
   };
 }
 
-export type ArchivedPointer = { id: string; sha16: string; line: number };
+export type ArchivedKind = "body" | "evidence" | "section" | "criteria";
+/** An archive marker. For `kind: "section"`, `id` holds the `s-…` key. */
+export type ArchivedPointer = { kind: ArchivedKind; id: string; sha16: string; line: number };
 
-/**
- * Archive pointers visible in 附录. A pointer quoted in a code fence, inside a
- * multi-line comment or raw HTML, or inside a kept body's frozen payload is
- * text, not a pointer: counting it would let an example restore or shadow a
- * real backup.
- */
-export function archivedPointers(ledger: ReturnType<typeof parseLedger>): ArchivedPointer[] {
+/** Parse one marker line; a key that does not fit its kind is not a marker. */
+export function parseArchivedMarker(text: string): { kind: ArchivedKind; id: string; sha16: string } | undefined {
+  const match = ARCHIVED_POINTER.exec(text);
+  if (!match) return undefined;
+  const kind = match[1] as ArchivedKind;
+  const id = match[2]!;
+  if ((kind === "section") !== id.startsWith("s-")) return undefined;
+  return { kind, id, sha16: match[3]! };
+}
+
+/** Visibility and kept-body payload ranges shared by the two marker scans. */
+function markerScope(ledger: ReturnType<typeof parseLedger>) {
   const { lines } = ledger;
-  const { appendices, archives, masks } = archiveInventory(ledger);
+  const inventory = archiveInventory(ledger);
+  const { masks } = inventory;
   const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
-  const payloads = archives.flatMap(({ section, appendix }) => {
+  const payloads = inventory.archives.flatMap(({ section, appendix }) => {
     // A counted v3 payload may run past a literal H3 inside it (see close-notes).
     const counted = lines[section.line_start]?.trim() === KEPT_BODY_VERSION_V3;
     const { range } = locateArchivePayload(ledger, counted ? { ...section, line_end: appendix.line_end } : section, masks);
     return range ? [{ start: range.start, end: range.end }] : [];
   });
+  const inPayload = (line: number) => payloads.some(({ start, end }) => line >= start && line <= end);
+  return { inventory, hidden, payloads, inPayload };
+}
+
+/**
+ * The 附录 pointer block's markers: `body` and `criteria` only (round 37 spec
+ * §4.0). A pointer quoted in a code fence, inside a multi-line comment or raw
+ * HTML, or inside a kept body's frozen payload is text, not a pointer:
+ * counting it would let an example restore or shadow a real backup. Section
+ * markers under a 附录 H3 are in-place markers (`inPlaceMarkers`), never part
+ * of this block.
+ */
+export function archivedPointers(ledger: ReturnType<typeof parseLedger>): ArchivedPointer[] {
+  const { lines } = ledger;
+  const { inventory, hidden, inPayload } = markerScope(ledger);
   const out: ArchivedPointer[] = [];
-  for (const appendix of appendices) {
+  for (const appendix of inventory.appendices) {
     for (let line = appendix.line_start + 1; line <= appendix.line_end; line++) {
-      const match = ARCHIVED_POINTER.exec(lines[line - 1] ?? "");
-      if (!match || hidden(line) || payloads.some(({ start, end }) => line >= start && line <= end)) continue;
-      out.push({ id: match[2]!, sha16: match[3]!, line });
+      const marker = parseArchivedMarker(lines[line - 1] ?? "");
+      if (!marker || (marker.kind !== "body" && marker.kind !== "criteria") || hidden(line) || inPayload(line)) continue;
+      out.push({ ...marker, line });
+    }
+  }
+  return out;
+}
+
+/**
+ * Markers that stay where they were written (round 37 spec §4.0, §15.8):
+ * `evidence` in an open issue body under ## 正文, `section` below a heading,
+ * and every marker of any kind inside a kept body's frozen payload
+ * (`inKeptBody`), which still relies on the archive file. Hidden lines are
+ * text, as for `archivedPointers`.
+ */
+export function inPlaceMarkers(ledger: ReturnType<typeof parseLedger>): (ArchivedPointer & { inKeptBody: boolean })[] {
+  const { lines } = ledger;
+  const { hidden, inPayload } = markerScope(ledger);
+  const bodies = bodyBlocks(ledger);
+  const inBody = (line: number) => bodies.some(({ line: start, end }) => line > start && line <= end);
+  const firstHeading = Math.min(...ledger.sections.map(({ line_start }) => line_start));
+  const out: (ArchivedPointer & { inKeptBody: boolean })[] = [];
+  for (let line = 1; line <= lines.length; line++) {
+    const text = lines[line - 1]!;
+    if (!text.startsWith("<!-- issuemd:archived ")) continue;
+    const marker = parseArchivedMarker(text);
+    if (!marker || hidden(line)) continue;
+    if (inPayload(line)) out.push({ ...marker, line, inKeptBody: true });
+    else if (marker.kind === "evidence" ? inBody(line) : marker.kind === "section" && line > firstHeading) {
+      out.push({ ...marker, line, inKeptBody: false });
     }
   }
   return out;

@@ -133,7 +133,13 @@ export function archiveWritesSupported(platform: NodeJS.Platform = process.platf
 
 // ---- frames ------------------------------------------------------------
 
-export type FrameInput = { kind: "body"; key: string; date: string; payload: string[] };
+export type FrameKind = "body" | "evidence" | "section" | "criteria";
+/**
+ * One frame to write. `label`/`blocks` (evidence) and `title` (section) only
+ * feed the human-readable heading (round 37 spec §3); the frame marker carries
+ * no new field, so older clients still parse it.
+ */
+export type FrameInput = { kind: FrameKind; key: string; date: string; payload: string[]; label?: string; title?: string; blocks?: number };
 export type Frame = {
   kind: string;
   key: string;
@@ -161,6 +167,7 @@ export type ParsedArchive = {
 const FRAME_MARKER = /^<!-- issuemd:archive:v1 kind=([a-z][a-z0-9-]*) key=(\S+) sha256=([0-9a-f]{64}) lines=([1-9]\d*) date=(\d{4}-\d{2}-\d{2}) -->$/;
 const END_MARKER = "<!-- issuemd:archive:end -->";
 const bodyHeading = (key: string) => `### #${key} 关闭正文（issuemd 外置，勿手改）`;
+const SECTION_KEY = /^s-[0-9a-f]{12}$/;
 
 /** sha256 of the payload's UTF-8 bytes: lines joined by LF, no trailing newline, no BOM. */
 export function payloadSha(payload: readonly string[]): string {
@@ -182,11 +189,41 @@ const canonicalKey = (key: string) => {
   return parsed !== undefined && idText(parsed) === key;
 };
 
+/** A section key is `s-` + 12 hex; every other kind is keyed by a canonical issue id. */
+const validFrameKey = (kind: FrameKind, key: string) => kind === "section" ? SECTION_KEY.test(key) : canonicalKey(key);
+
+/** Heading text a person typed: one line, and never a comment terminator (round 36 spec §2). */
+function headingText(what: string, text: string | undefined): string {
+  if (text === undefined || text.trim() === "") throw new Error(`Archive frame ${what} is required`);
+  if (/[\r\n]/.test(text) || text.includes("-->")) throw new Error(`Archive frame ${what} must be one line without '-->': ${JSON.stringify(text)}`);
+  return text;
+}
+
+/**
+ * The human-readable heading of a frame (round 37 spec §3). Throws on a key
+ * that does not fit the kind, or on missing or unsafe label/title text.
+ */
+export function archiveFrameHeading(kind: FrameKind, key: string, extra: { label?: string; title?: string; blocks?: number } = {}): string {
+  if (!validFrameKey(kind, key)) throw new Error(`Invalid archive frame key for kind=${kind}: ${key}`);
+  switch (kind) {
+    case "body": return bodyHeading(key);
+    case "criteria": return `### #${key} 外移的判据（issuemd 外置，勿手改）`;
+    case "section": return `### 外移的小节「${headingText("title", extra.title)}」（issuemd 外置，勿手改）`;
+    case "evidence": {
+      const { blocks } = extra;
+      if (blocks === undefined || !Number.isSafeInteger(blocks) || blocks < 1) throw new Error("Archive evidence frame needs a positive block count");
+      return `### #${key} 外移的旧轮次：${headingText("label", extra.label)}（${blocks} 块；issuemd 外置，勿手改）`;
+    }
+    default: throw new Error(`Invalid archive frame kind: ${kind as string}`);
+  }
+}
+
 /** Serialize one frame. The date is for people only; it is not part of the frame's identity. */
-export function serializeArchiveFrame({ kind, key, date, payload }: FrameInput): string[] {
-  if (kind !== "body" || !canonicalKey(key) || !validDate(date)) {
+export function serializeArchiveFrame({ kind, key, date, payload, label, title, blocks }: FrameInput): string[] {
+  if (!["body", "evidence", "section", "criteria"].includes(kind) || !validFrameKey(kind, key) || !validDate(date)) {
     throw new Error("Invalid archive frame kind, key or date");
   }
+  const heading = archiveFrameHeading(kind, key, { label, title, blocks });
   // Written bytes are LF only (spec §2): a CR inside a line would make the
   // frame unreadable to this same parser.
   if (!payload.some((line) => line.trim() !== "") || payload.some((line) => /[\r\n]/.test(line))) {
@@ -194,7 +231,7 @@ export function serializeArchiveFrame({ kind, key, date, payload }: FrameInput):
   }
   const fence = "~".repeat(payload.reduce((length, line) => Math.max(length, tildeRun(line) + 1), 3));
   return [
-    bodyHeading(key),
+    heading,
     `<!-- issuemd:archive:v1 kind=${kind} key=${key} sha256=${payloadSha(payload)} lines=${payload.length} date=${date} -->`,
     fence, ...payload, fence, END_MARKER,
   ];
@@ -445,13 +482,13 @@ function readError(name: string, error: unknown): ArchiveRefusal {
  * any) is a regular, writable, single-named file on the ledger's device that
  * belongs to this ledger and ends in a complete frame.
  *
- * `pointers` is how many archive pointers the ledger holds: with pointers but
+ * `pointers` are the archive markers the ledger relies on, of every kind: with markers but
  * no archive file, the backups went missing, and creating a fresh file would
  * hide that (SHOULD-FIX 7).
  */
 export function prepareArchive(
   ledgerPath: string,
-  { pointers = [] }: { pointers?: readonly { id: string; sha16: string }[] } = {},
+  { pointers = [] }: { pointers?: readonly { kind: string; id: string; sha16: string }[] } = {},
 ): PreparedArchive | ArchiveRefusal {
   const dir = dirname(ledgerPath);
   const ledger = lstatSync(ledgerPath);
@@ -513,9 +550,9 @@ export function prepareArchive(
   // Every frame the ledger relies on must be here. A file that lacks one is
   // usually an older copy (a partial git checkout): appending to it would
   // bury the regression under new frames (review #4).
-  const dangling = pointers.filter(({ id, sha16 }) => !("frame" in findFrame(parsed, "body", id, sha16)));
+  const dangling = pointers.filter(({ kind, id, sha16 }) => !("frame" in findFrame(parsed, kind, id, sha16)));
   if (dangling.length > 0) {
-    const named8 = dangling.slice(0, 6).map(({ id, sha16 }) => `#${id} sha256 ${sha16}`).join(", ") + (dangling.length > 6 ? `, … ${dangling.length - 6} more` : "");
+    const named8 = dangling.slice(0, 6).map(({ kind, id, sha16 }) => `${kind === "body" ? "" : `${kind} `}${kind === "section" ? id : `#${id}`} sha256 ${sha16}`).join(", ") + (dangling.length > 6 ? `, … ${dangling.length - 6} more` : "");
     return {
       refusal: `the ledger points to frames that '${named.name}' does not hold (${named8}); it may be an older copy (for example after a git checkout). ` +
         "Restore the matching archive file and retry (W278); issuemd will not append to it",

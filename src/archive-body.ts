@@ -71,7 +71,9 @@ export function archiveBodyResolver(
     forRow(rowIds, requestedId) {
       if (!pointers) {
         pointers = new Map();
-        for (const pointer of archivedPointers(ledger)) pointers.set(pointer.id, [...(pointers.get(pointer.id) ?? []), pointer]);
+        for (const pointer of archivedPointers(ledger)) {
+          if (pointer.kind === "body") pointers.set(pointer.id, [...(pointers.get(pointer.id) ?? []), pointer]);
+        }
       }
       if (pointers.size === 0) return undefined;
       let id: string | undefined = pointers.has(requestedId) ? requestedId : undefined;
