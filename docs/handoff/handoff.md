@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-01（第三十五轮，按真实用户视角复核 dogfood 反馈：坏关闭备注不再锁死整本台账、`close` 不再默认丢散文、W206/W275 拆分、批量 priority/status、`section --drop` / `body --drop-block`、关闭备注按时间顺序、一批回执与提示的死路修复）。写给下一位接手者。
+更新于 2026-12-01（第三十六轮：dogfood #206–#226 批次修复；close 默认「先备份到外置归档文件 `<stem>.archive.md` 再删除」；`issuemd unlock`；W276 写时判据丢失；`list --with-body` 精简）。写给下一位接手者。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -15,7 +15,118 @@
 
 ## 一句话现状
 
-`issuemd` P0–P5 已完成。包版本为 `0.1.0`（未发版）。第三十五轮先用三个只读子代理把 dogfood 台账（最后编辑于第三十三/三十四轮之前）逐条对照当前代码复跑判据，再按用户裁定 D1–D5 实现；两份 spec 各经独立审阅（spec A 2 blocker、spec B 4 blocker，全部采纳或收窄）。外部台账仍由测试者维护，本轮只读核对。
+`issuemd` P0–P5 已完成。包版本为 `0.1.0`（未发版）。第三十六轮按 owner 裁定修完 dogfood #206–#226（批次 1），并实现方案 A「外置归档文件」：close 遇到散文时先把正文备份进同目录的 `<stem>.archive.md`、再从台账删除，reopen 可从中恢复。两份 spec/实现各经独立审阅，问题全部修复或记录。外部台账仍由测试者维护，本轮只读核对。
+
+## 第三十六轮（2026-12-01）
+
+依据：`issuemd_dogfooding/issue-20261124.md` 第三十五轮之后新增的 #206–#226（三个只读子代理在 HEAD `444ec32` 上逐条复现，结论见下）；owner 在会话中对分歧点与第三十五轮报审 Q1–Q5 的裁定（#213 非缺陷、#218 降级、#220 收窄只警告、#225 走写时 warning、#215 用 `allowRemove`、#211 严格切分、Q3/Q5 选方案 A「外置归档文件」）；以及 owner 离开前「按推荐执行，结束后报审」的授权。
+
+分两批推进：
+
+- 批次 1：分支 `fix/round36-batch1`，ff 合入 `main`。
+- 方案 A：分支 `feat/round36-archive-file`，ff 合入 `main`。
+  - spec：`docs/superpowers/specs/2026-12-01-round36-archive-file-design.md`。经两轮独立审阅：首轮 2 blocker + 18 should-fix，全部采纳；二审无新 blocker，补充项见 §17。
+  - plan：`docs/superpowers/plans/2026-12-01-round36-archive-file.md`（含二审修订）。
+
+### 批次 1（dogfood #206–#226）
+
+- **#211 判据单元格切分（P1）**：只在单元格以列表标记开头、且各段续同一列表时才切分。「续同一列表」指全是 bullet，或编号逐一递增且分隔符相同。行内代码里的 `；` 不算边界。
+  - 其余情况一律算一条（`criteriaJoined`），`sync --criteria-items` 跳过。
+  - 旧切分器写下的错误记录，由逐条 W274「matches an unproven split」报出。
+  - 三份真实台账切分结果与 main 完全一致。
+- **W276（写时判据丢失，`check` 不报）**：`body --body-file`、`body --from-manifest`、`criteria`、`narrow` 共用 `criteriaLoss`。
+  - 部分丢失写入，并在 `--json warnings` 给结构化记录 `{code:"W276", id, removed[], from, to}`。
+  - 全部清空需显式放行（`--drop-criteria` 或 manifest 条目 `"dropCriteria": true`），放行后仍记一条 W276。
+  - `criteria`/`narrow` 不拒绝收窄，`--dry-run` 显示 `criteria items: A → B`。
+- **#215/#217/#218 批量路径**：
+  - manifest 条目新增 `allowRemove`：删除或清空非空块必须列出，无标签前言记作 `(preamble)`；否则整批 exit 2。
+  - `--json` 带 `items[]`。
+  - manifest 模式拒绝 `--if-unchanged`，改用 `--if-plan`。
+  - 单条 `body --body-file` 的同类丢失只给 warning。
+- **#216 重复标签**：
+  - `show --label` 在 stderr 点明返回的是第几处，`--json` 带 `labelOccurrences`。
+  - W275、`--drop-block`、`--move-evidence`、`--before` 的拒绝文案改为可执行的往返步骤：`show --body-only > b.md` → 改名 → `body --body-file b.md`。
+  - `--body-file` 写出重复标签时给 warning。
+- **#206**：正文围栏内的关闭备注示例行可以写入，但仅限围栏在该正文内闭合、且附录可见的情形；未闭合围栏后的真坏帧仍报 W273。
+- **#221**：已关闭项 `close --note` 也有 plan token，重放或过期 exit 4，不会写出第二条。
+- **#219**：`find` 检索关闭备注帧（`where:"close-note"`）和移出的证据帧（`where:"evidence"`），scope 新增 `frames`/`framesSkipped`。
+- **#214**：`section FILE "### T" --drop` 可删 `## 附录` 下的 H3 小节；工具管理的帧拒绝。
+- **#212**：`sync --criteria-items --json` 的预览带 `snapshot`/`nextCommand`；dry-run 的 `stdout` 不再重复 `diff`。
+- **#209/#208/#226**：
+  - manifest 报错只出现一次前缀，点名条目文件；正文中间出现 `### Issue N:` 时拒绝。
+  - `find F -file` 给出完整的恢复命令。
+  - 用了 `--body`（或在命令末尾直接写正文）时给明确出口 `--body-file -`。
+- **#222 锁**：
+  - 锁文件记录 pid/host/started/token；写超时时报出持有者，以及该 pid 是否仍在本机运行。
+  - 新命令 `issuemd unlock FILE (--dry-run | --confirm)`，删锁需同时满足：同主机、pid 已死、锁龄 ≥ 60 s、删除前一刻字节未变。删除方式是先改名移开、核对后再删，绝不误删期间新建的锁。
+  - 检查不通过 exit 3；台账路径不存在 exit 1；写者仍从不删锁。
+- **#223**：`list --json --with-body` 默认只给 `body.content` 与 `criteriaItems`，其他视图用 `--fields` 打开。orca 台账输出从 3.1 MB 降到 0.87 MB。
+- **#207/#224**：
+  - `check --help` 的 advisory 列表由 `STRICT_EXEMPT_WARNINGS` 生成，SKILL 列表有一致性测试。
+  - SKILL 无超过 1000 字符的行（有测试），Quick reference 改为「任务 → 命令」表。
+- **#213**：snapshot 只代表「内容未变」，有意不绑定路径（文档说明）。
+- **独立审阅（批次 1）**：2 important + 8 minor，全部修复并补回归测试。important 两条：
+  - 未闭合围栏后的坏帧被当成示例放过；
+  - manifest 静默删除前言。
+
+### 方案 A：外置归档文件（Q3 + Q5）
+
+- **close 新默认**：正文有散文时，先把正文作为帧写入同目录的 `<stem>.archive.md`，落盘并回读校验后，再从台账删除正文，附录顶部留一行指针注释。
+  - 帧按 `(kind, key, sha256)` 内容寻址，相同的帧不写第二份。
+  - 回执点名归档文件；首次新建时提醒「与台账一起提交」。`--json` 带 `archive{}`。
+  - `--keep-body` 与 `--drop-body` 语义不变；所有关闭路径都会先删掉该 id 已有的陈旧指针。
+  - 归档文件不可用时 exit 2/3 并给出两个出口，绝不静默删除；锁内发生竞争时 exit 4，只提示重试。
+- **reopen**：恢复顺序为 kept-body → 指针所指的帧；两者并存 exit 3；都没有则用骨架。`reopen --skeleton` 只用于帧确实丢失的情形。
+- **`prune ID --to-archive`**：把附录里的 kept-body 归档迁入归档文件，门禁沿用现有的 prune。对只有指针的 id 跑普通 `prune` exit 2。
+- **`check`**：W277（归档文件有问题）、W278（指针有问题），两者都使 `--strict` 失败；`size.archiveFile`。**`find`**：`where:"archive-file"`。
+- **写入协议**：
+  - `withLedgerLock` 内按字节重读台账与归档文件，确认未被改动；
+  - 新建归档文件走 tmp → link，追加走整文件原子替换，复用已有帧时也执行 fsync；
+  - 支持 `nlink=2` 恢复；
+  - 回读校验通过后才替换台账，最后 fsync 目录。
+  - 中途被杀后，重跑同一条命令即续做：SIGKILL 故障矩阵覆盖 16 个 close 阶段与 3 个 prune 阶段，另有并发与跨天用例。
+  - 测试钩子全部受 `ISSUEMD_TEST_HOOKS=1` 门控。
+- **guide/TEMPLATE/adopt** 的关闭行改回 `--criteria-from-body`：`adopt` 输出与第三十四轮构建逐字节一致（13 个 cafe 历史版本），第三十五轮 Q4 的差异随之消失。
+- **ADR**：ADR-0003 再修订（默认先备份后删除）；ADR-0006 增补「归档文件是台账的附属件，不是通用多文件能力」。
+- **顺带修复**（第三十五轮以前就存在）：reopen 追加 `**关闭时判据**` 时，空行位置错误导致下一个 `### Issue` 标题紧贴在上一行之后。
+- **独立审阅（方案 A）**：3 important + 7 minor，除 #10 外全部修复。important 三条：
+  - exit 4 竞争时错误地给出 `--drop-body` 出口；
+  - 台账改名后提示有误，并补了改名流程文档；
+  - 重跑 `--criteria-from-body` 的 no-op 收窄为「有指针时」。
+
+### 有意行为变化（需知会消费者）
+
+- close 默认会写第二个文件 `<stem>.archive.md`，必须与台账一起提交。
+- `list --with-body` 的默认字段变少。
+- manifest 删除或清空块需要 `allowRemove`；manifest 拒绝 `--if-unchanged`。
+- 写命令 `--json warnings` 可能出现 W276。
+- `unlock` 新命令；锁文件格式改变（第一行仍是 pid）。
+- `find` 新增 `where` 值与 scope 字段。
+- W277/W278 使 `--strict` 失败。
+- `reopen --skeleton`、`prune --to-archive`、`list --fields` 是新选项。
+- 判据单元格不再在引号、代码、散文里切分。
+- guide 关闭行改回 `--criteria-from-body`。
+- dry-run 的 `--json` 不再重复 `stdout`。
+
+### 验证
+
+- `npm run typecheck`、`TZ=UTC npm test` **1703 pass / 0 fail**、`npm run build`。
+- 三份真实台账只读复测：0 error，warning 计数与 main 相同，SHA 前后不变。
+- 方案 A 在三份台账副本上演练：各取 5 条散文开放项默认 close，再全部 reopen。共 12 条成功备份；3 条被既有判据守卫（W264/W268/`\|`）按设计拒绝；恢复的正文逐行相同，`check` 计数复原。
+- 真实台账里已经没有 kept-body 归档（测试者已精简），所以 `prune --to-archive` 只由 v3/v2/legacy 单测覆盖。
+
+### 测试者可直接复测或关闭
+
+#206–#212、#214–#226。#213 建议按 owner 裁定改判为「不是缺陷」。#188 仍需改判据。
+
+### 未做 / 下一轮
+
+- `section --move-to-archive`（含 H3）、`body --move-evidence --to-archive`、`show --body-only` 从归档文件读取、多 id prune。
+- 方案 A 审阅 #10：改写指针块会把附录顶部的连续空行合并，正文之外的字节有变化，未修。
+- 指针块位置是装饰性问题：不写指针的 close 会把新的判据记录插到指针块之上，下一次备份 close 会归位。
+- 只读且归属头不符的归档文件，退出码优先报 2 而不是 3。
+- #155 句子不可寻址的拆分、#158 legacy 升级、#161 写路径增量、#111、#27。
+- round17 的 `--with-body` 计时基准在高负载下偶发超时（main 同样，load average 50+ 时）。
 
 ## 第三十五轮（2026-12-01）
 
@@ -141,13 +252,29 @@
 
 ## 等待用户决策 / 动作
 
-0. **第三十五轮报审（均已按推荐执行，请复核；任何一条想改说一声即可，改动都小）**：
-   - Q1（D2 偏离会话推荐）#155 没有改成「词表 + 台账声明」：实测会误伤大量合法自定义标签；且「句子不是标签」会绕过 W268（审阅实测）。改为 W206 只管判据类重复、其余重复报 W275（advisory）。推荐维持；「句子不可寻址但仍是边界」留作下一轮。
-   - Q2（#171）`new --id N` 对仅被散文引用保留的编号改为**直接登记**（附 note），因为 W271 的建议就是「登记」；行/备注/被引用表格占用的编号仍拒绝。推荐维持。
-   - Q3（D1 摩擦）真实台账几乎每条开放项都有散文，所以几乎每次 close 都要选 `--keep-body`/`--drop-body`。文档与 guide 教 `--keep-body` 为常规（可 reopen、可 prune），`--drop-body` 为逐条有意选择。若嫌附录增长太快，可考虑「有散文时默认 keep」（零摩擦、零丢失，但 W250 与附录增长）——需要你拍板。
-   - Q4（`adopt`/`sync --guide` 输出变化）guide 的关闭行改为 `--criteria-from-body --keep-body`，因此 `adopt` 的输出与上一构建不再逐字节相同（仅这一行）。若要保持 adopt 字节兼容，可只改 TEMPLATE 不改生成器（代价：新老台账的 guide 不一致）。推荐维持现状。
-   - Q5（spec B 收窄）跨文件外移推迟；本轮只给同文件 `section --drop` / `body --drop-block`，导出靠 `issuemd read`。下一轮按 spec B §7 清单重写外移。
-1. **push 默认由用户手动执行**。第三十五轮 owner 在会话中临时授权本轮结束后 push `origin main`；结果见本轮末尾的会话报告，若被拦截请在终端执行 `git push origin main`。第三十一轮会话内的临时 push 授权被权限分类器拦截（需要来自会话正文而非粘贴块的明确授权），且当时 `git fetch` 因网络失败，无法核实远端。第三十四轮 owner 已在会话正文中临时授权本轮结束后 push `origin main`；若分类器仍拦截，请用户在终端执行 `git push origin main`（若显示 `Everything up-to-date` 说明远端已含本轮）。是否有待推送提交以 `git rev-list --left-right --count origin/main...main` 现查为准。
+0. **第三十六轮报审（均已按推荐执行，请复核）**：
+   - Q1（#211 偏离会话表述）：会话里说「不可证明的单元格留在 W274 里」，实际做法是：它们算一条（`criteriaJoined`），不进 W274 汇总。原因是 `sync --criteria-items` 无法消除它们，留在 W274 里就成了永久噪声。由旧切分器写下的错误记录，另由逐条 W274 报出。推荐维持。
+   - Q2（#215）：manifest 删除或清空非空块必须列进 `allowRemove`（含 `(preamble)`），否则整批 exit 2；单条 `body --body-file` 只给 warning。这是对批量脚本的破坏性变化。推荐维持。
+   - Q3（#223）：`list --json --with-body` 默认字段收窄，旧消费者需加 `--fields all`。0.1.0 未发版，推荐维持。
+   - Q4（#222）：`unlock` 检查不通过 exit 3；只有 pid 的旧版锁永不由 `unlock` 删除；年龄阈值 60 s。推荐维持。
+   - Q5（方案 A spec §15 的 Q1–Q8，主会话代 owner 按推荐裁定）：
+     - 一本台账只配一个归档文件，名字固定为 `<stem>.archive.md`；
+     - 每次备份都在附录写一行指针；
+     - `check` 默认读取归档文件，W277/W278 使 `--strict` 失败；
+     - guide/adopt 的关闭行改回 `--criteria-from-body`；
+     - Windows 上外置写 exit 2；
+     - 故障注入用环境变量门控 + SIGKILL；
+     - 已有的附录归档不自动迁出，由用户执行 `prune --to-archive`。
+     - 若想改用别的方案（例如完全依赖 git），说一声。
+   - Q6（#226）：不加内联 `--body TEXT`，只把报错改成指向 `--body-file -`。推荐维持（多一条写入口就多一套逐字节写入规则要守）。
+   - Q7（#188，延续）：owner 裁定维持 exit 2，但测试者的判据仍要求 exit 0，需在台账里改判据（我们不写台账）。
+   - Q8（测试钩子随包发布）：`ISSUEMD_TEST_*` 只在 `ISSUEMD_TEST_HOOKS=1` 时生效，只能让进程提前终止或固定时钟，不能伪造成功。推荐接受。
+   - 第三十五轮 Q1–Q5 已由 owner 在第三十六轮会话中回复：
+     - Q1、Q2 同意；
+     - Q3 改为方案 A，本轮已实现；
+     - Q4 的 adopt 差异随 guide 关闭行改回而消失；
+     - Q5 外移本轮先做 close 备份与 `prune --to-archive`，`section`/evidence 外移留下一轮。
+1. **push 默认由用户手动执行**。第三十六轮 owner 在会话中临时授权本轮结束后 push `origin main`；结果见会话报告，若被拦截请在终端执行 `git push origin main`。第三十五轮 owner 在会话中临时授权本轮结束后 push `origin main`；结果见本轮末尾的会话报告，若被拦截请在终端执行 `git push origin main`。第三十一轮会话内的临时 push 授权被权限分类器拦截（需要来自会话正文而非粘贴块的明确授权），且当时 `git fetch` 因网络失败，无法核实远端。第三十四轮 owner 已在会话正文中临时授权本轮结束后 push `origin main`；若分类器仍拦截，请用户在终端执行 `git push origin main`（若显示 `Everything up-to-date` 说明远端已含本轮）。是否有待推送提交以 `git rev-list --left-right --count origin/main...main` 现查为准。
 2. **发版（用户决定时机，2026-11-25 明确「暂不发版」）**：`npm version minor` → `npm publish`（`prepack` 会自动 build `dist/`）→ `git push --follow-tags`。发布前冒烟：`npm pack --pack-destination <scratch>` → 临时目录 `npm install <tgz>` → `npx issuemd new/check` + `import('@blrbiran/issuemd')`；包内不能出现 `.cafe`、`scripts/`、`.dist-test`。
 3. dogfooding 台账状态由测试者更新，**我们不写**（用户 2026-11-24 裁定）。#53 建议把已达标条目与「owner 裁定不做」的判据在台账里标注出来，这同样留给测试者。
 4. `.cafe` 已移出版本库并加入 `.gitignore`（本地文件保留）。其他 clone 拉到那次提交时，git 会删掉它们工作区里的 `.cafe`，需从上一提交恢复（`git show <移出前的提交>:.cafe > .cafe`）。
