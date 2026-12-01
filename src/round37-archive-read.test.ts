@@ -59,6 +59,18 @@ test("show --json carries the body with a source marker; kept-body JSON is uncha
   expect(fileView.labels).toEqual(keptView.labels);
   expect(keptView.body.source).toBeUndefined();
   expect(keptView.body.archiveFile).toBeUndefined();
+  // Ledger coordinates would mislead a consumer slicing ledger lines; the
+  // archive-file coordinates carry explicit names instead.
+  expect(fileView.body.line).toBeUndefined();
+  expect(fileView.body.end).toBeUndefined();
+  const archiveLines = readFileSync(framed.archive, "utf8").split("\n");
+  expect(archiveLines[fileView.body.frameLine - 1]).toBe("### #2 关闭正文（issuemd 外置，勿手改）");
+  expect(archiveLines.slice(fileView.body.payloadLine - 1, fileView.body.payloadEnd).join("\n") + "\n").toBe(fileView.body.text);
+  const label = JSON.parse((await run(["show", framed.path, "2", "--label", "现象", "--json"])).stdout);
+  expect(label.body.line).toBeUndefined();
+  expect(label.body.payloadLine).toBe(fileView.body.payloadLine);
+  expect(typeof keptView.body.line).toBe("number");
+  expect(keptView.body.payloadLine).toBeUndefined();
 });
 
 test("list --json --with-body resolves the pointer too", async () => {
@@ -70,6 +82,11 @@ test("list --json --with-body resolves the pointer too", async () => {
   expect(fileIssue.body.content).toBe(keptIssue.body.content);
   expect(fileIssue.body.source).toBe("archive-file");
   expect(fileIssue.criteriaItems).toEqual(keptIssue.criteriaItems);
+  expect(fileIssue.body.line).toBeUndefined();
+  expect(fileIssue.body.end).toBeUndefined();
+  expect(fileIssue.body.payloadEnd - fileIssue.body.payloadLine + 1).toBe(keptIssue.body.lineCount);
+  const all = JSON.parse((await run(["list", framed.path, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
+  expect(all.issues.find((issue: { id: string }) => issue.id === "2").body.line).toBeUndefined();
 });
 
 test("show --label reads the archive-file body, including --archived criteria", async () => {

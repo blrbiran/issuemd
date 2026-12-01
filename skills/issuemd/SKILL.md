@@ -51,7 +51,7 @@ issuemd read FILE 附录          # any top-level section, verbatim
 `--with-body` reads every issue from one snapshot; use it instead of one `show` call per issue. By default each entry carries only:
 
 - the row fields (`id`, `ids`, `count`, `status`, `priority`, `summary`);
-- `body.content` (ready for `body --body-file -`) plus `body.line`, `body.end` and `body.id`; a unique kept-body archive adds `body.archived` and `body.lineCount`; a body backed up to `<stem>.archive.md` also adds `body.source: "archive-file"`, `body.archiveFile`, `body.frameLine` and `body.sha256` (then `body.line`/`body.end` are archive-file lines), and a pointer whose frame cannot be read gives `bodyUnavailable {source, id, archiveFile, pointerLine, problem}` instead;
+- `body.content` (ready for `body --body-file -`) plus `body.line`, `body.end` and `body.id`; a unique kept-body archive adds `body.archived` and `body.lineCount`; a body backed up to `<stem>.archive.md` instead carries `body.source: "archive-file"`, `body.archiveFile`, `body.sha256` and archive-file coordinates `body.frameLine`, `body.payloadLine`, `body.payloadEnd` — no `body.line`/`body.end`, which always mean ledger lines, and a pointer whose frame cannot be read gives `bodyUnavailable {source, id, archiveFile, pointerLine, problem}` instead;
 - `criteria`, `criteriaItems` and `criteriaSource` (and `criteriaJoined` when it applies).
 
 The other views are opt-in: `--fields labels,labelBlocks,criteriaBlocks,preamble,bodyText` (any subset; `bodyText` adds `body.text`), or `--fields all`. `--fields` needs `--json --with-body`. On an 867 KB ledger the default output went from 3.1 MB to 0.87 MB, so ask only for the views you will read.

@@ -104,6 +104,7 @@ import {
   toListedIssue,
   type ListedIssue,
   viewIssue,
+  withJsonBody,
   withBody,
   indexWithBody,
   bodyContentLines,
@@ -1217,7 +1218,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
       // One line equal to the cell, so `--label` minus the label line is
       // byte-identical to `.criteria` (spec §4 acceptance 2).
       const paragraphLines = [`**验收判据**：`, cell];
-      if (v.json) return withNote(ok(JSON.stringify({ ...view, paragraph: cell, paragraphLines, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
+      if (v.json) return withNote(ok(JSON.stringify({ ...withJsonBody(view), paragraph: cell, paragraphLines, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
       return withNote(ok(paragraphLines.join("\n")));
     }
     const copies = [...bodyLabels(sourceLines, range.line, range.end)].filter(({ label }) => label === wantedLabel).map(({ line }) => line);
@@ -1251,11 +1252,11 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const sentenceNote = sentenceAnchorNote(wantedLabel, "--label");
     const archivedResult = (result: CliResult): CliResult =>
       archivedNote === "" && duplicateNote === "" && sentenceNote === "" ? result : { ...result, stderr: archivedNote + duplicateNote + sentenceNote + result.stderr };
-    if (v.json) return archivedResult(withNote(ok(JSON.stringify({ ...view, paragraph: found.text, paragraphLines: found.lines, ...(copies.length > 1 ? { labelOccurrences: copies } : {}), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2))));
+    if (v.json) return archivedResult(withNote(ok(JSON.stringify({ ...withJsonBody(view), paragraph: found.text, paragraphLines: found.lines, ...(copies.length > 1 ? { labelOccurrences: copies } : {}), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2))));
     return archivedResult(withNote(ok(found.lines.join("\n"))));
   }
 
-  if (v.json) return withNote(ok(JSON.stringify({ ...view, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
+  if (v.json) return withNote(ok(JSON.stringify({ ...withJsonBody(view), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
 
   const lines = [`#${view.id}  ${view.status}  ${view.priority || "-"}  ${view.summary}`];
   lines.push(view.body?.source === "archive-file"
@@ -4905,7 +4906,8 @@ function cmdPriority(rest: string[], v: Values): CliResult {
  * views repeat the same Markdown up to four times (dogfood #223: 3.6–4× the
  * ledger), so they are opt-in with --fields.
  */
-function compactWithBody(issue: ListedIssue, fields: Set<string>): ListedIssue {
+function compactWithBody(listed: ListedIssue, fields: Set<string>): ListedIssue {
+  const issue = withJsonBody(listed);
   if (fields.has("all")) return issue;
   const out = { ...issue } as ListedIssue & Record<string, unknown>;
   if (!fields.has("labels")) delete out.labels;

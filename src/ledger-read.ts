@@ -78,6 +78,18 @@ function archiveFileBodyView(external: ArchiveFileBody) {
   };
 }
 
+/**
+ * The JSON shape of a view's body. An archive-file body's `line`/`end` are
+ * archive-file numbers; emitted as-is they would read as ledger lines, so
+ * JSON carries them as `payloadLine`/`payloadEnd` (next to `frameLine`) and
+ * drops `line`/`end` (round 37 review). In-ledger bodies are unchanged.
+ */
+export function withJsonBody<T extends { body?: { line: number; end: number } & ArchiveFileSource }>(view: T): T {
+  if (view.body?.source !== "archive-file") return view;
+  const { line, end, ...rest } = view.body;
+  return { ...view, body: { ...rest, payloadLine: line, payloadEnd: end } };
+}
+
 function bodyUnavailable(problem: { id: string; archiveFile?: string; pointerLine: number; problem: string }): BodyUnavailable {
   return { source: "archive-file", id: problem.id, ...(problem.archiveFile ? { archiveFile: problem.archiveFile } : {}), pointerLine: problem.pointerLine, problem: problem.problem };
 }
