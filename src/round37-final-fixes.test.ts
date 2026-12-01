@@ -92,3 +92,63 @@ test("item 1: a run identical to one moved earlier stays in place", async () => 
   expect(read(f.path)).toBe(again);
   expect((await run(["check", f.path, "--strict"])).code).toBe(0);
 });
+
+// ---- item 2: a marker without its **外移记录** line -------------------------
+
+test("item 2: body --body-file that keeps the marker but drops its label line exits 2", async () => {
+  const f = await movedLedger();
+  const body = join(f.dir, "body.md");
+  writeFileSync(body, `**现象**：改写过。\n\n${CRITERIA2}\n${f.marker}\n`);
+  for (const mode of [["--dry-run"], []]) {
+    const result = await run(["body", f.path, "2", "--body-file", body, ...mode]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("#2 evidence");
+    expect(result.stderr).toContain("--from-archive");
+    expect(read(f.path)).toBe(f.text);
+  }
+  const allowed = await run(["body", f.path, "2", "--body-file", body, "--allow-archived-drop"]);
+  expect(allowed.code).toBe(0);
+});
+
+test("item 2: check reports W278 for an evidence marker whose label line is gone", async () => {
+  const f = await movedLedger();
+  const broken = f.text.replace(`${f.label}\n`, "");
+  writeFileSync(f.path, broken);
+  const report = await checkJson(f.path);
+  const w278 = report.warnings.filter((warning) => warning.code === "W278");
+  expect(w278.length).toBe(1);
+  expect(w278[0]!.line).toBe(broken.split("\n").indexOf(f.marker) + 1);
+  expect(w278[0]!.message).toContain("**外移记录**");
+  expect(w278[0]!.message).toMatch(/label line back/);
+  // A ledger already in that state still takes unrelated writes.
+  const added = await run(["new", f.path, "--title", "新问题"]);
+  expect(added.code).toBe(0);
+  // Putting the label back clears the warning.
+  writeFileSync(f.path, read(f.path).replace(`${f.marker}\n`, `${f.label}\n${f.marker}\n`));
+  expect((await checkJson(f.path)).warnings.some((warning) => warning.code === "W278")).toBe(false);
+});
+
+test("item 2: a section marker without its label line is W278 and its loss is refused", async () => {
+  const text = canonical.replace("## 附录\n", "## 复核记录\n\n第一段。\n\n第二段。\n\n## 附录\n");
+  const f = fresh(text);
+  await applied(f.path, ["section", f.path, "复核记录", "--to-archive"]);
+  const moved = read(f.path);
+  const lines = moved.split("\n");
+  const marker = lines.find((line) => line.startsWith("<!-- issuemd:archived kind=section "))!;
+  const label = lines[lines.indexOf(marker) - 1]!;
+  expect(label.startsWith("**外移记录**")).toBe(true);
+  // A write that drops the label line is refused like any other marker loss.
+  const { __commitWithArchiveForTest } = await import("./cli.js");
+  const { result } = await __commitWithArchiveForTest(f.path, (_ledger, current) => ({
+    candidate: current.filter((line) => line !== label), frames: [],
+  }), false);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("section");
+  expect(read(f.path)).toBe(moved);
+  // By hand: check names it.
+  writeFileSync(f.path, moved.replace(`${label}\n`, ""));
+  const w278 = (await checkJson(f.path)).warnings.filter((warning) => warning.code === "W278");
+  expect(w278.length).toBe(1);
+  expect(w278[0]!.message).toContain("section marker");
+  expect(w278[0]!.message).toContain("**外移记录**");
+});

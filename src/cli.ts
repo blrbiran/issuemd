@@ -43,7 +43,7 @@ import { archivedCriteriaPointers, closedCriteriaSource, planCriteriaMove, type 
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIds, locateSection, planBlockDrop, planSectionDrop } from "./drop.js";
 import { applyEvidencePlans, applySectionRun, comparable, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
-import { APPENDIX_AUTO, archivedPointers, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, type Diagnostic } from "./ledger.js";
+import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -1682,6 +1682,11 @@ const trackedMarker = (kind: string): kind is LostMarker["kind"] => kind === "ev
  * no longer holds, compared as a `(kind, key, sha16)` multiset: one copy
  * buys one copy, so losing one of two identical pointers is still a loss.
  * Markers inside a kept body's payload count; they still rely on the frame.
+ *
+ * A live marker is half of a pointer block: one that keeps its line but
+ * loses the `**外移记录[ k]**` label above it can no longer be read or
+ * restored, so it counts as lost. A marker that had no label to begin with
+ * (already W278) is held to nothing more than surviving.
  */
 export function lostArchiveMarkers(
   before: ReturnType<typeof parseLedger>,
@@ -1689,24 +1694,33 @@ export function lostArchiveMarkers(
   intoFrames: string[][] = [],
 ): LostMarker[] {
   const tracked = (ledger: ReturnType<typeof parseLedger>) => inPlaceMarkers(ledger)
-    .filter((marker): marker is typeof marker & { kind: LostMarker["kind"] } => trackedMarker(marker.kind));
+    .filter((marker): marker is typeof marker & { kind: LostMarker["kind"] } => trackedMarker(marker.kind))
+    .map((marker) => ({ ...marker, whole: marker.inKeptBody || hasPointerLabel(ledger.lines, marker.line) }));
   const old = tracked(before);
   if (old.length === 0) return [];
-  const budget = new Map<string, number>();
-  const credit = (marker: { kind: string; id: string; sha16: string }) => budget.set(markerIdentity(marker), (budget.get(markerIdentity(marker)) ?? 0) + 1);
-  for (const marker of tracked(after)) credit(marker);
+  // Per identity: whole pointer blocks (or frame payloads), and bare markers.
+  const whole = new Map<string, number>();
+  const bare = new Map<string, number>();
+  const credit = (pool: Map<string, number>, marker: { kind: string; id: string; sha16: string }) =>
+    pool.set(markerIdentity(marker), (pool.get(markerIdentity(marker)) ?? 0) + 1);
+  for (const marker of tracked(after)) credit(marker.whole ? whole : bare, marker);
   for (const payload of intoFrames) {
     for (const line of payload) {
       const marker = parseArchivedMarker(line);
-      if (marker && trackedMarker(marker.kind)) credit(marker);
+      if (marker && trackedMarker(marker.kind)) credit(whole, marker);
     }
   }
-  return old.filter((marker) => {
-    const left = budget.get(markerIdentity(marker)) ?? 0;
-    if (left === 0) return true;
-    budget.set(markerIdentity(marker), left - 1);
-    return false;
-  }).map(({ kind, id, sha16, line }) => ({ kind, id, sha16, line }));
+  const take = (pool: Map<string, number>, key: string) => {
+    const left = pool.get(key) ?? 0;
+    if (left === 0) return false;
+    pool.set(key, left - 1);
+    return true;
+  };
+  const lost = new Set<(typeof old)[number]>();
+  // Whole blocks first, so a bare marker never takes the credit a whole one needs.
+  for (const marker of old) if (marker.whole && !take(whole, markerIdentity(marker))) lost.add(marker);
+  for (const marker of old) if (!marker.whole && !take(whole, markerIdentity(marker)) && !take(bare, markerIdentity(marker))) lost.add(marker);
+  return old.filter((marker) => lost.has(marker)).map(({ kind, id, sha16, line }) => ({ kind, id, sha16, line }));
 }
 
 /** `L62 #2 evidence 53adff4de1f7c3eb` (a section key is printed as is). */

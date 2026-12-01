@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, type IdSpan } from "./issue-id.js";
 import { findFrame, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
-import { archivedPointers, archiveInventory, CORE_SECTIONS, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
+import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { missingProseReferences } from "./ledger-search.js";
@@ -643,6 +643,21 @@ function checkArchiveMarkers(ledger: Ledger) {
     warnings.push({
       code: "W278", line, ...(kind === "section" ? {} : { id }),
       message: `${kind} marker ${kind === "section" ? id : `#${id}`} sha256 ${sha16} appears ${own.length} times (${own.map(({ line: at }) => `L${at}`).join(", ")}); each moved run has its own frame, so keep one`,
+    });
+  }
+  // A marker is half of a pointer block (§4.1, §4.2): without its
+  // `**外移记录[ k]**` line above it, show --archived, read --archived and
+  // --from-archive refuse it, so the moved text has no way back.
+  // A stray or misplaced marker is reported once, below, for where it sits.
+  const elsewhere = new Set([...misplacedSectionMarkers(ledger), ...strayEvidenceMarkers(ledger)].map(({ line }) => line));
+  for (const { kind, id, sha16, line, inKeptBody } of inPlaceMarkers(ledger)) {
+    if (inKeptBody || (kind !== "evidence" && kind !== "section") || elsewhere.has(line) || hasPointerLabel(ledger.lines, line)) continue;
+    const who = kind === "section" ? id : `#${id}`;
+    const exit = kind === "section" ? "read --archived and section --from-archive" : "show --archived and body --from-archive";
+    warnings.push({
+      code: "W278", line, ...(kind === "section" ? {} : { id }),
+      message: `${kind} marker ${who} sha256 ${sha16} has no **外移记录** line directly above it; ${exit} cannot use it until it does. ` +
+        "Put the label line back by hand right above the marker (`**外移记录**：…`, or `**外移记录 k**：…` when there are several)",
     });
   }
   // A section marker belongs right under the heading it was moved from

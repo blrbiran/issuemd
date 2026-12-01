@@ -769,6 +769,14 @@ export function archivedPointers(ledger: ReturnType<typeof parseLedger>): Archiv
   return out;
 }
 
+/** An evidence or section pointer block's label line: `**外移记录**` or `**外移记录 k**` (round 37 §4.1). */
+export const POINTER_LABEL_LINE = /^\*\*外移记录(?: ([1-9]\d*))?\*\*/u;
+
+/** True when the line above 1-based marker line `line` is a pointer block's label. */
+export function hasPointerLabel(lines: readonly string[], line: number): boolean {
+  return POINTER_LABEL_LINE.test(lines[line - 2] ?? "");
+}
+
 /**
  * Markers that stay where they were written (round 37 spec §4.0, §15.8):
  * `evidence` in an open issue body under ## 正文, `section` below a heading,

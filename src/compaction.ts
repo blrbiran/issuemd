@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { payloadSha, type Frame } from "./archive-file.js";
 import { locateSection, managedProblem, type SectionRange } from "./drop.js";
 import { idText, parseId, spanCovers } from "./issue-id.js";
-import { bodyBlocks, inPlaceMarkers, sectionOwners, type parseLedger } from "./ledger.js";
+import { bodyBlocks, inPlaceMarkers, POINTER_LABEL_LINE, sectionOwners, type parseLedger } from "./ledger.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
@@ -257,7 +257,7 @@ export function compareRoundOrder(a: RoundOrder, b: RoundOrder): number {
   return (a.round ?? -1) - (b.round ?? -1);
 }
 
-const POINTER_LABEL = /^\*\*外移记录(?: ([1-9]\d*))?\*\*/u;
+const POINTER_LABEL = POINTER_LABEL_LINE;
 
 /** True for an evidence pointer block's label: `外移记录` or `外移记录 k` (§4.1). */
 export function isPointerLabel(label: string): boolean {
@@ -472,7 +472,7 @@ function matchSwaps(pointers: FoundPointer[], frames: readonly Frame[], kind: "e
   const who = kind === "evidence" ? `evidence ${key}` : `section ${key}`;
   for (const pointer of pointers) {
     if (pointer.k === undefined) {
-      return { error: `${verb}: ${kind} marker at L${pointer.marker + 1} has no **外移记录** line above it`, code: 3 };
+      return { error: `${verb}: ${kind} marker at L${pointer.marker + 1} has no **外移记录** line above it; put it back by hand (see 'issuemd check' W278)`, code: 3 };
     }
     const matches = new Map<string, Frame>();
     for (const frame of frames) {
@@ -610,7 +610,7 @@ export function planSectionMove(ledger: Ledger, title: string, occurrence?: numb
   });
   if (managed) return managed;
   for (const pointer of pointers) {
-    if (pointer.k === undefined) return { error: `${verb}: section marker at L${pointer.marker + 1} has no **外移记录** line above it`, code: 3 };
+    if (pointer.k === undefined) return { error: `${verb}: section marker at L${pointer.marker + 1} has no **外移记录** line above it; put it back by hand (see 'issuemd check' W278)`, code: 3 };
   }
   // Prose elsewhere that names the section (`## TITLE`, "TITLE", 「TITLE」); another heading that merely contains the words is not a reference.
   const names = [`${"#".repeat(section.level)} ${section.title}`, `"${section.title}"`, `「${section.title}」`];
