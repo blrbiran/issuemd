@@ -156,7 +156,7 @@ export function captureManifest(path: string, ledgerPath: string): {
     // one item's deliberate deletion must not ride on a batch-wide switch.
     const reason = manifestItemProblem(item);
     if (reason !== undefined || !isRecord(item) || typeof item.id !== "string" || typeof item.file !== "string") {
-      throw new ManifestError(`invalid manifest item ${index + 1}: ${reason ?? "malformed"} (keys: id, file, optional dropCriteria: true, optional allowRemove: [labels])`);
+      throw new ManifestError(`invalid manifest item ${index + 1}: ${reason ?? "malformed"} (keys: id, file, optional dropCriteria: true, optional allowRemove: [labels, or "(archived)" for evidence pointer blocks])`);
     }
     if (Buffer.from(item.file, "utf8").toString("utf8") !== item.file || item.file.includes("\0")) {
       throw new ManifestError(`input item ${index + 1} path is not losslessly representable as UTF-8`);

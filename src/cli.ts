@@ -41,8 +41,8 @@ import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIds, planBlockDrop, planSectionDrop } from "./drop.js";
-import { applyEvidencePlans, comparable, conservationProblem, planEvidenceMove, planEvidenceRestore, roundBlocks, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
-import { APPENDIX_AUTO, archivedPointers, inPlaceMarkers, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
+import { applyEvidencePlans, comparable, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, roundBlocks, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
+import { APPENDIX_AUTO, archivedPointers, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -137,12 +137,12 @@ export const COMMANDS = {
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N] | --drop-block LABEL [--occurrence N]) [--drop-criteria] [--json]\n" +
+  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N] | --drop-block LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--json]\n" +
     "                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
     "                or: issuemd body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged S) [--json]\n" +
     "                or: issuemd body FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-unchanged S) [--json]\n" +
     "                or: issuemd body FILE ID --from-archive (--dry-run | --if-unchanged S) [--json]",
-  options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "occurrence", "drop-criteria", "to-archive", "from-archive", "all-open", "keep-latest", "keep", "block", "dry-run", "if-unchanged", "if-plan", "json"] },
+  options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "occurrence", "drop-criteria", "allow-archived-drop", "to-archive", "from-archive", "all-open", "keep-latest", "keep", "block", "dry-run", "if-unchanged", "if-plan", "json"] },
   criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]", options: ["criteria", "criteria-file", "dry-run", "if-unchanged", "json"] },
   narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
   priority: { usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
@@ -198,11 +198,15 @@ const OPTION_HELP: Record<string, string> = {
     "                            Pass '-' to read from stdin",
   "from-manifest":
     "--from-manifest <path>    body: replace several bodies from {\"version\":1,\"items\":[{id,file}]} in one\n" +
-    "                            commit; preview with --dry-run, apply with --if-plan <token> from the preview",
+    "                            commit; preview with --dry-run, apply with --if-plan <token> from the preview;\n" +
+    "                            an item drops **外移记录** pointer blocks only with \"allowRemove\": [\"(archived)\"]",
   append: "--append                  body: add text at the end of the existing issue body",
   "drop-criteria":
     "--drop-criteria           body --body-file: allow the replacement to delete criteria items\n" +
     "                            (without it, a rewrite that loses items exits 2; --append never needs it)",
+  "allow-archived-drop":
+    "--allow-archived-drop     body --body-file: allow the replacement to delete **外移记录** pointer blocks (their frames in\n" +
+    "                            <stem>.archive.md become orphans; without it such a rewrite exits 2; --from-archive first keeps the text)",
   "move-evidence": "--move-evidence <LABEL>   body: move one visible evidence block into 附录 and link it from the body",
   "drop-block": "--drop-block <LABEL>      body: delete one visible non-criteria label block from an open body",
   drop: "--drop                    section: delete a custom H2 section, or with \"### TITLE\" one H3 subsection inside ## 附录\n" +
@@ -401,6 +405,7 @@ const OPTIONS = {
   "body-file": { type: "string" },
   "from-manifest": { type: "string" },
   "drop-criteria": { type: "boolean" },
+  "allow-archived-drop": { type: "boolean" },
   append: { type: "boolean" },
   before: { type: "string" },
   "move-evidence": { type: "string" },
@@ -1518,6 +1523,111 @@ function closeNoteRefusal(source: string[], candidate: string[]): CliResult {
   );
 }
 
+/** An evidence or section marker a candidate no longer holds (spec §15.6). */
+export type LostMarker = { kind: "evidence" | "section"; id: string; sha16: string; line: number };
+
+/**
+ * What the marker guard lets through (spec §15.6). `intoFrames` are the
+ * payload lines this write publishes as archive frames: a marker found there
+ * moved, it was not lost. `allowDrop` is an explicit opt-in (`close
+ * --drop-body`, `body --allow-archived-drop`, manifest `"(archived)"`), or a
+ * predicate for the markers a verb removes on purpose (`--from-archive`).
+ */
+export type MarkerAllowance = {
+  intoFrames?: string[][];
+  allowDrop?: boolean | ((marker: LostMarker) => boolean);
+};
+
+const markerIdentity = (marker: { kind: string; id: string; sha16: string }) => `${marker.kind}\u0000${marker.id}\u0000${marker.sha16}`;
+const trackedMarker = (kind: string): kind is LostMarker["kind"] => kind === "evidence" || kind === "section";
+
+/**
+ * Evidence and section markers of `before` that `after` (plus `intoFrames`)
+ * no longer holds, compared as a `(kind, key, sha16)` multiset: one copy
+ * buys one copy, so losing one of two identical pointers is still a loss.
+ * Markers inside a kept body's payload count; they still rely on the frame.
+ */
+export function lostArchiveMarkers(
+  before: ReturnType<typeof parseLedger>,
+  after: ReturnType<typeof parseLedger>,
+  intoFrames: string[][] = [],
+): LostMarker[] {
+  const tracked = (ledger: ReturnType<typeof parseLedger>) => inPlaceMarkers(ledger)
+    .filter((marker): marker is typeof marker & { kind: LostMarker["kind"] } => trackedMarker(marker.kind));
+  const old = tracked(before);
+  if (old.length === 0) return [];
+  const budget = new Map<string, number>();
+  const credit = (marker: { kind: string; id: string; sha16: string }) => budget.set(markerIdentity(marker), (budget.get(markerIdentity(marker)) ?? 0) + 1);
+  for (const marker of tracked(after)) credit(marker);
+  for (const payload of intoFrames) {
+    for (const line of payload) {
+      const marker = parseArchivedMarker(line);
+      if (marker && trackedMarker(marker.kind)) credit(marker);
+    }
+  }
+  return old.filter((marker) => {
+    const left = budget.get(markerIdentity(marker)) ?? 0;
+    if (left === 0) return true;
+    budget.set(markerIdentity(marker), left - 1);
+    return false;
+  }).map(({ kind, id, sha16, line }) => ({ kind, id, sha16, line }));
+}
+
+/** `L62 #2 evidence 53adff4de1f7c3eb` (a section key is printed as is). */
+function describeMarker(marker: LostMarker): string {
+  return `L${marker.line} ${marker.kind === "section" ? marker.id : `#${marker.id}`} ${marker.kind} ${marker.sha16}`;
+}
+
+/** One indented line per marker, for a refusal. */
+const markerList = (markers: LostMarker[]) => markers.map((marker) => `  ${describeMarker(marker)}`).join("\n");
+
+/** The lost markers `allowDrop` does not excuse. */
+function unexcusedMarkers(lost: LostMarker[], allowDrop: MarkerAllowance["allowDrop"]): LostMarker[] {
+  if (allowDrop === true) return [];
+  return typeof allowDrop === "function" ? lost.filter((marker) => !allowDrop(marker)) : lost;
+}
+
+/**
+ * The marker guard's verdict (spec §15.6): undefined when nothing is lost
+ * beyond what `allowed` excuses, else the lost markers, one per line.
+ */
+export function markerLossProblem(
+  before: ReturnType<typeof parseLedger>,
+  after: ReturnType<typeof parseLedger>,
+  allowed: MarkerAllowance = {},
+): string | undefined {
+  if (allowed.allowDrop === true) return undefined;
+  const lost = unexcusedMarkers(lostArchiveMarkers(before, after, allowed.intoFrames), allowed.allowDrop);
+  return lost.length === 0 ? undefined : markerList(lost);
+}
+
+/** The manifest `allowRemove` token that lets an item drop evidence pointers. */
+const ARCHIVED_REMOVE = "(archived)";
+
+/** The exits a marker refusal names, `--from-archive` first (spec §15.6). */
+function archivedDropExits(file: string, lost: LostMarker[]): string {
+  const id = lost.find((marker) => marker.kind === "evidence")?.id ?? "ID";
+  return `Put the archived text back first with 'issuemd body ${file} ${id} --from-archive' (then edit it), ` +
+    `or drop the pointer on purpose: 'issuemd body ${file} ${id} --body-file PATH --allow-archived-drop', ` +
+    "or a manifest item's allowRemove: [\"(archived)\"]\n";
+}
+
+/** The gate's refusal: exit 2, each lost marker named, then the exits. */
+function markerLossRefusal(file: string, lost: LostMarker[], hint = archivedDropExits(file, lost)): CliResult {
+  return err(
+    `issuemd: refusing to write; the change would drop ${lost.length} archive marker(s), and the archived text they point at ` +
+      `would become unreachable:\n${markerList(lost)}\n${hint}`,
+    2,
+  );
+}
+
+/** `warning: …` naming the frames an allowed drop leaves without a pointer. */
+function orphanWarning(lost: LostMarker[], why: string): string {
+  if (lost.length === 0) return "";
+  return `warning: ${why} drops ${lost.length} archive pointer(s); these frames are now orphans (W279): ` +
+    `${lost.map(describeMarker).join(", ")}\n`;
+}
+
 type CommitOptions = {
     /** Split may name missing bodies individually instead of once per range. */
     tolerate?: (diagnostic: Diagnostic) => boolean;
@@ -1539,6 +1649,13 @@ type CommitOptions = {
     writeWarnings?: Diagnostic[];
     /** Extra top-level --json fields (e.g. `criteriaChanged`). */
     extra?: Record<string, unknown>;
+    /**
+     * The marker guard (spec §15.6): what this write may do with evidence and
+     * section markers. `warn` names the opt-in in the orphan warning an
+     * allowed drop prints; `hint` replaces the refusal's list of exits.
+     * commitWithArchive adds its frame payloads to `intoFrames` itself.
+     */
+    archivedMarkers?: MarkerAllowance & { warn?: string; hint?: string };
 };
 
 type GatedCandidate = {
@@ -1559,13 +1676,24 @@ function gateCandidate(
   loaded: Loaded,
   before: Diagnostic[],
   candidate: string[],
-  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, appendedNote, appendedItems }: CommitOptions = {},
+  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers }: CommitOptions = {},
 ): GatedCandidate | CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   if (newLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
   const content = joinDocument(newLines, loaded.doc);
   if (/\r(?!\n)/.test(content)) return err("issuemd: refusing to write a candidate containing a bare CR\n", 2);
   const parsed = parseLedger(content);
+  // The marker guard (spec §15.6): a write that loses an evidence or section
+  // marker leaves its frames unreachable while check stays green. Every verb
+  // passes here; only an explicit allowance lets one through.
+  if (loaded.doc.text.includes("<!-- issuemd:archived ")) {
+    const source = parseLedger(loaded.doc.text);
+    const lost = lostArchiveMarkers(source, parsed, archivedMarkers?.intoFrames);
+    const refused = unexcusedMarkers(lost, archivedMarkers?.allowDrop);
+    if (refused.length > 0) return markerLossRefusal(file, refused, archivedMarkers?.hint);
+    const warning = archivedMarkers?.warn ? orphanWarning(lost, archivedMarkers.warn) : "";
+    if (warning) report = report ? `${report.endsWith("\n") ? report : `${report}\n`}${warning}` : warning;
+  }
   const unchangedCandidate = newLines.length === loaded.lines.length && newLines.every((line, index) => line === loaded.lines[index]);
   // An appended criteria-items frame is proved first, on its own: remove that
   // exact frame from the candidate and require every other record to be
@@ -1789,7 +1917,10 @@ function commitWithArchive(
   if (!archiveWritesSupported()) {
     return { result: refuse("archive file writes are not supported on this platform; use --keep-body or --drop-body", 2) };
   }
-  const gated = gateCandidate(file, loaded, before, candidate, options);
+  const gated = gateCandidate(file, loaded, before, candidate, {
+    ...options,
+    archivedMarkers: { ...options.archivedMarkers, intoFrames: [...(options.archivedMarkers?.intoFrames ?? []), ...frames.map((frame) => frame.payload)] },
+  });
   if ("code" in gated) return { result: gated };
   const { newLines, content, report, introducedWarnings } = gated;
   const { receipt, writeWarnings = [] } = options;
@@ -3350,6 +3481,10 @@ function cmdClose(rest: string[], v: Values): CliResult {
     allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id === idText,
     preserveTrailingBlanks,
     receipt: `#${idText} closed as ${status}`,
+    // A backed-up or kept body carries its pointers along (the gate finds
+    // them in the frame or the kept payload); --drop-body is the user's
+    // explicit delete, so it passes with the orphaned frames named.
+    ...(v["drop-body"] ? { archivedMarkers: { allowDrop: true, warn: "--drop-body" } } : {}),
   };
   if (backup && frame) {
     closeOptions.report = (closeOptions.report ?? "") + freedNote;
@@ -4061,7 +4196,8 @@ function cmdBodyArchive(rest: string[], v: Values): CliResult {
   const mixed = ([
     ["body-file", v["body-file"] != null], ["append", !!v.append], ["before", v.before != null],
     ["move-evidence", v["move-evidence"] != null], ["drop-block", v["drop-block"] != null],
-    ["from-manifest", v["from-manifest"] != null], ["drop-criteria", !!v["drop-criteria"]], ["if-plan", v["if-plan"] != null],
+    ["from-manifest", v["from-manifest"] != null], ["drop-criteria", !!v["drop-criteria"]], ["allow-archived-drop", !!v["allow-archived-drop"]],
+    ["if-plan", v["if-plan"] != null],
   ] as const).filter(([, given]) => given).map(([name]) => `--${name}`);
   if (mixed.length > 0) return err(`issuemd body: ${mode} is its own mode; do not combine it with ${mixed.join(", ")}\n`, 2);
   if (!v["dry-run"] && v["if-unchanged"] == null) {
@@ -4319,6 +4455,8 @@ function bodyFromArchive(file: string, idText: string, v: Values): CliResult {
   return commit(file, loaded, errors, restored.lines, dry, {
     report: `#${idText} restore ${pointers.length} evidence pointer block(s) from ${read.name} (the frames stay there)\n`,
     receipt: `#${idText} evidence restored from ${read.name}`,
+    // The restored pointers go; their frames stay and now match ledger text.
+    archivedMarkers: { allowDrop: (marker) => marker.kind === "evidence" && marker.id === idText },
   });
 }
 
@@ -4337,8 +4475,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
     return err("issuemd body: --occurrence needs --before, --drop-block or --move-evidence\n", 2);
   }
   if (v["drop-block"] != null) {
-    if (moving || v["body-file"] != null || v.append || v.before != null || v["drop-criteria"]) {
-      return err("issuemd body: --drop-block is its own mode; do not combine it with --body-file, --append, --move-evidence or --drop-criteria\n", 2);
+    if (moving || v["body-file"] != null || v.append || v.before != null || v["drop-criteria"] || v["allow-archived-drop"]) {
+      return err("issuemd body: --drop-block is its own mode; do not combine it with --body-file, --append, --move-evidence, --drop-criteria or --allow-archived-drop\n", 2);
     }
     if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.body.usage}\n`, 2);
     return bodyDropBlock(file, idText, v);
@@ -4350,6 +4488,9 @@ function cmdBody(rest: string[], v: Values): CliResult {
   if (v.before != null && !v.append) return err("issuemd body: --before applies to --append\n", 2);
   if (v["drop-criteria"] && (v.append || moving)) {
     return err("issuemd body: --drop-criteria only applies to a body replacement (--body-file without --append)\n", 2);
+  }
+  if (v["allow-archived-drop"] && (v.append || moving)) {
+    return err("issuemd body: --allow-archived-drop only applies to a body replacement (--body-file without --append)\n", 2);
   }
   let incoming: string[] = [];
   let originalIncoming: string[] = [];
@@ -4376,6 +4517,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
     // Same label spelling rules as show --label / --before: `**根因**`, `根因：`
     // and `根因` name one label (dogfood #194).
     const requested = labelName(v["move-evidence"]!.trim().replace(/^\*+|\*+$/g, "").trim());
+    const pointer = pointerBlockRefusal(ledger, file, idText, requested, "--move-evidence");
+    if (pointer) return pointer;
     const built = buildMoveEvidence(ledger, idText, requested, occurrence);
     if ("error" in built) {
       const owned = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
@@ -4553,6 +4696,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt,
     writeWarnings: bodyWarnings,
+    archivedMarkers: { allowDrop: !!v["allow-archived-drop"], warn: "--allow-archived-drop" },
     observeCheck(report) { overLimit = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
   });
   if (result.code !== 0) return result;
@@ -4812,6 +4956,20 @@ function criteriaLossDiagnostic(id: string, line: number, loss: CriteriaLoss, ac
  * byte-identical.
  */
 /** `body FILE ID --drop-block LABEL` (round 35, dogfood #196). */
+/**
+ * `--move-evidence` / `--drop-block` naming an evidence pointer block (spec
+ * §8): the block is a pointer, not evidence; moving or deleting it would
+ * strand its frame. Exit 2 and point at --from-archive.
+ */
+function pointerBlockRefusal(ledger: ReturnType<typeof parseLedger>, file: string, idText: string, label: string, flag: string): CliResult | undefined {
+  if (!isPointerLabel(label)) return undefined;
+  const pointer = inPlaceMarkers(ledger).find((marker) => marker.kind === "evidence" && marker.id === idText && !marker.inKeptBody &&
+    (ledger.lines[marker.line - 2] ?? "").startsWith(`**${label}**`));
+  if (!pointer) return undefined;
+  return err(`issuemd body ${flag}: **${label}** at L${pointer.line - 1} is an archive pointer (#${idText} evidence ${pointer.sha16}), not evidence; ` +
+    `这是外移指针，用 \`--from-archive\`: put the archived rounds back with 'issuemd body ${file} ${idText} --from-archive', then edit them\n`, 2);
+}
+
 function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
@@ -4823,6 +4981,8 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   if (found.table === "closed") return err(`issuemd body: #${idText} is closed; a closed issue has no body\n`, 2);
   const occurrence = parseOccurrence(v, "body");
   if (typeof occurrence === "object") return occurrence;
+  const pointer = pointerBlockRefusal(ledger, file, idText, labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim()), "--drop-block");
+  if (pointer) return pointer;
   const plan = planBlockDrop(ledger, idText, v["drop-block"]!, occurrence, archiveForReservations(file).archive);
   if ("error" in plan) {
     const wanted = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
@@ -4844,9 +5004,9 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.body.usage}\n`, 2);
   }
-  if (v["body-file"] != null || v.append || v.before != null || v["move-evidence"] != null || v["drop-criteria"]) {
-    return err("issuemd body --from-manifest: use the manifest alone (no ID, --body-file, --append, --before, --move-evidence, --drop-criteria); " +
-      "opt in per item with \"dropCriteria\": true or \"allowRemove\": [labels]\n", 2);
+  if (v["body-file"] != null || v.append || v.before != null || v["move-evidence"] != null || v["drop-criteria"] || v["allow-archived-drop"]) {
+    return err("issuemd body --from-manifest: use the manifest alone (no ID, --body-file, --append, --before, --move-evidence, --drop-criteria, --allow-archived-drop); " +
+      "opt in per item with \"dropCriteria\": true or \"allowRemove\": [labels, \"(archived)\"]\n", 2);
   }
   // The plan token binds the ledger bytes, path and every input, which is
   // stronger than a snapshot; accepting --if-unchanged and ignoring it would
@@ -4946,7 +5106,11 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     const beforeBlocks = visibleBlocks([heading, "", ...beforeBody]);
     const afterBlocks = visibleBlocks([heading, "", ...incoming]);
     const removed = removedContentBlocks(contentBlocks([heading, "", ...beforeBody]), contentBlocks([heading, "", ...incoming]));
-    const unlisted = removed.filter(({ label }) => !isCriteriaLabel(label) && !target.allowRemove.includes(label));
+    // A pointer block's removal is governed by the marker rule below:
+    // "(archived)" covers both the marker and its **外移记录** label.
+    const archivedOk = target.allowRemove.includes(ARCHIVED_REMOVE);
+    const unlisted = removed.filter(({ label }) => !isCriteriaLabel(label) && !target.allowRemove.includes(label) &&
+      !(archivedOk && isPointerLabel(label)));
     if (unlisted.length > 0) {
       refusals.push(`#${target.id} would remove non-empty block(s) ${unlisted.map(({ label, emptied }) => label === PREAMBLE_BLOCK ? PREAMBLE_BLOCK : `**${label}**${emptied ? " (emptied)" : ""}`).join(", ")}; ` +
         `list them in that item's "allowRemove" to delete them on purpose`);
@@ -4969,10 +5133,23 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     // before the next heading included).
     candidate = insertBlock(removeLines(candidate, block.line, block.end - block.line + 1), block.line, [heading, "", ...incoming]);
   }
+  const candidateDoc = parseLedger(joinDocument(candidate, doc));
+  // The marker guard (spec §15.6), per item: a dropped evidence pointer needs
+  // that item's allowRemove: ["(archived)"]. Checked here as well as in the
+  // gate because --dry-run never reaches the gate.
+  const archivedAllowed = (marker: LostMarker) => targets.some((target) => target.allowRemove.includes(ARCHIVED_REMOVE) &&
+    marker.line > target.block.line && marker.line <= target.block.end);
+  const lostMarkers = lostArchiveMarkers(ledger, candidateDoc);
+  const unexcused = unexcusedMarkers(lostMarkers, archivedAllowed);
+  if (unexcused.length > 0) {
+    const refusal = markerLossRefusal(file, unexcused);
+    return { ...refusal, stderr: refusal.stderr.replace(/^issuemd:/, "issuemd body --from-manifest:") };
+  }
+  const orphaned = orphanWarning(lostMarkers, 'allowRemove: ["(archived)"]');
+  if (orphaned) blockReports.push(orphaned.trimEnd());
   if (refusals.length > 0) {
     return err(`issuemd body --from-manifest: nothing written:\n${refusals.map((line) => `  ${line}`).join("\n")}\n`, 2);
   }
-  const candidateDoc = parseLedger(joinDocument(candidate, doc));
 
   // Proof 1: everything outside the selected bodies is byte-identical. Remove
   // the selected blocks from both sides and compare what is left.
@@ -5060,7 +5237,9 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   if (targets.length === 0) {
     return { code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: false, snapshot: loaded.snapshot, warnings: [] } };
   }
-  const result = commit(file, loaded, errors, candidate, false, { receipt: `body --from-manifest (${targets.length} bodies)`, writeWarnings: batchWarnings });
+  const result = commit(file, loaded, errors, candidate, false, {
+    receipt: `body --from-manifest (${targets.length} bodies)`, writeWarnings: batchWarnings, archivedMarkers: { allowDrop: archivedAllowed },
+  });
   if (result.code !== 0) return result;
   const tagged = result.meta ? { ...result, meta: { ...result.meta, report, extra: { items: itemViews } } } : result;
   return { ...tagged, stderr: result.stderr + (report ? `${report}\n` : "") };
@@ -6128,6 +6307,7 @@ function cmdPrune(rest: string[], v: Values): CliResult {
     return commit(file, loaded, errors, candidateLines, dry, {
       report: `pruned #${idText} archive at L${start}-L${end}\n`,
       receipt: `#${idText} archive pruned`,
+      archivedMarkers: { hint: `Move the kept body into a frame instead, pointers included: issuemd prune ${file} ${idText} --to-archive\n` },
     });
   }
   // --to-archive: the frame payload is exactly what reopen would restore from

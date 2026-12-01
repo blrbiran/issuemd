@@ -8,7 +8,7 @@
  */
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { archiveInventory, bodyBlocks, highWaterRecords, isTableSection, maxIssueId, parseLedger } from "./ledger.js";
+import { archiveInventory, bodyBlocks, highWaterRecords, isTableSection, maxIssueId, parseArchivedMarker, parseLedger } from "./ledger.js";
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
@@ -56,13 +56,24 @@ function linkProblem(all: string[], from: number, to: number): string | undefine
   return target ? `text elsewhere links to #${target} inside it` : undefined;
 }
 
-function managedProblem(ledger: Ledger, from: number, to: number): DropRefusal | undefined {
+function managedProblem(ledger: Ledger, from: number, to: number, mode: "section" | "block"): DropRefusal | undefined {
   const inRange = (line: number) => line >= from && line < to;
   const lines = ledger.lines.slice(from - 1, to - 1);
   const issue = lines.findIndex((line) => ISSUE_HEADING.test(line));
   if (issue >= 0) return { code: 2, error: `L${from + issue} is an issue heading ('${lines[issue]!.trim()}'); issue bodies are not deleted this way` };
   const marker = lines.findIndex((line) => line.includes("<!-- issuemd:"));
-  if (marker >= 0) return { code: 3, error: `L${from + marker} is an issuemd marker; it is managed data` };
+  if (marker >= 0) {
+    // An archive pointer (spec §8, §15.6): deleting it strands its frame.
+    // Name it and the verb that puts the archived text back.
+    const archived = parseArchivedMarker(lines[marker]!);
+    if (archived) {
+      const who = archived.kind === "section" ? archived.id : `#${archived.id}`;
+      return mode === "block"
+        ? { code: 2, error: `L${from + marker} is an archive pointer (${who} ${archived.kind} ${archived.sha16}); 这是外移指针，用 \`--from-archive\`` }
+        : { code: 3, error: `L${from + marker} is an archive pointer (${who} ${archived.kind} ${archived.sha16}); put the archived text back with --from-archive before dropping it` };
+    }
+    return { code: 3, error: `L${from + marker} is an issuemd marker; it is managed data` };
+  }
   const inventory = archiveInventory(ledger);
   const archive = inventory.archives.find(({ section }) => section.line_start < to && section.line_end >= from) ??
     inventory.hiddenArchives.find(({ line }) => inRange(line));
@@ -213,7 +224,7 @@ export function planSectionDrop(ledger: Ledger, title: string, occurrence?: numb
   if ((to > ledger.lines.length || level === 3) && lastText > from && hidden(lastText) && !/^ {0,3}(?:`{3,}|~{3,})\s*$|-->\s*$/.test(ledger.lines[lastText - 1]!)) {
     return { code: 3, error: "it ends inside an unclosed fence, comment or HTML block; close it first" };
   }
-  return managedProblem(ledger, from, to) ?? finish(ledger, from, to, archive);
+  return managedProblem(ledger, from, to, "section") ?? finish(ledger, from, to, archive);
 }
 
 export function planBlockDrop(ledger: Ledger, idText: string, requested: string, occurrence?: number, archive?: ArchivedFrames): DropPlan | DropRefusal {
@@ -242,7 +253,7 @@ export function planBlockDrop(ledger: Ledger, idText: string, requested: string,
   const from = block.line + found.line;
   let to = from + last;
   while (to <= block.end && (ledger.lines[to - 1] ?? "x").trim() === "" && to < block.end) to++;
-  const managed = managedProblem(ledger, from, to);
+  const managed = managedProblem(ledger, from, to, "block");
   if (managed) return managed;
   const plan = finish(ledger, from, to, archive);
   if ("error" in plan) return plan;

@@ -257,6 +257,11 @@ export function compareRoundOrder(a: RoundOrder, b: RoundOrder): number {
 
 const POINTER_LABEL = /^\*\*外移记录(?: ([1-9]\d*))?\*\*/u;
 
+/** True for an evidence pointer block's label: `外移记录` or `外移记录 k` (§4.1). */
+export function isPointerLabel(label: string): boolean {
+  return /^外移记录(?: [1-9]\d*)?$/u.test(label);
+}
+
 type OpenBody = { id: string; start: number; end: number };
 
 /**
