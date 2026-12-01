@@ -17,6 +17,8 @@ import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 export const UNLOCK_MIN_AGE_MS = 60_000;
+/** A pid-only lock has no host or start time, so it must be much older (round 37 B3). */
+export const LEGACY_UNLOCK_MIN_AGE_MS = 10 * 60_000;
 
 export function lockPath(ledgerPath: string): string {
   return join(dirname(ledgerPath), `.${basename(ledgerPath)}.issuemd-lock`);
@@ -38,6 +40,10 @@ export type LockInfo = {
   ageMs?: number;
   /** alive/dead on this host; unknown when the host differs or is not recorded. */
   liveness?: "alive" | "dead" | "unknown";
+  /** An older build's lock: the bare pid line and nothing else. */
+  legacy?: boolean;
+  /** Age from the file's mtime, independent of a recorded start time. */
+  mtimeAgeMs?: number;
 };
 
 function pidState(pid: number): "alive" | "dead" {
@@ -85,7 +91,12 @@ export function readLock(ledgerPath: string, now = Date.now()): LockInfo {
   const testAge = process.env.ISSUEMD_TEST_HOOKS === "1" ? process.env.ISSUEMD_TEST_LOCK_AGE_MS : undefined;
   const ageMs = testAge != null && /^\d+$/.test(testAge) ? Number(testAge) : now - (Number.isFinite(startedMs) ? startedMs : mtimeMs);
   const liveness = pid == null || host == null || host !== hostname() ? "unknown" : pidState(pid);
-  return { path, kind: "file", raw, ...(pid != null ? { pid } : {}), ...(host ? { host } : {}), ...(started ? { started } : {}), ageMs, liveness };
+  const legacy = pid != null && /^\d+\r?\n?$/.test(raw);
+  const mtimeAgeMs = testAge != null && /^\d+$/.test(testAge) ? Number(testAge) : now - mtimeMs;
+  return {
+    path, kind: "file", raw, ...(pid != null ? { pid } : {}), ...(host ? { host } : {}), ...(started ? { started } : {}), ageMs, liveness,
+    ...(legacy ? { legacy: true, mtimeAgeMs } : {}),
+  };
 }
 
 /** One line for the "lock is held" timeout: who holds it and what to do. */
@@ -99,10 +110,32 @@ export function describeLock(info: LockInfo, file: string): string {
     return `lock ${who}; that pid is not running on this host. If no other machine writes this file, clear it with 'issuemd unlock ${quoted} --dry-run' then '--confirm'\n`;
   }
   if (info.liveness === "alive") return `lock ${who}; that process is still running — wait for it to finish\n`;
+  if (info.legacy) {
+    const quoted = `'${file.replaceAll("'", "'\\''")}'`;
+    return `lock ${who} is a pid-only lock from an older issuemd. If no writer runs anywhere (it records no host, so a writer on another machine sharing this disk cannot be ruled out), ` +
+      `check it with 'issuemd unlock ${quoted} --dry-run --legacy'\n`;
+  }
   return `lock ${who}; its owner cannot be checked from this host. Confirm no writer is running, then remove '${info.path}' by hand\n`;
 }
 
 export type UnlockCheck = { name: string; ok: boolean; detail: string };
+
+/**
+ * The opt-in checks for a pid-only lock (round 37 B3): it records no host, so
+ * "not running here" is the best evidence available; the higher age bar and
+ * the caller's explicit --legacy stand in for the missing host check.
+ */
+export function legacyUnlockChecks(info: LockInfo): UnlockCheck[] {
+  if (info.kind !== "file") return [{ name: "regular file", ok: false, detail: info.kind === "missing" ? "no lock" : "not a regular file" }];
+  const state = info.pid == null ? undefined : pidState(info.pid);
+  const age = info.mtimeAgeMs ?? 0;
+  return [
+    { name: "regular file", ok: true, detail: info.path },
+    { name: "pid-only lock", ok: !!info.legacy, detail: info.legacy ? "no host recorded: a writer on another machine sharing this disk cannot be ruled out" : "the lock records more than a pid; use unlock without --legacy" },
+    { name: "owner exited", ok: state === "dead", detail: info.pid == null ? "no pid recorded" : `pid ${info.pid} ${state === "dead" ? "is not running on this host" : "is running on this host"}` },
+    { name: "old enough", ok: age >= LEGACY_UNLOCK_MIN_AGE_MS, detail: `mtime ${Math.round(age / 1000)} s old (needs ${LEGACY_UNLOCK_MIN_AGE_MS / 60_000} min)` },
+  ];
+}
 
 export function unlockChecks(info: LockInfo): UnlockCheck[] {
   if (info.kind !== "file") return [{ name: "regular file", ok: false, detail: info.kind === "missing" ? "no lock" : "not a regular file" }];

@@ -108,7 +108,7 @@ import {
 } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
 import { adopt, type Decision } from "./adopt.js";
-import { describeLock, lockContent, lockPath, readLock, removeCheckedLock, unlockChecks } from "./lock.js";
+import { describeLock, lockContent, lockPath, readLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
 
 /** Exit codes, shared by the global and per-command help. */
 const EXIT_CODES =
@@ -142,7 +142,7 @@ export const COMMANDS = {
   sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete]] [--json]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { usage: "issuemd section FILE \"TITLE\" --drop (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "dry-run", "if-unchanged", "json"] },
   adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
-  unlock: { usage: "issuemd unlock  FILE (--dry-run | --confirm) [--json]", options: ["dry-run", "confirm", "json"] },
+  unlock: { usage: "issuemd unlock  FILE (--dry-run | --confirm) [--legacy] [--json]", options: ["dry-run", "confirm", "legacy", "json"] },
 } as const satisfies Record<string, { usage: string; options: readonly string[] }>;
 type Command = keyof typeof COMMANDS;
 
@@ -235,6 +235,8 @@ const OPTION_HELP: Record<string, string> = {
   confirm: "--confirm                 prune: delete the reviewed archive; sync --criteria-items: apply the preview\n" +
     "                            (both require --if-unchanged with the previewed snapshot);\n" +
     "                            unlock: remove a leftover lock after every check passes",
+  legacy: "--legacy                  unlock: remove a pid-only lock from an older issuemd when its pid is not\n" +
+    "                            running on this host and its mtime is at least 10 min old (it records no host)",
   prefer: "--prefer <body|table>     sync --titles: which side wins (default body)",
   "move-progress": "--move-progress           sync --titles: move progress text into the body",
   "drop-progress": "--drop-progress           sync --titles: discard progress text",
@@ -357,6 +359,7 @@ const OPTIONS = {
   "body-lines": { type: "string" },
   clear: { type: "boolean" },
   confirm: { type: "boolean" },
+  legacy: { type: "boolean" },
   // list
   status: { type: "string" },
   priority: { type: "string" },
@@ -4797,7 +4800,11 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
   // A mistyped FILE must not read as "nothing to unlock".
   if (!existsSync(file)) return err(`issuemd unlock: no such ledger '${file}'\n`, 1);
   const info = readLock(file);
-  const checks = unlockChecks(info);
+  const legacy = !!v.legacy;
+  if (legacy && info.kind === "file" && !info.legacy) {
+    return err("issuemd unlock: --legacy only applies to a pid-only lock (this one records a host); run unlock without --legacy\n", 2);
+  }
+  const checks = legacy ? legacyUnlockChecks(info) : unlockChecks(info);
   const passed = checks.every((check) => check.ok);
   const lines = info.kind === "missing" ? [`no lock for ${file}`] : [
     `lock ${info.path}`,
@@ -4805,12 +4812,17 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
     ...checks.map((check) => `${check.ok ? "ok  " : "FAIL"} ${check.name}: ${check.detail}`),
   ];
   const envelope = (code: number, removed: boolean) => v.json
-    ? { code, stdout: JSON.stringify({ ok: code === 0, code, command: "unlock", lock: { ...info, raw: undefined }, checks, removed, dryRun: !!v["dry-run"] }) + "\n", stderr: code === 0 ? "" : lines.join("\n") + "\n" }
+    ? { code, stdout: JSON.stringify({ ok: code === 0, code, command: "unlock", lock: { ...info, raw: undefined }, checks, removed, dryRun: !!v["dry-run"], ...(legacy ? { legacy: true } : {}) }) + "\n", stderr: code === 0 ? "" : lines.join("\n") + "\n" }
     : undefined;
   if (info.kind === "missing") return envelope(0, false) ?? ok("(no changes)\n");
   if (!passed) {
-    const reason = `issuemd unlock: not removed; ${checks.filter((check) => !check.ok).map((check) => check.name).join(", ")} failed. ` +
-      "If you are sure no writer is running anywhere, remove the lock by hand\n";
+    // A pid-only lock (older build) has its own opt-in; name it and its
+    // conditions instead of sending the user to `rm` (round 37 B3).
+    const legacyHint = !legacy && info.legacy
+      ? "This is a pid-only lock from an older issuemd: it records no host, so a writer on another machine sharing this disk cannot be ruled out. " +
+        `If no writer runs anywhere, 'issuemd unlock FILE --confirm --legacy' removes it when its pid is not running on this host and its mtime is at least ${LEGACY_UNLOCK_MIN_AGE_MS / 60_000} min old (preview with --dry-run --legacy)\n`
+      : "If you are sure no writer is running anywhere, remove the lock by hand\n";
+    const reason = `issuemd unlock: not removed; ${checks.filter((check) => !check.ok).map((check) => check.name).join(", ")} failed. ` + legacyHint;
     return envelope(3, false) ?? err(lines.join("\n") + "\n" + reason, 3);
   }
   if (v["dry-run"]) return envelope(0, false) ?? { code: 0, stdout: "", stderr: lines.join("\n") + "\nwould remove the lock; re-run with --confirm\n" };
