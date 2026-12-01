@@ -997,8 +997,20 @@ export function prunableArchive(
   if (owner.table === "unreadable") {
     return { refusal: { code: 2, reason: `id ${id} also appears in an unreadable row`, lines: [owner.line] } };
   }
-  if (owner.table !== "closed" || !owner.exact) {
-    return { refusal: { code: 2, reason: `id ${id} is not a closed singleton row`, lines: [owner.line] } };
+  // Name what to do about this owner, not just why the prune refused: W250
+  // points here on every kept-body archive, and "not a closed singleton row"
+  // left the user to guess whether to split, re-open, or give up (dogfood #193).
+  if (owner.table === "open") {
+    return { refusal: { code: 2, reason: `#${id} is open, not a closed row; only a closed issue can have a kept-body archive`, lines: [owner.line] } };
+  }
+  if (!owner.exact) {
+    const row = ledger.rows.closed.find((candidate) => candidate.line === owner.line)!;
+    const shown = row.ids.map((candidate) =>
+      candidate.start === candidate.end ? `${candidate.start}${candidate.suffix}` : `${candidate.start}–${candidate.end}`).join(", ");
+    const how = row.ids.length > 1
+      ? `row at L${owner.line} holds several ids (${shown}); split it first: issuemd split FILE ${id}`
+      : `id ${id} is inside the range ${shown}; prune needs the exact single id`;
+    return { refusal: { code: 2, reason: how, lines: [owner.line] } };
   }
 
   const inventory = archiveInventory(ledger);

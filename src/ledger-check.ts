@@ -377,7 +377,14 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
       const id = archive.id;
       const summary = match[2]!;
       duplicate(line, id, true);
-      warnings.push({ code: "W250", line, id, message: "Issue body kept in 附录 by close --keep-body; remove with 'issuemd prune FILE ID' when reopen is no longer needed" });
+      // prune needs a closed *singleton* row; on a row that holds several ids
+      // the default advice is a guaranteed failure, so point at split first
+      // (dogfood #193).
+      const mergedRow = rows.closed.find((row) => row.ids.length > 1 &&
+        row.ids.some((span) => span.suffix === parseId(id)?.suffix && span.start <= parseId(id)!.start && parseId(id)!.start <= span.end));
+      warnings.push({ code: "W250", line, id, message: mergedRow
+        ? `Issue body kept in 附录; the closed row L${mergedRow.line} holds several ids — run 'issuemd split FILE ID' first, then 'issuemd prune FILE ID'`
+        : "Issue body kept in 附录 by close --keep-body; remove with 'issuemd prune FILE ID' when reopen is no longer needed" });
       const located = locateArchivePayload(ledger, archive.section, masks);
       if (located.refusal?.recognized) warnings.push({
         code: "W269", line: located.refusal.line, id,
