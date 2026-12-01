@@ -295,7 +295,7 @@ test("lock initialization failures report both the write and cleanup errors", as
     const hook = join(work, "hook.cjs");
     writeFileSync(ledger, readFileSync(new URL("../TEMPLATE.md", import.meta.url)));
     const before = readFileSync(ledger);
-    writeFileSync(hook, `const fs = require('node:fs');\nconst write = fs.writeSync; const unlink = fs.unlinkSync;\nfs.writeSync = function(fd, data) { if (String(data) === String(process.pid) + '\\n') { const e = new Error('injected lock write failure'); e.code = 'EEXIST'; throw e; } return write.apply(this, arguments); };\nfs.unlinkSync = function(p) { if (String(p).endsWith('.issuemd-lock')) { const e = new Error('injected lock cleanup failure'); e.code = 'EACCES'; throw e; } return unlink.apply(this, arguments); };\nrequire('node:module').syncBuiltinESMExports();\n`);
+    writeFileSync(hook, `const fs = require('node:fs');\nconst write = fs.writeSync; const unlink = fs.unlinkSync;\nfs.writeSync = function(fd, data) { if (String(data).startsWith(String(process.pid) + '\\n')) { const e = new Error('injected lock write failure'); e.code = 'EEXIST'; throw e; } return write.apply(this, arguments); };\nfs.unlinkSync = function(p) { if (String(p).endsWith('.issuemd-lock')) { const e = new Error('injected lock cleanup failure'); e.code = 'EACCES'; throw e; } return unlink.apply(this, arguments); };\nrequire('node:module').syncBuiltinESMExports();\n`);
     const result = spawnSync("node", ["--require", hook, bin, "new", ledger, "--title", "blocked"], { encoding: "utf8" });
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("injected lock write failure");

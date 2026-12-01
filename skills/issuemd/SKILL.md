@@ -33,18 +33,28 @@ Starting a brand-new ledger? Copy the packaged `TEMPLATE.md` (it already passes 
 issuemd list FILE               # open issues: id, status, priority, summary
 issuemd list FILE --status 未决
 issuemd list FILE --closed      # the closed table; text output includes 判据
-issuemd find FILE '关键词' --json  # search summaries, closed criteria, bodies and readable archives;
-                                  # column/columns locate all non-overlapping matches in the source line
+issuemd find FILE '关键词' --json  # search summaries, closed criteria, bodies, readable archives,
+                                  # close notes and moved evidence; column/columns locate all
+                                  # non-overlapping matches in the source line
 issuemd find FILE '关键词' --positions  # add source columns to text output
-issuemd find FILE -- '--file'      # a pattern that starts with '-' must follow '--' (else it reads as an option)
+issuemd find FILE -- '--file'      # a pattern that starts with '-' must follow '--' (else it reads as an option;
+                                  # `find FILE -file` is refused and prints the full `-- '-file'` command)
 issuemd list FILE --json        # each entry has ids[] and count; top level rowCount/issueCount
-issuemd list FILE --json --with-body   # + labels/criteria per issue, from the same parse (one snapshot)
+issuemd list FILE --json --with-body   # + body.content/criteria per issue, from the same parse (one snapshot)
 issuemd list FILE --expand      # one entry per id (`20, 24` and `7–20` rows are expanded)
 issuemd counts FILE             # per-status counts, computed (never stored)
 issuemd read FILE 附录          # any top-level section, verbatim
 ```
 
-`list` counts rows, `counts` counts ids: a `7–20` row is one row and 14 issues. Use `--json` (`count`, `issueCount`) or `--expand` when you need ids. `--with-body` adds each issue's labels and criteria from one snapshot; `labelBlocks` keeps original Markdown, `body.content` is ready for `body --body-file -`, and a unique kept-body archive is exposed as `body.archived` plus its payload. Use it instead of one `show` call per issue.
+`list` counts rows, `counts` counts ids: a `7–20` row is one row and 14 issues. Use `--json` (`count`, `issueCount`) or `--expand` when you need ids.
+
+`--with-body` reads every issue from one snapshot; use it instead of one `show` call per issue. By default each entry carries only:
+
+- the row fields (`id`, `ids`, `count`, `status`, `priority`, `summary`);
+- `body.content` (ready for `body --body-file -`) plus `body.line`, `body.end` and `body.id`; a unique kept-body archive adds `body.archived` and `body.lineCount`;
+- `criteria`, `criteriaItems` and `criteriaSource` (and `criteriaJoined` when it applies).
+
+The other views are opt-in: `--fields labels,labelBlocks,criteriaBlocks,preamble,bodyText` (any subset; `bodyText` adds `body.text`), or `--fields all`. `--fields` needs `--json --with-body`. On an 867 KB ledger the default output went from 3.1 MB to 0.87 MB, so ask only for the views you will read.
 
 An unknown `--status` word is exit `2` (with the vocabulary listed); a closed status on the open table tells you to add `--closed`. An undeclared status that actually appears in the ledger is still filterable so you can inspect it, but stderr warns W220. `check` / `counts` text summaries include every open-table status, including undeclared words, so the buckets do not silently omit them. A priority that occurs only in the other table gets the parallel `add --closed` / `drop --closed` hint. If stderr says some table rows **could not be read**, the result is incomplete — run `check` and fix those rows first. If `check` itself would fail, `list`/`counts`/`show` still exit 0/1 but print a `note: 'issuemd check' reports N error(s) …` line. Their JSON always includes `diagnostics: {errors, warnings}` arrays, including empty arrays. `check --json` and `counts --json` expose `citedRows` when present, with the same shape as `list --json`.
 
@@ -62,7 +72,22 @@ issuemd show FILE 65 --label 验收判据  # just that labelled block (closed is
 issuemd show FILE 65 --json          # row + criteria + body.text (heading-inclusive) + body.content (body-only) + labelBlocks + criteriaBlocks
 ```
 
-A labelled block starts with a standalone `**标签**` line or a line that separates the bold label from its text with `:` / `：`; it ends at the next recognized label or heading. A bold sentence such as `**必须**先完成 A` is content, not a label. A blank line followed by a list belongs to the current block; after a list item, prose ends the block unless a later item continues the same list (ordered number increasing, or the same bullet kind). `--label` on a label with nothing under it is exit `1` with "exists but is empty". JSON `labels` and `paragraph` are flattened one-line summaries; `labelBlocks` and `paragraphLines` preserve the original Markdown lines, including fences and blank lines. `criteriaBlocks` is an occurrence-based array with 1-based absolute `line`, `label`, `kind`, and raw `lines`; it preserves repeated/empty canonical blocks and non-empty later supplements. `criteria` remains a flat compatibility string with `criteriaSource` (`table` for closed issues, `body` for open ones). `criteriaItems` is the same content split into the original list items (semicolons stay inside an item); a closed cell that cannot be split returns one item plus `criteriaJoined: true`. `criteria` never changes. JSON views also expose `preamble` and `preambleLines`: the body text **before** the first label (heading excluded, interior blank lines kept), which `labelBlocks` alone would drop. `paragraph`/`paragraphLines` remain `--label`-only.
+A labelled block starts with a standalone `**标签**` line or a line that separates the bold label from its text with `:` / `：`; it ends at the next recognized label or heading.
+
+- A bold sentence such as `**必须**先完成 A` is content, not a label.
+- A blank line followed by a list belongs to the current block; after a list item, prose ends the block unless a later item continues the same list (ordered number increasing, or the same bullet kind).
+- `--label` on a label with nothing under it is exit `1` with "exists but is empty".
+- `--label X` on a label that occurs more than once prints the first copy and says so on stderr: `note: **X** occurs N times in #ID (Lx, Ly); showing the first (Lx)…`, followed by the rename round trip. `--json` adds `labelOccurrences: [lines]`.
+
+The JSON views:
+
+- `labels` and `paragraph` are flattened one-line summaries; `labelBlocks` and `paragraphLines` preserve the original Markdown lines, including fences and blank lines. `paragraph`/`paragraphLines` remain `--label`-only.
+- `criteriaBlocks` is an occurrence-based array with 1-based absolute `line`, `label`, `kind`, and raw `lines`; it preserves repeated/empty canonical blocks and non-empty later supplements.
+- `criteria` remains a flat compatibility string with `criteriaSource` (`table` for closed issues, `body` for open ones). `criteria` never changes.
+- `criteriaItems` is the same content split into the original list items (semicolons stay inside an item).
+- A flattened closed cell is split only when it starts with a list marker and every `；`-separated part continues the same list: all bullets, or numbers counting up by 1 with the same delimiter (`1. a；2. b`). A `；` inside a backtick code span never splits.
+- Anything else (`甲；乙`, `1. a；3. b`) is one item, marked `criteriaJoined: true`.
+- `preamble` and `preambleLines` are the body text **before** the first label (heading excluded, interior blank lines kept), which `labelBlocks` alone would drop.
 
 Use `--body-only` when you need text ready for `--body-file`. For an open issue it emits the body without the heading or separator blank lines, ending with one newline. For a closed issue with one recognized kept-body archive, it emits the same normalized view (byte-identical to the open state), so the payload's framing blanks are trimmed; `show --json`'s `body.text` still carries the raw payload. `body.content` matches `--body-only` minus the final newline. A missing or borrowed body gives exit `1` with empty stdout. This mode cannot be combined with `--json` or `--label`.
 
@@ -74,6 +99,7 @@ A multi-id row may keep one body under any of its ids (a comma row under any lis
 issuemd new    FILE --title "…" --priority P2              # id defaults to max+1; status 未决
 issuemd new    FILE --title "…" --body-file body.md        # body.md: text *under* the heading
 issuemd criteria FILE 57 --criteria "New acceptance criterion" # edit an open issue without closing it
+issuemd criteria FILE 57 --criteria-file list.md           # several criteria: a list, one item per line
 issuemd narrow FILE 57 --criteria "Narrowed" --status 部分解决 --note "retest passed"
                                             # narrow criteria + status + dated review note in one write
 issuemd body   FILE 16 --append --body-file retest.md      # append a paragraph atomically
@@ -102,26 +128,90 @@ issuemd prune  FILE 57 --confirm --if-unchanged SNAPSHOT  # then delete exactly 
 issuemd read    FILE "复核记录" > review.md                # export a custom section verbatim…
 issuemd section FILE "复核记录" --drop --dry-run           # …preview deleting it (lines, bytes, guide refs)
 issuemd section FILE "复核记录" --drop --if-unchanged S    # …then delete exactly that preview
+issuemd section FILE "### 旧小节" --drop --dry-run         # one H3 subsection inside 附录
 issuemd body    FILE 57 --drop-block 根因                  # delete one non-criteria label block
+issuemd body    FILE --from-manifest m.json --dry-run      # several bodies, one plan (see below)
 ```
 
 Every one of these is atomic and supports `--dry-run` (a unified diff, one hunk per changed region). Use `--dry-run` first whenever the file is not a scratch copy.
 
 Writes preserve the source file's BOM, line endings and final-newline byte exactly — an existing file without a trailing newline keeps that. `TEMPLATE.md` ends with one newline, so a ledger copied from it is POSIX text from the first write; a ledger created by hand without a final newline is left as-is rather than silently gained one.
 
-- **`criteria` edits the acceptance criteria of a single open issue.** Pass one nonempty Markdown line as body text; `\|` remains two literal characters in the body. Use `--dry-run` to review the exact replacement. If criteria ownership is unclear, review and replace the body with `body --body-file` instead.
-- **`narrow` does the three semantic edits of a review round at once** — replace the criteria (`--criteria`), move the issue to another open status (`--status`), and leave a dated `**复核记录**` before the criteria (`--note` or `--note-file`). It refuses closed issues (use `close`), competing/ambiguous criteria, closed statuses, and notes that contain labels or headings. All three are one atomic write with `--dry-run`.
+- **`criteria` edits the acceptance criteria of a single open issue.** `--criteria` takes one nonempty Markdown line as body text; `\|` remains two literal characters in the body. For several criteria use `--criteria-file PATH|-` with a list (one item per line). Use `--dry-run` to review the exact replacement. If criteria ownership is unclear, review and replace the body with `body --body-file` instead.
+- **`narrow` does the three semantic edits of a review round at once** — replace the criteria (`--criteria` or `--criteria-file`), move the issue to another open status (`--status`), and leave a dated `**复核记录**` before the criteria (`--note` or `--note-file`). It refuses closed issues (use `close`), competing/ambiguous criteria, closed statuses, and notes that contain labels or headings. All three are one atomic write with `--dry-run`.
+- **Removed criteria items are always named (W276).** `criteria` and `narrow` never refuse narrowing, but report what went:
+  - text mode prints `warning: removed N of M criteria items for #ID: …`;
+  - `--json` adds `{code:"W276", id, line, message, removed:[…], from, to}` to `warnings`;
+  - `--dry-run` also prints `criteria items: A → B` when the count changes.
+  - Do not feed `show --json`'s `.criteria` (the flat `；`-joined string) back into `criteria --criteria`: it collapses the list into one item, and W276 names every item it removed. Write the items to a file as a list and pass `--criteria-file`.
+  - W276 exists only at write time; `check` never reports it.
 - **`body --append --before LABEL`** inserts a block before a unique visible label without touching the criteria. Give the incoming block its own label (`**复核记录**：…`); unlabeled text is wrapped in a `**复测记录**：` label when it goes in with `--before`, or at the end of the body right after the criteria block (at the end after any other block it simply continues that block), and a bold heading on the first line is folded into that label (never left as an empty parent). A missing label lists the nearest candidate (`did you mean …`) and the available labels one per line; an ambiguous label is refused. An append that would make an existing label appear a second time is refused — that would leave the label unaddressable for every later `--before`; rename it, use a different label before the block, or replace the body. `Q`/`A` dialogue is exempt (it may repeat).
-- **`body --body-file` names the blocks it drops.** A whole-body replacement reports `body blocks: +a -b (labels…)` and, for any non-empty block that disappeared, a `removed non-empty block(s)` warning, in both `--dry-run` and the real write. This is visibility, not a gate: a deliberate trim still works. `body --append` never drops blocks.
-- **`body FILE --from-manifest PATH`** replaces several bodies in one commit from `{"version":1,"items":[{"id":"…","file":"…"}]}`. `--dry-run` prints the whole diff and a `plan: v1:…` token; apply with `--if-plan TOKEN`. Every id must be a unique open issue with one body; the batch is proved to touch nothing outside the selected bodies, archives and link-reference targets included, and writes or changes nothing when it fails. The second write no longer invalidates a reviewed snapshot — one plan covers the batch.
+- **`body --body-file` names what it drops.** A whole-body replacement reports, in both `--dry-run` and the real write:
+  - `body blocks: +a -b (labels…)`, and for any non-empty block that disappeared a `removed non-empty block(s)` warning — visibility, not a gate: a deliberate trim still works;
+  - removed criteria items as W276 (`warning: removed N of M criteria items for #ID: …`; the `--json` shape is above);
+  - `warning: duplicate label **X** in #ID (Lx, Ly)` when the new body repeats a label.
+  - Removing **all** criteria items is refused (exit `2`) unless you pass `--drop-criteria`; that write still emits W276 with an "on purpose" message.
+  - `body --append` never drops blocks.
+- **`body FILE --from-manifest PATH`** replaces several bodies in one commit. Every id must be a unique open issue with one body. The batch is proved to touch nothing outside the selected bodies (archives and link-reference targets included) and writes nothing when it fails. One plan covers the batch.
+  - Each item takes `id`, `file` (relative to the manifest), and optionally `"dropCriteria": true` and `"allowRemove": ["LABEL", …]`.
+  - Removing or emptying a non-empty block other than the criteria needs its label in that item's `allowRemove`; otherwise the whole batch exits `2` naming `#id` and the labels.
+  - Removing all criteria items needs `"dropCriteria": true` (W276 still reports it).
+  - `--json` (dry-run and apply) carries `items: [{id, bytes, blocks:{added, removed:[{label, lines, bytes, emptied?}]}, criteria:{from, to, removed}}]`.
+  - `--if-unchanged` is refused here (exit `2`): the `--if-plan` token from `--dry-run` is the guard.
+  - Errors name the item file once, e.g. `issuemd body --from-manifest: #2: item file 'x.md' may not contain…`.
+  - Moving text between files (cross-file section moves) is not provided; export with `issuemd read`, then drop.
+
+  ```bash
+  cat > m.json <<'EOF'
+  {"version": 1, "items": [
+    {"id": "12", "file": "12.md"},
+    {"id": "15", "file": "15.md", "allowRemove": ["根因"]},
+    {"id": "18", "file": "18.md", "dropCriteria": true}
+  ]}
+  EOF
+  issuemd body FILE --from-manifest m.json --dry-run        # whole diff + `plan: v1:…`
+  issuemd body FILE --from-manifest m.json --if-plan TOKEN  # apply exactly that plan
+  ```
 - **`counts --markdown`** prints the same counts as one pasteable bullet (`- open N (…) · closed M`); `counts --json` also carries `byPriority: {open: {P0: n, …}, closed: {…}}` (each side sums to its table; "" is unset). `check --json` carries `references: {ceiling, tableMax, highWater}` — a bare `#N` counts as this ledger's reference (W271, reservation) only when `N ≤ ceiling`. `list` accepts repeated or comma-separated `--priority`/`--status` (a union); an unknown value is exit 2. **`--version`** prints the package version and the running build directory.
-- **`close` never drops criteria silently.** With no flag it promotes the body's `**验收判据**`; if there is none it refuses (exit `2`) — pass `--status S --criteria TEXT`, `--keep-body`, or `--no-criteria` to choose deliberately. On an already closed id, `close FILE ID --criteria TEXT` updates only the table cell; status, summary, and body stay untouched, and stderr reports the old and new values. Repeating a close that already matches the row (same status and criteria) is `(no changes)`, so timeout retries are safe. `--criteria-from-body` refuses when the block is missing or empty. A fence *under* the label is part of the criteria (its content is promoted); a `**验收判据**` line *inside* a fence is just text and never starts a block of its own. Lists in one block are joined with `；` in the cell. Multiple non-empty canonical blocks (W206), later non-empty criteria aliases (W264), or a sentence-shaped bold boundary in a criteria list (W268) block automatic close if it would delete the body; review every source line and pass complete `--status S --criteria TEXT`, choose `--no-criteria` intentionally, or use `--keep-body`. The old closed table cell is a flat string and cannot recover literal `；` boundaries; use `criteriaBlocks` or keep the body for source structure. An empty `--criteria ""` is refused (an unset variable, usually); say `--no-criteria` if you mean it. `close --criteria` accepts table-cell text: `\|` spells a literal pipe, while the separate `criteria --criteria` command writes body text literally. If `close` normalizes an escaped pipe or backslash sequence, stderr shows the stored value. A criteria lifted from the body that a table cell cannot store — a backslash directly before `|`, as in a shell `echo a \| b` inside a fence — is refused (exit `2`) instead of being silently rewritten; close with `--keep-body --no-criteria` to keep the body verbatim in 附录. Close also refuses if it would make any pre-existing error disappear, except the selected issue's own E102; repair E106 or other errors before closing.
-- **`close` never deletes prose without a choice.** If the body holds anything besides empty skeleton labels and the criteria being promoted — prose, fenced logs, comments — every body-deleting close (`--criteria-from-body`, `--criteria`, `--no-criteria`, plain) exits `2` and names the lines, bytes and labels it would delete. Choose per issue: `--keep-body` archives the body in 附录 (`reopen` restores it; `prune` it later) — the usual choice; `--drop-body` deletes it (git history keeps it) — a deliberate one. Do not add `--drop-body` by reflex; read what the refusal lists. A skeleton-plus-criteria body still closes with no flag. `--drop-body` is a no-op on already-closed rows. `--json` refusals carry `prose: {lines, bytes, labels}`. When a close does delete a body, the receipt names the removed line/byte count. Reopening, appending evidence and re-closing therefore no longer loses the appended text silently: either keep the body with `--keep-body`, or add a review note to the *already closed* row directly with `close FILE ID --note TEXT` (or `--note-file`), which appends a new note key without touching the row or criteria — no reopen needed. `close ID --note X --status <the current status>` also appends; a *different* `--status`, or combining `--note` with `--criteria`/`--keep-body`/`--no-criteria`, is refused.
-- **Close review notes** are independent frozen appendix records; they do not replace acceptance criteria and may be combined with `--keep-body`. `--note` is one line; `--note-file` accepts UTF-8, including stdin. A preview reports the note key, digest, and a plan token. Reapply the same note and options with `--if-plan TOKEN`; a changed snapshot, date, or candidate exits 4. If a direct close without `--if-plan` loses its receipt, inspect `show --json` but do not claim which of several identical notes proves that call succeeded.
+- **`close` never drops criteria silently.** With no flag it promotes the body's `**验收判据**`; if there is none it refuses (exit `2`) — pass `--status S --criteria TEXT`, `--keep-body`, or `--no-criteria` to choose deliberately.
+  - On an already closed id, `close FILE ID --criteria TEXT` updates only the table cell; status, summary, and body stay untouched, and stderr reports the old and new values.
+  - Repeating a close that already matches the row (same status and criteria) is `(no changes)`, so timeout retries are safe.
+  - `--criteria-from-body` refuses when the block is missing or empty.
+  - A fence *under* the label is part of the criteria (its content is promoted); a `**验收判据**` line *inside* a fence is just text and never starts a block of its own.
+  - Lists in one block are joined with `；` in the cell. The flat cell cannot recover literal `；` boundaries; use `criteriaBlocks` or keep the body for source structure.
+  - Multiple non-empty canonical blocks (W206), later non-empty criteria aliases (W264), or a sentence-shaped bold boundary in a criteria list (W268) block automatic close if it would delete the body. Review every source line and pass complete `--status S --criteria TEXT`, choose `--no-criteria` intentionally, or use `--keep-body`.
+  - An empty `--criteria ""` is refused (an unset variable, usually); say `--no-criteria` if you mean it.
+  - `close --criteria` accepts table-cell text: `\|` spells a literal pipe, while the separate `criteria --criteria` command writes body text literally. If `close` normalizes an escaped pipe or backslash sequence, stderr shows the stored value.
+  - A criteria lifted from the body that a table cell cannot store — a backslash directly before `|`, as in a shell `echo a \| b` inside a fence — is refused (exit `2`) instead of being silently rewritten; close with `--keep-body --no-criteria` to keep the body verbatim in 附录.
+  - Close also refuses if it would make any pre-existing error disappear, except the selected issue's own E102; repair E106 or other errors before closing.
+- **`close` never deletes prose without a choice.** If the body holds anything besides empty skeleton labels and the criteria being promoted — prose, fenced logs, comments — every body-deleting close (`--criteria-from-body`, `--criteria`, `--no-criteria`, plain) exits `2` and names the lines, bytes and labels it would delete.
+  - Choose per issue: `--keep-body` archives the body in 附录 (`reopen` restores it; `prune` it later) — the usual choice; `--drop-body` deletes it (git history keeps it) — a deliberate one. Do not add `--drop-body` by reflex; read what the refusal lists.
+  - A skeleton-plus-criteria body still closes with no flag. `--drop-body` is a no-op on already-closed rows.
+  - `--json` refusals carry `prose: {lines, bytes, labels}`. When a close does delete a body, the receipt names the removed line/byte count.
+  - Reopening, appending evidence and re-closing therefore no longer loses the appended text silently: either keep the body with `--keep-body`, or add a review note to the *already closed* row directly with `close FILE ID --note TEXT` (or `--note-file`), which appends a new note key without touching the row or criteria — no reopen needed.
+  - `close ID --note X --status <the current status>` also appends; a *different* `--status`, or combining `--note` with `--criteria`/`--keep-body`/`--no-criteria`, is refused.
+- **Close review notes** are independent frozen appendix records; they do not replace acceptance criteria and may be combined with `--keep-body`. `--note` is one line; `--note-file` accepts UTF-8, including stdin.
+  - A preview reports the note key, digest, and a `plan: v1:…` token (`--json` field `plan`) — also for a note on an already-closed issue. Reapply the same note and options with `--if-plan TOKEN`.
+  - A token from another snapshot, date or candidate, or one already applied, exits `4` and never writes a second note.
+  - If a direct close without `--if-plan` loses its receipt, inspect `show --json` but do not claim which of several identical notes proves that call succeeded.
 - **`status` refuses to cross the open/closed boundary** — that is a `close`/`reopen`, because crossing changes three places, not one. It also repairs a typo'd status word (`W220`) inside the same table.
-- **`reopen`** puts the issue back as `未决` (or `--status 观察` / `部分解决`); the old open status is not recorded. With no kept-body archive, only `已修` restores the closed-table cell as `**验收判据**`; other closed statuses restore it as `**关闭理由**`. If the cell is empty, reopen succeeds but stderr says to add acceptance criteria; W261 remains, so `--strict` fails until you add them. If the body was kept with `--keep-body`, its archived `**验收判据**` stays current; a different closed-table value is preserved as `**关闭时判据**`. For a closed issue, duplicate `## 附录` sections make `reopen` refuse with exit `2` (W266). Duplicate archives within one section still give exit `3`. `close --keep-body` can create a missing appendix and refuses duplicate sections. `reopen` reclaims an empty, tool-created appendix carrying `<!-- issuemd:appendix:auto -->`, while preserving pre-existing appendices and any user content. Reopen of an already-open issue is a no-op unless explicit `--status` names a different open status. **With no archive to restore, the reopened body is a skeleton rebuilt from the row** (criteria and closure reason included); reopen says so on stderr and names the recovery path (`git log -p -- FILE`) — close still deletes the body by default (ADR-0003), so keep bodies with `--keep-body` or leave review notes with `close --note`.
-- **`prune` removes one archived body, not the issue.** Preview with `--dry-run`, then repeat with `--confirm --if-unchanged SNAPSHOT`. Re-run the preview after each prune because each write changes the snapshot. The closed row and its criteria stay; a unique valid v2/v3 archive or a *safe markerless legacy* archive is removed, including one in the middle or at the end of the appendix. A markerless legacy archive is prunable only when its payload carries no other `kept-body:` marker and its boundary does not overlap a fenced/hidden archive or archive heading (otherwise deleting it would swallow a neighbor); unsafe ones stay refused. Duplicate/malformed archives, duplicate appendices, and ids also owned by open ranges or unreadable rows are refused. **On an open id, a merged-id closed row, or a range id the refusal now says which it is and how to proceed** (split the row first, or that only a closed issue has an archive); W250 points at `split` first on a merged row. The operation protects surviving archive payload and framing and refuses changes to existing check errors. It never removes the `## 附录` heading or neighboring prose. It also removes the block's own separator blank lines and keeps exactly one between surviving neighbors, so repeated prunes do not accumulate blank lines at the end of the appendix or file. The snapshot guards the file revision; it does not bind the id, so confirm the same id you previewed.
-- **`--body-file`** (for `new` and `body`) is the text that goes *under* `### Issue N: <title>` — never include the heading yourself (a file that starts with `### Issue N:` is refused, exit `2`). Minimal file: `printf '**现象**：…\n\n**验收判据**：…\n' > body.md`. To edit a paragraph, use `show FILE ID --body-only`, edit the text, then pass it to `issuemd body FILE ID --body-file -`. To add a retest note, pass just the new paragraph to `body --append --body-file PATH|-`.
+- **`reopen`** puts the issue back as `未决` (or `--status 观察` / `部分解决`); the old open status is not recorded. Reopen of an already-open issue is a no-op unless explicit `--status` names a different open status.
+  - With no kept-body archive, only `已修` restores the closed-table cell as `**验收判据**`; other closed statuses restore it as `**关闭理由**`.
+  - If the cell is empty, reopen succeeds but stderr says to add acceptance criteria; W261 remains, so `--strict` fails until you add them.
+  - If the body was kept with `--keep-body`, its archived `**验收判据**` stays current; a different closed-table value is preserved as `**关闭时判据**`.
+  - For a closed issue, duplicate `## 附录` sections make `reopen` refuse with exit `2` (W266). Duplicate archives within one section still give exit `3`. `close --keep-body` can create a missing appendix and refuses duplicate sections.
+  - `reopen` reclaims an empty, tool-created appendix carrying `<!-- issuemd:appendix:auto -->`, while preserving pre-existing appendices and any user content.
+  - **With no archive to restore, the reopened body is a skeleton rebuilt from the row** (criteria and closure reason included); reopen says so on stderr and names the recovery path (`git log -p -- FILE`). Close still deletes the body by default (ADR-0003), so keep bodies with `--keep-body` or leave review notes with `close --note`.
+- **`prune` removes one archived body, not the issue.** Preview with `--dry-run`, then repeat with `--confirm --if-unchanged SNAPSHOT`. Re-run the preview after each prune because each write changes the snapshot.
+  - The closed row and its criteria stay; a unique valid v2/v3 archive or a *safe markerless legacy* archive is removed, including one in the middle or at the end of the appendix.
+  - A markerless legacy archive is prunable only when its payload carries no other `kept-body:` marker and its boundary does not overlap a fenced/hidden archive or archive heading (otherwise deleting it would swallow a neighbor); unsafe ones stay refused.
+  - Duplicate/malformed archives, duplicate appendices, and ids also owned by open ranges or unreadable rows are refused.
+  - **On an open id, a merged-id closed row, or a range id the refusal says which it is and how to proceed** (split the row first, or that only a closed issue has an archive); W250 points at `split` first on a merged row.
+  - The operation protects surviving archive payload and framing and refuses changes to existing check errors. It never removes the `## 附录` heading or neighboring prose.
+  - It also removes the block's own separator blank lines and keeps exactly one between surviving neighbors, so repeated prunes do not accumulate blank lines at the end of the appendix or file.
+  - The snapshot guards the file revision; it does not bind the id, so confirm the same id you previewed.
+- **`--body-file`** (for `new` and `body`) is the text that goes *under* `### Issue N: <title>` — never include the heading yourself. An `### Issue N:` heading anywhere in the file is refused (exit `2`, `contains an issue heading at input LN`). Minimal file: `printf '**现象**：…\n\n**验收判据**：…\n' > body.md`. To edit a paragraph, use `show FILE ID --body-only`, edit the text, then pass it to `issuemd body FILE ID --body-file -`. To add a retest note, pass just the new paragraph to `body --append --body-file PATH|-`.
+- **`body` and `new` take no inline text.** `--body` (and `--text`, `--body-text`, `--content`) or extra positional words exit `2` and name `--body-file -`, e.g. `printf '%s\n' 'text' | issuemd body FILE ID --append --body-file -`.
 - **A title starting with `-`** must be attached with `=`: `--title="--body-file 的语义"`; otherwise you get `Option '--title' argument is ambiguous`.
 - **Priorities are `P0`–`P3` or empty.** `new` refuses anything else; `check` warns `W221` about existing ones. `issuemd` stores the value and defines no tiers: it does not check whether a priority matches the issue's state. A team may adopt a mapping (a common one is `P0` data loss or security, `P1` the main path is blocked, `P2` usable with a workaround, `P3` experience or documentation), but that is a convention, not something the tool enforces.
 - **`split` never invents a body.** Use `issuemd body FILE ID --body-file -` to add missing bodies. For more than three missing bodies, stderr shows the count, first and last id, and how many ids were omitted. Get the complete E102 list from `issuemd check FILE --json`. If splitting creates W212 duplicate-summary warnings, split succeeds but stderr names the affected IDs and recommends renaming one after splitting.
@@ -148,9 +238,14 @@ Exit code **3** means structural errors. Fix them before reporting anything as d
 - `W266` — duplicate `## 附录` headings. Resolve the headings before archive writes. Read-only per-ID access still works when the archive is unique.
 - `W267` — invalid or duplicate `issuemd:limits` metadata. Defaults apply. Use `limits` to rewrite or clear the preamble marker.
 - `W203` — the guide refers to a heading that no longer exists. `sync FILE --guide --dry-run` previews rewriting the controlled guide; after that rewrite the command reports any remaining W203 lines on stderr, including on a no-op. Correct or remove references outside the controlled block by hand, or restore the heading. W203 is advisory: deleting or renaming a section is a legal edit, so it does not fail `--strict` — but fix the reference by hand so the guide stays accurate.
-- `W273` — a close review note is malformed, hidden, duplicated, or has an ambiguous appendix boundary. `show --json` reports `closeNotes` with `closeNotesComplete`; an incomplete result means the note history cannot be trusted, not that it is empty. `check --strict` fails. Any write that would alter an ambiguous note history is refused; review the reported line by hand.
+- `W273` — a close review note is malformed, hidden, duplicated, or has an ambiguous appendix boundary. `show --json` reports `closeNotes` with `closeNotesComplete`; an incomplete result means the note history cannot be trusted, not that it is empty. `check --strict` fails. Any write that would alter an ambiguous note history is refused; review the reported line by hand. Inside a code fence in an issue body, a close-note-shaped line (heading, marker or end marker) is a quoted example and can be written; outside a fence it is still refused.
 - `W202` — a short hash pinned in visible body/appendix text, including raw HTML text or attributes (it rots). Each occurrence is reported with line, column, and an open-body id when available. Commits in the closed table's 判据 column are expected and are not W202; `--verify-commits` checks them and reports W240 for a commit the repo does not have. Hashes in inline code (including multiline code spans) and fences are literal evidence and do not trigger W202. `sync FILE --fix-hashes --dry-run` previews safe backtick wrapping in open bodies and ordinary appendix text; table cells, Markdown link destinations/titles, bare URLs/autolinks, email autolinks, raw HTML blocks and attributes, headings, and kept-body archives are skipped with reasons. Wrapping can increase size, so review W201/size afterward. The stderr summary includes `wrapped`, `skipped`, and `remaining` occurrence counts. Add `--require-complete` to refuse the entire write if any W202 would remain.
-- `W275` — an ordinary label (not criteria) appears twice in one body; advisory. `show --label` returns the first copy and `--before`/`--move-evidence`/`--drop-block` refuse it, so rename one. A repeated *criteria* label is still `W206` and fails `--strict`.
+- `W275` — an ordinary label (not criteria) appears twice in one body; advisory. `show --label` returns the first copy and `--before`/`--move-evidence`/`--drop-block` refuse it. W275 and each refusal spell out the rename round trip: `issuemd show FILE ID --body-only > b.md`, edit that label in `b.md`, then `issuemd body FILE ID --body-file b.md`. A repeated *criteria* label is still `W206` and fails `--strict`.
+- `W274` — advisory, about closed-table criteria cells flattened with `；`:
+  - one summary warning when cells could be split but have no criteria-items record (preview with `sync FILE --criteria-items`);
+  - per record, a record that is stale (the cell changed after it was written);
+  - per record, "record matches an unproven split of its cell": an older issuemd split a cell the current rule would keep whole. Check the record against the cell; if the cell is one criterion, delete the record by hand.
+- `W276` is never reported by `check`: it exists only in write receipts (see `criteria` / `body --body-file` above).
 - `W212` duplicate summary · `W220` undeclared status · `W221` undeclared priority · `W225` issue-shaped table outside the ledger tables (kept as text) · `W261` an open issue whose body has no non-empty `**验收判据**` (a bare `new` skeleton, or criteria deleted — it cannot be closed until one is written). A block holding only HTML comments (outside a fence) does not count; text beside a comment, and fenced content, do. If the body has a similarly named label such as `**验收判据（复测用）**`, W261 and `close` point to its line. Use `**验收判据**` for criteria that `close` should promote.
 - `W262` — an HTML comment remains open at the next ledger section, managed issue heading, archive boundary, or EOF. Same-line code spans, fences, and pipe-table rows treat comment delimiters as literal text. Finish a multiline comment with a line starting with `-->` in the same section or issue. Issue-shaped tables in an unclosed comment remain reserved and visible in `citedRows`.
 - `W263` — `--verify-commits` was skipped because the ledger is outside a Git worktree. Normal `check` may succeed with this warning; `--strict` fails. In a Git worktree, a missing commit remains W240.
@@ -158,7 +253,13 @@ Exit code **3** means structural errors. Fix them before reporting anything as d
 - `W268` — a bold boundary may separate two criteria list items. A sentence-shaped bold boundary followed by another visible list can warn even when the list changes type or numbering restarts; review-section headings such as `**非目标**`, `**复测记录**`, `**诚实边界**`, `**补充实测（…）**`, and headings ending in `复测`/`复核` are separate sections. A prose paragraph before a later list or fence can still be ambiguous; the read view preserves the existing criteria text. Use `**复核记录**：` for review notes or close with reviewed `--status S --criteria TEXT`. Choose `--keep-body` to retain the full source.
 - `W269` — malformed or hidden v2/v3 archive framing, including a visible archive heading whose envelope marker is hidden inside a fence, comment, or raw HTML. `check --strict` fails. `show --body-only`, `reopen`, and `prune` refuse; close/adopt validate candidate archives before writing.
 - `W270` — an unclosed code fence in an issue body or visible appendix. Close it at the reported opener before modifying the section: `close --keep-body` and `reopen` refuse while the fence is open.
-- `W271` — visible prose references an ID missing from this ledger. An explicit external prefix exempts it: `Orca 台账 #558`, `cafe 台账 #999`, `ledger #12`, `Orca 的 #446` (an ASCII proper name plus `的`; a Chinese possessor such as `本台账的`/`上一轮的` is not a source), or an external ledger file path immediately followed by `#N`. A source declaration carries to the next line **within the same paragraph** (`Orca 台账的体积分解如下。` then `- #446 21,970`); a blank line ends it. A period still ends a *local* same-line declaration. `本台账 #N`, `this ledger #N`, and verb-prefixed forms such as `见本台账 #N`, `登记在本台账 #N` remain local. A bare `#N` is local only while it is plausibly this ledger's own number — at or below high-water + 1 — and is otherwise treated as a historical or foreign reference (no warning, no reservation). **W271 is advisory (does not fail `--strict`)**, because the source judgement is heuristic; the id is still reserved. An explicit `new --id N` for a number reserved only by prose registers it (stderr names the reference); a body citing its own new id is accepted with or without `--id`. Code examples and link destinations do not reserve IDs.
+- `W271` — visible prose references an ID missing from this ledger. **W271 is advisory (does not fail `--strict`)**, because the source judgement is heuristic; the id is still reserved.
+  - An explicit external prefix exempts it: `Orca 台账 #558`, `cafe 台账 #999`, `ledger #12`, `Orca 的 #446` (an ASCII proper name plus `的`; a Chinese possessor such as `本台账的`/`上一轮的` is not a source), or an external ledger file path immediately followed by `#N`.
+  - A source declaration carries to the next line **within the same paragraph** (`Orca 台账的体积分解如下。` then `- #446 21,970`); a blank line ends it. A period still ends a *local* same-line declaration.
+  - `本台账 #N`, `this ledger #N`, and verb-prefixed forms such as `见本台账 #N`, `登记在本台账 #N` remain local.
+  - A bare `#N` is local only while it is plausibly this ledger's own number — at or below high-water + 1 — and is otherwise treated as a historical or foreign reference (no warning, no reservation).
+  - An explicit `new --id N` for a number reserved only by prose registers it (stderr names the reference); a body citing its own new id is accepted with or without `--id`.
+  - Code examples and link destinations do not reserve IDs.
 - `W265` — the allocation high-water marker is malformed/duplicated or exceeds the highest visible table ID, which may mean a historical row was removed. `new` always allocates above the persisted mark.
 
 - `W250` — an appendix archive left by `close --keep-body` (or `adopt`). Current writers use `kept-body:v3` with `kept-body:lines:N`; the line count defines payload records, including empty lines and literal marker text, followed by one empty frame record and the end marker. `W201` excludes metadata and frame lines. Readers keep v2 and markerless legacy semantics; W269 identifies malformed envelopes. Use `issuemd prune FILE ID` after confirming `reopen` will no longer be needed. Prune accepts verified v2/v3 archives and safe markerless legacy archives (payload free of other `kept-body:` markers, no overlap with a hidden archive); an unsafe legacy archive is refused with the gate that failed. The archive is a frozen snapshot, not a second copy of the criteria. `W251`/`W252` mean someone hand-edited it out of step. `W253` means a second copy of the same body sits in 附录.
@@ -167,7 +268,15 @@ Exit code **3** means structural errors. Fix them before reporting anything as d
 
 Preview moving a unique evidence label out of an open issue with `issuemd body FILE ID --move-evidence LABEL --dry-run` (`LABEL`, `**LABEL**` and `LABEL：` are the same; a miss suggests the nearest label and lists the available ones). Apply the reviewed diff with `--if-unchanged SNAPSHOT`. The source stays in the same ledger under `## 附录`; the active body retains a link. This can clear W201 by shortening the active body, but it does **not** reduce the ledger's total size and may make it larger. `limits` changes only the warning thresholds; it also does not remove content.
 
-**Deleting a section or a block.** `section FILE "TITLE" --drop` deletes one custom H2 section (heading included); it requires a `--dry-run` preview and `--if-unchanged SNAPSHOT`. It refuses core sections (`索引`/`已关闭`/`正文`/`附录`/`怎么用`/`状态口径`; trim 附录 with `prune`), duplicate titles, and anything the ledger manages inside the section: issue headings (exit `2`), kept-body archives, close notes, criteria records, `issuemd:` markers, link definitions/anchors/footnotes or a heading linked from elsewhere, and a table or reference whose ids are still reserved (exit `3`). `body FILE ID --drop-block LABEL` deletes one visible, unique, non-criteria label block of an open body with the same protections, keeping the criteria read exactly as before. To move a section to another file, export it with `issuemd read FILE "TITLE" > other.md`, check it, then drop it — cross-file moves in one command are not provided yet.
+**Deleting a section or a block.** `section FILE "TITLE" --drop` deletes one custom H2 section (heading included); it requires a `--dry-run` preview and `--if-unchanged SNAPSHOT`.
+
+- It refuses core sections (`索引`/`已关闭`/`正文`/`附录`/`怎么用`/`状态口径`) and duplicate titles. Dropping `## 附录` itself points you to `prune` (for archives) and `"### TITLE"` (for one subsection).
+- It refuses anything the ledger manages inside the section: issue headings (exit `2`), kept-body archives, close notes, criteria records, `issuemd:` markers, link definitions/anchors/footnotes or a heading linked from elsewhere, and a table or reference whose ids are still reserved (exit `3`).
+- `section FILE "### TITLE" --drop (--dry-run | --if-unchanged S)` drops one H3 subsection inside the visible `## 附录`. It ends at the next visible H1–H3 or the end of 附录.
+  - issuemd's own frames are refused: kept-body archives (use `prune`), close notes, criteria records and moved evidence.
+  - A bare title with no H2 match but an H3 match in 附录 is exit `1`, and the error suggests `"### TITLE"`.
+- `body FILE ID --drop-block LABEL` deletes one visible, unique, non-criteria label block of an open body with the same protections, keeping the criteria read exactly as before.
+- To move a section to another file, export it with `issuemd read FILE "TITLE" > other.md`, check it, then drop it — cross-file moves in one command are not provided yet.
 
 **Which verb records a note.** They differ on purpose:
 
@@ -187,7 +296,10 @@ issuemd sync FILE --fix-tables --dry-run
 issuemd sync FILE --criteria-labels --dry-run
 issuemd sync FILE --fix-hashes --dry-run
 issuemd sync FILE --guide --dry-run
+issuemd sync FILE --criteria-items --dry-run   # record item boundaries of flattened closed cells (W274)
 ```
+
+`--criteria-items` only records cells it can prove (see `criteriaItems` above) and skips the rest by name. A real write needs `--confirm --if-unchanged S`. Without `--confirm`, `--json` returns `ok:false` with a top-level `snapshot`, `report` and `nextCommand` (the exact apply command). A `--dry-run --json` envelope carries the diff only in `diff`, not again in `stdout`.
 
 `sync` never moves a row and never changes a status; `--merge-nearby` is the one mode that removes a body block (a merged or pointer criteria block whose text is folded into `验收判据`). `--merge-nearby` folds each criteria supplement after `**验收判据**` into the canonical block: a pointer (no list, no inline condition) or an item-identical block is removed, new list items are appended after a verified re-read, and prose-shaped or contradictory blocks ("labelled unchanged" but adding items not in the canonical block) are skipped by name. Pointers with issue-number references, uncertain conditions, comments, fences, or other markup are retained for review; unsafe blocks cause that issue to be skipped without blocking other issues. Run `--dry-run` first.
 
@@ -205,11 +317,33 @@ When `new` fills a gap a prose reference reserved (`见本台账 #21`), it steps
 
 Writes are optimistic: each command re-checks the file just before replacing it. If someone else wrote in between, it refuses with **exit `4`** (`E130 … changed after it was read`) and changes nothing. Then: re-read (`show` / `list`), decide again, retry the command. A read that races another writer's replace also exits `4` (`E130 … changed while it was being read`). Exit `4` is the only retryable code — `2` is your usage error, `3` is the ledger.
 
-A successful write (exit `0`) is never lost to another cooperating CLI writer using the same path and lock protocol: the final check-and-replace runs under a lock file `.FILE.issuemd-lock` beside the ledger. Existing locks are never automatically removed, even when old or naming a dead process. Before manually clearing a leftover lock, stop all writers, confirm the original holder has exited rather than paused, and obtain explicit permission to remove it. A successful write whose lock cannot be released reports the committed snapshot and warns that the lock may remain; re-read before retrying. This guarantee excludes older CLI versions, non-cooperating editors, direct library writes and hard-link aliases.
+A successful write (exit `0`) is never lost to another cooperating CLI writer using the same path and lock protocol: the final check-and-replace runs under a lock file `.FILE.issuemd-lock` beside the ledger, which records the holder's pid, host, start time and a token. Writers never remove an existing lock themselves, even when old or naming a dead process. A successful write whose lock cannot be released reports the committed snapshot and warns that the lock may remain; re-read before retrying. This guarantee excludes older CLI versions, non-cooperating editors, direct library writes and hard-link aliases.
 
-- `--dry-run` previews the file *as it is now*; it is not a lock. It prints `snapshot: S` on stderr. To apply exactly what you reviewed, run the real command with `--if-unchanged S`: if anyone wrote in between, it exits `4` and changes nothing — re-run the dry-run and review again. Every `--json` read view (`show`, `list`, `counts`, `check`) carries the same `snapshot` field, so "read, decide, write" works the same way: `show --json` → decide → `close … --if-unchanged S`. Write commands also take `--json`: stdout is one envelope `{ok, code, command, id?, snapshot, report?, warnings[], …}` whose `snapshot` is the value for your *next* `--if-unchanged`, so a chain of writes never has to scrape stderr. Each notice appears once in `report`; on failure stdout is still the envelope (`ok:false`) and stderr keeps the human text, so do not merge the two streams with `2>&1` if you parse stdout.
+- `--dry-run` previews the file *as it is now*; it is not a lock. It prints `snapshot: S` on stderr. To apply exactly what you reviewed, run the real command with `--if-unchanged S`: if anyone wrote in between, it exits `4` and changes nothing — re-run the dry-run and review again.
+  - A snapshot means "the content is still exactly what you reviewed"; it is not tied to a path, so a preview made on a copy can be applied to the original on purpose. `--if-plan` tokens do bind the path.
+  - Every `--json` read view (`show`, `list`, `counts`, `check`) carries the same `snapshot` field, so "read, decide, write" works the same way: `show --json` → decide → `close … --if-unchanged S`.
+  - Write commands also take `--json`: stdout is one envelope `{ok, code, command, id?, snapshot, report?, warnings[], …}` whose `snapshot` is the value for your *next* `--if-unchanged`, so a chain of writes never has to scrape stderr. Each notice appears once in `report`; on failure stdout is still the envelope (`ok:false`) and stderr keeps the human text, so do not merge the two streams with `2>&1` if you parse stdout.
 - Don't have two agents edit the same issue at once; if a `close` says "already closed", someone else closed it — re-read before acting.
 - Use one path for a shared ledger. A symlink is fine (writes go through to the target); a hard link is not (the other name keeps the old content after a write — you get a warning).
+
+### A write says the lock is held
+
+A writer that waits too long for `.FILE.issuemd-lock` exits `4` and says who holds it: pid, host, age, and whether that pid is running on this host. If the holder is still running, wait and retry. If it is a leftover:
+
+```bash
+issuemd unlock FILE --dry-run     # list each check; nothing removed
+issuemd unlock FILE --confirm     # remove the lock only if every check passes
+```
+
+`unlock` (also `--json`) removes the lock only when all of these hold:
+
+- it is a regular file;
+- its host is this host;
+- its pid is not running;
+- it is at least 60 s old;
+- its bytes are unchanged right before removal.
+
+Otherwise it exits `2` and lists the failed checks. A legacy pid-only lock (from an older issuemd) is never removed by `unlock`. If a check fails and you are sure no writer is running anywhere, stop all writers and get explicit permission before removing the lock by hand.
 
 ## Format rules that will bite you
 
@@ -258,20 +392,22 @@ The report has three parts: mechanical changes, content kept verbatim, and the s
 
 ## Quick reference
 
-```bash
-issuemd list FILE --status 未决           # what's open
-issuemd show FILE 65                      # one issue, row + body
-issuemd check FILE --json                 # verify (exit 3 = errors)
-issuemd new    FILE --title "…"           # add
-issuemd close  FILE 57                    # criteria come from the body
-issuemd rename FILE 16 "…"                # fix drift
-issuemd sync   FILE --titles --dry-run    # preview mechanical fixes
-issuemd adopt  OLD.md --dry-run           # one-time conversion
-issuemd <command> --help                  # that command's options
-```
+| Task | Command |
+|---|---|
+| See what's open | `issuemd list FILE --status 未决` · `issuemd show FILE 65` |
+| New issue | `issuemd new FILE --title "…" --body-file body.md` (prints the id) |
+| Review round | `issuemd narrow FILE 57 --criteria-file list.md --status 部分解决 --note "…" --dry-run`, or `issuemd body FILE 57 --append --body-file retest.md` |
+| Close | `issuemd close FILE 57 --keep-body` (criteria come from the body); a later note: `close FILE 57 --note "…" --dry-run`, then `--if-plan TOKEN` |
+| Compact | `issuemd check FILE --json` → `size.sections`; `issuemd prune FILE 57 --dry-run`; `issuemd body FILE 16 --move-evidence 取证 --dry-run`; `issuemd section FILE "### TITLE" --drop --dry-run` |
+| Batch edit | `issuemd body FILE --from-manifest m.json --dry-run`, then `--if-plan TOKEN` |
+| Several agents | `--dry-run` (or any `--json` read) → `--if-unchanged S`; exit `4` = re-read and retry |
+| Lock held | `issuemd unlock FILE --dry-run`, then `--confirm` if every check passes |
+| Verify | `issuemd check FILE --json` (exit `3` = errors) |
+| Fix drift / adopt | `issuemd sync FILE --titles --dry-run` · `issuemd adopt OLD.md --dry-run` |
+| Options | `issuemd <command> --help` |
 
 Exit codes: `0` ok · `1` no such issue / empty result · `2` usage or I/O error · `3` ledger validation failed · `4` file changed concurrently (retry). Read-only commands are safe anywhere. Write commands modify the file in place; `--dry-run` prints a diff instead.
 
-`find` with no hits still exits `0` (an empty result, not an error); text output then prints `(no matches; scanned N rows, N bodies, N archives, skipped N)` and `--json` carries `scope: {summaries, criteria, bodies, archives, archivesSkipped, complete}`. `complete:false` means an unreadable row or an unowned archive went unsearched — not that every line of the file was scanned (appendix prose, the preamble and the guide sections are out of `find`'s scope).
+`find` also searches close-note frames (`where:"close-note"`) and moved-evidence frames (`where:"evidence"`), reported under their owner id. With no hits it still exits `0` (an empty result, not an error); text output then prints `(no matches; scanned N rows, N bodies, N archives, N note/evidence frames, skipped N)` and `--json` carries `scope: {summaries, criteria, bodies, archives, archivesSkipped, frames, framesSkipped, complete}`. `complete:false` means an unreadable row, an unowned archive or a skipped frame went unsearched — not that every line of the file was scanned (hand-written appendix prose, the preamble and the guide sections are out of `find`'s scope).
 
-**Write commands accept `--json`.** `new`, `close`, `reopen`, `status`, `rename`, `body`, `criteria`, `narrow`, `priority`, `split`, `prune`, `sync`, `adopt`, `limits` and `section` return one JSON object on stdout instead of text: `{ok, code, command, id?, dryRun, snapshot, receipt?, report?, plan?, diff?, warnings[], stdout?, error?}`. `snapshot` is what you pass to the next `--if-unchanged` (the post-write hash, or the current hash for `--dry-run`/no-op). `warnings` holds only the warnings this write *added*. On failure the exit code is unchanged (1/2/3/4), stdout is `{ok:false, code, command, error}`, and stderr keeps the human text. `--dry-run --json` carries `diff`; `close --note --dry-run --json` carries `plan`, so a script can preview then apply with `--if-plan`. Without `--json` every command prints exactly what it did before.
+**Write commands accept `--json`.** `new`, `close`, `reopen`, `status`, `rename`, `body`, `criteria`, `narrow`, `priority`, `split`, `prune`, `sync`, `adopt`, `limits`, `section` and `unlock` return one JSON object on stdout instead of text: `{ok, code, command, id?, dryRun, snapshot, receipt?, report?, plan?, diff?, warnings[], stdout?, error?}`. `snapshot` is what you pass to the next `--if-unchanged` (the post-write hash, or the current hash for `--dry-run`/no-op). `warnings` holds only the warnings this write *added*, plus write-time W276 entries for removed criteria items. On failure the exit code is unchanged (1/2/3/4), stdout is `{ok:false, code, command, error}`, and stderr keeps the human text. `--dry-run --json` carries `diff`; `close --note --dry-run --json` carries `plan`, so a script can preview then apply with `--if-plan`. Without `--json` every command prints exactly what it did before.

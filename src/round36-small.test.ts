@@ -206,3 +206,20 @@ test("#223 list --json --with-body is compact by default; --fields opts views ba
   expect((await run(["list", path, "--json", "--with-body", "--fields", "nope"])).code).toBe(2);
   expect((await run(["list", path, "--json", "--fields", "labels"])).code).toBe(2);
 });
+
+test("#207 SKILL and --help list exactly the advisory set", async () => {
+  const { STRICT_EXEMPT_WARNINGS } = await import("./ledger-check.js");
+  const expected = [...STRICT_EXEMPT_WARNINGS].sort();
+  const skill = readFileSync(new URL("../skills/issuemd/SKILL.md", import.meta.url), "utf8");
+  const listed = /except ((?:W\d+\/?)+) \(advisory\)/.exec(skill)?.[1]?.split("/").sort();
+  expect(listed).toEqual(expected);
+  const help = (await run(["check", "--help"])).stdout;
+  const inHelp = /advisory set \(([^)]*)\)/.exec(help)?.[1]?.split(", ").sort();
+  expect(inHelp).toEqual(expected);
+});
+
+test("#224 no SKILL line runs past 1,000 characters", () => {
+  const skill = readFileSync(new URL("../skills/issuemd/SKILL.md", import.meta.url), "utf8");
+  const long = skill.split("\n").map((line, index) => ({ line: index + 1, length: [...line].length })).filter(({ length }) => length > 1000);
+  expect(long).toEqual([]);
+});
