@@ -33,7 +33,7 @@ import { inlineCodeRanges, scan } from "./scan.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
-import { decodeDocument, joinDocument, readRaw, writeAtomically, type Document } from "./io.js";
+import { decodeDocument, fsyncDir, joinDocument, readRaw, writeAtomically, type Document } from "./io.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
@@ -1533,9 +1533,9 @@ function commit(
   try {
     const written = lockedWrite(loaded.path, content, loaded.doc.stat);
     if ("locked" in written) return written.locked;
-    releaseWarning = written.releaseWarning;
+    releaseWarning = written.durabilityNote + written.releaseWarning;
     if (!written.result.ok) {
-      return err(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + releaseWarning, 4);
+      return err(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, 4);
     }
   } catch (error) {
     return writeFailure(file, error);
@@ -1564,12 +1564,12 @@ const LOCK_WAIT_MS = 2000;
  * among issuemd writers; the loser then sees the new snapshot and exits 4.
  * Held for milliseconds, so a waiter polls briefly. Existing locks are never
  * removed by a waiter: a stale-check/unlink race could remove a new lock.
+ *
+ * `fn` runs while the lock is held. Taking and releasing the lock are kept
+ * apart from what runs inside it so a write that touches two files (the
+ * ledger and its archive file, round 36) runs both under one lock.
  */
-function lockedWrite(
-  path: string,
-  content: string,
-  expected: Document["stat"],
-): { result: ReturnType<typeof writeAtomically>; releaseWarning: string } | { locked: CliResult } {
+function withLedgerLock<T>(path: string, fn: () => T): { value: T; releaseWarning: string } | { locked: CliResult } {
   const lock = lockPath(path);
   const mine = lockContent();
   const deadline = performance.now() + LOCK_WAIT_MS;
@@ -1612,11 +1612,11 @@ function lockedWrite(
     if (performance.now() >= deadline) return timeout();
     Atomics.wait(pause, 0, 0, 10);
   }
-  let result: ReturnType<typeof writeAtomically> | undefined;
+  let value: T | undefined;
   let failure: unknown;
   let failed = false;
   try {
-    result = writeAtomically(path, content, expected);
+    value = fn();
   } catch (error) {
     failed = true;
     failure = error;
@@ -1632,7 +1632,38 @@ function lockedWrite(
     if (failure instanceof Error && releaseWarning) failure.message += `; ${releaseWarning.trim()}`;
     throw failure;
   }
-  return { result: result!, releaseWarning };
+  return { value: value as T, releaseWarning };
+}
+
+/**
+ * fsync the directory after a rename or link already landed. The write is
+ * done at that point, so no failure here may turn into "nothing written":
+ * it only means durability is not confirmed (round 36 spec §4).
+ */
+function syncDirectoryAfterWrite(path: string): { durable: boolean; code?: string } {
+  try {
+    return fsyncDir(dirname(path));
+  } catch (error) {
+    return { durable: false, code: (error as NodeJS.ErrnoException).code ?? "unknown" };
+  }
+}
+
+function durabilityNote(sync: { durable: boolean; code?: string }): string {
+  return sync.durable ? "" : `note: written; durability not confirmed (directory fsync: ${sync.code ?? "unknown"})\n`;
+}
+
+/** The single-file write: atomic replace plus directory fsync, under the ledger lock. */
+function lockedWrite(
+  path: string,
+  content: string,
+  expected: Document["stat"],
+): { result: ReturnType<typeof writeAtomically>; releaseWarning: string; durabilityNote: string } | { locked: CliResult } {
+  const locked = withLedgerLock(path, () => {
+    const result = writeAtomically(path, content, expected);
+    return { result, note: result.ok ? durabilityNote(syncDirectoryAfterWrite(path)) : "" };
+  });
+  if ("locked" in locked) return locked;
+  return { result: locked.value.result, releaseWarning: locked.releaseWarning, durabilityNote: locked.value.note };
 }
 
 function writeFailure(file: string, error: unknown, target: "file" | "directory" = "directory"): CliResult {
@@ -4577,8 +4608,8 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
     try {
       const written = lockedWrite(loaded.path, target, loaded.doc.stat);
       if ("locked" in written) return written.locked;
-      releaseWarning = written.releaseWarning;
-      if (!written.result.ok) return err(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + releaseWarning, 4);
+      releaseWarning = written.durabilityNote + written.releaseWarning;
+      if (!written.result.ok) return err(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, 4);
     } catch (error) {
       return writeFailure(file, error);
     }

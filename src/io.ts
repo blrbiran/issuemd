@@ -156,6 +156,7 @@ export function readBytesNoFollow(path: string): { raw: Buffer; stat: Stats } | 
 export function fsyncDir(dir: string): { durable: boolean; code?: string } {
   let fd: number | undefined;
   try {
+    testStage("fsync-dir");
     fd = openSync(dir, "r");
     fsyncSync(fd);
     return { durable: true };
