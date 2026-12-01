@@ -280,6 +280,8 @@ export type WriteMeta = {
   receipt?: string;
   report?: string;
   plan?: string;
+  /** The one command that applies a reviewed preview (dogfood #212). */
+  nextCommand?: string;
   warnings: Diagnostic[];
 };
 export type CliResult = { code: number; stdout: string; stderr: string; rawStdout?: true; meta?: WriteMeta };
@@ -409,6 +411,8 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
     if (result.meta?.prose) body.prose = result.meta.prose;
     if (result.meta?.snapshot) body.snapshot = result.meta.snapshot;
     if (result.meta?.dryRun != null) body.dryRun = result.meta.dryRun;
+    if (result.meta?.report) body.report = result.meta.report;
+    if (result.meta?.nextCommand) body.nextCommand = result.meta.nextCommand;
     return { code: result.code, stdout: JSON.stringify(body) + "\n", stderr: result.stderr };
   }
   const meta = result.meta;
@@ -442,7 +446,8 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
   body.warnings = meta?.warnings ?? [];
   // `new` prints only the id on stdout; keep it reachable for scripts.
   const printed = result.stdout.trim();
-  if (printed && printed !== "(no changes)") body.stdout = printed;
+  // A dry run prints the diff on stdout; `diff` already carries it (dogfood #212).
+  if (printed && printed !== "(no changes)" && printed !== meta?.diff?.trim()) body.stdout = printed;
   if (printed === "(no changes)") body.noChanges = true;
   return { code: 0, stdout: JSON.stringify(body) + "\n", stderr: "" };
 }
@@ -505,11 +510,25 @@ const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 function findDashPatternHint(argv: string[], error: Error): string | undefined {
   if (argv[0] !== "find") return undefined;
   if ((error as NodeJS.ErrnoException).code !== "ERR_PARSE_ARGS_UNKNOWN_OPTION") return undefined;
-  const token = /Unknown option '(.+?)'/.exec(error.message)?.[1];
-  if (!token || !token.startsWith("-")) return undefined;
+  // Node reports `-f`; Bun's parseArgs reports `f`. Either way the raw argv
+  // word below is the authority.
+  const reported = /Unknown option '(.+?)'/.exec(error.message)?.[1];
+  if (!reported) return undefined;
   const positionals = argv.slice(1).filter((arg) => !arg.startsWith("-"));
   const file = positionals[0];
   if (!file) return undefined;
+  // Node splits `-file` into short options and reports only `-f` (dogfood
+  // #208); the pattern is the raw argv word that no known option explains.
+  const known = (arg: string) => arg.startsWith("--")
+    ? Object.hasOwn(OPTIONS, arg.slice(2).split("=")[0]!)
+    : arg.length === 2 && Object.values(OPTIONS).some((option) => "short" in option && option.short === arg[1]);
+  const raw = argv.slice(1).filter((arg) => arg.startsWith("-") && arg !== "--" && arg !== "-" && !known(arg));
+  if (raw.length !== 1) {
+    return `issuemd: Unknown option '${reported}'.\n` +
+      `To search for a pattern starting with '-', put it after FILE and '--': issuemd find ${shellQuote(file)} -- 'PATTERN'\n` +
+      "Try 'issuemd --help'.\n";
+  }
+  const token = raw[0]!;
   return `issuemd: Unknown option '${token}'.\n` +
     "To search for a pattern starting with '-', put it after FILE and '--':\n" +
     `  issuemd find ${shellQuote(file)} -- ${shellQuote(token)}\n` +
@@ -534,6 +553,18 @@ export async function run(argv: string[]): Promise<CliResult> {
     const dash = findDashPatternHint(argv, e as Error);
     if (dash) return err(dash, 2);
     const message = (e as Error).message;
+    // `--body TEXT` is the natural guess for body/new; Node's hint ("place it
+    // after --") leads nowhere (dogfood #226). Name the real input.
+    const verb = argv.find((token) => !token.startsWith("-"));
+    const inline = /Unknown option '(--(?:body|body-text|text|content))'/.exec(message)?.[1];
+    if (inline && (verb === "body" || verb === "new")) {
+      const refusal = err(
+        `issuemd ${verb}: there is no ${inline} option; body text comes from a file or stdin with --body-file PATH|-, e.g.\n` +
+          `  printf '%s\\n' 'text' | issuemd ${verb === "body" ? "body FILE ID --append" : "new FILE --title T"} --body-file -\n`,
+        2,
+      );
+      return argv.includes("--json") ? jsonWriteResult(verb, refusal) : refusal;
+    }
     const hint = /ambiguous/.test(message)
       ? "A value that starts with '-' must be attached with '=', e.g. --title=\"--body-file is confusing\".\n"
       : "";
@@ -1732,11 +1763,16 @@ const CRITERIA_ONE_LINE_HINT = "pass the criteria as a list with --criteria-file
  * belongs). Shared by `--body-file` and `--from-manifest` so both apply the
  * same rules (dogfood #159).
  */
-function normaliseBody(raw: string, verb: string): { lines: string[] } | CliResult {
+/**
+ * `where` names the input in errors: `--body-file` for one body, or the
+ * manifest item for a batch (dogfood #209: the batch used to print its own
+ * prefix twice and blame a --body-file the caller never passed).
+ */
+function normaliseBody(raw: string, verb: string, where = "--body-file"): { lines: string[] } | CliResult {
   // A UTF-8 BOM is an encoding marker, not body text. Left in place it ends
   // up mid-document and breaks label matching on the first line.
   const src = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
-  if (/\r(?!\n)/.test(src)) return err(`issuemd ${verb}: --body-file contains a bare CR\n`, 2);
+  if (/\r(?!\n)/.test(src)) return err(`issuemd ${verb}: ${where} contains a bare CR\n`, 2);
   const lines = src.replaceAll("\r\n", "\n").split("\n");
   if (lines.at(-1) === "") lines.pop();
   // The heading is followed by exactly one blank line; leading blanks in the
@@ -1746,13 +1782,13 @@ function normaliseBody(raw: string, verb: string): { lines: string[] } | CliResu
   // An unclosed fence would swallow every heading after the body — including
   // `## 附录` — and `check` would still pass, so refuse it up front.
   if (endsInFence(lines)) {
-    return err(`issuemd ${verb}: --body-file ends inside an unclosed code fence\n`, 2);
+    return err(`issuemd ${verb}: ${where} ends inside an unclosed code fence\n`, 2);
   }
   // The most common slip: piping `show --json` body.text (which includes the
   // heading) straight back. The gate would only say E105/E106.
   if (lines.length > 0 && /^ {0,3}#{1,6}[ \t]+Issue\s+\S+?\s*:/.test(lines[0]!)) {
     return err(
-      `issuemd ${verb}: --body-file starts with an issue heading ('${lines[0]!.trim()}'); ` +
+      `issuemd ${verb}: ${where} starts with an issue heading ('${lines[0]!.trim()}'); ` +
         "the body is the text below the heading, which issuemd writes itself. " +
         "Use show --body-only or extract body.content from show --json (body.text includes the heading)\n",
       2,
@@ -1765,10 +1801,17 @@ function normaliseBody(raw: string, verb: string): { lines: string[] } | CliResu
   const heading = lines.findIndex((line, index) => !fenced[index] && /^ {0,3}#{1,2}(?:[ \t]|$)/.test(line));
   if (heading !== -1) {
     return err(
-      `issuemd ${verb}: --body-file may not contain a top-level heading (## or #): '${lines[heading]!.trim()}'.\n` +
+      `issuemd ${verb}: ${where} may not contain a top-level heading (## or #): '${lines[heading]!.trim()}'.\n` +
         "Use **bold labels** inside an issue body.\n",
       2,
     );
+  }
+  // An issue heading further down would start another issue's block; the
+  // ledger gate then reports E101 or a byte-outside-body refusal that does
+  // not say why (dogfood #209).
+  const inner = lines.findIndex((line, index) => index > 0 && !fenced[index] && /^ {0,3}#{1,6}[ \t]+Issue\s+\S+?\s*:/.test(line));
+  if (inner !== -1) {
+    return err(`issuemd ${verb}: ${where} contains an issue heading at input L${inner + 1} ('${lines[inner]!.trim()}'); one body holds one issue\n`, 2);
   }
   return { lines };
 }
@@ -1988,6 +2031,7 @@ function criteriaAliasWriteHint(file: string, lines: string[], id: string): stri
 
 function cmdNew(rest: string[], v: Values): CliResult {
   const file = rest[0];
+  if (rest.length > 1) return extraArguments("new", rest.slice(1));
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.new.usage}\n`, 2);
   }
@@ -3319,8 +3363,20 @@ function formatLabelChoices(available: string[], more: string): string {
   return lines.join("\n");
 }
 
+/**
+ * Extra words after the arguments are usually body text typed inline
+ * (`body FILE ID --append -- 'note'`); say so instead of printing usage
+ * (dogfood #226).
+ */
+function extraArguments(verb: "body" | "new", extra: string[]): CliResult {
+  const shown = extra.slice(0, 3).map((word) => shellQuote(shortenNote(word, 40))).join(" ") + (extra.length > 3 ? " …" : "");
+  return err(`issuemd ${verb}: unexpected argument(s) ${shown}; ${verb} takes no inline text. ` +
+    "Pass the text with --body-file PATH, or --body-file - to read stdin\n", 2);
+}
+
 function cmdBody(rest: string[], v: Values): CliResult {
   if (v["from-manifest"] != null) return cmdBodyFromManifest(rest, v);
+  if (rest.length > 2) return extraArguments("body", rest.slice(2));
   const file = rest[0];
   const idText = rest[1];
   const moving = v["move-evidence"] != null;
@@ -3756,8 +3812,8 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     }
     const owned = blocks.filter((block) => spanText(block.id) === item.id);
     if (owned.length !== 1) return err(`issuemd body --from-manifest: #${item.id} has ${owned.length} body blocks; expected exactly one\n`, 2);
-    const normalised = normaliseBody(item.bytes.toString("utf8"), "body --from-manifest");
-    if ("code" in normalised) return { ...normalised, stderr: `issuemd body --from-manifest: #${item.id}: ${normalised.stderr}` };
+    const normalised = normaliseBody(item.bytes.toString("utf8"), "body --from-manifest", `#${item.id}: item file '${basename(item.path)}'`);
+    if ("code" in normalised) return normalised;
     // Identical bodies are a no-op; skipping them keeps the original spacing
     // instead of re-normalising it through insertBlock.
     const current = trimBlank(lines.slice(owned[0]!.line, owned[0]!.end));
@@ -4671,7 +4727,13 @@ function syncCriteriaItems(
     ...skipped.map((entry) => `skip ${entry}`),
   ].join("\n") + "\n";
   if (!v["dry-run"] && !v.confirm) {
-    return err(`issuemd sync --criteria-items: review these item boundaries, then apply with --confirm --if-unchanged ${loaded.snapshot}\n${preview}`, 2);
+    // A script needs the snapshot and the exact next command as fields, not
+    // inside prose (dogfood #212).
+    const nextCommand = `issuemd sync ${shellQuote(file)} --criteria-items --confirm --if-unchanged ${loaded.snapshot}`;
+    return {
+      ...err(`issuemd sync --criteria-items: review these item boundaries, then apply with --confirm --if-unchanged ${loaded.snapshot}\n${preview}`, 2),
+      meta: { dryRun: true, snapshot: loaded.snapshot, report: preview, nextCommand, warnings: [] },
+    };
   }
   if (!v["dry-run"] && v["if-unchanged"] !== loaded.snapshot) {
     return err(`issuemd sync --criteria-items: --confirm needs --if-unchanged ${loaded.snapshot} (the snapshot of the previewed state)\n`, 2);
