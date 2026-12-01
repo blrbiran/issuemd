@@ -1,0 +1,42 @@
+# Ledger format rules and adopting an old ledger
+
+Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rules this file assumes.
+
+## Format rules that will bite you
+
+- **A ledger needs `## 索引`, `## 已关闭` and `## 正文`** (plus `## 怎么用` / `## 状态口径`). Missing any of the three core sections is `E120` — "not a ledger"; start from `TEMPLATE.md`.
+- **Issue rows live only in `## 索引` and `## 已关闭`.** An issue table under an old ledger-table heading (`## 待处理`, `## 总览`) is not read: `check` reports `E124` per row, its ids are reserved, and `show` exits `3`. Run `issuemd adopt FILE` to move the rows in. Under any other heading (`## 复核记录`), a table whose header names an id column plus `摘要`/`标题` — or only an id column and one other (`| # | 说明 |`) — is treated as text: `check` warns `W225` once per table, adopt leaves it alone and says so (`cited-table`), and its ids are reserved (default numbering steps over them when it gets there; `new --id N` on one exits `2`; `list --json` lists them under `citedRows`). Move real issues into the tables by hand, or rename the `#` column if they are not issues. A row above the separator counts as a data row, not a header, only when it is plainly an issue row: an id, then a status word (`| 7 | 未决 | 甲 |`), or nothing below the separator.
+- **Foreign tables with an ID and `状态` column can reserve IDs without W225.** In a table with a matching separator and no title column, a row with a ledger status such as `未决` or `已修` reserves its ID. Roadmap-specific values such as `进行中` leave the ID available. See `list --json` → `citedRows`.
+- `## 正文` and `## 附录` remain free-form and their tables are not parsed as issues. Visible issue-shaped rows there reserve IDs and appear in `citedRows`; this prevents `close --keep-body` from making an ID reusable. Tables inside properly closed HTML comments and the controlled `怎么用` / `状态口径` sections do not reserve IDs. If a comment is unclosed, W262 warns and following free-form tables still reserve their IDs.
+- **Every table needs a `|---|` separator row.** A block of `|`-lines without it is not a table — it renders as one paragraph of literal pipes (`E122`).
+- **Count issues by id, not by row.** One cell may hold several ids (`| 20, 24, 29 |` is three) or a retired range (`| 1–199 |`).
+- **No headings inside an issue body.** Use `**bold labels**`; `####` inside a body is `E110`. Read one labelled block with `show --label`.
+- **A closed issue must have no body block.** Closing moves it out of 正文 (by default backed up to `<stem>.archive.md` when it has prose, `--keep-body` to 附录, `--drop-body` deleted) and promotes `**验收判据**` into the table; a leftover block is `E111`.
+- **Never put counts in headings** (`## 待处理（16）`). Every count change then invalidates every reference, and stale ones fail silently (`E121`).
+- **Status lives only in the table.** A `**状态**` line in a body is an error (`E107`).
+- **The summary and the body title are the same string.** Don't shorten one; `rename` changes both.
+- **Escape pipes inside cells** as `\|` — including inside backticks. Too many cells is `E108`, whose message says so.
+- **A title may not end with ` #` or a count like `（2）`** — Markdown strips a trailing hash from the body heading, and counts in headings are `E121` (a four-digit year such as `（2025）` is not a count). `new` / `rename` refuse both up front; `reopen` of an old closed row with such a summary tells you to `rename` it first. `new` / `rename` also refuse raw HTML comment delimiters in titles (`&lt;!--` / `-->`); use a spaced or entity spelling when referring to them.
+- **Writes respect a read-only file** (`chmod 444`): exit `2`, nothing written; `--dry-run` still previews.
+- **Writes refuse files they would corrupt.** A ledger that is not valid UTF-8, or that mixes LF and CRLF, gets exit `2` with an explanation instead of a silently re-encoded rewrite.
+- **Ids are `\d+[a-z]?`** (`393b` is real) and are never recycled. `new` stores the highest allocated number in a preamble marker; deleting the highest closed row does not make that number available again. On an old ledger without a marker, the first `new` can only start from the highest row still present. Explicit `new FILE --id N` at or below the current visible/high-water maximum prints `W211`.
+- **`--body-file` may not contain `#` / `##` headings** (they would end the issue block while `check` still passed) and may not end inside an open fence; `###` or Setext headings are refused by the write gate (`E110`). A leading BOM and leading blank lines are stripped, so writing back `body.text` minus its heading changes nothing. A v3 archive's line count preserves literal `kept-body:*` lines in the payload; they are not treated as internal boundaries.
+- **`read` matches a top-level `##` heading exactly** — no regex, no substring, no chain. A duplicate or missing title exits `2` and lists the candidates; duplicate `## 附录` specifically reports W266.
+- **A row that holds several ids, or a range, is read-only for per-id verbs.** `close`, `reopen`, `status`, `rename`, `body` and `priority` all refuse it with exit `2` and the same message:
+
+  ```text
+  issuemd reopen: #20 shares a row with other ids (20, 24, 29); split the row first: issuemd split FILE 20
+  ```
+
+  `issuemd split FILE 20` gives every id its own row (fields copied). Missing bodies keep their E102 diagnostics. See stderr for the summary and use `issuemd body` to add them. Ranges over 1000 ids are refused.
+
+## Adopting an old ledger
+
+```bash
+issuemd adopt OLD.md --dry-run --report decisions.md   # review first; the ledger is not touched
+issuemd adopt OLD.md --report decisions-applied.md     # then convert, using a fresh report path
+```
+
+It does the mechanical part (add missing sections, merge a duplicated closed table, drop closed rows from the index, strip `（N）` from headings, add missing table separators, demote body `####` to bold labels, archive closed issues' bodies in the appendix) and **keeps everything else verbatim**: the H1's own prose stays in place, text around the controlled blocks stays, and notes, narrative sections and unmapped tables move to `## 附录`. It refuses to write if any input line would disappear, or if the result would still fail `check` (errors then name **source** lines). A ledger that already passes `check` is left untouched.
+
+The report has three parts: mechanical changes, content kept verbatim, and the semantic defaults it applied (title conflicts, closed statuses inferred from group headings or `决定不改：…` cells, unknown statuses as `未分类`, multi-id rows). Read the last part and fix what you disagree with. `--report` creates a new file exclusively; an existing path (including an older report) is never overwritten, so choose a fresh name. Names reserved for issuemd locks are refused.

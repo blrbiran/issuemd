@@ -793,7 +793,7 @@ issuemd adopt old.md --dry-run --report decisions.md
 
 ## 11. Skill 设计
 
-目录：`skills/issuemd/SKILL.md`。
+目录：`skills/issuemd/`——`SKILL.md` 是核心（agent 每次整篇读入），`references/*.md` 是按任务点名的分册（第三十七轮，dogfood #224）。
 
 触发：issue 台账 / 台账 / 状态总览 / 待处理 / 关一条 issue / 新增 issue / 核对台账 / `issuemd`。
 
@@ -818,10 +818,12 @@ issuemd adopt old.md --dry-run --report decisions.md
 
 SKILL 的机械约束（第三十六轮，dogfood #207/#224；由 `src/round36-small.test.ts` 检查）：
 
-- `check --strict` 那一行的 `except W201/W202/…/W275 (advisory)` 必须与 `STRICT_EXEMPT_WARNINGS` 完全一致；`check --help` 的 advisory 列表也由该集合生成。改 advisory 集合时保持这一行的格式。
-- 每行不超过 1,000 个字符：长段落写成一句主句加缩进子条目，一条约束一行。
-- `## Quick reference` 是「任务 → 命令」表（新建 / 复核 / 关闭 / 压缩 / 批量改 / 多 agent / 锁被占用）。
-- SKILL 暂不拆成多个文件（推迟）。
+- skill 目录里每一处 `except W201/W202/…/W275 (advisory)` 都必须与 `STRICT_EXEMPT_WARNINGS` 完全一致，且 `SKILL.md` 与 `references/check-codes.md` 各写一次；`check --help` 的 advisory 列表也由该集合生成。改 advisory 集合时保持这一行的格式。
+- skill 目录里每行不超过 1,000 个字符：长段落写成一句主句加缩进子条目，一条约束一行。
+- `SKILL.md` ≤ 12,000 B，开头说明加载方式（核心整篇读，分册按需打开）；`## Quick reference` 是「任务 → 命令 → 分册」表；`## Reference index` 链接 `references/` 下的每个文件且只链接存在的文件。
+- 核心保留不可违反的规则：不手改表与正文、写后 `check`、`--dry-run` → `--if-unchanged S` / `--if-plan TOKEN`、归档文件与台账一起提交。
+- skill 里反引号或代码块中的每个 `issuemd <命令>` 都必须出现在 `issuemd --help` 的命令列表里。
+- 分册：`reading.md`（list/show/find/counts 与 JSON 字段）、`writing.md`（new/body/criteria/narrow/close/reopen 及闸门）、`check-codes.md`（E/W 码、strict 与 advisory、sync）、`compaction.md`（归档文件、prune、section --drop、--move-evidence）、`concurrency.md`（快照、plan token、锁、unlock）、`format-and-adopt.md`（格式规则与 adopt）。npm 包的 `files` 含整个 `skills/issuemd`。
 
 ---
 

@@ -89,7 +89,7 @@ const ledger = parseLedger(source);
 - [`/docs/adr/`](docs/adr/) — the decisions that would look arbitrary without context (why no compatibility layer, why closing deletes the body, why the summary equals the body title).
 - [`/GLOSSARY.md`](GLOSSARY.md) — the vocabulary: ledger, index, closed table, body block, pipe block, criteria, progress text, drift.
 - [`/TEMPLATE.md`](TEMPLATE.md) — an empty ledger that already passes `check`; copy it and run `issuemd new` to start.
-- [`/skills/issuemd/SKILL.md`](skills/issuemd/SKILL.md) — the agent-facing skill, shipped inside the npm package (`files` includes it) and droppable into `~/.agents/skills/issuemd/`.
+- [`/skills/issuemd/SKILL.md`](skills/issuemd/SKILL.md) — the agent-facing skill: a small core loaded whole, plus task references in `skills/issuemd/references/` opened on demand. The whole directory ships inside the npm package (`files` includes `skills/issuemd`) and is droppable into `~/.agents/skills/issuemd/`.
 
 Three principles run through all of them:
 
@@ -107,7 +107,7 @@ There is exactly one command surface: `issuemd` is a ledger tool, not a general 
 
 P0–P5 are implemented: the Markdown baseline, byte-faithful atomic writes, the canonical parser and `check`, the read views, the ledger write verbs, `adopt`, and the agent skill (now packaged). `new`, `close`, `reopen`, `status`, `rename`, `body`, `priority`, `split` and `sync` all share one gate that re-runs `check` in memory and refuses any change that introduces a new error.
 
-The two hand-written cross-check scripts (`check-issues.mjs`, `verify-facts.mjs`) that predated `check` have been removed. `skills/issuemd/SKILL.md`, `TEMPLATE.md` and `THIRD_PARTY_NOTICES.md` ship in the npm package; `files` is `dist` plus those three files, and `build` produces a fresh `dist` (staged, then swapped in) so a deleted source can't linger in the tarball.
+The two hand-written cross-check scripts (`check-issues.mjs`, `verify-facts.mjs`) that predated `check` have been removed. `skills/issuemd/` (SKILL.md and its `references/`), `TEMPLATE.md` and `THIRD_PARTY_NOTICES.md` ship in the npm package; `files` is `dist` plus those three entries, and `build` produces a fresh `dist` (staged, then swapped in) so a deleted source can't linger in the tarball.
 
 ## License
 

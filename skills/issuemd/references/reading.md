@@ -1,0 +1,79 @@
+# Reading a ledger: list, show, find, counts
+
+Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rules this file assumes.
+
+## Survey
+
+```bash
+issuemd list FILE               # open issues: id, status, priority, summary
+issuemd list FILE --status 未决
+issuemd list FILE --closed      # the closed table; text output includes 判据
+issuemd find FILE '关键词' --json  # search summaries, closed criteria, bodies, readable archives,
+                                  # close notes and moved evidence; column/columns locate all
+                                  # non-overlapping matches in the source line
+issuemd find FILE '关键词' --positions  # add source columns to text output
+issuemd find FILE -- '--file'      # a pattern that starts with '-' must follow '--' (else it reads as an option;
+                                  # `find FILE -file` is refused and prints the full `-- '-file'` command)
+issuemd list FILE --json        # each entry has ids[] and count; top level rowCount/issueCount
+issuemd list FILE --json --with-body   # + body.content/criteria per issue, from the same parse (one snapshot)
+issuemd list FILE --expand      # one entry per id (`20, 24` and `7–20` rows are expanded)
+issuemd counts FILE             # per-status counts, computed (never stored)
+issuemd read FILE 附录          # any top-level section, verbatim
+```
+
+`list` counts rows, `counts` counts ids: a `7–20` row is one row and 14 issues. Use `--json` (`count`, `issueCount`) or `--expand` when you need ids.
+
+`--with-body` reads every issue from one snapshot; use it instead of one `show` call per issue. By default each entry carries only:
+
+- the row fields (`id`, `ids`, `count`, `status`, `priority`, `summary`);
+- `body.content` (ready for `body --body-file -`) plus `body.line`, `body.end` and `body.id`; a unique kept-body archive adds `body.archived` and `body.lineCount`; a body backed up to `<stem>.archive.md` instead carries `body.source: "archive-file"`, `body.archiveFile`, `body.sha256` and archive-file coordinates `body.frameLine`, `body.payloadLine`, `body.payloadEnd` — no `body.line`/`body.end`, which always mean ledger lines, and a pointer whose frame cannot be read gives `bodyUnavailable {source, id, archiveFile, pointerLine, problem}` instead;
+- `criteria`, `criteriaItems` and `criteriaSource` (and `criteriaJoined` when it applies).
+
+The other views are opt-in: `--fields labels,labelBlocks,criteriaBlocks,preamble,bodyText` (any subset; `bodyText` adds `body.text`), or `--fields all`. `--fields` needs `--json --with-body`. On an 867 KB ledger the default output went from 3.1 MB to 0.87 MB, so ask only for the views you will read.
+
+An unknown `--status` word is exit `2` (with the vocabulary listed); a closed status on the open table tells you to add `--closed`. An undeclared status that actually appears in the ledger is still filterable so you can inspect it, but stderr warns W220. `check` / `counts` text summaries include every open-table status, including undeclared words, so the buckets do not silently omit them. A priority that occurs only in the other table gets the parallel `add --closed` / `drop --closed` hint. If stderr says some table rows **could not be read**, the result is incomplete — run `check` and fix those rows first. If `check` itself would fail, `list`/`counts`/`show` still exit 0/1 but print a `note: 'issuemd check' reports N error(s) …` line. Their JSON always includes `diagnostics: {errors, warnings}` arrays, including empty arrays. `check --json` and `counts --json` expose `citedRows` when present, with the same shape as `list --json`.
+
+**Feeding `list` back into per-id commands:** an `id` is the cell as written. A comma cell (`30, 31`) is not a single issue: use `ids[]` (or `--expand`) and pass one id, or you get exit `2` naming the ids. A pure range cell (`7–20`) is accepted by `show` and renders the whole row.
+
+`issuemd FILE` is not a shortcut: it exits `2` with `unknown command`. Every command takes only its own options (`issuemd <command> --help`); a stray option is exit `2`, not silently ignored.
+
+## Read one issue
+
+```bash
+issuemd show FILE 65                 # read with table row, line range and heading
+issuemd show FILE 65 --body-only     # extract editable body text
+issuemd show FILE 65 --label 验收判据  # just that labelled block (closed issue: the table criteria;
+                                      # add --archived to read the archived pre-close body)
+issuemd show FILE 65 --json          # row + criteria + body.text (heading-inclusive) + body.content (body-only) + labelBlocks + criteriaBlocks
+```
+
+A labelled block starts with a standalone `**标签**` line or a line that separates the bold label from its text with `:` / `：`; it ends at the next recognized label or heading.
+
+- A bold sentence such as `**必须**先完成 A` is content, not a label.
+- A whole bold sentence that opens a line (`**根因 A 已验证是「纯环境」**：…`, `**它依赖 PATH 里有 node。**`) still parses as a label key — the syntax is unchanged — but `show --json` (and `list --json --with-body` with label fields) lists it in `sentenceLabels`, and `--label`/`--before` on it print `note: **X** is a sentence, not a label`. Sentence-like means: ends with `。！？.!?`, or, ignoring one trailing `（…）`, is longer than 12 characters or contains clause punctuation (`，,；;：:` etc.).
+- **Never reuse a label within one body.** Appending `**复核记录**` every round is refused on the second append; give each round a dated or numbered label (`**复核记录（2026-12-01）**`, `**第三轮复核**`).
+- A blank line followed by a list belongs to the current block; after a list item, prose ends the block unless a later item continues the same list (ordered number increasing, or the same bullet kind).
+- `--label` on a label with nothing under it is exit `1` with "exists but is empty". A missing label lists the body's labels and, for a near miss (prefix or ≤ 2 edits), `did you mean **X**?`. With `--json` both failures print an error envelope on stdout: `{ok:false, code:1, command:"show", id, label, error, candidates, suggestion?}`.
+- `--label X` on a label that occurs more than once prints the first copy and says so on stderr: `note: **X** occurs N times in #ID (Lx, Ly); showing the first (Lx)…`, followed by the rename round trip. `--occurrence N` (1-based) reads the Nth copy instead; the same flag picks a copy for `body --before`, `--drop-block` and `--move-evidence`, whose duplicate refusals name it. `--json` adds `labelOccurrences: [lines]`.
+
+The JSON views:
+
+- `labels` and `paragraph` are flattened one-line summaries; `labelBlocks` and `paragraphLines` preserve the original Markdown lines, including fences and blank lines. `paragraph`/`paragraphLines` remain `--label`-only.
+- `criteriaBlocks` is an occurrence-based array with 1-based absolute `line`, `label`, `kind`, and raw `lines`; it preserves repeated/empty canonical blocks and non-empty later supplements.
+- `criteria` remains a flat compatibility string with `criteriaSource` (`table` for closed issues, `body` for open ones). `criteria` never changes.
+- `criteriaItems` is the same content split into the original list items (semicolons stay inside an item).
+- A flattened closed cell is split only when it starts with a list marker and every `；`-separated part continues the same list: all bullets, or numbers counting up by 1 with the same delimiter (`1. a；2. b`). A `；` inside a backtick code span never splits.
+- Anything else (`甲；乙`, `1. a；3. b`) is one item, marked `criteriaJoined: true`.
+- `preamble` and `preambleLines` are the body text **before** the first label (heading excluded, interior blank lines kept), which `labelBlocks` alone would drop.
+
+Use `--body-only` when you need text ready for `--body-file`. For an open issue it emits the body without the heading or separator blank lines, ending with one newline. For a closed issue with one recognized kept-body archive, it emits the same normalized view (byte-identical to the open state), so the payload's framing blanks are trimmed; `show --json`'s `body.text` still carries the raw payload. `body.content` matches `--body-only` minus the final newline. A missing or borrowed body gives exit `1` with empty stdout. This mode cannot be combined with `--json` or `--label`.
+
+A multi-id row may keep one body under any of its ids (a comma row under any listed id, a range row under any id it covers). `show` still finds it for the other ids, but says so: `body.id` is the issue the text belongs to, `body.inherited: true` marks a borrowed body, `criteriaFrom` names the owner, and text mode prints `note: the body shown belongs to #N`. `check` still reports E102 for an id with no body of its own.
+
+## Counts, filters and versions
+
+- **`counts --markdown`** prints the same counts as one pasteable bullet (`- open N (…) · closed M`); `counts --json` also carries `byPriority: {open: {P0: n, …}, closed: {…}}` (each side sums to its table; "" is unset). `check --json` carries `references: {ceiling, tableMax, highWater}` — a bare `#N` counts as this ledger's reference (W271, reservation) only when `N ≤ ceiling`. `list` accepts repeated or comma-separated `--priority`/`--status` (a union); an unknown value is exit 2. **`--version`** prints the package version and the running build directory.
+
+## find
+
+`find` also searches close-note frames (`where:"close-note"`) and moved-evidence frames (`where:"evidence"`), reported under their owner id, and the frames in `<stem>.archive.md` (`where:"archive-file"`, with `kind`, `file`, and `line` counted in the archive file). With no hits it still exits `0` (an empty result, not an error); text output then prints `(no matches; scanned N rows, N bodies, N archives, N note/evidence frames, skipped N)` and `--json` carries `scope: {summaries, criteria, bodies, archives, archivesSkipped, frames, framesSkipped, archiveFrames, archiveFileSkipped, complete}` (the text line adds `N archive-file frames`). `complete:false` means an unreadable row, an unowned archive, a skipped frame or an unreadable archive file went unsearched — not that every line of the file was scanned (hand-written appendix prose, the preamble and the guide sections are out of `find`'s scope).

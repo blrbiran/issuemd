@@ -1,0 +1,35 @@
+# Several agents, one ledger: snapshots, plan tokens, locks
+
+Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rules this file assumes.
+
+## Optimistic writes and snapshots
+
+Writes are optimistic: each command re-checks the file just before replacing it. If someone else wrote in between, it refuses with **exit `4`** (`E130 … changed after it was read`) and changes nothing. Then: re-read (`show` / `list`), decide again, retry the command. A read that races another writer's replace also exits `4` (`E130 … changed while it was being read`). Exit `4` is the only retryable code — `2` is your usage error, `3` is the ledger.
+
+A successful write (exit `0`) is never lost to another cooperating CLI writer using the same path and lock protocol: the final check-and-replace runs under a lock file `.FILE.issuemd-lock` beside the ledger, which records the holder's pid, host, start time and a token. Writers never remove an existing lock themselves, even when old or naming a dead process. A successful write whose lock cannot be released reports the committed snapshot and warns that the lock may remain; re-read before retrying. This guarantee excludes older CLI versions, non-cooperating editors, direct library writes and hard-link aliases.
+
+- `--dry-run` previews the file *as it is now*; it is not a lock. It prints `snapshot: S` on stderr. To apply exactly what you reviewed, run the real command with `--if-unchanged S`: if anyone wrote in between, it exits `4` and changes nothing — re-run the dry-run and review again.
+  - A snapshot means "the content is still exactly what you reviewed"; it is not tied to a path, so a preview made on a copy can be applied to the original on purpose. `--if-plan` tokens do bind the path.
+  - Every `--json` read view (`show`, `list`, `counts`, `check`) carries the same `snapshot` field, so "read, decide, write" works the same way: `show --json` → decide → `close … --if-unchanged S`.
+  - Write commands also take `--json`: stdout is one envelope `{ok, code, command, id?, snapshot, report?, warnings[], …}` whose `snapshot` is the value for your *next* `--if-unchanged`, so a chain of writes never has to scrape stderr. Each notice appears once in `report`; on failure stdout is still the envelope (`ok:false`) and stderr keeps the human text, so do not merge the two streams with `2>&1` if you parse stdout.
+- Don't have two agents edit the same issue at once; if a `close` says "already closed", someone else closed it — re-read before acting.
+- Use one path for a shared ledger. A symlink is fine (writes go through to the target); a hard link is not (the other name keeps the old content after a write — you get a warning).
+
+## A write says the lock is held
+
+A writer that waits too long for `.FILE.issuemd-lock` exits `4` and says who holds it: pid, host, age, and whether that pid is running on this host. If the holder is still running, wait and retry. If it is a leftover:
+
+```bash
+issuemd unlock FILE --dry-run     # list each check; nothing removed
+issuemd unlock FILE --confirm     # remove the lock only if every check passes
+```
+
+`unlock` (also `--json`) removes the lock only when all of these hold:
+
+- it is a regular file;
+- its host is this host;
+- its pid is not running;
+- it is at least 60 s old;
+- its bytes are unchanged right before removal.
+
+Otherwise it exits `3` and lists the failed checks (a ledger path that does not exist exits `1`). Removal renames the lock aside first and puts it back if its bytes changed, so it never deletes a lock a writer took meanwhile. A legacy pid-only lock (from an older issuemd) records no host, so a writer on another machine sharing the disk cannot be ruled out; it is removed only with the explicit opt-in `unlock FILE --confirm --legacy` (preview with `--dry-run --legacy`), and only when its pid is not running on this host, its mtime is at least 10 minutes old, and its bytes are unchanged right before removal. Plain `unlock` refuses it and names `--legacy`; `--legacy` on a lock that records a host exits `2`. If a check fails and you are sure no writer is running anywhere, stop all writers and get explicit permission before removing the lock by hand.

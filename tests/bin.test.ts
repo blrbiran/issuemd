@@ -78,6 +78,11 @@ test("npm package ships the CLI, the ledger skill, and no removed modules", () =
   const [pack] = JSON.parse(result.stdout);
   const paths = pack.files.map(({ path }: { path: string }) => path);
   expect(paths).toContain("skills/issuemd/SKILL.md");
+  // The skill's reference files ship with the core (#224): every one SKILL.md links.
+  const skill = readFileSync(new URL("../skills/issuemd/SKILL.md", import.meta.url), "utf8");
+  const references = [...new Set([...skill.matchAll(/references\/[a-z-]+\.md/g)].map((m) => `skills/issuemd/${m[0]}`))];
+  expect(references.length).toBeGreaterThan(0);
+  for (const reference of references) expect(paths).toContain(reference);
   expect(paths).toContain("TEMPLATE.md");
   expect(paths).toContain("THIRD_PARTY_NOTICES.md");
   // dist/ itself is built by prepack at publish time, so check that the

@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
@@ -207,19 +207,66 @@ test("#223 list --json --with-body is compact by default; --fields opts views ba
   expect((await run(["list", path, "--json", "--fields", "labels"])).code).toBe(2);
 });
 
+// The skill is SKILL.md (the core, loaded whole) plus references/*.md (loaded
+// per task; #224). These tests read every file of the skill directory.
+const skillDir = new URL("../skills/issuemd/", import.meta.url);
+const skillFiles = (): Array<{ name: string; text: string }> => [
+  { name: "SKILL.md", text: readFileSync(new URL("SKILL.md", skillDir), "utf8") },
+  ...readdirSync(new URL("references/", skillDir)).filter((name) => name.endsWith(".md")).sort()
+    .map((name) => ({ name: `references/${name}`, text: readFileSync(new URL(`references/${name}`, skillDir), "utf8") })),
+];
+
 test("#207 SKILL and --help list exactly the advisory set", async () => {
   const { STRICT_EXEMPT_WARNINGS } = await import("./ledger-check.js");
   const expected = [...STRICT_EXEMPT_WARNINGS].sort();
-  const skill = readFileSync(new URL("../skills/issuemd/SKILL.md", import.meta.url), "utf8");
-  const listed = /except ((?:W\d+\/?)+) \(advisory\)/.exec(skill)?.[1]?.split("/").sort();
-  expect(listed).toEqual(expected);
+  // Every place the skill spells the advisory list must agree, and the core
+  // file and the check-codes reference must each spell it.
+  const lists = skillFiles().flatMap(({ name, text }) =>
+    [...text.matchAll(/except ((?:W\d+\/?)+) \(advisory\)/g)].map((m) => ({ name, codes: m[1]!.split("/").sort() })));
+  expect(lists.map(({ name }) => name)).toContain("SKILL.md");
+  expect(lists.map(({ name }) => name)).toContain("references/check-codes.md");
+  for (const { codes } of lists) expect(codes).toEqual(expected);
   const help = (await run(["check", "--help"])).stdout;
   const inHelp = /advisory set \(([^)]*)\)/.exec(help)?.[1]?.split(", ").sort();
   expect(inHelp).toEqual(expected);
 });
 
-test("#224 no SKILL line runs past 1,000 characters", () => {
-  const skill = readFileSync(new URL("../skills/issuemd/SKILL.md", import.meta.url), "utf8");
-  const long = skill.split("\n").map((line, index) => ({ line: index + 1, length: [...line].length })).filter(({ length }) => length > 1000);
+test("#224 no skill line runs past 1,000 characters", () => {
+  const long = skillFiles().flatMap(({ name, text }) => text.split("\n")
+    .map((line, index) => ({ name, line: index + 1, length: [...line].length })).filter(({ length }) => length > 1000));
   expect(long).toEqual([]);
+});
+
+test("#224 SKILL.md is a small core that says how to load it and indexes every reference", () => {
+  const core = readFileSync(new URL("SKILL.md", skillDir));
+  expect(core.byteLength).toBeLessThanOrEqual(12_000);
+  const text = core.toString("utf8");
+  expect(text).toMatch(/^name: issuemd$/m);
+  expect(text).toContain("How to load this skill");
+  // The quick reference maps tasks to a reference file.
+  const quick = text.slice(text.indexOf("## Quick reference"), text.indexOf("## Reference index"));
+  expect(quick).toMatch(/\| `references\/[a-z-]+\.md` \|/);
+  const linked = new Set([...text.matchAll(/references\/([a-z-]+\.md)/g)].map((m) => m[1]));
+  const present = readdirSync(new URL("references/", skillDir)).filter((name) => name.endsWith(".md"));
+  expect([...linked].sort()).toEqual(present.sort());
+  // The non-negotiable rules stay in the core, not in a reference.
+  for (const phrase of ["never hand-edit", "--if-unchanged S", "--if-plan TOKEN", "Commit the archive file with the ledger", "issuemd check FILE"]) {
+    expect(text).toContain(phrase);
+  }
+});
+
+test("#224 every issuemd command the skill names exists in --help", async () => {
+  const help = (await run(["--help"])).stdout;
+  const commands = new Set([...help.matchAll(/^  issuemd ([a-z]+)/gm)].map((m) => m[1]));
+  expect(commands.size).toBeGreaterThan(15);
+  const unknown: string[] = [];
+  for (const { name, text } of skillFiles()) {
+    const code = [...text.matchAll(/```[^\n]*\n([\s\S]*?)```|`([^`\n]+)`/g)].map((m) => m[1] ?? m[2] ?? "");
+    for (const snippet of code) {
+      for (const m of snippet.matchAll(/(?:^|[\s($=])issuemd ([a-z][a-z-]*)/gm)) {
+        if (!commands.has(m[1])) unknown.push(`${name}: issuemd ${m[1]}`);
+      }
+    }
+  }
+  expect(unknown).toEqual([]);
 });

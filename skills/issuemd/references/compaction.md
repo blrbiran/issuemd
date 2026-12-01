@@ -1,0 +1,50 @@
+# Compaction: the archive file, prune, section --drop, --move-evidence, manifests
+
+Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rules this file assumes. Batch body rewrites (`body --from-manifest`) are described in [writing.md](writing.md).
+
+## Reducing the file
+
+To reduce the file, first inspect `check --json` → `size.sections` and back up or export evidence you still need. `prune FILE ID --to-archive` moves a kept body out of the ledger without losing `reopen`. Preview each safe `prune` and apply it only after deciding the retained body is no longer needed for `reopen`; use a fresh snapshot after each write. For an open body, preserve needed evidence in a separate file, then review a `body --body-file ... --dry-run` replacement that keeps the current criteria and a clear link. Re-run `check` and compare `size.rawBytes` afterward. To rewrite several open bodies at once, use `body FILE --from-manifest PATH` (one reviewed plan, one commit).
+
+## prune
+
+- **`prune` removes one archived body, not the issue.** Preview with `--dry-run`, then repeat with `--confirm --if-unchanged SNAPSHOT`. Re-run the preview after each prune because each write changes the snapshot.
+  - The closed row and its criteria stay; a unique valid v2/v3 archive or a *safe markerless legacy* archive is removed, including one in the middle or at the end of the appendix.
+  - A markerless legacy archive is prunable only when its payload carries no other `kept-body:` marker and its boundary does not overlap a fenced/hidden archive or archive heading (otherwise deleting it would swallow a neighbor); unsafe ones stay refused.
+  - Duplicate/malformed archives, duplicate appendices, and ids also owned by open ranges or unreadable rows are refused.
+  - **On an open id, a merged-id closed row, or a range id the refusal says which it is and how to proceed** (split the row first, or that only a closed issue has an archive); W250 points at `split` first on a merged row.
+  - The operation protects surviving archive payload and framing and refuses changes to existing check errors. It never removes the `## 附录` heading or neighboring prose.
+  - It also removes the block's own separator blank lines and keeps exactly one between surviving neighbors, so repeated prunes do not accumulate blank lines at the end of the appendix or file.
+  - The snapshot guards the file revision; it does not bind the id, so confirm the same id you previewed.
+  - **`prune FILE ID --to-archive`** (same `--dry-run` → `--confirm --if-unchanged S` gate, one id) moves that kept body out of 附录 into `<stem>.archive.md` as a frame and leaves a pointer, so the ledger shrinks and `reopen` still restores it. The receipt names the archive file and, when it was created, says `note: created … — commit it together with the ledger`. It refuses (exit `3`) a torn archive tail or a move that would free ids reserved by prose in the body.
+  - Plain `prune` on an id that has only a pointer exits `2` (`#57's kept body is in issue-x.archive.md; frames there are never pruned (v1)`): frames are never deleted.
+
+## Moving evidence
+
+Preview moving a unique evidence label out of an open issue with `issuemd body FILE ID --move-evidence LABEL --dry-run` (`LABEL`, `**LABEL**` and `LABEL：` are the same; a miss suggests the nearest label and lists the available ones). Apply the reviewed diff with `--if-unchanged SNAPSHOT`. The source stays in the same ledger under `## 附录`; the active body retains a link. This can clear W201 by shortening the active body, but it does **not** reduce the ledger's total size and may make it larger. `limits` changes only the warning thresholds; it also does not remove content.
+
+## Deleting a section or a block
+
+**Deleting a section or a block.** `section FILE "TITLE" --drop` deletes one custom H2 section (heading included); it requires a `--dry-run` preview and `--if-unchanged SNAPSHOT`.
+
+- It refuses core sections (`索引`/`已关闭`/`正文`/`附录`/`怎么用`/`状态口径`). A title that occurs more than once (H2 or H3) is exit `2` listing each line; pick one with `--occurrence N` (the Nth heading with that title, 1-based, in document order — the same selector labels use). Dropping `## 附录` itself points you to `prune` (for archives) and `"### TITLE"` (for one subsection).
+- It refuses anything the ledger manages inside the section: issue headings (exit `2`), kept-body archives, close notes, criteria records, `issuemd:` markers, link definitions/anchors/footnotes or a heading linked from elsewhere, and a table or reference whose ids are still reserved (exit `3`).
+- `section FILE "### TITLE" --drop (--dry-run | --if-unchanged S)` drops one H3 subsection inside the visible `## 附录`. It ends at the next visible H1–H3 or the end of 附录.
+  - issuemd's own frames are refused: kept-body archives (use `prune`), close notes, criteria records and moved evidence.
+  - A bare title with no H2 match but an H3 match in 附录 is exit `1`, and the error suggests `"### TITLE"`.
+- `body FILE ID --drop-block LABEL` deletes one visible, unique, non-criteria label block of an open body with the same protections, keeping the criteria read exactly as before.
+- To move a section to another file, export it with `issuemd read FILE "TITLE" > other.md`, check it, then drop it — cross-file moves in one command are not provided yet.
+
+## The archive file
+
+`close` (default) and `prune --to-archive` write `<stem>.archive.md` next to the ledger. It belongs to that one ledger:
+
+- It starts with `# issue-x.md 归档` and `<!-- issuemd:archive-file:v1 ledger=issue-x.md -->`. A file without that header, or naming another ledger, is never taken over (exit `3`, W277). Passing it as FILE to any command exits `2` (`… is the archive file of 'issue-x.md'; pass the ledger`).
+- **Renaming the ledger**: rename the archive file with it (`git mv x.md y.md` and `git mv x.archive.md y.archive.md`), then edit its line 2 to `ledger=y.md`. Only line 2 names the owner and no frame sha covers it. Until then writes exit `3` with `'y.archive.md' records ledger 'x.md'; after renaming the ledger, rename the archive and edit its line 2 to \`ledger=y.md\``.
+- **Frames are written only by issuemd; never edit them by hand** (`### #57 关闭正文（issuemd 外置，勿手改）`). issuemd only appends and never rewrites existing bytes; an identical frame is not written twice. A hand edit breaks the frame's sha256 and shows up as W277/W278.
+- **Commit it together with the ledger.** If it is ignored or left out of a commit, the backups exist only on this machine.
+- **Merge it as ordinary text; never set `merge=union` for it** — union merges interleave lines and cut frames apart. On a conflict keep both sides' whole frames; identical frames from both sides are de-duplicated on read.
+- It is LF-only (no BOM, no CR). Add `*.archive.md text eol=lf` to `.gitattributes` so a checkout never turns it into CRLF; a CRLF/BOM file is W277 and refuses appends.
+- **A crash is recovered by rerunning the same command**: a frame already written is reused, then the ledger is updated. A leftover `.issuemd-*.tmp` beside it is harmless and may be deleted by hand; a leftover lock is cleared with `issuemd unlock` (see [concurrency.md](concurrency.md)). If another writer changed the ledger first you get exit `4` saying the frame was written (harmless; a retry reuses it) — re-read and retry. If the ledger write itself fails after the frame landed (disk full, I/O error), the exit is `2` with `backup frame written to … (harmless; a retry reuses it); the ledger was not changed: <error>`.
+- `note: written; durability not confirmed (directory fsync: CODE)` (`--json` `durable:false`) means the write succeeded but the directory fsync was not supported; the exit code is unchanged.
+- **On Windows, archive writes exit `2`** (`use --keep-body or --drop-body`); reading (`check`, `find`, `reopen`) still works. A filesystem without hard links also exits `2` when the file would be created.
