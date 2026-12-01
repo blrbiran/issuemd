@@ -8,7 +8,7 @@
  */
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { archiveInventory, bodyBlocks, CORE_SECTIONS, highWaterRecords, isTableSection, maxIssueId, parseArchivedMarker, parseLedger } from "./ledger.js";
+import { archiveInventory, archiveMasks, bodyBlocks, CORE_SECTIONS, highWaterRecords, isTableSection, maxIssueId, parseArchivedMarker, parseLedger } from "./ledger.js";
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
@@ -157,13 +157,6 @@ function finish(ledger: Ledger, from: number, to: number, archive?: ArchivedFram
   return { lines, from, to, removed: ledger.lines.slice(from - 1, to - 1) };
 }
 
-/**
- * A line that ends a fence, a comment or an HTML block. Shared by the
- * swallowed-heading check and the range-end check of `locateSection`, so both
- * agree on what "closed" means (parked item 9).
- */
-const CLOSER = /^ {0,3}(?:`{3,}|~{3,})\s*$|-->\s*$|^ {0,3}<\/[A-Za-z][^>]*>\s*$/;
-
 const H1_H3 = /^ {0,3}(#{1,3})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
 /** H3 frames issuemd writes; they have their own verbs (prune, a later archive move). */
 const MANAGED_H3 = /^(?:Evidence from Issue #|关闭复核记录(?=[\s#（(]|$)|关闭判据记录(?=[\s#（(]|$)|#[1-9]\d*[a-z]?\b.*（已关闭，正文保留）$)/u;
@@ -239,22 +232,36 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   }
   const boundary = level === 3 ? /^ {0,3}#{1,3}[ \t]/ : H1_H2;
   // An unclosed fence/comment/HTML block hides every heading after it, so the
-  // range would run on and swallow them (review #2): refuse a range that
-  // hides a heading-shaped line or ends while a container is still open.
-  // A container that closes inside the range is fine (a `# comment` in a
-  // closed ```sh fence); only one still open at the range end swallows.
-  const stillOpen = (line: number) => {
-    let end = line;
-    while (end + 1 < to && hidden(end + 1)) end++;
-    return end === to - 1 && !CLOSER.test(ledger.lines[end - 1]!);
+  // range would run on and swallow them (review #2). "Closed" is judged from
+  // the visibility masks, never from what the last line looks like (Task 11
+  // review: a `</div>` does not close a <pre> block): the range is masked on
+  // its own — it starts at a visible heading, so nothing is open there — with
+  // a probe heading after it, and a hidden probe means a container is still
+  // open at the range end.
+  const PROBE = "# issuemd-probe";
+  const range = ledger.lines.slice(from - 1, Math.min(to - 1, ledger.lines.length));
+  const masked = (lines: string[]) => {
+    const own = archiveMasks(lines);
+    return (index: number) => own.fenced[index] || own.comments[index] || own.rawHtml[index];
   };
-  const swallowed = ledger.lines.slice(from, to - 1).findIndex((text, index) => boundary.test(text) && hidden(from + 1 + index) && stillOpen(from + 1 + index));
-  if (swallowed >= 0) {
-    return { code: 3, error: `an unclosed fence, comment or HTML block in it hides L${from + 1 + swallowed} ('${ledger.lines[from + swallowed]!.trim()}'); close it first` };
+  // A heading-shaped line hidden by a container that is still open right
+  // after the range is swallowed. A container that closes inside the range is
+  // fine (a `# comment` in a closed ```sh fence).
+  const direct = [...range, PROBE];
+  const hiddenDirect = masked(direct);
+  if (hiddenDirect(direct.length - 1)) {
+    const swallowed = range.findIndex((text, index) => index > 0 && boundary.test(text) && hiddenDirect(index));
+    if (swallowed >= 0) {
+      return { code: 3, error: `an unclosed fence, comment or HTML block in it hides L${from + swallowed} ('${range[swallowed]!.trim()}'); close it first` };
+    }
   }
-  let lastText = to - 1;
-  while (lastText > from && ledger.lines[lastText - 1]!.trim() === "") lastText--;
-  if ((to > ledger.lines.length || level === 3) && lastText > from && hidden(lastText) && !CLOSER.test(ledger.lines[lastText - 1]!)) {
+  // At the end of the file or of 附录 nothing after the range re-checks it
+  // (seamKept compares a suffix only when there is one): what follows a seam
+  // is a blank line and a heading, and that must still be visible.
+  let lastText = range.length;
+  while (lastText > 1 && range[lastText - 1]!.trim() === "") lastText--;
+  const seam = [...range.slice(0, lastText), "", PROBE];
+  if ((to > ledger.lines.length || level === 3) && masked(seam)(seam.length - 1)) {
     return { code: 3, error: "it ends inside an unclosed fence, comment or HTML block; close it first" };
   }
   return { from, to, level, title: wanted };

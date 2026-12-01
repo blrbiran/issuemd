@@ -684,7 +684,7 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): { rawHtml: bool
   return { rawHtml, comments };
 }
 
-function archiveMasks(lines: string[], fenced: boolean[] = fencedLines(lines, true)): ArchiveMasks {
+export function archiveMasks(lines: string[], fenced: boolean[] = fencedLines(lines, true)): ArchiveMasks {
   const cached = archiveMaskCache.get(lines);
   if (cached) return cached;
   const { comments, rawHtml } = markdownBlockMasks(lines, fenced);

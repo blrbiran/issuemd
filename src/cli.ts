@@ -2180,9 +2180,16 @@ function commitWithArchive(
   };
 }
 
-/** The archive file is new to the repository (created now, or by a crashed run this one resumed): say to commit it. */
+/**
+ * Say to commit the archive file. Created now: say so. Holding only frames
+ * this run reused: it may be new (a crashed run of the same command created
+ * it) or long committed (close → commit → reopen → close), so the note is
+ * conditional (Task 11 review).
+ */
 function createdNote(written: PublishedArchive | undefined): string {
-  return written?.newFile ? `note: created ${written.name} — commit it together with the ledger\n` : "";
+  if (!written) return "";
+  if (written.created) return `note: created ${written.name} — commit it together with the ledger\n`;
+  return written.newFile ? `note: ${written.name} holds only frames this command wrote; if it is not committed yet, commit it together with the ledger\n` : "";
 }
 
 /** A `beforePublish` refusal: a failed proof is exit 3; an input that changed since the preview (`stale`) is exit 4. */
@@ -4726,7 +4733,7 @@ function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: strin
     if (!single) {
       // Only a row with rounds to move has anything to skip (parked item 3).
       const hasRounds = bodyBlocks(ledger)
-        .filter((body) => row.ids.some((span) => body.id.start >= span.start && body.id.start <= span.end && (span.start !== span.end || body.id.suffix === span.suffix)))
+        .filter((body) => row.ids.some((span) => spanCovers(span, body.id)))
         .some((body) => roundBlocks(ledger, `${body.id.start}${body.id.suffix}`).blocks.length > 0);
       if (hasRounds) notes.push(`#${row.ids.map(spanText).join(", ")} skip: the ids share open row L${row.line}; split it first (issuemd split ${shellQuote(file)} ID)`);
       continue;

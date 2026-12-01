@@ -202,3 +202,16 @@ test("an existing identical frame is reused, not duplicated", async () => {
   expect(json.archive).toMatchObject({ appended: false, created: false });
   expect(read(archive)).toBe(existing);
 });
+
+// Task 11 review: reusing the only frame of an archive that may already be
+// committed (close → commit → reopen → close) must not claim it was created
+// now; the reuse note is conditional.
+test("close → reopen → close reuses the frame and does not say 'created'", async () => {
+  const { path } = fresh();
+  expect((await run(["close", path, "2"])).code).toBe(0);
+  expect((await run(["reopen", path, "2"])).code).toBe(0);
+  const again = await run(["close", path, "2"]);
+  expect(again.code).toBe(0);
+  expect(again.stderr).not.toContain("note: created");
+  expect(again.stderr).toContain("note: x.archive.md holds only frames this command wrote; if it is not committed yet, commit it together with the ledger");
+});

@@ -58,7 +58,31 @@ test("an H3 that ends with a closed HTML block can be dropped", async () => {
   const result = await run(["section", path, "### 旧快照", "--drop", "--dry-run"]);
   expect({ code: result.code, stderr: result.stderr }).toMatchObject({ code: 0 });
   expect(result.stdout).toContain("-</div>");
-  // Still open at the end: refused as before.
-  const open = write(canonical.trimEnd() + "\n\n### 旧快照\n\n<div>\n<p>旧</p>\n");
-  expect((await run(["section", open, "### 旧快照", "--drop", "--dry-run"])).code).toBe(3);
+  // Still open at the end (judged from the masks: a type-6 block such as an
+  // unclosed <div> ends at the next blank line, so it is not among these).
+  for (const tail of ["<pre>\n旧\n", "<!-- 旧\n", "```\n旧\n"]) {
+    const open = write(canonical.trimEnd() + "\n\n### 旧快照\n\n" + tail);
+    expect({ tail, code: (await run(["section", open, "### 旧快照", "--drop", "--dry-run"])).code }).toEqual({ tail, code: 3 });
+  }
+});
+
+// Task 11 review: a container still open at the range end must not let the
+// range swallow a hidden heading, whatever `</tag>` line ends the range.
+test("an H3 whose open HTML container hides the next heading is refused (exit 3)", async () => {
+  for (const tail of [
+    "<pre>\nx\n### 下一节\ny\n</div>\n", // type 1: open until </pre>
+    "<pre>\nx\n\n### 下一节\n\ny\n</div>\n", // the same with blank lines around the heading
+    "<div>\nx\n### 下一节\ny\n</div>\n", // type 6: no blank line before the heading
+  ]) {
+    const text = canonical.trimEnd() + "\n\n### 旧快照\n\n" + tail;
+    for (const mode of ["--drop", "--to-archive"]) {
+      const path = write(text);
+      const result = await run(["section", path, "### 旧快照", mode, "--dry-run"]);
+      expect({ tail, mode, code: result.code }).toEqual({ tail, mode, code: 3 });
+      expect(readFileSync(path, "utf8")).toBe(text);
+    }
+  }
+  // A closed fence hiding a heading-shaped line still passes.
+  const fenced = write(canonical.trimEnd() + "\n\n### 旧快照\n\n```sh\n# comment\n```\n");
+  expect((await run(["section", fenced, "### 旧快照", "--drop", "--dry-run"])).code).toBe(0);
 });

@@ -347,6 +347,9 @@ test("--drop-block over a fenced marker-shaped line does not call it an archive 
   const text = canonical.replace(CRITERIA2, `${CRITERIA2}\n**示例**：指针长这样\n\n\`\`\`\n${"<!-- issuemd:archived kind=evidence key=2 sha256=0123456789abcdef -->"}\n\`\`\`\n`);
   const f = fresh(text);
   const result = await run(["body", f.path, "2", "--drop-block", "示例", "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toMatch(/L\d+ is an issuemd marker; it is managed data/);
+  expectUnchanged(f, text);
   expect(result.stderr).not.toContain("archive pointer");
   expect(result.stderr).not.toContain("这是外移指针");
 });

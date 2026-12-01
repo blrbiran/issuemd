@@ -389,9 +389,9 @@ for (const verb of verbs) {
         expect({ code: preview.status, stdout: preview.stdout }).toEqual({ code: 0, stdout: "(no changes)\n" });
       } else {
         expect({ code: retry.status, stderr: retry.stderr }).toMatchObject({ code: 0 });
-        // A rerun that only reused the frames still says the archive file is
-        // new when this command is what created it (parked item 2).
-        if (!withArchive) expect(retry.stderr).toContain("note: created x.archive.md — commit it together with the ledger");
+        // A rerun that only reused the frames still says to commit the
+        // archive file it may have created (parked item 2, Task 11 review).
+        if (!withArchive) expect(retry.stderr).toContain("note: x.archive.md holds only frames this command wrote; if it is not committed yet, commit it together with the ledger");
       }
 
       const final = state(dir);

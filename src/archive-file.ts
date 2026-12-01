@@ -468,8 +468,9 @@ export type PublishedArchive = {
   notes: string[];
   /**
    * The archive holds nothing but this write's frames: it was created now,
-   * or by a crashed earlier run of the same command whose frames this one
-   * reused. Either way it is new to the repository (parked item 2).
+   * or it holds only frames this run reused — left by a crashed earlier run
+   * of the same command, or committed long ago. The caller words the note
+   * accordingly (parked item 2, Task 11 review).
    */
   newFile: boolean;
 };
