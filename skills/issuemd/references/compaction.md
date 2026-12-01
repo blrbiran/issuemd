@@ -1,4 +1,4 @@
-# Compaction: the archive file, prune, section --drop / --to-archive, close --criteria-to-archive, --move-evidence, manifests
+# Compaction: the archive file, prune, section --drop / --to-archive, close --criteria-to-archive, compact, --move-evidence, manifests
 
 Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rules this file assumes. Batch body rewrites (`body --from-manifest`) are described in [writing.md](writing.md).
 
@@ -60,6 +60,15 @@ A closed row's last cell can hold pages of criteria. `close FILE ID --criteria-t
 - If the archive file or the frame is gone, `criteriaItems` is `[]` with `criteriaUnavailable` and a warning — the short summary is never split into items — and `check` reports W278. Restore the archive file (for example from git); reopen refuses (exit `3`) until then. If the frame is lost for good, rewrite the cell with `issuemd close FILE ID --criteria "TEXT"`, then reopen (`--skeleton` does not cover criteria).
 - `close FILE ID --criteria "TEXT"` on a moved cell replaces the summary, drops the marker and says `#ID criteria were archived; the new cell replaces the short summary, the archived frame stays`.
 - Batch: `close FILE --criteria-manifest m.json (--dry-run | --if-plan TOKEN)`, where `m.json` is `[{"id": "191", "summary": "TEXT"}, {"id": "192", "summary": null}]` (`null` = auto; `{"version": 1, "items": [...]}` also works). Any bad item writes nothing. The dry-run prints `plan: v1:…`; the token binds the ledger, the manifest bytes and the items, so a change to either since the preview — including one made while the write waits for the lock — is exit `4`.
+
+## Compacting in one commit
+
+`compact FILE [--criteria-manifest m.json] [--section TITLE …] [--bodies keep-latest=N [--keep LABEL …]] (--dry-run | --if-plan TOKEN)` runs the three moves above as one reviewed plan and one write.
+
+- Fixed order: criteria (as `close --criteria-manifest`), then each `--section` in the order given (as `section --to-archive`), then bodies (`--bodies keep-latest=N` is `body --all-open --to-archive --keep-latest N`; `--keep` as there). Each part is planned on the ledger the previous part produced, so its line numbers refer to that intermediate ledger.
+- Any refusal in any part writes nothing and lists every refusal; exit `3` if one of them is structural, else `2`. Ids whose rounds cannot be ordered and merged open rows are skipped and named, as with `--all-open`.
+- The dry-run prints the merged list (criteria, section, bodies) and `plan: v1:…` on stderr; stdout has the ledger diff and the new frames' headings only. Apply with `--if-plan TOKEN`: the token binds the ledger snapshot, the options and the manifest bytes, so a change to any of them — including a manifest edit while the write waits for the lock — is exit `4`. Under the lock every new pointer block is put back in reverse order and the result must equal the original ledger byte for byte.
+- No options, or nothing to move: `(no changes)`, exit `0`. `--json` adds `plan`, `archive` and `items: [{kind: "criteria" | "section" | "evidence", …}]` (each kind keeps its verb's item fields).
 
 ## The archive file
 

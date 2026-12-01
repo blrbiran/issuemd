@@ -260,3 +260,12 @@ function canonical(value: unknown, ancestors = new Set<object>()): string {
 export function manifestPlanToken(value: unknown): string {
   return `v1:${createHash("sha256").update(canonical(value)).digest("hex")}`;
 }
+
+/**
+ * `compact --if-plan` (round 37 spec §10): the ledger snapshot, the
+ * normalised options and the manifest digest (when a manifest is given),
+ * hashed the way `manifestPlanToken` hashes a plan.
+ */
+export function compactPlanToken(snapshot: string, options: object, manifestDigest?: string): string {
+  return manifestPlanToken({ version: 1, mode: "compact", snapshot, options, manifest: manifestDigest ?? null });
+}
