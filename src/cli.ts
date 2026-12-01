@@ -34,7 +34,7 @@ import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, ha
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
-import { archiveBytesAfter, archiveHeaderLedger, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveBytesAfter, archiveHeaderLedger, readArchivedFrame, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
@@ -78,6 +78,8 @@ import {
   labelName,
   markerPair,
   removeLines,
+  removeArchivedPointer,
+  setArchivedPointer,
   endsInFence,
   fencedLines,
   replaceCell,
@@ -128,7 +130,7 @@ export const COMMANDS = {
   read: { usage: "issuemd read    FILE <H2 heading>", options: [] },
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN] [--json]", options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "if-plan", "dry-run", "if-unchanged", "json"] },
-  reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--json]", options: ["status", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
+  reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL | --drop-block LABEL) [--drop-criteria] [--json]\n                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]", options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "drop-criteria", "dry-run", "if-unchanged", "if-plan", "json"] },
@@ -206,6 +208,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            when the body has one); refuses if it is missing or empty",
   "no-criteria": "--no-criteria             close: leave the criteria cell empty and delete the body (unless kept)",
   "keep-body": "--keep-body               close: retain the body as evidence in 附录; the archived text stays in the file (reopen restores it)",
+  skeleton: "--skeleton                reopen: rebuild a skeleton body when the archive frame the pointer names is unavailable",
   "drop-body": "--drop-body               close: delete a body that holds prose, on purpose (git history keeps it); a no-op when nothing would be deleted",
   guide: "--guide                   sync: rewrite the controlled guide and status blocks",
   "fix-tables": "--fix-tables              sync: add missing table separator rows",
@@ -378,6 +381,7 @@ const OPTIONS = {
   "no-criteria": { type: "boolean" },
   "keep-body": { type: "boolean" },
   "drop-body": { type: "boolean" },
+  skeleton: { type: "boolean" },
   // sync
   guide: { type: "boolean" },
   "fix-tables": { type: "boolean" },
@@ -3109,6 +3113,21 @@ function verifyRestoredPayload(
   return undefined;
 }
 
+/**
+ * Drop a 附录 that issuemd created (it holds APPENDIX_AUTO) once nothing but
+ * that marker and blank lines is left in it, with the blank line before it.
+ * A user's own 附录, or one with any other line, stays.
+ */
+function reclaimEmptyAutoAppendix(lines: string[]): string[] {
+  const appendices = discoverArchives(parseLedger(lines.join("\n"))).appendices;
+  const appendix = appendices[0];
+  if (appendices.length !== 1 || !appendix) return lines;
+  const inside = lines.slice(appendix.line_start, appendix.line_end);
+  if (!inside.includes(APPENDIX_AUTO) || !inside.every((line) => line === APPENDIX_AUTO || line.trim() === "")) return lines;
+  const start = lines[appendix.line_start - 2] === "" ? appendix.line_start - 1 : appendix.line_start;
+  return removeLines(lines, start, appendix.line_end - start + 1);
+}
+
 function cmdReopen(rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];
@@ -3190,6 +3209,42 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     const hidden = hiddenArchiveNote(archiveIndex, idText, ledger);
     if (hidden) return err(`issuemd reopen: ${hidden}\n`, 3);
   }
+  // Round 36 spec §7: a body backed up to the archive file is named by one
+  // pointer in 附录. A kept body and a pointer together only come from hand
+  // edits or an older client; neither is preferred silently.
+  const pointers = archivedPointers(ledger).filter((pointer) => pointer.id === idText);
+  if (archived && pointers.length > 0) {
+    return err(
+      `issuemd reopen: #${idText} has both a kept-body archive in 附录 (L${archived.line_start}) and an archive pointer ` +
+        `(L${pointers[0]!.line}); remove the one that is stale by hand, then retry\n`,
+      3,
+    );
+  }
+  if (pointers.length > 1) {
+    return err(`issuemd reopen: #${idText} has ${pointers.length} archive pointers (${pointers.map(({ line }) => `L${line}`).join(", ")}); keep one by hand, then retry\n`, 3);
+  }
+  const pointer = pointers[0];
+  let framePayload: string[] | undefined;
+  let skeletonReason: string | undefined;
+  if (pointer) {
+    const frame = readArchivedFrame(loaded.path, "body", idText, pointer.sha16);
+    if ("problem" in frame) {
+      if (!v.skeleton) {
+        return err(
+          `issuemd reopen: #${idText}'s body was backed up${frame.name ? ` to '${frame.name}'` : ""} but cannot be restored: ${frame.problem}. ` +
+            `Restore the file (for example from git) and retry, or reopen with a skeleton body: issuemd reopen ${file} ${idText} --skeleton\n`,
+          3,
+        );
+      }
+      skeletonReason = frame.problem;
+    } else if (v.skeleton) {
+      return err(`issuemd reopen: #${idText}'s backed-up body is available in '${frame.name}'; --skeleton would discard it. Reopen without --skeleton\n`, 2);
+    } else {
+      framePayload = frame.frame.payload;
+    }
+  } else if (v.skeleton) {
+    return err(`issuemd reopen: --skeleton applies only when #${idText}'s archive pointer names a frame that cannot be read; #${idText} has no archive pointer\n`, 2);
+  }
   // The archive spans heading → end marker. Archives written before the
   // marker existed fall back to the H3's extent, minus trailing blank lines
   // (those separate it from whatever follows and must stay).
@@ -3220,6 +3275,9 @@ function cmdReopen(rest: string[], v: Values): CliResult {
       ? archived.line_start - 1
       : archived.line_start;
     archiveSpan = { start, end: range.framingEnd };
+  } else if (framePayload) {
+    restored = restoreArchivedBody(criteria, framePayload, criterionEvidence);
+    archivedPayloadLines = [...framePayload];
   }
 
   // Reclaim only the exact generated section, and only if every remaining
@@ -3256,6 +3314,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   ].sort((a, b) => b.line - a.line);
   let lines = loaded.lines;
   for (const removal of removals) lines = removeLines(lines, removal.line, removal.count);
+  if (pointer) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText));
 
   const fresh = parseLedger(lines.join("\n"));
   const index = tableRange(fresh, "open");
@@ -3278,7 +3337,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     (section) => section.level === 2 && section.title === "正文",
   );
   if (!bodySection) return err("issuemd reopen: the 正文 section is missing\n", 3);
-  const hasRestoredBody = archived != null && restored != null;
+  const hasRestoredBody = (archived != null || framePayload != null) && restored != null;
   const bodyBlocksAfterReopen = bodyBlocks(reopened);
   const hasLaterBody = bodyBlocksAfterReopen.some((block) => compareIds(block.id, found.span) > 0);
   const lastBodyBlock = bodyBlocksAfterReopen.at(-1);
@@ -3320,7 +3379,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     : insertBlock(lines, bodyAt, bodyLines);
 
   if (archivedPayloadLines) {
-    const refusal = verifyRestoredPayload(loaded, ledger, lines, restoreAtEof, idText, archivedPayloadLines, "v2/v3 payload");
+    const refusal = verifyRestoredPayload(loaded, ledger, lines, restoreAtEof, idText, archivedPayloadLines, framePayload ? "archive frame" : "v2/v3 payload");
     if (refusal) return refusal;
   }
 
@@ -3332,7 +3391,10 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   // With no kept-body archive the reopened body is a skeleton rebuilt from the
   // row, not the text that was there before close. Say so instead of letting an
   // empty `**现象**：` look like the real (now-deleted) body (dogfood #191).
-  const skeletonNote = archived == null
+  const skeletonNote = skeletonReason !== undefined
+    ? `note: #${idText} was reopened with a skeleton body because its backed-up body cannot be restored (${skeletonReason}); ` +
+      `the archive pointer was removed and the archive file left as it is\n`
+    : archived == null && framePayload == null
     ? `note: #${idText} had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; ` +
       `its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. ` +
       `Recover it from git (git log -p -- ${file}), or keep bodies with 'close --keep-body' / record evidence with 'close --note'.\n`

@@ -321,6 +321,48 @@ export function findFrame(
   return { frame: matches[0]! };
 }
 
+// ---- reading (reopen, check, find) --------------------------------------
+
+export type ArchiveRead = { name?: string; parsed?: ParsedArchive; missing?: true; problem?: string };
+
+/**
+ * Read the archive file of `ledgerPath` for a read path. Never refuses the
+ * way a write does (a torn tail or BOM still parses); reports why the file
+ * cannot be used at all: no derivable name, missing, unreadable, or owned by
+ * another ledger.
+ */
+export function readArchiveFor(ledgerPath: string): ArchiveRead {
+  const ledger = lstatSync(ledgerPath);
+  const named = archiveNameFor(basename(ledgerPath), directoryEntries(dirname(ledgerPath)), ledger.ino);
+  if ("refusal" in named) return { problem: named.refusal };
+  const { name } = named;
+  let read: ReturnType<typeof readBytesNoFollow>;
+  try {
+    read = readBytesNoFollow(join(dirname(ledgerPath), name));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return { name, problem: code === "ENOTREG" ? `'${name}' is not a regular file` : `cannot read '${name}': ${code ?? (error as Error).message}` };
+  }
+  if (!read) return { name, missing: true, problem: `'${name}' is missing` };
+  const parsed = parseArchive(read.raw);
+  const owner = archiveOwnerProblem(parsed, entriesName(ledgerPath, ledger.ino) ?? basename(ledgerPath));
+  return owner ? { name, parsed, problem: `'${name}': ${owner}` } : { name, parsed };
+}
+
+function entriesName(ledgerPath: string, ino: number | bigint): string | undefined {
+  return directoryEntries(dirname(ledgerPath)).find((entry) => entry.ino === ino)?.name;
+}
+
+/** The frame an archive pointer names, or why it cannot be used. */
+export function readArchivedFrame(ledgerPath: string, kind: string, key: string, sha16: string): { name: string; frame: Frame } | { name?: string; problem: string } {
+  const archive = readArchiveFor(ledgerPath);
+  if (archive.problem || !archive.parsed) return { ...(archive.name ? { name: archive.name } : {}), problem: archive.problem ?? "unreadable" };
+  const found = findFrame(archive.parsed, kind, key, sha16);
+  if ("missing" in found) return { name: archive.name!, problem: `no ${kind} frame for #${key} with sha256 ${sha16} in '${archive.name}'` };
+  if ("ambiguous" in found) return { name: archive.name!, problem: `sha256 ${sha16} matches ${found.ambiguous.length} ${kind} frames for #${key} in '${archive.name}'` };
+  return { name: archive.name!, frame: found.frame };
+}
+
 // ---- publishing (spec §4) ----------------------------------------------
 
 export type ArchiveRefusal = { refusal: string; code: 2 | 3 | 4 };
