@@ -618,15 +618,22 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
   // Priority is stored, not interpreted (dogfood #175): "" is the unset bucket.
   // Ordered P0→P3→""→any undeclared value, zero buckets omitted, so a caller
   // can add the buckets up to the table total the same way byStatus works.
-  const byPriority = new Map<string, IdSpan[]>();
-  for (const { span, row } of [...open, ...closed]) {
-    const group = byPriority.get(row.priority) ?? [];
-    group.push(span);
-    byPriority.set(row.priority, group);
-  }
+  // Round 35 (D4): open and closed are separate buckets, so "open P0/P1 left"
+  // is one lookup instead of a mix of both tables.
   const priorityOrder = ["P0", "P1", "P2", "P3", "", ...PRIORITIES.filter((value) => value !== "" && !["P0", "P1", "P2", "P3"].includes(value))];
-  const orderedPriorities = [...priorityOrder.filter((value) => byPriority.has(value)),
-    ...[...byPriority.keys()].filter((value) => !priorityOrder.includes(value)).sort()];
+  const priorityBuckets = (entries: typeof open) => {
+    const groups = new Map<string, IdSpan[]>();
+    for (const { span, row } of entries) {
+      const group = groups.get(row.priority) ?? [];
+      group.push(span);
+      groups.set(row.priority, group);
+    }
+    return groups;
+  };
+  const byPriorityOpen = priorityBuckets(open);
+  const byPriorityClosed = priorityBuckets(closed);
+  const ordered = (groups: Map<string, IdSpan[]>) => [...priorityOrder.filter((value) => groups.has(value)),
+    ...[...groups.keys()].filter((value) => !priorityOrder.includes(value)).sort()];
   const safeCount = (count: bigint, label: string): number | null => {
     if (count <= BigInt(Number.MAX_SAFE_INTEGER)) return Number(count);
     errors.push({ code: "E109", line: 1, message: `${label} count exceeds the supported integer range` });
@@ -636,7 +643,10 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     open: safeCount(ids.open.count, "Open"),
     closed: safeCount(ids.closed.count, "Closed"),
     byStatus: Object.fromEntries([...byStatus].map(([status, spans]) => [status, safeCount(new IdSet(spans).count, status)])),
-    byPriority: Object.fromEntries(orderedPriorities.map((priority) => [priority, safeCount(new IdSet(byPriority.get(priority)!).count, priority || "unset")])),
+    byPriority: {
+      open: Object.fromEntries(ordered(byPriorityOpen).map((priority) => [priority, safeCount(new IdSet(byPriorityOpen.get(priority)!).count, priority || "unset")])),
+      closed: Object.fromEntries(ordered(byPriorityClosed).map((priority) => [priority, safeCount(new IdSet(byPriorityClosed.get(priority)!).count, priority || "unset")])),
+    },
   };
 
   // A heading's count is judged even when the canonical section it was meant

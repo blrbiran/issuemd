@@ -40,7 +40,7 @@ import { captureManifest, manifestPlanToken } from "./body-manifest.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
-import { findLedgerText, findScope, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
+import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
@@ -125,12 +125,12 @@ export const COMMANDS = {
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN] [--json]", options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "note", "note-file", "if-plan", "dry-run", "if-unchanged", "json"] },
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--json]", options: ["status", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  status: { usage: "issuemd status  FILE ID NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
+  status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL) [--drop-criteria] [--json]\n                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]", options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-criteria", "dry-run", "if-unchanged", "if-plan", "json"] },
   criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]", options: ["criteria", "criteria-file", "dry-run", "if-unchanged", "json"] },
   narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
-  priority: { usage: "issuemd priority FILE ID P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
+  priority: { usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
   split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { usage: "issuemd prune   FILE ID (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["confirm", "dry-run", "if-unchanged", "json"] },
   sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--confirm] | --fix-hashes [--require-complete]] [--json]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
@@ -262,6 +262,8 @@ function commandHelp(name: Command): string {
 
 export type WriteMeta = {
   id?: string;
+  /** Several ids changed by one write (priority/status batches, dogfood #198). */
+  ids?: string[];
   dryRun: boolean;
   /** The value to pass to the next --if-unchanged: post-write hash, or the current one for --dry-run/no-op. */
   snapshot: string;
@@ -296,7 +298,9 @@ function badIdText(verb: string, id: string): CliResult | undefined {
     const spelled = spans.map(spanText).join(", ");
     const hint = verb === "show"
       ? "pass one id, or use 'issuemd list FILE --expand'"
-      : `pass one id, or split that row first with 'issuemd split FILE ${spanText(spans[0]!)}'`;
+      : verb === "priority" || verb === "status"
+        ? `pass ids as separate arguments (issuemd ${verb} FILE ${spans.map(spanText).join(" ")} VALUE), or split the row first if one row holds them`
+        : `pass one id, or split that row first with 'issuemd split FILE ${spanText(spans[0]!)}'`;
     return err(
       `issuemd ${verb}: '${id}' looks like one row holding ${spans.length} ids (${spelled}), not a single issue; ${hint}\n`,
       2,
@@ -396,6 +400,7 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
   const meta = result.meta;
   const body: Record<string, unknown> = { ok: true, code: 0, command };
   if (meta?.id) body.id = meta.id;
+  if (meta?.ids) body.ids = meta.ids;
   body.dryRun = meta?.dryRun ?? false;
   if (meta?.snapshot) body.snapshot = meta.snapshot;
   if (meta?.receipt) body.receipt = meta.receipt;
@@ -608,7 +613,7 @@ export async function run(argv: string[]): Promise<CliResult> {
   // Every per-id write names its id in the envelope, even when the verb did
   // not set meta.id itself (reopen did not, dogfood #204).
   const id = PER_ID_WRITES.has(head) ? positionals[2] : undefined;
-  const tagged = id != null && /^[0-9]+[a-z]?$/i.test(id) && !result.meta?.id
+  const tagged = id != null && /^[0-9]+[a-z]?$/i.test(id) && !result.meta?.id && !result.meta?.ids
     ? { ...result, meta: { ...(result.meta ?? {}), id } } as CliResult
     : result;
   return jsonWriteResult(head, tagged);
@@ -676,7 +681,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     if (v.json) {
       return {
         code,
-        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), size: ledgerSize(ledger, loaded.src, loaded.raw), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
+        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size: ledgerSize(ledger, loaded.src, loaded.raw), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
         stderr: "",
       };
     }
@@ -768,6 +773,12 @@ function cmdList(rest: string[], v: Values): CliResult {
   // rows with an undeclared status (W220) are found. Multiple values (repeat
   // or comma, dogfood #200) are a union: every value must be valid on its own.
   const everyRow = [...ledger.rows.open, ...ledger.rows.closed];
+  // `P2,` is a typo, not "P2 or unset"; only a bare "" keeps its old meaning.
+  for (const [name, value] of [["status", v.status], ["priority", v.priority]] as const) {
+    if (value != null && value.includes(",") && value.split(",").some((item) => item.trim() === "")) {
+      return err(`issuemd list: empty value in --${name} list '${value}'\n`, 2);
+    }
+  }
   const statuses = splitFilter(v.status);
   const priorities = splitFilter(v.priority);
   for (const status of statuses) {
@@ -2955,6 +2966,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
 }
 
 function cmdStatus(rest: string[], v: Values): CliResult {
+  if (rest.length > 3) return cmdCellBatch("status", rest, v);
   const file = rest[0];
   const idText = rest[1];
   const next = rest[2];
@@ -2995,6 +3007,9 @@ function cmdRename(rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];
   const title = rest[2];
+  if (rest.length > 3 && rest.slice(1, -1).every((value) => parseId(value) != null)) {
+    return err("issuemd rename: rename changes one issue per write; titles differ per issue, so run it once per id\n", 2);
+  }
   if (file == null || idText == null || title == null || rest.length !== 3) {
     return err(`usage: ${COMMANDS.rename.usage}\n`, 2);
   }
@@ -3789,6 +3804,7 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
 
 /** Change one row's priority; the only row field that had no verb (dogfood #30). */
 function cmdPriority(rest: string[], v: Values): CliResult {
+  if (rest.length > 3) return cmdCellBatch("priority", rest, v);
   const [file, idText, next] = rest;
   if (file == null || idText == null || next == null || rest.length !== 3) {
     return err(`usage: ${COMMANDS.priority.usage}\n`, 2);
@@ -3808,6 +3824,58 @@ function cmdPriority(rest: string[], v: Values): CliResult {
   return commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} priority ${found.row.priority || "(none)"} → ${next || "(none)"}`,
   });
+}
+
+/**
+ * `priority FILE ID ID… VALUE` / `status FILE ID ID… STATUS`: change several
+ * rows in one candidate and one commit, so a batch has one snapshot and either
+ * every id changes or none does (dogfood #198). Each id gets the same checks as
+ * the single-id verb; ids already at the value are skipped and named.
+ */
+function cmdCellBatch(verb: "priority" | "status", rest: string[], v: Values): CliResult {
+  const file = rest[0]!;
+  const ids = rest.slice(1, -1);
+  const next = rest.at(-1)!;
+  if (new Set(ids).size !== ids.length) return err(`issuemd ${verb}: an id is repeated in ${ids.join(" ")}\n`, 2);
+  if (verb === "priority" && !PRIORITIES.includes(next)) {
+    return err(`issuemd priority: expected one of ${PRIORITIES.filter(Boolean).join(", ")} or "", got '${next}'\n`, 2);
+  }
+  if (verb === "status" && !statusCategory(next)) return err(`issuemd status: unknown status '${next}'\n`, 2);
+  const opened = openLedger(file, v["if-unchanged"]);
+  if ("code" in opened) return opened;
+  const { loaded, ledger, errors } = opened;
+  const problems: CliResult[] = [];
+  const changes: { idText: string; line: number; from: string }[] = [];
+  const skipped: string[] = [];
+  for (const idText of ids) {
+    const found = findRow(ledger, idText);
+    if (!found) { problems.push(missingIssue(verb, idText)); continue; }
+    const refused = perIdRefusal(verb, idText, found);
+    if (refused) { problems.push(refused); continue; }
+    if (verb === "status") {
+      const current = statusCategory(found.row.status) ?? found.table;
+      const to = statusCategory(next)!;
+      if (current !== to) {
+        problems.push(err(`issuemd status: #${idText} is ${found.row.status} (${current}); ${next} is ${to} — use '${to === "closed" ? "issuemd close" : "issuemd reopen"}'\n`, 2));
+        continue;
+      }
+    }
+    const from = verb === "priority" ? found.row.priority : found.row.status;
+    if (from === next) { skipped.push(`#${idText} already ${next || "(none)"}`); continue; }
+    changes.push({ idText, line: found.row.line, from });
+  }
+  if (problems.length > 0) {
+    const code = problems.some((problem) => problem.code === 2) ? 2 : 1;
+    return { code, stdout: "", stderr: problems.map((problem) => problem.stderr).join("") + `issuemd ${verb}: nothing written (${problems.length} of ${ids.length} id(s) refused)\n` };
+  }
+  const lines = [...loaded.lines];
+  for (const change of changes) lines[change.line - 1] = replaceCell(lines[change.line - 1]!, verb === "priority" ? 2 : 1, next);
+  const describe = (value: string) => verb === "priority" ? value || "(none)" : value;
+  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+    ...(skipped.length ? { report: `${skipped.join("; ")}\n` } : {}),
+    receipt: changes.map((change) => `#${change.idText} ${verb} ${describe(change.from)} → ${describe(next)}`).join(", "),
+  });
+  return result.meta ? { ...result, meta: { ...result.meta, ids } } : result;
 }
 
 /**

@@ -259,6 +259,13 @@ export function proseReferences(ledger: Ledger, ranges = sourceRanges(ledger)): 
 }
 
 /** The highest number this ledger can plausibly own: a bare `#N` above it is historical/foreign. */
+/** The numbers behind referenceCeiling, for `check --json.references` (dogfood #154/#166). */
+export function referenceBounds(ledger: Ledger): { ceiling: number; tableMax: number; highWater: number | null } {
+  const records = highWaterRecords(ledger).filter((record) => record.value != null);
+  const highWater = records.length ? records.reduce((top, record) => Math.max(top, record.value!), 0) : null;
+  return { ceiling: referenceCeiling(ledger), tableMax: maxIssueId(ledger.rows, ledger.unreadable), highWater };
+}
+
 export function referenceCeiling(ledger: Ledger): number {
   const highWater = highWaterRecords(ledger).reduce((top, record) => record.value == null ? top : Math.max(top, record.value), 0);
   return Math.max(maxIssueId(ledger.rows, ledger.unreadable), highWater) + 1;

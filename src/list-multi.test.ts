@@ -53,13 +53,22 @@ test("single-value and --closed output are unchanged", async () => {
   expect((await run(["list", path, "--closed"])).code).toBe(1);
 });
 
-test("counts --json exposes byPriority summing to the table total", async () => {
+// Round 35 (D4): byPriority answers "how many open P0/P1" directly; the
+// closed table is counted separately instead of being mixed in.
+test("counts --json byPriority splits open and closed, each summing to its table", async () => {
   const path = await seeded();
   const counts = JSON.parse((await run(["counts", path, "--json"])).stdout).counts;
-  expect(counts.byPriority).toEqual({ P0: 1, P1: 2, P2: 1 });
-  const total = Object.values(counts.byPriority as Record<string, number>).reduce((a, b) => a + b, 0);
-  expect(total).toBe(counts.open + counts.closed);
+  const sum = (bucket: Record<string, number>) => Object.values(bucket).reduce((a, b) => a + b, 0);
+  expect(Object.keys(counts.byPriority).sort()).toEqual(["closed", "open"]);
+  expect(sum(counts.byPriority.open)).toBe(counts.open);
+  expect(sum(counts.byPriority.closed)).toBe(counts.closed);
   // check --json shares the same counts object.
   const check = JSON.parse((await run(["check", path, "--json"])).stdout).counts;
   expect(check.byPriority).toEqual(counts.byPriority);
+});
+test("an empty element in a --priority list is a usage error", async () => {
+  const path = await seeded();
+  const result = await run(["list", path, "--priority", "P2,"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("empty value");
 });

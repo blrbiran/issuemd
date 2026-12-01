@@ -379,7 +379,7 @@ error 28, warning 2。exit 3。
 }
 ```
 
-`check --json` / `counts --json` 在存在外部引用表时附 `citedRows: [{ line, reason, ids }]`，与 `list --json` 同一口径，无引用时省略。`list` / `counts` / `show` 的 `--json` 始终附 `diagnostics: { errors: [], warnings: [] }`（数组可为空），`check --json` 同样附该键（顶层 `errors` / `warnings` 保留兼容，dogfood #189）；两类诊断来自同一次解析，并与 `check --json` 的 `errors` / `warnings` 按 `code`、`line`、`id` 对齐。`counts --json` 的 `counts` 另含 `byPriority`（按 id 跨两表计数，键 `P0`–`P3` 与 `""`（未设）及任何未声明值，零桶省略，dogfood #200）。`list --priority`/`--status` 接受重复 flag 与逗号分隔，取并集（单个值输出不变）；某个值非法则 exit 2 并点名。文本 `check` / `counts` 按开放表逐状态计数，未声明状态也照实列出，W220 提醒词表不匹配；`list --status` 可筛出实际存在的未声明词但会输出 W220 提示。`list --priority P` 的 P 若只在另一张表中出现，会提示切换 `--closed`。
+`check --json` / `counts --json` 在存在外部引用表时附 `citedRows: [{ line, reason, ids }]`，与 `list --json` 同一口径，无引用时省略。`list` / `counts` / `show` 的 `--json` 始终附 `diagnostics: { errors: [], warnings: [] }`（数组可为空），`check --json` 同样附该键（顶层 `errors` / `warnings` 保留兼容，dogfood #189）；两类诊断来自同一次解析，并与 `check --json` 的 `errors` / `warnings` 按 `code`、`line`、`id` 对齐。`counts --json` 的 `counts` 另含 `byPriority: {open: {…}, closed: {…}}`（第三十五轮 D4：开放表与已关闭表分开按 id 计数，各自加总等于该表总数；键 `P0`–`P3` 与 `""`（未设）及任何未声明值，零桶省略，dogfood #200）。`check --json` 另含 `references: {ceiling, tableMax, highWater}`：裸写 `#N` 仅在 `N ≤ ceiling` 时按本台账引用（W271/占号），`highWater` 无标记时为 `null`（dogfood #154/#166）。`list --priority`/`--status` 接受重复 flag 与逗号分隔，取并集（单个值输出不变）；某个值非法则 exit 2 并点名；逗号列表含空元素（`P2,`）exit 2。文本 `check` / `counts` 按开放表逐状态计数，未声明状态也照实列出，W220 提醒词表不匹配；`list --status` 可筛出实际存在的未声明词但会输出 W220 提示。`list --priority P` 的 P 若只在另一张表中出现，会提示切换 `--closed`。
 
 ---
 
@@ -484,6 +484,7 @@ error: #56 当前 观察（open），目标 已修（closed）跨分类，请用
 - `body FILE ID --body-file PATH|-` 整篇替换时，写入回执与 `--dry-run` 点名被删除/新增的可见标签块：`body blocks: +a -b (标签…)`，删除非空块时另起一行 `removed non-empty block(s) …`。这是可见性提示，不改变既有的判据条目闸门（dogfood #196）。
 - `body FILE ID --append` 拒绝把已有标签变成第二次出现（`after > max(1, before)`）：否则 `--before` 之后无法定位该标签，一次「成功」写入就把它永久变成歧义（dogfood #201）。`Q`/`A` 对话块按 W206 口径豁免；自动注入的 `复测记录 N` 走既有唯一化。
 - `priority FILE ID P`：只改 `P` 单元格，开放/已关闭都行；`P` 只能是 `P0`–`P3` 或空。
+- `priority FILE ID [ID…] P` / `status FILE ID [ID…] S`（第三十五轮，dogfood #198）：多个 id 一次候选、一次提交、一个 snapshot；每个 id 走单号同样的检查（不存在 exit 1、合并行/区间/跨开闭 exit 2），任一失败整批不写并逐条点名；已是目标值的 id 跳过并在 stderr 说明，全部已是目标值为 `(no changes)`；`--json` 信封用 `ids` 代替 `id`。逗号写法（`263,262`）提示改为分开传参。`rename` 收到多个 id 时 exit 2（标题逐条不同，一次一条）。
 - `split FILE ID`：把 ID 所在的多号行或区间行拆成每号一行（字段原样复制、升序原位）。**不替任何号补正文**：原本没有正文的号拆分后仍然没有，E102 继续报出（区间行会从「第一个缺失号」变成逐号报出），split 在 stderr 提示用 `issuemd body` 补写。缺失编号超过 3 个时，提示只列总数、首尾编号和省略数，完整清单用 `issuemd check FILE --json` 里的 E102 获取（dogfood #64、#76）。如果拆分新增 W212，命令 exit 0 并在 stderr 概括受影响编号、建议拆分后用 `rename` 区分；完整诊断见 `check --json`（dogfood #90）。单号行 exit 2；超过 1000 个号 exit 2。只解析一次台账（dogfood #70）。
 - `reopen --status S`：S 必须是开放分类，默认 `未决`。
 - `reopen` 的摘要与某个开放项规范化后相同（例如以 `并入` 关闭的重复项被重开）时 exit 2、不写，点名已有编号并给出 `issuemd rename`；确需重开加 `--allow-duplicate-title`，之后由 W212 持续报出。
