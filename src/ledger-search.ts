@@ -1,13 +1,13 @@
 import { IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { archiveInventory, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, splitCellsWithOffsets, type parseLedger, type TableKind } from "./ledger.js";
+import { archiveInventory, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason } from "./hash-scan.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type SourceRange = { start: number; end: number; id?: string; table?: TableKind; where: "body" | "archive" | "evidence" | "close-note" };
-export type ProseReference = { id: string; line: number; start: number; end: number; external?: string; local?: true };
+export type ProseReference = { id: string; line: number; start: number; end: number; external?: string; local?: true; archived?: { kind: string; key: string } };
 export type SearchMatch = {
   id: string; table: TableKind; line: number;
   where: "id" | "summary" | "criteria" | "body" | "archive" | "evidence" | "close-note" | "reference" | "archive-file";
@@ -329,13 +329,38 @@ export function referenceCeiling(ledger: Ledger): number {
  * do; a bare `#N` only while it is plausibly local (≤ high-water + 1).
  * Explicit external mentions never do.
  */
-export function reservedProseReferences(ledger: Ledger, ceiling = referenceCeiling(ledger)): ProseReference[] {
-  return proseReferences(ledger).filter((reference) => {
+export function reservedProseReferences(
+  ledger: Ledger,
+  archive?: ArchivedFrames,
+  ceiling = referenceCeiling(ledger),
+): ProseReference[] {
+  const reserves = (reference: ProseReference) => {
     if (reference.external) return false;
     if (reference.local) return true;
     const parsed = parseId(reference.id);
     return parsed != null && parsed.start <= ceiling;
-  });
+  };
+  return [...proseReferences(ledger).filter(reserves), ...archivedReferences(archive).filter(reserves)];
+}
+
+/** Archive frames whose prose still reserves ids once it has left the ledger (round 37 §15.2). */
+export type ArchivedFrames = { frames: readonly { kind: string; key: string; payload: readonly string[] }[] };
+
+/**
+ * `#N` references inside moved evidence/section/criteria payloads, read with
+ * the ledger's own prose rules. Body frames are excluded (the closed-body
+ * rule). `line` is 0: these lines are not in the ledger; `archived` names the frame.
+ */
+function archivedReferences(archive?: ArchivedFrames): ProseReference[] {
+  const found: ProseReference[] = [];
+  for (const { kind, key, payload } of archive?.frames ?? []) {
+    if (kind !== "evidence" && kind !== "section" && kind !== "criteria") continue;
+    const pseudo = parseLedger(payload.join("\n"));
+    for (const reference of proseReferences(pseudo, [{ start: 1, end: payload.length, where: "archive" }])) {
+      found.push({ ...reference, line: 0, archived: { kind, key } });
+    }
+  }
+  return found;
 }
 
 export function missingProseReferences(ledger: Ledger): ProseReference[] {

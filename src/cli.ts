@@ -35,7 +35,7 @@ import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote } from "./archive-body.js";
-import { archiveBytesAfter, archiveHeaderLedger, plannedFrames, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveBytesAfter, archiveHeaderLedger, plannedFrames, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
@@ -2009,6 +2009,24 @@ function hardLinkNote(file: string, loaded: Loaded): string {
 }
 
 /** Ledger view plus the exact bytes it came from, for write verbs. */
+/**
+ * The sibling archive's frames, for id reservation (round 37 §15.2). An absent
+ * archive is normal; one that exists but cannot be used warns and allocates
+ * anyway (conservative, like W271), counting whatever frames did parse.
+ */
+function archiveForReservations(file: string): { archive?: ParsedArchive; warning: string } {
+  let read: ArchiveRead;
+  try {
+    read = readArchiveFor(file);
+  } catch {
+    return { warning: "" };
+  }
+  const warning = read.problem && !read.missing && read.name
+    ? `warning: archive file ${read.name} is not usable (${read.problem}); ids cited only inside it are not reserved\n`
+    : "";
+  return { ...(read.parsed ? { archive: read.parsed } : {}), warning };
+}
+
 function openLedger(
   file: string,
   expected?: string,
@@ -2464,17 +2482,18 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // Ids cited by W225 tables are reserved but not issues: skip them one by
   // one instead of jumping past the largest (an error-code table citing 500
   // must not move the next issue to 501).
-  const proseReservations = new Map(reservedProseReferences(ledger).reverse().map((reference) => [reference.id, reference]));
+  const { archive: reservingArchive, warning: archiveWarning } = archiveForReservations(file);
+  const proseReservations = new Map(reservedProseReferences(ledger, reservingArchive).reverse().map((reference) => [reference.id, reference]));
   let next = max + 1;
   // Ids allocation stepped over, for one explanatory note. A prose reference is
   // named with its line; a cited span is reported once, never per id (dogfood
   // #171: `new` silently filed #22 over `见本台账 #21`).
-  const skippedIds: { id: string; line?: number; cited?: true }[] = [];
+  const skippedIds: { id: string; line?: number; cited?: true; archived?: { kind: string; key: string } }[] = [];
   if (v.id == null) while (Number.isSafeInteger(next)) {
     const cited = unreadableHolding(ledger, String(next), ledger.cited);
     const prose = proseReservations.get(String(next));
     if (!cited && !prose && !noteReservations.has(String(next))) break;
-    if (prose) skippedIds.push({ id: String(next), line: prose.line });
+    if (prose) skippedIds.push({ id: String(next), line: prose.line, ...(prose.archived ? { archived: prose.archived } : {}) });
     // Step over the whole cited span at once (`1–900000000` must not loop).
     const span = cited?.ids?.find((s) => s.suffix === "" && s.start <= next && next <= s.end);
     if (cited && !prose) skippedIds.push({ id: span ? `${next}–${span.end}` : String(next), cited: true });
@@ -2509,7 +2528,9 @@ function cmdNew(rest: string[], v: Values): CliResult {
     // user to register; an explicit --id does exactly that and says so
     // (dogfood #171). Rows, notes and cited tables still refuse.
     const reference = proseReservations.get(idText);
-    if (reference) {
+    if (reference?.archived) {
+      registersNote = `note: registers #${idText} referenced in archived ${reference.archived.kind} frame ${reference.archived.key}\n`;
+    } else if (reference) {
       registersNote = `note: registers #${idText} referenced at L${reference.line} ('${ledger.lines[reference.line - 1]!.trim()}')\n`;
     }
     const cited = unreadableHolding(ledger, idText, ledger.cited);
@@ -2574,10 +2595,10 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // re-listing to guess "the newest row" races with other writers.
   const result = committed.code === 0 && !v["dry-run"] ? { ...committed, stdout: `${idText}\n` } : committed;
   if (result.meta) result.meta = { ...result.meta, id: idText };
-  const warnings: string[] = [];
+  const warnings: string[] = archiveWarning ? [archiveWarning] : [];
   if (committed.code === 0 && skippedIds.length > 0) {
-    const parts = skippedIds.map(({ id, line, cited }) =>
-      cited ? `#${id} (reserved by a cited table)` : line ? `#${id} (reserved by a prose reference at L${line})` : `#${id}`);
+    const parts = skippedIds.map(({ id, line, cited, archived }) =>
+      cited ? `#${id} (reserved by a cited table)` : archived ? `#${id} (reserved by a reference in archived ${archived.kind} frame ${archived.key})` : line ? `#${id} (reserved by a prose reference at L${line})` : `#${id}`);
     warnings.push(`note: skipped ${parts.join(", ")}; filed #${idText}\n`);
   }
   if (result.code === 0 && registersNote) warnings.push(registersNote);
@@ -3255,7 +3276,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
   // Prose references (#N) in the body kept those ids reserved for `new`;
   // with the body moved out they are free again. Closing deletes the body
   // anyway, so this is a note, not a refusal (spec §6).
-  const freed = backup ? freedIds(ledger, parseLedger(joinDocument(lines, loaded.doc))) : "";
+  const freed = backup ? freedIds(ledger, parseLedger(joinDocument(lines, loaded.doc)), archiveForReservations(file).archive) : "";
   const freedNote = freed ? `note: no longer reserved after the body moved out: ${freed}\n` : "";
   let overLimit: Diagnostic | undefined;
   const closeOptions: CommitOptions = {
@@ -4461,7 +4482,7 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   if (found.table === "closed") return err(`issuemd body: #${idText} is closed; a closed issue has no body\n`, 2);
   const occurrence = parseOccurrence(v, "body");
   if (typeof occurrence === "object") return occurrence;
-  const plan = planBlockDrop(ledger, idText, v["drop-block"]!, occurrence);
+  const plan = planBlockDrop(ledger, idText, v["drop-block"]!, occurrence, archiveForReservations(file).archive);
   if ("error" in plan) {
     const wanted = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
     const miss = plan.candidates?.length ? `${suggestLabel(wanted, plan.candidates)}\n${formatLabelChoices(plan.candidates, `issuemd show ${file} ${idText} --json`)}` : "";
@@ -5013,7 +5034,7 @@ function cmdSection(rest: string[], v: Values): CliResult {
   const { loaded, ledger, errors } = opened;
   const occurrence = parseOccurrence(v, "section");
   if (typeof occurrence === "object") return occurrence;
-  const plan = planSectionDrop(ledger, title, occurrence);
+  const plan = planSectionDrop(ledger, title, occurrence, archiveForReservations(file).archive);
   if ("error" in plan) {
     const more = plan.candidates?.length ? `\nsections: ${plan.candidates.map((name) => `'${name}'`).join(", ")}` : "";
     return err(`issuemd section: ${plan.error}; nothing written${more}\n`, plan.code);
@@ -5787,7 +5808,7 @@ function cmdPrune(rest: string[], v: Values): CliResult {
   }
   // Unlike close, moving a kept body is optional: refuse rather than let
   // `new` reuse ids that only its prose kept reserved (same rule as section --drop).
-  const freed = freedIds(ledger, parseLedger(joinDocument(moved, loaded.doc)));
+  const freed = freedIds(ledger, parseLedger(joinDocument(moved, loaded.doc)), archiveForReservations(file).archive);
   if (freed) {
     return err(`issuemd prune: moving #${idText}'s kept body out would free ids it reserves by reference (${freed}); nothing written\n`, 3);
   }

@@ -13,7 +13,7 @@ import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
 import { findRow, spanText } from "./ledger-read.js";
-import { reservedProseReferences } from "./ledger-search.js";
+import { reservedProseReferences, type ArchivedFrames } from "./ledger-search.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 export type DropPlan = { lines: string[]; from: number; to: number; removed: string[] };
@@ -24,19 +24,19 @@ const ISSUE_HEADING = /^ {0,3}#{1,6}[ \t]+Issue\s+\S+?\s*:/;
 const H1_H2 = /^ {0,3}(#{1,2})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
 
 /** The ids `new` would refuse or step over, minus the ones already filed. */
-function allocation(ledger: Ledger): { max: number; reserved: Set<string> } {
+function allocation(ledger: Ledger, archive?: ArchivedFrames): { max: number; reserved: Set<string> } {
   const highWater = highWaterRecords(ledger).reduce((top, record) => Math.max(top, record.value ?? 0), 0);
   const reserved = new Set<string>();
   for (const row of ledger.cited) for (const span of row.ids ?? []) reserved.add(`cited:${spanText(span)}`);
   for (const id of inventoryCloseNotes(ledger).reservedIds) reserved.add(`note:${id}`);
-  for (const reference of reservedProseReferences(ledger)) if (!findRow(ledger, reference.id)) reserved.add(`#${reference.id}`);
+  for (const reference of reservedProseReferences(ledger, archive)) if (!findRow(ledger, reference.id)) reserved.add(`#${reference.id}`);
   return { max: Math.max(maxIssueId(ledger.rows, ledger.unreadable), highWater), reserved };
 }
 
 /** Reserved ids the candidate would free, named for the refusal; "" when none. */
-export function freedIds(before: Ledger, after: Ledger): string {
-  const left = allocation(before);
-  const right = allocation(after);
+export function freedIds(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive): string {
+  const left = allocation(before, archive);
+  const right = allocation(after, archiveAfter);
   const freed = [...left.reserved].filter((key) => !right.reserved.has(key)).map((key) => key.replace(/^(?:cited|note):/, "#"));
   if (right.max < left.max) freed.push(`the highest id ${left.max}`);
   return freed.join(", ");
@@ -123,13 +123,13 @@ function seamKept(before: Ledger, after: Ledger, from: number, to: number): bool
   return true;
 }
 
-function finish(ledger: Ledger, from: number, to: number): DropPlan | DropRefusal {
+function finish(ledger: Ledger, from: number, to: number, archive?: ArchivedFrames): DropPlan | DropRefusal {
   const lines = splice(ledger.lines, from, to);
   const candidate = parseLedger(lines.join("\n"));
   if (!seamKept(ledger, candidate, from, to)) {
     return { code: 3, error: "deleting it would change the text or what a fence, comment or HTML block hides after it" };
   }
-  const freed = freedIds(ledger, candidate);
+  const freed = freedIds(ledger, candidate, archive);
   if (freed) return { code: 3, error: `deleting it would free reserved id(s) ${freed}; 'issuemd new' could then reuse them` };
   return { lines, from, to, removed: ledger.lines.slice(from - 1, to - 1) };
 }
@@ -143,7 +143,7 @@ const MANAGED_H3 = /^(?:Evidence from Issue #|关闭复核记录(?=[\s#（(]|$)|
  * H3 subsection inside the visible `## 附录` (dogfood #214), where history
  * snapshots live. An H3 ends at the next visible H1–H3 or the end of 附录.
  */
-export function planSectionDrop(ledger: Ledger, title: string, occurrence?: number): DropPlan | DropRefusal {
+export function planSectionDrop(ledger: Ledger, title: string, occurrence?: number, archive?: ArchivedFrames): DropPlan | DropRefusal {
   const inventory = archiveInventory(ledger);
   const masks = inventory.masks;
   const hidden = (line: number) => masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1];
@@ -213,10 +213,10 @@ export function planSectionDrop(ledger: Ledger, title: string, occurrence?: numb
   if ((to > ledger.lines.length || level === 3) && lastText > from && hidden(lastText) && !/^ {0,3}(?:`{3,}|~{3,})\s*$|-->\s*$/.test(ledger.lines[lastText - 1]!)) {
     return { code: 3, error: "it ends inside an unclosed fence, comment or HTML block; close it first" };
   }
-  return managedProblem(ledger, from, to) ?? finish(ledger, from, to);
+  return managedProblem(ledger, from, to) ?? finish(ledger, from, to, archive);
 }
 
-export function planBlockDrop(ledger: Ledger, idText: string, requested: string, occurrence?: number): DropPlan | DropRefusal {
+export function planBlockDrop(ledger: Ledger, idText: string, requested: string, occurrence?: number, archive?: ArchivedFrames): DropPlan | DropRefusal {
   const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
   if (!block) return { code: 1, error: `#${idText} has no body block` };
   const payload = ledger.lines.slice(block.line, block.end);
@@ -244,7 +244,7 @@ export function planBlockDrop(ledger: Ledger, idText: string, requested: string,
   while (to <= block.end && (ledger.lines[to - 1] ?? "x").trim() === "" && to < block.end) to++;
   const managed = managedProblem(ledger, from, to);
   if (managed) return managed;
-  const plan = finish(ledger, from, to);
+  const plan = finish(ledger, from, to, archive);
   if ("error" in plan) return plan;
   const after = parseLedger(plan.lines.join("\n"));
   const afterBlock = bodyBlocks(after).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
