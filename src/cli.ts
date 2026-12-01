@@ -393,6 +393,7 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
   if (result.code !== 0) {
     const body: Record<string, unknown> = { ok: false, code: result.code, command, error: result.stderr.trimEnd() };
     if (result.meta?.id) body.id = result.meta.id;
+    if (result.meta?.ids) body.ids = result.meta.ids;
     if (result.meta?.snapshot) body.snapshot = result.meta.snapshot;
     if (result.meta?.dryRun != null) body.dryRun = result.meta.dryRun;
     return { code: result.code, stdout: JSON.stringify(body) + "\n", stderr: result.stderr };
@@ -3829,7 +3830,8 @@ function cmdPriority(rest: string[], v: Values): CliResult {
     return err(`usage: ${COMMANDS.priority.usage}\n`, 2);
   }
   if (!PRIORITIES.includes(next)) {
-    return err(`issuemd priority: expected one of ${PRIORITIES.filter(Boolean).join(", ")} or "", got '${next}'\n`, 2);
+    const hint = parseId(next) ? " (the last argument is the value)" : "";
+    return err(`issuemd priority: expected one of ${PRIORITIES.filter(Boolean).join(", ")} or "", got '${next}'${hint}\n`, 2);
   }
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
@@ -3857,9 +3859,9 @@ function cmdCellBatch(verb: "priority" | "status", rest: string[], v: Values): C
   const next = rest.at(-1)!;
   if (new Set(ids).size !== ids.length) return err(`issuemd ${verb}: an id is repeated in ${ids.join(" ")}\n`, 2);
   if (verb === "priority" && !PRIORITIES.includes(next)) {
-    return err(`issuemd priority: expected one of ${PRIORITIES.filter(Boolean).join(", ")} or "", got '${next}'\n`, 2);
+    return err(`issuemd priority: expected one of ${PRIORITIES.filter(Boolean).join(", ")} or "", got '${next}' (the last argument is the value)\n`, 2);
   }
-  if (verb === "status" && !statusCategory(next)) return err(`issuemd status: unknown status '${next}'\n`, 2);
+  if (verb === "status" && !statusCategory(next)) return err(`issuemd status: unknown status '${next}' (the last argument is the value)\n`, 2);
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
@@ -3885,7 +3887,10 @@ function cmdCellBatch(verb: "priority" | "status", rest: string[], v: Values): C
   }
   if (problems.length > 0) {
     const code = problems.some((problem) => problem.code === 2) ? 2 : 1;
-    return { code, stdout: "", stderr: problems.map((problem) => problem.stderr).join("") + `issuemd ${verb}: nothing written (${problems.length} of ${ids.length} id(s) refused)\n` };
+    return {
+      code, stdout: "", stderr: problems.map((problem) => problem.stderr).join("") + `issuemd ${verb}: nothing written (${problems.length} of ${ids.length} id(s) refused)\n`,
+      meta: { dryRun: !!v["dry-run"], snapshot: "", warnings: [], ids },
+    };
   }
   const lines = [...loaded.lines];
   for (const change of changes) lines[change.line - 1] = replaceCell(lines[change.line - 1]!, verb === "priority" ? 2 : 1, next);

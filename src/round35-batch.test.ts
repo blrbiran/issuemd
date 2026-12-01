@@ -117,3 +117,15 @@ test("closeNotes is key-ordered even for an older file written newest first", as
   const notes = JSON.parse((await run(["show", path, "1", "--json"])).stdout).closeNotes as { key: string }[];
   expect(notes.map((note) => note.key)).toEqual(["1.1", "1.2"]);
 });
+
+test("a refused multi-id batch envelope names ids, never a single id", async () => {
+  const envelope = JSON.parse((await run(["priority", fixture(), "2", "99", "P1", "--json"])).stdout);
+  expect(envelope).toMatchObject({ ok: false, ids: ["2", "99"] });
+  expect(envelope.id).toBeUndefined();
+});
+
+test("a batch whose value was forgotten says the last argument is the value", async () => {
+  const result = await run(["priority", fixture(), "2", "3"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("the last argument is the value");
+});

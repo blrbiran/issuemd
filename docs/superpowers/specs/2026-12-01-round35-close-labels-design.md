@@ -96,3 +96,23 @@ Choose: --keep-body (archive the body in 附录; reopen restores it) or --drop-b
 7. `counts --json.counts.byPriority.open` 只计开放项；`--priority P2,` exit 2。
 8. `check --json.references.ceiling` 与 W271 判定一致（边界号报、边界+1 不报）。
 9. 三份真实台账只读复测 0 error、SHA 不变；全量测试绿。
+
+## 7. 审阅修订（独立审阅后，覆盖上文冲突处）
+
+独立审阅给出 2 个 blocker 与 8 条 should-fix，处理如下（本节优先于 §1–§6）。
+
+**B1（D2′ 规则 1 削弱 W268）——撤回规则 1 与规则 3。** `labelBlock` 以下一个 `parseLabelLine` 命中作为块边界；句子粗体一旦不再是标签，紧贴列表的 `**它依赖 node。**` 会让判据块越过它、把后续条目并进判据而**不报 W268**（实测）。本轮不改标签语法：句子粗体仍是标签（仍可 `--label` 寻址，仍是块边界，W268 守卫不变）。#155 只交付规则 2（W206/W275 拆分），它不触及解析器，真实台账判据零变化。「句子不可寻址但仍是边界」的拆分（`parseLabelLine` 返回 `sentence` 标志）留到下一轮，需先在三份真实台账上证明 `criteria`/`criteriaItems` 不变。
+
+**B2（D1 散文定义漏掉围栏与注释）。** 散文 = 正文载荷（标题下第一行起）里**所有非空原始行**，扣除：(a) 空骨架标签行——原始行形如 `**X**：`/`**X**` 且到下一个标签行或正文末尾之间只有空行；(b) 判据来自正文（`criteria === fromBody`）时，`criteriaOccurrences` 中 canonical `验收判据` 各次出现的原始行（含逐字相同的重复块）。围栏、注释、分隔线都算散文。B = 计入行以 `\n` 连接后的 UTF-8 字节；标签列表取计入行所在块的标签，标签前的行记作 `preamble`。
+
+**should-fix 处理：**
+
+1. 拒绝文案按模式区分：判据来自正文时说 `besides the criteria it promotes`，`--criteria TEXT`/`--no-criteria` 时说 `the whole body`。
+2. D1 判定在判据解析与 W264/W268 风险检查**之后**、构造候选之前执行，直接返回 exit 2（不经 `--if-plan` 末尾的 exit 4 改写）。现有建议 `--no-criteria` 的拒绝文案（无判据、风险边界、开放项 `--criteria`）在正文有散文时同时点名 `--keep-body`/`--drop-body`。`docs/spec.md`、SKILL、README、usage/help 一并更新。
+3. 文档以 `--keep-body` 为常规关闭（可 `reopen`、可 `prune`），`--drop-body` 写成逐条的有意选择；不推荐无条件携带。guide 受控块与 TEMPLATE 的关闭行改为 `issuemd close FILE ID --criteria-from-body --keep-body`。`--json` 失败信封带 `prose: {lines, bytes, labels}`，便于 agent 逐条决策。
+4. `--drop-body` 在三条已关闭路径（追加 note、`sameState` 幂等、已关闭行改判据）一律忽略；`close --keep-body` 对已关闭行的既有拒绝不变（不对称是有意的：keep 无物可存是用户误解，drop 无物可删是脚本统一）。plan token 的 `options` 恒含 `dropBody: boolean`（所有 token 因此变化，无兼容问题）。
+5. narrow 的「新增告警即拒绝」清单加入 W275；W206 文本 `Duplicate body label: 验收判据; …` 保持不变（close 风险检查按前缀匹配）。
+6. W275 文案：`Duplicate label **X** (L…, L…); show --label returns the first, --before/--move-evidence refuse — rename one`。`--strict` 帮助文本与 spec 诊断表同步列入 W275。
+7. D4：`check --json` 共享 `counts`，同样变形；spec 改写「按 id 计数」句并在 handoff 列为需知会的消费者变化。`--priority ""` 单独使用时表示「未设」（此前被忽略、返回全部行）；列表中含空元素（逗号或重复 flag 产生）exit 2，提示单独查询。
+8. `references.highWater` 为所有有效高水位记录的最大值，无有效记录时为 `null`；`ceiling` 恒等于 `referenceCeiling(ledger)`。
+9. D3：新 key 取同 id 已用序号的最大值 + 1（文件顺序 = key 顺序）；插入点之前若有任何 W273 problem，退回附录顶部插入（不让坏帧吞掉新帧）；criteria 记录帧与 note 帧相邻插入；`commit()` 的追加证明按实际插入形状剥离。归档的插入位置（附录末尾）不变。
