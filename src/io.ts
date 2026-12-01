@@ -119,6 +119,10 @@ export function __setTestHook(hook: TestHook | undefined): void {
 export function testStage(stage: string): void {
   if (process.env.ISSUEMD_TEST_HOOKS !== "1") return;
   testHook?.(stage);
+  // `ISSUEMD_TEST_HOLD=<stage>:<ms>` pauses at a stage so a concurrency test
+  // can make two processes overlap deterministically.
+  const hold = /^([\w-]+):(\d+)$/.exec(process.env.ISSUEMD_TEST_HOLD ?? "");
+  if (hold && hold[1] === stage) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(hold[2]));
   if (process.env.ISSUEMD_TEST_FAULT === stage) process.kill(process.pid, "SIGKILL");
 }
 
