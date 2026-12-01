@@ -93,6 +93,34 @@ export function ARCHIVE_HEADER(ledgerName: string): [string, string] {
   return [`# ${ledgerName} 归档`, `<!-- issuemd:archive-file:v1 ledger=${ledgerName} -->`];
 }
 
+/**
+ * The ledger an archive file names in its header, read from the first two
+ * lines only, or undefined when `text` does not start like an archive file.
+ * Ledger commands use it to refuse an archive file passed as FILE (spec §1).
+ */
+export function archiveHeaderLedger(text: string): string | undefined {
+  // Every ledger command runs this on its input: look at two lines, never
+  // copy or split the whole (possibly multi-megabyte) text.
+  const start = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const firstEnd = text.indexOf("\n", start);
+  if (firstEnd < 0 || !text.startsWith("# ", start)) return undefined;
+  const secondEnd = text.indexOf("\n", firstEnd + 1);
+  const strip = (line: string) => line.endsWith("\r") ? line.slice(0, -1) : line;
+  const first = strip(text.slice(start, firstEnd));
+  const second = strip(text.slice(firstEnd + 1, secondEnd < 0 ? text.length : secondEnd));
+  const marker = HEADER_MARKER.exec(second);
+  return marker && first === `# ${marker[1]} 归档` ? marker[1] : undefined;
+}
+
+/**
+ * Archive writes need hard links (publish without overwrite) and directory
+ * fsync; Windows offers neither reliably, so it gets the read paths only
+ * (spec §12). `platform` is injectable for tests.
+ */
+export function archiveWritesSupported(platform: NodeJS.Platform = process.platform): boolean {
+  return platform !== "win32";
+}
+
 // ---- frames ------------------------------------------------------------
 
 export type FrameInput = { kind: "body"; key: string; date: string; payload: string[] };

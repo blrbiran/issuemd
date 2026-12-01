@@ -34,7 +34,7 @@ import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, ha
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
-import { archiveBytesAfter, archiveTailDiff, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveBytesAfter, archiveHeaderLedger, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
@@ -691,13 +691,28 @@ type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>["values"
 function loadFile(file: string): { src: string; raw: Buffer } | CliResult {
   try {
     const raw = file === "-" ? readFileSync(0) : readFileSync(file);
-    return { src: raw.toString("utf8"), raw };
+    const src = raw.toString("utf8");
+    // Stdin has no directory and no archive file (spec §1); only a named file is checked.
+    const archived = file === "-" ? undefined : archiveFileRefusal(file, src);
+    if (archived) return archived;
+    return { src, raw };
   } catch (e) {
     const msg = (e as NodeJS.ErrnoException).code === "ENOENT"
       ? `issuemd: cannot open '${file}': not found\n`
       : `issuemd: cannot open '${file}': ${(e as Error).message}\n`;
     return err(msg, 2);
   }
+}
+
+/**
+ * An archive file passed where a ledger belongs (round 36 spec §1). Parsing it
+ * as a ledger would report a pile of missing sections, and a write would try
+ * to turn it into one; name the ledger instead.
+ */
+function archiveFileRefusal(file: string, text: string): CliResult | undefined {
+  const ledger = archiveHeaderLedger(text);
+  if (ledger === undefined) return undefined;
+  return err(`issuemd: '${file}' is the archive file of '${join(dirname(file), ledger)}'; pass the ledger\n`, 2);
 }
 
 /** `parseLedger` returns diagnostics instead of throwing; views need them up front. */
@@ -1258,6 +1273,8 @@ function loadWritable(file: string, expected?: string): Loaded | CliResult {
       );
     }
     const doc: Document = { ...decodeDocument(raw), stat };
+    const archived = archiveFileRefusal(file, doc.text);
+    if (archived) return archived;
     // Split without the trailing sentinel: `joinDocument` adds the final
     // newline back, so keeping the "" would double it on every rewrite.
     const lines = doc.text === ""
@@ -1595,6 +1612,9 @@ function commitWithArchive(
   frames: FrameInput[],
   options: CommitOptions = {},
 ): { result: CliResult; archive?: PublishedArchive } {
+  if (!archiveWritesSupported()) {
+    return { result: err("issuemd: archive file writes are not supported on this platform; use --keep-body or --drop-body\n", 2) };
+  }
   const gated = gateCandidate(file, loaded, before, candidate, options);
   if ("code" in gated) return { result: gated };
   const { newLines, content, report, introducedWarnings } = gated;
