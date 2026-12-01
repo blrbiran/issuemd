@@ -361,7 +361,9 @@ export function filterRows(
 ): LedgerRow[] {
   const asSet = (value: string | string[] | undefined) => {
     if (value == null) return undefined;
-    const list = (Array.isArray(value) ? value : value.split(",")).map((item) => item.trim()).filter((item) => item !== "");
+    // An explicit array may hold "" (the unset bucket, `--priority ""`); a
+    // comma string never does.
+    const list = Array.isArray(value) ? value.map((item) => item.trim()) : value.split(",").map((item) => item.trim()).filter((item) => item !== "");
     return list.length ? new Set(list) : undefined;
   };
   const status = asSet(opts.status);

@@ -143,7 +143,7 @@ const OPTION_HELP: Record<string, string> = {
   json: "--json                    machine-readable JSON: read views, and a one-line receipt envelope for write commands",
   positions: "--positions               find: include source column numbers in text output",
   version: "--version                 print the installed package version and the running build directory",
-  strict: "--strict                  check: fail on warnings except the advisory set (W201, W202, W203, W250, W264, W271, W272, W274)",
+  strict: "--strict                  check: fail on warnings except the advisory set (W201, W202, W203, W250, W264, W271, W272, W274, W275)",
   "verify-commits": "--verify-commits          check: verify commit references in the ledger directory (W240)",
   status:
     "--status <S>              list: filter; new/reopen/narrow: open status (未决); close: closed status (已修)",
@@ -777,11 +777,13 @@ function cmdList(rest: string[], v: Values): CliResult {
   // `P2,` is a typo, not "P2 or unset"; only a bare "" keeps its old meaning.
   for (const [name, value] of [["status", v.status], ["priority", v.priority]] as const) {
     if (value != null && value.includes(",") && value.split(",").some((item) => item.trim() === "")) {
-      return err(`issuemd list: empty value in --${name} list '${value}'\n`, 2);
+      return err(`issuemd list: empty value in --${name} list '${value}'${name === "priority" ? "; unset priority is queried on its own with --priority \"\"" : ""}\n`, 2);
     }
   }
   const statuses = splitFilter(v.status);
-  const priorities = splitFilter(v.priority);
+  // `--priority ""` alone is the unset bucket (it used to be ignored and list
+  // every row).
+  const priorities = v.priority === "" ? [""] : splitFilter(v.priority);
   for (const status of statuses) {
     if (!statusCategory(status) && !everyRow.some((row) => row.status === status)) {
       return err(`issuemd list: unknown status '${status}'; statuses: ${Object.keys(STATUS_CLASSES).join(" / ")}\n`, 2);
@@ -2156,9 +2158,12 @@ function fencedCriteriaLabel(body: string[]): boolean {
  * the top of 附录 as before. `ledger` must be the parse of `lines`.
  */
 function insertNoteFrames(lines: string[], ledger: ReturnType<typeof parseLedger>, appendixLine: number, idText: string, frames: string[]): string[] {
-  const own = inventoryCloseNotes(ledger).notes.filter((note) => note.id === idText);
+  const inventory = inventoryCloseNotes(ledger);
+  const own = inventory.notes.filter((note) => note.id === idText);
   const last = own.reduce<(typeof own)[number] | undefined>((latest, note) => !latest || note.end > latest.end ? note : latest, undefined);
-  if (last) return insertBlock(lines, last.end + 1, frames);
+  // Damaged history above the insertion point could claim the new frame; the
+  // top of 附录 is always before it.
+  if (last && !inventory.problems.some((problem) => problem.line < last.end)) return insertBlock(lines, last.end + 1, frames);
   return insertLines(lines, appendixLine + 1, ["", ...frames, ""]);
 }
 
@@ -2307,7 +2312,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
       return err(`issuemd close: W273 close note history is ambiguous for #${idText}; repair it first\n`, 3);
     }
     const used = new Set(inventory.notes.filter((entry) => entry.id === idText).map((entry) => entry.key));
-    let sequence = 1;
+    // max + 1, not the first gap: file order must equal key order (D3).
+    let sequence = 1 + Math.max(0, ...[...used].map((key) => Number(key.split(".").at(-1)) || 0));
     while (used.has(`${idText}.${sequence}`)) sequence++;
     const date = localDate();
     const key = `${idText}.${sequence}`;
@@ -2613,7 +2619,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
     const sourceNotes = inventoryCloseNotes(ledger);
     if (sourceNotes.problems.some((problem) => !problem.id || problem.id === idText)) return err("issuemd close: W273 close note history is ambiguous for this ID; repair it first\n", 3);
     const used = new Set(sourceNotes.notes.filter((entry) => entry.id === idText).map((entry) => entry.key));
-    let sequence = 1;
+    // max + 1, not the first gap: file order must equal key order (D3).
+    let sequence = 1 + Math.max(0, ...[...used].map((key) => Number(key.split(".").at(-1)) || 0));
     while (used.has(`${idText}.${sequence}`)) sequence++;
     const date = localDate();
     noteKey = note ? `${idText}.${sequence}` : undefined;
@@ -3810,7 +3817,7 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
       const after = checkParsedLedger(candidate, file);
       // Compare counts per code: a second W264 beside a pre-existing one is
       // still new damage even though the code was already present.
-      const keys = ["W268", "W264", "W206", "W261"];
+      const keys = ["W268", "W264", "W206", "W261", "W275"];
       const count = (report: typeof baseline, code: string) =>
         report.warnings.filter((warning) => warning.id === idText && warning.code === code).length;
       const introduced = keys.filter((code) => count(after, code) > count(baseline, code));

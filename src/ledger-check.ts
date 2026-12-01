@@ -9,7 +9,7 @@ import { missingProseReferences } from "./ledger-search.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaLabelHint, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, labelBlocksIn, unescapeCell } from "./ledger-edit.js";
+import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaLabelHint, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
@@ -20,7 +20,7 @@ export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
  * Advisory warnings: they have a mechanical exit (or are guarded by close /
  * prune) and must not make a long-lived ledger permanently fail `--strict`.
  */
-export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274"]);
+export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275"]);
 const STATUS_LINES = [
   "| 状态 | 分类 |", "|---|---|",
   ...Object.entries(STATUS_CLASSES).map(([status, kind]) => `| ${status} | ${kind} |`),
@@ -208,8 +208,13 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
     for (const [name, positions] of labelLines) {
       if (positions.length < 2) continue;
       const locations = positions.map((current) => `L${line + current - 1}`).join(", ");
+      // A repeated criteria label is a data question (which block is the
+      // criteria?); any other repeat only affects addressing (#155, W275).
+      const criteria = name === "验收判据" || isCriteriaLabel(name);
       for (const current of positions.slice(1)) {
-        warnings.push({ code: "W206", line: line + current - 1, id, message: `Duplicate body label: ${name}; occurrences at ${locations}` });
+        warnings.push(criteria
+          ? { code: "W206", line: line + current - 1, id, message: `Duplicate body label: ${name}; occurrences at ${locations}` }
+          : { code: "W275", line: line + current - 1, id, message: `Duplicate label **${name}** (${locations}); show --label returns the first, --before/--move-evidence/--drop-block refuse — rename one` });
       }
     }
     const visibility = bodyVisibility(bodyLines, fenced);

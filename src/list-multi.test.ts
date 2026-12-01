@@ -72,3 +72,21 @@ test("an empty element in a --priority list is a usage error", async () => {
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("empty value");
 });
+
+// Round 35 review: "" alone filters the unset bucket; it used to be ignored.
+test("--priority \"\" lists only rows with no priority", async () => {
+  const path = join(dir, `${++seq}-canonical.md`);
+  writeFileSync(path, readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8"));
+  const all = JSON.parse((await run(["list", path, "--closed", "--json"])).stdout).issues as { priority: string }[];
+  const rows = JSON.parse((await run(["list", path, "--closed", "--priority", "", "--json"])).stdout).issues as { priority: string }[];
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.length).toBeLessThan(all.length);
+  expect(rows.every((row) => row.priority === "")).toBe(true);
+});
+
+test("unset combined with another priority is refused with the separate spelling", async () => {
+  const path = await seeded();
+  const result = await run(["list", path, "--priority", "P3", "--priority", ""]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("--priority \"\"");
+});

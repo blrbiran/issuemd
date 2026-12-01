@@ -129,3 +129,22 @@ test("a batch whose value was forgotten says the last argument is the value", as
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("the last argument is the value");
 });
+
+test("D3: a gap in note keys continues after the highest key, at the end of that id's notes", async () => {
+  const frame = (key: string, text: string) => `### 关闭复核记录 #1（2026-11-30）\n<!-- issuemd:close-note:v1 key=${key} lines=1 -->\n~~~\n${text}\n~~~\n<!-- issuemd:close-note:end -->\n`;
+  const path = fixture(canonical.replace("## 附录\n", `## 附录\n\n${frame("1.2", "second")}\n`));
+  expect((await run(["close", path, "1", "--note", "third"])).code).toBe(0);
+  const notes = JSON.parse((await run(["show", path, "1", "--json"])).stdout).closeNotes as { key: string; line: number }[];
+  expect(notes.map((note) => note.key)).toEqual(["1.2", "1.3"]);
+  expect(notes[0]!.line).toBeLessThan(notes[1]!.line);
+});
+
+test("D3: damage before the same-id notes sends the new note to the top", async () => {
+  const frame = (key: string, text: string) => `### 关闭复核记录 #1（2026-11-30）\n<!-- issuemd:close-note:v1 key=${key} lines=1 -->\n~~~\n${text}\n~~~\n<!-- issuemd:close-note:end -->\n`;
+  const damaged = "### 关闭复核记录 #5（2026-12-01）\n\n手写段落。\n";
+  const path = fixture(canonical.replace("## 附录\n", `## 附录\n\n${damaged}\n${frame("1.1", "first")}`));
+  const result = await run(["close", path, "1", "--note", "second"]);
+  expect({ code: result.code, stderr: result.stderr }).toMatchObject({ code: 0 });
+  const text = readFileSync(path, "utf8");
+  expect(text.indexOf("key=1.2")).toBeLessThan(text.indexOf("关闭复核记录 #5"));
+});
