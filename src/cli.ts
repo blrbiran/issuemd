@@ -1198,12 +1198,19 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const archivedNote = view.table === "closed" && !closedCriteriaLabel || (closedCriteriaLabel && v.archived)
       ? `note: reading the archived body of #${view.id} (closed); the table criteria is authoritative\n`
       : "";
+    // A --json label failure carries the same envelope a failed write does,
+    // so a script reads candidates instead of scraping stderr (dogfood #192).
+    const labelMiss = (head: string, detail: string, extra: Record<string, unknown> = {}): CliResult => withNote(v.json
+      ? {
+        code: 1,
+        stdout: JSON.stringify({ ok: false, code: 1, command: "show", id: view.id, label: v.label, error: (head + detail).trimEnd(), ...extra, snapshot: snapshotOf(loaded.src) }) + "\n",
+        stderr: head + detail,
+      }
+      : { code: 1, stdout: head, stderr: detail });
     if (closedCriteriaLabel && !v.archived) {
       const cell = view.criteria ?? "";
       if (cell.trim() === "") {
-        return withNote(v.json
-          ? { code: 1, stdout: "", stderr: `(no label: ${v.label})\nclosed row #${view.id} records no criteria\n` }
-          : { code: 1, stdout: `(no label: ${v.label})\n`, stderr: `closed row #${view.id} records no criteria\n` });
+        return labelMiss(`(no label: ${v.label})\n`, `closed row #${view.id} records no criteria\n`, { candidates: [] });
       }
       // One line equal to the cell, so `--label` minus the label line is
       // byte-identical to `.criteria` (spec §4 acceptance 2).
@@ -1221,17 +1228,16 @@ function cmdShow(rest: string[], v: Values): CliResult {
       // One label per line, each ready to copy (dogfood #192): names with a
       // comma or parenthesis were cut in half by a `, `-joined list.
       const knownNote = known.length ? `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n` : "";
-      return withNote(v.json
-        ? { code: 1, stdout: "", stderr: `(no label: ${v.label})\n${knownNote}` }
-        : { code: 1, stdout: `(no label: ${v.label})\n`, stderr: knownNote });
+      // Same near-miss rule as `body --before` (a prefix or edit distance ≤ 2).
+      const suggestion = /\*\*(.+)\*\*\?$/.exec(suggestLabel(wantedLabel, known))?.[1];
+      const suggestNote = suggestion ? `did you mean **${suggestion}**?\n` : "";
+      return labelMiss(`(no label: ${v.label})\n`, suggestNote + knownNote, { candidates: known, ...(suggestion ? { suggestion } : {}) });
     }
     if (found.text === "") {
       // An empty label is not a successful read: `close --criteria-from-body`
       // would promote it as an empty cell.
       const why = `label ${v.label} in #${view.id} exists but is empty (L${found.line})\n`;
-      return withNote(v.json
-        ? { code: 1, stdout: "", stderr: `(empty label: ${v.label})\n${why}` }
-        : { code: 1, stdout: `(empty label: ${v.label})\n`, stderr: why });
+      return labelMiss(`(empty label: ${v.label})\n`, why, { line: found.line });
     }
     // A repeated label is ambiguous; say which copy this is instead of
     // silently returning the first (dogfood #216).

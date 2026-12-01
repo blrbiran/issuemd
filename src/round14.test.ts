@@ -188,19 +188,20 @@ describe("list --json --with-body: closed rows name their criteria source", () =
 });
 
 describe("show --json: label errors keep stdout machine-readable", () => {
-  test("a missing label writes nothing to stdout", async () => {
+  // Round 37 (#192): stdout carries the JSON error envelope, never text.
+  test("a missing label writes only the JSON envelope to stdout", async () => {
     const path = file(CANONICAL);
     const result = await run(["show", path, "2", "--json", "--label", "不存在"]);
     expect(result.code).toBe(1);
-    expect(result.stdout).toBe("");
+    expect(JSON.parse(result.stdout).ok).toBe(false);
     expect(result.stderr).toContain("no label");
   });
 
-  test("an empty label writes nothing to stdout", async () => {
+  test("an empty label writes only the JSON envelope to stdout", async () => {
     const path = await withIssue("**现象**：\n\n**验收判据**：x\n");
     const result = await run(["show", path, "1", "--json", "--label", "现象"]);
     expect(result.code).toBe(1);
-    expect(result.stdout).toBe("");
+    expect(JSON.parse(result.stdout).ok).toBe(false);
     expect(result.stderr).toContain("empty");
   });
 });
