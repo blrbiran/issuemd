@@ -1349,13 +1349,7 @@ function closeNoteRefusal(source: string[], candidate: string[]): CliResult {
   );
 }
 
-function commit(
-  file: string,
-  loaded: Loaded,
-  before: Diagnostic[],
-  candidate: string[],
-  dryRun: boolean,
-  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, receipt, appendedNote, appendedItems, writeWarnings = [] }: {
+type CommitOptions = {
     /** Split may name missing bodies individually instead of once per range. */
     tolerate?: (diagnostic: Diagnostic) => boolean;
     /** Existing errors a verb is allowed to resolve intentionally. */
@@ -1374,8 +1368,28 @@ function commit(
     appendedItems?: { id: string; lines: string[] };
     /** Write-time findings check cannot recompute (W276); added to the --json warnings. */
     writeWarnings?: Diagnostic[];
-  } = {},
-): CliResult {
+};
+
+type GatedCandidate = {
+  newLines: string[];
+  content: string;
+  /** The report, plus any note the gate added (existing W273 left unchanged). */
+  report?: string;
+  introducedWarnings: Diagnostic[];
+};
+
+/**
+ * Every check `commit` runs before it touches the disk, split out so a write
+ * that also publishes archive frames (round 36) passes the exact same gate.
+ * Returns the bytes to write, or the refusal.
+ */
+function gateCandidate(
+  file: string,
+  loaded: Loaded,
+  before: Diagnostic[],
+  candidate: string[],
+  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, appendedNote, appendedItems }: CommitOptions = {},
+): GatedCandidate | CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   if (newLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
   const content = joinDocument(newLines, loaded.doc);
@@ -1508,6 +1522,21 @@ function commit(
   }
   const candidateRefusal = validateCandidate?.(parsed);
   if (candidateRefusal) return candidateRefusal;
+  return { newLines, content, report, introducedWarnings };
+}
+
+function commit(
+  file: string,
+  loaded: Loaded,
+  before: Diagnostic[],
+  candidate: string[],
+  dryRun: boolean,
+  options: CommitOptions = {},
+): CliResult {
+  const gated = gateCandidate(file, loaded, before, candidate, options);
+  if ("code" in gated) return gated;
+  const { newLines, content, report, introducedWarnings } = gated;
+  const { receipt, writeWarnings = [] } = options;
   if (dryRun) {
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
     return {
