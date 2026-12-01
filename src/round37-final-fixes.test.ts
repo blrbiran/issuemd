@@ -178,3 +178,18 @@ test("item 3: a 全文已外移 cell without its criteria pointer is unavailable
   expect(w278[0]!.message).toContain("全文已外移");
   expect(w278[0]!.message).toContain("criteria pointer");
 });
+
+// ---- item 4: new with archive markers and no archive file -------------------
+
+test("item 4: new warns when the ledger has archive markers but the archive file is missing", async () => {
+  const f = await movedLedger();
+  rmSync(f.archive);
+  const added = await run(["new", f.path, "--title", "新问题"]);
+  expect(added.code).toBe(0);
+  expect(added.stderr).toMatch(/warning: .*missing.*not reserved/);
+  // No markers, no archive: nothing to warn about.
+  const plain = fresh(canonical);
+  const quiet = await run(["new", plain.path, "--title", "新问题"]);
+  expect(quiet.code).toBe(0);
+  expect(quiet.stderr).not.toContain("not reserved");
+});

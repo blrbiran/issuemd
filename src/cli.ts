@@ -2395,7 +2395,7 @@ function hardLinkNote(file: string, loaded: Loaded): string {
  * archive is normal; one that exists but cannot be used warns and allocates
  * anyway (conservative, like W271), counting whatever frames did parse.
  */
-function archiveForReservations(file: string): { archive?: ParsedArchive; warning: string } {
+function archiveForReservations(file: string, ledger?: ReturnType<typeof parseLedger>): { archive?: ParsedArchive; warning: string } {
   let read: ArchiveRead;
   try {
     read = readArchiveFor(file);
@@ -2403,9 +2403,14 @@ function archiveForReservations(file: string): { archive?: ParsedArchive; warnin
     const code = (error as NodeJS.ErrnoException).code;
     return { warning: `warning: the archive file next to '${file}' could not be read${code ? ` (${code})` : ""}; ids cited only inside it are not reserved\n` };
   }
+  // A missing archive is normal, unless the ledger points into one (`new`
+  // passes `ledger`): then the ids it reserves are unknown, as when unreadable.
+  const markers = read.missing && read.name && ledger ? archivedPointers(ledger).length + inPlaceMarkers(ledger).length : 0;
   const warning = read.problem && !read.missing && read.name
     ? `warning: archive file ${read.name} is not usable (${read.problem}); ids cited only inside it are not reserved\n`
-    : "";
+    : markers > 0
+      ? `warning: archive file ${read.name} is missing but the ledger has ${markers} archive marker(s) pointing into it; ids cited only inside it are not reserved\n`
+      : "";
   return { ...(read.parsed ? { archive: read.parsed } : {}), warning };
 }
 
@@ -2865,7 +2870,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // Ids cited by W225 tables are reserved but not issues: skip them one by
   // one instead of jumping past the largest (an error-code table citing 500
   // must not move the next issue to 501).
-  const { archive: reservingArchive, warning: archiveWarning } = archiveForReservations(file);
+  const { archive: reservingArchive, warning: archiveWarning } = archiveForReservations(file, ledger);
   const proseReservations = new Map(reservedProseReferences(ledger, reservingArchive).reverse().map((reference) => [reference.id, reference]));
   let next = max + 1;
   // Ids allocation stepped over, for one explanatory note. A prose reference is
