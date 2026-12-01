@@ -1300,6 +1300,13 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     if (items.length > 0 && extra.lines.slice(firstItem, lastItem + 1).some((line) => line.trim() === "")) {
       return { error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** has list paragraph spacing; review it by hand` };
     }
+    // A different bullet character or ordered delimiter starts a second
+    // Markdown list under the one label; that is the author's call.
+    const kind = (line: string) => /^(?:([-*+])|\d{1,9}([.)]))[ \t]/u.exec(line)?.slice(1).find((part) => part != null);
+    const canonicalKind = canonical.lines.slice(1).filter((line) => LIST_ITEM.test(line) && !/^\s/.test(line)).map(kind).at(-1);
+    if (canonicalKind != null && items.some((line) => kind(line) !== canonicalKind)) {
+      return { error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** list markers differ; merge by hand` };
+    }
   }
   // W264 intentionally ignores empty supplements. A cleanup operation must
   // still inspect their raw lines before changing another block in this issue.

@@ -49,6 +49,18 @@ test("#123 a prose extra canonical block is still skipped with the reason", asyn
   expect(readFileSync(path, "utf8")).toBe(before);
 });
 
+test("#123 list markers that differ are skipped: merge by hand", async () => {
+  for (const extra of ["1. C\n2. D\n", "1) C\n"]) {
+    const canonical = extra.startsWith("1)") ? "1. A\n" : "- A\n";
+    const path = await ledgerWith(`**验收判据**\n\n${canonical}\n**根因**：r\n\n**验收判据**\n\n${extra}`);
+    const before = readFileSync(path, "utf8");
+    const result = await run(["sync", path, "--merge-nearby"]);
+    expect(result.stderr).toContain("skipped #1");
+    expect(result.stderr).toContain("list markers differ; merge by hand");
+    expect(readFileSync(path, "utf8")).toBe(before);
+  }
+});
+
 test("#123 an extra block that only repeats items is removed as a duplicate", async () => {
   const path = await ledgerWith("**验收判据**\n\n- A\n- B\n\n**根因**：r\n\n**验收判据**\n\n- B\n");
   const result = await run(["sync", path, "--merge-nearby"]);
