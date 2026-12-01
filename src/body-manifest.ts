@@ -105,9 +105,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === "object" && !Array.isArray(value);
 }
 
+export type ManifestItem = {
+  id: string; path: string; parentIdentity: string; bytes: Buffer;
+  dropCriteria?: true;
+  allowRemove?: string[];
+};
+
 export function captureManifest(path: string, ledgerPath: string): {
   ledger: Captured; manifestPath: string; manifestParentIdentity: string; manifestBytes: Buffer;
-  items: { id: string; path: string; parentIdentity: string; bytes: Buffer }[];
+  items: ManifestItem[];
 } {
   const ledger = captureRegular(ledgerPath);
   const manifest = captureRegular(path);
@@ -123,11 +129,17 @@ export function captureManifest(path: string, ledgerPath: string): {
   const ids = new Set<string>();
   const files = new Set([identity(ledger.stat), identity(manifest.stat)]);
   const paths = new Set([ledger.path, manifest.path]);
-  const items: { id: string; path: string; parentIdentity: string; bytes: Buffer }[] = [];
+  const items: ManifestItem[] = [];
   for (const [index, item] of parsed.items.entries()) {
-    if (!isRecord(item) || Object.keys(item).sort().join(",") !== "file,id" || typeof item.id !== "string" ||
-        typeof item.file !== "string" || item.file.trim() === "") {
-      throw new ManifestError(`invalid manifest item ${index + 1}`);
+    // `dropCriteria` and `allowRemove` are per-item opt-ins (dogfood #215/#217):
+    // one item's deliberate deletion must not ride on a batch-wide switch.
+    const allowedKeys = new Set(["id", "file", "dropCriteria", "allowRemove"]);
+    if (!isRecord(item) || Object.keys(item).some((key) => !allowedKeys.has(key)) || typeof item.id !== "string" ||
+        typeof item.file !== "string" || item.file.trim() === "" ||
+        ("dropCriteria" in item && item.dropCriteria !== true) ||
+        ("allowRemove" in item && (!Array.isArray(item.allowRemove) || item.allowRemove.length === 0 ||
+          item.allowRemove.some((label: unknown) => typeof label !== "string" || label.trim() === "")))) {
+      throw new ManifestError(`invalid manifest item ${index + 1} (keys: id, file, optional dropCriteria: true, optional allowRemove: [labels])`);
     }
     if (Buffer.from(item.file, "utf8").toString("utf8") !== item.file || item.file.includes("\0")) {
       throw new ManifestError(`input item ${index + 1} path is not losslessly representable as UTF-8`);
@@ -142,7 +154,11 @@ export function captureManifest(path: string, ledgerPath: string): {
     files.add(identity(captured.stat));
     const body = decode(captured.bytes, captured.path);
     if (/\r(?!\n)/u.test(body)) throw new ManifestError(`body item ${index + 1} contains a bare CR`);
-    items.push({ id: item.id, path: captured.path, parentIdentity: captured.parentIdentity, bytes: captured.bytes });
+    items.push({
+      id: item.id, path: captured.path, parentIdentity: captured.parentIdentity, bytes: captured.bytes,
+      ...(item.dropCriteria === true ? { dropCriteria: true as const } : {}),
+      ...(Array.isArray(item.allowRemove) ? { allowRemove: (item.allowRemove as string[]).map((label) => label.trim().replace(/^\*\*(.*)\*\*$/u, "$1")) } : {}),
+    });
   }
   return { ledger, manifestPath: manifest.path, manifestParentIdentity: manifest.parentIdentity, manifestBytes: manifest.bytes, items };
 }

@@ -1301,7 +1301,7 @@ function commit(
   before: Diagnostic[],
   candidate: string[],
   dryRun: boolean,
-  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, receipt, appendedNote, appendedItems }: {
+  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, receipt, appendedNote, appendedItems, writeWarnings = [] }: {
     /** Split may name missing bodies individually instead of once per range. */
     tolerate?: (diagnostic: Diagnostic) => boolean;
     /** Existing errors a verb is allowed to resolve intentionally. */
@@ -1318,6 +1318,8 @@ function commit(
     appendedNote?: { key: string; lines: string[] };
     /** A criteria items frame this write appends; proved like a close note. */
     appendedItems?: { id: string; lines: string[] };
+    /** Write-time findings check cannot recompute (W276); added to the --json warnings. */
+    writeWarnings?: Diagnostic[];
   } = {},
 ): CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
@@ -1456,7 +1458,7 @@ function commit(
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
     return {
       code: 0, stdout: diff || "(no changes)\n", stderr: (report ?? "") + snapshotNote(loaded),
-      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt, report, warnings: introducedWarnings },
+      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt, report, warnings: [...introducedWarnings, ...writeWarnings] },
     };
   }
   const unchanged = newLines.length === loaded.lines.length &&
@@ -1489,7 +1491,7 @@ function commit(
   const receiptLine = receipt ? writeReceipt(file, receipt, content) : "";
   return {
     code: 0, stdout: "", stderr: (report ?? "") + receiptLine + hardLinkNote(file, loaded) + releaseWarning,
-    meta: { dryRun: false, snapshot: snapshotOf(content), receipt, report, warnings: introducedWarnings },
+    meta: { dryRun: false, snapshot: snapshotOf(content), receipt, report, warnings: [...introducedWarnings, ...writeWarnings] },
   };
 }
 
@@ -3376,6 +3378,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
   let lines = loaded.lines;
   let dropReceipt = "";
+  let duplicateNotice = "";
+  const bodyWarnings: Diagnostic[] = [];
   let blockDelta = "";
   let blockChange: ReturnType<typeof blockChanges> | undefined;
   if (incoming.length === 0) {
@@ -3466,13 +3470,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
       // criteria without any structural error: W261 is advisory and does not
       // say whether the criteria were deleted or never written (dogfood #182).
       // Refuse a loss unless the caller opts in with --drop-criteria.
-      const before = criteriaItemsFromOccurrences(criteriaOccurrences(lines.slice(block.line - 1, block.end), block.line - 1)) ?? [];
-      // Parse the new body under its real heading at line 1: label blocks do
-      // not start inside the heading, but a leading item does depend on the
-      // block being seen from its label.
-      const after = criteriaItemsFromOccurrences(criteriaOccurrences([`### Issue ${idText}: x`, "", ...incoming], 0)) ?? [];
-      const lost = multisetDifference(before, after);
-      const shown = lost.slice(0, 3).map((item) => `'${shortenNote(item, 80)}'`).join(", ") + (lost.length > 3 ? ", …" : "");
+      const loss = criteriaLoss(lines.slice(block.line - 1, block.end), [`### Issue ${idText}: x`, "", ...incoming]);
+      const { before, after, lost } = loss;
       // Deleting every criterion turns "closed by criteria" into "never had
       // any": W261 is advisory and cannot tell the two apart (dogfood #182),
       // so the full wipe is a hard refusal. A partial loss is named on stderr
@@ -3483,7 +3482,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
       // (`**验收判据**：` with nothing) counts as having none.
       if (lost.length > 0 && before.length > 0 && after.length === 0 && !v["drop-criteria"]) {
         return err(
-          `issuemd body: would remove all ${before.length} criteria items for #${idText}: ${shown}. ` +
+          `issuemd body: would remove all ${before.length} criteria items for #${idText}: ${shownItems(lost)}. ` +
             "Keep them, edit only the criteria with 'issuemd criteria FILE ID --criteria TEXT', or pass --drop-criteria to delete them on purpose\n",
           2,
         );
@@ -3491,8 +3490,10 @@ function cmdBody(rest: string[], v: Values): CliResult {
       if (lost.length > 0) {
         dropReceipt = after.length === 0
           ? `removed ${lost.length} of ${before.length} criteria items`
-          : `warning: removed ${lost.length} of ${before.length} criteria items for #${idText}: ${shown}\n`;
+          : criteriaLossLine(idText, loss).trimEnd();
+        bodyWarnings.push(criteriaLossDiagnostic(idText, block.line, loss, after.length === 0));
       }
+      duplicateNotice = duplicateLabelNotice(idText, [lines[block.line - 1]!, "", ...incoming], block.line - 1);
       const heading = lines[block.line - 1]!;
       // Name the visible blocks this rewrite adds or drops: a whole-body
       // replacement can delete a `**根因**` block with no structural error and
@@ -3515,6 +3516,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   let overLimit: Diagnostic | undefined;
   const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt,
+    writeWarnings: bodyWarnings,
     observeCheck(report) { overLimit = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
   });
   if (result.code !== 0) return result;
@@ -3522,7 +3524,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const overLimitNote = overLimit && !warnings.some(({ code, id }) => code === "W201" && id === idText)
     ? `W201: #${idText} ${overLimit.message}; move older evidence to a linked file\n`
     : "";
-  const notes = `${aliasHint}${overLimitNote}${blockDelta}${dropReceipt ? `${dropReceipt}\n` : ""}`;
+  const notes = `${aliasHint}${overLimitNote}${blockDelta}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}`;
   const tagged = result.meta
     ? { ...result, meta: { ...result.meta, id: idText, ...(blockChange ? { extra: { blocks: blockChange } } : {}) } }
     : result;
@@ -3550,6 +3552,92 @@ function blockChanges(before: { label: string; lines: string[] }[], after: { lab
   return {
     added: added.map((block) => block.label),
     removed: removed.map((block) => ({ label: block.label, lines: block.lines.length, bytes: Buffer.byteLength(block.lines.join("\n"), "utf8") })),
+  };
+}
+
+/** Text a block carries besides its own label line. */
+function blockContent(block: { label: string; lines: string[] }): string {
+  const [first = "", ...rest] = block.lines;
+  const inline = first.replace(/^\s{0,3}\*\*[^*]+\*\*[ \t]*[:：]?/u, "");
+  return [inline, ...rest].join("\n").trim();
+}
+
+/**
+ * Non-empty blocks a rewrite deletes: labels that disappear (paired as a
+ * multiset, like diffBlocks) and labels that stay but lose all their text
+ * (dogfood #215: an emptied `**根因**：` used to pass unreported).
+ */
+function removedContentBlocks(before: { label: string; lines: string[] }[], after: { label: string; lines: string[] }[]):
+  { label: string; lines: number; bytes: number; emptied?: true }[] {
+  const pool = new Map<string, { label: string; lines: string[] }[]>();
+  for (const block of after) pool.set(block.label, [...(pool.get(block.label) ?? []), block]);
+  const out: { label: string; lines: number; bytes: number; emptied?: true }[] = [];
+  for (const block of before) {
+    if (blockContent(block) === "") continue;
+    const size = { label: block.label, lines: block.lines.length, bytes: Buffer.byteLength(block.lines.join("\n"), "utf8") };
+    const match = pool.get(block.label)?.shift();
+    if (!match) out.push(size);
+    else if (blockContent(match) === "") out.push({ ...size, emptied: true });
+  }
+  return out;
+}
+
+/** Labels that occur more than once among a body's visible blocks. */
+function duplicateLabelNotice(id: string, body: string[], offset: number): string {
+  const fenced = fencedLines(body, true);
+  const visibility = bodyVisibility(body, fenced);
+  const seen = new Map<string, number[]>();
+  for (const block of labelBlocksIn(body, 1, body.length, fenced, visibility)) {
+    seen.set(block.label, [...(seen.get(block.label) ?? []), offset + block.line]);
+  }
+  return [...seen].filter(([, at]) => at.length > 1).map(([label, at]) =>
+    `warning: duplicate label **${label}** in #${id} (${at.map((line) => `L${line}`).join(", ")}); ` +
+    "--before, --drop-block and --move-evidence refuse it until one copy is renamed in a body rewrite\n").join("");
+}
+
+/**
+ * The report lines and W276 for a criteria replacement (criteria, narrow):
+ * narrowing is allowed (#140), so a loss is named, never refused (#220).
+ */
+function criteriaLossReport(id: string, line: number, loss: CriteriaLoss): { report?: string; writeWarnings: Diagnostic[] } {
+  const counts = loss.before.length !== loss.after.length ? `criteria items: ${loss.before.length} → ${loss.after.length}\n` : "";
+  if (loss.lost.length === 0) return { ...(counts ? { report: counts } : {}), writeWarnings: [] };
+  return { report: counts + criteriaLossLine(id, loss), writeWarnings: [criteriaLossDiagnostic(id, line, loss)] };
+}
+
+type CriteriaLoss = { before: string[]; after: string[]; lost: string[] };
+
+/**
+ * Criteria items an edit removes (dogfood #182/#217/#220/#225). Both bodies are
+ * full issue blocks (heading first); offsets only shift reported line numbers.
+ * Every verb that replaces criteria uses this one comparison.
+ */
+function criteriaLoss(beforeBlock: string[], afterBlock: string[]): CriteriaLoss {
+  const before = criteriaItemsFromOccurrences(criteriaOccurrences(beforeBlock, 0)) ?? [];
+  const after = criteriaItemsFromOccurrences(criteriaOccurrences(afterBlock, 0)) ?? [];
+  return { before, after, lost: multisetDifference(before, after) };
+}
+
+function shownItems(items: string[]): string {
+  return items.slice(0, 3).map((item) => `'${shortenNote(item, 80)}'`).join(", ") + (items.length > 3 ? ", …" : "");
+}
+
+function criteriaLossLine(id: string, loss: CriteriaLoss): string {
+  return `warning: removed ${loss.lost.length} of ${loss.before.length} criteria items for #${id}: ${shownItems(loss.lost)}\n`;
+}
+
+/**
+ * The structured form of a criteria loss for the --json `warnings` channel.
+ * `check` cannot report this later (it sees one file, not its history), so the
+ * write that removes items is the only place to say so (dogfood #225).
+ */
+function criteriaLossDiagnostic(id: string, line: number, loss: CriteriaLoss, acknowledged = false): Diagnostic {
+  return {
+    code: "W276", id, line,
+    message: acknowledged
+      ? `removed all ${loss.before.length} criteria items on purpose (--drop-criteria)`
+      : `removed ${loss.lost.length} of ${loss.before.length} criteria items (${loss.before.length} → ${loss.after.length})`,
+    removed: loss.lost, from: loss.before.length, to: loss.after.length,
   };
 }
 
@@ -3592,7 +3680,14 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     return err(`usage: ${COMMANDS.body.usage}\n`, 2);
   }
   if (v["body-file"] != null || v.append || v.before != null || v["move-evidence"] != null || v["drop-criteria"]) {
-    return err("issuemd body --from-manifest: use the manifest alone (no ID, --body-file, --append, --before, --move-evidence, --drop-criteria)\n", 2);
+    return err("issuemd body --from-manifest: use the manifest alone (no ID, --body-file, --append, --before, --move-evidence, --drop-criteria); " +
+      "opt in per item with \"dropCriteria\": true or \"allowRemove\": [labels]\n", 2);
+  }
+  // The plan token binds the ledger bytes, path and every input, which is
+  // stronger than a snapshot; accepting --if-unchanged and ignoring it would
+  // promise a guard that is not there (dogfood #218).
+  if (v["if-unchanged"] != null) {
+    return err("issuemd body --from-manifest: --if-unchanged does not apply here; the --if-plan token from --dry-run already binds the reviewed ledger\n", 2);
   }
   const dry = !!v["dry-run"];
   const plan = v["if-plan"];
@@ -3624,7 +3719,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
 
   // Resolve each manifest item to one open, uniquely-owned body block.
   const blocks = bodyBlocks(ledger);
-  type Target = { id: string; incoming: string[]; block: (typeof blocks)[number] };
+  type Target = { id: string; incoming: string[]; block: (typeof blocks)[number]; dropCriteria: boolean; allowRemove: string[] };
   const targets: Target[] = [];
   for (const item of captured.items) {
     const ownerRows = [
@@ -3645,7 +3740,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     // instead of re-normalising it through insertBlock.
     const current = trimBlank(lines.slice(owned[0]!.line, owned[0]!.end));
     if (current.length === normalised.lines.length && current.every((line, index) => line === normalised.lines[index])) continue;
-    targets.push({ id: item.id, incoming: normalised.lines, block: owned[0]! });
+    targets.push({ id: item.id, incoming: normalised.lines, block: owned[0]!, dropCriteria: !!item.dropCriteria, allowRemove: item.allowRemove ?? [] });
   }
   // Overlapping payloads would make the reverse-order splice ambiguous.
   const spans = targets.map((target) => [target.block.line, target.block.end] as const).sort((a, b) => a[0] - b[0]);
@@ -3659,18 +3754,52 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   let candidate = [...lines];
   const criteriaReports: string[] = [];
   const blockReports: string[] = [];
+  const batchWarnings: Diagnostic[] = [];
+  const itemViews: Record<string, unknown>[] = [];
+  const refusals: string[] = [];
   for (const target of [...targets].sort((a, b) => b.block.line - a.block.line)) {
     const { block, incoming } = target;
     const heading = candidate[block.line - 1]!;
     const beforeBody = candidate.slice(block.line, block.end);
-    const beforeItems = criteriaItemsFromOccurrences(criteriaOccurrences([`### Issue ${target.id}: x`, "", ...beforeBody], 0)) ?? [];
-    const afterItems = criteriaItemsFromOccurrences(criteriaOccurrences([`### Issue ${target.id}: x`, "", ...incoming], 0)) ?? [];
-    if (beforeItems.length !== afterItems.length) criteriaReports.push(`#${target.id} criteria: ${beforeItems.length} → ${afterItems.length}`);
-    blockReports.push(diffBlocks(visibleBlocks(beforeBody), visibleBlocks([heading, "", ...incoming])));
+    // The same criteria rule as one `body --body-file` (dogfood #217): a wipe
+    // needs the item's own "dropCriteria": true; a partial loss is named.
+    const loss = criteriaLoss([heading, "", ...beforeBody], [heading, "", ...incoming]);
+    if (loss.lost.length > 0 && loss.before.length > 0 && loss.after.length === 0 && !target.dropCriteria) {
+      refusals.push(`#${target.id} would remove all ${loss.before.length} criteria items for #${target.id}: ${shownItems(loss.lost)}; ` +
+        "keep them, or set \"dropCriteria\": true on that item");
+    }
+    if (loss.before.length !== loss.after.length) criteriaReports.push(`#${target.id} criteria: ${loss.before.length} → ${loss.after.length}`);
+    if (loss.lost.length > 0) {
+      if (loss.after.length > 0) criteriaReports.push(criteriaLossLine(target.id, loss).trimEnd());
+      batchWarnings.push(criteriaLossDiagnostic(target.id, block.line, loss, loss.after.length === 0));
+    }
+    // A batch can drop the newest review round with no structural error
+    // (dogfood #215); every removed or emptied non-empty block must be named
+    // in the item's "allowRemove". Criteria blocks follow the criteria rule.
+    const beforeBlocks = visibleBlocks([heading, "", ...beforeBody]);
+    const afterBlocks = visibleBlocks([heading, "", ...incoming]);
+    const removed = removedContentBlocks(beforeBlocks, afterBlocks);
+    const unlisted = removed.filter(({ label }) => !isCriteriaLabel(label) && !target.allowRemove.includes(label));
+    if (unlisted.length > 0) {
+      refusals.push(`#${target.id} would remove non-empty block(s) ${unlisted.map(({ label, emptied }) => `**${label}**${emptied ? " (emptied)" : ""}`).join(", ")}; ` +
+        `list them in that item's "allowRemove" to delete them on purpose`);
+    }
+    const duplicate = duplicateLabelNotice(target.id, [heading, "", ...incoming], block.line - 1);
+    if (duplicate) blockReports.push(duplicate.trimEnd());
+    blockReports.push(diffBlocks(beforeBlocks, afterBlocks).trimEnd());
+    itemViews.unshift({
+      id: target.id,
+      bytes: Buffer.byteLength(incoming.join("\n"), "utf8"),
+      blocks: { added: blockChanges(beforeBlocks, afterBlocks)?.added ?? [], removed },
+      criteria: { from: loss.before.length, to: loss.after.length, removed: loss.lost },
+    });
     // Same splice as a single `body --body-file`, so a batch and the
     // equivalent serial writes leave identical bytes (separator blank line
     // before the next heading included).
     candidate = insertBlock(removeLines(candidate, block.line, block.end - block.line + 1), block.line, [heading, "", ...incoming]);
+  }
+  if (refusals.length > 0) {
+    return err(`issuemd body --from-manifest: nothing written:\n${refusals.map((line) => `  ${line}`).join("\n")}\n`, 2);
   }
   const candidateDoc = parseLedger(joinDocument(candidate, doc));
 
@@ -3749,7 +3878,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
       code: 0,
       stdout: diff || "(no changes)\n",
       stderr: `${report}\nplan: ${token}\nsnapshot: ${loaded.snapshot}\n`,
-      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", plan: token, report, warnings: [] },
+      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", plan: token, report, warnings: batchWarnings, extra: { items: itemViews } },
     };
   }
   // The plan binds the exact inputs; a mismatch means something changed after
@@ -3760,9 +3889,10 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   if (targets.length === 0) {
     return { code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: false, snapshot: loaded.snapshot, warnings: [] } };
   }
-  const result = commit(file, loaded, errors, candidate, false, { receipt: `body --from-manifest (${targets.length} bodies)` });
+  const result = commit(file, loaded, errors, candidate, false, { receipt: `body --from-manifest (${targets.length} bodies)`, writeWarnings: batchWarnings });
   if (result.code !== 0) return result;
-  return { ...result, stderr: result.stderr + (report ? `${report}\n` : "") };
+  const tagged = result.meta ? { ...result, meta: { ...result.meta, report, extra: { items: itemViews } } } : result;
+  return { ...tagged, stderr: result.stderr + (report ? `${report}\n` : "") };
 }
 
 function cmdCriteria(rest: string[], v: Values): CliResult {
@@ -3792,9 +3922,11 @@ function cmdCriteria(rest: string[], v: Values): CliResult {
   const edit = editOpenCriteria(loaded.lines.slice(block.line - 1, block.end), input.lines, block.line - 1);
   if ("error" in edit) return err(`issuemd criteria: #${idText} ${edit.error}\n`, 2);
   const lines = [...loaded.lines.slice(0, block.line - 1), ...edit.body, ...loaded.lines.slice(block.end)];
+  const loss = criteriaLoss(loaded.lines.slice(block.line - 1, block.end), edit.body);
   return commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} acceptance criteria updated`,
     preserveTrailingBlanks: true,
+    ...criteriaLossReport(idText, block.line, loss),
   });
 }
 
@@ -3878,6 +4010,8 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
   const edit = editOpenCriteria(loaded.lines.slice(block.line - 1, block.end), input.lines, block.line - 1);
   if ("error" in edit) return err(`issuemd narrow: #${idText} ${edit.error}\n`, 2);
   let lines = [...loaded.lines.slice(0, block.line - 1), ...edit.body, ...loaded.lines.slice(block.end)];
+  const loss = criteriaLoss(loaded.lines.slice(block.line - 1, block.end), edit.body);
+  const lossReport = criteriaLossReport(idText, block.line, loss);
   const editedLedger = parseLedger(lines.join("\n"));
   const editedBlock = bodyBlocks(editedLedger).find(({ id }) => spanText(id) === idText);
   const editedBody = editedBlock ? lines.slice(editedBlock.line - 1, editedBlock.end) : [];
@@ -3923,7 +4057,8 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
 
   return commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} narrowed`,
-    report: `${changes.join("\n")}\n`,
+    report: `${changes.join("\n")}\n${lossReport.report ?? ""}`,
+    writeWarnings: lossReport.writeWarnings,
     validateCandidate(candidate) {
       const view = viewIssue(candidate, idText);
       if (!view) return err(`issuemd narrow: the edited ledger no longer has #${idText}\n`, 3);

@@ -22,7 +22,8 @@ test("body --from-manifest leaves the same bytes as the equivalent single body w
     { id: "3", body: "**现象**：导出 CSV 保留空行。\n\n**验收判据**：空行原样导出。\n" },
   ];
   const items = bodies.map((item) => ({ id: item.id, file: write(`b${item.id}.md`, item.body) }));
-  const manifest = write("m.json", JSON.stringify({ version: 1, items }));
+  // Both bodies drop 根因/期望; a batch must name the blocks it removes (round 36, #215).
+  const manifest = write("m.json", JSON.stringify({ version: 1, items: items.map((item) => ({ ...item, allowRemove: ["根因", "期望"] })) }));
   const preview = JSON.parse((await run(["body", batch, "--from-manifest", manifest, "--dry-run", "--json"])).stdout);
   expect((await run(["body", batch, "--from-manifest", manifest, "--if-plan", preview.plan])).code).toBe(0);
   for (const item of items) expect((await run(["body", serial, item.id, "--body-file", item.file])).code).toBe(0);

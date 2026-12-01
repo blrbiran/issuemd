@@ -17,11 +17,11 @@ const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writ
 const write = (name: string, text: string) => { const p = join(dir, name); writeFileSync(p, text); return p; };
 
 /** A manifest with body files next to it, in `dir`. */
-function manifest(items: { id: string; body: string }[]): string {
+function manifest(items: { id: string; body: string; allowRemove?: string[] }[]): string {
   const entries = items.map((item) => {
     const file = `body-${++seq}.md`;
     writeFileSync(join(dir, file), item.body);
-    return { id: item.id, file };
+    return { id: item.id, file, ...(item.allowRemove ? { allowRemove: item.allowRemove } : {}) };
   });
   return write(`m-${++seq}.json`, JSON.stringify({ version: 1, items: entries }));
 }
@@ -29,8 +29,8 @@ function manifest(items: { id: string; body: string }[]): string {
 test("dry-run then if-plan applies the reviewed batch", async () => {
   const path = fixture();
   const m = manifest([
-    { id: "2", body: "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n" },
-    { id: "4", body: "**现象**：滚动 60fps。\n\n**验收判据**：2000 行滚动不低于 50fps。\n" },
+    { id: "2", body: "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n", allowRemove: ["根因", "期望"] },
+    { id: "4", body: "**现象**：滚动 60fps。\n\n**验收判据**：2000 行滚动不低于 50fps。\n", allowRemove: ["根因", "期望"] },
   ]);
   const preview = await run(["body", path, "--from-manifest", m, "--dry-run", "--json"]);
   expect(preview.code).toBe(0);
@@ -46,7 +46,7 @@ test("one invalid body refuses the whole batch, byte for byte", async () => {
   const path = fixture();
   const before = readFileSync(path);
   const m = manifest([
-    { id: "2", body: "**现象**：ok。\n\n**验收判据**：x\n" },
+    { id: "2", body: "**现象**：ok。\n\n**验收判据**：x\n", allowRemove: ["根因", "期望"] },
     { id: "3", body: "## a heading is not a body\n" },
   ]);
   const result = await run(["body", path, "--from-manifest", m, "--dry-run"]);
@@ -56,7 +56,7 @@ test("one invalid body refuses the whole batch, byte for byte", async () => {
 
 test("changing a body after the preview makes --if-plan exit 4", async () => {
   const path = fixture();
-  const m = manifest([{ id: "2", body: "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n" }]);
+  const m = manifest([{ id: "2", body: "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n", allowRemove: ["根因", "期望"] }]);
   const preview = JSON.parse((await run(["body", path, "--from-manifest", m, "--dry-run", "--json"])).stdout);
   // Rewrite the manifest's body file to a different text.
   const manifestDir = JSON.parse(readFileSync(m, "utf8")) as { items: { file: string }[] };
@@ -67,7 +67,7 @@ test("changing a body after the preview makes --if-plan exit 4", async () => {
 
 test("changing the ledger after the preview makes --if-plan exit 4", async () => {
   const path = fixture();
-  const m = manifest([{ id: "2", body: "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n" }]);
+  const m = manifest([{ id: "2", body: "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n", allowRemove: ["根因", "期望"] }]);
   const preview = JSON.parse((await run(["body", path, "--from-manifest", m, "--dry-run", "--json"])).stdout);
   expect((await run(["new", path, "--title", "插入", "--body-file", write("insert.md", "**验收判据**：y\n")])).code).toBe(0);
   const applied = await run(["body", path, "--from-manifest", m, "--if-plan", preview.plan]);
@@ -96,7 +96,7 @@ test("a selected body may not retarget an existing link reference", async () => 
   // would silently repoint an untouched [x][guide] elsewhere.
   const withRef = canonical.replace("## 附录", "## 附录\n\n[e.g.][guide] and [guide][]\n\n[guide]: https://example.com/old\n");
   const path = fixture(withRef);
-  const m = manifest([{ id: "2", body: "**现象**：x。\n\n[guide]: https://example.com/new\n\n**验收判据**：重启后保持上次宽度。\n" }]);
+  const m = manifest([{ id: "2", body: "**现象**：x。\n\n[guide]: https://example.com/new\n\n**验收判据**：重启后保持上次宽度。\n", allowRemove: ["根因", "期望"] }]);
   const result = await run(["body", path, "--from-manifest", m, "--dry-run"]);
   expect(result.code).toBe(3);
   expect(result.stderr).toContain("retargets link reference");
@@ -107,7 +107,7 @@ test("a batch that would touch bytes outside the selected bodies is refused", as
   // leaves untouched bodies byte-identical.
   const path = fixture();
   const before = readFileSync(path, "utf8");
-  const m = manifest([{ id: "3", body: "**现象**：改过。\n\n**验收判据**：x\n" }]);
+  const m = manifest([{ id: "3", body: "**现象**：改过。\n\n**验收判据**：x\n", allowRemove: ["根因", "期望"] }]);
   const preview = JSON.parse((await run(["body", path, "--from-manifest", m, "--dry-run", "--json"])).stdout);
   expect((await run(["body", path, "--from-manifest", m, "--if-plan", preview.plan])).code).toBe(0);
   const after = readFileSync(path, "utf8");

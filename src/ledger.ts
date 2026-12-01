@@ -28,6 +28,10 @@ export type Diagnostic = {
   id?: string;
   expected?: string;
   actual?: string;
+  /** W276 (write receipts only): the criteria items a write removed, and the counts. */
+  removed?: string[];
+  from?: number;
+  to?: number;
 };
 export type LedgerRow = {
   line: number;
