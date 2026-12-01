@@ -69,3 +69,45 @@ test("A2 manifest: reword is not W276; a manifest wipe names the manifest switch
   expect(w.message).toContain("\"dropCriteria\": true");
   expect(w.message).not.toContain("--drop-criteria");
 });
+
+// Review follow-up: pairing needs a similarity floor (bigram Dice ≥ 0.3).
+test("A2 two rewords plus one removal: only the removal is W276", async () => {
+  const path = await ledgerWith("**背景**：p\n\n**验收判据**\n- 启动后十秒内响应\n- 日志写入磁盘\n- 完全无关的第三条\n");
+  const c = write(`c-${++seq}.txt`, "- 启动后五秒内响应\n- 日志写入本地磁盘\n");
+  const result = await run(["criteria", path, "1", "--criteria-file", c, "--json"]);
+  const [w] = w276(result.stdout);
+  expect(w.removed).toEqual(["完全无关的第三条"]);
+  expect(JSON.parse(result.stdout).criteriaChanged.map((x: { from: string }) => x.from)).toEqual(["启动后十秒内响应", "日志写入磁盘"]);
+});
+
+test("A2 an unrelated replacement is a removal plus an addition, not a reword", async () => {
+  const path = await ledgerWith("**背景**：p\n\n**验收判据**\n- 甲乙丙丁\n");
+  const c = write(`c-${++seq}.txt`, "- 子丑寅卯\n");
+  const result = await run(["criteria", path, "1", "--criteria-file", c, "--json"]);
+  expect(w276(result.stdout)[0].removed).toEqual(["甲乙丙丁"]);
+  expect(JSON.parse(result.stdout).criteriaChanged).toBeUndefined();
+});
+
+test("A2 reordered items: no W276 and no reworded note", async () => {
+  const path = await ledgerWith("**背景**：p\n\n**验收判据**\n- 甲条\n- 乙条\n");
+  const c = write(`c-${++seq}.txt`, "- 乙条\n- 甲条\n");
+  const result = await run(["criteria", path, "1", "--criteria-file", c]);
+  expect(result.code).toBe(0);
+  expect(result.stderr).not.toContain("removed");
+  expect(result.stderr).not.toContain("reworded");
+});
+
+test("A2 criteria: dropping one of two duplicate items is W276 for that copy", async () => {
+  const path = await ledgerWith("**背景**：p\n\n**验收判据**\n- 甲条\n- 甲条\n- 乙条\n");
+  const c = write(`c-${++seq}.txt`, "- 甲条\n- 乙条\n");
+  const result = await run(["criteria", path, "1", "--criteria-file", c, "--json"]);
+  expect(w276(result.stdout)[0].removed).toEqual(["甲条"]);
+  expect(JSON.parse(result.stdout).criteriaChanged).toBeUndefined();
+});
+
+test("A2 the reworded note quotes items without JSON escaping", async () => {
+  const path = await ledgerWith("**背景**：p\n\n**验收判据**\n- 甲条\n");
+  const c = write(`c-${++seq}.txt`, "- 甲条改\n");
+  const result = await run(["criteria", path, "1", "--criteria-file", c]);
+  expect(result.stderr).toContain("note: reworded 1 criteria item for #1: '甲条' → '甲条改'");
+});

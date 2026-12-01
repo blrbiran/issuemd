@@ -4257,28 +4257,38 @@ function criteriaLoss(beforeBlock: string[], afterBlock: string[]): CriteriaLoss
   const gone = multisetDifference(before, after);
   const added = multisetDifference(after, before);
   const changed: { from: string; to: string }[] = [];
+  // Best pairs first across all candidates, and only above a floor: an
+  // unrelated replacement is a removal plus an addition, not a reword.
+  const candidates: { from: number; to: number; score: number }[] = [];
+  gone.forEach((from, i) => added.forEach((to, j) => {
+    const score = textSimilarity(from, to);
+    if (score >= REWORD_MIN_SIMILARITY) candidates.push({ from: i, to: j, score });
+  }));
+  candidates.sort((a, b) => b.score - a.score || a.from - b.from || a.to - b.to);
   const paired = new Set<number>();
-  for (const to of added) {
-    let best = -1;
-    let score = -1;
-    gone.forEach((from, index) => {
-      if (paired.has(index)) return;
-      const similarity = textSimilarity(from, to);
-      if (similarity > score) { best = index; score = similarity; }
-    });
-    if (best === -1) break;
-    paired.add(best);
-    changed.push({ from: gone[best]!, to });
+  const used = new Set<number>();
+  const pairs: { from: number; to: number }[] = [];
+  for (const candidate of candidates) {
+    if (paired.has(candidate.from) || used.has(candidate.to)) continue;
+    paired.add(candidate.from);
+    used.add(candidate.to);
+    pairs.push(candidate);
   }
   // Keep document order for the reworded pairs.
-  changed.sort((a, b) => gone.indexOf(a.from) - gone.indexOf(b.from));
+  pairs.sort((a, b) => a.from - b.from);
+  for (const { from, to } of pairs) changed.push({ from: gone[from]!, to: added[to]! });
   return { before, after, lost: gone.filter((_, index) => !paired.has(index)), changed };
 }
 
-/** Dice coefficient over character bigrams; 0 for no overlap, 1 for equal. */
+/** Below this bigram similarity a removed and an added item are not a reword. */
+const REWORD_MIN_SIMILARITY = 0.3;
+
+/** Dice coefficient over padded character bigrams; 0 for no overlap, 1 for equal. */
 function textSimilarity(a: string, b: string): number {
   const grams = (text: string) => {
-    const chars = [...text.replace(/\s+/g, " ").trim()];
+    // Pad with start/end markers so one- and two-character CJK items
+    // (`乙` → `乙改`) still share a bigram; unrelated text shares none.
+    const chars = ["\u0002", ...text.replace(/\s+/g, " ").trim(), "\u0003"];
     const out = new Map<string, number>();
     for (let index = 0; index + 1 < chars.length; index++) {
       const gram = chars[index]! + chars[index + 1]!;
@@ -4297,7 +4307,7 @@ function textSimilarity(a: string, b: string): number {
 /** An informational line for reworded items (not a loss; round 37 A2). */
 function criteriaChangedLine(id: string, loss: CriteriaLoss): string {
   if (loss.changed.length === 0) return "";
-  const shown = loss.changed.slice(0, 3).map(({ from, to }) => `'${shortenNote(from, 60)}' → '${shortenNote(to, 60)}'`).join(", ");
+  const shown = loss.changed.slice(0, 3).map(({ from, to }) => `'${clip(from, 60)}' → '${clip(to, 60)}'`).join(", ");
   const n = loss.changed.length;
   return `note: reworded ${n} criteria item${n === 1 ? "" : "s"} for #${id}: ${shown}${n > 3 ? ", …" : ""}\n`;
 }
