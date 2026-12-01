@@ -207,10 +207,15 @@ const OPTION_HELP: Record<string, string> = {
     "--criteria-from-body      close: lift the **验收判据** block into the column (the default\n" +
     "                            when the body has one); refuses if it is missing or empty",
   "no-criteria": "--no-criteria             close: leave the criteria cell empty and delete the body (unless kept)",
-  "keep-body": "--keep-body               close: retain the body as evidence in 附录; the archived text stays in the file (reopen restores it)",
-  "to-archive": "--to-archive              prune: move the kept body into the archive file (a frame + a pointer) instead of deleting it",
-  skeleton: "--skeleton                reopen: rebuild a skeleton body when the archive frame the pointer names is unavailable",
-  "drop-body": "--drop-body               close: delete a body that holds prose, on purpose (git history keeps it); a no-op when nothing would be deleted",
+  "keep-body": "--keep-body               close: keep the body in 附录 instead of backing it up to <stem>.archive.md (W250;\n" +
+    "                            reopen restores it; prune --to-archive moves it out later)",
+  "to-archive": "--to-archive              prune: move the kept body from 附录 into <stem>.archive.md (a frame + a pointer;\n" +
+    "                            reopen still restores it) instead of deleting it",
+  skeleton: "--skeleton                reopen: rebuild a skeleton body when the archive-file frame the pointer names is\n" +
+    "                            missing or unreadable (the pointer is removed; the archive file is left as it is)",
+  "drop-body": "--drop-body               close: delete a body that holds prose with no backup and no pointer (git history keeps it);\n" +
+    "                            a no-op when nothing would be deleted. Without either flag, close backs a prose body\n" +
+    "                            up to <stem>.archive.md first (commit that file with the ledger)",
   guide: "--guide                   sync: rewrite the controlled guide and status blocks",
   "fix-tables": "--fix-tables              sync: add missing table separator rows",
   titles: "--titles                  sync: align body headings with index summaries",
@@ -2703,9 +2708,13 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // already in (dogfood #156). Check that before the "only --criteria"
     // guard, or the retry path depended on whether --status was passed.
     const requested = cellCriteria == null ? undefined : unescapeCell(cellCriteria);
+    // Re-running the exact close that already landed is how an interrupted
+    // close resumes (spec §4 B2/S9), and the default close carries
+    // --criteria-from-body: the body is gone now, so the row's own cell is
+    // the answer. --no-criteria is the same state only when the cell is empty.
     const sameState = (v.status == null || v.status === found.row.status) &&
       (requested == null || requested === (found.row.criteria ?? "")) &&
-      !v["keep-body"] && !v["criteria-from-body"] && !v["no-criteria"];
+      !v["keep-body"] && (!v["no-criteria"] || (found.row.criteria ?? "") === "");
     if (sameState) {
       // "Already done" for a default close means the row is closed AND its
       // backup frame exists (spec §4 B2); a pointer to a frame that is gone
@@ -5381,12 +5390,21 @@ function cmdPrune(rest: string[], v: Values): CliResult {
   if (freed) {
     return err(`issuemd prune: moving #${idText}'s kept body out would free ids it reserves by reference (${freed}); nothing written\n`, 3);
   }
-  const { result } = commitWithArchive(file, loaded, errors, moved, dry, [frame], {
+  const { result, archive: written } = commitWithArchive(file, loaded, errors, moved, dry, [frame], {
     report: `moved #${idText} kept body (L${start}-L${end}, ${payload.length} lines) to the archive file\n`,
     receipt: `#${idText} kept body moved to the archive file`,
     archiveRefusal: (reason, code) => err(`issuemd prune: ${reason}; nothing written\n`, code),
   });
-  return result;
+  if (result.code !== 0 || !written || !result.meta) return result;
+  // Same `archive` envelope as a backing-up close, so scripts read one shape.
+  const described = written.frames[0]!;
+  return {
+    ...result,
+    meta: { ...result.meta, extra: { ...result.meta.extra, archive: {
+      file: written.name, kind: described.kind, key: described.key, sha256: described.sha256, lines: described.lines,
+      bytes: described.bytes, appended: described.appended, created: written.created, durable: written.durable,
+    } } },
+  };
 }
 
 function cmdSync(rest: string[], v: Values): CliResult {

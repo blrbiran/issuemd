@@ -105,8 +105,9 @@ issuemd narrow FILE 57 --criteria "Narrowed" --status 部分解决 --note "retes
 issuemd body   FILE 16 --append --body-file retest.md      # append a paragraph atomically
 issuemd body   FILE 16 --append --before 验收判据 --body-file retest.md
                                                           # insert before that label, criteria untouched
-issuemd close  FILE 57 --keep-body                         # the usual close: promote 验收判据, keep the body in 附录 (reopen restores it)
-issuemd close  FILE 57 --drop-body                         # promote 验收判据 and delete the body on purpose (git keeps history)
+issuemd close  FILE 57                                     # the usual close: promote 验收判据; a prose body is backed up to FILE's <stem>.archive.md, then deleted
+issuemd close  FILE 57 --keep-body                         # keep the body in 附录 instead (reopen restores it)
+issuemd close  FILE 57 --drop-body                         # delete the body with no backup, on purpose (git keeps history)
 issuemd close  FILE 57 --status 延后 --criteria "owner: 转设计" --keep-body
 issuemd close  FILE 57 --no-criteria --drop-body           # empty criteria cell and delete the body, deliberately
 issuemd close  FILE 57 --note "Review passed" --dry-run     # preview note key, digest and plan
@@ -116,7 +117,8 @@ issuemd limits FILE --body-bytes 40960 --body-lines 600     # project-specific W
 issuemd limits FILE --clear                                # restore defaults
 issuemd status FILE 56 部分解决                            # open→open or closed→closed only
 issuemd status FILE 56 57 58 观察                          # several ids: one write, one snapshot; any bad id → nothing written
-issuemd reopen FILE 57 --status 观察                       # default 未决
+issuemd reopen FILE 57 --status 观察                       # default 未决; restores a kept or backed-up body
+issuemd reopen FILE 57 --skeleton                          # only when the backed-up frame is missing: reopen with a skeleton
 issuemd rename FILE 16 "new summary"                       # table + body title + archive heading
 issuemd body   FILE 16 --body-file new-body.md             # replace an open issue's body text
 issuemd body   FILE 16 --append --body-file retest.md      # append a paragraph atomically
@@ -125,6 +127,7 @@ issuemd priority FILE 16 17 P1                             # several ids in one 
 issuemd split  FILE 24                                     # `20, 24, 29` → three rows (no bodies invented)
 issuemd prune  FILE 57 --dry-run                          # preview deleting one kept-body archive
 issuemd prune  FILE 57 --confirm --if-unchanged SNAPSHOT  # then delete exactly that archive
+issuemd prune  FILE 57 --to-archive --dry-run             # or move that kept body into <stem>.archive.md (reopen still works)
 issuemd read    FILE "复核记录" > review.md                # export a custom section verbatim…
 issuemd section FILE "复核记录" --drop --dry-run           # …preview deleting it (lines, bytes, guide refs)
 issuemd section FILE "复核记录" --drop --if-unchanged S    # …then delete exactly that preview
@@ -185,11 +188,14 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - `close --criteria` accepts table-cell text: `\|` spells a literal pipe, while the separate `criteria --criteria` command writes body text literally. If `close` normalizes an escaped pipe or backslash sequence, stderr shows the stored value.
   - A criteria lifted from the body that a table cell cannot store — a backslash directly before `|`, as in a shell `echo a \| b` inside a fence — is refused (exit `2`) instead of being silently rewritten; close with `--keep-body --no-criteria` to keep the body verbatim in 附录.
   - Close also refuses if it would make any pre-existing error disappear, except the selected issue's own E102; repair E106 or other errors before closing.
-- **`close` never deletes prose without a choice.** If the body holds anything besides empty skeleton labels and the criteria being promoted — prose, fenced logs, comments — every body-deleting close (`--criteria-from-body`, `--criteria`, `--no-criteria`, plain) exits `2` and names the lines, bytes and labels it would delete.
-  - Choose per issue: `--keep-body` archives the body in 附录 (`reopen` restores it; `prune` it later) — the usual choice; `--drop-body` deletes it (git history keeps it) — a deliberate one. Do not add `--drop-body` by reflex; read what the refusal lists.
-  - A skeleton-plus-criteria body still closes with no flag. `--drop-body` is a no-op on already-closed rows.
-  - `--json` refusals carry `prose: {lines, bytes, labels}`. When a close does delete a body, the receipt names the removed line/byte count.
-  - Reopening, appending evidence and re-closing therefore no longer loses the appended text silently: either keep the body with `--keep-body`, or add a review note to the *already closed* row directly with `close FILE ID --note TEXT` (or `--note-file`), which appends a new note key without touching the row or criteria — no reopen needed.
+- **`close` backs a prose body up before deleting it.** If the body holds anything besides empty skeleton labels and the criteria being promoted — prose, fenced logs, comments — a close without `--keep-body`/`--drop-body` first appends the body as a frame to the archive file `<stem>.archive.md` beside the ledger (`issue-x.md` → `issue-x.archive.md`), then deletes it from 正文 and leaves one pointer comment at the top of `## 附录` (`<!-- issuemd:archived kind=body key=57 sha256=… -->`). `reopen` restores the body from that frame.
+  - The receipt says `#57 body backed up to issue-x.archive.md (N lines, M bytes, sha256 1a2b3c4d); reopen restores it`. When this close created the file it adds `note: created issue-x.archive.md — commit it together with the ledger` — do that (see "The archive file" below).
+  - `--json` adds `archive: {file, kind, key, sha256, lines, bytes, appended, created, durable}`; `appended:false` means the same frame was already there and was reused. `--dry-run` prints the ledger diff, then the archive-file diff (`+++ b/issue-x.archive.md`).
+  - `--keep-body` keeps the body in 附录 as before (W250; `prune` or `prune --to-archive` it later). `--drop-body` deletes it with no backup and no pointer (git history keeps it) — a deliberate choice; do not add it by reflex.
+  - Every close path first removes a stale pointer for that id; only the default backup writes a new one.
+  - **It never falls back to a silent delete.** When the archive file cannot take the frame (a torn tail, someone else's header, read-only, a pointer whose archive file is missing, Windows), close exits `2` or `3`, says why, and offers `Choose: --keep-body … or --drop-body …`.
+  - A skeleton-plus-criteria body still closes with no flag and no backup. `--drop-body` is a no-op on already-closed rows. If prose `#N` references in the body reserved ids, the receipt notes they are no longer reserved.
+  - Reopening, appending evidence and re-closing appends a new frame for the new body; or add a review note to the *already closed* row directly with `close FILE ID --note TEXT` (or `--note-file`), which appends a new note key without touching the row or criteria — no reopen needed.
   - `close ID --note X --status <the current status>` also appends; a *different* `--status`, or combining `--note` with `--criteria`/`--keep-body`/`--no-criteria`, is refused.
 - **Close review notes** are independent frozen appendix records; they do not replace acceptance criteria and may be combined with `--keep-body`. `--note` is one line; `--note-file` accepts UTF-8, including stdin.
   - A preview reports the note key, digest, and a `plan: v1:…` token (`--json` field `plan`) — also for a note on an already-closed issue. Reapply the same note and options with `--if-plan TOKEN`.
@@ -202,7 +208,9 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - If the body was kept with `--keep-body`, its archived `**验收判据**` stays current; a different closed-table value is preserved as `**关闭时判据**`.
   - For a closed issue, duplicate `## 附录` sections make `reopen` refuse with exit `2` (W266). Duplicate archives within one section still give exit `3`. `close --keep-body` can create a missing appendix and refuses duplicate sections.
   - `reopen` reclaims an empty, tool-created appendix carrying `<!-- issuemd:appendix:auto -->`, while preserving pre-existing appendices and any user content.
-  - **With no archive to restore, the reopened body is a skeleton rebuilt from the row** (criteria and closure reason included); reopen says so on stderr and names the recovery path (`git log -p -- FILE`). Close still deletes the body by default (ADR-0003), so keep bodies with `--keep-body` or leave review notes with `close --note`.
+  - **Restore order**: a kept-body archive in 附录 *and* a pointer for the same id → exit `3` naming both (remove the stale one by hand); only a kept-body archive → restored as before; only a pointer → the matching frame in `<stem>.archive.md` is restored line for line and the pointer removed (the frame stays); neither → skeleton.
+  - A pointer whose frame is missing or unreadable (or two pointers for one id) is exit `3`; restore the archive file (for example from git) and retry, or reopen with `--skeleton` on purpose — that drops the pointer and leaves the archive file as it is.
+  - **With nothing to restore (a `--drop-body` close or an older ledger), the reopened body is a skeleton rebuilt from the row** (criteria and closure reason included); reopen says so on stderr and names the recovery path (`git log -p -- FILE`).
 - **`prune` removes one archived body, not the issue.** Preview with `--dry-run`, then repeat with `--confirm --if-unchanged SNAPSHOT`. Re-run the preview after each prune because each write changes the snapshot.
   - The closed row and its criteria stay; a unique valid v2/v3 archive or a *safe markerless legacy* archive is removed, including one in the middle or at the end of the appendix.
   - A markerless legacy archive is prunable only when its payload carries no other `kept-body:` marker and its boundary does not overlap a fenced/hidden archive or archive heading (otherwise deleting it would swallow a neighbor); unsafe ones stay refused.
@@ -211,6 +219,8 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - The operation protects surviving archive payload and framing and refuses changes to existing check errors. It never removes the `## 附录` heading or neighboring prose.
   - It also removes the block's own separator blank lines and keeps exactly one between surviving neighbors, so repeated prunes do not accumulate blank lines at the end of the appendix or file.
   - The snapshot guards the file revision; it does not bind the id, so confirm the same id you previewed.
+  - **`prune FILE ID --to-archive`** (same `--dry-run` → `--confirm --if-unchanged S` gate, one id) moves that kept body out of 附录 into `<stem>.archive.md` as a frame and leaves a pointer, so the ledger shrinks and `reopen` still restores it. It refuses (exit `3`) a torn archive tail or a move that would free ids reserved by prose in the body.
+  - Plain `prune` on an id that has only a pointer exits `2` (`#57's kept body is in issue-x.archive.md; frames there are never pruned (v1)`): frames are never deleted.
 - **`--body-file`** (for `new` and `body`) is the text that goes *under* `### Issue N: <title>` — never include the heading yourself. An `### Issue N:` heading anywhere in the file is refused (exit `2`, `contains an issue heading at input LN`). Minimal file: `printf '**现象**：…\n\n**验收判据**：…\n' > body.md`. To edit a paragraph, use `show FILE ID --body-only`, edit the text, then pass it to `issuemd body FILE ID --body-file -`. To add a retest note, pass just the new paragraph to `body --append --body-file PATH|-`.
 - **`body` and `new` take no inline text.** `--body` (and `--text`, `--body-text`, `--content`) or extra positional words exit `2` and name `--body-file -`, e.g. `printf '%s\n' 'text' | issuemd body FILE ID --append --body-file -`.
 - **A title starting with `-`** must be attached with `=`: `--title="--body-file 的语义"`; otherwise you get `Option '--title' argument is ambiguous`.
@@ -247,6 +257,9 @@ Exit code **3** means structural errors. Fix them before reporting anything as d
   - per record, a record that is stale (the cell changed after it was written);
   - per record, "record matches an unproven split of its cell": an older issuemd split a cell the current rule would keep whole. Check the record against the cell; if the cell is one criterion, delete the record by hand.
 - `W276` is never reported by `check`: it exists only in write receipts (see `criteria` / `body --body-file` above).
+- `W277` — the archive file `<stem>.archive.md` has a problem: a missing or foreign header, a torn tail (`the tail from here is not a complete frame`), a malformed frame or stray text between frames, a BOM/CRLF/invalid UTF-8, or an ambiguous name (differs only in case or Unicode normalization). It fails `--strict`. A torn tail blocks only writes that append to the archive (default close, `prune --to-archive`); issuemd never truncates it — delete or complete the tail by hand (or restore the file from git), then retry. `--keep-body`/`--drop-body` closes still work meanwhile.
+- `W278` — a pointer in 附录 has a problem: its frame is missing or not unique, the archive file is missing or unreadable, it sits on an open or unknown id, one id has two pointers, or the id also has a kept-body archive. It fails `--strict`. This is the only signal that a backup is gone: restore the archive file from git, or remove the stale pointer. A pointer deleted by hand is *not* reported (the frame is still there; `--drop-body` leaves no marker either), and `reopen` then rebuilds a skeleton.
+- `check --json` → `size.archiveFile: {name, bytes, frames}` when the archive file exists. `check -` (stdin) does not read the archive file and never reports W277/W278.
 - `W212` duplicate summary · `W220` undeclared status · `W221` undeclared priority · `W225` issue-shaped table outside the ledger tables (kept as text) · `W261` an open issue whose body has no non-empty `**验收判据**` (a bare `new` skeleton, or criteria deleted — it cannot be closed until one is written). A block holding only HTML comments (outside a fence) does not count; text beside a comment, and fenced content, do. If the body has a similarly named label such as `**验收判据（复测用）**`, W261 and `close` point to its line. Use `**验收判据**` for criteria that `close` should promote.
 - `W262` — an HTML comment remains open at the next ledger section, managed issue heading, archive boundary, or EOF. Same-line code spans, fences, and pipe-table rows treat comment delimiters as literal text. Finish a multiline comment with a line starting with `-->` in the same section or issue. Issue-shaped tables in an unclosed comment remain reserved and visible in `citedRows`.
 - `W263` — `--verify-commits` was skipped because the ledger is outside a Git worktree. Normal `check` may succeed with this warning; `--strict` fails. In a Git worktree, a missing commit remains W240.
@@ -263,7 +276,7 @@ Exit code **3** means structural errors. Fix them before reporting anything as d
   - Code examples and link destinations do not reserve IDs.
 - `W265` — the allocation high-water marker is malformed/duplicated or exceeds the highest visible table ID, which may mean a historical row was removed. `new` always allocates above the persisted mark.
 
-- `W250` — an appendix archive left by `close --keep-body` (or `adopt`). Current writers use `kept-body:v3` with `kept-body:lines:N`; the line count defines payload records, including empty lines and literal marker text, followed by one empty frame record and the end marker. `W201` excludes metadata and frame lines. Readers keep v2 and markerless legacy semantics; W269 identifies malformed envelopes. Use `issuemd prune FILE ID` after confirming `reopen` will no longer be needed. Prune accepts verified v2/v3 archives and safe markerless legacy archives (payload free of other `kept-body:` markers, no overlap with a hidden archive); an unsafe legacy archive is refused with the gate that failed. The archive is a frozen snapshot, not a second copy of the criteria. `W251`/`W252` mean someone hand-edited it out of step. `W253` means a second copy of the same body sits in 附录.
+- `W250` — an appendix archive left by `close --keep-body` (or `adopt`). Current writers use `kept-body:v3` with `kept-body:lines:N`; the line count defines payload records, including empty lines and literal marker text, followed by one empty frame record and the end marker. `W201` excludes metadata and frame lines. Readers keep v2 and markerless legacy semantics; W269 identifies malformed envelopes. Use `issuemd prune FILE ID` after confirming `reopen` will no longer be needed, or `prune FILE ID --to-archive` to move it into the archive file and keep `reopen`. Prune accepts verified v2/v3 archives and safe markerless legacy archives (payload free of other `kept-body:` markers, no overlap with a hidden archive); an unsafe legacy archive is refused with the gate that failed. The archive is a frozen snapshot, not a second copy of the criteria. `W251`/`W252` mean someone hand-edited it out of step. `W253` means a second copy of the same body sits in 附录.
 
 ### 5. Fix drift mechanically
 
@@ -289,7 +302,7 @@ Preview moving a unique evidence label out of an open issue with `issuemd body F
 
 **Write cost grows with the file.** Every write re-parses and rewrites the whole ledger (about 0.4–0.5 s per `body` on an 824 KiB ledger). To change many bodies, use one `body FILE --from-manifest PATH` batch (10 bodies: 0.74 s, against 5.5 s for 10 single writes).
 
-To reduce the file, first inspect `check --json` → `size.sections` and back up or export evidence you still need. Preview each safe `prune` and apply it only after deciding the retained body is no longer needed for `reopen`; use a fresh snapshot after each write. For an open body, preserve needed evidence in a separate file, then review a `body --body-file ... --dry-run` replacement that keeps the current criteria and a clear link. Re-run `check` and compare `size.rawBytes` afterward. To rewrite several open bodies at once, use `body FILE --from-manifest PATH` (one reviewed plan, one commit).
+To reduce the file, first inspect `check --json` → `size.sections` and back up or export evidence you still need. `prune FILE ID --to-archive` moves a kept body out of the ledger without losing `reopen`. Preview each safe `prune` and apply it only after deciding the retained body is no longer needed for `reopen`; use a fresh snapshot after each write. For an open body, preserve needed evidence in a separate file, then review a `body --body-file ... --dry-run` replacement that keeps the current criteria and a clear link. Re-run `check` and compare `size.rawBytes` afterward. To rewrite several open bodies at once, use `body FILE --from-manifest PATH` (one reviewed plan, one commit).
 
 ```bash
 issuemd sync FILE --titles --prefer=body --move-progress --dry-run
@@ -346,6 +359,19 @@ issuemd unlock FILE --confirm     # remove the lock only if every check passes
 
 Otherwise it exits `3` and lists the failed checks (a ledger path that does not exist exits `1`). Removal renames the lock aside first and puts it back if its bytes changed, so it never deletes a lock a writer took meanwhile. A legacy pid-only lock (from an older issuemd) is never removed by `unlock`. If a check fails and you are sure no writer is running anywhere, stop all writers and get explicit permission before removing the lock by hand.
 
+## The archive file
+
+`close` (default) and `prune --to-archive` write `<stem>.archive.md` next to the ledger. It belongs to that one ledger:
+
+- It starts with `# issue-x.md 归档` and `<!-- issuemd:archive-file:v1 ledger=issue-x.md -->`. A file without that header, or naming another ledger, is never taken over (exit `3`, W277). Passing it as FILE to any command exits `2` (`… is the archive file of 'issue-x.md'; pass the ledger`).
+- **Frames are written only by issuemd; never edit them by hand** (`### #57 关闭正文（issuemd 外置，勿手改）`). issuemd only appends and never rewrites existing bytes; an identical frame is not written twice. A hand edit breaks the frame's sha256 and shows up as W277/W278.
+- **Commit it together with the ledger.** If it is ignored or left out of a commit, the backups exist only on this machine.
+- **Merge it as ordinary text; never set `merge=union` for it** — union merges interleave lines and cut frames apart. On a conflict keep both sides' whole frames; identical frames from both sides are de-duplicated on read.
+- It is LF-only (no BOM, no CR). Add `*.archive.md text eol=lf` to `.gitattributes` so a checkout never turns it into CRLF; a CRLF/BOM file is W277 and refuses appends.
+- **A crash is recovered by rerunning the same command**: a frame already written is reused, then the ledger is updated. A leftover `.issuemd-*.tmp` beside it is harmless and may be deleted by hand; a leftover lock is cleared with `issuemd unlock` (above). If another writer changed the ledger first you get exit `4` saying the frame was written (harmless; a retry reuses it) — re-read and retry.
+- `note: written; durability not confirmed (directory fsync: CODE)` (`--json` `durable:false`) means the write succeeded but the directory fsync was not supported; the exit code is unchanged.
+- **On Windows, archive writes exit `2`** (`use --keep-body or --drop-body`); reading (`check`, `find`, `reopen`) still works. A filesystem without hard links also exits `2` when the file would be created.
+
 ## Format rules that will bite you
 
 - **A ledger needs `## 索引`, `## 已关闭` and `## 正文`** (plus `## 怎么用` / `## 状态口径`). Missing any of the three core sections is `E120` — "not a ledger"; start from `TEMPLATE.md`.
@@ -355,7 +381,7 @@ Otherwise it exits `3` and lists the failed checks (a ledger path that does not 
 - **Every table needs a `|---|` separator row.** A block of `|`-lines without it is not a table — it renders as one paragraph of literal pipes (`E122`).
 - **Count issues by id, not by row.** One cell may hold several ids (`| 20, 24, 29 |` is three) or a retired range (`| 1–199 |`).
 - **No headings inside an issue body.** Use `**bold labels**`; `####` inside a body is `E110`. Read one labelled block with `show --label`.
-- **A closed issue must have no body block.** Closing moves it out of 正文 (`--keep-body` to 附录, `--drop-body` deleted) and promotes `**验收判据**` into the table; a leftover block is `E111`.
+- **A closed issue must have no body block.** Closing moves it out of 正文 (by default backed up to `<stem>.archive.md` when it has prose, `--keep-body` to 附录, `--drop-body` deleted) and promotes `**验收判据**` into the table; a leftover block is `E111`.
 - **Never put counts in headings** (`## 待处理（16）`). Every count change then invalidates every reference, and stale ones fail silently (`E121`).
 - **Status lives only in the table.** A `**状态**` line in a body is an error (`E107`).
 - **The summary and the body title are the same string.** Don't shorten one; `rename` changes both.
@@ -398,7 +424,8 @@ The report has three parts: mechanical changes, content kept verbatim, and the s
 | See what's open | `issuemd list FILE --status 未决` · `issuemd show FILE 65` |
 | New issue | `issuemd new FILE --title "…" --body-file body.md` (prints the id) |
 | Review round | `issuemd narrow FILE 57 --criteria-file list.md --status 部分解决 --note "…" --dry-run`, or `issuemd body FILE 57 --append --body-file retest.md` |
-| Close | `issuemd close FILE 57 --keep-body` (criteria come from the body); a later note: `close FILE 57 --note "…" --dry-run`, then `--if-plan TOKEN` |
+| Close | `issuemd close FILE 57` (criteria come from the body; prose is backed up to `<stem>.archive.md` — commit it with the ledger); `--keep-body` keeps it in 附录, `--drop-body` deletes it; a later note: `close FILE 57 --note "…" --dry-run`, then `--if-plan TOKEN` |
+| Compact (kept body) | `issuemd prune FILE 57 --to-archive --dry-run`, then `--confirm --if-unchanged S` (moves it to `<stem>.archive.md`; reopen still works) |
 | Compact | `issuemd check FILE --json` → `size.sections`; `issuemd prune FILE 57 --dry-run`; `issuemd body FILE 16 --move-evidence 取证 --dry-run`; `issuemd section FILE "### TITLE" --drop --dry-run` |
 | Batch edit | `issuemd body FILE --from-manifest m.json --dry-run`, then `--if-plan TOKEN` |
 | Several agents | `--dry-run` (or any `--json` read) → `--if-unchanged S`; exit `4` = re-read and retry |
@@ -409,6 +436,6 @@ The report has three parts: mechanical changes, content kept verbatim, and the s
 
 Exit codes: `0` ok · `1` no such issue / empty result · `2` usage or I/O error · `3` ledger validation failed · `4` file changed concurrently (retry). Read-only commands are safe anywhere. Write commands modify the file in place; `--dry-run` prints a diff instead.
 
-`find` also searches close-note frames (`where:"close-note"`) and moved-evidence frames (`where:"evidence"`), reported under their owner id. With no hits it still exits `0` (an empty result, not an error); text output then prints `(no matches; scanned N rows, N bodies, N archives, N note/evidence frames, skipped N)` and `--json` carries `scope: {summaries, criteria, bodies, archives, archivesSkipped, frames, framesSkipped, complete}`. `complete:false` means an unreadable row, an unowned archive or a skipped frame went unsearched — not that every line of the file was scanned (hand-written appendix prose, the preamble and the guide sections are out of `find`'s scope).
+`find` also searches close-note frames (`where:"close-note"`) and moved-evidence frames (`where:"evidence"`), reported under their owner id, and the frames in `<stem>.archive.md` (`where:"archive-file"`, with `kind`, `file`, and `line` counted in the archive file). With no hits it still exits `0` (an empty result, not an error); text output then prints `(no matches; scanned N rows, N bodies, N archives, N note/evidence frames, skipped N)` and `--json` carries `scope: {summaries, criteria, bodies, archives, archivesSkipped, frames, framesSkipped, archiveFrames, archiveFileSkipped, complete}` (the text line adds `N archive-file frames`). `complete:false` means an unreadable row, an unowned archive, a skipped frame or an unreadable archive file went unsearched — not that every line of the file was scanned (hand-written appendix prose, the preamble and the guide sections are out of `find`'s scope).
 
 **Write commands accept `--json`.** `new`, `close`, `reopen`, `status`, `rename`, `body`, `criteria`, `narrow`, `priority`, `split`, `prune`, `sync`, `adopt`, `limits`, `section` and `unlock` return one JSON object on stdout instead of text: `{ok, code, command, id?, dryRun, snapshot, receipt?, report?, plan?, diff?, warnings[], stdout?, error?}`. `snapshot` is what you pass to the next `--if-unchanged` (the post-write hash, or the current hash for `--dry-run`/no-op). `warnings` holds only the warnings this write *added*, plus write-time W276 entries for removed criteria items. On failure the exit code is unchanged (1/2/3/4), stdout is `{ok:false, code, command, error}`, and stderr keeps the human text. `--dry-run --json` carries `diff`; `close --note --dry-run --json` carries `plan`, so a script can preview then apply with `--if-plan`. Without `--json` every command prints exactly what it did before.

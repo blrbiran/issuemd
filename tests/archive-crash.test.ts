@@ -138,10 +138,9 @@ for (const [fixture, stage, expected] of matrix) {
 
     const unlock = cli(dir, ["unlock", "x.md", "--confirm"], LOCK_AGE);
     expect({ code: unlock.status, stderr: unlock.stderr }).toMatchObject({ code: 0 });
-    // After the ledger rename the row is already closed. A plain close is the
-    // documented no-op there; the exact command with --criteria-from-body is
-    // not (see the test.failing below).
-    const retry = cli(dir, stage === "ledger-renamed" ? ["close", "x.md", "2"] : CLOSE);
+    // Resuming is re-running the exact command; after the ledger rename the
+    // row is already closed, so it is the documented no-op.
+    const retry = cli(dir, CLOSE);
     expect({ code: retry.status, stderr: retry.stderr }).toMatchObject({ code: 0 });
     if (stage === "ledger-renamed") expect(retry.stdout).toBe("(no changes)\n");
 
@@ -156,16 +155,16 @@ for (const [fixture, stage, expected] of matrix) {
   });
 }
 
-// Spec §4 B2 / S9 promise: "resuming is re-running the same command". After a
-// kill at ledger-renamed, re-running `close FILE 2 --criteria-from-body`
-// exits 2 ("#2 is already closed"): cmdClose's sameState no-op excludes
-// --criteria-from-body (and --no-criteria / --keep-body). Reported, not fixed
-// here; flip to test() once the closed-row retry accepts those flags.
-test.failing("re-running the exact close command after a kill at ledger-renamed exits 0", () => {
+// Spec §4 B2 / S9: "resuming is re-running the same command". The closed-row
+// no-op accepts --criteria-from-body (the default close) and an empty-cell
+// --no-criteria, so the exact command finishes as (no changes).
+test("re-running the exact close command after a kill at ledger-renamed exits 0", () => {
   const dir = workspace(none);
   expect(cli(dir, CLOSE, { ISSUEMD_TEST_FAULT: "ledger-renamed" }).signal).toBe("SIGKILL");
   expect(cli(dir, ["unlock", "x.md", "--confirm"], LOCK_AGE).status).toBe(0);
-  expect(cli(dir, CLOSE).status).toBe(0);
+  const retry = cli(dir, CLOSE);
+  expect(retry.status).toBe(0);
+  expect(retry.stdout).toBe("(no changes)\n");
 });
 
 // ---- prune --to-archive ----------------------------------------------------

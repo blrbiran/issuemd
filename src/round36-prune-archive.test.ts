@@ -112,3 +112,11 @@ test("a stale snapshot: 4, nothing written", async () => {
   expect(read(path)).toContain("（已关闭，正文保留）");
   expect(() => readFileSync(archive)).toThrow();
 });
+
+test("prune --to-archive --json carries the same archive{} envelope as close", async () => {
+  const { path } = await kept("v3");
+  const preview = await run(["prune", path, "2", "--to-archive", "--dry-run"]);
+  const applied = JSON.parse((await run(["prune", path, "2", "--to-archive", "--confirm", "--if-unchanged", snapshot(preview.stderr), "--json"])).stdout);
+  expect(applied.ok).toBe(true);
+  expect(applied.archive).toMatchObject({ file: "x.archive.md", kind: "body", key: "2", created: true });
+});
