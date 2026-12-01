@@ -26,6 +26,21 @@ const closed = async (text = canonical, id = "2") => {
 };
 const PHENOMENON = "**现象**：侧栏固定 240px，无法拖拽。";
 
+/** Turn the closed `| 2 |` row into `| 2, 30 |`: a multi-id row whose pointer names #2. */
+const siblingRow = (path: string) =>
+  writeFileSync(path, readFileSync(path, "utf8").replace("| 2 | 已修 | P1 |", "| 2, 30 | 已修 | P1 |"));
+
+test("list --with-body: one problem note per pointer, also with --expand and multi-id rows", async () => {
+  const { path, archive, dir } = await closed();
+  siblingRow(path);
+  writeFileSync(join(dir, "elsewhere.md"), readFileSync(archive));
+  rmSync(archive);
+  for (const extra of [[], ["--expand"]]) {
+    const result = await run(["list", path, "--closed", "--json", "--with-body", ...extra]);
+    expect(result.stderr.match(/#2's body was backed up/g)?.length).toBe(1);
+  }
+});
+
 test("stdin ledger: the warning asks for a real path, never 'issuemd check -'", async () => {
   const { path } = await closed();
   const child = Bun.spawn(["bun", "run", "bin/issuemd.ts", "show", "-", "2"], { stdin: Bun.file(path), stdout: "pipe", stderr: "pipe" });

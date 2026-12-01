@@ -976,9 +976,14 @@ function cmdList(rest: string[], v: Values): CliResult {
     // One resolver per invocation: the archive file is read at most once.
     const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
     issues = issues.map((issue) => compactWithBody(withBody(ledger, issue, index, archiveFile), extraFields));
+    // One note per pointer: --expand and multi-id rows reach the same pointer
+    // from several entries (round 37 review).
+    const noted = new Set<string>();
     for (const issue of issues) {
       const problem = issue.bodyUnavailable && archiveFile.resolved(issue.bodyUnavailable.id);
-      if (problem && "problem" in problem) cutNote += archiveFileProblemNote(problem, file);
+      if (!problem || !("problem" in problem) || noted.has(problem.id)) continue;
+      noted.add(problem.id);
+      cutNote += archiveFileProblemNote(problem, file);
     }
   }
   if (v.json) {
