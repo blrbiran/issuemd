@@ -47,6 +47,17 @@ test("a bare CR in an item file uses the #ID: item file prefix", async () => {
   expect(result.stderr).toBe("issuemd body --from-manifest: #2: item file 'b.md' contains a bare CR\n");
 });
 
+// Round 37 misc: a label miss is a usage-level error (exit 2) for every body
+// selector; --drop-block used to exit 1 while --before/--move-evidence exit 2.
+test("label not found: --drop-block, --before and --move-evidence all exit 2", async () => {
+  const dir = fresh();
+  const path = join(dir, "x.md");
+  writeFileSync(join(dir, "a.md"), "新增\n");
+  expect((await run(["body", path, "2", "--drop-block", "根原", "--dry-run"])).code).toBe(2);
+  expect((await run(["body", path, "2", "--append", "--before", "根原", "--body-file", join(dir, "a.md"), "--dry-run"])).code).toBe(2);
+  expect((await run(["body", path, "2", "--move-evidence", "根原", "--dry-run"])).code).toBe(2);
+});
+
 // Round 37 misc: the append-path duplicate-label refusal rendered `(, new at L61, L65)`
 // when the appended text itself held two copies of a new label.
 test("append duplicate-label refusal formats a label that is new in both copies", async () => {
