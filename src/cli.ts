@@ -2367,8 +2367,13 @@ function criteriaAliasWriteHint(file: string, lines: string[], id: string): stri
     }
     const quotedFile = `'${file.replace(/'/g, "'\\''")}'`;
     const aliasBlock = labelBlock(bodyLines, repair.eligible.line - block.line + 1, bodyLines.length, repair.eligible.label);
-    const force = blockHasListItems(aliasBlock) ? "" : " --force";
-    return `${base}. Rename it with issuemd sync ${quotedFile} --criteria-labels${force}\n`;
+    // Prose under **判据** is not criteria: `--criteria-labels --force` would
+    // promote it as-is (dogfood #104), so ask for a real list instead.
+    if (!blockHasListItems(aliasBlock)) {
+      return `${base}. The **${repair.eligible.label}** block at L${repair.eligible.line} is prose, not a list of checks; ` +
+        `write real criteria with issuemd criteria ${quotedFile} ${id} --criteria-file - (one item per line)\n`;
+    }
+    return `${base}. Rename it with issuemd sync ${quotedFile} --criteria-labels\n`;
   }
   const uncovered = criteriaOccurrencesFromLabelBlocks(
     labelBlocksIn(bodyLines, 1, bodyLines.length), block.line - 1,
@@ -2958,8 +2963,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
       `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **验收判据** in the body). ` +
         (bareText || (labelHint ? `${labelHint.message}. ` : "")) +
         "Pass --status S --criteria TEXT to record a conclusion, or --no-criteria to leave the cell empty " +
-        `(the body is backed up to ${archiveNameHint(file)}, and reopen restores it; add --drop-body to delete it without a backup, ` +
-        "or --keep-body to keep it inline in 附录)\n",
+        `(the body is backed up to ${archiveNameHint(file)}, and reopen restores it; add --drop-body to delete it without a backup (the file shrinks), ` +
+        "or --keep-body to keep it inline in 附录 (the file grows; prune later when reopen is no longer needed))\n",
       2,
     );
   }
@@ -5921,7 +5926,9 @@ function syncCriteriaLabels(
     const repair = criteriaAliasRepair(bodyLines, body.line - 1);
     if (!repair) continue;
     if (!repair.eligible) {
-      skipped.push(`#${id}: ${repair.reason ?? "nearby criteria labels need review"}`);
+      // With a canonical label present, the nearby block is merged, not renamed (dogfood #104).
+      const merge = repair.reason?.startsWith("a canonical") ? `; merge it with issuemd sync ${shellQuote(file)} --merge-nearby` : "";
+      skipped.push(`#${id}: ${repair.reason ?? "nearby criteria labels need review"}${merge}`);
       continue;
     }
     const candidate = repair.eligible;
@@ -5929,7 +5936,8 @@ function syncCriteriaLabels(
     // promote a status sentence into the acceptance criteria (dogfood #104).
     const aliasBlock = labelBlock(bodyLines, candidate.line - body.line + 1, bodyLines.length, candidate.label);
     if (!blockHasListItems(aliasBlock) && !v.force) {
-      skipped.push(`#${id}: block has no list items; pass --force to rename it anyway`);
+      skipped.push(`#${id}: the **${candidate.label}** block has no list items (prose is not criteria); write real criteria with ` +
+        `issuemd criteria ${shellQuote(file)} ${id} --criteria-file - (--force renames the prose anyway)`);
       continue;
     }
     const source = loaded.lines[candidate.line - 1]!;

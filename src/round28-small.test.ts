@@ -65,12 +65,15 @@ test("close explains the size consequence of each missing-criteria exit", async 
   expect(result.stderr).toContain("file grows");
 });
 
-test("the write-time alias hint names --force for a single-line block", async () => {
+// Round 37 (#104): prose under **判据** is not criteria; the hint asks for a
+// real list instead of `--criteria-labels --force`.
+test("the write-time alias hint asks for real criteria for a single-line prose block", async () => {
   const path = fixture(canonical);
   const body = fixture("**现象**：甲。\n\n**判据**：只是散文一句。\n");
   const written = await run(["body", path, "2", "--body-file", body, "--drop-criteria"]);
   expect(written.code).toBe(0);
-  expect(written.stderr).toContain("--criteria-labels --force");
+  expect(written.stderr).not.toContain("--criteria-labels --force");
+  expect(written.stderr).toContain("--criteria-file -");
   expect((await run(["check", path, "--json"])).stdout).toContain('"W261"');
 });
 
