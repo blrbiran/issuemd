@@ -147,7 +147,7 @@
    - Q3（D1 摩擦）真实台账几乎每条开放项都有散文，所以几乎每次 close 都要选 `--keep-body`/`--drop-body`。文档与 guide 教 `--keep-body` 为常规（可 reopen、可 prune），`--drop-body` 为逐条有意选择。若嫌附录增长太快，可考虑「有散文时默认 keep」（零摩擦、零丢失，但 W250 与附录增长）——需要你拍板。
    - Q4（`adopt`/`sync --guide` 输出变化）guide 的关闭行改为 `--criteria-from-body --keep-body`，因此 `adopt` 的输出与上一构建不再逐字节相同（仅这一行）。若要保持 adopt 字节兼容，可只改 TEMPLATE 不改生成器（代价：新老台账的 guide 不一致）。推荐维持现状。
    - Q5（spec B 收窄）跨文件外移推迟；本轮只给同文件 `section --drop` / `body --drop-block`，导出靠 `issuemd read`。下一轮按 spec B §7 清单重写外移。
-1. **push 默认由用户手动执行**。第三十一轮会话内的临时 push 授权被权限分类器拦截（需要来自会话正文而非粘贴块的明确授权），且当时 `git fetch` 因网络失败，无法核实远端。第三十四轮 owner 已在会话正文中临时授权本轮结束后 push `origin main`；若分类器仍拦截，请用户在终端执行 `git push origin main`（若显示 `Everything up-to-date` 说明远端已含本轮）。是否有待推送提交以 `git rev-list --left-right --count origin/main...main` 现查为准。
+1. **push 默认由用户手动执行**。第三十五轮 owner 在会话中临时授权本轮结束后 push `origin main`；结果见本轮末尾的会话报告，若被拦截请在终端执行 `git push origin main`。第三十一轮会话内的临时 push 授权被权限分类器拦截（需要来自会话正文而非粘贴块的明确授权），且当时 `git fetch` 因网络失败，无法核实远端。第三十四轮 owner 已在会话正文中临时授权本轮结束后 push `origin main`；若分类器仍拦截，请用户在终端执行 `git push origin main`（若显示 `Everything up-to-date` 说明远端已含本轮）。是否有待推送提交以 `git rev-list --left-right --count origin/main...main` 现查为准。
 2. **发版（用户决定时机，2026-11-25 明确「暂不发版」）**：`npm version minor` → `npm publish`（`prepack` 会自动 build `dist/`）→ `git push --follow-tags`。发布前冒烟：`npm pack --pack-destination <scratch>` → 临时目录 `npm install <tgz>` → `npx issuemd new/check` + `import('@blrbiran/issuemd')`；包内不能出现 `.cafe`、`scripts/`、`.dist-test`。
 3. dogfooding 台账状态由测试者更新，**我们不写**（用户 2026-11-24 裁定）。#53 建议把已达标条目与「owner 裁定不做」的判据在台账里标注出来，这同样留给测试者。
 4. `.cafe` 已移出版本库并加入 `.gitignore`（本地文件保留）。其他 clone 拉到那次提交时，git 会删掉它们工作区里的 `.cafe`，需从上一提交恢复（`git show <移出前的提交>:.cafe > .cafe`）。
