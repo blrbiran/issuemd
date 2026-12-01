@@ -250,3 +250,14 @@ test("item 5: moving a section's pointer block under another section counts as l
   expect(result.stderr).toContain("section");
   expect(read(f.path)).toBe(moved);
 });
+
+// ---- item 7: the archive inventory cache survives a shallow copy -------------
+
+test("item 7: archiveInventory is computed once per parse, even through { ...parsed }", async () => {
+  const { archiveInventory, parseLedger } = await import("./ledger.js");
+  const parsed = parseLedger(canonical);
+  const first = archiveInventory(parsed);
+  expect(archiveInventory({ ...parsed, warnings: [] })).toBe(first);
+  // A ledger whose lines were replaced is inventoried again.
+  expect(archiveInventory({ ...parsed, lines: [...parsed.lines] })).not.toBe(first);
+});

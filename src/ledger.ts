@@ -867,18 +867,19 @@ export function sectionOwners(ledger: ReturnType<typeof parseLedger>): (line: nu
 
 /**
  * One inventory per parsed ledger (parked item 10): `check` and the marker
- * scans ask for it many times over the same parse. Keyed by the ledger object
- * and guarded by its `lines` array, which no caller mutates; a ledger whose
- * lines were replaced is inventoried again.
+ * scans ask for it many times over the same parse. Keyed by the ledger's
+ * `lines` array, which no caller mutates and every derived view (such as
+ * `checkParsedLedger`'s `{ ...parsed }`) shares; a ledger whose lines were
+ * replaced is inventoried again.
  */
-const inventories = new WeakMap<object, { lines: readonly string[]; inventory: ArchiveInventory }>();
+const inventories = new WeakMap<readonly string[], ArchiveInventory>();
 
 /** Discover genuine appendix/archive headings after applying shared visibility masks. */
 export function archiveInventory(ledger: ReturnType<typeof parseLedger>): ArchiveInventory {
-  const cached = inventories.get(ledger);
-  if (cached && cached.lines === ledger.lines) return cached.inventory;
+  const cached = inventories.get(ledger.lines);
+  if (cached) return cached;
   const inventory = computeArchiveInventory(ledger);
-  inventories.set(ledger, { lines: ledger.lines, inventory });
+  inventories.set(ledger.lines, inventory);
   return inventory;
 }
 
