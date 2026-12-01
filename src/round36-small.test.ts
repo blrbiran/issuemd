@@ -1,0 +1,52 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { run } from "./cli.js";
+
+// Round 36: smaller dogfood fixes (issuemd_dogfooding/issue-20261124.md).
+
+const dir = mkdtempSync(join(tmpdir(), "issuemd-r36-small-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
+let seq = 0;
+const write = (name: string, text: string) => { const p = join(dir, `${++seq}-${name}`); writeFileSync(p, text); return p; };
+const ledger = () => write("L.md", template);
+
+test("#206 a fenced heading-only close-note example can be written with new and body --append", async () => {
+  const path = ledger();
+  const body = write("b.md", "**现象**\n\n```text\n### 关闭复核记录 #191（2026-12-01）\n\nbody\n```\n\n**验收判据**\n- a\n");
+  const created = await run(["new", path, "--title", "repro fence heading", "--body-file", body]);
+  expect(created.code).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain("### 关闭复核记录 #191（2026-12-01）\n\nbody");
+  const more = write("m.md", "**复测记录**：\n\n```text\n### 关闭复核记录 #191（2026-12-01）\n\nbody\n```\n");
+  expect((await run(["body", path, "1", "--append", "--body-file", more])).code).toBe(0);
+  // Heading + marker examples still pass (#187).
+  const framed = write("f.md", "**复测记录 2**：\n\n```text\n### 关闭复核记录 #1（2026-12-01）\n<!-- issuemd:close-note:v1 key=1.1 lines=1 -->\n```\n");
+  expect((await run(["body", path, "1", "--append", "--body-file", framed])).code).toBe(0);
+  const check = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(check.warnings.filter((w: { code: string }) => w.code === "W273")).toEqual([]);
+});
+
+test("#206 an unfenced heading-only frame is still refused at its own line", async () => {
+  const path = ledger();
+  const body = write("b.md", "**现象**\n\n### 关闭复核记录 #191（2026-12-01）\n\nbody\n");
+  const created = await run(["new", path, "--title", "x", "--body-file", body]);
+  expect(created.code).not.toBe(0);
+});
+
+test("#221 a note on a closed issue previews a plan and applies it once", async () => {
+  const path = ledger();
+  const body = write("b.md", "**背景**：p\n\n**验收判据**\n- a\n");
+  expect((await run(["new", path, "--title", "t1", "--body-file", body])).code).toBe(0);
+  expect((await run(["close", path, "1", "--criteria-from-body", "--keep-body"])).code).toBe(0);
+  const preview = JSON.parse((await run(["close", path, "1", "--note", "n1", "--dry-run", "--json"])).stdout);
+  expect(preview.plan).toMatch(/^v1:[0-9a-f]{64}$/);
+  const applied = await run(["close", path, "1", "--note", "n1", "--if-plan", preview.plan]);
+  expect(applied.code).toBe(0);
+  const again = await run(["close", path, "1", "--note", "n1", "--if-plan", preview.plan]);
+  expect(again.code).toBe(4);
+  expect(again.stderr.match(/no longer matches/g)?.length).toBe(1);
+  const notes = JSON.parse((await run(["show", path, "1", "--json"])).stdout).closeNotes;
+  expect(notes.length).toBe(1);
+});

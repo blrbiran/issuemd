@@ -109,16 +109,12 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
   for (let line = 1; line <= lines.length; line++) {
     while (payloads[archive] && line > payloads[archive]!.end) archive++;
     const text = lines[line - 1]!;
-    // A quoted example needs the heading AND a frame marker line to sit in the
-    // fence; two arbitrary fenced lines must not lose W273 (review minor).
-    // Marker and end-marker lines inside such a fence are part of the example
-    // too, or the quoted frame would still be reported line by line.
-    if (bodyFenceExample(line)) {
-      if (headingSignature.test(text)) {
-        if (bodyFenceExample(line + 1) && markerSignature.test(lines[line] ?? "")) continue;
-      } else if (markerSignature.test(text) || endMarker === text.trim()) {
-        continue;
-      }
+    // Any note-shaped line inside an issue body's code fence is quoted text:
+    // real frames live in 附录, which bodyFenceExample excludes. A heading
+    // with no marker is the most common quote of a damaged frame, and the
+    // body that reports such damage must be writable (dogfood #206).
+    if (bodyFenceExample(line) && (headingSignature.test(text) || markerSignature.test(text) || endMarker === text.trim())) {
+      continue;
     }
     const headSignature = headingSignature.exec(text);
     const markerText = headSignature ? lines[line] ?? "" : text;

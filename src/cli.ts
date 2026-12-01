@@ -2338,12 +2338,6 @@ function cmdClose(rest: string[], v: Values): CliResult {
     if (v["criteria"] != null || v["criteria-file"] != null || v["criteria-from-body"] || v["no-criteria"] || v["keep-body"]) {
       return err(`issuemd close: #${idText} is already closed; only --note may be added to it (do not combine it with criteria flags)\n`, 2);
     }
-    if (v["if-plan"] != null) {
-      // A plan token belongs to the close that already happened: a retry with
-      // the same token must stay a retry (exit 4, nothing written), never turn
-      // into a second note on the closed row.
-      return err(`issuemd close: --if-plan no longer matches a safe candidate\nissuemd close: #${idText} is already closed; a note append needs no plan token\n`, 4);
-    }
     if (v.status != null && v.status !== found.row.status) {
       return err(`issuemd close: #${idText} is already closed as '${found.row.status}'; --status '${v.status}' would change the closed state, which close cannot do\n`, 2);
     }
@@ -2385,8 +2379,19 @@ function cmdClose(rest: string[], v: Values): CliResult {
       if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
       lines = [...lines, "", "## 附录", "", ...frame, "", APPENDIX_AUTO];
     }
+    // A closed-row note has its own plan (dogfood #221), bound to this
+    // snapshot and candidate. A token from the earlier open-row close was
+    // computed on another snapshot, so a retry of it still exits 4 and never
+    // turns into a second note; neither does reapplying this token after it
+    // landed, because the snapshot moved.
+    const candidateText = joinDocument(lines, loaded.doc);
+    const plan = manifestPlanToken({ snapshot: loaded.snapshot, id: idText, mode: "closed-note", digest: note!.digest, date, key,
+      noteSource: v.note != null ? "note" : "note-file", candidate: createHash("sha256").update(candidateText, "utf8").digest("hex") });
+    if (v["if-plan"] != null && v["if-plan"] !== plan) {
+      return err(`issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText}; re-run with --dry-run\n`, 4);
+    }
     return commit(file, loaded, errors, lines, !!v["dry-run"], {
-      report: `note: ${key}\nnote-sha256: ${note!.digest}\n`,
+      report: `note: ${key}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}`,
       appendedNote: { key, lines: frame },
       receipt: `#${idText} note ${key}`,
     });
@@ -2776,7 +2781,9 @@ function cmdClose(rest: string[], v: Values): CliResult {
     const planField = /^plan: (v1:[0-9a-f]{64})$/m.exec(result.stderr)?.[1];
     result.meta = { ...result.meta, id: idText, ...(planField ? { plan: planField } : {}) };
   }
-  return v["if-plan"] && result.code !== 0 && result.code !== 1 ? err("issuemd close: --if-plan no longer matches a safe candidate\n" + result.stderr, 4) : result;
+  if (!v["if-plan"] || result.code === 0 || result.code === 1) return result;
+  const lead = "issuemd close: --if-plan no longer matches a safe candidate\n";
+  return err(result.stderr.startsWith(lead) || / --if-plan no longer matches/.test(result.stderr) ? result.stderr : lead + result.stderr, 4);
 }
 
 function inlineCodeCommitHashes(text: string): string {
