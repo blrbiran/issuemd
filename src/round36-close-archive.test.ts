@@ -137,7 +137,7 @@ test("--dry-run prints the ledger diff and the archive diff and writes neither",
 
 test("--note with the default backup writes the note frame and the archive frame", async () => {
   const { path, archive } = fresh();
-  const result = await run(["close", path, "2", "--note", "复核：通过"]);
+  const result = await run(["close", path, "2", "--status", "已修", "--note", "复核：通过"]);
   expect(result.code).toBe(0);
   expect(read(path)).toContain("### 关闭复核记录 #2");
   expect(parseArchive(readFileSync(archive)).frames).toHaveLength(1);

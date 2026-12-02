@@ -84,7 +84,7 @@ test("#219 find searches moved-evidence and close-note frames under their owner 
   expect(moved.matches.map((m: { id: string; where: string }) => [m.id, m.where])).toEqual([["1", "evidence"]]);
   expect(moved.scope.frames).toBe(1);
   expect(moved.scope.framesSkipped).toBe(0);
-  expect((await run(["close", path, "1", "--criteria-from-body", "--keep-body", "--note", "ZZNOTE123 conclusion"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--status", "已修", "--criteria-from-body", "--keep-body", "--note", "ZZNOTE123 conclusion"])).code).toBe(0);
   const noted = JSON.parse((await run(["find", path, "ZZNOTE123", "--json"])).stdout);
   expect(noted.matches.length).toBe(1);
   expect(noted.matches[0].id).toBe("1");
@@ -120,7 +120,7 @@ test("#214 a duplicate H3 lists both lines; a close-note frame is refused", asyn
   const body = write("b.md", "**背景**：p\n\n**验收判据**\n- a\n");
   const noted = write("N.md", template);
   expect((await run(["new", noted, "--title", "t", "--body-file", body])).code).toBe(0);
-  expect((await run(["close", noted, "1", "--criteria-from-body", "--drop-body", "--note", "n"])).code).toBe(0);
+  expect((await run(["close", noted, "1", "--status", "已修", "--criteria-from-body", "--drop-body", "--note", "n"])).code).toBe(0);
   const heading = readFileSync(noted, "utf8").split("\n").find((line) => line.startsWith("### 关闭复核记录"))!;
   const refused = await run(["section", noted, heading, "--drop", "--dry-run"]);
   expect(refused.code).toBe(2);

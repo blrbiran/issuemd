@@ -21,9 +21,9 @@ issuemd close  FILE 57 --keep-body                         # keep the body in �
 issuemd close  FILE 57 --drop-body                         # delete the body with no backup, on purpose (git keeps history)
 issuemd close  FILE 57 --status 延后 --criteria "owner: 转设计" --keep-body
 issuemd close  FILE 57 --no-criteria --drop-body           # empty criteria cell and delete the body, deliberately
-issuemd close  FILE 57 --note "Review passed" --dry-run     # preview note key, digest and plan
-issuemd close  FILE 57 --note "Review passed" --if-plan TOKEN # apply that exact plan
-issuemd close  FILE 57 --note-file review.md               # multiline review, or - for stdin
+issuemd close  FILE 57 --status 已修 --note "Review passed" --dry-run     # open issue: closes it; --status required
+issuemd close  FILE 57 --status 已修 --note "Review passed" --if-plan TOKEN # apply that exact plan
+issuemd close  FILE 57 --note-file review.md               # closed issue: append a review (multiline, or - for stdin)
 issuemd limits FILE --body-bytes 40960 --body-lines 600     # project-specific W201 thresholds
 issuemd limits FILE --clear                                # restore defaults
 issuemd status FILE 56 部分解决                            # open→open or closed→closed only
@@ -118,12 +118,13 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - **It never falls back to a silent delete.** When the archive file cannot take the frame (a torn tail, another ledger's header, read-only, a pointer whose archive file is missing, pointers to frames the file does not hold — e.g. an older checkout, Windows), close exits `2` or `3`, says why, and offers `Choose: --keep-body … or --drop-body …`. If the archive file changed while closing (exit `4`, a race) nothing was deleted: retry the same command — do not reach for `--drop-body`.
   - A skeleton-plus-criteria body still closes with no flag and no backup. `--drop-body` is a no-op on already-closed rows. If prose `#N` references in the body reserved ids, the receipt notes they are no longer reserved.
   - Reopening, appending evidence and re-closing appends a new frame for the new body; or add a review note to the *already closed* row directly with `close FILE ID --note TEXT` (or `--note-file`), which appends a new note key without touching the row or criteria — no reopen needed.
+  - On an *open* issue `--note` closes it, so it needs an explicit `--status` (round 40, #265): without one, `close` exits `2`, writes nothing (also under `--dry-run` and `--if-plan`) and prints two commands to paste — `to close it:` (your command with `--status 已修` added) and `to only record a review:` (`printf '%s\n' '**复核记录（YYYY-MM-DD）**：…' | issuemd body FILE ID --append --body-file -`, which keeps the issue open).
   - `close ID --note X --status <the current status>` also appends; a *different* `--status`, or combining `--note` with `--criteria`/`--keep-body`/`--no-criteria`, is refused.
 - **Close review notes** are independent frozen appendix records; they do not replace acceptance criteria and may be combined with `--keep-body`. `--note` is one line; `--note-file` accepts UTF-8, including stdin.
   - A preview reports the note key, digest, and a `plan: v2:DATE:…` token (`--json` field `plan`) — also for a note on an already-closed issue. Reapply the same note and options with `--if-plan TOKEN`.
   - A token from another snapshot, date or candidate, or one already applied, exits `4` and never writes a second note.
   - Replaying a note on an already-closed issue writes nothing when its text equals that id's latest note frame (a retry after a lost receipt is safe): stdout `(no changes)`, stderr `note: already recorded as K` (K is that frame's key, e.g. `2.1`), `--json` adds `duplicate: true`, and a preview has no `plan:`/`next:`. Only the latest frame is compared, so notes A, B, A still record the second A; the dedupe applies only when nothing else changes (no other `--status`, `--criteria`, `--keep-body`), not to `close --note` on an open issue, and not to an `--if-plan` apply, which is judged by its plan alone.
-  - Notes outlive a reopen: `reopen` leaves every `### 关闭复核记录 #N` frame in 附录 as history, `show` of the reopened (open) issue still lists them (`关闭复核记录 1.1（date，Lnn）`), and a later close + `close --note` continues the numbering (`note: 1.2`).
+  - Notes outlive a reopen: `reopen` leaves every `### 关闭复核记录 #N` frame in 附录 as history, `show` of the reopened (open) issue still lists them marked as earlier (`关闭复核记录 1.1（date，Lnn，重开前）`; `show --json` adds `beforeReopen: true` to each `closeNotes` item of an open issue, never on a closed one), and a later close + `close --note` continues the numbering (`note: 1.2`).
   - If a direct close without `--if-plan` loses its receipt, inspect `show --json` but do not claim which of several identical notes proves that call succeeded.
 
 ## status and reopen

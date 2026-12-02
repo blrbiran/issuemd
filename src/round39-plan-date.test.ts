@@ -50,7 +50,7 @@ test("planToken / parsePlanToken: v2 carries a real calendar date; v1 parses wit
 test("close --note token from 12-01 applies on 12-02 (open issue): note, items record and archive frame keep 12-01", async () => {
   const f = fresh(canonical.replace("**期望**：可拖拽并记忆。", "**期望**：可拖拽并记忆。\n\n一段散文，备份到归档文件。"));
   on("2026-12-01");
-  const args = ["close", f.path, "2", "--note", "reviewed"];
+  const args = ["close", f.path, "2", "--status", "已修", "--note", "reviewed"];
   const preview = await run([...args, "--dry-run"]);
   expect(preview.code).toBe(0);
   const token = planOf(preview.stderr);
@@ -96,7 +96,7 @@ test("a v1 token is still accepted (compact, whose v1 plan value is reproducible
   expect(read(f.archive)).toContain("date=2026-12-01");
   // A JSON preview carries the v2 token too.
   const json = fresh();
-  const viaJson = JSON.parse((await run(["close", json.path, "2", "--note", "n", "--drop-body", "--dry-run", "--json"])).stdout);
+  const viaJson = JSON.parse((await run(["close", json.path, "2", "--status", "已修", "--note", "n", "--drop-body", "--dry-run", "--json"])).stdout);
   expect(viaJson.plan).toMatch(/^v2:2026-12-01:[0-9a-f]{64}$/);
 });
 
@@ -105,7 +105,7 @@ test("a v2 token whose date is not a real day is a usage error (exit 2) for ever
   writeFileSync(f.manifest, JSON.stringify([{ id: "5", summary: null }]));
   const bad = `v2:2026-02-30:${"0".repeat(64)}`;
   const cases = [
-    ["close", f.path, "2", "--note", "n", "--drop-body", "--if-plan", bad],
+    ["close", f.path, "2", "--status", "已修", "--note", "n", "--drop-body", "--if-plan", bad],
     ["close", f.path, "--criteria-manifest", f.manifest, "--if-plan", bad],
     ["body", f.path, "--from-manifest", f.manifest, "--if-plan", bad],
     ["compact", f.path, "--bodies", "keep-latest=1", "--if-plan", bad],
@@ -117,7 +117,7 @@ test("a v2 token whose date is not a real day is a usage error (exit 2) for ever
   }
   expect(read(f.path)).toBe(canonical);
   // A well-formed v2 token that does not match is exit 4, as for v1.
-  expect((await run(["close", f.path, "2", "--note", "n", "--drop-body", "--if-plan", `v2:2026-12-01:${"0".repeat(64)}`])).code).toBe(4);
+  expect((await run(["close", f.path, "2", "--status", "已修", "--note", "n", "--drop-body", "--if-plan", `v2:2026-12-01:${"0".repeat(64)}`])).code).toBe(4);
   expect(read(f.path)).toBe(canonical);
 });
 
@@ -196,7 +196,7 @@ test("a v2 token whose date was edited exits 4 for every plan verb and writes no
   const cases: { f: ReturnType<typeof fresh>; args: string[] }[] = [];
   {
     const f = fresh();
-    cases.push({ f, args: ["close", f.path, "2", "--note", "reviewed"] });
+    cases.push({ f, args: ["close", f.path, "2", "--status", "已修", "--note", "reviewed"] });
   }
   {
     const f = fresh();

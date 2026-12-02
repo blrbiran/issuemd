@@ -69,9 +69,9 @@ test("#234 same note on a closed id twice is no change", async () => {
 
 test("#234 an open-row close --note is never deduplicated (close → reopen → same note closes)", async () => {
   const f = fresh();
-  expect((await run(["close", f.path, "2", "--drop-body", "--note", "关闭理由"])).code).toBe(0);
+  expect((await run(["close", f.path, "2", "--status", "已修", "--drop-body", "--note", "关闭理由"])).code).toBe(0);
   expect((await run(["reopen", f.path, "2"])).code).toBe(0);
-  const closed = await run(["close", f.path, "2", "--drop-body", "--note", "关闭理由"]);
+  const closed = await run(["close", f.path, "2", "--status", "已修", "--drop-body", "--note", "关闭理由"]);
   expect(closed.code).toBe(0);
   expect(closed.stdout).not.toBe("(no changes)\n");
   expect((await show(f.path, "2")).status).toBe("已修");

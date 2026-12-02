@@ -345,10 +345,18 @@ const HELP = [
   "",
 ].join("\n");
 
+/** Option lines that read differently in one command's own --help. */
+const COMMAND_OPTION_HELP: Partial<Record<Command, Partial<Record<keyof typeof OPTION_HELP, string>>>> = {
+  close: {
+    note: "--note <TEXT>             close: a review note; on an open issue it closes it (requires --status), on a closed issue it appends a note",
+  },
+};
+
 function commandHelp(name: Command): string {
   const { usage, options } = COMMANDS[name];
   const lines = [`usage: ${usage}`, ""];
-  if (options.length > 0) lines.push("Options:", ...options.map((option) => `  ${OPTION_HELP[option]}`), "");
+  const own = COMMAND_OPTION_HELP[name] ?? {};
+  if (options.length > 0) lines.push("Options:", ...options.map((option) => `  ${own[option as keyof typeof OPTION_HELP] ?? OPTION_HELP[option as keyof typeof OPTION_HELP]}`), "");
   lines.push(EXIT_CODES, "");
   return lines.join("\n");
 }
@@ -669,6 +677,30 @@ export function nextCommandFor(argv: string[], apply: ApplyMode, token: string):
 }
 
 /**
+ * The user's own command with some flags dropped and `extra` added (before
+ * `--`, after which every word is positional), quoted to paste back as is.
+ * `extra` is our own shell-safe text and is not quoted (`--status 已修`).
+ * Refusals use it to print the command that would have worked (#265).
+ */
+function replayCommand(argv: string[], drop: ReadonlySet<string>, extra: string): string {
+  const kept: string[] = [];
+  let positional = false;
+  for (let index = 0; index < argv.length; index++) {
+    const word = argv[index]!;
+    if (!positional) {
+      if (word === "--") positional = true;
+      else if (drop.has(word)) { index++; continue; }
+      else if ([...drop].some((flag) => word.startsWith(`${flag}=`))) continue;
+    }
+    kept.push(word);
+  }
+  const end = kept.indexOf("--");
+  const quoted = (words: string[]) => words.map(shellWord);
+  const words = end < 0 ? [...quoted(kept), extra] : [...quoted(kept.slice(0, end)), extra, ...quoted(kept.slice(end))];
+  return ["issuemd", ...words].join(" ");
+}
+
+/**
  * When `find FILE PATTERN` gets a `-`-prefixed pattern, parseArgs reports it as
  * an unknown option and its suggested snippet cannot be run (dogfood #197).
  * Recover the pattern and the FILE from argv and print the working command.
@@ -704,6 +736,7 @@ function findDashPatternHint(argv: string[], error: Error): string | undefined {
 
 export async function run(argv: string[]): Promise<CliResult> {
   argv = mergeListFilters(argv);
+  runArgv = argv;
   let parsed;
   try {
     parsed = parseArgs({
@@ -1529,7 +1562,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   if (view.criteria) lines.push(`判据: ${view.criteria}`);
   // The close note explains why the row is closed; put it before the body so a
   // long archived payload cannot push it off-screen (dogfood #194).
-  for (const note of view.closeNotes) lines.push("", `关闭复核记录 ${note.key}（${note.date}，L${note.line}）`, note.text);
+  for (const note of view.closeNotes) lines.push("", `关闭复核记录 ${note.key}（${note.date}，L${note.line}${note.beforeReopen ? "，重开前" : ""}）`, note.text);
   if (!view.closeNotesComplete) lines.push("", "关闭复核记录不完整；请运行 check");
   lines.push("");
   if (view.body) {
@@ -1714,6 +1747,8 @@ function withInputSnapshot(result: CliResult): CliResult {
  * one record per synchronous run.
  */
 let runPreview: ApplyMode | undefined;
+/** This run's argv, for refusals that print the command that would work (#265). */
+let runArgv: string[] = [];
 
 function snapshotNote(loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" }): string {
   runPreview = apply;
@@ -3539,6 +3574,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
   if ("code" in opened) return opened;
   const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
 
+  // A usage refusal, not a stale plan: kept at exit 2 under --if-plan too.
+  let openNoteRefusal: CliResult | undefined;
   const execute = (): CliResult => {
   const found = findRow(ledger, idText);
   if (!found) return v["if-plan"] ? err("issuemd close: --if-plan no longer matches the ledger\n", 4) : missingIssue("close", idText);
@@ -3627,6 +3664,19 @@ function cmdClose(rest: string[], v: Values): CliResult {
       apply: { kind: "if-plan", token: plan },
     });
   };
+  // Round 40 §3/§12 R11 (dogfood #265): on an open issue --note closes it.
+  // Reaching for it to record a review closed the issue as 已修 by default,
+  // so the closed status must be named; print both commands that work.
+  // Both are fresh commands (the replay drops --if-plan), so the date is today.
+  if (found.table !== "closed" && note && v.status == null) {
+    return openNoteRefusal = err(
+      `issuemd close: #${idText} is open; --note on an open issue closes it, so name the closed status explicitly.\n` +
+        `  to close it:            ${replayCommand(runArgv, new Set(["--if-plan"]), "--status 已修")}\n` +
+        `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${localDate()}）**：…`)} | ` +
+        `issuemd body ${shellWord(file)} ${shellWord(idText)} --append --body-file -\n`,
+      2,
+    );
+  }
   if (found.table === "closed") {
     if (note) return appendClosedNote();
     // A retried close must be a no-op when it asks for the state the row is
@@ -4124,7 +4174,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     const planField = /^plan: (v1:[0-9a-f]{64}|v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})$/m.exec(result.stderr)?.[1];
     result.meta = { ...result.meta, id: idText, ...(planField ? { plan: planField } : {}) };
   }
-  if (!v["if-plan"] || result.code === 0 || result.code === 1) return result;
+  if (!v["if-plan"] || result.code === 0 || result.code === 1 || result === openNoteRefusal) return result;
   const lead = "issuemd close: --if-plan no longer matches a safe candidate\n";
   return err(result.stderr.startsWith(lead) || / --if-plan no longer matches/.test(result.stderr) ? result.stderr : lead + result.stderr, 4);
 }

@@ -68,7 +68,7 @@ test("close with both --note and a multi-item record succeeds (finding 3)", asyn
   const path = fixture(canonical);
   const body = fixture("**验收判据**\n\n1. 甲\n2. 乙\n");
   expect((await run(["body", path, "2", "--body-file", body, "--drop-criteria"])).code).toBe(0);
-  const result = await run(["close", path, "2", "--criteria-from-body", "--note", "本轮复核。"]);
+  const result = await run(["close", path, "2", "--status", "已修", "--criteria-from-body", "--note", "本轮复核。"]);
   expect(result.code).toBe(0);
   const text = readFileSync(path, "utf8");
   expect(text).toContain("关闭判据记录 #2");

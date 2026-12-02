@@ -818,7 +818,12 @@ export function labelsIn(
 }
 
 export type IssueView = {
-  closeNotes: { key: string; date: string; text: string; line: number }[];
+  /**
+   * `beforeReopen: true` on every note of an open issue (round 40 §3): a note
+   * is written only at or after a close, so on an open row it predates the
+   * latest reopen. Absent on closed issues.
+   */
+  closeNotes: { key: string; date: string; text: string; line: number; beforeReopen?: true }[];
   closeNotesComplete: boolean;
   id: string;
   table: TableKind;
@@ -911,7 +916,7 @@ export function viewIssue(
     // newest first at the top of 附录.
     closeNotes: noteInventory.notes.filter((note) => note.id === found.id)
       .sort((left, right) => Number(left.key.split(".").at(-1)) - Number(right.key.split(".").at(-1)))
-      .map(({ key, date, lines, line }) => ({ key, date, text: lines.join("\n"), line })),
+      .map(({ key, date, lines, line }) => ({ key, date, text: lines.join("\n"), line, ...(found.table === "open" ? { beforeReopen: true as const } : {}) })),
     closeNotesComplete: noteOwner != null && !noteInventory.problems.some((problem) => !problem.id || problem.id === found.id) &&
       [...ledger.rows.open, ...ledger.rows.closed].flatMap((row) => row.ids).filter((span) => covers(span, noteOwner)).length === 1 &&
       !ledger.unreadable.some((row) => !row.ids || row.ids.some((span) => covers(span, noteOwner))),

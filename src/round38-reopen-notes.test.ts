@@ -17,7 +17,7 @@ test("close notes survive reopen, show lists them, and numbering continues at 1.
   const body = join(dir, "b.md");
   writeFileSync(body, "**现象**：x\n\n**验收判据**：\n- y\n");
   expect((await run(["new", path, "--title", "t", "--body-file", body])).code).toBe(0);
-  const first = await run(["close", path, "1", "--note", "first review"]);
+  const first = await run(["close", path, "1", "--status", "已修", "--note", "first review"]);
   expect(first.code).toBe(0);
   expect(first.stderr).toContain("note: 1.1");
   expect((await run(["reopen", path, "1"])).code).toBe(0);
@@ -26,7 +26,7 @@ test("close notes survive reopen, show lists them, and numbering continues at 1.
   const shown = await run(["show", path, "1"]);
   expect(shown.code).toBe(0);
   expect(shown.stdout).toMatch(/#1 {2}未决/);
-  expect(shown.stdout).toMatch(/关闭复核记录 1\.1（\d{4}-\d{2}-\d{2}，L\d+）\nfirst review/);
+  expect(shown.stdout).toMatch(/关闭复核记录 1\.1（\d{4}-\d{2}-\d{2}，L\d+，重开前）\nfirst review/);
   expect((await run(["close", path, "1"])).code).toBe(0);
   const second = await run(["close", path, "1", "--note", "second review"]);
   expect(second.code).toBe(0);

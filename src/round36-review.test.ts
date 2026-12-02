@@ -18,7 +18,7 @@ test("a damaged note frame behind an unclosed body fence still reports W273", as
   const body = write("b.md", "**背景**：p\n\n**验收判据**\n- a\n");
   expect((await run(["new", path, "--title", "t1", "--body-file", body])).code).toBe(0);
   expect((await run(["new", path, "--title", "t2", "--body-file", body])).code).toBe(0);
-  expect((await run(["close", path, "1", "--criteria-from-body", "--drop-body", "--note", "n"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--status", "已修", "--criteria-from-body", "--drop-body", "--note", "n"])).code).toBe(0);
   let text = readFileSync(path, "utf8");
   text = text.replace(/<!-- issuemd:close-note:v1 [^\n]*-->\n/, "");
   text = text.replace("### Issue 2: t2\n\n", "### Issue 2: t2\n\n```text\n");
@@ -80,7 +80,7 @@ test("find counts a damaged close-note frame as skipped", async () => {
   const path = write("L.md", template);
   const body = write("b.md", "**背景**：p\n\n**验收判据**\n- a\n");
   expect((await run(["new", path, "--title", "t1", "--body-file", body])).code).toBe(0);
-  expect((await run(["close", path, "1", "--criteria-from-body", "--drop-body", "--note", "ZZ"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--status", "已修", "--criteria-from-body", "--drop-body", "--note", "ZZ"])).code).toBe(0);
   writeFileSync(path, readFileSync(path, "utf8").replace("<!-- issuemd:close-note:end -->", ""));
   const scope = JSON.parse((await run(["find", path, "ZZ", "--json"])).stdout).scope;
   expect(scope.framesSkipped).toBeGreaterThan(0);

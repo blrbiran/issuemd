@@ -21,6 +21,7 @@ issuemd close FILE "$ID" --if-unchanged S # apply exactly that preview
 
 - A prose body is backed up to `<stem>.archive.md` beside the ledger first; `reopen` restores it. On `note: created <stem>.archive.md`, commit that file with the ledger.
 - No criteria in the body: exit `2`. Pass `--status S --criteria TEXT` (e.g. `--status 决定不改`) or `--no-criteria` on purpose. Do not add `--drop-body` by reflex.
+- `--note` on an open issue closes it: add `--status S`. To only record a review, use `body --append`.
 - Exit `4` = the file changed since S: re-read, re-run `--dry-run`, retry.
 
 **Verify.**

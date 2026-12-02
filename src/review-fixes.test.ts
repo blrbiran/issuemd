@@ -25,7 +25,7 @@ test("new --id quoting its own id in a long body is accepted cleanly", async () 
 // 2. JSON receipts keep metadata on the keep-body and dry-run paths.
 test("close --keep-body --json keeps dryRun, snapshot, report and plan", async () => {
   const path = fixture();
-  const json = JSON.parse((await run(["close", path, "3", "--note", "review", "--keep-body", "--dry-run", "--json"])).stdout);
+  const json = JSON.parse((await run(["close", path, "3", "--status", "已修", "--note", "review", "--keep-body", "--dry-run", "--json"])).stdout);
   expect(json.dryRun).toBe(true);
   expect(json.snapshot).toBe(JSON.parse((await run(["show", path, "3", "--json"])).stdout).snapshot);
   expect(json.plan).toMatch(/^v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
