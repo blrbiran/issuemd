@@ -3380,6 +3380,9 @@ function cmdClose(rest: string[], v: Values): CliResult {
     return err("issuemd close: --if-plan requires a note and a valid token from the preview (v2:DATE:HASH, or v1:HASH)\n", 2);
   }
   if (v["if-plan"] != null && v["dry-run"]) return err("issuemd close: --if-plan cannot be combined with --dry-run\n", 2);
+  // One date for every frame this run writes (note, criteria items record,
+  // archive frame): the v2 token's preview date when applying one.
+  const closeDate = planDate(v);
   if (v["keep-body"] && v["drop-body"]) return err("issuemd close: choose --keep-body (archive the body) or --drop-body (delete it), not both\n", 2);
   const note = closeNoteInput(v);
   if (note && "code" in note) return note;
@@ -3456,7 +3459,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // max + 1, not the first gap: file order must equal key order (D3).
     let sequence = 1 + Math.max(0, ...[...used].map((key) => Number(key.split(".").at(-1)) || 0));
     while (used.has(`${idText}.${sequence}`)) sequence++;
-    const date = planDate(v);
+    const date = closeDate;
     const key = `${idText}.${sequence}`;
     const frame = serializeCloseNote(idText, date, sequence, note!.lines);
     const before = parseLedger(joinDocument(loaded.lines, loaded.doc));
@@ -3832,7 +3835,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // of #169).
     const problem = criteriaItemsRecordProblem(criteriaItems);
     if (problem) return err(`issuemd close: #${idText} cannot record its ${criteriaItems.length} criteria items: ${problem}; nothing written\n`, 3);
-    itemsFrame = serializeCriteriaItemsRecord(idText, planDate(v), criteria, criteriaItems);
+    itemsFrame = serializeCriteriaItemsRecord(idText, closeDate, criteria, criteriaItems);
   }
   if (note || itemsFrame) {
     const sourceNotes = inventoryCloseNotes(ledger);
@@ -3841,7 +3844,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // max + 1, not the first gap: file order must equal key order (D3).
     let sequence = 1 + Math.max(0, ...[...used].map((key) => Number(key.split(".").at(-1)) || 0));
     while (used.has(`${idText}.${sequence}`)) sequence++;
-    const date = planDate(v);
+    const date = closeDate;
     noteKey = note ? `${idText}.${sequence}` : undefined;
     noteFrame = note ? serializeCloseNote(idText, date, sequence, note.lines) : undefined;
     const beforeNote = parseLedger(joinDocument(lines, loaded.doc));
@@ -3882,7 +3885,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
   let frame: FrameInput | undefined;
   try {
     if (backup) {
-      frame = { kind: "body", key: idText, date: planDate(v), payload: backup.payload };
+      frame = { kind: "body", key: idText, date: closeDate, payload: backup.payload };
       lines = setArchivedPointer(lines, parseLedger(lines.join("\n")), idText, payloadSha(backup.payload).slice(0, 16));
     } else {
       lines = removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText);

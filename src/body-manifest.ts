@@ -266,14 +266,17 @@ function planDigest(value: unknown): string {
 }
 
 /**
- * A v2 plan token (round 39 §5.1, #229): the preview's date, then the same
- * digest a v1 token carries. Applying it writes that date into the frames
+ * A v2 plan token (round 39 §5.1, #229): the preview's date, then the
+ * digest of the date and the plan together. Applying it writes that date into the frames
  * the plan verb itself writes, so a preview made before midnight still
  * applies after it. It does not expire: the snapshot binding already refuses
  * stale content (§12 item 7).
  */
 export function planToken(value: unknown, date: string): string {
-  return `v2:${date}:${planDigest(value)}`;
+  // The date is hashed too: it decides the bytes the apply writes, so a
+  // token whose date was edited must not match (exit 4), not even for a
+  // plan whose value does not otherwise mention the date.
+  return `v2:${date}:${planDigest({ date, plan: value })}`;
 }
 
 export type ParsedPlanToken = { version: 1; hash: string } | { version: 2; date: string; hash: string };

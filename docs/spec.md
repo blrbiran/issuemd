@@ -718,7 +718,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 
 **快照与计划的作用域（第三十六轮，dogfood #213）**：`--if-unchanged S` 只表示「内容仍与审阅时逐字节相同」，不绑定路径——在副本上预演、再有意应用到原文件是允许的。`--if-plan` token 则绑定路径。
 
-**v2 plan token（第三十九轮 §5.1/§12 第 7 条，#229/#230）**：预演打印 `plan: v2:YYYY-MM-DD:<64 hex>`，日期是预演当天，哈希与 v1 的算法相同。`--if-plan v2:…` 应用时，该 plan 动词**自己写出的帧**用 token 里的日期生成（`close --note` 的关闭复核帧标题——开放项与已关闭项补记两条分支、判据条目记录、归档帧 `date=`；`close --criteria-manifest` 与 `compact` 的归档帧），再与 token 比对哈希，不符照旧 exit 4；`body --from-manifest` 不写日期，token 只多带一个日期。v2 token 不设过期：快照绑定已防止过期内容，隔周重放写出的仍是审阅过的字节，这是有意的。`v1:<64 hex>` 仍接受，按今天的日期重算（只在预览当天有效）。用法校验：`--if-plan` 必须是 `v1:<64 hex>` 或 `v2:YYYY-MM-DD:<64 hex>` 且日期是真实日历日（`v2:2026-02-30:…` exit 2）。`--if-unchanged` 路径不受影响，日期一律是写入当天。
+**v2 plan token（第三十九轮 §5.1/§12 第 7 条，#229/#230）**：预演打印 `plan: v2:YYYY-MM-DD:<64 hex>`，日期是预演当天；哈希覆盖日期与计划（`sha256(canonical({date, plan}))`），改动 token 里的日期即 exit 4。`--if-plan v2:…` 应用时，该 plan 动词**自己写出的帧**用 token 里的日期生成（`close --note` 的关闭复核帧标题——开放项与已关闭项补记两条分支、判据条目记录、归档帧 `date=`；`close --criteria-manifest` 与 `compact` 的归档帧），再与 token 比对哈希，不符照旧 exit 4；`body --from-manifest` 不写日期，token 只多带一个日期。v2 token 不设过期：快照绑定已防止过期内容，隔周重放写出的仍是审阅过的字节，这是有意的。`v1:<64 hex>` 仍接受，按今天的日期重算（只在预览当天有效）。用法校验：`--if-plan` 必须是 `v1:<64 hex>` 或 `v2:YYYY-MM-DD:<64 hex>` 且日期是真实日历日（`v2:2026-02-30:…` exit 2）。`--if-unchanged` 路径不受影响，日期一律是写入当天。
 
 ---
 
