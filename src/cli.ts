@@ -113,7 +113,7 @@ import {
 } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
 import { adopt, type Decision } from "./adopt.js";
-import { describeLock, lockContent, lockPath, readLock, reclaimStaleLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
+import { describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
 
 /** Exit codes, shared by the global and per-command help. */
 const EXIT_CODES =
@@ -1128,7 +1128,14 @@ function structureNote(errors: Diagnostic[], known: Set<number> = new Set()): st
  */
 function criteriaCutNote(warnings: Diagnostic[], ids: Set<string>): string {
   return warnings.filter(({ code, id }) => code === "W268" && id != null && ids.has(id))
-    .map(({ id, line }) => `note: #${id} criteria end at L${line} (W268); the list items after that bold line are not criteria — see 'issuemd check FILE'\n`)
+    .map(({ id, line, message }) => {
+      // Each W268 shape gets its own wording: only the bold-line ones have a
+      // bold line to point at (round 38 review).
+      const after = message.includes("code fence after the criteria list") ? "the code fence there and what follows are not criteria"
+        : message.includes("prose between criteria") ? "that prose and any list or fence after it may not be criteria"
+        : "the list items after that bold line are not criteria";
+      return `note: #${id} criteria end at L${line} (W268); ${after} — see 'issuemd check FILE'\n`;
+    })
     .join("");
 }
 
@@ -1372,7 +1379,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
       // with a suggestion only point at the full list (round 38 #199).
       const suggestion = /\*\*(.+)\*\*\?$/.exec(suggestLabel(wantedLabel, known))?.[1];
       const knownNote = !known.length ? ""
-        : suggestion ? `'issuemd show ${file} ${view.id} --json' lists all ${known.length} labels (its labels field)\n`
+        : suggestion ? `all ${known.length} labels (the labels field): issuemd show ${shellQuote(file)} ${view.id} --json\n`
         : `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n`;
       const suggestNote = suggestion ? `did you mean **${suggestion}**?\n` : "";
       return labelMiss(`(no label: ${v.label})\n`, suggestNote + knownNote, { candidates: known, ...(suggestion ? { suggestion } : {}) });
@@ -2190,7 +2197,8 @@ function commitWithArchive(
       const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
       if (refusal) return { refusal: publishRefusal(refusal) };
       if (!ownsLock()) return { refusal: lockLost(file, "nothing written") };
-      const published = publishFrames(prepared, frames);
+      const published = publishFrames(prepared, frames, ownsLock);
+      if ("lockLost" in published) return { refusal: lockLost(file, "nothing written") };
       if ("refusal" in published) return { refusal: refuse(published.refusal, published.code) };
       landed = published;
       if (unchangedLedger) return { archive: published, ledgerNote: "" };
@@ -2316,6 +2324,8 @@ function withLedgerLock<T>(path: string, fn: (ownsLock: () => boolean) => T): { 
     // blocks on a FIFO; a lock it cannot read is reported as such.
     let holder = "";
     try { holder = describeLock(readLock(path), path); } catch { /* keep the plain message */ }
+    // A stale lock nobody can reclaim because a sentinel is in the way: name it.
+    try { if (holder) holder += describeSentinel(path); } catch { /* keep the lock line */ }
     return {
       locked: err(
         (reclaimed ?? "") +
@@ -4316,9 +4326,10 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   ].sort((a, b) => b.line - a.line);
   let lines = loaded.lines;
   for (const removal of removals) lines = removeLines(lines, removal.line, removal.count);
-  // A kept body and its items record can share a generated 附录; the span
-  // check above sees only the archive, so reclaim once both are gone.
-  if (itemsRecord && archiveSpan) lines = reclaimEmptyAutoAppendix(lines);
+  // A kept body and its items record can share a generated 附录, and a
+  // dropped body leaves the record alone in one; the span check above sees
+  // only the archive, so reclaim an emptied auto 附录 whenever a record went.
+  if (itemsRecord) lines = reclaimEmptyAutoAppendix(lines);
   if (pointer) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText));
   // The criteria marker goes with the closed row; its frame stays (§6.3).
   if (archivedPointers(ledger).some((marker) => marker.kind === "criteria" && marker.id === idText)) {
@@ -4635,7 +4646,7 @@ function formatLabelChoices(available: string[], more: string): string {
   if (available.length === 0) return "no labels";
   const shown = available.slice(0, 6);
   const lines = [`available (${available.length}):`, ...shown.map((label) => `  **${label}**`)];
-  if (available.length > shown.length) lines.push(`  … ${available.length - shown.length} more; '${more}' lists them all (its labels field)`);
+  if (available.length > shown.length) lines.push(`  … ${available.length - shown.length} more; all of them (the labels field): ${more}`);
   return lines.join("\n");
 }
 
@@ -4645,7 +4656,9 @@ function formatLabelChoices(available: string[], more: string): string {
  * three lines); without one, the candidates one per line (#192).
  */
 function labelMissChoices(suggestion: string, available: string[], more: string): string {
-  return suggestion ? `'${more}' lists all ${available.length} labels (its labels field)` : formatLabelChoices(available, more);
+  // The command ends the line and is never wrapped in quotes, so it pastes
+  // back into a shell as is (the path is shell-quoted, as describeLock does).
+  return suggestion ? `all ${available.length} labels (the labels field): ${more}` : formatLabelChoices(available, more);
 }
 
 /**
@@ -5063,7 +5076,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
       const owned = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
       const available = owned ? [...new Set(visibleBlocks(trimBlank(ledger.lines.slice(owned.line, owned.end))).map((block) => block.label))] : [];
       const miss = built.error.startsWith("no visible ") && available.length > 0
-        ? `${suggestLabel(requested, available)}\n${labelMissChoices(suggestLabel(requested, available), available, `issuemd show ${file} ${idText} --json`)}`
+        ? `${suggestLabel(requested, available)}\n${labelMissChoices(suggestLabel(requested, available), available, `issuemd show ${shellQuote(file)} ${idText} --json`)}`
         : "";
       return err(`issuemd body --move-evidence: ${built.error}${miss}\n`, built.code);
     }
@@ -5141,7 +5154,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
         if (matches.length === 0) {
           const available = [...new Set(labels.map(({ label }) => label))];
           const suggestion = suggestLabel(wanted, available);
-          const choices = labelMissChoices(suggestion, available, `issuemd show ${file} ${idText} --json`);
+          const choices = labelMissChoices(suggestion, available, `issuemd show ${shellQuote(file)} ${idText} --json`);
           const hint = "--before LABEL inserts the new text just before that label";
           return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestion}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
         }
@@ -5370,10 +5383,20 @@ function compareBlocks(before: TextBlock[], after: TextBlock[]): BlockComparison
   const renamable = (b: TextBlock, a: TextBlock) => (counts.get(b.label) ?? 0) > 1 && b.label !== PREAMBLE_BLOCK &&
     a.label !== PREAMBLE_BLOCK && !labelsBefore.has(a.label);
   pass((b, a) => renamable(b, a) && blockContent(b) !== "" && blockContent(a) === blockContent(b));
+  // A numbered rename (`X` -> `X 3`) needs a content tie too (round 38
+  // review): the same content, or the before block's first non-empty content
+  // line kept as a line. Unrelated content under `X N` is a removal.
+  const contentTie = (b: TextBlock, a: TextBlock) => {
+    const was = blockContent(b);
+    const now = blockContent(a);
+    if (was === now) return true;
+    const first = was.split("\n").map((text) => text.trim()).find((text) => text !== "");
+    return first != null && now.split("\n").some((text) => text.trim() === first);
+  };
   pass((b, a) => {
     const key = labelKey(b.label);
     const other = labelKey(a.label);
-    return renamable(b, a) && other.startsWith(key) && /^[\s_-]*\d+$/u.test(other.slice(key.length));
+    return renamable(b, a) && other.startsWith(key) && /^[\s_-]*\d+$/u.test(other.slice(key.length)) && contentTie(b, a);
   });
   const pairs: BlockPair[] = [];
   const removed: BlockComparison["removed"] = [];
@@ -5619,7 +5642,7 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   if ("error" in plan) {
     const wanted = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
     const suggestion = plan.candidates?.length ? suggestLabel(wanted, plan.candidates) : "";
-    const miss = plan.candidates?.length ? `${suggestion}\n${labelMissChoices(suggestion, plan.candidates, `issuemd show ${file} ${idText} --json`)}` : "";
+    const miss = plan.candidates?.length ? `${suggestion}\n${labelMissChoices(suggestion, plan.candidates, `issuemd show ${shellQuote(file)} ${idText} --json`)}` : "";
     return err(`issuemd body --drop-block: ${plan.error}; nothing written${miss}\n`, plan.code);
   }
   const label = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
@@ -6185,7 +6208,9 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
   testStage("unlock-checked");
   const removal = removeCheckedLock(file, info);
   if (removal === "busy") {
-    return envelope(4, false) ?? err("issuemd unlock: another process is removing this lock right now; nothing removed. Re-run --dry-run\n", 4);
+    let sentinel = "";
+    try { sentinel = describeSentinel(file); } catch { /* keep the plain refusal */ }
+    return envelope(4, false) ?? err("issuemd unlock: another process is removing this lock right now; nothing removed. Re-run --dry-run\n" + sentinel, 4);
   }
   if (removal === "changed") {
     return envelope(4, false) ?? err("issuemd unlock: the lock changed while it was checked; nothing removed. Re-run --dry-run\n", 4);

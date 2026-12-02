@@ -211,7 +211,9 @@ export function writeBufferAtomically(
   mode = 0o644,
   /** Stage name reported right after the rename, before the directory fsync. */
   renamedStage = "buffer-renamed",
-): { ok: true; durable: boolean; code?: string } | { ok: false; stale: true } {
+  /** Last check right before the rename (round 38: the writer still holds its lock). */
+  stillOwned?: () => boolean,
+): { ok: true; durable: boolean; code?: string } | { ok: false; stale: true } | { ok: false; lockLost: true } {
   const shaNow = () => {
     const current = readBytesNoFollow(path);
     return { current, sha: current ? sha256Hex(current.raw) : "absent" };
@@ -234,6 +236,7 @@ export function writeBufferAtomically(
     }
     testStage("buffer-before-rename");
     if (shaNow().sha !== expectedSha) return { ok: false, stale: true };
+    if (stillOwned && !stillOwned()) return { ok: false, lockLost: true };
     renameSync(temp, path);
     renamed = true;
     testStage(renamedStage);

@@ -61,3 +61,11 @@ test("#124 a fence inside an item or between items is not flagged", async () => 
     expect(checked.stdout).not.toContain("W268");
   }
 });
+
+test("round 38 review: the W268 note for a fence after the list names the fence, not a bold line", async () => {
+  const path = await ledgerWith(fenceBody);
+  const shown = await run(["show", path, "1"]);
+  expect(shown.stderr).toContain("(W268)");
+  expect(shown.stderr).toContain("the code fence there and what follows are not criteria");
+  expect(shown.stderr).not.toContain("bold line");
+});

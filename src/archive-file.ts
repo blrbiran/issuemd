@@ -644,7 +644,7 @@ function sameIdentity(prepared: PreparedArchive, stat: { dev: number; ino: numbe
 }
 
 /** Create the archive file without ever overwriting one (S3): tmp → fsync → link → unlink. */
-function createArchive(prepared: PreparedArchive, data: Buffer): ArchiveRefusal | { durable: boolean; code?: string } {
+function createArchive(prepared: PreparedArchive, data: Buffer, stillOwned?: () => boolean): ArchiveRefusal | { lockLost: true } | { durable: boolean; code?: string } {
   const temp = join(dirname(prepared.path), `.issuemd-${randomUUID()}.tmp`);
   const fd = openSync(temp, "wx", 0o600);
   let linked = false;
@@ -659,6 +659,7 @@ function createArchive(prepared: PreparedArchive, data: Buffer): ArchiveRefusal 
       closeSync(fd);
     }
     faultPoint("tmp-fsynced");
+    if (stillOwned && !stillOwned()) return { lockLost: true };
     try {
       testStage("archive-link");
       linkSync(temp, prepared.path);
@@ -691,7 +692,12 @@ function createArchive(prepared: PreparedArchive, data: Buffer): ArchiveRefusal 
  *   the frame only in the page cache (BL-1);
  * - read the file back and prove every frame is present exactly once.
  */
-export function publishFrames(prepared: PreparedArchive, frames: readonly FrameInput[]): PublishedArchive | ArchiveRefusal {
+export function publishFrames(
+  prepared: PreparedArchive,
+  frames: readonly FrameInput[],
+  /** Round 38: the writer still holds its ledger lock, checked right before the link or rename. */
+  stillOwned?: () => boolean,
+): PublishedArchive | ArchiveRefusal | { lockLost: true } {
   let now: ReturnType<typeof readBytesNoFollow>;
   try {
     now = readBytesNoFollow(prepared.path);
@@ -712,11 +718,12 @@ export function publishFrames(prepared: PreparedArchive, frames: readonly FrameI
   const next = archiveBytesAfter(prepared, frames);
   let sync: { durable: boolean; code?: string };
   if (!prepared.current) {
-    const created = createArchive(prepared, next!);
-    if ("refusal" in created) return created;
+    const created = createArchive(prepared, next!, stillOwned);
+    if ("refusal" in created || "lockLost" in created) return created;
     sync = created;
   } else if (next) {
-    const written = writeBufferAtomically(prepared.path, next, prepared.sha, prepared.ledgerMode, "archive-renamed");
+    const written = writeBufferAtomically(prepared.path, next, prepared.sha, prepared.ledgerMode, "archive-renamed", stillOwned);
+    if (!written.ok && "lockLost" in written) return written;
     if (!written.ok) return changed;
     sync = written;
   } else {

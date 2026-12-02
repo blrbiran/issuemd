@@ -30,7 +30,7 @@ test("--before lists at most six candidates when there are many labels", async (
   expect(result.code).toBe(2);
   const listed = result.stderr.split("\n").filter((line) => line.trimStart().startsWith("**"));
   expect(listed.length).toBeLessThanOrEqual(6);
-  expect(result.stderr).toMatch(/more; 'issuemd show .* --json' lists them all/);
+  expect(result.stderr).toMatch(/more; all of them \(the labels field\): issuemd show .* --json/);
 });
 
 test("show --label lists candidates one per line, ready to copy", async () => {

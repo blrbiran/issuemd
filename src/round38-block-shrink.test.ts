@@ -134,3 +134,25 @@ test("#215 a unique label that disappears is still a removal (the manifest gate 
   expect(refused.code).toBe(2);
   expect(refused.stderr).toContain("**根因**");
 });
+
+test("#215 review: a numbered label with unrelated content is a removal, not a rename of a duplicate", async () => {
+  const body = "**复核记录**：一\n- a\n\n**复核记录**：二（最新一轮）\n- b\n- c\n\n**验收判据**\n- 判据\n";
+  const next = "**复核记录**：一\n- a\n\n**复核记录 3**：完全不同\n- x\n- y\n\n**验收判据**\n- 判据\n";
+  const path = await ledgerWith(body);
+  const refused = await run(["body", path, "--from-manifest", manifest("1", next), "--dry-run"]);
+  expect(refused.code).toBe(2);
+  expect(refused.stderr).toContain("**复核记录**");
+  const result = await run(["body", path, "1", "--body-file", write(`u-${++seq}.md`, next), "--json"]);
+  expect(result.code).toBe(0);
+  expect(w280(JSON.parse(result.stdout))).toEqual([expect.objectContaining({ label: "复核记录", occurrence: 2, change: "removed" })]);
+  // Same content under a numbered label (or its first line kept) is still a rename.
+  for (const renamed of [
+    "**复核记录**：一\n- a\n\n**复核记录 3**：二（最新一轮）\n- b\n- c\n- d\n\n**验收判据**\n- 判据\n",
+    "**复核记录**：一\n- a\n\n**复核记录 3**：二（最新一轮）\n- b2\n- c2\n\n**验收判据**\n- 判据\n",
+  ]) {
+    const again = await ledgerWith(body);
+    const envelope = JSON.parse((await run(["body", again, "1", "--body-file", write(`r-${++seq}.md`, renamed), "--json"])).stdout);
+    expect(envelope.blocks?.removed ?? []).toEqual([]);
+    expect(w280(envelope)).toEqual([]);
+  }
+});

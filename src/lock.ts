@@ -164,7 +164,7 @@ export function reclaimSentinelPath(ledgerPath: string): string {
   return `${lockPath(ledgerPath)}.reclaim`;
 }
 
-/** A sentinel older than this whose pid is gone on this host was left by a killed remover. */
+/** A sentinel older than this whose pid is gone on this host, or that records no pid/host, was left by a killed remover. */
 export const RECLAIM_SENTINEL_MAX_AGE_MS = 10_000;
 
 /** Read a small regular file without following links or blocking on a FIFO. */
@@ -212,9 +212,73 @@ function removeIfUnchanged(path: string, raw: string): "removed" | "changed" {
       return "removed";
     } catch { /* could not delete: put it back below */ }
   }
-  try { linkSync(aside, path); } catch { /* a newer file exists; leave it */ }
-  try { unlinkSync(aside); } catch { /* already restored or gone */ }
+  let restored = false;
+  try {
+    testStage("reclaim-renamed");
+    linkSync(aside, path);
+    restored = true;
+  } catch { /* a newer file exists */ }
+  // Restored: the aside name is just a second link. Not restored and not the
+  // checked bytes: it is someone else's file (a remover that believes it holds
+  // the sentinel, say); deleting it would leave two holders unaware of each
+  // other, so it stays where it is (round 38 review).
+  if (restored || taken === raw) {
+    try { unlinkSync(aside); } catch { /* already gone */ }
+  }
   return "changed";
+}
+
+type SentinelOwner = { pid?: number; host?: string };
+
+function sentinelOwner(raw: string): SentinelOwner {
+  const [first = "", ...rest] = raw.split("\n");
+  const pid = /^\d+$/.test(first.trim()) ? Number(first.trim()) : undefined;
+  const host = rest.find((line) => line.startsWith("host="))?.slice(5).trim() || undefined;
+  return { ...(pid != null ? { pid } : {}), ...(host ? { host } : {}) };
+}
+
+/**
+ * A leftover sentinel may be cleared once RECLAIM_SENTINEL_MAX_AGE_MS old when
+ * its owner is provably gone (same host, pid not running) or unrecorded (no
+ * parsable pid or host: a remover killed between create and write). One from
+ * another host, or whose pid runs here (possibly reused), is only reported.
+ */
+function sentinelClearable(owner: SentinelOwner, ageMs: number): boolean {
+  if (ageMs < RECLAIM_SENTINEL_MAX_AGE_MS) return false;
+  if (owner.pid == null || owner.host == null) return true;
+  return owner.host === hostname() && pidState(owner.pid) === "dead";
+}
+
+/**
+ * The reclaim sentinel, if one is in the way: where it is, who holds it, how
+ * old it is, and what to do (round 38 review). Empty when there is none.
+ */
+export function describeSentinel(ledgerPath: string, now = Date.now()): string {
+  const path = reclaimSentinelPath(ledgerPath);
+  let left: ReturnType<typeof readRegular>;
+  try {
+    left = readRegular(path);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "" : `the reclaim sentinel '${path}' cannot be read; inspect it by hand\n`;
+  }
+  if (!left) {
+    try { lstatSync(path); } catch { return ""; }
+    return `the reclaim sentinel '${path}' is not a regular file; inspect it by hand\n`;
+  }
+  const owner = sentinelOwner(left.raw);
+  const ageMs = Math.max(0, now - left.mtimeMs);
+  const who = owner.pid == null ? "no readable owner" : `pid ${owner.pid}${owner.host ? ` on ${owner.host}` : " (no host recorded)"}`;
+  const head = `a stale-lock removal holds the reclaim sentinel '${path}' (${who}, ${Math.round(ageMs / 1000)} s old)`;
+  const limit = RECLAIM_SENTINEL_MAX_AGE_MS / 1000;
+  if (owner.pid == null || owner.host == null || (owner.host === hostname() && pidState(owner.pid) === "dead")) {
+    return ageMs < RECLAIM_SENTINEL_MAX_AGE_MS
+      ? `${head}; if its owner was killed it is cleared automatically once ${limit} s old — retry then\n`
+      : `${head}; it is left over and is cleared on the next retry\n`;
+  }
+  if (owner.host !== hostname()) {
+    return `${head}; its owner cannot be checked from this host. Confirm no issuemd write or unlock is running there, then remove '${path}' by hand\n`;
+  }
+  return `${head}; that pid is still running on this host — wait for it to finish. If it is not an issuemd process (the pid was reused), remove '${path}' by hand\n`;
 }
 
 /**
@@ -222,9 +286,10 @@ function removeIfUnchanged(path: string, raw: string): "removed" | "changed" {
  * — `unlock --confirm` and a waiting writer — holds it, so no two removers
  * ever rename the lock aside at once (round 38 #222 review: with two removers
  * one could rename aside the lock the other had just taken). A sentinel left
- * by a killed remover (same host, pid gone, older than
- * RECLAIM_SENTINEL_MAX_AGE_MS) is cleared with the same compare-before-delete
- * removal; this call then reports busy, and the next poll takes it.
+ * by a killed remover (older than RECLAIM_SENTINEL_MAX_AGE_MS, and either same
+ * host with its pid gone or with no parsable pid/host) is cleared with the
+ * same compare-before-delete removal; this call then reports busy, and the
+ * next poll takes it.
  */
 function takeSentinel(ledgerPath: string): string | undefined {
   const path = reclaimSentinelPath(ledgerPath);
@@ -236,14 +301,7 @@ function takeSentinel(ledgerPath: string): string | undefined {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") {
       try {
         const left = readRegular(path);
-        if (left) {
-          const [first = "", ...rest] = left.raw.split("\n");
-          const pid = /^\d+$/.test(first.trim()) ? Number(first.trim()) : undefined;
-          const host = rest.find((line) => line.startsWith("host="))?.slice(5).trim();
-          if (pid != null && host === hostname() && pidState(pid) === "dead" && Date.now() - left.mtimeMs >= RECLAIM_SENTINEL_MAX_AGE_MS) {
-            removeIfUnchanged(path, left.raw);
-          }
-        }
+        if (left && sentinelClearable(sentinelOwner(left.raw), Date.now() - left.mtimeMs)) removeIfUnchanged(path, left.raw);
       } catch { /* leave it */ }
     }
     return undefined;
