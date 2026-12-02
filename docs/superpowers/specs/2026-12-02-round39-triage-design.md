@@ -49,7 +49,7 @@
 
 设计：
 - 读入外部输入（文件或 stdin）的写动词，在 `--dry-run` 时输出**复合快照** `S-I`：`S` 是台账 16 位快照，`I` 是所有输入字节（按参数顺序，带参数名分隔）的 sha256 前 16 位。提示行变成 `apply exactly this preview: add --if-unchanged S-I`，`--json.snapshot` 仍是 `S`，新增 `inputs: "I"` 与 `ifUnchanged: "S-I"`。
-- 应用时给 `S-I`：台账不符 → E130 exit 4（不变）；输入不符 → `issuemd: E131 inputs changed since the preview (--body-file b.md); re-run with --dry-run` exit 4。
+- 应用时给 `S-I`：台账不符 → E130 exit 4（不变）；输入不符 → `issuemd: E132 inputs changed since the preview (--body-file b.md); re-run with --dry-run` exit 4。
 - 只给 `S` 仍接受（兼容既有脚本），stderr 多一行 `note: --if-unchanged S checks the ledger only; inputs were not compared (use S-I from the preview)`。
 - 命令行参数（`--criteria TEXT`、`--status`）不进 `I`：调用方自己改参数是主动行为。
 - 文档 `concurrency.md` 的「exactly what you reviewed」改为写明覆盖范围。

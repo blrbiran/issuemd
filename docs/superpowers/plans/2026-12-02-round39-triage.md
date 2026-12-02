@@ -61,7 +61,7 @@
 - [ ] Step 4: GREEN + 全量。
 - [ ] Step 5: 提交 `fix(reopen): promote rewritten table criteria into the body (#237)`。
 
-### Task 3: #251 复合快照 `S-I`（E131）
+### Task 3: #251 复合快照 `S-I`（E132）
 
 **Files:** Modify `src/cli.ts`（`snapshotOf`/`SNAPSHOT` :1539、`snapshotNote` :1544、`loadWritable` :1571、`readBodyFile` :2630、`readCriteriaFile` :2705、`closeNoteInput` :3217、manifest 读取、所有 `--if-unchanged` 校验处）；`skills/issuemd/references/concurrency.md:12`；`docs/spec.md`。Test: `src/round39-input-snapshot.test.ts`。
 
@@ -69,10 +69,10 @@
 
 - [ ] Step 1: 测试：
   - `preview with --body-file prints S-I`：`body FILE 2 --body-file b.md --dry-run` stderr 含 `--if-unchanged <16hex>-<16hex>`；`--json` 有 `ifUnchanged` 与 `inputs`，`snapshot` 仍为 16 hex。
-  - `changed input after preview exits 4 with E131`：改 b.md 后用 `S-I` 应用 → exit 4，stderr 含 `E131` 与 `--body-file`，文件不变。
+  - `changed input after preview exits 4 with E131`：改 b.md 后用 `S-I` 应用 → exit 4，stderr 含 `E132` 与 `--body-file`，文件不变。
   - `same input applies`：→ exit 0。
   - `bare S still applies with a note`：exit 0，stderr 含 `inputs were not compared`。
-  - 覆盖 `close --criteria-file`、`close --note-file`、`narrow --note-file`（或 `--criteria-file`）、`body --from-manifest` 各一条 E131。
+  - 覆盖 `close --criteria-file`、`close --note-file`、`narrow --note-file`（或 `--criteria-file`）、`body --from-manifest` 各一条 E132。
   - `--criteria TEXT` 预览只给 `S`（无 `-I`）。
 - [ ] Step 2: RED。
 - [ ] Step 3: 实现；`--if-plan` 动词不变。
