@@ -569,6 +569,13 @@ export type SectionMove = {
   section: SectionRange;
   /** undefined when only pointer blocks (or nothing) follow the heading: `(no changes)`. */
   run?: SectionRun;
+  /**
+   * Set (and `run` undefined) when the text after the pointer blocks is
+   * byte-identical to a run this section already moved: a second marker with
+   * the same `(kind, key, sha16)` would be W278 "keep one", so the text stays,
+   * as `buildRuns` does for evidence.
+   */
+  identical?: string;
   /** Lines outside the section that mention its title (guide prose), and ids the payload cites. */
   refs: { guide: number[]; issues: string[] };
   pointers: SectionPointer[];
@@ -623,13 +630,15 @@ export function planSectionMove(ledger: Ledger, title: string, occurrence?: numb
   while (to > from && isBlank(ledger.lines[to - 1]!)) to--;
   if (from >= to) return { section, refs: { guide, issues: [] }, pointers };
   const payload = ledger.lines.slice(from, to);
+  const sha256 = payloadSha(payload);
+  const twin = pointers.find((pointer) => sha256.startsWith(pointer.sha16));
+  if (twin) return { section, refs: { guide, issues: [] }, pointers, identical: `identical to the run already moved at L${twin.marker + 1}` };
   const issues = [...new Set([...payload.join("\n").matchAll(/(?<![\w#&])#([1-9]\d*[a-z]?)\b/g)].map((match) => match[1]!))];
   const used = new Set(pointers.map((pointer) => pointer.k!));
   let k = pointers.length;
   do k++; while (used.has(k));
   const heading = ledger.lines[section.from - 1]!;
   const key = pointers[0]?.key ?? `s-${createHash("sha256").update(`${heading}\n${payload.join("\n")}`, "utf8").digest("hex").slice(0, 12)}`;
-  const sha256 = payloadSha(payload);
   const label = k === 1 ? "外移记录" : `外移记录 ${k}`;
   const bytes = Buffer.byteLength(payload.join("\n"), "utf8");
   const pointer = [

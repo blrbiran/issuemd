@@ -162,3 +162,34 @@ test("#228 body --from-manifest refuses a body an unclosed fence runs on from", 
   expect(result.stderr).toContain("unclosed code fence");
   expect(read(path)).toBe(before);
 });
+
+// ---- round 37 parked: same-content second section move ----
+
+test("section --to-archive skips text identical to a run it already moved", async () => {
+  const payload = ["第一段。", "", "- a"];
+  const original = canonical.replace("## 附录\n", `## 复核记录\n\n${payload.join("\n")}\n\n## 附录\n`);
+  const f = fresh(original);
+  const preview = await run(["section", f.path, "复核记录", "--to-archive", "--dry-run"]);
+  expect((await run(["section", f.path, "复核记录", "--to-archive", "--if-unchanged", snapshot(preview.stderr)])).code).toBe(0);
+  const moved = read(f.path);
+  const marker = /<!-- issuemd:archived kind=section [^\n]*-->\n/.exec(moved)![0];
+  const markerLine = moved.split("\n").indexOf(marker.trimEnd()) + 1;
+  // Someone pastes the moved text back under the pointer.
+  const pasted = moved.replace(marker, `${marker}\n${payload.join("\n")}\n`);
+  writeFileSync(f.path, pasted);
+  const archiveBefore = read(f.archive);
+
+  const again = await run(["section", f.path, "复核记录", "--to-archive", "--dry-run"]);
+  expect(again.code).toBe(0);
+  expect(again.stdout).toBe("(no changes)\n");
+  expect(again.stderr).toContain(`identical to the run already moved at L${markerLine}`);
+  expect(read(f.path)).toBe(pasted);
+  expect(read(f.archive)).toBe(archiveBefore);
+  expect((await run(["check", f.path, "--strict"])).code).toBe(0);
+
+  // compact takes the same path: nothing planned for that section.
+  const compact = await run(["compact", f.path, "--section", "复核记录", "--dry-run"]);
+  expect(compact.code).toBe(0);
+  expect(compact.stderr + compact.stdout).toContain("identical to the run already moved");
+  expect(read(f.path)).toBe(pasted);
+});

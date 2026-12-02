@@ -6120,6 +6120,9 @@ function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lines: str
   const plan = planSectionMove(ledger, title, occurrence);
   if ("error" in plan) return plan;
   const { section, run, refs } = plan;
+  if (plan.identical) {
+    return { none: `section "${section.title}": nothing moved: the text after its pointer blocks is ${plan.identical}; delete the copy by hand, or leave it\n` };
+  }
   if (!run) return { none: `section "${section.title}": nothing after its pointer blocks to move\n` };
   const label = run.k === 1 ? "外移记录" : `外移记录 ${run.k}`;
   const bytes = Buffer.byteLength(run.payload.join("\n"), "utf8");
