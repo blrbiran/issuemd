@@ -1083,9 +1083,13 @@ function sentenceShaped(text: string): boolean {
  * judged on the name without one trailing parenthetical, so a dated review
  * label like `**复核记录（2026-12-01 第三轮）**` stays a label while
  * `**第六十轮真实 team 任务实测（…）**` or `**它依赖 PATH 里有 node。**` do not.
+ * Shared by the read views, anchors and compaction; the read views and
+ * `--before` treat an unstamped sentence as content (round 39 §12 item 1).
  */
 export function isSentenceLikeLabel(label: string): boolean {
-  const name = label.trim();
+  // A copy number `body --append` gives a repeated review label
+  // (`复核记录（2026-12-02） 2`) is not part of the name (round 39 #252).
+  const name = label.trim().replace(/[ \t]+\d+$/u, "");
   if (/[。！？.!?]$/u.test(name)) return true;
   const core = name.replace(/[ \t]*[（(][^（）()]*[）)]$/u, "").trim();
   return sentenceShaped(core === "" ? name : core);

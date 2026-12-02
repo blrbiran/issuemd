@@ -80,7 +80,10 @@ test("a standalone review heading remains a boundary without a following criteri
   expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
 
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
-  expect(shown.labels).toHaveProperty("待确认？");
+  // Round 39 #155: a sentence-shaped bold is not a read-view key, but it
+  // still ends the criteria.
+  expect(shown.labels).not.toHaveProperty("待确认？");
+  expect(shown.sentenceLabels).toContain("待确认？");
   expect(shown.criteria).toBe("1. 第一条。");
   const checked = JSON.parse((await run(["check", ledger, "--json"])).stdout);
   expect(checked.warnings).not.toContainEqual(expect.objectContaining({ code: "W268", id: "2" }));
@@ -98,7 +101,7 @@ test("compact punctuation labels keep their boundary and bold-leading prose stay
   expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
 
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
-  expect(shown.labels).toHaveProperty("待确认？");
+  expect(shown.sentenceLabels).toContain("待确认？");
   expect(shown.labels).not.toHaveProperty("必须");
   expect(shown.labels["验收判据"]).toContain("第一条。");
 });

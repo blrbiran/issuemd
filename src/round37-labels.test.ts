@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
 
-// Round 37 B4 (#155): label syntax is unchanged; sentence-like label keys are
-// tagged (`sentenceLabels`) and anchoring on one prints a note.
+// Round 37 B4 (#155): label syntax is unchanged; sentence-like bold lines are
+// tagged (`sentenceLabels`) and anchoring on one prints a note. Round 39 #155
+// drops them from the read-view keys and refuses them as --before anchors.
 // #201/#216: an existing duplicate label can be addressed with --occurrence N.
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-r37-labels-"));
@@ -29,11 +30,11 @@ const sentences = [
 ].join("\n\n");
 const sentenceBody = `**现象**：p\n\n**复核记录（第十轮）**：短标签\n\n${sentences}\n\n**验收判据**\n- 甲\n`;
 
-test("B4 show --json tags sentence-like label keys; labels/labelBlocks keep their shape", async () => {
+test("B4 show --json lists sentence-like bold in sentenceLabels; round 39 #155: they are not label keys", async () => {
   const path = await ledgerWith(sentenceBody);
   const view = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
   const keys = Object.keys(view.labels);
-  expect(keys).toContain("根因 A 已验证是「纯环境」");
+  expect(keys).toEqual(["现象", "复核记录（第十轮）", "验收判据"]);
   expect(Object.keys(view.labelBlocks)).toEqual(keys);
   expect(view.sentenceLabels).toContain("根因 A 已验证是「纯环境」");
   expect(view.sentenceLabels).toContain("它依赖 PATH 里有 node。");
@@ -48,15 +49,15 @@ test("B4 list --json --with-body carries sentenceLabels with the label fields", 
   expect(issue.sentenceLabels).toContain("根因 A 已验证是「纯环境」");
 });
 
-test("B4 --before and show --label on a sentence still work, with a note", async () => {
+test("B4 show --label on a sentence still works, with a note; round 39 #155: --before refuses it", async () => {
   const path = await ledgerWith(sentenceBody);
   const shown = await run(["show", path, "1", "--label", "根因 A 已验证是「纯环境」"]);
   expect(shown.code).toBe(0);
   expect(shown.stderr).toContain("is a sentence, not a label");
   const add = write(`a-${++seq}.md`, "**补充**：y\n");
   const before = await run(["body", path, "1", "--append", "--before", "根因 A 已验证是「纯环境」", "--body-file", add]);
-  expect(before.code).toBe(0);
-  expect(before.stderr).toContain("is a sentence, not a label");
+  expect(before.code).toBe(2);
+  expect(before.stderr).toContain("is a sentence, not a label; --before needs a label");
   const plain = await run(["show", path, "1", "--label", "现象"]);
   expect(plain.stderr).not.toContain("sentence");
 });

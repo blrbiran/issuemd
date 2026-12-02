@@ -8,7 +8,8 @@ const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g
  * Find W202-shaped tokens in one original source line.
  * Offsets are UTF-16 code units so callers can slice/insert without re-encoding.
  * UUIDs and all-numeric date/timestamp runs are excluded using the checker's
- * existing classification rule.
+ * existing classification rule; so are all-letter runs (`deadbeef`,
+ * `cafebabe`): a candidate needs at least one digit (round 39 #27).
  */
 export function hashSpans(text: string): HashSpan[] {
   const searchable = text.replace(UUID, (uuid) => " ".repeat(uuid.length));
@@ -16,6 +17,7 @@ export function hashSpans(text: string): HashSpan[] {
   for (const match of searchable.matchAll(/\b[0-9a-f]{7,40}\b/g)) {
     const hash = match[0];
     if (!/[a-f]/.test(hash) && hash.length !== 40) continue;
+    if (!/[0-9]/.test(hash)) continue;
     const start = match.index!;
     spans.push({ hash, start, end: start + hash.length });
   }

@@ -664,12 +664,12 @@ describe("#34 duplicate titles", () => {
 
 describe("#27 W202 only for hashes that would rot", () => {
   test("criteria-column commits and UUIDs are not W202; body hashes still are", async () => {
-    const path = await withIssue("**现象**：thread 550e8400-e29b-41d4-a716-446655440000 和 deadbee\n\n**验收判据**：x\n");
+    const path = await withIssue("**现象**：thread 550e8400-e29b-41d4-a716-446655440000 和 d0adbee\n\n**验收判据**：x\n");
     expect((await run(["new", path, "--title", "乙", "--body-file", body("**现象**：a\n\n**验收判据**：y\n")])).code).toBe(0);
     await run(["close", path, "2", "--status", "已修", "--criteria", "commit 1a131d6 修复", "--drop-body"]);
     const report = JSON.parse((await run(["check", path, "--json"])).stdout);
     const flagged = report.warnings.filter((w: { code: string }) => w.code === "W202").map((w: { message: string }) => w.message);
-    expect(flagged.some((m: string) => m.includes("deadbee"))).toBe(true);
+    expect(flagged.some((m: string) => m.includes("d0adbee"))).toBe(true);
     expect(flagged.some((m: string) => m.includes("1a131d6"))).toBe(false);
     expect(flagged.some((m: string) => /550e8400|e29b|446655440000/.test(m))).toBe(false);
   });

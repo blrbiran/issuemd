@@ -218,7 +218,7 @@ describe("issuemd check", () => {
   });
 
   test("W202 fires for a short hash pinned in a body", () => {
-    const source = canonical.replace("**验收判据**：重启后保持上次宽度。", "**验收判据**：重启后保持上次宽度（见 deadbee）。");
+    const source = canonical.replace("**验收判据**：重启后保持上次宽度。", "**验收判据**：重启后保持上次宽度（见 d0adbee）。");
     const { report } = check(source);
     expect(report.warnings).toContainEqual(expect.objectContaining({ code: "W202" }));
   });

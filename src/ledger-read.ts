@@ -10,7 +10,8 @@ import { parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { archivedPointers, archiveInventory, archivePayloadRange, inPlaceMarkers, bodyBlocks, parseLedger, type BodyBlock, type LedgerRow, type TableKind } from "./ledger.js";
 import { fencedLines } from "./scan.js";
 import { scanSizeHeadings } from "./size-scan.js";
-import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, isSentenceLikeLabel } from "./ledger-edit.js";
+import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, isSentenceLikeLabel, joinClauses } from "./ledger-edit.js";
+import { visibleStamp } from "./round-stamps.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import type { ArchiveBodyResolver, ArchiveFileBody } from "./archive-body.js";
@@ -44,7 +45,7 @@ export type ListedIssue = {
   labels?: Record<string, string>;
   /** `--with-body`: original lines for each label block, including markup. */
   labelBlocks?: Record<string, string[]>;
-  /** `--with-body`: the label keys that read as sentences, not field names (round 37 B4). */
+  /** `--with-body`: bold lines that read as sentences, not field names; not keys of `labels` (round 39 #155). */
   sentenceLabels?: string[];
   /** `--with-body`: body text before the first label, heading excluded. */
   preamble?: string;
@@ -170,6 +171,67 @@ function bodyContent(lines: string[], headingLine: number, endLine: number): str
 
 function criteriaBlockViews(occurrences: ReturnType<typeof criteriaOccurrences>) {
   return occurrences.map(({ line, label, kind, lines }) => ({ line, label, kind, lines }));
+}
+
+/**
+ * The read views' label fields (round 39 #155, §12 item 1). An unstamped
+ * sentence-shaped bold (`isSentenceLikeLabel`) is content, not a key: its
+ * lines fold into the block before it (into the preamble when it comes
+ * first) and its name is listed in `sentenceLabels`. A stamped one is a
+ * review head and stays a label (round 38 §9 Q3). The first copy of a
+ * repeated label is the key, as before; a sentence after a later copy folds
+ * into that unshown copy. `blocks` (the labels kept as keys) feeds
+ * `preambleOf`. Structure elsewhere (criteria, compaction, W206/W275) still
+ * ends a block at the sentence.
+ */
+function labelViews(bodyLines: string[], sourceBlocks: LabelBlock[], visibility: BodyVisibility) {
+  const labels: Record<string, string> = {};
+  const labelBlocks: Record<string, string[]> = {};
+  const sentenceLabels: string[] = [];
+  const blocks: LabelBlock[] = [];
+  // The key the previous kept block wrote, and where that block starts.
+  let target: { key?: string; line: number } | undefined;
+  for (const block of sourceBlocks) {
+    const sentence = isSentenceLikeLabel(block.label) && !visibleStamp(bodyLines[block.line - 1] ?? "");
+    if (!sentence) {
+      blocks.push(block);
+      const first = !Object.hasOwn(labels, block.label);
+      if (first) {
+        labels[block.label] = block.text;
+        labelBlocks[block.label] = block.lines;
+      }
+      target = { ...(first ? { key: block.label } : {}), line: block.line };
+      continue;
+    }
+    if (!sentenceLabels.includes(block.label)) sentenceLabels.push(block.label);
+    if (target?.key == null) continue;
+    labelBlocks[target.key] = bodyLines.slice(target.line - 1, block.line - 1 + block.lines.length);
+    labels[target.key] = joinClauses([labels[target.key]!, sentenceText(block, visibility)].filter((part) => part !== ""));
+  }
+  return { labels, labelBlocks, sentenceLabels, blocks };
+}
+
+/** A sentence block as one line, its bold head kept as text. */
+function sentenceText(block: LabelBlock, visibility: BodyVisibility): string {
+  const head = (visibility.text[block.line - 1] ?? block.lines[0] ?? "").replace(/[ \t]+/g, " ").trim();
+  const rest = block.inline.replace(/[ \t]+/g, " ").trim();
+  if (rest === "") return joinClauses([head, block.text].filter((part) => part !== ""));
+  return block.text.startsWith(rest) ? head + block.text.slice(rest.length) : joinClauses([head, block.text]);
+}
+
+/**
+ * The open read views' flat `.criteria` (round 39 #123). One canonical block
+ * reads as before; several are renumbered from `criteriaItems` so two blocks
+ * no longer read `1. A；1. B`. Only this view: the close cell still takes
+ * `criteriaTextFromOccurrences`.
+ */
+function criteriaViewText(occurrences: ReturnType<typeof criteriaOccurrences>): string | undefined {
+  const text = criteriaTextFromOccurrences(occurrences);
+  const blocks = new Set(occurrences.filter(({ kind, text: own }) => kind === "canonical" && own !== "").map(({ text: own }) => own));
+  if (text == null || blocks.size < 2) return text;
+  const items = criteriaItemsFromOccurrences(occurrences);
+  if (!items) return text;
+  return joinClauses(items.map((item, at) => `${at + 1}. ${item.replace(/[ \t]*\n[ \t]*/g, " ")}`));
 }
 
 /**
@@ -544,22 +606,15 @@ export function withBody(
   const fenced = fencedLines(bodyLines, true);
   const visibility = bodyVisibility(bodyLines, fenced);
   const sourceBlocks = labelBlocksIn(bodyLines, 1, bodyLines.length, fenced, visibility);
-  const labels: Record<string, string> = {};
-  const labelBlocks: Record<string, string[]> = {};
-  for (const found of sourceBlocks) {
-    if (!Object.hasOwn(labels, found.label)) {
-      labels[found.label] = found.text;
-      labelBlocks[found.label] = found.lines;
-    }
-  }
+  const { labels, labelBlocks, sentenceLabels, blocks: keptBlocks } = labelViews(bodyLines, sourceBlocks, visibility);
   const occurrences = criteriaOccurrencesFromLabelBlocks(sourceBlocks, block.line - 1);
   const owner = `${block.id.start}${block.id.suffix}`;
   const out: ListedIssue = {
     ...issue,
     labels,
     labelBlocks,
-    sentenceLabels: Object.keys(labels).filter(isSentenceLikeLabel),
-    ...preambleOf(bodyLines, sourceBlocks),
+    sentenceLabels,
+    ...preambleOf(bodyLines, keptBlocks),
     criteriaBlocks: criteriaBlockViews(occurrences),
     body: {
       line: block.line,
@@ -570,7 +625,7 @@ export function withBody(
     },
   };
   if (owner !== row.id) out.bodyFrom = owner;
-  const criteria = criteriaTextFromOccurrences(occurrences);
+  const criteria = criteriaViewText(occurrences);
   if (criteria) {
     out.criteria = criteria;
     out.criteriaSource = "body";
@@ -788,9 +843,9 @@ export type IssueView = {
   /** Original lines for each label block, including Markdown fences and blank lines. */
   labelBlocks?: Record<string, string[]>;
   /**
-   * Keys of `labels`/`labelBlocks` that read as sentences rather than field
-   * names (round 37 B4, dogfood #155). Structure is unchanged; this only lets
-   * a consumer tell a field from a bold conclusion.
+   * Bold lines that read as sentences rather than field names (round 37 B4,
+   * dogfood #155). Since round 39 they are not keys of `labels`/`labelBlocks`:
+   * their content folds into the previous block (`labelViews`).
    */
   sentenceLabels?: string[];
   /**
@@ -882,25 +937,18 @@ export function viewIssue(
     const fenced = fencedLines(bodyLines, true);
     const visibility = bodyVisibility(bodyLines, fenced);
     const sourceBlocks = labelBlocksIn(bodyLines, 1, bodyLines.length, fenced, visibility);
-    const labels: Record<string, string> = {};
-    const labelBlocks: Record<string, string[]> = {};
-    for (const candidate of sourceBlocks) {
-      if (!Object.hasOwn(labels, candidate.label)) {
-        labels[candidate.label] = candidate.text;
-        labelBlocks[candidate.label] = candidate.lines;
-      }
-    }
+    const { labels, labelBlocks, sentenceLabels, blocks: keptBlocks } = labelViews(bodyLines, sourceBlocks, visibility);
     const occurrences = criteriaOccurrencesFromLabelBlocks(sourceBlocks, displayedBody.line - 1);
     view.labels = labels;
     view.labelBlocks = labelBlocks;
-    view.sentenceLabels = Object.keys(labels).filter(isSentenceLikeLabel);
+    view.sentenceLabels = sentenceLabels;
     // A closed body shown from its archive has no heading line in the slice.
-    Object.assign(view, preambleOf(bodyLines, sourceBlocks, block != null));
+    Object.assign(view, preambleOf(bodyLines, keptBlocks, block != null));
     view.criteriaBlocks = criteriaBlockViews(occurrences);
     // Open issues keep their criteria in the body; expose them the same way
     // a closed issue exposes its column, so consumers need not parse Markdown.
     // Same text `close` would promote (every non-empty 验收判据 block).
-    const promoted = found.table === "open" ? criteriaTextFromOccurrences(occurrences) : undefined;
+    const promoted = found.table === "open" ? criteriaViewText(occurrences) : undefined;
     if (promoted) {
       view.criteria = promoted;
       view.criteriaSource = "body";

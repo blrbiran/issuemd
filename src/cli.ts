@@ -30,7 +30,7 @@ import { TextDecoder } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import { inlineCodeRanges, scan } from "./scan.js";
-import { MAX_STAMP_SEQ, maxStampSeq, reconcileStamps, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, type StampCounts } from "./round-stamps.js";
+import { MAX_STAMP_SEQ, maxStampSeq, reconcileStamps, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, visibleStamp, type StampCounts } from "./round-stamps.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
@@ -5644,7 +5644,6 @@ function cmdBody(rest: string[], v: Values): CliResult {
       "cannot be located safely; close the fence first; nothing written\n", 3);
   }
   let lines = loaded.lines;
-  let anchorNote = "";
   let dropReceipt = "";
   let duplicateNotice = "";
   let changedNotice = "";
@@ -5714,8 +5713,15 @@ function cmdBody(rest: string[], v: Values): CliResult {
         if (matches.length > 1 && occurrence == null) {
           return err(`issuemd body: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => `L${block.line + line - 1}`).join(", ")}); ${occurrenceHint(matches.length)}${renameCopyHint(file, idText)}\n`, 2);
         }
-        anchorNote = sentenceAnchorNote(wanted, "--before");
-        const at = block.line - 1 + matches[(occurrence ?? 1) - 1]!.line;
+        const chosen = matches[(occurrence ?? 1) - 1]!;
+        // Round 39 #155 (§12 item 1): an unstamped sentence bold is content,
+        // not a label, in the read views; inserting before it would split a
+        // block mid-prose. A stamped one is a review head and still anchors.
+        if (isSentenceLikeLabel(wanted) && !visibleStamp(currentBody[chosen.line - 1] ?? "")) {
+          return err(`issuemd body: '${wanted}' is a sentence, not a label; --before needs a label\n` +
+            `labels of #${idText} (the labels field): issuemd show ${shellQuote(file)} ${idText} --json\n`, 2);
+        }
+        const at = block.line - 1 + chosen.line;
         const candidate = insertBlock(lines, at, addition);
         const candidateLedger = parseLedger(candidate.join("\n"));
         const candidateBlock = bodyBlocks(candidateLedger).find((entry) => `${entry.id.start}${entry.id.suffix}` === idText);
@@ -5850,7 +5856,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
     ? `W201: #${idText} ${overLimit.message}; move older evidence to a linked file\n`
     : "";
   const roundNote = stampNote ? `note: #${idText} round not stamped: ${stampNote}; its order falls back to the label\n` : "";
-  const notes = `${anchorNote}${aliasHint}${overLimitNote}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}`;
+  const notes = `${aliasHint}${overLimitNote}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}`;
   const extra = {
     ...(blockChange ? { blocks: blockChange } : {}),
     ...(criteriaChanged.length > 0 ? { criteriaChanged } : {}),

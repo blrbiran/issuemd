@@ -22,7 +22,7 @@ async function bodyLedger(name: string, text: string): Promise<string> {
 }
 
 test("sync --fix-hashes skips a hash in a bare URL", async () => {
-  const ledger = await bodyLedger("bare-url", "**现象**：see https://example.test/deadbee\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("bare-url", "**现象**：see https://example.test/d0adbee\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -33,7 +33,7 @@ test("sync --fix-hashes skips a hash in a bare URL", async () => {
 });
 
 test("sync --fix-hashes skips hashes in balanced-parenthesis link destinations", async () => {
-  const ledger = await bodyLedger("balanced-link", "**现象**：see [link](https://example.test/a_(b)deadbee)\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("balanced-link", "**现象**：see [link](https://example.test/a_(b)d0adbee)\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -44,7 +44,7 @@ test("sync --fix-hashes skips hashes in balanced-parenthesis link destinations",
 });
 
 test("sync --fix-hashes skips prose inside a raw HTML block", async () => {
-  const ledger = await bodyLedger("raw-html", "**现象**：before\n\n<div>\ndeadbee\n</div>\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("raw-html", "**现象**：before\n\n<div>\nd0adbee\n</div>\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -55,14 +55,14 @@ test("sync --fix-hashes skips prose inside a raw HTML block", async () => {
 });
 
 test("an inline-code HTML comment opener does not hide a valid archive end marker", async () => {
-  const ledger = await bodyLedger("inline-comment-token", "**现象**：literal `<!--` token\n\ndeadbee\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("inline-comment-token", "**现象**：literal `<!--` token\n\nd0adbee\n\n**验收判据**：works\n");
   expect((await run(["close", ledger, "2", "--keep-body"])).code).toBe(0);
 
   const report = JSON.parse((await run(["check", ledger, "--json"])).stdout);
 
   expect(report.warnings.filter((warning: { code: string }) => warning.code === "W202")).toEqual([]);
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
-  expect(shown.body.text).toContain("deadbee");
+  expect(shown.body.text).toContain("d0adbee");
 });
 
 test("limits markers after void tags and blank-terminated HTML blocks remain visible", async () => {
@@ -100,13 +100,13 @@ test("prune refuses archive-shaped text still inside a void-tag HTML block", asy
 });
 
 test("a comment ending mid-line does not hide later archive payload boundaries", async () => {
-  const ledger = await bodyLedger("comment-inline-close", "**现象**：before\n\n<!--\ncomment content -->\n\ndeadbee\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("comment-inline-close", "**现象**：before\n\n<!--\ncomment content -->\n\nd0adbee\n\n**验收判据**：works\n");
   expect((await run(["close", ledger, "2", "--keep-body"])).code).toBe(0);
 
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
   const report = JSON.parse((await run(["check", ledger, "--json"])).stdout);
 
-  expect(shown.body?.text).toContain("deadbee");
+  expect(shown.body?.text).toContain("d0adbee");
   expect(report.warnings.filter((warning: { code: string }) => warning.code === "W202")).toEqual([]);
 });
 
@@ -121,7 +121,7 @@ test("HTML tags inside a closed comment do not hide a following limits marker", 
 });
 
 test("sync --fix-hashes skips angle-bracket link destinations with titles", async () => {
-  const ledger = await bodyLedger("angle-link-title", "**现象**：see [link](<../deadbee> \"title\")\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("angle-link-title", "**现象**：see [link](<../d0adbee> \"title\")\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -132,7 +132,7 @@ test("sync --fix-hashes skips angle-bracket link destinations with titles", asyn
 });
 
 test("sync --fix-hashes skips GFM www autolinks", async () => {
-  const ledger = await bodyLedger("www-autolink", "**现象**：see www.example.test/deadbee\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("www-autolink", "**现象**：see www.example.test/d0adbee\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -143,7 +143,7 @@ test("sync --fix-hashes skips GFM www autolinks", async () => {
 });
 
 test("sync --fix-hashes skips hashes inside quoted HTML attributes", async () => {
-  const ledger = await bodyLedger("quoted-html-attribute", "**现象**：see <span title=\"a > deadbee\">done</span>\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("quoted-html-attribute", "**现象**：see <span title=\"a > d0adbee\">done</span>\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -154,7 +154,7 @@ test("sync --fix-hashes skips hashes inside quoted HTML attributes", async () =>
 });
 
 test("sync --fix-hashes preserves multiline inline-code spans", async () => {
-  const ledger = await bodyLedger("multiline-code-span", "**现象**：Example `before\ndeadbee\nafter` remains code\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("multiline-code-span", "**现象**：Example `before\nd0adbee\nafter` remains code\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -166,17 +166,17 @@ test("sync --fix-hashes preserves multiline inline-code spans", async () => {
 });
 
 test("W202 ownership and repair include the final nonblank line of an open body", async () => {
-  const ledger = await bodyLedger("last-body-line-hash", "**现象**：evidence\n\n**验收判据**：works\n\ndeadbee\n");
-  writeFileSync(ledger, readFileSync(ledger, "utf8").replace("deadbee\n\n### Issue 3:", "deadbee\n### Issue 3:"));
+  const ledger = await bodyLedger("last-body-line-hash", "**现象**：evidence\n\n**验收判据**：works\n\nd0adbee\n");
+  writeFileSync(ledger, readFileSync(ledger, "utf8").replace("d0adbee\n\n### Issue 3:", "d0adbee\n### Issue 3:"));
 
   const checked = JSON.parse((await run(["check", ledger, "--json"])).stdout);
-  const warning = checked.warnings.find((item: { code: string; message: string }) => item.code === "W202" && item.message.includes("deadbee"));
+  const warning = checked.warnings.find((item: { code: string; message: string }) => item.code === "W202" && item.message.includes("d0adbee"));
   expect(warning?.id).toBe("2");
 
   const repaired = await run(["sync", ledger, "--fix-hashes"]);
 
   expect(repaired.code).toBe(0);
-  expect(readFileSync(ledger, "utf8")).toContain("`deadbee`\n### Issue 3:");
+  expect(readFileSync(ledger, "utf8")).toContain("`d0adbee`\n### Issue 3:");
   expect(repaired.stderr).toContain("wrapped W202 #2");
 });
 
@@ -212,7 +212,7 @@ test("a literal end marker inside raw HTML cannot terminate a v2 archive", async
 });
 
 test("sync --fix-hashes skips escaped angle brackets inside link destinations", async () => {
-  const ledger = await bodyLedger("escaped-angle-link", "**现象**：see [link](<a\\>b/deadbee> \"title\")\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("escaped-angle-link", "**现象**：see [link](<a\\>b/d0adbee> \"title\")\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -223,7 +223,7 @@ test("sync --fix-hashes skips escaped angle brackets inside link destinations", 
 });
 
 test("sync --fix-hashes skips link destinations that continue on later lines", async () => {
-  const ledger = await bodyLedger("multiline-link", "**现象**：see [link](\n../deadbee\n\"title\")\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("multiline-link", "**现象**：see [link](\n../d0adbee\n\"title\")\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -234,7 +234,7 @@ test("sync --fix-hashes skips link destinations that continue on later lines", a
 });
 
 test("sync --fix-hashes skips multiline quoted HTML attributes", async () => {
-  const ledger = await bodyLedger("multiline-html-attribute", "**现象**：See <span title=\"first\ndeadbee\">done</span>\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("multiline-html-attribute", "**现象**：See <span title=\"first\nd0adbee\">done</span>\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -244,7 +244,7 @@ test("sync --fix-hashes skips multiline quoted HTML attributes", async () => {
 });
 
 test("sync --fix-hashes skips a valid single-backtick span after an unmatched double run", async () => {
-  const ledger = await bodyLedger("unmatched-double-before-single", "**现象**：Example ``literal `before\ndeadbee\nafter`\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("unmatched-double-before-single", "**现象**：Example ``literal `before\nd0adbee\nafter`\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -256,7 +256,7 @@ test("sync --fix-hashes skips a valid single-backtick span after an unmatched do
 });
 
 test("inline comment syntax inside a multiline code span does not hide criteria or archive boundaries", async () => {
-  const ledger = await bodyLedger("comment-inside-multiline-code", "**现象**：Example `before\n<!--\ndeadbee\nafter`\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("comment-inside-multiline-code", "**现象**：Example `before\n<!--\nd0adbee\nafter`\n\n**验收判据**：works\n");
   const open = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
   expect(open.criteria).toBe("works");
   expect((await run(["close", ledger, "2", "--keep-body"])).code).toBe(0);
@@ -264,7 +264,7 @@ test("inline comment syntax inside a multiline code span does not hide criteria 
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
 
   expect(shown.body?.archived).toBe(true);
-  expect(shown.body.text).toContain("deadbee");
+  expect(shown.body.text).toContain("d0adbee");
 });
 
 test("a prose close marker after a multiline HTML comment reveals later labels", async () => {
@@ -298,19 +298,19 @@ test("prune refuses archive examples inside standalone raw HTML block tags", asy
 });
 
 test("an unmatched backtick before a heading does not hide a later W202 hash", async () => {
-  const ledger = await bodyLedger("backtick-heading-boundary", "**现象**：unmatched ` delimiter\n\n---\n\ndeadbee\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("backtick-heading-boundary", "**现象**：unmatched ` delimiter\n\n---\n\nd0adbee\n\n**验收判据**：works\n");
 
   const checked = JSON.parse((await run(["check", ledger, "--json"])).stdout);
 
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: "Possible pinned commit hash: deadbee" }));
+  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: "Possible pinned commit hash: d0adbee" }));
 });
 
 test("an escaped backtick does not open a multiline code span", async () => {
-  const ledger = await bodyLedger("escaped-backtick", "**现象**：escaped \\` then hash deadbee\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("escaped-backtick", "**现象**：escaped \\` then hash d0adbee\n\n**验收判据**：works\n");
 
   const checked = JSON.parse((await run(["check", ledger, "--json"])).stdout);
 
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: "Possible pinned commit hash: deadbee" }));
+  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: "Possible pinned commit hash: d0adbee" }));
 });
 
 test("escaped HTML comment openers remain visible prose", async () => {
@@ -340,7 +340,7 @@ test("criteria alias repair ignores empty alias blocks when selecting one nonemp
 });
 
 test("sync --fix-hashes leaves Markdown link titles intact", async () => {
-  const ledger = await bodyLedger("link-title-hash", "**现象**：see [link](<../file> \"deadbee\") and [other](../file\n\"deadbee1\")\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("link-title-hash", "**现象**：see [link](<../file> \"d0adbee\") and [other](../file\n\"deadbee1\")\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -350,7 +350,7 @@ test("sync --fix-hashes leaves Markdown link titles intact", async () => {
 });
 
 test("sync --fix-hashes skips GFM email autolinks", async () => {
-  const ledger = await bodyLedger("email-autolink", "**现象**：contact deadbee@example.test\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("email-autolink", "**现象**：contact d0adbee@example.test\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -361,7 +361,7 @@ test("sync --fix-hashes skips GFM email autolinks", async () => {
 });
 
 test("a closing backtick preceded by a backslash remains a valid code-span delimiter", async () => {
-  const ledger = await bodyLedger("backslash-before-code-close", "**现象**：Example `before\ndeadbee\nafter\\`\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("backslash-before-code-close", "**现象**：Example `before\nd0adbee\nafter\\`\n\n**验收判据**：works\n");
 
   const checked = JSON.parse((await run(["check", ledger, "--json"])).stdout);
   expect(checked.warnings.filter((warning: { code: string }) => warning.code === "W202")).toEqual([]);
@@ -374,11 +374,11 @@ test("a closing backtick preceded by a backslash remains a valid code-span delim
 });
 
 test("multiline code spans do not cross into a new list block", async () => {
-  const ledger = await bodyLedger("backtick-list-boundary", "**现象**：Intro ` unmatched\n- deadbee` item\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("backtick-list-boundary", "**现象**：Intro ` unmatched\n- d0adbee` item\n\n**验收判据**：works\n");
 
   const checked = JSON.parse((await run(["check", ledger, "--json"])).stdout);
 
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: "Possible pinned commit hash: deadbee" }));
+  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: "Possible pinned commit hash: d0adbee" }));
 });
 
 test("hidden fake archive headings do not split a genuine archive", async () => {
@@ -779,7 +779,7 @@ test("close refuses unclosed raw-text HTML without changing the ledger", async (
 });
 
 test("sync --fix-hashes skips a reference definition title on the following line", async () => {
-  const ledger = await bodyLedger("reference-title", "**现象**：reference\n\n[ref]: /file\n  \"deadbee\"\n\nSee [ref]\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("reference-title", "**现象**：reference\n\n[ref]: /file\n  \"d0adbee\"\n\nSee [ref]\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -789,7 +789,7 @@ test("sync --fix-hashes skips a reference definition title on the following line
 });
 
 test("sync --fix-hashes skips digit-leading email autolinks with one-letter TLDs", async () => {
-  const ledger = await bodyLedger("digit-email-autolink", "**现象**：Contact <123+deadbee@x.y>\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("digit-email-autolink", "**现象**：Contact <123+d0adbee@x.y>\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -799,7 +799,7 @@ test("sync --fix-hashes skips digit-leading email autolinks with one-letter TLDs
 });
 
 test("sync --fix-hashes skips reference link labels at the use site", async () => {
-  const ledger = await bodyLedger("reference-use-site", "**现象**：See [details][deadbee]\n\n[deadbee]: /builds/latest\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("reference-use-site", "**现象**：See [details][d0adbee]\n\n[d0adbee]: /builds/latest\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -809,7 +809,7 @@ test("sync --fix-hashes skips reference link labels at the use site", async () =
 });
 
 test("sync --fix-hashes skips shortcut and collapsed reference labels", async () => {
-  const ledger = await bodyLedger("reference-shortcut", "**现象**：See [deadbee] and [deadbee][]\n\n[deadbee]: /builds/latest\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("reference-shortcut", "**现象**：See [d0adbee] and [d0adbee][]\n\n[d0adbee]: /builds/latest\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -819,7 +819,7 @@ test("sync --fix-hashes skips shortcut and collapsed reference labels", async ()
 });
 
 test("sync --fix-hashes skips an unindented reference title on the next line", async () => {
-  const ledger = await bodyLedger("reference-unindented-title", "**现象**：reference\n\n[ref]: /file\n\"deadbee\"\n\nSee [ref]\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("reference-unindented-title", "**现象**：reference\n\n[ref]: /file\n\"d0adbee\"\n\nSee [ref]\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -829,7 +829,7 @@ test("sync --fix-hashes skips an unindented reference title on the next line", a
 });
 
 test("sync --fix-hashes skips a hash escaped by a preceding backslash", async () => {
-  const ledger = await bodyLedger("escaped-hash", "**现象**：C:\\build\\deadbee\\out\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("escaped-hash", "**现象**：C:\\build\\d0adbee\\out\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
@@ -840,7 +840,7 @@ test("sync --fix-hashes skips a hash escaped by a preceding backslash", async ()
 });
 
 test("multiline code spans continue across an ordered list marker 2", async () => {
-  const ledger = await bodyLedger("ordered-list-continuation", "**现象**：Example `before\n2. deadbee\nafter` remains code\n\n**验收判据**：works\n");
+  const ledger = await bodyLedger("ordered-list-continuation", "**现象**：Example `before\n2. d0adbee\nafter` remains code\n\n**验收判据**：works\n");
 
   const checked = JSON.parse((await run(["check", ledger, "--json"])).stdout);
   expect(checked.warnings.filter((warning: { code: string }) => warning.code === "W202")).toEqual([]);

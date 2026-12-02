@@ -6,7 +6,7 @@ import { run } from "./cli.js";
 
 // #179: `sync --fix-hashes` used to wrap a hash-shaped run even when it was the
 // middle of a longer identifier (`g-a4533921`, `orca/g-7bc46b3e`,
-// `v1.2.3-abcdef1`, `src/abc1234.ts`, `sha256:deadbeef`). Wrapping half of an
+// `v1.2.3-abcdef1`, `src/abc1234.ts`, `sha256:d0adbeef`). Wrapping half of an
 // id makes the id unusable while the receipt still says "wrapped N".
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-hash-identifier-"));
@@ -19,7 +19,7 @@ function fixture(text: string): string {
   return path;
 }
 
-const IDENTIFIER_LINE = "**现象**：组 g-a4533921、分支 orca/g-7bc46b3e、tag v1.2.3-abcdef1、路径 src/abc1234.ts、sha256:deadbeef。";
+const IDENTIFIER_LINE = "**现象**：组 g-a4533921、分支 orca/g-7bc46b3e、tag v1.2.3-abcdef1、路径 src/abc1234.ts、sha256:d0adbeef。";
 
 async function ledgerWithPreamble(body: string): Promise<string> {
   const path = fixture(canonical);
@@ -38,7 +38,7 @@ test("--fix-hashes leaves identifiers alone and names each skip", async () => {
   expect(after).toBe(before);
   expect(after).not.toContain("g-`a4533921`");
   expect(result.stderr).toContain("W202: wrapped 0, skipped 5");
-  for (const token of ["g-a4533921", "orca/g-7bc46b3e", "v1.2.3-abcdef1", "src/abc1234.ts", "sha256:deadbeef"]) {
+  for (const token of ["g-a4533921", "orca/g-7bc46b3e", "v1.2.3-abcdef1", "src/abc1234.ts", "sha256:d0adbeef"]) {
     expect(result.stderr).toContain(`part of a longer identifier: ${token}`);
   }
 });
@@ -67,7 +67,7 @@ test("an identifier already inside inline code is not reported", async () => {
 });
 
 test("a hash adjacent to ordinary punctuation is still wrapped", async () => {
-  const path = await ledgerWithPreamble("（deadbeef）、[cafe123]、\"ab12cd34\"。");
+  const path = await ledgerWithPreamble("（d0adbeef）、[cafe123]、\"ab12cd34\"。");
   const result = await run(["sync", path, "--fix-hashes"]);
   expect(result.code).toBe(0);
   expect(result.stderr).toContain("W202: wrapped 3");
