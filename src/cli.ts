@@ -3913,6 +3913,51 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
 }
 
 /**
+ * The label reopen gives a restored body's old criteria once the table's
+ * criteria replace them (round 39 §12-2, #237). It must not read as a
+ * criteria label or alias, a review/round head, or a sentence label: it holds
+ * history, so `close --criteria-from-body` and `criteriaItems` skip it.
+ */
+export const REOPEN_HISTORY_LABEL = "重开前的验收条件";
+
+const LEADING_BOLD_LABEL = /^( {0,3})\*\*([^*]+?)([:：]?)\*\*/;
+
+/**
+ * Round 39 §4.2/§12-2 (#237): a restored body whose criteria differ from the
+ * closed row's items gets a canonical `**验收判据**` with those items, and
+ * every criteria block it had (canonical and alias) becomes one history block
+ * at the first one's place: the first label is renamed, later labels lose
+ * their bold (they are content of the history block now), and every content
+ * line stays byte for byte. Undefined when the body has no criteria block.
+ */
+function promoteTableCriteria(restored: string[], items: string[]): string[] | undefined {
+  const blocks = labelBlocksIn(restored).filter(({ label }) => isCriteriaLabel(label));
+  const first = blocks[0];
+  if (!first || items.length === 0) return undefined;
+  const lines = [...restored];
+  const history = [first.lines[0]!.replace(LEADING_BOLD_LABEL, (_, indent: string, _name: string, colon: string) =>
+    `${indent}**${REOPEN_HISTORY_LABEL}${colon}**`)];
+  history.push(...first.lines.slice(1));
+  for (const block of blocks.slice(1)) {
+    const plain = block.lines[0]!.replace(LEADING_BOLD_LABEL, "$1$2$3");
+    // A bare `追加判据` above a list reads as a forgotten label; keep a colon.
+    history.push("", /[:：]/.test(plain) ? plain : `${plain}：`, ...block.lines.slice(1));
+  }
+  for (const block of blocks.slice(1).reverse()) {
+    const at = block.line - 1;
+    lines.splice(at, block.lines.length);
+    // Leave one blank where the block was, not two.
+    if (at > 0 && lines[at - 1]!.trim() === "" && (at >= lines.length || lines[at]!.trim() === "")) lines.splice(at - 1, 1);
+  }
+  const evidence = (text: string) => inlineCodeCommitHashes(text);
+  const canonical = items.length > 1
+    ? ["**验收判据**：", ...items.map((item, index) => `${index + 1}. ${evidence(item)}`)]
+    : [`**验收判据**：${evidence(items[0]!)}`];
+  lines.splice(first.line - 1, first.lines.length, ...canonical, "", ...history);
+  return lines;
+}
+
+/**
  * Prove a reopen candidate puts `payload` back line for line right under the
  * issue heading, and leaves every other kept-body archive as it was.
  */
@@ -4429,11 +4474,40 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     if (refusal) return refusal;
   }
 
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+  // Round 39 §12-2 (#237): only after the payload is proven restored, rewrite
+  // the candidate when the table's criteria differ from the body's. "Table
+  // items" are what closed-row `show --json` reports as criteriaItems (the
+  // record, else the body's own items when it states the cell, else the cell
+  // split); a later default close would otherwise put the old body criteria
+  // back into the table with no warning.
+  let criteriaPromoted: { from: string[]; to: string[] } | undefined;
+  if (hasRestoredBody && criteria !== "") {
+    const occurrences = criteriaOccurrences(restored!);
+    const bodyItems = criteriaItemsFromOccurrences(occurrences) ?? [];
+    const tableItems = criteriaSource.record ??
+      (criteriaTextFromOccurrences(occurrences) === closedCell ? bodyItems : criteriaItemsFromCell(closedCell).items);
+    const promoted = JSON.stringify(tableItems) === JSON.stringify(bodyItems)
+      ? undefined
+      : promoteTableCriteria(restored!, tableItems);
+    if (promoted) {
+      const headingAt = bodyAt - 1 + (restoredBlock.length - bodyLines.length);
+      lines = [...lines.slice(0, headingAt + 1), ...promoted, ...lines.slice(headingAt + 1 + restored!.length)];
+      bodyLines = [bodyLines[0]!, ...promoted];
+      criteriaPromoted = { from: bodyItems, to: tableItems };
+    }
+  }
+
+  const committed = commit(file, loaded, errors, lines, !!v["dry-run"], {
     preserveTrailingBlanks: restoreAtEof,
     receipt: `#${idText} reopened as ${reopenStatus}`,
+    ...(criteriaPromoted ? { extra: { criteriaPromoted } } : {}),
   });
-  if (result.code !== 0) return result;
+  if (committed.code !== 0) return committed;
+  const promotedNote = criteriaPromoted
+    ? `note: #${idText} criteria in the table differ from the body; the table's ${criteriaPromoted.to.length} item${criteriaPromoted.to.length === 1 ? "" : "s"} ` +
+      `${v["dry-run"] ? "would become" : "are now"} 验收判据, the old block is kept as **${REOPEN_HISTORY_LABEL}**\n`
+    : "";
+  const result = promotedNote ? { ...committed, stderr: committed.stderr + promotedNote } : committed;
   // With no kept-body archive the reopened body is a skeleton rebuilt from the
   // row, not the text that was there before close. Say so instead of letting an
   // empty `**现象**：` look like the real (now-deleted) body (dogfood #191).

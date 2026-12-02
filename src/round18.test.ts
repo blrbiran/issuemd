@@ -237,12 +237,15 @@ test("reopen of a no-criteria row succeeds and points out the missing acceptance
   expect(checked.warnings.some(({ code, id }: { code: string; id?: string }) => code === "W261" && id === "2")).toBe(true);
 });
 
-test("reopen keeps an archived body criterion current when the closed cell differs", async () => {
+test("reopen promotes the closed cell when it differs from the archived body criterion", async () => {
+  // Round 39 §12-2 (#237) replaces the round 18 rule (body criterion stays
+  // current): the table's criterion becomes 验收判据, the body's is history.
   const file = ledgerFile("reopen-archive-criteria.md", canonical);
   expect((await run(["close", file, "2", "--status", "已修", "--keep-body", "--criteria", "closed-cell B"])).code).toBe(0);
   expect((await run(["reopen", file, "2"])).code).toBe(0);
   const issue = JSON.parse((await run(["show", file, "2", "--json"])).stdout);
-  expect(issue.criteria).toBe("重启后保持上次宽度。");
+  expect(issue.criteria).toBe("closed-cell B");
+  expect(issue.labels["重开前的验收条件"]).toBe("重启后保持上次宽度。");
   expect(issue.labels["关闭时判据"]).toBe("closed-cell B");
 });
 
@@ -412,7 +415,9 @@ test("reopen does not confuse a closure-criterion substring in archive prose wit
   expect((await run(["reopen", file, "2"])).code).toBe(0);
   const issue = JSON.parse((await run(["show", file, "2", "--json"])).stdout);
   expect(issue.labels["关闭时判据"]).toBe("test");
-  expect(issue.criteria).toBe("重启后保持上次宽度。");
+  // The differing cell is promoted (round 39 #237); the prose stays prose.
+  expect(issue.criteria).toBe("test");
+  expect(issue.labels["现象"]).toBe("run the test suite before closing.");
 });
 
 test("sync does not report a title change when its candidate is refused", async () => {

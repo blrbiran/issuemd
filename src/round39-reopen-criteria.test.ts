@@ -1,0 +1,109 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { run } from "./cli.js";
+import { isCriteriaLabel, isSentenceLikeLabel } from "./ledger-edit.js";
+import { classifyLabel } from "./compaction.js";
+
+// Round 39 §4.2 / §12-2 (#237): a closed row whose criteria were rewritten
+// with `close --criteria` reopens with the table's criteria as **验收判据**;
+// the body's old criteria blocks become one history block, verbatim.
+
+const dir = mkdtempSync(join(tmpdir(), "issuemd-round39-reopen-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+let sequence = 0;
+function fixture(text: string): string {
+  const sub = join(dir, `${++sequence}`);
+  // One directory per ledger so archive files never collide.
+  mkdirSync(sub);
+  const path = join(sub, "x.md");
+  writeFileSync(path, text);
+  return path;
+}
+const withCriteria = (block: string) => canonical.replace("**验收判据**：重启后保持上次宽度。", block);
+async function show(path: string, id = "2") {
+  const result = await run(["show", path, id, "--json"]);
+  expect(result.code).toBe(0);
+  return JSON.parse(result.stdout);
+}
+async function errors(path: string) {
+  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
+  return { errors: checked.errors as { code: string }[], warnings: checked.warnings as { code: string; id?: string }[] };
+}
+const bodyOf = (path: string) => {
+  const text = readFileSync(path, "utf8");
+  return text.slice(text.indexOf("### Issue 2:"), text.indexOf("### Issue 3:"));
+};
+
+const HISTORY = "重开前的验收条件";
+
+test("the history label is not a criteria label, a round/review head or a sentence", () => {
+  expect(isCriteriaLabel(HISTORY)).toBe(false);
+  expect(isSentenceLikeLabel(HISTORY)).toBe(false);
+  expect(classifyLabel(HISTORY, false)).not.toBe("round");
+});
+
+test("reopen promotes rewritten table criteria", async () => {
+  const path = fixture(withCriteria("**验收判据**：\n1. old-a\n2. old-b"));
+  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria", "1. new-a；2. new-b"])).code).toBe(0);
+  const closed = await show(path);
+  expect(closed.criteriaItems).toEqual(["new-a", "new-b"]);
+
+  const preview = await run(["reopen", path, "2", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stderr).toContain("#2 criteria in the table differ from the body; the table's 2 items would become 验收判据");
+  const reopened = await run(["reopen", path, "2", "--json"]);
+  expect(reopened.code).toBe(0);
+  const receipt = JSON.parse(reopened.stdout);
+  expect(receipt.report).toContain("criteria in the table differ");
+  expect(receipt.criteriaPromoted).toEqual({ from: ["old-a", "old-b"], to: ["new-a", "new-b"] });
+
+  const open = await show(path);
+  expect(open.criteriaItems).toEqual(closed.criteriaItems);
+  const body = bodyOf(path);
+  expect(body).toContain(`**${HISTORY}**`);
+  const history = body.slice(body.indexOf(`**${HISTORY}**`));
+  expect(history).toContain("old-a");
+  expect(history).toContain("old-b");
+  // The 关闭时判据 line stays (history record, round 18/36 behavior).
+  expect(body).toContain("**关闭时判据**");
+  expect((await errors(path)).errors).toEqual([]);
+
+  // A later default close reads the promoted body, not the old criteria.
+  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await show(path)).criteriaItems).toEqual(["new-a", "new-b"]);
+});
+
+test("reopen unchanged when table equals body", async () => {
+  const path = fixture(withCriteria("**验收判据**：\n1. old-a\n2. old-b"));
+  const before = bodyOf(path);
+  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  const reopened = await run(["reopen", path, "2", "--json"]);
+  expect(reopened.code).toBe(0);
+  const receipt = JSON.parse(reopened.stdout);
+  expect(receipt.report ?? "").not.toContain("criteria in the table differ");
+  expect(receipt.criteriaPromoted).toBeUndefined();
+  expect(bodyOf(path)).toBe(before);
+});
+
+test("alias criteria blocks go into the history block too", async () => {
+  const path = fixture(withCriteria("**验收判据**：\n1. old-a\n\n**追加判据**：\n- old-b"));
+  // The alias block makes --criteria-from-body refuse (W264); the reviewed
+  // criteria go in the table and the body is kept verbatim.
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. new-a；2. new-b", "--keep-body"])).code).toBe(0);
+  const reopened = await run(["reopen", path, "2"]);
+  expect(reopened.code).toBe(0);
+  const open = await show(path);
+  expect(open.criteriaItems).toEqual(["new-a", "new-b"]);
+  expect(open.criteriaBlocks).toHaveLength(1);
+  const body = bodyOf(path);
+  expect(body).toContain("old-a");
+  expect(body).toContain("old-b");
+  expect(body).not.toContain("**追加判据**");
+  const checked = await errors(path);
+  expect(checked.errors).toEqual([]);
+  expect(checked.warnings.filter(({ code }) => code === "W206")).toEqual([]);
+});

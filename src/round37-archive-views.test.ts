@@ -284,9 +284,12 @@ test("close then reopen with evidence pointers: no W278, no W279, still readable
   expect(codes(json.warnings, "W278")).toEqual([]);
   expect(codes(json.warnings, "W279")).toEqual([]);
   // reopen adds its own **关闭时判据** note; the moved rounds read back verbatim.
+  // The table's `ok` differs from the body, so reopen promotes it and keeps
+  // the old criteria as history (round 39 §12-2, #237).
   const shown = await run(["show", f.path, "2", "--archived"]);
   expect(shown.code).toBe(0);
-  expect(shown.stdout.startsWith(before.trimEnd())).toBe(true);
+  const promoted = before.replace("**验收判据**：重启后保持上次宽度。", "**验收判据**：ok\n\n**重开前的验收条件**：重启后保持上次宽度。");
+  expect(shown.stdout.startsWith(promoted.trimEnd())).toBe(true);
 });
 
 test("a stray evidence marker is reported once, not also as a missing frame", async () => {
