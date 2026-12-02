@@ -107,3 +107,48 @@ test("alias criteria blocks go into the history block too", async () => {
   expect(checked.errors).toEqual([]);
   expect(checked.warnings.filter(({ code }) => code === "W206")).toEqual([]);
 });
+
+test("a closure reason is not promoted: only an 已修 cell holds criteria (skeleton rule)", async () => {
+  const path = fixture(withCriteria("**验收判据**：\n1. old-a\n2. old-b"));
+  expect((await run(["close", path, "2", "--status", "决定不改", "--criteria", "产品裁决：不做", "--keep-body"])).code).toBe(0);
+  const reopened = await run(["reopen", path, "2", "--json"]);
+  expect(reopened.code).toBe(0);
+  const receipt = JSON.parse(reopened.stdout);
+  expect(receipt.criteriaPromoted).toBeUndefined();
+  expect(receipt.report ?? "").not.toContain("criteria in the table differ");
+  const open = await show(path);
+  expect(open.criteriaItems).toEqual(["old-a", "old-b"]);
+  expect(bodyOf(path)).not.toContain(`**${HISTORY}**`);
+  // Round 38 behavior: the reason is kept as the 关闭时判据 history line.
+  expect(open.labels["关闭时判据"]).toBe("产品裁决：不做");
+});
+
+async function moveCell(path: string) {
+  const preview = await run(["close", path, "2", "--criteria-to-archive", "--summary", "auto", "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  const snapshot = JSON.parse(preview.stdout).snapshot;
+  expect((await run(["close", path, "2", "--criteria-to-archive", "--summary", "auto", "--if-unchanged", snapshot])).code).toBe(0);
+  expect((await show(path)).criteria).toContain("（全文已外移）");
+}
+
+test("a moved cell is compared by its archived full text: differing items are promoted", async () => {
+  const path = fixture(withCriteria("**验收判据**：\n1. old-a\n2. old-b"));
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. new-a；2. new-b"])).code).toBe(0);
+  await moveCell(path);
+  const reopened = await run(["reopen", path, "2", "--json"]);
+  expect(reopened.code).toBe(0);
+  expect(JSON.parse(reopened.stdout).criteriaPromoted).toEqual({ from: ["old-a", "old-b"], to: ["new-a", "new-b"] });
+  expect((await show(path)).criteriaItems).toEqual(["new-a", "new-b"]);
+  expect((await errors(path)).errors).toEqual([]);
+});
+
+test("a moved cell whose archived full text equals the body is not promoted", async () => {
+  const path = fixture(withCriteria("**验收判据**：\n1. old-a\n2. old-b"));
+  const before = bodyOf(path);
+  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  await moveCell(path);
+  const reopened = await run(["reopen", path, "2", "--json"]);
+  expect(reopened.code).toBe(0);
+  expect(JSON.parse(reopened.stdout).criteriaPromoted).toBeUndefined();
+  expect(bodyOf(path)).toBe(before);
+});

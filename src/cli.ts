@@ -4481,7 +4481,10 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   // split); a later default close would otherwise put the old body criteria
   // back into the table with no warning.
   let criteriaPromoted: { from: string[]; to: string[] } | undefined;
-  if (hasRestoredBody && criteria !== "") {
+  // Only a cell that holds criteria is promoted: the skeleton path's rule
+  // (已修 → 验收判据, any other closed status → 关闭理由) decides, so a
+  // closure reason never becomes acceptance criteria.
+  if (hasRestoredBody && criteria !== "" && found.row.status === "已修") {
     const occurrences = criteriaOccurrences(restored!);
     const bodyItems = criteriaItemsFromOccurrences(occurrences) ?? [];
     const tableItems = criteriaSource.record ??
