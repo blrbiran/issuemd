@@ -177,7 +177,7 @@ const OPTION_HELP: Record<string, string> = {
   "verify-commits": "--verify-commits          check: verify commit references in the ledger directory (W240)",
   // Built from the one status table so the open set cannot drift (#232).
   status:
-    "--status <S>              list: filter by status; new/reopen/narrow: any open status; close: a closed status\n" +
+    "--status <S>              list: filter by status (closed statuses alone read the closed table; mixed open+closed needs --all); new/reopen/narrow: any open status; close: a closed status\n" +
     `                            open: ${statusesOf("open").join(" / ")} (new/reopen default 未决, narrow keeps the current one)\n` +
     `                            closed: ${statusesOf("closed").join(" / ")} (default 已修)`,
   priority:
@@ -1173,12 +1173,11 @@ function cmdListRows(rest: string[], v: Values): CliResult {
   if (table === "closed" && v.closed && statuses.length > 0 && declaredKinds.length > 0 && !declaredKinds.includes("closed")) {
     return err(`issuemd list: '${statuses.join(",")}' is ${declaredKinds.join("/")}; drop --closed to list it\n`, 2);
   }
-  const wrongTable = "";
   const otherTable = table === "open" ? "closed" : "open";
   const wrongPriority = table !== "all" && priorities.length > 0 &&
       !ledger.rows[table].some((row) => priorities.includes(row.priority)) &&
       ledger.rows[otherTable].some((row) => priorities.includes(row.priority))
-    ? `'${priorities.join(",")}' only occurs in the ${otherTable} table; ${table === "open" ? "add --closed" : "drop --closed"} to list it\n`
+    ? `'${priorities.join(",")}' only occurs in the ${otherTable} table; ${table === "open" ? "add --closed" : v.closed ? "drop --closed" : "add --all to list both"} to list it\n`
     : "";
   const undeclared = statuses.filter((status) => statusCategory(status) == null && everyRow.some((row) => row.status === status));
   const undeclaredStatus = undeclared.length
@@ -1186,7 +1185,7 @@ function cmdListRows(rest: string[], v: Values): CliResult {
     : "";
   const incomplete = unreadableNote(ledger);
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
-    wrongTable + wrongPriority + undeclaredStatus + incomplete;
+    wrongPriority + undeclaredStatus + incomplete;
   let issues = rows.map((row) => {
     const kind = table === "all" ? tableOf(row) : table;
     return table === "all" ? { ...toListedIssue(row, kind), table: kind } : toListedIssue(row, kind);

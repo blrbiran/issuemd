@@ -136,3 +136,22 @@ test("any list failure with exit >= 2 under --json prints an error envelope", as
   expect(bad.body).toMatchObject({ ok: false, code: 2, command: "list" });
   expect(bad.body.error).toContain("unknown status");
 });
+
+test("--all open rows equal the plain open views (with-body and expand)", async () => {
+  const path = fresh();
+  const strip = (issues: Record<string, unknown>[], table: string) =>
+    issues.filter((issue) => issue.table === table).map(({ table: _t, ...rest }) => rest);
+  const allBody = await json(path, "--all", "--json", "--with-body");
+  const openBody = await json(path, "--json", "--with-body");
+  expect(strip(allBody.body.issues, "open")).toEqual(openBody.body.issues);
+  const allExpand = await json(path, "--all", "--expand", "--json");
+  const openExpand = await json(path, "--expand", "--json");
+  expect(strip(allExpand.body.issues, "open")).toEqual(openExpand.body.issues);
+});
+
+test("priority hint after an auto-selected closed table does not say drop --closed", async () => {
+  const path = fresh();
+  const result = await run(["list", path, "--status", "已修", "--priority", "P1"]);
+  expect(result.stderr).not.toContain("drop --closed");
+  expect(result.stderr).toContain("--all");
+});
