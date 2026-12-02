@@ -84,3 +84,21 @@ test("#199 a two-character miss suggests only a one-edit neighbour", async () =>
   expect(result.stderr).not.toContain("did you mean");
   expect(result.stderr).toContain("  **根因**\n");
 });
+
+test("round 38 review: the --json pointer shell-quotes a path with a space and is never wrapped in quotes", async () => {
+  const path = join(dir, `with space ${++seq}.md`);
+  writeFileSync(path, canonical);
+  const quoted = `'${path}'`;
+  const shown = await run(["show", path, "2", "--label", "根音"]);
+  expect(shown.stderr).toContain(`issuemd show ${quoted} 2 --json`);
+  expect(shown.stderr).not.toContain("'issuemd show");
+  const before = await run(["body", path, "2", "--append", "--before", "验收标准", "--body-file", note()]);
+  expect(before.stderr).toContain(`issuemd show ${quoted} 2 --json`);
+  expect(before.stderr).not.toContain("'issuemd show");
+  const many = ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛"].map((label) => `**${label}**：x`).join("\n\n");
+  const crowded = join(dir, `with space ${++seq}.md`);
+  writeFileSync(crowded, canonical.replace(/(### Issue 2: [^\n]*\n)[\s\S]*?(?=\n### Issue 3:)/, (_m, head) => `${head}\n${many}\n`));
+  const overflow = await run(["body", crowded, "2", "--append", "--before", "不存在", "--body-file", note()]);
+  expect(overflow.stderr).toContain(`issuemd show '${crowded}' 2 --json`);
+  expect(overflow.stderr).not.toContain("'issuemd show");
+});

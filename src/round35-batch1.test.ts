@@ -161,7 +161,7 @@ test("#194 --move-evidence accepts **stars** and names candidates on a miss", as
   expect(miss.code).not.toBe(0);
   expect(miss.stderr).toContain("did you mean **现象**?");
   // Round 38 #199: with a suggestion, only the pointer to the full list.
-  expect(miss.stderr).toMatch(/issuemd show .* 2 --json' lists all/);
+  expect(miss.stderr).toMatch(/all \d+ labels \(the labels field\): issuemd show .* 2 --json/);
 });
 
 test("#194 --move-evidence does not claim a W201 it never had", async () => {
@@ -175,7 +175,7 @@ test("#199 the label overflow hint points at a command that lists labels", async
   const path = fixture();
   expect((await run(["body", path, "2", "--body-file", write("many.md", `${many}\n**验收判据**：y\n`)])).code).toBe(0);
   const miss = await run(["body", path, "2", "--append", "--before", "不存在的", "--body-file", write("a.md", "z\n")]);
-  expect(miss.stderr).toContain(`issuemd show ${path} 2 --json`);
+  expect(miss.stderr).toContain(`issuemd show '${path}' 2 --json`);
   expect(miss.stderr).not.toContain("--label NAME");
 });
 

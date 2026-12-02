@@ -1128,7 +1128,14 @@ function structureNote(errors: Diagnostic[], known: Set<number> = new Set()): st
  */
 function criteriaCutNote(warnings: Diagnostic[], ids: Set<string>): string {
   return warnings.filter(({ code, id }) => code === "W268" && id != null && ids.has(id))
-    .map(({ id, line }) => `note: #${id} criteria end at L${line} (W268); the list items after that bold line are not criteria — see 'issuemd check FILE'\n`)
+    .map(({ id, line, message }) => {
+      // Each W268 shape gets its own wording: only the bold-line ones have a
+      // bold line to point at (round 38 review).
+      const after = message.includes("code fence after the criteria list") ? "the code fence there and what follows are not criteria"
+        : message.includes("prose between criteria") ? "that prose and any list or fence after it may not be criteria"
+        : "the list items after that bold line are not criteria";
+      return `note: #${id} criteria end at L${line} (W268); ${after} — see 'issuemd check FILE'\n`;
+    })
     .join("");
 }
 
@@ -1372,7 +1379,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
       // with a suggestion only point at the full list (round 38 #199).
       const suggestion = /\*\*(.+)\*\*\?$/.exec(suggestLabel(wantedLabel, known))?.[1];
       const knownNote = !known.length ? ""
-        : suggestion ? `'issuemd show ${file} ${view.id} --json' lists all ${known.length} labels (its labels field)\n`
+        : suggestion ? `all ${known.length} labels (the labels field): issuemd show ${shellQuote(file)} ${view.id} --json\n`
         : `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n`;
       const suggestNote = suggestion ? `did you mean **${suggestion}**?\n` : "";
       return labelMiss(`(no label: ${v.label})\n`, suggestNote + knownNote, { candidates: known, ...(suggestion ? { suggestion } : {}) });
@@ -4639,7 +4646,7 @@ function formatLabelChoices(available: string[], more: string): string {
   if (available.length === 0) return "no labels";
   const shown = available.slice(0, 6);
   const lines = [`available (${available.length}):`, ...shown.map((label) => `  **${label}**`)];
-  if (available.length > shown.length) lines.push(`  … ${available.length - shown.length} more; '${more}' lists them all (its labels field)`);
+  if (available.length > shown.length) lines.push(`  … ${available.length - shown.length} more; all of them (the labels field): ${more}`);
   return lines.join("\n");
 }
 
@@ -4649,7 +4656,9 @@ function formatLabelChoices(available: string[], more: string): string {
  * three lines); without one, the candidates one per line (#192).
  */
 function labelMissChoices(suggestion: string, available: string[], more: string): string {
-  return suggestion ? `'${more}' lists all ${available.length} labels (its labels field)` : formatLabelChoices(available, more);
+  // The command ends the line and is never wrapped in quotes, so it pastes
+  // back into a shell as is (the path is shell-quoted, as describeLock does).
+  return suggestion ? `all ${available.length} labels (the labels field): ${more}` : formatLabelChoices(available, more);
 }
 
 /**
@@ -5045,7 +5054,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
       const owned = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
       const available = owned ? [...new Set(visibleBlocks(trimBlank(ledger.lines.slice(owned.line, owned.end))).map((block) => block.label))] : [];
       const miss = built.error.startsWith("no visible ") && available.length > 0
-        ? `${suggestLabel(requested, available)}\n${labelMissChoices(suggestLabel(requested, available), available, `issuemd show ${file} ${idText} --json`)}`
+        ? `${suggestLabel(requested, available)}\n${labelMissChoices(suggestLabel(requested, available), available, `issuemd show ${shellQuote(file)} ${idText} --json`)}`
         : "";
       return err(`issuemd body --move-evidence: ${built.error}${miss}\n`, built.code);
     }
@@ -5123,7 +5132,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
         if (matches.length === 0) {
           const available = [...new Set(labels.map(({ label }) => label))];
           const suggestion = suggestLabel(wanted, available);
-          const choices = labelMissChoices(suggestion, available, `issuemd show ${file} ${idText} --json`);
+          const choices = labelMissChoices(suggestion, available, `issuemd show ${shellQuote(file)} ${idText} --json`);
           const hint = "--before LABEL inserts the new text just before that label";
           return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestion}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
         }
@@ -5611,7 +5620,7 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   if ("error" in plan) {
     const wanted = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
     const suggestion = plan.candidates?.length ? suggestLabel(wanted, plan.candidates) : "";
-    const miss = plan.candidates?.length ? `${suggestion}\n${labelMissChoices(suggestion, plan.candidates, `issuemd show ${file} ${idText} --json`)}` : "";
+    const miss = plan.candidates?.length ? `${suggestion}\n${labelMissChoices(suggestion, plan.candidates, `issuemd show ${shellQuote(file)} ${idText} --json`)}` : "";
     return err(`issuemd body --drop-block: ${plan.error}; nothing written${miss}\n`, plan.code);
   }
   const label = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
