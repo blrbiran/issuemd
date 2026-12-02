@@ -96,7 +96,8 @@ test("roundOrder parses Chinese numerals up to 一百九十九", () => {
 
 test("comparable (§15.4)", () => {
   expect(comparable({ date: "2026-11-30" }, { round: 55 })).toBe(false);
-  expect(comparable({ date: "2026-11-30", round: 55 }, { round: 56 })).toBe(false);
+  // Round 39 §12 item 5 (owner ruling): two round numbers compare even when one head also has a date.
+  expect(comparable({ date: "2026-11-30", round: 55 }, { round: 56 })).toBe(true);
   expect(comparable({ date: "2026-11-30" }, { date: "2026-12-01", round: 3 })).toBe(true);
   expect(comparable({ date: "2026-11-30", round: 9 }, { date: "2026-11-30", round: 3 })).toBe(true);
   expect(comparable({ round: 9 }, { round: 3 })).toBe(true);
@@ -216,7 +217,7 @@ test("roundBlocks flags issuemd markers and unclosed fences as managed", async (
 
 test("roundBlocks returns nothing for an unknown id", async () => {
   const ledger = await ledgerWith("**现象**：p\n\n**验收判据**\n- 甲\n");
-  expect(roundBlocks(ledger, "99")).toEqual({ blocks: [], stops: [] });
+  expect(roundBlocks(ledger, "99")).toEqual({ blocks: [], stops: [], unorderedHeads: [] });
 });
 
 test("roundBlocks returns nothing for an id with more than one body", async () => {
@@ -226,7 +227,7 @@ test("roundBlocks returns nothing for an id with more than one body", async () =
   const lines = [...ledger.lines.slice(0, heading), ...copy, ...ledger.lines.slice(heading)];
   const doubled = parseLedger(`${lines.join("\n")}\n`);
   expect(bodyBlocks(doubled).filter((block) => block.id.start === 1)).toHaveLength(2);
-  expect(roundBlocks(doubled, "1")).toEqual({ blocks: [], stops: [] });
+  expect(roundBlocks(doubled, "1")).toEqual({ blocks: [], stops: [], unorderedHeads: [] });
 });
 
 test("roundBlocks flags an unclosed HTML comment as managed", async () => {

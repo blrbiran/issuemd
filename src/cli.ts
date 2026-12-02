@@ -43,7 +43,7 @@ import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifes
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
-import { applyEvidencePlans, applySectionRun, classifyLabel, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
+import { applyEvidencePlans, applySectionRun, classifyLabel, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { archivedCitations, findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
@@ -5065,12 +5065,13 @@ function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidenceP
       if (tail) out.push(`     | ${tail}`);
     }
   }
-  const { blocks, stops } = roundBlocks(ledger, id);
+  const { blocks, stops, unorderedHeads } = roundBlocks(ledger, id);
   const usedBlocks = new Set<RoundBlock>();
   const usedStops = new Set<number>();
-  const where = (label: string, stop: boolean) => {
-    if (stop) {
-      const found = stops.find((candidate) => candidate.label === label && !usedStops.has(candidate.line));
+  const where = (label: string, reason: string) => {
+    const single = reason === "stop label" ? stops : reason === REVIEW_HEAD_WITHOUT_ORDER ? unorderedHeads : undefined;
+    if (single) {
+      const found = single.find((candidate) => candidate.label === label && !usedStops.has(candidate.line));
       if (found) {
         usedStops.add(found.line);
         return `L${found.line}`;
@@ -5081,8 +5082,8 @@ function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidenceP
     usedBlocks.add(found);
     return found.to - found.from > 1 ? `L${found.from + 1}-L${found.to}` : `L${found.from + 1}`;
   };
-  for (const { label, reason } of plan.kept) out.push(`#${id} keep ${where(label, reason === "stop label")} **${label}** [${reason}]`);
-  for (const { label, reason } of plan.skipped) out.push(`#${id} skip ${where(label, false)} **${label}** [${reason}]`);
+  for (const { label, reason } of plan.kept) out.push(`#${id} keep ${where(label, reason)} **${label}** [${reason}]`);
+  for (const { label, reason } of plan.skipped) out.push(`#${id} skip ${where(label, reason)} **${label}** [${reason}]`);
   const moving = plan.runs.reduce((count, run) => count + run.blocks.length, 0);
   const bytes = plan.runs.reduce((sum, run) => sum + Buffer.byteLength(run.payload.join("\n")), 0);
   out.push(`#${id} total: move ${moving} blocks in ${plan.runs.length} runs, ${thousands(bytes)} bytes; keep ${plan.kept.length}; skip ${plan.skipped.length}`);
@@ -5232,6 +5233,10 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string) 
       report.unordered.push({ id: plan.id, reason: plan.orderReason ?? "no evidence" });
       continue;
     }
+    // Round 39 §4.5: review heads no ranking can place stay put; name the id.
+    if (plan.skipped.some(({ reason }) => reason === REVIEW_HEAD_WITHOUT_ORDER)) {
+      report.unordered.push({ id: plan.id, reason: REVIEW_HEAD_WITHOUT_ORDER });
+    }
     if (plan.freed) {
       report.skipped.push({ id: plan.id, reason: FREED_REASON, ids: plan.freed });
       continue;
@@ -5299,6 +5304,20 @@ function receiptIds(ids: string[], json: boolean): string {
   return `${ids.slice(0, 10).join(", ")} … and ${ids.length - 10} more`;
 }
 
+/**
+ * Round 39 §4.5: why `(no changes)` when review heads were skipped for want
+ * of order, one line per id, with the by-name command that still moves them.
+ */
+function reviewHeadsNote(plans: EvidencePlan[], file: string): string {
+  return plans.flatMap((plan) => {
+    const count = plan.skipped.filter(({ reason }) => reason === REVIEW_HEAD_WITHOUT_ORDER).length;
+    if (count === 0) return [];
+    const heads = count === 1 ? "1 review head carries" : `${count} review heads carry`;
+    return [`#${plan.id} note: ${heads} no stamp, date or round number, so --keep-latest cannot rank ${count === 1 ? "it" : "them"} and ` +
+      `${count === 1 ? "it stays" : "they stay"} in place; move one by name: issuemd body ${shellQuote(file)} ${plan.id} --to-archive --block LABEL\n`];
+  }).join("");
+}
+
 function bodyToArchive(file: string, idText: string | undefined, select: EvidenceSelect, v: Values): CliResult {
   const verb = "issuemd body --to-archive";
   const dry = !!v["dry-run"];
@@ -5335,7 +5354,7 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
   const extra = { items: evidence.items };
   if (frames.length === 0) {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, report, warnings: [], extra };
-    return { code: 0, stdout: "(no changes)\n", stderr: (report ?? "") + (dry ? snapshotNote(loaded) : ""), meta };
+    return { code: 0, stdout: "(no changes)\n", stderr: (report ?? "") + reviewHeadsNote(plans, file) + (dry ? snapshotNote(loaded) : ""), meta };
   }
 
   const conservation = (original: string[], final: string[]) => conservationProblem(original, final, restored);

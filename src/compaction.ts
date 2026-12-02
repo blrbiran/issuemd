@@ -163,10 +163,32 @@ export function roundOrder(label: string): RoundOrder {
   return order;
 }
 
-/** §15.4: both dated, or both undated with a round number. */
+/**
+ * §15.4 as ruled by round 39 §12 item 5: both carry a round number (a date
+ * beside it does not matter), or both are dated. A date-only head and a
+ * round-only head stay incomparable.
+ */
 export function comparable(a: RoundOrder, b: RoundOrder): boolean {
-  if (a.date != null && b.date != null) return true;
-  return a.date == null && b.date == null && a.round != null && b.round != null;
+  return (a.round != null && b.round != null) || (a.date != null && b.date != null);
+}
+
+/**
+ * Round 39 §4.5: an old `narrow --note` wrote its date at the start of the
+ * text after the label (`**复核记录**：2026-12-02 …`). Only a date right after
+ * the label's colon counts; one later in the prose is not order evidence.
+ */
+const NARROW_DATE = /^\s*(?:[-*+]\s+)?\*\*[^*]+\*\*[ \t]*[：:][ \t]*(\d{4}-\d{2}-\d{2})(?!\d)/u;
+
+/**
+ * Round 39 §4.5: an unstamped `other` label of the review word family (the
+ * table round-head detection uses) whose head has no date or round number.
+ * Its order is the narrow date after its colon, when there is one; else it is
+ * a review head without order (`{}`). Undefined for any other label.
+ */
+function reviewHeadOrder(label: string, line: string): RoundOrder | undefined {
+  if (!REVIEW.test(outerText(labelHead(label)))) return undefined;
+  const date = NARROW_DATE.exec(line);
+  return date ? { date: date[1]! } : {};
 }
 
 const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
@@ -202,9 +224,9 @@ function managedReason(lines: string[]): string | undefined {
  * heading line (§15.9), or the end of the body. Labels before the first round
  * head belong to no block.
  */
-export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[]; stops: { label: string; line: number }[] } {
+export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[]; stops: { label: string; line: number }[]; unorderedHeads: { label: string; line: number }[] } {
   const matches = bodyBlocks(ledger).filter((block) => `${block.id.start}${block.id.suffix}` === id);
-  if (matches.length !== 1) return { blocks: [], stops: [] };
+  if (matches.length !== 1) return { blocks: [], stops: [], unorderedHeads: [] };
   const body = matches[0]!;
   // Body lines after the `### Issue` heading; source index k = ledger index body.line + k.
   const source = ledger.lines.slice(body.line, body.end);
@@ -214,6 +236,7 @@ export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[];
 
   const blocks: RoundBlock[] = [];
   const stops: { label: string; line: number }[] = [];
+  const unorderedHeads: { label: string; line: number }[] = [];
   let open: Omit<RoundBlock, "to" | "managed"> | undefined;
   const close = (end: number) => {
     if (!open) return;
@@ -235,7 +258,18 @@ export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[];
     const label = labels.get(index + 1);
     if (label == null) continue;
     const kind = classifyLabelLine(label, ledger.lines[at]!);
-    if (kind === "stop") {
+    // Round 39 §4.5: a review-family label with no stamp, date or round
+    // number never rides on the round above it. With a narrow date after its
+    // colon it is a dated round head; without one it ends the open block,
+    // ranks nowhere and stays in place with what follows it.
+    const review = kind === "other" ? reviewHeadOrder(label, ledger.lines[at]!) : undefined;
+    if (review && review.date == null) {
+      close(at);
+      unorderedHeads.push({ label, line: at + 1 });
+    } else if (review) {
+      close(at);
+      open = { label, line: at + 1, from: at, order: review, riding: [] };
+    } else if (kind === "stop") {
       close(at);
       stops.push({ label, line: at + 1 });
     } else if (kind === "round") {
@@ -246,8 +280,11 @@ export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[];
     }
   }
   close(offset + source.length);
-  return { blocks, stops };
+  return { blocks, stops, unorderedHeads };
 }
+
+/** The `skipped` reason of a review head with no stamp, date or round number (round 39 §4.5). */
+export const REVIEW_HEAD_WITHOUT_ORDER = "review head without order";
 
 // ---- evidence runs: plan, apply, restore (spec §4.1, §5.2, §5.3, §5.6, §5.7) ----
 
@@ -282,8 +319,16 @@ export type EvidencePlan = {
 };
 type PlanError = { error: string; code: 2 | 3 };
 
-/** §15.4 order of two comparable blocks: date, then round; an absent part sorts first. */
+/**
+ * Order of two comparable blocks. Round 39 §12 item 5: two round numbers
+ * decide first, even when a date sits beside one of them; otherwise (§15.4)
+ * date, then round, an absent part sorting first.
+ */
 export function compareRoundOrder(a: RoundOrder, b: RoundOrder): number {
+  if (a.round != null && b.round != null) {
+    if (a.round !== b.round) return a.round - b.round;
+    return a.date != null && b.date != null && a.date !== b.date ? (a.date < b.date ? -1 : 1) : 0;
+  }
   if (a.date !== b.date) return (a.date ?? "") < (b.date ?? "") ? -1 : 1;
   return (a.round ?? -1) - (b.round ?? -1);
 }
@@ -322,6 +367,16 @@ function legacyEvidence(blocks: readonly RoundBlock[]): { evidence: Evidence; to
   return { evidence, total };
 }
 
+/** True when no later block of `sequence` compares before an earlier one. */
+function consistent(sequence: readonly RoundBlock[]): boolean {
+  for (let a = 0; a < sequence.length; a++) {
+    for (let b = a + 1; b < sequence.length; b++) {
+      if (compareRoundOrder(sequence[a]!.order, sequence[b]!.order) > 0) return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Oldest-first order of unstamped blocks (§4.3 rule 2): parsed order when
  * every pair is comparable (ties keep document order), else document order
@@ -330,7 +385,13 @@ function legacyEvidence(blocks: readonly RoundBlock[]): { evidence: Evidence; to
 function legacyOrder(blocks: readonly RoundBlock[]): { order: Exclude<OrderSource, "stamps">; sequence: RoundBlock[]; reason?: string } {
   const sorted = [...blocks].sort(byPosition);
   const { evidence, total } = legacyEvidence(sorted);
-  if (total) return { order: "parsed", sequence: sorted.sort((a, b) => compareRoundOrder(a.order, b.order) || byPosition(a, b)) };
+  if (total) {
+    const sequence = [...sorted].sort((a, b) => compareRoundOrder(a.order, b.order) || byPosition(a, b));
+    // Round numbers and dates can disagree across three heads (a cycle); a
+    // sort of a cycle is no order.
+    if (consistent(sequence)) return { order: "parsed", sequence };
+    return { order: "unordered", sequence: [], reason: "conflicting evidence" };
+  }
   if (evidence === "forward") return { order: "inferred-forward", sequence: sorted };
   if (evidence === "reverse") return { order: "inferred-reverse", sequence: sorted.reverse() };
   return { order: "unordered", sequence: [], reason: evidence === "conflicting" ? "conflicting evidence" : "no evidence" };
@@ -543,7 +604,7 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
   const verb = "issuemd body --to-archive";
   const body = openBody(ledger, id, verb);
   if ("error" in body) return body;
-  const { blocks, stops } = roundBlocks(ledger, id);
+  const { blocks, stops, unorderedHeads } = roundBlocks(ledger, id);
   const heads = () => blocks.length > 0 ? blocks.map((block) => `**${block.label}**`).join(", ") : "(none)";
 
   if ("keepLatest" in select) {
@@ -557,12 +618,14 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
       }
     }
     const kept = stops.map(({ label }) => ({ label, reason: "stop label" }));
+    // Round 39 §12 item 5: always kept, never counted toward N, named.
+    const reviewSkips = unorderedHeads.map(({ label }) => ({ label, reason: REVIEW_HEAD_WITHOUT_ORDER }));
     const ranking = rankRoundBlocks(blocks, keepLatest, new Set(keep));
     if (ranking.skip) {
-      return { id, runs: [], kept, skipped: [], unordered: true, order: "unordered", orderReason: ranking.unorderedReason!, unorderedBlocks: ranking.unorderedBlocks! };
+      return { id, runs: [], kept, skipped: reviewSkips, unordered: true, order: "unordered", orderReason: ranking.unorderedReason!, unorderedBlocks: ranking.unorderedBlocks! };
     }
     const moves = new Set(ranking.move);
-    const skipped: EvidencePlan["skipped"] = [];
+    const skipped: EvidencePlan["skipped"] = [...reviewSkips];
     const moving: RoundBlock[] = [];
     for (const block of blocks) {
       const reason = ranking.keep.get(block);
