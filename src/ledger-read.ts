@@ -29,6 +29,8 @@ export type ListedIssue = {
   priority: string;
   summary: string;
   criteria?: string;
+  /** `list --all`: which table the row came from. */
+  table?: TableKind;
   /** Item boundaries when they can be recovered from a body/archive block. */
   criteriaItems?: string[];
   /** The criteria came from a flat table cell; `；` item boundaries are lost. */

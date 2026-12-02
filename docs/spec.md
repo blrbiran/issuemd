@@ -730,7 +730,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 ```text
 台账读
   issuemd check   FILE [--json] [--strict] [--verify-commits]
-  issuemd list    FILE [--status S] [--priority P] [--closed] [--expand] [--json [--with-body [--fields LIST|all]]]
+  issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--with-body [--fields LIST|all]]]
   issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]
   issuemd counts  FILE [--json | --markdown]
   issuemd read    FILE <H2 标题>          # 精确匹配顶层标题，无选择器/正则
@@ -770,7 +770,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 
 退出码：0 成功 / 1 没有这条 issue 或结果为空 / 2 用法或 I/O 错误 / **3 check 发现 error** / **4 文件在读取后被改动（E130），或 `--if-unchanged S-I` 的输入文件自预演后变了（E132），重读/重新预演后重试**。`issuemd FILE` 不是命令简写，exit 2。写命令算出的内容与原文逐字节相同时不落盘，stdout 打 `(no changes)`（与 `--dry-run` 同一措辞）、exit 0——重试的调用方能区分「已经改过」与「刚才改成功」；真正有改动时 stdout 仍为空（`new` 只有编号一行）（dogfood #66）。`adopt` 无改动时同样先打一行 `(no changes)`，再打迁移报告，与该命令的 `--dry-run` 一致（第十四轮）。
 
-每个命令只接受自己的选项（见 `issuemd <command> --help`）；给了别的命令的选项（`list --title`、`new --json`、`check --closed`）一律 exit 2，不静默忽略。未知命令即使带 `--help` 也保持 exit 2，不把全局帮助误报为探测成功。`list --status` / `--priority` 的值既不在词表也不在台账中时 exit 2；实际出现在台账中的未声明状态仍可过滤，但 stderr 提示 W220。关闭类状态用在开放表上会提示加 `--closed`；优先级只在另一张表中出现时也会提示切表。
+每个命令只接受自己的选项（见 `issuemd <command> --help`）；给了别的命令的选项（`list --title`、`new --json`、`check --closed`）一律 exit 2，不静默忽略。未知命令即使带 `--help` 也保持 exit 2，不把全局帮助误报为探测成功。`list --status` / `--priority` 的值既不在词表也不在台账中时 exit 2；实际出现在台账中的未声明状态仍可过滤，但 stderr 提示 W220。关闭类状态单独（或全为关闭类）给出时自动读已关闭表（第四十轮 #263）；开放与关闭类状态混给而无 `--all` 为 exit 2 并提示 `--all`；开放类状态配 `--closed` 为 exit 2。`list --all` 一次解析列出两表（先开放后已关闭，文本两段之间空一行；`--json` 为 `table: "all"`，`issues[]` 每项带 `table`，`rowCount`/`issueCount` 为两表之和，唯一 `snapshot`），与 `--closed` 同给为 exit 2。`--json` 下 `list` 以 exit ≥ 2 失败时 stdout 为错误信封 `{ok:false, code, command:"list", error}`，exit 1（无匹配）保持原信封。优先级只在另一张表中出现时也会提示切表。
 
 读命令遇到不可读的表行时在 stderr 说明结果不完整，`list --json` 附 `unreadableRows`；外来表保留的编号不属于不可读行。`list --json`（开放与 `--closed` 都）附 `citedRows: [{ line, reason, ids }]`（没有时省略），agent 不必跑 `check` 也知道哪些编号不会被分配（第十二轮；W225 表引用的编号若同时是已登记的 issue 也照列）。`check --json` 与 `counts --json` 也在有引用时附同一 `citedRows`。`show` 查到的编号若还出现在某条不可读行（如 E124 的旧表）里，照常输出并在 stderr 点名那一行；`list --json` 每项带 `ids` 与 `count`，顶层带 `rowCount` / `issueCount`（`issueCount` 与 `counts` 一致）。
 

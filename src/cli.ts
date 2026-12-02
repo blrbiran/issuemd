@@ -3,7 +3,7 @@
  *
  * One entry point, one spelling per action:
  *   issuemd check   FILE [--json] [--strict] [--verify-commits]
- *   issuemd list    FILE [--status S] [--priority P] [--closed] [--json]
+ *   issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--json]
  *   issuemd show    FILE ID [--json] [--label NAME]
  *   issuemd counts  FILE [--json]
  *   issuemd read    FILE <H2 标题>
@@ -44,7 +44,7 @@ import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, pl
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
-import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic } from "./ledger.js";
+import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { archivedCitations, findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -129,7 +129,7 @@ const EXIT_CODES =
  */
 export const COMMANDS = {
   check: { usage: "issuemd check   FILE [--json] [--strict] [--verify-commits]", options: ["json", "strict", "verify-commits"] },
-  list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed] [--expand] [--json [--with-body [--fields LIST]]]", options: ["status", "priority", "closed", "expand", "json", "with-body", "fields"] },
+  list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--with-body [--fields LIST]]]", options: ["status", "priority", "closed", "all", "expand", "json", "with-body", "fields"] },
   show: { usage: "issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]", options: ["json", "label", "occurrence", "archived", "body-only"] },
   counts: { usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
   find: { usage: "issuemd find    FILE PATTERN [--json] [--positions]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions"] },
@@ -187,6 +187,7 @@ const OPTION_HELP: Record<string, string> = {
   "body-lines": "--body-lines <N>          limits: W201 line limit for one issue body (default 300)",
   clear: "--clear                   limits: remove the marker and use the defaults",
   closed: "--closed                  list: show the closed table instead of the index",
+  all: "--all                     list: both tables from one parse (open first, then closed; --json table:\"all\", each issue has table); a closed-category --status alone reads the closed table",
   markdown: "--markdown                counts: print one Markdown bullet with the same counts",
   expand: "--expand                  list: one entry per id (a `20, 24` or `7–20` row becomes several)",
   "with-body":
@@ -444,6 +445,7 @@ const OPTIONS = {
   status: { type: "string" },
   priority: { type: "string" },
   closed: { type: "boolean" },
+  all: { type: "boolean" },
   // show
   label: { type: "string" },
   occurrence: { type: "string" },
@@ -1094,7 +1096,17 @@ function cmdFind(rest: string[], v: Values): CliResult {
   return { code: 0, stdout, stderr: structureNote(errors) };
 }
 
+/**
+ * A `list --json` failure (exit >= 2) is an error envelope on stdout, never a
+ * success-shaped empty list (#263). Exit 1 (no rows matched) keeps its shape.
+ */
 function cmdList(rest: string[], v: Values): CliResult {
+  const result = cmdListRows(rest, v);
+  if (!v.json || result.code < 2 || result.stdout !== "") return result;
+  return { ...result, stdout: JSON.stringify({ ok: false, code: result.code, command: "list", error: result.stderr.trimEnd() }) + "\n" };
+}
+
+function cmdListRows(rest: string[], v: Values): CliResult {
   const file = rest[0];
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.list.usage}\n`, 2);
@@ -1113,8 +1125,8 @@ function cmdList(rest: string[], v: Values): CliResult {
     return err("issuemd list: --with-body applies to --json output; add --json\n", 2);
   }
   const report = checkParsedLedger(ledger, file);
+  if (v.all && v.closed) return err("issuemd list: --all lists both tables; drop --closed\n", 2);
 
-  const table = v.closed ? "closed" : "open";
   // A typo'd filter used to look exactly like an empty result (dogfood #33).
   // A word that really occurs in the ledger is always allowed: that is how
   // rows with an undeclared status (W220) are found. Multiple values (repeat
@@ -1140,16 +1152,30 @@ function cmdList(rest: string[], v: Values): CliResult {
       return err(`issuemd list: unknown priority '${priority}'; priorities: ${PRIORITIES.filter(Boolean).join(" / ")}\n`, 2);
     }
   }
-  const rows = filterRows(ledger.rows[table], { status: statuses, priority: priorities });
-  // Only warn that everything belongs to the other table when the whole set
-  // does; one value on the wrong side should not hide the rows you asked for.
   const declaredKinds = [...new Set(statuses.map((status) => statusCategory(status)).filter((kind) => kind != null))];
-  const wrongTable = statuses.length > 0 && declaredKinds.length > 0 &&
-      !declaredKinds.includes(table) && !statuses.some((status) => statusCategory(status) === table)
-    ? `'${statuses.join(",")}' is ${declaredKinds.join("/")}; ${table === "open" ? "add --closed" : "drop --closed"} to list it\n`
-    : "";
+  // Round 40 #263: a closed-category --status reads the closed table by itself;
+  // a mix of open and closed ones (or one undeclared word beside a closed one)
+  // cannot pick a table, so it asks for --all. An explicit --closed keeps the
+  // old union behaviour for a mix.
+  const onlyClosed = declaredKinds.length === 1 && declaredKinds[0] === "closed" &&
+    statuses.every((status) => statusCategory(status) === "closed");
+  if (!v.all && !v.closed && statuses.length > 1 && !onlyClosed && declaredKinds.includes("closed")) {
+    return err(`issuemd list: --status '${statuses.join(",")}' spans the open and closed tables; add --all to list both\n`, 2);
+  }
+  const table: TableKind | "all" = v.all ? "all" : v.closed || onlyClosed ? "closed" : "open";
+  const tableOf = (row: LedgerRow): TableKind => ledger.rows.closed.includes(row) ? "closed" : "open";
+  const rows = table === "all"
+    ? [...filterRows(ledger.rows.open, { status: statuses, priority: priorities }),
+      ...filterRows(ledger.rows.closed, { status: statuses, priority: priorities })]
+    : filterRows(ledger.rows[table], { status: statuses, priority: priorities });
+  // An explicit --closed with only open-category statuses is a refusal, not
+  // "no matches": exit 2 (R9), so --json gets an error envelope.
+  if (table === "closed" && v.closed && statuses.length > 0 && declaredKinds.length > 0 && !declaredKinds.includes("closed")) {
+    return err(`issuemd list: '${statuses.join(",")}' is ${declaredKinds.join("/")}; drop --closed to list it\n`, 2);
+  }
+  const wrongTable = "";
   const otherTable = table === "open" ? "closed" : "open";
-  const wrongPriority = priorities.length > 0 &&
+  const wrongPriority = table !== "all" && priorities.length > 0 &&
       !ledger.rows[table].some((row) => priorities.includes(row.priority)) &&
       ledger.rows[otherTable].some((row) => priorities.includes(row.priority))
     ? `'${priorities.join(",")}' only occurs in the ${otherTable} table; ${table === "open" ? "add --closed" : "drop --closed"} to list it\n`
@@ -1161,7 +1187,10 @@ function cmdList(rest: string[], v: Values): CliResult {
   const incomplete = unreadableNote(ledger);
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
     wrongTable + wrongPriority + undeclaredStatus + incomplete;
-  let issues = rows.map((row) => toListedIssue(row, table));
+  let issues = rows.map((row) => {
+    const kind = table === "all" ? tableOf(row) : table;
+    return table === "all" ? { ...toListedIssue(row, kind), table: kind } : toListedIssue(row, kind);
+  });
   let cutNote = v["with-body"] ? criteriaCutNote(report.warnings, new Set(rows.flatMap((row) => row.ids.map(spanText)))) : "";
   if (v.expand) {
     const expanded = expandIssues(issues);
@@ -1194,7 +1223,7 @@ function cmdList(rest: string[], v: Values): CliResult {
   }
   if (v.json) {
     const unreadableRows = ledger.unreadable
-      .filter((row) => row.table === table || row.table === "stray")
+      .filter((row) => table === "all" || row.table === table || row.table === "stray")
       .map(({ line, reason, ids }) => ({ line, reason, ...(ids ? { ids: ids.map(spanText) } : {}) }));
     // IDs reserved by external tables are exposed separately from unreadable rows.
     const body = JSON.stringify(
@@ -1215,7 +1244,13 @@ function cmdList(rest: string[], v: Values): CliResult {
     return { code: rows.length === 0 ? 1 : 0, stdout: body + "\n", stderr: stderr + cutNote };
   }
   if (rows.length === 0) return { code: 1, stdout: "(no issues)\n", stderr: stderr + cutNote };
-  return { code: 0, stdout: issues.map(formatListedIssue).join("\n") + "\n", stderr: stderr + cutNote };
+  const text = (list: ListedIssue[]) => list.map(formatListedIssue).join("\n") + "\n";
+  // --all: the open section, one blank line, the closed section (same form as --closed).
+  const stdout = table === "all"
+    ? [issues.filter((issue) => issue.table === "open"), issues.filter((issue) => issue.table === "closed")]
+      .filter((section) => section.length > 0).map(text).join("\n")
+    : text(issues);
+  return { code: 0, stdout, stderr: stderr + cutNote };
 }
 
 /** The unreadable row whose first cell names `id`, if any. */

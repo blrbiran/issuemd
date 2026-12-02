@@ -435,11 +435,15 @@ describe("#33 list --status is validated", () => {
     expect(result.stderr).toContain("部分解决");
   });
 
-  test("a closed status on the open table says to add --closed", async () => {
+  test("a closed status reads the closed table by itself (round 40 #263)", async () => {
     const path = await withIssue("**现象**：a\n\n**验收判据**：x\n");
     const result = await run(["list", path, "--status", "已修"]);
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain("--closed");
+    expect(result.stderr).not.toContain("--closed");
+    expect(JSON.parse((await run(["list", path, "--status", "已修", "--json"])).stdout).table).toBe("closed");
+    const refused = await run(["list", path, "--status", "未决", "--closed"]);
+    expect(refused.code).toBe(2);
+    expect(refused.stderr).toContain("drop --closed");
   });
 
   test("an undeclared status that is actually in the ledger can still be listed", async () => {

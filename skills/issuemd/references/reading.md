@@ -8,6 +8,8 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 issuemd list FILE               # open issues: id, status, priority, summary
 issuemd list FILE --status 未决
 issuemd list FILE --closed      # the closed table; text output includes 判据
+issuemd list FILE --all         # both tables from one parse: open section, a blank line, closed section
+issuemd list FILE --status 已修  # a closed-category status reads the closed table by itself
 issuemd find FILE '关键词' --json  # search summaries, closed criteria, bodies, readable archives,
                                   # close notes and moved evidence; column/columns locate all
                                   # non-overlapping matches in the source line
@@ -31,7 +33,13 @@ issuemd read FILE 附录          # any top-level section, verbatim
 
 The other views are opt-in: `--fields labels,labelBlocks,criteriaBlocks,preamble,bodyText` (any subset; `bodyText` adds `body.text`), or `--fields all`. `--fields` needs `--json --with-body`. On an 867 KB ledger the default output went from 3.1 MB to 0.87 MB, so ask only for the views you will read.
 
-An unknown `--status` word is exit `2` (with the vocabulary listed); a closed status on the open table tells you to add `--closed`. An undeclared status that actually appears in the ledger is still filterable so you can inspect it, but stderr warns W220. `check` / `counts` text summaries include every open-table status, including undeclared words, so the buckets do not silently omit them. A priority that occurs only in the other table gets the parallel `add --closed` / `drop --closed` hint. If stderr says some table rows **could not be read**, the result is incomplete — run `check` and fix those rows first. If `check` itself would fail, `list`/`counts`/`show` still exit 0/1 but print a `note: 'issuemd check' reports N error(s) …` line. Their JSON always includes `diagnostics: {errors, warnings}` arrays, including empty arrays. `check --json` and `counts --json` expose `citedRows` when present, with the same shape as `list --json`.
+An unknown `--status` word is exit `2` (with the vocabulary listed). A closed-category `--status` (alone, or all values closed) reads the closed table without `--closed`; a mix of open and closed statuses is exit `2` and asks for `--all`; an open status with `--closed` is exit `2` (`drop --closed`).
+
+`--all` lists both tables (`--json`: `table:"all"`, every issue has `table: "open"|"closed"`, one `snapshot`, `rowCount`/`issueCount` summed; `--status`/`--priority`/`--expand`/`--with-body` apply to both) and `--all --closed` is exit `2`.
+
+With `--json`, any `list` failure with exit `2` or higher prints an error envelope on stdout (`{ok:false, code, command:"list", error}`); exit `1` (no rows matched) keeps the normal envelope.
+
+An undeclared status that actually appears in the ledger is still filterable so you can inspect it, but stderr warns W220. `check` / `counts` text summaries include every open-table status, including undeclared words, so the buckets do not silently omit them. A priority that occurs only in the other table gets the parallel `add --closed` / `drop --closed` hint. If stderr says some table rows **could not be read**, the result is incomplete — run `check` and fix those rows first. If `check` itself would fail, `list`/`counts`/`show` still exit 0/1 but print a `note: 'issuemd check' reports N error(s) …` line. Their JSON always includes `diagnostics: {errors, warnings}` arrays, including empty arrays. `check --json` and `counts --json` expose `citedRows` when present, with the same shape as `list --json`.
 
 **Feeding `list` back into per-id commands:** an `id` is the cell as written. A comma cell (`30, 31`) is not a single issue: use `ids[]` (or `--expand`) and pass one id, or you get exit `2` naming the ids. A pure range cell (`7–20`) is accepted by `show` and renders the whole row.
 
