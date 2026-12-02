@@ -98,14 +98,34 @@ export function closedCriteriaSource(
   if ("missing" in found) return { cell, unavailable: `no criteria frame for #${id} with sha256 ${sha16} in '${read.name}'` };
   if ("ambiguous" in found) return { cell, unavailable: `sha256 ${sha16} matches ${found.ambiguous.length} criteria frames for #${id} in '${read.name}'` };
   const { payload, sha256, line } = found.frame;
-  const original = decodeCell(payload[0]!);
+  const { cell: original, record } = criteriaFramePayload(payload, id);
   const archived = { file: read.name!, sha256, frameLine: line };
-  // Payload: line 1 is the cell; a record, when there was one, follows one
-  // blank line and applies only while it still fingerprints that cell.
-  const carried = payload.length > 2 && payload[1] === "" ? criteriaItemsRecordFromLines(payload.slice(2)) : undefined;
-  const record = carried && carried.id === id && carried.cell === criteriaCellFingerprint(original) ? carried.items : undefined;
   return { cell: original, ...(record ? { record } : {}), archived };
 }
+
+/**
+ * A criteria frame's payload read back: line 1 is the cell (decoded); a
+ * record, when there was one, follows one blank line and applies only while
+ * it still fingerprints that cell.
+ */
+export function criteriaFramePayload(payload: readonly string[], id: string): { cell: string; record?: string[] } {
+  const cell = decodeCell(payload[0] ?? "");
+  const carried = payload.length > 2 && payload[1] === "" ? criteriaItemsRecordFromLines(payload.slice(2)) : undefined;
+  const record = carried && carried.id === id && carried.cell === criteriaCellFingerprint(cell) ? carried.items : undefined;
+  return { cell, ...(record ? { record } : {}) };
+}
+
+/** The item list of a cell: its record's when it has one, else the cell heuristic's. */
+export function criteriaItemsOf(cell: string, record?: readonly string[]): string[] {
+  return [...(record ?? criteriaItemsFromCell(cell).items)];
+}
+
+/**
+ * Round 40 §11 B3: two criteria texts are the same payload when their items
+ * are equal after itemization, so whitespace and joiner bytes do not matter.
+ */
+export const sameCriteriaItems = (left: readonly string[], right: readonly string[]) =>
+  left.length === right.length && left.every((item, index) => item.trim() === right[index]!.trim());
 
 /**
  * A closed row's `criteriaItems`: the one chain `show --json`, `list --json
@@ -140,6 +160,11 @@ export type PlannedCriteriaMove = {
   original: string;
   /** The record frame that moved with the cell, if any (1-based ledger lines). */
   record?: { start: number; end: number };
+  /**
+   * Set when the move re-uses the id's newest criteria frame instead of
+   * appending one (round 40 §11 B3): its sha16. `frame` is then that frame.
+   */
+  claimed?: string;
   warnings: string[];
 };
 
@@ -155,6 +180,8 @@ export function planCriteriaMove(
   date: string,
   /** The ledger as a copy-paste hint names it, already shell-quoted by the caller. */
   quotedFile = "FILE",
+  /** The archive file, read on demand: a lost pointer's frame is claimed from it (round 40 §11 B3). */
+  archive?: () => ArchiveRead | undefined,
 ): PlannedCriteriaMove | { unchanged: true } | { error: string; code: 2 | 3 } {
   const wanted = parseId(id);
   if (!wanted) return { error: `'${id}' is not an issue id`, code: 2 };
@@ -221,7 +248,16 @@ export function planCriteriaMove(
   const raw = rawCellAt(ledger.lines[row.line - 1]!, 4);
   const payload = [raw, ...(record ? ["", ...ledger.lines.slice(record.start - 1, record.end)] : [])];
   if (payload.some((line) => /[\r\n]/.test(line))) return { error: `#${id}: the cell contains a CR; normalise the ledger's line endings first`, code: 3 };
-  const frame: FrameInput = { kind: "criteria", key: id, date, payload };
+  // A cell whose pointer was dropped (`close --criteria
+  // --replace-archived-criteria`, or an older client) and that now moves the
+  // same criteria again claims the id's newest criteria frame instead of
+  // appending a second copy (round 40 §11 B3, dogfood #249). Same means equal
+  // items; a byte-identical payload is re-used by the archive writer anyway.
+  // A frame without the record this cell carries would lose its proven item
+  // boundaries, so such a cell appends.
+  const claim = claimableFrame(archive?.(), id, payload, criteriaItemsOf(row.criteria, record?.items), record != null);
+  const framePayload = claim?.payload ?? payload;
+  const frame: FrameInput = { kind: "criteria", key: id, date, payload: framePayload };
 
   let lines = [...ledger.lines];
   lines[row.line - 1] = replaceCell(lines[row.line - 1]!, 4, next);
@@ -236,13 +272,31 @@ export function planCriteriaMove(
     }
   }
   try {
-    lines = setArchivedPointer(lines, parseLedger(lines.join("\n")), id, payloadSha(payload).slice(0, 16), "criteria");
+    lines = setArchivedPointer(lines, parseLedger(lines.join("\n")), id, payloadSha(framePayload).slice(0, 16), "criteria");
   } catch (error) {
     return { error: `#${id}: ${(error as Error).message}`, code: 3 };
   }
   return {
     candidate: lines, frame, summary: next, original: row.criteria, warnings,
     ...(record ? { record: { start: record.start, end: record.end } } : {}),
+    ...(claim ? { claimed: claim.sha256.slice(0, 16) } : {}),
   };
+}
+
+/** The id's newest criteria frame, when its items equal `items` and it is not `payload` itself. */
+function claimableFrame(
+  read: ArchiveRead | undefined,
+  id: string,
+  payload: readonly string[],
+  items: readonly string[],
+  recorded: boolean,
+): { payload: string[]; sha256: string } | undefined {
+  if (!read?.parsed || read.problem) return undefined;
+  const newest = read.parsed.frames.filter((frame) => frame.kind === "criteria" && frame.key === id).at(-1);
+  if (!newest || newest.sha256 === payloadSha([...payload])) return undefined;
+  const archived = criteriaFramePayload(newest.payload, id);
+  if (recorded && !archived.record) return undefined;
+  if (!sameCriteriaItems(criteriaItemsOf(archived.cell, archived.record), items)) return undefined;
+  return { payload: [...newest.payload], sha256: newest.sha256 };
 }
 

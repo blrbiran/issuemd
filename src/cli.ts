@@ -137,12 +137,12 @@ export const COMMANDS = {
   limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"] },
   read: { usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\" --archived [--occurrence N]", options: ["archived", "occurrence"] },
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]\n" +
+  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]\n" +
     "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] (--dry-run | --if-unchanged S[-I]) [--json]\n" +
     "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto] (--dry-run | --if-unchanged S) [--json]\n" +
     "                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
     "                or: issuemd close FILE ID --notes-to-archive --keep-latest N (--dry-run | --if-unchanged S) [--json]",
-  options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "notes-to-archive", "keep-latest", "if-plan", "dry-run", "if-unchanged", "json"] },
+  options: ["status", "criteria", "criteria-file", "replace-archived-criteria", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "notes-to-archive", "keep-latest", "if-plan", "dry-run", "if-unchanged", "json"] },
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
@@ -216,6 +216,11 @@ const OPTION_HELP: Record<string, string> = {
     "                            <stem>.archive.md; the cell becomes a short summary ending in （全文已外移） and a\n" +
     "                            kind=criteria pointer joins 附录. criteriaItems, show --archived and reopen keep\n" +
     "                            reading the original. Closed single-id rows only; needs --dry-run or --if-unchanged",
+  "replace-archived-criteria": "--replace-archived-criteria\n" +
+    "                            close --criteria/--criteria-file on a closed id whose criteria moved to <stem>.archive.md:\n" +
+    "                            write the new cell and drop the criteria pointer (the frame stays; check reports it as\n" +
+    "                            W279 until the text is restored or moved again). Without it such a rewrite exits 2;\n" +
+    "                            show FILE ID --archived reads the archived text, reopen puts it back into the body",
   summary: "--summary <TEXT|auto>     close --criteria-to-archive: the short cell text (one line; '|' is escaped);\n" +
     "                            auto (the default) writes 「N 条判据」; a summary longer than the cell warns",
   "criteria-manifest": "--criteria-manifest <path> close: move several closed criteria cells in one commit; the manifest is\n" +
@@ -503,6 +508,7 @@ const OPTIONS = {
   "to-archive": { type: "boolean" },
   to: { type: "string" },
   "criteria-to-archive": { type: "boolean" },
+  "replace-archived-criteria": { type: "boolean" },
   summary: { type: "string" },
   "criteria-manifest": { type: "string" },
   "from-archive": { type: "boolean" },
@@ -976,6 +982,12 @@ function trimBlank(lines: string[]): string[] {
  * symlinked ledger's archive sits beside its target). Absent and pointer-free
  * is the common case and reports nothing.
  */
+/** `archiveForCheck`, read at most once (a batch plans many ids on one archive). */
+function onceArchive(file: string): () => ArchiveRead | undefined {
+  let read: { value: ArchiveRead | undefined } | undefined;
+  return () => (read ??= { value: archiveForCheck(file) }).value;
+}
+
 function archiveForCheck(file: string): ArchiveRead | undefined {
   try {
     const path = lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
@@ -4342,6 +4354,10 @@ function cmdClose(rest: string[], v: Values): CliResult {
 }
 
 function closeCommand(rest: string[], v: Values): CliResult {
+  // Round 40 §5 (#249): the flag only qualifies a closed id's --criteria rewrite.
+  if (v["replace-archived-criteria"] && v.criteria == null && v["criteria-file"] == null) {
+    return err("issuemd close: --replace-archived-criteria qualifies --criteria or --criteria-file on a closed id; pass one of them\n", 2);
+  }
   if (v["notes-to-archive"]) return closeNotesToArchive(rest, v);
   if (v["keep-latest"] != null) return err("issuemd close: --keep-latest applies to --notes-to-archive\n", 2);
   if ((v.supersedes?.length ?? 0) > 1) return err("issuemd close: --supersedes takes one key\n", 2);
@@ -4602,17 +4618,32 @@ function closeCommand(rest: string[], v: Values): CliResult {
     let lines = [...loaded.lines];
     lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 4, criteria);
     if (record) lines = removeLines(lines, record.removeStart, record.removeEnd - record.removeStart + 1);
-    // A moved cell (round 37 §6.3): the new text replaces the short summary,
-    // so the criteria pointer goes; the frame stays as history (W279 does not
-    // count a frame whose cell was rewritten).
-    const moved = archivedPointers(ledger).some((pointer) => pointer.kind === "criteria" && pointer.id === idText);
+    // A moved cell (round 37 §6.3, round 40 §5): the new text replaces the
+    // short summary, so the criteria pointer goes and the frame becomes an
+    // orphan W279 reports. That is never silent: it needs
+    // --replace-archived-criteria (dogfood #249).
+    const pointer = archivedPointers(ledger).find((candidate) => candidate.kind === "criteria" && candidate.id === idText);
+    const moved = pointer != null;
+    if (pointer && !v["replace-archived-criteria"]) {
+      const quoted = shellQuote(file);
+      return err(
+        `issuemd close: #${idText}'s criteria are in the archive file (pointer L${pointer.line}, frame ${pointer.sha16}); ` +
+          "rewriting the cell would drop the pointer and leave the frame an orphan. Nothing written. " +
+          `Read the archived text with 'issuemd show ${quoted} ${idText} --archived'; 'issuemd reopen ${quoted} ${idText}' puts it back into the body. ` +
+          "To replace the cell anyway, add --replace-archived-criteria (the frame stays; check reports it as W279)\n",
+        2,
+      );
+    }
     if (moved) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText, "criteria"));
     return commit(file, loaded, errors, lines, !!v["dry-run"], {
       report: `updated #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria!) +
         (record ? `removed the stale criteria items record at L${record.start}; item boundaries are now unknown\n` : "") +
-        (moved ? `note: #${idText} criteria were archived; the new cell replaces the short summary, the archived frame stays\n` : ""),
+        (pointer ? `note: #${idText} criteria were archived; the new cell replaces the short summary, the archived frame ${pointer.sha16} stays and is now an orphan (W279)\n` : ""),
       receipt: `#${idText} criteria`,
     });
+  }
+  if (v["replace-archived-criteria"]) {
+    return err(`issuemd close: --replace-archived-criteria applies to an already closed id; #${idText} is open\n`, 2);
   }
   const planned = planOpenClose({ file, v, idText, found, ledger, loaded, baselineWarnings, note, cellCriteria, closeDate, supersedes, withPlan: true });
   if ("code" in planned) return planned;
@@ -4894,7 +4925,7 @@ function closeCriteriaArchive(rest: string[], v: Values): CliResult {
   const summary = v.summary == null || v.summary === "auto" ? null : v.summary;
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const planned = planCriteriaMove(opened.ledger, idText, summary, localDate(), shellQuote(file));
+  const planned = planCriteriaMove(opened.ledger, idText, summary, localDate(), shellQuote(file), onceArchive(opened.loaded.path));
   if ("error" in planned) return err(`${verb}: ${planned.error}; nothing written\n`, planned.code);
   if ("unchanged" in planned) {
     const note = `note: #${idText}'s criteria are already in the archive file\n`;
@@ -4977,8 +5008,9 @@ function planCriteriaBatch(ledger: ReturnType<typeof parseLedger>, loaded: Loade
   // in that intermediate text. Report the lines of the ledger the user is
   // reviewing instead (#236).
   const original = inventoryCriteriaItemsRecords(ledger).records;
+  const archive = onceArchive(loaded.path);
   for (const item of items) {
-    let planned = planCriteriaMove(ledger, item.id, item.summary, date, shellQuote(file));
+    let planned = planCriteriaMove(ledger, item.id, item.summary, date, shellQuote(file), archive);
     if ("error" in planned) {
       refusals.push({ line: planned.error, code: planned.code });
       continue;
@@ -5002,7 +5034,8 @@ const criteriaAlreadyNote = (unchanged: string[]) =>
 function criteriaMoveLines(moves: PlannedCriteriaMove[], path: string): string[] {
   return moves.flatMap((move) => [
     `#${move.frame.key} criteria → ${archiveNameOf(path) ?? "the archive file"}: cell ${shortenNote(move.summary)} (was ${[...move.original].length} characters` +
-      `${move.record ? `; the criteria items record at L${move.record.start}-L${move.record.end} moves with it` : ""})`,
+      `${move.record ? `; the criteria items record at L${move.record.start}-L${move.record.end} moves with it` : ""})` +
+      (move.claimed ? `; reuses archived frame ${move.claimed} (same items; its pointer was lost), no new frame` : ""),
     ...move.warnings.map((warning) => `warning: ${warning}`),
   ]);
 }
@@ -5010,6 +5043,7 @@ function criteriaMoveLines(moves: PlannedCriteriaMove[], path: string): string[]
 /** Each criteria move's `--json` item. */
 const criteriaMoveItems = (moves: PlannedCriteriaMove[]) => moves.map((move) => ({
   id: move.frame.key, summary: move.summary, original: move.original, record: move.record != null,
+  ...(move.claimed ? { claimed: move.claimed } : {}),
   ...(move.record ? { recordLines: [move.record.start, move.record.end] } : {}),
   sha256: payloadSha(move.frame.payload), ...(move.warnings.length ? { warnings: move.warnings } : {}),
 }));
@@ -5131,7 +5165,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   if (criteriaSource.unavailable) {
     return err(`issuemd reopen: #${idText}'s criteria were moved to the archive file but cannot be read: ${criteriaSource.unavailable}. ` +
       "Restore the archive file (for example from git) and retry; reopening now would replace the criteria with the short summary. " +
-      `If the frame is lost for good, rewrite the cell first: issuemd close ${shellQuote(file)} ${idText} --criteria "TEXT", then reopen ` +
+      `If the frame is lost for good, rewrite the cell first: issuemd close ${shellQuote(file)} ${idText} --criteria "TEXT" --replace-archived-criteria, then reopen ` +
       "(--skeleton does not cover criteria; it only replaces a lost body)\n", 3);
   }
   const closedCell = criteriaSource.cell;

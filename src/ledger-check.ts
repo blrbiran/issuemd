@@ -8,7 +8,8 @@ import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, missingProseReferences } from "./ledger-search.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { archivedCriteriaPointers, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
+import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
+import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaContinuation, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
@@ -784,6 +785,10 @@ export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): 
   // purpose; its frames stay in the archive file as history, not orphans.
   const expunged = expungedIds(ledger).ids;
   const owner = (kind: string, key: string) => kind === "close-note" ? key.split(".")[0]! : kind === "section" ? undefined : key;
+  // Round 40 §11 B3: only an id's newest criteria frame can be an orphan;
+  // older ones are reopen history (a later close moved new criteria).
+  const newestCriteria = new Map<string, string>();
+  for (const frame of frames) if (frame.kind === "criteria") newestCriteria.set(frame.key, frame.sha256);
   const out: OrphanFrame[] = [];
   for (const { kind, key, sha256, payload } of candidates) {
     const sha16 = sha256.slice(0, 16);
@@ -791,9 +796,18 @@ export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): 
     const id = owner(kind, key);
     if (id !== undefined && /^\d+$/.test(id) && expunged.has(Number(id)) && !rowHolding(ledger.rows.closed, id) && !openId(ledger, id)) continue;
     if (kind === "criteria") {
+      if (newestCriteria.get(key) !== sha256) continue;
       if (openId(ledger, key)) continue;
+      // A rewritten cell (`close --criteria --replace-archived-criteria`)
+      // leaves the frame an orphan unless the cell now holds the same items:
+      // that is the text restored by hand (dogfood #249).
       const row = closedRow(key);
-      if (row && !(row.criteria ?? "").trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) continue;
+      const cell = row?.criteria ?? "";
+      if (row && !cell.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) {
+        const archived = criteriaFramePayload(payload, key);
+        const record = criteriaItemsRecordFor(inventoryCriteriaItemsRecords(ledger), key, cell);
+        if (sameCriteriaItems(criteriaItemsOf(archived.cell, archived.record), criteriaItemsOf(cell, record?.items))) continue;
+      }
     } else if (standsVerbatim(payload)) continue;
     out.push({ kind, key, sha16 });
   }

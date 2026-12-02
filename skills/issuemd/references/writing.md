@@ -104,6 +104,7 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
 
 - **`close` never drops criteria silently.** With no flag it promotes the body's `**验收判据**`; if there is none it refuses (exit `2`) — pass `--status S --criteria TEXT`, `--keep-body`, or `--no-criteria` to choose deliberately.
   - On an already closed id, `close FILE ID --criteria TEXT` updates only the table cell; status, summary, and body stay untouched, and stderr reports the old and new values.
+  - If that cell was moved to `<stem>.archive.md` (`…（全文已外移）` with a `kind=criteria` pointer), the rewrite exits `2` and writes nothing: it would drop the pointer and orphan the frame. Read the text with `show FILE ID --archived`, `reopen` to get it back into the body, or add `--replace-archived-criteria` to rewrite anyway (`check` then reports the frame as W279). See `compaction.md`.
   - Repeating a close that already matches the row (same status and criteria) is `(no changes)`, so timeout retries are safe. With `--criteria-from-body` (or `--no-criteria`) that holds only when the id has an archive pointer — resuming an interrupted backup close; otherwise it exits `2` `#N is already closed` (someone else closed it).
   - `--criteria-from-body` refuses when the block is missing or empty.
   - A fence *under* the label is part of the criteria (its content is promoted); a `**验收判据**` line *inside* a fence is just text and never starts a block of its own.

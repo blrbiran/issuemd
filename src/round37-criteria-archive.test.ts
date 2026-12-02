@@ -177,12 +177,15 @@ test("missing archive: criteriaItems [] with criteriaUnavailable; the summary is
   expect(check.warnings.some((warning: { code: string }) => warning.code === "W278")).toBe(true);
 });
 
+// Round 40 §5 (#249): the rewrite needs --replace-archived-criteria, and the
+// frame it orphans is reported by W279 at once (it used to be silent).
 test("close --criteria rewrites an archived cell: marker removed, note given", async () => {
   const f = fresh(base());
   await moveOut(f.path, "1");
-  const rewrite = await run(["close", f.path, "1", "--criteria", "新的判据"]);
+  expect((await run(["close", f.path, "1", "--criteria", "新的判据"])).code).toBe(2);
+  const rewrite = await run(["close", f.path, "1", "--criteria", "新的判据", "--replace-archived-criteria"]);
   expect(rewrite.code).toBe(0);
-  expect(rewrite.stderr).toContain("#1 criteria were archived; the new cell replaces the short summary, the archived frame stays");
+  expect(rewrite.stderr).toMatch(/#1 criteria were archived; the new cell replaces the short summary, the archived frame [0-9a-f]{16} stays/);
   const text = read(f.path);
   expect(text).toContain("| 1 | 已修 | P3 | 登录页闪烁 | 新的判据 |");
   expect(text).not.toContain("kind=criteria");
@@ -191,7 +194,8 @@ test("close --criteria rewrites an archived cell: marker removed, note given", a
   expect(view.criteriaItems).toEqual(["新的判据"]);
   expect(view.criteriaArchived).toBeUndefined();
   const codes = codesOf(await checkJson(f.path));
-  for (const code of ["W278", "W279"]) expect(codes).not.toContain(code);
+  expect(codes).not.toContain("W278");
+  expect(codes).toContain("W279");
 });
 
 test("show --archived on a closed id prints the original criteria after the body", async () => {
@@ -356,8 +360,9 @@ test("review: reopen's unreadable-frame message names the close --criteria escap
   expect(reopen.code).toBe(3);
   expect(reopen.stderr).toContain(`issuemd close '${f.path}' 1 --criteria "TEXT"`);
   expect(reopen.stderr).toContain("--skeleton does not cover criteria");
+  expect(reopen.stderr).toContain(`--criteria "TEXT" --replace-archived-criteria`);
   // The named escape works.
-  expect((await run(["close", f.path, "1", "--criteria", "重写的判据"])).code).toBe(0);
+  expect((await run(["close", f.path, "1", "--criteria", "重写的判据", "--replace-archived-criteria"])).code).toBe(0);
   expect((await run(["reopen", f.path, "1"])).code).toBe(0);
 });
 
