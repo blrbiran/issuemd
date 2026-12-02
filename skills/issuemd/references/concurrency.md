@@ -17,7 +17,7 @@ A successful write (exit `0`) is never lost to another cooperating CLI writer us
 
 ## A write says the lock is held
 
-While waiting for `.FILE.issuemd-lock`, a write reclaims a leftover lock by itself when every `unlock` check below passes (same host, pid not running, at least 60 s old, bytes unchanged), prints one `note: reclaimed a stale lock …` line, and proceeds. It never reclaims a lock from another host, a pid-only lock, a lock younger than 60 s, or one whose holder is running. In those cases a writer that waits too long exits `4` and says who holds it: pid, host, age, and whether that pid is running on this host. If the holder is still running, wait and retry. If it is a leftover:
+While waiting for `.FILE.issuemd-lock`, a write reclaims a leftover lock by itself when every `unlock` check below passes (same host, pid not running, at least 60 s old, bytes unchanged), prints one `note: reclaimed a stale lock …` line, and proceeds. It never reclaims a lock from another host, a pid-only lock, a lock younger than 60 s, or one whose holder is running. When a lock is not reclaimed, a writer that waits too long exits `4` and says who holds it: pid, host, age, and whether that pid is running on this host. If the holder is still running, wait and retry. If it is a leftover:
 
 ```bash
 issuemd unlock FILE --dry-run     # list each check; nothing removed
@@ -33,3 +33,5 @@ issuemd unlock FILE --confirm     # remove the lock only if every check passes
 - its bytes are unchanged right before removal.
 
 Otherwise it exits `3` and lists the failed checks (a ledger path that does not exist exits `1`). Removal renames the lock aside first and puts it back if its bytes changed, so it never deletes a lock a writer took meanwhile. A legacy pid-only lock (from an older issuemd) records no host, so a writer on another machine sharing the disk cannot be ruled out; it is removed only with the explicit opt-in `unlock FILE --confirm --legacy` (preview with `--dry-run --legacy`), and only when its pid is not running on this host, its mtime is at least 10 minutes old, and its bytes are unchanged right before removal. Plain `unlock` refuses it and names `--legacy`; `--legacy` on a lock that records a host exits `2`. If a check fails and you are sure no writer is running anywhere, stop all writers and get explicit permission before removing the lock by hand.
+
+Removers (`unlock` and reclaiming writers) take turns through `.FILE.issuemd-lock.reclaim` (while another remover holds it, `unlock` exits `4`; re-run it), and every writer re-reads its own lock right before committing: if it is gone or replaced, the write exits `4` (`the write lost its lock`) and the ledger is unchanged — re-read and retry. Containers that share a hostname but not a pid namespace can see a running holder as dead; there the 60 s age is the only guard, so don't share one ledger across such containers.

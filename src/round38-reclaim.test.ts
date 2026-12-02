@@ -1,8 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { __setTestHook } from "./io.js";
 
 // Round 38 #222: a write that waits on a provably stale lock (same host, pid
 // gone, at least 60 s old, bytes unchanged) reclaims it and proceeds. Locks
@@ -10,7 +11,7 @@ import { run } from "./cli.js";
 // the write exit 4.
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-r38-reclaim-"));
-afterAll(() => { rmSync(dir, { recursive: true, force: true }); });
+afterAll(() => { rmSync(dir, { recursive: true, force: true }); __setTestHook(undefined); delete process.env.ISSUEMD_TEST_HOOKS; });
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 let seq = 0;
 const ledger = () => { const p = join(dir, `${++seq}.md`); writeFileSync(p, template); return p; };
@@ -71,3 +72,88 @@ test("the test-only age override makes a fresh dead lock reclaimable only with t
     delete process.env.ISSUEMD_TEST_HOOKS;
   }
 }, 10_000);
+
+const staleLock = (token: string) => `${dead}\nhost=${hostname()}\nstarted=2026-01-01T00:00:00.000Z\ntoken=${token}\n`;
+const withHook = async <T>(hook: (stage: string) => void, body: () => Promise<T>): Promise<T> => {
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook(hook);
+  try {
+    return await body();
+  } finally {
+    __setTestHook(undefined);
+    delete process.env.ISSUEMD_TEST_HOOKS;
+  }
+};
+
+test("a reclaim in progress (fresh sentinel held by a live process) blocks auto-reclaim", async () => {
+  const path = ledger();
+  const content = staleLock("ff");
+  writeFileSync(lockOf(path), content);
+  const sentinel = `${lockOf(path)}.reclaim`;
+  writeFileSync(sentinel, `${process.pid}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=s1\n`);
+  const result = await run(["new", path, "--title", "t"]);
+  expect(result.code).toBe(4);
+  expect(result.stderr).not.toContain("reclaimed");
+  expect(readFileSync(lockOf(path), "utf8")).toBe(content);
+  expect(existsSync(sentinel)).toBe(true);
+}, 10_000);
+
+test("a sentinel left by a dead reclaimer is cleared once old, then the stale lock is reclaimed", async () => {
+  const path = ledger();
+  writeFileSync(lockOf(path), staleLock("gg"));
+  const sentinel = `${lockOf(path)}.reclaim`;
+  writeFileSync(sentinel, `${dead}\nhost=${hostname()}\nstarted=2026-01-01T00:00:00.000Z\ntoken=s2\n`);
+  const old = new Date(Date.now() - 120_000);
+  utimesSync(sentinel, old, old);
+  const result = await run(["new", path, "--title", "t"]);
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain("reclaimed a stale lock");
+  expect(existsSync(sentinel)).toBe(false);
+  expect(existsSync(lockOf(path))).toBe(false);
+});
+
+test("a rename error while reclaiming means not reclaimed: the write waits and exits 4, no crash", async () => {
+  const path = ledger();
+  const content = staleLock("hh");
+  writeFileSync(lockOf(path), content);
+  const result = await withHook((stage) => {
+    if (stage === "reclaim-rename") throw Object.assign(new Error("simulated EBUSY"), { code: "EBUSY" });
+  }, () => run(["new", path, "--title", "t"]));
+  expect(result.code).toBe(4);
+  expect(result.stderr).not.toContain("reclaimed");
+  expect(readFileSync(lockOf(path), "utf8")).toBe(content);
+  expect(existsSync(`${lockOf(path)}.reclaim`)).toBe(false);
+  expect(readdirSync(dir).filter((name) => name.startsWith(".issuemd-unlock-"))).toEqual([]);
+}, 10_000);
+
+test("a writer whose lock token is gone before the commit rename writes nothing and exits 4", async () => {
+  const path = ledger();
+  const before = readFileSync(path, "utf8");
+  const intruder = `${process.pid}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=intruder\n`;
+  const result = await withHook((stage) => {
+    if (stage === "commit-check") writeFileSync(lockOf(path), intruder);
+  }, () => run(["new", path, "--title", "lost"]));
+  expect(result.code).toBe(4);
+  expect(result.stderr).toContain("lost its lock");
+  expect(readFileSync(path, "utf8")).toBe(before);
+  // Someone else's lock is never removed by the loser.
+  expect(readFileSync(lockOf(path), "utf8")).toBe(intruder);
+  rmSync(lockOf(path));
+});
+
+test("a close whose lock token is gone before the ledger rename leaves the ledger unchanged", async () => {
+  const path = ledger();
+  const body = join(dir, "close-body.md");
+  writeFileSync(body, "**现象**：prose to back up\n\n**验收判据**：\n- y\n");
+  expect((await run(["new", path, "--title", "c", "--body-file", body])).code).toBe(0);
+  const before = readFileSync(path, "utf8");
+  const intruder = `${process.pid}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=intruder2\n`;
+  const result = await withHook((stage) => {
+    if (stage === "commit-check") writeFileSync(lockOf(path), intruder);
+  }, () => run(["close", path, "1"]));
+  expect(result.code).toBe(4);
+  expect(result.stderr).toContain("lost its lock");
+  expect(readFileSync(path, "utf8")).toBe(before);
+  expect(readFileSync(lockOf(path), "utf8")).toBe(intruder);
+  rmSync(lockOf(path));
+});
