@@ -7,6 +7,7 @@
  * See docs/superpowers/specs/2026-12-01-round35-compaction-batch-design.md.
  */
 import { inventoryCloseNotes } from "./close-notes.js";
+import { hasNonStampMarker } from "./round-stamps.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { archiveInventory, archiveMasks, bodyBlocks, CORE_SECTIONS, highWaterRecords, isTableSection, maxIssueId, parseArchivedMarker, parseLedger } from "./ledger.js";
 import {
@@ -71,7 +72,7 @@ export function managedProblem(
   const lines = ledger.lines.slice(from - 1, to - 1);
   const issue = lines.findIndex((line) => ISSUE_HEADING.test(line));
   if (issue >= 0) return { code: 2, error: `L${from + issue} is an issue heading ('${lines[issue]!.trim()}'); issue bodies are not deleted this way` };
-  const marker = lines.findIndex((line, index) => line.includes("<!-- issuemd:") && !ownMarkers?.has(from + index));
+  const marker = lines.findIndex((line, index) => hasNonStampMarker(line) && !ownMarkers?.has(from + index));
   if (marker >= 0) {
     // An archive pointer (spec §8, §15.6): deleting it strands its frame.
     // Name it and the verb that puts the archived text back.

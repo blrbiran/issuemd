@@ -19,6 +19,8 @@ export function parseStamp(line: string): Stamp | undefined {
 
 /** `line` without its trailing stamp and that stamp's one leading space. */
 export function stripSeqStamp(line: string): string {
+  // Fast path: label parsing calls this on every body line.
+  if (!line.endsWith(" -->")) return line;
   const match = TRAILING_STAMP.exec(line);
   return match ? line.slice(0, match.index) : line;
 }
@@ -26,6 +28,18 @@ export function stripSeqStamp(line: string): string {
 /** True for the text of one seq stamp comment, `<!-- issuemd:seq N YYYY-MM-DD -->`. */
 export function isSeqStampComment(text: string): boolean {
   return STAMP_COMMENT.test(text);
+}
+
+/**
+ * Whether `line` holds an issuemd marker other than seq stamps. Seq stamps
+ * are not managed data (§8 R4): losing one only weakens ordering.
+ */
+export function hasNonStampMarker(line: string): boolean {
+  for (let at = line.indexOf("<!-- issuemd:"); at >= 0; at = line.indexOf("<!-- issuemd:", at + 1)) {
+    const close = line.indexOf("-->", at);
+    if (close < 0 || !isSeqStampComment(line.slice(at, close + 3))) return true;
+  }
+  return false;
 }
 
 /**

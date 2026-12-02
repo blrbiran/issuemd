@@ -1,4 +1,8 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { run } from "./cli.js";
 import { isSeqStampComment, maxStampSeq, parseStamp, stampLine, stripSeqStamp } from "./round-stamps.js";
 
 // Round 38 round-order stamps (spec §4.1, §8 R4/R5, §9).
@@ -80,4 +84,101 @@ test("maxStampSeq ignores stamps inside fences and HTML comments", () => {
   expect(maxStampSeq(lines)).toBe(5);
   expect(maxStampSeq(["plain", "**a**"])).toBe(0);
   expect(maxStampSeq([])).toBe(0);
+});
+
+// Task 2: stamps are inert for label parsing and managed-content checks.
+
+const tmp = mkdtempSync(join(tmpdir(), "issuemd-r38-stamps-"));
+afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
+let seq = 0;
+const put = (name: string, text: string) => { const p = join(tmp, name); writeFileSync(p, text); return p; };
+async function ledgerWith(body: string): Promise<string> {
+  const path = put(`${++seq}.md`, template);
+  const bodyFile = put(`b-${++seq}.md`, body);
+  expect((await run(["new", path, "--title", "t1", "--body-file", bodyFile])).code).toBe(0);
+  return path;
+}
+const stamped = (body: string) => body.replace(/^(\*\*第66轮复测\*\*|\*\*补充\*\*|\*\*结论一句\*\*：好)$/mu, "$1 <!-- issuemd:seq 3 2026-12-02 -->");
+const unstamp = (text: string) => text.replaceAll(" <!-- issuemd:seq 3 2026-12-02 -->", "");
+
+const roundBody = [
+  "**现象**：p",
+  "",
+  "**验收判据**",
+  "",
+  "1. 甲",
+  "",
+  "**第66轮复测**",
+  "",
+  "复测通过。",
+  "",
+  "**它依赖 PATH 里有 node。**",
+  "",
+].join("\n");
+
+test("T2 show --json reads a stamped label by name; sentenceLabels and criteriaItems unchanged", async () => {
+  const plain = JSON.parse((await run(["show", await ledgerWith(roundBody), "1", "--json"])).stdout);
+  const view = JSON.parse((await run(["show", await ledgerWith(stamped(roundBody)), "1", "--json"])).stdout);
+  expect(Object.keys(view.labels)).toContain("第66轮复测");
+  expect(Object.keys(view.labels)).toEqual(Object.keys(plain.labels));
+  expect(Object.keys(view.labelBlocks)).toEqual(Object.keys(plain.labelBlocks));
+  expect(view.sentenceLabels).toEqual(plain.sentenceLabels);
+  expect(view.criteriaItems).toEqual(plain.criteriaItems);
+  expect(view.criteriaItems).toEqual(["甲"]);
+});
+
+test("T2 show --label prints the stamped line verbatim", async () => {
+  const path = await ledgerWith(stamped(roundBody));
+  const shown = await run(["show", path, "1", "--label", "第66轮复测"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stdout).toContain("**第66轮复测** <!-- issuemd:seq 3 2026-12-02 -->");
+});
+
+test("T2 body --drop-block drops a stamped block (a seq stamp is not managed data)", async () => {
+  const path = await ledgerWith(stamped(roundBody));
+  const dropped = await run(["body", path, "1", "--drop-block", "第66轮复测"]);
+  expect(dropped.stderr).not.toContain("managed");
+  expect(dropped.code).toBe(0);
+  const text = readFileSync(path, "utf8");
+  expect(text).not.toContain("第66轮复测");
+  expect(text).not.toContain("issuemd:seq");
+});
+
+test("T2 body --drop-block still refuses other issuemd markers", async () => {
+  const path = await ledgerWith(roundBody.replace("复测通过。", "复测通过。 <!-- issuemd:kept-body v3 -->"));
+  const dropped = await run(["body", path, "1", "--drop-block", "第66轮复测"]);
+  expect(dropped.code).toBe(3);
+  expect(dropped.stderr).toContain("issuemd marker");
+  const both = await ledgerWith(stamped(roundBody).replace("复测通过。", "复测通过。 <!-- issuemd:kept-body v3 -->"));
+  expect((await run(["body", both, "1", "--drop-block", "第66轮复测"])).code).toBe(3);
+});
+
+test("T2 body --to-archive --block plans a stamped block", async () => {
+  const path = await ledgerWith(stamped(roundBody));
+  const before = readFileSync(path, "utf8");
+  const plan = await run(["body", path, "1", "--to-archive", "--block", "第66轮复测", "--dry-run"]);
+  expect(plan.stderr).not.toContain("issuemd marker");
+  expect(plan.code).toBe(0);
+  expect(plan.stdout).toContain("第66轮复测");
+  expect(readFileSync(path, "utf8")).toBe(before);
+});
+
+test("T2 sync --merge-nearby treats a stamped label like the unstamped one", async () => {
+  const bodies = [
+    "**现象**：p\n\n**验收判据**\n\n1. a\n\n**补充**\n\n- b\n",
+    "**现象**：p\n\n**验收判据**\n\n- a\n\n**追加判据**\n\n- b\n\n**补充**\n\n- c\n",
+    "**现象**：p\n\n**验收判据**\n\n**补充判据**\n\n**补充**\n\n- c\n",
+    "**现象**：p\n\n**验收判据**\n\n- a\n\n**验收判据**\n\n- b\n\n**补充**\n\nx\n",
+  ];
+  const same = (text: string, path: string) => unstamp(text).replaceAll(path, "F").replace(/"snapshot":"[0-9a-f]+"/u, "");
+  for (const body of bodies) {
+    const plainPath = await ledgerWith(body);
+    const stampedPath = await ledgerWith(stamped(body));
+    const plain = await run(["sync", plainPath, "--merge-nearby", "--dry-run", "--json"]);
+    const withStamp = await run(["sync", stampedPath, "--merge-nearby", "--dry-run", "--json"]);
+    expect(withStamp.code).toBe(plain.code);
+    expect(same(withStamp.stdout, stampedPath)).toBe(same(plain.stdout, plainPath));
+    expect(same(withStamp.stderr, stampedPath)).toBe(same(plain.stderr, plainPath));
+  }
 });

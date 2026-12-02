@@ -12,6 +12,7 @@ import type { LedgerRow, TableKind } from "./ledger.js";
 import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, htmlBlockLines, APPENDIX_AUTO, archiveInventory, archivedPointers, type parseLedger } from "./ledger.js";
 import { compareIds, idText, parseId } from "./issue-id.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
+import { stripSeqStamp } from "./round-stamps.js";
 import { inlineCodeRanges, fencedLines, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "./scan.js";
 export { fencedLines } from "./scan.js";
 
@@ -403,7 +404,10 @@ function qualifiedLabelLine(line: string): { label: string; rest: string } | und
     }
   }
 }
-function parseLabelLine(line: string): { label: string; rest: string } | undefined {
+function parseLabelLine(raw: string): { label: string; rest: string } | undefined {
+  // A round stamp at the end of the line is not part of the label or its text
+  // (round 38 §4.1); callers may pass raw lines or rendered text.
+  const line = stripSeqStamp(raw);
   const emphasis = /^ {0,3}\*\*([^*]+)\*\*[ \t]*$/.exec(line);
   if (emphasis && /^(?:注意|提醒|重要提示|警告)[：:]/.test(emphasis[1]!) && /[。！？.!?]$/.test(emphasis[1]!)) return;
   const match = LABEL_LINE.exec(line);
@@ -1456,7 +1460,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   const tightAdditions = additions.length;
   for (const occurrence of supplements) {
     const labelLine = occurrence.lines[0] ?? "";
-    const afterLabel = /^ {0,3}\*\*[^*]+\*\*(?:[ \t]*[（(][^（）()]*[）)])?[ \t]*[:：]?[ \t]*(.*)$/u.exec(labelLine)?.[1] ?? "";
+    const afterLabel = /^ {0,3}\*\*[^*]+\*\*(?:[ \t]*[（(][^（）()]*[）)])?[ \t]*[:：]?[ \t]*(.*)$/u.exec(stripSeqStamp(labelLine))?.[1] ?? "";
     const rawBelow = occurrence.lines.slice(1);
     const below = rawBelow.filter((line) => line.trim() !== "");
     const at = occurrence.line - offset;

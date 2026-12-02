@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { payloadSha, type Frame } from "./archive-file.js";
 import { locateSection, managedProblem, type SectionRange } from "./drop.js";
 import { idText, parseId, spanCovers } from "./issue-id.js";
+import { hasNonStampMarker } from "./round-stamps.js";
 import { bodyBlocks, inPlaceMarkers, POINTER_LABEL_LINE, sectionOwners, type parseLedger } from "./ledger.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
@@ -166,7 +167,7 @@ function isTailSeparator(lines: readonly string[], at: number): boolean {
 
 function managedReason(lines: string[]): string | undefined {
   if (lines.some((line) => /\]\(#issuemd-evidence-[^)]+\)/.test(line))) return "contains a --move-evidence link";
-  if (lines.some((line) => line.includes("<!-- issuemd:"))) return "contains an issuemd marker";
+  if (lines.some(hasNonStampMarker)) return "contains an issuemd marker";
   const fences = scanFences(lines, true);
   if (fences.unclosed) return "contains an unclosed fence";
   const prose = lines.filter((_, at) => !fences.fenced[at]).join("\n").replace(/<!--[\s\S]*?-->/g, "");
