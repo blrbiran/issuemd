@@ -1,8 +1,9 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { __setTestHook } from "./io.js";
 import { run } from "./cli.js";
 import { archiveInventory, parseLedger } from "./ledger.js";
 
@@ -12,6 +13,7 @@ import { archiveInventory, parseLedger } from "./ledger.js";
 const root = mkdtempSync(join(tmpdir(), "issuemd-round40-close-batch-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 afterEach(() => {
+  __setTestHook(undefined);
   delete process.env.ISSUEMD_TEST_HOOKS;
   delete process.env.ISSUEMD_TEST_DATE;
 });
@@ -28,7 +30,6 @@ const sha = (path: string) => createHash("sha256").update(readFileSync(path)).di
 const read = (path: string) => readFileSync(path, "utf8");
 const archives = (dir: string) => readdirSync(dir).filter((name) => name.endsWith(".archive.md"));
 const show = async (path: string, id: string) => JSON.parse((await run(["show", path, id, "--json"])).stdout);
-const snapshotOf = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
 const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{16})?)\)/.exec(stderr)![1]!;
 
 /** #4's body gains a supplement criteria block: W264, which close refuses. */
@@ -331,4 +332,51 @@ test("a crash after the frames landed: re-running the batch reuses all three fra
 test("close --help shows the several-id form", async () => {
   const help = await run(["close", "--help"]);
   expect(help.stdout).toContain("issuemd close FILE ID ID…");
+});
+
+test("--json refusals before and after opening the ledger carry ids, never id", async () => {
+  const f = fresh();
+  const cases = [
+    { args: ["2", "3"], code: 2 },
+    { args: ["2", "3", "--status", "未决", "--dry-run"], code: 2 },
+    { args: ["2", "3", "--if-unchanged", "0000000000000000"], code: 4 },
+    { args: ["2", "3", "--criteria-to-archive", "--dry-run"], code: 2 },
+    { args: ["2", "3", "--supersedes", "2.1", "--note", "x", "--status", "已修", "--dry-run"], code: 2 },
+  ];
+  for (const { args, code } of cases) {
+    const json = JSON.parse((await run(["close", f.path, ...args, "--json"])).stdout);
+    expect({ args, ok: json.ok, code: json.code, ids: json.ids, id: json.id })
+      .toEqual({ args, ok: false, code, ids: ["2", "3"], id: undefined });
+  }
+});
+
+test("an archive race during a batch exits 4, names every id, never offers --drop-body", async () => {
+  const f = fresh();
+  expect((await run(["close", f.path, "3"])).code).toBe(0);
+  const before = sha(f.path);
+  const gate = gateOf((await run(["close", f.path, "2", "4", "--dry-run"])).stderr);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook((stage) => { if (stage === "ledger-locked") appendFileSync(f.archive, "\n"); });
+  const result = await run(["close", f.path, "2", "4", "--if-unchanged", gate]);
+  expect(result.code).toBe(4);
+  expect(result.stderr).toContain("issuemd close: the archive file changed while closing #2, #4; nothing was deleted — retry the same command (");
+  expect(result.stderr).not.toContain("--drop-body");
+  expect(sha(f.path)).toBe(before);
+});
+
+test("a batch archive refusal (exit 2/3) lists each prose id and carries prose[] in --json", async () => {
+  const f = fresh();
+  // Not an archive of this ledger: the frames cannot be appended.
+  writeFileSync(f.archive, "# not an issuemd archive\n");
+  const before = sha(f.path);
+  const result = await run(["close", f.path, "2", "4", "--dry-run"]);
+  expect([2, 3]).toContain(result.code);
+  expect(result.stderr).toContain("issuemd close: the bodies of #2, #4 cannot be backed up:");
+  expect(result.stderr).toMatch(/ {2}#2: 3 line\(s\), \d+ bytes besides the criteria it promotes\n/);
+  expect(result.stderr).toContain("Choose: --keep-body");
+  const json = JSON.parse((await run(["close", f.path, "2", "4", "--dry-run", "--json"])).stdout);
+  expect(json.ids).toEqual(["2", "4"]);
+  expect(json.prose.map((entry: { id: string }) => entry.id)).toEqual(["2", "4"]);
+  expect(json.prose[0]).toEqual({ id: "2", lines: 3, bytes: expect.any(Number), labels: expect.any(Array) });
+  expect(sha(f.path)).toBe(before);
 });

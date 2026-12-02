@@ -373,7 +373,7 @@ export type WriteMeta = {
   /** Extra envelope fields a verb adds (section summary, dropped blocks). */
   extra?: Record<string, unknown>;
   /** What a refused close would have deleted (round 35 D1). */
-  prose?: { lines: number; bytes: number; labels: string[] };
+  prose?: { lines: number; bytes: number; labels: string[] } | { id: string; lines: number; bytes: number; labels: string[] }[];
   dryRun: boolean;
   /** The value to pass to the next --if-unchanged: post-write hash, or the current one for --dry-run/no-op. */
   snapshot: string;
@@ -4203,7 +4203,8 @@ function closeBatch(rest: string[], v: Values): CliResult {
     code, stdout: "", meta,
     stderr: `issuemd close: the archive file changed while closing ${named}; nothing was deleted — retry the same command (${reason})\n`,
   } : {
-    code, stdout: "", meta,
+    code, stdout: "",
+    meta: { ...meta, prose: backedUp.map(({ idText, plan }) => ({ id: idText, ...plan.backup!.prose })) },
     stderr: `issuemd close: the bodies of ${backedUp.map(({ idText }) => `#${idText}`).join(", ")} cannot be backed up: ${reason}.\n` +
       backedUp.map(({ idText, plan }) => `  #${idText}: ${plan.backup!.prose.lines} line(s), ${plan.backup!.prose.bytes} bytes ${plan.backup!.what}\n`).join("") +
       "Choose: --keep-body (archive the bodies in 附录; reopen restores them) or --drop-body (delete them; git history keeps them)\n",
@@ -4226,6 +4227,15 @@ function closeBatch(rest: string[], v: Values): CliResult {
 }
 
 function cmdClose(rest: string[], v: Values): CliResult {
+  const result = closeCommand(rest, v);
+  // Several ids (round 40 §12 R6): the envelope names them all in `ids`, on
+  // every refusal too, never the first one as `id`.
+  if (rest.length <= 2) return result;
+  const { id: _single, ...meta } = result.meta ?? { dryRun: !!v["dry-run"], snapshot: "", warnings: [] };
+  return { ...result, meta: { ...meta, ids: rest.slice(1) } };
+}
+
+function closeCommand(rest: string[], v: Values): CliResult {
   if ((v.supersedes?.length ?? 0) > 1) return err("issuemd close: --supersedes takes one key\n", 2);
   const supersedes = v.supersedes?.[0];
   if (supersedes != null) {
