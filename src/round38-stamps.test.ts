@@ -65,8 +65,11 @@ test("stampLine refuses unsafe lines (R5) and already-stamped lines", () => {
   expect(stampLine(`**a** ${STAMP}`, stamp)).toBeUndefined();
 });
 
-test("maxStampSeq counts a stamp after a multi-line inline code span", () => {
-  expect(maxStampSeq(["**a** `x", "y` **b** <!-- issuemd:seq 9 2026-12-02 -->"])).toBe(9);
+test("maxStampSeq counts a stamp on a label line only (Part E item 3)", () => {
+  // The second line continues a code span opened on the first; it is not a
+  // label line, so its stamp is not a stamp (the tool never writes one there).
+  expect(maxStampSeq(["**a** `x", "y` **b** <!-- issuemd:seq 9 2026-12-02 -->"])).toBe(0);
+  expect(maxStampSeq(["**a**：`x", "**b**：y <!-- issuemd:seq 9 2026-12-02 -->"])).toBe(9);
 });
 
 test("isSeqStampComment matches only the seq stamp comment", () => {
@@ -98,9 +101,12 @@ test("maxStampSeq ignores stamps inside fences and HTML comments", () => {
   ];
   expect(maxStampSeq(lines)).toBe(5);
   expect(maxStampSeq(["plain", "**a**"])).toBe(0);
-  // Numbering may over-count but never under-count: a stamp swallowed by an
-  // earlier comment on its own line still counts (a gap in N is harmless).
-  expect(maxStampSeq(["x <!-- foo **b** <!-- issuemd:seq 70 2026-12-02 -->"])).toBe(70);
+  // Numbering may over-count but never under-count: on a label line, a stamp
+  // swallowed by an earlier comment or code span still counts (a gap in N is
+  // harmless). A prose line's stamp does not count (Part E item 3).
+  expect(maxStampSeq(["**b**：x <!-- foo <!-- issuemd:seq 70 2026-12-02 -->"])).toBe(70);
+  expect(maxStampSeq(["**b**：`x <!-- issuemd:seq 71 2026-12-02 -->"])).toBe(71);
+  expect(maxStampSeq(["x <!-- foo **b** <!-- issuemd:seq 72 2026-12-02 -->"])).toBe(0);
   expect(maxStampSeq([])).toBe(0);
 });
 

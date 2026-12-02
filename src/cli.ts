@@ -5320,6 +5320,17 @@ function cmdBody(rest: string[], v: Values): CliResult {
       stampCounts = reconciled;
     }
     lines = insertBlock(lines, at, [`### Issue ${idText}: ${found.row.summary}`, "", ...originalIncoming]);
+    if (v.append) {
+      // An append that creates the body writes a round like any append
+      // (round 38 §8 R5/R6): copied stamps go, then the tool stamps it.
+      const created = bodyBlocks(parseLedger(lines.join("\n"))).find((entry) => spanText(entry.id) === idText);
+      if (!created) return err("issuemd body: could not locate the body after inserting\n", 3);
+      const stamped = stampWrittenRound(lines, { from: created.line - 1, to: created.end },
+        { from: created.line + 1, to: created.end }, () => nextStampSeq(ledger, idText, file));
+      stampNote = stamped.note;
+      if (stamped.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: stamped.stripped };
+      lines = stamped.lines;
+    }
   }
   const bytes = Buffer.byteLength(incoming.join("\n"));
   const receipt = v.append ? `#${idText} body appended, ${bytes} bytes` : `#${idText} body replaced, ${bytes} bytes`;
@@ -5823,8 +5834,10 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     // digest of the candidate, sees the reconciled lines.
     const reconciled = reconcileStamps(current, normalised.lines);
     const counts = { restored: reconciled.restored, dropped: reconciled.dropped, stripped: reconciled.stripped };
-    if (stampCountsLine(counts)) itemStamps.set(item.id, counts);
+    // An item the reconciled text leaves unchanged writes nothing: it has no
+    // items[] entry, so its counts stay out of the total as well.
     if (current.length === reconciled.lines.length && current.every((line, index) => line === reconciled.lines[index])) continue;
+    if (stampCountsLine(counts)) itemStamps.set(item.id, counts);
     targets.push({ id: item.id, incoming: reconciled.lines, block: owned[0]!, dropCriteria: !!item.dropCriteria, allowRemove: item.allowRemove ?? [] });
   }
   const totalStamps: StampCounts = { restored: 0, dropped: 0, stripped: 0 };
