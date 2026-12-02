@@ -59,6 +59,15 @@ const verbs: Verb[] = [
     setup: (base) => writeFileSync(join(base, "m.json"), JSON.stringify([{ id: "5", summary: null }])),
     args: (file, base) => ["close", file, "--criteria-manifest", join(base, "m.json")],
   },
+  {
+    // Fix wave: the body manifest's plan mismatch carries the same clause.
+    name: "body --from-manifest", text: canonical,
+    setup: (base) => {
+      writeFileSync(join(base, "b2.md"), "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n");
+      writeFileSync(join(base, "bm.json"), JSON.stringify({ version: 1, items: [{ id: "2", file: join(base, "b2.md"), allowRemove: ["根因", "期望"] }] }));
+    },
+    args: (file, base) => ["body", file, "--from-manifest", join(base, "bm.json")],
+  },
 ];
 
 for (const verb of verbs) {
@@ -137,4 +146,20 @@ test("#259 a symlinked ledger and its target are the same file (close --note, co
     const applied2 = await run([...args(link2), "--if-plan", token2]);
     expect({ code: applied2.code, stderr: applied2.code === 0 ? "" : applied2.stderr }).toEqual({ code: 0, stderr: "" });
   }
+});
+
+test("fix wave: the clause quotes FILE for the shell and says re-run once", async () => {
+  const f = pair(PROSE);
+  const spaced = join(f.base, "my ledger.md");
+  writeFileSync(spaced, PROSE);
+  const args = (file: string) => ["close", file, "2", "--status", "已修", "--note", "reviewed"];
+  const token = planOf((await run([...args(f.A), "--dry-run"])).stderr);
+  const result = await run([...args(spaced), "--if-plan", token]);
+  expect(result.code).toBe(4);
+  expect(result.stderr).toContain(`${BOUND}'${spaced}')`);
+  // Closed-row note: the old "re-run with --dry-run" tail is gone.
+  const closedToken = planOf((await run(["close", f.A, "1", "--note", "late", "--dry-run"])).stderr);
+  const closed = await run(["close", f.B, "1", "--note", "late", "--if-plan", closedToken]);
+  expect(closed.code).toBe(4);
+  expect(closed.stderr.split("\n")[0]!.match(/re-run/g)!.length).toBe(1);
 });

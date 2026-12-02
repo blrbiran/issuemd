@@ -4415,7 +4415,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
     const plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, mode: "closed-note", digest: note!.digest, date, key, ...(supersedes != null ? { supersedes } : {}),
       noteSource: v.note != null ? "note" : "note-file", candidate: createHash("sha256").update(candidateText, "utf8").digest("hex") }, date, givenPlan(v));
     if (v["if-plan"] != null && v["if-plan"] !== plan) {
-      return err(`issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText}; re-run with --dry-run ${planBound(file)}\n`, 4);
+      return err(`issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText} ${planBound(file)}\n`, 4);
     }
     return commit(file, loaded, errors, lines, !!v["dry-run"], {
       report: `note: ${key}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}`,
@@ -4828,7 +4828,7 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
   }, date, givenPlan(v));
   const already = criteriaAlreadyNote(unchanged);
   if (plan != null && plan !== token) {
-    return err(`${verb}: the ledger or the manifest changed since the preview; re-run --dry-run and retry ${planBound(file)}\n`, 4);
+    return err(`${verb}: the ledger or the manifest changed since the preview ${planBound(file)}\n`, 4);
   }
   if (moves.length === 0) {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, diff: "(no changes)", plan: token, warnings: [] };
@@ -4854,7 +4854,7 @@ const manifestHash = (bytes: Buffer) => createHash("sha256").update(bytes).diges
 
 /** The clause every `--if-plan` mismatch ends its first line with (round 40 §4, dogfood #259). */
 const planBound = (file: string) =>
-  `(a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ${file})`;
+  `(a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ${shellWord(file)})`;
 
 /**
  * The manifest items applied in order on one in-memory ledger (shared by
@@ -7028,7 +7028,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   // The plan binds the exact inputs; a mismatch means something changed after
   // review, so refuse with exit 4 (retryable), never write half a batch.
   if (token !== plan) {
-    return err("issuemd body --from-manifest: the ledger, manifest or a body changed since the preview; re-run --dry-run and retry\n", 4);
+    return err(`issuemd body --from-manifest: the ledger, manifest or a body changed since the preview ${planBound(file)}\n`, 4);
   }
   if (targets.length === 0) {
     return withStampCounts({ code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: false, snapshot: loaded.snapshot, warnings: [], ...unchangedExtra } }, totalStamps);
@@ -7767,7 +7767,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   }
   const token = compactPlanToken(loaded.snapshot, options, captured ? digestOf(captured.manifest) : undefined, ledgerIdentity(file), date, givenPlan(v));
   if (plan != null && plan !== token) {
-    return err(`${verb}: the ledger, the options or the manifest changed since the preview; re-run --dry-run and retry ${planBound(file)}\n`, 4);
+    return err(`${verb}: the ledger, the options or the manifest changed since the preview ${planBound(file)}\n`, 4);
   }
   const shown = report.length > 0 ? report.join("\n") + "\n" : "";
   if (frames.length === 0) {
