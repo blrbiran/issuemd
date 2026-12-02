@@ -203,3 +203,32 @@ test("a qualifier outside the bold stays where it was", async () => {
   expect(bodyOf(path)).toContain(`**${HISTORY}**（全局）：\n1. old-a`);
   await assertOneCriteriaBlock(path);
 });
+
+test("reopen writes table items verbatim: a bare hash is not wrapped (§4.2 round trip)", async () => {
+  const path = fixture(withCriteria("**验收判据**：\n1. old-a\n2. old-b"));
+  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria", "1. 甲 abc1234def 通过；2. new-b"])).code).toBe(0);
+  const closed = await show(path);
+  const row = (text: string) => text.split("\n").find((line) => /^\| *2 *\|/.test(line));
+  const cellBefore = row(readFileSync(path, "utf8"));
+
+  const reopened = await run(["reopen", path, "2", "--json"]);
+  expect(reopened.code).toBe(0);
+  const receipt = JSON.parse(reopened.stdout);
+  expect(receipt.criteriaPromoted.to).toEqual(closed.criteriaItems);
+  const open = await show(path);
+  expect(open.criteriaItems).toEqual(closed.criteriaItems);
+  expect(bodyOf(path)).toContain("**验收判据**：\n1. 甲 abc1234def 通过\n");
+
+  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect(row(readFileSync(path, "utf8"))).toBe(cellBefore);
+});
+
+test("reopen evidence wraps only digit-bearing hashes, the W202 rule (#27)", async () => {
+  const path = fixture(withCriteria("**验收判据**：\n1. old-a\n2. old-b"));
+  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria", "1. deadbeef 与 abc1234 通过；2. new-b"])).code).toBe(0);
+  expect((await run(["reopen", path, "2"])).code).toBe(0);
+  const evidence = bodyOf(path).split("\n").find((line) => line.startsWith("**关闭时判据**"));
+  expect(evidence).toBe("**关闭时判据**：1. deadbeef 与 ` abc1234 ` 通过；2. new-b");
+});

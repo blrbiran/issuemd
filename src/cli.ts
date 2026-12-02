@@ -4128,14 +4128,15 @@ function cmdClose(rest: string[], v: Values): CliResult {
   return err(result.stderr.startsWith(lead) || / --if-plan no longer matches/.test(result.stderr) ? result.stderr : lead + result.stderr, 4);
 }
 
+/**
+ * Wrap commit-hash-shaped tokens in inline code. Candidates come from
+ * `hashSpans`, W202's own rule (a digit is required, UUIDs are skipped), so
+ * evidence wraps exactly what the checker would flag (round 39 #27).
+ */
 function inlineCodeCommitHashes(text: string): string {
   const ranges = inlineCodeRanges(text);
-  const hashes = [...text.matchAll(/\b[0-9a-f]{7,40}\b/g)];
   let result = text;
-  for (const match of hashes.reverse()) {
-    const hash = match[0];
-    if (!/[a-f]/.test(hash) && hash.length !== 40) continue;
-    const index = match.index!;
+  for (const { hash, start: index } of hashSpans(text).reverse()) {
     if (ranges.some(([start, end]) => index > start && index < end)) continue;
     let start = index;
     while (start > 0 && text[start - 1] === "`") start--;
@@ -4253,15 +4254,16 @@ function promoteTableCriteria(restored: string[], items: string[]): string[] | u
     // Leave one blank where the block was, not two.
     if (at > 0 && lines[at - 1]!.trim() === "" && (at >= lines.length || lines[at]!.trim() === "")) lines.splice(at - 1, 1);
   }
-  const written = items.map((item) => inlineCodeCommitHashes(item));
-  const canonical = written.length > 1
-    ? ["**验收判据**：", ...written.map((item, index) => `${index + 1}. ${item}`)]
-    : [`**验收判据**：${written[0]!}`];
+  // Items go in verbatim (no hash wrapping): §4.2 requires criteriaItems to
+  // read the same before and after reopen, or the next close drifts the cell.
+  const canonical = items.length > 1
+    ? ["**验收判据**：", ...items.map((item, index) => `${index + 1}. ${item}`)]
+    : [`**验收判据**：${items[0]!}`];
   lines.splice(first.line - 1, first.lines.length, ...canonical, "", ...history);
   // Post-condition: the parser must see one criteria block with these items.
   const after = labelBlocksIn(lines).filter(({ label }) => isCriteriaLabel(label));
   const readBack = criteriaItemsFromOccurrences(criteriaOccurrences(lines)) ?? [];
-  if (after.length !== 1 || after[0]!.label !== "验收判据" || JSON.stringify(readBack) !== JSON.stringify(written)) return undefined;
+  if (after.length !== 1 || after[0]!.label !== "验收判据" || JSON.stringify(readBack) !== JSON.stringify(items)) return undefined;
   return lines;
 }
 
