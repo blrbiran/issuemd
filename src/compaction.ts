@@ -277,6 +277,8 @@ export type EvidencePlan = {
   orderReason?: string;
   /** The unstamped blocks the ranking failed to order, when `unordered` is set. */
   unorderedBlocks?: RoundBlock[];
+  /** Set by the `--all-open` planner when moving the runs would free these reserved ids: the id moves nothing and is skipped. */
+  freed?: string[];
 };
 type PlanError = { error: string; code: 2 | 3 };
 

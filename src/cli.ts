@@ -42,7 +42,7 @@ import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ManifestError, manifestPlanToken, type CapturedJson, type CriteriaManifestItem } from "./body-manifest.js";
 import { archivedCriteriaPointers, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { freedIds, locateSection, planBlockDrop, planSectionDrop } from "./drop.js";
+import { freedIdList, freedIds, locateSection, planBlockDrop, planSectionDrop } from "./drop.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
@@ -940,8 +940,10 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     // Round 38 §4.4: at most one advisory line, never a warning.
     const compaction = compactionReport(ledger, file);
     if (compaction.candidates.length > 0) {
-      lines.push(`compaction: ${compaction.candidates.length} issue(s) hold ${(compaction.bytes / 1024).toFixed(1)} KiB of older rounds — ` +
-        `issuemd body ${shellQuote(file)} --all-open --to-archive --keep-latest 1 --dry-run`);
+      const held = `compaction: ${compaction.candidates.length} issue(s) hold ${(compaction.bytes / 1024).toFixed(1)} KiB of older rounds`;
+      lines.push(compaction.blocked
+        ? `${held}, but archive writes are blocked: ${compaction.blocked}`
+        : `${held} — issuemd body ${shellQuote(file)} --all-open --to-archive --keep-latest 1 --dry-run`);
     }
     return { code, stdout: lines.join("\n") + "\n", stderr: "" };
   } catch (error) {
@@ -4842,8 +4844,12 @@ function evidenceItem(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan
     ...(plan.order ? { order: plan.order } : {}),
     ...(plan.orderReason ? { orderReason: plan.orderReason } : {}),
     ...(plan.unordered ? { unordered: true } : {}),
+    ...(plan.freed ? { skip: { reason: FREED_REASON, ids: plan.freed } } : {}),
   };
 }
+
+/** The `--json` reason for an id skipped because its move would free reserved ids. */
+const FREED_REASON = "would free referenced ids";
 
 /** 1-based marker line of each run's pointer block in the applied candidate, with the payload it replaced. */
 function pointerPositions(plans: EvidencePlan[], frames: Map<PlannedRun, FrameInput>): { pointerLine: number; payload: string[] }[] {
@@ -4856,11 +4862,15 @@ function pointerPositions(plans: EvidencePlan[], frames: Map<PlannedRun, FrameIn
 }
 
 /**
- * `--keep-latest N` over every open issue (shared by `body --all-open` and
- * `compact --bodies`): merged rows and unordered ids are skipped and named in
- * `notes`; an unordered id's plan stays in `plans` for its `--json` item.
+ * `--keep-latest N` over every open issue (shared by `body --all-open`,
+ * `compact --bodies` and `check`'s compaction report): merged rows, unordered
+ * ids and ids whose move would free reserved ids (round 37 §15.2) are skipped
+ * and named in `notes`; an unordered or freeing id's plan stays in `plans`,
+ * with no runs, for its `--json` item. The freed-id check is incremental, in
+ * plan order, so the accepted runs together never free an id. `pending`:
+ * frames an earlier part of the same run (compact) will publish.
  */
-function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: string, keepLatest: number, keep: string[]):
+function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: string, keepLatest: number, keep: string[], pending: FrameInput[] = []):
   { plans: EvidencePlan[]; notes: string[] } | { error: string; code: number } {
   const plans: EvidencePlan[] = [];
   const notes: string[] = [];
@@ -4889,7 +4899,56 @@ function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: strin
     }
     if (planned.runs.length > 0 || planned.skipped.length > 0 || planned.kept.some(({ reason }) => reason !== "stop label")) plans.push(planned);
   }
+  for (const [index, freed] of freeingPlans(ledger, file, plans, pending)) {
+    const plan = plans[index]!;
+    notes.push(`#${plan.id} skip: moving its older rounds would free ids they reserve by reference (${freed.join(", ")}); ` +
+      `they stay in place (issuemd body ${shellQuote(file)} ${plan.id} --to-archive --block LABEL moves the others by name)`);
+    plans[index] = { ...plan, runs: [], freed };
+  }
   return { plans, notes };
+}
+
+/**
+ * Which plans (by index) would free reserved ids (round 37 §15.2), with the
+ * ids, such that the rest together free none. One whole-batch check first
+ * (the common case: nothing is freed); otherwise the plans whose moved text
+ * mentions a freed id are re-checked one by one, in order, on top of the
+ * others (all of them, if the others alone still free an id).
+ */
+function freeingPlans(ledger: ReturnType<typeof parseLedger>, file: string, plans: EvidencePlan[], pending: FrameInput[]): Map<number, string[]> {
+  const result = new Map<number, string[]>();
+  const moving = plans.flatMap((plan, index) => plan.runs.length > 0 ? [index] : []);
+  if (moving.length === 0) return result;
+  const base = { frames: [...(archiveForReservations(file).archive?.frames ?? []), ...pending] };
+  const state = (indexes: number[]) => ({
+    ledger: parseLedger(applyEvidencePlans(ledger.lines, indexes.map((index) => plans[index]!)).join("\n")),
+    archive: { frames: [...base.frames, ...indexes.flatMap((index) => plans[index]!.runs.map((run) => ({ kind: "evidence", key: plans[index]!.id, payload: run.payload })))] },
+  });
+  const all = state(moving);
+  const freedAll = freedIdList(ledger, all.ledger, base, all.archive);
+  if (freedAll.length === 0) return result;
+  const numbers = freedAll.map((entry) => /^#(\S+)$/.exec(entry)?.[1]);
+  const mentions = (index: number) => numbers.some((number) => number === undefined ||
+    plans[index]!.runs.some((run) => run.payload.some((line) => line.includes(number))));
+  let suspects = moving.filter(mentions);
+  let accepted = moving.filter((index) => !suspects.includes(index));
+  let current = state(accepted);
+  if (freedIdList(ledger, current.ledger, base, current.archive).length > 0) {
+    suspects = moving;
+    accepted = [];
+    current = { ledger, archive: base };
+  }
+  for (const index of suspects) {
+    const next = state([...accepted, index]);
+    const freed = freedIdList(current.ledger, next.ledger, current.archive, next.archive);
+    if (freed.length > 0) {
+      result.set(index, freed);
+      continue;
+    }
+    accepted.push(index);
+    current = next;
+  }
+  return result;
 }
 
 /**
@@ -4899,7 +4958,10 @@ function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: strin
  * broken to plan, reports no candidates.
  */
 function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string) {
-  const report = { keepLatest: 1, candidates: [] as { id: string; blocks: number; bytes: number; order?: string }[], unordered: [] as { id: string; reason: string }[], bytes: 0 };
+  const report: {
+    keepLatest: number; candidates: { id: string; blocks: number; bytes: number; order?: string }[];
+    unordered: { id: string; reason: string }[]; skipped: { id: string; reason: string; ids: string[] }[]; bytes: number; blocked?: string;
+  } = { keepLatest: 1, candidates: [], unordered: [], skipped: [], bytes: 0 };
   if (unusableLedger(ledger)) return report;
   const all = planAllOpenEvidence(ledger, file, 1, []);
   if ("error" in all) return report;
@@ -4908,13 +4970,37 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string) 
       report.unordered.push({ id: plan.id, reason: plan.orderReason ?? "no evidence" });
       continue;
     }
+    if (plan.freed) {
+      report.skipped.push({ id: plan.id, reason: FREED_REASON, ids: plan.freed });
+      continue;
+    }
     if (plan.runs.length === 0) continue;
     const bytes = plan.runs.reduce((sum, run) => sum + Buffer.byteLength(run.payload.join("\n")), 0);
     const blocks = plan.runs.reduce((sum, run) => sum + run.blocks.length, 0);
     report.candidates.push({ id: plan.id, blocks, bytes, ...(plan.order ? { order: plan.order } : {}) });
     report.bytes += bytes;
   }
+  if (report.candidates.length > 0 && file !== "-") {
+    const blocked = archiveWriteBlocked(file, ledger);
+    if (blocked) report.blocked = blocked;
+  }
   return report;
+}
+
+/**
+ * Why an archive write next to `file` would be refused before any planning
+ * (the file-level checks commitWithArchive runs: platform, hard links, a
+ * missing archive the ledger points into, a damaged or foreign archive), or
+ * undefined. Read-only.
+ */
+function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger>): string | undefined {
+  if (!archiveWritesSupported()) return "archive file writes are not supported on this platform";
+  try {
+    const prepared = prepareArchive(file, { pointers: [...archivedPointers(ledger), ...inPlaceMarkers(ledger)] });
+    return "refusal" in prepared ? prepared.refusal : undefined;
+  } catch (error) {
+    return (error as Error).message;
+  }
 }
 
 /**
@@ -4937,7 +5023,7 @@ function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: st
       frameOf.set(run, frame);
     }
   }
-  const preview = [...plans.flatMap((plan) => plan.unordered ? [] : evidencePreview(ledger, plan)), ...notes];
+  const preview = [...plans.flatMap((plan) => plan.unordered || plan.freed ? [] : evidencePreview(ledger, plan)), ...notes];
   const report = preview.length > 0 ? preview.join("\n") + "\n" : undefined;
   const items = plans.map((plan) => evidenceItem(ledger, plan));
   const frames = [...frameOf.values()];
@@ -6710,7 +6796,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
 
   // 3. bodies (body --all-open --to-archive --keep-latest N)
   if (keepLatest !== undefined) {
-    const all = planAllOpenEvidence(ledger, file, keepLatest, keep);
+    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, frames);
     if ("error" in all) refusals.push({ line: all.error, code: all.code });
     else {
       const evidence = planEvidenceCandidate(ledger, lines, all.plans, all.notes, date);

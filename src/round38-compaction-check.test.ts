@@ -85,7 +85,7 @@ test("text check adds one compaction line after the summary only when candidates
   expect(plain.stdout).not.toContain("compaction:");
   expect(plain.stdout.trimEnd().split("\n").at(-1)).toMatch(/^0 errors, /);
   const json = JSON.parse((await run(["check", quiet, "--json"])).stdout);
-  expect(json.compaction).toEqual({ keepLatest: 1, candidates: [], unordered: [{ id: "1", reason: "conflicting evidence" }], bytes: 0 });
+  expect(json.compaction).toEqual({ keepLatest: 1, candidates: [], unordered: [{ id: "1", reason: "conflicting evidence" }], skipped: [], bytes: 0 });
 });
 
 test("the compaction line quotes a file name that needs it", async () => {

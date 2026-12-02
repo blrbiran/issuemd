@@ -33,13 +33,18 @@ function allocation(ledger: Ledger, archive?: ArchivedFrames): { max: number; re
   return { max: Math.max(maxIssueId(ledger.rows, ledger.unreadable), highWater), reserved };
 }
 
-/** Reserved ids the candidate would free, named for the refusal; "" when none. */
-export function freedIds(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive): string {
+/** Reserved ids the candidate would free, one entry each (`#485`, `the highest id N`). */
+export function freedIdList(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive): string[] {
   const left = allocation(before, archive);
   const right = allocation(after, archiveAfter);
-  const freed = [...left.reserved].filter((key) => !right.reserved.has(key)).map((key) => key.replace(/^(?:cited|note):/, "#"));
+  const freed = [...new Set([...left.reserved].filter((key) => !right.reserved.has(key)).map((key) => key.replace(/^(?:cited|note):/, "#")))];
   if (right.max < left.max) freed.push(`the highest id ${left.max}`);
-  return freed.join(", ");
+  return freed;
+}
+
+/** Reserved ids the candidate would free, named for the refusal; "" when none. */
+export function freedIds(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive): string {
+  return freedIdList(before, after, archive, archiveAfter).join(", ");
 }
 
 /** GitHub-style heading slug, close enough to refuse a broken `](#slug)`. */
