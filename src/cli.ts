@@ -6059,11 +6059,17 @@ function cmdSection(rest: string[], v: Values): CliResult {
   }
   const bytes = Buffer.byteLength(plan.removed.join("\n"), "utf8");
   const wanted = title.trim().replace(/^#{2,3}[ \t]+/, "");
-  const references = loaded.lines.map((line, index) => ({ line, at: index + 1 }))
-    .filter(({ line, at }) => (at < plan.from || at >= plan.to) && line.includes(wanted) && /`|##/.test(line))
+  // Name only the guide references W203 will newly report once the heading is
+  // gone (dogfood #214: a same-named 附录 H3 is not a reference). Lines after
+  // the range are mapped back to their current numbers.
+  const guideWarnings = (report: ReturnType<typeof checkParsedLedger>, shift = (line: number) => line) =>
+    report.warnings.filter(({ code }) => code === "W203").map(({ line, message }) => ({ at: shift(line), key: `${shift(line)} ${message}` }));
+  const existing = new Set(guideWarnings(checkParsedLedger(ledger, file)).map(({ key }) => key));
+  const references = guideWarnings(checkLedger(plan.lines.join("\n"), file), (line) => line >= plan.from ? line + plan.removed.length : line)
+    .filter(({ key }) => !existing.has(key))
     .map(({ at }) => `L${at}`);
   const report = `section "${wanted}": L${plan.from}–L${plan.to - 1}, ${plan.removed.length} lines, ${bytes} bytes\n` +
-    (references.length ? `note: ${references.join(", ")} refer to "${wanted}"; W203 will report a guide reference after the drop (edit it by hand)\n` : "");
+    (references.length ? `note: ${references.join(", ")} refer to "${wanted}"; W203 will report them as guide references to a missing heading after the drop (edit them by hand)\n` : "");
   const result = commit(file, loaded, errors, plan.lines, !!v["dry-run"], {
     report,
     receipt: `dropped section "${wanted}" (${plan.removed.length} lines, ${bytes} bytes)`,
