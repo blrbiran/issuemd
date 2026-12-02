@@ -37,6 +37,8 @@
 
 **发现（需要裁定）**：新版在 dogfood 上整批 exit 3：`moving these rounds out would free ids they reserve by reference (#485, #520, #523, #551)`。原因是推断解开了 #104，它的旧轮次「第四十三轮」块里有一张引用表（W225 形状，`| 485 | … |`），整块搬走就释放了这些保留号。拒绝本身是第三十七轮的安全规则，但一个 id 会挡住整批写入，而且 `check` 的 `compaction` 仍把 dogfood 列为 27 个候选（54,636 字节）。原样副本上同样如此：cafe 的 `check` 列出 1 个候选，dogfood 列出 27 个，可预演因为归档文件缺失而 exit 3。建议后续让 `--all-open` 对这种 id 逐个跳过并点名，或者让 `check` 不再列出它。
 
+**已解决（51830ed）**：`--all-open` 与 `compact --bodies` 对这种 id 逐个跳过并点名（第三十七轮的 skip-and-name 契约），`check --json.compaction` 把它列在 `skipped` 而不是 `candidates`。在同一份去掉悬空指针的 dogfood 副本（432,212 字节，SHA-256 `2632d128…`，演练前后不变）上用本轮最终构建复跑预演：exit 0，搬动 26 个 id、44 块、51,082 字节（parsed 15、inferred-forward 11），11 个 unordered，`#104 skip: moving its older rounds would free ids they reserve by reference (#485, #520, #523, #551)`；`check --json.compaction` 给出同样的 26 个 id 与 51,082 字节，`skipped` 只有 #104。结果与下一节用 `--keep` 绕过时的搬动量一致，不再需要 `--keep`。
+
 ### 应用与搬回
 
 dogfood 加 `--keep '<#104 的第四十三轮标题>'` 绕过上面的拒绝；这样 #104 只剩一对不可比的块，变成 unordered，最终搬动 26 个 id、44 块、51,082 字节。
