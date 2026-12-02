@@ -1104,7 +1104,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     warnings.push({
       code: "W284", line: run.start,
       message: `L${run.start}–L${run.end}: ${run.lines} line(s), ${run.bytes} bytes after ${run.after} belong to no block; ` +
-        `add a ### heading above them, then issuemd section FILE "TITLE" --drop or --to-archive`,
+        `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive`,
     });
   }
   // A malformed record frame is an error: a later close/reopen must not guess

@@ -50,7 +50,7 @@ test("text after a close-note frame is one W284 with its range and bytes; --stri
   expect(found[0]!.line).toBe(f.endLine + 1);
   expect(found[0]!.message).toBe(
     `L${f.endLine + 1}–L${f.endLine + 3}: 3 line(s), ${bytes(text)} bytes after the close note #1.1 belong to no block; ` +
-    `add a ### heading above them, then issuemd section FILE "TITLE" --drop or --to-archive`);
+    `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive`);
   expect(code).toBe(0);
   const strict = await run(["check", f.path, "--strict"]);
   expect(strict.code).toBe(3);
@@ -76,10 +76,14 @@ test("a ### heading above the run clears W284, and the section exit the message 
   expect(w284(json)).toEqual([]);
   expect(code).toBe(0);
   expect(json.size.strayAppendixBytes).toBe(0);
-  const dry = await run(["section", f.path, "### 杂项", "--drop", "--dry-run"]);
+  // The exit the message offers, with the title filled in, must work as written.
+  const offered = /issuemd section FILE "(### TITLE)" --drop/.exec((await checkJson((await withNote(stray(3))).path)).json.warnings.find((w: { code: string }) => w.code === "W284").message);
+  expect(offered).not.toBeNull();
+  const selector = offered![1]!.replace("TITLE", "杂项");
+  const dry = await run(["section", f.path, selector, "--drop", "--dry-run"]);
   expect(dry.code).toBe(0);
   const before = read(f.path);
-  const applied = await run(["section", f.path, "### 杂项", "--drop", "--if-unchanged", gateOf(dry.stderr)]);
+  const applied = await run(["section", f.path, selector, "--drop", "--if-unchanged", gateOf(dry.stderr)]);
   expect(applied.code).toBe(0);
   expect(read(f.path)).not.toContain("游离第 1 行");
   expect(read(f.path)).toContain("<!-- issuemd:close-note:end -->");
@@ -142,4 +146,29 @@ test("a clean ledger and a ledger with frames and no stray text have no W284 and
   expect(clean.json.size.strayAppendixBytes).toBe(0);
   const framed = await withNote([]);
   expect(w284((await checkJson(framed.path)).json)).toEqual([]);
+});
+
+test("a #### heading after a frame ends the run", async () => {
+  const f = await withNote(["", "#### 子节", "", "有标题的文字"]);
+  expect(w284((await checkJson(f.path)).json)).toEqual([]);
+});
+
+test("a pointer-shaped marker inside a kept-body payload in 附录 does not start a run", async () => {
+  const marker = "<!-- issuemd:archived kind=criteria key=1 sha256=0123456789abcdef -->";
+  const archive = `### #1 登录页闪烁（已关闭，正文保留）\n<!-- issuemd:kept-body:v3 -->\n<!-- issuemd:kept-body:start -->\n<!-- issuemd:kept-body:lines:3 -->\n${marker}\n后续旧正文\n再一行\n\n<!-- issuemd:kept-body:end -->\n`;
+  const f = fresh(`${canonical.trimEnd()}\n\n${archive}`);
+  const { json } = await checkJson(f.path);
+  expect(w284(json)).toEqual([]);
+  expect(json.size.strayAppendixBytes).toBe(0);
+});
+
+test("text after a criteria items record is W284 naming the record", async () => {
+  const { criteriaCellFingerprint } = await import("./criteria-items-record.js");
+  const cell = "`a1b2c3d`：连续 3 轮 12/12";
+  const record = ["### 关闭判据记录 #1（2026-12-01）", `<!-- issuemd:criteria-items:v1 id=1 cell=${criteriaCellFingerprint(cell)} lines=1 -->`, "~~~", cell, "~~~", "<!-- issuemd:criteria-items:end -->"];
+  const f = fresh(canonical.replace("## 附录\n", `## 附录\n\n${record.join("\n")}\n游离甲\n游离乙\n`));
+  const found = w284((await checkJson(f.path)).json);
+  expect(found).toHaveLength(1);
+  expect(found[0]!.message).toContain("2 line(s)");
+  expect(found[0]!.message).toContain("after the criteria items record #1");
 });
