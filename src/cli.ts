@@ -165,6 +165,8 @@ export const COMMANDS = {
 } as const satisfies Record<string, { usage: string; options: readonly string[] }>;
 type Command = keyof typeof COMMANDS;
 
+const statusesOf = (kind: "open" | "closed") => Object.entries(STATUS_CLASSES).filter(([, k]) => k === kind).map(([status]) => status);
+
 /** Option help, one entry per flag; continuation lines start with spaces. */
 const OPTION_HELP: Record<string, string> = {
   json: "--json                    machine-readable JSON: read views, and a one-line receipt envelope for write commands",
@@ -173,8 +175,11 @@ const OPTION_HELP: Record<string, string> = {
   // Built from the one advisory set so help cannot drift from check (dogfood #207).
   strict: `--strict                  check: fail on warnings except the advisory set (${[...STRICT_EXEMPT_WARNINGS].sort().join(", ")})`,
   "verify-commits": "--verify-commits          check: verify commit references in the ledger directory (W240)",
+  // Built from the one status table so the open set cannot drift (#232).
   status:
-    "--status <S>              list: filter; new/reopen/narrow: open status (未决); close: closed status (已修)",
+    "--status <S>              list: filter by status; new/reopen/narrow: any open status; close: a closed status\n" +
+    `                            open: ${statusesOf("open").join(" / ")} (new/reopen default 未决, narrow keeps the current one)\n` +
+    `                            closed: ${statusesOf("closed").join(" / ")} (default 已修)`,
   priority:
     "--priority <P>            list: filter; new/priority: P0–P3 or \"\" (default P2). issuemd stores the value\n" +
     "                            and defines no tiers; a P1 that no longer matches the issue is yours to change",
@@ -227,8 +232,9 @@ const OPTION_HELP: Record<string, string> = {
     "                            an item drops **外移记录** pointer blocks only with \"allowRemove\": [\"(archived)\"]",
   append: "--append                  body: add text at the end of the existing issue body",
   "drop-criteria":
-    "--drop-criteria           body --body-file: allow the replacement to delete criteria items\n" +
-    "                            (without it, a rewrite that loses items exits 2; --append never needs it)",
+    "--drop-criteria           body --body-file: allow the replacement to delete every criteria item (without it\n" +
+    "                            that exits 2; to keep them, include the original **验收判据** block in the new body;\n" +
+    "                            losing some items is written and named as W276; --append never needs it)",
   "allow-archived-drop":
     "--allow-archived-drop     body --body-file: allow the replacement to delete **外移记录** pointer blocks (their frames in\n" +
     "                            <stem>.archive.md become orphans; without it such a rewrite exits 2; --from-archive first keeps the text)",
@@ -909,7 +915,8 @@ function trimBlank(lines: string[]): string[] {
 function archiveForCheck(file: string): ArchiveRead | undefined {
   try {
     const path = lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
-    return readArchiveFor(path);
+    // Siblings are read only when the archive is missing (#258 hint).
+    return readArchiveFor(path, { siblings: true });
   } catch (error) {
     return archiveReadThrew(error);
   }
@@ -963,8 +970,17 @@ function cmdCheck(rest: string[], v: Values): CliResult {
         group.push(diagnostic);
         groups.set(diagnostic.code, group);
       }
-      for (const [groupCode, group] of groups) {
-        lines.push(`${severity} ${groupCode} x${group.length}`);
+      for (const [groupCode, all] of groups) {
+        lines.push(`${severity} ${groupCode} x${all.length}`);
+        // A missing archive file makes every pointer into it a W278 with the
+        // same advice: one line here, every entry in --json (#258).
+        const missingMark = archive?.missing && archive.name ? ` ${archive.name}, which is missing; ` : undefined;
+        const rolled = groupCode === "W278" && missingMark ? all.filter(({ message }) => message.includes(missingMark)) : [];
+        if (rolled.length > 0) {
+          const advice = rolled[0]!.message.slice(rolled[0]!.message.indexOf(missingMark!) + missingMark!.length);
+          lines.push(`  L${Math.min(...rolled.map(({ line }) => line))}: ${rolled.length} archive pointer(s)/marker(s) lead into ${archive!.name}, which is missing; ${advice}`);
+        }
+        const group = rolled.length > 0 ? all.filter((diagnostic) => !rolled.includes(diagnostic)) : all;
         const displayed = groupCode === "W202" ? group : group.slice(0, 3);
         for (const { line, column, id, message, expected, actual } of displayed) {
           const details = expected === undefined
@@ -1203,10 +1219,14 @@ function structureNote(errors: Diagnostic[], known: Set<number> = new Set()): st
 /**
  * A W268 boundary means the criteria a reader sees stop early; the JSON views
  * carry the diagnostic, and the text views say it on stderr (dogfood #124).
+ * W281 is the same for a numbered item under the next label (round 39 #241).
  */
 function criteriaCutNote(warnings: Diagnostic[], ids: Set<string>): string {
-  return warnings.filter(({ code, id }) => code === "W268" && id != null && ids.has(id))
-    .map(({ id, line, message }) => {
+  return warnings.filter(({ code, id }) => (code === "W268" || code === "W281") && id != null && ids.has(id))
+    .map(({ code, id, line, message }) => {
+      if (code === "W281") {
+        return `note: #${id} criteria list continues at L${line} under another label (W281); that item is not criteria — see 'issuemd check FILE'\n`;
+      }
       // Each W268 shape gets its own wording: only the bold-line ones have a
       // bold line to point at (round 38 review).
       const after = message.includes("code fence after the criteria list") ? "the code fence there and what follows are not criteria"
@@ -2470,6 +2490,10 @@ export async function __commitWithArchiveForTest(
   dryRun: boolean,
   options: CommitWithArchiveOptions = {},
 ): Promise<{ result: CliResult; archive?: PublishedArchive }> {
+  // A fresh run, as `run` starts one: no input reads or S-I left over from
+  // an earlier call in the same process (round 39 Task 3 review).
+  runInputs = { reads: [] };
+  runPreview = undefined;
   const opened = openLedger(file);
   if ("code" in opened) return { result: opened };
   const { candidate, frames } = build(opened.ledger, opened.loaded.lines);
@@ -5793,25 +5817,31 @@ function cmdBody(rest: string[], v: Values): CliResult {
       if (lost.length > 0 && before.length > 0 && after.length === 0 && !v["drop-criteria"]) {
         return err(
           `issuemd body: would remove all ${before.length} criteria items for #${idText}: ${shownItems(lost)}. ` +
-            "Keep them, edit only the criteria with 'issuemd criteria FILE ID --criteria TEXT', or pass --drop-criteria to delete them on purpose\n",
+            "To keep them, include the original **验收判据** block in the new body (issuemd show FILE ID --body-only prints it), " +
+            "or edit only the criteria with 'issuemd criteria FILE ID --criteria TEXT'; to delete them on purpose, pass --drop-criteria\n",
           2,
         );
       }
-      if (lost.length > 0) {
-        dropReceipt = after.length === 0
-          ? `removed ${lost.length} of ${before.length} criteria items`
-          : criteriaLossLine(idText, loss).trimEnd();
-        bodyWarnings.push(criteriaLossDiagnostic(idText, block.line, loss, after.length === 0));
-      }
-      changedNotice = criteriaChangedLine(idText, loss);
-      criteriaChanged = criteriaChangedJson(idText, loss);
-      duplicateNotice = duplicateLabelNotice(idText, [lines[block.line - 1]!, "", ...incoming], block.line - 1);
       const heading = lines[block.line - 1]!;
       // Name the visible blocks this rewrite adds, drops or shrinks: a
       // whole-body replacement can delete or cut a `**根因**` block with no
       // structural error and `check` stays green (dogfood #196, #215). Report
       // only (W280); a deliberate trim keeps working, but it is visible.
-      const report = blockReport(idText, block.line, [heading, "", ...trimBlank(lines.slice(block.line, block.end))], [heading, "", ...incoming]);
+      // A --drop-criteria wipe names the criteria block in its own receipt
+      // (W276), not a second time as a removed block (#257).
+      const wiped = lost.length > 0 && after.length === 0;
+      const report = blockReport(idText, block.line, [heading, "", ...trimBlank(lines.slice(block.line, block.end))], [heading, "", ...incoming],
+        { criteriaWiped: wiped });
+      if (lost.length > 0) {
+        const blocks = report.wipedCriteria.map((entry) => `**${entry.label}** (${entry.lines} lines, ${entry.bytes} bytes)`).join(", ");
+        dropReceipt = wiped
+          ? `removed ${lost.length} of ${before.length} criteria items${blocks ? ` with ${blocks}` : ""}`
+          : criteriaLossLine(idText, loss).trimEnd();
+        bodyWarnings.push(criteriaLossDiagnostic(idText, block.line, loss, wiped));
+      }
+      changedNotice = criteriaChangedLine(idText, loss);
+      criteriaChanged = criteriaChangedJson(idText, loss);
+      duplicateNotice = duplicateLabelNotice(idText, [lines[block.line - 1]!, "", ...incoming], block.line - 1);
       lines = removeLines(lines, block.line, block.end - block.line + 1);
       lines = insertBlock(lines, block.line, [heading, "", ...incoming]);
       blockDelta = report.delta + removedTextNotice(idText, report.lost) + report.shrinkNotice;
@@ -6022,10 +6052,13 @@ function compareBlocks(before: TextBlock[], after: TextBlock[]): BlockComparison
  * W280 record per block that was removed, emptied or lost non-empty lines
  * (round 38 #215). W280 is reported, never gated.
  */
-function blockReport(id: string, line: number, beforeBody: string[], afterBody: string[]) {
+function blockReport(id: string, line: number, beforeBody: string[], afterBody: string[], { criteriaWiped = false } = {}) {
   const comparison = compareBlocks(contentBlocks(beforeBody), contentBlocks(afterBody));
   const labelled = <T extends TextBlock>(blocks: T[]) => blocks.filter((block) => block.label !== PREAMBLE_BLOCK);
   const removed = labelled(comparison.removed);
+  // `body --drop-criteria` reports the wiped criteria blocks in its one
+  // criteria receipt and W276 (#257): no second `removed non-empty block` or W280.
+  const wipedBlock = (block: TextBlock) => criteriaWiped && block.label !== PREAMBLE_BLOCK && isCriteriaLabel(block.label);
   const added = labelled(comparison.added);
   const renamed = comparison.pairs.filter(({ before, after }) => before.label !== after.label)
     .map(({ before, after }) => ({ from: before.label, to: after.label }));
@@ -6049,7 +6082,7 @@ function blockReport(id: string, line: number, beforeBody: string[], afterBody: 
       label: before.label, ...(occurrence != null ? { occurrence } : {}), change, lines, bytes,
     });
   };
-  for (const block of comparison.removed) if (nonEmptyLines(block) > 0) record("removed", block, undefined, block.occurrence);
+  for (const block of comparison.removed) if (nonEmptyLines(block) > 0 && !wipedBlock(block)) record("removed", block, undefined, block.occurrence);
   const shrunk: string[] = [];
   for (const { before, after, occurrence } of comparison.pairs) {
     if (blockContent(before) !== "" && blockContent(after) === "") record("emptied", before, after, occurrence);
@@ -6063,8 +6096,9 @@ function blockReport(id: string, line: number, beforeBody: string[], afterBody: 
     const labels = [...new Set([...removed, ...added].map((block) => block.label))];
     const renames = renamed.map(({ from, to }) => `${from} → ${to}`).join(", ");
     delta = `body blocks: +${added.length} -${removed.length}${labels.length ? ` (${labels.join(", ")})` : ""}${renames ? `; renamed ${renames}` : ""}\n`;
-    if (removed.length > 0) {
-      const names = removed.map((block) => `${block.label} (${block.lines.length} lines, ${Buffer.byteLength(block.lines.join("\n"), "utf8")} bytes)`).join("; ");
+    const named = removed.filter((block) => !wipedBlock(block));
+    if (named.length > 0) {
+      const names = named.map((block) => `${block.label} (${block.lines.length} lines, ${Buffer.byteLength(block.lines.join("\n"), "utf8")} bytes)`).join("; ");
       delta += `removed non-empty block(s) from this body: ${names}; use --append or edit only that block if this was accidental\n`;
     }
   }
@@ -6073,7 +6107,8 @@ function blockReport(id: string, line: number, beforeBody: string[], afterBody: 
   const changes = removed.length > 0 || added.length > 0 || renamed.length > 0
     ? { added: added.map((block) => block.label), removed: removed.map(size), ...(renamed.length > 0 ? { renamed } : {}) }
     : undefined;
-  return { delta, changes, added: added.map((block) => block.label), renamed, lost, warnings, shrinkNotice };
+  const wipedCriteria = removed.filter(wipedBlock).map(size);
+  return { delta, changes, added: added.map((block) => block.label), renamed, lost, warnings, shrinkNotice, wipedCriteria };
 }
 
 /** Labels that occur more than once among a body's visible blocks. */

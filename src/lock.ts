@@ -21,7 +21,7 @@
  * then see a live holder as dead. A lock records its writer's pid namespace
  * (`pidns=`, the `/proc/self/ns/pid` link on Linux; absent where unreadable),
  * and a waiting writer reclaims only a lock from its own namespace, or one
- * where neither side can read a namespace (non-Linux). A lock without `pidns`
+ * where neither side can read a namespace (non-Linux, or no readable /proc). A lock without `pidns`
  * read by a process that has one (an older build's lock, or a container) is
  * left to `unlock`, whose checks list the namespace.
  */
@@ -145,11 +145,11 @@ export function readLock(ledgerPath: string, now = Date.now()): LockInfo {
 
 /**
  * How the lock's pid namespace compares with this process's (round 39):
- * "same"; "none" when neither records one (non-Linux); "unrecorded" when the
+ * "same"; "none" when neither records one (non-Linux, or no readable /proc); "unrecorded" when the
  * lock has none but this process has one (an older build's lock); "other"
  * when the lock has one and it is not this process's.
  */
-export function pidNamespaceMatch(info: LockInfo): "same" | "none" | "unrecorded" | "other" {
+export function pidNamespaceMatch(info: Pick<LockInfo, "pidns">): "same" | "none" | "unrecorded" | "other" {
   const mine = currentPidNamespace();
   if (info.pidns == null) return mine == null ? "none" : "unrecorded";
   return info.pidns === mine ? "same" : "other";
@@ -298,25 +298,38 @@ function removeIfUnchanged(path: string, raw: string): "removed" | "changed" {
   return "changed";
 }
 
-type SentinelOwner = { pid?: number; host?: string };
+type SentinelOwner = { pid?: number; host?: string; pidns?: string };
 
 function sentinelOwner(raw: string): SentinelOwner {
   const [first = "", ...rest] = raw.split("\n");
+  const field = (name: string) => rest.find((line) => line.startsWith(`${name}=`))?.slice(name.length + 1).trim() || undefined;
   const pid = /^\d+$/.test(first.trim()) ? Number(first.trim()) : undefined;
-  const host = rest.find((line) => line.startsWith("host="))?.slice(5).trim() || undefined;
-  return { ...(pid != null ? { pid } : {}), ...(host ? { host } : {}) };
+  const host = field("host");
+  const pidns = field("pidns");
+  return { ...(pid != null ? { pid } : {}), ...(host ? { host } : {}), ...(pidns ? { pidns } : {}) };
+}
+
+/**
+ * The sentinel's pid can be checked here only on this host and, like a lock
+ * (round 39 §6), in this pid namespace or where neither side records one.
+ */
+function sentinelPidCheckable(owner: SentinelOwner): boolean {
+  if (owner.host !== hostname()) return false;
+  const namespace = pidNamespaceMatch(owner);
+  return namespace === "same" || namespace === "none";
 }
 
 /**
  * A leftover sentinel may be cleared once RECLAIM_SENTINEL_MAX_AGE_MS old when
- * its owner is provably gone (same host, pid not running) or unrecorded (no
- * parsable pid or host: a remover killed between create and write). One from
- * another host, or whose pid runs here (possibly reused), is only reported.
+ * its owner is provably gone (same host and pid namespace, pid not running) or
+ * unrecorded (no parsable pid or host: a remover killed between create and
+ * write). One from another host or pid namespace, or whose pid runs here
+ * (possibly reused), is only reported.
  */
 function sentinelClearable(owner: SentinelOwner, ageMs: number): boolean {
   if (ageMs < RECLAIM_SENTINEL_MAX_AGE_MS) return false;
   if (owner.pid == null || owner.host == null) return true;
-  return owner.host === hostname() && pidState(owner.pid) === "dead";
+  return sentinelPidCheckable(owner) && pidState(owner.pid) === "dead";
 }
 
 /**
@@ -340,13 +353,18 @@ export function describeSentinel(ledgerPath: string, now = Date.now()): string {
   const who = owner.pid == null ? "no readable owner" : `pid ${owner.pid}${owner.host ? ` on ${owner.host}` : " (no host recorded)"}`;
   const head = `a stale-lock removal holds the reclaim sentinel '${path}' (${who}, ${Math.round(ageMs / 1000)} s old)`;
   const limit = RECLAIM_SENTINEL_MAX_AGE_MS / 1000;
-  if (owner.pid == null || owner.host == null || (owner.host === hostname() && pidState(owner.pid) === "dead")) {
+  if (owner.pid == null || owner.host == null || (sentinelPidCheckable(owner) && pidState(owner.pid) === "dead")) {
     return ageMs < RECLAIM_SENTINEL_MAX_AGE_MS
       ? `${head}; if its owner was killed it is cleared automatically once ${limit} s old — retry then\n`
       : `${head}; it is left over and is cleared on the next retry\n`;
   }
   if (owner.host !== hostname()) {
     return `${head}; its owner cannot be checked from this host. Confirm no issuemd write or unlock is running there, then remove '${path}' by hand\n`;
+  }
+  if (!sentinelPidCheckable(owner)) {
+    const where = owner.pidns == null ? "it records no pid namespace (older issuemd)" : `it was written in another pid namespace (${owner.pidns})`;
+    return `${head}; ${where}, so its pid cannot be checked from here (a container sharing this hostname, say). ` +
+      `Confirm no issuemd write or unlock is running there, then remove '${path}' by hand\n`;
   }
   return `${head}; that pid is still running on this host — wait for it to finish. If it is not an issuemd process (the pid was reused), remove '${path}' by hand\n`;
 }

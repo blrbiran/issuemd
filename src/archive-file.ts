@@ -386,12 +386,74 @@ export function findFrame(
   return { frame: matches[0]! };
 }
 
+// ---- a copied or renamed ledger (#258) ----------------------------------
+
+/** At most this many sibling archive files are read when a ledger's own is missing. */
+const SIBLING_SCAN_LIMIT = 16;
+
+export type SiblingArchive = { name: string; parsed: ParsedArchive };
+type PointerLike = { kind: string; id: string; sha16: string };
+
+/**
+ * The other `*.archive.md` files beside a ledger, parsed (#258). Callers read
+ * them only when the ledger's own archive is missing, so a healthy ledger
+ * costs nothing more. An unreadable sibling is simply not a candidate.
+ */
+export function siblingArchives(dir: string, entries: readonly DirEntry[], own: string): SiblingArchive[] {
+  const names = entries.map(({ name }) => name)
+    .filter((name) => name !== own && name.endsWith(".archive.md") && !reservedName(name))
+    .sort()
+    .slice(0, SIBLING_SCAN_LIMIT);
+  const out: SiblingArchive[] = [];
+  for (const name of names) {
+    try {
+      const read = readBytesNoFollow(join(dir, name));
+      if (read) out.push({ name, parsed: parseArchive(read.raw) });
+    } catch {
+      // Not a regular file, or unreadable: not a candidate.
+    }
+  }
+  return out;
+}
+
+/**
+ * What to do when the ledger points into an archive file that is missing
+ * (#258). The archive name follows the ledger's file name, so a copied or
+ * renamed ledger looks for an archive that was never there; the fix is to
+ * copy the old archive under the new name and edit its header (line 2). A
+ * sibling archive that holds every frame the ledger points to is named.
+ */
+export function missingArchiveHint(
+  ledgerName: string,
+  archiveName: string,
+  siblings: readonly SiblingArchive[],
+  pointers: readonly PointerLike[],
+): string {
+  const fix = (from: string) => `copy ${from} to '${archiveName}' and edit its line 2 to \`ledger=${ledgerName}\``;
+  const holders = pointers.length === 0 ? [] : siblings.filter(({ parsed }) =>
+    pointers.every(({ kind, id, sha16 }) => !("missing" in findFrame(parsed, kind, id, sha16))));
+  if (holders.length === 1) {
+    return `if this ledger was copied or renamed: '${holders[0]!.name}' beside it holds every frame it points to — ${fix(`'${holders[0]!.name}'`)}; ` +
+      "otherwise restore it (for example from git)";
+  }
+  if (holders.length > 1) {
+    const named = holders.slice(0, 3).map(({ name }) => `'${name}'`).join(", ") + (holders.length > 3 ? `, … ${holders.length - 3} more` : "");
+    return `if this ledger was copied or renamed: ${named} beside it each hold every frame it points to — ${fix("the one it came from")}; ` +
+      "otherwise restore it (for example from git)";
+  }
+  return `restore it (for example from git); if this ledger was copied or renamed, ${fix("'<old>.archive.md'")}`;
+}
+
 // ---- reading (reopen, check, find) --------------------------------------
 
 export type ArchiveRead = {
   name?: string; parsed?: ParsedArchive; bytes?: number; missing?: true; problem?: string;
   /** The file is there and readable, but its header names another ledger (usually a rename). */
   foreign?: true;
+  /** When missing: the ledger's own entry name, for the copied-ledger hint (#258). */
+  ledgerName?: string;
+  /** When missing and asked for: the other archive files beside the ledger (#258). */
+  siblings?: SiblingArchive[];
 };
 
 /**
@@ -400,9 +462,10 @@ export type ArchiveRead = {
  * cannot be used at all: no derivable name, missing, unreadable, or owned by
  * another ledger.
  */
-export function readArchiveFor(ledgerPath: string): ArchiveRead {
+export function readArchiveFor(ledgerPath: string, { siblings = false }: { siblings?: boolean } = {}): ArchiveRead {
   const ledger = lstatSync(ledgerPath);
-  const named = archiveNameFor(basename(ledgerPath), directoryEntries(dirname(ledgerPath)), ledger.ino);
+  const entries = directoryEntries(dirname(ledgerPath));
+  const named = archiveNameFor(basename(ledgerPath), entries, ledger.ino);
   if ("refusal" in named) return { problem: named.refusal };
   const { name } = named;
   let read: ReturnType<typeof readBytesNoFollow>;
@@ -412,7 +475,13 @@ export function readArchiveFor(ledgerPath: string): ArchiveRead {
     const code = (error as NodeJS.ErrnoException).code;
     return { name, problem: code === "ENOTREG" ? `'${name}' is not a regular file` : `cannot read '${name}': ${code ?? (error as Error).message}` };
   }
-  if (!read) return { name, missing: true, problem: `'${name}' is missing` };
+  if (!read) {
+    return {
+      name, missing: true, problem: `'${name}' is missing`,
+      ledgerName: entries.find((entry) => entry.ino === ledger.ino)?.name ?? basename(ledgerPath),
+      ...(siblings ? { siblings: siblingArchives(dirname(ledgerPath), entries, name) } : {}),
+    };
+  }
   const parsed = parseArchive(read.raw);
   const owner = archiveOwnerProblem(parsed, entriesName(ledgerPath, ledger.ino) ?? basename(ledgerPath), name);
   const bytes = read.raw.length;
@@ -528,8 +597,9 @@ export function prepareArchive(
   }
   if (!read) {
     if (pointers.length > 0) {
+      const hint = missingArchiveHint(ledgerName, named.name, siblingArchives(dir, entries, named.name), pointers);
       return {
-        refusal: `the ledger points to ${pointers.length} frame(s) in '${named.name}', but that file is missing; restore it (for example from git) and retry. issuemd will not create a new one`,
+        refusal: `the ledger points to ${pointers.length} frame(s) in '${named.name}', but that file is missing; ${hint}; then retry. issuemd will not create a new one`,
         code: 3,
       };
     }

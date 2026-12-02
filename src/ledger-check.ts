@@ -2,7 +2,7 @@ import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, type IdSpan } from "./issue-id.js";
-import { findFrame, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
+import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
 import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
@@ -403,9 +403,9 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
       const summary = match[2]!;
       duplicate(line, id, true);
       // prune needs a closed *singleton* row; on a row that holds several ids
-      // the default advice is a guaranteed failure, so point at split first
-      // (dogfood #193).
-      const mergedRow = rows.closed.find((row) => row.ids.length > 1 &&
+      // (a list or a `7–9` range) the default advice is a guaranteed failure,
+      // so point at split first (dogfood #193).
+      const mergedRow = rows.closed.find((row) => (row.ids.length > 1 || row.ids.some((span) => span.start !== span.end)) &&
         row.ids.some((span) => span.suffix === parseId(id)?.suffix && span.start <= parseId(id)!.start && parseId(id)!.start <= span.end));
       warnings.push({ code: "W250", line, id, message: mergedRow
         ? `Issue body kept in 附录; the closed row L${mergedRow.line} holds several ids — run 'issuemd split FILE ID' first, then 'issuemd prune FILE ID'`
@@ -830,6 +830,12 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
     byKindId.set(group, [...(byKindId.get(group) ?? []), pointer]);
   }
   const kept = new Set(archiveInventory(ledger).archives.map(({ id }) => id));
+  // A missing archive is usually a copied or renamed ledger (#258): say so,
+  // and name a sibling archive that holds the frames. Text `check` folds the
+  // per-pointer lines into one; --json keeps them.
+  const missing = archive.missing
+    ? `${name}, which is missing; ${missingArchiveHint(archive.ledgerName ?? "<ledger>", name, archive.siblings ?? [], [...pointers, ...inPlace])}`
+    : "";
   for (const own of byKindId.values()) {
     const { kind, id } = own[0]!;
     const what = kind === "body" ? "archive pointer" : `${kind} archive pointer`;
@@ -852,7 +858,7 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
     if (!closed && !open) { w278(`#${id} is not in the ledger but 附录 has an ${what} for it`); continue; }
     if (kind === "body" && kept.has(id)) { w278(`#${id} has both a kept-body archive and an archive pointer; keep one`); continue; }
     const backup = kind === "body" ? "backed-up body" : `archived ${kind}`;
-    if (archive.missing) { w278(`#${id}'s ${backup} is in ${name}, which is missing; restore it (for example from git)`); continue; }
+    if (archive.missing) { w278(`#${id}'s ${backup} is in ${missing}`); continue; }
     if (!parsed || archive.problem) { w278(`#${id}'s ${backup} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
     const frame = findFrame(parsed, kind, id, own[0]!.sha16);
     if ("missing" in frame) w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} names no ${kind} frame with sha256 ${own[0]!.sha16} in ${name}; the backup is gone or was edited`);
@@ -870,7 +876,7 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
     const who = kind === "section" ? `section ${id}` : `#${id}'s ${kind}`;
     const where = inKeptBody ? " (in a kept body)" : "";
     const w278 = (message: string) => warnings.push({ code: "W278", line, ...(kind === "section" ? {} : { id }), message });
-    if (archive.missing) { w278(`${who} marker${where} names a frame in ${name}, which is missing; restore it (for example from git)`); continue; }
+    if (archive.missing) { w278(`${who} marker${where} names a frame in ${missing}`); continue; }
     if (!parsed || archive.problem) { w278(`${who} marker${where} cannot be resolved: ${archive.problem ?? `${name} is unreadable`}`); continue; }
     const frame = findFrame(parsed, kind, id, sha16);
     if ("missing" in frame) w278(`${who} marker${where} names no ${kind} frame with sha256 ${sha16} in ${name}; the moved text is gone or was edited`);

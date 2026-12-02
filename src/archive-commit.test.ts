@@ -106,3 +106,16 @@ test("an archive refusal is returned with its exit code and nothing is written",
   expect(readFileSync(ledger, "utf8")).toBe(canonical);
   expect(readFileSync(archivePath, "utf8")).toBe("not an archive\n");
 });
+
+test("starts a fresh run: input reads from an earlier command do not leak into its snapshot (round 39 sweep)", async () => {
+  const { run } = await import("./cli.js");
+  const earlier = setup();
+  const bodyFile = join(root, `b-${++seq}.md`);
+  writeFileSync(bodyFile, "**现象**：x\n\n**验收判据**：y\n");
+  // A preview that read --body-file records its input for that run.
+  expect((await run(["body", earlier.ledger, "2", "--body-file", bodyFile, "--dry-run"])).stderr).toMatch(/--if-unchanged [0-9a-f]{16}-[0-9a-f]{16}/);
+  const { ledger } = setup();
+  const { result } = await __commitWithArchiveForTest(ledger, build, true);
+  expect(result.code).toBe(0);
+  expect(result.stderr).not.toMatch(/--if-unchanged [0-9a-f]{16}-[0-9a-f]{16}/);
+});

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
@@ -114,3 +114,42 @@ test("unlock lists the pid namespace check and passes it for a matching lock", a
   const preview = await run(["unlock", path, "--dry-run"]);
   expect(preview.stdout + preview.stderr).toContain(`ok   pid namespace: lock ${ours}, this process ${ours}`);
 });
+
+// Round 39 Task 13 sweep: the reclaim sentinel follows the same pid
+// namespace rule as the lock: a dead pid in another namespace (or none
+// recorded while this process has one) proves nothing here.
+const oldSentinel = (path: string, pidns?: string) => {
+  const sentinel = `${lockOf(path)}.reclaim`;
+  writeFileSync(sentinel, `${dead}\nhost=${hostname()}\n${pidns ? `pidns=${pidns}\n` : ""}started=2026-01-01T00:00:00.000Z\ntoken=s\n`);
+  const old = new Date(Date.now() - 120_000);
+  utimesSync(sentinel, old, old);
+  return sentinel;
+};
+
+test("an old sentinel from the same pid namespace with a dead pid is cleared, then the lock reclaimed", async () => {
+  setPidNamespaceReaderForTest(() => ours);
+  const path = ledger();
+  writeFileSync(lockOf(path), stale("f1", ours));
+  const sentinel = oldSentinel(path, ours);
+  const result = await run(["new", path, "--title", "t"]);
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain("reclaimed a stale lock");
+  expect(existsSync(sentinel)).toBe(false);
+});
+
+for (const [name, pidns] of [["another pid namespace", theirs], ["no pid namespace recorded", undefined]] as const) {
+  test(`an old sentinel with ${name} is not cleared; the exit 4 says why`, async () => {
+    setPidNamespaceReaderForTest(() => ours);
+    const path = ledger();
+    writeFileSync(lockOf(path), stale("g1", ours));
+    const sentinel = oldSentinel(path, pidns);
+    const before = readFileSync(sentinel, "utf8");
+    const result = await run(["new", path, "--title", "t"]);
+    expect(result.code).toBe(4);
+    expect(result.stderr).not.toContain("reclaimed");
+    expect(result.stderr).toContain(`reclaim sentinel '${sentinel}'`);
+    expect(result.stderr).toContain("pid namespace");
+    expect(result.stderr).toContain("remove");
+    expect(readFileSync(sentinel, "utf8")).toBe(before);
+  }, 10_000);
+}
