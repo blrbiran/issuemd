@@ -68,11 +68,11 @@ test("#216 a repeated label: show --label says which copy, every refusal names t
   ];
   for (const refusal of refusals) {
     expect(refusal.code).toBe(2);
-    expect(refusal.stderr).toContain("--body-only > b.md");
+    expect(refusal.stderr).toContain('--relabel "复核记录" --to "NEW" --occurrence N');
     expect(refusal.stderr).not.toMatch(/rename one first|choose a unique label|edit the body instead/);
   }
   const check = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(check.warnings.find((w: { code: string }) => w.code === "W275").message).toContain("--body-only > b.md");
+  expect(check.warnings.find((w: { code: string }) => w.code === "W275").message).toContain('--relabel "复核记录" --to "NEW" --occurrence N');
 });
 
 test("#219 find searches moved-evidence and close-note frames under their owner id", async () => {

@@ -1681,3 +1681,30 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     edit: { removals, ...(canonicalLines ? { canonical: { line: canonicalAt, count: canonical.lines.length, lines: canonicalLines } } : {}) },
   };
 }
+
+/**
+ * `body --relabel` (round 40 §8, #216): `line` with the label name `from`
+ * renamed to `to`; the colon, the text after it and a trailing round stamp stay
+ * byte-identical. Only the name inside `**…**` changes; a qualified label
+ * `**X**（…）` is one name, so `**X**（…）` as a whole becomes `**to**`.
+ * undefined when `line` is not a label line named `from`.
+ */
+export function relabelLine(line: string, from: string, to: string): string | undefined {
+  const body = stripSeqStamp(line);
+  const tail = line.slice(body.length);
+  const parsed = parseLabelLine(body, true);
+  if (!parsed || labelName(parsed.label) !== from) return undefined;
+  const head = /^( {0,3}\*\*)([^*]+)\*\*/.exec(body);
+  if (!head) return undefined;
+  const inner = head[2]!;
+  const rest = body.slice(head[0].length);
+  if (parsed.label.length > inner.length) {
+    // `**X**（…）`: the parenthetical lies outside the bold and is part of the name.
+    const parenthetical = parsed.label.slice(inner.length);
+    if (!rest.startsWith(parenthetical)) return undefined;
+    return `${head[1]}${to}**${rest.slice(parenthetical.length)}${tail}`;
+  }
+  const parts = /^(\s*)(.*?)(\s*[:：]?\s*)$/s.exec(inner);
+  if (!parts || parts[2] !== from) return undefined;
+  return `${head[1]}${parts[1]}${to}${parts[3]}**${rest}${tail}`;
+}

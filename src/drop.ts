@@ -480,7 +480,7 @@ export function planBlockDrop(ledger: Ledger, idText: string, requested: string,
     return { code: 2, error: `**${wanted}** occurs ${matches.length} time${matches.length === 1 ? "" : "s"} in #${idText}; --occurrence ${occurrence} is out of range` };
   }
   if (matches.length > 1 && occurrence == null) {
-    return { code: 2, error: `**${wanted}** occurs ${matches.length} times in #${idText} (L${matches.map((entry) => block.line + entry.line).join(", L")}); pick one copy with --occurrence N (1–${matches.length}), or to rename one copy: issuemd show FILE ${idText} --body-only > b.md, edit that label in b.md, then issuemd body FILE ${idText} --body-file b.md` };
+    return { code: 2, error: `**${wanted}** occurs ${matches.length} times in #${idText} (L${matches.map((entry) => block.line + entry.line).join(", L")}); pick one copy with --occurrence N (1–${matches.length}), or rename one with issuemd body FILE ${idText} --relabel "${wanted}" --to "NEW" --occurrence N` };
   }
   const found = matches[(occurrence ?? 1) - 1]!;
   let last = found.lines.length;

@@ -89,6 +89,7 @@ import {
   endsInFence,
   fencedLines,
   replaceCell,
+  relabelLine,
   rewriteBlock,
   statusBlockLines,
   tableRange,
@@ -147,11 +148,12 @@ export const COMMANDS = {
   status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N] | --drop-block LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--json]\n" +
+    "                or: issuemd body FILE ID --relabel \"OLD\" --to \"NEW\" [--occurrence K] (--dry-run | --if-unchanged S) [--json]\n" +
     "                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
     "                or: issuemd body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged S) [--json]\n" +
     "                or: issuemd body FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-unchanged S) [--json]\n" +
     "                or: issuemd body FILE ID --from-archive (--dry-run | --if-unchanged S) [--json]",
-  options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "occurrence", "drop-criteria", "allow-archived-drop", "to-archive", "from-archive", "all-open", "keep-latest", "keep", "block", "dry-run", "if-unchanged", "if-plan", "json"] },
+  options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "relabel", "to", "occurrence", "drop-criteria", "allow-archived-drop", "to-archive", "from-archive", "all-open", "keep-latest", "keep", "block", "dry-run", "if-unchanged", "if-plan", "json"] },
   criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]", options: ["criteria", "criteria-file", "dry-run", "if-unchanged", "json"] },
   narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
   priority: { usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
@@ -278,7 +280,8 @@ const OPTION_HELP: Record<string, string> = {
     "                            '# Expunged rows from <ledger>' and the closed table's header, else rows join its table;\n" +
     "                            not the ledger, not *.archive.md, not another ledger). Each id's pointers, close notes,\n" +
     "                            criteria items record and kept body follow under '## Attachments of #ID' (verbatim, fenced);\n" +
-    "                            archive-file frames stay. The ids go into the expunged marker",
+    "                            archive-file frames stay. The ids go into the expunged marker\n" +
+    "                            body --relabel: the new name of the label line (no '**', one line)",
   "from-archive": "--from-archive            body: put every evidence pointer block of an open body back from <stem>.archive.md\n" +
     "                            (the frames stay there); needs --dry-run or --if-unchanged\n" +
     "                            section: put every pointer block of the section back in place",
@@ -323,7 +326,9 @@ const OPTION_HELP: Record<string, string> = {
   confirm: "--confirm                 prune: delete the reviewed archive; sync --criteria-items: apply the preview\n" +
     "                            (both require --if-unchanged with the previewed snapshot);\n" +
     "                            unlock: remove a leftover lock after every check passes",
-  occurrence: "--occurrence <N>          show --label, body --before/--drop-block/--move-evidence/--block: pick the Nth copy\n" +
+  relabel: "--relabel <OLD>          body: rename one label line to --to NEW (colon, trailing text and round stamp kept;\n" +
+    "                            refuses a name already in use and criteria <-> plain; --occurrence K picks the copy)",
+  occurrence: "--occurrence <N>          show --label, body --before/--drop-block/--move-evidence/--block/--relabel: pick the Nth copy\n" +
     "                            (1-based) of a label that occurs more than once; section/read --archived: the Nth heading with that title",
   legacy: "--legacy                  unlock: remove a pid-only lock from an older issuemd when its pid is not\n" +
     "                            running on this host and its mtime is at least 10 min old (it records no host)",
@@ -493,6 +498,7 @@ const OPTIONS = {
   before: { type: "string" },
   "move-evidence": { type: "string" },
   "drop-block": { type: "string" },
+  relabel: { type: "string" },
   drop: { type: "boolean" },
   // close
   criteria: { type: "string" },
@@ -1632,7 +1638,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const duplicateNote = copies.length > 1
       ? occurrence != null
         ? `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing occurrence ${occurrence} (L${found.line + lineOffset})\n`
-        : `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing the first (L${found.line + lineOffset}). Pick another with --occurrence N, or ${renameCopyHint(file, view.id)}\n`
+        : `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing the first (L${found.line + lineOffset}). Pick another with --occurrence N, or ${renameCopyHint(file, view.id, wantedLabel)}\n`
       : "";
     // A stamped sentence label is a review head, not a sentence (round 39 #155).
     const sentenceNote = visibleStamp(sourceLines[found.line - 1] ?? "") ? "" : sentenceAnchorNote(wantedLabel, "--label");
@@ -6254,6 +6260,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
     return cmdBodyArchive(rest, v);
   }
   if (v["from-manifest"] != null) return cmdBodyFromManifest(rest, v);
+  if (v.relabel != null || v.to != null) return bodyRelabel(rest, v);
   if (rest.length > 2) return extraArguments("body", rest.slice(2));
   const file = rest[0];
   const idText = rest[1];
@@ -6409,12 +6416,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
           const suggestion = suggestLabel(wanted, available);
           // One line per distinct label in body order: where it is, and which
           // copy to pick when it repeats (round 40 §9, #260).
-          const detail = new Map<string, string>();
-          for (const name of available) {
-            const at = labels.filter(({ label }) => label === name).map(({ line }) => `L${block.line + line - 1}`);
-            detail.set(name, ` (${at.join(", ")})${isCriteriaLabel(name) ? " (criteria)" : ""}` +
-              (at.length > 1 ? ` — ×${at.length}, add --occurrence N` : ""));
-          }
+          const detail = labelListingDetail(labels, block.line, available);
           const choices = labelMissChoices(suggestion, available, `issuemd show ${shellQuote(file)} ${idText} --json`, detail);
           const hint = "--before LABEL inserts the new text just before that label";
           return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestion}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
@@ -6423,7 +6425,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
           return err(`issuemd body: **${wanted}** occurs ${matches.length} time${matches.length === 1 ? "" : "s"} in #${idText}; --occurrence ${occurrence} is out of range\n`, 2);
         }
         if (matches.length > 1 && occurrence == null) {
-          return err(`issuemd body: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => `L${block.line + line - 1}`).join(", ")}); ${occurrenceHint(matches.length)}${renameCopyHint(file, idText)}\n`, 2);
+          return err(`issuemd body: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => `L${block.line + line - 1}`).join(", ")}); ${occurrenceHint(matches.length)}${renameCopyHint(file, idText, wanted)}\n`, 2);
         }
         const chosen = matches[(occurrence ?? 1) - 1]!;
         // Round 39 #155 (§12 item 1): an unstamped sentence bold is content,
@@ -6613,9 +6615,8 @@ function withStampCounts(result: CliResult, counts: StampCounts | undefined): Cl
  * The one executable way to make a repeated label unique (dogfood #216): no
  * verb renames a label, so name the round trip instead of "rename one".
  */
-export function renameCopyHint(file: string, id: string): string {
-  const quoted = shellQuote(file);
-  return `to rename one copy: issuemd show ${quoted} ${id} --body-only > b.md, edit that label in b.md, then issuemd body ${quoted} ${id} --body-file b.md`;
+export function renameCopyHint(file: string, id: string, name = "NAME"): string {
+  return `rename one with issuemd body ${shellQuote(file)} ${id} --relabel "${name}" --to "NEW" --occurrence N`;
 }
 
 /** The duplicate-label exit that needs no rewrite (#201/#216, round 37). */
@@ -6958,6 +6959,106 @@ function pointerBlockRefusal(ledger: ReturnType<typeof parseLedger>, file: strin
   if (!pointer) return undefined;
   return err(`issuemd body ${flag}: **${label}** at L${pointer.line - 1} is an archive pointer (#${idText} evidence ${pointer.sha16}), not evidence; ` +
     `这是外移指针，用 \`--from-archive\`: put the archived rounds back with 'issuemd body ${file} ${idText} --from-archive', then edit them\n`, 2);
+}
+
+/**
+ * One line per distinct label for a miss listing: where it is, which are
+ * criteria, and `×N, add --occurrence N` when it repeats (round 40 §9, #260).
+ */
+function labelListingDetail(labels: { label: string; line: number }[], blockLine: number, available: string[]): Map<string, string> {
+  const detail = new Map<string, string>();
+  for (const name of available) {
+    const at = labels.filter(({ label }) => label === name).map(({ line }) => `L${blockLine + line - 1}`);
+    detail.set(name, ` (${at.join(", ")})${isCriteriaLabel(name) ? " (criteria)" : ""}` +
+      (at.length > 1 ? ` — ×${at.length}, add --occurrence N` : ""));
+  }
+  return detail;
+}
+
+/**
+ * `body FILE ID --relabel OLD --to NEW [--occurrence K]` (round 40 §8, #216):
+ * rename one label line; every other byte of the ledger is unchanged.
+ */
+function bodyRelabel(rest: string[], v: Values): CliResult {
+  const file = rest[0];
+  const idText = rest[1];
+  if (v.relabel == null || v.to == null) return err("issuemd body: --relabel OLD and --to NEW go together\n", 2);
+  if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.body.usage}\n`, 2);
+  if (v["body-file"] != null || v.append || v.before != null || v["move-evidence"] != null || v["drop-block"] != null ||
+      v["drop-criteria"] || v["allow-archived-drop"]) {
+    return err("issuemd body --relabel: it is its own mode; do not combine it with --body-file, --append, --before, --move-evidence, --drop-block, --drop-criteria or --allow-archived-drop\n", 2);
+  }
+  if (!v["dry-run"] && v["if-unchanged"] == null) {
+    return err("issuemd body --relabel: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n", 2);
+  }
+  const occurrence = parseOccurrence(v, "body");
+  if (typeof occurrence === "object") return occurrence;
+  const wanted = labelArgument(v.relabel);
+  const next = v.to.trim();
+  if (wanted === "") return err("issuemd body --relabel: OLD is empty\n", 2);
+  if (next === "" || next.includes("**") || /[\r\n]/.test(v.to)) {
+    return err("issuemd body --relabel: --to NEW must be a single line of text, not empty and without '**'\n", 2);
+  }
+  if (labelName(next) !== next) {
+    return err(`issuemd body --relabel: --to '${next}' ends with a colon; give the name only, the line keeps its own colon\n`, 2);
+  }
+  const opened = openLedger(file, v["if-unchanged"]);
+  if ("code" in opened) return opened;
+  const { loaded, ledger, errors } = opened;
+  const found = findRow(ledger, idText);
+  if (!found) return missingIssue("body", idText);
+  const refused = perIdRefusal("body", idText, found);
+  if (refused) return refused;
+  if (found.table === "closed") {
+    return err(`issuemd body --relabel: #${idText} is closed; a closed issue has no body. Reopen it first: issuemd reopen ${file} ${idText}\n`, 2);
+  }
+  const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
+  if (!block) return err(`issuemd body --relabel: #${idText} has no body block\n`, 2);
+  const pointer = pointerBlockRefusal(ledger, file, idText, wanted, "--relabel", occurrence);
+  if (pointer) return pointer;
+  const lines = loaded.lines;
+  const currentBody = lines.slice(block.line - 1, block.end);
+  const labels = [...bodyLabels(currentBody, 1, currentBody.length)];
+  const matches = labels.filter(({ label }) => label === wanted);
+  const at = (line: number) => `L${block.line + line - 1}`;
+  if (matches.length === 0) {
+    const available = [...new Set(labels.map(({ label }) => label))];
+    const suggestion = suggestLabel(wanted, available);
+    const choices = labelMissChoices(suggestion, available, `issuemd show ${shellQuote(file)} ${idText} --json`, labelListingDetail(labels, block.line, available));
+    const hint = "--relabel OLD renames one existing label line";
+    return err(`issuemd body --relabel: no visible label **${wanted}** in #${idText}${suggestion}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
+  }
+  if (occurrence != null && occurrence > matches.length) {
+    return err(`issuemd body --relabel: **${wanted}** occurs ${matches.length} time${matches.length === 1 ? "" : "s"} in #${idText}; --occurrence ${occurrence} is out of range\n`, 2);
+  }
+  if (matches.length > 1 && occurrence == null) {
+    return err(`issuemd body --relabel: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => at(line)).join(", ")}); ${occurrenceHint(matches.length).replace(/, or $/, "")}\n`, 2);
+  }
+  if (next === wanted) return err(`issuemd body --relabel: **${wanted}** is already named that; nothing to rename\n`, 2);
+  const clash = labels.find(({ label }) => label === next);
+  if (clash) {
+    return err(`issuemd body --relabel: **${next}** is already a label of #${idText} (${at(clash.line)}); pick a name that is not in use\n`, 2);
+  }
+  if (isCriteriaLabel(wanted) !== isCriteriaLabel(next)) {
+    return err(`issuemd body --relabel: **${wanted}** → **${next}** would ${isCriteriaLabel(wanted) ? "turn criteria into plain text" : "make plain text criteria"}; ` +
+      `changing which block is the criteria goes through issuemd body ${shellQuote(file)} ${idText} --body-file PATH (review it there)\n`, 2);
+  }
+  const chosen = matches[(occurrence ?? 1) - 1]!;
+  const index = block.line - 1 + chosen.line - 1;
+  const changed = relabelLine(lines[index]!, wanted, next);
+  if (changed === undefined) {
+    return err(`issuemd body --relabel: ${at(chosen.line)} is not a line this verb can rename; use issuemd body ${shellQuote(file)} ${idText} --body-file PATH\n`, 3);
+  }
+  const candidate = [...lines.slice(0, index), changed, ...lines.slice(index + 1)];
+  // The renamed line must read back as exactly this one label with the new name.
+  const after = candidate.slice(block.line - 1, block.end);
+  const expected = labels.map(({ label, line }) => (line === chosen.line ? { label: next, line } : { label, line }));
+  if (JSON.stringify([...bodyLabels(after, 1, after.length)]) !== JSON.stringify(expected)) {
+    return err(`issuemd body --relabel: **${next}** would not read back as a label on ${at(chosen.line)}; nothing written\n`, 2);
+  }
+  return commit(file, loaded, errors, candidate, !!v["dry-run"], {
+    receipt: `#${idText} ${at(chosen.line)} relabeled **${wanted}** → **${next}**`,
+  });
 }
 
 /** `body FILE ID --drop-block LABEL` (round 35, dogfood #196). */
