@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { compactPlanToken, manifestPlanToken, parsePlanToken, planToken } from "./body-manifest.js";
+import { compactPlanToken, ledgerIdentity, manifestPlanToken, parsePlanToken, planToken } from "./body-manifest.js";
 
 // Round 39 §5.1 / §12 item 7 (#229/#230): a v2 plan token carries the
 // preview's date, and applying it writes that date into the frames the plan
@@ -87,10 +87,10 @@ test("a v1 token is still accepted (compact, whose v1 plan value is reproducible
   const preview = await run([...args, "--dry-run"]);
   const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)![1]!;
   const options = { bodies: 1, keep: [], sections: [], criteriaManifest: false };
-  const v1 = compactPlanToken(snapshot, options, undefined, "2026-12-01", { version: 1, hash: "" });
+  const v1 = compactPlanToken(snapshot, options, undefined, ledgerIdentity(f.path), "2026-12-01", { version: 1, hash: "" });
   expect(v1).toMatch(/^v1:[0-9a-f]{64}$/);
   // The v2 token printed is the same plan, dated.
-  expect(planOf(preview.stderr)).toBe(compactPlanToken(snapshot, options, undefined, "2026-12-01"));
+  expect(planOf(preview.stderr)).toBe(compactPlanToken(snapshot, options, undefined, ledgerIdentity(f.path), "2026-12-01"));
   const applied = await run([...args, "--if-plan", v1]);
   expect(applied.code).toBe(0);
   expect(read(f.archive)).toContain("date=2026-12-01");

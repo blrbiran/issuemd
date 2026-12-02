@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, type Stats } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, statSync, type Stats } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import { idText, parseId } from "./issue-id.js";
@@ -12,6 +12,24 @@ export type Captured = { path: string; parentIdentity: string; bytes: Buffer; st
 const identity = (stat: Stats) => `${stat.dev}:${stat.ino}`;
 const sameFile = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino && a.size === b.size &&
   a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+
+/**
+ * The identity a plan token binds a ledger to (round 40 §12 R1, dogfood
+ * #259): the file's real path and the `<dev>:<ino>` of the directory holding
+ * it. Links are followed, so a symlinked ledger, a relative spelling and the
+ * absolute path are one ledger; a byte-identical copy elsewhere is another.
+ * When the path cannot be resolved (the ledger vanished after it was read)
+ * the identity is the unresolved absolute path with no parent, which no
+ * preview of a readable ledger produces, so the plan simply does not match.
+ */
+export function ledgerIdentity(path: string): { real: string; parent: string } {
+  try {
+    const real = realpathSync(path);
+    return { real, parent: identity(statSync(dirname(real))) };
+  } catch {
+    return { real: resolve(path), parent: "" };
+  }
+}
 
 /** Capture exactly one stable regular file, without following its final link. */
 function captureRegular(input: string): Captured {
@@ -307,6 +325,6 @@ export function planTokenFor(value: unknown, date: string, given?: ParsedPlanTok
  * normalised options and the manifest digest (when a manifest is given),
  * hashed the way `manifestPlanToken` hashes a plan.
  */
-export function compactPlanToken(snapshot: string, options: object, manifestDigest: string | undefined, date: string, given?: ParsedPlanToken): string {
-  return planTokenFor({ version: 1, mode: "compact", snapshot, options, manifest: manifestDigest ?? null }, date, given);
+export function compactPlanToken(snapshot: string, options: object, manifestDigest: string | undefined, ledger: { real: string; parent: string }, date: string, given?: ParsedPlanToken): string {
+  return planTokenFor({ version: 1, mode: "compact", snapshot, options, manifest: manifestDigest ?? null, ledger }, date, given);
 }

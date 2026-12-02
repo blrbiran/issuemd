@@ -39,7 +39,7 @@ import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archi
 import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
-import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
+import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ledgerIdentity, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
@@ -217,7 +217,8 @@ const OPTION_HELP: Record<string, string> = {
     "                            compact: the criteria part of a compaction",
   "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan or --criteria-manifest preview; body --from-manifest,\n" +
     "                            compact: apply the preview.\n" +
-    "                            Requires the same inputs; exits 4 when anything changed since the preview.\n" +
+    "                            Requires the same inputs and the same ledger file; exits 4 when anything changed\n" +
+    "                            since the preview, or on a copy of the ledger previewed elsewhere.\n" +
     "                            The token is v2:DATE:HASH (DATE = the preview's day, written into the frames this\n" +
     "                            write adds, so a preview applies after midnight); v1:HASH still works on the same day",
   title: "--title <T>               new: summary/body title (starts with '-'? write --title=\"-…\")",
@@ -3652,10 +3653,10 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // turns into a second note; neither does reapplying this token after it
     // landed, because the snapshot moved.
     const candidateText = joinDocument(lines, loaded.doc);
-    const plan = planTokenFor({ snapshot: loaded.snapshot, id: idText, mode: "closed-note", digest: note!.digest, date, key,
+    const plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, mode: "closed-note", digest: note!.digest, date, key,
       noteSource: v.note != null ? "note" : "note-file", candidate: createHash("sha256").update(candidateText, "utf8").digest("hex") }, date, givenPlan(v));
     if (v["if-plan"] != null && v["if-plan"] !== plan) {
-      return err(`issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText}; re-run with --dry-run\n`, 4);
+      return err(`issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText}; re-run with --dry-run ${planBound(file)}\n`, 4);
     }
     return commit(file, loaded, errors, lines, !!v["dry-run"], {
       report: `note: ${key}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}`,
@@ -4050,8 +4051,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
       return err("issuemd close: existing archive payload or framing would change\n", 3);
     }
     if (note) {
-      plan = planTokenFor({ snapshot: loaded.snapshot, id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, candidate: candidateText }, date, givenPlan(v));
-      if (v["if-plan"] != null && v["if-plan"] !== plan) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
+      plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, candidate: candidateText }, date, givenPlan(v));
+      if (v["if-plan"] != null && v["if-plan"] !== plan) return err(`issuemd close: --if-plan no longer matches the candidate ${planBound(file)}\n`, 4);
     }
   }
 
@@ -4435,13 +4436,14 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
     version: 1,
     mode: "criteria-manifest",
     snapshot: loaded.snapshot,
+    ledger: ledgerIdentity(file),
     manifest: { path: captured.manifest.path, parent: captured.manifest.parentIdentity, hash: manifestHash(captured.manifest.bytes) },
     items,
     candidate: createHash("sha256").update(joinDocument(terminate(candidate, loaded.doc, loaded.lines), loaded.doc), "utf8").digest("hex"),
   }, date, givenPlan(v));
   const already = criteriaAlreadyNote(unchanged);
   if (plan != null && plan !== token) {
-    return err(`${verb}: the ledger or the manifest changed since the preview; re-run --dry-run and retry\n`, 4);
+    return err(`${verb}: the ledger or the manifest changed since the preview; re-run --dry-run and retry ${planBound(file)}\n`, 4);
   }
   if (moves.length === 0) {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, diff: "(no changes)", plan: token, warnings: [] };
@@ -4464,6 +4466,10 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
 }
 
 const manifestHash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+/** The clause every `--if-plan` mismatch ends its first line with (round 40 §4, dogfood #259). */
+const planBound = (file: string) =>
+  `(a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ${file})`;
 
 /**
  * The manifest items applied in order on one in-memory ledger (shared by
@@ -6592,7 +6598,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
 
   const token = planTokenFor({
     version: 1,
-    ledger: { path: captured.ledger.path, parent: captured.ledger.parentIdentity, hash: createHash("sha256").update(captured.ledger.bytes).digest("hex") },
+    ledger: { ...ledgerIdentity(captured.ledger.path), hash: createHash("sha256").update(captured.ledger.bytes).digest("hex") },
     manifest: { path: captured.manifestPath, parent: captured.manifestParentIdentity, hash: createHash("sha256").update(captured.manifestBytes).digest("hex") },
     items: captured.items.map((item) => ({ id: item.id, path: item.path, parent: item.parentIdentity, hash: createHash("sha256").update(item.bytes).digest("hex") })),
     candidate: createHash("sha256").update(joinDocument(terminate(candidate, doc, lines), doc), "utf8").digest("hex"),
@@ -7357,9 +7363,9 @@ function cmdCompact(rest: string[], v: Values): CliResult {
     const code = refusals.some((refusal) => refusal.code === 3) ? 3 : 2;
     return err(`${verb}: nothing written:\n${refusals.map(({ line }) => `  ${line}`).join("\n")}\n`, code);
   }
-  const token = compactPlanToken(loaded.snapshot, options, captured ? digestOf(captured.manifest) : undefined, date, givenPlan(v));
+  const token = compactPlanToken(loaded.snapshot, options, captured ? digestOf(captured.manifest) : undefined, ledgerIdentity(file), date, givenPlan(v));
   if (plan != null && plan !== token) {
-    return err(`${verb}: the ledger, the options or the manifest changed since the preview; re-run --dry-run and retry\n`, 4);
+    return err(`${verb}: the ledger, the options or the manifest changed since the preview; re-run --dry-run and retry ${planBound(file)}\n`, 4);
   }
   const shown = report.length > 0 ? report.join("\n") + "\n" : "";
   if (frames.length === 0) {
@@ -7393,7 +7399,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
     }
     // commitWithArchive has proven the ledger bytes equal to `loaded` before
     // calling this, so the preview's snapshot is the locked ledger's snapshot.
-    const again = compactPlanToken(loaded.snapshot, options, digest, date, givenPlan(v));
+    const again = compactPlanToken(loaded.snapshot, options, digest, ledgerIdentity(file), date, givenPlan(v));
     if (again !== token) return { stale: `${verb}: the ledger, the options or the manifest changed since the preview; re-run --dry-run and retry` };
     return compactConservation(steps, lockedLines, finalLines, (target) => {
       const batch = planCriteriaBatch(asLedger(target), loaded, items, date, file);
