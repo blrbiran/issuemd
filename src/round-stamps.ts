@@ -3,6 +3,7 @@
  * at the end of a label line. This module owns the grammar; it never decides
  * which line gets a stamp or how blocks are ordered.
  */
+import { bodyLabels } from "./ledger-edit.js";
 import { bodyVisibility, fencedLines, inlineCodeRanges, isEscapedMarkdownChar } from "./scan.js";
 
 export type Stamp = { seq: number; date: string };
@@ -111,4 +112,94 @@ export function maxStampSeq(lines: readonly string[]): number {
     max = Math.max(max, stamp.seq);
   });
   return max;
+}
+
+export type StampCounts = { restored: number; dropped: number; stripped: number };
+
+/** The stamps that render as stamps: on lines outside fences and comments, by line index. */
+function visibleStamps(lines: readonly string[]): Map<number, string> {
+  const found = new Map<number, string>();
+  if (!lines.some((line) => TRAILING_STAMP.test(line))) return found;
+  const all = [...lines];
+  const fenced = fencedLines(all, true);
+  const visibility = bodyVisibility(all, fenced);
+  all.forEach((line, at) => {
+    if (fenced[at] || visibility.hidden[at]) return;
+    const stamp = visibleStamp(line);
+    if (stamp) found.set(at, `${stamp.seq} ${stamp.date}`);
+  });
+  return found;
+}
+
+/** Visible label lines of a body (0-based index → label name). */
+function labelLines(lines: readonly string[]): Map<number, string> {
+  const all = [...lines];
+  return new Map([...bodyLabels(all, 1, all.length)].map(({ label, line }) => [line - 1, label]));
+}
+
+/**
+ * Keep the stamps of a replaced body honest (round 38 spec §8 R7, §9 Q4).
+ * Stamp identity is the stamp text: a stamp of the old body may sit on any
+ * line of the new one (a renamed or moved label keeps it), at most as many
+ * times as the old body had it; any other visible stamp is stripped, since
+ * only the tool writes stamps. A label line left without a stamp gets its
+ * old one back when its name is unique in both bodies and that stamp is not
+ * already elsewhere in the new body. Old stamps neither kept nor restored
+ * are dropped. Only stamps outside fences and HTML comments count on either
+ * side; quoted stamp text is left as written. `oldBody`/`newBody` are the
+ * body lines below the heading.
+ */
+export function reconcileStamps(oldBody: readonly string[], newBody: readonly string[]): StampCounts & { lines: string[] } {
+  const lines = [...newBody];
+  const oldStamps = visibleStamps(oldBody);
+  const budget = new Map<string, number>();
+  for (const text of oldStamps.values()) budget.set(text, (budget.get(text) ?? 0) + 1);
+  let stripped = 0;
+  const kept = new Set<string>();
+  for (const [at, text] of visibleStamps(newBody)) {
+    const left = budget.get(text) ?? 0;
+    if (left > 0) {
+      budget.set(text, left - 1);
+      kept.add(text);
+    } else {
+      lines[at] = stripSeqStamp(lines[at]!);
+      stripped++;
+    }
+  }
+  let restored = 0;
+  if (oldStamps.size > 0) {
+    const oldLabels = labelLines(oldBody);
+    const newLabels = labelLines(lines);
+    const unique = (labels: Map<number, string>) => {
+      const counts = new Map<string, number>();
+      for (const name of labels.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+      return (name: string) => counts.get(name) === 1;
+    };
+    const uniqueOld = unique(oldLabels);
+    const uniqueNew = unique(newLabels);
+    const oldByName = new Map<string, string>();
+    for (const [at, name] of oldLabels) {
+      const text = oldStamps.get(at);
+      if (text && uniqueOld(name)) oldByName.set(name, text);
+    }
+    for (const [at, name] of newLabels) {
+      const text = oldByName.get(name);
+      if (!text || !uniqueNew(name) || kept.has(text) || parseStamp(lines[at]!)) continue;
+      const [seq, date] = text.split(" ");
+      const stamped = stampLine(lines[at]!, { seq: Number(seq), date: date! });
+      if (!stamped) continue;
+      lines[at] = stamped;
+      kept.add(text);
+      budget.set(text, budget.get(text)! - 1);
+      restored++;
+    }
+  }
+  const dropped = [...budget.values()].reduce((sum, left) => sum + left, 0);
+  return { lines, restored, dropped, stripped };
+}
+
+/** The one stderr line for non-zero stamp counts (round 38 §8 R9), or "". */
+export function stampCountsLine(counts: StampCounts): string {
+  return counts.restored + counts.dropped + counts.stripped === 0 ? "" :
+    `stamps: restored ${counts.restored}, dropped ${counts.dropped}, stripped ${counts.stripped}\n`;
 }

@@ -30,7 +30,7 @@ import { TextDecoder } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import { inlineCodeRanges, scan } from "./scan.js";
-import { maxStampSeq, stampLine } from "./round-stamps.js";
+import { maxStampSeq, reconcileStamps, stampCountsLine, stampLine, type StampCounts } from "./round-stamps.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
@@ -5124,6 +5124,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   let blockDelta = "";
   let blockChange: ReturnType<typeof blockReport>["changes"];
   let stampNote: string | undefined;
+  let stampCounts: StampCounts | undefined;
   if (incoming.length === 0) {
     return commit(file, loaded, errors, lines, !!v["dry-run"]);
   }
@@ -5220,9 +5221,15 @@ function cmdBody(rest: string[], v: Values): CliResult {
       }
     } else {
       const current = trimBlank(lines.slice(block.line, block.end));
+      // Stamps first (round 38 §8 R7): criteriaLoss, the marker guard and the
+      // W280 comparison must see the stamps the tool will write, so a
+      // restored stamp is never reported as an edit.
+      const reconciled = reconcileStamps(current, incoming);
+      incoming = reconciled.lines;
+      stampCounts = reconciled;
       // A body-only round trip should preserve the ledger's original spacing.
       if (current.length === incoming.length && current.every((line, index) => line === incoming[index])) {
-        return commit(file, loaded, errors, lines, !!v["dry-run"]);
+        return withStampCounts(commit(file, loaded, errors, lines, !!v["dry-run"]), stampCounts);
       }
       // A whole-body rewrite is the only way to edit prose, and it can drop
       // criteria without any structural error: W261 is advisory and does not
@@ -5270,6 +5277,13 @@ function cmdBody(rest: string[], v: Values): CliResult {
     const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
     if (!section) return err("issuemd body: the 正文 section is missing\n", 3);
     const at = bodyInsertAt(ledger, found.span, section.line_end);
+    // A new body has no stamps to keep: any stamp in it is foreign (§8 R7).
+    if (!v.append) {
+      const reconciled = reconcileStamps([], originalIncoming);
+      originalIncoming = reconciled.lines;
+      incoming = trimBlank(originalIncoming);
+      stampCounts = reconciled;
+    }
     lines = insertBlock(lines, at, [`### Issue ${idText}: ${found.row.summary}`, "", ...originalIncoming]);
   }
   const bytes = Buffer.byteLength(incoming.join("\n"));
@@ -5295,7 +5309,22 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const tagged = result.meta
     ? { ...result, meta: { ...result.meta, id: idText, ...(Object.keys(extra).length > 0 ? { extra } : {}) } }
     : result;
-  return notes ? { ...tagged, stderr: tagged.stderr + notes } : tagged;
+  return withStampCounts(notes ? { ...tagged, stderr: tagged.stderr + notes } : tagged, stampCounts);
+}
+
+/**
+ * Report a replacement's stamp counts (round 38 §8 R9): `stamps` in --json
+ * and one stderr line, only when some count is non-zero; never a warning.
+ */
+function withStampCounts(result: CliResult, counts: StampCounts | undefined): CliResult {
+  const line = counts ? stampCountsLine(counts) : "";
+  if (!line || result.code !== 0) return result;
+  const stamps = { restored: counts!.restored, dropped: counts!.dropped, stripped: counts!.stripped };
+  return {
+    ...result,
+    stderr: result.stderr + line,
+    ...(result.meta ? { meta: { ...result.meta, extra: { ...result.meta.extra, stamps } } } : {}),
+  };
 }
 
 /**
@@ -5729,6 +5758,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   const blocks = bodyBlocks(ledger);
   type Target = { id: string; incoming: string[]; block: (typeof blocks)[number]; dropCriteria: boolean; allowRemove: string[] };
   const targets: Target[] = [];
+  const itemStamps = new Map<string, StampCounts>();
   for (const item of captured.items) {
     const ownerRows = [
       ...ledger.rows.open.map((row) => ({ table: "open" as const, row })),
@@ -5754,8 +5784,19 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     // Identical bodies are a no-op; skipping them keeps the original spacing
     // instead of re-normalising it through insertBlock.
     const current = trimBlank(lines.slice(owned[0]!.line, owned[0]!.end));
-    if (current.length === normalised.lines.length && current.every((line, index) => line === normalised.lines[index])) continue;
-    targets.push({ id: item.id, incoming: normalised.lines, block: owned[0]!, dropCriteria: !!item.dropCriteria, allowRemove: item.allowRemove ?? [] });
+    // Stamps first (round 38 §8 R7): every check below, and the --if-plan
+    // digest of the candidate, sees the reconciled lines.
+    const reconciled = reconcileStamps(current, normalised.lines);
+    const counts = { restored: reconciled.restored, dropped: reconciled.dropped, stripped: reconciled.stripped };
+    if (stampCountsLine(counts)) itemStamps.set(item.id, counts);
+    if (current.length === reconciled.lines.length && current.every((line, index) => line === reconciled.lines[index])) continue;
+    targets.push({ id: item.id, incoming: reconciled.lines, block: owned[0]!, dropCriteria: !!item.dropCriteria, allowRemove: item.allowRemove ?? [] });
+  }
+  const totalStamps: StampCounts = { restored: 0, dropped: 0, stripped: 0 };
+  for (const counts of itemStamps.values()) {
+    totalStamps.restored += counts.restored;
+    totalStamps.dropped += counts.dropped;
+    totalStamps.stripped += counts.stripped;
   }
   // Overlapping payloads would make the reverse-order splice ambiguous.
   const spans = targets.map((target) => [target.block.line, target.block.end] as const).sort((a, b) => a[0] - b[0]);
@@ -5820,6 +5861,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
       bytes: Buffer.byteLength(incoming.join("\n"), "utf8"),
       blocks: { added: blocksReport.added, removed, ...(blocksReport.renamed.length > 0 ? { renamed: blocksReport.renamed } : {}) },
       criteria: { from: loss.before.length, to: loss.after.length, removed: loss.lost, ...(loss.changed.length > 0 ? { changed: loss.changed } : {}) },
+      ...(itemStamps.has(target.id) ? { stamps: itemStamps.get(target.id) } : {}),
     });
     // Same splice as a single `body --body-file`, so a batch and the
     // equivalent serial writes leave identical bytes (separator blank line
@@ -5912,15 +5954,15 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
 
   if (dry) {
     if (targets.length === 0) {
-      return { code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: true, snapshot: loaded.snapshot, diff: "(no changes)", plan: token, warnings: [] } };
+      return withStampCounts({ code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: true, snapshot: loaded.snapshot, diff: "(no changes)", plan: token, warnings: [] } }, totalStamps);
     }
     const diff = unifiedDiff(lines, candidate, file, doc.finalNewline, doc.eol, doc.bom ? "﻿" : "");
-    return {
+    return withStampCounts({
       code: 0,
       stdout: diff || "(no changes)\n",
       stderr: `${report}\nplan: ${token}\nsnapshot: ${loaded.snapshot}\n`,
       meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", plan: token, report, warnings: batchWarnings, extra: { items: itemViews } },
-    };
+    }, totalStamps);
   }
   // The plan binds the exact inputs; a mismatch means something changed after
   // review, so refuse with exit 4 (retryable), never write half a batch.
@@ -5928,14 +5970,14 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     return err("issuemd body --from-manifest: the ledger, manifest or a body changed since the preview; re-run --dry-run and retry\n", 4);
   }
   if (targets.length === 0) {
-    return { code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: false, snapshot: loaded.snapshot, warnings: [] } };
+    return withStampCounts({ code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: false, snapshot: loaded.snapshot, warnings: [] } }, totalStamps);
   }
   const result = commit(file, loaded, errors, candidate, false, {
     receipt: `body --from-manifest (${targets.length} bodies)`, writeWarnings: batchWarnings, archivedMarkers: { allowDrop: archivedAllowed },
   });
   if (result.code !== 0) return result;
   const tagged = result.meta ? { ...result, meta: { ...result.meta, report, extra: { items: itemViews } } } : result;
-  return { ...tagged, stderr: result.stderr + (report ? `${report}\n` : "") };
+  return withStampCounts({ ...tagged, stderr: result.stderr + (report ? `${report}\n` : "") }, totalStamps);
 }
 
 function cmdCriteria(rest: string[], v: Values): CliResult {

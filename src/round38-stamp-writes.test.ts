@@ -207,3 +207,161 @@ test("an injected block that lost its stamp is still a round head (R8)", async (
   expect(injected).toBeDefined();
   expect(blocks.flatMap((block) => block.riding)).not.toContain(`复测记录（${D}）`);
 });
+
+// Round 38 Task 5 (spec §8 R7/R9, §9 Q4): body replacement and the manifest
+// keep stamps honest — restore, drop or strip — before every other check.
+
+const S1 = " <!-- issuemd:seq 1 2026-11-01 -->";
+const S2 = " <!-- issuemd:seq 2 2026-11-02 -->";
+const STAMPED_BODY = `**现象**：p\n\n**验收判据**\n\n- 甲\n\n**第1轮复测**：a${S1}\n\n**第2轮复测**：b${S2}\n`;
+const unstamp = (text: string) => text.replace(/ <!-- issuemd:seq \d+ \d{4}-\d{2}-\d{2} -->/gu, "");
+async function bodyOnly(path: string): Promise<string> {
+  const shown = await run(["show", path, "1", "--body-only"]);
+  expect(shown.code).toBe(0);
+  return shown.stdout;
+}
+async function replace(path: string, text: string, ...extra: string[]) {
+  const input = join(dir, `r${++files}.md`);
+  writeFileSync(input, text);
+  return run(["body", path, "1", "--body-file", input, ...extra]);
+}
+const codes = (json: any): string[] => (json.warnings ?? []).map((w: any) => w.code);
+
+test("a show --body-only round trip changes nothing and reports no stamps", async () => {
+  const path = await ledgerFile(STAMPED_BODY);
+  const before = readFileSync(path, "utf8");
+  const result = await replace(path, await bodyOnly(path), "--json");
+  expect(result.code).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before);
+  const json = JSON.parse(result.stdout);
+  expect(json.stamps).toBeUndefined();
+  expect(result.stderr).not.toContain("stamps:");
+});
+
+test("replace without stamps restores them on unique labels (Review Focus 2)", async () => {
+  const path = await ledgerFile(STAMPED_BODY);
+  const edited = unstamp(await bodyOnly(path)).replace("：b", "：b 改");
+  const preview = await replace(path, edited, "--dry-run");
+  expect(preview.stderr).toContain("stamps: restored 2, dropped 0, stripped 0\n");
+  // The diff shows the prose edit only: restored stamps are not changes.
+  expect(preview.stdout).toContain(`+**第2轮复测**：b 改${S2}\n`);
+  expect(preview.stdout).not.toContain("-**第1轮复测**");
+  const result = await replace(path, edited, "--json");
+  expect(result.code).toBe(0);
+  const json = JSON.parse(result.stdout);
+  expect(json.stamps).toEqual({ restored: 2, dropped: 0, stripped: 0 });
+  // Restoration is not a block change, a shrink or a criteria loss.
+  expect(codes(json)).not.toContain("W280");
+  expect(codes(json)).not.toContain("W276");
+  expect(json.blocks?.removed ?? []).toEqual([]);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain(`**第1轮复测**：a${S1}\n`);
+  expect(text).toContain(`**第2轮复测**：b 改${S2}\n`);
+});
+
+test("a replace that only drops stamps restores them and writes nothing", async () => {
+  const path = await ledgerFile(STAMPED_BODY);
+  const before = readFileSync(path, "utf8");
+  const result = await replace(path, unstamp(await bodyOnly(path)), "--json");
+  expect(result.code).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before);
+  expect(JSON.parse(result.stdout).stamps).toEqual({ restored: 2, dropped: 0, stripped: 0 });
+});
+
+test("a duplicated label name is not restored; its stamps count as dropped (R7)", async () => {
+  const path = await ledgerFile(`**现象**：p\n\n**复测**：a${S1}\n\n**复测**：b${S2}\n`);
+  const result = await replace(path, "**现象**：p\n\n**复测**：a\n\n**复测**：b 改\n", "--json");
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout).stamps).toEqual({ restored: 0, dropped: 2, stripped: 0 });
+  expect(stamps(readFileSync(path, "utf8"))).toEqual([]);
+});
+
+test("a foreign or extra copy of a stamp is stripped; a moved stamp is kept (§9 Q4)", async () => {
+  const path = await ledgerFile(STAMPED_BODY);
+  const shown = await bodyOnly(path);
+  const edited = shown
+    .replace("**第1轮复测**：a", "**旧复测**：a")
+    .replace(`**第2轮复测**：b${S2}`, `**第2轮复测**：b${S2}\n\n**第3轮复测**：c${S2}\n\n**第4轮复测**：d <!-- issuemd:seq 99 2026-11-03 -->`);
+  const result = await replace(path, edited, "--json");
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout).stamps).toEqual({ restored: 0, dropped: 0, stripped: 2 });
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain(`**旧复测**：a${S1}\n`);
+  expect(text).toContain("**第3轮复测**：c\n");
+  expect(text).toContain("**第4轮复测**：d\n");
+  expect(text).not.toContain("seq 99");
+});
+
+test("restoring by name yields when the stamp already sits elsewhere", async () => {
+  const path = await ledgerFile(STAMPED_BODY);
+  const edited = (await bodyOnly(path)).replace(`**第1轮复测**：a${S1}`, "**第1轮复测**：a").replace(`b${S2}`, `b${S1}`);
+  const result = await replace(path, edited, "--json");
+  expect(result.code).toBe(0);
+  // S1 moved to 第2轮复测; 第1轮复测 cannot get it back; S2 is gone.
+  expect(JSON.parse(result.stdout).stamps).toEqual({ restored: 0, dropped: 1, stripped: 0 });
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain("**第1轮复测**：a\n");
+  expect(text).toContain(`**第2轮复测**：b${S1}\n`);
+});
+
+test("stamp text in a fence or comment is neither a stamp nor stripped", async () => {
+  const path = await ledgerFile(STAMPED_BODY);
+  const quoted = `\n\`\`\`\n**x**：q <!-- issuemd:seq 7 2026-11-07 -->\n\`\`\`\n\n<!--\n**y**：q <!-- issuemd:seq 8 2026-11-08 -->\n`;
+  const edited = `${(await bodyOnly(path)).trimEnd()}\n${quoted}`;
+  const result = await replace(path, edited, "--json");
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout).stamps).toBeUndefined();
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain("seq 7 2026-11-07");
+  expect(text).toContain("seq 8 2026-11-08");
+});
+
+test("a renamed label without its stamp is not ranked newest (Review Focus 2)", async () => {
+  const path = await ledgerFile(STAMPED_BODY);
+  const edited = unstamp(await bodyOnly(path)).replace("**第1轮复测**：a", "**旧的一轮**：a").replace("**第2轮复测**：b", "**第2轮复测**：b");
+  const result = await replace(path, edited, "--json");
+  expect(JSON.parse(result.stdout).stamps).toEqual({ restored: 1, dropped: 1, stripped: 0 });
+  const { json } = await keepLatest(path);
+  expect(movedLabels(json)).not.toContain("第2轮复测");
+  expect(keptLabels(json)).toContain("第2轮复测");
+});
+
+test("a CRLF ledger round trip stays byte-identical, and restoration keeps CRLF", async () => {
+  const path = await ledgerFile(STAMPED_BODY);
+  writeFileSync(path, readFileSync(path, "utf8").replace(/\n/g, "\r\n"));
+  const before = readFileSync(path);
+  const shown = await bodyOnly(path);
+  expect((await replace(path, shown)).code).toBe(0);
+  expect(readFileSync(path)).toEqual(before);
+  const result = await replace(path, unstamp(shown).replace("：b", "：b 改"), "--json");
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout).stamps).toEqual({ restored: 2, dropped: 0, stripped: 0 });
+  const after = readFileSync(path, "utf8");
+  expect(after).toContain(`**第2轮复测**：b 改${S2}\r\n`);
+  expect(after.replace(/\r\n/g, "")).not.toContain("\n");
+});
+
+test("--from-manifest restores, drops and strips with the same counts; the dry-run token applies", async () => {
+  const path = await ledgerFile(STAMPED_BODY);
+  const item = join(dir, `m${++files}.md`);
+  const edited = unstamp(await bodyOnly(path)).replace("：b", "：b 改").replace("**现象**：p", "**现象**：p <!-- issuemd:seq 5 2026-11-05 -->");
+  writeFileSync(item, edited);
+  const manifest = join(dir, `m${files}.json`);
+  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "1", file: item.split("/").at(-1) }] }));
+  const preview = await run(["body", path, "--from-manifest", manifest, "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  const previewJson = JSON.parse(preview.stdout);
+  expect(previewJson.stamps).toEqual({ restored: 2, dropped: 0, stripped: 1 });
+  expect(previewJson.items[0].stamps).toEqual({ restored: 2, dropped: 0, stripped: 1 });
+  expect(codes(previewJson)).not.toContain("W280");
+  expect(codes(previewJson)).not.toContain("W276");
+  const plain = await run(["body", path, "--from-manifest", manifest, "--dry-run"]);
+  expect(plain.stderr).toContain("stamps: restored 2, dropped 0, stripped 1\n");
+  const applied = await run(["body", path, "--from-manifest", manifest, "--if-plan", previewJson.plan, "--json"]);
+  expect(applied.code).toBe(0);
+  expect(JSON.parse(applied.stdout).stamps).toEqual({ restored: 2, dropped: 0, stripped: 1 });
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain(`**第1轮复测**：a${S1}\n`);
+  expect(text).toContain(`**第2轮复测**：b 改${S2}\n`);
+  expect(text).toContain("**现象**：p\n");
+});
