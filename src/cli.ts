@@ -38,7 +38,7 @@ import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomic
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archivedEvidence, expandEvidence } from "./archive-body.js";
 import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, spanCovers, type IdSpan } from "./issue-id.js";
-import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
+import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
@@ -1301,8 +1301,13 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const framed = wanted ? archivedCitations(archiveForReservations(file).archive).find(({ ids }) => ids.some((span) => spanCovers(span, wanted))) : undefined;
     const citedNote = cited ? `issuemd show: #${id} is not tracked, but is cited at L${cited.line} (${cited.reason})\n`
       : framed ? `issuemd show: #${id} is not tracked, but is cited by a table in archived ${framed.archived.kind} frame ${framed.archived.key}\n` : "";
-    const missing = badIdText("show", id) ??
+    const miss = badIdText("show", id) ??
       (v.json || v["body-only"] ? missingIssue("show", id) : noMatch(`(no such issue: ${id})\n`));
+    // --json: the failure envelope on stdout, as a --label miss and every
+    // write verb give it; stderr keeps the human text (#243).
+    const missing = v.json
+      ? { ...miss, stdout: JSON.stringify({ ok: false, code: miss.code, command: "show", id, error: miss.stderr.trimEnd(), snapshot: snapshotOf(loaded.src) }) + "\n" }
+      : miss;
     // A miss on a ledger whose check fails is worth a note too (review 13).
     const missNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line)));
     const result = citedNote && missing.code === 1 ? { ...missing, stderr: citedNote + missing.stderr } : missing;
@@ -3420,6 +3425,9 @@ function shortenNote(value: string, byteLimit = 120): string {
   return `${JSON.stringify(kept + "…")} (${Array.from(value).length} chars)`;
 }
 
+/** The sequence part of a close-note key (`2` in `14.2`). */
+const noteSequence = (key: string) => Number(key.split(".").at(-1)) || 0;
+
 function closeNoteInput(v: Values): { lines: string[]; digest: string } | CliResult | undefined {
   if (v.note != null && v["note-file"] != null) return err("issuemd close: choose --note or --note-file\n", 2);
   if (v.note == null && v["note-file"] == null) return undefined;
@@ -3533,9 +3541,23 @@ function cmdClose(rest: string[], v: Values): CliResult {
     if (inventory.problems.some((problem) => !problem.id || problem.id === idText)) {
       return err(`issuemd close: W273 close note history is ambiguous for #${idText}; repair it first\n`, 3);
     }
-    const used = new Set(inventory.notes.filter((entry) => entry.id === idText).map((entry) => entry.key));
+    const own = inventory.notes.filter((entry) => entry.id === idText);
+    // Replaying the note this id's latest frame already holds records
+    // nothing (#234; §12 item 4: only here, where the row cannot change, and
+    // only against the latest frame, so A, B, A still writes the second A).
+    // An --if-plan apply is judged by its plan alone: a token replayed after
+    // it landed stays exit 4 (dogfood #221), and a duplicate's preview has no
+    // plan to replay.
+    const latest = own.reduce<CloseNote | undefined>((best, entry) =>
+      !best || noteSequence(entry.key) > noteSequence(best.key) ? entry : best, undefined);
+    if (v["if-plan"] == null && latest && latest.lines.join("\n") === note!.lines.join("\n")) {
+      const already = `note: already recorded as ${latest.key}\n`;
+      return { code: 0, stdout: "(no changes)\n", stderr: already,
+        meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, report: already, extra: { duplicate: true }, warnings: [] } };
+    }
+    const used = new Set(own.map((entry) => entry.key));
     // max + 1, not the first gap: file order must equal key order (D3).
-    let sequence = 1 + Math.max(0, ...[...used].map((key) => Number(key.split(".").at(-1)) || 0));
+    let sequence = 1 + Math.max(0, ...[...used].map(noteSequence));
     while (used.has(`${idText}.${sequence}`)) sequence++;
     const date = closeDate;
     const key = `${idText}.${sequence}`;
@@ -3921,7 +3943,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     if (sourceNotes.problems.some((problem) => !problem.id || problem.id === idText)) return err("issuemd close: W273 close note history is ambiguous for this ID; repair it first\n", 3);
     const used = new Set(sourceNotes.notes.filter((entry) => entry.id === idText).map((entry) => entry.key));
     // max + 1, not the first gap: file order must equal key order (D3).
-    let sequence = 1 + Math.max(0, ...[...used].map((key) => Number(key.split(".").at(-1)) || 0));
+    let sequence = 1 + Math.max(0, ...[...used].map(noteSequence));
     while (used.has(`${idText}.${sequence}`)) sequence++;
     const date = closeDate;
     noteKey = note ? `${idText}.${sequence}` : undefined;
@@ -4374,8 +4396,12 @@ function planCriteriaBatch(ledger: ReturnType<typeof parseLedger>, loaded: Loade
   const moves: PlannedCriteriaMove[] = [];
   const refusals: { line: string; code: number }[] = [];
   const unchanged: string[] = [];
+  // Each move plans on the previous move's candidate, so its record lines are
+  // in that intermediate text. Report the lines of the ledger the user is
+  // reviewing instead (#236).
+  const original = inventoryCriteriaItemsRecords(ledger).records;
   for (const item of items) {
-    const planned = planCriteriaMove(ledger, item.id, item.summary, date, shellQuote(file));
+    let planned = planCriteriaMove(ledger, item.id, item.summary, date, shellQuote(file));
     if ("error" in planned) {
       refusals.push({ line: planned.error, code: planned.code });
       continue;
@@ -4384,6 +4410,8 @@ function planCriteriaBatch(ledger: ReturnType<typeof parseLedger>, loaded: Loade
       unchanged.push(item.id);
       continue;
     }
+    const at = planned.record && original.find((record) => record.id === item.id);
+    if (at) planned = { ...planned, record: { start: at.start, end: at.end } };
     moves.push(planned);
     ledger = parseLedger(joinDocument(planned.candidate, loaded.doc));
   }
@@ -4405,6 +4433,7 @@ function criteriaMoveLines(moves: PlannedCriteriaMove[], path: string): string[]
 /** Each criteria move's `--json` item. */
 const criteriaMoveItems = (moves: PlannedCriteriaMove[]) => moves.map((move) => ({
   id: move.frame.key, summary: move.summary, original: move.original, record: move.record != null,
+  ...(move.record ? { recordLines: [move.record.start, move.record.end] } : {}),
   sha256: payloadSha(move.frame.payload), ...(move.warnings.length ? { warnings: move.warnings } : {}),
 }));
 
@@ -5536,6 +5565,11 @@ function cmdBody(rest: string[], v: Values): CliResult {
     }
     if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.body.usage}\n`, 2);
     return bodyDropBlock(file, idText, v);
+  }
+  // `body FILE ID --append` lacks only its input: name it, as `criteria`
+  // and `narrow` do, instead of the five-form usage (#255).
+  if (file != null && idText != null && !moving && v.append && v["body-file"] == null) {
+    return err("issuemd body: pass --body-file PATH (stdin: --body-file -)\n", 2);
   }
   if (file == null || idText == null || rest.length !== 2 ||
       (moving ? (v.append || v["body-file"] != null) : v["body-file"] == null)) {

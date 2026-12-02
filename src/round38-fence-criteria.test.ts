@@ -37,7 +37,8 @@ test("#124 close --criteria-from-body refuses the fence-after-list shape and wri
 });
 
 test("#124 read view and the close cell agree on the items", async () => {
-  for (const [code, expected] of [["code line", ["甲。", "乙。", "code line"]], ["a\nb", ["甲。", "乙。", "a", "b"]]] as const) {
+  // Round 39 §5.7: both stop at the fence (W268: it is not criteria).
+  for (const [code, expected] of [["code line", ["甲。", "乙。"]], ["a\nb", ["甲。", "乙。"]]] as const) {
     const path = await ledgerWith(`**现象**\n\nx\n\n**验收判据**\n\n1. 甲。\n2. 乙。\n\n\`\`\`\n${code}\n\`\`\`\n`);
     const view = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
     expect(view.criteriaItems).toEqual([...expected]);

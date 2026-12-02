@@ -196,9 +196,14 @@ test("stale snapshot precedes the closed-issue note append", async () => {
   const snapshot = JSON.parse((await run(["show", path, "2", "--json"])).stdout).snapshot;
   expect((await run(["close", path, "2", "--note", "review", "--drop-body"])).code).toBe(0);
   expect((await run(["close", path, "2", "--note", "review", "--if-unchanged", snapshot, "--drop-body"])).code).toBe(4);
-  // dogfood #183: a later note on the closed row appends a new key instead of
-  // being refused, so a retried review note no longer needs a reopen.
-  const appended = await run(["close", path, "2", "--note", "review", "--drop-body"]);
+  // dogfood #183: a later note on the closed row is not refused, so a retried
+  // review note no longer needs a reopen. Round 39 #234: the retry of the same
+  // note is a replay (no changes); a different note appends a new key.
+  const retried = await run(["close", path, "2", "--note", "review", "--drop-body"]);
+  expect(retried.code).toBe(0);
+  expect(retried.stdout).toBe("(no changes)\n");
+  expect(retried.stderr).toContain("note: already recorded as 2.1");
+  const appended = await run(["close", path, "2", "--note", "second review", "--drop-body"]);
   expect(appended.code).toBe(0);
   expect(appended.stderr).toContain("note: 2.2");
 });
