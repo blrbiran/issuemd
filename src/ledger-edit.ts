@@ -845,10 +845,63 @@ export function criteriaTextFromOccurrences(occurrences: CriteriaOccurrence[]): 
   return texts.length > 0 ? joinClauses(texts) : undefined;
 }
 
+/**
+ * The opening fence (index into the block's lines) of a code fence that
+ * follows the block's list without being indented into the last item, when no
+ * list item comes after it. Markdown ends the list there, so the fence is a
+ * separate block that may or may not be a criterion (#124 criterion 4): the
+ * read view and the flat cell both treat it as its own item(s), and W268 asks
+ * for review. One rule for criteriaItemsFromBlock and criteriaBoundaryHints.
+ */
+export function trailingFenceAfterList(
+  lines: string[],
+  fenced = fencedLines(lines, true),
+  visibility = bodyVisibility(lines, fenced),
+): number | undefined {
+  let margins: ListMargins[] = [];
+  let candidate: number | undefined;
+  let blank = false;
+  for (let index = 1; index < lines.length; index++) {
+    if (visibility.hidden[index]) continue;
+    const text = visibility.text[index]!;
+    if (!fenced[index] && text.trim() === "") {
+      blank = true;
+      continue;
+    }
+    const afterBlank = blank;
+    blank = false;
+    if (fenced[index]) {
+      const opening = /^[ \t]*(?:`{3,}|~{3,})/.test(text) && !fenced[index - 1];
+      if (opening && candidate == null && margins.length > 0 && !isListContinuation(text, margins)) candidate = index;
+      continue;
+    }
+    const item = listItemMargins(text);
+    if (item && LIST_ITEM.test(text)) {
+      // A list item after the fence means the list goes on; not trailing.
+      candidate = undefined;
+      // Keep parent items open, as labelBlock does, so a fence indented to a
+      // parent item after a nested one still continues the list.
+      while (margins.length > 0) {
+        const parent = margins.at(-1)!;
+        if (item.startColumn > parent.startColumn && item.startColumn >= parent.contentColumn) break;
+        margins.pop();
+      }
+      margins.push(item);
+    } else if (afterBlank && !isListContinuation(text, margins)) {
+      // Prose after a blank already ended the list (ambiguousProse's case).
+      margins = [];
+    }
+  }
+  return candidate;
+}
+
 /** Split one criteria block into list items; markers are stripped, semicolons stay inside. */
 export function criteriaItemsFromBlock(lines: string[]): string[] {
   const fenced = fencedLines(lines, true);
   const visibility = bodyVisibility(lines, fenced);
+  // A fence after the list is its own block: each code line is an item, the
+  // way the flat cell (LabelBlock.text) writes it, so the two agree (#124).
+  const trailingFence = trailingFenceAfterList(lines, fenced, visibility);
   const first = parseLabelLine(visibility.text[0] ?? "");
   const items: string[] = [];
   let current = first?.rest.trim() ?? "";
@@ -861,6 +914,15 @@ export function criteriaItemsFromBlock(lines: string[]): string[] {
   for (let index = 1; index < lines.length; index++) {
     if (visibility.hidden[index]) continue;
     const text = visibility.text[index]!;
+    if (trailingFence != null && index >= trailingFence && fenced[index]) {
+      flush();
+      if (!/^[ \t]*(?:`{3,}|~{3,})/.test(text) && text.trim() !== "") {
+        current = text.trim();
+        flush();
+      }
+      blank = false;
+      continue;
+    }
     if (fenced[index] && /^[ \t]*(?:`{3,}|~{3,})/.test(text)) {
       // A fence directly after a blank still illustrates the current item.
       blank = false;
@@ -1044,6 +1106,17 @@ export function criteriaBoundaryHints(
     // list) can hide criteria behind the boundary.
     if (!continuesCriteriaList(block.lines, block.line, boundary.line, visibility, fenced)) continue;
     hints.push({ line: boundary.line + offset, detail: `standalone bold label **${standalone[1]}** separates possible criteria items` });
+  }
+  for (const block of blocks) {
+    if (block.label !== "验收判据") continue;
+    // A fence after the list (#124 criterion 4). When the list resumes past
+    // a later boundary, the fence sits inside it and that boundary's own
+    // diagnostic is the one to review.
+    const fence = trailingFenceAfterList(block.lines);
+    const resumes = block.boundary != null && continuesCriteriaList(block.lines, block.line, block.boundary.line, visibility, fenced);
+    if (fence != null && !resumes) {
+      hints.push({ line: block.line + fence + offset, detail: "code fence after the criteria list is outside the list; it may be a separate section" });
+    }
   }
   if (!blocks.some((block) => block.label === "验收判据" &&
       (LIST_ITEM.test(block.inline) || block.lines.slice(1).some((line) => LIST_ITEM.test(line))))) return hints;
@@ -1467,7 +1540,17 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     for (const item of criteriaItemsFromBlock(occurrence.lines)) {
       if (!expectedItems.includes(item)) expectedItems.push(item);
     }
-    additions.push(...rawBelow);
+    // Continue an ordered list's numbering like an extra canonical copy does,
+    // and drop the label's own leading blanks: the merge adds one separator
+    // already, so keeping them left a double blank line (#123, round 38).
+    const listed = [...canonical.lines.slice(1), ...additions].filter((line) => LIST_ITEM.test(line) && !/^\s/.test(line));
+    const last = ORDERED.exec(listed.at(-1) ?? "");
+    let next = last ? Number(last[1]) + 1 : undefined;
+    const firstContent = rawBelow.findIndex((line) => line.trim() !== "");
+    for (const line of rawBelow.slice(firstContent)) {
+      const ordered = ORDERED.exec(line);
+      additions.push(ordered && last && next != null && ordered[2] === last[2] ? `${next++}${ordered[2]}${ordered[3]}${ordered[4]}` : line);
+    }
     removals.push({ line: at, count: occurrence.lines.length, reason: "merged", label: occurrence.label });
   }
 
