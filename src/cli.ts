@@ -40,7 +40,7 @@ import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFra
 import { parseId, parseIds, compareIds, IdSet, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ManifestError, manifestPlanToken, type CapturedJson, type CriteriaManifestItem } from "./body-manifest.js";
-import { archivedCriteriaPointers, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
+import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
@@ -3921,25 +3921,70 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
 export const REOPEN_HISTORY_LABEL = "重开前的验收条件";
 
 const LEADING_BOLD_LABEL = /^( {0,3})\*\*([^*]+?)([:：]?)\*\*/;
+/** Trailing `（…）` / `(…)` qualifiers of a label name, kept when it is renamed. */
+const LABEL_QUALIFIERS = /(?:[ \t]*[（(][^（）()]*[）)])+$/u;
+
+/**
+ * Rewrite the bold label span of one body line. The parser reads labels from
+ * the rendered text (HTML comments removed), so the span is found there and
+ * then located in the raw line outside any comment: `<!-- n -->**验收判据**`
+ * renames the label, not the comment. Undefined when it cannot be located.
+ */
+function rewriteLabelSpan(
+  raw: string,
+  visible: string,
+  rewrite: (name: string, colon: string) => string,
+): string | undefined {
+  const match = LEADING_BOLD_LABEL.exec(visible);
+  if (!match) return undefined;
+  const span = match[0].slice(match[1]!.length);
+  const opens = raw.indexOf("<!--");
+  const closes = raw.indexOf("-->");
+  // The line continues a comment opened earlier when the rendered text lost
+  // a prefix that ends in `-->` before any `<!--` of its own.
+  let inComment = visible !== raw && closes >= 0 && (opens < 0 || closes < opens);
+  for (let at = 0; at < raw.length;) {
+    if (inComment) {
+      const end = raw.indexOf("-->", at);
+      if (end < 0) return undefined;
+      inComment = false;
+      at = end + 3;
+    } else if (raw.startsWith("<!--", at)) {
+      inComment = true;
+      at += 4;
+    } else if (raw.startsWith(span, at)) {
+      return raw.slice(0, at) + rewrite(match[2]!, match[3]!) + raw.slice(at + span.length);
+    } else {
+      at++;
+    }
+  }
+  return undefined;
+}
 
 /**
  * Round 39 §4.2/§12-2 (#237): a restored body whose criteria differ from the
  * closed row's items gets a canonical `**验收判据**` with those items, and
  * every criteria block it had (canonical and alias) becomes one history block
- * at the first one's place: the first label is renamed, later labels lose
- * their bold (they are content of the history block now), and every content
- * line stays byte for byte. Undefined when the body has no criteria block.
+ * at the first one's place: the first label is renamed (its qualifier kept),
+ * later labels lose their bold (they are content of the history block now),
+ * and every content line stays byte for byte. Undefined when the body has no
+ * criteria block, or when the result does not read back as exactly one
+ * criteria block holding `items` (the caller then keeps round 38's restore).
  */
 function promoteTableCriteria(restored: string[], items: string[]): string[] | undefined {
-  const blocks = labelBlocksIn(restored).filter(({ label }) => isCriteriaLabel(label));
+  const fenced = fencedLines(restored, true);
+  const visibility = bodyVisibility(restored, fenced);
+  const blocks = labelBlocksIn(restored, 1, restored.length, fenced, visibility).filter(({ label }) => isCriteriaLabel(label));
   const first = blocks[0];
   if (!first || items.length === 0) return undefined;
   const lines = [...restored];
-  const history = [first.lines[0]!.replace(LEADING_BOLD_LABEL, (_, indent: string, _name: string, colon: string) =>
-    `${indent}**${REOPEN_HISTORY_LABEL}${colon}**`)];
-  history.push(...first.lines.slice(1));
+  const renamed = rewriteLabelSpan(restored[first.line - 1]!, visibility.text[first.line - 1]!, (name, colon) =>
+    `**${REOPEN_HISTORY_LABEL}${LABEL_QUALIFIERS.exec(name.trim())?.[0] ?? ""}${colon}**`);
+  if (renamed === undefined) return undefined;
+  const history = [renamed, ...first.lines.slice(1)];
   for (const block of blocks.slice(1)) {
-    const plain = block.lines[0]!.replace(LEADING_BOLD_LABEL, "$1$2$3");
+    const plain = rewriteLabelSpan(restored[block.line - 1]!, visibility.text[block.line - 1]!, (name, colon) => name + colon);
+    if (plain === undefined) return undefined;
     // A bare `追加判据` above a list reads as a forgotten label; keep a colon.
     history.push("", /[:：]/.test(plain) ? plain : `${plain}：`, ...block.lines.slice(1));
   }
@@ -3949,11 +3994,15 @@ function promoteTableCriteria(restored: string[], items: string[]): string[] | u
     // Leave one blank where the block was, not two.
     if (at > 0 && lines[at - 1]!.trim() === "" && (at >= lines.length || lines[at]!.trim() === "")) lines.splice(at - 1, 1);
   }
-  const evidence = (text: string) => inlineCodeCommitHashes(text);
-  const canonical = items.length > 1
-    ? ["**验收判据**：", ...items.map((item, index) => `${index + 1}. ${evidence(item)}`)]
-    : [`**验收判据**：${evidence(items[0]!)}`];
+  const written = items.map((item) => inlineCodeCommitHashes(item));
+  const canonical = written.length > 1
+    ? ["**验收判据**：", ...written.map((item, index) => `${index + 1}. ${item}`)]
+    : [`**验收判据**：${written[0]!}`];
   lines.splice(first.line - 1, first.lines.length, ...canonical, "", ...history);
+  // Post-condition: the parser must see one criteria block with these items.
+  const after = labelBlocksIn(lines).filter(({ label }) => isCriteriaLabel(label));
+  const readBack = criteriaItemsFromOccurrences(criteriaOccurrences(lines)) ?? [];
+  if (after.length !== 1 || after[0]!.label !== "验收判据" || JSON.stringify(readBack) !== JSON.stringify(written)) return undefined;
   return lines;
 }
 
@@ -4476,10 +4525,9 @@ function cmdReopen(rest: string[], v: Values): CliResult {
 
   // Round 39 §12-2 (#237): only after the payload is proven restored, rewrite
   // the candidate when the table's criteria differ from the body's. "Table
-  // items" are what closed-row `show --json` reports as criteriaItems (the
-  // record, else the body's own items when it states the cell, else the cell
-  // split); a later default close would otherwise put the old body criteria
-  // back into the table with no warning.
+  // items" are what closed-row `show --json` reports as criteriaItems (one
+  // helper, `closedCriteriaItems`); a later default close would otherwise put
+  // the old body criteria back into the table with no warning.
   let criteriaPromoted: { from: string[]; to: string[] } | undefined;
   // Only a cell that holds criteria is promoted: the skeleton path's rule
   // (已修 → 验收判据, any other closed status → 关闭理由) decides, so a
@@ -4487,8 +4535,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   if (hasRestoredBody && criteria !== "" && found.row.status === "已修") {
     const occurrences = criteriaOccurrences(restored!);
     const bodyItems = criteriaItemsFromOccurrences(occurrences) ?? [];
-    const tableItems = criteriaSource.record ??
-      (criteriaTextFromOccurrences(occurrences) === closedCell ? bodyItems : criteriaItemsFromCell(closedCell).items);
+    const tableItems = closedCriteriaItems(criteriaSource, occurrences).criteriaItems ?? [];
     const promoted = JSON.stringify(tableItems) === JSON.stringify(bodyItems)
       ? undefined
       : promoteTableCriteria(restored!, tableItems);

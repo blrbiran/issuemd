@@ -24,7 +24,18 @@ import {
   unprovenCriteriaItemsRecords,
   type CriteriaItemsRecord,
 } from "./criteria-items-record.js";
-import { escapeCell, insertLines, rawCellAt, removeLines, replaceCell, setArchivedPointer, unescapeCell } from "./ledger-edit.js";
+import {
+  criteriaItemsFromOccurrences,
+  criteriaTextFromOccurrences,
+  escapeCell,
+  insertLines,
+  rawCellAt,
+  removeLines,
+  replaceCell,
+  setArchivedPointer,
+  unescapeCell,
+  type CriteriaOccurrence,
+} from "./ledger-edit.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
 
@@ -94,6 +105,30 @@ export function closedCriteriaSource(
   const carried = payload.length > 2 && payload[1] === "" ? criteriaItemsRecordFromLines(payload.slice(2)) : undefined;
   const record = carried && carried.id === id && carried.cell === criteriaCellFingerprint(original) ? carried.items : undefined;
   return { cell: original, ...(record ? { record } : {}), archived };
+}
+
+/**
+ * A closed row's `criteriaItems`: the one chain `show --json`, `list --json
+ * --with-body` and reopen's promotion check (round 39 #237) share. A frame
+ * that cannot be read gives `[]` (never a split of the short summary); then
+ * the kept body's own items when its criteria state exactly the cell (the
+ * cell is their flattening); then the close-time record; then the cell
+ * heuristic, which flags a boundary it cannot prove with `criteriaJoined`.
+ * An empty cell has no items field at all.
+ */
+export function closedCriteriaItems(
+  source: ClosedCriteriaSource,
+  bodyOccurrences?: CriteriaOccurrence[],
+): { criteriaItems?: string[]; criteriaJoined?: true } {
+  if (source.unavailable) return { criteriaItems: [] };
+  if (bodyOccurrences && criteriaTextFromOccurrences(bodyOccurrences) === source.cell) {
+    const items = criteriaItemsFromOccurrences(bodyOccurrences);
+    if (items) return { criteriaItems: items };
+  }
+  if (source.record) return { criteriaItems: source.record };
+  if (source.cell === "") return {};
+  const { items, joined } = criteriaItemsFromCell(source.cell);
+  return { criteriaItems: items, ...(joined ? { criteriaJoined: true as const } : {}) };
 }
 
 export type PlannedCriteriaMove = {

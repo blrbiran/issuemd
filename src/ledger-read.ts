@@ -14,8 +14,8 @@ import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlock
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import type { ArchiveBodyResolver, ArchiveFileBody } from "./archive-body.js";
-import { archivedCriteriaPointers, criteriaItemsFromCell, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
-import { closedCriteriaSource, type ClosedCriteriaSource } from "./criteria-source.js";
+import { archivedCriteriaPointers, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
+import { closedCriteriaItems, closedCriteriaSource, type ClosedCriteriaSource } from "./criteria-source.js";
 
 export type ListedIssue = {
   /** The id cell as written: `7`, `20, 24, 29`, `7–20`. */
@@ -170,20 +170,6 @@ function bodyContent(lines: string[], headingLine: number, endLine: number): str
 
 function criteriaBlockViews(occurrences: ReturnType<typeof criteriaOccurrences>) {
   return occurrences.map(({ line, label, kind, lines }) => ({ line, label, kind, lines }));
-}
-
-/**
- * Items of a flat closed-table cell. `close` promotes a body list as
- * `；`-joined cell text, so an item boundary is recoverable whenever the part
- * after a `；` opens with a list marker (`1. 甲；2. 乙；3. 丙` → 3 items;
- * dogfood #169/#173). A cell that merely contains a semicolon inside one
- * criterion (`1. 只有一个条件…先做 A；再做 B。`) has no marker after it and
- * stays one item, with `criteriaJoined` saying the boundary cannot be proven.
- */
-function criteriaItemsFallback(criteria: string | undefined): { criteriaItems?: string[]; criteriaJoined?: true } {
-  if (criteria == null || criteria === "") return {};
-  const { items, joined } = criteriaItemsFromCell(criteria);
-  return { criteriaItems: items, ...(joined ? { criteriaJoined: true as const } : {}) };
 }
 
 /**
@@ -521,20 +507,16 @@ export function withBody(
     const source = closedCriteriaSource(ledger, () => archiveFile?.archive(), first, issue.criteria,
       { pointers: index.criteriaPointers, records: index.itemsRecords });
     const sourceFields = closedCriteriaFields(source);
-    const fromRecord = source.unavailable ? { criteriaItems: [] as string[] } : source.record ? { criteriaItems: source.record } : undefined;
     const row = index.rowsById.get(first);
     const kept = row ? indexedArchiveForRow(index, row.row, first) : index.archiveBodiesById.get(first) ?? undefined;
     const external = kept ? undefined : archiveFile?.forRow(row?.row.ids ?? [], first);
     if (external && "problem" in external) {
-      return { ...issue, criteriaSource: "table", ...sourceFields, bodyUnavailable: bodyUnavailable(external), ...(fromRecord ?? criteriaItemsFallback(source.cell)) };
+      return { ...issue, criteriaSource: "table", ...sourceFields, bodyUnavailable: bodyUnavailable(external), ...closedCriteriaItems(source) };
     }
     const archived = kept ?? (external ? archiveFileBodyView(external) : undefined);
-    if (!archived) return { ...issue, criteriaSource: "table", ...sourceFields, ...(fromRecord ?? criteriaItemsFallback(source.cell)) };
+    if (!archived) return { ...issue, criteriaSource: "table", ...sourceFields, ...closedCriteriaItems(source) };
     const payload = external ? external.payload : ledger.lines.slice(archived.line - 1, archived.end);
     const occurrences = criteriaOccurrences(payload, archived.line - 1);
-    const items = criteriaTextFromOccurrences(occurrences) === source.cell
-      ? criteriaItemsFromOccurrences(occurrences)
-      : undefined;
     // Only scan labels when this row will actually expose a preamble; an
     // unconditional scan made the 12,800-row --expand --with-body benchmark
     // cross its 1s budget (all archived rows, no labels).
@@ -546,7 +528,7 @@ export function withBody(
       criteriaBlocks: criteriaBlockViews(occurrences),
       ...preambleOf(payload, payloadBlocks, false),
       ...sourceFields,
-      ...(fromRecord ?? (items ? { criteriaItems: items } : criteriaItemsFallback(source.cell))),
+      ...closedCriteriaItems(source, occurrences),
     };
   }
   const first = issue.ids[0];
@@ -878,8 +860,8 @@ export function viewIssue(
     view.criteria = found.row.criteria;
     view.criteriaSource = "table";
     Object.assign(view, closedCriteriaFields(source!));
-    if (source!.unavailable) view.criteriaItems = [];
   }
+  let closedOccurrences: ReturnType<typeof criteriaOccurrences> | undefined;
   const displayedBody = block ?? archived;
   if (displayedBody) {
     view.body = {
@@ -931,14 +913,11 @@ export function viewIssue(
       view.criteria = "";
       view.criteriaItems = [];
     }
-    if (found.table === "closed" && archived && !source!.unavailable && criteriaTextFromOccurrences(occurrences) === source!.cell) {
-      const items = criteriaItemsFromOccurrences(occurrences);
-      if (items) view.criteriaItems = items;
-    }
+    if (found.table === "closed" && archived) closedOccurrences = occurrences;
   }
   if (external && "problem" in external) view.bodyUnavailable = bodyUnavailable(external);
-  if (found.table === "closed" && view.criteriaItems == null && view.criteria != null) {
-    Object.assign(view, source!.record ? { criteriaItems: source!.record } : criteriaItemsFallback(source!.cell));
+  if (found.table === "closed" && view.criteria != null) {
+    Object.assign(view, closedCriteriaItems(source!, closedOccurrences));
   }
   return view;
 }

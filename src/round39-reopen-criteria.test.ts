@@ -152,3 +152,54 @@ test("a moved cell whose archived full text equals the body is not promoted", as
   expect(JSON.parse(reopened.stdout).criteriaPromoted).toBeUndefined();
   expect(bodyOf(path)).toBe(before);
 });
+
+async function promoteFrom(block: string) {
+  const path = fixture(withCriteria(block));
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. new-a；2. new-b", "--keep-body"])).code).toBe(0);
+  const reopened = await run(["reopen", path, "2", "--json"]);
+  expect(reopened.code).toBe(0);
+  return { path, receipt: JSON.parse(reopened.stdout) };
+}
+async function assertOneCriteriaBlock(path: string) {
+  const open = await show(path);
+  expect(open.criteriaItems).toEqual(["new-a", "new-b"]);
+  expect(open.criteriaBlocks).toHaveLength(1);
+  const checked = await errors(path);
+  expect(checked.errors).toEqual([]);
+  expect(checked.warnings.filter(({ code }) => code === "W206")).toEqual([]);
+  // The next default close takes the promoted criteria.
+  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await show(path)).criteriaItems).toEqual(["new-a", "new-b"]);
+}
+
+test("a label behind an HTML comment is renamed where the parser sees it", async () => {
+  const { path, receipt } = await promoteFrom("<!-- n -->**验收判据**：\n1. old-a\n2. old-b");
+  expect(receipt.criteriaPromoted).toEqual({ from: ["old-a", "old-b"], to: ["new-a", "new-b"] });
+  expect(bodyOf(path)).toContain(`<!-- n -->**${HISTORY}**：\n1. old-a`);
+  await assertOneCriteriaBlock(path);
+});
+
+test("an alias label behind an HTML comment is demoted where the parser sees it", async () => {
+  const { path, receipt } = await promoteFrom("**验收判据**：\n1. old-a\n\n<!-- n -->**追加判据**：\n- old-b");
+  expect(receipt.criteriaPromoted).toBeDefined();
+  expect(bodyOf(path)).toContain("<!-- n -->追加判据：\n- old-b");
+  await assertOneCriteriaBlock(path);
+});
+
+test("a qualifier inside the bold is carried into the history label", async () => {
+  const label = `${HISTORY}（v2）`;
+  expect(isCriteriaLabel(label)).toBe(false);
+  expect(isSentenceLikeLabel(label)).toBe(false);
+  expect(classifyLabel(label, false)).not.toBe("round");
+  const { path, receipt } = await promoteFrom("**验收判据（v2）**：\n1. old-a\n2. old-b");
+  expect(receipt.criteriaPromoted).toBeDefined();
+  expect(bodyOf(path)).toContain(`**${label}**：\n1. old-a`);
+  await assertOneCriteriaBlock(path);
+});
+
+test("a qualifier outside the bold stays where it was", async () => {
+  const { path, receipt } = await promoteFrom("**验收判据**（全局）：\n1. old-a\n2. old-b");
+  expect(receipt.criteriaPromoted).toBeDefined();
+  expect(bodyOf(path)).toContain(`**${HISTORY}**（全局）：\n1. old-a`);
+  await assertOneCriteriaBlock(path);
+});
