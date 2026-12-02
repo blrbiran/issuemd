@@ -375,7 +375,8 @@ export function describeSentinel(ledgerPath: string, now = Date.now()): string {
  * ever rename the lock aside at once (round 38 #222 review: with two removers
  * one could rename aside the lock the other had just taken). A sentinel left
  * by a killed remover (older than RECLAIM_SENTINEL_MAX_AGE_MS, and either same
- * host with its pid gone or with no parsable pid/host) is cleared with the
+ * host and same pid namespace (or neither records one) with its pid gone, or
+ * with no parsable pid/host) is cleared with the
  * same compare-before-delete removal; this call then reports busy, and the
  * next poll takes it.
  */
