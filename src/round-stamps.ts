@@ -3,13 +3,15 @@
  * at the end of a label line. This module owns the grammar; it never decides
  * which line gets a stamp or how blocks are ordered.
  */
-import { bodyVisibility } from "./ledger-edit.js";
-import { fencedLines, inlineCodeRanges, isEscapedMarkdownChar } from "./scan.js";
+import { bodyVisibility, fencedLines, inlineCodeRanges, isEscapedMarkdownChar } from "./scan.js";
 
 export type Stamp = { seq: number; date: string };
 
-const TRAILING_STAMP = / <!-- issuemd:seq ([1-9]\d*) (\d{4}-\d{2}-\d{2}) -->$/;
-const STAMP_COMMENT = /^<!-- issuemd:seq [1-9]\d* \d{4}-\d{2}-\d{2} -->$/;
+// N is 1..999999999; the date has a real month (01–12) and day (01–31).
+const SEQ = "[1-9]\\d{0,8}";
+const DATE = "\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])";
+const TRAILING_STAMP = new RegExp(` <!-- issuemd:seq (${SEQ}) (${DATE}) -->$`);
+const STAMP_COMMENT = new RegExp(`^<!-- issuemd:seq ${SEQ} ${DATE} -->$`);
 
 /** The stamp at the end of `line`, if it has exactly the stamp grammar. */
 export function parseStamp(line: string): Stamp | undefined {
@@ -91,9 +93,11 @@ export function stampLine(line: string, stamp: Stamp): string | undefined {
 }
 
 /**
- * The largest stamp number on lines that render: lines in fences or inside
- * HTML comments are quoted text, and so is a stamp swallowed by an earlier
- * unclosed comment or code span on its own line. 0 when there is none.
+ * The largest stamp number for numbering the next round. Lines in fences or
+ * inside HTML comments are quoted text and do not count. Any other trailing
+ * stamp counts, even one an earlier span on its line may swallow: numbering
+ * may skip a value but must never reuse one, so over-counting is the safe
+ * side. 0 when there is none.
  */
 export function maxStampSeq(lines: readonly string[]): number {
   if (!lines.some((line) => TRAILING_STAMP.test(line))) return 0;
@@ -103,7 +107,7 @@ export function maxStampSeq(lines: readonly string[]): number {
   let max = 0;
   all.forEach((line, at) => {
     const stamp = parseStamp(line);
-    if (!stamp || fenced[at] || visibility.hidden[at] || !visibleStamp(line)) return;
+    if (!stamp || fenced[at] || visibility.hidden[at]) return;
     max = Math.max(max, stamp.seq);
   });
   return max;

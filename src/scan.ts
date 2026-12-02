@@ -310,3 +310,65 @@ export function multilineInlineCodeRanges(lines: string[], fenced: boolean[]): M
   flush();
   return ranges;
 }
+
+/** A line-level view of comments in one issue body; raw lines are never changed. */
+export type BodyVisibility = { hidden: boolean[]; text: string[] };
+export function bodyVisibility(lines: string[], fenced: boolean[]): BodyVisibility {
+  const hidden = Array(lines.length).fill(false) as boolean[];
+  const text = [...lines];
+  const multilineCode = multilineInlineCodeRanges(lines, fenced);
+  let inComment = false;
+  for (let index = 0; index < lines.length; index++) {
+    const raw = lines[index]!;
+    // The issue heading is a structural boundary, not body prose. A literal
+    // HTML opener in its title must not hide the body's labels (dogfood #100).
+    if (index === 0 && /^ {0,3}#{1,3}[ \t]+/.test(raw)) continue;
+    if (fenced[index] || /^ {0,3}\|/.test(raw)) continue;
+    if (inComment) {
+      hidden[index] = true;
+      const closeAt = raw.indexOf("-->");
+      if (closeAt >= 0) {
+        inComment = false;
+        text[index] = raw.slice(closeAt + 3);
+        hidden[index] = text[index]!.trim() === "";
+      }
+      continue;
+    }
+    if (!raw.includes("<!--")) continue;
+    const code = inlineCodeRanges(raw);
+    const crossLineCode = multilineCode.get(index) ?? [];
+    let cursor = 0;
+    let rendered = "";
+    for (;;) {
+      const open = raw.indexOf("<!--", cursor);
+      if (open < 0) {
+        rendered += raw.slice(cursor);
+        break;
+      }
+      const codeRange = code.find(([start, end]) => start <= open && open < end) ??
+        crossLineCode.find(([start, end]) => start <= open && open < end);
+      if (codeRange) {
+        rendered += raw.slice(cursor, codeRange[1]);
+        cursor = codeRange[1];
+        continue;
+      }
+      if (isEscapedMarkdownChar(raw, open)) {
+        rendered += raw.slice(cursor, open + 4);
+        cursor = open + 4;
+        continue;
+      }
+      const close = raw.indexOf("-->", open + 4);
+      rendered += raw.slice(cursor, open);
+      if (close < 0) {
+        inComment = true;
+        hidden[index] = true;
+        cursor = raw.length;
+        break;
+      }
+      cursor = close + 3;
+    }
+    text[index] = rendered;
+    if (raw.includes("<!--") && rendered.trim() === "") hidden[index] = true;
+  }
+  return { hidden, text };
+}

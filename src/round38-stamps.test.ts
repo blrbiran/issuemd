@@ -24,6 +24,19 @@ test("parseStamp reads only a trailing stamp in the exact grammar", () => {
   expect(parseStamp("**a**")).toBeUndefined();
 });
 
+test("parseStamp rejects impossible dates and caps N at 999999999", () => {
+  expect(parseStamp("**a** <!-- issuemd:seq 1 2026-00-02 -->")).toBeUndefined();
+  expect(parseStamp("**a** <!-- issuemd:seq 1 2026-13-02 -->")).toBeUndefined();
+  expect(parseStamp("**a** <!-- issuemd:seq 1 2026-12-00 -->")).toBeUndefined();
+  expect(parseStamp("**a** <!-- issuemd:seq 1 2026-12-32 -->")).toBeUndefined();
+  expect(parseStamp("**a** <!-- issuemd:seq 1 2026-01-31 -->")).toEqual({ seq: 1, date: "2026-01-31" });
+  expect(parseStamp("**a** <!-- issuemd:seq 999999999 2026-12-02 -->")).toEqual({ seq: 999999999, date: "2026-12-02" });
+  expect(parseStamp("**a** <!-- issuemd:seq 1000000000 2026-12-02 -->")).toBeUndefined();
+  expect(isSeqStampComment("<!-- issuemd:seq 1 2026-13-02 -->")).toBe(false);
+  expect(isSeqStampComment("<!-- issuemd:seq 1000000000 2026-12-02 -->")).toBe(false);
+  expect(stripSeqStamp("**a** <!-- issuemd:seq 1 2026-12-32 -->")).toBe("**a** <!-- issuemd:seq 1 2026-12-32 -->");
+});
+
 test("stripSeqStamp removes a trailing stamp and its single leading space only", () => {
   expect(stripSeqStamp(`**复测记录** ${STAMP}`)).toBe("**复测记录**");
   expect(stripSeqStamp(`**a**：x  ${STAMP}`)).toBe("**a**：x ");
@@ -52,6 +65,10 @@ test("stampLine refuses unsafe lines (R5) and already-stamped lines", () => {
   expect(stampLine(`**a** ${STAMP}`, stamp)).toBeUndefined();
 });
 
+test("maxStampSeq counts a stamp after a multi-line inline code span", () => {
+  expect(maxStampSeq(["**a** `x", "y` **b** <!-- issuemd:seq 9 2026-12-02 -->"])).toBe(9);
+});
+
 test("isSeqStampComment matches only the seq stamp comment", () => {
   expect(isSeqStampComment(STAMP)).toBe(true);
   expect(isSeqStampComment("<!-- issuemd:seq 0 2026-12-02 -->")).toBe(false);
@@ -77,12 +94,13 @@ test("maxStampSeq ignores stamps inside fences and HTML comments", () => {
     "<!-- open",
     "still inside",
     "-->",
-    "x <!-- foo **b** <!-- issuemd:seq 70 2026-12-02 -->",
-    "",
     "**二** <!-- issuemd:seq 5 2026-12-02 -->",
   ];
   expect(maxStampSeq(lines)).toBe(5);
   expect(maxStampSeq(["plain", "**a**"])).toBe(0);
+  // Numbering may over-count but never under-count: a stamp swallowed by an
+  // earlier comment on its own line still counts (a gap in N is harmless).
+  expect(maxStampSeq(["x <!-- foo **b** <!-- issuemd:seq 70 2026-12-02 -->"])).toBe(70);
   expect(maxStampSeq([])).toBe(0);
 });
 
@@ -164,21 +182,37 @@ test("T2 body --to-archive --block plans a stamped block", async () => {
   expect(readFileSync(path, "utf8")).toBe(before);
 });
 
-test("T2 sync --merge-nearby treats a stamped label like the unstamped one", async () => {
-  const bodies = [
-    "**现象**：p\n\n**验收判据**\n\n1. a\n\n**补充**\n\n- b\n",
-    "**现象**：p\n\n**验收判据**\n\n- a\n\n**追加判据**\n\n- b\n\n**补充**\n\n- c\n",
-    "**现象**：p\n\n**验收判据**\n\n**补充判据**\n\n**补充**\n\n- c\n",
-    "**现象**：p\n\n**验收判据**\n\n- a\n\n**验收判据**\n\n- b\n\n**补充**\n\nx\n",
-  ];
-  const same = (text: string, path: string) => unstamp(text).replaceAll(path, "F").replace(/"snapshot":"[0-9a-f]+"/u, "");
-  for (const body of bodies) {
-    const plainPath = await ledgerWith(body);
-    const stampedPath = await ledgerWith(stamped(body));
-    const plain = await run(["sync", plainPath, "--merge-nearby", "--dry-run", "--json"]);
-    const withStamp = await run(["sync", stampedPath, "--merge-nearby", "--dry-run", "--json"]);
-    expect(withStamp.code).toBe(plain.code);
-    expect(same(withStamp.stdout, stampedPath)).toBe(same(plain.stdout, plainPath));
-    expect(same(withStamp.stderr, stampedPath)).toBe(same(plain.stderr, plainPath));
-  }
+test("T2 sync --merge-nearby merges a stamped criteria supplement like the unstamped one", async () => {
+  const body = "**现象**：p\n\n**验收判据**\n\n1. a\n\n**追加判据**\n\n2. b\n";
+  const plainPath = await ledgerWith(body);
+  const stampedPath = await ledgerWith(body.replace("**追加判据**", "**追加判据** <!-- issuemd:seq 3 2026-12-02 -->"));
+  expect(readFileSync(stampedPath, "utf8")).toContain("**追加判据** <!-- issuemd:seq 3 2026-12-02 -->");
+  const plain = await run(["sync", plainPath, "--merge-nearby", "--json"]);
+  const withStamp = await run(["sync", stampedPath, "--merge-nearby", "--json"]);
+  expect(plain.code).toBe(0);
+  expect(withStamp.stderr).not.toContain("markup");
+  expect(withStamp.code).toBe(0);
+  const report = (out: string) => JSON.parse(out).merged ?? JSON.parse(out);
+  expect(JSON.stringify(report(withStamp.stdout)).replaceAll(stampedPath, "F").replace(/"snapshot":"[0-9a-f]+"/u, ""))
+    .toBe(JSON.stringify(report(plain.stdout)).replaceAll(plainPath, "F").replace(/"snapshot":"[0-9a-f]+"/u, ""));
+  // The supplement label (and its stamp) folds away; the files then agree.
+  expect(readFileSync(stampedPath, "utf8")).toBe(readFileSync(plainPath, "utf8"));
+  expect(readFileSync(plainPath, "utf8")).not.toContain("追加判据");
+});
+
+test("T2 raw-line label parsing strips the stamp (repeated criteria label)", async () => {
+  // mergeNearbyCriteria reads a repeated **验收判据** label line raw through
+  // parseLabelLine; without the stamp strip the stamp reads as inline text
+  // after the colon and the merge refuses the copy as "not a plain list".
+  const body = "**现象**：p\n\n**验收判据**\n\n- a\n\n**验收判据**：\n- b\n";
+  const plainPath = await ledgerWith(body);
+  const stampedPath = await ledgerWith(body.replace("**验收判据**：\n", "**验收判据**： <!-- issuemd:seq 3 2026-12-02 -->\n"));
+  expect(readFileSync(stampedPath, "utf8")).toContain("**验收判据**： <!-- issuemd:seq 3 2026-12-02 -->");
+  const plain = await run(["sync", plainPath, "--merge-nearby"]);
+  const withStamp = await run(["sync", stampedPath, "--merge-nearby"]);
+  expect(plain.code).toBe(0);
+  expect(plain.stdout + plain.stderr).toContain("merged");
+  expect(withStamp.stderr).not.toContain("not a plain list");
+  expect(withStamp.code).toBe(0);
+  expect(readFileSync(stampedPath, "utf8")).toBe(readFileSync(plainPath, "utf8"));
 });

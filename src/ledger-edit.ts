@@ -13,7 +13,7 @@ import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_E
 import { compareIds, idText, parseId } from "./issue-id.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { stripSeqStamp } from "./round-stamps.js";
-import { inlineCodeRanges, fencedLines, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "./scan.js";
+import { bodyVisibility, type BodyVisibility, inlineCodeRanges, fencedLines, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "./scan.js";
 export { fencedLines } from "./scan.js";
 
 // ---- cells -------------------------------------------------------------
@@ -322,67 +322,7 @@ export function bodySkeleton(id: string, title: string, criteria = ""): string[]
   ];
 }
 
-/** A line-level view of comments in one issue body; raw lines are never changed. */
-export type BodyVisibility = { hidden: boolean[]; text: string[] };
-export function bodyVisibility(lines: string[], fenced: boolean[]): BodyVisibility {
-  const hidden = Array(lines.length).fill(false) as boolean[];
-  const text = [...lines];
-  const multilineCode = multilineInlineCodeRanges(lines, fenced);
-  let inComment = false;
-  for (let index = 0; index < lines.length; index++) {
-    const raw = lines[index]!;
-    // The issue heading is a structural boundary, not body prose. A literal
-    // HTML opener in its title must not hide the body's labels (dogfood #100).
-    if (index === 0 && /^ {0,3}#{1,3}[ \t]+/.test(raw)) continue;
-    if (fenced[index] || /^ {0,3}\|/.test(raw)) continue;
-    if (inComment) {
-      hidden[index] = true;
-      const closeAt = raw.indexOf("-->");
-      if (closeAt >= 0) {
-        inComment = false;
-        text[index] = raw.slice(closeAt + 3);
-        hidden[index] = text[index]!.trim() === "";
-      }
-      continue;
-    }
-    if (!raw.includes("<!--")) continue;
-    const code = inlineCodeRanges(raw);
-    const crossLineCode = multilineCode.get(index) ?? [];
-    let cursor = 0;
-    let rendered = "";
-    for (;;) {
-      const open = raw.indexOf("<!--", cursor);
-      if (open < 0) {
-        rendered += raw.slice(cursor);
-        break;
-      }
-      const codeRange = code.find(([start, end]) => start <= open && open < end) ??
-        crossLineCode.find(([start, end]) => start <= open && open < end);
-      if (codeRange) {
-        rendered += raw.slice(cursor, codeRange[1]);
-        cursor = codeRange[1];
-        continue;
-      }
-      if (isEscapedMarkdownChar(raw, open)) {
-        rendered += raw.slice(cursor, open + 4);
-        cursor = open + 4;
-        continue;
-      }
-      const close = raw.indexOf("-->", open + 4);
-      rendered += raw.slice(cursor, open);
-      if (close < 0) {
-        inComment = true;
-        hidden[index] = true;
-        cursor = raw.length;
-        break;
-      }
-      cursor = close + 3;
-    }
-    text[index] = rendered;
-    if (raw.includes("<!--") && rendered.trim() === "") hidden[index] = true;
-  }
-  return { hidden, text };
-}
+export { bodyVisibility, type BodyVisibility } from "./scan.js";
 
 /** A bold label is standalone, colon-separated, or has its colon inside bold. */
 const LABEL_LINE = /^ {0,3}\*\*(?:([^*]+[:：])\*\*(?:\s*(.*))|([^*]+)\*\*(?:\s*[:：]\s*(.*)|[ \t]*))$/;
@@ -1394,7 +1334,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   for (const extra of extraCanonicals) {
     const rest = (parseLabelLine(extra.lines[0] ?? "")?.rest ?? "").trim();
     const below = extra.lines.slice(1).filter((line) => line.trim() !== "");
-    const hidden = extra.lines.some((line, index) => /<!--|-->|<\/?[A-Za-z][\w:-]*(?:\s[^>]*)?\s*\/?\s*>|^[ \t]*(`{3,}|~{3,})/u.test(line) || (index > 0 && /^(?: {4}|\t)\S/u.test(line)));
+    const hidden = extra.lines.some((line, index) => /<!--|-->|<\/?[A-Za-z][\w:-]*(?:\s[^>]*)?\s*\/?\s*>|^[ \t]*(`{3,}|~{3,})/u.test(index === 0 ? stripSeqStamp(line) : line) || (index > 0 && /^(?: {4}|\t)\S/u.test(line)));
     if (rest !== "" || below.length === 0 || hidden || !below.every((line) => LIST_ITEM.test(line) && !/^\s/.test(line))) {
       return { error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** is not a plain list (prose, inline text or markup); review which block holds the criteria` };
     }
@@ -1469,7 +1409,8 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     const listFree = !LIST_ITEM.test(afterLabel) && !blockHasListItems(sourceBlock);
     // Visibility and flattened criteria omit comments and fence markers. Never
     // delete an entire source block based only on those projections.
-    if (occurrence.lines.some((line, index) => /<!--|-->|<\/?[A-Za-z][\w:-]*(?:\s[^>]*)?\s*\/?\s*>|^[ \t]*(`{3,}|~{3,})/u.test(line) || (index > 0 && /^(?: {4}|\t)\S/u.test(line)))) {
+    // A round stamp at the end of the label line is not markup (round 38).
+    if (occurrence.lines.some((line, index) => /<!--|-->|<\/?[A-Za-z][\w:-]*(?:\s[^>]*)?\s*\/?\s*>|^[ \t]*(`{3,}|~{3,})/u.test(index === 0 ? stripSeqStamp(line) : line) || (index > 0 && /^(?: {4}|\t)\S/u.test(line)))) {
       return { error: `L${occurrence.line}: **${occurrence.label}** contains markup or hidden content; review it by hand` };
     }
     if (!pointerLabel && /[（(].*[）)]/u.test(occurrence.label)) {
