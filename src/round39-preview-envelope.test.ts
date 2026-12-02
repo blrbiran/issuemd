@@ -6,7 +6,7 @@ import { run } from "./cli.js";
 
 // #212/#233: a bare `sync --criteria-items` (no --dry-run, no --confirm) is a
 // preview, and must look exactly like `--dry-run`: exit 0, ok:true, the same
-// envelope. #253: a dry-run receipt describes what *would* happen.
+// envelope. #253: a dry-run receipt is marked `preview: `.
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-preview-envelope-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -59,7 +59,7 @@ test("bare sync --criteria-items --drop-record equals --dry-run", async () => {
   await sameAsDryRun(["sync", path, "--criteria-items", "--drop-record", "2"]);
 });
 
-test("dry-run receipts say would; real receipts do not", async () => {
+test("dry-run receipts say preview:; real receipts do not", async () => {
   const body = fixture("**复测记录**：甲。\n");
   const cases: string[][] = [
     ["close", "2", "--status", "已修", "--criteria", "1. 甲；2. 乙"],
@@ -72,9 +72,21 @@ test("dry-run receipts say would; real receipts do not", async () => {
     const path = fixture(canonical);
     const dry = JSON.parse((await run([verb!, path, ...rest, "--dry-run", "--json"])).stdout);
     expect(dry.ok).toBe(true);
-    expect(dry.receipt).toMatch(/^would /);
+    expect(dry.receipt).toMatch(/^preview: /);
     const real = JSON.parse((await run([verb!, path, ...rest, "--json"])).stdout);
     expect(real.ok).toBe(true);
-    expect(real.receipt).toBe(dry.receipt.slice("would ".length));
+    expect(real.receipt).toBe(dry.receipt.slice("preview: ".length));
   }
+});
+
+test("sync --criteria-items with nothing to record: a dryRun envelope with snapshot, no nextCommand", async () => {
+  const path = fixture(canonical);
+  await sameAsDryRun(["sync", path, "--criteria-items"]);
+  const dry = JSON.parse((await run(["sync", path, "--criteria-items", "--dry-run", "--json"])).stdout);
+  expect(dry.ok).toBe(true);
+  expect(dry.dryRun).toBe(true);
+  expect(dry.noChanges).toBe(true);
+  expect(dry.snapshot).toMatch(/^[0-9a-f]{16}$/);
+  expect(dry.nextCommand).toBeUndefined();
+  expect((await run(["sync", path, "--criteria-items", "--dry-run"])).stderr).not.toContain("next: ");
 });

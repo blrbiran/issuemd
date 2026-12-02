@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
@@ -47,9 +47,12 @@ function shellSplit(line: string): string[] {
 /** Preview with --dry-run (text and --json), then run the printed command. */
 async function previewThenApply(argv: string[], expected: RegExp): Promise<string> {
   const path = argv[1]!;
-  const text = await run([...argv, "--dry-run"]);
+  // Flags go before a `--`, where they are still options.
+  const end = argv.includes("--") ? argv.indexOf("--") : argv.length;
+  const withFlags = (...flags: string[]) => [...argv.slice(0, end), ...flags, ...argv.slice(end)];
+  const text = await run(withFlags("--dry-run"));
   expect(text.code).toBe(0);
-  const json = JSON.parse((await run([...argv, "--dry-run", "--json"])).stdout);
+  const json = JSON.parse((await run(withFlags("--dry-run", "--json"))).stdout);
   expect(json.ok).toBe(true);
   const next: string = json.nextCommand;
   expect(next).toMatch(/^issuemd /);
@@ -135,3 +138,53 @@ test("--body-file -: the command applies when the same bytes are piped again", a
   expect(applied.code).toBe(0);
   expect(readFileSync(path, "utf8")).not.toBe(before);
 });
+
+test("a preview with `--` gets the gate before `--`", async () => {
+  const path = fixture(canonical);
+  const next = await previewThenApply(["rename", path, "2", "--", "-新标题"], / --if-unchanged [0-9a-f]{16} -- '-新标题'$/);
+  expect(next).toContain(" -- ");
+  expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).summary).toBe("-新标题");
+});
+
+test("--body-file=- also gets the stdin note", async () => {
+  const path = fixture(canonical);
+  const dry = await cliWithStdin(["body", path, "2", "--body-file=-", "--dry-run"], "**现象**：甲。\n\n**验收判据**：乙。\n");
+  expect(dry.code).toBe(0);
+  const lines = dry.stderr.trimEnd().split("\n");
+  expect(lines.at(-2)).toBe("note: the command reads stdin again; pipe the same bytes");
+  expect(lines.at(-1)).toMatch(/^next: issuemd body .* --body-file=- --if-unchanged [0-9a-f]{16}-[0-9a-f]{16}$/);
+});
+
+test("a preview whose apply changes nothing prints no next command", async () => {
+  const path = fixture(canonical);
+  const text = await run(["reopen", path, "2", "--dry-run"]);
+  expect(text.code).toBe(0);
+  expect(text.stdout).toBe("(no changes)\n");
+  expect(text.stderr).not.toContain("next: ");
+  const json = JSON.parse((await run(["reopen", path, "2", "--dry-run", "--json"])).stdout);
+  expect(json.dryRun).toBe(true);
+  expect(json.nextCommand).toBeUndefined();
+});
+
+/** A shim `issuemd` on PATH, so a real shell can run the printed command. */
+const shimDir = join(root, "bin");
+mkdirSync(shimDir);
+const repo = new URL("..", import.meta.url).pathname;
+writeFileSync(join(shimDir, "issuemd"), `#!/bin/sh\nexec bun run '${repo}bin/issuemd.ts' "$@"\n`);
+chmodSync(join(shimDir, "issuemd"), 0o755);
+const shells = ["/bin/sh", Bun.which("zsh"), Bun.which("bash")].filter((shell): shell is string => shell != null);
+
+for (const shell of shells) {
+  test(`the printed command round-trips through ${shell}`, async () => {
+    for (const title of ["=ls", "~ *?[x] {a,b} !$ #h 'q' $HOME `id`", "a=b", "-x"]) {
+      const path = fixture(canonical, "~it's =a ledger.md");
+      const json = JSON.parse((await run(["rename", path, "2", "--dry-run", "--json", "--", title])).stdout);
+      const child = Bun.spawn([shell, "-c", json.nextCommand], {
+        stdout: "pipe", stderr: "pipe", env: { ...process.env, PATH: `${shimDir}:${process.env.PATH}` },
+      });
+      const [stderr, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
+      expect({ title, code, stderr: code === 0 ? "" : stderr }).toEqual({ title, code: 0, stderr: "" });
+      expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).summary).toBe(title);
+    }
+  });
+}

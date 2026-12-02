@@ -628,8 +628,11 @@ export type ApplyMode = { kind: "if-unchanged" } | { kind: "confirm" } | { kind:
 const APPLY_GATE_VALUES = new Set(["--if-unchanged", "--if-plan", "--report"]);
 const APPLY_GATE_SWITCHES = new Set(["--dry-run", "--json", "--confirm"]);
 
-/** A word that pastes back unchanged stays bare; anything else is single-quoted. */
-const shellWord = (value: string) => /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : shellQuote(value);
+/**
+ * A word that pastes back unchanged in sh, bash and zsh stays bare; anything
+ * else is single-quoted. A leading `=` is quoted too: zsh expands `=cmd` to a path.
+ */
+const shellWord = (value: string) => /^[A-Za-z0-9_@%+:,./-][A-Za-z0-9_@%+=:,./-]*$/.test(value) ? value : shellQuote(value);
 
 /**
  * The command that applies exactly this preview (#242): the preview's argv
@@ -653,7 +656,10 @@ export function nextCommandFor(argv: string[], apply: ApplyMode, token: string):
   const gate = apply.kind === "if-plan" ? ["--if-plan", apply.token]
     : apply.kind === "confirm" ? ["--confirm", "--if-unchanged", token]
     : ["--if-unchanged", token];
-  return ["issuemd", ...kept, ...gate].map(shellWord).join(" ");
+  // After `--` every word is positional, so the gate goes before it.
+  const end = kept.indexOf("--");
+  const words = end < 0 ? [...kept, ...gate] : [...kept.slice(0, end), ...gate, ...kept.slice(end)];
+  return ["issuemd", ...words].map(shellWord).join(" ");
 }
 
 /**
@@ -1700,10 +1706,14 @@ function snapshotNote(loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" 
  */
 function withNextCommand(argv: string[], result: CliResult): CliResult {
   const meta = result.meta;
-  if (result.code !== 0 || !meta?.dryRun) return result;
+  // A preview whose apply would print "(no changes)" has nothing to apply.
+  if (result.code !== 0 || !meta?.dryRun || result.stdout === "(no changes)\n") return result;
   const apply: ApplyMode = runPreview ?? (meta.plan ? { kind: "if-plan", token: meta.plan } : { kind: "if-unchanged" });
   const nextCommand = nextCommandFor(argv, apply, meta.ifUnchanged ?? meta.snapshot);
-  const stdin = argv.some((word, index) => word === "-" && /^--(?:body|criteria|note)-file$/.test(argv[index - 1] ?? ""));
+  const end = argv.indexOf("--");
+  const options = end < 0 ? argv : argv.slice(0, end);
+  const stdin = options.some((word, index) => /^--(?:body|criteria|note)-file=-$/.test(word) ||
+    (word === "-" && /^--(?:body|criteria|note)-file$/.test(options[index - 1] ?? "")));
   const pipeNote = stdin ? "note: the command reads stdin again; pipe the same bytes\n" : "";
   return { ...result, stderr: result.stderr + pipeNote + `next: ${nextCommand}\n`, meta: { ...meta, nextCommand } };
 }
@@ -2214,9 +2224,9 @@ function gateCandidate(
   return { newLines, content, report, introducedWarnings };
 }
 
-/** A preview describes what the write would do (#253); the real write keeps the plain receipt. */
-function wouldReceipt(receipt: string | undefined): string | undefined {
-  return receipt ? `would ${receipt}` : receipt;
+/** A preview's receipt is marked as one (#253); the real write keeps the plain receipt. */
+function previewReceipt(receipt: string | undefined): string | undefined {
+  return receipt ? `preview: ${receipt}` : receipt;
 }
 
 function commit(
@@ -2238,7 +2248,7 @@ function commit(
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
     return {
       code: 0, stdout: diff || "(no changes)\n", stderr: (report ?? "") + snapshotNote(loaded, options.apply),
-      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt: wouldReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
+      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt: previewReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
     };
   }
   const unchanged = newLines.length === loaded.lines.length &&
@@ -2357,7 +2367,7 @@ function commitWithArchive(
     return {
       result: {
         code: 0, stdout: shown, stderr: (report ?? "") + notes + archiveSnapshot + snapshotNote(loaded, options.apply),
-        meta: { dryRun: true, snapshot: loaded.snapshot, diff: shown, receipt: wouldReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings] },
+        meta: { dryRun: true, snapshot: loaded.snapshot, diff: shown, receipt: previewReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings] },
       },
       preview: { name: prepared.name, created: !prepared.current, frames: plannedFrames(prepared, frames) },
     };
@@ -7832,7 +7842,13 @@ function syncCriteriaItems(
     if (v.confirm && wrong.length > 0) {
       return err(`issuemd sync --criteria-items: refusing --confirm while a wrong-split record exists:\n${wrong.map((line) => `  ${line}`).join("\n")}\n`, 2);
     }
-    return { code: 0, stdout: "(no changes)\n", stderr: notes.length ? notes.map((line) => `issuemd sync --criteria-items: ${line}\n`).join("") : "" };
+    // Nothing to record: a preview still says so with the snapshot (no next command: nothing to apply).
+    const previewing = !!v["dry-run"] || !v.confirm;
+    return {
+      code: 0, stdout: "(no changes)\n",
+      stderr: notes.map((line) => `issuemd sync --criteria-items: ${line}\n`).join("") + (previewing ? snapshotNote(loaded, { kind: "confirm" }) : ""),
+      meta: { dryRun: previewing, snapshot: loaded.snapshot, warnings: [] },
+    };
   }
   // The operator confirms these exact boundaries, so show the text, not a
   // count: a heuristic split must be read before it becomes record truth.
@@ -7892,7 +7908,7 @@ function syncCriteriaItems(
  * `sync --criteria-items --drop-record ID` (round 37 B2): remove one id's
  * criteria items record, with the blank separators the writer owns (the same
  * range reopen reclaims). After it the read falls back to the cell itself.
- * Same protocol as recording: preview (exit 2) or --dry-run, then
+ * Same protocol as recording: preview (bare or --dry-run, exit 0), then
  * --confirm --if-unchanged <previewed snapshot>.
  */
 function syncDropCriteriaRecord(
