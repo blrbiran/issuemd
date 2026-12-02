@@ -2901,8 +2901,10 @@ function criteriaInput(v: Values, verb: "criteria" | "narrow"): { lines: string[
 const LIST_ITEM_ANY = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
 function parseLabelLineSafe(line: string): boolean {
   // Mirrors the reader's label grammar closely enough to refuse a label line
-  // that would split the criteria block; `bodyLabels` is the authority.
-  return [...bodyLabels([line], 1, 1)].length > 0;
+  // that would split the criteria block; `bodyLabels` is the authority. Read
+  // it under a criteria label: a colon-less `**X**（…）` there is content
+  // (round 39 §12 item 6), not a split.
+  return [...bodyLabels(["**验收判据**：", line], 1, 2)].some((found) => found.line === 2);
 }
 
 function writeHighWaterMark(lines: string[], ledger: ReturnType<typeof parseLedger>, value: number): string[] {
@@ -5541,7 +5543,6 @@ function cmdBody(rest: string[], v: Values): CliResult {
       // stays inside a block the reader can address (dogfood #172).
       const firstContent = incoming.findIndex((line) => line.trim() !== "");
       const boldOpen = firstContent >= 0 ? /^ {0,3}\*\*(.+?)\*\*(.*)$/u.exec(incoming[firstContent]!) : null;
-      const opensWithLabel = boldOpen != null && incomingLabels[0]?.line === firstContent + 1;
       const incomingCriteria = incomingLabels.find(({ label }) => isCriteriaLabel(label));
       if (incomingCriteria) {
         return err(`issuemd body: append contains criteria label **${incomingCriteria.label}** at input L${incomingCriteria.line}; ` +
@@ -5549,8 +5550,16 @@ function cmdBody(rest: string[], v: Values): CliResult {
       }
       const currentLabels = [...bodyLabels(currentBody, 1, currentBody.length)];
       const lastLabel = currentLabels.at(-1)?.label;
+      const underCriteria = !!lastLabel && isCriteriaLabel(lastLabel);
+      // Appended under a criteria block, a colon-less `**X**（…）` is content
+      // there (round 39 §12 item 6), so it is folded into the injected label
+      // like any other bold heading the reader does not split on.
+      const placedLabels = underCriteria
+        ? [...bodyLabels(["**验收判据**：", ...incoming], 1, incoming.length + 1)].filter(({ line }) => line > 1).map(({ label, line }) => ({ label, line: line - 1 }))
+        : incomingLabels;
+      const opensWithLabel = boldOpen != null && placedLabels[0]?.line === firstContent + 1;
       let addition = incoming;
-      if (lastLabel && isCriteriaLabel(lastLabel) && incomingLabels[0]?.line !== 1 && !opensWithLabel) {
+      if (underCriteria && placedLabels[0]?.line !== 1 && !opensWithLabel) {
         const reserved = new Set([...currentLabels, ...incomingLabels].map(({ label }) => label));
         // Dated (round 38 §8 R8): without its stamp the label still reads as
         // a round head, so a lost stamp only weakens the order.

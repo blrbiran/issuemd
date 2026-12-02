@@ -327,7 +327,11 @@ export { bodyVisibility, type BodyVisibility } from "./scan.js";
 /** A bold label is standalone, colon-separated, or has its colon inside bold. */
 const LABEL_LINE = /^ {0,3}\*\*(?:([^*]+[:：])\*\*(?:\s*(.*))|([^*]+)\*\*(?:\s*[:：]\s*(.*)|[ \t]*))$/;
 const QUALIFIED_LABEL_START = /^ {0,3}\*\*([^*]+)\*\*(?=[（(])/;
-function qualifiedLabelLine(line: string): { label: string; rest: string } | undefined {
+/**
+ * `**X**（…）：rest`, or with `bare`, a whole line `**X**（…）` (round 39 §4.6,
+ * #239). Both give the same name `X（…）`, so criteria classification follows.
+ */
+function qualifiedLabelLine(line: string, bare = false): { label: string; rest: string } | undefined {
   const start = QUALIFIED_LABEL_START.exec(line);
   if (!start) return;
   const from = start[0].length;
@@ -338,20 +342,27 @@ function qualifiedLabelLine(line: string): { label: string; rest: string } | und
     else if (char === ")" || char === "）") {
       if (closers.pop() !== char) return;
       if (closers.length !== 0) continue;
-      const rest = /^[ \t]*[:：][ \t]*(.*)$/.exec(line.slice(index + 1));
+      const after = line.slice(index + 1);
+      const rest = /^[ \t]*[:：][ \t]*(.*)$/.exec(after);
       if (rest) return { label: start[1]! + line.slice(from, index + 1), rest: rest[1]! };
+      if (bare && /^[ \t]*$/.test(after)) return { label: start[1]! + line.slice(from, index + 1), rest: "" };
       return;
     }
   }
 }
-function parseLabelLine(raw: string): { label: string; rest: string } | undefined {
+/**
+ * A label line on its own. `bare` also accepts the colon-less `**X**（…）`,
+ * which is a label only outside a criteria block (round 39 §12 item 6): pass
+ * it only where that context is known (`bodyLabels`, `labelBlock`).
+ */
+function parseLabelLine(raw: string, bare = false): { label: string; rest: string } | undefined {
   // A round stamp at the end of the line is not part of the label or its text
   // (round 38 §4.1); callers may pass raw lines or rendered text.
   const line = stripSeqStamp(raw);
   const emphasis = /^ {0,3}\*\*([^*]+)\*\*[ \t]*$/.exec(line);
   if (emphasis && /^(?:注意|提醒|重要提示|警告)[：:]/.test(emphasis[1]!) && /[。！？.!?]$/.test(emphasis[1]!)) return;
   const match = LABEL_LINE.exec(line);
-  if (!match) return qualifiedLabelLine(line);
+  if (!match) return qualifiedLabelLine(line, bare);
   return match[1] != null
     ? { label: match[1], rest: match[2] ?? "" }
     : { label: match[3]!, rest: match[4] ?? "" };
@@ -360,10 +371,27 @@ function parseLabelLine(raw: string): { label: string; rest: string } | undefine
 /** `**验收判据：**` and `**验收判据**：` name the same label. */
 export const labelName = (raw: string) => raw.trim().replace(/[:：]\s*$/, "").trim();
 export function* bodyLabels(lines: string[], start: number, end: number, fenced = fencedLines(lines, true), visibility = bodyVisibility(lines, fenced)) {
-  for (let line = start; line <= end && line <= lines.length; line++) {
+  const last = Math.min(end, lines.length);
+  // The open criteria block, if any: a colon-less `**X**（…）` up to its last
+  // line is content, not a label (round 39 §12 item 6). Its extent is computed
+  // only when such a line shows up.
+  let criteria: { line: number; label: string; until?: number } | undefined;
+  for (let line = start; line <= last; line++) {
     if (fenced[line - 1] || visibility.hidden[line - 1]) continue;
-    const match = parseLabelLine(visibility.text[line - 1]!);
-    if (match) yield { label: labelName(match.label), line };
+    const text = visibility.text[line - 1]!;
+    let match = parseLabelLine(text);
+    if (!match) {
+      const bare = parseLabelLine(text, true);
+      if (!bare) continue;
+      if (criteria) {
+        criteria.until ??= criteria.line + labelBlockAt(lines, criteria.line, last, criteria.label, fenced, visibility).lines.length - 1;
+        if (line <= criteria.until) continue;
+      }
+      match = bare;
+    }
+    const label = labelName(match.label);
+    criteria = isCriteriaLabel(label) ? { line, label } : undefined;
+    yield { label, line };
   }
 }
 
@@ -415,6 +443,30 @@ export function bareLabelHint(lines: string[], offset = 0): { line: number; labe
   return undefined;
 }
 
+/**
+ * A visible line that starts like the criteria label (`**验收判据…`) but is not
+ * read as a label, e.g. `**验收判据**（全局）说明文字`. W261 names it instead of
+ * only saying the criteria are missing (round 39 §4.6, #239).
+ */
+export function unreadableCriteriaLabelHint(
+  lines: string[],
+  offset = 0,
+  fenced = fencedLines(lines, true),
+  visibility = bodyVisibility(lines, fenced),
+): { line: number; message: string } | undefined {
+  let labelLines: Set<number> | undefined;
+  for (let index = 0; index < lines.length; index++) {
+    if (fenced[index] || visibility.hidden[index]) continue;
+    const text = visibility.text[index]!;
+    if (!/^ {0,3}\*\*验收判据/u.test(text)) continue;
+    labelLines ??= new Set([...bodyLabels(lines, 1, lines.length, fenced, visibility)].map(({ line }) => line));
+    if (labelLines.has(index + 1)) continue;
+    const at = index + 1 + offset;
+    return { line: at, message: `L${at}: '${text.trim()}' is not read as a label; write **验收判据**： and put the text after the colon` };
+  }
+  return undefined;
+}
+
 /** Whole-word synonyms authors use for 验收判据; renamed like 判据 aliases (dogfood #104). */
 const CRITERIA_SYNONYMS = ["判定标准", "完成标准", "验收标准", "必须满足"];
 
@@ -451,7 +503,7 @@ export function criteriaAliasRepair(lines: string[], offset = 0, fenced = fenced
   if (nonEmpty.length === 0) return { candidates, reason: "all nearby criteria labels are empty" };
   const eligible = nonEmpty[0]!;
   const visibility = bodyVisibility(lines, fenced);
-  if (qualifiedLabelLine(visibility.text[eligible.line - 1]!)) {
+  if (qualifiedLabelLine(visibility.text[eligible.line - 1]!, true)) {
     return { candidates, reason: "a qualifier outside the bold label needs manual review" };
   }
   return { candidates, eligible: { label: eligible.label, line: eligible.line + offset } };
@@ -575,133 +627,147 @@ export function labelBlock(
   visibility = bodyVisibility(lines, fenced),
 ): LabelBlock | undefined {
   const last = Math.min(end, lines.length);
-  for (let line = start; line <= last; line++) {
-    if (fenced[line - 1] || visibility.hidden[line - 1]) continue;
-    const match = parseLabelLine(visibility.text[line - 1]!);
-    if (!match || labelName(match.label) !== label) continue;
-    let stop = line + 1;
-    let boundary: LabelBlock["boundary"];
-    let ambiguousProse: number | undefined;
-    let lastMarker: ListMarker | undefined;
-    let topColumn = Number.POSITIVE_INFINITY;
-    const listMargins: ListMargins[] = [];
-    while (stop <= last) {
-      const text = visibility.text[stop - 1]!;
-      const hidden = visibility.hidden[stop - 1];
-      const inFence = fenced[stop - 1];
-      if (!inFence && !hidden) {
-        if (parseLabelLine(text)) {
-          boundary = { line: stop, sawListItem: listMargins.length > 0 };
-          break;
-        }
-        if (/^ {0,3}#{1,6}(?:\s|$)/.test(text)) break;
-      }
-      if (label === "验收判据" && lastMarker && !hidden && !inFence && text.trim() === "") {
-        let look = stop + 1;
-        while (look <= last && (visibility.hidden[look - 1] || visibility.text[look - 1]!.trim() === "")) look++;
-        if (look <= last && !fenced[look - 1] && parseLabelLine(visibility.text[look - 1]!)) {
-          boundary = { line: look, sawListItem: true };
-          break;
-        }
-        const first = look <= last ? visibility.text[look - 1]! : undefined;
-        if (first !== undefined && !fenced[look - 1] && !LIST_ITEM.test(first) && !isListContinuation(first, listMargins)) {
-          // A blank line followed by prose ends the block unless a later list
-          // continues the same list (ordered number increasing, or the same
-          // bullet kind). A different list kind / restart is a new section.
-          let continues = false;
-          for (let next = look + 1; next <= last; next++) {
-            if (visibility.hidden[next - 1]) continue;
-            const candidate = visibility.text[next - 1]!;
-            if (!fenced[next - 1] && (parseLabelLine(candidate) != null || /^ {0,3}#{1,6}(?:\s|$)/.test(candidate))) break;
-            if (fenced[next - 1] || /^[ \t]*(?:`{3,}|~{3,})/.test(candidate) || isListContinuation(candidate, listMargins)) {
-              continues = true;
-              break;
-            }
-            const later = listMarker(candidate);
-            if (later) {
-              continues = continuesSameList(lastMarker, later);
-              break;
-            }
-          }
-          if (!continues) break;
-          ambiguousProse ??= look;
-        }
-      }
-      if (!inFence && !hidden) {
-        const item = listItemMargins(text);
-        if (item) {
-          while (listMargins.length > 0) {
-            const parent = listMargins.at(-1)!;
-            if (item.startColumn > parent.startColumn && item.startColumn >= parent.contentColumn) break;
-            listMargins.pop();
-          }
-          listMargins.push(item);
-        }
-        const marker = listMarker(text);
-        if (marker) {
-          // Only the outermost list decides continuation; a nested sub-list
-          // must not make the next top-level item look like a new list kind.
-          if (item && item.startColumn < topColumn) {
-            topColumn = item.startColumn;
-            lastMarker = marker;
-          } else if (item && item.startColumn === topColumn) {
-            lastMarker = marker;
-          } else if (!item) {
-            lastMarker = marker;
-          }
-        }
-      }
-      stop++;
-    }
-    const own = lines.slice(line - 1, stop - 1);
-    while (own.length > 1 && own.at(-1)!.trim() === "") own.pop();
-
-    const segments: string[] = [];
-    let current: string[] = [];
-    let blank = false;
-    const flush = () => {
-      if (current.length) segments.push(current.join(" "));
-      current = [];
-    };
-    const first = match.rest.trim();
-    if (first) current.push(first);
-    // Inside the block, fences may be indented by a list item; they are still
-    // examples when extended.
-    const ownFenced = fencedLines(own, true);
-    for (let index = 1; index < own.length; index++) {
-      const raw = own[index]!;
-      if (visibility.hidden[line + index - 1]) continue;
-      const visibleRaw = visibility.text[line + index - 1]!;
-      if (visibleRaw.trim() === "") {
-        blank = true;
-        continue;
-      }
-      // Fence delimiters are markup; the code inside is kept, one line each.
-      if (ownFenced[index] && /^[ \t]*(`{3,}|~{3,})/.test(raw)) {
-        flush();
-        blank = false;
-        continue;
-      }
-      // A line that is this very label inside a fence is an *example* of the
-      // label, not a second criteria block (dogfood #61: `close` already
-      // promised this). Other bold-leading lines in the fence are content —
-      // Gherkin steps (`**Given** …`) must survive (review 13).
-      const fencedLabel = /^[ \t]*\*\*([^*]+)\*\*/.exec(raw);
-      if (ownFenced[index] && fencedLabel && labelName(fencedLabel[1]!) === label) {
-        flush();
-        blank = false;
-        continue;
-      }
-      if (blank || LIST_ITEM.test(visibleRaw) || ownFenced[index]) flush();
-      blank = false;
-      current.push(visibleRaw.replace(UNORDERED_MARKER, "").trim());
-      if (ownFenced[index]) flush();
-    }
-    flush();
-    const text = joinClauses(segments).replace(/[ \t]+/g, " ").trim();
-    return { label, line, lines: own, text, inline: match.rest, boundary, ambiguousProse };
+  for (const found of bodyLabels(lines, start, last, fenced, visibility)) {
+    if (found.label !== label) continue;
+    return labelBlockAt(lines, found.line, last, label, fenced, visibility);
   }
   return undefined;
+}
+
+/** The block of the label at `line`, which the caller knows is a label line. */
+function labelBlockAt(
+  lines: string[],
+  line: number,
+  last: number,
+  label: string,
+  fenced: boolean[],
+  visibility: BodyVisibility,
+): LabelBlock {
+  const match = parseLabelLine(visibility.text[line - 1]!, true)!;
+  // Outside a criteria block a colon-less `**X**（…）` is a label and ends the
+  // block; inside one it is content (round 39 §12 item 6).
+  const bare = !isCriteriaLabel(label);
+  let stop = line + 1;
+  let boundary: LabelBlock["boundary"];
+  let ambiguousProse: number | undefined;
+  let lastMarker: ListMarker | undefined;
+  let topColumn = Number.POSITIVE_INFINITY;
+  const listMargins: ListMargins[] = [];
+  while (stop <= last) {
+    const text = visibility.text[stop - 1]!;
+    const hidden = visibility.hidden[stop - 1];
+    const inFence = fenced[stop - 1];
+    if (!inFence && !hidden) {
+      if (parseLabelLine(text, bare)) {
+        boundary = { line: stop, sawListItem: listMargins.length > 0 };
+        break;
+      }
+      if (/^ {0,3}#{1,6}(?:\s|$)/.test(text)) break;
+    }
+    if (label === "验收判据" && lastMarker && !hidden && !inFence && text.trim() === "") {
+      let look = stop + 1;
+      while (look <= last && (visibility.hidden[look - 1] || visibility.text[look - 1]!.trim() === "")) look++;
+      if (look <= last && !fenced[look - 1] && parseLabelLine(visibility.text[look - 1]!)) {
+        boundary = { line: look, sawListItem: true };
+        break;
+      }
+      const first = look <= last ? visibility.text[look - 1]! : undefined;
+      if (first !== undefined && !fenced[look - 1] && !LIST_ITEM.test(first) && !isListContinuation(first, listMargins)) {
+        // A blank line followed by prose ends the block unless a later list
+        // continues the same list (ordered number increasing, or the same
+        // bullet kind). A different list kind / restart is a new section.
+        let continues = false;
+        for (let next = look + 1; next <= last; next++) {
+          if (visibility.hidden[next - 1]) continue;
+          const candidate = visibility.text[next - 1]!;
+          if (!fenced[next - 1] && (parseLabelLine(candidate) != null || /^ {0,3}#{1,6}(?:\s|$)/.test(candidate))) break;
+          if (fenced[next - 1] || /^[ \t]*(?:`{3,}|~{3,})/.test(candidate) || isListContinuation(candidate, listMargins)) {
+            continues = true;
+            break;
+          }
+          const later = listMarker(candidate);
+          if (later) {
+            continues = continuesSameList(lastMarker, later);
+            break;
+          }
+        }
+        if (!continues) break;
+        ambiguousProse ??= look;
+      }
+    }
+    if (!inFence && !hidden) {
+      const item = listItemMargins(text);
+      if (item) {
+        while (listMargins.length > 0) {
+          const parent = listMargins.at(-1)!;
+          if (item.startColumn > parent.startColumn && item.startColumn >= parent.contentColumn) break;
+          listMargins.pop();
+        }
+        listMargins.push(item);
+      }
+      const marker = listMarker(text);
+      if (marker) {
+        // Only the outermost list decides continuation; a nested sub-list
+        // must not make the next top-level item look like a new list kind.
+        if (item && item.startColumn < topColumn) {
+          topColumn = item.startColumn;
+          lastMarker = marker;
+        } else if (item && item.startColumn === topColumn) {
+          lastMarker = marker;
+        } else if (!item) {
+          lastMarker = marker;
+        }
+      }
+    }
+    stop++;
+  }
+  const own = lines.slice(line - 1, stop - 1);
+  while (own.length > 1 && own.at(-1)!.trim() === "") own.pop();
+
+  const segments: string[] = [];
+  let current: string[] = [];
+  let blank = false;
+  const flush = () => {
+    if (current.length) segments.push(current.join(" "));
+    current = [];
+  };
+  const first = match.rest.trim();
+  if (first) current.push(first);
+  // Inside the block, fences may be indented by a list item; they are still
+  // examples when extended.
+  const ownFenced = fencedLines(own, true);
+  for (let index = 1; index < own.length; index++) {
+    const raw = own[index]!;
+    if (visibility.hidden[line + index - 1]) continue;
+    const visibleRaw = visibility.text[line + index - 1]!;
+    if (visibleRaw.trim() === "") {
+      blank = true;
+      continue;
+    }
+    // Fence delimiters are markup; the code inside is kept, one line each.
+    if (ownFenced[index] && /^[ \t]*(`{3,}|~{3,})/.test(raw)) {
+      flush();
+      blank = false;
+      continue;
+    }
+    // A line that is this very label inside a fence is an *example* of the
+    // label, not a second criteria block (dogfood #61: `close` already
+    // promised this). Other bold-leading lines in the fence are content —
+    // Gherkin steps (`**Given** …`) must survive (review 13).
+    const fencedLabel = /^[ \t]*\*\*([^*]+)\*\*/.exec(raw);
+    if (ownFenced[index] && fencedLabel && labelName(fencedLabel[1]!) === label) {
+      flush();
+      blank = false;
+      continue;
+    }
+    if (blank || LIST_ITEM.test(visibleRaw) || ownFenced[index]) flush();
+    blank = false;
+    current.push(visibleRaw.replace(UNORDERED_MARKER, "").trim());
+    if (ownFenced[index]) flush();
+  }
+  flush();
+  const text = joinClauses(segments).replace(/[ \t]+/g, " ").trim();
+  return { label, line, lines: own, text, inline: match.rest, boundary, ambiguousProse };
 }
 
 export function labelBlocksIn(
@@ -712,9 +778,9 @@ export function labelBlocksIn(
   visibility = bodyVisibility(lines, fenced),
 ): LabelBlock[] {
   const blocks: LabelBlock[] = [];
-  for (const { label, line } of bodyLabels(lines, start, end, fenced, visibility)) {
-    const found = labelBlock(lines, line, end, label, fenced, visibility);
-    if (found) blocks.push(found);
+  const last = Math.min(end, lines.length);
+  for (const { label, line } of bodyLabels(lines, start, last, fenced, visibility)) {
+    blocks.push(labelBlockAt(lines, line, last, label, fenced, visibility));
   }
   return blocks;
 }
