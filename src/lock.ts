@@ -2,14 +2,17 @@
  * The writer lock beside a ledger (`.<name>.issuemd-lock`): who holds it, and
  * whether a leftover one can be cleared safely (dogfood #222).
  *
- * A waiter never removes a lock on its own: a stale-check/unlink race could
- * delete a lock a live writer just took (round 31). What changed is that the
- * lock now says who wrote it, the timeout message reports that, and an
+ * The lock says who wrote it, the timeout message reports that, and an
  * explicit `issuemd unlock FILE --confirm` clears it only when every check
- * passes. While the leftover lock exists, no writer can take a new one
- * (creation is exclusive), so the remaining race is two concurrent unlockers;
- * the content re-read right before unlink narrows that to the same window a
- * manual `rm` has, without the guesswork.
+ * passes. Since round 38 (#222, overturning round 36 Q4) a waiting writer
+ * also reclaims a lock that passes the very same checks (`reclaimStaleLock`),
+ * through the same rename-compare-delete removal, then competes for a new
+ * lock with the usual exclusive create, so two reclaimers never both hold
+ * it. Locks from another host, pid-only locks, young locks and live holders
+ * are never reclaimed. While the leftover lock exists, no writer can take a
+ * new one (creation is exclusive), so the remaining race is two concurrent
+ * removers; renaming aside and comparing before delete narrows that to the
+ * microseconds between one remover's rename and its link-back.
  */
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readFileSync, readSync, renameSync, unlinkSync } from "node:fs";
@@ -178,4 +181,22 @@ export function removeCheckedLock(ledgerPath: string, checked: LockInfo): "remov
   try { linkSync(aside, checked.path); } catch { /* a newer lock exists; leave it */ }
   try { unlinkSync(aside); } catch { /* already restored or gone */ }
   return "changed";
+}
+
+/**
+ * Round 38 #222: a waiting writer clears a lock only when `unlock --confirm`
+ * would (same host, pid not running, at least UNLOCK_MIN_AGE_MS old) and its
+ * bytes are unchanged at removal. Returns the stderr note on removal; the
+ * caller still has to win the exclusive create afterwards.
+ */
+export function reclaimStaleLock(ledgerPath: string): string | undefined {
+  let info: LockInfo;
+  try {
+    info = readLock(ledgerPath);
+  } catch {
+    return undefined;
+  }
+  if (info.kind !== "file" || info.legacy || !unlockChecks(info).every((check) => check.ok)) return undefined;
+  if (removeCheckedLock(ledgerPath, info) !== "removed") return undefined;
+  return `note: reclaimed a stale lock left by pid ${info.pid} on ${info.host} (started ${info.started ?? "unknown"})\n`;
 }

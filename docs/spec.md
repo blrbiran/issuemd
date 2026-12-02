@@ -691,7 +691,9 @@ issuemd prune FILE ID --confirm --if-unchanged SNAPSHOT
 
 lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 直接覆盖 + 正则扫全文**；issuemd 改为「先按 fence 感知切块，再行级拼接，最后原子写」。
 
-**残锁清除（第三十六轮，dogfood #222）**：`issuemd unlock FILE (--dry-run | --confirm) [--json]` 只在以下各项**全部**成立时删除 `.<文件名>.issuemd-lock`：是普通文件；记录的 host 是本机；记录的 pid 不在运行；锁龄至少 60 秒；删除前一刻锁文件字节未变。台账路径不存在 exit 1；任一项不成立 exit 3 并逐项列出未通过的检查（删除时先把锁改名移开，字节有变则用 link 放回，绝不删掉期间新建的锁）（`ok`/`FAIL` 行；`--json` 为 `checks: [{name, ok, detail}]` 与 `removed`）。只有 pid 的旧版锁不记录 host，无法排除共享盘上另一台机器的写者：不带 `--legacy` 时拒绝（exit 3），文案点名 `--legacy` 及其条件；显式 `unlock FILE --confirm --legacy`（预览 `--dry-run --legacy`）在「pid 不在本机运行、锁文件 mtime 至少 10 分钟、删除前一刻字节未变」时删除（第三十七轮 B3）。`--legacy` 用在记录了 host 的锁上 exit 2。写命令本身仍从不删锁。
+**残锁清除（第三十六轮，dogfood #222）**：`issuemd unlock FILE (--dry-run | --confirm) [--json]` 只在以下各项**全部**成立时删除 `.<文件名>.issuemd-lock`：是普通文件；记录的 host 是本机；记录的 pid 不在运行；锁龄至少 60 秒；删除前一刻锁文件字节未变。台账路径不存在 exit 1；任一项不成立 exit 3 并逐项列出未通过的检查（删除时先把锁改名移开，字节有变则用 link 放回，绝不删掉期间新建的锁）（`ok`/`FAIL` 行；`--json` 为 `checks: [{name, ok, detail}]` 与 `removed`）。只有 pid 的旧版锁不记录 host，无法排除共享盘上另一台机器的写者：不带 `--legacy` 时拒绝（exit 3），文案点名 `--legacy` 及其条件；显式 `unlock FILE --confirm --legacy`（预览 `--dry-run --legacy`）在「pid 不在本机运行、锁文件 mtime 至少 10 分钟、删除前一刻字节未变」时删除（第三十七轮 B3）。`--legacy` 用在记录了 host 的锁上 exit 2。
+
+**写命令自动回收残锁（第三十八轮，#222，推翻第三十六轮 Q4）**：写命令等锁期间，若锁按 `unlock --confirm` 的**同一组检查**可证明失效（普通文件；记录了 pid、host、started；host 是本机；pid 不在运行；锁龄至少 60 秒；删除前一刻字节未变），就用与 `unlock` 相同的「改名移开、比对字节、删除或 link 放回」顺序回收，stderr 打印一行 `note: reclaimed a stale lock left by pid N on HOST (started …)`，然后照常以排他创建（`O_EXCL`）重新争锁——两个写者同时回收时只有一个能建成新锁，另一个继续正常等待，超时仍 exit 4。永不自动回收：另一台主机的锁、只有 pid 的旧版锁、不足 60 秒的锁、持有者仍在运行的锁；这些情形与之前一样等待后 exit 4，提示走 `unlock`。
 
 **快照与计划的作用域（第三十六轮，dogfood #213）**：`--if-unchanged S` 只表示「内容仍与审阅时逐字节相同」，不绑定路径——在副本上预演、再有意应用到原文件是允许的。`--if-plan` token 则绑定路径。
 

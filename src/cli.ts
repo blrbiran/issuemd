@@ -113,7 +113,7 @@ import {
 } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
 import { adopt, type Decision } from "./adopt.js";
-import { describeLock, lockContent, lockPath, readLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
+import { describeLock, lockContent, lockPath, readLock, reclaimStaleLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
 
 /** Exit codes, shared by the global and per-command help. */
 const EXIT_CODES =
@@ -2283,8 +2283,10 @@ const LOCK_WAIT_MS = 2000;
  * lost while its command exited 0 (round-ten probe: 7 of 29 parallel writes).
  * A lock file beside the ledger makes check + rename one critical section
  * among issuemd writers; the loser then sees the new snapshot and exits 4.
- * Held for milliseconds, so a waiter polls briefly. Existing locks are never
- * removed by a waiter: a stale-check/unlink race could remove a new lock.
+ * Held for milliseconds, so a waiter polls briefly. A waiter removes an
+ * existing lock only when it is provably stale by unlock's own checks
+ * (round 38 #222, `reclaimStaleLock`), and then still has to win the
+ * exclusive create like any other writer.
  *
  * `fn` runs while the lock is held. Taking and releasing the lock are kept
  * apart from what runs inside it so a write that touches two files (the
@@ -2295,6 +2297,7 @@ function withLedgerLock<T>(path: string, fn: () => T): { value: T; releaseWarnin
   const mine = lockContent();
   const deadline = performance.now() + LOCK_WAIT_MS;
   const pause = new Int32Array(new SharedArrayBuffer(4));
+  let reclaimed: string | undefined;
   const timeout = () => {
     // Report who holds it (dogfood #222). readLock never follows a link or
     // blocks on a FIFO; a lock it cannot read is reported as such.
@@ -2302,6 +2305,7 @@ function withLedgerLock<T>(path: string, fn: () => T): { value: T; releaseWarnin
     try { holder = describeLock(readLock(path), path); } catch { /* keep the plain message */ }
     return {
       locked: err(
+        (reclaimed ?? "") +
         `issuemd: another issuemd write is in progress (lock '${lock}'); nothing written. Retry` +
           (holder ? `.\n${holder}` : "; before manually clearing a leftover lock, stop all writers and confirm its owner exited\n"),
         4,
@@ -2329,7 +2333,13 @@ function withLedgerLock<T>(path: string, fn: () => T): { value: T; releaseWarnin
       }
       break;
     }
-    // Never open an existing lock: it might be a FIFO whose read blocks.
+    // Never open an existing lock: it might be a FIFO whose read blocks
+    // (readLock does not). A provably stale one is reclaimed, and the next
+    // turn competes for a fresh lock through the exclusive create (#222).
+    if (!reclaimed) {
+      reclaimed = reclaimStaleLock(path);
+      if (reclaimed) continue;
+    }
     if (performance.now() >= deadline) return timeout();
     Atomics.wait(pause, 0, 0, 10);
   }
@@ -2353,7 +2363,9 @@ function withLedgerLock<T>(path: string, fn: () => T): { value: T; releaseWarnin
     if (failure instanceof Error && releaseWarning) failure.message += `; ${releaseWarning.trim()}`;
     throw failure;
   }
-  return { value: value as T, releaseWarning };
+  // The reclaim note rides with the release warning so every caller that
+  // reports one reports the other (#222).
+  return { value: value as T, releaseWarning: (reclaimed ?? "") + releaseWarning };
 }
 
 /**
@@ -5988,7 +6000,8 @@ function compactWithBody(listed: ListedIssue, fields: Set<string>): ListedIssue 
  * `unlock FILE (--dry-run | --confirm)`: clear a leftover writer lock only
  * when it is a regular file written on this host, its pid is gone, it is old
  * enough, and its bytes are unchanged right before removal (dogfood #222).
- * Never automatic: a waiting writer still exits 4.
+ * A waiting writer reclaims a lock that passes these same checks by itself
+ * (round 38 #222, `reclaimStaleLock`); `unlock` remains for the rest.
  */
 function cmdUnlock(rest: string[], v: Values): CliResult {
   const [file] = rest;
