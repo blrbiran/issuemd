@@ -1368,9 +1368,12 @@ function cmdShow(rest: string[], v: Values): CliResult {
       const known = labelsIn(sourceLines, range.line, range.end);
       // One label per line, each ready to copy (dogfood #192): names with a
       // comma or parenthesis were cut in half by a `, `-joined list.
-      const knownNote = known.length ? `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n` : "";
-      // Same near-miss rule as `body --before` (a prefix or edit distance ≤ 2).
+      // Same near-miss rule as `body --before` (a prefix or edit distance ≤ 2);
+      // with a suggestion only point at the full list (round 38 #199).
       const suggestion = /\*\*(.+)\*\*\?$/.exec(suggestLabel(wantedLabel, known))?.[1];
+      const knownNote = !known.length ? ""
+        : suggestion ? `'issuemd show ${file} ${view.id} --json' lists all ${known.length} labels (its labels field)\n`
+        : `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n`;
       const suggestNote = suggestion ? `did you mean **${suggestion}**?\n` : "";
       return labelMiss(`(no label: ${v.label})\n`, suggestNote + knownNote, { candidates: known, ...(suggestion ? { suggestion } : {}) });
     }
@@ -4505,12 +4508,15 @@ function editDistance(a: string, b: string): number {
  */
 function suggestLabel(wanted: string, available: string[]): string {
   const key = labelKey(wanted);
+  // A suggestion hides the candidate list (round 38 #199), so it must be a
+  // real near miss: two edits on a two-character name (缘由 → 现象) is not.
+  const limit = Math.min(2, Math.max(1, Math.floor([...key].length / 2)));
   let best: { label: string; score: number } | undefined;
   for (const label of available) {
     const other = labelKey(label);
     if (other === key) continue;
     const score = other.includes(key) || key.includes(other) ? 1 : editDistance(key, other);
-    if (score <= 2 && (!best || score < best.score)) best = { label, score };
+    if (score <= limit && (!best || score < best.score)) best = { label, score };
   }
   return best && best.score <= 2 ? `; did you mean **${best.label}**?` : "";
 }
@@ -4609,6 +4615,15 @@ function formatLabelChoices(available: string[], more: string): string {
   const lines = [`available (${available.length}):`, ...shown.map((label) => `  **${label}**`)];
   if (available.length > shown.length) lines.push(`  … ${available.length - shown.length} more; '${more}' lists them all (its labels field)`);
   return lines.join("\n");
+}
+
+/**
+ * What follows a label miss: with a did-you-mean suggestion only the pointer
+ * to the full list (round 38 #199: the error, the hint and this line, at most
+ * three lines); without one, the candidates one per line (#192).
+ */
+function labelMissChoices(suggestion: string, available: string[], more: string): string {
+  return suggestion ? `'${more}' lists all ${available.length} labels (its labels field)` : formatLabelChoices(available, more);
 }
 
 /**
@@ -5004,7 +5019,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
       const owned = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
       const available = owned ? [...new Set(visibleBlocks(trimBlank(ledger.lines.slice(owned.line, owned.end))).map((block) => block.label))] : [];
       const miss = built.error.startsWith("no visible ") && available.length > 0
-        ? `${suggestLabel(requested, available)}\n${formatLabelChoices(available, `issuemd show ${file} ${idText} --json`)}`
+        ? `${suggestLabel(requested, available)}\n${labelMissChoices(suggestLabel(requested, available), available, `issuemd show ${file} ${idText} --json`)}`
         : "";
       return err(`issuemd body --move-evidence: ${built.error}${miss}\n`, built.code);
     }
@@ -5073,7 +5088,10 @@ function cmdBody(rest: string[], v: Values): CliResult {
         const matches = labels.filter(({ label }) => label === wanted);
         if (matches.length === 0) {
           const available = [...new Set(labels.map(({ label }) => label))];
-          return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestLabel(wanted, available)}\n${formatLabelChoices(available, `issuemd show ${file} ${idText} --json`)}\n--before LABEL inserts the new text just before that label\n`, 2);
+          const suggestion = suggestLabel(wanted, available);
+          const choices = labelMissChoices(suggestion, available, `issuemd show ${file} ${idText} --json`);
+          const hint = "--before LABEL inserts the new text just before that label";
+          return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestion}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
         }
         if (occurrence != null && occurrence > matches.length) {
           return err(`issuemd body: **${wanted}** occurs ${matches.length} time${matches.length === 1 ? "" : "s"} in #${idText}; --occurrence ${occurrence} is out of range\n`, 2);
@@ -5472,7 +5490,8 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   const plan = planBlockDrop(ledger, idText, v["drop-block"]!, occurrence, archiveForReservations(file).archive);
   if ("error" in plan) {
     const wanted = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
-    const miss = plan.candidates?.length ? `${suggestLabel(wanted, plan.candidates)}\n${formatLabelChoices(plan.candidates, `issuemd show ${file} ${idText} --json`)}` : "";
+    const suggestion = plan.candidates?.length ? suggestLabel(wanted, plan.candidates) : "";
+    const miss = plan.candidates?.length ? `${suggestion}\n${labelMissChoices(suggestion, plan.candidates, `issuemd show ${file} ${idText} --json`)}` : "";
     return err(`issuemd body --drop-block: ${plan.error}; nothing written${miss}\n`, plan.code);
   }
   const label = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
