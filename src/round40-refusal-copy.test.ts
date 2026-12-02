@@ -52,6 +52,9 @@ test("append dry-run prints the W281 note like the real write", async () => {
   expect(JSON.parse(json.stdout).warnings.map((w: { code: string }) => w.code)).toContain("W281");
   const real = await run(["body", f.path, "2", "--append", "--body-file", bf(f, "**现场**：说明\n\n3. 丙")]);
   expect(real.stderr).toContain("(W281)");
+  // Fix wave: the real write prints the note exactly once (as the preview does).
+  expect(real.stderr.split("(W281)").length - 1).toBe(1);
+  expect(dry.stderr.split("(W281)").length - 1).toBe(1);
 });
 
 test("--before miss lists labels in body order with lines, duplicates, criteria", async () => {

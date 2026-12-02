@@ -4084,28 +4084,31 @@ function closeBatch(rest: string[], v: Values): CliResult {
   if (criteriaFlags > 1) return err("issuemd close: choose one of --criteria, --criteria-file, --criteria-from-body, --no-criteria\n", 2);
   const status = v.status ?? "已修";
   if (statusCategory(status) !== "closed") return err(`issuemd close: '${status}' is not a closed status\n`, 2);
-  // A batch is never applied blind: the preview shows every id's diff.
-  if (!v["dry-run"] && v["if-unchanged"] == null) {
-    return err(`issuemd close: closing several ids needs a reviewed preview; run it with --dry-run, then apply with the --if-unchanged it prints\n`, 2);
-  }
+  const ungated = !v["dry-run"] && v["if-unchanged"] == null;
   const note = closeNoteInput(v);
   if (note && "code" in note) return note;
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   // §3/§12 R11: --note on open issues closes them, so the status is named;
-  // the refusal names the first open id and replays the whole batch.
+  // the refusal names the first open id and replays the whole batch. It comes
+  // before the gate check (fix wave) so one retry fixes both: with no gate the
+  // replay also adds --dry-run.
   if (note && v.status == null) {
     const first = ids.find((id) => findRow(ledger, id)?.table === "open");
     if (first != null) {
       return err(
         `issuemd close: #${first} is open; --note on an open issue closes it, so name the closed status explicitly.\n` +
-          `  to close it:            ${replayCommand(runArgv, new Set(["--if-plan"]), "--status 已修")}\n` +
+          `  to close it:            ${replayCommand(runArgv, new Set(["--if-plan"]), ungated ? "--status 已修 --dry-run" : "--status 已修")}\n` +
           `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${localDate()}）**：…`)} | ` +
           `issuemd body ${shellWord(file)} ${shellWord(first)} --append --body-file -\n`,
         2,
       );
     }
+  }
+  // A batch is never applied blind: the preview shows every id's diff.
+  if (ungated) {
+    return err(`issuemd close: closing several ids needs a reviewed preview; run it with --dry-run, then apply with the --if-unchanged it prints\n`, 2);
   }
   // §12 N1: an --if-unchanged apply dates its frames with today.
   const closeDate = localDate();

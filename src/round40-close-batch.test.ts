@@ -219,6 +219,19 @@ test("--note without --status names the first id and replays the whole batch", a
   expect(sha(f.path)).toBe(before);
 });
 
+test("fix wave: with no gate, the missing --status is named first and the replay adds --dry-run", async () => {
+  const f = fresh();
+  const before = sha(f.path);
+  const result = await run(["close", f.path, "2", "3", "--note", "复核"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toStartWith("issuemd close: #2 is open; --note on an open issue closes it, so name the closed status explicitly.");
+  expect(result.stderr).toContain(`  to close it:            issuemd close ${f.path} 2 3 --note '复核' --status 已修 --dry-run\n`);
+  expect(sha(f.path)).toBe(before);
+  // The replayed command is a valid preview.
+  const replay = await run(["close", f.path, "2", "3", "--note", "复核", "--status", "已修", "--dry-run"]);
+  expect(replay.code).toBe(0);
+});
+
 test("--keep-body batch keeps every body in 附录; --drop-body writes no frame", async () => {
   const kept = fresh();
   const gate = gateOf((await run(["close", kept.path, "2", "3", "4", "--keep-body", "--dry-run"])).stderr);
