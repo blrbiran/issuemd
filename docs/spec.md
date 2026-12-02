@@ -739,42 +739,41 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 ```text
 台账读
   issuemd check   FILE [--json] [--strict] [--verify-commits]
-  issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--with-body [--fields LIST|all]]]
+  issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--with-body [--fields LIST]]]
   issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]
+  issuemd find    FILE PATTERN [--json] [--positions]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')
   issuemd counts  FILE [--json | --markdown]
-  issuemd read    FILE <H2 标题>          # 精确匹配顶层标题，无选择器/正则
-  issuemd read    FILE "TITLE"|"### TITLE" --archived [--occurrence N]  # 该节已外移的内容
-  issuemd --version                          # 包版本与运行中的构建目录
+  issuemd read    FILE <H2 heading> | FILE "TITLE" --archived [--occurrence N]
+  issuemd --version
 
 台账写（全部 --dry-run，原子写且保持 BOM/行尾/模式位）
-  issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title]
-  issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN]
-  issuemd close   FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] (--dry-run | --if-unchanged S[-I])
-  issuemd close   FILE ID --criteria-to-archive [--summary TEXT | --summary auto] (--dry-run | --if-unchanged SNAPSHOT)
-  issuemd close   FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN)
-  issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton]
-  issuemd status  FILE ID NEW_STATUS
-  issuemd rename  FILE ID "NEW TITLE" [--allow-duplicate-title]
-  issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL]] | --move-evidence LABEL) [--drop-criteria]
-  issuemd body    FILE --from-manifest PATH (--dry-run | --if-plan TOKEN)
-  issuemd body    FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged SNAPSHOT)
-  issuemd body    FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-unchanged SNAPSHOT)
-  issuemd body    FILE ID --from-archive (--dry-run | --if-unchanged SNAPSHOT)
-  issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-)
-  issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH]
-  issuemd priority FILE ID P0|P1|P2|P3|""
-  issuemd split   FILE ID
-  issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT)
-  issuemd section FILE "TITLE"|"### TITLE" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT)
-  issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] (--dry-run | --if-plan TOKEN)
-  issuemd unlock  FILE (--dry-run | --confirm) [--legacy]  # 只删可证明的残锁，见 §8
-  issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table]
-                        [--move-progress | --drop-progress] | --criteria-labels [--force]
-                        | --criteria-items [--drop-record ID] | --fix-hashes [--require-complete]]
-
-迁移（一次性，不进运行时）
-  issuemd adopt   FILE [--dry-run] [--report PATH]
+  issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]
+  issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]
+  issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]
+                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] (--dry-run | --if-unchanged S[-I]) [--json]
+                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto] (--dry-run | --if-unchanged S) [--json]
+                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]
+  issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]
+  issuemd status  FILE ID [ID…] NEW_STATUS [--json]
+  issuemd rename  FILE ID "NEW TITLE" [--allow-duplicate-title] [--json]
+  issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N] | --drop-block LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--json]
+                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]
+                or: issuemd body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged S) [--json]
+                or: issuemd body FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-unchanged S) [--json]
+                or: issuemd body FILE ID --from-archive (--dry-run | --if-unchanged S) [--json]
+  issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]
+  issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]
+  issuemd priority FILE ID [ID…] P0|P1|P2|P3|"" [--json]
+  issuemd split   FILE ID [--json]
+  issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]
+  issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete]] [--json]
+  issuemd section FILE "TITLE" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]
+  issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] (--dry-run | --if-plan TOKEN) [--json]
+  issuemd adopt   FILE [--dry-run] [--report PATH] [--json]
+  issuemd unlock  FILE (--dry-run | --confirm) [--legacy] [--json]
 ```
+
+`read FILE <H2 标题>` 精确匹配顶层标题，无选择器/正则；`read FILE "TITLE" --archived` 读该节已外移的内容。`--version` 打印包版本与运行中的构建目录。`adopt` 是一次性迁移，不进运行时；`unlock` 只删可证明的残锁，见 §8。上表逐行与 `issuemd --help` 的 Usage 一致（`src/round40-fixwave.test.ts` 守护）。
 
 关闭时用 `--note TEXT` 或 `--note-file PATH|-` 保存独立的附录复核记录（开放项须同时给 `--status`，第四十轮 #265）；备注不代替判据，可与 `--keep-body` 配合。预演输出记录键、摘要和 `plan: v2:<预览日期>:…`，使用相同备注与选项及 `--if-plan TOKEN` 应用，快照、日期或候选变化时 exit 4。直接关闭未绑定计划时，如果回执丢失，查看 `show --json` 可见历史，但不能证明同日同文的哪条记录属于本次请求。
 

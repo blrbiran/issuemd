@@ -220,3 +220,35 @@ test("fix wave: show never presents an invalid relation (W273) as a link", async
     expect(shown.stdout).toContain("关闭复核记录不完整");
   }
 });
+
+test("fix wave: a reopened row shows 重开前 before the supersede marks", async () => {
+  const f = await withNote();
+  expect((await run(["close", f.path, "1", "--note", "更正", "--supersedes", "1.1"])).code).toBe(0);
+  expect((await run(["reopen", f.path, "1"])).code).toBe(0);
+  const shown = await run(["show", f.path, "1"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stdout).toMatch(/关闭复核记录 1\.1（\d{4}-\d{2}-\d{2}，L\d+，重开前，已被 1\.2 取代）/);
+  expect(shown.stdout).toMatch(/关闭复核记录 1\.2（\d{4}-\d{2}-\d{2}，L\d+，重开前，取代 1\.1）/);
+});
+
+test("fix wave: --note-file works with --supersedes", async () => {
+  const f = await withNote();
+  const noteFile = join(f.dir, "note.txt");
+  writeFileSync(noteFile, "文件里的更正\n第二行\n");
+  const result = await run(["close", f.path, "1", "--note-file", noteFile, "--supersedes", "1.1"]);
+  expect(result.code).toBe(0);
+  expect(readFileSync(f.path, "utf8").split("\n")).toContain("<!-- issuemd:close-note:v1 key=1.2 supersedes=1.1 lines=2 -->");
+  const view = await show(f.path, "1");
+  expect(view.closeNotes.at(-1)).toMatchObject({ key: "1.2", supersedes: "1.1", text: "文件里的更正\n第二行" });
+});
+
+test("fix wave: a --dry-run replay of an applied --supersedes is (no changes) without a plan", async () => {
+  const f = await withNote();
+  expect((await run(["close", f.path, "1", "--note", "更正", "--supersedes", "1.1"])).code).toBe(0);
+  const before = sha(f.path);
+  const replay = await run(["close", f.path, "1", "--note", "更正", "--supersedes", "1.1", "--dry-run"]);
+  expect(replay.code).toBe(0);
+  expect(replay.stdout).toBe("(no changes)\n");
+  expect(replay.stderr).not.toContain("plan:");
+  expect(sha(f.path)).toBe(before);
+});

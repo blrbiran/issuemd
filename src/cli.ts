@@ -205,7 +205,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            read FILE \"TITLE\" --archived: the moved content of a section, frame by frame in marker order",
   "body-only": "--body-only               show: print only this issue’s body, ready for --body-file",
   before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
-  note: "--note <TEXT>             close/narrow: one-line review note",
+  note: "--note <TEXT>             close/narrow: one-line review note; close on an open issue needs --status",
   "note-file": "--note-file <path|->      close/narrow: read the review note from a file or stdin",
   supersedes: "--supersedes <KEY>        close: the note corrects this earlier note of the same id (ID.N); the old\n" +
     "                            frame stays, show marks it superseded. One id, one key, needs --note/--note-file",
