@@ -53,7 +53,7 @@ import {
   bodySkeleton,
   bodyVisibility,
   escapeCell,
-  criteriaLabelHint,
+  missingCriteriaHint,
   bareLabelHint,
   criteriaAliasRepair,
   criteriaOccurrences,
@@ -3006,12 +3006,15 @@ function criteriaAliasWriteHint(file: string, lines: string[], id: string): stri
   const promoted = criteriaTextFromOccurrences(occurrences);
   if (promoted == null) {
     if (bare) return `W261: #${id} has no non-empty **验收判据** at L${bare.line}: ${bareText}\n`;
-    const hint = criteriaLabelHint(bodyLines, block.line - 1);
+    const hint = missingCriteriaHint(bodyLines, block.line - 1);
     if (!hint) return "";
     const repair = criteriaAliasRepair(bodyLines, block.line - 1);
     const mapping = "闭表判据列只从正文 **验收判据** 标签提升";
     const base = `W261: #${id} has no non-empty **验收判据** at L${hint.line}; ${mapping}`;
+    // Same line and same unreadable-line hint as `check` (round 39 #239).
+    const also = hint.unreadable ? `; also ${hint.unreadable.message}` : "";
     if (!repair?.eligible) {
+      if (hint.unreadable) return `${base}. ${hint.unreadable.message}\n`;
       // Do not recommend a rename the verb would refuse (a canonical label
       // already exists, or several candidates compete).
       return `${base}; automatic label repair is unavailable because ${repair?.reason ?? "the body needs review"}; review or edit the body manually\n`;
@@ -3022,9 +3025,9 @@ function criteriaAliasWriteHint(file: string, lines: string[], id: string): stri
     // promote it as-is (dogfood #104), so ask for a real list instead.
     if (!blockHasListItems(aliasBlock)) {
       return `${base}. The **${repair.eligible.label}** block at L${repair.eligible.line} is prose, not a list of checks; ` +
-        `write real criteria with issuemd criteria ${quotedFile} ${id} --criteria-file - (one item per line)\n`;
+        `write real criteria with issuemd criteria ${quotedFile} ${id} --criteria-file - (one item per line)${also}\n`;
     }
-    return `${base}. Rename it with issuemd sync ${quotedFile} --criteria-labels\n`;
+    return `${base}. Rename it with issuemd sync ${quotedFile} --criteria-labels${also}\n`;
   }
   const uncovered = criteriaOccurrencesFromLabelBlocks(
     labelBlocksIn(bodyLines, 1, bodyLines.length), block.line - 1,
@@ -3607,7 +3610,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
   // Criteria are stored once and must not vanish silently (spec §7.2): the
   // body is deleted by close, so whatever it says has to land somewhere.
   const fromBody = extractCriteria(bodyText);
-  const labelHint = block ? criteriaLabelHint(bodyText, block.line - 1) : undefined;
+  const labelHint = block ? missingCriteriaHint(bodyText, block.line - 1) : undefined;
   const hintText = labelHint ? `${labelHint.message}; ` : "";
   const multipleCanonical = block && criteriaOccurrences(bodyText, block.line - 1)
     .filter((occurrence) => occurrence.kind === "canonical" && occurrence.text.trim() !== "").length > 1;

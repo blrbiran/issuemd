@@ -454,17 +454,42 @@ export function unreadableCriteriaLabelHint(
   fenced = fencedLines(lines, true),
   visibility = bodyVisibility(lines, fenced),
 ): { line: number; message: string } | undefined {
-  let labelLines: Set<number> | undefined;
+  let blocks: LabelBlock[] | undefined;
   for (let index = 0; index < lines.length; index++) {
     if (fenced[index] || visibility.hidden[index]) continue;
     const text = visibility.text[index]!;
     if (!/^ {0,3}\*\*验收判据/u.test(text)) continue;
-    labelLines ??= new Set([...bodyLabels(lines, 1, lines.length, fenced, visibility)].map(({ line }) => line));
-    if (labelLines.has(index + 1)) continue;
-    const at = index + 1 + offset;
+    blocks ??= labelBlocksIn(lines, 1, lines.length, fenced, visibility);
+    const line = index + 1;
+    // A label, or content of another criteria block (round 39 §12 item 6):
+    // either way the reader did read it.
+    if (blocks.some((block) => block.line === line ||
+      (isCriteriaLabel(block.label) && line > block.line && line < block.line + block.lines.length))) continue;
+    const at = line + offset;
     return { line: at, message: `L${at}: '${text.trim()}' is not read as a label; write **验收判据**： and put the text after the colon` };
   }
   return undefined;
+}
+
+/**
+ * The one W261 hint shared by `check`, the write receipts and the `close`
+ * refusal, so all three name the same line (dogfood #178). When an alias
+ * block can be renamed mechanically, that hint leads and an unreadable
+ * `**验收判据…` line is mentioned second; otherwise the unreadable line leads.
+ */
+export function missingCriteriaHint(
+  lines: string[],
+  offset = 0,
+  fenced = fencedLines(lines, true),
+  visibility = bodyVisibility(lines, fenced),
+): { line: number; message: string; unreadable?: { line: number; message: string } } | undefined {
+  const unreadable = unreadableCriteriaLabelHint(lines, offset, fenced, visibility);
+  const label = criteriaLabelHint(lines, offset, fenced);
+  if (!unreadable) return label;
+  if (label && criteriaAliasRepair(lines, offset, fenced)?.eligible) {
+    return { line: label.line, message: `${label.message}; also ${unreadable.message}`, unreadable };
+  }
+  return { ...unreadable, unreadable };
 }
 
 /** Whole-word synonyms authors use for 验收判据; renamed like 判据 aliases (dogfood #104). */

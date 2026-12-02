@@ -10,7 +10,7 @@ import { archivedCitations, missingProseReferences } from "./ledger-search.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { archivedCriteriaPointers, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaContinuation, criteriaLabelHint, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, unescapeCell, unreadableCriteriaLabelHint } from "./ledger-edit.js";
+import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaContinuation, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
@@ -257,7 +257,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
       const bare = bareLabelHint(bodyLines, line - 1);
       const hint = bare
         ? { line: bare.line, message: `L${bare.line}: '${bare.label}' is plain text; write **${bare.label}** (bold) so close can promote it` }
-        : unreadableCriteriaLabelHint(bodyLines, line - 1, fenced, visibility) ?? criteriaLabelHint(bodyLines, line - 1, fenced);
+        : missingCriteriaHint(bodyLines, line - 1, fenced, visibility);
       warnings.push({
         code: "W261", line: hint?.line ?? line, id,
         message: "Open issue has no non-empty **验收判据**; `close --criteria-from-body` will refuse it" +

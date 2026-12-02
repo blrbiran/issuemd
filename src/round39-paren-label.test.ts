@@ -117,11 +117,81 @@ test("label forms that were already labels or content are unchanged", async () =
   expect(fenced.labels["背景"]).toContain("**现场**（真实环境）");
 });
 
-test("criteria input refuses a paren line only where it would split the block", async () => {
+test("criteria input reads a paren line as criteria content, as in round 38", async () => {
   // One line becomes inline text after `**验收判据**：`; unchanged from round 38.
   const path = ledger(issue2);
   const inline = await run(["criteria", path, "2", "--criteria", "**注**（补充）", "--dry-run"]);
   expect(inline.code).toBe(0);
+  // Between list items it is unindented prose, refused as in round 38 (not as a label line).
+  const file = join(dir, "criteria-input.txt");
+  writeFileSync(file, "- a\n**注**（补充）\n- b\n");
+  const multi = await run(["criteria", path, "2", "--criteria-file", file, "--dry-run"]);
+  expect(multi.code).toBe(2);
+  expect(multi.stderr).toContain("'**注**（补充）' is plain prose");
+});
+
+test("narrow --note refuses a colon-less paren label after its first line", async () => {
+  const path = ledger(issue2);
+  const note = join(dir, "narrow-note.md");
+  writeFileSync(note, "**复核记录**：x\n**现场**（r72）\n正文\n");
+  const result = await run(["narrow", path, "2", "--criteria", "新判据", "--note-file", note, "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("--note has a **现场（r72）** label at input L2");
+});
+
+test("body --append refuses a criteria-named colon-less paren label", async () => {
+  const path = ledger(`**背景**：p\n${criteria}`);
+  const incoming = join(dir, "append-criteria.md");
+  writeFileSync(incoming, "**复核记录**：r\n\n**追加判据**（x）\n- y\n");
+  const result = await run(["body", path, "2", "--append", "--body-file", incoming]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("append contains criteria label **追加判据（x）**");
+});
+
+test("a duplicate colon-less paren label is W275", async () => {
+  const found = (await warnings(`**现场**（x）\na\n\n**现场**（x）\nb\n${criteria}`)).filter(({ code }) => code === "W275");
+  expect(found).toHaveLength(1);
+  expect(found[0]!.message).toContain("**现场（x）**");
+});
+
+/** The W261 line of `check` and the write receipt for the same body. */
+async function receiptAndCheck(body: string): Promise<{ receipt: string; check: Warning }> {
+  const path = ledger(issue2);
+  const file = join(dir, `receipt-${sequence}.md`);
+  writeFileSync(file, body);
+  const written = await run(["body", path, "2", "--body-file", file, "--drop-criteria"]);
+  expect(written.code).toBe(0);
+  const check = (JSON.parse((await run(["check", path, "--json"])).stdout).warnings as Warning[])
+    .find(({ code, id }) => code === "W261" && id === "2")!;
+  return { receipt: written.stderr.split("\n").find((line) => line.startsWith("W261:"))!, check };
+}
+
+test("W261 receipt and check name the same line and the unreadable line", async () => {
+  // Alias renamable: the sync hint leads, the unreadable line comes second.
+  const renamable = await receiptAndCheck("**判据**：\n- x\n\n**背景**：p\n\n**验收判据**（全局）说明文字\n\n1. a\n");
+  expect(renamable.check.line).toBe(56);
+  expect(renamable.receipt).toContain(`at L${renamable.check.line};`);
+  expect(renamable.receipt).toContain("--criteria-labels");
+  expect(renamable.check.message).toContain("rename **判据** to **验收判据**");
+  for (const text of [renamable.receipt, renamable.check.message]) {
+    expect(text).toContain("also L61: '**验收判据**（全局）说明文字' is not read as a label");
+  }
+  // Nothing to rename: the unreadable line leads in both.
+  const unreadable = await receiptAndCheck("**背景**：p\n\n**验收判据**（全局）说明文字\n\n1. a\n");
+  expect(unreadable.check.line).toBe(58);
+  expect(unreadable.receipt).toContain("at L58;");
+  for (const text of [unreadable.receipt, unreadable.check.message]) {
+    expect(text).toContain("L58: '**验收判据**（全局）说明文字' is not read as a label");
+  }
+});
+
+test("an unreadable-looking line inside another criteria block is not named", async () => {
+  // It is content of **判据** there; the hint is the alias rename, in both.
+  const inside = await receiptAndCheck("**背景**：p\n**判据**：\n- x\n**验收判据**（全局）说明文字\n1. a\n");
+  expect(inside.check.line).toBe(57);
+  expect(inside.check.message).not.toContain("is not read as a label");
+  expect(inside.receipt).toContain("at L57;");
+  expect(inside.receipt).not.toContain("is not read as a label");
 });
 
 test("W261 names an unreadable criteria line", async () => {
@@ -149,4 +219,6 @@ test("open criteria item counts in fixtures are not lower than round 38", async 
     const got = Object.fromEntries(listed.issues.filter(({ criteriaItems }) => criteriaItems).map(({ id, criteriaItems }) => [id, criteriaItems!.length]));
     for (const [id, count] of Object.entries(counts)) expect(got[id]!).toBeGreaterThanOrEqual(count);
   }
+  // Fixture-free: a paren line inside criteria keeps round 38's two items.
+  expect((await show("**验收判据**：\n\n1. a\n**注**（补充）\n2. b\n")).criteriaItems.length).toBeGreaterThanOrEqual(2);
 });
