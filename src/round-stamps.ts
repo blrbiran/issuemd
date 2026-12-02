@@ -87,10 +87,41 @@ export function visibleStamp(line: string): Stamp | undefined {
   return stamp && !openSpan(stripSeqStamp(line)) ? stamp : undefined;
 }
 
-/** `line` with `stamp` appended, or undefined when stamping it is unsafe (R5). */
+/** The largest stamp number the grammar accepts. */
+export const MAX_STAMP_SEQ = 999_999_999;
+
+/**
+ * Why `stamp` may not go at the end of `line`, or undefined when it may: the
+ * line is unsafe to stamp (R5), or the stamp itself is outside the grammar,
+ * so `parseStamp` would not read back what was written.
+ */
+export function stampRefusal(line: string, stamp: Stamp): string | undefined {
+  if (!Number.isInteger(stamp.seq) || stamp.seq < 1 || stamp.seq > MAX_STAMP_SEQ) return `would need stamp number ${stamp.seq}, past ${MAX_STAMP_SEQ}`;
+  if (!new RegExp(`^${DATE}$`).test(stamp.date)) return `would need an invalid stamp date ${stamp.date}`;
+  return unstampable(line);
+}
+
+/** `line` with `stamp` appended, or undefined when `stampRefusal` names a reason. */
 export function stampLine(line: string, stamp: Stamp): string | undefined {
-  if (unstampable(line)) return undefined;
+  if (stampRefusal(line, stamp)) return undefined;
   return `${line} <!-- issuemd:seq ${stamp.seq} ${stamp.date} -->`;
+}
+
+/**
+ * Strip every visible stamp on lines [from, to) of `lines` (0-based), with
+ * fence and comment masks computed on all of `lines`: an append's text is
+ * the caller's, and only the tool writes stamps. Returns the new lines and
+ * how many stamps went.
+ */
+export function stripVisibleStamps(lines: readonly string[], from: number, to: number): { lines: string[]; stripped: number } {
+  const out = [...lines];
+  let stripped = 0;
+  for (const at of visibleStamps(lines).keys()) {
+    if (at < from || at >= to) continue;
+    out[at] = stripSeqStamp(out[at]!);
+    stripped++;
+  }
+  return { lines: out, stripped };
 }
 
 /**

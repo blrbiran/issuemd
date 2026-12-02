@@ -365,3 +365,92 @@ test("--from-manifest restores, drops and strips with the same counts; the dry-r
   expect(text).toContain(`**第2轮复测**：b 改${S2}\n`);
   expect(text).toContain("**现象**：p\n");
 });
+
+// Round 38 review follow-ups (Part D): appends strip incoming stamps, a
+// continuation-first append is not a new round, narrow and R5 refusals note
+// an unstamped round.
+
+test("an append strips a copied stamp and stamps the new round itself", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  expect((await append(path, "**第1轮复测**：a\n")).code).toBe(0);
+  expect((await append(path, "**第2轮复测**：b\n")).code).toBe(0);
+  const result = await append(path, `**第3轮复测**：copied <!-- issuemd:seq 1 ${D} -->\n`, "--json");
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout).stamps).toEqual({ restored: 0, dropped: 0, stripped: 1 });
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain(`**第3轮复测**：copied${stamp(3)}\n`);
+  expect(stamps(text)).toEqual([1, 2, 3]);
+  const { json } = await keepLatest(path);
+  expect(keptLabels(json)).toContain("第3轮复测");
+  expect(movedLabels(json).sort()).toEqual(["第1轮复测", "第2轮复测"]);
+});
+
+test("--before strips a foreign stamp too, and says so on stderr", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  expect((await append(path, "**第1轮复测**：a\n")).code).toBe(0);
+  const result = await append(path, "**第0轮复测**：c <!-- issuemd:seq 99 2026-11-01 -->\n", "--before", "第1轮复测");
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain("stamps: restored 0, dropped 0, stripped 1\n");
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain(`**第0轮复测**：c${stamp(2)}\n`);
+  expect(text).not.toContain("seq 99");
+});
+
+test("a stamp past the seq cap is never written; the round is noted as unstamped", async () => {
+  const path = await ledgerFile(`**现象**：p\n\n**验收判据**\n\n- 甲\n\n**第1轮复测**：a <!-- issuemd:seq 999999999 2026-11-01 -->\n`);
+  const result = await append(path, "**第2轮复测**：b\n");
+  expect(result.code).toBe(0);
+  expect(result.stderr).toMatch(/note: #1 round not stamped: .*\n/u);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain("**第2轮复测**：b\n");
+  expect(stamps(text)).toEqual([999999999]);
+});
+
+test("an append that opens with a continuation label is not a new round (§9 Q1)", async () => {
+  for (const before of [[], ["--before", "第3轮复测"]]) {
+    const path = await ledgerFile(CRITERIA_BODY);
+    for (const n of [2, 3]) expect((await append(path, `**第${n}轮复测**：r${n}\n`)).code).toBe(0);
+    const result = await append(path, "**本轮补充**：s2\n\n**截图**：z\n", ...before);
+    expect(result.code).toBe(0);
+    expect(stamps(readFileSync(path, "utf8"))).toEqual([1, 2]);
+    const { json } = await keepLatest(path);
+    expect(movedLabels(json)).not.toContain("第3轮复测");
+    if (before.length === 0) {
+      expect(keptLabels(json)).toContain("第3轮复测");
+      expect(movedLabels(json)).toEqual(["第2轮复测"]);
+    }
+  }
+});
+
+test("narrow --note reports an unstamped round when the archive is unreadable", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  for (const n of [1, 2]) expect((await append(path, `**第${n}轮复测**：r${n}\n`)).code).toBe(0);
+  const preview = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
+  expect((await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--if-unchanged", snapshot(preview.stderr)])).code).toBe(0);
+  const archive = path.replace(/\.md$/u, ".archive.md");
+  const raw = readFileSync(archive, "utf8");
+  writeFileSync(archive, raw.slice(0, raw.lastIndexOf("<!-- issuemd:archive:end -->")));
+  const narrowed = await run(["narrow", path, "1", "--criteria", "乙", "--note", "收窄判据"]);
+  expect(narrowed.code).toBe(0);
+  expect(narrowed.stderr).toMatch(/note: #1 round not stamped: .*\n/u);
+  expect(narrowed.stderr.match(/not stamped/gu)?.length).toBe(1);
+  expect(readFileSync(path, "utf8")).toContain(`**复核记录（${D}）**：收窄判据\n`);
+});
+
+test("a label line stampLine refuses is named on stderr (R5)", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  const result = await append(path, "**第1轮复测**：a  \nb\n");
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain("note: #1 round not stamped: the label line ends with a hard line break");
+  const spanned = await append(path, "**第2轮复测**：a `open\nb` c\n");
+  expect(spanned.code).toBe(0);
+  expect(spanned.stderr).toContain("note: #1 round not stamped: the label line has an unclosed code span");
+  expect(stamps(readFileSync(path, "utf8"))).toEqual([]);
+});
+
+test("narrow --note takes the 2 suffix after an existing dated 复核记录", async () => {
+  const path = await ledgerFile(`**现象**：p\n\n**复核记录（${D}）**：早先\n\n**验收判据**\n\n- 甲\n`);
+  const narrowed = await run(["narrow", path, "1", "--criteria", "乙", "--note", "再收窄"]);
+  expect(narrowed.code).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain(`**复核记录（${D}） 2**：再收窄${stamp(1)}\n`);
+});

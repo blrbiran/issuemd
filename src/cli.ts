@@ -30,7 +30,7 @@ import { TextDecoder } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import { inlineCodeRanges, scan } from "./scan.js";
-import { maxStampSeq, reconcileStamps, stampCountsLine, stampLine, type StampCounts } from "./round-stamps.js";
+import { MAX_STAMP_SEQ, maxStampSeq, reconcileStamps, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, type StampCounts } from "./round-stamps.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
@@ -5199,6 +5199,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
         const stamped = stampWrittenRound(candidate, { from: candidateBlock.line - 1, to: candidateBlock.end },
           { from: at - 1, to: at - 1 + candidate.length - lines.length }, () => nextStampSeq(ledger, idText, file));
         stampNote = stamped.note;
+        if (stamped.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: stamped.stripped };
         lines = stamped.lines;
       } else {
         const candidate = insertBlock(lines, end + 1, addition);
@@ -5217,6 +5218,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
         const stamped = stampWrittenRound(candidate, { from: block.line - 1, to: block.end + candidate.length - lines.length },
           { from: end, to: end + candidate.length - lines.length }, () => nextStampSeq(ledger, idText, file));
         stampNote = stamped.note;
+        if (stamped.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: stamped.stripped };
         lines = stamped.lines;
       }
     } else {
@@ -6073,12 +6075,14 @@ export function nextStampSeq(ledger: ReturnType<typeof parseLedger>, id: string,
 
 /**
  * Stamp the round an append or note wrote (round 38 spec §8 R5/R6, §9 Q1):
- * among the labels on candidate lines [from, to) (0-based), the first one that
- * is neither stop nor a continuation gets the stamp, and so does every later
- * round-class label of the same write. A write whose labels are all stop or
- * continuation labels is not a new round and is not stamped. Labels are read
- * with the fence and comment masks of the candidate body; a line `stampLine`
- * calls unsafe keeps its bytes. `next` is asked only when there is a line to
+ * every visible stamp the written text brought is stripped first (only the
+ * tool writes stamps). Then the written labels on candidate lines [from, to)
+ * (0-based) are read in order, skipping stop labels: if the first other label
+ * is a continuation, the write continues the current round and nothing is
+ * stamped; otherwise that label gets the stamp, and so does every later
+ * round-class label of the same write. Labels are read with the fence and
+ * comment masks of the candidate body. A line `stampLine` refuses keeps its
+ * bytes and is named in `note`. `next` is asked only when there is a line to
  * stamp, so a plain continuation never reads the archive file.
  */
 function stampWrittenRound(
@@ -6086,24 +6090,44 @@ function stampWrittenRound(
   body: { from: number; to: number },
   written: { from: number; to: number },
   next: () => { seq: number } | { skip: string },
-): { lines: string[]; note?: string } {
-  const bodyLines = candidate.slice(body.from, body.to);
+): { lines: string[]; note?: string; stripped: number } {
+  const cleaned = stripVisibleStamps(candidate.slice(body.from, body.to), written.from - body.from, written.to - body.from);
+  const stripped = cleaned.stripped;
+  const bodyLines = cleaned.lines;
+  const unstamped = [...candidate.slice(0, body.from), ...bodyLines, ...candidate.slice(body.to)];
   const fenced = fencedLines(bodyLines, true);
   const visibility = bodyVisibility(bodyLines, fenced);
   const targets: number[] = [];
+  let opened = false;
   for (const { label, line } of bodyLabels(bodyLines, 1, bodyLines.length, fenced, visibility)) {
     const at = body.from + line - 1;
     if (at < written.from || at >= written.to) continue;
     const base = classifyLabel(label, false);
-    if (base === "round" || (base === "other" && targets.length === 0)) targets.push(at);
+    if (base === "stop") continue;
+    if (!opened) {
+      opened = true;
+      if (base === "continue") break;
+      targets.push(at);
+    } else if (base === "round") {
+      targets.push(at);
+    }
   }
-  if (targets.length === 0) return { lines: candidate };
+  if (targets.length === 0) return { lines: unstamped, stripped };
   const seq = next();
-  if ("skip" in seq) return { lines: candidate, note: seq.skip };
+  if ("skip" in seq) return { lines: unstamped, note: seq.skip, stripped };
   const date = localDate();
-  const lines = [...candidate];
-  for (const at of targets) lines[at] = stampLine(lines[at]!, { seq: seq.seq, date }) ?? lines[at]!;
-  return { lines };
+  const lines = [...unstamped];
+  let note: string | undefined;
+  for (const at of targets) {
+    const stamp = { seq: seq.seq, date };
+    const refused = stampRefusal(lines[at]!, stamp);
+    if (refused) {
+      note ??= stamp.seq > MAX_STAMP_SEQ ? refused : `the label line ${refused}`;
+      continue;
+    }
+    lines[at] = stampLine(lines[at]!, stamp)!;
+  }
+  return { lines, stripped, ...(note ? { note } : {}) };
 }
 
 /** `**复核记录（date）**`, with ` 2`, ` 3` on a clash (round 38 §9 Q5). */
@@ -6233,7 +6257,7 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
     changes.push(`status ${found.row.status} → ${v.status}`);
   }
 
-  return commit(file, loaded, errors, lines, !!v["dry-run"], {
+  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} narrowed`,
     report: `${input.note ?? ""}${changes.join("\n")}\n${lossReport.report ?? ""}`,
     writeWarnings: lossReport.writeWarnings,
@@ -6263,6 +6287,7 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
       return undefined;
     },
   });
+  return result.code === 0 && stampNote ? { ...result, stderr: result.stderr + stampNote } : result;
 }
 
 /** Change one row's priority; the only row field that had no verb (dogfood #30). */
