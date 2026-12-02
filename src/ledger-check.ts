@@ -6,7 +6,7 @@ import { findFrame, sectionFrameTitle, type ArchiveRead } from "./archive-file.j
 import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
-import { missingProseReferences } from "./ledger-search.js";
+import { archivedCitations, missingProseReferences } from "./ledger-search.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { archivedCriteriaPointers, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
@@ -1017,7 +1017,10 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     checkDuplicateSummaries(ledger);
     checkAppendix(ledger, limits);
     checkGuide(ledger);
-    for (const { id, line, start } of missingProseReferences(parsed)) {
+    // Round 39 #248: an id a moved round's table still holds is not untracked
+    // (`new --id` refuses it), so W271 must not advise filing it.
+    const framed = archivedCitations(options.archive?.parsed).flatMap(({ ids }) => ids);
+    for (const { id, line, start } of missingProseReferences(parsed, framed)) {
       warnings.push({ code: "W271", id, line, column: Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1,
         message: `Prose references #${id}, which is not tracked in this ledger. This ID is reserved against reuse here. ` +
           `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise file it with 'issuemd new FILE --id ${id} --title …'`,

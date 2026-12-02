@@ -428,8 +428,10 @@ export function archivedCitations(archive?: ArchivedFrames): { ids: IdSpan[]; ar
   return found;
 }
 
-export function missingProseReferences(ledger: Ledger): ProseReference[] {
+/** `alsoKnown`: ids held elsewhere, e.g. by tables in evidence frames (round 39 #248), so not "untracked". */
+export function missingProseReferences(ledger: Ledger, alsoKnown: readonly IdSpan[] = []): ProseReference[] {
   const known = new IdSet([
+    ...alsoKnown,
     ...ledger.rows.open.flatMap(({ ids }) => ids), ...ledger.rows.closed.flatMap(({ ids }) => ids),
     ...ledger.unreadable.flatMap(({ ids }) => ids ?? []), ...ledger.cited.flatMap(({ ids }) => ids ?? []),
   ]);

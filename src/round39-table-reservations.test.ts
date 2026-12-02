@@ -47,6 +47,8 @@ test("moving a round with a numbered table does not free ids", async () => {
   expect(readFileSync(path, "utf8")).not.toContain("| 485 |");
   expect(readFileSync(join(path, "..", "ledger.archive.md"), "utf8")).toContain("| 485 | 远处的旧引用 |");
   expect(await nextId(path)).toBe(before);
+  expect((await run(["new", path, "--title", "probe", "--dry-run"])).stderr)
+    .toContain("note: skipped #2 (reserved by a cited table in archived evidence frame 1); filed #3");
   const explicit = await run(["new", path, "--title", "x", "--id", "485", "--dry-run"]);
   expect(explicit.code).toBe(2);
   expect(explicit.stderr).toContain("archived evidence frame 1");
@@ -82,8 +84,29 @@ test("closed-body frames still do not reserve", async () => {
   expect(await nextId(path)).toBe("3");
   const closed = await run(["close", path, "1", "--status", "已修", "--criteria", "甲"]);
   expect(closed.code).toBe(0);
-  expect(closed.stderr).toContain("note: no longer reserved after the body moved out: #2 at L");
+  expect(closed.stderr).toMatch(/note: no longer reserved after the body moved out: #2 was at L\d+, #485 was at L\d+\n/);
+  expect(closed.stderr).not.toContain("rename its '#' column");
   expect(readFileSync(join(path, "..", "ledger.archive.md"), "utf8")).toContain("| 485 | 远处的旧引用 |");
   expect(await nextId(path)).toBe("2");
   expect((await run(["new", path, "--title", "x", "--id", "485", "--dry-run"])).code).toBe(0);
+});
+
+test("after the move, W271 does not advise filing a frame-cited id, and new and show agree", async () => {
+  const path = await ledger(["**现象**：见 #2", "", rounds].join("\n"));
+  const warned = (json: { warnings: { code: string; id?: string }[] }) => json.warnings.filter(({ code, id }) => code === "W271" && id === "2");
+  expect(warned(JSON.parse((await run(["check", path, "--json"])).stdout))).toEqual([]);
+  const dry = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
+  expect(dry.code).toBe(0);
+  expect((await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--if-unchanged", snapshot(dry.stderr)])).code).toBe(0);
+  expect(readFileSync(path, "utf8")).not.toContain("| 2 | 旧引用 |");
+  expect(warned(JSON.parse((await run(["check", path, "--json"])).stdout))).toEqual([]);
+  const explicit = await run(["new", path, "--title", "x", "--id", "2", "--dry-run"]);
+  expect(explicit.code).toBe(2);
+  expect(explicit.stderr).toContain("issuemd new: id 2 is reserved: a table in archived evidence frame 1 cites it");
+  const next = await run(["new", path, "--title", "probe", "--dry-run"]);
+  // The prose `见 #2` still in the body is named first, as before the move.
+  expect(next.stderr).toContain("note: skipped #2 (reserved by a prose reference at L");
+  const shown = await run(["show", path, "2"]);
+  expect(shown.code).toBe(1);
+  expect(shown.stderr).toContain("issuemd show: #2 is not tracked, but is cited by a table in archived evidence frame 1");
 });

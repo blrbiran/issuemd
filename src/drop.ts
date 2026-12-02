@@ -169,8 +169,20 @@ const EMPTY = parseLedger("");
  * the same way out `new --id` names: rename that table's '#' column (round 39 #248).
  */
 export function freedIds(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive): string {
-  const entries = freedEntries(before, after, archive, archiveAfter);
-  const named = entries.map(({ id, source }) => source?.line ? `${id} at L${source.line}` : source?.frame ? `${id} in archived ${source.frame.kind} frame ${source.frame.key}` : id);
+  return renderFreed(freedEntries(before, after, archive, archiveAfter), false);
+}
+
+/**
+ * The same list for a note after the text has already gone (close's body
+ * backup): `#2 was at L12`, and no rename hint, since nothing is refused.
+ */
+export function freedIdsNote(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive): string {
+  return renderFreed(freedEntries(before, after, archive, archiveAfter), true);
+}
+
+function renderFreed(entries: { id: string; source?: Reservation }[], gone: boolean): string {
+  const named = entries.map(({ id, source }) => source?.line ? `${id} ${gone ? "was " : ""}at L${source.line}` : source?.frame ? `${id} in archived ${source.frame.kind} frame ${source.frame.key}` : id);
+  if (gone) return named.join(", ");
   const table = entries.find(({ source }) => source?.table);
   const hint = table ? ` — L${table.source!.line} is ${table.source!.table}; if that table's numbers are not issues, rename its '#' column` : "";
   return named.join(", ") + hint;

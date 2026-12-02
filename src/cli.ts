@@ -42,7 +42,7 @@ import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ManifestError, manifestPlanToken, type CapturedJson, type CriteriaManifestItem } from "./body-manifest.js";
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { freedIdList, freedIds, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
+import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
@@ -1251,7 +1251,11 @@ function cmdShow(rest: string[], v: Values): CliResult {
     // get the text-mode placeholder.
     // Cited by a W225 table: not tracked, but say where the number is used.
     const cited = unreadableHolding(ledger, id, ledger.cited);
-    const citedNote = cited ? `issuemd show: #${id} is not tracked, but is cited at L${cited.line} (${cited.reason})\n` : "";
+    // Round 39 #248: or by a table in a moved round (an evidence frame).
+    const wanted = cited ? undefined : parseId(id);
+    const framed = wanted ? archivedCitations(archiveForReservations(file).archive).find(({ ids }) => ids.some((span) => spanCovers(span, wanted))) : undefined;
+    const citedNote = cited ? `issuemd show: #${id} is not tracked, but is cited at L${cited.line} (${cited.reason})\n`
+      : framed ? `issuemd show: #${id} is not tracked, but is cited by a table in archived ${framed.archived.kind} frame ${framed.archived.key}\n` : "";
     const missing = badIdText("show", id) ??
       (v.json || v["body-only"] ? missingIssue("show", id) : noMatch(`(no such issue: ${id})\n`));
     // A miss on a ledger whose check fails is worth a note too (review 13).
@@ -3105,7 +3109,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
     if (prose) skippedIds.push({ id: String(next), line: prose.line, ...(prose.archived ? { archived: prose.archived } : {}) });
     // Step over the whole cited span at once (`1–900000000` must not loop).
     const span = cited?.ids?.find((s) => s.suffix === "" && s.start <= next && next <= s.end);
-    if (cited && !prose) skippedIds.push({ id: span ? `${next}–${span.end}` : String(next), cited: true, ...("archived" in cited ? { archived: cited.archived } : {}) });
+    if (cited && !prose) skippedIds.push({ id: span && span.end > next ? `${next}–${span.end}` : String(next), cited: true, ...("archived" in cited ? { archived: cited.archived } : {}) });
     next = span ? span.end + 1 : next + 1;
   }
   let idText = String(next);
@@ -3913,7 +3917,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
   // Prose references (#N) in the body kept those ids reserved for `new`;
   // with the body moved out they are free again. Closing deletes the body
   // anyway, so this is a note, not a refusal (spec §6).
-  const freed = backup ? freedIds(ledger, parseLedger(joinDocument(lines, loaded.doc)), archiveForReservations(file).archive) : "";
+  const freed = backup ? freedIdsNote(ledger, parseLedger(joinDocument(lines, loaded.doc)), archiveForReservations(file).archive) : "";
   const freedNote = freed ? `note: no longer reserved after the body moved out: ${freed}\n` : "";
   let overLimit: Diagnostic | undefined;
   const closeOptions: CommitOptions = {

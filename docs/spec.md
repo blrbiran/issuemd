@@ -483,7 +483,7 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 - **陈旧指针**：每条关闭路径（默认备份、`--keep-body`、`--drop-body`）都先删掉该 id 已有的指针；只有默认备份再写新指针。旧客户端 reopen 后留下的指针因此不会在 `--drop-body` 之后让下一次 reopen 恢复旧帧。
 - **`--json`**：信封多 `archive: {file, kind, key, sha256, lines, bytes, appended, created, durable}`；`--dry-run --json` 给预测值，没有 `durable`。`sha256` 是完整 64 位；`appended:false` 表示同一帧已在文件里、本次复用；`created:true` 表示本次新建了归档文件；`durable:false` 对应下文「持久性未确认」。
 - **`--dry-run`**：stdout 先给台账 diff，再给归档文件 diff（只含尾部新增部分，头为 `+++ b/<stem>.archive.md`）；stderr 给帧摘要（第三十七轮起用将来时：`#ID body would be backed up to <name> (…); reopen would restore it`）与 `archive: <name> sha256 <前 16 位>`（文件不存在时为 `absent`）。
-- **释放的编号**：正文里散文引用（`#N`）或自由表格保留的编号在正文移出后不再保留（body 帧不占号），close 不拒绝，只给 `note: no longer reserved after the body moved out: #N at Ln, …`（第三十九轮起带行号与表格提示，见 §15.2 的表格规则）。
+- **释放的编号**：正文里散文引用（`#N`）或自由表格保留的编号在正文移出后不再保留（body 帧不占号），close 不拒绝，只给 `note: no longer reserved after the body moved out: #N was at Ln, …`（第三十九轮起带原行号；note 不带改表头提示，那只属于拒绝）。第三十九轮起 `check` 的 W271 把 evidence 帧表格占用的编号视为已占用（不再建议 `new --id`），`show N` 未命中时同样点名该帧。
 - **已关闭项重试**：对已是后态的 id（已关闭且有指针）重复 close 仍是 `(no changes)`，但要核对指针指向的帧存在且唯一，否则 exit 3，原因同 W278。带 `--criteria-from-body`（或 `--no-criteria`）的重复 close 只有在该 id 有指针时才是 `(no changes)`（续做被中断的备份关闭）；没有指针时照旧 exit 2 `#N is already closed`，这是「别人先关了」的信号。
 - **`--note`**：note plan token 照旧绑定日期（note 帧带日期，跨天重试 exit 4）；归档帧本身不含日期身份，不进 token。
 
