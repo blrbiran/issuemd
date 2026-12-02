@@ -45,6 +45,7 @@ import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } 
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, targetTailDiff } from "./expunge.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
+import { appendixIntroEnd } from "./stray-appendix.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, missingIdsNotes, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { archivedCitations, findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
@@ -3629,7 +3630,10 @@ function insertNoteFrames(lines: string[], ledger: ReturnType<typeof parseLedger
   // Damaged history above the insertion point could claim the new frame; the
   // top of 附录 is always before it.
   if (last && !inventory.problems.some((problem) => problem.line < last.end)) return insertBlock(lines, last.end + 1, frames);
-  return insertLines(lines, appendixLine + 1, ["", ...frames, ""]);
+  // Below the appendix's intro prose, so the intro is not pushed under the
+  // frame and reported as stray (W284). Damaged history keeps the old place.
+  const intro = inventory.problems.length === 0 ? appendixIntroEnd(ledger) : undefined;
+  return insertLines(lines, (intro ?? appendixLine) + 1, ["", ...frames, ""]);
 }
 
 
@@ -8787,7 +8791,7 @@ function syncCriteriaItems(
   }
   const fresh = parseLedger(lines.join("\n"));
   const target = discoverArchives(fresh).appendices[0];
-  const at = (target?.line_start ?? appendix?.line_start);
+  const at = target ? appendixIntroEnd(fresh) ?? target.line_start : appendix?.line_start;
   if (at != null) {
     lines = insertLines(lines, at + 1, [...frames, ""]);
   } else {

@@ -746,7 +746,7 @@ export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedg
   return out;
 }
 
-export type ArchiveMasks ={ fenced: boolean[]; rawHtml: boolean[]; comments: boolean[] };
+export type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[] };
 const archiveMaskCache = new WeakMap<string[], ArchiveMasks>();
 
 /** One pass over Markdown blocks: comment syntax inside raw HTML stays raw text. */

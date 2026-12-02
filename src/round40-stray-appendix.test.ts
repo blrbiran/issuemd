@@ -50,7 +50,8 @@ test("text after a close-note frame is one W284 with its range and bytes; --stri
   expect(found[0]!.line).toBe(f.endLine + 1);
   expect(found[0]!.message).toBe(
     `L${f.endLine + 1}–L${f.endLine + 3}: 3 line(s), ${bytes(text)} bytes after the close note #1.1 belong to no block; ` +
-    `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive`);
+    `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive; ` +
+    "or, if it introduces the appendix, move it directly under ## 附录");
   expect(code).toBe(0);
   const strict = await run(["check", f.path, "--strict"]);
   expect(strict.code).toBe(3);

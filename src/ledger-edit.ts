@@ -13,6 +13,7 @@ import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_E
 import { compareIds, idText, parseId } from "./issue-id.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { stripSeqStamp } from "./round-stamps.js";
+import { appendixIntroEnd } from "./stray-appendix.js";
 import { bodyVisibility, type BodyVisibility, inlineCodeRanges, fencedLines, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "./scan.js";
 export { fencedLines } from "./scan.js";
 
@@ -260,7 +261,9 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
   }
 
   // 1-indexed: the block starts after `anchor`, at the first non-blank line.
-  const anchor = lines[appendix.line_start] === APPENDIX_AUTO ? appendix.line_start + 1 : appendix.line_start;
+  // Below the appendix's intro prose (round 40 fix wave): a block put above
+  // the intro would leave the intro as stray text after it (W284).
+  const anchor = appendixIntroEnd(ledger) ?? (lines[appendix.line_start] === APPENDIX_AUTO ? appendix.line_start + 1 : appendix.line_start);
   let first = anchor + 1;
   while (first <= appendix.line_end && lines[first - 1]!.trim() === "") first++;
   const pointerLines = new Set(pointers.map(({ line }) => line));

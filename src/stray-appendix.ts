@@ -1,4 +1,4 @@
-import { archivedPointers, archiveInventory, type parseLedger } from "./ledger.js";
+import { APPENDIX_AUTO, archivedPointers, archiveInventory, type parseLedger } from "./ledger.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 
@@ -78,4 +78,40 @@ export function strayAppendixRuns(ledger: ReturnType<typeof parseLedger>): Stray
     if (count > 0) runs.push({ start, end: last, lines: count, bytes, after });
   }
   return runs;
+}
+
+/**
+ * The last line of the appendix's intro prose, or undefined when it has none
+ * (round 40 fix wave; whole-branch review of W284). The intro is the run of
+ * visible, non-blank lines directly under `## 附录` (blank lines between them
+ * included) before the first heading, managed block, issuemd marker or
+ * fence/comment/raw-HTML line; APPENDIX_AUTO right under the heading is
+ * skipped. Writes that put a managed block at the top of 附录 insert it after
+ * this line, so the intro is not displaced below the block and turned into
+ * W284 stray text. Only the single visible 附录 is considered.
+ */
+export function appendixIntroEnd(ledger: ReturnType<typeof parseLedger>): number | undefined {
+  const { lines } = ledger;
+  const { appendices, masks, archives } = archiveInventory(ledger);
+  if (appendices.length !== 1) return undefined;
+  const appendix = appendices[0]!;
+  const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
+  const notes = inventoryCloseNotes(ledger);
+  const managed = new Set<number>();
+  const own = (from: number, to: number) => { for (let line = from; line <= to; line++) managed.add(line); };
+  for (const note of notes.notes) own(note.start, note.end);
+  for (const problem of notes.problems) managed.add(problem.line);
+  for (const record of inventoryCriteriaItemsRecords(ledger).records) own(record.start, record.end);
+  for (const { section } of archives) own(section.line_start, section.line_end);
+  for (const { line } of [...notes.pointers, ...archivedPointers(ledger)]) managed.add(line);
+  const headings = new Set(ledger.sections.filter(({ line_start }) => !hidden(line_start)).map(({ line_start }) => line_start));
+  let end: number | undefined;
+  for (let line = appendix.line_start + 1; line <= appendix.line_end; line++) {
+    const text = lines[line - 1] ?? "";
+    if (text.trim() === "") continue;
+    if (end === undefined && line === appendix.line_start + 1 && text === APPENDIX_AUTO) continue;
+    if (headings.has(line) || managed.has(line) || hidden(line) || text.includes("<!-- issuemd:") || text.startsWith("**外移记录")) break;
+    end = line;
+  }
+  return end;
 }
