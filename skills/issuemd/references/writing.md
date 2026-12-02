@@ -130,6 +130,15 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - KEY must be a note of the same id that nothing supersedes yet, else exit `2` naming the keys you can supersede (`available: 1.2`). It always writes a new frame, even with the latest note's text, except a replay: the latest frame already supersedes the same KEY with the same text → `(no changes)`, `duplicate: true` (checked before "already superseded"). The plan token binds the key.
   - A hand-edited `supersedes=` pointing to a missing key, another id or a later key, or a note superseded twice, is `W273` for that id; builds before round 40 read the new marker as `W273` too (the safe direction).
   - If a direct close without `--if-plan` loses its receipt, inspect `show --json` but do not claim which of several identical notes proves that call succeeded.
+- **Several ids in one write** (round 40, #261): `close FILE 3 5 7 [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] (--dry-run | --if-unchanged S[-I])`.
+  - Each id is planned, in the order given, exactly as `close FILE ID` would plan it on the result of the ids before it (criteria from the body, body backup, W264/W268/W281 refusals, note frame, criteria items record); the result is byte for byte what closing them one at a time on the same day writes. The ledger is replaced once and every body backup frame is appended to `<stem>.archive.md` in id order.
+  - The apply needs the preview's gate: `--dry-run` prints `next:` with `--if-unchanged S` (`S-I` when it read `--note-file`); without `--dry-run` or `--if-unchanged` the batch exits `2`. A single-id close still needs no gate.
+  - Every id must be an open single-id row: a repeated id, a closed id or a merged/range row exits `2`. `--criteria`, `--criteria-file`, `--criteria-to-archive`, `--criteria-manifest`, `--if-plan` and `--supersedes` take one id and exit `2` with several.
+  - `--note`/`--note-file` writes the same note to every id, one frame each (`3.1`, `5.1`, …), and needs `--status` (the refusal names the first open id and replays the whole command).
+  - Any id refused: nothing is written (ledger and archive file untouched). Every refused id is listed as `#ID: <its own refusal>`, then `issuemd close: nothing written (k of n refused)`; the exit code is the largest; `--json` carries `ids`.
+  - Receipt: `wrote FILE #3, #5, #7 closed as 已修 (snapshot …)`, with each id's body backup line. `--json` adds `closed: [ids]`, `archive: {file, created, frames: [{key, sha256, lines, bytes, appended}]}` (the single-id shape is unchanged) and `notes: [{id, key}]` with a note.
+  - Frames go to the archive file before the ledger is replaced: if the ledger write fails or the process dies in between, the frames stay (harmless); re-run the same batch (a fresh `--dry-run`, then its `--if-unchanged`) and every frame is reused (`appended:false`). An archive file that changed while closing exits `4`: retry the same command, never `--drop-body`.
+  - Frames are dated the day of the apply: a preview before midnight applied after it dates them the next day.
 
 ## status and reopen
 

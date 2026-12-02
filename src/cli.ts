@@ -137,6 +137,7 @@ export const COMMANDS = {
   read: { usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\" --archived [--occurrence N]", options: ["archived", "occurrence"] },
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]\n" +
+    "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] (--dry-run | --if-unchanged S[-I]) [--json]\n" +
     "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto] (--dry-run | --if-unchanged S) [--json]\n" +
     "                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]",
   options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "if-plan", "dry-run", "if-unchanged", "json"] },
@@ -2145,9 +2146,16 @@ type CommitOptions = {
     receipt?: string;
     /** How the preview is applied (#242); default `--if-unchanged S[-I]`. */
     apply?: ApplyMode;
-    appendedNote?: { key: string; lines: string[] };
-    /** A criteria items frame this write appends; proved like a close note. */
-    appendedItems?: { id: string; lines: string[] };
+    /**
+     * The close-note frame(s) this write appends. One frame gets the full
+     * proof (padding stripped, history preserved); an array (a `close` batch,
+     * round 40 §12 R5, each frame already proved per id on its own step)
+     * proves that every existing frame is byte-identical and that the new
+     * keys are exactly the planned ones.
+     */
+    appendedNote?: { key: string; lines: string[] } | { key: string; lines: string[] }[];
+    /** A criteria items frame (or, for a batch, frames) this write appends; proved like a close note. */
+    appendedItems?: { id: string; lines: string[] } | { id: string; lines: string[] }[];
     /** Write-time findings check cannot recompute (W276, W280); added to the --json warnings. */
     writeWarnings?: Diagnostic[];
     /** Extra top-level --json fields (e.g. `criteriaChanged`). */
@@ -2160,6 +2168,45 @@ type CommitOptions = {
      */
     archivedMarkers?: MarkerAllowance & { warn?: string; hint?: string };
 };
+
+const toArray = <T,>(value: T | T[] | undefined): T[] => value == null ? [] : Array.isArray(value) ? value : [value];
+
+/**
+ * The final proof for a `close` batch (round 40 §12 R5): each id's note
+ * and criteria items frames were proved on that id's own step; here every
+ * frame the source already had must be byte-identical, in order, and the
+ * frames this write adds must be exactly the planned ones, each once. No
+ * combined blank-line stripping is attempted.
+ */
+function batchFramesRefusal(
+  loaded: Loaded,
+  newLines: string[],
+  notes: { key: string; lines: string[] }[],
+  items: { id: string; lines: string[] }[],
+): CliResult | undefined {
+  const source = parseLedger(loaded.doc.text);
+  const candidate = parseLedger(joinDocument(newLines, loaded.doc));
+  const text = (ledger: ReturnType<typeof parseLedger>, ranges: { start: number; end: number }[]) =>
+    JSON.stringify(ranges.map(({ start, end }) => ledger.lines.slice(start - 1, end)));
+  const exact = <T extends { start: number; end: number }>(found: T[], lines: string[]) =>
+    found.length === 1 && JSON.stringify(newLines.slice(found[0]!.start - 1, found[0]!.end)) === JSON.stringify(lines);
+
+  const itemIds = new Set(items.map(({ id }) => id));
+  const records = inventoryCriteriaItemsRecords(candidate).records;
+  if (!items.every(({ id, lines }) => exact(records.filter((record) => record.id === id), lines)) ||
+      text(source, inventoryCriteriaItemsRecords(source).records) !== text(candidate, records.filter((record) => !itemIds.has(record.id)))) {
+    return err("issuemd: refusing to write; criteria items history would change or its boundaries are ambiguous\n", 3);
+  }
+  const keys = new Set(notes.map(({ key }) => key));
+  const old = inventoryCloseNotes(source);
+  const next = inventoryCloseNotes(candidate);
+  if (next.problems.length !== old.problems.length ||
+      !notes.every(({ key, lines }) => exact(next.notes.filter((note) => note.key === key), lines)) ||
+      text(source, old.notes) !== text(candidate, next.notes.filter((note) => !keys.has(note.key)))) {
+    return closeNoteRefusal(loaded.lines, newLines);
+  }
+  return undefined;
+}
 
 type GatedCandidate = {
   newLines: string[];
@@ -2204,7 +2251,11 @@ function gateCandidate(
   // writes both frames is validated for both, not skipped (independent review
   // of #169).
   let candidateLines = newLines;
-  if (!unchangedCandidate && appendedItems) {
+  const batch = Array.isArray(appendedNote) || Array.isArray(appendedItems);
+  if (!unchangedCandidate && batch) {
+    const refusal = batchFramesRefusal(loaded, newLines, toArray(appendedNote), toArray(appendedItems));
+    if (refusal) return refusal;
+  } else if (!unchangedCandidate && appendedItems && !Array.isArray(appendedItems)) {
     const source = parseLedger(loaded.doc.text);
     const parsedWith = parseLedger(joinDocument(newLines, loaded.doc));
     const added = inventoryCriteriaItemsRecords(parsedWith).records.filter((record) => record.id === appendedItems.id);
@@ -2222,7 +2273,9 @@ function gateCandidate(
   }
   if (!unchangedCandidate && (hasCloseNoteSignatures(loaded.lines) || hasCloseNoteSignatures(candidateLines))) {
     const source = parseLedger(loaded.doc.text);
-    if (appendedNote) {
+    if (batch) {
+      // Proved above, frame by frame.
+    } else if (appendedNote && !Array.isArray(appendedNote)) {
       const old = inventoryCloseNotes(source);
       const next = inventoryCloseNotes(parseLedger(joinDocument(candidateLines, loaded.doc)));
       const added = next.notes.filter((note) => note.key === appendedNote.key);
@@ -3587,6 +3640,8 @@ type OpenClosePlan = {
   options: CommitOptions;
   escapedNote: string;
   keepBody: boolean;
+  /** The kept body's payload lines in 附录 (`--keep-body`). */
+  keptPayload?: string[];
   status: string;
   /** W201 for this id as the commit's check saw it (set by `options.observeCheck`). */
   overLimit: () => Diagnostic | undefined;
@@ -4000,7 +4055,174 @@ function planOpenClose(input: {
   // The single-id write appends the freed-ids note after the report; the
   // batch keeps it per id, in the same place.
   if (backup && frame) options.report = (options.report ?? "") + freedNote;
-  return { lines, frame, backup, options, escapedNote, keepBody, status, overLimit: () => overLimit };
+  return { lines, frame, backup, options, escapedNote, keepBody, keptPayload: archivedPayloadLines, status, overLimit: () => overLimit };
+}
+
+/**
+ * `close FILE ID ID…` (round 40 §5, §12 R2–R7; dogfood #261): plan each id
+ * in command-line order on the previous id's candidate, with the same
+ * planning and the same write gate as `close FILE ID`, then write the ledger
+ * once and every body backup frame in one archive append. A refused id is
+ * listed and skipped so the rest are still judged; any refusal writes
+ * nothing. The apply needs the preview's `--if-unchanged S[-I]`.
+ */
+function closeBatch(rest: string[], v: Values): CliResult {
+  const file = rest[0]!;
+  const ids = rest.slice(1);
+  const several = ids.join(" ");
+  if (v.criteria != null || v["criteria-file"] != null) {
+    const flag = v.criteria != null ? "--criteria" : "--criteria-file";
+    return err(`issuemd close: ${flag} records one conclusion for one id; close ${several} with --criteria-from-body or --no-criteria, or one at a time with ${flag}\n`, 2);
+  }
+  if (v["if-plan"] != null) {
+    return err("issuemd close: --if-plan does not apply to several ids; preview with --dry-run and apply with the --if-unchanged it prints\n", 2);
+  }
+  const repeated = ids.find((id, at) => ids.indexOf(id) !== at);
+  if (repeated != null) return err(`issuemd close: #${repeated} is repeated in ${several}\n`, 2);
+  if (v["keep-body"] && v["drop-body"]) return err("issuemd close: choose --keep-body (archive the body) or --drop-body (delete it), not both\n", 2);
+  const criteriaFlags = [!!v["criteria-from-body"], !!v["no-criteria"]].filter(Boolean).length;
+  if (criteriaFlags > 1) return err("issuemd close: choose one of --criteria, --criteria-file, --criteria-from-body, --no-criteria\n", 2);
+  const status = v.status ?? "已修";
+  if (statusCategory(status) !== "closed") return err(`issuemd close: '${status}' is not a closed status\n`, 2);
+  // A batch is never applied blind: the preview shows every id's diff.
+  if (!v["dry-run"] && v["if-unchanged"] == null) {
+    return err(`issuemd close: closing several ids needs a reviewed preview; run it with --dry-run, then apply with the --if-unchanged it prints\n`, 2);
+  }
+  const note = closeNoteInput(v);
+  if (note && "code" in note) return note;
+  const opened = openLedger(file, v["if-unchanged"]);
+  if ("code" in opened) return opened;
+  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
+  // §3/§12 R11: --note on open issues closes them, so the status is named;
+  // the refusal names the first open id and replays the whole batch.
+  if (note && v.status == null) {
+    const first = ids.find((id) => findRow(ledger, id)?.table === "open");
+    if (first != null) {
+      return err(
+        `issuemd close: #${first} is open; --note on an open issue closes it, so name the closed status explicitly.\n` +
+          `  to close it:            ${replayCommand(runArgv, new Set(["--if-plan"]), "--status 已修")}\n` +
+          `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${localDate()}）**：…`)} | ` +
+          `issuemd body ${shellWord(file)} ${shellWord(first)} --append --body-file -\n`,
+        2,
+      );
+    }
+  }
+  // §12 N1: an --if-unchanged apply dates its frames with today.
+  const closeDate = localDate();
+
+  type Step = { idText: string; plan: OpenClosePlan };
+  const steps: Step[] = [];
+  const refused: { idText: string; result: CliResult }[] = [];
+  // Each step starts from the previous step's gated candidate, as the next
+  // single-id close would start from the file the previous one wrote.
+  let current: Loaded = loaded;
+  let currentLedger = ledger;
+  let currentErrors = errors;
+  for (const idText of ids) {
+    const refuse = (result: CliResult) => { refused.push({ idText, result }); };
+    const found = findRow(currentLedger, idText);
+    if (!found) { refuse(missingIssue("close", idText)); continue; }
+    const shape = perIdRefusal("close", idText, found);
+    if (shape) { refuse(shape); continue; }
+    if (found.table === "closed") {
+      refuse(err(`issuemd close: #${idText} is already closed; several ids close open issues only (a note on a closed issue: 'issuemd close FILE ${idText} --note …')\n`, 2));
+      continue;
+    }
+    const plan = planOpenClose({
+      file, v, idText, found, ledger: currentLedger, loaded: current, baselineWarnings,
+      note: note ?? undefined, cellCriteria: undefined, closeDate, supersedes: undefined, withPlan: false,
+    });
+    if ("code" in plan) { refuse(plan); continue; }
+    // §12 R5: this id's frames are proved on its own step by the same gate a
+    // single-id close passes (padding, history, markers, new errors).
+    const gated = gateCandidate(file, current, currentErrors, plan.lines, {
+      ...plan.options,
+      archivedMarkers: { ...plan.options.archivedMarkers, intoFrames: [...(plan.options.archivedMarkers?.intoFrames ?? []), ...(plan.frame ? [plan.frame.payload] : [])] },
+    });
+    if ("code" in gated) { refuse(gated); continue; }
+    steps.push({ idText, plan });
+    const text = gated.newLines.join("\n") + (loaded.doc.finalNewline && gated.newLines.length > 0 ? "\n" : "");
+    current = { ...loaded, lines: gated.newLines, doc: { ...loaded.doc, text } };
+    currentLedger = parseLedger(joinDocument(gated.newLines, loaded.doc));
+    currentErrors = checkParsedLedger(currentLedger, file).errors;
+  }
+  const meta = { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] as Diagnostic[], ids };
+  if (refused.length > 0) {
+    // §12 R6, as `status`/`priority` batches list theirs: every refused id
+    // with its own message, then one summary line; nothing is written.
+    const listed = refused.map(({ idText, result }) => `#${idText}: ${result.stderr.endsWith("\n") ? result.stderr : `${result.stderr}\n`}`).join("");
+    return {
+      code: Math.max(...refused.map(({ result }) => result.code)), stdout: "",
+      stderr: listed + `issuemd close: nothing written (${refused.length} of ${ids.length} refused)\n`,
+      meta,
+    };
+  }
+
+  const frames = steps.flatMap(({ plan }) => plan.frame ? [plan.frame] : []);
+  const planned = new Set(ids);
+  const kept = steps.filter(({ plan }) => plan.keepBody);
+  const notes = steps.flatMap(({ plan }) => toArray(plan.options.appendedNote));
+  const items = steps.flatMap(({ plan }) => toArray(plan.options.appendedItems));
+  let overLimit: Diagnostic[] = [];
+  const keys = notes.map(({ key }) => ({ id: key.slice(0, key.lastIndexOf(".")), key }));
+  const options: CommitOptions = {
+    report: steps.map(({ plan }) => plan.options.report ?? "").join(""),
+    appendedNote: notes,
+    appendedItems: items,
+    observeCheck(report) { overLimit = report.warnings.filter(({ code, id }) => code === "W201" && id != null && kept.some((step) => step.idText === id)); },
+    // §12 R4: the E102 of every id in the batch may go; kept archives are
+    // checked again on the final candidate.
+    allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id != null && planned.has(diagnostic.id),
+    validateCandidate(candidate) {
+      for (const { idText, plan } of kept) {
+        const invalid = plan.keptPayload && validateSerializedArchive(candidate, idText, plan.keptPayload);
+        if (invalid) return err(`issuemd close: refusing to write v3 archive for #${idText}: ${invalid}\n`, 3);
+      }
+      return undefined;
+    },
+    // Every step already applied its own trailing-blank rule (R4), so the
+    // final candidate is taken as is.
+    preserveTrailingBlanks: true,
+    receipt: `${ids.map((id) => `#${id}`).join(", ")} closed as ${status}`,
+    extra: { closed: ids, ...(keys.length > 0 ? { notes: keys } : {}) },
+    ...(v["drop-body"] ? { archivedMarkers: { allowDrop: true, warn: "--drop-body" } } : {}),
+  };
+  const keptNotes = (): string => kept.map(({ idText }) =>
+    `W250: kept the body of #${idText} by moving it into 附录; remove with 'issuemd prune FILE ID' when reopen is no longer needed\n`).join("") +
+    overLimit.map(({ id, message }) => `W201: #${id} ${message}\n`).join("");
+  const withIds = (result: CliResult): CliResult => ({ ...result, meta: { ...(result.meta ?? meta), ids } });
+  // §12 R7: no backup frame, no archive file: a plain commit.
+  if (frames.length === 0) {
+    const result = commit(file, loaded, errors, current.lines, !!v["dry-run"], options);
+    return withIds(result.code === 0 && kept.length > 0 ? { ...result, stderr: result.stderr + keptNotes() } : result);
+  }
+  const backedUp = steps.filter(({ plan }) => plan.backup);
+  const named = ids.map((id) => `#${id}`).join(", ");
+  // §12 R3: one refusal for the batch. A race never suggests --drop-body.
+  const archiveRefusal = (reason: string, code: number): CliResult => code === 4 ? {
+    code, stdout: "", meta,
+    stderr: `issuemd close: the archive file changed while closing ${named}; nothing was deleted — retry the same command (${reason})\n`,
+  } : {
+    code, stdout: "", meta,
+    stderr: `issuemd close: the bodies of ${backedUp.map(({ idText }) => `#${idText}`).join(", ")} cannot be backed up: ${reason}.\n` +
+      backedUp.map(({ idText, plan }) => `  #${idText}: ${plan.backup!.prose.lines} line(s), ${plan.backup!.prose.bytes} bytes ${plan.backup!.what}\n`).join("") +
+      "Choose: --keep-body (archive the bodies in 附录; reopen restores them) or --drop-body (delete them; git history keeps them)\n",
+  };
+  const published = commitWithArchive(file, loaded, errors, current.lines, !!v["dry-run"], frames, { ...options, archiveRefusal });
+  const { result, archive: written, preview } = published;
+  const shape = (name: string, created: boolean, list: PublishedFrame[]) => ({
+    file: name, created, frames: list.map(({ key, sha256, lines, bytes, appended }) => ({ key, sha256, lines, bytes, appended })),
+  });
+  if (result.code !== 0 || !result.meta) return withIds(result);
+  if (preview) {
+    return withIds({ ...result, meta: { ...result.meta, extra: { ...result.meta.extra, ...options.extra, archive: shape(preview.name, preview.created, preview.frames) } } });
+  }
+  if (!written) return withIds(result);
+  return withIds({
+    ...result,
+    stderr: result.stderr + createdNote(written) + keptNotes(),
+    meta: { ...result.meta, extra: { ...result.meta.extra, ...options.extra, archive: shape(written.name, written.created, written.frames) } },
+  });
 }
 
 function cmdClose(rest: string[], v: Values): CliResult {
@@ -4018,8 +4240,17 @@ function cmdClose(rest: string[], v: Values): CliResult {
       return err(`issuemd close: --supersedes takes a close note key (ID.N, for example ${rest[1] ?? "14"}.1); 'show FILE ID' lists them\n`, 2);
     }
   }
+  // Several ids (round 40 §5): every flag that names one id's content is refused.
+  if (rest.length > 2) {
+    for (const flag of ["criteria-to-archive", "criteria-manifest"] as const) {
+      if (v[flag] === true || typeof v[flag] === "string") {
+        return err(`issuemd close: --${flag} does not apply to several ids; run it for one id at a time\n`, 2);
+      }
+    }
+  }
   if (v["criteria-to-archive"] || v["criteria-manifest"] != null) return closeCriteriaArchive(rest, v);
   if (v.summary != null) return err("issuemd close: --summary applies to --criteria-to-archive\n", 2);
+  if (rest.length > 2) return closeBatch(rest, v);
   const file = rest[0];
   const idText = rest[1];
   if (file == null || idText == null || rest.length !== 2) {
