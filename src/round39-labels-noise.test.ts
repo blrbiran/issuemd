@@ -46,8 +46,10 @@ const sentenceBody = [
 test("#155 sentence bold is not a label key in show --json; its text folds into the previous block", async () => {
   const path = await ledgerWith(sentenceBody);
   const view = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
-  expect(Object.keys(view.labels)).toEqual(["现象", "复核记录（第十轮）", "验收判据"]);
+  // The sentence after 验收判据 keeps its own key (controller ruling).
+  expect(Object.keys(view.labels)).toEqual(["现象", "复核记录（第十轮）", "验收判据", "它依赖 PATH 里有 node。"]);
   expect(Object.keys(view.labelBlocks)).toEqual(Object.keys(view.labels));
+  expect(view.labels["验收判据"]).toBe("甲");
   expect(view.labels["复核记录（第十轮）"]).toContain(SENTENCE);
   expect(view.labels["复核记录（第十轮）"]).toContain("后续一行。");
   expect(view.labelBlocks["复核记录（第十轮）"]).toContain(`**${SENTENCE}**：TMPDIR 太长。`);
@@ -62,16 +64,17 @@ test("#155 list --json --with-body uses the same label view", async () => {
   const path = await ledgerWith(sentenceBody);
   const listed = JSON.parse((await run(["list", path, "--json", "--with-body", "--fields", "labels,labelBlocks"])).stdout);
   const issue = (listed.issues ?? listed)[0];
-  expect(Object.keys(issue.labels)).toEqual(["现象", "复核记录（第十轮）", "验收判据"]);
+  expect(Object.keys(issue.labels)).toEqual(["现象", "复核记录（第十轮）", "验收判据", "它依赖 PATH 里有 node。"]);
   expect(issue.labels["复核记录（第十轮）"]).toContain(SENTENCE);
   expect(issue.sentenceLabels).toContain(SENTENCE);
 });
 
-test("#155 a sentence before every label folds into the preamble", async () => {
+test("#155 a sentence before every label keeps its own key (controller ruling)", async () => {
   const path = await ledgerWith(`**${SENTENCE}**：开头。\n\n**现象**：p\n\n**验收判据**\n- 甲\n`);
   const view = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
-  expect(Object.keys(view.labels)).toEqual(["现象", "验收判据"]);
-  expect(view.preamble).toContain(`**${SENTENCE}**：开头。`);
+  expect(Object.keys(view.labels)).toEqual([SENTENCE, "现象", "验收判据"]);
+  expect(view.labels[SENTENCE]).toBe("开头。");
+  expect(view.preamble).toBeUndefined();
   expect(view.sentenceLabels).toEqual([SENTENCE]);
 });
 
@@ -161,4 +164,28 @@ test("#123 flat criteria renumbered from criteriaItems", async () => {
   // A single block keeps its own text.
   const single = await ledgerWith("**现象**：p\n\n**验收判据**\n- 甲\n- 乙\n");
   expect(JSON.parse((await run(["show", single, "1", "--json"])).stdout).criteria).toBe("甲；乙");
+});
+
+test("#155 controller ruling: a sentence after a criteria block keeps its own key; criteria label unchanged", async () => {
+  const body = "**现象**：p\n\n**验收判据**\n- 甲\n\n**它依赖 PATH 里有 node。**\n\n尾巴。\n";
+  const path = await ledgerWith(body);
+  const view = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
+  expect(Object.keys(view.labels)).toEqual(["现象", "验收判据", "它依赖 PATH 里有 node。"]);
+  expect(view.labels["验收判据"]).toBe("甲");
+  expect(view.labels["验收判据"]).toBe(view.criteria);
+  expect(view.labelBlocks["验收判据"]).toEqual(["**验收判据**", "- 甲"]);
+  expect(view.labels["它依赖 PATH 里有 node。"]).toBe("尾巴。");
+  expect(view.sentenceLabels).toEqual(["它依赖 PATH 里有 node。"]);
+  // An alias criteria label is protected the same way.
+  const alias = await ledgerWith("**现象**：p\n\n**判据**\n- 甲\n\n**它依赖 PATH 里有 node。**\n\n尾巴。\n");
+  const aliased = JSON.parse((await run(["show", alias, "1", "--json"])).stdout);
+  expect(Object.keys(aliased.labels)).toContain("它依赖 PATH 里有 node。");
+  expect(aliased.labels["判据"]).not.toContain("node");
+});
+
+test("#155 controller ruling: a sentence after a non-criteria block folds", async () => {
+  const path = await ledgerWith("**现象**：p\n\n**它依赖 PATH 里有 node。**\n\n尾巴。\n\n**验收判据**\n- 甲\n");
+  const view = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
+  expect(Object.keys(view.labels)).toEqual(["现象", "验收判据"]);
+  expect(view.labels["现象"]).toContain("尾巴。");
 });

@@ -10,7 +10,7 @@ import { parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { archivedPointers, archiveInventory, archivePayloadRange, inPlaceMarkers, bodyBlocks, parseLedger, type BodyBlock, type LedgerRow, type TableKind } from "./ledger.js";
 import { fencedLines } from "./scan.js";
 import { scanSizeHeadings } from "./size-scan.js";
-import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, isSentenceLikeLabel, joinClauses } from "./ledger-edit.js";
+import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, isCriteriaLabel, isSentenceLikeLabel, joinClauses } from "./ledger-edit.js";
 import { visibleStamp } from "./round-stamps.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { inventoryCloseNotes } from "./close-notes.js";
@@ -176,8 +176,10 @@ function criteriaBlockViews(occurrences: ReturnType<typeof criteriaOccurrences>)
 /**
  * The read views' label fields (round 39 #155, §12 item 1). An unstamped
  * sentence-shaped bold (`isSentenceLikeLabel`) is content, not a key: its
- * lines fold into the block before it (into the preamble when it comes
- * first) and its name is listed in `sentenceLabels`. A stamped one is a
+ * lines fold into the non-criteria block before it, and its name is listed
+ * in `sentenceLabels`. With no block before it, or after a criteria block
+ * (canonical or alias), it keeps its own key as in round 38, so a criteria
+ * key always equals what the criteria parser reads. A stamped one is a
  * review head and stays a label (round 38 §9 Q3). The first copy of a
  * repeated label is the key, as before; a sentence after a later copy folds
  * into that unshown copy. `blocks` (the labels kept as keys) feeds
@@ -190,21 +192,25 @@ function labelViews(bodyLines: string[], sourceBlocks: LabelBlock[], visibility:
   const sentenceLabels: string[] = [];
   const blocks: LabelBlock[] = [];
   // The key the previous kept block wrote, and where that block starts.
-  let target: { key?: string; line: number } | undefined;
+  let target: { key?: string; line: number; criteria: boolean } | undefined;
   for (const block of sourceBlocks) {
     const sentence = isSentenceLikeLabel(block.label) && !visibleStamp(bodyLines[block.line - 1] ?? "");
-    if (!sentence) {
+    if (sentence && !sentenceLabels.includes(block.label)) sentenceLabels.push(block.label);
+    // Never fold into a criteria block: `labels.验收判据` stays what the
+    // criteria parser reads. After one, or with no block before it, the
+    // sentence keeps its own key as in round 38.
+    if (!sentence || target == null || target.criteria) {
       blocks.push(block);
       const first = !Object.hasOwn(labels, block.label);
       if (first) {
         labels[block.label] = block.text;
         labelBlocks[block.label] = block.lines;
       }
-      target = { ...(first ? { key: block.label } : {}), line: block.line };
+      const criteria = block.label === "验收判据" || isCriteriaLabel(block.label);
+      target = { ...(first ? { key: block.label } : {}), line: block.line, criteria };
       continue;
     }
-    if (!sentenceLabels.includes(block.label)) sentenceLabels.push(block.label);
-    if (target?.key == null) continue;
+    if (target.key == null) continue;
     labelBlocks[target.key] = bodyLines.slice(target.line - 1, block.line - 1 + block.lines.length);
     labels[target.key] = joinClauses([labels[target.key]!, sentenceText(block, visibility)].filter((part) => part !== ""));
   }

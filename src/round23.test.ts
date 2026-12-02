@@ -80,9 +80,10 @@ test("a standalone review heading remains a boundary without a following criteri
   expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
 
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
-  // Round 39 #155: a sentence-shaped bold is not a read-view key, but it
-  // still ends the criteria.
-  expect(shown.labels).not.toHaveProperty("待确认？");
+  // Round 39 #155: after a criteria block a sentence keeps its own key, so
+  // labels.验收判据 stays what the criteria parser reads.
+  expect(shown.labels).toHaveProperty("待确认？");
+  expect(shown.labels["验收判据"]).toBe("1. 第一条。");
   expect(shown.sentenceLabels).toContain("待确认？");
   expect(shown.criteria).toBe("1. 第一条。");
   const checked = JSON.parse((await run(["check", ledger, "--json"])).stdout);
