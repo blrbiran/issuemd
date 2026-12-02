@@ -30,6 +30,7 @@ import { TextDecoder } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import { inlineCodeRanges, scan } from "./scan.js";
+import { maxStampSeq, stampLine } from "./round-stamps.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
@@ -42,7 +43,7 @@ import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifes
 import { archivedCriteriaPointers, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIds, locateSection, planBlockDrop, planSectionDrop } from "./drop.js";
-import { applyEvidencePlans, applySectionRun, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
+import { applyEvidencePlans, applySectionRun, classifyLabel, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
@@ -5114,6 +5115,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const bodyWarnings: Diagnostic[] = [];
   let blockDelta = "";
   let blockChange: ReturnType<typeof blockReport>["changes"];
+  let stampNote: string | undefined;
   if (incoming.length === 0) {
     return commit(file, loaded, errors, lines, !!v["dry-run"]);
   }
@@ -5137,8 +5139,11 @@ function cmdBody(rest: string[], v: Values): CliResult {
       let addition = incoming;
       if (lastLabel && isCriteriaLabel(lastLabel) && incomingLabels[0]?.line !== 1 && !opensWithLabel) {
         const reserved = new Set([...currentLabels, ...incomingLabels].map(({ label }) => label));
-        let reviewLabel = "复测记录";
-        for (let suffix = 2; reserved.has(reviewLabel); suffix++) reviewLabel = `复测记录 ${suffix}`;
+        // Dated (round 38 §8 R8): without its stamp the label still reads as
+        // a round head, so a lost stamp only weakens the order.
+        const dated = `复测记录（${localDate()}）`;
+        let reviewLabel = dated;
+        for (let suffix = 2; reserved.has(reviewLabel); suffix++) reviewLabel = `${dated} ${suffix}`;
         if (boldOpen) {
           const heading = incoming[firstContent]!.trim();
           addition = [`**${reviewLabel}**：${heading}`, ...incoming.slice(firstContent + 1)];
@@ -5182,7 +5187,10 @@ function cmdBody(rest: string[], v: Values): CliResult {
         if (!sameCriteria || JSON.stringify(hints(currentBody)) !== JSON.stringify(hints(candidateBody))) {
           return err(`issuemd body: --before **${wanted}** would change or obscure criteria for #${idText}; choose another label\n`, 2);
         }
-        lines = candidate;
+        const stamped = stampWrittenRound(candidate, { from: candidateBlock.line - 1, to: candidateBlock.end },
+          { from: at - 1, to: at - 1 + candidate.length - lines.length }, () => nextStampSeq(ledger, idText, file));
+        stampNote = stamped.note;
+        lines = stamped.lines;
       } else {
         const candidate = insertBlock(lines, end + 1, addition);
         const candidateBody = candidate.slice(block.line - 1, block.end + candidate.length - lines.length);
@@ -5197,7 +5205,10 @@ function cmdBody(rest: string[], v: Values): CliResult {
           return err(`issuemd body: append would change or obscure criteria for #${idText}${where}; ` +
             "use a separate review label or replace the body with reviewed criteria\n", 2);
         }
-        lines = candidate;
+        const stamped = stampWrittenRound(candidate, { from: block.line - 1, to: block.end + candidate.length - lines.length },
+          { from: end, to: end + candidate.length - lines.length }, () => nextStampSeq(ledger, idText, file));
+        stampNote = stamped.note;
+        lines = stamped.lines;
       }
     } else {
       const current = trimBlank(lines.slice(block.line, block.end));
@@ -5267,7 +5278,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const overLimitNote = overLimit && !warnings.some(({ code, id }) => code === "W201" && id === idText)
     ? `W201: #${idText} ${overLimit.message}; move older evidence to a linked file\n`
     : "";
-  const notes = `${anchorNote}${aliasHint}${overLimitNote}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}`;
+  const roundNote = stampNote ? `note: #${idText} round not stamped: ${stampNote}; its order falls back to the label\n` : "";
+  const notes = `${anchorNote}${aliasHint}${overLimitNote}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}`;
   const extra = {
     ...(blockChange ? { blocks: blockChange } : {}),
     ...(criteriaChanged.length > 0 ? { criteriaChanged } : {}),
@@ -5966,10 +5978,90 @@ function localDate(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+/**
+ * The next round-stamp number for `id` (round 38 spec §8 R3, §9 Q6): one more
+ * than every stamp on a rendered line of the open body, of the in-ledger
+ * evidence frames `--move-evidence` wrote (`### Evidence from Issue #ID` in
+ * 附录), and — only when the id has an archive pointer — of the archive
+ * file's body and evidence frames for the id. A missing archive file adds
+ * nothing; one that exists but cannot be read or parsed means the number
+ * cannot be proven not to repeat, so the round is not stamped (`skip`).
+ */
+export function nextStampSeq(ledger: ReturnType<typeof parseLedger>, id: string, file: string): { seq: number } | { skip: string } {
+  const lines = ledger.lines;
+  let max = 0;
+  for (const block of bodyBlocks(ledger).filter((candidate) => spanText(candidate.id) === id)) {
+    max = Math.max(max, maxStampSeq(lines.slice(block.line - 1, block.end)));
+  }
+  const appendices = discoverArchives(ledger).appendices;
+  const inAppendix = (line: number) => appendices.some(({ line_start, line_end }) => line > line_start && line <= line_end);
+  for (const section of ledger.sections) {
+    if (section.level !== 3 || section.title !== `Evidence from Issue #${id}` || !inAppendix(section.line_start)) continue;
+    const own = lines.slice(section.line_start, section.line_end);
+    const open = own.findIndex((line) => /^(?:~{3,}|`{3,})[ \t]*$/u.test(line));
+    if (open < 0) continue;
+    const fence = own[open]!.trim();
+    const close = own.findIndex((line, at) => at > open && line.trim() === fence);
+    max = Math.max(max, maxStampSeq(own.slice(open + 1, close < 0 ? own.length : close)));
+  }
+  const pointed = archivedPointers(ledger).some((marker) => marker.kind === "body" && marker.id === id) ||
+    inPlaceMarkers(ledger).some((marker) => marker.kind === "evidence" && marker.id === id && !marker.inKeptBody);
+  if (!pointed) return { seq: max + 1 };
+  const archive = readArchiveFor(file);
+  if (archive.missing) return { seq: max + 1 };
+  const name = archive.name ? `'${archive.name}'` : "the archive file";
+  if (archive.problem || !archive.parsed) return { skip: `${name}: ${archive.problem ?? "unreadable"}` };
+  if (archive.parsed.problems.length > 0 || archive.parsed.tornTail != null) {
+    const first = archive.parsed.problems[0];
+    return { skip: `${name} does not parse${first ? ` (L${first.line}: ${first.message})` : archive.parsed.tornTail != null ? ` (incomplete tail at L${archive.parsed.tornTail})` : ""}` };
+  }
+  for (const frame of archive.parsed.frames) {
+    if (frame.key === id && (frame.kind === "body" || frame.kind === "evidence")) max = Math.max(max, maxStampSeq(frame.payload));
+  }
+  return { seq: max + 1 };
+}
+
+/**
+ * Stamp the round an append or note wrote (round 38 spec §8 R5/R6, §9 Q1):
+ * among the labels on candidate lines [from, to) (0-based), the first one that
+ * is neither stop nor a continuation gets the stamp, and so does every later
+ * round-class label of the same write. A write whose labels are all stop or
+ * continuation labels is not a new round and is not stamped. Labels are read
+ * with the fence and comment masks of the candidate body; a line `stampLine`
+ * calls unsafe keeps its bytes. `next` is asked only when there is a line to
+ * stamp, so a plain continuation never reads the archive file.
+ */
+function stampWrittenRound(
+  candidate: string[],
+  body: { from: number; to: number },
+  written: { from: number; to: number },
+  next: () => { seq: number } | { skip: string },
+): { lines: string[]; note?: string } {
+  const bodyLines = candidate.slice(body.from, body.to);
+  const fenced = fencedLines(bodyLines, true);
+  const visibility = bodyVisibility(bodyLines, fenced);
+  const targets: number[] = [];
+  for (const { label, line } of bodyLabels(bodyLines, 1, bodyLines.length, fenced, visibility)) {
+    const at = body.from + line - 1;
+    if (at < written.from || at >= written.to) continue;
+    const base = classifyLabel(label, false);
+    if (base === "round" || (base === "other" && targets.length === 0)) targets.push(at);
+  }
+  if (targets.length === 0) return { lines: candidate };
+  const seq = next();
+  if ("skip" in seq) return { lines: candidate, note: seq.skip };
+  const date = localDate();
+  const lines = [...candidate];
+  for (const at of targets) lines[at] = stampLine(lines[at]!, { seq: seq.seq, date }) ?? lines[at]!;
+  return { lines };
+}
+
+/** `**复核记录（date）**`, with ` 2`, ` 3` on a clash (round 38 §9 Q5). */
 function unusedReviewLabel(labels: string[]): string {
   const used = new Set(labels);
-  let name = "复核记录";
-  for (let suffix = 2; used.has(name); suffix++) name = `复核记录 ${suffix}`;
+  const dated = `复核记录（${localDate()}）`;
+  let name = dated;
+  for (let suffix = 2; used.has(name); suffix++) name = `${dated} ${suffix}`;
   return name;
 }
 
@@ -6050,6 +6142,7 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
     : undefined;
   const changes = [criteriaLine ? `criteria replaced at L${editedBlock!.line - 1 + criteriaLine}` : "criteria replaced"];
 
+  let stampNote = "";
   if (noteLines.length > 0) {
     const intermediate = parseLedger(lines.join("\n"));
     const bodyBlock = bodyBlocks(intermediate).find(({ id }) => spanText(id) === idText);
@@ -6068,12 +6161,17 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
       label = used.includes(authorLabel) ? unusedReviewLabel(used) : authorLabel;
       note = [`**${label}**：${noteLines[0]!.replace(/^ {0,3}\*\*[^*]+\*\*[ \t]*[:：]?[ \t]*/u, "")}`, ...noteLines.slice(1)];
     } else {
+      // The label carries the date now; the note text stays as written.
       label = unusedReviewLabel(used);
-      const dated = /\d{4}-\d{2}-\d{2}/.test(noteLines[0]!) ? noteLines[0]! : `${localDate()} ${noteLines[0]}`;
-      note = [`**${label}**：${dated}`, ...noteLines.slice(1)];
+      note = [`**${label}**：${noteLines[0]}`, ...noteLines.slice(1)];
     }
     const at = bodyBlock.line - 1 + canonical.line;
-    lines = insertBlock(lines, at, note);
+    const inserted = insertBlock(lines, at, note);
+    const grown = inserted.length - lines.length;
+    const stamped = stampWrittenRound(inserted, { from: bodyBlock.line - 1, to: bodyBlock.end + grown },
+      { from: at - 1, to: at - 1 + grown }, () => nextStampSeq(ledger, idText, file));
+    if (stamped.note) stampNote = `note: #${idText} round not stamped: ${stamped.note}; its order falls back to the label\n`;
+    lines = stamped.lines;
     changes.push(`note inserted at L${at} as **${label}**${authorLabel ? " (author label)" : ""}`);
   }
 

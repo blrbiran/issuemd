@@ -49,9 +49,11 @@ test("plain prose after criteria still gets the retest wrapper", async () => {
   const incoming = fixture("plain paragraph.\n");
   expect((await run(["body", path, "2", "--append", "--body-file", incoming])).code).toBe(0);
   const body = await bodyOf(path);
-  expect(body).toContain("**复测记录**：");
+  // Round 38 §8 R8: the injected label is dated and its line carries a stamp.
+  expect(body).toMatch(/\*\*复测记录（\d{4}-\d{2}-\d{2}）\*\*： <!-- issuemd:seq 1 \d{4}-\d{2}-\d{2} -->\n/u);
   const view = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
-  expect(view.labels["复测记录"]).toContain("plain paragraph.");
+  const label = Object.keys(view.labels).find((key) => /^复测记录（\d{4}-\d{2}-\d{2}）$/u.test(key));
+  expect(view.labels[label!]).toContain("plain paragraph.");
 });
 
 test("appending a labelled block still keeps the criteria untouched", async () => {

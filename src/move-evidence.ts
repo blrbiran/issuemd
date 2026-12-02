@@ -2,6 +2,7 @@ import { archiveInventory, bodyBlocks, parseLedger } from "./ledger.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaOccurrences, endsInFence, fencedLines, insertBlock, insertLines, isCriteriaLabel, labelBlock, removeLines } from "./ledger-edit.js";
 import { proseReferences } from "./ledger-search.js";
+import { parseStamp, stripSeqStamp } from "./round-stamps.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -110,7 +111,11 @@ export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: st
   }
   for (let index = 0; index < found.lines.length; index++) {
     const line = found.line - 1 + index;
-    if (visibility.text[line] !== source[line]) {
+    // A trailing round stamp is the only comment a moved block may carry: it
+    // renders as nothing and travels with its label line (round 38 §4.2).
+    const raw = source[line]!;
+    const stampOnly = parseStamp(raw) != null && visibility.text[line] === `${stripSeqStamp(raw)} `;
+    if (visibility.text[line] !== raw && !stampOnly) {
       return fail(`**${requestedLabel}** crosses masked source text at body L${line + 1}; review the HTML comment or raw block first`);
     }
   }

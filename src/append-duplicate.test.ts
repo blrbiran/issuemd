@@ -42,7 +42,8 @@ test("a brand-new label appends once, and the auto review label stays unique", a
   // Plain prose after criteria still injects a unique 复测记录.
   expect((await run(["body", path, "2", "--append", "--body-file", body("普通一段。\n")])).code).toBe(0);
   const view = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
-  expect(Object.keys(view.labels)).toContain("复测记录");
+  // Round 38 §8 R8: the injected label is dated.
+  expect(Object.keys(view.labels).some((key) => /^复测记录（\d{4}-\d{2}-\d{2}）$/u.test(key))).toBe(true);
 });
 
 test("Q/A dialogue may repeat (W206 exempts it)", async () => {

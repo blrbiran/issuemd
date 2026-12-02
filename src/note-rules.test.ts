@@ -52,8 +52,8 @@ test("a plain note still gets the dated 复核记录 wrapper, once", async () =>
   expect(result.code).toBe(0);
   const shown = await view(path);
   const content = shown.body.content as string;
-  expect(content).toContain("**复核记录**：");
-  // The author's date is kept and the automatic prefix does not add a second one.
+  expect(content).toMatch(/\*\*复核记录（\d{4}-\d{2}-\d{2}）\*\*：第 41 轮复核/u);
+  // The author's date is kept and the note text gets no second date.
   expect(content.match(/2026-11-30/g)).toHaveLength(1);
 });
 
@@ -64,7 +64,8 @@ test("a colliding author label is renamed and the receipt says so", async () => 
   expect(second.code).toBe(0);
   const shown = await view(path);
   expect(shown.labels["复核记录"]).toBe("第一次");
-  expect(shown.labels["复核记录 2"]).toBe("第二次");
+  const renamed = Object.keys(shown.labels).find((key) => /^复核记录（\d{4}-\d{2}-\d{2}）$/u.test(key));
+  expect(shown.labels[renamed!]).toBe("第二次");
 });
 
 test("close --note accepts the same author label as narrow", async () => {

@@ -145,7 +145,8 @@ test("#228 a closed fence quoting `### Issue 900:` still appends normally", asyn
   const path = await twoIssues();
   const result = await run(["body", path, "1", "--append", "--body-file", addition(path, "**示例**：\n\n```md\n### Issue 900: 示例\n```\n")]);
   expect(result.code).toBe(0);
-  expect(read(path)).toContain("**现象**：a\n\n**示例**：\n\n```md\n### Issue 900: 示例\n```\n\n### Issue 2");
+  // The appended label carries its round stamp (round 38 Task 4).
+  expect(read(path)).toMatch(/\*\*现象\*\*：a\n\n\*\*示例\*\*： <!-- issuemd:seq 1 \d{4}-\d{2}-\d{2} -->\n\n```md\n### Issue 900: 示例\n```\n\n### Issue 2/u);
   expect(await checkCodes(path)).not.toContain("W270");
 });
 

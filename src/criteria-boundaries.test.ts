@@ -102,7 +102,9 @@ test("append accepts literal criteria examples and chooses an unused review labe
   expect((await run(["body", path, "2", "--append", "--body-file", fixture(incoming)])).code).toBe(0);
   const shown = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
   expect(shown.criteria).toBe("1. 判据一。；2. 判据二。");
-  expect(shown.labels["复测记录 2"]).toContain("A quote");
+  // Round 38 §8 R8: the injected label is dated, so it does not clash.
+  const label = Object.keys(shown.labels).find((key) => /^复测记录（\d{4}-\d{2}-\d{2}）$/u.test(key));
+  expect(shown.labels[label!]).toContain("A quote");
   expect(await warning(path, "W206")).toBeUndefined();
 });
 

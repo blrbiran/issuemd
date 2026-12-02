@@ -1,0 +1,209 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { run } from "./cli.js";
+import { roundBlocks } from "./compaction.js";
+import { parseLedger } from "./ledger.js";
+
+// Round 38 Task 4 (spec §4.2, §8 R3/R5/R6/R8, §9 Q1/Q5/Q6/Q8): `body --append`
+// and `narrow --note` stamp the round they write.
+
+const dir = mkdtempSync(join(tmpdir(), "issuemd-r38-stamp-writes-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
+const pad = (value: number) => String(value).padStart(2, "0");
+const now = new Date();
+const D = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} ${D} -->`;
+const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+
+let files = 0;
+async function ledgerFile(body: string): Promise<string> {
+  const path = join(dir, `l${++files}.md`);
+  const bodyFile = join(dir, `b${files}.md`);
+  writeFileSync(path, template);
+  writeFileSync(bodyFile, body);
+  expect((await run(["new", path, "--title", "t1", "--body-file", bodyFile])).code).toBe(0);
+  return path;
+}
+async function append(path: string, text: string, ...extra: string[]) {
+  const input = join(dir, `a${++files}.md`);
+  writeFileSync(input, text);
+  return run(["body", path, "1", "--body-file", input, "--append", ...extra]);
+}
+async function keepLatest(path: string, n = 1) {
+  const result = await run(["body", path, "1", "--to-archive", "--keep-latest", String(n), "--dry-run", "--json"]);
+  expect(result.code).toBe(0);
+  return { result, json: JSON.parse(result.stdout) };
+}
+const movedLabels = (json: any): string[] => json.items.flatMap((item: any) => item.runs.flatMap((r: any) => r.blocks.map((b: any) => b.label)));
+const keptLabels = (json: any): string[] => json.items.flatMap((item: any) => item.kept.map((k: any) => k.label));
+const stamps = (text: string) => [...text.matchAll(/<!-- issuemd:seq (\d+) /gu)].map((m) => Number(m[1]));
+
+const CRITERIA_BODY = "**现象**：p\n\n**验收判据**\n\n- 甲\n";
+
+test("three appends stamp 1, 2, 3 and keep-latest 1 keeps the third whatever its label says", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  expect((await append(path, "第一次复测通过。\n")).code).toBe(0);
+  expect((await append(path, "**它依赖 PATH 里有 node。**\n\n第二次。\n")).code).toBe(0);
+  expect((await append(path, "**x**：第三次\n")).code).toBe(0);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain(`**复测记录（${D}）**：${stamp(1)}`);
+  expect(text).toContain(`**它依赖 PATH 里有 node。**${stamp(2)}`);
+  expect(text).toContain(`**x**：第三次${stamp(3)}`);
+  const { result, json } = await keepLatest(path);
+  expect(json.items[0].order).toBe("stamps");
+  expect(movedLabels(json).sort()).toEqual([`复测记录（${D}）`, "它依赖 PATH 里有 node。"].sort());
+  expect(keptLabels(json)).toContain("x");
+  expect(result.stdout).not.toContain("unordered");
+});
+
+test("the injected label is dated and takes 2, 3 suffixes on a clash", async () => {
+  const path = await ledgerFile(`**现象**：p\n\n**复测记录（${D}）**：a\n\n**复测记录（${D}） 2**：b\n\n**验收判据**\n\n- 甲\n`);
+  expect((await append(path, "新的一轮。\n")).code).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain(`**复测记录（${D}） 3**：${stamp(1)}\n\n新的一轮。`);
+});
+
+test("--before the topmost round ranks the new block newest (acceptance 2)", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  expect((await append(path, "**第1轮复测**：a\n")).code).toBe(0);
+  expect((await append(path, "**第2轮复测**：b\n")).code).toBe(0);
+  expect((await append(path, "**第0轮复测**：c\n", "--before", "第1轮复测")).code).toBe(0);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain(`**第0轮复测**：c${stamp(3)}`);
+  expect(text.indexOf("第0轮复测")).toBeLessThan(text.indexOf("第1轮复测"));
+  const { json } = await keepLatest(path);
+  expect(json.items[0].order).toBe("stamps");
+  expect(keptLabels(json)).toContain("第0轮复测");
+  expect(movedLabels(json).sort()).toEqual(["第1轮复测", "第2轮复测"]);
+});
+
+test("the stamp skips a stop label and lands on the first round label (R6)", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  expect((await append(path, "**结论**：通过\n\n**第9轮复测**：x\n")).code).toBe(0);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain("**结论**：通过\n");
+  expect(text).toContain(`**第9轮复测**：x${stamp(1)}`);
+  expect(stamps(text)).toEqual([1]);
+});
+
+test("every round label in one append carries the same number", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  expect((await append(path, "**第9轮复测**：a\n\n**第10轮复测**：b\n")).code).toBe(0);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain(`**第9轮复测**：a${stamp(1)}`);
+  expect(text).toContain(`**第10轮复测**：b${stamp(1)}`);
+});
+
+test("a label-less continuation after a non-criteria block is not stamped", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  expect((await append(path, "**第1轮复测**：a\n")).code).toBe(0);
+  expect((await append(path, "more text\n")).code).toBe(0);
+  expect(stamps(readFileSync(path, "utf8"))).toEqual([1]);
+});
+
+test("an append whose only labels are continuations is not stamped (§9 Q1)", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  expect((await append(path, "**第1轮复测**：a\n")).code).toBe(0);
+  expect((await append(path, "**补充**：y\n")).code).toBe(0);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain("**补充**：y\n");
+  expect(stamps(text)).toEqual([1]);
+});
+
+test("--before a 补充 into an older block does not make it newest (§9 Q8)", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  expect((await append(path, "**第1轮复测**：a\n")).code).toBe(0);
+  expect((await append(path, "**第2轮复测**：b\n")).code).toBe(0);
+  expect((await append(path, "**补充**：late\n", "--before", "第2轮复测")).code).toBe(0);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain("**补充**：late\n");
+  expect(stamps(text)).toEqual([1, 2]);
+  const { json } = await keepLatest(path);
+  expect(keptLabels(json)).toContain("第2轮复测");
+  expect(movedLabels(json)).toEqual(["第1轮复测"]);
+});
+
+test("narrow --note writes a dated, stamped **复核记录（date）** (§9 Q5)", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  expect((await append(path, "**第1轮复测**：a\n")).code).toBe(0);
+  const narrowed = await run(["narrow", path, "1", "--criteria", "乙", "--note", "收窄判据"]);
+  expect(narrowed.code).toBe(0);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain(`**复核记录（${D}）**：收窄判据${stamp(2)}`);
+  expect(text).not.toContain(`${D} 收窄判据`);
+});
+
+test("seq continues past archived blocks (R3)", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  for (const n of [1, 2, 3]) expect((await append(path, `**第${n}轮复测**：r${n}\n`)).code).toBe(0);
+  const preview = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const real = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--if-unchanged", snapshot(preview.stderr)]);
+  expect(real.code).toBe(0);
+  expect(readFileSync(path, "utf8")).not.toContain("第1轮复测**：r1");
+  // Archive the newest too: the open body then holds no stamp at all.
+  const preview2 = await run(["body", path, "1", "--to-archive", "--block", "第3轮复测", "--dry-run"]);
+  expect(preview2.code).toBe(0);
+  expect((await run(["body", path, "1", "--to-archive", "--block", "第3轮复测", "--if-unchanged", snapshot(preview2.stderr)])).code).toBe(0);
+  expect(stamps(readFileSync(path, "utf8"))).toEqual([]);
+  const next = await append(path, "**第4轮复测**：r4\n");
+  expect(next.code).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain(`**第4轮复测**：r4${stamp(4)}`);
+});
+
+test("seq counts in-ledger evidence frames (--move-evidence, §9 Q6)", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  expect((await append(path, "**第1轮复测**：a\n")).code).toBe(0);
+  expect((await append(path, "**第2轮复测**：b\n")).code).toBe(0);
+  expect((await run(["body", path, "1", "--move-evidence", "第2轮复测"])).code).toBe(0);
+  expect((await run(["body", path, "1", "--move-evidence", "第1轮复测"])).code).toBe(0);
+  expect((await append(path, "**第3轮复测**：c\n")).code).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain(`**第3轮复测**：c${stamp(3)}`);
+});
+
+test("an unreadable archive leaves the append unstamped with one note (R3)", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  for (const n of [1, 2]) expect((await append(path, `**第${n}轮复测**：r${n}\n`)).code).toBe(0);
+  const preview = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
+  expect((await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--if-unchanged", snapshot(preview.stderr)])).code).toBe(0);
+  const archive = path.replace(/\.md$/u, ".archive.md");
+  const raw = readFileSync(archive, "utf8");
+  writeFileSync(archive, raw.slice(0, raw.lastIndexOf("<!-- issuemd:archive:end -->")));
+  const next = await append(path, "**第3轮复测**：r3\n");
+  expect(next.code).toBe(0);
+  expect(next.stderr).toMatch(/note: .*not stamped/u);
+  expect(next.stderr.match(/not stamped/gu)?.length).toBe(1);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain("**第3轮复测**：r3\n");
+  expect(stamps(text)).toEqual([2]);
+});
+
+test("a missing archive without pointers is silent", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  const first = await append(path, "**第1轮复测**：a\n");
+  expect(first.code).toBe(0);
+  expect(first.stderr).not.toContain("not stamped");
+});
+
+test("a label line ending in a hard break is not stamped (R5)", async () => {
+  const path = await ledgerFile(CRITERIA_BODY);
+  const result = await append(path, "**第1轮复测**：a  \nb\n");
+  expect(result.code).toBe(0);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain("**第1轮复测**：a  \nb\n");
+  expect(stamps(text)).toEqual([]);
+});
+
+test("an injected block that lost its stamp is still a round head (R8)", async () => {
+  const path = await ledgerFile("**现象**：p\n\n**第1轮复测（2026-11-01）**：old\n\n**验收判据**\n\n- 甲\n");
+  expect((await append(path, "新一轮。\n", "--before", "验收判据")).code).toBe(0);
+  const stamped = readFileSync(path, "utf8");
+  expect(stamped).toContain(`**复测记录（${D}）**：${stamp(1)}`);
+  writeFileSync(path, stamped.replace(stamp(1), ""));
+  const { blocks } = roundBlocks(parseLedger(readFileSync(path, "utf8")), "1");
+  const injected = blocks.find((block) => block.label === `复测记录（${D}）`);
+  expect(injected).toBeDefined();
+  expect(blocks.flatMap((block) => block.riding)).not.toContain(`复测记录（${D}）`);
+});

@@ -31,7 +31,8 @@ test("narrow updates criteria, status, and a dated review note atomically", asyn
   const view = await show(path);
   expect(view.status).toBe("部分解决");
   expect(view.criteria).toBe("新判据。");
-  expect(view.body.content).toMatch(/\*\*复核记录\*\*：\d{4}-\d{2}-\d{2} 复测通过。/);
+  // Round 38 §9 Q5: the date is in the label, and the label line is stamped.
+  expect(view.body.content).toMatch(/\*\*复核记录（\d{4}-\d{2}-\d{2}）\*\*：复测通过。 <!-- issuemd:seq 1 \d{4}-\d{2}-\d{2} -->/u);
   expect(view.body.content.indexOf("复核记录")).toBeLessThan(view.body.content.indexOf("**验收判据**"));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
   expect(checked.errors).toHaveLength(0);
@@ -85,7 +86,8 @@ test("narrow picks an unused review label", async () => {
   const path = await ledger("**复核记录**：早先。\n\n**验收判据**：旧。\n");
   expect((await run(["narrow", path, "2", "--criteria", "新。", "--note", "再次。"])).code).toBe(0);
   const view = await show(path);
-  expect(view.labels["复核记录 2"]).toBeDefined();
+  expect(view.labels["复核记录"]).toBe("早先。");
+  expect(Object.keys(view.labels).some((key) => /^复核记录（\d{4}-\d{2}-\d{2}）$/u.test(key))).toBe(true);
 });
 
 test("narrow --dry-run previews without writing", async () => {
