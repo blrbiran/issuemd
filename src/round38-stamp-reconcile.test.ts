@@ -106,7 +106,7 @@ test("a prose stamp does not inflate the next append's number", async () => {
 
 // ---- 4. manifest totals agree with items[].stamps --------------------------
 
-test("--from-manifest: an item that becomes a no-op adds nothing to the stamp total", async () => {
+test("--from-manifest: an item that becomes a no-op still reports its counts, marked noChanges, in the total", async () => {
   const path = await ledgerFile(CRITERIA_BODY, CRITERIA_BODY);
   expect((await write(path, "1", "**第1轮复测**：a\n", "--append")).code).toBe(0);
   expect((await write(path, "2", "**第1轮复测**：b\n", "--append")).code).toBe(0);
@@ -120,10 +120,10 @@ test("--from-manifest: an item that becomes a no-op adds nothing to the stamp to
   const preview = await run(["body", path, "--from-manifest", manifest, "--dry-run", "--json"]);
   expect(preview.code).toBe(0);
   const json = JSON.parse(preview.stdout);
-  const items = json.items as { id: string; stamps?: { restored: number; dropped: number; stripped: number } }[];
-  expect(items.map(({ id }) => id)).toEqual(["2"]);
+  const items = json.items as { id: string; noChanges?: true; stamps?: { restored: number; dropped: number; stripped: number } }[];
+  expect(items.map(({ id, noChanges }) => [id, noChanges ?? false])).toEqual([["2", false], ["1", true]]);
   const sum = { restored: 0, dropped: 0, stripped: 0 };
   for (const item of items) for (const key of ["restored", "dropped", "stripped"] as const) sum[key] += item.stamps?.[key] ?? 0;
   expect(json.stamps).toEqual(sum);
-  expect(sum).toEqual({ restored: 1, dropped: 0, stripped: 0 });
+  expect(sum).toEqual({ restored: 2, dropped: 0, stripped: 0 });
 });
