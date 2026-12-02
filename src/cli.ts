@@ -45,7 +45,7 @@ import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } 
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, targetTailDiff } from "./expunge.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
-import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, expungedIds, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
+import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { archivedCitations, findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -3404,7 +3404,11 @@ function cmdNew(rest: string[], v: Values): CliResult {
     const wanted = parseId(id);
     return wanted ? framedCitations.find(({ ids }) => ids.some((span) => spanCovers(span, wanted))) : undefined;
   };
+  // Round 40 §11 S3: ids an earlier `new` stepped over stay taken even if the
+  // prose that cited them is gone.
+  const skippedMarked = skippedMarker(ledger).ids;
   if (v.id == null) while (Number.isSafeInteger(next)) {
+    if (skippedMarked.has(next)) { next++; continue; }
     const cited = unreadableHolding(ledger, String(next), ledger.cited) ?? framedHolding(String(next));
     const prose = proseReservations.get(String(next));
     if (!cited && !prose && !noteReservations.has(String(next))) break;
@@ -3426,6 +3430,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // so W211 is raised here rather than by the history-free `check`.
   let reusedNumber = false;
   let registersNote = "";
+  let claimsSkipped = false;
   if (v.id != null) {
     // Ids are `\d+[a-z]?` (the real ledgers contain `393b`), not plain ints.
     if (!/^[1-9]\d*[a-z]?$/.test(v.id) || parseId(v.id) == null) {
@@ -3434,7 +3439,8 @@ function cmdNew(rest: string[], v: Values): CliResult {
     idText = v.id;
     // `2` and `2a` are distinct issues, so a suffixed id is always genuinely
     // new; only a bare number at or below the current max can be a reuse.
-    reusedNumber = /^\d+$/.test(idText) && Number.parseInt(idText, 10) <= max;
+    claimsSkipped = /^\d+$/.test(idText) && skippedMarked.has(Number.parseInt(idText, 10));
+    reusedNumber = /^\d+$/.test(idText) && Number.parseInt(idText, 10) <= max && !claimsSkipped;
     if (findRow(ledger, idText)) return err(`issuemd new: id ${idText} already exists\n`, 2);
     if (isExpunged(ledger, idText)) {
       return err(`issuemd new: id ${idText} was expunged (see the expunged marker); expunged ids are never reused, pick another id\n`, 2);
@@ -3503,7 +3509,14 @@ function cmdNew(rest: string[], v: Values): CliResult {
   const shiftedBody = afterIndex.sections.find((section) => section.level === 2 && section.title === "正文");
   if (!shiftedBody) return err("issuemd new: the 正文 section is missing\n", 3);
   lines = insertBlock(lines, bodyInsertAt(afterIndex, span, shiftedBody.line_end), body);
-  lines = writeHighWaterMark(lines, ledger, Math.max(max, span.start));
+  // Ids stepped over for a prose reference go into the skipped marker in the
+  // same write; filing a skipped id with --id N takes it out.
+  const proseSkipped = skippedIds.filter(({ line, archived }) => line != null && !archived).map(({ id, line }) => ({ id: Number(id), line: line! }));
+  const wantSkipped = new Set([...skippedMarked, ...proseSkipped.map(({ id }) => id)]);
+  if (claimsSkipped) wantSkipped.delete(Number.parseInt(idText, 10));
+  const markerChanged = wantSkipped.size !== skippedMarked.size || [...wantSkipped].some((id) => !skippedMarked.has(id));
+  if (markerChanged) lines = setIdMarker(lines, ledger, "skipped", [...wantSkipped]);
+  lines = writeHighWaterMark(lines, markerChanged ? parseLedger(lines.join("\n")) : ledger, Math.max(max, span.start));
 
   const committed = commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} new`,
@@ -3525,12 +3538,13 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // A caller that let `new` pick the id must learn it from this reply:
   // re-listing to guess "the newest row" races with other writers.
   const result = committed.code === 0 && !v["dry-run"] ? { ...committed, stdout: `${idText}\n` } : committed;
-  if (result.meta) result.meta = { ...result.meta, id: idText };
+  if (result.meta) result.meta = { ...result.meta, id: idText, extra: { ...result.meta.extra, skipped: proseSkipped.map(({ id, line }) => ({ id, cited: [{ line }] })) } };
   const warnings: string[] = archiveWarning ? [archiveWarning] : [];
   if (committed.code === 0 && skippedIds.length > 0) {
     const parts = skippedIds.map(({ id, line, cited, archived }) =>
       cited ? `#${id} (reserved by a cited table${archived ? ` in archived ${archived.kind} frame ${archived.key}` : ""})` : archived ? `#${id} (reserved by a reference in archived ${archived.kind} frame ${archived.key})` : line ? `#${id} (reserved by a prose reference at L${line})` : `#${id}`);
     warnings.push(`note: skipped ${parts.join(", ")}; filed #${idText}\n`);
+    for (const { id, line } of proseSkipped) warnings.push(`note: skipped #${id} (cited at L${line}); if #${id} is this new issue, use --id ${id}\n`);
   }
   if (result.code === 0 && registersNote) warnings.push(registersNote);
   if (reusedNumber) {

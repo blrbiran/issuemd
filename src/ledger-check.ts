@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, type IdSpan } from "./issue-id.js";
 import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
-import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, expungedIds, skippedIds, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, skippedIds, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, missingProseReferences } from "./ledger-search.js";
@@ -1096,11 +1096,31 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     // Round 39 #248: an id a moved round's table still holds is not untracked
     // (`new --id` refuses it), so W271 must not advise filing it.
     const framed = archivedCitations(options.archive?.parsed).flatMap(({ ids }) => ids);
+    // Round 40 §11 S3: say why a number is taken. Expunged ids are not
+    // reported; skipped ids and ids registered earlier (at or under the
+    // allocation upper bound, no row) each get their own wording.
+    const expungedHere = expungedIds(parsed).ids;
+    const skippedHere = skippedIds(parsed).ids;
+    const upperBound = allocatedMax(parsed);
     for (const { id, line, start } of missingProseReferences(parsed, framed)) {
-      warnings.push({ code: "W271", id, line, column: Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1,
-        message: `Prose references #${id}, which is not tracked in this ledger. This ID is reserved against reuse here. ` +
-          `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise file it with 'issuemd new FILE --id ${id} --title …'`,
-      });
+      const number = Number(id);
+      if (/^\d+$/.test(id) && expungedHere.has(number)) continue;
+      const column = Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1;
+      if (/^\d+$/.test(id) && skippedHere.has(number)) {
+        warnings.push({ code: "W271", id, line, column,
+          message: `#${id} was skipped by new (cited at L${line}); if it is meant to be filed, use new --id ${id}`,
+        });
+      } else if (/^\d+$/.test(id) && number <= upperBound) {
+        warnings.push({ code: "W271", id, line, column,
+          message: `#${id} was registered and its row was removed (or expunged); this ID is still reserved against reuse here. ` +
+            `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger`,
+        });
+      } else {
+        warnings.push({ code: "W271", id, line, column,
+          message: `Prose references #${id}, which is not tracked in this ledger. This ID is reserved against reuse here. ` +
+            `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise file it with 'issuemd new FILE --id ${id} --title …'`,
+        });
+      }
     }
     // Round 40 (spec §11 B2): an expunged id still counts as present for
     // W265, and a marker `new` cannot read is an error (E133): it could
