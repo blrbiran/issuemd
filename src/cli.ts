@@ -3488,16 +3488,22 @@ function cmdClose(rest: string[], v: Values): CliResult {
   const multipleCanonical = block && criteriaOccurrences(bodyText, block.line - 1)
     .filter((occurrence) => occurrence.kind === "canonical" && occurrence.text.trim() !== "").length > 1;
   const criteriaRisks = baselineWarnings.filter((warning) => warning.id === idText &&
-    (warning.code === "W268" || warning.code === "W264" ||
+    (warning.code === "W268" || warning.code === "W264" || warning.code === "W281" ||
       (multipleCanonical && warning.code === "W206" && warning.message.startsWith("Duplicate body label: 验收判据;"))));
   const bare = block ? bareLabelHint(bodyText, block.line - 1) : undefined;
   const bareText = bare ? `L${bare.line}: make '${bare.label}' bold (**验收判据**) so close can promote it; ` : "";
-  if (block && criteriaRisks.length > 0 && !keepBody && cellCriteria == null && !v["no-criteria"]) {
+  // A numbered criteria item under another label (W281, #241) is missing from
+  // the promoted criteria whether or not the body is kept, so --keep-body
+  // does not get past it; refused at the same place as W268.
+  const continuation = criteriaRisks.some(({ code }) => code === "W281");
+  if (block && criteriaRisks.length > 0 && (!keepBody || continuation) && cellCriteria == null && !v["no-criteria"]) {
     const details = [...new Set(criteriaRisks.map(({ code, message }) => `${code} ${message}`))].join("; ");
     return err(
       `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ` +
-        "review and merge with --status S --criteria TEXT, use --no-criteria intentionally, or preserve the body with --keep-body " +
-          "(the default close then backs the body up to the archive file)\n",
+        (continuation
+          ? "fix the body first, or close with reviewed --status S --criteria TEXT or --no-criteria (--keep-body does not help: the cell would still miss the item)\n"
+          : "review and merge with --status S --criteria TEXT, use --no-criteria intentionally, or preserve the body with --keep-body " +
+            "(the default close then backs the body up to the archive file)\n"),
       2,
     );
   }

@@ -10,7 +10,7 @@ import { missingProseReferences } from "./ledger-search.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { archivedCriteriaPointers, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaLabelHint, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, unescapeCell } from "./ledger-edit.js";
+import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaContinuation, criteriaLabelHint, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
@@ -230,11 +230,21 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
     const visibility = bodyVisibility(bodyLines, fenced);
     const sourceBlocks = labelBlocksIn(bodyLines, 2, bodyLines.length, fenced, visibility);
     for (const hint of criteriaBoundaryHints(bodyLines, line - 1, fenced, visibility, sourceBlocks)) {
+      // Numbered items after the prose: a label on the prose would move them
+      // out of the criteria (#241), so suggest moving the prose instead.
+      const advice = hint.numbered
+        ? "The numbered items after it are still criteria; move this prose after the list or merge it into an item,"
+        : "Mark review notes with **复核记录**：";
       warnings.push({
         code: "W268", line: hint.line, id,
-        message: `L${hint.line}: ${hint.detail}. Mark review notes with **复核记录**： or close with --status S and reviewed --criteria TEXT, or use --keep-body`,
+        message: `L${hint.line}: ${hint.detail}. ${advice} or close with --status S and reviewed --criteria TEXT, or use --keep-body`,
       });
     }
+    const continuation = criteriaContinuation(bodyLines, line - 1, fenced, visibility, sourceBlocks);
+    if (continuation) warnings.push({
+      code: "W281", line: continuation.line, id,
+      message: `criteria list continues under **${continuation.label}** (L${continuation.line}: "${continuation.text}"); move the item into 验收判据 or renumber it`,
+    });
     checkBodySize(lines, line, end, limits, id, warnings);
     // An open issue whose body has no non-empty 验收判据 can never be closed
     // (`close --criteria-from-body` refuses it), so a bare `new` skeleton or a

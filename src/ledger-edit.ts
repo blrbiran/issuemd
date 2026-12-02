@@ -1000,18 +1000,76 @@ export function isSentenceLikeLabel(label: string): boolean {
   return sentenceShaped(core === "" ? name : core);
 }
 
+/** Visible, unfenced list items of a label block: body line, indent column, marker, text. */
+function blockListItems(block: LabelBlock, fenced: boolean[], visibility: BodyVisibility) {
+  const items: { line: number; column: number; marker: ListMarker; text: string }[] = [];
+  for (let index = 1; index < block.lines.length; index++) {
+    const line = block.line + index;
+    if (fenced[line - 1] || visibility.hidden[line - 1]) continue;
+    const text = visibility.text[line - 1] ?? block.lines[index]!;
+    const marker = listMarker(text);
+    if (marker) items.push({ line, column: advanceColumns(/^[ \t]*/.exec(text)![0]), marker, text: text.trim() });
+  }
+  return items;
+}
+
+/**
+ * A numbered criteria item that landed under a non-criteria label (round 39
+ * §4.1, #241, W281): following W268's old advice to label the prose between
+ * `1. 2.` and `3.` moved `3.` out of the criteria with check green. Only the
+ * first non-criteria block right after the criteria run is looked at, and
+ * only its first list item: an ordered item numbered last criteria item + 1.
+ */
+export function criteriaContinuation(
+  body: string[],
+  offset = 0,
+  fenced = fencedLines(body, true),
+  visibility = bodyVisibility(body, fenced),
+  blocks = labelBlocksIn(body, 1, body.length, fenced, visibility),
+): { label: string; line: number; text: string } | undefined {
+  const firstCanonical = blocks.findIndex(({ label }) => label === "验收判据");
+  if (firstCanonical < 0) return undefined;
+  let last: bigint | undefined;
+  for (let index = firstCanonical; index < blocks.length; index++) {
+    const block = blocks[index]!;
+    if (isCriteriaLabel(block.label)) {
+      // The outermost list decides the number; nested `1.` items do not.
+      const items = blockListItems(block, fenced, visibility);
+      const top = Math.min(...items.map(({ column }) => column));
+      const final = items.filter(({ column, marker }) => column === top && marker.ordered).at(-1);
+      if (final) last = final.marker.number;
+      continue;
+    }
+    if (last != null) {
+      const first = blockListItems(block, fenced, visibility)[0];
+      if (first?.marker.ordered && first.marker.number === last + 1n) {
+        return { label: block.label, line: first.line + offset, text: first.text };
+      }
+    }
+    last = undefined;
+  }
+  return undefined;
+}
+
 export function criteriaBoundaryHints(
   lines: string[],
   offset = 0,
   fenced = fencedLines(lines, true),
   visibility = bodyVisibility(lines, fenced),
   blocks = labelBlocksIn(lines, 1, lines.length, fenced, visibility),
-): { line: number; detail: string }[] {
-  const hints: { line: number; detail: string }[] = [];
+): { line: number; detail: string; numbered?: true }[] {
+  const hints: { line: number; detail: string; numbered?: true }[] = [];
   for (const block of blocks) {
     if (block.label !== "验收判据") continue;
     if (block.ambiguousProse != null) {
-      hints.push({ line: block.ambiguousProse + offset, detail: "prose between criteria and a later list or fence may be a separate section" });
+      // When numbered items follow the prose, labelling the prose would move
+      // them out of the criteria (#241); the hint must say so.
+      const after = blockListItems(block, fenced, visibility).find(({ line }) => line > block.ambiguousProse!);
+      hints.push({
+        line: block.ambiguousProse + offset,
+        detail: "prose between criteria and a later list or fence may be a separate section",
+        ...(after?.marker.ordered ? { numbered: true as const } : {}),
+      });
     }
     const boundary = block.boundary;
     if (!boundary?.sawListItem) continue;
