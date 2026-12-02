@@ -42,6 +42,12 @@ export type Diagnostic = {
   removed?: string[];
   from?: number;
   to?: number;
+  /** W280 (write receipts only): a block a whole-body rewrite removed, emptied or shrank. */
+  label?: string;
+  occurrence?: number;
+  change?: "removed" | "emptied" | "shrunk";
+  lines?: { before: number; after: number };
+  bytes?: { before: number; after: number };
 };
 export type LedgerRow = {
   line: number;

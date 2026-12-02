@@ -1368,9 +1368,12 @@ function cmdShow(rest: string[], v: Values): CliResult {
       const known = labelsIn(sourceLines, range.line, range.end);
       // One label per line, each ready to copy (dogfood #192): names with a
       // comma or parenthesis were cut in half by a `, `-joined list.
-      const knownNote = known.length ? `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n` : "";
-      // Same near-miss rule as `body --before` (a prefix or edit distance ≤ 2).
+      // Same near-miss rule as `body --before` (a prefix or edit distance ≤ 2);
+      // with a suggestion only point at the full list (round 38 #199).
       const suggestion = /\*\*(.+)\*\*\?$/.exec(suggestLabel(wantedLabel, known))?.[1];
+      const knownNote = !known.length ? ""
+        : suggestion ? `'issuemd show ${file} ${view.id} --json' lists all ${known.length} labels (its labels field)\n`
+        : `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n`;
       const suggestNote = suggestion ? `did you mean **${suggestion}**?\n` : "";
       return labelMiss(`(no label: ${v.label})\n`, suggestNote + knownNote, { candidates: known, ...(suggestion ? { suggestion } : {}) });
     }
@@ -1845,7 +1848,7 @@ type CommitOptions = {
     appendedNote?: { key: string; lines: string[] };
     /** A criteria items frame this write appends; proved like a close note. */
     appendedItems?: { id: string; lines: string[] };
-    /** Write-time findings check cannot recompute (W276); added to the --json warnings. */
+    /** Write-time findings check cannot recompute (W276, W280); added to the --json warnings. */
     writeWarnings?: Diagnostic[];
     /** Extra top-level --json fields (e.g. `criteriaChanged`). */
     extra?: Record<string, unknown>;
@@ -4560,12 +4563,15 @@ function editDistance(a: string, b: string): number {
  */
 function suggestLabel(wanted: string, available: string[]): string {
   const key = labelKey(wanted);
+  // A suggestion hides the candidate list (round 38 #199), so it must be a
+  // real near miss: two edits on a two-character name (缘由 → 现象) is not.
+  const limit = Math.min(2, Math.max(1, Math.floor([...key].length / 2)));
   let best: { label: string; score: number } | undefined;
   for (const label of available) {
     const other = labelKey(label);
     if (other === key) continue;
     const score = other.includes(key) || key.includes(other) ? 1 : editDistance(key, other);
-    if (score <= 2 && (!best || score < best.score)) best = { label, score };
+    if (score <= limit && (!best || score < best.score)) best = { label, score };
   }
   return best && best.score <= 2 ? `; did you mean **${best.label}**?` : "";
 }
@@ -4582,39 +4588,6 @@ function visibleBlocks(body: string[]): { label: string; lines: string[] }[] {
   return labelBlocksIn(body, 1, body.length, fenced, visibility)
     .filter((block) => block.lines.some((line) => line.trim() !== ""))
     .map((block) => ({ label: block.label, lines: block.lines }));
-}
-
-/**
- * One report line naming the labels a whole-body rewrite added or removed, or
- * "" when the set of labels is unchanged. Matching is by label, not by text:
- * editing a block's prose must not read as "removed + added", while a label
- * that disappears entirely (the real data loss, dogfood #196) does. Repeated
- * labels are matched one-for-one, so dropping one copy of a duplicate counts.
- */
-function diffBlocks(before: { label: string; lines: string[] }[], after: { label: string; lines: string[] }[]): string {
-  const remaining = new Map<string, number>();
-  for (const block of after) remaining.set(block.label, (remaining.get(block.label) ?? 0) + 1);
-  const removed = before.filter((block) => {
-    const count = remaining.get(block.label) ?? 0;
-    if (count > 0) { remaining.set(block.label, count - 1); return false; }
-    return true;
-  });
-  const seenBefore = new Map<string, number>();
-  for (const block of before) seenBefore.set(block.label, (seenBefore.get(block.label) ?? 0) + 1);
-  const added = after.filter((block) => {
-    const count = seenBefore.get(block.label) ?? 0;
-    if (count > 0) { seenBefore.set(block.label, count - 1); return false; }
-    return true;
-  });
-  if (removed.length === 0 && added.length === 0) return "";
-  const labels = [...new Set([...removed, ...added].map((block) => block.label))];
-  const summary = `body blocks: +${added.length} -${removed.length} (${labels.join(", ")})\n`;
-  if (removed.length === 0) return summary;
-  const names = removed.map((block) => {
-    const bytes = Buffer.byteLength(block.lines.join("\n"), "utf8");
-    return `${block.label} (${block.lines.length} lines, ${bytes} bytes)`;
-  }).join("; ");
-  return summary + `removed non-empty block(s) from this body: ${names}; use --append or edit only that block if this was accidental\n`;
 }
 
 /**
@@ -4664,6 +4637,15 @@ function formatLabelChoices(available: string[], more: string): string {
   const lines = [`available (${available.length}):`, ...shown.map((label) => `  **${label}**`)];
   if (available.length > shown.length) lines.push(`  … ${available.length - shown.length} more; '${more}' lists them all (its labels field)`);
   return lines.join("\n");
+}
+
+/**
+ * What follows a label miss: with a did-you-mean suggestion only the pointer
+ * to the full list (round 38 #199: the error, the hint and this line, at most
+ * three lines); without one, the candidates one per line (#192).
+ */
+function labelMissChoices(suggestion: string, available: string[], more: string): string {
+  return suggestion ? `'${more}' lists all ${available.length} labels (its labels field)` : formatLabelChoices(available, more);
 }
 
 /**
@@ -5059,7 +5041,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
       const owned = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
       const available = owned ? [...new Set(visibleBlocks(trimBlank(ledger.lines.slice(owned.line, owned.end))).map((block) => block.label))] : [];
       const miss = built.error.startsWith("no visible ") && available.length > 0
-        ? `${suggestLabel(requested, available)}\n${formatLabelChoices(available, `issuemd show ${file} ${idText} --json`)}`
+        ? `${suggestLabel(requested, available)}\n${labelMissChoices(suggestLabel(requested, available), available, `issuemd show ${file} ${idText} --json`)}`
         : "";
       return err(`issuemd body --move-evidence: ${built.error}${miss}\n`, built.code);
     }
@@ -5096,7 +5078,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   let criteriaChanged: { id: string; from: string; to: string }[] = [];
   const bodyWarnings: Diagnostic[] = [];
   let blockDelta = "";
-  let blockChange: ReturnType<typeof blockChanges> | undefined;
+  let blockChange: ReturnType<typeof blockReport>["changes"];
   if (incoming.length === 0) {
     return commit(file, loaded, errors, lines, !!v["dry-run"]);
   }
@@ -5136,7 +5118,10 @@ function cmdBody(rest: string[], v: Values): CliResult {
         const matches = labels.filter(({ label }) => label === wanted);
         if (matches.length === 0) {
           const available = [...new Set(labels.map(({ label }) => label))];
-          return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestLabel(wanted, available)}\n${formatLabelChoices(available, `issuemd show ${file} ${idText} --json`)}\n--before LABEL inserts the new text just before that label\n`, 2);
+          const suggestion = suggestLabel(wanted, available);
+          const choices = labelMissChoices(suggestion, available, `issuemd show ${file} ${idText} --json`);
+          const hint = "--before LABEL inserts the new text just before that label";
+          return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestion}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
         }
         if (occurrence != null && occurrence > matches.length) {
           return err(`issuemd body: **${wanted}** occurs ${matches.length} time${matches.length === 1 ? "" : "s"} in #${idText}; --occurrence ${occurrence} is out of range\n`, 2);
@@ -5216,16 +5201,16 @@ function cmdBody(rest: string[], v: Values): CliResult {
       criteriaChanged = criteriaChangedJson(idText, loss);
       duplicateNotice = duplicateLabelNotice(idText, [lines[block.line - 1]!, "", ...incoming], block.line - 1);
       const heading = lines[block.line - 1]!;
-      // Name the visible blocks this rewrite adds or drops: a whole-body
-      // replacement can delete a `**根因**` block with no structural error and
-      // `check` stays green (dogfood #196). Report only; a deliberate trim
-      // keeps working, but the removal is visible in the receipt either way.
-      const beforeBlocks = visibleBlocks(trimBlank(lines.slice(block.line, block.end)));
+      // Name the visible blocks this rewrite adds, drops or shrinks: a
+      // whole-body replacement can delete or cut a `**根因**` block with no
+      // structural error and `check` stays green (dogfood #196, #215). Report
+      // only (W280); a deliberate trim keeps working, but it is visible.
+      const report = blockReport(idText, block.line, [heading, "", ...trimBlank(lines.slice(block.line, block.end))], [heading, "", ...incoming]);
       lines = removeLines(lines, block.line, block.end - block.line + 1);
       lines = insertBlock(lines, block.line, [heading, "", ...incoming]);
-      blockDelta = diffBlocks(beforeBlocks, visibleBlocks([heading, "", ...incoming])) +
-        removedTextNotice(idText, removedContentBlocks(contentBlocks([heading, "", ...trimBlank(loaded.lines.slice(block.line, block.end))]), contentBlocks([heading, "", ...incoming])));
-      blockChange = blockChanges(beforeBlocks, visibleBlocks([heading, "", ...incoming]));
+      blockDelta = report.delta + removedTextNotice(idText, report.lost) + report.shrinkNotice;
+      blockChange = report.changes;
+      bodyWarnings.push(...report.warnings);
     }
   } else {
     const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
@@ -5256,30 +5241,6 @@ function cmdBody(rest: string[], v: Values): CliResult {
     ? { ...result, meta: { ...result.meta, id: idText, ...(Object.keys(extra).length > 0 ? { extra } : {}) } }
     : result;
   return notes ? { ...tagged, stderr: tagged.stderr + notes } : tagged;
-}
-
-/**
- * The same multiset pairing as diffBlocks, as data for the --json envelope
- * (round 35, dogfood #196 criterion 2); undefined when the label set is equal.
- */
-function blockChanges(before: { label: string; lines: string[] }[], after: { label: string; lines: string[] }[]):
-  { added: string[]; removed: { label: string; lines: number; bytes: number }[] } | undefined {
-  const pair = (from: typeof before, against: typeof before) => {
-    const left = new Map<string, number>();
-    for (const block of against) left.set(block.label, (left.get(block.label) ?? 0) + 1);
-    return from.filter((block) => {
-      const count = left.get(block.label) ?? 0;
-      if (count > 0) { left.set(block.label, count - 1); return false; }
-      return true;
-    });
-  };
-  const removed = pair(before, after);
-  const added = pair(after, before);
-  if (removed.length === 0 && added.length === 0) return undefined;
-  return {
-    added: added.map((block) => block.label),
-    removed: removed.map((block) => ({ label: block.label, lines: block.lines.length, bytes: Buffer.byteLength(block.lines.join("\n"), "utf8") })),
-  };
 }
 
 /**
@@ -5322,26 +5283,6 @@ function blockContent(block: { label: string; lines: string[] }): string {
 }
 
 /**
- * Non-empty blocks a rewrite deletes: labels that disappear (paired as a
- * multiset, like diffBlocks) and labels that stay but lose all their text
- * (dogfood #215: an emptied `**根因**：` used to pass unreported).
- */
-function removedContentBlocks(before: { label: string; lines: string[] }[], after: { label: string; lines: string[] }[]):
-  { label: string; lines: number; bytes: number; emptied?: true }[] {
-  const pool = new Map<string, { label: string; lines: string[] }[]>();
-  for (const block of after) pool.set(block.label, [...(pool.get(block.label) ?? []), block]);
-  const out: { label: string; lines: number; bytes: number; emptied?: true }[] = [];
-  for (const block of before) {
-    if (blockContent(block) === "") continue;
-    const size = { label: block.label, lines: block.lines.length, bytes: Buffer.byteLength(block.lines.join("\n"), "utf8") };
-    const match = pool.get(block.label)?.shift();
-    if (!match) out.push(size);
-    else if (blockContent(match) === "") out.push({ ...size, emptied: true });
-  }
-  return out;
-}
-
-/**
  * The visible blocks plus the unlabelled prose before the first label as a
  * pseudo-block `(preamble)`, so a rewrite that drops the opening paragraph is
  * named like any other block (round 36 review of #215).
@@ -5363,6 +5304,126 @@ function removedTextNotice(id: string, removed: { label: string; emptied?: true 
   const extra = removed.filter((block) => block.emptied || block.label === PREAMBLE_BLOCK);
   return extra.length === 0 ? "" :
     `warning: #${id} loses text in ${extra.map((block) => block.label === PREAMBLE_BLOCK ? PREAMBLE_BLOCK : `**${block.label}** (emptied)`).join(", ")}\n`;
+}
+
+type TextBlock = { label: string; lines: string[] };
+type BlockPair = { before: TextBlock; after: TextBlock; occurrence?: number };
+type BlockComparison = { pairs: BlockPair[]; removed: (TextBlock & { occurrence?: number })[]; added: TextBlock[] };
+
+const nonEmptyLines = (block: TextBlock) => block.lines.filter((line) => line.trim() !== "").length;
+const trimmedBytes = (block: TextBlock) => Buffer.byteLength(trimBlank(block.lines).join("\n"), "utf8");
+
+/**
+ * The one pairing of a body's blocks before and after a rewrite (round 38
+ * #215), shared by `body --body-file` and `body --from-manifest`. Blocks pair
+ * by label and occurrence: same-label copies with identical text first, then
+ * the rest in order. A left-over copy of a *duplicated* label pairs with an
+ * unpaired new label that carries the same text, or that numbers it
+ * (`复核记录` → `复核记录 2`): renaming one copy of a duplicate is not a
+ * removal while another copy remains. A unique label that disappears is
+ * still a removal (the manifest's allowRemove gate is unchanged). The
+ * `(preamble)` pseudo-block only pairs with itself.
+ */
+function compareBlocks(before: TextBlock[], after: TextBlock[]): BlockComparison {
+  const counts = new Map<string, number>();
+  for (const block of before) counts.set(block.label, (counts.get(block.label) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  const occurrences = before.map((block) => {
+    const nth = (seen.get(block.label) ?? 0) + 1;
+    seen.set(block.label, nth);
+    return (counts.get(block.label) ?? 0) > 1 ? nth : undefined;
+  });
+  const partner: (number | undefined)[] = before.map(() => undefined);
+  const taken = new Set<number>();
+  const labelsBefore = new Set(before.map((block) => block.label));
+  const pass = (accept: (b: TextBlock, a: TextBlock) => boolean) => {
+    before.forEach((block, index) => {
+      if (partner[index] != null) return;
+      const match = after.findIndex((candidate, at) => !taken.has(at) && accept(block, candidate));
+      if (match >= 0) { partner[index] = match; taken.add(match); }
+    });
+  };
+  pass((b, a) => a.label === b.label && blockContent(a) === blockContent(b));
+  pass((b, a) => a.label === b.label);
+  const renamable = (b: TextBlock, a: TextBlock) => (counts.get(b.label) ?? 0) > 1 && b.label !== PREAMBLE_BLOCK &&
+    a.label !== PREAMBLE_BLOCK && !labelsBefore.has(a.label);
+  pass((b, a) => renamable(b, a) && blockContent(b) !== "" && blockContent(a) === blockContent(b));
+  pass((b, a) => {
+    const key = labelKey(b.label);
+    const other = labelKey(a.label);
+    return renamable(b, a) && other.startsWith(key) && /^[\s_-]*\d+$/u.test(other.slice(key.length));
+  });
+  const pairs: BlockPair[] = [];
+  const removed: BlockComparison["removed"] = [];
+  before.forEach((block, index) => {
+    const occurrence = occurrences[index];
+    const at = partner[index];
+    if (at == null) removed.push({ ...block, ...(occurrence != null ? { occurrence } : {}) });
+    else pairs.push({ before: block, after: after[at]!, ...(occurrence != null ? { occurrence } : {}) });
+  });
+  return { pairs, removed, added: after.filter((_, at) => !taken.has(at)) };
+}
+
+/**
+ * Everything a whole-body rewrite reports about its blocks, from one
+ * comparison: the `body blocks: +a -b` line and the `removed non-empty
+ * block(s)` line (#196), the `--json` `blocks` field, the non-empty text it
+ * removes or empties (the manifest's allowRemove gate, #215 round 36), and one
+ * W280 record per block that was removed, emptied or lost non-empty lines
+ * (round 38 #215). W280 is reported, never gated.
+ */
+function blockReport(id: string, line: number, beforeBody: string[], afterBody: string[]) {
+  const comparison = compareBlocks(contentBlocks(beforeBody), contentBlocks(afterBody));
+  const labelled = <T extends TextBlock>(blocks: T[]) => blocks.filter((block) => block.label !== PREAMBLE_BLOCK);
+  const removed = labelled(comparison.removed);
+  const added = labelled(comparison.added);
+  const renamed = comparison.pairs.filter(({ before, after }) => before.label !== after.label)
+    .map(({ before, after }) => ({ from: before.label, to: after.label }));
+  const size = (block: TextBlock) => ({ label: block.label, lines: block.lines.length, bytes: Buffer.byteLength(block.lines.join("\n"), "utf8") });
+  // The text gate keeps its round-36 meaning: a block whose content is gone.
+  const lost: { label: string; lines: number; bytes: number; emptied?: true }[] = [];
+  for (const block of comparison.removed) if (blockContent(block) !== "") lost.push(size(block));
+  for (const { before, after } of comparison.pairs) {
+    if (blockContent(before) !== "" && blockContent(after) === "") lost.push({ ...size(before), emptied: true });
+  }
+  const warnings: Diagnostic[] = [];
+  const name = (label: string, occurrence?: number) =>
+    `${label === PREAMBLE_BLOCK ? PREAMBLE_BLOCK : `**${label}**`}${occurrence != null ? ` (occurrence ${occurrence})` : ""}`;
+  const record = (change: "removed" | "emptied" | "shrunk", before: TextBlock, after: TextBlock | undefined, occurrence?: number) => {
+    const lines = { before: nonEmptyLines(before), after: after ? nonEmptyLines(after) : 0 };
+    const bytes = { before: trimmedBytes(before), after: after ? trimmedBytes(after) : 0 };
+    const verb = change === "shrunk" ? "shrank" : change;
+    warnings.push({
+      code: "W280", id, line,
+      message: `${verb} block ${name(before.label, occurrence)}: ${lines.before} → ${lines.after} non-empty lines, ${bytes.before} → ${bytes.after} bytes`,
+      label: before.label, ...(occurrence != null ? { occurrence } : {}), change, lines, bytes,
+    });
+  };
+  for (const block of comparison.removed) if (nonEmptyLines(block) > 0) record("removed", block, undefined, block.occurrence);
+  const shrunk: string[] = [];
+  for (const { before, after, occurrence } of comparison.pairs) {
+    if (blockContent(before) !== "" && blockContent(after) === "") record("emptied", before, after, occurrence);
+    else if (nonEmptyLines(after) < nonEmptyLines(before)) {
+      record("shrunk", before, after, occurrence);
+      shrunk.push(`${name(before.label, occurrence)} ${nonEmptyLines(before)} → ${nonEmptyLines(after)}`);
+    }
+  }
+  let delta = "";
+  if (removed.length > 0 || added.length > 0 || renamed.length > 0) {
+    const labels = [...new Set([...removed, ...added].map((block) => block.label))];
+    const renames = renamed.map(({ from, to }) => `${from} → ${to}`).join(", ");
+    delta = `body blocks: +${added.length} -${removed.length}${labels.length ? ` (${labels.join(", ")})` : ""}${renames ? `; renamed ${renames}` : ""}\n`;
+    if (removed.length > 0) {
+      const names = removed.map((block) => `${block.label} (${block.lines.length} lines, ${Buffer.byteLength(block.lines.join("\n"), "utf8")} bytes)`).join("; ");
+      delta += `removed non-empty block(s) from this body: ${names}; use --append or edit only that block if this was accidental\n`;
+    }
+  }
+  const shrinkNotice = shrunk.length === 0 ? "" :
+    `warning: W280 #${id} blocks shrank (non-empty lines): ${shrunk.slice(0, 3).join(", ")}${shrunk.length > 3 ? `, … ${shrunk.length - 3} more` : ""}\n`;
+  const changes = removed.length > 0 || added.length > 0 || renamed.length > 0
+    ? { added: added.map((block) => block.label), removed: removed.map(size), ...(renamed.length > 0 ? { renamed } : {}) }
+    : undefined;
+  return { delta, changes, added: added.map((block) => block.label), renamed, lost, warnings, shrinkNotice };
 }
 
 /** Labels that occur more than once among a body's visible blocks. */
@@ -5535,7 +5596,8 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   const plan = planBlockDrop(ledger, idText, v["drop-block"]!, occurrence, archiveForReservations(file).archive);
   if ("error" in plan) {
     const wanted = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
-    const miss = plan.candidates?.length ? `${suggestLabel(wanted, plan.candidates)}\n${formatLabelChoices(plan.candidates, `issuemd show ${file} ${idText} --json`)}` : "";
+    const suggestion = plan.candidates?.length ? suggestLabel(wanted, plan.candidates) : "";
+    const miss = plan.candidates?.length ? `${suggestion}\n${labelMissChoices(suggestion, plan.candidates, `issuemd show ${file} ${idText} --json`)}` : "";
     return err(`issuemd body --drop-block: ${plan.error}; nothing written${miss}\n`, plan.code);
   }
   const label = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
@@ -5666,9 +5728,11 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     // A batch can drop the newest review round with no structural error
     // (dogfood #215); every removed or emptied non-empty block must be named
     // in the item's "allowRemove". Criteria blocks follow the criteria rule.
-    const beforeBlocks = visibleBlocks([heading, "", ...beforeBody]);
-    const afterBlocks = visibleBlocks([heading, "", ...incoming]);
-    const removed = removedContentBlocks(contentBlocks([heading, "", ...beforeBody]), contentBlocks([heading, "", ...incoming]));
+    // Shrinks and removals are W280 records as in a single `body --body-file`
+    // (round 38): one comparison, reported, never gated beyond allowRemove.
+    const blocksReport = blockReport(target.id, block.line, [heading, "", ...beforeBody], [heading, "", ...incoming]);
+    const removed = blocksReport.lost;
+    batchWarnings.push(...blocksReport.warnings);
     // A pointer block's removal is governed by the marker rule below:
     // "(archived)" covers both the marker and its **外移记录** label.
     const archivedOk = target.allowRemove.includes(ARCHIVED_REMOVE);
@@ -5681,14 +5745,15 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     const duplicate = duplicateLabelNotice(target.id, [heading, "", ...incoming], block.line - 1);
     if (duplicate) blockReports.push(duplicate.trimEnd());
     // Name the item on every block line: a batch report mixes several ids.
-    const delta = diffBlocks(beforeBlocks, afterBlocks).trimEnd();
+    const delta = blocksReport.delta.trimEnd();
     if (delta) blockReports.push(delta.split("\n").map((line) => `#${target.id} ${line}`).join("\n"));
     const emptied = removedTextNotice(target.id, removed).trimEnd();
     if (emptied) blockReports.push(emptied);
+    if (blocksReport.shrinkNotice) blockReports.push(blocksReport.shrinkNotice.trimEnd());
     itemViews.unshift({
       id: target.id,
       bytes: Buffer.byteLength(incoming.join("\n"), "utf8"),
-      blocks: { added: blockChanges(beforeBlocks, afterBlocks)?.added ?? [], removed },
+      blocks: { added: blocksReport.added, removed, ...(blocksReport.renamed.length > 0 ? { renamed: blocksReport.renamed } : {}) },
       criteria: { from: loss.before.length, to: loss.after.length, removed: loss.lost, ...(loss.changed.length > 0 ? { changed: loss.changed } : {}) },
     });
     // Same splice as a single `body --body-file`, so a batch and the

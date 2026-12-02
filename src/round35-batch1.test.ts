@@ -160,7 +160,8 @@ test("#194 --move-evidence accepts **stars** and names candidates on a miss", as
   const miss = await run(["body", fixture(), "2", "--move-evidence", "现像"]);
   expect(miss.code).not.toBe(0);
   expect(miss.stderr).toContain("did you mean **现象**?");
-  expect(miss.stderr).toContain("available (");
+  // Round 38 #199: with a suggestion, only the pointer to the full list.
+  expect(miss.stderr).toMatch(/issuemd show .* 2 --json' lists all/);
 });
 
 test("#194 --move-evidence does not claim a W201 it never had", async () => {
