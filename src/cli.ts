@@ -2481,6 +2481,22 @@ function bodyInsertAt(
   return last ? last.end + 1 : bodySectionEnd + 1;
 }
 
+/** The line a body write for `found` touches last: its insertion point minus one when it has no block yet. */
+function bodyInsertLine(ledger: ReturnType<typeof parseLedger>, found: NonNullable<ReturnType<typeof findRow>>): number {
+  const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
+  return section ? bodyInsertAt(ledger, found.span, section.line_end) - 1 : ledger.lines.length;
+}
+
+/**
+ * Where an unclosed fence (W270, in an open body or in 附录) opens at or
+ * before `limit`, named for a refusal; undefined when none does. A fence that
+ * opens after the write cannot move it (dogfood #228).
+ */
+function unclosedFenceBefore(warnings: readonly Diagnostic[], limit: number): string | undefined {
+  const fence = warnings.find(({ code, line }) => code === "W270" && line <= limit);
+  return fence ? `L${fence.line} (${fence.id ? `in the body of #${fence.id}` : "in 附录"})` : undefined;
+}
+
 /**
  * A row holding several ids, or a range, cannot be changed for one id. Every
  * per-id verb refuses it the same way and names the command that fixes it.
@@ -5028,6 +5044,14 @@ function cmdBody(rest: string[], v: Values): CliResult {
     return { ...result, stderr: `${result.stderr}${state}` };
   }
   const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
+  // A hand-written unclosed fence at or before the write hides every heading
+  // after it: the body "ends" at EOF, so text lands after `## 附录`, and a
+  // hidden `### Issue N:` gets a second one (dogfood #228). Refuse like close.
+  const openFence = unclosedFenceBefore(checkParsedLedger(ledger, file).warnings, block ? block.end : bodyInsertLine(ledger, found));
+  if (openFence) {
+    return err(`issuemd body: an unclosed code fence opens at ${openFence}; everything after it reads as code, so #${idText}'s body ` +
+      "cannot be located safely; close the fence first; nothing written\n", 3);
+  }
   let lines = loaded.lines;
   let anchorNote = "";
   let dropReceipt = "";
@@ -5536,7 +5560,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   const ledger = parseLedger(joinDocument(lines, doc));
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
-  const errors = checkParsedLedger(ledger, file).errors;
+  const { errors, warnings: checked } = checkParsedLedger(ledger, file);
 
   // Resolve each manifest item to one open, uniquely-owned body block.
   const blocks = bodyBlocks(ledger);
@@ -5555,6 +5579,13 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     }
     const owned = blocks.filter((block) => spanText(block.id) === item.id);
     if (owned.length !== 1) return err(`issuemd body --from-manifest: #${item.id} has ${owned.length} body blocks; expected exactly one\n`, 2);
+    // Same rule as one `body` write (dogfood #228): a block an unclosed fence
+    // runs on from ends at EOF, and replacing it would swallow what follows.
+    const openFence = unclosedFenceBefore(checked, owned[0]!.end);
+    if (openFence) {
+      return err(`issuemd body --from-manifest: an unclosed code fence opens at ${openFence}; #${item.id}'s body cannot be located safely; ` +
+        "close the fence first; nothing written\n", 3);
+    }
     const normalised = normaliseBody(item.bytes.toString("utf8"), "body --from-manifest", `#${item.id}: item file '${basename(item.path)}'`);
     if ("code" in normalised) return normalised;
     // Identical bodies are a no-op; skipping them keeps the original spacing
@@ -6062,11 +6093,17 @@ function cmdSection(rest: string[], v: Values): CliResult {
   }
   const bytes = Buffer.byteLength(plan.removed.join("\n"), "utf8");
   const wanted = title.trim().replace(/^#{2,3}[ \t]+/, "");
-  const references = loaded.lines.map((line, index) => ({ line, at: index + 1 }))
-    .filter(({ line, at }) => (at < plan.from || at >= plan.to) && line.includes(wanted) && /`|##/.test(line))
+  // Name only the guide references W203 will newly report once the heading is
+  // gone (dogfood #214: a same-named 附录 H3 is not a reference). Lines after
+  // the range are mapped back to their current numbers.
+  const guideWarnings = (report: ReturnType<typeof checkParsedLedger>, shift = (line: number) => line) =>
+    report.warnings.filter(({ code }) => code === "W203").map(({ line, message }) => ({ at: shift(line), key: `${shift(line)} ${message}` }));
+  const existing = new Set(guideWarnings(checkParsedLedger(ledger, file)).map(({ key }) => key));
+  const references = guideWarnings(checkLedger(plan.lines.join("\n"), file), (line) => line >= plan.from ? line + plan.removed.length : line)
+    .filter(({ key }) => !existing.has(key))
     .map(({ at }) => `L${at}`);
   const report = `section "${wanted}": L${plan.from}–L${plan.to - 1}, ${plan.removed.length} lines, ${bytes} bytes\n` +
-    (references.length ? `note: ${references.join(", ")} refer to "${wanted}"; W203 will report a guide reference after the drop (edit it by hand)\n` : "");
+    (references.length ? `note: ${references.join(", ")} refer to "${wanted}"; W203 will report them as guide references to a missing heading after the drop (edit them by hand)\n` : "");
   const result = commit(file, loaded, errors, plan.lines, !!v["dry-run"], {
     report,
     receipt: `dropped section "${wanted}" (${plan.removed.length} lines, ${bytes} bytes)`,
@@ -6086,6 +6123,9 @@ function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lines: str
   const plan = planSectionMove(ledger, title, occurrence);
   if ("error" in plan) return plan;
   const { section, run, refs } = plan;
+  if (plan.identical) {
+    return { none: `section "${section.title}": nothing moved: the text after its pointer blocks is ${plan.identical}; delete the copy by hand, or leave it\n` };
+  }
   if (!run) return { none: `section "${section.title}": nothing after its pointer blocks to move\n` };
   const label = run.k === 1 ? "外移记录" : `外移记录 ${run.k}`;
   const bytes = Buffer.byteLength(run.payload.join("\n"), "utf8");

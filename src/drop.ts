@@ -191,6 +191,20 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
     ? headings.filter((heading) => heading.level === 2 && heading.title === wanted)
     : subsections.filter((heading) => heading.title === wanted);
   const mark = "#".repeat(level);
+  // A bare title that names both a custom H2 and an 附录 H3 is ambiguous:
+  // picking the H2 silently would drop or move the wrong text (dogfood #214
+  // criterion 2). The caller spells the level; --occurrence then counts
+  // within it.
+  const twins = prefix ? [] : subsections.filter((heading) => heading.title === wanted);
+  if (matches.length > 0 && twins.length > 0) {
+    const listed = [...matches, ...twins].sort((left, right) => left.line - right.line)
+      .map((heading) => `L${heading.line} (${"#".repeat(heading.level)} ${wanted})`).join(", ");
+    return {
+      code: 2,
+      error: `'${wanted}' names more than one heading: ${listed}; pass "## ${wanted}" for the section or "### ${wanted}" for the 附录 subsection` +
+        " (add --occurrence N, 1-based in document order, if that level still has several)",
+    };
+  }
   if (matches.length === 0) {
     const h3 = subsections.filter((heading) => heading.title === wanted);
     if (level === 2 && h3.length > 0) {
