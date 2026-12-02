@@ -119,7 +119,7 @@ import { describeLock, describeSentinel, lockContent, lockPath, readLock, reclai
 /** Exit codes, shared by the global and per-command help. */
 const EXIT_CODES =
   "Exit codes: 0 ok, 1 no such issue / empty result, 2 usage or I/O error, 3 ledger validation error,\n" +
-  "            4 the file changed after it was read (E130), or an S-I preview's input files changed (E131)\n" +
+  "            4 the file changed after it was read (E130), or an S-I preview's input files changed (E132)\n" +
   "              — re-read or re-run the dry-run, and retry.";
 
 /**
@@ -300,7 +300,7 @@ const OPTION_HELP: Record<string, string> = {
     "--if-unchanged <S|S-I>    write: exit 4 unless the file still has snapshot S (printed by --dry-run;\n" +
     "                            also the `snapshot` field of JSON views), so you apply what you reviewed.\n" +
     "                            A preview that read --body-file/--criteria-file/--note-file (file or stdin)\n" +
-    "                            prints S-I: I also binds those input bytes, and changed inputs exit 4 (E131).\n" +
+    "                            prints S-I: I also binds those input bytes, and changed inputs exit 4 (E132).\n" +
     "                            A bare S still applies but does not compare the inputs (a note says so)",
 };
 
@@ -728,7 +728,7 @@ export async function run(argv: string[]): Promise<CliResult> {
   }
   // Verbs compare the ledger half; the input half is checked before a write (#251).
   if (gate) values["if-unchanged"] = gate.ledger;
-  runInputs = { argv, reads: [], expected: gate?.inputs, bare: gate && gate.inputs == null ? gate.ledger : undefined };
+  runInputs = { reads: [], expected: gate?.inputs, bare: gate && gate.inputs == null ? gate.ledger : undefined };
 
   const dispatch = (): CliResult => {
   switch (head) {
@@ -1589,20 +1589,19 @@ export function inputDigest(parts: { flag: string; bytes: Buffer }[]): string {
  * cannot interleave with another.
  */
 type InputRead = { flag: string; spec: string; bytes: Buffer };
-let runInputs: { argv: string[]; reads: InputRead[]; expected?: string; bare?: string } = { argv: [], reads: [] };
+let runInputs: { reads: InputRead[]; expected?: string; bare?: string } = { reads: [] };
 
 /** Remember the bytes an input reader actually read (stdin included). */
 function recordInput(flag: string, spec: string, bytes: Buffer): void {
   runInputs.reads.push({ flag: `--${flag}`, spec, bytes });
 }
 
-/** The inputs in the order their flags appear on the command line. */
+/**
+ * The inputs sorted by flag name (stable for a repeated flag), so the same
+ * bytes give the same I however the flags are ordered on the command line.
+ */
 function orderedInputs(): InputRead[] {
-  const at = (flag: string) => {
-    const index = runInputs.argv.findIndex((token) => token === flag || token.startsWith(`${flag}=`));
-    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
-  };
-  return [...runInputs.reads].sort((a, b) => at(a.flag) - at(b.flag));
+  return [...runInputs.reads].sort((a, b) => (a.flag < b.flag ? -1 : a.flag > b.flag ? 1 : 0));
 }
 
 /** I for this run's inputs, or undefined when it read none. */
@@ -1610,12 +1609,12 @@ function currentInputs(): string | undefined {
   return runInputs.reads.length === 0 ? undefined : inputDigest(orderedInputs());
 }
 
-/** E131: the inputs this run read are not the ones the `S-I` preview read. */
+/** E132: the inputs this run read are not the ones the `S-I` preview read. */
 function inputsRefusal(): CliResult | undefined {
   if (runInputs.expected == null) return undefined;
   if (currentInputs() === runInputs.expected) return undefined;
   const named = orderedInputs().map(({ flag, spec }) => `${flag} ${spec}`).join(", ") || "no input files were read";
-  return err(`issuemd: E131 inputs changed since the preview (${named}); re-run with --dry-run\n`, 4);
+  return err(`issuemd: E132 inputs changed since the preview (${named}); re-run with --dry-run\n`, 4);
 }
 
 /**
