@@ -102,9 +102,20 @@ test("#155 a stamped sentence label stays a label (keys, --before)", async () =>
   expect(Object.keys(view.labels)).toContain("它依赖 PATH 里有 node。");
   expect(view.sentenceLabels).toEqual([]);
   const add = write(`a-${++seq}.md`, "**补充**：y\n");
+  const shown = await run(["show", path, "1", "--label", "它依赖 PATH 里有 node。"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stderr).not.toContain("sentence");
   const before = await run(["body", path, "1", "--append", "--before", "它依赖 PATH 里有 node。", "--body-file", add]);
   expect(before.code).toBe(0);
   expect(before.stderr).not.toContain("sentence");
+});
+
+test("#155 a name a stamped label carries is not listed in sentenceLabels", async () => {
+  const path = await ledgerWith("**现象**：p\n\nSEED\n\n**验收判据**\n- 甲\n");
+  writeFileSync(path, readFileSync(path, "utf8").replace("SEED", "**它依赖 PATH 里有 node。** <!-- issuemd:seq 3 2026-12-02 -->\n\n复测。\n\n**它依赖 PATH 里有 node。**\n\n旧的。"));
+  const view = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
+  expect(view.sentenceLabels).toEqual([]);
+  expect(Object.keys(view.labels)).toContain("它依赖 PATH 里有 node。");
 });
 
 test("#252 numbered review label is not a sentence", async () => {

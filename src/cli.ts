@@ -1484,7 +1484,8 @@ function cmdShow(rest: string[], v: Values): CliResult {
         ? `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing occurrence ${occurrence} (L${found.line + lineOffset})\n`
         : `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing the first (L${found.line + lineOffset}). Pick another with --occurrence N, or ${renameCopyHint(file, view.id)}\n`
       : "";
-    const sentenceNote = sentenceAnchorNote(wantedLabel, "--label");
+    // A stamped sentence label is a review head, not a sentence (round 39 #155).
+    const sentenceNote = visibleStamp(sourceLines[found.line - 1] ?? "") ? "" : sentenceAnchorNote(wantedLabel, "--label");
     const archivedResult = (result: CliResult): CliResult =>
       archivedNote === "" && duplicateNote === "" && sentenceNote === "" ? result : { ...result, stderr: archivedNote + duplicateNote + sentenceNote + result.stderr };
     if (v.json) return archivedResult(withNote(ok(JSON.stringify({ ...withJsonBody(view), paragraph: found.text, paragraphLines: found.lines, ...(copies.length > 1 ? { labelOccurrences: copies } : {}), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2))));

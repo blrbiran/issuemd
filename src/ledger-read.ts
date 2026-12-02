@@ -41,11 +41,11 @@ export type ListedIssue = {
   criteriaSource?: "body" | "table";
   /** `--with-body`: the id whose body supplied labels/criteria when it is a sibling's. */
   bodyFrom?: string;
-  /** `--with-body`: every body label, one-line form (same as `show --json`). */
+  /** `--with-body`: every addressable body label, one-line form (same as `show --json`; round 39 #155: unstamped sentences fold into the previous non-criteria block). */
   labels?: Record<string, string>;
   /** `--with-body`: original lines for each label block, including markup. */
   labelBlocks?: Record<string, string[]>;
-  /** `--with-body`: bold lines that read as sentences, not field names; not keys of `labels` (round 39 #155). */
+  /** `--with-body`: names of unstamped sentence-shaped bold lines (round 37 B4); since round 39 #155 most fold into the previous block, some (after a criteria block or before any label) are still keys. */
   sentenceLabels?: string[];
   /** `--with-body`: body text before the first label, heading excluded. */
   preamble?: string;
@@ -190,11 +190,14 @@ function labelViews(bodyLines: string[], sourceBlocks: LabelBlock[], visibility:
   const labels: Record<string, string> = {};
   const labelBlocks: Record<string, string[]> = {};
   const sentenceLabels: string[] = [];
+  const stampedNames = new Set<string>();
   const blocks: LabelBlock[] = [];
   // The key the previous kept block wrote, and where that block starts.
   let target: { key?: string; line: number; criteria: boolean } | undefined;
   for (const block of sourceBlocks) {
-    const sentence = isSentenceLikeLabel(block.label) && !visibleStamp(bodyLines[block.line - 1] ?? "");
+    const sentenceShape = isSentenceLikeLabel(block.label);
+    const sentence = sentenceShape && !visibleStamp(bodyLines[block.line - 1] ?? "");
+    if (sentenceShape && !sentence) stampedNames.add(block.label);
     if (sentence && !sentenceLabels.includes(block.label)) sentenceLabels.push(block.label);
     // Never fold into a criteria block: `labels.验收判据` stays what the
     // criteria parser reads. After one, or with no block before it, the
@@ -214,7 +217,7 @@ function labelViews(bodyLines: string[], sourceBlocks: LabelBlock[], visibility:
     labelBlocks[target.key] = bodyLines.slice(target.line - 1, block.line - 1 + block.lines.length);
     labels[target.key] = joinClauses([labels[target.key]!, sentenceText(block, visibility)].filter((part) => part !== ""));
   }
-  return { labels, labelBlocks, sentenceLabels, blocks };
+  return { labels, labelBlocks, sentenceLabels: sentenceLabels.filter((name) => !stampedNames.has(name)), blocks };
 }
 
 /** A sentence block as one line, its bold head kept as text. */
@@ -844,14 +847,21 @@ export type IssueView = {
   body?: { line: number; end: number; lineCount?: number; text: string; content: string; id: string; inherited?: true; archived?: true } & ArchiveFileSource;
   /** A closed body backed up to the archive file whose frame cannot be read. */
   bodyUnavailable?: BodyUnavailable;
-  /** Every `**label**` block in the body, one-line form (as `--label` and `close` read them). */
+  /**
+   * Every addressable `**label**` block in the body, one-line form. Round 39
+   * #155: an unstamped sentence block folds into the previous non-criteria
+   * block, so such a key can be longer than `--label` prints; criteria keys
+   * still read as `close` does.
+   */
   labels?: Record<string, string>;
   /** Original lines for each label block, including Markdown fences and blank lines. */
   labelBlocks?: Record<string, string[]>;
   /**
-   * Bold lines that read as sentences rather than field names (round 37 B4,
-   * dogfood #155). Since round 39 they are not keys of `labels`/`labelBlocks`:
-   * their content folds into the previous block (`labelViews`).
+   * Names of unstamped bold lines that read as sentences rather than field
+   * names (round 37 B4, dogfood #155). Since round 39 most are not keys of
+   * `labels`/`labelBlocks` (their content folds into the previous
+   * non-criteria block, `labelViews`); after a criteria block or before any
+   * label they still are. A name a stamped label also carries is left out.
    */
   sentenceLabels?: string[];
   /**
@@ -953,7 +963,8 @@ export function viewIssue(
     view.criteriaBlocks = criteriaBlockViews(occurrences);
     // Open issues keep their criteria in the body; expose them the same way
     // a closed issue exposes its column, so consumers need not parse Markdown.
-    // Same text `close` would promote (every non-empty 验收判据 block).
+    // Same text `close` would promote (every non-empty 验收判据 block), except
+    // that several canonical blocks are renumbered here (round 39 #123).
     const promoted = found.table === "open" ? criteriaViewText(occurrences) : undefined;
     if (promoted) {
       view.criteria = promoted;
