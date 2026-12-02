@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-03（第三十九轮：dogfood #229–#258 分诊修复——W281 续编号判据、reopen 回写改过的判据、`--if-unchanged S-I` 绑定输入文件（E132）、表格编号不再锁死外移、无序复核头保留、无冒号 `**X**（…）` 标签、v2 plan token 带预览日期、预演 `nextCommand`/`preview:` 回执、锁按 pid 命名空间回收、句子形粗体退出读视图键；第四十轮「已关闭历史清理」设计草案）。写给下一位接手者。
+更新于 2026-12-03（第四十轮：dogfood #259–#265 关闭工作流——开放项 `close --note` 须显式 `--status`、`--if-plan` 绑定台账身份、`close` 多 id 原子关闭、`--supersedes` 更正关闭结论、`list --all`、拒绝文案可执行；第三档「已关闭历史清理」全部实现——`expunge`、expunged/skipped marker（E133）、W282 缺号与 `sync --expunged`、close-note 帧外移与 W283、判据指针不再静默丢（`--replace-archived-criteria`）、W284 附录游离正文、W271 三分口径、`body --relabel`）。写给下一位接手者。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -15,7 +15,73 @@
 
 ## 一句话现状
 
-`issuemd` P0–P5 已完成，包版本 `0.1.0`（未发版）。第三十七轮修了第三十六轮留下的读路径回归（默认 close 后 `show` 读不到备份），按 owner 裁定处理了 #155/#211/#220/#222/#224 等，并实现台账精简：开放项旧轮次、整节、已关闭项长判据都能用工具搬进同目录 `<stem>.archive.md`，原位留指针，`show`/`read`/`find` 可读回，`--from-archive`/reopen 可逐字节搬回，`compact` 一次预演一次提交。第三十八轮解决「只留最新 N 轮」靠猜标签排序的问题：工具在写入时给复核轮次盖章，旧数据按证据推断，拿不准就保留；并修了 dogfood 台账复测出的一批问题。第三十九轮按测试者 62 条开放项的分诊修了「静默写错数据 / 写入未审阅内容」与「预览→应用契约」两档问题，第三档（已关闭历史的清理动词）只出了设计草案。外部台账仍由测试者维护，本轮只读核对；测试者台账的 `<stem>.archive.md` 在测试者机器上，本机缺失属正常（owner 2026-12-02）。
+`issuemd` P0–P5 已完成，包版本 `0.1.0`（未发版）。第三十七轮修了第三十六轮留下的读路径回归（默认 close 后 `show` 读不到备份），按 owner 裁定处理了 #155/#211/#220/#222/#224 等，并实现台账精简：开放项旧轮次、整节、已关闭项长判据都能用工具搬进同目录 `<stem>.archive.md`，原位留指针，`show`/`read`/`find` 可读回，`--from-archive`/reopen 可逐字节搬回，`compact` 一次预演一次提交。第三十八轮解决「只留最新 N 轮」靠猜标签排序的问题：工具在写入时给复核轮次盖章，旧数据按证据推断，拿不准就保留；并修了 dogfood 台账复测出的一批问题。第三十九轮按测试者 62 条开放项的分诊修了「静默写错数据 / 写入未审阅内容」与「预览→应用契约」两档问题。第四十轮修了测试者 #259–#265 的关闭工作流问题，并把第三档（已关闭历史的清理与守恒）全部落地。外部台账仍由测试者维护，本轮只读核对；测试者台账的 `<stem>.archive.md` 在测试者机器上，本机缺失属正常（owner 2026-12-02）。
+
+## 第四十轮（2026-12-03）
+
+依据：
+- `issuemd_dogfooding/issue-20261124.md` 新增 #259–#265（测试者在 `ae96b6f` 上测），按当前 HEAD 逐条复现后只做仍成立的部分；第三档 #235 #245 #246 #247 #249 #250 #256 #216 按第四十轮草案实现。
+- owner 在会话中的裁定（2026-12-03）：第三十九轮报审全部同意（含草案 §9 四点：W282 advisory、expunge 目标纯 Markdown 不读回、不把归档帧再搬到别的文件、close-note 外移 `keep-latest` 必填）；#265 选 (a)；#264 选「只追加 + `--supersedes`」；#261 选位置参数多 id + 共用选项。
+- owner 离开前授权：全部做完、遇问题按推荐执行、最后报审、本轮结束后 push `origin main`。
+- 环境：owner 改用 node 24（nvm 默认）；本轮在 node 24.22.3 下 `npm ci` + `npm run build` + `npm link` 重装了全局 `issuemd`（仍是指向本仓库的 link）。
+
+文档：
+- A+B spec：`docs/superpowers/specs/2026-12-03-round40-close-workflow-design.md`（独立审阅 1 blocker + 10 should-fix 折入 **§12，§12 优先于 §3–§11**）；plan：`docs/superpowers/plans/2026-12-03-round40-close-workflow.md`。
+- C spec：`docs/superpowers/specs/2026-12-02-round39-history-hygiene-design.md`（§11 优先）；plan：`docs/superpowers/plans/2026-12-03-round40-history-hygiene.md`。
+- 只读复测：`docs/superpowers/plans/2026-12-03-round40-rehearsal.md`。
+
+### 本轮做了什么
+
+A+B（关闭工作流，#259–#265）：
+- **#265**：开放项上 `close --note` 不带 `--status` → exit 2，给两条可直接粘贴的命令（重放原命令加 `--status 已修`；`printf … | issuemd body FILE ID --append --body-file -` 只追加记录）。重开项的旧关闭记录不报警，`show` 标「重开前」，`show --json closeNotes[].beforeReopen`。
+- **#259**：所有 `--if-plan` token（`close --note` 两条路径、`compact`、`close --criteria-manifest`、`body --from-manifest`）绑定台账身份 `ledgerIdentity` = realpath + 父目录 dev:ino；符号链接与目标视为同一文件；不匹配的 exit 4 文案点名「token 绑定预演时的文件与内容」。`--if-unchanged` 仍不绑路径。
+- **#261**：`close FILE ID ID… [共用选项] (--dry-run | --if-unchanged S[-I])`：开放行逐个在内存里规划（与单 id 共用 `planOpenClose`），全部通过才一次写（归档帧一次追加、台账一次替换）；被拒 id 全部列出、`nothing written (k of n refused)`；`--json` 用 `ids`；批量与逐个关闭的字节完全一致（7 种夹具锁住）。
+- **#264**：`close … --note … --supersedes KEY`（只追加）：新帧标记 `supersedes=ID.N`，`show` 双向标注「取代 / 已被…取代」，非法关系（悬空、跨 id、指向更晚、被取代两次）报 W273 且不显示为事实。
+- **#263**：`list --all` 一次解析两表、单一 snapshot；只给关闭类 `--status` 自动读已关闭表；开放+关闭混合要 `--all`；`--json` 失败（exit ≥ 2）一律错误信封，exit 1（无匹配）保持原形状。
+- **#260 #262**：`--before` 未命中列表带行号、重复次数与 `--occurrence`、判据标签标 `(criteria)`；append 被拒文案给出「以标签行开头」与 `--before 验收判据` 两条出路（句子形粗体单独说明）；预演也打 W281；`close --criteria-file` 多行文案先推荐 `--criteria-from-body`。
+- docs/spec.md §9 现在逐行镜像 `--help`（有守护测试）。
+
+C（已关闭历史清理与守恒）：
+- **expunged / skipped marker**：`<!-- issuemd:expunged: 3,5-9 -->`、`<!-- issuemd:skipped: … -->`（前言、高水位之后）；格式错 E133；expunged 号永不再分配，`show N` exit 1、`reopen N`/`new --id N` exit 2 点名 expunged；W265 把 expunged 视为仍在。
+- **#246 `expunge FILE ID… --to PATH`**：已关闭单号行连同其台账内附属物（body/criteria/evidence 指针、附录 close-note 帧与外移指针块、判据条目记录、附录 kept-body）逐字搬进纯 Markdown 目标文件（表格 + 每 id 一个 `## Attachments of #ID` 围栏段），归档文件不动；W279 不再报 expunged 号的帧；expunged 号还有表行 → W265；崩溃重跑不重复；目标的保护同归档文件。
+- **#245 W282**（advisory）：`1..上界` 中不在任何表行、不在 expunged/skipped、不被 W225/W271/归档轮次表格/close-note 占用的号，每台账一条；`sync FILE --expunged (--dry-run | --if-unchanged S)` 一次登记；上界 > 100,000 时跳过并打 note。
+- **#235 close-note 帧外移**：`close FILE ID --notes-to-archive --keep-latest N`、`compact --close-notes keep-latest=N`；原位留 `**外移记录**` 指针块；`show` 读回与外移前一致（多 `archived` 标记）；note key 续号跨外移；W283（advisory）报 key 断号；归档读不到时 `--supersedes` exit 3；`check` 对外移帧也校验 supersedes。
+- **#249**：已外移判据的已关闭行 `close --criteria` → exit 2；`--replace-archived-criteria` 显式替换并立刻报 W279；再外移时条目相同则认领旧帧不写新帧；W279 只看每 id 最新判据帧。
+- **#247 W284**（非 advisory）：附录受管块之后、下一个标题之前的游离正文；出口 `issuemd section FILE "### TITLE" --drop/--to-archive`，或移回 `## 附录` 正下方（若是附录引言）。受管块插入点改到附录引言之后。
+- **#250 #256**：W271 分三类口径（expunged 不报 / skipped / 「已登记但行被删」）；`new` 因前向引用或 `--id N` 跳过的号写进 skipped marker，`--json skipped`。
+- **#216 `body FILE ID --relabel OLD --to NEW [--occurrence K]`**：只改一行标签名，冒号后文字与章不动；W275 文案改为指向它。
+
+### 有意行为变化（需知会消费者）
+
+- 开放项 `close --note` 无 `--status` exit 2。
+- 旧的 v1/v2 plan token（本轮之前预演的）一律不再匹配（exit 4，重新预演即可）；token 跨文件（含同内容副本）exit 4。
+- `close` 接受多个 id（必须有门禁）；新选项 `--supersedes`、`--notes-to-archive`、`--keep-latest`、`--replace-archived-criteria`；`compact --close-notes`；新动词 `expunge`；`sync --expunged`；`body --relabel/--to`；`list --all`。
+- `list --status <关闭类>` 不再 exit 1 报错而是读已关闭表；`list --status 开放类 --closed` 由 exit 1 改为 exit 2。
+- 新码：E133（marker 格式错，error）、W282（advisory）、W283（advisory）、W284（**非** advisory，会让 `--strict` 失败）。
+- `show --json closeNotes[]` 新增 `beforeReopen`、`supersedes`、`supersededBy`、`archived`；`check --json` 新增 `notes`、`size.strayAppendixBytes` 与按 kind 的帧计数；W271 文案三分。
+- 写入 close-note 帧、判据条目记录、归档指针时，若 `## 附录` 下有引言文字，块插在引言之后（以前插在 `## 附录` 正下方）。
+- 第四十轮之前的 issuemd 读到 `kind=close-note` 的归档帧会静默接受（不报 W277），只有本版起才报未知 kind。
+
+### 验证
+
+- `npm run typecheck`；`TZ=UTC npm test` **2455 pass / 0 fail**（合入后的 main）；`npm run build`。
+- 审阅：A+B spec 独立审阅 1 次；两份 plan 共 14 个任务，每个都有独立任务审阅（A+B Task 6、C Task 2/3/4/6 各有一轮修复 + 定向复审）；两次全分支终审（各 2–3 个 Important），各一个修复波次 + 定向复审。
+- 三份真实台账只读复测：SHA 前后不变；按码计数只多了预期的 W282（三份各 1）与 W284（dogfood、orca 各 1，均为真阳性）；`check` 耗时 +7% / +9%。详见 rehearsal 记录。
+
+### 测试者可复测或关闭
+
+- **可关**：#259 #260 #261 #262 #263 #264 #265；#235 #245 #246 #247 #249 #250 #256 #216。第三十九轮列出的可关项不变（测试者尚未在第三十九轮之后的代码上复测）。
+- **判据需对齐（主动拒绝或等价实现）**：#259 判据 2「stderr 点名两个路径」拒绝（token 只含哈希）；#260 判据 2 的分组以 `(criteria)` 标注 + 行号实现，判据 5 `alternatives` 字段拒绝；#261 判据 2 逐条 note 暂不做（共用 note）；#264 用 `supersededBy` 代替 `retracted`、`date` 代替 `createdAt`；#265 判据 2 由 `body --append` 等价满足；#245 判据 2 用 marker + 一次登记代替快照；#246 判据 3 拒绝；#235 判据 2 只报中间断号；#249 判据 3 旧孤儿按「只看最新帧」成为历史、不逐条列出；#256 字段名 `skipped`。
+- **测试者台账上要人处理的（我们不写）**：dogfood L5186–L5248 的 20 行游离正文（W284，即 #247 本身）；orca L7955 的附录引言 blockquote（W284，移回 `## 附录` 正下方即可）；cafe 的 257 个缺号可用 `issuemd sync FILE --expunged --dry-run` 预览后决定是否登记。
+
+### 未做 / 下一轮
+
+- 后缀 id 跳号：`new --id 24a` 不记录被跳过的 21–23（W282 仍会报它们，`sync --expunged` 会把它们永久作废）——与 §7 扩展一起等 owner 定。
+- 批量关闭每个 id 都跑完整门禁：24 个 id 在 464 KB 台账上预演约 6.6 s CPU，可接受，未优化。
+- `SKILL.md` + `new-and-close.md` 已到 8189 / 8192 B（#224 阅读预算），以后加内容须先删。
+- 已外移的 close-note 没有搬回动词（历史只读）；已外移判据在已关闭行上没有原地恢复动词（走 reopen）。
+- 延后的 minor 见本轮 SDD 台账（`.superpowers/sdd/2026-12-03-round40-*/progress.md`，git 忽略，仅本机）：T1 哨兵式拒绝标记、T4 手拆指针块的标签计数、T5 recorded-claim 无测试、`find` 把 expunged 号的归档命中标成 closed 等。
+- #111 可逆编码仍延后。
 
 ## 第三十九轮（2026-12-02）
 
@@ -581,7 +647,20 @@
 
 ## 等待用户决策 / 动作
 
-0. **第三十九轮报审（均已按推荐执行，请复核）**：
+0. **第四十轮报审（均已按推荐执行，请复核）**：
+   - **超出 spec 的裁定（对外可见）**：
+     - `expunge` 把该号在台账里的附属物（指针、close-note 帧、判据条目记录、kept-body）一并逐字搬进目标文件，而不是按草案 §11 S1 拒绝——否则默认关闭过的号几乎全部无法 expunge；W279 因此不报 expunged 号的归档帧；expunged 号仍有表行报 W265。
+     - `new --id N` 跳过的号也写进 skipped marker（spec §7 原本只覆盖正文前向引用）；后缀形 `--id 24a` 尚未覆盖（见本轮「未做」）。
+     - W284 的出口命令用 `"### TITLE"`（plan 写的 `"TITLE"` 选不中附录 H3）；受管块插入点改到附录引言之后，已被挤下去的引言仍报 W284。
+     - W284 不是 advisory：dogfood 与 orca 台账现在 `check --strict` 会因各 1 条 W284 失败（都是真阳性，需测试者处理）。
+   - **执行中的裁定**：
+     - 已外移判据的已关闭行没有原地恢复动词，拒绝文案指向 `show --archived` / `reopen` / `--replace-archived-criteria`。
+     - #249 判据 3：Orca 的旧孤儿帧按「只看最新帧」成为历史，不逐条列出。
+     - `--replace-archived-criteria` 用在未外移的单元格上是 no-op（便于脚本无条件带上）。
+     - #265 拒绝文案重放用户原命令时保留 `--dry-run`/`--json`、去掉 `--if-plan`。
+     - 批量关闭的最终提交 `preserveTrailingBlanks: true`（以「批量 = 逐个」字节等价测试为准）。
+     - `archivedReferences` 不读 close-note 正文（owner 号的保留走 `new`/allocation），偏离草案 §11 S2，理由写在 spec。
+0a. **第三十九轮报审（owner 2026-12-03 已复核：全部同意，含第四十轮草案 §9 四点）**：
    - **第四十轮设计草案待裁定**（`docs/superpowers/specs/2026-12-02-round39-history-hygiene-design.md` §9）：① 缺号检查 W282 建议 advisory；② `expunge` 目标文件用纯 Markdown、不做读回；③ #246 判据 3「把归档帧再搬到别的文件」建议不做；④ close-note 外移 `keep-latest` 必填。草案已改名 `retire` → `expunge`（与 GLOSSARY 的 Retired range 撞名）。
    - **与旧裁定冲突的 5 点已按建议执行**（会话中 owner 同意）：裸 sync 当预览、W202 数字规则、#111 延后、#155 只动寻址、轮次号互比。
    - 执行中的裁定（详见本轮小节与 `git log`）：
@@ -596,7 +675,7 @@
      - 句子形粗体不并入判据块（`labels.<判据>` 必须等于判据解析结果）。
      - 外移前的 hash 包裹规则与 W202 统一（全字母 hex 不包，UUID 不再被拆）；reopen 骨架判据也逐字恢复，代价是这类正文会出现 advisory W202。
    - 手写的 `**复核记录**：日期` 子注释会被当作一轮（这正是旧 narrow 的写法），请留意。
-0a. **第三十八轮报审（owner 2026-12-02 已复核）**：归档文件在测试者机器上，不用关心；锁残余风险要优化（第三十九轮已做 pid 命名空间）；不做一次性补盖章：同意；注入标签带日期：同意。原文如下：
+0b. **第三十八轮报审（owner 2026-12-02 已复核）**：归档文件在测试者机器上，不用关心；锁残余风险要优化（第三十九轮已做 pid 命名空间）；不做一次性补盖章：同意；注入标签带日期：同意。原文如下：
    - **需要人处理**：测试者台账缺归档文件，cafe 有 21 个、dogfood 有 1 个指针指向不存在的 `<stem>.archive.md`。请测试者找回并和台账一起提交；找不回的话，这些备份正文就丢了（见本轮「未做」）。
    - **推翻第三十六轮 Q4**：可证明失效的锁由写入方自动回收（同主机、pid 已死、锁龄 ≥ 60 s）。
      - 残余风险：共用主机名、但 pid 命名空间不同的容器会把仍在运行的持有者当成已死，此时只有 60 s 的锁龄在兜底。
@@ -611,7 +690,7 @@
    - `--all-open`/`compact` 遇到会释放被引用编号的 id 时跳过并点名；`check --json.compaction` 与之一致。
    - #214 的裸标题歧义要求写明层级，没有新增选择器语法。#228 只在未闭合围栏起点位于写入位置之前时拒绝。
    - #199：短名的近似建议阈值收紧（长度 < 4 只允许 1 处编辑）。
-0b. **第三十七轮报审（均已按推荐执行，请复核；完整清单见本轮 spec §13 与下列）**：
+0c. **第三十七轮报审（均已按推荐执行，请复核；完整清单见本轮 spec §13 与下列）**：
    - C1 section 外移保留标题行（不触发 W203）；C2 所有外移写入必须预演或带门禁；C3 外移内容里的 `#N` 读归档帧继续占号（不改 high-water）；C4 `--summary auto`=「N 条判据」+「（全文已外移）」；C5 轮次词族固定不可配置；C6 按日期→轮次排序，不可比的 id 跳过；C7 可见指针标签 `外移记录`、不写文件名；C8 `close --drop-body` 遇外移指针只警告。
    - 句子形标签若不满足轮次条件一律算停止标签（保守，少搬）；规范字面判定为轮次的几类（cafe #18「代码级能力矩阵」、dog #146「第X轮数据」、dog #223/#224「实测（…）」、orca #596「收尾更正」）保留为轮次，靠预演与 `--keep` 兜底。
    - `--all-open`/`compact` 遇合并开放行或无法排序的 id 是跳过并点名，不是整批失败。
@@ -621,7 +700,7 @@
    - #222 `--legacy` 的年龄阈值 10 分钟；#211 `--confirm` 在存在错误切分记录时 exit 2。
    - `section --line` 本轮先引入、合入前已改为 `--occurrence`，以与标签一致。
    - 停放到下一轮：section 同内容二次外移的重复标记（见本轮「未做」）。
-0c. **第三十六轮报审（均已按推荐执行，请复核）**：
+0d. **第三十六轮报审（均已按推荐执行，请复核）**：
    - Q1（#211 偏离会话表述）：会话里说「不可证明的单元格留在 W274 里」，实际做法是：它们算一条（`criteriaJoined`），不进 W274 汇总。原因是 `sync --criteria-items` 无法消除它们，留在 W274 里就成了永久噪声。由旧切分器写下的错误记录，另由逐条 W274 报出。推荐维持。
    - Q2（#215）：manifest 删除或清空非空块必须列进 `allowRemove`（含 `(preamble)`），否则整批 exit 2；单条 `body --body-file` 只给 warning。这是对批量脚本的破坏性变化。推荐维持。
    - Q3（#223）：`list --json --with-body` 默认字段收窄，旧消费者需加 `--fields all`。0.1.0 未发版，推荐维持。
