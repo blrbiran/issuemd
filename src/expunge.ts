@@ -159,7 +159,8 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
 function deletionMask(lines: readonly string[], ranges: readonly Range[]): boolean[] {
   const drop = lines.map(() => false);
   for (const { start, end } of ranges) for (let line = start; line <= end; line++) drop[line - 1] = true;
-  const blank = (index: number) => lines[index]!.trim() === "";
+  // Only an empty line is a separator; a whitespace-only line is content and stays.
+  const blank = (index: number) => lines[index] === "";
   // Fill blank-only gaps between removed lines.
   let lastDropped = -1;
   for (let index = 0; index < lines.length; index++) {
@@ -352,6 +353,11 @@ export function prepareExpungeTarget(
   const sections = attachments.map(attachmentSection);
   if (!read) {
     if (dirStat.dev !== ledger.dev) return { refusal: `--to '${target}' is on another device than the ledger`, code: 3 };
+    try {
+      accessSync(dir, constants.W_OK);
+    } catch (error) {
+      return { refusal: `cannot create --to '${target}': ${(error as NodeJS.ErrnoException).code ?? "EACCES"}: the directory '${dir}' is not writable`, code: 2 };
+    }
     const next = Buffer.from(`# Expunged rows from ${basename(ledgerReal)}\n\n${header.join("\n")}\n${rowBlock}` + sections.map((section) => `\n${section}`).join(""));
     return { shown: target, path, sha: "absent", next, appendedRows: rows.length, appendedAttachments: sections.length, addedBytes: next.length, mode };
   }
@@ -389,18 +395,21 @@ export function prepareExpungeTarget(
       code: 3,
     };
   }
-  // A crash between the target write and the ledger write left these rows already (spec §11 B1).
-  const present = new Set(lines);
-  const fresh = rows.filter((row) => !present.has(row));
   let tableEnd = headerAt + 1;
   while (tableEnd + 1 < lines.length && lines[tableEnd + 1]!.trimStart().startsWith("|")) tableEnd++;
+  // A crash between the target write and the ledger write left these rows already (spec §11 B1).
+  // Only the table's own rows count: the same text quoted inside an attachment fence is not a row.
+  const present = new Set(lines.slice(headerAt + 2, tableEnd + 1));
+  const fresh = rows.filter((row) => !present.has(row));
+  const existing = attachmentSections(lines.slice(tableEnd + 1));
   const withRows = fresh.length === 0 ? text
     : [...lines.slice(0, tableEnd + 1), ...fresh, ...lines.slice(tableEnd + 1)].join("\n") + (finalNewline || tableEnd + 1 >= lines.length ? "\n" : "");
   let next = withRows;
   let appendedAttachments = 0;
   for (const [index, section] of sections.entries()) {
-    if (next.includes(section)) continue;
-    if (next.includes(`## Attachments of #${attachments[index]!.id}\n`)) {
+    const already = existing.get(attachments[index]!.id);
+    if (already?.length === 1 && already[0] === section) continue;
+    if (already) {
       return {
         refusal: `--to '${target}' already has a '## Attachments of #${attachments[index]!.id}' section with other content; ` +
           "it was edited since an earlier expunge wrote it, or belongs to another ledger. Name a new file",
@@ -415,6 +424,44 @@ export function prepareExpungeTarget(
     shown: target, path, sha: sha256Hex(raw), current: { raw, dev: stat.dev, ino: stat.ino }, next: bytes, ...(recoverTmp ? { recoverTmp } : {}),
     appendedRows: fresh.length, appendedAttachments, addedBytes: bytes.length - raw.length, mode,
   };
+}
+
+/**
+ * The `## Attachments of #ID` sections after the target's table, keyed by id:
+ * only headings at the start of a line and outside every fence count, so a
+ * section quoted inside another id's attachment is text. Each section runs to
+ * the next unfenced H1/H2 or EOF, trailing blank lines dropped, `\n`-terminated
+ * like `attachmentSection` writes it.
+ */
+function attachmentSections(lines: readonly string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  let fence: { char: string; length: number } | undefined;
+  let current: { id: string; lines: string[] } | undefined;
+  const flush = () => {
+    if (!current) return;
+    const body = [...current.lines];
+    while (body.length > 0 && body.at(-1) === "") body.pop();
+    out.set(current.id, [...(out.get(current.id) ?? []), body.join("\n") + "\n"]);
+    current = undefined;
+  };
+  for (const line of lines) {
+    if (!fence) {
+      const heading = /^##? /.test(line);
+      if (heading) {
+        flush();
+        const own = /^## Attachments of #([1-9]\d*)$/.exec(line);
+        if (own) current = { id: own[1]!, lines: [] };
+      }
+      const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      if (open && !(open[1]![0] === "`" && line.slice(open[0].length).includes("`"))) fence = { char: open[1]![0]!, length: open[1]!.length };
+    } else {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (close && close[1]![0] === fence.char && close[1]!.length >= fence.length) fence = undefined;
+    }
+    current?.lines.push(line);
+  }
+  flush();
+  return out;
 }
 
 /** The target part of a preview, as a diff: the whole new file, or what this write inserts. */
