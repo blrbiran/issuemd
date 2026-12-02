@@ -4319,9 +4319,10 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   ].sort((a, b) => b.line - a.line);
   let lines = loaded.lines;
   for (const removal of removals) lines = removeLines(lines, removal.line, removal.count);
-  // A kept body and its items record can share a generated 附录; the span
-  // check above sees only the archive, so reclaim once both are gone.
-  if (itemsRecord && archiveSpan) lines = reclaimEmptyAutoAppendix(lines);
+  // A kept body and its items record can share a generated 附录, and a
+  // dropped body leaves the record alone in one; the span check above sees
+  // only the archive, so reclaim an emptied auto 附录 whenever a record went.
+  if (itemsRecord) lines = reclaimEmptyAutoAppendix(lines);
   if (pointer) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText));
   // The criteria marker goes with the closed row; its frame stays (§6.3).
   if (archivedPointers(ledger).some((marker) => marker.kind === "criteria" && marker.id === idText)) {

@@ -59,3 +59,29 @@ test("the note precedes the W261 hint when both apply", async () => {
   expect(w261At).toBeGreaterThan(-1);
   expect(skeletonAt).toBeLessThan(w261At);
 });
+test("round 38 review: close then reopen on a ledger without 附录 leaves no empty auto 附录", async () => {
+  const path = join(dir, `${++seq}.md`);
+  writeFileSync(path, template.replace(/\n## 附录\n?$/, "\n"));
+  expect((await run(["new", path, "--title", "p", "--body-file", body("**现象**：KEEP.\n\n**验收判据**：\n- x\n- y\n")])).code).toBe(0);
+  const before = readFileSync(path, "utf8");
+  expect(before).not.toContain("## 附录");
+  expect((await run(["close", path, "1"])).code).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain("## 附录");
+  expect((await run(["reopen", path, "1"])).code).toBe(0);
+  const after = readFileSync(path, "utf8");
+  expect(after).not.toContain("issuemd:appendix:auto");
+  expect(after).toBe(before);
+});
+
+test("round 38 review: close --drop-body then reopen on a ledger without 附录 leaves no empty auto 附录", async () => {
+  const path = join(dir, `${++seq}.md`);
+  writeFileSync(path, template.replace(/\n## 附录\n?$/, "\n"));
+  expect((await run(["new", path, "--title", "p", "--body-file", body("**现象**：KEEP.\n\n**验收判据**：\n- x\n- y\n")])).code).toBe(0);
+  expect((await run(["close", path, "1", "--drop-body"])).code).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain("<!-- issuemd:appendix:auto -->");
+  expect((await run(["reopen", path, "1"])).code).toBe(0);
+  const after = readFileSync(path, "utf8");
+  expect(after).not.toContain("## 附录");
+  expect(after).not.toContain("issuemd:appendix:auto");
+  expect(after).toMatch(/- x\n- y\n$|1\. x\n2\. y\n$/);
+});
