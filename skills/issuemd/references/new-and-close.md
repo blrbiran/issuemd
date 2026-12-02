@@ -1,0 +1,31 @@
+# New + close: the short path
+
+Part of the issuemd skill; [SKILL.md](../SKILL.md) rules apply. Anything else: [writing.md](writing.md).
+
+**New.** Write the text *under* the heading (never `### Issue N:`), one label per block, criteria last:
+
+```bash
+printf '**现象**：…\n\n**根因**：…\n\n**验收判据**：\n- …\n' > body.md
+issuemd new FILE --title "…" --priority P2 --body-file body.md --dry-run
+ID=$(issuemd new FILE --title "…" --priority P2 --body-file body.md)
+```
+
+`new` prints only the id; use it. A summary an open issue already has exits `2`.
+
+**Close.** Plain `close` promotes the body's `**验收判据**` into the closed-table cell (`--criteria-from-body` is the default):
+
+```bash
+issuemd close FILE "$ID" --dry-run        # ledger diff, archive diff, `snapshot: S`
+issuemd close FILE "$ID" --if-unchanged S # apply exactly that preview
+```
+
+- A prose body is backed up to `<stem>.archive.md` beside the ledger first; `reopen` restores it. On `note: created <stem>.archive.md`, commit that file with the ledger.
+- No criteria in the body: exit `2`. Pass `--status S --criteria TEXT` (e.g. `--status 决定不改`) or `--no-criteria` on purpose. Do not add `--drop-body` by reflex.
+- Exit `4` = the file changed since S: re-read, re-run `--dry-run`, retry.
+
+**Verify.**
+
+```bash
+issuemd check FILE    # exit 0; 3 = errors, fix before reporting done
+issuemd show FILE "$ID" # closed row + criteria; body read from the archive
+```

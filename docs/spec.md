@@ -865,7 +865,7 @@ SKILL 的机械约束（第三十六轮，dogfood #207/#224；由 `src/round36-s
 - `SKILL.md` ≤ 8,000 B，开头说明加载方式（核心整篇读，分册按需打开）；`## Quick reference` 是「任务 → 命令 → 分册」表；`## Reference index` 链接 `references/` 下的每个文件且只链接存在的文件。
 - 核心保留不可违反的规则：不手改表与正文、写后 `check`、`--dry-run` → `--if-unchanged S` / `--if-plan TOKEN`、归档文件与台账一起提交。
 - skill 里反引号或代码块中的每个 `issuemd <命令>` 都必须出现在 `issuemd --help` 的命令列表里。
-- 分册：`reading.md`（list/show/find/counts 与 JSON 字段）、`writing.md`（new/body/criteria/narrow/close/reopen 及闸门）、`check-codes.md`（E/W 码、strict 与 advisory、sync）、`compaction.md`（精简流程与撤销、compact、body/section --to-archive、判据外移、归档文件、prune、section --drop、--move-evidence）、`concurrency.md`（快照、plan token、锁、unlock）、`format-and-adopt.md`（格式规则与 adopt）。npm 包的 `files` 含整个 `skills/issuemd`。
+- 分册：`reading.md`（list/show/find/counts 与 JSON 字段）、`new-and-close.md`（第三十八轮，#224：新建 + 关闭的最短路径，≤ 2,000 B，与 `SKILL.md` 合计 ≤ 8 KB；Quick reference 的 New issue / Close 两行路由到它）、`writing.md`（new/body/criteria/narrow/close/reopen 及闸门）、`check-codes.md`（E/W 码、strict 与 advisory、sync）、`compaction.md`（精简流程与撤销、compact、body/section --to-archive、判据外移、归档文件、prune、section --drop、--move-evidence）、`concurrency.md`（快照、plan token、锁、unlock）、`format-and-adopt.md`（格式规则与 adopt）。npm 包的 `files` 含整个 `skills/issuemd`。
 
 ---
 
