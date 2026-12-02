@@ -68,13 +68,14 @@ function referenceTitleRanges(lines: string[], links: Map<number, [number, numbe
   }
 }
 
-export function hashRepairRanges(lines: string[], fenced: boolean[]): HashRepairContext {
+/** `open`, when given, collects every line (blank ones too) an HTML tag is still open on. */
+export function hashRepairRanges(lines: string[], fenced: boolean[], open?: Set<number>): HashRepairContext {
   const links = markdownLinkDestinationRanges(lines);
   referenceLabelRanges(lines, links);
   referenceTitleRanges(lines, links);
   return {
     links,
-    tags: htmlTagRanges(lines),
+    tags: htmlTagRanges(lines, open),
     multilineCode: multilineInlineCodeRanges(lines, fenced),
   };
 }
@@ -267,7 +268,7 @@ export function markdownLinkDestinationRanges(lines: string[]): Map<number, [num
   return ranges;
 }
 
-export function htmlTagRanges(lines: string[]): Map<number, [number, number][]> {
+export function htmlTagRanges(lines: string[], open?: Set<number>): Map<number, [number, number][]> {
   const ranges = new Map<number, [number, number][]>();
   let pending: { line: number; start: number; end: number }[] | undefined;
   let quote = "";
@@ -298,6 +299,7 @@ export function htmlTagRanges(lines: string[]): Map<number, [number, number][]> 
       }
       if (pending) {
         pending.push({ line, start: 0, end: text.length });
+        open?.add(line);
         continue;
       }
     }
@@ -319,6 +321,7 @@ export function htmlTagRanges(lines: string[]): Map<number, [number, number][]> 
       }
       if (end >= text.length) {
         pending = [{ line, start: at, end: text.length }];
+        open?.add(line);
         break;
       }
     }

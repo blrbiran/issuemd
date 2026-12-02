@@ -243,7 +243,29 @@ function externalLedgerContext(text: string, column: number, inherited?: LedgerC
   return contextOf(last);
 }
 
-export function proseReferences(ledger: Ledger, ranges = sourceRanges(ledger)): ProseReference[] {
+/**
+ * The default-range prose scan of one ledger, kept per `lines` array: the
+ * references, the literal HTML lines, and the lines an HTML tag is still
+ * open on (round 38 §4.4: `check` reads them twice, and the compaction fast
+ * path needs where the scanners carry state).
+ */
+export type ProseScan = { references: ProseReference[]; literalHtml: boolean[]; tagOpen: Set<number> };
+const proseScans = new WeakMap<readonly string[], ProseScan>();
+
+export function proseScan(ledger: Ledger): ProseScan {
+  let scan = proseScans.get(ledger.lines);
+  if (!scan) {
+    scan = scanProse(ledger, sourceRanges(ledger));
+    proseScans.set(ledger.lines, scan);
+  }
+  return scan;
+}
+
+export function proseReferences(ledger: Ledger, ranges?: SourceRange[]): ProseReference[] {
+  return ranges ? scanProse(ledger, ranges).references : proseScan(ledger).references.slice();
+}
+
+function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
   const { lines } = ledger;
   const candidates: ProseReference[] = [];
   const noteLines = closeNoteProtectedLines(ledger);
@@ -295,7 +317,8 @@ export function proseReferences(ledger: Ledger, ranges = sourceRanges(ledger)): 
       if (mention && mentionInScope(mention.kind, prose, mention.index)) inherited = contextOf(mention);
     }
   }
-  if (!candidates.length) return candidates;
+  const tagOpen = new Set<number>();
+  if (!candidates.length) return { references: candidates, literalHtml, tagOpen };
   const protectedLines = lines.map((text, index) => masks.fenced[index] || masks.comments[index] || masks.rawHtml[index] || literalHtml[index]
     ? ""
     : text);
@@ -306,14 +329,15 @@ export function proseReferences(ledger: Ledger, ranges = sourceRanges(ledger)): 
     }
     return text.replace(/<!--(?:.*?-->|.*$)/g, (comment) => " ".repeat(comment.length));
   });
-  const context = hashRepairRanges(searchable, masks.fenced);
-  return candidates.filter(({ id, line, start, end }) => {
+  const context = hashRepairRanges(searchable, masks.fenced, tagOpen);
+  const references = candidates.filter(({ id, line, start, end }) => {
     const index = line - 1;
     const source = searchable[index]!;
     if (source[start] !== "#" || inlineCodeRanges(lines[index]!).some(([from, to]) => start >= from && end <= to)) return false;
     const span = { hash: id, start, end };
     return !hashRepairContextSkipReason(source, index, span, context) && !hashRepairSkipReason(source, span);
   }).sort((a, b) => a.line - b.line || a.start - b.start);
+  return { references, literalHtml, tagOpen };
 }
 
 /** The highest number this ledger can plausibly own: a bare `#N` above it is historical/foreign. */

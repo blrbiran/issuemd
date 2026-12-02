@@ -42,7 +42,7 @@ import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ManifestError, manifestPlanToken, type CapturedJson, type CriteriaManifestItem } from "./body-manifest.js";
 import { archivedCriteriaPointers, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { freedIdList, freedIds, locateSection, planBlockDrop, planSectionDrop } from "./drop.js";
+import { freedIdList, freedIds, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
@@ -4874,18 +4874,19 @@ function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: strin
   { plans: EvidencePlan[]; notes: string[] } | { error: string; code: number } {
   const plans: EvidencePlan[] = [];
   const notes: string[] = [];
+  const bodies = bodyBlocks(ledger);
   for (const row of ledger.rows.open) {
     const single = row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
     if (!single) {
       // Only a row with rounds to move has anything to skip (parked item 3).
-      const hasRounds = bodyBlocks(ledger)
+      const hasRounds = bodies
         .filter((body) => row.ids.some((span) => spanCovers(span, body.id)))
         .some((body) => roundBlocks(ledger, `${body.id.start}${body.id.suffix}`).blocks.length > 0);
       if (hasRounds) notes.push(`#${row.ids.map(spanText).join(", ")} skip: the ids share open row L${row.line}; split it first (issuemd split ${shellQuote(file)} ID)`);
       continue;
     }
     const id = spanText(row.ids[0]!);
-    if (!bodyBlocks(ledger).some((body) => `${body.id.start}${body.id.suffix}` === id)) continue;
+    if (!bodies.some((body) => `${body.id.start}${body.id.suffix}` === id)) continue;
     // Only --keep needs the heads; without it, planEvidenceMove's own scan is enough.
     const heads = new Set(keep.length > 0 ? roundBlocks(ledger, id).blocks.map((block) => block.label) : []);
     for (const label of keep.filter((label) => !heads.has(label))) notes.push(`#${id} note: --keep **${label}** is not a round head here; ignored`);
@@ -4910,8 +4911,9 @@ function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: strin
 
 /**
  * Which plans (by index) would free reserved ids (round 37 §15.2), with the
- * ids, such that the rest together free none. One whole-batch check first
- * (the common case: nothing is freed); otherwise the plans whose moved text
+ * ids, such that the rest together free none. The common case (nothing is
+ * freed) is proved without parsing the candidate when every run stands alone
+ * (movesFreeNothing, round 38 §4.4); else one whole-batch check; otherwise the plans whose moved text
  * mentions a freed id are re-checked one by one, in order, on top of the
  * others (all of them, if the others alone still free an id).
  */
@@ -4919,6 +4921,8 @@ function freeingPlans(ledger: ReturnType<typeof parseLedger>, file: string, plan
   const result = new Map<number, string[]>();
   const moving = plans.flatMap((plan, index) => plan.runs.length > 0 ? [index] : []);
   if (moving.length === 0) return result;
+  // The common case, proved without parsing the candidate (§4.4 speed).
+  if (movesFreeNothing(ledger, moving.flatMap((index) => plans[index]!.runs.map((run) => ({ ...run, key: plans[index]!.id }))))) return result;
   const base = { frames: [...(archiveForReservations(file).archive?.frames ?? []), ...pending] };
   const state = (indexes: number[]) => ({
     ledger: parseLedger(applyEvidencePlans(ledger.lines, indexes.map((index) => plans[index]!)).join("\n")),

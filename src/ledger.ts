@@ -1459,7 +1459,18 @@ export function effectiveLimits(ledger: { lines: string[]; sections: Section[] }
 }
 
 /** Well-formed `### Issue N: title` bodies strictly inside `## 正文`. */
+const bodyBlockCache = new WeakMap<readonly Section[], BodyBlock[]>();
+
 export function bodyBlocks(ledger: ReturnType<typeof parseLedger>): BodyBlock[] {
+  let blocks = bodyBlockCache.get(ledger.sections);
+  if (!blocks) {
+    blocks = computeBodyBlocks(ledger);
+    bodyBlockCache.set(ledger.sections, blocks);
+  }
+  return blocks.slice();
+}
+
+function computeBodyBlocks(ledger: ReturnType<typeof parseLedger>): BodyBlock[] {
   // Without the skeleton there is no ledger to speak of; `show` reports E120
   // separately, so returning nothing here keeps the view honest.
   if (ledger.errors.some((error) => error.code === "E120")) return [];

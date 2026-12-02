@@ -14,7 +14,10 @@ import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
 import { findRow, spanText } from "./ledger-read.js";
-import { reservedProseReferences, type ArchivedFrames } from "./ledger-search.js";
+import { proseScan, referenceCeiling, reservedProseReferences, type ArchivedFrames } from "./ledger-search.js";
+import { hasCloseNoteSignatures } from "./close-note-protection.js";
+import { isEscapedMarkdownChar } from "./scan.js";
+import { parseId } from "./issue-id.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 export type DropPlan = { lines: string[]; from: number; to: number; removed: string[] };
@@ -41,6 +44,103 @@ export function freedIdList(before: Ledger, after: Ledger, archive?: ArchivedFra
   if (right.max < left.max) freed.push(`the highest id ${left.max}`);
   return freed;
 }
+
+/**
+ * Round 38 §4.4 (`check` speed): true when replacing each run `[from, to)`
+ * (0-based) of `ledger` by its pointer block, its payload going into an
+ * evidence frame keyed `key`, provably frees no reserved id, so the caller
+ * can skip parsing the candidate. False means "not proven": compare in full.
+ *
+ * Each run must stand alone: no scanner state (fence, comment, HTML block,
+ * open HTML tag, inline link, unclosed code span, table) carried in from the
+ * line above or out past the blank line (or file edge) below it, and no
+ * heading, cited or unreadable row, link definition, `issuemd:` marker or
+ * close note inside, so the text outside reads the same once the run is gone. Then only a `#N` inside a payload can be freed, and each must
+ * name a filed row, be reserved again by its own frame, or be reserved by
+ * prose outside every run.
+ */
+export function movesFreeNothing(ledger: Ledger, runs: readonly { key: string; from: number; to: number; payload: readonly string[] }[]): boolean {
+  const { lines } = ledger;
+  const { masks } = archiveInventory(ledger);
+  const scan = proseScan(ledger);
+  const managed = new Set([...ledger.cited, ...ledger.unreadable].map((row) => row.line - 1));
+  const masked = (index: number) => masks.fenced[index] || masks.comments[index] || masks.rawHtml[index] || scan.literalHtml[index] || scan.tagOpen.has(index);
+  const blank = (index: number) => lines[index]!.trim() === "";
+  // The pointer may join the paragraph above, so nothing there may still be open.
+  const before = (from: number) => {
+    const index = from - 1;
+    if (index < 0) return true;
+    if (masked(index)) return false;
+    return blank(index) || (!linkOpen(lines[index]!) && !`${lines[index]}${lines[from]}`.includes("|") && closedCode(lines, index, (line) => masked(line) || blank(line)));
+  };
+  const after = (to: number) => to >= lines.length || (blank(to) && !masked(to));
+  const inRun = (index: number) => runs.some((run) => index >= run.from && index < run.to);
+  const outside = new Set(reservedProseReferences(ledger).filter((reference) => !inRun(reference.line - 1)).map((reference) => reference.id));
+  let ceiling: number | undefined;
+  for (const run of runs) {
+    if (!before(run.from) || !after(run.to) || linkOpen(lines[run.to - 1]!)) return false;
+    let refs: Set<string> | undefined;
+    for (let index = run.from; index < run.to; index++) {
+      const text = lines[index]!;
+      if (managed.has(index) || !masks.fenced[index] && /^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+)[ \t]*$|\[[^\]]+\]:)/.test(text) ||
+          hasNonStampMarker(text) || hasCloseNoteSignatures([text])) return false;
+      for (const match of text.matchAll(/#[1-9]\d*[a-z]?/g)) {
+        const id = match[0].slice(1);
+        if (!parseId(id) || findRow(ledger, id) || outside.has(id)) continue;
+        refs ??= new Set(reservedProseReferences(EMPTY, { frames: [{ kind: "evidence", key: run.key, payload: run.payload }] }, ceiling ??= referenceCeiling(ledger)).map((reference) => reference.id));
+        if (!refs.has(id)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** Whether an inline link destination on `text` may run on to the next line. */
+function linkOpen(text: string): boolean {
+  for (const match of text.matchAll(/\]\(/g)) {
+    let at = match.index! + 2;
+    while (/\s/.test(text[at] ?? "")) at++;
+    if (at >= text.length) return true;
+    if (text[at] === "<") {
+      if (!text.includes(">", at)) return true;
+      continue;
+    }
+    let depth = 0;
+    for (; at < text.length; at++) {
+      const char = text[at]!;
+      if (char === "\\") { at++; continue; }
+      if (char === "(") depth++;
+      else if (char === ")") { if (depth === 0) break; depth--; }
+      else if (/\s/.test(char) && depth === 0) break;
+    }
+    if (depth > 0) return true;
+  }
+  return false;
+}
+
+/**
+ * True when every backtick run in the paragraph ending at `last` closes
+ * inside it, paired as multilineInlineCodeRanges pairs them (a paragraph
+ * ends at a blank or masked line, a heading or a thematic break, and starts
+ * again at a list item).
+ */
+function closedCode(lines: string[], last: number, gap: (index: number) => boolean): boolean {
+  const flushes = (index: number) => gap(index) || /^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$)/.test(lines[index]!);
+  let first = last;
+  while (first > 0 && !/^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(lines[first]!) && !flushes(first - 1)) first--;
+  const runs = lines.slice(first, last + 1).flatMap((text, offset) => [...text.matchAll(/`+/g)].map((tick) => ({ line: first + offset, start: tick.index!, length: tick[0].length })));
+  for (let at = 0; at < runs.length;) {
+    const opening = runs[at]!;
+    if (isEscapedMarkdownChar(lines[opening.line]!, opening.start)) { at++; continue; }
+    let closing = at + 1;
+    while (closing < runs.length && runs[closing]!.length !== opening.length) closing++;
+    if (closing >= runs.length) return false;
+    at = closing + 1;
+  }
+  return true;
+}
+
+const EMPTY = parseLedger("");
 
 /** Reserved ids the candidate would free, named for the refusal; "" when none. */
 export function freedIds(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive): string {
