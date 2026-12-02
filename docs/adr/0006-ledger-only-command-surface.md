@@ -24,3 +24,7 @@
 ## 第三十七轮增补：归档文件也存外移的证据、小节与判据
 
 第三十六轮推迟的「外移证据、跨文件移动小节」在第三十七轮落地，范围仍然只是这一个附属件（设计见 `docs/superpowers/specs/2026-12-02-round37-compaction-design.md`，§15 优先）。归档文件的帧种类从 `body` 扩到四种：`body`（关闭时的正文）、`evidence`（开放项正文里一段连续的旧复核轮次）、`section`（一节的内容，标题留在台账）、`criteria`（已关闭行的判据单元格原文）。帧头格式不变、不加字段；台账里每处外移都留一个按「种类 + 键 + sha256 前缀」寻址的指针，搬回（`body --from-archive`、`section --from-archive`）与外移前逐字节相同，判据随 `reopen` 恢复。写入命令只有 `body --to-archive`、`section --to-archive`、`close --criteria-to-archive`/`--criteria-manifest` 与把三者合成一次提交的 `compact`，全部要求预演后用快照或计划 token 应用，并沿用同一把锁、同一个写门禁与第三十六轮的崩溃协议。它仍然不是通用的多文件能力：不能指定目标文件，不能外移到别的文件，也不读写任何非台账文件。
+
+## 第三十八轮增补：轮次顺序来自写入时的章
+
+`--keep-latest N` 不再只靠解析自由文本标签排序：`body --append` 与 `narrow --note` 写入复核轮次时，在该轮第一个标签行行尾盖一个轮次章（`<!-- issuemd:seq N YYYY-MM-DD -->`），有章的块按 N 排序。没有章的旧数据按证据推断（标签里的日期、轮次号与文档顺序是否一致），不写回台账、不加迁移命令；证据冲突或不足的 issue 跳过并点名，而无法证明比有章块更旧的块一律保留（`may be newer`），宁可少搬，绝不把最新结论搬进归档。章就在它所属的标签行上，没有会与正文漂移的第二份顺序存储（设计见 `docs/superpowers/specs/2026-12-02-round38-round-stamps-design.md`）。

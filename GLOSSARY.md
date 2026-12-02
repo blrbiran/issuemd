@@ -57,3 +57,6 @@ A free-format `##` section after the body — dated review logs, evidence transc
 ## Adopt
 
 The one-time rewrite of a non-canonical ledger into canonical form. It performs only mechanical edits and emits a **decision list** for everything it will not decide itself (title conflicts, progress text that would be lost, closed issues that still have bodies). It never makes a semantic judgement on the author's behalf — that authority belongs to `migrate`-by-agent plus human review.
+## Round stamp (轮次章)
+
+A trailing HTML comment, ` <!-- issuemd:seq N YYYY-MM-DD -->`, that issuemd puts at the end of the first label line of a review round when `body --append` or `narrow --note` writes it. N counts the id's rounds upward; the date is the day of the write. It is invisible when rendered, travels with its label line byte for byte, and is the only thing `--keep-latest` trusts to rank rounds: stamped rounds are newer than unstamped ones, and an unstamped (legacy) block is moved only when evidence proves it older. Losing a stamp never refuses a write; it only weakens ordering.

@@ -32,6 +32,7 @@ Missing: `npm install -g @blrbiran/issuemd` (Node.js 20+), or in an issuemd chec
 6. `--body-file` is the text under the `### Issue N:` heading, never the heading; use `--body-file -` for stdin (`references/new-and-close.md`).
 7. A multi-id or range row is read-only for per-id verbs: `issuemd split FILE ID` first (`references/format-and-adopt.md`).
 8. `new` prints the id it filed; use it rather than re-listing (`references/new-and-close.md`).
+9. Add a review round with `body --append` (it stamps the round's order); never edit `issuemd:seq` stamps (`references/writing.md`).
 
 ## Quick reference
 
