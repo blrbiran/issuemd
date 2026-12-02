@@ -25,7 +25,7 @@ Missing: `npm install -g @blrbiran/issuemd` (Node.js 20+), or in an issuemd chec
 ## Non-negotiable rules
 
 1. Never hand-edit the table and a body together: status, title, criteria and body change only through a ledger verb (`references/writing.md`).
-2. Check after writing: `issuemd check FILE`; exit `3` = errors, fix before reporting done. `issuemd check FILE --strict` — warnings fail, except W201/W202/W203/W250/W264/W271/W272/W274/W275/W279 (advisory) (`references/check-codes.md`).
+2. Check after writing: `issuemd check FILE`; exit `3` = errors; fix them first. `issuemd check FILE --strict` — warnings fail, except W201/W202/W203/W250/W264/W271/W272/W274/W275/W279/W283 (advisory) (`references/check-codes.md`).
 3. Preview, then apply what you reviewed: `--dry-run`, then `--if-unchanged S` (or `--if-plan TOKEN` for `close --note` / `body --from-manifest`); exit `4` = re-read and retry (`references/concurrency.md`).
 4. Commit the archive file with the ledger: a default `close` backs prose up to `<stem>.archive.md`; never hand-edit its frames (`references/compaction.md`).
 5. Status lives only in the table; criteria use `**验收判据**`; no headings in a body, no repeated label (`references/format-and-adopt.md`).
@@ -62,6 +62,6 @@ Exit codes: `0` ok · `1` no such issue / empty result · `2` usage or I/O error
 - [references/new-and-close.md](references/new-and-close.md) — to file an issue and close it (`new --body-file`, plain `close`, the archive file, verify); under 2 KB.
 - [references/writing.md](references/writing.md) — before any other write, or a close with options: new, body, criteria, narrow, close, reopen, status, rename, priority, split, receipts.
 - [references/check-codes.md](references/check-codes.md) — when `check` reports an E/W code, `--strict` fails, or you run `sync`.
-- [references/compaction.md](references/compaction.md) — when a ledger is too large or W201 fires; the compaction workflow (`compact`) and how to undo it; old review rounds (`body --to-archive` / `--from-archive`), sections, closed criteria; prune, section --drop, --move-evidence, the archive file.
+- [references/compaction.md](references/compaction.md) — when a ledger is too large (W201); the compaction workflow (`compact`) and how to undo it; old review rounds (`body --to-archive` / `--from-archive`), sections, closed criteria, close notes; prune, section --drop, --move-evidence, the archive file.
 - [references/concurrency.md](references/concurrency.md) — when agents share a ledger, a write exits `4`, or a lock is held.
 - [references/format-and-adopt.md](references/format-and-adopt.md) — installing; on format errors (E1xx), hand-written cells or titles, or `adopt`.
