@@ -2,8 +2,16 @@ import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, loca
 import { idText, parseId } from "./issue-id.js";
 import { endsInFence } from "./ledger-edit.js";
 
-/** `supersedes` (round 40 §6, dogfood #264): the earlier key of the same id this note corrects. */
-export type CloseNote = { id: string; key: string; date: string; line: number; lines: string[]; start: number; end: number; supersedes?: string };
+/**
+ * `supersedes` (round 40 §6, dogfood #264): the earlier key of the same id this
+ * note corrects, as written in the marker. `supersedesInvalid` marks a relation
+ * that is a W273 problem (other id, missing or later key, a key superseded more
+ * than once): readers must not present it as a link.
+ */
+export type CloseNote = {
+  id: string; key: string; date: string; line: number; lines: string[]; start: number; end: number;
+  supersedes?: string; supersedesInvalid?: true;
+};
 type Problem = { line: number; id?: string; message: string };
 
 const heading = /^### 关闭复核记录 #([1-9]\d*[a-z]?)（(\d{4}-\d{2}-\d{2})）$/;
@@ -200,7 +208,10 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
     const target = note.supersedes;
     if (target == null) continue;
     const [targetId, targetSequence] = target.split(".");
-    const at = (message: string) => problems.push({ line: note.line, id: note.id, message: `Close note ${note.key} supersedes ${target}, ${message}` });
+    const at = (message: string) => {
+      note.supersedesInvalid = true;
+      problems.push({ line: note.line, id: note.id, message: `Close note ${note.key} supersedes ${target}, ${message}` });
+    };
     if (targetId !== note.id) at("which belongs to another issue");
     else if (!keys.has(target)) at("which does not exist");
     else if (Number(targetSequence) >= Number(note.key.split(".").at(-1))) at("which is not an earlier note");
@@ -209,6 +220,7 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
   for (const [target, by] of supersededBy) {
     if (by.length < 2) continue;
     for (const note of by) {
+      note.supersedesInvalid = true;
       problems.push({ line: note.line, id: note.id, message: `Close note ${target} is superseded by more than one note (${by.map((entry) => entry.key).join(", ")})` });
     }
   }

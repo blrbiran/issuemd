@@ -196,3 +196,27 @@ test("close --help lists --supersedes", async () => {
   const help = await run(["close", "--help"]);
   expect(help.stdout).toContain("--supersedes");
 });
+
+test("fix wave: show never presents an invalid relation (W273) as a link", async () => {
+  for (const edit of [
+    (text: string) => text.replace("key=1.1 lines=", "key=1.1 supersedes=1.2 lines="), // a later key
+    (text: string) => text.replace("key=1.2 lines=", "key=1.2 supersedes=1.7 lines="), // a missing key
+    (text: string) => text.replace("key=1.2 lines=", "key=1.2 supersedes=2.1 lines="), // another id
+    (text: string) => text.replace("key=1.2 lines=", "key=1.2 supersedes=1.1 lines=").replace("key=1.3 lines=", "key=1.3 supersedes=1.1 lines="), // twice
+  ]) {
+    const f = await withNote();
+    expect((await run(["close", f.path, "1", "--note", "第二"])).code).toBe(0);
+    expect((await run(["close", f.path, "1", "--note", "第三"])).code).toBe(0);
+    const before = readFileSync(f.path, "utf8");
+    const after = edit(before);
+    expect(after).not.toBe(before);
+    writeFileSync(f.path, after);
+    const view = await show(f.path, "1");
+    expect(view.closeNotesComplete).toBe(false);
+    expect(view.closeNotes.map((note: Record<string, unknown>) => [note.key, "supersedes" in note, "supersededBy" in note]))
+      .toEqual([["1.1", false, false], ["1.2", false, false], ["1.3", false, false]]);
+    const shown = await run(["show", f.path, "1"]);
+    expect(shown.stdout).not.toContain("取代");
+    expect(shown.stdout).toContain("关闭复核记录不完整");
+  }
+});

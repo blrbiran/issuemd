@@ -920,8 +920,11 @@ export function viewIssue(
     // Key order is time order (D3, dogfood #204); older files stored notes
     // newest first at the top of 附录.
     closeNotes: ownNotes
-      .map(({ key, date, lines, line, supersedes }) => {
-        const by = ownNotes.find((note) => note.supersedes === key)?.key;
+      .map(({ key, date, lines, line, supersedes: written, supersedesInvalid }) => {
+        // Only relations that passed inventoryCloseNotes are links; a W273
+        // relation is shown as no link (closeNotesComplete is false).
+        const supersedes = supersedesInvalid ? undefined : written;
+        const by = ownNotes.find((note) => note.supersedes === key && !note.supersedesInvalid)?.key;
         return { key, date, text: lines.join("\n"), line, ...(found.table === "open" ? { beforeReopen: true as const } : {}),
           ...(supersedes != null ? { supersedes } : {}), ...(by != null ? { supersededBy: by } : {}) };
       }),
