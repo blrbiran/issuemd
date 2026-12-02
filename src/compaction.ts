@@ -302,7 +302,7 @@ const byPosition = (a: RoundBlock, b: RoundBlock) => a.from - b.from;
  * evidence, each that disagrees is reverse evidence; equal pairs say nothing.
  * `total` is true when every pair is comparable (rule 2b).
  */
-export function legacyEvidence(blocks: readonly RoundBlock[]): { evidence: Evidence; total: boolean } {
+function legacyEvidence(blocks: readonly RoundBlock[]): { evidence: Evidence; total: boolean } {
   const sorted = [...blocks].sort(byPosition);
   let forward = 0;
   let reverse = 0;
@@ -360,7 +360,8 @@ function stampDirection(stamped: readonly RoundBlock[], evidence: Evidence): Dir
 /**
  * Pick the `keepLatest` newest round blocks; the rest move (round 38 §4.3,
  * §8 R2/R12, §9 Q1–Q2). Stamped blocks rank by their head-line stamp, then
- * document position. An unstamped block can move only when it is provably
+ * document position; blocks sharing a stamp are one unit (one append wrote
+ * them), kept or moved together and counted once toward N. An unstamped block can move only when it is provably
  * older than every stamped block: it lies on their old side under direction
  * D, and its label date is before the earliest stamp date, or its round
  * number is below a stamped block's, or the legacy evidence agrees with D.
@@ -409,10 +410,14 @@ export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: 
     return { keep: kept, move: moving.sort(byPosition), order };
   };
 
-  if (ranked.length >= keepLatest) {
-    return result(ranked.slice(ranked.length - keepLatest), [...ranked.slice(0, ranked.length - keepLatest), ...older], "stamps");
+  // One append stamps every head it writes with the same number (§4.2): the
+  // blocks sharing a stamp are one round, counted once and never split.
+  const stamps = [...new Set(ranked.map((block) => block.stamp!))];
+  if (stamps.length >= keepLatest) {
+    const floor = stamps[stamps.length - keepLatest]!;
+    return result(ranked.filter((block) => block.stamp! >= floor), [...ranked.filter((block) => block.stamp! < floor), ...older], "stamps");
   }
-  const room = keepLatest - ranked.length;
+  const room = keepLatest - stamps.length;
   if (stamped.length > 0 && older.length <= room) return result([...ranked, ...older], [], "stamps");
   const legacy = legacyOrder(older);
   // Rule 4: a total order is needed only when the N-th newest falls among

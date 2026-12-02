@@ -509,3 +509,44 @@ test("a single-id unordered refusal carries order and orderReason in --json", as
   expect(result.code).toBe(3);
   expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, code: 3, order: "unordered", orderReason: "conflicting evidence" });
 });
+
+test("heads sharing a stamp are one round: kept together and counted once toward N", async () => {
+  // One append wrote `**第7轮复测**` and `**第8轮复测**` (spec §4.2: same number).
+  const ledger = await ledgerWith([
+    `**第5轮复测**：a${stamp(1)}`,
+    "",
+    `**第6轮复测**：b${stamp(2)}`,
+    "",
+    `**第7轮复测**：c${stamp(3)}`,
+    "",
+    `**第8轮复测**：d${stamp(3)}`,
+  ]);
+  const one = plan(ledger);
+  expect(keptAs(one, "latest 1")).toEqual(["第7轮复测", "第8轮复测"]);
+  expect(moved(one)).toEqual(["第5轮复测", "第6轮复测"]);
+  const two = plan(ledger, { keepLatest: 2, keep: [] });
+  expect(keptAs(two, "latest 2")).toEqual(["第6轮复测", "第7轮复测", "第8轮复测"]);
+  expect(moved(two)).toEqual(["第5轮复测"]);
+  // Two distinct stamps cover N = 3 with room for nothing else to move.
+  expect(moved(plan(ledger, { keepLatest: 3, keep: [] }))).toEqual([]);
+});
+
+test("a narrow note before 验收判据 with the highest stamp mixes the direction: unstamped rounds stay may be newer", async () => {
+  const ledger = await ledgerWith([
+    // `narrow --note` writes its stamped note just above 验收判据.
+    `**复核记录（2026-12-02）**：窄注${stamp(3)}`,
+    "",
+    "**验收判据**",
+    "- 甲",
+    "",
+    "**第一轮复核**：legacy",
+    "",
+    `**复测记录**：s1${stamp(1)}`,
+    "",
+    `**复测记录 2**：s2${stamp(2)}`,
+  ]);
+  const result = plan(ledger);
+  expect(keptAs(result, "may be newer")).toEqual(["第一轮复核"]);
+  expect(keptAs(result, "latest 1")).toEqual(["复核记录（2026-12-02）"]);
+  expect(moved(result)).toEqual(["复测记录", "复测记录 2"]);
+});
