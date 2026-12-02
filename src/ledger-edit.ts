@@ -761,10 +761,7 @@ function labelBlockAt(
   // Inside the block, fences may be indented by a list item; they are still
   // examples when extended.
   const ownFenced = fencedLines(own, true);
-  // The criteria end at a fence after their list (W268): the cell stops
-  // there, and criteriaItemsFromBlock applies the same cut (#124).
-  const criteriaEnd = label === "验收判据" ? trailingFenceAfterList(own) ?? own.length : own.length;
-  for (let index = 1; index < criteriaEnd; index++) {
+  for (let index = 1; index < own.length; index++) {
     const raw = own[index]!;
     if (visibility.hidden[line + index - 1]) continue;
     const visibleRaw = visibility.text[line + index - 1]!;
@@ -888,9 +885,8 @@ export function criteriaTextFromOccurrences(occurrences: CriteriaOccurrence[]): 
  * follows the block's list without being indented into the last item, when no
  * list item comes after it. Markdown ends the list there, so the fence is a
  * separate block that may or may not be a criterion (#124 criterion 4): the
- * read view and the flat cell both end the criteria there (round 39), and
- * W268 asks for review. One rule for criteriaItemsFromBlock, the canonical
- * block's LabelBlock.text and criteriaBoundaryHints.
+ * read view and the flat cell both treat it as its own item(s), and W268 asks
+ * for review. One rule for criteriaItemsFromBlock and criteriaBoundaryHints.
  */
 export function trailingFenceAfterList(
   lines: string[],
@@ -938,9 +934,9 @@ export function trailingFenceAfterList(
 export function criteriaItemsFromBlock(lines: string[]): string[] {
   const fenced = fencedLines(lines, true);
   const visibility = bodyVisibility(lines, fenced);
-  // A fence after the list is not a criterion (W268 says so): the items end
-  // where the flat cell (LabelBlock.text) ends, so the two agree (#124).
-  const end = trailingFenceAfterList(lines, fenced, visibility) ?? lines.length;
+  // A fence after the list is its own block: each code line is an item, the
+  // way the flat cell (LabelBlock.text) writes it, so the two agree (#124).
+  const trailingFence = trailingFenceAfterList(lines, fenced, visibility);
   const first = parseLabelLine(visibility.text[0] ?? "");
   const items: string[] = [];
   let current = first?.rest.trim() ?? "";
@@ -950,9 +946,18 @@ export function criteriaItemsFromBlock(lines: string[]): string[] {
     if (text) items.push(text);
     current = "";
   };
-  for (let index = 1; index < end; index++) {
+  for (let index = 1; index < lines.length; index++) {
     if (visibility.hidden[index]) continue;
     const text = visibility.text[index]!;
+    if (trailingFence != null && index >= trailingFence && fenced[index]) {
+      flush();
+      if (!/^[ \t]*(?:`{3,}|~{3,})/.test(text) && text.trim() !== "") {
+        current = text.trim();
+        flush();
+      }
+      blank = false;
+      continue;
+    }
     if (fenced[index] && /^[ \t]*(?:`{3,}|~{3,})/.test(text)) {
       // A fence directly after a blank still illustrates the current item.
       blank = false;

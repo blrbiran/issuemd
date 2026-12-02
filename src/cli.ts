@@ -1301,17 +1301,17 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const framed = wanted ? archivedCitations(archiveForReservations(file).archive).find(({ ids }) => ids.some((span) => spanCovers(span, wanted))) : undefined;
     const citedNote = cited ? `issuemd show: #${id} is not tracked, but is cited at L${cited.line} (${cited.reason})\n`
       : framed ? `issuemd show: #${id} is not tracked, but is cited by a table in archived ${framed.archived.kind} frame ${framed.archived.key}\n` : "";
-    const miss = badIdText("show", id) ??
+    const missing = badIdText("show", id) ??
       (v.json || v["body-only"] ? missingIssue("show", id) : noMatch(`(no such issue: ${id})\n`));
-    // --json: the failure envelope on stdout, as a --label miss and every
-    // write verb give it; stderr keeps the human text (#243).
-    const missing = v.json
-      ? { ...miss, stdout: JSON.stringify({ ok: false, code: miss.code, command: "show", id, error: miss.stderr.trimEnd(), snapshot: snapshotOf(loaded.src) }) + "\n" }
-      : miss;
     // A miss on a ledger whose check fails is worth a note too (review 13).
     const missNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line)));
-    const result = citedNote && missing.code === 1 ? { ...missing, stderr: citedNote + missing.stderr } : missing;
-    return missNote === "" ? result : { ...result, stderr: missNote + result.stderr };
+    const withCited = citedNote && missing.code === 1 ? { ...missing, stderr: citedNote + missing.stderr } : missing;
+    const result = missNote === "" ? withCited : { ...withCited, stderr: missNote + withCited.stderr };
+    // --json: the failure envelope on stdout, its error the whole stderr text,
+    // as a --label miss and every write verb give it (#243).
+    return v.json
+      ? { ...result, stdout: JSON.stringify({ ok: false, code: result.code, command: "show", id, error: result.stderr.trimEnd(), snapshot: snapshotOf(loaded.src) }) + "\n" }
+      : result;
   }
   // The same id may also sit in a row show cannot read (an old 待处理 table,
   // E124): this view is then only one of two conflicting records.
@@ -5568,7 +5568,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   }
   // `body FILE ID --append` lacks only its input: name it, as `criteria`
   // and `narrow` do, instead of the five-form usage (#255).
-  if (file != null && idText != null && !moving && v.append && v["body-file"] == null) {
+  if (file != null && idText != null && rest.length === 2 && !moving && v.append && v["body-file"] == null) {
     return err("issuemd body: pass --body-file PATH (stdin: --body-file -)\n", 2);
   }
   if (file == null || idText == null || rest.length !== 2 ||

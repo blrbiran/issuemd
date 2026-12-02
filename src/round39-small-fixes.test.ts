@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 
 // Round 39 §5.5–§5.7 and §12 item 4: #234 note replay, #236 manifest record
-// lines, #243 show --json miss envelope, #255 body --append hint, #124 tail.
+// lines, #243 show --json miss envelope, #255 body --append hint, #124 (views agree).
 
 const root = mkdtempSync(join(tmpdir(), "issuemd-round39-small-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -121,6 +121,10 @@ test("#243 show --json miss gives an envelope", async () => {
   expect(missing.code).toBe(1);
   expect(JSON.parse(missing.stdout)).toMatchObject({ ok: false, code: 1, command: "show", id: "9999", error: "issuemd show: no such issue: 9999" });
   expect(missing.stderr).toContain("no such issue: 9999");
+  // The error field is the whole stderr text, hints included, as for write verbs.
+  const cited = fresh(canonical.replace("| 4 | 观察 | P3 | 长列表滚动掉帧 |", "| 4 | 观察 | P3 | 长列表滚动掉帧 |\n\n| # | 备注 |\n|---|---|\n| 77 | 外部引用 |"));
+  const citedMiss = await run(["show", cited.path, "77", "--json"]);
+  expect(JSON.parse(citedMiss.stdout).error).toBe(citedMiss.stderr.trimEnd());
   const bad = await run(["show", f.path, "4-x", "--json"]);
   expect(bad.code).toBe(2);
   expect(JSON.parse(bad.stdout)).toMatchObject({ ok: false, code: 2, command: "show", id: "4-x" });
@@ -138,20 +142,31 @@ test("#255 body --append without --body-file names it", async () => {
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("pass --body-file PATH (stdin: --body-file -)");
   expect(result.stderr).not.toContain("usage:");
+  // Extra positionals are still a usage problem.
+  const extra = await run(["body", f.path, "2", "3", "--append"]);
+  expect(extra.code).toBe(2);
+  expect(extra.stderr).not.toContain("pass --body-file");
 });
 
-test("#124 criteriaItems stop at a fence", async () => {
-  for (const gap of ["", "\n"]) {
+test("#124 cell and criteriaItems agree when a fence follows the criteria list", async () => {
+  // Round 39 fix round 1: the round 38 rule stands (fenced lines are items in
+  // both views); check the shapes where a cut would have dropped criteria.
+  const parts = (cell: string) => cell.split("；").map((part) => part.replace(/^\d+\.\s*/, ""));
+  for (const [tail, expected] of [
+    ["\n```\ncode\n```\n\n补充说明。\n", ["甲。", "乙。", "code"]],
+    ["```\ncode\n```\n   续行。\n", ["甲。", "乙。", "code", "续行。"]],
+    ["\n```\ncode\n```\n\n**补充判据**：丙。\n", ["甲。", "乙。", "code"]],
+  ] as const) {
     const f = fresh();
     const body = join(f.dir, "b.md");
-    writeFileSync(body, `**现象**\n\nx\n\n**验收判据**\n\n1. 甲。\n2. 乙。\n${gap}\`\`\`text\nfenced line\n\`\`\`\n`);
+    writeFileSync(body, `**现象**\n\nx\n\n**验收判据**\n\n1. 甲。\n2. 乙。\n${tail}`);
     expect((await run(["body", f.path, "2", "--body-file", body])).code).toBe(0);
-    const view = await show(f.path, "2");
-    expect(view.criteriaItems).toEqual(["甲。", "乙。"]);
-    // The flat cell a reviewed close writes stops at the same line.
+    const open = await show(f.path, "2");
+    expect(open.criteriaItems).toEqual([...expected]);
+    expect(parts(open.criteria)).toEqual([...expected]);
     expect((await run(["close", f.path, "2", "--keep-body"])).code).toBe(0);
     const closed = await show(f.path, "2");
-    expect(closed.criteria).toBe("1. 甲。；2. 乙。");
-    expect(closed.criteriaItems).toEqual(["甲。", "乙。"]);
+    expect(parts(closed.criteria)).toEqual([...expected]);
+    expect(closed.criteriaItems).toEqual([...expected]);
   }
 });
