@@ -136,10 +136,10 @@ export const COMMANDS = {
   limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"] },
   read: { usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\" --archived [--occurrence N]", options: ["archived", "occurrence"] },
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--if-plan TOKEN] [--json]\n" +
+  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]\n" +
     "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto] (--dry-run | --if-unchanged S) [--json]\n" +
     "                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]",
-  options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "criteria-to-archive", "summary", "criteria-manifest", "if-plan", "dry-run", "if-unchanged", "json"] },
+  options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "if-plan", "dry-run", "if-unchanged", "json"] },
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
@@ -206,6 +206,8 @@ const OPTION_HELP: Record<string, string> = {
   before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
   note: "--note <TEXT>             close/narrow: one-line review note",
   "note-file": "--note-file <path|->      close/narrow: read the review note from a file or stdin",
+  supersedes: "--supersedes <KEY>        close: the note corrects this earlier note of the same id (ID.N); the old\n" +
+    "                            frame stays, show marks it superseded. One id, one key, needs --note/--note-file",
   "criteria-to-archive": "--criteria-to-archive     close: move a closed row's criteria cell (and its criteria items record) into\n" +
     "                            <stem>.archive.md; the cell becomes a short summary ending in （全文已外移） and a\n" +
     "                            kind=criteria pointer joins 附录. criteriaItems, show --archived and reopen keep\n" +
@@ -473,6 +475,7 @@ const OPTIONS = {
   "criteria-file": { type: "string" },
   note: { type: "string" },
   "note-file": { type: "string" },
+  supersedes: { type: "string", multiple: true },
   "criteria-from-body": { type: "boolean" },
   "no-criteria": { type: "boolean" },
   "keep-body": { type: "boolean" },
@@ -1597,7 +1600,10 @@ function cmdShow(rest: string[], v: Values): CliResult {
   if (view.criteria) lines.push(`判据: ${view.criteria}`);
   // The close note explains why the row is closed; put it before the body so a
   // long archived payload cannot push it off-screen (dogfood #194).
-  for (const note of view.closeNotes) lines.push("", `关闭复核记录 ${note.key}（${note.date}，L${note.line}${note.beforeReopen ? "，重开前" : ""}）`, note.text);
+  for (const note of view.closeNotes) {
+    const marks = `${note.beforeReopen ? "，重开前" : ""}${note.supersedes ? `，取代 ${note.supersedes}` : ""}${note.supersededBy ? `，已被 ${note.supersededBy} 取代` : ""}`;
+    lines.push("", `关闭复核记录 ${note.key}（${note.date}，L${note.line}${marks}）`, note.text);
+  }
   if (!view.closeNotesComplete) lines.push("", "关闭复核记录不完整；请运行 check");
   lines.push("");
   if (view.body) {
@@ -3550,7 +3556,37 @@ function closeNoteInput(v: Values): { lines: string[]; digest: string } | CliRes
   return { lines, digest: createHash("sha256").update(text).digest("hex") };
 }
 
+/**
+ * Round 40 §6 (dogfood #264): the key --supersedes names must be a note of
+ * this id that no other note supersedes yet; the refusal names the keys
+ * that can be superseded.
+ */
+function supersedesRefusal(idText: string, key: string, own: CloseNote[]): CliResult | undefined {
+  const supersededBy = new Map(own.flatMap((note) => note.supersedes == null ? [] : [[note.supersedes, note.key] as const]));
+  const available = own.map((note) => note.key).filter((entry) => !supersededBy.has(entry))
+    .sort((left, right) => noteSequence(left) - noteSequence(right));
+  const keys = available.length > 0 ? `available: ${available.join(", ")}` : `#${idText} has no close note to supersede`;
+  const by = supersededBy.get(key);
+  if (by != null) return err(`issuemd close: --supersedes ${key}: ${key} is already superseded by ${by}; ${keys}\n`, 2);
+  if (!own.some((note) => note.key === key)) return err(`issuemd close: --supersedes ${key} is not a close note of #${idText}; ${keys}\n`, 2);
+  return undefined;
+}
+
 function cmdClose(rest: string[], v: Values): CliResult {
+  if ((v.supersedes?.length ?? 0) > 1) return err("issuemd close: --supersedes takes one key\n", 2);
+  const supersedes = v.supersedes?.[0];
+  if (supersedes != null) {
+    if (v["criteria-to-archive"] || v["criteria-manifest"] != null) {
+      return err("issuemd close: --supersedes marks a close note; it does not apply to --criteria-to-archive or --criteria-manifest\n", 2);
+    }
+    if (v.note == null && v["note-file"] == null) {
+      return err("issuemd close: --supersedes needs --note or --note-file: the new note is the correction\n", 2);
+    }
+    if (rest.length > 2) return err("issuemd close: --supersedes applies to one id; close the others separately\n", 2);
+    if (!/^[1-9]\d*[a-z]?\.[1-9]\d*$/.test(supersedes)) {
+      return err(`issuemd close: --supersedes takes a close note key (ID.N, for example ${rest[1] ?? "14"}.1); 'show FILE ID' lists them\n`, 2);
+    }
+  }
   if (v["criteria-to-archive"] || v["criteria-manifest"] != null) return closeCriteriaArchive(rest, v);
   if (v.summary != null) return err("issuemd close: --summary applies to --criteria-to-archive\n", 2);
   const file = rest[0];
@@ -3657,10 +3693,18 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // plan to replay.
     const latest = own.reduce<CloseNote | undefined>((best, entry) =>
       !best || noteSequence(entry.key) > noteSequence(best.key) ? entry : best, undefined);
-    if (v["if-plan"] == null && latest && latest.lines.join("\n") === note!.lines.join("\n")) {
+    // With --supersedes the call is a marking and always writes, except a
+    // replay: the latest frame already supersedes the same key with the same
+    // text (§12 R8: checked before "already superseded").
+    if (v["if-plan"] == null && latest && latest.lines.join("\n") === note!.lines.join("\n") &&
+        (supersedes == null || latest.supersedes === supersedes)) {
       const already = `note: already recorded as ${latest.key}\n`;
       return { code: 0, stdout: "(no changes)\n", stderr: already,
         meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, report: already, extra: { duplicate: true }, warnings: [] } };
+    }
+    if (supersedes != null) {
+      const refused = supersedesRefusal(idText, supersedes, own);
+      if (refused) return refused;
     }
     const used = new Set(own.map((entry) => entry.key));
     // max + 1, not the first gap: file order must equal key order (D3).
@@ -3668,7 +3712,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     while (used.has(`${idText}.${sequence}`)) sequence++;
     const date = closeDate;
     const key = `${idText}.${sequence}`;
-    const frame = serializeCloseNote(idText, date, sequence, note!.lines);
+    const frame = serializeCloseNote(idText, date, sequence, note!.lines, supersedes);
     const before = parseLedger(joinDocument(loaded.lines, loaded.doc));
     const index = discoverArchives(before);
     const headings = before.sections.filter((section) => section.level === 2 && section.title === "附录");
@@ -3696,7 +3740,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // turns into a second note; neither does reapplying this token after it
     // landed, because the snapshot moved.
     const candidateText = joinDocument(lines, loaded.doc);
-    const plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, mode: "closed-note", digest: note!.digest, date, key,
+    const plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, mode: "closed-note", digest: note!.digest, date, key, ...(supersedes != null ? { supersedes } : {}),
       noteSource: v.note != null ? "note" : "note-file", candidate: createHash("sha256").update(candidateText, "utf8").digest("hex") }, date, givenPlan(v));
     if (v["if-plan"] != null && v["if-plan"] !== plan) {
       return err(`issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText}; re-run with --dry-run ${planBound(file)}\n`, 4);
@@ -4061,13 +4105,18 @@ function cmdClose(rest: string[], v: Values): CliResult {
   if (note || itemsFrame) {
     const sourceNotes = inventoryCloseNotes(ledger);
     if (sourceNotes.problems.some((problem) => !problem.id || problem.id === idText)) return err("issuemd close: W273 close note history is ambiguous for this ID; repair it first\n", 3);
-    const used = new Set(sourceNotes.notes.filter((entry) => entry.id === idText).map((entry) => entry.key));
+    const ownNotes = sourceNotes.notes.filter((entry) => entry.id === idText);
+    if (note && supersedes != null) {
+      const refused = supersedesRefusal(idText, supersedes, ownNotes);
+      if (refused) return refused;
+    }
+    const used = new Set(ownNotes.map((entry) => entry.key));
     // max + 1, not the first gap: file order must equal key order (D3).
     let sequence = 1 + Math.max(0, ...[...used].map(noteSequence));
     while (used.has(`${idText}.${sequence}`)) sequence++;
     const date = closeDate;
     noteKey = note ? `${idText}.${sequence}` : undefined;
-    noteFrame = note ? serializeCloseNote(idText, date, sequence, note.lines) : undefined;
+    noteFrame = note ? serializeCloseNote(idText, date, sequence, note.lines, supersedes) : undefined;
     const beforeNote = parseLedger(joinDocument(lines, loaded.doc));
     const index = discoverArchives(beforeNote);
     const headings = beforeNote.sections.filter((section) => section.level === 2 && section.title === "附录");
@@ -4094,7 +4143,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
       return err("issuemd close: existing archive payload or framing would change\n", 3);
     }
     if (note) {
-      plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, candidate: candidateText }, date, givenPlan(v));
+      plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, ...(supersedes != null ? { supersedes } : {}), candidate: candidateText }, date, givenPlan(v));
       if (v["if-plan"] != null && v["if-plan"] !== plan) return err(`issuemd close: --if-plan no longer matches the candidate ${planBound(file)}\n`, 4);
     }
   }

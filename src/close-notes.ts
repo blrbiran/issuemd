@@ -2,13 +2,15 @@ import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, loca
 import { idText, parseId } from "./issue-id.js";
 import { endsInFence } from "./ledger-edit.js";
 
-export type CloseNote = { id: string; key: string; date: string; line: number; lines: string[]; start: number; end: number };
+/** `supersedes` (round 40 §6, dogfood #264): the earlier key of the same id this note corrects. */
+export type CloseNote = { id: string; key: string; date: string; line: number; lines: string[]; start: number; end: number; supersedes?: string };
 type Problem = { line: number; id?: string; message: string };
 
 const heading = /^### 关闭复核记录 #([1-9]\d*[a-z]?)（(\d{4}-\d{2}-\d{2})）$/;
 const headingSignature = /^[ \t]*(?:>[ \t]*)*#{1,6}[ \t]*关闭复核记录(?=[ \t#（(]|$)/;
 const ownerAfterHeading = /^[ \t]*#(\d+[a-z]?)(?![\w-])/;
-const marker = /^<!-- issuemd:close-note:v1 key=([1-9]\d*[a-z]?)\.([1-9]\d*) lines=([1-9]\d*) -->$/;
+// `supersedes=ID.N` is optional and sits between key and lines (round 40 §6).
+const marker = /^<!-- issuemd:close-note:v1 key=([1-9]\d*[a-z]?)\.([1-9]\d*)(?: supersedes=([1-9]\d*[a-z]?\.[1-9]\d*))? lines=([1-9]\d*) -->$/;
 const markerSignature = /^[ \t]*(?:>[ \t]*)*<!--[ \t]*issuemd:close-note(?=[:\s]|$)/;
 const endMarker = "<!-- issuemd:close-note:end -->";
 
@@ -31,14 +33,18 @@ function tildeRun(line: string): number {
   return /^ {0,3}(~{3,})/.exec(line)?.[1]?.length ?? 0;
 }
 
-export function serializeCloseNote(id: string, date: string, sequence: number, lines: string[]): string[] {
+export function serializeCloseNote(id: string, date: string, sequence: number, lines: string[], supersedes?: string): string[] {
   if (owner(id) !== id || !validDate(date) || !Number.isSafeInteger(sequence) || sequence < 1 || !hasPayload(lines)) {
     throw new Error("Invalid close note identifier, date, sequence, or payload");
+  }
+  const earlier = supersedes == null ? undefined : /^([1-9]\d*[a-z]?)\.([1-9]\d*)$/.exec(supersedes);
+  if (supersedes != null && (!earlier || earlier[1] !== id || Number(earlier[2]) >= sequence)) {
+    throw new Error("A close note can only supersede an earlier note of the same id");
   }
   const fence = "~".repeat(lines.reduce((length, line) => Math.max(length, tildeRun(line) + 1), 3));
   return [
     `### 关闭复核记录 #${id}（${date}）`,
-    `<!-- issuemd:close-note:v1 key=${id}.${sequence} lines=${lines.length} -->`,
+    `<!-- issuemd:close-note:v1 key=${id}.${sequence}${supersedes == null ? "" : ` supersedes=${supersedes}`} lines=${lines.length} -->`,
     fence, ...lines, fence, endMarker,
   ];
 }
@@ -153,7 +159,7 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
 
     const head = heading.exec(text);
     const meta = headSignature && marker.exec(markerText);
-    const frame = meta ? readFrame(lines, line, Number(meta[3])) : undefined;
+    const frame = meta ? readFrame(lines, line, Number(meta[4])) : undefined;
     // With exposed metadata the tilde opener starts outside any prior literal
     // block. Check that the Markdown scan covers both delimiters and the payload.
     const frameIsFenced = frame && !hidden(line) && !hidden(line + 1) && !hidden(frame.end) &&
@@ -170,7 +176,7 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
     } else if (!appendix || frame.end > appendix.line_end || appendices.length !== 1 || uncertainAfter.has(line)) {
       problem(line, ids, "Close note frame has no unambiguous appendix boundary");
     } else {
-      notes.push({ id: head[1]!, key: `${head[1]}.${meta[2]}`, date: head[2]!, line, start: line, ...frame });
+      notes.push({ id: head[1]!, key: `${head[1]}.${meta[2]}`, date: head[2]!, line, start: line, ...frame, ...(meta[3] ? { supersedes: meta[3] } : {}) });
     }
     // Skip only a proven literal payload, or the already classified adjacent marker.
     if (frameIsFenced) line = frame.end;
@@ -184,8 +190,30 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
     const id = key.split(".")[0]!;
     for (const line of claims) problems.push({ line, id, message: `Duplicate close note key ${key}` });
   }
+  const kept = notes.filter((note) => !duplicateKeys.has(note.key));
+  // A correction must point at an earlier, existing note of its own id, and
+  // each note is superseded at most once (round 40 §6/§12 R8). The frame is
+  // readable either way; the relation is what is ambiguous, so W273.
+  const keys = new Set(kept.map((note) => note.key));
+  const supersededBy = new Map<string, CloseNote[]>();
+  for (const note of kept) {
+    const target = note.supersedes;
+    if (target == null) continue;
+    const [targetId, targetSequence] = target.split(".");
+    const at = (message: string) => problems.push({ line: note.line, id: note.id, message: `Close note ${note.key} supersedes ${target}, ${message}` });
+    if (targetId !== note.id) at("which belongs to another issue");
+    else if (!keys.has(target)) at("which does not exist");
+    else if (Number(targetSequence) >= Number(note.key.split(".").at(-1))) at("which is not an earlier note");
+    else supersededBy.set(target, [...supersededBy.get(target) ?? [], note]);
+  }
+  for (const [target, by] of supersededBy) {
+    if (by.length < 2) continue;
+    for (const note of by) {
+      problems.push({ line: note.line, id: note.id, message: `Close note ${target} is superseded by more than one note (${by.map((entry) => entry.key).join(", ")})` });
+    }
+  }
   return {
-    notes: notes.filter((note) => !duplicateKeys.has(note.key)),
+    notes: kept,
     problems: problems.sort((a, b) => a.line - b.line),
     reservedIds: [...reserved],
   };
