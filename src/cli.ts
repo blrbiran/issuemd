@@ -3586,9 +3586,9 @@ function cmdClose(rest: string[], v: Values): CliResult {
   let plan: string | undefined;
   // Items the body carried before this close; >1 means the cell alone cannot
   // prove the boundaries (see the record below).
-  // `--keep-body` already keeps the full body in 附录, so its items are
-  // recoverable from the archive and a record would be redundant.
-  const criteriaItems = block && fromBody != null && criteria === fromBody && !keepBody
+  // `--keep-body` writes the record too: W274 reads only the cell and its
+  // record, so a kept body alone left a fresh close flagged (round 38).
+  const criteriaItems = block && fromBody != null && criteria === fromBody
     ? criteriaItemsFromOccurrences(criteriaOccurrences(bodyText, block.line - 1))
     : undefined;
   // Body criteria promoted as a `；`-joined cell lose their item boundaries in
@@ -4261,6 +4261,9 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   ].sort((a, b) => b.line - a.line);
   let lines = loaded.lines;
   for (const removal of removals) lines = removeLines(lines, removal.line, removal.count);
+  // A kept body and its items record can share a generated 附录; the span
+  // check above sees only the archive, so reclaim once both are gone.
+  if (itemsRecord && archiveSpan) lines = reclaimEmptyAutoAppendix(lines);
   if (pointer) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText));
   // The criteria marker goes with the closed row; its frame stays (§6.3).
   if (archivedPointers(ledger).some((marker) => marker.kind === "criteria" && marker.id === idText)) {
