@@ -1,9 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
+import { setPidNamespaceReaderForTest } from "./lock.js";
 
 // Round 38 #222: a write that waits on a provably stale lock (same host, pid
 // gone, at least 60 s old, bytes unchanged) reclaims it and proceeds. Locks
@@ -11,7 +12,10 @@ import { __setTestHook } from "./io.js";
 // the write exit 4.
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-r38-reclaim-"));
-afterAll(() => { rmSync(dir, { recursive: true, force: true }); __setTestHook(undefined); delete process.env.ISSUEMD_TEST_HOOKS; });
+// These locks record no pid namespace; pin "neither side has one" so the
+// round 38 reclaim path is what runs on Linux too (round 39 §6).
+beforeAll(() => { setPidNamespaceReaderForTest(() => undefined); });
+afterAll(() => { rmSync(dir, { recursive: true, force: true }); __setTestHook(undefined); delete process.env.ISSUEMD_TEST_HOOKS; setPidNamespaceReaderForTest(undefined); });
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 let seq = 0;
 const ledger = () => { const p = join(dir, `${++seq}.md`); writeFileSync(p, template); return p; };

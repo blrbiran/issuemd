@@ -15,12 +15,18 @@
  * every writer re-reads its own lock bytes right before its commit rename,
  * writing nothing (exit 4) if they are gone. Residual: removers from older
  * builds or a hand `rm` ignore the sentinel (the token check still catches
- * the lost lock, short of the microseconds between check and rename); and
- * containers that share a hostname but not a pid namespace see a live holder
- * as dead — the 60 s age threshold is the only guard there.
+ * the lost lock, short of the microseconds between check and rename).
+ *
+ * Round 39 §6: containers can share a hostname but not a pid namespace, and
+ * then see a live holder as dead. A lock records its writer's pid namespace
+ * (`pidns=`, the `/proc/self/ns/pid` link on Linux; absent where unreadable),
+ * and a waiting writer reclaims only a lock from its own namespace, or one
+ * where neither side can read a namespace (non-Linux). A lock without `pidns`
+ * read by a process that has one (an older build's lock, or a container) is
+ * left to `unlock`, whose checks list the namespace.
  */
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readFileSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readFileSync, readlinkSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { testStage } from "./io.js";
@@ -33,9 +39,34 @@ export function lockPath(ledgerPath: string): string {
   return join(dirname(ledgerPath), `.${basename(ledgerPath)}.issuemd-lock`);
 }
 
+function readPidNamespace(): string | undefined {
+  try {
+    return readlinkSync("/proc/self/ns/pid") || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+let pidNamespaceReader: () => string | undefined = readPidNamespace;
+
+/** Test-only: replace how the current pid namespace is read; `undefined` restores the real reader. */
+export function setPidNamespaceReaderForTest(reader: (() => string | undefined) | undefined): void {
+  pidNamespaceReader = reader ?? readPidNamespace;
+}
+
+/** This process's pid namespace (Linux: e.g. `pid:[4026531836]`); undefined where it cannot be read. */
+export function currentPidNamespace(): string | undefined {
+  try {
+    return pidNamespaceReader()?.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** First line stays the bare pid so older builds still read their own locks. */
 export function lockContent(): string {
-  return `${process.pid}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=${randomBytes(8).toString("hex")}\n`;
+  const pidns = currentPidNamespace();
+  return `${process.pid}\nhost=${hostname()}\n${pidns ? `pidns=${pidns}\n` : ""}started=${new Date().toISOString()}\ntoken=${randomBytes(8).toString("hex")}\n`;
 }
 
 export type LockInfo = {
@@ -45,9 +76,11 @@ export type LockInfo = {
   raw?: string;
   pid?: number;
   host?: string;
+  /** The writer's pid namespace (round 39), when it could read one. */
+  pidns?: string;
   started?: string;
   ageMs?: number;
-  /** alive/dead on this host; unknown when the host differs or is not recorded. */
+  /** alive/dead on this host; unknown when the host differs or is not recorded, or the lock is from another pid namespace. */
   liveness?: "alive" | "dead" | "unknown";
   /** An older build's lock: the bare pid line and nothing else. */
   legacy?: boolean;
@@ -93,19 +126,33 @@ export function readLock(ledgerPath: string, now = Date.now()): LockInfo {
   const field = (name: string) => rest.find((line) => line.startsWith(`${name}=`))?.slice(name.length + 1).trim();
   const pid = /^\d+$/.test(first.trim()) ? Number(first.trim()) : undefined;
   const host = field("host");
+  const pidns = field("pidns") || undefined;
   const started = field("started");
   const startedMs = started ? Date.parse(started) : Number.NaN;
   // Test-only clock override; inert unless the test-hook switch is also set,
   // so it cannot become a production bypass of the age check.
   const testAge = process.env.ISSUEMD_TEST_HOOKS === "1" ? process.env.ISSUEMD_TEST_LOCK_AGE_MS : undefined;
   const ageMs = testAge != null && /^\d+$/.test(testAge) ? Number(testAge) : now - (Number.isFinite(startedMs) ? startedMs : mtimeMs);
-  const liveness = pid == null || host == null || host !== hostname() ? "unknown" : pidState(pid);
+  // A pid from another pid namespace says nothing about this one (round 39).
+  const liveness = pid == null || host == null || host !== hostname() || (pidns != null && pidns !== currentPidNamespace()) ? "unknown" : pidState(pid);
   const legacy = pid != null && /^\d+\r?\n?$/.test(raw);
   const mtimeAgeMs = testAge != null && /^\d+$/.test(testAge) ? Number(testAge) : now - mtimeMs;
   return {
-    path, kind: "file", raw, ...(pid != null ? { pid } : {}), ...(host ? { host } : {}), ...(started ? { started } : {}), ageMs, liveness,
+    path, kind: "file", raw, ...(pid != null ? { pid } : {}), ...(host ? { host } : {}), ...(pidns ? { pidns } : {}), ...(started ? { started } : {}), ageMs, liveness,
     ...(legacy ? { legacy: true, mtimeAgeMs } : {}),
   };
+}
+
+/**
+ * How the lock's pid namespace compares with this process's (round 39):
+ * "same"; "none" when neither records one (non-Linux); "unrecorded" when the
+ * lock has none but this process has one (an older build's lock); "other"
+ * when the lock has one and it is not this process's.
+ */
+export function pidNamespaceMatch(info: LockInfo): "same" | "none" | "unrecorded" | "other" {
+  const mine = currentPidNamespace();
+  if (info.pidns == null) return mine == null ? "none" : "unrecorded";
+  return info.pidns === mine ? "same" : "other";
 }
 
 /** One line for the "lock is held" timeout: who holds it and what to do. */
@@ -114,11 +161,19 @@ export function describeLock(info: LockInfo, file: string): string {
   if (info.kind === "other") return `the lock path is not a regular file; inspect '${info.path}' by hand\n`;
   const who = `held by pid ${info.pid ?? "?"}${info.host ? ` on ${info.host}` : " (no host recorded)"}` +
     `${info.ageMs != null ? `, ${Math.round(info.ageMs / 1000)} s old` : ""}`;
+  const namespace = pidNamespaceMatch(info);
+  if (namespace === "other" && info.host != null && info.host === hostname()) {
+    return `lock ${who} was written in another pid namespace (lock ${info.pidns}, this process ${currentPidNamespace() ?? "none readable"}), ` +
+      `so whether that pid runs cannot be checked from here (a container sharing this hostname, say). Confirm no writer is running there, then remove '${info.path}' by hand\n`;
+  }
   if (info.liveness === "dead") {
     const quoted = `'${file.replaceAll("'", "'\\''")}'`;
     // Two whole commands, never wrapped in another pair of quotes: a quoted
     // path inside '…' does not paste back into a shell (round 37 A3c).
-    return `lock ${who}; that pid is not running on this host. If no other machine writes this file, check it with: issuemd unlock ${quoted} --dry-run\n` +
+    const unrecorded = namespace === "unrecorded"
+      ? " The lock records no pid namespace (older issuemd), so a waiting write does not clear it: a writer in a container sharing this hostname cannot be ruled out."
+      : "";
+    return `lock ${who}; that pid is not running on this host.${unrecorded} If no other machine${unrecorded ? " or container" : ""} writes this file, check it with: issuemd unlock ${quoted} --dry-run\n` +
       `then clear it with: issuemd unlock ${quoted} --confirm\n`;
   }
   if (info.liveness === "alive") return `lock ${who}; that process is still running — wait for it to finish\n`;
@@ -156,7 +211,22 @@ export function unlockChecks(info: LockInfo): UnlockCheck[] {
     { name: "same host", ok: info.host != null && info.host === hostname(), detail: info.host ? `lock host ${info.host}, this host ${hostname()}` : "no host recorded (lock from an older issuemd)" },
     { name: "owner exited", ok: info.liveness === "dead", detail: info.pid == null ? "no pid recorded" : `pid ${info.pid} ${info.liveness === "dead" ? "is not running" : info.liveness === "alive" ? "is running" : "cannot be checked"}` },
     { name: "old enough", ok: (info.ageMs ?? 0) >= UNLOCK_MIN_AGE_MS, detail: `${Math.round((info.ageMs ?? 0) / 1000)} s old (needs ${UNLOCK_MIN_AGE_MS / 1000} s)` },
+    pidNamespaceCheck(info),
   ];
+}
+
+/**
+ * Round 39 §6. An unrecorded namespace passes here (the caller of `unlock`
+ * vouches for it) but never for a waiting writer (`reclaimStaleLock`).
+ */
+function pidNamespaceCheck(info: LockInfo): UnlockCheck {
+  const mine = currentPidNamespace();
+  switch (pidNamespaceMatch(info)) {
+    case "same": return { name: "pid namespace", ok: true, detail: `lock ${info.pidns}, this process ${mine}` };
+    case "none": return { name: "pid namespace", ok: true, detail: "neither the lock nor this process records one" };
+    case "unrecorded": return { name: "pid namespace", ok: true, detail: `no pid namespace recorded (lock from an older issuemd); this process ${mine}` };
+    case "other": return { name: "pid namespace", ok: false, detail: `lock ${info.pidns}, this process ${mine ?? "none readable"}: the pid cannot be checked from here` };
+  }
 }
 
 /** Where removers of a stale lock serialize: `.<name>.issuemd-lock.reclaim`. */
@@ -350,7 +420,8 @@ export function removeCheckedLock(ledgerPath: string, checked: LockInfo): "remov
 /**
  * Round 38 #222: a waiting writer clears a lock only when `unlock --confirm`
  * would (same host, pid not running, at least UNLOCK_MIN_AGE_MS old) and its
- * bytes are unchanged at removal. Returns the stderr note on removal; the
+ * bytes are unchanged at removal. Round 39 §6: and only when the lock's pid
+ * namespace is this process's, or neither side records one. Returns the stderr note on removal; the
  * caller still has to win the exclusive create afterwards. Any error means
  * "not reclaimed": the caller keeps waiting as before.
  */
@@ -358,6 +429,8 @@ export function reclaimStaleLock(ledgerPath: string): string | undefined {
   try {
     const info = readLock(ledgerPath);
     if (info.kind !== "file" || info.legacy || !unlockChecks(info).every((check) => check.ok)) return undefined;
+    const namespace = pidNamespaceMatch(info);
+    if (namespace !== "same" && namespace !== "none") return undefined;
     if (removeCheckedLock(ledgerPath, info) !== "removed") return undefined;
     return `note: reclaimed a stale lock left by pid ${info.pid} on ${info.host} (started ${info.started ?? "unknown"})\n`;
   } catch {
