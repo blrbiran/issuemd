@@ -105,7 +105,7 @@ test("after the move, W271 does not advise filing a frame-cited id, and new and 
   expect(explicit.stderr).toContain("issuemd new: id 2 is reserved: a table in archived evidence frame 1 cites it");
   const next = await run(["new", path, "--title", "probe", "--dry-run"]);
   // The prose `见 #2` still in the body is named first, as before the move.
-  expect(next.stderr).toContain("note: skipped #2 (reserved by a prose reference at L");
+  expect(next.stderr).toContain("note: skipped #2 (cited at L");
   const shown = await run(["show", path, "2"]);
   expect(shown.code).toBe(1);
   expect(shown.stderr).toContain("issuemd show: #2 is not tracked, but is cited by a table in archived evidence frame 1");

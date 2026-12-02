@@ -46,7 +46,7 @@ import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, p
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, targetTailDiff } from "./expunge.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
-import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
+import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, missingIdsNotes, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { archivedCitations, findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -118,6 +118,9 @@ import {
 import { unifiedDiff } from "./write.js";
 import { adopt, type Decision } from "./adopt.js";
 import { describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
+
+/** The skipped marker holds at most this many ids (E133); `new --id N` records a jump only within it (W282 skips a range past 100,000 anyway). */
+const MAX_JUMPED_IDS = 100_000;
 
 /** Exit codes, shared by the global and per-command help. */
 const EXIT_CODES =
@@ -237,7 +240,9 @@ const OPTION_HELP: Record<string, string> = {
     "                            The token is v2:DATE:HASH (DATE = the preview's day, written into the frames this\n" +
     "                            write adds, so a preview applies after midnight); v1:HASH still works on the same day",
   title: "--title <T>               new: summary/body title (starts with '-'? write --title=\"-…\")",
-  id: "--id <N>                  new: explicit issue id",
+  id: "--id <N>                  new: explicit issue id; ids it jumps over past the next free one go into the skipped\n" +
+    "                            marker (still fileable with --id). new --json: skipped: [{id, cited: [{line}]}] lists the\n" +
+    "                            ids this write records as skipped (cited: [] for a jumped id)",
   "allow-duplicate-title":
     "--allow-duplicate-title   write it even though another open issue has the same summary",
   "body-file": "--body-file <path|->      new/body: use bold labels inside the body; no #, ##, or leading ### Issue heading\n" +
@@ -3501,6 +3506,21 @@ function cmdNew(rest: string[], v: Values): CliResult {
   }
   const span = parseId(idText);
   if (!span) return err(`issuemd new: '${idText}' is not a valid issue id\n`, 2);
+  // Round 40 fix wave: ids an explicit --id jumps over (past the next free
+  // one) go into the skipped marker in this write, so W282 does not report
+  // them and `sync --expunged` cannot burn them; `new --id` still files them.
+  // This extends spec §7 (prose-only skips). Ids held otherwise (a cited
+  // table, a close note, the expunged marker) keep their own reservation.
+  let jumped: number[] = [];
+  const jumpsTooFar = v.id != null && /^\d+$/.test(idText) && span.start - max - 1 > MAX_JUMPED_IDS;
+  if (v.id != null && /^\d+$/.test(idText) && !jumpsTooFar) {
+    for (let id = max + 1; id < span.start; id++) {
+      const text = String(id);
+      if (skippedMarked.has(id) || isExpunged(ledger, text) || noteReservations.has(text)) continue;
+      if (unreadableHolding(ledger, text, ledger.cited) || framedHolding(text)) continue;
+      jumped.push(id);
+    }
+  }
 
   let body: string[];
   let stampCounts: StampCounts | undefined;
@@ -3537,7 +3557,10 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // Ids stepped over for a prose reference go into the skipped marker in the
   // same write; filing a skipped id with --id N takes it out.
   const proseSkipped = skippedIds.filter(({ line, archived }) => line != null && !archived).map(({ id, line }) => ({ id: Number(id), line: line! }));
-  const wantSkipped = new Set([...skippedMarked, ...proseSkipped.map(({ id }) => id)]);
+  // The marker holds at most 100,000 ids (E133); past that the jump is not recorded.
+  const jumpOverflow = skippedMarked.size + proseSkipped.length + jumped.length > MAX_JUMPED_IDS;
+  if (jumpOverflow) jumped = [];
+  const wantSkipped = new Set([...skippedMarked, ...proseSkipped.map(({ id }) => id), ...jumped]);
   if (claimsSkipped) wantSkipped.delete(Number.parseInt(idText, 10));
   const markerChanged = wantSkipped.size !== skippedMarked.size || [...wantSkipped].some((id) => !skippedMarked.has(id));
   if (markerChanged) lines = setIdMarker(lines, ledger, "skipped", [...wantSkipped]);
@@ -3563,13 +3586,22 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // A caller that let `new` pick the id must learn it from this reply:
   // re-listing to guess "the newest row" races with other writers.
   const result = committed.code === 0 && !v["dry-run"] ? { ...committed, stdout: `${idText}\n` } : committed;
-  if (result.meta) result.meta = { ...result.meta, id: idText, extra: { ...result.meta.extra, skipped: proseSkipped.map(({ id, line }) => ({ id, cited: [{ line }] })) } };
+  // The citing line as `check` reports it after this write (the new row,
+  // body and markers shift it), not the line it had before.
+  const written = proseSkipped.length > 0 ? new Map(reservedProseReferences(parseLedger(lines.join("\n")), reservingArchive).reverse().map((reference) => [reference.id, reference.line])) : new Map<string, number>();
+  const cites = proseSkipped.map(({ id, line }) => ({ id, line: written.get(String(id)) ?? line }));
+  const skippedJson = [...cites.map(({ id, line }) => ({ id, cited: [{ line }] })), ...jumped.map((id) => ({ id, cited: [] }))].sort((a, b) => a.id - b.id);
+  if (result.meta) result.meta = { ...result.meta, id: idText, extra: { ...result.meta.extra, skipped: skippedJson } };
   const warnings: string[] = archiveWarning ? [archiveWarning] : [];
-  if (committed.code === 0 && skippedIds.length > 0) {
-    const parts = skippedIds.map(({ id, line, cited, archived }) =>
-      cited ? `#${id} (reserved by a cited table${archived ? ` in archived ${archived.kind} frame ${archived.key}` : ""})` : archived ? `#${id} (reserved by a reference in archived ${archived.kind} frame ${archived.key})` : line ? `#${id} (reserved by a prose reference at L${line})` : `#${id}`);
-    warnings.push(`note: skipped ${parts.join(", ")}; filed #${idText}\n`);
-    for (const { id, line } of proseSkipped) warnings.push(`note: skipped #${id} (cited at L${line}); if #${id} is this new issue, use --id ${id}\n`);
+  if (committed.code === 0) {
+    // Ids that went into the marker get one note each (below); the summary
+    // names only the ones reserved elsewhere (a cited table, an archive frame).
+    const parts = skippedIds.filter(({ line, archived }) => line == null || archived).map(({ id, cited, archived }) =>
+      cited ? `#${id} (reserved by a cited table${archived ? ` in archived ${archived.kind} frame ${archived.key}` : ""})` : archived ? `#${id} (reserved by a reference in archived ${archived.kind} frame ${archived.key})` : `#${id}`);
+    if (parts.length > 0) warnings.push(`note: skipped ${parts.join(", ")}; filed #${idText}\n`);
+    for (const { id, line } of cites) warnings.push(`note: skipped #${id} (cited at L${line}); if #${id} is this new issue, use --id ${id}\n`);
+    if (jumpsTooFar || jumpOverflow) warnings.push(`note: --id ${idText} jumps over too many ids for the skipped marker (at most ${MAX_JUMPED_IDS}); they are not recorded\n`);
+    if (jumped.length > 0) warnings.push(`note: skipped ${formatIdRanges(jumped).replaceAll("-", "–").replaceAll(",", ", ").replace(/(^|, )/g, "$1#")} (jumped over by --id ${idText}); file one later with issuemd new FILE --id N\n`);
   }
   if (result.code === 0 && registersNote) warnings.push(registersNote);
   if (reusedNumber) {

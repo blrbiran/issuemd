@@ -71,7 +71,8 @@ test("new records the id it skipped for a forward reference, in the preview and 
   const result = await run(["new", path, "--title", "新问题"]);
   expect(result.code).toBe(0);
   expect(result.stdout).toBe("5\n");
-  const line = text.split("\n").findIndex((l) => l.includes("见 #4")) + 1;
+  // The line check shows after the write (fix wave: not the pre-write line).
+  const line = read(path).split("\n").findIndex((l) => l.includes("见 #4")) + 1;
   expect(result.stderr).toContain(`note: skipped #4 (cited at L${line}); if #4 is this new issue, use --id 4`);
   expect(read(path)).toContain("<!-- issuemd:skipped: 4 -->");
   expect(read(path)).toContain("<!-- issuemd:high-water: 5 -->");
