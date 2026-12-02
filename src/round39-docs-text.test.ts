@@ -1,9 +1,11 @@
 import { afterAll, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
+import { directoryEntries, prepareArchive, siblingArchives } from "./archive-file.js";
+import { archivedPointers, parseLedger } from "./ledger.js";
 
 // Round 39 Task 13: help and reference text match the contract (#232 #254
 // #257 #193), and a copied or renamed ledger is told how to bring its
@@ -238,4 +240,30 @@ test("show and list --with-body name a W281 continuation on stderr", async () =>
   expect(shown.stderr).toMatch(/note: #2 criteria list continues at L\d+ under another label \(W281\)/);
   const listed = await run(["list", path, "--with-body", "--json"]);
   expect(listed.stderr).toContain("(W281)");
+});
+
+test("#258: a sibling archive over 64 MiB is not read", async () => {
+  const { path } = await copiedBeside();
+  const dir = join(path, "..");
+  const huge = join(dir, "w.archive.md");
+  writeFileSync(huge, readFileSync(join(dir, "x.archive.md")));
+  truncateSync(huge, 64 * 1024 * 1024 + 1);
+  const names = siblingArchives(dir, directoryEntries(dir), "y.archive.md").map(({ name }) => name);
+  expect(names).toEqual(["x.archive.md"]);
+});
+
+test("#258: prepareArchive reuses siblings the caller already read for that directory", async () => {
+  const { path, copy } = await copiedBeside();
+  const dir = join(path, "..");
+  const read = siblingArchives(dir, directoryEntries(dir), "y.archive.md");
+  // Rename the holder on disk: a re-scan would name 'z.archive.md'.
+  copyFileSync(join(dir, "x.archive.md"), join(dir, "z.archive.md"));
+  rmSync(join(dir, "x.archive.md"));
+  const pointers = archivedPointers(parseLedger(readFileSync(copy, "utf8")));
+  expect(pointers.length).toBeGreaterThan(0);
+  const reused = prepareArchive(copy, { pointers, siblings: { dir, archives: read } });
+  expect("refusal" in reused && reused.refusal).toContain("'x.archive.md'");
+  // Siblings read for another directory are ignored.
+  const other = prepareArchive(copy, { pointers, siblings: { dir: freshDir(), archives: read } });
+  expect("refusal" in other && other.refusal).not.toContain("'x.archive.md'");
 });

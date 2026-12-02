@@ -36,7 +36,7 @@ import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archivedEvidence, expandEvidence } from "./archive-body.js";
-import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
@@ -944,6 +944,8 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     // The archive file beside a named ledger (stdin has none). Reading it
     // never changes the exit code by itself; it only adds W277/W278.
     const archive = file === "-" ? undefined : archiveForCheck(file);
+    // Siblings read for the #258 hint are reused by compaction's write probe.
+    const siblingScan = archive?.siblings && archive.siblingsDir ? { dir: archive.siblingsDir, archives: archive.siblings } : undefined;
     const report = checkParsedLedger(ledger, file, {
       strict: v.strict,
       verifyCommits: v["verify-commits"],
@@ -955,7 +957,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       : undefined;
     if (v.json) {
       const size = { ...ledgerSize(ledger, loaded.src, loaded.raw), ...(archiveFile ? { archiveFile } : {}) };
-      const compaction = compactionReport(ledger, file);
+      const compaction = compactionReport(ledger, file, siblingScan);
       return {
         code,
         stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: snapshotOf(loaded.src), compaction, ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
@@ -1015,7 +1017,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       `${report.errors.length} errors, ${report.warnings.length} warnings${warningGroups ? ` · ${warningGroups}` : ""} · ${(size.bytes / 1024).toFixed(1)} KiB / ${size.lines} lines · body ${size.bodyLines}${archived}`,
     );
     // Round 38 §4.4: at most one advisory line, never a warning.
-    const compaction = compactionReport(ledger, file);
+    const compaction = compactionReport(ledger, file, siblingScan);
     if (compaction.candidates.length > 0) {
       const held = `compaction: ${compaction.candidates.length} issue(s) hold ${(compaction.bytes / 1024).toFixed(1)} KiB of older rounds`;
       lines.push(compaction.blocked
@@ -5368,7 +5370,7 @@ function freeingPlans(ledger: ReturnType<typeof parseLedger>, file: string, plan
  * spec §8 R10; never a warning). A ledger the planner refuses, or one too
  * broken to plan, reports no candidates.
  */
-function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string) {
+function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, siblings?: SiblingScan) {
   const report: {
     keepLatest: number; candidates: { id: string; blocks: number; bytes: number; order?: string }[];
     unordered: { id: string; reason: string }[]; skipped: { id: string; reason: string; ids: string[] }[]; bytes: number; blocked?: string;
@@ -5396,7 +5398,7 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string) 
     report.bytes += bytes;
   }
   if (report.candidates.length > 0 && file !== "-") {
-    const blocked = archiveWriteBlocked(file, ledger);
+    const blocked = archiveWriteBlocked(file, ledger, siblings);
     if (blocked) report.blocked = blocked;
   }
   return report;
@@ -5408,10 +5410,10 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string) 
  * missing archive the ledger points into, a damaged or foreign archive), or
  * undefined. Read-only.
  */
-function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger>): string | undefined {
+function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger>, siblings?: SiblingScan): string | undefined {
   if (!archiveWritesSupported()) return "archive file writes are not supported on this platform";
   try {
-    const prepared = prepareArchive(file, { pointers: [...archivedPointers(ledger), ...inPlaceMarkers(ledger)] });
+    const prepared = prepareArchive(file, { pointers: [...archivedPointers(ledger), ...inPlaceMarkers(ledger)], ...(siblings ? { siblings } : {}) });
     return "refusal" in prepared ? prepared.refusal : undefined;
   } catch (error) {
     return (error as Error).message;

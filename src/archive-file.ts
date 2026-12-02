@@ -390,14 +390,19 @@ export function findFrame(
 
 /** At most this many sibling archive files are read when a ledger's own is missing. */
 const SIBLING_SCAN_LIMIT = 16;
+/** A sibling larger than this is not read: a hint is not worth parsing a huge file. */
+const SIBLING_BYTES_LIMIT = 64 * 1024 * 1024;
 
 export type SiblingArchive = { name: string; parsed: ParsedArchive };
+/** Siblings already read for `dir`, so one run scans them once. */
+export type SiblingScan = { dir: string; archives: readonly SiblingArchive[] };
 type PointerLike = { kind: string; id: string; sha16: string };
 
 /**
  * The other `*.archive.md` files beside a ledger, parsed (#258). Callers read
  * them only when the ledger's own archive is missing, so a healthy ledger
- * costs nothing more. An unreadable sibling is simply not a candidate.
+ * costs nothing more. An unreadable sibling, or one over 64 MiB, is simply
+ * not a candidate.
  */
 export function siblingArchives(dir: string, entries: readonly DirEntry[], own: string): SiblingArchive[] {
   const names = entries.map(({ name }) => name)
@@ -407,6 +412,7 @@ export function siblingArchives(dir: string, entries: readonly DirEntry[], own: 
   const out: SiblingArchive[] = [];
   for (const name of names) {
     try {
+      if (lstatSync(join(dir, name)).size > SIBLING_BYTES_LIMIT) continue;
       const read = readBytesNoFollow(join(dir, name));
       if (read) out.push({ name, parsed: parseArchive(read.raw) });
     } catch {
@@ -454,6 +460,8 @@ export type ArchiveRead = {
   ledgerName?: string;
   /** When missing and asked for: the other archive files beside the ledger (#258). */
   siblings?: SiblingArchive[];
+  /** The directory `siblings` were read from. */
+  siblingsDir?: string;
 };
 
 /**
@@ -479,7 +487,7 @@ export function readArchiveFor(ledgerPath: string, { siblings = false }: { sibli
     return {
       name, missing: true, problem: `'${name}' is missing`,
       ledgerName: entries.find((entry) => entry.ino === ledger.ino)?.name ?? basename(ledgerPath),
-      ...(siblings ? { siblings: siblingArchives(dirname(ledgerPath), entries, name) } : {}),
+      ...(siblings ? { siblings: siblingArchives(dirname(ledgerPath), entries, name), siblingsDir: dirname(ledgerPath) } : {}),
     };
   }
   const parsed = parseArchive(read.raw);
@@ -571,11 +579,12 @@ function readError(name: string, error: unknown): ArchiveRefusal {
  *
  * `pointers` are the archive markers the ledger relies on, of every kind: with markers but
  * no archive file, the backups went missing, and creating a fresh file would
- * hide that (SHOULD-FIX 7).
+ * hide that (SHOULD-FIX 7). `siblings` already read for this directory are
+ * reused for the missing-archive hint instead of being read again.
  */
 export function prepareArchive(
   ledgerPath: string,
-  { pointers = [] }: { pointers?: readonly { kind: string; id: string; sha16: string }[] } = {},
+  { pointers = [], siblings }: { pointers?: readonly { kind: string; id: string; sha16: string }[]; siblings?: SiblingScan } = {},
 ): PreparedArchive | ArchiveRefusal {
   const dir = dirname(ledgerPath);
   const ledger = lstatSync(ledgerPath);
@@ -597,7 +606,8 @@ export function prepareArchive(
   }
   if (!read) {
     if (pointers.length > 0) {
-      const hint = missingArchiveHint(ledgerName, named.name, siblingArchives(dir, entries, named.name), pointers);
+      const scanned = siblings?.dir === dir ? siblings.archives : siblingArchives(dir, entries, named.name);
+      const hint = missingArchiveHint(ledgerName, named.name, scanned, pointers);
       return {
         refusal: `the ledger points to ${pointers.length} frame(s) in '${named.name}', but that file is missing; ${hint}; then retry. issuemd will not create a new one`,
         code: 3,
