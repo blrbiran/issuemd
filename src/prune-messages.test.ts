@@ -45,7 +45,7 @@ test("prune on a merged closed row names split", async () => {
   const result = await run(["prune", path, "2", "--dry-run"]);
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("split");
-  expect(result.stderr).toContain("issuemd split FILE 2");
+  expect(result.stderr).toContain("split it first with `issuemd split FILE 2`");
 });
 
 test("W250 on a closed singleton keeps its exact wording", async () => {

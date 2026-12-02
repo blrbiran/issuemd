@@ -1215,8 +1215,8 @@ export function prunableArchive(
     const shown = row.ids.map((candidate) =>
       candidate.start === candidate.end ? `${candidate.start}${candidate.suffix}` : `${candidate.start}–${candidate.end}`).join(", ");
     const how = row.ids.length > 1
-      ? `row at L${owner.line} holds several ids (${shown}); split it first: issuemd split FILE ${id}`
-      : `id ${id} is inside the range ${shown}; prune needs a row of its own: split it first: issuemd split FILE ${id}`;
+      ? `row at L${owner.line} holds several ids (${shown}); split it first with \`issuemd split FILE ${id}\``
+      : `id ${id} is inside the range ${shown}; prune needs a row of its own; split it first with \`issuemd split FILE ${id}\``;
     return { refusal: { code: 2, reason: how, lines: [owner.line] } };
   }
 

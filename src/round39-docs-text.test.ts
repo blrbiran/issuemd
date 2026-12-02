@@ -135,7 +135,7 @@ test("#257: --drop-criteria prints one criteria receipt, not a second block rece
 test("#193: prune inside a range row points at split", async () => {
   const result = await run(["prune", fixture(), "8", "--dry-run"]);
   expect(result.code).toBe(2);
-  expect(result.stderr).toContain("issuemd split FILE 8");
+  expect(result.stderr).toContain("prune needs a row of its own; split it first with `issuemd split FILE 8`");
 });
 
 test("#193: W250 on a range row says split first", async () => {
