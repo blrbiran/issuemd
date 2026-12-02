@@ -119,7 +119,8 @@ import { describeLock, describeSentinel, lockContent, lockPath, readLock, reclai
 /** Exit codes, shared by the global and per-command help. */
 const EXIT_CODES =
   "Exit codes: 0 ok, 1 no such issue / empty result, 2 usage or I/O error, 3 ledger validation error,\n" +
-  "            4 the file changed after it was read (E130) — re-read and retry.";
+  "            4 the file changed after it was read (E130), or an S-I preview's input files changed (E131)\n" +
+  "              — re-read or re-run the dry-run, and retry.";
 
 /**
  * Every command, its usage line and the options it accepts. `run` refuses any
@@ -296,8 +297,11 @@ const OPTION_HELP: Record<string, string> = {
   report: "--report <path>           adopt: write the decision list to a new file (or over an earlier report)",
   "dry-run": "--dry-run                 write: print a unified diff, don't modify the file; stderr gives its snapshot",
   "if-unchanged":
-    "--if-unchanged <S>        write: exit 4 unless the file still has snapshot S (printed by --dry-run;\n" +
-    "                            also the `snapshot` field of JSON views), so you apply what you reviewed",
+    "--if-unchanged <S|S-I>    write: exit 4 unless the file still has snapshot S (printed by --dry-run;\n" +
+    "                            also the `snapshot` field of JSON views), so you apply what you reviewed.\n" +
+    "                            A preview that read --body-file/--criteria-file/--note-file (file or stdin)\n" +
+    "                            prints S-I: I also binds those input bytes, and changed inputs exit 4 (E131).\n" +
+    "                            A bare S still applies but does not compare the inputs (a note says so)",
 };
 
 const READ_COMMANDS: Command[] = ["check", "list", "show", "find", "counts", "read"];
@@ -358,6 +362,9 @@ export type WriteMeta = {
   plan?: string;
   /** The one command that applies a reviewed preview (dogfood #212). */
   nextCommand?: string;
+  /** A dry run that read input files: their digest I, and the `S-I` that applies the preview (#251). */
+  inputs?: string;
+  ifUnchanged?: string;
   /** Why `--keep-latest` refused an id (round 38): the order source and its reason. */
   order?: string;
   orderReason?: string;
@@ -519,6 +526,8 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
   if (meta?.ids) body.ids = meta.ids;
   body.dryRun = meta?.dryRun ?? false;
   if (meta?.snapshot) body.snapshot = meta.snapshot;
+  if (meta?.inputs) body.inputs = meta.inputs;
+  if (meta?.ifUnchanged) body.ifUnchanged = meta.ifUnchanged;
   if (meta?.receipt) body.receipt = meta.receipt;
   // Text mode carries notices on stderr (W250, skip notes, drop receipts,
   // W201 hints). A --json caller must still see them; fold every non-receipt
@@ -708,10 +717,18 @@ export async function run(argv: string[]): Promise<CliResult> {
   // Hex is case-insensitive; snapshots are printed (and compared) in lower case.
   if (typeof values["if-unchanged"] === "string") values["if-unchanged"] = values["if-unchanged"].toLowerCase();
   const expected = values["if-unchanged"];
-  if (expected != null && !SNAPSHOT.test(expected)) {
-    const refusal = err(`issuemd: --if-unchanged expects the 16-hex-digit snapshot printed by --dry-run or a --json view, got '${expected}'\n`, 2);
+  const gate = expected == null ? undefined : parseIfUnchanged(expected);
+  if (expected != null && !gate) {
+    const refusal = err(
+      `issuemd: --if-unchanged expects the 16-hex-digit snapshot printed by --dry-run or a --json view, ` +
+        `or the S-I pair a preview printed, got '${expected}'\n`,
+      2,
+    );
     return head != null && WRITE_COMMANDS.has(head) && values.json ? jsonWriteResult(head, refusal) : refusal;
   }
+  // Verbs compare the ledger half; the input half is checked before a write (#251).
+  if (gate) values["if-unchanged"] = gate.ledger;
+  runInputs = { argv, reads: [], expected: gate?.inputs, bare: gate && gate.inputs == null ? gate.ledger : undefined };
 
   const dispatch = (): CliResult => {
   switch (head) {
@@ -768,7 +785,7 @@ export async function run(argv: string[]): Promise<CliResult> {
       );
   }
   };
-  const result = dispatch();
+  const result = withInputSnapshot(dispatch());
   if (!(WRITE_COMMANDS.has(head) && values.json)) return result;
   // Every per-id write names its id in the envelope, even when the verb did
   // not set meta.id itself (reopen did not, dogfood #204).
@@ -1539,11 +1556,88 @@ type Loaded = { doc: Document; lines: string[]; path: string; links: number; sna
 export function snapshotOf(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
 }
-const SNAPSHOT = /^[0-9a-f]{16}$/;
+const IF_UNCHANGED = /^([0-9a-f]{16})(?:-([0-9a-f]{16}))?$/;
+
+/**
+ * `--if-unchanged S` or the composite `S-I` (#251): S is the ledger snapshot,
+ * I the digest of the input files the preview read.
+ */
+export function parseIfUnchanged(value: string): { ledger: string; inputs?: string } | undefined {
+  const match = IF_UNCHANGED.exec(value);
+  if (!match) return undefined;
+  return match[2] ? { ledger: match[1]!, inputs: match[2] } : { ledger: match[1]! };
+}
+
+/**
+ * The 16-hex digest of the input bytes a write read (#251). Each part is
+ * hashed as `flag\0len\0bytes`, so a byte cannot move between two inputs, or
+ * from one flag to another, without changing the digest.
+ */
+export function inputDigest(parts: { flag: string; bytes: Buffer }[]): string {
+  const hash = createHash("sha256");
+  for (const part of parts) {
+    hash.update(`${part.flag}\0${part.bytes.length}\0`, "utf8");
+    hash.update(part.bytes);
+  }
+  return hash.digest("hex").slice(0, 16);
+}
+
+/**
+ * The external inputs (`--body-file`, `--criteria-file`, `--note-file`,
+ * files or stdin) one `run` read, and the I it was asked to match. `run` is
+ * synchronous from parsing to its result, so one module-level record per run
+ * cannot interleave with another.
+ */
+type InputRead = { flag: string; spec: string; bytes: Buffer };
+let runInputs: { argv: string[]; reads: InputRead[]; expected?: string; bare?: string } = { argv: [], reads: [] };
+
+/** Remember the bytes an input reader actually read (stdin included). */
+function recordInput(flag: string, spec: string, bytes: Buffer): void {
+  runInputs.reads.push({ flag: `--${flag}`, spec, bytes });
+}
+
+/** The inputs in the order their flags appear on the command line. */
+function orderedInputs(): InputRead[] {
+  const at = (flag: string) => {
+    const index = runInputs.argv.findIndex((token) => token === flag || token.startsWith(`${flag}=`));
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+  };
+  return [...runInputs.reads].sort((a, b) => at(a.flag) - at(b.flag));
+}
+
+/** I for this run's inputs, or undefined when it read none. */
+function currentInputs(): string | undefined {
+  return runInputs.reads.length === 0 ? undefined : inputDigest(orderedInputs());
+}
+
+/** E131: the inputs this run read are not the ones the `S-I` preview read. */
+function inputsRefusal(): CliResult | undefined {
+  if (runInputs.expected == null) return undefined;
+  if (currentInputs() === runInputs.expected) return undefined;
+  const named = orderedInputs().map(({ flag, spec }) => `${flag} ${spec}`).join(", ") || "no input files were read";
+  return err(`issuemd: E131 inputs changed since the preview (${named}); re-run with --dry-run\n`, 4);
+}
+
+/**
+ * A previewed write that read inputs reports I and the `S-I` to apply it
+ * with; an apply gated by a bare S says the inputs went unchecked.
+ */
+function withInputSnapshot(result: CliResult): CliResult {
+  const inputs = currentInputs();
+  if (result.code !== 0 || inputs == null || !result.meta) return result;
+  if (result.meta.dryRun) {
+    return { ...result, meta: { ...result.meta, inputs, ifUnchanged: `${result.meta.snapshot}-${inputs}` } };
+  }
+  if (runInputs.bare == null) return result;
+  const note = `note: --if-unchanged ${runInputs.bare} checks the ledger only; inputs were not compared (use S-I from the preview)\n`;
+  return { ...result, stderr: result.stderr + note };
+}
 
 function snapshotNote(loaded: Loaded, plan?: string): string {
   // A plan-gated verb (compact, close --criteria-manifest) applies with --if-plan, not --if-unchanged.
-  return `snapshot: ${loaded.snapshot} (apply exactly this preview: add ${plan ? `--if-plan ${plan}` : `--if-unchanged ${loaded.snapshot}`})\n`;
+  const inputs = plan ? undefined : currentInputs();
+  const token = inputs ? `${loaded.snapshot}-${inputs}` : loaded.snapshot;
+  return `snapshot: ${loaded.snapshot} (apply exactly this preview: add ${plan ? `--if-plan ${plan}` : `--if-unchanged ${token}`})\n`;
 }
 
 /** Load a file for writing. Stdin is refused: there is nothing to write back. */
@@ -2058,6 +2152,8 @@ function commit(
   dryRun: boolean,
   options: CommitOptions = {},
 ): CliResult {
+  const changedInputs = inputsRefusal();
+  if (changedInputs) return changedInputs;
   const gated = gateCandidate(file, loaded, before, candidate, options);
   if ("code" in gated) return gated;
   const { newLines, content, report, introducedWarnings } = gated;
@@ -2143,6 +2239,8 @@ function commitWithArchive(
   options: CommitWithArchiveOptions = {},
 ): { result: CliResult; archive?: PublishedArchive; preview?: { name: string; created: boolean; frames: PublishedFrame[] } } {
   const refuse = (reason: string, code: number) => options.archiveRefusal?.(reason, code) ?? err(`issuemd: ${reason}\n`, code);
+  const changedInputs = inputsRefusal();
+  if (changedInputs) return { result: changedInputs };
   if (!archiveWritesSupported()) {
     return { result: refuse("archive file writes are not supported on this platform; use --keep-body or --drop-body", 2) };
   }
@@ -2626,13 +2724,17 @@ function titleEndsWithHash(title: string): string | null {
     `so the body title would not match the summary. Rephrase it (e.g. '${stem ? `${stem} ` : ""}hash #').`;
 }
 
-/** `--body-file PATH|-` wins over the default skeleton; a bare `-` is stdin. */
-function readBodyFile(spec: string, verb = "new"): { lines: string[] } | CliResult {
+/**
+ * `--body-file PATH|-` wins over the default skeleton; a bare `-` is stdin.
+ * `narrow --note-file` reads through here too, so `flag` names the input.
+ */
+function readBodyFile(spec: string, verb = "new", flag = "body-file"): { lines: string[] } | CliResult {
   try {
-    const raw = spec === "-" ? readFileSync(0, "utf8") : readFileSync(spec, "utf8");
-    return normaliseBody(raw, verb);
+    const bytes = readFileSync(spec === "-" ? 0 : spec);
+    recordInput(flag, spec, bytes);
+    return normaliseBody(bytes.toString("utf8"), verb);
   } catch (e) {
-    return err(`issuemd: cannot read --body-file: ${(e as Error).message}\n`, 2);
+    return err(`issuemd: cannot read --${flag}: ${(e as Error).message}\n`, 2);
   }
 }
 
@@ -2705,7 +2807,9 @@ function normaliseBody(raw: string, verb: string, where = "--body-file"): { line
 function readCriteriaFile(spec: string, verb: string): { lines: string[] } | CliResult {
   let raw: string;
   try {
-    raw = readFileSync(spec === "-" ? 0 : spec, "utf8");
+    const bytes = readFileSync(spec === "-" ? 0 : spec);
+    recordInput("criteria-file", spec, bytes);
+    raw = bytes.toString("utf8");
   } catch (e) {
     return err(`issuemd ${verb}: cannot read --criteria-file: ${(e as Error).message}\n`, 2);
   }
@@ -3224,6 +3328,7 @@ function closeNoteInput(v: Values): { lines: string[]; digest: string } | CliRes
   } else {
     try {
       const raw = readFileSync(v["note-file"] === "-" ? 0 : v["note-file"]!);
+      recordInput("note-file", v["note-file"]!, raw);
       if (raw.length > 16 * 1024 + 3) return err("issuemd close: note exceeds 16 KiB\n", 2);
       text = new TextDecoder("utf-8", { fatal: true }).decode(raw);
     } catch {
@@ -6435,7 +6540,7 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
     if (/[\r\n]/.test(v.note)) return err("issuemd narrow: --note must be one line; use --note-file for more\n", 2);
     if (v.note.trim() !== "") noteLines = [v.note.trim()];
   } else if (v["note-file"] != null) {
-    const read = readBodyFile(v["note-file"], "narrow");
+    const read = readBodyFile(v["note-file"], "narrow", "note-file");
     if ("code" in read) return read;
     noteLines = trimBlank(read.lines);
   }
@@ -7314,6 +7419,8 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
     result.lines.every((line, index) => line === loaded.lines[index]);
   let releaseWarning = "";
   if (!unchanged) {
+    const changedInputs = inputsRefusal();
+    if (changedInputs) return changedInputs;
     const readOnly = readOnlyRefusal(file, loaded);
     if (readOnly) return readOnly;
     try {
