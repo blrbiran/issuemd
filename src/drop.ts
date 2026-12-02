@@ -64,14 +64,17 @@ export function movesFreeNothing(ledger: Ledger, runs: readonly { key: string; f
   const { masks } = archiveInventory(ledger);
   const scan = proseScan(ledger);
   const managed = new Set([...ledger.cited, ...ledger.unreadable].map((row) => row.line - 1));
-  const masked = (index: number) => masks.fenced[index] || masks.comments[index] || masks.rawHtml[index] || scan.literalHtml[index] || scan.tagOpen.has(index);
+  // Lines the code-span scanner blanks (protectedLines). An open HTML tag is
+  // not one of them: that line stays paragraph text for code-span pairing.
+  const protectedLine = (index: number) => masks.fenced[index] || masks.comments[index] || masks.rawHtml[index] || scan.literalHtml[index];
+  const masked = (index: number) => protectedLine(index) || scan.tagOpen.has(index);
   const blank = (index: number) => lines[index]!.trim() === "";
   // The pointer may join the paragraph above, so nothing there may still be open.
   const before = (from: number) => {
     const index = from - 1;
     if (index < 0) return true;
     if (masked(index)) return false;
-    return blank(index) || (!linkOpen(lines[index]!) && !`${lines[index]}${lines[from]}`.includes("|") && closedCode(lines, index, (line) => masked(line) || blank(line)));
+    return blank(index) || (!linkOpen(lines[index]!) && !`${lines[index]}${lines[from]}`.includes("|") && closedCode(lines, index, (line) => protectedLine(line) || blank(line)));
   };
   const after = (to: number) => to >= lines.length || (blank(to) && !masked(to));
   const inRun = (index: number) => runs.some((run) => index >= run.from && index < run.to);

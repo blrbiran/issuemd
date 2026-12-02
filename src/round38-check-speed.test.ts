@@ -47,6 +47,15 @@ test("a plain old round, or one citing a filed id, is proved free of reservation
   expect(proves(await ledgerFile(rounds(["前言。"], "一轮")))).toBe(true);
 });
 
+test("an HTML tag opened mid-line does not end the paragraph for code-span pairing", async () => {
+  // The tag-open line stays paragraph text for the code-span scanner, so the
+  // unclosed backtick above it could pair with the pointer line and free #2.
+  const path = await ledgerFile(rounds(["前言 `x", "#2 a", "文 <span title=\"q", "\">尾"], "一轮"));
+  expect(proves(path)).toBe(false);
+  const report = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(report.compaction.skipped.map((entry: { id: string }) => entry.id)).toContain("1");
+});
+
 test("context carried in from the line above declines the proof", async () => {
   // An unclosed code span or a link destination could pair with the pointer line.
   expect(proves(await ledgerFile(rounds(["前言 `未闭合"], "一轮")))).toBe(false);
