@@ -2481,6 +2481,22 @@ function bodyInsertAt(
   return last ? last.end + 1 : bodySectionEnd + 1;
 }
 
+/** The line a body write for `found` touches last: its insertion point minus one when it has no block yet. */
+function bodyInsertLine(ledger: ReturnType<typeof parseLedger>, found: NonNullable<ReturnType<typeof findRow>>): number {
+  const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
+  return section ? bodyInsertAt(ledger, found.span, section.line_end) - 1 : ledger.lines.length;
+}
+
+/**
+ * Where an unclosed fence (W270, in an open body or in 附录) opens at or
+ * before `limit`, named for a refusal; undefined when none does. A fence that
+ * opens after the write cannot move it (dogfood #228).
+ */
+function unclosedFenceBefore(warnings: readonly Diagnostic[], limit: number): string | undefined {
+  const fence = warnings.find(({ code, line }) => code === "W270" && line <= limit);
+  return fence ? `L${fence.line} (${fence.id ? `in the body of #${fence.id}` : "in 附录"})` : undefined;
+}
+
 /**
  * A row holding several ids, or a range, cannot be changed for one id. Every
  * per-id verb refuses it the same way and names the command that fixes it.
@@ -5025,6 +5041,14 @@ function cmdBody(rest: string[], v: Values): CliResult {
     return { ...result, stderr: `${result.stderr}${state}` };
   }
   const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
+  // A hand-written unclosed fence at or before the write hides every heading
+  // after it: the body "ends" at EOF, so text lands after `## 附录`, and a
+  // hidden `### Issue N:` gets a second one (dogfood #228). Refuse like close.
+  const openFence = unclosedFenceBefore(checkParsedLedger(ledger, file).warnings, block ? block.end : bodyInsertLine(ledger, found));
+  if (openFence) {
+    return err(`issuemd body: an unclosed code fence opens at ${openFence}; everything after it reads as code, so #${idText}'s body ` +
+      "cannot be located safely; close the fence first; nothing written\n", 3);
+  }
   let lines = loaded.lines;
   let anchorNote = "";
   let dropReceipt = "";
@@ -5533,7 +5557,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   const ledger = parseLedger(joinDocument(lines, doc));
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
-  const errors = checkParsedLedger(ledger, file).errors;
+  const { errors, warnings: checked } = checkParsedLedger(ledger, file);
 
   // Resolve each manifest item to one open, uniquely-owned body block.
   const blocks = bodyBlocks(ledger);
@@ -5552,6 +5576,13 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     }
     const owned = blocks.filter((block) => spanText(block.id) === item.id);
     if (owned.length !== 1) return err(`issuemd body --from-manifest: #${item.id} has ${owned.length} body blocks; expected exactly one\n`, 2);
+    // Same rule as one `body` write (dogfood #228): a block an unclosed fence
+    // runs on from ends at EOF, and replacing it would swallow what follows.
+    const openFence = unclosedFenceBefore(checked, owned[0]!.end);
+    if (openFence) {
+      return err(`issuemd body --from-manifest: an unclosed code fence opens at ${openFence}; #${item.id}'s body cannot be located safely; ` +
+        "close the fence first; nothing written\n", 3);
+    }
     const normalised = normaliseBody(item.bytes.toString("utf8"), "body --from-manifest", `#${item.id}: item file '${basename(item.path)}'`);
     if ("code" in normalised) return normalised;
     // Identical bodies are a no-op; skipping them keeps the original spacing
