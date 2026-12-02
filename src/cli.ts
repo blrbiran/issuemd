@@ -5351,10 +5351,20 @@ function compareBlocks(before: TextBlock[], after: TextBlock[]): BlockComparison
   const renamable = (b: TextBlock, a: TextBlock) => (counts.get(b.label) ?? 0) > 1 && b.label !== PREAMBLE_BLOCK &&
     a.label !== PREAMBLE_BLOCK && !labelsBefore.has(a.label);
   pass((b, a) => renamable(b, a) && blockContent(b) !== "" && blockContent(a) === blockContent(b));
+  // A numbered rename (`X` -> `X 3`) needs a content tie too (round 38
+  // review): the same content, or the before block's first non-empty content
+  // line kept as a line. Unrelated content under `X N` is a removal.
+  const contentTie = (b: TextBlock, a: TextBlock) => {
+    const was = blockContent(b);
+    const now = blockContent(a);
+    if (was === now) return true;
+    const first = was.split("\n").map((text) => text.trim()).find((text) => text !== "");
+    return first != null && now.split("\n").some((text) => text.trim() === first);
+  };
   pass((b, a) => {
     const key = labelKey(b.label);
     const other = labelKey(a.label);
-    return renamable(b, a) && other.startsWith(key) && /^[\s_-]*\d+$/u.test(other.slice(key.length));
+    return renamable(b, a) && other.startsWith(key) && /^[\s_-]*\d+$/u.test(other.slice(key.length)) && contentTie(b, a);
   });
   const pairs: BlockPair[] = [];
   const removed: BlockComparison["removed"] = [];
