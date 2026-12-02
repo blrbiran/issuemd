@@ -3679,6 +3679,14 @@ function closeNoteInput(v: Values): { lines: string[]; digest: string } | CliRes
  * that can be superseded.
  */
 function supersedesRefusal(idText: string, key: string, own: CloseNote[]): CliResult | undefined {
+  // A moved note that cannot be read back (noteHistory's key-only stub: no
+  // payload) hides its own `supersedes`, so "already superseded" cannot be
+  // proved; refuse instead of risking a second correction (round 40 §4 review).
+  const unread = own.filter((note) => note.archived && note.lines.length === 0).map((note) => note.key);
+  if (unread.length > 0) {
+    return err(`issuemd close: --supersedes ${key}: #${idText}'s moved close note${unread.length === 1 ? "" : "s"} ${unread.join(", ")} cannot be read from the archive file ` +
+      "(missing, unreadable or the frame is gone; see 'issuemd check' W278), so the existing corrections are unknown; restore the archive file (for example from git) and retry\n", 3);
+  }
   const supersededBy = new Map(own.flatMap((note) => note.supersedes == null ? [] : [[note.supersedes, note.key] as const]));
   const available = own.map((note) => note.key).filter((entry) => !supersededBy.has(entry))
     .sort((left, right) => noteSequence(left) - noteSequence(right));

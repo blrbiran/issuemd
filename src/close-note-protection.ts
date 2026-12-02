@@ -1,5 +1,5 @@
 import { payloadSha } from "./archive-file.js";
-import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
+import { closeNotePointerLabel, inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
 import { archiveInventory, type parseLedger } from "./ledger.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
@@ -122,5 +122,27 @@ function historyPreserved(before: Ledger, old: CloseNoteInventory, after: Ledger
   if (JSON.stringify(union(before, old)) !== JSON.stringify(union(after, next))) return false;
   const stays = new Set(next.notes.map((note) => note.key));
   const kept = old.notes.filter((note) => stays.has(note.key)).map((note) => frameLines(before, note));
-  return JSON.stringify(kept) === JSON.stringify(next.notes.map((note) => frameLines(after, note)));
+  if (JSON.stringify(kept) !== JSON.stringify(next.notes.map((note) => frameLines(after, note)))) return false;
+  // A moved note is read only under its block's `**外移记录**` label: the
+  // label must stay as it was, or become the canonical label for the block's
+  // new count (a later move extends the block).
+  const labels = (ledger: Ledger, inventory: CloseNoteInventory) => {
+    const out = new Map<string, { label?: string; id: string; count: number }>();
+    let block: { label?: string; id: string; count: number } | undefined;
+    let previous: number | undefined;
+    for (const pointer of inventory.pointers) {
+      if (!block || previous !== pointer.line - 1) block = { id: pointer.id, count: 0, ...(pointer.labelled ? { label: ledger.lines[pointer.line - 2] } : {}) };
+      block.count++;
+      previous = pointer.line;
+      out.set(pointer.key, block);
+    }
+    return out;
+  };
+  const left = labels(before, old);
+  const right = labels(after, next);
+  for (const [key, was] of left) {
+    const now = right.get(key);
+    if (!now || (was.label !== undefined && now.label !== was.label && now.label !== closeNotePointerLabel(now.id, now.count))) return false;
+  }
+  return true;
 }

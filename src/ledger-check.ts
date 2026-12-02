@@ -1032,7 +1032,12 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
   }
 
   if (hasCloseNoteSignatures(parsed.lines)) {
-    const notes = inventoryCloseNotes(parsed);
+    // With the archive file read, moved notes join the inventory, so W273
+    // also covers `supersedes` relations that involve them (round 40 §4 review:
+    // a second correction of a moved note written while the archive was away).
+    const ledgerOnly = inventoryCloseNotes(parsed);
+    const readable = options.archive?.parsed && !options.archive.problem ? options.archive.parsed : undefined;
+    const notes = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
     for (const problem of notes.problems) warnings.push({ code: "W273", ...problem });
     checkCloseNoteKeys(notes, warnings);
   }

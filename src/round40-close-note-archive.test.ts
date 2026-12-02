@@ -1,11 +1,11 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { FRAME_KINDS, parseArchive, payloadSha, serializeArchiveFrame } from "./archive-file.js";
-import { inventoryCloseNotes } from "./close-notes.js";
+import { ARCHIVE_HEADER, FRAME_KINDS, parseArchive, payloadSha, serializeArchiveFrame } from "./archive-file.js";
+import { closeNotePointerLabel, inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { closeNotesPreserved } from "./close-note-protection.js";
 import { parseLedger } from "./ledger.js";
 
@@ -398,4 +398,63 @@ test("a pointer block without its label line is W278 and is not read back", asyn
   expect((await showJson(f.path, "1")).closeNotesComplete).toBe(false);
   const refused = await run(["compact", f.path, "--close-notes", "keep-latest=1", "--dry-run"]);
   expect(refused.code).toBe(3);
+});
+
+// ---- review fixes (round 40 C Task 4 review) ----
+
+test("--supersedes refuses while a moved note cannot be read; check reports a second correction (W273)", async () => {
+  const f = await withNotes();
+  expect((await moveOne(f.path)).code).toBe(0);
+  const away = `${f.archive}.away`;
+  renameSync(f.archive, away);
+  const before = sha(f.path);
+  const refused = await run(["close", f.path, "1", "--note", "d", "--supersedes", "1.1"]);
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain("cannot be read from the archive file");
+  expect(refused.stderr).toContain("W278");
+  expect(sha(f.path)).toBe(before);
+  renameSync(away, f.archive);
+  // The archive back, the same request is an ordinary refusal: 1.1 is taken by 1.2.
+  const taken = await run(["close", f.path, "1", "--note", "d", "--supersedes", "1.1"]);
+  expect(taken.code).toBe(2);
+  expect(taken.stderr).toContain("already superseded by 1.2");
+  // What an older build (or the pre-fix one) could write: 1.4 superseding moved 1.1.
+  const text = read(f.path);
+  const last = frameOf(text, "1.3").join("\n");
+  const date = /（(\d{4}-\d{2}-\d{2})）/.exec(last)![1]!;
+  writeFileSync(f.path, text.replace(last, `${last}\n\n${serializeCloseNote("1", date, 4, ["d"], "1.1").join("\n")}`));
+  const report = await checkJson(f.path);
+  const w273 = report.warnings.filter((warning: { code: string }) => warning.code === "W273");
+  expect(w273.some((warning: { message: string }) => warning.message.includes("superseded by more than one note (1.2, 1.4)"))).toBe(true);
+  expect((await run(["check", f.path])).code).toBe(0);
+  expect((await run(["check", f.path, "--strict"])).code).toBe(3);
+  expect((await showJson(f.path, "1")).closeNotesComplete).toBe(false);
+});
+
+test("the write gate also keeps each moved note's label line", () => {
+  const frame = [
+    "### 关闭复核记录 #1（2026-12-01）", "<!-- issuemd:close-note:v1 key=1.1 lines=1 -->", "~~~", "旧", "~~~", "<!-- issuemd:close-note:end -->",
+  ];
+  const latest = [
+    "### 关闭复核记录 #1（2026-12-02）", "<!-- issuemd:close-note:v1 key=1.2 lines=1 -->", "~~~", "新", "~~~", "<!-- issuemd:close-note:end -->",
+  ];
+  const head = canonical.slice(0, canonical.indexOf("## 附录"));
+  const marker = `<!-- issuemd:archived kind=close-note key=1.1 sha256=${payloadSha(frame).slice(0, 16)} -->`;
+  const doc = (body: string[]) => parseLedger(`${head}## 附录\n\n${body.join("\n")}\n`);
+  const moved = doc([closeNotePointerLabel("1", 1), marker, "", ...latest]);
+  expect(closeNotesPreserved(moved, doc([marker, "", ...latest]))).toBe(false);
+  expect(closeNotesPreserved(moved, doc(["**外移记录**：改过的说明", marker, "", ...latest]))).toBe(false);
+  expect(closeNotesPreserved(moved, doc(["", marker, "", ...latest]))).toBe(false);
+  expect(closeNotesPreserved(moved, doc([closeNotePointerLabel("1", 1), marker, "", ...latest, "", "附加段落"]))).toBe(true);
+});
+
+test("new steps over an id reserved only by moved close-note frames", async () => {
+  const f = fresh();
+  const note = serializeCloseNote("21", "2026-12-01", 1, ["只在归档里"]);
+  writeFileSync(f.archive, [...ARCHIVE_HEADER("x.md"), "", ...serializeArchiveFrame({ kind: "close-note", key: "21.1", date: "2026-12-01", payload: note })].join("\n") + "\n");
+  expect(read(f.path)).not.toContain("issuemd:close-note");
+  const added = await run(["new", f.path, "--title", "下一条"]);
+  expect(added.code).toBe(0);
+  expect(read(f.path)).toContain("| 22 | 未决 |");
+  expect(read(f.path)).not.toContain("| 21 |");
 });
