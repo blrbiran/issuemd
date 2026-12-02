@@ -69,7 +69,9 @@ export function writeAtomically(
   path: string,
   content: string,
   expected: ExpectedStat,
-): { ok: true } | { ok: false; stale: true } {
+  /** Last check right before the rename (round 38: the writer still holds its lock). */
+  stillOwned?: () => boolean,
+): { ok: true } | { ok: false; stale: true } | { ok: false; lockLost: true } {
   const before = currentFile(path);
   if (before && !before.isFile()) throw new Error("expected a regular file (symbolic links are unsupported)");
   if (!before || !sameSnapshot(expected, before)) return { ok: false, stale: true };
@@ -89,6 +91,7 @@ export function writeAtomically(
     // path immediately before replacing it to keep that window as small as possible.
     const now = currentFile(path);
     if (!now?.isFile() || !sameSnapshot(expected, now)) return { ok: false, stale: true };
+    if (stillOwned && !stillOwned()) return { ok: false, lockLost: true };
     renameSync(temp, path);
     renamed = true;
     return { ok: true };

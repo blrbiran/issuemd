@@ -113,7 +113,7 @@ import {
 } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
 import { adopt, type Decision } from "./adopt.js";
-import { describeLock, lockContent, lockPath, readLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
+import { describeLock, lockContent, lockPath, readLock, reclaimStaleLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
 
 /** Exit codes, shared by the global and per-command help. */
 const EXIT_CODES =
@@ -2177,7 +2177,7 @@ function commitWithArchive(
   // point must not claim "nothing written" (review #7).
   let landed: PublishedArchive | undefined;
   try {
-    locked = withLedgerLock(loaded.path, () => {
+    locked = withLedgerLock(loaded.path, (ownsLock) => {
       testStage("ledger-locked");
       // Bytes, not stat (B4): equal bytes prove the gate above judged exactly
       // what is on disk now, so it need not run again under the lock.
@@ -2186,12 +2186,17 @@ function commitWithArchive(
       // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
       const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
       if (refusal) return { refusal: publishRefusal(refusal) };
+      if (!ownsLock()) return { refusal: lockLost(file, "nothing written") };
       const published = publishFrames(prepared, frames);
       if ("refusal" in published) return { refusal: refuse(published.refusal, published.code) };
       landed = published;
       if (unchangedLedger) return { archive: published, ledgerNote: "" };
       testStage("ledger-write");
-      const written = writeAtomically(loaded.path, content, loaded.doc.stat);
+      const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
+      if (!written.ok && "lockLost" in written) {
+        const frameState = published.appended ? `the backup frame was written to '${published.name}' (harmless; a retry reuses it)` : `'${published.name}' was not changed`;
+        return { refusal: lockLost(file, `the ledger was not changed; ${frameState}`) };
+      }
       if (!written.ok) {
         const frameState = published.appended ? `the backup frame was written to '${published.name}' (harmless; a retry reuses it)` : `'${published.name}' was not changed`;
         return { refusal: err(`issuemd: E130 '${file}' changed after it was read; ${frameState}. Re-read and retry\n`, 4) };
@@ -2277,24 +2282,32 @@ function writeReceipt(file: string, description: string, content: string): strin
 
 const LOCK_WAIT_MS = 2000;
 
+/** Exit 4 when a writer finds its own lock gone or replaced right before committing. */
+function lockLost(file: string, what: string): CliResult {
+  return err(`issuemd: the write lost its lock on '${file}' (removed or replaced by another process); ${what}. Re-read and retry\n`, 4);
+}
+
 /**
  * writeAtomically re-checks the snapshot right before its rename, but two
  * writers can both pass that check and then both rename: the first write is
  * lost while its command exited 0 (round-ten probe: 7 of 29 parallel writes).
  * A lock file beside the ledger makes check + rename one critical section
  * among issuemd writers; the loser then sees the new snapshot and exits 4.
- * Held for milliseconds, so a waiter polls briefly. Existing locks are never
- * removed by a waiter: a stale-check/unlink race could remove a new lock.
+ * Held for milliseconds, so a waiter polls briefly. A waiter removes an
+ * existing lock only when it is provably stale by unlock's own checks
+ * (round 38 #222, `reclaimStaleLock`), and then still has to win the
+ * exclusive create like any other writer.
  *
  * `fn` runs while the lock is held. Taking and releasing the lock are kept
  * apart from what runs inside it so a write that touches two files (the
  * ledger and its archive file, round 36) runs both under one lock.
  */
-function withLedgerLock<T>(path: string, fn: () => T): { value: T; releaseWarning: string } | { locked: CliResult } {
+function withLedgerLock<T>(path: string, fn: (ownsLock: () => boolean) => T): { value: T; releaseWarning: string } | { locked: CliResult } {
   const lock = lockPath(path);
   const mine = lockContent();
   const deadline = performance.now() + LOCK_WAIT_MS;
   const pause = new Int32Array(new SharedArrayBuffer(4));
+  let reclaimed: string | undefined;
   const timeout = () => {
     // Report who holds it (dogfood #222). readLock never follows a link or
     // blocks on a FIFO; a lock it cannot read is reported as such.
@@ -2302,6 +2315,7 @@ function withLedgerLock<T>(path: string, fn: () => T): { value: T; releaseWarnin
     try { holder = describeLock(readLock(path), path); } catch { /* keep the plain message */ }
     return {
       locked: err(
+        (reclaimed ?? "") +
         `issuemd: another issuemd write is in progress (lock '${lock}'); nothing written. Retry` +
           (holder ? `.\n${holder}` : "; before manually clearing a leftover lock, stop all writers and confirm its owner exited\n"),
         4,
@@ -2329,15 +2343,32 @@ function withLedgerLock<T>(path: string, fn: () => T): { value: T; releaseWarnin
       }
       break;
     }
-    // Never open an existing lock: it might be a FIFO whose read blocks.
+    // Never open an existing lock: it might be a FIFO whose read blocks
+    // (readLock does not). A provably stale one is reclaimed, and the next
+    // turn competes for a fresh lock through the exclusive create (#222).
+    if (!reclaimed) {
+      reclaimed = reclaimStaleLock(path);
+      if (reclaimed) continue;
+    }
     if (performance.now() >= deadline) return timeout();
     Atomics.wait(pause, 0, 0, 10);
   }
+  // Round 38 (#222 review): a writer re-reads its own lock bytes right before
+  // each commit rename; if another process removed or replaced the lock
+  // (a racing remover, an older build, a hand `rm`), it writes nothing.
+  const ownsLock = (): boolean => {
+    testStage("commit-check");
+    try {
+      return readFileSync(lock, "utf8") === mine;
+    } catch {
+      return false;
+    }
+  };
   let value: T | undefined;
   let failure: unknown;
   let failed = false;
   try {
-    value = fn();
+    value = fn(ownsLock);
   } catch (error) {
     failed = true;
     failure = error;
@@ -2353,7 +2384,9 @@ function withLedgerLock<T>(path: string, fn: () => T): { value: T; releaseWarnin
     if (failure instanceof Error && releaseWarning) failure.message += `; ${releaseWarning.trim()}`;
     throw failure;
   }
-  return { value: value as T, releaseWarning };
+  // The reclaim note rides with the release warning so every caller that
+  // reports one reports the other (#222).
+  return { value: value as T, releaseWarning: (reclaimed ?? "") + releaseWarning };
 }
 
 /**
@@ -2379,11 +2412,14 @@ function lockedWrite(
   content: string,
   expected: Document["stat"],
 ): { result: ReturnType<typeof writeAtomically>; releaseWarning: string; durabilityNote: string } | { locked: CliResult } {
-  const locked = withLedgerLock(path, () => {
-    const result = writeAtomically(path, content, expected);
+  const locked = withLedgerLock(path, (ownsLock) => {
+    const result = writeAtomically(path, content, expected, ownsLock);
     return { result, note: result.ok ? durabilityNote(syncDirectoryAfterWrite(path)) : "" };
   });
   if ("locked" in locked) return locked;
+  if (!locked.value.result.ok && "lockLost" in locked.value.result) {
+    return { locked: { ...lockLost(path, "nothing written"), stderr: lockLost(path, "nothing written").stderr + locked.releaseWarning } };
+  }
   return { result: locked.value.result, releaseWarning: locked.releaseWarning, durabilityNote: locked.value.note };
 }
 
@@ -6022,7 +6058,8 @@ function compactWithBody(listed: ListedIssue, fields: Set<string>): ListedIssue 
  * `unlock FILE (--dry-run | --confirm)`: clear a leftover writer lock only
  * when it is a regular file written on this host, its pid is gone, it is old
  * enough, and its bytes are unchanged right before removal (dogfood #222).
- * Never automatic: a waiting writer still exits 4.
+ * A waiting writer reclaims a lock that passes these same checks by itself
+ * (round 38 #222, `reclaimStaleLock`); `unlock` remains for the rest.
  */
 function cmdUnlock(rest: string[], v: Values): CliResult {
   const [file] = rest;
@@ -6059,7 +6096,11 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
   // Test-only seam (inert unless ISSUEMD_TEST_HOOKS=1): a lock rewritten
   // after the checks must be kept, exit 4.
   testStage("unlock-checked");
-  if (removeCheckedLock(file, info) === "changed") {
+  const removal = removeCheckedLock(file, info);
+  if (removal === "busy") {
+    return envelope(4, false) ?? err("issuemd unlock: another process is removing this lock right now; nothing removed. Re-run --dry-run\n", 4);
+  }
+  if (removal === "changed") {
     return envelope(4, false) ?? err("issuemd unlock: the lock changed while it was checked; nothing removed. Re-run --dry-run\n", 4);
   }
   return envelope(0, true) ?? { code: 0, stdout: "", stderr: lines.join("\n") + `\nremoved ${info.path}\n` };

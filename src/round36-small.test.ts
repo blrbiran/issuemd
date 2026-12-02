@@ -255,6 +255,26 @@ test("#224 SKILL.md is a small core that says how to load it and indexes every r
   }
 });
 
+test("#224 a new + close task needs at most 8 KB of skill reading (round 38)", () => {
+  const short = readFileSync(new URL("references/new-and-close.md", skillDir));
+  expect(short.byteLength).toBeLessThanOrEqual(2_000);
+  const core = readFileSync(new URL("SKILL.md", skillDir));
+  expect(core.byteLength + short.byteLength).toBeLessThanOrEqual(8_192);
+  const text = core.toString("utf8");
+  const index = text.slice(text.indexOf("## Reference index"));
+  expect(index).toContain("[references/new-and-close.md](references/new-and-close.md)");
+  // The quick reference routes both halves of the task to the short file.
+  for (const task of ["| New issue |", "| Close |"]) {
+    const row = text.split("\n").find((line) => line.startsWith(task));
+    expect(row).toContain("`references/new-and-close.md`");
+  }
+  // The short path keeps the safety steps: preview, apply what was reviewed, commit the archive, verify.
+  const body = short.toString("utf8");
+  for (const phrase of ["--body-file", "--dry-run", "--if-unchanged S", "<stem>.archive.md", "commit", "issuemd check FILE"]) {
+    expect(body).toContain(phrase);
+  }
+});
+
 test("#224 every issuemd command the skill names exists in --help", async () => {
   const help = (await run(["--help"])).stdout;
   const commands = new Set([...help.matchAll(/^  issuemd ([a-z]+)/gm)].map((m) => m[1]));

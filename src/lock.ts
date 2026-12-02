@@ -2,19 +2,28 @@
  * The writer lock beside a ledger (`.<name>.issuemd-lock`): who holds it, and
  * whether a leftover one can be cleared safely (dogfood #222).
  *
- * A waiter never removes a lock on its own: a stale-check/unlink race could
- * delete a lock a live writer just took (round 31). What changed is that the
- * lock now says who wrote it, the timeout message reports that, and an
+ * The lock says who wrote it, the timeout message reports that, and an
  * explicit `issuemd unlock FILE --confirm` clears it only when every check
- * passes. While the leftover lock exists, no writer can take a new one
- * (creation is exclusive), so the remaining race is two concurrent unlockers;
- * the content re-read right before unlink narrows that to the same window a
- * manual `rm` has, without the guesswork.
+ * passes. Since round 38 (#222, overturning round 36 Q4) a waiting writer
+ * also reclaims a lock that passes the very same checks (`reclaimStaleLock`),
+ * through the same rename-compare-delete removal, then competes for a new
+ * lock with the usual exclusive create, so two reclaimers never both hold
+ * it. Locks from another host, pid-only locks, young locks and live holders
+ * are never reclaimed. Every remover (unlock or a waiting writer) holds an
+ * exclusive reclaim sentinel (`<lock>.reclaim`) while it renames the lock
+ * aside, so no remover can rename away a lock another writer just took; and
+ * every writer re-reads its own lock bytes right before its commit rename,
+ * writing nothing (exit 4) if they are gone. Residual: removers from older
+ * builds or a hand `rm` ignore the sentinel (the token check still catches
+ * the lost lock, short of the microseconds between check and rename); and
+ * containers that share a hostname but not a pid namespace see a live holder
+ * as dead — the 60 s age threshold is the only guard there.
  */
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readFileSync, readSync, renameSync, unlinkSync } from "node:fs";
+import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readFileSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { testStage } from "./io.js";
 
 export const UNLOCK_MIN_AGE_MS = 60_000;
 /** A pid-only lock has no host or start time, so it must be much older (round 37 B3). */
@@ -150,32 +159,150 @@ export function unlockChecks(info: LockInfo): UnlockCheck[] {
   ];
 }
 
-/**
- * Remove the lock only if its bytes are still exactly what was checked. The
- * lock is first renamed to a private name, so a second unlocker racing this
- * one cannot make it delete a lock a writer took in between: whatever was
- * renamed is compared, and anything other than the checked bytes is put back
- * with link(2), which never overwrites a lock created meanwhile.
- */
-export function removeCheckedLock(ledgerPath: string, checked: LockInfo): "removed" | "changed" {
-  const again = readLock(ledgerPath);
-  if (again.kind !== "file" || again.raw !== checked.raw) return "changed";
-  const aside = join(dirname(checked.path), `.issuemd-unlock-${randomBytes(6).toString("hex")}`);
+/** Where removers of a stale lock serialize: `.<name>.issuemd-lock.reclaim`. */
+export function reclaimSentinelPath(ledgerPath: string): string {
+  return `${lockPath(ledgerPath)}.reclaim`;
+}
+
+/** A sentinel older than this whose pid is gone on this host was left by a killed remover. */
+export const RECLAIM_SENTINEL_MAX_AGE_MS = 10_000;
+
+/** Read a small regular file without following links or blocking on a FIFO. */
+function readRegular(path: string): { raw: string; mtimeMs: number } | undefined {
+  let stat;
   try {
-    renameSync(checked.path, aside);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "changed";
-    throw error;
+    stat = lstatSync(path);
+  } catch {
+    return undefined;
+  }
+  if (!stat.isFile()) return undefined;
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev) return undefined;
+    const buffer = Buffer.alloc(Math.min(opened.size, 4096));
+    const read = readSync(fd, buffer, 0, buffer.length, 0);
+    return { raw: buffer.subarray(0, read).toString("utf8"), mtimeMs: opened.mtimeMs };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Rename `path` aside and delete it only if the renamed bytes are `raw`;
+ * anything else is put back with link(2), which never overwrites a file
+ * created meanwhile. Any fs error (EPERM/EBUSY on Windows, say) leaves the
+ * file where it was as far as we can and reports "changed".
+ */
+function removeIfUnchanged(path: string, raw: string): "removed" | "changed" {
+  const aside = join(dirname(path), `.issuemd-unlock-${randomBytes(6).toString("hex")}`);
+  try {
+    testStage("reclaim-rename");
+    renameSync(path, aside);
+  } catch {
+    return "changed";
   }
   let taken: string | undefined;
   try {
     taken = readFileSync(aside, "utf8");
   } catch { /* fall through: treat as changed and try to restore */ }
-  if (taken === checked.raw) {
-    unlinkSync(aside);
-    return "removed";
+  if (taken === raw) {
+    try {
+      unlinkSync(aside);
+      return "removed";
+    } catch { /* could not delete: put it back below */ }
   }
-  try { linkSync(aside, checked.path); } catch { /* a newer lock exists; leave it */ }
+  try { linkSync(aside, path); } catch { /* a newer file exists; leave it */ }
   try { unlinkSync(aside); } catch { /* already restored or gone */ }
   return "changed";
+}
+
+/**
+ * Take the reclaim sentinel (exclusive create). Every remover of a stale lock
+ * — `unlock --confirm` and a waiting writer — holds it, so no two removers
+ * ever rename the lock aside at once (round 38 #222 review: with two removers
+ * one could rename aside the lock the other had just taken). A sentinel left
+ * by a killed remover (same host, pid gone, older than
+ * RECLAIM_SENTINEL_MAX_AGE_MS) is cleared with the same compare-before-delete
+ * removal; this call then reports busy, and the next poll takes it.
+ */
+function takeSentinel(ledgerPath: string): string | undefined {
+  const path = reclaimSentinelPath(ledgerPath);
+  const mine = lockContent();
+  let fd: number;
+  try {
+    fd = openSync(path, "wx", 0o600);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      try {
+        const left = readRegular(path);
+        if (left) {
+          const [first = "", ...rest] = left.raw.split("\n");
+          const pid = /^\d+$/.test(first.trim()) ? Number(first.trim()) : undefined;
+          const host = rest.find((line) => line.startsWith("host="))?.slice(5).trim();
+          if (pid != null && host === hostname() && pidState(pid) === "dead" && Date.now() - left.mtimeMs >= RECLAIM_SENTINEL_MAX_AGE_MS) {
+            removeIfUnchanged(path, left.raw);
+          }
+        }
+      } catch { /* leave it */ }
+    }
+    return undefined;
+  }
+  try {
+    writeSync(fd, mine);
+  } catch {
+    try { closeSync(fd); } catch { /* ignore */ }
+    try { unlinkSync(path); } catch { /* ignore */ }
+    return undefined;
+  } finally {
+    try { closeSync(fd); } catch { /* already closed */ }
+  }
+  return mine;
+}
+
+/** Only the holder removes the sentinel, and only while it still holds its bytes. */
+function dropSentinel(ledgerPath: string, mine: string): void {
+  const path = reclaimSentinelPath(ledgerPath);
+  try {
+    if (readRegular(path)?.raw === mine) unlinkSync(path);
+  } catch { /* a leftover sentinel only delays the next reclaim */ }
+}
+
+/**
+ * Remove the lock only if its bytes are still exactly what was checked, while
+ * holding the reclaim sentinel. The lock is first renamed to a private name:
+ * whatever was renamed is compared, and anything other than the checked bytes
+ * is put back with link(2), which never overwrites a lock created meanwhile.
+ * "busy": another remover holds the sentinel; nothing was touched.
+ */
+export function removeCheckedLock(ledgerPath: string, checked: LockInfo): "removed" | "changed" | "busy" {
+  const sentinel = takeSentinel(ledgerPath);
+  if (sentinel == null) return "busy";
+  try {
+    const again = readLock(ledgerPath);
+    if (again.kind !== "file" || again.raw !== checked.raw || checked.raw == null) return "changed";
+    return removeIfUnchanged(checked.path, checked.raw);
+  } catch {
+    return "changed";
+  } finally {
+    dropSentinel(ledgerPath, sentinel);
+  }
+}
+
+/**
+ * Round 38 #222: a waiting writer clears a lock only when `unlock --confirm`
+ * would (same host, pid not running, at least UNLOCK_MIN_AGE_MS old) and its
+ * bytes are unchanged at removal. Returns the stderr note on removal; the
+ * caller still has to win the exclusive create afterwards. Any error means
+ * "not reclaimed": the caller keeps waiting as before.
+ */
+export function reclaimStaleLock(ledgerPath: string): string | undefined {
+  try {
+    const info = readLock(ledgerPath);
+    if (info.kind !== "file" || info.legacy || !unlockChecks(info).every((check) => check.ok)) return undefined;
+    if (removeCheckedLock(ledgerPath, info) !== "removed") return undefined;
+    return `note: reclaimed a stale lock left by pid ${info.pid} on ${info.host} (started ${info.started ?? "unknown"})\n`;
+  } catch {
+    return undefined;
+  }
 }

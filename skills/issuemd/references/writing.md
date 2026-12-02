@@ -116,6 +116,7 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
 - **Close review notes** are independent frozen appendix records; they do not replace acceptance criteria and may be combined with `--keep-body`. `--note` is one line; `--note-file` accepts UTF-8, including stdin.
   - A preview reports the note key, digest, and a `plan: v1:…` token (`--json` field `plan`) — also for a note on an already-closed issue. Reapply the same note and options with `--if-plan TOKEN`.
   - A token from another snapshot, date or candidate, or one already applied, exits `4` and never writes a second note.
+  - Notes outlive a reopen: `reopen` leaves every `### 关闭复核记录 #N` frame in 附录 as history, `show` of the reopened (open) issue still lists them (`关闭复核记录 1.1（date，Lnn）`), and a later close + `close --note` continues the numbering (`note: 1.2`).
   - If a direct close without `--if-plan` loses its receipt, inspect `show --json` but do not claim which of several identical notes proves that call succeeded.
 
 ## status and reopen

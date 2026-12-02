@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 
 // Dogfood #222: a leftover lock says who held it, and `unlock` clears it only
-// when it is provably stale. Waiters still never remove a lock themselves.
+// when it is provably stale. Since round 38 a waiting write reclaims such a
+// lock itself (round38-reclaim.test.ts).
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-r36-lock-"));
 afterAll(() => { rmSync(dir, { recursive: true, force: true }); delete process.env.ISSUEMD_TEST_LOCK_AGE_MS; });
@@ -17,7 +18,8 @@ const dead = 999_999;
 
 test("a timeout names the holder and says the pid is gone", async () => {
   const path = ledger();
-  writeFileSync(lockOf(path), `${dead}\nhost=${hostname()}\nstarted=2026-01-01T00:00:00.000Z\ntoken=aa\n`);
+  // Young: an old one is reclaimed by the write itself since round 38 (#222).
+  writeFileSync(lockOf(path), `${dead}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=aa\n`);
   const result = await run(["new", path, "--title", "t"]);
   expect(result.code).toBe(4);
   expect(result.stderr).toContain(`pid ${dead} on ${hostname()}`);
