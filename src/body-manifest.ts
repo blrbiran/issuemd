@@ -258,7 +258,45 @@ function canonical(value: unknown, ancestors = new Set<object>()): string {
 }
 
 export function manifestPlanToken(value: unknown): string {
-  return `v1:${createHash("sha256").update(canonical(value)).digest("hex")}`;
+  return `v1:${planDigest(value)}`;
+}
+
+function planDigest(value: unknown): string {
+  return createHash("sha256").update(canonical(value)).digest("hex");
+}
+
+/**
+ * A v2 plan token (round 39 §5.1, #229): the preview's date, then the same
+ * digest a v1 token carries. Applying it writes that date into the frames
+ * the plan verb itself writes, so a preview made before midnight still
+ * applies after it. It does not expire: the snapshot binding already refuses
+ * stale content (§12 item 7).
+ */
+export function planToken(value: unknown, date: string): string {
+  return `v2:${date}:${planDigest(value)}`;
+}
+
+export type ParsedPlanToken = { version: 1; hash: string } | { version: 2; date: string; hash: string };
+
+/** A v1 or v2 token, or undefined when it is malformed or its date is not a real calendar day. */
+export function parsePlanToken(token: string): ParsedPlanToken | undefined {
+  const v1 = /^v1:([0-9a-f]{64})$/.exec(token);
+  if (v1) return { version: 1, hash: v1[1]! };
+  const v2 = /^v2:((\d{4})-(\d{2})-(\d{2})):([0-9a-f]{64})$/.exec(token);
+  if (!v2) return undefined;
+  const [year, month, day] = [Number(v2[2]), Number(v2[3]), Number(v2[4])];
+  const at = new Date(Date.UTC(year, month - 1, day));
+  if (at.getUTCFullYear() !== year || at.getUTCMonth() !== month - 1 || at.getUTCDate() !== day) return undefined;
+  return { version: 2, date: v2[1]!, hash: v2[5]! };
+}
+
+/**
+ * The token a plan verb prints or compares: v2 dated `date`, unless the
+ * caller applies a v1 token, which is compared as v1 (same-day only, as
+ * before round 39).
+ */
+export function planTokenFor(value: unknown, date: string, given?: ParsedPlanToken): string {
+  return given?.version === 1 ? manifestPlanToken(value) : planToken(value, date);
 }
 
 /**
@@ -266,6 +304,6 @@ export function manifestPlanToken(value: unknown): string {
  * normalised options and the manifest digest (when a manifest is given),
  * hashed the way `manifestPlanToken` hashes a plan.
  */
-export function compactPlanToken(snapshot: string, options: object, manifestDigest?: string): string {
-  return manifestPlanToken({ version: 1, mode: "compact", snapshot, options, manifest: manifestDigest ?? null });
+export function compactPlanToken(snapshot: string, options: object, manifestDigest: string | undefined, date: string, given?: ParsedPlanToken): string {
+  return planTokenFor({ version: 1, mode: "compact", snapshot, options, manifest: manifestDigest ?? null }, date, given);
 }

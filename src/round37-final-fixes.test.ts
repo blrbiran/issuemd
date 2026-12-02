@@ -283,7 +283,7 @@ test("item 8: body --all-open and compact receipts cap the id list at 10; --json
       const args = verb[0] === "body" ? ["body", f.path, ...verb.slice(1)] : ["compact", f.path, ...verb.slice(1)];
       const preview = await run([...args, "--dry-run"]);
       expect(preview.code).toBe(0);
-      const bind = verb[0] === "body" ? ["--if-unchanged", snapshot(preview.stderr)] : ["--if-plan", /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)![1]!];
+      const bind = verb[0] === "body" ? ["--if-unchanged", snapshot(preview.stderr)] : ["--if-plan", /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)![1]!];
       const result = await run([...args, ...bind, ...(json ? ["--json"] : [])]);
       expect(result.code).toBe(0);
       if (json) {

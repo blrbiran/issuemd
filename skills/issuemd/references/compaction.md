@@ -11,7 +11,7 @@ To reduce the file, first inspect `check --json` → `size.sections` and back up
 Moving history out of a large ledger into `<stem>.archive.md` keeps every byte: the ledger keeps a two-line pointer block where the text was, and the text can always be moved back. One reviewed preview, one write:
 
 ```bash
-# 1. Preview. Nothing is written; stderr lists each move and ends with `plan: v1:…`.
+# 1. Preview. Nothing is written; stderr lists each move and ends with `plan: v2:DATE:…`.
 issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --criteria-manifest m.json --dry-run
 #    m.json (optional): [{"id": "191", "summary": null}]   (null = "N 条判据")
 
@@ -20,7 +20,7 @@ issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --criteria-
 #    ordered are skipped ("#ID skip: unordered — …"); move them by name with --block.
 
 # 3. Apply exactly that preview.
-issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --criteria-manifest m.json --if-plan v1:…
+issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --criteria-manifest m.json --if-plan v2:…
 
 # 4. Prove it and commit both files together.
 issuemd check x.md
@@ -120,7 +120,7 @@ A closed row's last cell can hold pages of criteria. `close FILE ID --criteria-t
 - Nothing reads differently: `show --json` and `list --json --with-body` keep `criteriaItems` exactly as before (and add `criteriaArchived: {file, sha256}`), reopen restores the original criteria (and drops the marker), and `show FILE ID --archived` prints the body, a blank line, then `**判据（外移原文）**：<original cell>`. `sync --criteria-items` and W274 skip moved cells.
 - If the archive file or the frame is gone, `criteriaItems` is `[]` with `criteriaUnavailable` and a warning — the short summary is never split into items — and `check` reports W278. Restore the archive file (for example from git); reopen refuses (exit `3`) until then. If the frame is lost for good, rewrite the cell with `issuemd close FILE ID --criteria "TEXT"`, then reopen (`--skeleton` does not cover criteria). The same holds when the cell still ends with `（全文已外移）` but its `kind=criteria` pointer is gone from 附录: the summary is never read as criteria, `check` reports W278, and reopen exits `3` until the pointer is back or the cell is rewritten.
 - `close FILE ID --criteria "TEXT"` on a moved cell replaces the summary, drops the marker and says `#ID criteria were archived; the new cell replaces the short summary, the archived frame stays`.
-- Batch: `close FILE --criteria-manifest m.json (--dry-run | --if-plan TOKEN)`, where `m.json` is `[{"id": "191", "summary": "TEXT"}, {"id": "192", "summary": null}]` (`null` = auto; `{"version": 1, "items": [...]}` also works). Any bad item writes nothing. The dry-run prints `plan: v1:…`; the token binds the ledger, the manifest bytes and the items, so a change to either since the preview — including one made while the write waits for the lock — is exit `4`.
+- Batch: `close FILE --criteria-manifest m.json (--dry-run | --if-plan TOKEN)`, where `m.json` is `[{"id": "191", "summary": "TEXT"}, {"id": "192", "summary": null}]` (`null` = auto; `{"version": 1, "items": [...]}` also works). Any bad item writes nothing. The dry-run prints `plan: v2:DATE:…`; the token binds the ledger, the manifest bytes and the items, so a change to either since the preview — including one made while the write waits for the lock — is exit `4`.
 
 ## Compacting in one commit
 
@@ -128,7 +128,7 @@ A closed row's last cell can hold pages of criteria. `close FILE ID --criteria-t
 
 - Fixed order: criteria (as `close --criteria-manifest`), then each `--section` in the order given (as `section --to-archive`), then bodies (`--bodies keep-latest=N` is `body --all-open --to-archive --keep-latest N`; `--keep` as there). Each part is planned on the ledger the previous part produced, so its line numbers refer to that intermediate ledger.
 - Any refusal in any part writes nothing and lists every refusal; exit `3` if one of them is structural, else `2`. Ids whose rounds cannot be ordered, ids whose move would free reserved ids and merged open rows are skipped and named, as with `--all-open`.
-- The dry-run prints the merged list (criteria, section, bodies) and `plan: v1:…` on stderr; stdout has the ledger diff and the new frames' headings only. Apply with `--if-plan TOKEN`: the token binds the ledger snapshot, the options and the manifest bytes, so a change to any of them — including a manifest edit while the write waits for the lock — is exit `4`. Under the lock the parts are undone in reverse order: every new evidence and section pointer block is put back by position, and the criteria part is re-planned from the original bytes (a criteria move has no byte-exact inverse); the result must equal the original ledger byte for byte, else exit `3`.
+- The dry-run prints the merged list (criteria, section, bodies) and `plan: v2:DATE:…` on stderr; stdout has the ledger diff and the new frames' headings only. Apply with `--if-plan TOKEN`: the token binds the ledger snapshot, the options and the manifest bytes, so a change to any of them — including a manifest edit while the write waits for the lock — is exit `4`. Under the lock the parts are undone in reverse order: every new evidence and section pointer block is put back by position, and the criteria part is re-planned from the original bytes (a criteria move has no byte-exact inverse); the result must equal the original ledger byte for byte, else exit `3`.
 - No options, or nothing to move: `(no changes)`, exit `0`. `--json` adds `plan`, `archive` and `items: [{kind: "criteria" | "section" | "evidence", …}]` (each kind keeps its verb's item fields).
 
 ## The archive file

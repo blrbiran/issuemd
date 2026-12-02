@@ -1,0 +1,189 @@
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { run } from "./cli.js";
+import { manifestPlanToken, parsePlanToken, planToken } from "./body-manifest.js";
+
+// Round 39 §5.1 / §12 item 7 (#229/#230): a v2 plan token carries the
+// preview's date, and applying it writes that date into the frames the plan
+// verb itself writes, so a preview made before midnight still applies after.
+// --if-unchanged paths keep using the write date.
+
+const root = mkdtempSync(join(tmpdir(), "issuemd-round39-plan-date-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+let seq = 0;
+const fresh = (text = canonical) => {
+  const dir = join(root, `${++seq}`);
+  mkdirSync(dir);
+  const path = join(dir, "x.md");
+  writeFileSync(path, text);
+  return { dir, path, archive: join(dir, "x.archive.md"), manifest: join(dir, "m.json") };
+};
+const read = (path: string) => readFileSync(path, "utf8");
+const TOKEN = /plan: (v[12]:[0-9a-f:-]+)/;
+const planOf = (stderr: string) => TOKEN.exec(stderr)![1]!;
+const on = (date: string) => { process.env.ISSUEMD_TEST_DATE = date; };
+
+beforeEach(() => { process.env.ISSUEMD_TEST_HOOKS = "1"; });
+afterEach(() => {
+  delete process.env.ISSUEMD_TEST_HOOKS;
+  delete process.env.ISSUEMD_TEST_DATE;
+});
+
+test("planToken / parsePlanToken: v2 carries a real calendar date; v1 parses without one", () => {
+  const token = planToken({ a: 1 }, "2026-12-01");
+  expect(token).toMatch(/^v2:2026-12-01:[0-9a-f]{64}$/);
+  // Same digest as v1, so a v1 caller's hash is comparable.
+  expect(token.slice("v2:2026-12-01:".length)).toBe(manifestPlanToken({ a: 1 }).slice(3));
+  expect(parsePlanToken(token)).toEqual({ version: 2, date: "2026-12-01", hash: token.slice(14) });
+  expect(parsePlanToken(manifestPlanToken({ a: 1 }))).toEqual({ version: 1, hash: manifestPlanToken({ a: 1 }).slice(3) });
+  for (const bad of [`v2:2026-02-30:${"0".repeat(64)}`, `v2:2026-13-01:${"0".repeat(64)}`, `v2:2026-1-01:${"0".repeat(64)}`,
+    `v2:${"0".repeat(64)}`, `v3:2026-12-01:${"0".repeat(64)}`, `v1:2026-12-01:${"0".repeat(64)}`, `v2:2026-12-01:${"0".repeat(63)}`]) {
+    expect(parsePlanToken(bad)).toBeUndefined();
+  }
+  expect(parsePlanToken(`v2:2028-02-29:${"0".repeat(64)}`)?.date).toBe("2028-02-29");
+});
+
+test("close --note token from 12-01 applies on 12-02 (open issue): note, items record and archive frame keep 12-01", async () => {
+  const f = fresh(canonical.replace("**期望**：可拖拽并记忆。", "**期望**：可拖拽并记忆。\n\n一段散文，备份到归档文件。"));
+  on("2026-12-01");
+  const args = ["close", f.path, "2", "--note", "reviewed"];
+  const preview = await run([...args, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const token = planOf(preview.stderr);
+  expect(token).toMatch(/^v2:2026-12-01:[0-9a-f]{64}$/);
+  on("2026-12-02");
+  const applied = await run([...args, "--if-plan", token]);
+  expect(applied.code).toBe(0);
+  const text = read(f.path);
+  expect(text).toContain("2026-12-01");
+  expect(text).not.toContain("2026-12-02");
+  expect(read(f.archive)).toContain("date=2026-12-01");
+  expect(read(f.archive)).not.toContain("2026-12-02");
+});
+
+test("close --note token from 12-01 applies on 12-02 (already closed issue)", async () => {
+  const f = fresh();
+  on("2026-11-30");
+  expect((await run(["close", f.path, "2", "--drop-body"])).code).toBe(0);
+  on("2026-12-01");
+  const args = ["close", f.path, "2", "--note", "late review"];
+  const token = planOf((await run([...args, "--dry-run"])).stderr);
+  expect(token).toMatch(/^v2:2026-12-01:/);
+  on("2026-12-02");
+  expect((await run([...args, "--if-plan", token])).code).toBe(0);
+  const view = JSON.parse((await run(["show", f.path, "2", "--json"])).stdout);
+  expect(view.closeNotes).toEqual([expect.objectContaining({ key: "2.1", text: "late review", date: "2026-12-01" })]);
+  expect(read(f.path)).not.toContain("2026-12-02");
+});
+
+test("v1 token still accepted on the preview's day, and exits 4 the next day", async () => {
+  const f = fresh();
+  on("2026-12-01");
+  const args = ["close", f.path, "2", "--note", "reviewed", "--drop-body"];
+  const v2 = planOf((await run([...args, "--dry-run"])).stderr);
+  const v1 = `v1:${parsePlanToken(v2)!.hash}`;
+  const other = fresh();
+  const otherArgs = ["close", other.path, "2", "--note", "reviewed", "--drop-body"];
+  on("2026-12-02");
+  expect((await run([...otherArgs, "--if-plan", v1])).code).toBe(4);
+  expect(read(other.path)).toBe(canonical);
+  on("2026-12-01");
+  const same = await run([...args, "--if-plan", v1]);
+  expect(same.code).toBe(0);
+  // A JSON preview carries the v2 token too.
+  const json = fresh();
+  const viaJson = JSON.parse((await run(["close", json.path, "2", "--note", "n", "--drop-body", "--dry-run", "--json"])).stdout);
+  expect(viaJson.plan).toMatch(/^v2:2026-12-01:[0-9a-f]{64}$/);
+});
+
+test("a v2 token whose date is not a real day is a usage error (exit 2) for every plan verb", async () => {
+  const f = fresh();
+  writeFileSync(f.manifest, JSON.stringify([{ id: "5", summary: null }]));
+  const bad = `v2:2026-02-30:${"0".repeat(64)}`;
+  const cases = [
+    ["close", f.path, "2", "--note", "n", "--drop-body", "--if-plan", bad],
+    ["close", f.path, "--criteria-manifest", f.manifest, "--if-plan", bad],
+    ["body", f.path, "--from-manifest", f.manifest, "--if-plan", bad],
+    ["compact", f.path, "--bodies", "keep-latest=1", "--if-plan", bad],
+  ];
+  for (const args of cases) {
+    const result = await run(args);
+    expect({ args, code: result.code }).toEqual({ args, code: 2 });
+  }
+  expect(read(f.path)).toBe(canonical);
+  // A well-formed v2 token that does not match is exit 4, as for v1.
+  expect((await run(["close", f.path, "2", "--note", "n", "--drop-body", "--if-plan", `v2:2026-12-01:${"0".repeat(64)}`])).code).toBe(4);
+  expect(read(f.path)).toBe(canonical);
+});
+
+const ROUNDS2 = [
+  "",
+  "**第一轮复核（2026-11-01）**：仍可复现，见 #3。",
+  "",
+  "**第二轮复核（2026-11-10）**：仍可复现，换了浏览器。",
+  "",
+  "**第三轮复核（2026-11-20）**：已修一半。",
+];
+const CRITERIA2 = "**验收判据**：重启后保持上次宽度。\n";
+
+test("compact token carries the preview date: archive frames say date=12-01 when applied on 12-02", async () => {
+  const f = fresh(canonical.replace(CRITERIA2, CRITERIA2 + ROUNDS2.join("\n") + "\n"));
+  writeFileSync(f.manifest, JSON.stringify([{ id: "5", summary: "只支持常青" }]));
+  const args = ["compact", f.path, "--bodies", "keep-latest=1", "--criteria-manifest", f.manifest];
+  on("2026-12-01");
+  const token = planOf((await run([...args, "--dry-run"])).stderr);
+  expect(token).toMatch(/^v2:2026-12-01:[0-9a-f]{64}$/);
+  on("2026-12-02");
+  const applied = await run([...args, "--if-plan", token]);
+  expect(applied.code).toBe(0);
+  expect(read(f.archive)).toContain("date=2026-12-01");
+  expect(read(f.archive)).not.toContain("2026-12-02");
+  expect(read(f.path)).not.toContain("2026-12-02");
+});
+
+test("close --criteria-manifest and body --from-manifest apply a 12-01 token on 12-02", async () => {
+  const f = fresh();
+  writeFileSync(f.manifest, JSON.stringify([{ id: "5", summary: null }]));
+  on("2026-12-01");
+  const token = planOf((await run(["close", f.path, "--criteria-manifest", f.manifest, "--dry-run"])).stderr);
+  expect(token).toMatch(/^v2:2026-12-01:/);
+  on("2026-12-02");
+  expect((await run(["close", f.path, "--criteria-manifest", f.manifest, "--if-plan", token])).code).toBe(0);
+  expect(read(f.archive)).toContain("date=2026-12-01");
+  expect(read(f.archive)).not.toContain("2026-12-02");
+
+  const g = fresh();
+  const item = join(g.dir, "2.md");
+  writeFileSync(item, "**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n");
+  writeFileSync(g.manifest, JSON.stringify({ version: 1, items: [{ id: "2", file: "2.md" }] }));
+  on("2026-12-01");
+  const preview = await run(["body", g.path, "--from-manifest", g.manifest, "--dry-run"]);
+  const bodyToken = planOf(preview.stderr);
+  expect(bodyToken).toMatch(/^v2:2026-12-01:/);
+  on("2026-12-02");
+  expect((await run(["body", g.path, "--from-manifest", g.manifest, "--if-plan", bodyToken])).code).toBe(0);
+  expect(read(g.path)).toContain("**根因**：宽度写死。");
+});
+
+test("body --append (an --if-unchanged path) still dates the injected label with the write day", async () => {
+  const f = fresh();
+  const input = join(f.dir, "a.md");
+  writeFileSync(input, "普通一段。\n");
+  const args = ["body", f.path, "2", "--append", "--body-file", input];
+  on("2026-12-01");
+  const preview = await run([...args, "--dry-run"]);
+  expect(preview.stdout).toContain("复测记录（2026-12-01）");
+  const guard = /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{16})?)/.exec(preview.stderr)![1]!;
+  on("2026-12-02");
+  expect((await run([...args, "--if-unchanged", guard])).code).toBe(0);
+  expect(read(f.path)).toContain("复测记录（2026-12-02）");
+  expect(existsSync(f.archive)).toBe(false);
+});
+
+test("help names the v2 token", async () => {
+  const help = await run(["close", "--help"]);
+  expect(help.stdout + help.stderr).toContain("v2:");
+});

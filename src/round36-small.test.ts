@@ -41,7 +41,7 @@ test("#221 a note on a closed issue previews a plan and applies it once", async 
   expect((await run(["new", path, "--title", "t1", "--body-file", body])).code).toBe(0);
   expect((await run(["close", path, "1", "--criteria-from-body", "--keep-body"])).code).toBe(0);
   const preview = JSON.parse((await run(["close", path, "1", "--note", "n1", "--dry-run", "--json"])).stdout);
-  expect(preview.plan).toMatch(/^v1:[0-9a-f]{64}$/);
+  expect(preview.plan).toMatch(/^v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
   const applied = await run(["close", path, "1", "--note", "n1", "--if-plan", preview.plan]);
   expect(applied.code).toBe(0);
   const again = await run(["close", path, "1", "--note", "n1", "--if-plan", preview.plan]);

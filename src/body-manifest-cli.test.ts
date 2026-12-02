@@ -35,7 +35,7 @@ test("dry-run then if-plan applies the reviewed batch", async () => {
   const preview = await run(["body", path, "--from-manifest", m, "--dry-run", "--json"]);
   expect(preview.code).toBe(0);
   const plan = JSON.parse(preview.stdout);
-  expect(plan.plan).toMatch(/^v1:[0-9a-f]{64}$/);
+  expect(plan.plan).toMatch(/^v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
   const applied = await run(["body", path, "--from-manifest", m, "--if-plan", plan.plan, "--json"]);
   expect(applied.code).toBe(0);
   expect((await run(["show", path, "2", "--body-only"])).stdout).toContain("侧栏改成可拖拽");

@@ -121,7 +121,7 @@ test("stdin note is normalized and stored by the CLI", async () => {
 test("two processes cannot both commit the same preview plan", async () => {
   const path = fixture();
   const preview = await run(["close", path, "2", "--note", "reviewed", "--dry-run", "--drop-body"]);
-  const token = /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
+  const token = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
   const args = ["bun", "run", "bin/issuemd.ts", "close", path, "2", "--note", "reviewed", "--if-plan", token, "--drop-body"];
   const a = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
   const b = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
@@ -139,7 +139,7 @@ test("note refuses a hidden appendix rather than creating a second one", async (
 test("plan binds the exact options even when they produce identical content", async () => {
   const path = fixture();
   const preview = await run(["close", path, "2", "--note", "reviewed", "--dry-run", "--drop-body"]);
-  const token = /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
+  const token = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
   expect((await run(["close", path, "2", "--note", "reviewed", "--status", "已修", "--if-plan", token, "--drop-body"])).code).toBe(4);
 });
 
@@ -147,14 +147,14 @@ test("plan mismatch exits 4 when changed options make close invalid", async () =
   const source = canonical.replace("**验收判据**：重启后保持上次宽度。", "**验收判据**：");
   const path = fixture(source);
   const preview = await run(["close", path, "2", "--note", "review", "--no-criteria", "--dry-run", "--drop-body"]);
-  const token = /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
+  const token = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
   expect((await run(["close", path, "2", "--note", "review", "--if-plan", token, "--drop-body"])).code).toBe(4);
 });
 
 test("stale plan exits 4 when an appendix becomes ambiguous", async () => {
   const path = fixture();
   const preview = await run(["close", path, "2", "--note", "review", "--dry-run", "--drop-body"]);
-  const token = /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
+  const token = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
   writeFileSync(path, `${canonical.trimEnd()}\n\n## 附录\n`);
   expect((await run(["close", path, "2", "--note", "review", "--if-plan", token, "--drop-body"])).code).toBe(4);
 });
@@ -162,7 +162,7 @@ test("stale plan exits 4 when an appendix becomes ambiguous", async () => {
 test("stale plan exits 4 when the body criteria disappears", async () => {
   const path = fixture();
   const preview = await run(["close", path, "2", "--note", "review", "--criteria-from-body", "--dry-run", "--drop-body"]);
-  const token = /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
+  const token = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
   writeFileSync(path, canonical.replace("**验收判据**：重启后保持上次宽度。", "**验收判据**："));
   expect((await run(["close", path, "2", "--note", "review", "--criteria-from-body", "--if-plan", token, "--drop-body"])).code).toBe(4);
 });
@@ -182,7 +182,7 @@ test.each([
 ])("stale plan reports a guard mismatch for %s", async (replacement) => {
     const path = fixture();
     const preview = await run(["close", path, "2", "--note", "review", "--dry-run", "--drop-body"]);
-    const token = /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
+    const token = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
     const changed = canonical.replace("**验收判据**：重启后保持上次宽度。", replacement);
     writeFileSync(path, changed);
     const result = await run(["close", path, "2", "--note", "review", "--if-plan", token, "--drop-body"]);
@@ -208,7 +208,7 @@ test("note plan rejects changed content and stale snapshots", async () => {
   const before = readFileSync(path, "utf8");
   const preview = await run(["close", path, "2", "--note", "reviewed", "--dry-run", "--drop-body"]);
   expect(preview.code).toBe(0);
-  const token = /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)?.[1];
+  const token = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)?.[1];
   expect(token).toBeDefined();
   expect((await run(["close", path, "2", "--note", "changed", "--if-plan", token!, "--drop-body"])).code).toBe(4);
   expect(readFileSync(path, "utf8")).toBe(before);

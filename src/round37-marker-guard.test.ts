@@ -137,7 +137,7 @@ test("body --from-manifest: refused without \"(archived)\", allowed with it", as
   writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "2", file: "2.md", allowRemove: ["根因", "期望", "第二轮复核（2026-11-10）", "(archived)"] }] }));
   const preview = await run(["body", f.path, "--from-manifest", manifest, "--dry-run"]);
   expect(preview.code).toBe(0);
-  const token = /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
+  const token = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
   const applied = await run(["body", f.path, "--from-manifest", manifest, "--if-plan", token]);
   expect(applied.code).toBe(0);
   expect(read(f.path)).not.toContain(marker);

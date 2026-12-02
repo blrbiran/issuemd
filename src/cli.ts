@@ -39,7 +39,7 @@ import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archi
 import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
-import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ManifestError, manifestPlanToken, type CapturedJson, type CriteriaManifestItem } from "./body-manifest.js";
+import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
@@ -212,7 +212,9 @@ const OPTION_HELP: Record<string, string> = {
     "                            compact: the criteria part of a compaction",
   "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan or --criteria-manifest preview; body --from-manifest,\n" +
     "                            compact: apply the preview.\n" +
-    "                            Requires the same inputs; exits 4 when anything changed since the preview.",
+    "                            Requires the same inputs; exits 4 when anything changed since the preview.\n" +
+    "                            The token is v2:DATE:HASH (DATE = the preview's day, written into the frames this\n" +
+    "                            write adds, so a preview applies after midnight); v1:HASH still works on the same day",
   title: "--title <T>               new: summary/body title (starts with '-'? write --title=\"-…\")",
   id: "--id <N>                  new: explicit issue id",
   "allow-duplicate-title":
@@ -3374,8 +3376,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
   if (file == null || idText == null || rest.length !== 2) {
     return err(`usage: ${COMMANDS.close.usage}\n`, 2);
   }
-  if (v["if-plan"] != null && (v.note == null && v["note-file"] == null || !/^v1:[0-9a-f]{64}$/.test(v["if-plan"]))) {
-    return err("issuemd close: --if-plan requires a note and a valid v1 token\n", 2);
+  if (v["if-plan"] != null && (v.note == null && v["note-file"] == null || !parsePlanToken(v["if-plan"]))) {
+    return err("issuemd close: --if-plan requires a note and a valid token from the preview (v2:DATE:HASH, or v1:HASH)\n", 2);
   }
   if (v["if-plan"] != null && v["dry-run"]) return err("issuemd close: --if-plan cannot be combined with --dry-run\n", 2);
   if (v["keep-body"] && v["drop-body"]) return err("issuemd close: choose --keep-body (archive the body) or --drop-body (delete it), not both\n", 2);
@@ -3454,7 +3456,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // max + 1, not the first gap: file order must equal key order (D3).
     let sequence = 1 + Math.max(0, ...[...used].map((key) => Number(key.split(".").at(-1)) || 0));
     while (used.has(`${idText}.${sequence}`)) sequence++;
-    const date = localDate();
+    const date = planDate(v);
     const key = `${idText}.${sequence}`;
     const frame = serializeCloseNote(idText, date, sequence, note!.lines);
     const before = parseLedger(joinDocument(loaded.lines, loaded.doc));
@@ -3484,8 +3486,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // turns into a second note; neither does reapplying this token after it
     // landed, because the snapshot moved.
     const candidateText = joinDocument(lines, loaded.doc);
-    const plan = manifestPlanToken({ snapshot: loaded.snapshot, id: idText, mode: "closed-note", digest: note!.digest, date, key,
-      noteSource: v.note != null ? "note" : "note-file", candidate: createHash("sha256").update(candidateText, "utf8").digest("hex") });
+    const plan = planTokenFor({ snapshot: loaded.snapshot, id: idText, mode: "closed-note", digest: note!.digest, date, key,
+      noteSource: v.note != null ? "note" : "note-file", candidate: createHash("sha256").update(candidateText, "utf8").digest("hex") }, date, givenPlan(v));
     if (v["if-plan"] != null && v["if-plan"] !== plan) {
       return err(`issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText}; re-run with --dry-run\n`, 4);
     }
@@ -3830,7 +3832,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // of #169).
     const problem = criteriaItemsRecordProblem(criteriaItems);
     if (problem) return err(`issuemd close: #${idText} cannot record its ${criteriaItems.length} criteria items: ${problem}; nothing written\n`, 3);
-    itemsFrame = serializeCriteriaItemsRecord(idText, localDate(), criteria, criteriaItems);
+    itemsFrame = serializeCriteriaItemsRecord(idText, planDate(v), criteria, criteriaItems);
   }
   if (note || itemsFrame) {
     const sourceNotes = inventoryCloseNotes(ledger);
@@ -3839,7 +3841,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // max + 1, not the first gap: file order must equal key order (D3).
     let sequence = 1 + Math.max(0, ...[...used].map((key) => Number(key.split(".").at(-1)) || 0));
     while (used.has(`${idText}.${sequence}`)) sequence++;
-    const date = localDate();
+    const date = planDate(v);
     noteKey = note ? `${idText}.${sequence}` : undefined;
     noteFrame = note ? serializeCloseNote(idText, date, sequence, note.lines) : undefined;
     const beforeNote = parseLedger(joinDocument(lines, loaded.doc));
@@ -3868,7 +3870,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
       return err("issuemd close: existing archive payload or framing would change\n", 3);
     }
     if (note) {
-      plan = manifestPlanToken({ snapshot: loaded.snapshot, id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, candidate: candidateText });
+      plan = planTokenFor({ snapshot: loaded.snapshot, id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, candidate: candidateText }, date, givenPlan(v));
       if (v["if-plan"] != null && v["if-plan"] !== plan) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
     }
   }
@@ -3880,7 +3882,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
   let frame: FrameInput | undefined;
   try {
     if (backup) {
-      frame = { kind: "body", key: idText, date: localDate(), payload: backup.payload };
+      frame = { kind: "body", key: idText, date: planDate(v), payload: backup.payload };
       lines = setArchivedPointer(lines, parseLedger(lines.join("\n")), idText, payloadSha(backup.payload).slice(0, 16));
     } else {
       lines = removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText);
@@ -3988,7 +3990,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     // `plan` is printed on stderr in text mode; a --json caller needs it on
     // stdout or it cannot drive --if-plan at all.
     // Only --dry-run prints `plan:`; a real --if-plan run already had it.
-    const planField = /^plan: (v1:[0-9a-f]{64})$/m.exec(result.stderr)?.[1];
+    const planField = /^plan: (v1:[0-9a-f]{64}|v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})$/m.exec(result.stderr)?.[1];
     result.meta = { ...result.meta, id: idText, ...(planField ? { plan: planField } : {}) };
   }
   if (!v["if-plan"] || result.code === 0 || result.code === 1) return result;
@@ -4203,7 +4205,7 @@ function closeCriteriaArchive(rest: string[], v: Values): CliResult {
     if (v["if-unchanged"] != null) return err(`${verb}: --if-unchanged does not apply here; the --if-plan token from --dry-run binds the ledger and the manifest\n`, 2);
     const plan = v["if-plan"];
     if (dry === (plan != null)) return err(`${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n`, 2);
-    if (plan != null && !/^v1:[0-9a-f]{64}$/.test(plan)) return err(`${verb}: --if-plan expects a v1: token from the preview\n`, 2);
+    if (plan != null && !parsePlanToken(plan)) return err(`${verb}: --if-plan expects a token from the preview (v2:DATE:HASH, or v1:HASH)\n`, 2);
     return closeCriteriaManifest(file, manifest, plan, v);
   }
   if (file == null || rest.length !== 2) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
@@ -4238,21 +4240,22 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
   const opened = openLedger(file);
   if ("code" in opened) return opened;
   const { loaded } = opened;
-  const batch = planCriteriaBatch(opened.ledger, loaded, items, localDate(), file);
+  const date = planDate(v);
+  const batch = planCriteriaBatch(opened.ledger, loaded, items, date, file);
   const { moves, refusals, unchanged } = batch;
   const candidate = batch.candidate ?? loaded.lines;
   if (refusals.length > 0) {
     const code = refusals.some((refusal) => refusal.code === 2) ? 2 : 3;
     return err(`${verb}: nothing written:\n${refusals.map(({ line }) => `  ${line}`).join("\n")}\n`, code);
   }
-  const token = manifestPlanToken({
+  const token = planTokenFor({
     version: 1,
     mode: "criteria-manifest",
     snapshot: loaded.snapshot,
     manifest: { path: captured.manifest.path, parent: captured.manifest.parentIdentity, hash: manifestHash(captured.manifest.bytes) },
     items,
     candidate: createHash("sha256").update(joinDocument(terminate(candidate, loaded.doc, loaded.lines), loaded.doc), "utf8").digest("hex"),
-  });
+  }, date, givenPlan(v));
   const already = criteriaAlreadyNote(unchanged);
   if (plan != null && plan !== token) {
     return err(`${verb}: the ledger or the manifest changed since the preview; re-run --dry-run and retry\n`, 4);
@@ -6160,8 +6163,8 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   if (dry === (plan != null)) {
     return err("issuemd body --from-manifest: choose exactly one of --dry-run or --if-plan TOKEN\n", 2);
   }
-  if (plan != null && !/^v1:[0-9a-f]{64}$/.test(plan)) {
-    return err("issuemd body --from-manifest: --if-plan expects a v1: token from the preview\n", 2);
+  if (plan != null && !parsePlanToken(plan)) {
+    return err("issuemd body --from-manifest: --if-plan expects a token from the preview (v2:DATE:HASH, or v1:HASH)\n", 2);
   }
   let captured;
   try {
@@ -6374,14 +6377,14 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     return err("issuemd body --from-manifest: the batch would change a kept-body archive; nothing written\n", 3);
   }
 
-  const token = manifestPlanToken({
+  const token = planTokenFor({
     version: 1,
     ledger: { path: captured.ledger.path, parent: captured.ledger.parentIdentity, hash: createHash("sha256").update(captured.ledger.bytes).digest("hex") },
     manifest: { path: captured.manifestPath, parent: captured.manifestParentIdentity, hash: createHash("sha256").update(captured.manifestBytes).digest("hex") },
     items: captured.items.map((item) => ({ id: item.id, path: item.path, parent: item.parentIdentity, hash: createHash("sha256").update(item.bytes).digest("hex") })),
     candidate: createHash("sha256").update(joinDocument(terminate(candidate, doc, lines), doc), "utf8").digest("hex"),
     options: { apply: true },
-  });
+  }, planDate(v), givenPlan(v));
   const report = [
     ...targets.map((target) => `#${target.id} body replaced, ${Buffer.byteLength(target.incoming.join("\n"), "utf8")} bytes`),
     ...criteriaReports,
@@ -6453,6 +6456,22 @@ function cmdCriteria(rest: string[], v: Values): CliResult {
     ...lossReport,
     ...(report ? { report } : {}),
   });
+}
+
+/** The --if-plan token being applied, parsed (each plan verb refuses a malformed one first). */
+function givenPlan(v: Values): ParsedPlanToken | undefined {
+  return v["if-plan"] != null ? parsePlanToken(v["if-plan"]) : undefined;
+}
+
+/**
+ * The date a plan verb writes into the frames it writes itself (round 39
+ * §5.1, §12 item 7): the preview's date carried by a v2 --if-plan token, so
+ * the candidate (and its hash) is the one that was reviewed; today
+ * otherwise. --if-unchanged paths never call this: they date with today.
+ */
+function planDate(v: Values): string {
+  const given = givenPlan(v);
+  return given?.version === 2 ? given.date : localDate();
 }
 
 function localDate(): string {
@@ -7008,7 +7027,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   const plan = v["if-plan"];
   if (v["if-unchanged"] != null) return err(`${verb}: --if-unchanged does not apply here; the --if-plan token from --dry-run binds the ledger, the options and the manifest\n`, 2);
   if (dry === (plan != null)) return err(`${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n`, 2);
-  if (plan != null && !/^v1:[0-9a-f]{64}$/.test(plan)) return err(`${verb}: --if-plan expects a v1: token from the preview\n`, 2);
+  if (plan != null && !parsePlanToken(plan)) return err(`${verb}: --if-plan expects a token from the preview (v2:DATE:HASH, or v1:HASH)\n`, 2);
   let keepLatest: number | undefined;
   if (v.bodies != null) {
     const match = /^keep-latest=(\d{1,6})$/.exec(v.bodies);
@@ -7040,7 +7059,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   if ("code" in opened) return opened;
   const { loaded, errors } = opened;
   const asLedger = (lines: string[]) => parseLedger(joinDocument(lines, loaded.doc));
-  const date = localDate();
+  const date = planDate(v);
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
   let ledger = opened.ledger;
   let lines = loaded.lines;
@@ -7125,7 +7144,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
     const code = refusals.some((refusal) => refusal.code === 3) ? 3 : 2;
     return err(`${verb}: nothing written:\n${refusals.map(({ line }) => `  ${line}`).join("\n")}\n`, code);
   }
-  const token = compactPlanToken(loaded.snapshot, options, captured ? digestOf(captured.manifest) : undefined);
+  const token = compactPlanToken(loaded.snapshot, options, captured ? digestOf(captured.manifest) : undefined, date, givenPlan(v));
   if (plan != null && plan !== token) {
     return err(`${verb}: the ledger, the options or the manifest changed since the preview; re-run --dry-run and retry\n`, 4);
   }
@@ -7161,7 +7180,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
     }
     // commitWithArchive has proven the ledger bytes equal to `loaded` before
     // calling this, so the preview's snapshot is the locked ledger's snapshot.
-    const again = compactPlanToken(loaded.snapshot, options, digest);
+    const again = compactPlanToken(loaded.snapshot, options, digest, date, givenPlan(v));
     if (again !== token) return { stale: `${verb}: the ledger, the options or the manifest changed since the preview; re-run --dry-run and retry` };
     return compactConservation(steps, lockedLines, finalLines, (target) => {
       const batch = planCriteriaBatch(asLedger(target), loaded, items, date, file);

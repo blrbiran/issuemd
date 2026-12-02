@@ -245,7 +245,7 @@ test("manifest: --dry-run gives plan, --if-plan applies once, stale token is 4",
   writeFileSync(manifest, JSON.stringify([{ id: "2", summary: null }, { id: "1", summary: "三条|判据" }]));
   const preview = await run(["close", f.path, "--criteria-manifest", manifest, "--dry-run"]);
   expect(preview.code).toBe(0);
-  const plan = /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
+  const plan = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
   expect(preview.stdout).toContain("外移的判据");
   const original = read(f.path);
   const stale = await run(["close", f.path, "--criteria-manifest", manifest, "--if-plan", `v1:${"0".repeat(64)}`]);
@@ -268,7 +268,7 @@ test("manifest: --dry-run gives plan, --if-plan applies once, stale token is 4",
   const g = await closedLedger();
   const m2 = join(g.dir, "m.json");
   writeFileSync(m2, JSON.stringify([{ id: "2", summary: null }]));
-  const p2 = /plan: (v1:[0-9a-f]{64})/.exec((await run(["close", g.path, "--criteria-manifest", m2, "--dry-run"])).stderr)![1]!;
+  const p2 = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec((await run(["close", g.path, "--criteria-manifest", m2, "--dry-run"])).stderr)![1]!;
   writeFileSync(m2, JSON.stringify([{ id: "2", summary: "改了" }]));
   expect((await run(["close", g.path, "--criteria-manifest", m2, "--if-plan", p2])).code).toBe(4);
 });
@@ -296,7 +296,7 @@ test("manifest: an edit under the lock (after the plan check) is exit 4, nothing
   const f = await closedLedger();
   const manifest = join(f.dir, "m.json");
   writeFileSync(manifest, JSON.stringify([{ id: "2", summary: null }]));
-  const plan = /plan: (v1:[0-9a-f]{64})/.exec((await run(["close", f.path, "--criteria-manifest", manifest, "--dry-run"])).stderr)![1]!;
+  const plan = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec((await run(["close", f.path, "--criteria-manifest", manifest, "--dry-run"])).stderr)![1]!;
   const ledger = read(f.path);
   const archive = read(f.archive);
   process.env.ISSUEMD_TEST_HOOKS = "1";
@@ -399,7 +399,7 @@ test("review: a manifest swapped for another file under the lock is exit 4", asy
   const manifest = join(sub, "m.json");
   const content = JSON.stringify([{ id: "2", summary: null }]);
   writeFileSync(manifest, content);
-  const plan = /plan: (v1:[0-9a-f]{64})/.exec((await run(["close", f.path, "--criteria-manifest", manifest, "--dry-run"])).stderr)![1]!;
+  const plan = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec((await run(["close", f.path, "--criteria-manifest", manifest, "--dry-run"])).stderr)![1]!;
   const ledger = read(f.path);
   process.env.ISSUEMD_TEST_HOOKS = "1";
   // Same path, same bytes, but a different parent directory.

@@ -93,7 +93,7 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
     {"id": "18", "file": "18.md", "dropCriteria": true}
   ]}
   EOF
-  issuemd body FILE --from-manifest m.json --dry-run        # whole diff + `plan: v1:…`
+  issuemd body FILE --from-manifest m.json --dry-run        # whole diff + `plan: v2:DATE:…`
   issuemd body FILE --from-manifest m.json --if-plan TOKEN  # apply exactly that plan
   ```
 
@@ -120,7 +120,7 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - Reopening, appending evidence and re-closing appends a new frame for the new body; or add a review note to the *already closed* row directly with `close FILE ID --note TEXT` (or `--note-file`), which appends a new note key without touching the row or criteria — no reopen needed.
   - `close ID --note X --status <the current status>` also appends; a *different* `--status`, or combining `--note` with `--criteria`/`--keep-body`/`--no-criteria`, is refused.
 - **Close review notes** are independent frozen appendix records; they do not replace acceptance criteria and may be combined with `--keep-body`. `--note` is one line; `--note-file` accepts UTF-8, including stdin.
-  - A preview reports the note key, digest, and a `plan: v1:…` token (`--json` field `plan`) — also for a note on an already-closed issue. Reapply the same note and options with `--if-plan TOKEN`.
+  - A preview reports the note key, digest, and a `plan: v2:DATE:…` token (`--json` field `plan`) — also for a note on an already-closed issue. Reapply the same note and options with `--if-plan TOKEN`.
   - A token from another snapshot, date or candidate, or one already applied, exits `4` and never writes a second note.
   - Notes outlive a reopen: `reopen` leaves every `### 关闭复核记录 #N` frame in 附录 as history, `show` of the reopened (open) issue still lists them (`关闭复核记录 1.1（date，Lnn）`), and a later close + `close --note` continues the numbering (`note: 1.2`).
   - If a direct close without `--if-plan` loses its receipt, inspect `show --json` but do not claim which of several identical notes proves that call succeeded.

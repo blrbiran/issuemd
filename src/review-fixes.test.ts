@@ -28,7 +28,7 @@ test("close --keep-body --json keeps dryRun, snapshot, report and plan", async (
   const json = JSON.parse((await run(["close", path, "3", "--note", "review", "--keep-body", "--dry-run", "--json"])).stdout);
   expect(json.dryRun).toBe(true);
   expect(json.snapshot).toBe(JSON.parse((await run(["show", path, "3", "--json"])).stdout).snapshot);
-  expect(json.plan).toMatch(/^v1:[0-9a-f]{64}$/);
+  expect(json.plan).toMatch(/^v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
   expect(json.report).toContain("kept 6 body line(s)");
   expect(json.diff).toContain("+");
 });

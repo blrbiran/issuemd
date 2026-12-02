@@ -91,7 +91,7 @@ test("#217 a batch that wipes an issue's criteria is refused unless the item opt
   const opt = manifest([{ id: "1", file: b2, dropCriteria: true, allowRemove: ["验收判据"] }]);
   const preview = await run(["body", path, "--from-manifest", opt, "--dry-run"]);
   expect(preview.code).toBe(0);
-  const plan = /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
+  const plan = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
   const applied = await run(["body", path, "--from-manifest", opt, "--if-plan", plan, "--json"]);
   expect(applied.code).toBe(0);
   const w = JSON.parse(applied.stdout).warnings.find((d: { code: string }) => d.code === "W276");
@@ -139,7 +139,7 @@ test("#218 --if-unchanged is refused in manifest mode and points at --if-plan", 
   const b = write(`b-${++seq}.md`, three.replace("p", "q"));
   const m = manifest([{ id: "1", file: b }]);
   const preview = await run(["body", path, "--from-manifest", m, "--dry-run"]);
-  const plan = /plan: (v1:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
+  const plan = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
   const result = await run(["body", path, "--from-manifest", m, "--if-plan", plan, "--if-unchanged", "0000000000000000"]);
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("--if-plan");
