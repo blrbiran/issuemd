@@ -400,12 +400,16 @@ test("verify-commits inside Git reports missing commits as W240, not W263", asyn
   expect(warnings.some(({ code }: { code: string }) => code === "W263")).toBe(false);
 });
 
-test("reopen protects a commit hash adjacent to an unmatched backtick", async () => {
+test("reopen restores a cell with a hash beside an unmatched backtick verbatim", async () => {
+  // Round 39 §4.2: skeleton criteria are the cell's text byte for byte, so the
+  // next close puts the same cell back. Wrapping the hash (round 18) kept W202
+  // quiet but drifted the cell; W202 is advisory and does not fail --strict.
   const source = canonical.replace("`a1b2c3d`：连续 3 轮 12/12", "此前 `a1b2c3d 后续验证");
   const file = ledgerFile("reopen-unmatched-tick.md", source);
   expect((await run(["reopen", file, "1"])).code).toBe(0);
-  const checked = JSON.parse((await run(["check", file, "--json"])).stdout);
-  expect(checked.warnings.some(({ code, message }: { code: string; message: string }) => code === "W202" && message.includes("a1b2c3d"))).toBe(false);
+  const issue = JSON.parse((await run(["show", file, "1", "--json"])).stdout);
+  expect(issue.criteria).toBe("此前 `a1b2c3d 后续验证");
+  expect((await run(["check", file, "--strict"])).code).toBe(0);
 });
 
 test("reopen does not confuse a closure-criterion substring in archive prose with the criterion itself", async () => {

@@ -4769,14 +4769,15 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     // heuristic may *report* a split in the read view, but rebuilding a list
     // from it would write a guess into the body as fact (independent review of
     // #169); the cell is restored verbatim instead.
+    // Items go in verbatim (no hash wrapping): §4.2 requires criteriaItems to
+    // read the same before and after reopen, or the next close drifts the cell.
     const items = criteriaSource.record ?? [];
-    const evidence = (text: string) => inlineCodeCommitHashes(text);
     const label = found.row.status === "已修" ? "验收判据" : "关闭理由";
     const criteriaAt = bodyLines.findIndex((line) => /^\*\*验收判据\*\*/.test(line));
     if (criteriaAt >= 0 && closedCell.trim() !== "") {
       bodyLines.splice(criteriaAt, 1, ...(items.length > 1
-        ? [`**${label}**：`, ...items.map((item, index) => `${index + 1}. ${evidence(item)}`)]
-        : [`**${label}**：${evidence(closedCell)}`]));
+        ? [`**${label}**：`, ...items.map((item, index) => `${index + 1}. ${item}`)]
+        : [`**${label}**：${closedCell}`]));
     }
   }
   const restoreAtEof = appendToEnd;

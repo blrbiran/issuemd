@@ -232,3 +232,21 @@ test("reopen evidence wraps only digit-bearing hashes, the W202 rule (#27)", asy
   const evidence = bodyOf(path).split("\n").find((line) => line.startsWith("**关闭时判据**"));
   expect(evidence).toBe("**关闭时判据**：1. deadbeef 与 ` abc1234 ` 通过；2. new-b");
 });
+
+for (const [what, block] of [
+  ["several items", "**验收判据**：\n1. 甲 abc1234def 通过\n2. new-b"],
+  ["one item", "**验收判据**：甲 abc1234def 通过"],
+] as const) {
+  test(`skeleton reopen after --drop-body writes criteria verbatim (${what}; §4.2 round trip)`, async () => {
+    const path = fixture(withCriteria(block));
+    expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
+    const closed = await show(path);
+    const row = (text: string) => text.split("\n").find((line) => /^\| *2 *\|/.test(line));
+    const cellBefore = row(readFileSync(path, "utf8"));
+    expect((await run(["reopen", path, "2"])).code).toBe(0);
+    expect((await show(path)).criteriaItems).toEqual(closed.criteriaItems);
+    expect(bodyOf(path)).not.toContain("` abc1234def `");
+    expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
+    expect(row(readFileSync(path, "utf8"))).toBe(cellBefore);
+  });
+}
