@@ -69,8 +69,8 @@ test("#199 no suggestion: the candidates are still listed one per line", async (
   const path = fixture();
   const result = await run(["body", path, "2", "--append", "--before", "不存在的标签", "--body-file", note()]);
   expect(result.code).toBe(2);
-  expect(result.stderr).toContain("  **现象**\n");
-  expect(result.stderr).toContain("  **根因**\n");
+  expect(result.stderr).toContain("  **现象** (L56)\n");
+  expect(result.stderr).toContain("  **根因** (L57)\n");
   const shown = await run(["show", path, "2", "--label", "不存在的标签"]);
   expect(shown.stderr).toContain("labels in #2:\n  **现象**\n");
 });
@@ -82,7 +82,7 @@ test("#199 a two-character miss suggests only a one-edit neighbour", async () =>
   const result = await run(["body", path, "3", "--append", "--before", "缘由", "--body-file", note()]);
   expect(result.code).toBe(2);
   expect(result.stderr).not.toContain("did you mean");
-  expect(result.stderr).toContain("  **根因**\n");
+  expect(result.stderr).toContain("  **根因** (L64)\n");
 });
 
 test("round 38 review: the --json pointer shell-quotes a path with a space and is never wrapped in quotes", async () => {

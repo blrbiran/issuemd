@@ -3587,27 +3587,36 @@ function cmdClose(rest: string[], v: Values): CliResult {
     );
   }
   // The cell write path takes exactly one line; `--criteria-file` is accepted
-  // for a symmetric CLI, but a multi-line file is refused for the same reason.
+  // for a symmetric CLI, but a multi-line file is refused for the same reason
+  // once the ledger is open, so the refusal can look at the body (round 40 §9).
   let cellCriteria: string | undefined = v.criteria ?? undefined;
+  let criteriaFile: { lines: string[] } | undefined;
   if (v["criteria-file"] != null) {
     const read = readCriteriaFile(v["criteria-file"], "close");
     if ("code" in read) return read;
-    if (read.lines.length !== 1) {
-      return err(
-        `issuemd close: --criteria-file has ${read.lines.length} lines and a table cell holds one. ` +
-          `Pass exactly one line, or use --criteria-from-body (keeps the items) / --keep-body\n`,
-        2,
-      );
-    }
-    cellCriteria = read.lines[0]!;
+    criteriaFile = read;
+    if (read.lines.length === 1) cellCriteria = read.lines[0]!;
   }
-  const criteriaFlags = [cellCriteria != null, !!v["criteria-from-body"], !!v["no-criteria"]].filter(Boolean).length;
+  const criteriaFlags = [cellCriteria != null || criteriaFile != null, !!v["criteria-from-body"], !!v["no-criteria"]].filter(Boolean).length;
   if (criteriaFlags > 1) {
     return err("issuemd close: choose one of --criteria, --criteria-file, --criteria-from-body, --no-criteria\n", 2);
   }
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
+  if (criteriaFile && criteriaFile.lines.length !== 1) {
+    const owned = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
+    const hasBodyCriteria = !!owned &&
+      criteriaTextFromOccurrences(criteriaOccurrences(ledger.lines.slice(owned.line - 1, owned.end))) != null;
+    return err(
+      `issuemd close: --criteria-file has ${criteriaFile.lines.length} lines and a table cell holds one. ` +
+        (hasBodyCriteria
+          ? "Use --criteria-from-body (the body's **验收判据** has the items), or join them with '；' into one --criteria line. "
+          : "Join them with '；' into one --criteria line, or close with --keep-body to keep the body. ") +
+        "A multi-line criteria file works with 'issuemd criteria' and 'issuemd narrow', which edit the body.\n",
+      2,
+    );
+  }
 
   // A usage refusal, not a stale plan: kept at exit 2 under --if-plan too.
   let openNoteRefusal: CliResult | undefined;
@@ -5154,10 +5163,10 @@ function appendedDuplicate(before: string[], after: string[], idText: string, of
  * hash can be copied whole; long lists truncate instead of flooding stderr
  * (dogfood #199/#192). `more` is the command that prints the full list.
  */
-function formatLabelChoices(available: string[], more: string): string {
+function formatLabelChoices(available: string[], more: string, detail?: Map<string, string>): string {
   if (available.length === 0) return "no labels";
   const shown = available.slice(0, 6);
-  const lines = [`available (${available.length}):`, ...shown.map((label) => `  **${label}**`)];
+  const lines = [`available (${available.length}):`, ...shown.map((label) => `  **${label}**${detail?.get(label) ?? ""}`)];
   if (available.length > shown.length) lines.push(`  … ${available.length - shown.length} more; all of them (the labels field): ${more}`);
   return lines.join("\n");
 }
@@ -5167,10 +5176,10 @@ function formatLabelChoices(available: string[], more: string): string {
  * to the full list (round 38 #199: the error, the hint and this line, at most
  * three lines); without one, the candidates one per line (#192).
  */
-function labelMissChoices(suggestion: string, available: string[], more: string): string {
+function labelMissChoices(suggestion: string, available: string[], more: string, detail?: Map<string, string>): string {
   // The command ends the line and is never wrapped in quotes, so it pastes
   // back into a shell as is (the path is shell-quoted, as describeLock does).
-  return suggestion ? `all ${available.length} labels (the labels field): ${more}` : formatLabelChoices(available, more);
+  return suggestion ? `all ${available.length} labels (the labels field): ${more}` : formatLabelChoices(available, more, detail);
 }
 
 /**
@@ -5822,7 +5831,15 @@ function cmdBody(rest: string[], v: Values): CliResult {
         if (matches.length === 0) {
           const available = [...new Set(labels.map(({ label }) => label))];
           const suggestion = suggestLabel(wanted, available);
-          const choices = labelMissChoices(suggestion, available, `issuemd show ${shellQuote(file)} ${idText} --json`);
+          // One line per distinct label in body order: where it is, and which
+          // copy to pick when it repeats (round 40 §9, #260).
+          const detail = new Map<string, string>();
+          for (const name of available) {
+            const at = labels.filter(({ label }) => label === name).map(({ line }) => `L${block.line + line - 1}`);
+            detail.set(name, ` (${at.join(", ")})${isCriteriaLabel(name) ? " (criteria)" : ""}` +
+              (at.length > 1 ? ` — ×${at.length}, add --occurrence N` : ""));
+          }
+          const choices = labelMissChoices(suggestion, available, `issuemd show ${shellQuote(file)} ${idText} --json`, detail);
           const hint = "--before LABEL inserts the new text just before that label";
           return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestion}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
         }
@@ -5873,8 +5890,15 @@ function cmdBody(rest: string[], v: Values): CliResult {
         const newHint = criteriaBoundaryHints(candidateBody).find(({ line, detail }) => !previousHints.has(`${line}:${detail}`));
         if (JSON.stringify(before) !== JSON.stringify(after) || newHint) {
           const where = newHint ? ` at L${block.line + newHint.line - 1}` : "";
-          return err(`issuemd body: append would change or obscure criteria for #${idText}${where}; ` +
-            "use a separate review label or replace the body with reviewed criteria\n", 2);
+          // The first line decides the advice: a sentence-form bold is not a
+          // label, so the list after it can continue the criteria (#262).
+          const openLabel = boldOpen ? labelName(boldOpen[1]!.trim()) : "";
+          const sentence = boldOpen && isSentenceLikeLabel(openLabel)
+            ? `the first line '**${openLabel}**' reads as a sentence, not a label, so the list after it could continue the criteria; `
+            : "";
+          return err(`issuemd body: append would change or obscure criteria for #${idText}${where}: ${sentence}` +
+            "start the text with a label line ('**复核记录（YYYY-MM-DD）**：…' or any '**名称**：…'), " +
+            "or insert it before the criteria with --before 验收判据\n", 2);
         }
         const stamped = stampWrittenRound(candidate, { from: block.line - 1, to: block.end + candidate.length - lines.length },
           { from: end, to: end + candidate.length - lines.length }, () => nextStampSeq(ledger, idText, file));
@@ -5981,7 +6005,9 @@ function cmdBody(rest: string[], v: Values): CliResult {
     ? `W201: #${idText} ${overLimit.message}; move older evidence to a linked file\n`
     : "";
   const roundNote = stampNote ? `note: #${idText} round not stamped: ${stampNote}; its order falls back to the label\n` : "";
-  const notes = `${aliasHint}${overLimitNote}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}`;
+  // A preview says what the write would say (round 40 §8, #262).
+  const continuation = criteriaCutNote((result.meta?.warnings ?? []).filter(({ code }) => code === "W281"), new Set([idText]));
+  const notes = `${aliasHint}${overLimitNote}${continuation}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}`;
   const extra = {
     ...(blockChange ? { blocks: blockChange } : {}),
     ...(criteriaChanged.length > 0 ? { criteriaChanged } : {}),
