@@ -2149,6 +2149,11 @@ function gateCandidate(
   return { newLines, content, report, introducedWarnings };
 }
 
+/** A preview describes what the write would do (#253); the real write keeps the plain receipt. */
+function wouldReceipt(receipt: string | undefined): string | undefined {
+  return receipt ? `would ${receipt}` : receipt;
+}
+
 function commit(
   file: string,
   loaded: Loaded,
@@ -2168,7 +2173,7 @@ function commit(
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
     return {
       code: 0, stdout: diff || "(no changes)\n", stderr: (report ?? "") + snapshotNote(loaded),
-      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt, report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
+      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt: wouldReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
     };
   }
   const unchanged = newLines.length === loaded.lines.length &&
@@ -2289,7 +2294,7 @@ function commitWithArchive(
     return {
       result: {
         code: 0, stdout: shown, stderr: (report ?? "") + notes + archiveSnapshot + snapshotNote(loaded, options.planToken),
-        meta: { dryRun: true, snapshot: loaded.snapshot, diff: shown, receipt, report, warnings: [...introducedWarnings, ...writeWarnings] },
+        meta: { dryRun: true, snapshot: loaded.snapshot, diff: shown, receipt: wouldReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings] },
       },
       preview: { name: prepared.name, created: !prepared.current, frames: plannedFrames(prepared, frames) },
     };
@@ -7776,22 +7781,12 @@ function syncCriteriaItems(
     ...skipped.map((entry) => `skip ${entry}`),
     ...wrong,
   ].join("\n") + "\n";
-  if (!v["dry-run"] && !v.confirm) {
-    // A script needs the snapshot and the exact next command as fields, not
-    // inside prose (dogfood #212).
-    const nextCommand = `issuemd sync ${shellQuote(file)} --criteria-items --confirm --if-unchanged ${loaded.snapshot}`;
-    // Text mode prints the preview once on stderr; --json keeps `error` to
-    // the one-line instruction and carries the preview once in `report`.
-    const lead = `issuemd sync --criteria-items: review these item boundaries, then apply with --confirm --if-unchanged ${loaded.snapshot}\n`;
-    return {
-      ...err(v.json ? lead : lead + preview, 2),
-      meta: { dryRun: true, snapshot: loaded.snapshot, report: preview, nextCommand, warnings: [] },
-    };
-  }
-  if (!v["dry-run"] && v["if-unchanged"] !== loaded.snapshot) {
+  // Without --confirm this is a preview, exactly like --dry-run (#212/#233).
+  const previewOnly = !!v["dry-run"] || !v.confirm;
+  if (!previewOnly && v["if-unchanged"] !== loaded.snapshot) {
     return err(`issuemd sync --criteria-items: --confirm needs --if-unchanged ${loaded.snapshot} (the snapshot of the previewed state)\n`, 2);
   }
-  if (!v["dry-run"] && wrong.length > 0) {
+  if (!previewOnly && wrong.length > 0) {
     return err(`issuemd sync --criteria-items: refusing --confirm while a wrong-split record exists; nothing written:\n${wrong.map((line) => `  ${line}`).join("\n")}\n`, 2);
   }
   const frames = candidates.flatMap(({ id, record, items: proposed }) => {
@@ -7814,7 +7809,7 @@ function syncCriteriaItems(
     if (endsInFence(lines, true)) return err("issuemd sync --criteria-items: ledger ends inside an unclosed fence\n", 3);
     lines = [...lines, "", "## 附录", ...frames, "", APPENDIX_AUTO];
   }
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+  const result = commit(file, loaded, errors, lines, previewOnly, {
     report: preview,
     receipt: `recorded criteria items for ${candidates.length} closed row(s)`,
     validateCandidate(candidate) {
@@ -7824,7 +7819,7 @@ function syncCriteriaItems(
       return undefined;
     },
   });
-  if (v["dry-run"] && result.code === 0 && result.meta) {
+  if (previewOnly && result.code === 0 && result.meta) {
     result.meta = { ...result.meta, nextCommand: `issuemd sync ${shellQuote(file)} --criteria-items --confirm --if-unchanged ${loaded.snapshot}` };
   }
   return result;
@@ -7867,11 +7862,9 @@ function syncDropCriteriaRecord(
       : `after: no closed row #${idText} uses this record`,
   ].join("\n") + "\n";
   const nextCommand = `issuemd sync ${shellQuote(file)} --criteria-items --drop-record ${shellQuote(idText)} --confirm --if-unchanged ${loaded.snapshot}`;
-  if (!v["dry-run"] && !v.confirm) {
-    const lead = `issuemd sync --criteria-items --drop-record: review this removal, then apply with --confirm --if-unchanged ${loaded.snapshot}\n`;
-    return { ...err(v.json ? lead : lead + preview, 2), meta: { dryRun: true, snapshot: loaded.snapshot, report: preview, nextCommand, warnings: [] } };
-  }
-  if (!v["dry-run"] && v["if-unchanged"] !== loaded.snapshot) {
+  // Without --confirm this is a preview, exactly like --dry-run (#212/#233).
+  const previewOnly = !!v["dry-run"] || !v.confirm;
+  if (!previewOnly && v["if-unchanged"] !== loaded.snapshot) {
     return err(`issuemd sync --criteria-items --drop-record: --confirm needs --if-unchanged ${loaded.snapshot} (the snapshot of the previewed state)\n`, 2);
   }
   let lines = removeLines(loaded.lines, record.removeStart, record.removeEnd - record.removeStart + 1);
@@ -7881,7 +7874,7 @@ function syncDropCriteriaRecord(
   if (above !== undefined && above.trim() !== "" && below !== undefined && below.trim() !== "") {
     lines = insertLines(lines, record.removeStart, [""]);
   }
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+  const result = commit(file, loaded, errors, lines, previewOnly, {
     report: preview,
     receipt: `#${idText} criteria items record dropped`,
     validateCandidate(candidate) {
@@ -7894,7 +7887,7 @@ function syncDropCriteriaRecord(
       return undefined;
     },
   });
-  if (v["dry-run"] && result.code === 0 && result.meta) result.meta = { ...result.meta, nextCommand };
+  if (previewOnly && result.code === 0 && result.meta) result.meta = { ...result.meta, nextCommand };
   return result.meta ? { ...result, meta: { ...result.meta, id: idText } } : result;
 }
 

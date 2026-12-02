@@ -46,7 +46,7 @@ test("B2 --drop-record previews, then removes the frame byte-exactly with --conf
   const [path, clean] = await wrongSplit();
   const before = readFileSync(path, "utf8");
   const preview = await run(["sync", path, "--criteria-items", "--drop-record", "2"]);
-  expect(preview.code).toBe(2);
+  expect(preview.code).toBe(0);
   expect(preview.stderr).toContain("drop record #2");
   expect(preview.stderr).toContain(CELL);
   expect(readFileSync(path, "utf8")).toBe(before);
@@ -84,7 +84,7 @@ test("B2 --drop-record on an id with no record is refused", async () => {
 test("B2 --confirm refuses while a wrong-split record exists, naming id and offset", async () => {
   const [path] = await wrongSplit("1. 甲；2. 乙");
   const preview = await run(["sync", path, "--criteria-items"]);
-  expect(preview.code).toBe(2);
+  expect(preview.code).toBe(0);
   expect(preview.stderr).toContain("record #3");
   expect(preview.stderr).toMatch(/wrong-split record #2 .*offset \d+/);
   const before = readFileSync(path, "utf8");

@@ -28,9 +28,9 @@ async function legacyClosed(cell: string): Promise<string> {
 test("sync --criteria-items previews, then applies only with the previewed snapshot", async () => {
   const path = await legacyClosed("1. 甲；2. 乙；3. 丙");
   const before = readFileSync(path, "utf8");
-  // Without --confirm it only states the proposed boundaries and the snapshot.
+  // Without --confirm it is a preview (#212/#233: exit 0, like --dry-run).
   const preview = await run(["sync", path, "--criteria-items"]);
-  expect(preview.code).toBe(2);
+  expect(preview.code).toBe(0);
   expect(preview.stderr).toContain("#2");
   expect(readFileSync(path, "utf8")).toBe(before);
   const snapshot = (await run(["check", path, "--json"]).then((r) => JSON.parse(r.stdout).snapshot)) as string;
@@ -97,7 +97,7 @@ test("a correctable stale record is replaced through the preview", async () => {
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
   expect(report.warnings.find(({ code }: { code: string }) => code === "W274")?.message).toContain("stale");
   const preview = await run(["sync", path, "--criteria-items"]);
-  expect(preview.code).toBe(2);
+  expect(preview.code).toBe(0);
   expect(preview.stderr).toContain("replace #2");
   const snapshot = JSON.parse((await run(["check", path, "--json"])).stdout).snapshot as string;
   expect((await run(["sync", path, "--criteria-items", "--confirm", "--if-unchanged", snapshot])).code).toBe(0);

@@ -80,7 +80,7 @@ test("sync --criteria-items previews the proposed items", async () => {
   const path = fixture(canonical);
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
   const preview = await run(["sync", path, "--criteria-items"]);
-  expect(preview.code).toBe(2);
+  expect(preview.code).toBe(0);
   expect(preview.stderr).toContain("甲");
   expect(preview.stderr).toContain("乙");
 });

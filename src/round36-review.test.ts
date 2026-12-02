@@ -68,7 +68,9 @@ test("sync preview JSON keeps error short; the dry-run carries nextCommand", asy
   const path = write("C.md", canonical);
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
   const preview = JSON.parse((await run(["sync", path, "--criteria-items", "--json"])).stdout);
-  expect(preview.error).not.toContain("record #2");
+  // #212/#233: the bare preview is an ok:true envelope with no error field.
+  expect(preview.ok).toBe(true);
+  expect(preview.error).toBeUndefined();
   expect(preview.report).toContain("record #2");
   const dry = JSON.parse((await run(["sync", path, "--criteria-items", "--dry-run", "--json"])).stdout);
   expect(dry.nextCommand).toContain(`--if-unchanged ${dry.snapshot}`);

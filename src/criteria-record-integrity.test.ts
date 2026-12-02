@@ -85,7 +85,7 @@ test("a stale record can be re-recorded by the command W274 names (finding 4)", 
   // `close --criteria` removes the record it invalidates, so this cell looks
   // unrecorded; the named command previews the boundaries it would record.
   const result = await run(["sync", path, "--criteria-items"]);
-  expect(result.code).toBe(2);
+  expect(result.code).toBe(0);
   expect(result.stderr).toContain("#2");
 });
 
