@@ -113,7 +113,7 @@ import {
 } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
 import { adopt, type Decision } from "./adopt.js";
-import { describeLock, lockContent, lockPath, readLock, reclaimStaleLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
+import { describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
 
 /** Exit codes, shared by the global and per-command help. */
 const EXIT_CODES =
@@ -2190,7 +2190,8 @@ function commitWithArchive(
       const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
       if (refusal) return { refusal: publishRefusal(refusal) };
       if (!ownsLock()) return { refusal: lockLost(file, "nothing written") };
-      const published = publishFrames(prepared, frames);
+      const published = publishFrames(prepared, frames, ownsLock);
+      if ("lockLost" in published) return { refusal: lockLost(file, "nothing written") };
       if ("refusal" in published) return { refusal: refuse(published.refusal, published.code) };
       landed = published;
       if (unchangedLedger) return { archive: published, ledgerNote: "" };
@@ -2316,6 +2317,8 @@ function withLedgerLock<T>(path: string, fn: (ownsLock: () => boolean) => T): { 
     // blocks on a FIFO; a lock it cannot read is reported as such.
     let holder = "";
     try { holder = describeLock(readLock(path), path); } catch { /* keep the plain message */ }
+    // A stale lock nobody can reclaim because a sentinel is in the way: name it.
+    try { if (holder) holder += describeSentinel(path); } catch { /* keep the lock line */ }
     return {
       locked: err(
         (reclaimed ?? "") +
@@ -6163,7 +6166,9 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
   testStage("unlock-checked");
   const removal = removeCheckedLock(file, info);
   if (removal === "busy") {
-    return envelope(4, false) ?? err("issuemd unlock: another process is removing this lock right now; nothing removed. Re-run --dry-run\n", 4);
+    let sentinel = "";
+    try { sentinel = describeSentinel(file); } catch { /* keep the plain refusal */ }
+    return envelope(4, false) ?? err("issuemd unlock: another process is removing this lock right now; nothing removed. Re-run --dry-run\n" + sentinel, 4);
   }
   if (removal === "changed") {
     return envelope(4, false) ?? err("issuemd unlock: the lock changed while it was checked; nothing removed. Re-run --dry-run\n", 4);

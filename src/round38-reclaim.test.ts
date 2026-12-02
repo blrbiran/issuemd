@@ -141,19 +141,136 @@ test("a writer whose lock token is gone before the commit rename writes nothing 
   rmSync(lockOf(path));
 });
 
-test("a close whose lock token is gone before the ledger rename leaves the ledger unchanged", async () => {
+const closeLedger = async () => {
   const path = ledger();
   const body = join(dir, "close-body.md");
   writeFileSync(body, "**现象**：prose to back up\n\n**验收判据**：\n- y\n");
   expect((await run(["new", path, "--title", "c", "--body-file", body])).code).toBe(0);
+  return path;
+};
+const archiveOf = (path: string) => path.replace(/\.md$/, ".archive.md");
+
+test("a close whose lock token is gone at the ledger rename (archive frame already landed) leaves the ledger unchanged", async () => {
+  const path = await closeLedger();
   const before = readFileSync(path, "utf8");
   const intruder = `${process.pid}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=intruder2\n`;
+  let ledgerWrite = false;
   const result = await withHook((stage) => {
-    if (stage === "commit-check") writeFileSync(lockOf(path), intruder);
+    // Only the check inside writeAtomically, after the frame was published.
+    if (stage === "ledger-write") ledgerWrite = true;
+    if (stage === "commit-check" && ledgerWrite) writeFileSync(lockOf(path), intruder);
   }, () => run(["close", path, "1"]));
   expect(result.code).toBe(4);
-  expect(result.stderr).toContain("lost its lock");
+  expect(result.stderr).toContain(`the write lost its lock on '${path}'`);
+  expect(result.stderr).toContain("the ledger was not changed; the backup frame was written to");
+  expect(result.stderr).toContain("(harmless; a retry reuses it)");
   expect(readFileSync(path, "utf8")).toBe(before);
+  expect(existsSync(archiveOf(path))).toBe(true);
   expect(readFileSync(lockOf(path), "utf8")).toBe(intruder);
   rmSync(lockOf(path));
 });
+
+test("a close whose lock token is gone right before the archive rename writes nothing at all", async () => {
+  const path = await closeLedger();
+  const before = readFileSync(path, "utf8");
+  const intruder = `${process.pid}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=intruder3\n`;
+  let checks = 0;
+  const result = await withHook((stage) => {
+    // The first check is before publishFrames; the second is publishFrames' own.
+    if (stage === "commit-check" && ++checks === 2) writeFileSync(lockOf(path), intruder);
+  }, () => run(["close", path, "1"]));
+  expect(result.code).toBe(4);
+  expect(result.stderr).toContain(`the write lost its lock on '${path}'`);
+  expect(result.stderr).toContain("nothing written");
+  expect(readFileSync(path, "utf8")).toBe(before);
+  expect(existsSync(archiveOf(path))).toBe(false);
+  expect(readFileSync(lockOf(path), "utf8")).toBe(intruder);
+  rmSync(lockOf(path));
+});
+
+// Round 38 review: a sentinel with no readable owner (killed between create
+// and write) clears once 10 s old; one that cannot be cleared is named, with
+// its holder and age, in both the writer's exit 4 and unlock's busy refusal.
+const oldSentinel = (path: string, content: string) => {
+  const sentinel = `${lockOf(path)}.reclaim`;
+  writeFileSync(sentinel, content);
+  const old = new Date(Date.now() - 120_000);
+  utimesSync(sentinel, old, old);
+  return sentinel;
+};
+
+test("an empty or garbled sentinel at least 10 s old is cleared and the stale lock reclaimed", async () => {
+  for (const garbage of ["", "\u0000\u0000garbled\n", `${dead}\n`]) {
+    const path = ledger();
+    writeFileSync(lockOf(path), staleLock("ii"));
+    const sentinel = oldSentinel(path, garbage);
+    const result = await run(["new", path, "--title", "t"]);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toContain("reclaimed a stale lock");
+    expect(existsSync(sentinel)).toBe(false);
+  }
+}, 20_000);
+
+test("a young empty sentinel is kept, and the writer's exit 4 names it and its age", async () => {
+  const path = ledger();
+  writeFileSync(lockOf(path), staleLock("jj"));
+  const sentinel = `${lockOf(path)}.reclaim`;
+  writeFileSync(sentinel, "");
+  const result = await run(["new", path, "--title", "t"]);
+  expect(result.code).toBe(4);
+  expect(result.stderr).toContain(`reclaim sentinel '${sentinel}'`);
+  expect(result.stderr).toMatch(/no readable owner, \d+ s old/);
+  expect(result.stderr).toContain("cleared automatically once 10 s old");
+  expect(existsSync(sentinel)).toBe(true);
+}, 10_000);
+
+test("a sentinel from another host is never cleared; writer and unlock name it with the manual-removal hint", async () => {
+  const path = ledger();
+  const lock = staleLock("kk");
+  writeFileSync(lockOf(path), lock);
+  const content = `${dead}\nhost=some-other-host\nstarted=2026-01-01T00:00:00.000Z\ntoken=s3\n`;
+  const sentinel = oldSentinel(path, content);
+  const written = await run(["new", path, "--title", "t"]);
+  expect(written.code).toBe(4);
+  expect(written.stderr).toContain(`reclaim sentinel '${sentinel}' (pid ${dead} on some-other-host, `);
+  expect(written.stderr).toContain(`remove '${sentinel}' by hand`);
+  const unlocked = await run(["unlock", path, "--confirm"]);
+  expect(unlocked.code).toBe(4);
+  expect(unlocked.stderr).toContain("another process is removing this lock right now");
+  expect(unlocked.stderr).toContain(`reclaim sentinel '${sentinel}' (pid ${dead} on some-other-host, `);
+  expect(unlocked.stderr).toContain(`remove '${sentinel}' by hand`);
+  expect(readFileSync(sentinel, "utf8")).toBe(content);
+  expect(readFileSync(lockOf(path), "utf8")).toBe(lock);
+}, 10_000);
+
+test("a sentinel whose pid is alive on this host (possibly reused) is named with wait-or-remove advice", async () => {
+  const path = ledger();
+  writeFileSync(lockOf(path), staleLock("ll"));
+  const sentinel = oldSentinel(path, `${process.pid}\nhost=${hostname()}\nstarted=2026-01-01T00:00:00.000Z\ntoken=s4\n`);
+  const unlocked = await run(["unlock", path, "--confirm"]);
+  expect(unlocked.code).toBe(4);
+  expect(unlocked.stderr).toContain(`reclaim sentinel '${sentinel}' (pid ${process.pid} on ${hostname()}, `);
+  expect(unlocked.stderr).toContain("still running");
+  expect(unlocked.stderr).toContain(`remove '${sentinel}' by hand`);
+  rmSync(sentinel);
+}, 10_000);
+
+test("a stale-sentinel clearer that finds someone else's bytes aside and cannot link them back leaves that copy", async () => {
+  const path = ledger();
+  writeFileSync(lockOf(path), staleLock("mm"));
+  const sentinel = oldSentinel(path, `${dead}\nhost=${hostname()}\nstarted=2026-01-01T00:00:00.000Z\ntoken=s5\n`);
+  const theirs = `${process.pid}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=theirs\n`;
+  const third = `${process.pid}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=third\n`;
+  let renames = 0;
+  await withHook((stage) => {
+    // Only the first sentinel clear is interfered with.
+    if (stage === "reclaim-rename" && renames === 0) writeFileSync(sentinel, theirs);
+    if (stage === "reclaim-renamed" && renames++ === 0) writeFileSync(sentinel, third);
+  }, () => run(["new", path, "--title", "t"]));
+  const asides = readdirSync(dir).filter((name) => name.startsWith(".issuemd-unlock-"));
+  expect(asides.map((name) => readFileSync(join(dir, name), "utf8"))).toEqual([theirs]);
+  expect(readFileSync(sentinel, "utf8")).toBe(third);
+  for (const name of asides) rmSync(join(dir, name));
+  rmSync(sentinel);
+  rmSync(lockOf(path), { force: true });
+}, 10_000);
