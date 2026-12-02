@@ -92,16 +92,86 @@ test("sync --expunged --dry-run previews the marker; applying it clears W282 and
   expect(again.stdout).toBe("(no changes)\n");
 });
 
+const snapshotOf = (stderr: string) => /--if-unchanged ([0-9a-f]{16})/.exec(stderr)![1]!;
+const syncExpunged = async (path: string) => {
+  const preview = await run(["sync", path, "--expunged", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  return run(["sync", path, "--expunged", "--if-unchanged", snapshotOf(preview.stderr)]);
+};
+
 test("sync --expunged adds the marker (and a high-water marker) when none exists; nothing missing is (no changes)", async () => {
   const path = fresh(gapped);
-  expect((await run(["sync", path, "--expunged"])).code).toBe(0);
+  expect((await syncExpunged(path)).code).toBe(0);
   const text = read(path);
   expect(text).toContain("<!-- issuemd:high-water: 20 -->");
   expect(text).toContain("<!-- issuemd:expunged: 5-6 -->");
   const clean = fresh(canonical);
   const result = await run(["sync", clean, "--expunged"]);
+  expect(result.code).toBe(0);
   expect(result.stdout).toBe("(no changes)\n");
   expect(read(clean)).toBe(canonical);
+});
+
+test("sync --expunged with missing ids needs --dry-run or --if-unchanged: exit 2, bytes unchanged", async () => {
+  const path = fresh(gapped);
+  const result = await run(["sync", path, "--expunged"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply");
+  expect(read(path)).toBe(gapped);
+});
+
+test("an id held only by a moved round's table in the archive file is not W282 and not recorded", async () => {
+  const dir = join(root, `moved${++seq}`);
+  mkdirSync(dir);
+  const path = join(dir, "ledger.md");
+  const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
+  writeFileSync(path, template);
+  const stamp = (n: number) => ` <!-- issuemd:seq ${n} 2026-12-02 -->`;
+  const body = ["**复测记录（2026-11-01）**" + stamp(1), "一轮", "", "| 编号 | 摘要 |", "|---|---|", "| 4 | 旧引用 |", "",
+    "**复测记录（2026-11-02）**" + stamp(2), "二轮", "", "**验收判据**", "- 甲", ""].join("\n");
+  writeFileSync(join(dir, "body.md"), body);
+  expect((await run(["new", path, "--title", "t1", "--body-file", join(dir, "body.md")])).code).toBe(0);
+  const dry = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
+  expect((await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--if-unchanged", /snapshot: ([0-9a-f]{16})/.exec(dry.stderr)![1]!])).code).toBe(0);
+  writeFileSync(path, read(path).replace("<!-- issuemd:high-water: 1 -->", "<!-- issuemd:high-water: 6 -->"));
+  expect(read(path)).toContain("high-water: 6");
+  expect(read(path)).not.toContain("| 4 | 旧引用 |");
+  expect((await report(path)).w282[0]!.missingIds).toEqual([2, 3, 5, 6]);
+  expect((await syncExpunged(path)).code).toBe(0);
+  expect(read(path)).toContain("<!-- issuemd:expunged: 2-3,5-6 -->");
+});
+
+test("a W225 cited table's ids are not W282", async () => {
+  const text = gapped.replace("## 附录", "## 变更记录\n\n| 编号 | 摘要 |\n|---|---|\n| 5 | 旧 |\n\n## 附录");
+  const result = await report(fresh(text));
+  expect(result.json.warnings.map((w: { code: string }) => w.code)).toContain("W225");
+  expect(result.w282[0]!.missingIds).toEqual([6]);
+});
+
+test("an id a close note reserves is not W282", async () => {
+  const path = fresh(canonical);
+  expect((await run(["close", path, "5", "--note", "五号备注"])).code).toBe(0);
+  writeFileSync(path, read(path).replace("| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n", "").replace("| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n", ""));
+  expect((await report(path)).w282[0]!.missingIds).toEqual([6]);
+});
+
+test("a suffixed row 3a counts as present for 3", async () => {
+  const text = gapped.replace("| 5 | ", "| 5 | ").replace("| 4 | 观察 | P3 | 长列表滚动掉帧 |\n", "| 4a | 观察 | P3 | 长列表滚动掉帧 |\n");
+  const found = (await report(fresh(text))).w282[0]?.missingIds;
+  expect(found).toEqual([5, 6]);
+});
+
+test("an id range above 100,000 skips W282 with a note in check text and --json, and in sync --expunged", async () => {
+  const text = gapped.replace("7–20", "7–200000");
+  const path = fresh(text);
+  const json = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(json.warnings.filter((w: { code: string }) => w.code === "W282")).toEqual([]);
+  expect(json.notes).toEqual(["W282 skipped: the id range exceeds 100,000"]);
+  expect((await run(["check", path])).stdout).toContain("note: W282 skipped: the id range exceeds 100,000");
+  const sync = await run(["sync", path, "--expunged"]);
+  expect(sync.code).toBe(0);
+  expect(sync.stdout + sync.stderr).toContain("W282 skipped: the id range exceeds 100,000");
+  expect(read(path)).toBe(text);
 });
 
 test("sync --expunged conflicts with other modes", async () => {

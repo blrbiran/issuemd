@@ -981,7 +981,7 @@ const MISSING_IDS_BOUND_LIMIT = 100_000;
  * marker, a close note reservation, nor already named by W271 (`prose`).
  * One pass over the ids; no per-id rescans.
  */
-export function missingTableIds(parsed: Ledger, prose: ReadonlySet<number> = new Set()): number[] {
+export function missingTableIds(parsed: Ledger, prose: ReadonlySet<number> = new Set(), framed: readonly IdSpan[] = []): number[] {
   const bound = allocatedMax(parsed);
   // A bound beyond what an expunged marker can hold (a typo'd or sentinel id) is not a gap list.
   if (bound < 1 || bound > MISSING_IDS_BOUND_LIMIT) return [];
@@ -995,11 +995,17 @@ export function missingTableIds(parsed: Ledger, prose: ReadonlySet<number> = new
   for (const row of [...parsed.unreadable, ...parsed.cited]) (row.ids ?? []).forEach(markSpan);
   for (const id of expungedIds(parsed).ids) mark(id);
   for (const id of skippedIds(parsed).ids) mark(id);
+  framed.forEach(markSpan);
   for (const id of prose) mark(id);
   for (const id of inventoryCloseNotes(parsed).reservedIds) mark(Number.parseInt(id, 10));
   const missing: number[] = [];
   for (let id = 1; id <= bound; id++) if (!present[id]) missing.push(id);
   return missing;
+}
+
+/** The note `check` and `sync --expunged` print when W282 is skipped (no warning: nothing is wrong). */
+export function missingIdsNotes(parsed: Ledger): string[] {
+  return allocatedMax(parsed) > MISSING_IDS_BOUND_LIMIT ? ["W282 skipped: the id range exceeds 100,000"] : [];
 }
 
 /** Validate the same parsed snapshot a read command uses for its view. */
@@ -1155,7 +1161,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     }
     // Round 40 Task 3 (spec §3.3, §11 S3): one advisory summary of the ids
     // below the upper bound that no table, marker, citation or note holds.
-    const missing = missingTableIds(parsed, new Set(proseReferences.map(({ id }) => Number(id))));
+    const missing = missingTableIds(parsed, new Set(proseReferences.map(({ id }) => Number(id))), framed);
     if (missing.length > 0) {
       const shown = missing.slice(0, MISSING_IDS_SHOWN).join(", ") + (missing.length > MISSING_IDS_SHOWN ? `, … ${missing.length - MISSING_IDS_SHOWN} more` : "");
       warnings.push({

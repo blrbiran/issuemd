@@ -46,7 +46,7 @@ import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, p
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, targetTailDiff } from "./expunge.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
-import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
+import { checkLedger, checkParsedLedger, missingIdsNotes, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { archivedCitations, findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
@@ -1035,7 +1035,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       const compaction = compactionReport(ledger, file, siblingScan);
       return {
         code,
-        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: snapshotOf(loaded.src), compaction, ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
+        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: snapshotOf(loaded.src), compaction, ...(missingIdsNotes(ledger).length ? { notes: missingIdsNotes(ledger) } : {}), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
         stderr: "",
       };
     }
@@ -1091,6 +1091,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     lines.push(
       `${report.errors.length} errors, ${report.warnings.length} warnings${warningGroups ? ` · ${warningGroups}` : ""} · ${(size.bytes / 1024).toFixed(1)} KiB / ${size.lines} lines · body ${size.bodyLines}${archived}`,
     );
+    for (const note of missingIdsNotes(ledger)) lines.push(`note: ${note}`);
     // Round 38 §4.4: at most one advisory line, never a warning.
     const compaction = compactionReport(ledger, file, siblingScan);
     if (compaction.candidates.length > 0) {
@@ -9081,8 +9082,15 @@ function syncExpunged(
   const archive = archiveForCheck(file);
   const report = checkParsedLedger(ledger, file, archive ? { archive } : {});
   const missing = report.warnings.find(({ code }) => code === "W282")?.missingIds ?? [];
-  const lines = missing.length === 0 ? loaded.lines
-    : setIdMarker(loaded.lines, ledger, "expunged", [...expungedIds(ledger).ids, ...missing]);
+  const notes = missingIdsNotes(ledger).map((note) => `note: ${note}\n`).join("");
+  if (missing.length === 0) {
+    const result = commit(file, loaded, errors, loaded.lines, !!v["dry-run"], { receipt: "sync --expunged" });
+    return notes && result.stdout === "(no changes)\n" ? { ...result, stdout: notes + result.stdout } : result;
+  }
+  if (!v["dry-run"] && v["if-unchanged"] == null) {
+    return err("issuemd sync --expunged needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n", 2);
+  }
+  const lines = setIdMarker(loaded.lines, ledger, "expunged", [...expungedIds(ledger).ids, ...missing]);
   return commit(file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --expunged" });
 }
 
