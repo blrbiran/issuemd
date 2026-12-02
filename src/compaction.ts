@@ -180,14 +180,25 @@ export function comparable(a: RoundOrder, b: RoundOrder): boolean {
 const NARROW_DATE = /^\s*(?:[-*+]\s+)?\*\*[^*]+\*\*[ \t]*[：:][ \t]*(\d{4}-\d{2}-\d{2})(?!\d)/u;
 
 /**
- * Round 39 §4.5: an unstamped `other` label of the review word family (the
- * table round-head detection uses) whose head has no date or round number.
- * Its order is the narrow date after its colon, when there is one; else it is
- * a review head without order (`{}`). Undefined for any other label.
+ * Round 39 §4.5 as narrowed by the task review: only a review head noun
+ * (`复核`/`复测`/`复跑`, optionally `记录`, optionally a copy number such as
+ * `复核记录 2`) is a review head on its own. A label that merely contains a
+ * review word (`复测结果`, `未复核项`, `踩中的坑`) is a sub-label and rides.
+ */
+const REVIEW_HEAD_NOUN = /^(?:复核|复测|复跑)(?:记录)?(?:\s*\d+)?$/u;
+/** The label `narrow --note` recommends and wrote: `复核记录`, or `复核记录 N` on a clash. */
+const NARROW_LABEL = /^复核记录(?: [1-9]\d*)?$/u;
+
+/**
+ * Round 39 §4.5: an unstamped `other` label shaped like a review head noun
+ * (its head has no date or round number). Its order is the narrow date after
+ * its colon when the label is the one `narrow --note` writes; else it is a
+ * review head without order (`{}`). Undefined for any other label.
  */
 function reviewHeadOrder(label: string, line: string): RoundOrder | undefined {
-  if (!REVIEW.test(outerText(labelHead(label)))) return undefined;
-  const date = NARROW_DATE.exec(line);
+  const outer = outerText(labelHead(label));
+  if (!REVIEW_HEAD_NOUN.test(outer)) return undefined;
+  const date = NARROW_LABEL.test(outer) ? NARROW_DATE.exec(line) : null;
   return date ? { date: date[1]! } : {};
 }
 

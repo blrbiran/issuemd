@@ -155,3 +155,68 @@ test("an unordered head between stamped rounds changes no gate and does not coun
   expect(moved(result)).toEqual(["复核记录（2026-11-01）"]);
   expect(result.skipped).toEqual([{ label: "复核记录", reason: "review head without order" }]);
 });
+
+// Fix round 1 (task review): only the review head noun is a review head on its
+// own, and only the label narrow writes takes the date after its colon.
+
+test("case A: a dated sub-label does not outrank the latest round", async () => {
+  const path = await ledgerFile([
+    "**复核（2026-11-01 第一轮）**：a",
+    "**复测结果**：2026-11-09 通过",
+    "",
+    "**复核（2026-11-05 第二轮）**：b",
+  ]);
+  const result = plan(path);
+  expect(moved(result)).toEqual(["复核（2026-11-01 第一轮）"]);
+  expect(result.runs[0]!.blocks[0]!.riding).toEqual(["复测结果"]);
+  expect(result.kept).toContainEqual({ label: "复核（2026-11-05 第二轮）", reason: "latest 1" });
+  expect(result.skipped).toEqual([]);
+});
+
+test("case B: a bare sub-result rides with its round, as before round 39", async () => {
+  const path = await ledgerFile([
+    "**复核（2026-11-01 第一轮）**：a",
+    "**复测结果**",
+    "- 数据一",
+    "",
+    "**复核（2026-11-05 第二轮）**：b",
+    "**复测结果**",
+    "- 数据二",
+  ]);
+  const result = plan(path);
+  expect(moved(result)).toEqual(["复核（2026-11-01 第一轮）"]);
+  expect(result.runs[0]!.payload).toEqual(["**复核（2026-11-01 第一轮）**：a", "**复测结果**", "- 数据一"]);
+  expect(result.skipped).toEqual([]);
+});
+
+test("case D: labels that only contain a review word ride and the id is not unordered", async () => {
+  const path = await ledgerFile([
+    "**复核（2026-11-01 第一轮）**：a",
+    "**未复核项**：x",
+    "**踩中的坑**：y",
+    "",
+    "**复核（2026-11-05 第二轮）**：b",
+  ]);
+  const result = plan(path);
+  expect(result.runs[0]!.blocks[0]!.riding).toEqual(["未复核项", "踩中的坑"]);
+  expect(result.skipped).toEqual([]);
+  const check = JSON.parse((await run(["check", path, "--json"])).stdout).compaction;
+  expect(check.unordered).toEqual([]);
+  expect(check.candidates.map((candidate: { id: string }) => candidate.id)).toEqual(["1"]);
+});
+
+test("only narrow's label takes the colon date; other head nouns stay unordered", async () => {
+  const path = await ledgerFile(["**复测**：2026-11-01 旧", "", "**复测 2**：2026-11-05 新"]);
+  const result = plan(path);
+  expect(result.runs).toEqual([]);
+  expect(result.skipped.map((skip) => skip.label)).toEqual(["复测", "复测 2"]);
+});
+
+test("only unordered heads: order line says so; repeated labels point at --occurrence", async () => {
+  const path = await ledgerFile(["**复核记录**：a", "", "**复核记录**：b"]);
+  const dry = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
+  expect(dry.code).toBe(0);
+  expect(dry.stderr).toContain("#1 order: unordered review heads");
+  expect(dry.stderr).not.toContain("order: parsed");
+  expect(dry.stderr).toContain("--occurrence N");
+});

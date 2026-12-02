@@ -5042,7 +5042,10 @@ function orderLine(plan: EvidencePlan): string {
 /** Spec §5.5: one id's preview lines (moves with excerpts, keeps, skips, total). */
 function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan): string[] {
   const { id } = plan;
-  const out: string[] = plan.order ? [`#${id} order: ${orderLine(plan)}`] : [];
+  const { blocks, stops, unorderedHeads } = roundBlocks(ledger, id);
+  // Round 39 §4.5: with no round block, only review heads that carry no order, there is nothing "parsed".
+  const orderShown = blocks.length === 0 && unorderedHeads.length > 0 ? "unordered review heads" : orderLine(plan);
+  const out: string[] = plan.order ? [`#${id} order: ${orderShown}`] : [];
   for (const run of plan.runs) {
     for (const block of run.blocks) {
       const text = ledger.lines.slice(block.from, block.to);
@@ -5065,7 +5068,6 @@ function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidenceP
       if (tail) out.push(`     | ${tail}`);
     }
   }
-  const { blocks, stops, unorderedHeads } = roundBlocks(ledger, id);
   const usedBlocks = new Set<RoundBlock>();
   const usedStops = new Set<number>();
   const where = (label: string, reason: string) => {
@@ -5310,11 +5312,13 @@ function receiptIds(ids: string[], json: boolean): string {
  */
 function reviewHeadsNote(plans: EvidencePlan[], file: string): string {
   return plans.flatMap((plan) => {
-    const count = plan.skipped.filter(({ reason }) => reason === REVIEW_HEAD_WITHOUT_ORDER).length;
+    const labels = plan.skipped.filter(({ reason }) => reason === REVIEW_HEAD_WITHOUT_ORDER).map(({ label }) => label);
+    const count = labels.length;
     if (count === 0) return [];
+    const repeated = new Set(labels).size < count ? " (add --occurrence N for a label that appears more than once)" : "";
     const heads = count === 1 ? "1 review head carries" : `${count} review heads carry`;
     return [`#${plan.id} note: ${heads} no stamp, date or round number, so --keep-latest cannot rank ${count === 1 ? "it" : "them"} and ` +
-      `${count === 1 ? "it stays" : "they stay"} in place; move one by name: issuemd body ${shellQuote(file)} ${plan.id} --to-archive --block LABEL\n`];
+      `${count === 1 ? "it stays" : "they stay"} in place; move one by name: issuemd body ${shellQuote(file)} ${plan.id} --to-archive --block LABEL${repeated}\n`];
   }).join("");
 }
 
