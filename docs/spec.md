@@ -245,6 +245,8 @@ Ledger
 
 `^[0-9]+[a-z]?$`（实测有 `393b`）。为正，不回收；`new` 取 `max+1`（区间端点参与 max 计算）。每次 `new` 在 H1 前言写入或推进 `<!-- issuemd:high-water: N -->`，即使已关闭行后来被删，默认取号仍从已分配高水位继续。没有标记的旧台账以首次 `new` 时仍可见的最大编号为起点，无法追溯标记出现前已删除的历史。
 
+id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `<!-- issuemd:expunged: 3,5-9 -->`（`expunge` 从表里移除的号）与 `<!-- issuemd:skipped: … -->`（`new` 因正文引用跳过的号）。格式：升序、去重、连续号写成 `a-b`（两个连续号也写 `5-6`），逗号分隔、无空格；只认前言（第一个 H2 之前、围栏外），与高水位同规则。只有工具写：没有高水位 marker 时先补写一个（值为当前最大号，含 expunged）。expunged 号计入取号上限与裸 `#N` 本地上限：`new` 不再分配，`new --id N` exit 2，`reopen N` exit 2（`no such issue: N; #N was expunged …`），`show N` exit 1、stderr `#N was expunged (see the expunged marker)`（`--json` 为失败信封）；W265 把 expunged 号视为仍在。marker 格式错或重复是 E133（error），`new` 遇到时 exit 3 不取号。
+
 ### 4.5 列映射
 
 | 区 | 表头 | 语义 |
@@ -305,6 +307,7 @@ Ledger
 | E124 | 小节名像台账表（`待处理`、`总览`、`已关闭`…，即 adopt 会迁移表行的小节；`索引` / `已关闭` 本身除外）的 H2 里出现 adopt 会迁移的表行：与 adopt 共用同一个列映射（`mappingFor`）——表头含 `#`/`编号`/`ID` 列，且有 `摘要`/`标题` 列，或有 `状态`/`P`/判据类列可推断摘要，或只有两列；无表头时宽 2–5。口径与 adopt 迁移哪些表完全一致（adopt 也只从这类小节读表行）：其他小节名下的同形表见 W225，`## 路线图` 下的 `| ID | 状态 | 说明 |` 什么都不报。表头判定与 adopt 同一个函数（`tableHeader`）：首行不含数字 → 表头；首行下没有分隔行 → 按 adopt 补分隔行后的读法：有以数字开头的格就是数据行、否则是表头；首行后接真实分隔行 → 表头（`| 2026 | 开放 | 关闭 |`、`负责人2`），除非它明显是写在表头位置的 issue 行：首格是编号、其余格里有非数字文字，并且第二格恰好是状态词、或分隔行下面没有行、或下面至少有一行也是这样的编号行（`| 7 | 未决 | 甲 |` + `|---|`；`| 7 | 甲 | 乙 |` + `|---|` + `| 8 | 丙 | 丁 |`。统计表 `| 2026 | 开放 | 关闭 |` 下接 `| 12 | 3 | 4 |` 仍是表头。dogfood #56、第十一轮复审）。只有台账真正读取的那一节（第一个 `## 索引` / `## 已关闭`）被跳过：`## 索引（旧）`、`## 已关闭（2025）`、第二个 `## 索引` 里的表照常报 E124、编号占用。adopt 自己补的分隔行（无表头表）沿用旧规则：含以数字开头的单元格 → 数据行。这些行不进 `rows`，但其编号按不可读行处理：参与取号与撞号，`show` exit 3 指向该行，读命令 stderr 提示结果不完整。修法：`issuemd adopt FILE` 把它们搬进索引/已关闭（dogfood #52）。`--json` 的诊断带该行首号的 `id`（区间行写成 `7–9`），消费者不必只靠行号定位（第十四轮）。 | 新增 |
 | E130 | 原子替换前复核文件标识、大小和时间戳，发现变更时拒绝写入。**退出码 4**（可重试），不是 3。读入时文件恰被别的写者替换（io 的「changed while being read」）同样 exit 4，以前误报为 exit 2 的 I/O 错误（第十一轮）。「复核 + rename」在台账旁的锁文件 `.<文件名>.issuemd-lock`（第三十六轮起记录持有者 pid、`host=`、`started=` 与 `token=`，第三十九轮起在 Linux 上另记 `pidns=`；首行仍是裸 pid；旧版只有 pid）里进行：没有它时两个并发写可能都通过复核、都 rename，先写的那份 exit 0 却丢失（第十轮实测 29 次成功写丢 7 次）。实际写入等待最多 2 秒仍被占用 → exit 4，并说明持有者（pid、host、锁龄）以及该 pid 是否仍在本机运行（第三十六轮，dogfood #222）；pid 已不在时给出两条可直接粘贴的命令 `issuemd unlock 'FILE' --dry-run` 与 `issuemd unlock 'FILE' --confirm`（FILE 按 shell 单引号转义，第三十七轮）；写者自己不会接管或删除现存锁，不论 PID、锁龄、内容或文件类型。残锁用 `issuemd unlock` 清除（见 §8），检查不通过时须确认所有写者已停止并阻止新写者启动，经用户同意后才人工清除。仅同一路径、同版合作 CLI 且文件系统支持排他创建与原子 rename 时保证互斥；硬链接、旧版本、直接库写和其他编辑器不在保证范围。成功提交后若释放锁失败，回执仍表示写入成功并附带残锁警告，先重新读取再处理 | 新增 |
 | E132 | 写入用 `--if-unchanged S-I` 时，本次读入的输入文件（`--body-file`、`--criteria-file`、`--note-file`，文件或 stdin）字节与预演时不同：`issuemd: E132 inputs changed since the preview (--body-file b.md); re-run with --dry-run`，**退出码 4**，不写任何东西（第三十九轮，#251）。台账本身不符仍是 E130 | 新增 |
+| E133 | 前言里的 `issuemd:expunged` / `issuemd:skipped` id marker 格式错（不是 `3,5-9` 这类升序号与区间列表：空项、`9-5`、空格、en dash、超过 100000 个号）或同类 marker 重复。是 error 而非 W265 同级 warning：读不懂的 expunged 列表可能让 `new` 重新分配已移除的号；`new` 遇到时 exit 3（第四十轮） | 新增 |
 
 ### 6.2 warnings
 
@@ -337,7 +340,7 @@ Ledger
 | W281 | 第三十九轮（#241）：判据列表在另一个标签下续编号。从第一个 canonical 判据块起，**每一段连续判据块（canonical 或别名）之后紧随的第一个非判据标签块**里第一个列表项是有序项，且编号 = 该段判据最外层列表最后编号 + 1 时报出（后面再出现的判据别名块开始新的一段，重新布防），点名该标签与行号：`criteria list continues under **复核记录** (L61: "3. 丙。"); move the item into 验收判据 or renumber it`。每段只看这一个块，不跨块搜索；从 `1.` 重新开始不报。`show` 与 `list --with-body` 的 stderr 同 W268 一样给一行 `note: #ID criteria list continues at L… under another label (W281); …`。**不是 advisory，`--strict` 失败**。`close` 从正文取判据（默认或 `--criteria-from-body`）时遇到该 id 的 W281 exit 2、字节不变，`--keep-body` 也不放行（单元格仍会少一条）；用审阅后的 `--status S --criteria TEXT` 或 `--no-criteria` 关闭，或先修正文。 |
 | W270 | 正文或可见附录以未闭合代码围栏收尾，指出起始行。修复围栏后再写入；否则 `close --keep-body` 与 `reopen` 拒绝操作；`body` 的追加、替换、新建与 `body --from-manifest` 在该围栏起于写入位置或之前时 exit 3、不写，报出围栏起始行（第三十八轮，dogfood #228：否则文字落进围栏、跑到 `## 附录` 之后，或重复新建 `### Issue N:`）。`--strict` 失败。 |
 | W271 | 正文或附录中的可见 `#N` / `#Na` 引用了本台账未登记的编号。显式跨台账引用（如 `Orca 台账 #558`、`ledger #12`、`…/issue-*.md #N`）豁免；`本台账 #N`、`this ledger #N` 及动词前缀形式（`见本台账 #N`、`登记在本台账 #N`）仍按本台账引用。**裸写**引用只有当编号 ≤ high-water + 1（无标记时为表格最大号 + 1）才保留；更高的裸写视为历史或外部引用，不报、不占号。带编号和首次引用的位置；W271 为 advisory，不使 `--strict` 失败。`new` 顺序跳过本地引用；显式 `--id N` 对**仅被散文引用保留**的编号视为「登记」并在 stderr 打 `note: registers #N referenced at Lx ('…')`（第三十五轮，dogfood #171；行、关闭备注、被引用表格占用的编号仍拒绝）；新正文提及自身新编号不算冲突，默认分配与 `--id` 一致。持久化高水位继续独立追踪已分配号码。 |
-| W265 | 前言里的 `issuemd:high-water` 标记重复/格式错误，或它高于当前表格最大编号（可能有历史行被删）；`new` 使用该高水位避免重新分配编号。 |
+| W265 | 前言里的 `issuemd:high-water` 标记重复/格式错误，或它高于当前表格最大编号与 expunged 号（可能有历史行被删；expunged 号视为仍在，第四十轮）；`new` 使用该高水位避免重新分配编号。 |
 | W266 | 存在多个 `## 附录`，`check` 每个标题各报一条，`--strict` 失败。归档写入、恢复和 `read FILE 附录` 都报 W266、列出所有候选行号并拒绝猜选。 |
 | W267 | 台账前言的 `issuemd:limits` 格式无效或重复。使用默认值，`--strict` 失败。 |
 | W272 | 可见归档正文行数偏高：`archivedLines >= 500` 或 `archivedLines * 5 > 总行数`（即归档占全文 > 20%），二者任一成立。**advisory，不参与 `--strict`**。消息列出最大的 5 块（按行数）`#ID (N lines, B bytes)`，其余记为 `and K more`（第三十七轮，dogfood #193），并指向 `issuemd prune FILE ID --to-archive`（迁入归档文件，reopen 仍可恢复）、`issuemd prune FILE ID`（v2/v3 或可安全删除的 legacy 归档）或把长证据外移到链接文件。只统计可见归档；只有隐藏归档时 `archivedLines = 0`、不报。（dogfood #115） |
@@ -419,7 +422,7 @@ issuemd new FILE --title "Web 侧栏宽度不可调" --status 未决 --priority 
 issuemd new FILE --id 77 --title "…"        # 显式给号（撞号报错）
 ```
 
-事务：取号（默认 `max+1`，区间端点与 allocation high-water 标记参与）→ 插入索引行（升序）→ 插入正文骨架 → 推进 `<!-- issuemd:high-water: N -->` → 内存重跑 check → 落盘。
+事务：取号（默认 `max+1`，区间端点、allocation high-water 标记与 expunged 号参与）→ 插入索引行（升序）→ 插入正文骨架 → 推进 `<!-- issuemd:high-water: N -->` → 内存重跑 check → 落盘。
 
 正文骨架默认 `**现象** / **根因** / **期望** / **验收判据**` 四个加粗标签；`--body-file PATH|-` 替换的是**标题以下**的正文（不要自己写 `### Issue N:`，标题来自 `--title`）。正文文件里的 `#` / `##` 顶层标题会被拒绝（它会提前结束正文块而 `check` 仍通过），未闭合的 fence 也会被拒绝；`###` 与 Setext 标题由写入门禁以 E110 拒绝；正文文件里**任何位置**出现 `### Issue N:` 标题（例如把 `show --json` 的 `body.text` 原样回写）时 exit 2，报 `contains an issue heading at input LN`——一段正文只容纳一个 issue（第三十六轮，`new` 与 `body --body-file` 同口径）；开头的 BOM 与开头的空行会被剥掉（标题下恰好一个空行，`show --json` 的 `body.text` 去掉标题后原样回写不产生改动）；正文文件可包含 archive marker 的字面文本：新归档以 v3 line count 界定 payload，marker-shaped 内容不作为内部边界；v2/legacy archives 仍由版本规则读取 `&lt;!-- issuemd:kept-body:v2 -->` / `&lt;!-- issuemd:kept-body:start -->` / `&lt;!-- issuemd:kept-body:separator -->` / `&lt;!-- issuemd:kept-body:end -->`。`new` / `rename` 的标题拒绝原始 `&lt;!--` 与 `-->`，避免标题写入 Markdown heading 后开启或结束注释；需要讨论这些分隔符时可写 `< !--` 或 `&lt;!--`。`reopen` 只把归档自己的结束标记与说明行当标记，正文里 fence 中的同样文字原样恢复。
 

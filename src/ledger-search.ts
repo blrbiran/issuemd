@@ -2,7 +2,7 @@ import { sectionFrameTitle } from "./archive-file.js";
 import { IdSet, idText, parseId, rowHolding, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { archiveInventory, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
+import { allocatedMax, archiveInventory, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason } from "./hash-scan.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 
@@ -349,8 +349,8 @@ export function referenceBounds(ledger: Ledger): { ceiling: number; tableMax: nu
 }
 
 export function referenceCeiling(ledger: Ledger): number {
-  const highWater = highWaterRecords(ledger).reduce((top, record) => record.value == null ? top : Math.max(top, record.value), 0);
-  return Math.max(maxIssueId(ledger.rows, ledger.unreadable), highWater) + 1;
+  // Expunged ids count: a bare `#N` naming one is this ledger's own (round 40).
+  return allocatedMax(ledger) + 1;
 }
 
 /**

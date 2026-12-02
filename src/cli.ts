@@ -44,7 +44,7 @@ import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, pl
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
-import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
+import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, expungedIds, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { archivedCitations, findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -1384,6 +1384,14 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const bad = unreadableHolding(ledger, id);
     if (bad) {
       return err(`issuemd show: #${id} is in an unreadable table row (L${bad.line}: ${bad.reason}); fix it, then re-run\n`, 3);
+    }
+    // Round 40: an expunged id left the tables on purpose; say so instead of
+    // "no such issue" (spec §3.2).
+    if (isExpunged(ledger, id)) {
+      const gone = { code: 1, stdout: "", stderr: `issuemd show: #${id} was expunged (see the expunged marker)\n` };
+      return v.json
+        ? { ...gone, stdout: JSON.stringify({ ok: false, code: 1, command: "show", id, error: gone.stderr.trimEnd(), snapshot: snapshotOf(loaded.src) }) + "\n" }
+        : gone;
     }
     // With --json, stdout is JSON or nothing: a script parsing it must not
     // get the text-mode placeholder.
@@ -3147,6 +3155,11 @@ function parseLabelLineSafe(line: string): boolean {
   return [...bodyLabels(["**验收判据**：", line], 1, 2)].some((found) => found.line === 2);
 }
 
+/** A plain numeric id named by the expunged marker (suffixed ids are never expunged). */
+function isExpunged(ledger: ReturnType<typeof parseLedger>, id: string): boolean {
+  return /^[1-9]\d*$/.test(id) && expungedIds(ledger).ids.has(Number(id));
+}
+
 function writeHighWaterMark(lines: string[], ledger: ReturnType<typeof parseLedger>, value: number): string[] {
   const marker = `${HIGH_WATER_MARKER} ${value} -->`;
   const records = highWaterRecords(ledger);
@@ -3325,12 +3338,17 @@ function cmdNew(rest: string[], v: Values): CliResult {
   if (records.some((record) => record.value == null)) {
     return err("issuemd new: the allocation high-water mark is malformed; repair its preamble marker before allocating another id\n", 3);
   }
-  const historicMax = records.reduce((highest, record) => Math.max(highest, record.value ?? 0), 0);
+  // Round 40 (spec §11 B2): expunged ids are never handed out again, so a
+  // marker this run cannot read stops allocation like a bad high-water mark.
+  const badMarker = [...expungedIds(ledger).problems, ...skippedMarker(ledger).problems][0];
+  if (badMarker) {
+    return err(`issuemd new: E133 at L${badMarker.line}: ${badMarker.message}; repair it before allocating another id\n`, 3);
+  }
   const noteInventory = inventoryCloseNotes(ledger);
   const unknownNote = noteInventory.problems.find((problem) => !problem.id);
   if (unknownNote) return err(`issuemd new: W273 at L${unknownNote.line} has an unknown close note owner; repair it before allocating an id\n`, 3);
   const noteReservations = new Set(noteInventory.reservedIds);
-  const max = Math.max(maxIssueId(ledger.rows, ledger.unreadable), historicMax);
+  const max = allocatedMax(ledger);
   // Ids cited by W225 tables are reserved but not issues: skip them one by
   // one instead of jumping past the largest (an error-code table citing 500
   // must not move the next issue to 501).
@@ -3379,6 +3397,9 @@ function cmdNew(rest: string[], v: Values): CliResult {
     // new; only a bare number at or below the current max can be a reuse.
     reusedNumber = /^\d+$/.test(idText) && Number.parseInt(idText, 10) <= max;
     if (findRow(ledger, idText)) return err(`issuemd new: id ${idText} already exists\n`, 2);
+    if (isExpunged(ledger, idText)) {
+      return err(`issuemd new: id ${idText} was expunged (see the expunged marker); expunged ids are never reused, pick another id\n`, 2);
+    }
     if (noteReservations.has(idText)) return err(`issuemd new: id ${idText} is reserved by close note history\n`, 2);
     const bad = unreadableHolding(ledger, idText);
     if (bad) return err(`issuemd new: id ${idText} already exists in an unreadable row (L${bad.line}: ${bad.reason})\n`, 2);
@@ -4973,6 +4994,9 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   const { loaded, ledger, errors } = opened;
 
   const found = findRow(ledger, idText);
+  if (!found && isExpunged(ledger, idText)) {
+    return err(`issuemd reopen: no such issue: ${idText}; #${idText} was expunged (see the expunged marker) and cannot be reopened\n`, 2);
+  }
   if (!found) return missingIssue("reopen", idText);
   const refused = perIdRefusal("reopen", idText, found);
   if (refused) return refused;

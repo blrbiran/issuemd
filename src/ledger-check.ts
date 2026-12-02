@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, type IdSpan } from "./issue-id.js";
 import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
-import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, expungedIds, skippedIds, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, missingProseReferences } from "./ledger-search.js";
@@ -1034,6 +1034,12 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
           `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise file it with 'issuemd new FILE --id ${id} --title …'`,
       });
     }
+    // Round 40 (spec §11 B2): an expunged id still counts as present for
+    // W265, and a marker `new` cannot read is an error (E133): it could
+    // let allocation hand out an expunged id again.
+    const expunged = expungedIds(ledger);
+    for (const problem of [...expunged.problems, ...skippedIds(ledger).problems]) errors.push({ code: "E133", ...problem });
+    const keptMaximum = () => [...expunged.ids].reduce((top, id) => Math.max(top, id), maxIssueId(ledger.rows, ledger.unreadable));
     const highWater = highWaterRecords(ledger);
     if (highWater.length > 1 || highWater.some((record) => record.value == null)) {
       warnings.push({
@@ -1041,8 +1047,8 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
         line: highWater[0]?.line ?? 1,
         message: "Allocation high-water metadata is malformed or duplicated; repair the preamble marker",
       });
-    } else if (highWater[0] && highWater[0].value! > maxIssueId(ledger.rows, ledger.unreadable)) {
-      const maximum = maxIssueId(ledger.rows, ledger.unreadable);
+    } else if (highWater[0] && highWater[0].value! > keptMaximum()) {
+      const maximum = keptMaximum();
       warnings.push({
         code: "W265",
         line: highWater[0].line,

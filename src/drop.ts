@@ -9,7 +9,7 @@
 import { inventoryCloseNotes } from "./close-notes.js";
 import { hasNonStampMarker } from "./round-stamps.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { archiveInventory, archiveMasks, bodyBlocks, CORE_SECTIONS, highWaterRecords, isTableSection, maxIssueId, parseArchivedMarker, parseLedger } from "./ledger.js";
+import { allocatedMax, archiveInventory, archiveMasks, bodyBlocks, CORE_SECTIONS, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
@@ -31,7 +31,6 @@ type Reservation = { line?: number; table?: string; frame?: { kind: string; key:
 
 /** The ids `new` would refuse or step over, minus the ones already filed. */
 function allocation(ledger: Ledger, archive?: ArchivedFrames): { max: number; reserved: Map<string, Reservation> } {
-  const highWater = highWaterRecords(ledger).reduce((top, record) => Math.max(top, record.value ?? 0), 0);
   const reserved = new Map<string, Reservation>();
   const add = (key: string, source: Reservation) => { if (!reserved.has(key)) reserved.set(key, source); };
   for (const row of ledger.cited) for (const span of row.ids ?? []) add(`cited:${spanText(span)}`, { line: row.line, table: row.reason });
@@ -41,7 +40,7 @@ function allocation(ledger: Ledger, archive?: ArchivedFrames): { max: number; re
   for (const reference of reservedProseReferences(ledger, archive)) {
     if (!findRow(ledger, reference.id)) add(`#${reference.id}`, reference.archived ? { frame: reference.archived } : { line: reference.line });
   }
-  return { max: Math.max(maxIssueId(ledger.rows, ledger.unreadable), highWater), reserved };
+  return { max: allocatedMax(ledger), reserved };
 }
 
 /** Reserved ids the candidate would free, each with where `before` reserved it. */

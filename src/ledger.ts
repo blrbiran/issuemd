@@ -616,7 +616,135 @@ export function highWaterRecords(ledger: { lines: string[]; sections: Section[] 
   return records;
 }
 
-export type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[] };
+/** Most ids one expunged/skipped marker may name; a larger list is treated as malformed. */
+const ID_MARKER_LIMIT = 100_000;
+
+/**
+ * Parse an id-marker list such as `3,5-9`: comma-separated positive ids and
+ * `a-b` runs (a ≤ b), no spaces. Returns the ids ascending and deduplicated,
+ * or undefined when the text is not such a list.
+ */
+export function parseIdRanges(text: string): number[] | undefined {
+  if (text === "") return undefined;
+  const ids = new Set<number>();
+  for (const token of text.split(",")) {
+    const match = /^([1-9]\d*)(?:-([1-9]\d*))?$/.exec(token);
+    if (!match) return undefined;
+    const start = Number(match[1]);
+    const end = match[2] == null ? start : Number(match[2]);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start) return undefined;
+    if (end - start + 1 + ids.size > ID_MARKER_LIMIT) return undefined;
+    for (let id = start; id <= end; id++) ids.add(id);
+  }
+  return [...ids].sort((a, b) => a - b);
+}
+
+/** Format ids ascending and deduplicated, consecutive runs as `a-b`: `[9,3,5,6,7,8]` → `3,5-9`. */
+export function formatIdRanges(ids: number[]): string {
+  const sorted = [...new Set(ids)].sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let index = 0; index < sorted.length;) {
+    let end = index;
+    while (end + 1 < sorted.length && sorted[end + 1] === sorted[end]! + 1) end++;
+    parts.push(end === index ? String(sorted[index]) : `${sorted[index]}-${sorted[end]}`);
+    index = end + 1;
+  }
+  return parts.join(",");
+}
+
+export type IdMarkerKind = "expunged" | "skipped";
+export type IdMarkerRecord = { line: number; ids?: number[] };
+export type IdMarkerSet = { ids: Set<number>; problems: { line: number; message: string }[] };
+
+/**
+ * Read the `<!-- issuemd:expunged: … -->` / `<!-- issuemd:skipped: … -->`
+ * markers from the document preamble, by the high-water rule: only before the
+ * first H2, never inside a fence.
+ */
+function idMarkerRecords(ledger: { lines: string[]; sections: Section[] }, kind: IdMarkerKind): IdMarkerRecord[] {
+  const firstH2 = ledger.sections.find((section) => section.level === 2)?.line_start ?? ledger.lines.length + 1;
+  const fenced = fencedLines(ledger.lines, true);
+  const prefix = new RegExp(`^ {0,3}<!-- issuemd:${kind}:`);
+  const full = new RegExp(`^ {0,3}<!-- issuemd:${kind}: (\\S+) -->[ \\t]*$`);
+  const records: IdMarkerRecord[] = [];
+  for (let index = 0; index < firstH2 - 1; index++) {
+    const line = ledger.lines[index]!;
+    if (fenced[index] || !prefix.test(line)) continue;
+    const match = full.exec(line);
+    const ids = match ? parseIdRanges(match[1]!) : undefined;
+    records.push({ line: index + 1, ...(ids ? { ids } : {}) });
+  }
+  return records;
+}
+
+function idMarkerSet(ledger: { lines: string[]; sections: Section[] }, kind: IdMarkerKind): IdMarkerSet {
+  const records = idMarkerRecords(ledger, kind);
+  const ids = new Set<number>();
+  const problems: IdMarkerSet["problems"] = [];
+  records.forEach((record, index) => {
+    for (const id of record.ids ?? []) ids.add(id);
+    if (!record.ids) {
+      problems.push({ line: record.line, message: `The ${kind} id marker is malformed; write ascending ids and runs such as '<!-- issuemd:${kind}: 3,5-9 -->'` });
+    } else if (index > 0) {
+      problems.push({ line: record.line, message: `The ${kind} id marker is duplicated (first at L${records[0]!.line}); merge them into one preamble marker` });
+    }
+  });
+  return { ids, problems };
+}
+
+/** Ids removed from the tables by `expunge`: never allocated again (spec §11 B2). */
+export function expungedIds(ledger: { lines: string[]; sections: Section[] }): IdMarkerSet {
+  return idMarkerSet(ledger, "expunged");
+}
+
+/** Ids `new` stepped over because prose cited them (spec §11 S3). */
+export function skippedIds(ledger: { lines: string[]; sections: Section[] }): IdMarkerSet {
+  return idMarkerSet(ledger, "skipped");
+}
+
+/** The highest id allocation must stay above: table rows, high-water mark and expunged ids. */
+export function allocatedMax(ledger: ReturnType<typeof parseLedger>): number {
+  const highWater = highWaterRecords(ledger).reduce((top, record) => Math.max(top, record.value ?? 0), 0);
+  let max = Math.max(maxIssueId(ledger.rows, ledger.unreadable), highWater);
+  for (const id of expungedIds(ledger).ids) max = Math.max(max, id);
+  return max;
+}
+
+/**
+ * Write (or rewrite) the `kind` marker so it names exactly `ids`; an empty
+ * list removes it. An existing marker is rewritten in place (duplicates
+ * removed); a new one goes on the line after the high-water marker (a skipped
+ * marker after an expunged marker that sits there). Without a high-water
+ * marker, one is written first at the current maximum id, expunged ids and
+ * `ids` included (spec §11 B2). `lines` may differ from `ledger.lines` only
+ * after the first H2: preamble line numbers come from `ledger`.
+ */
+export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedger>, kind: IdMarkerKind, ids: number[]): string[] {
+  const records = idMarkerRecords(ledger, kind);
+  const marker = ids.length ? `<!-- issuemd:${kind}: ${formatIdRanges(ids)} -->` : undefined;
+  const out = [...lines];
+  if (records.length > 0) {
+    for (const record of records.slice(1).reverse()) out.splice(record.line - 1, 1);
+    if (marker) out[records[0]!.line - 1] = marker;
+    else out.splice(records[0]!.line - 1, 1);
+    return out;
+  }
+  if (!marker) return out;
+  const highWater = highWaterRecords(ledger);
+  if (highWater.length > 0) {
+    let after = highWater[0]!.line;
+    if (kind === "skipped" && idMarkerRecords(ledger, "expunged")[0]?.line === after + 1) after++;
+    out.splice(after, 0, marker);
+    return out;
+  }
+  const value = ids.reduce((top, id) => Math.max(top, id), allocatedMax(ledger));
+  const firstH2 = ledger.sections.find((section) => section.level === 2)?.line_start ?? lines.length + 1;
+  const at = firstH2 > 1 && lines[firstH2 - 2]?.trim() === "" ? firstH2 - 1 : firstH2;
+  out.splice(at - 1, 0, `${HIGH_WATER_MARKER} ${value} -->`, marker);
+  return out;
+}
+
+export type ArchiveMasks ={ fenced: boolean[]; rawHtml: boolean[]; comments: boolean[] };
 const archiveMaskCache = new WeakMap<string[], ArchiveMasks>();
 
 /** One pass over Markdown blocks: comment syntax inside raw HTML stays raw text. */
