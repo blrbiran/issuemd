@@ -5078,7 +5078,7 @@ function criteriaMoveLines(moves: PlannedCriteriaMove[], path: string): string[]
   return moves.flatMap((move) => [
     `#${move.frame.key} criteria → ${archiveNameOf(path) ?? "the archive file"}: cell ${shortenNote(move.summary)} (was ${[...move.original].length} characters` +
       `${move.record ? `; the criteria items record at L${move.record.start}-L${move.record.end} moves with it` : ""})` +
-      (move.claimed ? `; reuses archived frame ${move.claimed} (same items; its pointer was lost), no new frame` : ""),
+      (move.claimed ? `; reuses archived frame ${move.claimed} (same items; its pointer was lost), no new frame; the cell's bytes are replaced by the archived frame's (item-equal) text` : ""),
     ...move.warnings.map((warning) => `warning: ${warning}`),
   ]);
 }

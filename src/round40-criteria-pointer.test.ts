@@ -132,6 +132,8 @@ test("item-wise equal but byte-different payload is claimed the same way", async
   const { preview, applied } = await moveOut(f.path);
   expect(preview.stderr).toContain(`reuses archived frame ${frame!.sha256.slice(0, 16)}`);
   expect(applied.stderr).toContain(`reuses archived frame ${frame!.sha256.slice(0, 16)}`);
+  // Fix wave: the line says the cell's own bytes give way to the frame's text.
+  expect(preview.stderr).toContain("no new frame; the cell's bytes are replaced by the archived frame's (item-equal) text");
   expect(read(f.archive)).toBe(archiveBefore);
   expect(criteriaFrames(f.archive)).toHaveLength(1);
   expect(read(f.path)).toContain(`kind=criteria key=1 sha256=${frame!.sha256.slice(0, 16)}`);

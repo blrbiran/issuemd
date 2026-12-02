@@ -1199,7 +1199,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     // let allocation hand out an expunged id again.
     const expunged = expungedIds(ledger);
     for (const problem of [...expunged.problems, ...skippedIds(ledger).problems]) errors.push({ code: "E133", ...problem });
-    const keptMaximum = () => [...expunged.ids].reduce((top, id) => Math.max(top, id), maxIssueId(ledger.rows, ledger.unreadable));
+    const maximum = [...expunged.ids].reduce((top, id) => Math.max(top, id), maxIssueId(ledger.rows, ledger.unreadable));
     const highWater = highWaterRecords(ledger);
     if (highWater.length > 1 || highWater.some((record) => record.value == null)) {
       warnings.push({
@@ -1207,8 +1207,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
         line: highWater[0]?.line ?? 1,
         message: "Allocation high-water metadata is malformed or duplicated; repair the preamble marker",
       });
-    } else if (highWater[0] && highWater[0].value! > keptMaximum()) {
-      const maximum = keptMaximum();
+    } else if (highWater[0] && highWater[0].value! > maximum) {
       warnings.push({
         code: "W265",
         line: highWater[0].line,
