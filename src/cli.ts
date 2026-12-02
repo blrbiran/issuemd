@@ -44,7 +44,7 @@ import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, pl
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
-import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, type Diagnostic } from "./ledger.js";
+import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { archivedCitations, findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -974,10 +974,9 @@ function cmdCheck(rest: string[], v: Values): CliResult {
         lines.push(`${severity} ${groupCode} x${all.length}`);
         // A missing archive file makes every pointer into it a W278 with the
         // same advice: one line here, every entry in --json (#258).
-        const missingMark = archive?.missing && archive.name ? ` ${archive.name}, which is missing; ` : undefined;
-        const rolled = groupCode === "W278" && missingMark ? all.filter(({ message }) => message.includes(missingMark)) : [];
+        const rolled = groupCode === "W278" && archive?.name ? all.filter((diagnostic) => diagnostic[MISSING_ARCHIVE_ADVICE] !== undefined) : [];
         if (rolled.length > 0) {
-          const advice = rolled[0]!.message.slice(rolled[0]!.message.indexOf(missingMark!) + missingMark!.length);
+          const advice = rolled[0]![MISSING_ARCHIVE_ADVICE]!;
           lines.push(`  L${Math.min(...rolled.map(({ line }) => line))}: ${rolled.length} archive pointer(s)/marker(s) lead into ${archive!.name}, which is missing; ${advice}`);
         }
         const group = rolled.length > 0 ? all.filter((diagnostic) => !rolled.includes(diagnostic)) : all;

@@ -179,6 +179,16 @@ test("#258: text check rolls a missing archive into one W278 line naming the sib
   for (const entry of entries) expect(entry.message).toContain("x.archive.md");
 });
 
+test("#258: the rollup flag stays internal: --json W278 entries keep their four fields", async () => {
+  const { copy } = await copiedBeside();
+  const json = JSON.parse((await run(["check", copy, "--json"])).stdout);
+  for (const list of [json.warnings, json.diagnostics.warnings]) {
+    const entries = list.filter((warning: { code: string }) => warning.code === "W278");
+    expect(entries).toHaveLength(2);
+    for (const entry of entries) expect(Object.keys(entry).sort()).toEqual(["code", "id", "line", "message"]);
+  }
+});
+
 test("#258: the named fix works: copy the archive and edit its line 2", async () => {
   const { path, copy } = await copiedBeside();
   const archive = readFileSync(join(path, "..", "x.archive.md"), "utf8").replace("ledger=x.md -->", "ledger=y.md -->");

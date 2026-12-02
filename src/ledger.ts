@@ -29,7 +29,15 @@ export const ARCHIVED_POINTER = /^<!-- issuemd:archived kind=(body|evidence|sect
 const CORE = ["索引", "已关闭", "正文"] as const;
 
 export type TableKind = "open" | "closed";
+/**
+ * Internal flag on a W278 whose pointer/marker leads into a missing archive
+ * file; the value is the shared advice. A symbol key, so JSON output never
+ * carries it; text `check` folds every flagged W278 into one line (#258).
+ */
+export const MISSING_ARCHIVE_ADVICE: unique symbol = Symbol("missingArchiveAdvice");
+
 export type Diagnostic = {
+  [MISSING_ARCHIVE_ADVICE]?: string;
   code: string;
   line: number;
   column?: number;
