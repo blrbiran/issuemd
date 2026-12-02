@@ -791,6 +791,20 @@ export function hasPointerLabel(lines: readonly string[], line: number): boolean
  * text, as for `archivedPointers`.
  */
 export function inPlaceMarkers(ledger: ReturnType<typeof parseLedger>): (ArchivedPointer & { inKeptBody: boolean })[] {
+  const cached = inPlaceCache.get(ledger.lines);
+  if (cached) return cached;
+  const markers = computeInPlaceMarkers(ledger);
+  inPlaceCache.set(ledger.lines, markers);
+  return markers;
+}
+
+/**
+ * One `inPlaceMarkers` result per parse (round 38 §8 R10), keyed like the
+ * archive inventory on the shared `lines` array; callers only read it.
+ */
+const inPlaceCache = new WeakMap<readonly string[], (ArchivedPointer & { inKeptBody: boolean })[]>();
+
+function computeInPlaceMarkers(ledger: ReturnType<typeof parseLedger>): (ArchivedPointer & { inKeptBody: boolean })[] {
   const { lines } = ledger;
   const { hidden, inPayload } = markerScope(ledger);
   const bodies = bodyBlocks(ledger);

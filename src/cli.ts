@@ -886,9 +886,10 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       : undefined;
     if (v.json) {
       const size = { ...ledgerSize(ledger, loaded.src, loaded.raw), ...(archiveFile ? { archiveFile } : {}) };
+      const compaction = compactionReport(ledger, file);
       return {
         code,
-        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
+        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: snapshotOf(loaded.src), compaction, ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
         stderr: "",
       };
     }
@@ -936,6 +937,12 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     lines.push(
       `${report.errors.length} errors, ${report.warnings.length} warnings${warningGroups ? ` · ${warningGroups}` : ""} · ${(size.bytes / 1024).toFixed(1)} KiB / ${size.lines} lines · body ${size.bodyLines}${archived}`,
     );
+    // Round 38 §4.4: at most one advisory line, never a warning.
+    const compaction = compactionReport(ledger, file);
+    if (compaction.candidates.length > 0) {
+      lines.push(`compaction: ${compaction.candidates.length} issue(s) hold ${(compaction.bytes / 1024).toFixed(1)} KiB of older rounds — ` +
+        `issuemd body ${shellQuote(file)} --all-open --to-archive --keep-latest 1 --dry-run`);
+    }
     return { code, stdout: lines.join("\n") + "\n", stderr: "" };
   } catch (error) {
     return err(`issuemd check: ${(error as Error).message}\n`, 2);
@@ -4869,7 +4876,8 @@ function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: strin
     }
     const id = spanText(row.ids[0]!);
     if (!bodyBlocks(ledger).some((body) => `${body.id.start}${body.id.suffix}` === id)) continue;
-    const heads = new Set(roundBlocks(ledger, id).blocks.map((block) => block.label));
+    // Only --keep needs the heads; without it, planEvidenceMove's own scan is enough.
+    const heads = new Set(keep.length > 0 ? roundBlocks(ledger, id).blocks.map((block) => block.label) : []);
     for (const label of keep.filter((label) => !heads.has(label))) notes.push(`#${id} note: --keep **${label}** is not a round head here; ignored`);
     const planned = planEvidenceMove(ledger, id, { keepLatest, keep: keep.filter((label) => heads.has(label)) });
     if ("error" in planned) return planned;
@@ -4882,6 +4890,31 @@ function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: strin
     if (planned.runs.length > 0 || planned.skipped.length > 0 || planned.kept.some(({ reason }) => reason !== "stop label")) plans.push(planned);
   }
   return { plans, notes };
+}
+
+/**
+ * Round 38 §4.4: what `body FILE --all-open --to-archive --keep-latest 1
+ * --dry-run` would move, from the same planner, for `check` (CLI path only,
+ * spec §8 R10; never a warning). A ledger the planner refuses, or one too
+ * broken to plan, reports no candidates.
+ */
+function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string) {
+  const report = { keepLatest: 1, candidates: [] as { id: string; blocks: number; bytes: number; order?: string }[], unordered: [] as { id: string; reason: string }[], bytes: 0 };
+  if (unusableLedger(ledger)) return report;
+  const all = planAllOpenEvidence(ledger, file, 1, []);
+  if ("error" in all) return report;
+  for (const plan of all.plans) {
+    if (plan.unordered) {
+      report.unordered.push({ id: plan.id, reason: plan.orderReason ?? "no evidence" });
+      continue;
+    }
+    if (plan.runs.length === 0) continue;
+    const bytes = plan.runs.reduce((sum, run) => sum + Buffer.byteLength(run.payload.join("\n")), 0);
+    const blocks = plan.runs.reduce((sum, run) => sum + run.blocks.length, 0);
+    report.candidates.push({ id: plan.id, blocks, bytes, ...(plan.order ? { order: plan.order } : {}) });
+    report.bytes += bytes;
+  }
+  return report;
 }
 
 /**
