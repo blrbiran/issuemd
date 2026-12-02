@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
-import { payloadSha, type Frame } from "./archive-file.js";
+import { payloadSha, type Frame, type FrameInput } from "./archive-file.js";
+import { closeNotePointerLabel, closeNotePointerLine, inventoryCloseNotes } from "./close-notes.js";
+import { closeNotesPreserved } from "./close-note-protection.js";
 import { locateSection, managedProblem, type SectionRange } from "./drop.js";
 import { idText, parseId, spanCovers } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
-import { bodyBlocks, inPlaceMarkers, POINTER_LABEL_LINE, sectionOwners, type parseLedger } from "./ledger.js";
+import { bodyBlocks, inPlaceMarkers, parseLedger, POINTER_LABEL_LINE, sectionOwners } from "./ledger.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
@@ -928,4 +930,126 @@ export function planSectionRestore(ledger: Ledger, title: string, occurrence: nu
   const found = sectionSwaps(ledger, title, occurrence, frames, "issuemd section --from-archive");
   if ("error" in found) return found;
   return { section: found.section, lines: applyEvidenceSwaps(ledger.lines, found.swaps), restored: found.swaps.length };
+}
+
+// ---- close-note frames: plan and prove (round 40 §4, §11 S2) ----
+
+/** One id's move: the keys that leave 附录 (file order) and the keys that stay. */
+export type CloseNoteMove = { id: string; keys: string[]; kept: string[] };
+export type CloseNotePlan = { candidate: string[]; frames: FrameInput[]; moves: CloseNoteMove[] };
+
+const noteSequence = (key: string) => Number(key.split(".").at(-1));
+
+/**
+ * Move every close-note frame of `ids` (all ids with notes when undefined)
+ * except the newest `keepLatest` (by key) into archive frames. Each moved
+ * frame becomes one pointer marker; one id's markers form one block under a
+ * `**外移记录**：N 条关闭复核记录…` label, put where the first moved frame
+ * was (file order). A block the id already has is extended instead: its
+ * label is rewritten with the new count and the markers are appended. A moved
+ * frame other than the anchor goes with one blank line next to it.
+ *
+ * Damaged history (W273) or a pointer without its label line in scope is
+ * code 3: the frames cannot be proved, so nothing moves.
+ */
+export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | undefined, keepLatest: number, date: string, verb: string): CloseNotePlan | PlanError {
+  const inventory = inventoryCloseNotes(ledger);
+  const inScope = (id: string | undefined) => ids === undefined || id === undefined || ids.includes(id);
+  const damaged = inventory.problems.find((problem) => inScope(problem.id));
+  if (damaged) {
+    return { error: `${verb}: W273 at L${damaged.line}${damaged.id ? ` (#${damaged.id})` : ""}: close note history is damaged or ambiguous (${damaged.message}); repair it first (see 'issuemd check')`, code: 3 };
+  }
+  const unlabelled = inventory.pointers.find((pointer) => inScope(pointer.id) && !pointer.labelled);
+  if (unlabelled) {
+    return { error: `${verb}: close-note marker ${unlabelled.key} at L${unlabelled.line} has no **外移记录** line above its block; put it back by hand (see 'issuemd check' W278)`, code: 3 };
+  }
+  const lines = ledger.lines;
+  const order = [...new Set(inventory.notes.map((note) => note.id))];
+  const scope = ids === undefined ? order : order.filter((id) => ids.includes(id));
+  const replace = new Map<number, string[]>();
+  const append = new Map<number, string[]>();
+  const remove = new Set<number>();
+  const frames: FrameInput[] = [];
+  const moves: CloseNoteMove[] = [];
+  const blank = (index: number) => index >= 0 && index < lines.length && lines[index]!.trim() === "" && !remove.has(index);
+  for (const id of scope) {
+    const own = inventory.notes.filter((note) => note.id === id).sort((a, b) => noteSequence(a.key) - noteSequence(b.key));
+    if (own.length <= keepLatest) continue;
+    const kept = own.slice(own.length - keepLatest);
+    const moving = own.slice(0, own.length - keepLatest).sort((a, b) => a.start - b.start);
+    const markers = moving.map((note) => {
+      const payload = lines.slice(note.start - 1, note.end);
+      frames.push({ kind: "close-note", key: note.key, date, payload });
+      return closeNotePointerLine(note.key, payloadSha(payload).slice(0, 16));
+    });
+    const block = inventory.pointers.filter((pointer) => pointer.id === id);
+    let anchor: number | undefined;
+    if (block.length > 0) {
+      // Extend the id's block: new count on the label, markers after its last one.
+      const labelIndex = block[0]!.line - 2;
+      replace.set(labelIndex, [closeNotePointerLabel(id, block.length + moving.length)]);
+      append.set(block.at(-1)!.line - 1, markers);
+    } else {
+      anchor = moving[0]!.start - 1;
+      replace.set(anchor, [closeNotePointerLabel(id, moving.length), ...markers]);
+    }
+    for (const note of moving) {
+      for (let index = note.start - 1; index < note.end; index++) if (index !== anchor) remove.add(index);
+      if (note.start - 1 === anchor) continue;
+      if (blank(note.start - 2)) remove.add(note.start - 2);
+      else if (blank(note.end)) remove.add(note.end);
+    }
+    moves.push({ id, keys: moving.map((note) => note.key), kept: kept.map((note) => note.key) });
+  }
+  const candidate: string[] = [];
+  for (let index = 0; index < lines.length; index++) {
+    const swapped = replace.get(index);
+    if (swapped) candidate.push(...swapped);
+    else if (!remove.has(index)) candidate.push(lines[index]!);
+    const after = append.get(index);
+    if (after) candidate.push(...after);
+  }
+  return { candidate, frames, moves };
+}
+
+/**
+ * The proof a close-note move runs before and under the lock: the note
+ * history (ledger frames ∪ pointer-backed frames) is byte-identical
+ * (`closeNotesPreserved`); every new pointer names a frame this write
+ * publishes; and with note frames, pointer blocks and runs of blank lines
+ * set aside, the two ledgers are line-for-line equal.
+ */
+export function closeNoteMoveProblem(original: string[], candidate: string[], frames: readonly FrameInput[]): string | undefined {
+  const before = parseLedger(original.join("\n"));
+  const after = parseLedger(candidate.join("\n"));
+  if (!closeNotesPreserved(before, after)) return "the close note history would change";
+  const old = inventoryCloseNotes(before);
+  const next = inventoryCloseNotes(after);
+  const known = new Set(old.pointers.map((pointer) => `${pointer.key}\0${pointer.sha16}`));
+  for (const pointer of next.pointers) {
+    if (known.has(`${pointer.key}\0${pointer.sha16}`)) continue;
+    if (!frames.some((frame) => frame.kind === "close-note" && frame.key === pointer.key && payloadSha(frame.payload).startsWith(pointer.sha16))) {
+      return `the pointer for ${pointer.key} at L${pointer.line} names no frame this write publishes`;
+    }
+  }
+  const rest = (ledger: Ledger, inventory: ReturnType<typeof inventoryCloseNotes>) => {
+    const skip = new Set<number>();
+    for (const note of inventory.notes) for (let line = note.start; line <= note.end; line++) skip.add(line);
+    for (const pointer of inventory.pointers) {
+      skip.add(pointer.line);
+      if (POINTER_LABEL_LINE.test(ledger.lines[pointer.line - 2] ?? "")) skip.add(pointer.line - 1);
+    }
+    const out: string[] = [];
+    ledger.lines.forEach((line, index) => {
+      if (skip.has(index + 1)) return;
+      if (line.trim() === "" && (out.at(-1) ?? "x").trim() === "") return;
+      out.push(line);
+    });
+    return out;
+  };
+  const left = rest(before, old);
+  const right = rest(after, next);
+  const at = left.findIndex((line, index) => line !== right[index]);
+  if (at >= 0 || left.length !== right.length) return `text outside the close note frames would change near «${(left[at] ?? right[left.length] ?? "").slice(0, 60)}»`;
+  return undefined;
 }

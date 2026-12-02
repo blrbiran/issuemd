@@ -124,7 +124,9 @@ test("#214 a duplicate H3 lists both lines; a close-note frame is refused", asyn
   const heading = readFileSync(noted, "utf8").split("\n").find((line) => line.startsWith("### 关闭复核记录"))!;
   const refused = await run(["section", noted, heading, "--drop", "--dry-run"]);
   expect(refused.code).toBe(2);
-  expect(refused.stderr).toContain("frame issuemd manages");
+  // Round 40 §4: the refusal names the verbs that do move close notes.
+  expect(refused.stderr).toContain("is a close note frame");
+  expect(refused.stderr).toContain("--notes-to-archive --keep-latest N");
 });
 
 test("#212 the unconfirmed sync --criteria-items preview carries snapshot and nextCommand", async () => {

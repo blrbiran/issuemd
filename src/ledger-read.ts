@@ -650,7 +650,12 @@ export function withBody(
 export type LedgerSize = {
   bytes: number; lines: number; bodyLines: number; archivedLines: number; archivedBlocks: number;
   /** Live markers of content moved to the archive file (round 37 §7); a kept body's frozen copies do not count. */
-  archivedOut: { evidence: number; section: number; criteria: number };
+  archivedOut: { evidence: number; section: number; criteria: number; closeNote: number };
+  /**
+   * Round 40 §4: the frames issuemd keeps in 附录, by kind — close notes and
+   * criteria items records — with their bytes (each line plus its newline).
+   */
+  appendixFrames: { closeNote: { frames: number; bytes: number }; criteriaItems: { frames: number; bytes: number } };
 };
 export type LedgerSizeReport = LedgerSize & {
   rawBytes: number; preambleBytes: number; unsectionedBytes: number; unattributedBytes: number;
@@ -714,14 +719,21 @@ export function ledgerSize(ledger: ReturnType<typeof parseLedger>, src: string, 
       if (range) archivedLines += range.end - range.start + 1;
     }
   }
-  const archivedOut = { evidence: 0, section: 0, criteria: 0 };
+  const archivedOut = { evidence: 0, section: 0, criteria: 0, closeNote: 0 };
   if (ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived "))) {
     for (const { kind, inKeptBody } of inPlaceMarkers(ledger)) {
       if (!inKeptBody && (kind === "evidence" || kind === "section")) archivedOut[kind]++;
     }
     archivedOut.criteria = archivedPointers(ledger).filter(({ kind }) => kind === "criteria").length;
   }
-  const base = { bytes: Buffer.byteLength(src), lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks, archivedOut };
+  const notes = inventoryCloseNotes(ledger);
+  archivedOut.closeNote = notes.pointers.length;
+  const frameBytes = (frames: readonly { start: number; end: number }[]) => ({
+    frames: frames.length,
+    bytes: frames.reduce((total, { start, end }) => total + ledger.lines.slice(start - 1, end).reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0), 0),
+  });
+  const appendixFrames = { closeNote: frameBytes(notes.notes), criteriaItems: frameBytes(inventoryCriteriaItemsRecords(ledger).records) };
+  const base = { bytes: Buffer.byteLength(src), lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks, archivedOut, appendixFrames };
   return raw ? { ...base, ...sizeSections(src, raw) } : base;
 }
 
@@ -826,7 +838,11 @@ export type IssueView = {
    * latest reopen. Absent on closed issues. `supersedes`/`supersededBy`
    * (round 40 §6, dogfood #264) link a correction and the note it replaces.
    */
-  closeNotes: { key: string; date: string; text: string; line: number; beforeReopen?: true; supersedes?: string; supersededBy?: string }[];
+  /**
+   * `archived` (round 40 §4): the frame was moved to the archive file and read
+   * back through its pointer; `line` is then the pointer marker's ledger line.
+   */
+  closeNotes: { key: string; date: string; text: string; line: number; beforeReopen?: true; supersedes?: string; supersededBy?: string; archived: boolean }[];
   closeNotesComplete: boolean;
   id: string;
   table: TableKind;
@@ -912,23 +928,31 @@ export function viewIssue(
   const external = found.table === "closed" && !block && !kept ? archiveFile?.forRow(found.row.ids, found.id) : undefined;
   const externalBody = external && !("problem" in external) ? external : undefined;
   const archived = kept ?? (externalBody ? archiveFileBodyView(externalBody) : undefined);
-  const noteInventory = inventoryCloseNotes(ledger);
+  const ledgerNotes = inventoryCloseNotes(ledger);
+  // Round 40 §4: moved notes are read back through their pointers, so show
+  // lists the same notes as before the move (each with `archived`). The
+  // archive file is read only when this id has a pointer.
+  const movedOut = ledgerNotes.pointers.some((pointer) => pointer.id === found.id);
+  const archiveRead = movedOut ? archiveFile?.archive() : undefined;
+  const noteInventory = movedOut ? inventoryCloseNotes(ledger, archiveRead?.parsed && !archiveRead.problem ? archiveRead.parsed : { frames: [] }) : ledgerNotes;
   const noteOwner = parseId(found.id);
-  const ownNotes = noteInventory.notes.filter((note) => note.id === found.id)
+  const ownNotes = [...noteInventory.notes, ...noteInventory.archived].filter((note) => note.id === found.id)
     .sort((left, right) => Number(left.key.split(".").at(-1)) - Number(right.key.split(".").at(-1)));
   const view: IssueView = {
     // Key order is time order (D3, dogfood #204); older files stored notes
     // newest first at the top of 附录.
     closeNotes: ownNotes
-      .map(({ key, date, lines, line, supersedes: written, supersedesInvalid }) => {
+      .map(({ key, date, lines, line, supersedes: written, supersedesInvalid, archived }) => {
         // Only relations that passed inventoryCloseNotes are links; a W273
         // relation is shown as no link (closeNotesComplete is false).
         const supersedes = supersedesInvalid ? undefined : written;
         const by = ownNotes.find((note) => note.supersedes === key && !note.supersedesInvalid)?.key;
         return { key, date, text: lines.join("\n"), line, ...(found.table === "open" ? { beforeReopen: true as const } : {}),
-          ...(supersedes != null ? { supersedes } : {}), ...(by != null ? { supersededBy: by } : {}) };
+          ...(supersedes != null ? { supersedes } : {}), ...(by != null ? { supersededBy: by } : {}), archived: archived === true };
       }),
+    // A moved note that cannot be read back (archive missing, frame gone) makes the list incomplete.
     closeNotesComplete: noteOwner != null && !noteInventory.problems.some((problem) => !problem.id || problem.id === found.id) &&
+      !noteInventory.unreadable.some((note) => note.id === found.id) &&
       [...ledger.rows.open, ...ledger.rows.closed].flatMap((row) => row.ids).filter((span) => covers(span, noteOwner)).length === 1 &&
       !ledger.unreadable.some((row) => !row.ids || row.ids.some((span) => covers(span, noteOwner))),
     id: found.id,

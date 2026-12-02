@@ -34,7 +34,9 @@ test("a clean default close: no W277/W278, size.archiveFile reports name, bytes 
   const { code, codes, json } = await check(path, "--strict");
   expect(code).toBe(0);
   expect(codes.filter((c) => c === "W277" || c === "W278")).toEqual([]);
-  expect(json.size.archiveFile).toEqual({ name: "x.archive.md", bytes: readFileSync(archive).length, frames: 1 });
+  expect(json.size.archiveFile).toMatchObject({ name: "x.archive.md", bytes: readFileSync(archive).length, frames: 1 });
+  // Round 40 §4: frames and payload bytes per kind.
+  expect(Object.keys(json.size.archiveFile.byKind)).toEqual(["body"]);
 });
 
 test("no archive file and no pointers: no archiveFile field, no diagnostics", async () => {

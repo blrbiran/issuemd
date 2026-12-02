@@ -254,9 +254,9 @@ test("W277 anchors on the first in-place marker when 附录 has no pointer", asy
 
 test("size.archivedOut counts markers", async () => {
   const f = fresh(with2());
-  expect((await checkJson(f.path)).size.archivedOut).toEqual({ evidence: 0, section: 0, criteria: 0 });
+  expect((await checkJson(f.path)).size.archivedOut).toEqual({ evidence: 0, section: 0, criteria: 0, closeNote: 0 });
   await moveOld(f.path);
-  expect((await checkJson(f.path)).size.archivedOut).toEqual({ evidence: 2, section: 0, criteria: 0 });
+  expect((await checkJson(f.path)).size.archivedOut).toEqual({ evidence: 2, section: 0, criteria: 0, closeNote: 0 });
 });
 
 // ---- review fixes ----------------------------------------------------------

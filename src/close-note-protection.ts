@@ -1,10 +1,11 @@
-import { inventoryCloseNotes } from "./close-notes.js";
+import { payloadSha } from "./archive-file.js";
+import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
 import { archiveInventory, type parseLedger } from "./ledger.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
 export function hasCloseNoteSignatures(lines: string[]): boolean {
-  return lines.some((line) => line.includes("issuemd:close-note") || line.includes("关闭复核记录"));
+  return lines.some((line) => line.includes("issuemd:close-note") || line.includes("关闭复核记录") || line.includes("kind=close-note"));
 }
 
 /** Protect identifiable frames without treating unrelated appendix prose as history. */
@@ -40,9 +41,7 @@ export function closeNoteProtectedLines(ledger: Ledger): Set<number> {
 export function closeNotesPreserved(before: Ledger, after: Ledger): boolean {
   const old = inventoryCloseNotes(before);
   const next = inventoryCloseNotes(after);
-  const frames = (ledger: Ledger, notes: typeof old.notes) => notes.map((note) =>
-    ledger.lines.slice(note.start - 1, note.end));
-  if (JSON.stringify(frames(before, old.notes)) !== JSON.stringify(frames(after, next.notes))) return false;
+  if (!historyPreserved(before, old, after, next)) return false;
   if (!old.problems.length && !next.problems.length) return true;
   if (!old.problems.length || !next.problems.length || before.finalNewline !== after.finalNewline) return false;
   const delta = next.problems[0]!.line - old.problems[0]!.line;
@@ -101,4 +100,27 @@ export function closeNotesPreserved(before: Ledger, after: Ledger): boolean {
     hidden: inventory.hiddenArchives.filter(({ line }) => line >= from && line <= until(from)).map(({ id, line, mask }) => [id, line - from, mask]),
   });
   return JSON.stringify(context(left, start)) === JSON.stringify(context(right, newStart));
+}
+
+/**
+ * Round 40 §11 S2: the history is the ledger's frames plus the moved frames
+ * its pointers name, and that union must be byte-identical. Frames still in
+ * the ledger keep their order and bytes; a frame that left has a pointer with
+ * its key and the sha256 prefix of its exact lines (the archive write proved
+ * that frame is in the archive file); no pointer disappears and none appears
+ * without the frame it names.
+ */
+function historyPreserved(before: Ledger, old: CloseNoteInventory, after: Ledger, next: CloseNoteInventory): boolean {
+  const frameLines = (ledger: Ledger, note: { start: number; end: number }) => ledger.lines.slice(note.start - 1, note.end);
+  const union = (ledger: Ledger, inventory: CloseNoteInventory) => {
+    const out = new Map<string, string[]>();
+    const add = (key: string, sha16: string) => out.set(key, [...out.get(key) ?? [], sha16]);
+    for (const note of inventory.notes) add(note.key, payloadSha(frameLines(ledger, note)).slice(0, 16));
+    for (const pointer of inventory.pointers) add(pointer.key, pointer.sha16);
+    return [...out].map(([key, shas]) => [key, shas.sort()] as const).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  };
+  if (JSON.stringify(union(before, old)) !== JSON.stringify(union(after, next))) return false;
+  const stays = new Set(next.notes.map((note) => note.key));
+  const kept = old.notes.filter((note) => stays.has(note.key)).map((note) => frameLines(before, note));
+  return JSON.stringify(kept) === JSON.stringify(next.notes.map((note) => frameLines(after, note)));
 }

@@ -1,4 +1,5 @@
-import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, type parseLedger } from "./ledger.js";
+import { findFrame, type ParsedArchive } from "./archive-file.js";
+import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { endsInFence } from "./ledger-edit.js";
 
@@ -11,7 +12,22 @@ import { endsInFence } from "./ledger-edit.js";
 export type CloseNote = {
   id: string; key: string; date: string; line: number; lines: string[]; start: number; end: number;
   supersedes?: string; supersedesInvalid?: true;
+  /**
+   * Round 40 §4: the frame lives in the archive file. `line`, `start` and
+   * `end` are then the ledger line of its pointer marker, and `lines` the
+   * payload read back from the frame.
+   */
+  archived?: true;
 };
+
+/**
+ * A moved note's pointer marker in 附录 (round 40 §4, §11 S2):
+ * `<!-- issuemd:archived kind=close-note key=ID.N sha256=<16 hex> -->`, one
+ * per moved frame, under one `**外移记录**：…` label line per id.
+ */
+export type CloseNotePointer = { id: string; key: string; sha16: string; line: number; labelled: boolean };
+/** A pointer whose frame could not be read back (missing file or frame, or a frame that is not that note). */
+export type UnreadableNote = { id: string; key: string; line: number; reason: string };
 type Problem = { line: number; id?: string; message: string };
 
 const heading = /^### 关闭复核记录 #([1-9]\d*[a-z]?)（(\d{4}-\d{2}-\d{2})）$/;
@@ -21,6 +37,26 @@ const ownerAfterHeading = /^[ \t]*#(\d+[a-z]?)(?![\w-])/;
 const marker = /^<!-- issuemd:close-note:v1 key=([1-9]\d*[a-z]?)\.([1-9]\d*)(?: supersedes=([1-9]\d*[a-z]?\.[1-9]\d*))? lines=([1-9]\d*) -->$/;
 const markerSignature = /^[ \t]*(?:>[ \t]*)*<!--[ \t]*issuemd:close-note(?=[:\s]|$)/;
 const endMarker = "<!-- issuemd:close-note:end -->";
+const notePointer = /^<!-- issuemd:archived kind=close-note key=([1-9]\d*[a-z]?)\.([1-9]\d*) sha256=([0-9a-f]{16}) -->$/;
+
+/** Parse one close-note pointer marker line (round 40 §4). */
+export function parseCloseNotePointer(text: string): { id: string; key: string; sha16: string } | undefined {
+  const match = notePointer.exec(text);
+  if (!match) return undefined;
+  const id = owner(match[1]);
+  if (id !== match[1] || !Number.isSafeInteger(Number(match[2]))) return undefined;
+  return { id, key: `${id}.${match[2]}`, sha16: match[3]! };
+}
+
+/** The visible label of one id's pointer block: `count` frames moved. */
+export function closeNotePointerLabel(id: string, count: number): string {
+  return `**外移记录**：${count} 条关闭复核记录已外移到归档文件（逐字保留；issuemd show FILE ${id} 可读）`;
+}
+
+/** One pointer marker line. */
+export function closeNotePointerLine(key: string, sha16: string): string {
+  return `<!-- issuemd:archived kind=close-note key=${key} sha256=${sha16} -->`;
+}
 
 function owner(value: string | undefined): string | undefined {
   const parsed = value == null ? undefined : parseId(value);
@@ -69,7 +105,26 @@ function readFrame(lines: string[], line: number, count: number): { end: number;
   return { end: close + 2, lines: payload };
 }
 
-export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { notes: CloseNote[]; problems: Problem[]; reservedIds: string[] } {
+export type CloseNoteInventory = {
+  /** Frames in the ledger. */
+  notes: CloseNote[];
+  problems: Problem[];
+  reservedIds: string[];
+  /** Pointer markers of moved frames in 附录 (round 40 §4), in file order. */
+  pointers: CloseNotePointer[];
+  /** With `archive`: the moved notes read back through their pointers. */
+  archived: CloseNote[];
+  /** With `archive`: pointers whose frame could not be read back. */
+  unreadable: UnreadableNote[];
+};
+
+/**
+ * Every close note of the ledger. Without `archive` this is ledger-only (the
+ * write gates): moved notes are known by their pointers, whose keys stay
+ * reserved and count for `supersedes`. With `archiveFile` (the archive file's
+ * frames, for reads), each pointer is read back into `archived`.
+ */
+export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?: Pick<ParsedArchive, "frames">): CloseNoteInventory {
   const { lines } = ledger;
   const { archives, appendices, masks } = archiveInventory(ledger);
   const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
@@ -191,6 +246,27 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
     else if (headSignature && hasMarker) line++;
   }
 
+  // Pointer markers of moved frames (round 40 §4): visible 附录 lines outside
+  // any kept-body payload or note frame. The label line sits above the first
+  // marker of a block; the others follow it directly.
+  const pointers: CloseNotePointer[] = [];
+  if (lines.some((text) => text.startsWith("<!-- issuemd:archived kind=close-note "))) {
+    const inFrame = (line: number) => notes.some((note) => line >= note.start && line <= note.end);
+    for (const { line_start, line_end } of appendices) {
+      for (let line = line_start + 1; line <= line_end; line++) {
+        const pointer = parseCloseNotePointer(lines[line - 1]!);
+        if (!pointer || hidden(line) || inFrame(line) || payloads.some(({ start, end }) => line >= start && line <= end)) continue;
+        const above = lines[line - 2] ?? "";
+        const labelled = POINTER_LABEL_LINE.test(above) || (pointers.at(-1)?.line === line - 1 && pointers.at(-1)!.labelled);
+        pointers.push({ ...pointer, line, labelled });
+        reserved.add(pointer.id);
+        const claims = keyLines.get(pointer.key) ?? new Set<number>();
+        claims.add(line);
+        keyLines.set(pointer.key, claims);
+      }
+    }
+  }
+
   const duplicateKeys = new Set<string>();
   for (const [key, claims] of keyLines) {
     if (claims.size < 2) continue;
@@ -199,12 +275,24 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
     for (const line of claims) problems.push({ line, id, message: `Duplicate close note key ${key}` });
   }
   const kept = notes.filter((note) => !duplicateKeys.has(note.key));
+  const archived: CloseNote[] = [];
+  const unreadable: UnreadableNote[] = [];
+  if (archiveFile) {
+    for (const pointer of pointers) {
+      if (duplicateKeys.has(pointer.key)) continue;
+      // Like an evidence marker, a pointer without its label line is not read (W278).
+      const read = pointer.labelled ? readMovedNote(archiveFile, pointer) : { reason: "the pointer block has no **外移记录** label line" };
+      if ("reason" in read) unreadable.push({ id: pointer.id, key: pointer.key, line: pointer.line, reason: read.reason });
+      else archived.push(read.note);
+    }
+  }
   // A correction must point at an earlier, existing note of its own id, and
   // each note is superseded at most once (round 40 §6/§12 R8). The frame is
-  // readable either way; the relation is what is ambiguous, so W273.
-  const keys = new Set(kept.map((note) => note.key));
+  // readable either way; the relation is what is ambiguous, so W273. A moved
+  // note exists by its pointer, read back or not.
+  const keys = new Set([...kept.map((note) => note.key), ...pointers.filter((pointer) => !duplicateKeys.has(pointer.key)).map((pointer) => pointer.key)]);
   const supersededBy = new Map<string, CloseNote[]>();
-  for (const note of kept) {
+  for (const note of [...archived, ...kept]) {
     const target = note.supersedes;
     if (target == null) continue;
     const [targetId, targetSequence] = target.split(".");
@@ -228,5 +316,33 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>): { n
     notes: kept,
     problems: problems.sort((a, b) => a.line - b.line),
     reservedIds: [...reserved],
+    pointers,
+    archived,
+    unreadable,
+  };
+}
+
+/**
+ * Read one moved note back: the frame `(close-note, key, sha16)` holds the
+ * original frame lines verbatim (heading, marker, fence, payload, fence, end
+ * marker), so it parses exactly as it did in 附录.
+ */
+function readMovedNote(archive: Pick<ParsedArchive, "frames">, pointer: CloseNotePointer): { note: CloseNote } | { reason: string } {
+  const found = findFrame(archive, "close-note", pointer.key, pointer.sha16);
+  if ("missing" in found) return { reason: `no close-note frame for ${pointer.key} with sha256 ${pointer.sha16}` };
+  if ("ambiguous" in found) return { reason: `sha256 ${pointer.sha16} matches ${found.ambiguous.length} close-note frames for ${pointer.key}` };
+  const payload = found.frame.payload;
+  const head = heading.exec(payload[0] ?? "");
+  const meta = marker.exec(payload[1] ?? "");
+  const frame = head && meta ? readFrame(payload, 1, Number(meta[4])) : undefined;
+  if (!head || !meta || !frame || frame.end !== payload.length || owner(head[1]) !== head[1] || head[1] !== meta[1] ||
+      `${meta[1]}.${meta[2]}` !== pointer.key || !validDate(head[2]!)) {
+    return { reason: `the close-note frame for ${pointer.key} is not a close note frame for that key` };
+  }
+  return {
+    note: {
+      id: head[1]!, key: pointer.key, date: head[2]!, line: pointer.line, start: pointer.line, end: pointer.line,
+      lines: frame.lines, archived: true, ...(meta[3] ? { supersedes: meta[3] } : {}),
+    },
   };
 }

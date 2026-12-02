@@ -21,7 +21,7 @@ export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
  * Advisory warnings: they have a mechanical exit (or are guarded by close /
  * prune) and must not make a long-lived ledger permanently fail `--strict`.
  */
-export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279"]);
+export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279", "W283"]);
 const STATUS_LINES = [
   "| 状态 | 分类 |", "|---|---|",
   ...Object.entries(STATUS_CLASSES).map(([status, kind]) => `| ${status} | ${kind} |`),
@@ -747,7 +747,7 @@ export type OrphanFrame = { kind: string; key: string; sha16: string };
 export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): OrphanFrame[] {
   if (!archive?.parsed || archive.problem) return [];
   const { frames } = archive.parsed;
-  const candidates = frames.filter(({ kind }) => kind === "evidence" || kind === "section" || kind === "criteria");
+  const candidates = frames.filter(({ kind }) => kind === "evidence" || kind === "section" || kind === "criteria" || kind === "close-note");
   if (candidates.length === 0) return [];
   const named = new Set<string>();
   const note = (text: string) => {
@@ -756,6 +756,10 @@ export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): 
     if (marker) named.add(`${marker.kind}\0${marker.id}\0${marker.sha16}`);
   };
   for (const line of ledger.lines) note(line);
+  // A moved close note is named by its own pointer (round 40 §4, §11 S2).
+  if (candidates.some(({ kind }) => kind === "close-note")) {
+    for (const pointer of inventoryCloseNotes(ledger).pointers) named.add(`close-note\0${pointer.key}\0${pointer.sha16}`);
+  }
   for (const frame of frames) for (const line of frame.payload) note(line);
   // Restored text counts wherever it now stands: in the ledger (a kept
   // body's payload is ledger text) or inside a closed body's frame, where a
@@ -801,8 +805,11 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
   const inPlace = inPlaceMarkers(ledger);
+  // Moved close notes (round 40 §4): keyed `ID.N`, one pointer per frame.
+  const notePointers = ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))
+    ? inventoryCloseNotes(ledger).pointers : [];
   const name = archive.name ?? "the archive file";
-  const anchorLine = pointers[0]?.line ?? Math.min(...inPlace.map(({ line }) => line), Infinity);
+  const anchorLine = pointers[0]?.line ?? Math.min(...inPlace.map(({ line }) => line), ...notePointers.map(({ line }) => line), Infinity);
   const anchor = Number.isFinite(anchorLine) ? anchorLine : 1;
   const parsed = archive.parsed;
   // A file that could not be read at all (no derivable name, e.g. a
@@ -834,7 +841,8 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
   // and name a sibling archive that holds the frames. Text `check` folds the
   // per-pointer lines into one; --json keeps them.
   const missingAdvice = archive.missing
-    ? missingArchiveHint(archive.ledgerName ?? "<ledger>", name, archive.siblings ?? [], [...pointers, ...inPlace])
+    ? missingArchiveHint(archive.ledgerName ?? "<ledger>", name, archive.siblings ?? [],
+      [...pointers, ...inPlace, ...notePointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 }))])
     : "";
   const missing = `${name}, which is missing; ${missingAdvice}`;
   const missingFlag = { [MISSING_ARCHIVE_ADVICE]: missingAdvice };
@@ -894,6 +902,15 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
     }
   }
 
+  for (const { id, key, sha16, line } of notePointers) {
+    const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", id, line, message, ...flag });
+    if (archive.missing) { w278(`#${id}'s moved close note ${key} is in ${missing}`, missingFlag); continue; }
+    if (!parsed || archive.problem) { w278(`#${id}'s moved close note ${key} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    const frame = findFrame(parsed, "close-note", key, sha16);
+    if ("missing" in frame) w278(`#${id}'s close-note pointer ${key} names no close-note frame with sha256 ${sha16} in ${name}; the moved note is gone or was edited`);
+    else if ("ambiguous" in frame) w278(`#${id}'s close-note pointer ${key} sha256 ${sha16} matches ${frame.ambiguous.length} close-note frames in ${name}`);
+  }
+
   const orphans = orphanFrames(ledger, archive);
   if (orphans.length > 0) {
     const shown = orphans.slice(0, 8).map(({ kind, key, sha16 }) => `${kind} ${kind === "section" ? key : `#${key}`} ${sha16}`).join(", ") +
@@ -905,6 +922,44 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
     });
   }
   return orphans;
+}
+
+/**
+ * Round 40 §4 (dogfood #235): W283, advisory — an id whose note keys, in the
+ * ledger and moved (pointers), skip a number. Keys are handed out as max + 1
+ * from 1, so 1.1 and 1.3 without 1.2 means a frame was deleted by hand. The
+ * newest (or only) frame deleted leaves no gap and is not detected (spec §11);
+ * an id with damaged frames (W273) is left to W273. W278: a moved note's
+ * pointer block without its `**外移记录**` label line.
+ */
+function checkCloseNoteKeys(notes: ReturnType<typeof inventoryCloseNotes>, warnings: Diagnostic[]) {
+  const damaged = new Set(notes.problems.map(({ id }) => id));
+  const keys = new Map<string, { sequences: Set<number>; line: number }>();
+  for (const { id, key, line } of [...notes.notes, ...notes.pointers]) {
+    const entry = keys.get(id) ?? { sequences: new Set<number>(), line };
+    entry.sequences.add(Number(key.split(".").at(-1)));
+    entry.line = Math.min(entry.line, line);
+    keys.set(id, entry);
+  }
+  for (const [id, { sequences, line }] of keys) {
+    if (damaged.has(id)) continue;
+    const top = Math.max(...sequences);
+    const missing: string[] = [];
+    for (let sequence = 1; sequence < top && missing.length <= 8; sequence++) if (!sequences.has(sequence)) missing.push(`${id}.${sequence}`);
+    if (missing.length === 0) continue;
+    warnings.push({
+      code: "W283", id, line,
+      message: `#${id} close note keys skip ${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ", …" : ""}`,
+    });
+  }
+  for (const pointer of notes.pointers) {
+    if (pointer.labelled) continue;
+    warnings.push({
+      code: "W278", id: pointer.id, line: pointer.line,
+      message: `close-note marker ${pointer.key} sha256 ${pointer.sha16} has no **外移记录** line above its block; show cannot read the moved note until it does. ` +
+        `Put the label line back by hand right above the first marker (\`**外移记录**：N 条关闭复核记录已外移到归档文件（…）\`)`,
+    });
+  }
 }
 
 export function checkLedger(src: string, file: string, options: Options = {}) {
@@ -977,7 +1032,9 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
   }
 
   if (hasCloseNoteSignatures(parsed.lines)) {
-    for (const problem of inventoryCloseNotes(parsed).problems) warnings.push({ code: "W273", ...problem });
+    const notes = inventoryCloseNotes(parsed);
+    for (const problem of notes.problems) warnings.push({ code: "W273", ...problem });
+    checkCloseNoteKeys(notes, warnings);
   }
   // A malformed record frame is an error: a later close/reopen must not guess
   // past it (E131). A stale record and an unrecorded flattened cell are

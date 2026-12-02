@@ -31,7 +31,7 @@ describe("close note inventory", () => {
   test("returns raw frame bounds and preserves literal headings and markers in payload", () => {
     const payload = ["### 关闭复核记录 #8（2026-11-30）", "<!-- issuemd:close-note:v1 key=8.1 lines=1 -->", "text"];
     const result = inventoryCloseNotes(ledger(serializeCloseNote("7", "2026-11-30", 1, payload)));
-    expect(result).toEqual({ notes: [{ id: "7", key: "7.1", date: "2026-11-30", line: 6, lines: payload, start: 6, end: 13 }], problems: [], reservedIds: ["7"] });
+    expect(result).toEqual({ notes: [{ id: "7", key: "7.1", date: "2026-11-30", line: 6, lines: payload, start: 6, end: 13 }], problems: [], reservedIds: ["7"], pointers: [], archived: [], unreadable: [] });
   });
   test("reserves both owners and reports a mismatched key", () => {
     const result = inventoryCloseNotes(ledger(frame("7", "8.1")));

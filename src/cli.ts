@@ -43,7 +43,7 @@ import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifes
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
-import { applyEvidencePlans, applySectionRun, classifyLabel, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
+import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, expungedIds, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { archivedCitations, findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
@@ -139,8 +139,9 @@ export const COMMANDS = {
   close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]\n" +
     "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] (--dry-run | --if-unchanged S[-I]) [--json]\n" +
     "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto] (--dry-run | --if-unchanged S) [--json]\n" +
-    "                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]",
-  options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "if-plan", "dry-run", "if-unchanged", "json"] },
+    "                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
+    "                or: issuemd close FILE ID --notes-to-archive --keep-latest N (--dry-run | --if-unchanged S) [--json]",
+  options: ["status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "notes-to-archive", "keep-latest", "if-plan", "dry-run", "if-unchanged", "json"] },
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
@@ -158,8 +159,8 @@ export const COMMANDS = {
   sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete]] [--json]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { usage: "issuemd section FILE \"TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
   compact: {
-    usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] (--dry-run | --if-plan TOKEN) [--json]",
-    options: ["bodies", "keep", "section", "criteria-manifest", "dry-run", "if-plan", "json"],
+    usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]",
+    options: ["bodies", "keep", "section", "criteria-manifest", "close-notes", "dry-run", "if-plan", "json"],
   },
   adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
   unlock: { usage: "issuemd unlock  FILE (--dry-run | --confirm) [--legacy] [--json]", options: ["dry-run", "confirm", "legacy", "json"] },
@@ -271,7 +272,14 @@ const OPTION_HELP: Record<string, string> = {
     "                            section: put every pointer block of the section back in place",
   "all-open": "--all-open                body --to-archive: every open issue, with --keep-latest N and no ID; ids whose rounds\n" +
     "                            cannot be ordered are skipped and named",
-  "keep-latest": "--keep-latest <N>         body --to-archive: keep the newest N review rounds (by date, then round number); N ≥ 1",
+  "keep-latest": "--keep-latest <N>         body --to-archive: keep the newest N review rounds (by date, then round number); N ≥ 1\n" +
+    "                            close --notes-to-archive: keep the newest N close notes of the id in 附录; N ≥ 1, required",
+  "notes-to-archive": "--notes-to-archive        close: move the id's older close-note frames into <stem>.archive.md (verbatim; one\n" +
+    "                            **外移记录** pointer block per id; show still reads them); needs --keep-latest N and\n" +
+    "                            --dry-run or --if-unchanged",
+  "close-notes": "--close-notes keep-latest=N\n" +
+    "                            compact: run close --notes-to-archive --keep-latest N for every id (N ≥ 1, required)\n" +
+    "                            as the last part",
   keep: "--keep <LABEL>            body --to-archive --keep-latest, compact --bodies: also keep this round head (repeatable; not counted in N)",
   bodies: "--bodies keep-latest=N    compact: run body --all-open --to-archive --keep-latest N (N ≥ 1) as the last part",
   section: "--section <TITLE>         compact: move this section's text out, as section --to-archive (repeatable; in order)",
@@ -489,6 +497,8 @@ const OPTIONS = {
   "from-archive": { type: "boolean" },
   "all-open": { type: "boolean" },
   "keep-latest": { type: "string" },
+  "notes-to-archive": { type: "boolean" },
+  "close-notes": { type: "string" },
   bodies: { type: "string" },
   section: { type: "string", multiple: true },
   keep: { type: "string", multiple: true },
@@ -962,6 +972,17 @@ function archiveForCheck(file: string): ArchiveRead | undefined {
   }
 }
 
+/** Round 40 §4: archive-file frames per kind, with payload bytes (lines joined by LF, as hashed). */
+function framesByKind(frames: readonly { kind: string; payload: readonly string[] }[]): Record<string, { frames: number; bytes: number }> {
+  const out: Record<string, { frames: number; bytes: number }> = {};
+  for (const { kind, payload } of frames) {
+    const entry = out[kind] ??= { frames: 0, bytes: 0 };
+    entry.frames++;
+    entry.bytes += Buffer.byteLength(payload.join("\n"));
+  }
+  return out;
+}
+
 /** `readArchiveFor` that reports a throw (an unlistable directory, say) as a problem instead (parked item 5). */
 function readArchiveOrProblem(path: string): ArchiveRead {
   try {
@@ -993,7 +1014,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     });
     const code = report.ok ? 0 : 3;
     const archiveFile = archive?.parsed && archive.name
-      ? { name: archive.name, bytes: archive.bytes ?? 0, frames: archive.parsed.frames.length, ...(archive.parsed.duplicates > 0 ? { duplicates: archive.parsed.duplicates } : {}) }
+      ? { name: archive.name, bytes: archive.bytes ?? 0, frames: archive.parsed.frames.length, byKind: framesByKind(archive.parsed.frames), ...(archive.parsed.duplicates > 0 ? { duplicates: archive.parsed.duplicates } : {}) }
       : undefined;
     if (v.json) {
       const size = { ...ledgerSize(ledger, loaded.src, loaded.raw), ...(archiveFile ? { archiveFile } : {}) };
@@ -2510,8 +2531,12 @@ function commitWithArchive(
     const current = parseLedger(source);
     const publishes = (pointer: { kind: string; id: string; sha16: string }) => frames.some((frame) =>
       frame.kind === pointer.kind && frame.key === pointer.id &&
-      (pointer.kind !== "evidence" && pointer.kind !== "section" || payloadSha(frame.payload).startsWith(pointer.sha16)));
-    const relied = [...archivedPointers(current), ...inPlaceMarkers(current)].filter((pointer) => !publishes(pointer));
+      (pointer.kind !== "evidence" && pointer.kind !== "section" && pointer.kind !== "close-note" || payloadSha(frame.payload).startsWith(pointer.sha16)));
+    // Moved close notes (round 40 §4) rely on the archive file the same way, keyed `ID.N`.
+    const notePointers = current.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))
+      ? inventoryCloseNotes(current).pointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 }))
+      : [];
+    const relied = [...archivedPointers(current), ...inPlaceMarkers(current), ...notePointers].filter((pointer) => !publishes(pointer));
     prepared = prepareArchive(loaded.path, { pointers: relied });
   } catch (error) {
     return { result: writeFailure(file, error) };
@@ -2850,7 +2875,7 @@ function archiveForReservations(file: string, ledger?: ReturnType<typeof parseLe
   }
   // A missing archive is normal, unless the ledger points into one (`new`
   // passes `ledger`): then the ids it reserves are unknown, as when unreadable.
-  const markers = read.missing && read.name && ledger ? archivedPointers(ledger).length + inPlaceMarkers(ledger).length : 0;
+  const markers = read.missing && read.name && ledger ? archivedPointers(ledger).length + inPlaceMarkers(ledger).length + inventoryCloseNotes(ledger).pointers.length : 0;
   const warning = read.problem && !read.missing && read.name
     ? `warning: archive file ${read.name} is not usable (${read.problem}); ids cited only inside it are not reserved\n`
     : markers > 0
@@ -3353,6 +3378,8 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // one instead of jumping past the largest (an error-code table citing 500
   // must not move the next issue to 501).
   const { archive: reservingArchive, warning: archiveWarning } = archiveForReservations(file, ledger);
+  // Round 40 §11 S2: moved close-note frames keep their id reserved.
+  for (const { kind, key } of reservingArchive?.frames ?? []) if (kind === "close-note") noteReservations.add(key.split(".")[0]!);
   const proseReservations = new Map(reservedProseReferences(ledger, reservingArchive).reverse().map((reference) => [reference.id, reference]));
   let next = max + 1;
   // Ids allocation stepped over, for one explanatory note. A prose reference is
@@ -3599,6 +3626,22 @@ function shortenNote(value: string, byteLimit = 120): string {
     kept += char;
   }
   return `${JSON.stringify(kept + "…")} (${Array.from(value).length} chars)`;
+}
+
+/**
+ * One id's whole note history, for the next key and for `--supersedes`: the
+ * ledger's frames plus the moved ones read back (round 40 §4, §11 S2). A
+ * pointer whose frame cannot be read still holds its key (an empty stub), so
+ * a key is never handed out twice.
+ */
+function noteHistory(loaded: Loaded, ledger: ReturnType<typeof parseLedger>, inventory: ReturnType<typeof inventoryCloseNotes>, idText: string): CloseNote[] {
+  const own = inventory.notes.filter((note) => note.id === idText);
+  if (!inventory.pointers.some((pointer) => pointer.id === idText)) return own;
+  const read = loaded.path ? readArchiveOrProblem(loaded.path) : undefined;
+  const full = inventoryCloseNotes(ledger, read?.parsed && !read.problem ? read.parsed : { frames: [] });
+  const stubs: CloseNote[] = full.unreadable.filter((note) => note.id === idText)
+    .map(({ id, key, line }) => ({ id, key, date: "", line, start: line, end: line, lines: [], archived: true }));
+  return [...full.archived.filter((note) => note.id === idText), ...stubs, ...own];
 }
 
 /** The sequence part of a close-note key (`2` in `14.2`). */
@@ -3962,7 +4005,7 @@ function planOpenClose(input: {
   if (note || itemsFrame) {
     const sourceNotes = inventoryCloseNotes(ledger);
     if (sourceNotes.problems.some((problem) => !problem.id || problem.id === idText)) return err("issuemd close: W273 close note history is ambiguous for this ID; repair it first\n", 3);
-    const ownNotes = sourceNotes.notes.filter((entry) => entry.id === idText);
+    const ownNotes = noteHistory(loaded, ledger, sourceNotes, idText);
     if (note && supersedes != null) {
       const refused = supersedesRefusal(idText, supersedes, ownNotes);
       if (refused) return refused;
@@ -4260,6 +4303,8 @@ function cmdClose(rest: string[], v: Values): CliResult {
 }
 
 function closeCommand(rest: string[], v: Values): CliResult {
+  if (v["notes-to-archive"]) return closeNotesToArchive(rest, v);
+  if (v["keep-latest"] != null) return err("issuemd close: --keep-latest applies to --notes-to-archive\n", 2);
   if ((v.supersedes?.length ?? 0) > 1) return err("issuemd close: --supersedes takes one key\n", 2);
   const supersedes = v.supersedes?.[0];
   if (supersedes != null) {
@@ -4380,7 +4425,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
     if (inventory.problems.some((problem) => !problem.id || problem.id === idText)) {
       return err(`issuemd close: W273 close note history is ambiguous for #${idText}; repair it first\n`, 3);
     }
-    const own = inventory.notes.filter((entry) => entry.id === idText);
+    const own = noteHistory(loaded, ledger, inventory, idText);
     // Replaying the note this id's latest frame already holds records
     // nothing (#234; §12 item 4: only here, where the row cannot change, and
     // only against the latest frame, so A, B, A still writes the second A).
@@ -6008,6 +6053,94 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
     ...result,
     stderr: result.stderr + created,
     meta: { ...result.meta, extra: { ...result.meta.extra, ...extra, ...(archive ? { archive } : {}) } },
+  };
+}
+
+/**
+ * `close FILE ID --notes-to-archive --keep-latest N (--dry-run | --if-unchanged
+ * S)` (round 40 §4, dogfood #235): the id's close-note frames except the
+ * newest N move verbatim into `<stem>.archive.md`; one pointer block stays in
+ * 附录 and `show` reads them back. N is required (spec §9 item 4).
+ */
+function closeNotesToArchive(rest: string[], v: Values): CliResult {
+  const verb = "issuemd close --notes-to-archive";
+  const mixed = ([
+    "status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file",
+    "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "if-plan",
+  ] as const).filter((name) => v[name] != null && v[name] !== false).map((name) => `--${name}`);
+  if (mixed.length > 0) return err(`${verb} is its own mode; do not combine it with ${mixed.join(", ")}\n`, 2);
+  if (rest.length > 2) return err(`${verb} takes one ID; for every id use: issuemd compact FILE --close-notes keep-latest=N\n`, 2);
+  const file = rest[0];
+  const idArg = rest[1];
+  if (file == null || idArg == null) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
+  const keepLatest = closeNotesKeepLatest(v["keep-latest"], `${verb}: needs --keep-latest N`);
+  if (typeof keepLatest !== "number") return keepLatest;
+  if (!v["dry-run"] && v["if-unchanged"] == null) {
+    return err(`${verb} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`, 2);
+  }
+  const bad = badIdText("close", idArg);
+  if (bad) return bad;
+  const dry = !!v["dry-run"];
+  const opened = openLedger(file, v["if-unchanged"]);
+  if ("code" in opened) return opened;
+  const { loaded, ledger, errors } = opened;
+  const found = findRow(ledger, idArg);
+  if (!found) return missingIssue("close", idArg);
+  const plan = planCloseNoteArchive(ledger, [found.id], keepLatest, localDate(), verb);
+  if ("error" in plan) return err(`${plan.error}; nothing written\n`, plan.code);
+  return commitCloseNoteMoves(file, loaded, errors, ledger, plan, dry, verb, v);
+}
+
+/** `--keep-latest N` / `keep-latest=N` for close-note moves: required, a whole number, N ≥ 1. */
+function closeNotesKeepLatest(value: string | undefined, missing: string): number | CliResult {
+  if (value == null) return err(`${missing} (N ≥ 1): the newest N close notes of each id stay in 附录; there is no default\n`, 2);
+  if (!/^\d{1,6}$/.test(value)) return err(`issuemd: --keep-latest expects a whole number, got '${value}'\n`, 2);
+  const keepLatest = Number(value);
+  if (keepLatest < 1) return err("issuemd: keep-latest 0 would move every close note; N must be at least 1, so the newest note stays in 附录\n", 2);
+  return keepLatest;
+}
+
+/** Receipt lines for close-note moves: `#1 close notes 1.1, 1.2 → x.archive.md (kept 1.3)`. */
+function closeNoteMoveLines(moves: readonly CloseNoteMove[], archiveName: string, dry: boolean): string[] {
+  return moves.map(({ id, keys, kept }) => `#${id} close note${keys.length === 1 ? "" : "s"} ${keys.join(", ")} ${dry ? "would move" : "moved"} to ${archiveName} (kept in 附录: ${kept.join(", ")})`);
+}
+
+function commitCloseNoteMoves(
+  file: string, loaded: Loaded, errors: Diagnostic[], ledger: ReturnType<typeof parseLedger>,
+  plan: { candidate: string[]; frames: FrameInput[]; moves: CloseNoteMove[] }, dry: boolean, verb: string, v: Values,
+): CliResult {
+  const { candidate, frames, moves } = plan;
+  const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
+  if (frames.length === 0) {
+    const meta = { dryRun: dry, snapshot: loaded.snapshot, warnings: [], extra: { moved: [] } };
+    return { code: 0, stdout: "(no changes)\n", stderr: dry ? snapshotNote(loaded) : "", meta };
+  }
+  const early = closeNoteMoveProblem(loaded.lines, candidate, frames);
+  if (early) return err(`${verb}: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
+  const reservations = archiveForReservations(file);
+  const archiveAfter = { frames: [...(reservations.archive?.frames ?? []), ...frames] };
+  const freed = freedIds(ledger, parseLedger(joinDocument(candidate, loaded.doc)), reservations.archive, archiveAfter);
+  if (freed) return err(`${verb}: this move would free ids the notes reserve (${freed}); nothing written\n`, 3);
+  const report = closeNoteMoveLines(moves, archiveName, dry).join("\n") + "\n";
+  const ids = receiptIds(moves.map(({ id }) => `#${id}`), !!v.json);
+  const { result, archive: written, preview } = commitWithArchive(file, loaded, errors, candidate, dry, frames, {
+    report: report + reservations.warning,
+    receipt: `${ids}: ${frames.length} close note frame(s) moved to ${archiveName}`,
+    archiveRefusal: (reason, code) => err(`${verb}: ${reason}; nothing written\n`, code),
+    beforePublish: (lockedLines, _archive, finalLines) => {
+      const problem = closeNoteMoveProblem(lockedLines, finalLines, frames);
+      return problem ? `conservation check failed: ${problem}` : undefined;
+    },
+    archiveSummary: true,
+  });
+  if (result.code !== 0 || !result.meta) return result;
+  const archive = written
+    ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
+    : preview ? { file: preview.name, created: preview.created, frames: preview.frames } : undefined;
+  return {
+    ...result,
+    stderr: result.stderr + createdNote(written),
+    meta: { ...result.meta, extra: { ...result.meta.extra, moved: moves, ...(archive ? { archive } : {}) } },
   };
 }
 
@@ -7658,7 +7791,8 @@ function sectionArchive(file: string, title: string, v: Values): CliResult {
 /** One part of a compaction, kept for the whole-run proof under the lock. */
 type CompactStep =
   | { kind: "criteria"; before: string[]; after: string[] }
-  | { kind: "section" | "evidence"; before: string[]; after: string[]; restored: { pointerLine: number; payload: string[] }[] };
+  | { kind: "section" | "evidence"; before: string[]; after: string[]; restored: { pointerLine: number; payload: string[] }[] }
+  | { kind: "close-note"; before: string[]; after: string[]; frames: FrameInput[] };
 
 /**
  * `compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …]
@@ -7685,10 +7819,20 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   }
   const keep = [...new Set((v.keep ?? []).map(labelArgument))];
   if (keep.length > 0 && keepLatest === undefined) return err(`${verb}: --keep applies to --bodies keep-latest=N\n`, 2);
+  // Round 40 §4: older close-note frames of every id, keep-latest required.
+  let noteKeep: number | undefined;
+  if (v["close-notes"] != null) {
+    const match = /^keep-latest=(.*)$/.exec(v["close-notes"]);
+    if (!match) return err(`${verb}: --close-notes expects keep-latest=N, got '${v["close-notes"]}'\n`, 2);
+    const parsed = closeNotesKeepLatest(match[1], `${verb}: --close-notes needs keep-latest=N`);
+    if (typeof parsed !== "number") return parsed;
+    noteKeep = parsed;
+  }
   const sections = v.section ?? [];
   const manifestPath = v["criteria-manifest"];
-  // The plan binds what the run does, not how it was spelled.
-  const options = { bodies: keepLatest ?? null, keep: [...keep].sort(), sections, criteriaManifest: manifestPath != null };
+  // The plan binds what the run does, not how it was spelled. `closeNotes`
+  // joins only when given, so a token from before round 40 still matches.
+  const options = { bodies: keepLatest ?? null, keep: [...keep].sort(), sections, criteriaManifest: manifestPath != null, ...(noteKeep !== undefined ? { closeNotes: noteKeep } : {}) };
 
   const refusals: { line: string; code: number }[] = [];
   let captured: CapturedJson | undefined;
@@ -7787,6 +7931,23 @@ function cmdCompact(rest: string[], v: Values): CliResult {
     }
   }
 
+  // 4. close notes (close --notes-to-archive --keep-latest N, every id)
+  if (noteKeep !== undefined) {
+    const notes = planCloseNoteArchive(asLedger(lines), undefined, noteKeep, date, `${verb} --close-notes`);
+    if ("error" in notes) refusals.push({ line: notes.error.replace(/^issuemd compact --close-notes: /, "close notes: "), code: notes.code });
+    else if (notes.frames.length > 0) {
+      const problem = closeNoteMoveProblem(lines, notes.candidate, notes.frames);
+      if (problem) refusals.push({ line: `close notes: conservation check failed: ${problem}`, code: 3 });
+      else {
+        steps.push({ kind: "close-note", before: lines, after: notes.candidate, frames: notes.frames });
+        frames.push(...notes.frames);
+        report.push(...closeNoteMoveLines(notes.moves, archiveName, dry));
+        jsonItems.push(...notes.moves.map((move) => ({ kind: "close-note", ...move })));
+        lines = notes.candidate;
+      }
+    }
+  }
+
   if (refusals.length > 0) {
     // Any structural refusal (exit 3) wins; everything else is input (exit 2).
     const code = refusals.some((refusal) => refusal.code === 3) ? 3 : 2;
@@ -7837,7 +7998,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   };
 
   // Only ids that move: criteria items, and evidence items with at least one run (skipped/unordered ids stay out).
-  const ids = jsonItems.filter((item) => item.kind === "criteria" || (item.kind === "evidence" && (item.runs as unknown[]).length > 0))
+  const ids = jsonItems.filter((item) => item.kind === "criteria" || item.kind === "close-note" || (item.kind === "evidence" && (item.runs as unknown[]).length > 0))
     .map((item) => `#${item.id}`);
   const { result, archive: written, preview } = commitWithArchive(file, loaded, errors, lines, dry, frames, {
     report: shown + already + reservations.warning + (dry ? `plan: ${token}\n` : ""),
@@ -7882,6 +8043,9 @@ function compactConservation(
       if (!replanned || replanned.length !== current.length || replanned.some((line, index) => line !== current[index])) {
         return "conservation check failed: the criteria part no longer reproduces from the ledger";
       }
+    } else if (step.kind === "close-note") {
+      const problem = closeNoteMoveProblem(target, current, step.frames);
+      if (problem) return `conservation check failed (close notes): ${problem}`;
     } else {
       const problem = conservationProblem(target, current, step.restored, step.kind);
       if (problem) return `conservation check failed (${step.kind}): ${problem}`;

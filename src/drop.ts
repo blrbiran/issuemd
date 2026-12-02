@@ -6,7 +6,7 @@
  * records, `issuemd:` markers, reserved ids, link targets) refuses instead.
  * See docs/superpowers/specs/2026-12-01-round35-compaction-batch-design.md.
  */
-import { inventoryCloseNotes } from "./close-notes.js";
+import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
 import { hasNonStampMarker } from "./round-stamps.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { allocatedMax, archiveInventory, archiveMasks, bodyBlocks, CORE_SECTIONS, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
@@ -37,6 +37,8 @@ function allocation(ledger: Ledger, archive?: ArchivedFrames): { max: number; re
   // Round 39 #248: a moved round's numbered table reserves as it did in the body.
   for (const { ids, archived } of archivedCitations(archive)) for (const span of ids) add(`cited:${spanText(span)}`, { frame: archived });
   for (const id of inventoryCloseNotes(ledger).reservedIds) add(`note:${id}`, {});
+  // Round 40 §11 S2: a moved close note still reserves its id from the archive file.
+  for (const { kind, key } of archive?.frames ?? []) if (kind === "close-note") add(`note:${key.split(".")[0]}`, { frame: { kind, key } });
   for (const reference of reservedProseReferences(ledger, archive)) {
     if (!findRow(ledger, reference.id)) add(`#${reference.id}`, reference.archived ? { frame: reference.archived } : { line: reference.line });
   }
@@ -230,6 +232,9 @@ export function managedProblem(
         ? { code: 2, error: `L${from + marker} is an archive pointer (${who} ${archived.kind} ${archived.sha16}); 这是外移指针，用 \`--from-archive\`` }
         : { code: 3, error: `L${from + marker} is an archive pointer (${who} ${archived.kind} ${archived.sha16}); put the archived text back with --from-archive before dropping it` };
     }
+    if (!archiveInventory(ledger).masks.fenced[from + marker - 1] && parseCloseNotePointer(lines[marker]!)) {
+      return { code: 3, error: `L${from + marker} is a moved close note's pointer (round 40); close note history is never deleted` };
+    }
     return { code: 3, error: `L${from + marker} is an issuemd marker; it is managed data` };
   }
   const inventory = archiveInventory(ledger);
@@ -305,6 +310,21 @@ function finish(ledger: Ledger, from: number, to: number, archive?: ArchivedFram
 
 const H1_H3 = /^ {0,3}(#{1,3})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
 /** H3 frames issuemd writes; they have their own verbs (prune, a later archive move). */
+/**
+ * The refusal for a 附录 H3 issuemd manages, naming the verb that does move
+ * it: close notes go with --notes-to-archive / --close-notes (round 40 §4).
+ */
+function managedFrameError(wanted: string, verb: string): string {
+  const note = /^关闭复核记录(?:[ \t]*#([1-9]\d*[a-z]?))?/u.exec(wanted);
+  if (note) {
+    const id = note[1] ?? "ID";
+    if (verb === "read") return `'### ${wanted}' is a close note frame; read it with 'issuemd show FILE ${id}'`;
+    return `'### ${wanted}' is a close note frame; to shrink 附录, move older close notes with ` +
+      `'issuemd close FILE ${id} --notes-to-archive --keep-latest N' (this id) or 'issuemd compact FILE --close-notes keep-latest=N' (every id); the newest N stay`;
+  }
+  return `'### ${wanted}' is a frame issuemd manages; use 'issuemd prune' for kept-body archives, and leave criteria records and moved evidence in place`;
+}
+
 const MANAGED_H3 = /^(?:Evidence from Issue #|关闭复核记录(?=[\s#（(]|$)|关闭判据记录(?=[\s#（(]|$)|#[1-9]\d*[a-z]?\b.*（已关闭，正文保留）$)/u;
 
 /** A located section: heading at 1-based `from`, content up to `to` (exclusive). */
@@ -337,6 +357,12 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
     ? headings.filter((heading) => heading.level === 2 && heading.title === wanted)
     : subsections.filter((heading) => heading.title === wanted);
   const mark = "#".repeat(level);
+  // A managed frame is refused before any duplicate or level hint: those
+  // would send the caller to --occurrence or "### TITLE", which refuse it
+  // too (round 40 §4: the two refusals used to point at each other).
+  if (MANAGED_H3.test(wanted) && subsections.some((heading) => heading.title === wanted) && (level === 3 || matches.length === 0)) {
+    return { code: 2, error: managedFrameError(wanted, verb) };
+  }
   // A bare title that names both a custom H2 and an 附录 H3 is ambiguous:
   // picking the H2 silently would drop or move the wrong text (dogfood #214
   // criterion 2). The caller spells the level; --occurrence then counts
@@ -373,11 +399,9 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
     return { code: 2, error: `'${mark} ${wanted}' occurs ${matches.length} times (${where}); pick one with --occurrence N (1-based, in document order)` };
   }
   if (level === 2 && (CORE_SECTIONS.has(wanted) || isTableSection(wanted))) {
-    return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === "附录" ? `; trim kept-body archives with 'issuemd prune', ${verb} one of its ### subsections with "### TITLE"` : ""}` };
+    return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === "附录" ? `; trim kept-body archives with 'issuemd prune', move older close notes with 'issuemd compact FILE --close-notes keep-latest=N', ${verb} one of its other ### subsections with "### TITLE"` : ""}` };
   }
-  if (level === 3 && MANAGED_H3.test(wanted)) {
-    return { code: 2, error: `'### ${wanted}' is a frame issuemd manages; use 'issuemd prune' for kept-body archives, and leave close notes, criteria records and moved evidence in place` };
-  }
+  if (level === 3 && MANAGED_H3.test(wanted)) return { code: 2, error: managedFrameError(wanted, verb) };
   const from = matches[0]!.line;
   const nextHeading = headings.find((heading) => heading.line > from && heading.level <= level)?.line;
   let to = level === 3 ? Math.min(nextHeading ?? Infinity, appendix!.line_end + 1) : nextHeading ?? ledger.lines.length + 1;

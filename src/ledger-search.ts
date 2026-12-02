@@ -522,10 +522,12 @@ export function findLedgerText(ledger: Ledger, pattern: string, allPositions = t
   // Archive-file hits come after the ledger's: their line numbers belong to
   // another file, so interleaving by line would mean nothing.
   for (const frame of archive?.frames ?? []) {
-    const table: TableKind = rowHolding(ledger.rows.open, frame.key) ? "open" : "closed";
+    // A moved close note (round 40 §4) is keyed `ID.N`; it belongs to ID.
+    const id = frame.kind === "close-note" ? frame.key.replace(/\.\d+$/, "") : frame.key;
+    const table: TableKind = rowHolding(ledger.rows.open, id) ? "open" : "closed";
     // A section frame belongs to no issue: its key is a content hash, so the
     // hit names the section's title instead (round 37 §7, review Q4).
-    const owner = frame.kind === "section" ? { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key } : { id: frame.key, table };
+    const owner = frame.kind === "section" ? { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key } : { id, table };
     frame.payload.forEach((text, index) => {
       if (!text.includes(pattern)) return;
       const columns = findColumns(text, pattern, text, undefined, allPositions);

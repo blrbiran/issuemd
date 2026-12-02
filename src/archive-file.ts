@@ -133,8 +133,13 @@ export function archiveWritesSupported(platform: NodeJS.Platform = process.platf
 
 // ---- frames ------------------------------------------------------------
 
-/** Every frame kind this version writes (round 37 spec §3). */
-export const FRAME_KINDS = ["body", "evidence", "section", "criteria"] as const;
+/**
+ * Every frame kind this version writes (round 37 spec §3; `close-note` since
+ * round 40 §4, keyed `ID.N` like the note it holds). The parser reads a frame
+ * of any other kind but reports it (W277): a newer client wrote it, and this
+ * one cannot tell what relies on it.
+ */
+export const FRAME_KINDS = ["body", "evidence", "section", "criteria", "close-note"] as const;
 export type FrameKind = typeof FRAME_KINDS[number];
 /**
  * One frame to write. `label`/`blocks` (evidence) and `title` (section) only
@@ -193,8 +198,15 @@ const canonicalKey = (key: string) => {
   return parsed !== undefined && idText(parsed) === key;
 };
 
-/** A section key is `s-` + 12 hex; every other kind is keyed by a canonical issue id. */
-const validFrameKey = (kind: FrameKind, key: string) => FRAME_KINDS.includes(kind) && (kind === "section" ? SECTION_KEY.test(key) : canonicalKey(key));
+/** A close-note key is `ID.N`: a canonical issue id and a positive sequence, as in the note's own marker. */
+const closeNoteKey = (key: string) => {
+  const match = /^([1-9]\d*[a-z]?)\.([1-9]\d*)$/.exec(key);
+  return match !== null && canonicalKey(match[1]!) && Number.isSafeInteger(Number(match[2]));
+};
+
+/** A section key is `s-` + 12 hex, a close-note key `ID.N`; every other kind is keyed by a canonical issue id. */
+const validFrameKey = (kind: FrameKind, key: string) => FRAME_KINDS.includes(kind) &&
+  (kind === "section" ? SECTION_KEY.test(key) : kind === "close-note" ? closeNoteKey(key) : canonicalKey(key));
 
 /** Heading text a person typed: one line, and never a comment terminator (round 36 spec §2). */
 function headingText(what: string, text: string | undefined): string {
@@ -219,6 +231,7 @@ export function archiveFrameHeading(kind: FrameKind, key: string, extra: { label
   switch (kind) {
     case "body": return bodyHeading(key);
     case "criteria": return `### #${key} 外移的判据（issuemd 外置，勿手改）`;
+    case "close-note": return `### #${key} 外移的关闭复核记录（issuemd 外置，勿手改）`;
     case "section": return `### 外移的小节「${headingText("title", extra.title)}」（issuemd 外置，勿手改）`;
     case "evidence": {
       const { blocks } = extra;
@@ -334,6 +347,11 @@ export function parseArchive(raw: Buffer): ParsedArchive {
     const read = readFrame(lines, at);
     if (read && "frame" in read) {
       const identity = `${read.frame.kind}\0${read.frame.key}\0${read.frame.sha256}`;
+      // Round 40 §11 S2: a kind this version does not write came from a newer
+      // client. Keep the frame (never repair or drop it) and say so (W277).
+      if (!(FRAME_KINDS as readonly string[]).includes(read.frame.kind)) {
+        problems.push({ line: at + 1, message: `archive frame kind=${read.frame.kind} is not known to this version of issuemd; it is kept as is (a newer version wrote it; upgrade to read it)` });
+      }
       if (seen.has(identity)) duplicates++;
       else {
         seen.add(identity);
