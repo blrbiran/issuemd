@@ -96,3 +96,23 @@
 - §6：`--supersedes` 写新帧带属性；show JSON 双向标记；错误 KEY exit 2；dangling / 重复取代 → W273；重放去重。
 - §7：`--all` 计数之和、单一 snapshot、`table` 字段；`--status 已修` 自动读已关闭表；`--all --closed` exit 2；非 0 退出的 JSON 信封。
 - §8：句子形首行文案；W281 预演提示。§9：重复标签行号与 `--occurrence`；`--criteria-file` 两种文案。
+
+## 12. 独立审阅后的修订（本节优先于 §3–§11）
+
+审阅（2026-12-03）：1 blocker + 10 should-fix + 3 nit，全部折入。
+
+- **R1（blocker，§4）台账身份**：不直接复用 `captureRegular`（它拒绝符号链接，`src/body-manifest.ts:39`）。新 helper `ledgerIdentity(path)` = `{ real: realpath(path), parent: "<dev>:<ino>" of dirname(real) }`，从 `captureRegular` 中抽出、不带 no-follow 拒绝；四个 `--if-plan` 动词与 `body --from-manifest` 共用。符号链接与其目标是同一文件（`concurrency.md` 「A symlink is fine」不变）。测试：符号链接台账预演+应用 rc=0；相对/绝对路径等价；另一目录的副本 exit 4。
+- **R2 批量的原子性边界**：「全有或全无」指规划阶段的任何拒绝零写入。`commitWithArchive` 先追加归档帧再替换台账；在 E130、丢锁或崩溃时，已追加的帧留在归档里（现有「harmless; a retry reuses it」语义），重跑同一批命令时全部帧 `appended:false` 复用。spec 与 writing.md 写明；加一条 `ISSUEMD_TEST_HOOKS` 在台账写入前终止的 3 帧故障注入测试。
+- **R3 批量的归档拒绝**：批量用批级 `archiveRefusal`：exit 4 → `issuemd close: the archive file changed while closing #a, #b, #c; nothing was deleted — retry the same command (REASON)`，绝不建议 `--drop-body`；其他码 → 列出每个有散文正文的 id 与行数/字节，出口仍为 `--keep-body` / `--drop-body`。
+- **R4 CommitOptions 合并规则**：`allowLost` 对批中任一 id 的 E102 放行；`archivePayloadSnapshot`/`archiveFramingSnapshot` 的排除项为批中所有 `--keep-body` 的 id 的集合（函数签名改为接受 `string | Set<string> | undefined`）；`preserveTrailingBlanks` 在批量中按每步候选计算并在每步 `terminate` 时使用（最终提交时传 `false`，因为每步已处理）——实现者若发现该规则与单 id 字节结果不一致，以「批量关闭结果 = 逐个单 id 关闭结果」的字节等价测试为准；`observeCheck` 对每个 id 收集 W201；`validateSerializedArchive` 对每个 kept id 运行；W264/W268/W281 风险一律取自**原始**台账的 `baselineWarnings`。
+- **R5 N 条 note 的证明**：每帧在规划时对上一步候选证明（单帧规则不变）；最终门禁只证明「原有帧逐字不变 + 新增 key 集合恰为规划集合」，不做组合式空行剥离。测试：无 `## 附录` 的台账（第一个 id 创建它）；已有 W273 问题的其他 id。
+- **R6 拒绝汇总**：与 `status`/`priority` 的 `cmdCellBatch` 一致：规划全部 id（被拒的 id 跳过，后续 id 在不含它的候选上继续规划），列出每个被拒 id 的原文案（原文案已带 `issuemd close:` 前缀，不再叠加；每条前加 `#ID: `），末行 `nothing written (k of n refused)`；退出码取被拒者中最大的；`--json` 信封用 `ids`（与 spec.md:600 一致）。
+- **R7 无帧**：批中没有任何 body 备份帧时走 `commit`，不调用 `prepareArchive`，不受「平台不支持归档写入」影响。
+- **R8 `--supersedes` 重放**：先做重放去重（最新帧已 `supersedes` 同一 KEY 且文本相同 → `(no changes)`），再做「KEY 已被取代」的 exit 2。`supersedes` 指向同 id 的更晚或相同 key → W273。
+- **R9 list 信封**：§7 的「非 0 → 错误信封」只适用于 exit ≥ 2；exit 1（无匹配）保持现有成功形态信封（`reading.md` 的 exit 0/1 契约不变）。`--status` 多值同时含开放类与关闭类而未给 `--all` → exit 2 提示 `--all`；全为关闭类 → 读已关闭表。`--all --with-body` 的处理与 `--closed --with-body` 相同（现状允许则允许，已关闭行按其现有形态输出）。
+- **R10 closeNotes 范围**：§3 的 `beforeReopen` 只加在 `show --json` 的 `closeNotes`；`list --with-body` 不新增 closeNotes 字段。
+- **R11 可复制命令**：§3 的拒绝文案改为两条真实可粘贴的命令：第一条是用 `nextCommandFor`/`shellWord` 重放用户 argv 并插入 `--status 已修`；第二条为 `printf '%s\n' '**复核记录（YYYY-MM-DD）**：…' | issuemd body FILE ID --append --body-file -`（`FILE`/`ID` 为实参，经 `shellWord` 引用）。批量时第一条重放整条批量命令。
+- **N1** 批量用 `--if-unchanged` 应用时帧日期取应用当天（与单 id `--if-unchanged` 相同，非 `--if-plan`）；跨零点预演与应用的帧日期可能不同，文档写明。
+- **N2** 批量 `--json` 的 `archive` 形状为 `{file, created, frames:[…]}`，单 id 保持现形状；文档两者都写。
+- **N3** 文本 show：取代帧标题加 `，取代 ID.N`，被取代帧加 `，已被 ID.M 取代`。
+- **判据折扣写明**：#260 判据 2 的分组以「`(criteria)` 标注 + 正文顺序 + 行号」实现，不另分两组；#260 判据 3 在 HEAD 已满足（W275 文案含 `--occurrence N`）；#260 判据 4 用合成夹具复刻 Orca #547 形态（真实台账只读）；#261 判据 5 的「每 id 一段 diff」由统一 diff 的分块自然满足，不另造格式；#261 判据 6 的「第二批成功」加入测试；#264 用 `supersededBy` 代替 `retracted`、`date` 代替 `createdAt`；#265 判据 2 由 `body --append` 等价满足（不新增动词）。
