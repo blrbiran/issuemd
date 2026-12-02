@@ -67,6 +67,7 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - `body blocks: +a -b (labels…)`, and for any non-empty block that disappeared a `removed non-empty block(s)` warning — visibility, not a gate: a deliberate trim still works;
   - removed criteria items as W276 (`warning: removed N of M criteria items for #ID: …`; the `--json` shape is above);
   - `warning: duplicate label **X** in #ID (Lx, Ly)` when the new body repeats a label.
+  - W280 (write-time only, never from `check`, never a gate): one `warnings` record per block that was removed, emptied, or kept its label but lost non-empty lines, and for shrunk `(preamble)` text: `{code:"W280", id, line, message, label, occurrence?, change:"removed"|"emptied"|"shrunk", lines:{before, after}, bytes:{before, after}}` (`lines` counts non-empty lines; `occurrence` only for a duplicated label). Text mode adds one line for shrinks: `warning: W280 #ID blocks shrank (non-empty lines): **根因** 5 → 1`. Rewording that keeps the line count is quiet; renaming one copy of a duplicated label (`复核记录` → `复核记录 2`) is reported as renamed, not removed.
   - Removing **all** criteria items is refused (exit `2`) unless you pass `--drop-criteria`; that write still emits W276 with an "on purpose" message.
   - `body --append` never drops blocks.
 - **`body FILE --from-manifest PATH`** replaces several bodies in one commit. Every id must be a unique open issue with one body. The batch is proved to touch nothing outside the selected bodies (archives and link-reference targets included) and writes nothing when it fails. One plan covers the batch.
@@ -74,7 +75,8 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - Removing or emptying a non-empty block other than the criteria needs its label in that item's `allowRemove`; otherwise the whole batch exits `2` naming `#id` and the labels.
   - Unlabelled prose before the first label counts as the block `(preamble)`: list `"(preamble)"` in `allowRemove` to drop it. One `body --body-file` names the same loss as `warning: #ID loses text in …` and still writes.
   - Removing all criteria items needs `"dropCriteria": true` (W276 still reports it).
-  - `--json` (dry-run and apply) carries `items: [{id, bytes, blocks:{added, removed:[{label, lines, bytes, emptied?}]}, criteria:{from, to, removed, changed?}}]`.
+  - Shrinking a block needs no `allowRemove`; removed, emptied and shrunk blocks are W280 records in `warnings`, exactly as for `body --body-file`.
+  - `--json` (dry-run and apply) carries `items: [{id, bytes, blocks:{added, removed:[{label, lines, bytes, emptied?}], renamed?}, criteria:{from, to, removed, changed?}}]`.
   - `--if-unchanged` is refused here (exit `2`): the `--if-plan` token from `--dry-run` is the guard.
   - Errors name the item file once, e.g. `issuemd body --from-manifest: #2: item file 'x.md' may not contain…`.
   - Moving text between files (cross-file section moves) is not provided; export with `issuemd read`, then drop.
@@ -165,7 +167,7 @@ When `new` fills a gap a prose reference reserved (`见本台账 #21`), it steps
 
 ## Write receipts in JSON
 
-**Write commands accept `--json`.** `new`, `close`, `reopen`, `status`, `rename`, `body`, `criteria`, `narrow`, `priority`, `split`, `prune`, `sync`, `adopt`, `limits`, `section` and `unlock` return one JSON object on stdout instead of text: `{ok, code, command, id?, dryRun, snapshot, receipt?, report?, plan?, diff?, warnings[], stdout?, error?}`. `snapshot` is what you pass to the next `--if-unchanged` (the post-write hash, or the current hash for `--dry-run`/no-op). `warnings` holds only the warnings this write *added*, plus write-time W276 entries for removed criteria items. On failure the exit code is unchanged (1/2/3/4), stdout is `{ok:false, code, command, error}`, and stderr keeps the human text. `--dry-run --json` carries `diff`; `close --note --dry-run --json` carries `plan`, so a script can preview then apply with `--if-plan`. Without `--json` every command prints exactly what it did before.
+**Write commands accept `--json`.** `new`, `close`, `reopen`, `status`, `rename`, `body`, `criteria`, `narrow`, `priority`, `split`, `prune`, `sync`, `adopt`, `limits`, `section` and `unlock` return one JSON object on stdout instead of text: `{ok, code, command, id?, dryRun, snapshot, receipt?, report?, plan?, diff?, warnings[], stdout?, error?}`. `snapshot` is what you pass to the next `--if-unchanged` (the post-write hash, or the current hash for `--dry-run`/no-op). `warnings` holds only the warnings this write *added*, plus write-time W276 entries for removed criteria items and W280 entries for removed, emptied or shrunk body blocks. On failure the exit code is unchanged (1/2/3/4), stdout is `{ok:false, code, command, error}`, and stderr keeps the human text. `--dry-run --json` carries `diff`; `close --note --dry-run --json` carries `plan`, so a script can preview then apply with `--if-plan`. Without `--json` every command prints exactly what it did before.
 
 ## Writing issues an owner can act on
 
