@@ -1177,7 +1177,7 @@ function cmdListRows(rest: string[], v: Values): CliResult {
   const wrongPriority = table !== "all" && priorities.length > 0 &&
       !ledger.rows[table].some((row) => priorities.includes(row.priority)) &&
       ledger.rows[otherTable].some((row) => priorities.includes(row.priority))
-    ? `'${priorities.join(",")}' only occurs in the ${otherTable} table; ${table === "open" ? "add --closed" : v.closed ? "drop --closed" : "add --all to list both"} to list it\n`
+    ? `'${priorities.join(",")}' only occurs in the ${otherTable} table; ${table === "open" ? "add --closed" : v.closed ? "drop --closed" : "add --all"} to list it\n`
     : "";
   const undeclared = statuses.filter((status) => statusCategory(status) == null && everyRow.some((row) => row.status === status));
   const undeclaredStatus = undeclared.length
