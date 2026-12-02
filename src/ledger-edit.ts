@@ -1540,7 +1540,17 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     for (const item of criteriaItemsFromBlock(occurrence.lines)) {
       if (!expectedItems.includes(item)) expectedItems.push(item);
     }
-    additions.push(...rawBelow);
+    // Continue an ordered list's numbering like an extra canonical copy does,
+    // and drop the label's own leading blanks: the merge adds one separator
+    // already, so keeping them left a double blank line (#123, round 38).
+    const listed = [...canonical.lines.slice(1), ...additions].filter((line) => LIST_ITEM.test(line) && !/^\s/.test(line));
+    const last = ORDERED.exec(listed.at(-1) ?? "");
+    let next = last ? Number(last[1]) + 1 : undefined;
+    const firstContent = rawBelow.findIndex((line) => line.trim() !== "");
+    for (const line of rawBelow.slice(firstContent)) {
+      const ordered = ORDERED.exec(line);
+      additions.push(ordered && last && next != null && ordered[2] === last[2] ? `${next++}${ordered[2]}${ordered[3]}${ordered[4]}` : line);
+    }
     removals.push({ line: at, count: occurrence.lines.length, reason: "merged", label: occurrence.label });
   }
 
