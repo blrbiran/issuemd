@@ -1190,7 +1190,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
       const shown = missing.slice(0, MISSING_IDS_SHOWN).join(", ") + (missing.length > MISSING_IDS_SHOWN ? `, … ${missing.length - MISSING_IDS_SHOWN} more` : "");
       warnings.push({
         code: "W282", line: highWaterRecords(parsed)[0]?.line ?? 1, missingIds: missing,
-        message: `ids missing from the tables: ${shown} (not expunged); run 'issuemd sync FILE --expunged' to record existing gaps`,
+        message: `ids missing from the tables: ${shown} (not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps`,
       });
     }
     // Round 40 (spec §11 B2): an expunged id still counts as present for

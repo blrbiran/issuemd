@@ -21,3 +21,21 @@ test("docs/spec.md §9 lists exactly the Usage lines of issuemd --help", async (
   const specLines = block.split("\n").filter((line) => /^\s+(issuemd|or:)/.test(line));
   expect(specLines).toEqual(helpLines);
 });
+
+test("help usage restores --fields LIST|all and the \"### TITLE\" selector; sync --expunged shows its write gate", async () => {
+  const help = (await run(["--help"])).stdout;
+  expect(help).toContain("[--json [--with-body [--fields LIST|all]]]");
+  expect(help).toContain('issuemd section FILE "TITLE"|"### TITLE" (--drop | --to-archive | --from-archive)');
+  expect(help).toContain('FILE "TITLE"|"### TITLE" --archived [--occurrence N]');
+  expect(help).toContain("--expunged (--dry-run | --if-unchanged S)] [--json]");
+});
+
+test("every option help line starts its description in the same column", async () => {
+  const help = (await run(["--help"])).stdout;
+  const options = help.split("Options:\n")[1]!.split("\n\nExit codes")[0]!.split("\n");
+  for (const line of options) {
+    const head = line.match(/^  (--\S+(?: <[^>]+>)?)( {2,})\S/);
+    if (!head || head[1]!.length >= 26) continue; // a flag too long for the column runs into its text
+    expect(`${head[1]}${head[2]}|`).toBe(`${head[1]!.padEnd(26)}|`);
+  }
+});
