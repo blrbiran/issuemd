@@ -150,7 +150,11 @@ test("close --criteria-file: changed input is E132", async () => {
 test("close --note-file: changed input is E132", async () => {
   const path = fixture(canonical);
   const note = fixture("复测通过。\n");
-  const token = await preview(["close", path, "2", "--status", "已修", "--note-file", note]);
+  // A close --note preview names --if-plan (#242); the S-I gate still applies
+  // and is still reported as --json ifUnchanged.
+  const dry = JSON.parse((await run(["close", path, "2", "--status", "已修", "--note-file", note, "--dry-run", "--json"])).stdout);
+  const token: string = dry.ifUnchanged;
+  expect(token).toMatch(/^[0-9a-f]{16}-[0-9a-f]{16}$/);
   writeFileSync(note, "没复测。\n");
   const before = readFileSync(path, "utf8");
   const applied = await run(["close", path, "2", "--status", "已修", "--note-file", note, "--if-unchanged", token]);

@@ -540,7 +540,7 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
   for (const line of (meta?.report ?? "").split("\n")) if (line) reported.set(line, (reported.get(line) ?? 0) + 1);
   const stray = result.stderr.split("\n")
     .filter((line) => {
-      if (line === "" || line.startsWith("wrote ") || line.startsWith("snapshot: ")) return false;
+      if (line === "" || line.startsWith("wrote ") || line.startsWith("snapshot: ") || line.startsWith("next: ")) return false;
       const left = reported.get(line) ?? 0;
       if (left === 0) return true;
       reported.set(line, left - 1);
@@ -620,6 +620,41 @@ function archiveNameHint(file: string): string {
 
 /** Shell-state safety: wrap an argument in single quotes so it pastes back as one word. */
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+/** How a reviewed preview is applied (#242). */
+export type ApplyMode = { kind: "if-unchanged" } | { kind: "confirm" } | { kind: "if-plan"; token: string };
+
+/** The flags that gate an apply: they are replaced, never carried over from the preview's argv. */
+const APPLY_GATE_VALUES = new Set(["--if-unchanged", "--if-plan", "--report"]);
+const APPLY_GATE_SWITCHES = new Set(["--dry-run", "--json", "--confirm"]);
+
+/** A word that pastes back unchanged stays bare; anything else is single-quoted. */
+const shellWord = (value: string) => /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : shellQuote(value);
+
+/**
+ * The command that applies exactly this preview (#242): the preview's argv
+ * without `--dry-run`/`--json` (and without any gate it already carried),
+ * plus the apply flags. `token` is the `--if-unchanged` value, `S` or `S-I`.
+ * `adopt --report` is dropped too: the preview already wrote that new file.
+ */
+export function nextCommandFor(argv: string[], apply: ApplyMode, token: string): string {
+  const kept: string[] = [];
+  let positional = false;
+  for (let index = 0; index < argv.length; index++) {
+    const word = argv[index]!;
+    if (!positional) {
+      if (word === "--") positional = true;
+      else if (APPLY_GATE_SWITCHES.has(word)) continue;
+      else if (APPLY_GATE_VALUES.has(word)) { index++; continue; }
+      else if ([...APPLY_GATE_VALUES].some((flag) => word.startsWith(`${flag}=`))) continue;
+    }
+    kept.push(word);
+  }
+  const gate = apply.kind === "if-plan" ? ["--if-plan", apply.token]
+    : apply.kind === "confirm" ? ["--confirm", "--if-unchanged", token]
+    : ["--if-unchanged", token];
+  return ["issuemd", ...kept, ...gate].map(shellWord).join(" ");
+}
 
 /**
  * When `find FILE PATTERN` gets a `-`-prefixed pattern, parseArgs reports it as
@@ -731,6 +766,7 @@ export async function run(argv: string[]): Promise<CliResult> {
   // Verbs compare the ledger half; the input half is checked before a write (#251).
   if (gate) values["if-unchanged"] = gate.ledger;
   runInputs = { reads: [], expected: gate?.inputs, bare: gate && gate.inputs == null ? gate.ledger : undefined };
+  runPreview = undefined;
 
   const dispatch = (): CliResult => {
   switch (head) {
@@ -787,7 +823,8 @@ export async function run(argv: string[]): Promise<CliResult> {
       );
   }
   };
-  const result = withInputSnapshot(dispatch());
+  const dispatched = withInputSnapshot(dispatch());
+  const result = WRITE_COMMANDS.has(head) ? withNextCommand(argv, dispatched) : dispatched;
   if (!(WRITE_COMMANDS.has(head) && values.json)) return result;
   // Every per-id write names its id in the envelope, even when the verb did
   // not set meta.id itself (reopen did not, dogfood #204).
@@ -1638,11 +1675,37 @@ function withInputSnapshot(result: CliResult): CliResult {
   return { ...result, stderr: result.stderr + note };
 }
 
-function snapshotNote(loaded: Loaded, plan?: string): string {
-  // A plan-gated verb (compact, close --criteria-manifest) applies with --if-plan, not --if-unchanged.
-  const inputs = plan ? undefined : currentInputs();
+/**
+ * How this run's preview is applied, as the last `snapshotNote` named it.
+ * `run` resets it and renders `nextCommand` from it (#242); like `runInputs`,
+ * one record per synchronous run.
+ */
+let runPreview: ApplyMode | undefined;
+
+function snapshotNote(loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" }): string {
+  runPreview = apply;
+  // A plan-gated verb (compact, close --note, close --criteria-manifest) applies with --if-plan, not --if-unchanged.
+  if (apply.kind === "if-plan") return `snapshot: ${loaded.snapshot} (apply exactly this preview: add --if-plan ${apply.token})\n`;
+  const inputs = currentInputs();
   const token = inputs ? `${loaded.snapshot}-${inputs}` : loaded.snapshot;
-  return `snapshot: ${loaded.snapshot} (apply exactly this preview: add ${plan ? `--if-plan ${plan}` : `--if-unchanged ${token}`})\n`;
+  const gate = apply.kind === "confirm" ? `--confirm --if-unchanged ${token}` : `--if-unchanged ${token}`;
+  return `snapshot: ${loaded.snapshot} (apply exactly this preview: add ${gate})\n`;
+}
+
+/**
+ * Every successful preview of a write ends with the one command that applies
+ * it (#242): `--json` carries it as `nextCommand`, the text preview's last
+ * stderr line is `next: <command>`. A command that reads stdin needs the
+ * same bytes piped again; the input digest in `S-I` checks them.
+ */
+function withNextCommand(argv: string[], result: CliResult): CliResult {
+  const meta = result.meta;
+  if (result.code !== 0 || !meta?.dryRun) return result;
+  const apply: ApplyMode = runPreview ?? (meta.plan ? { kind: "if-plan", token: meta.plan } : { kind: "if-unchanged" });
+  const nextCommand = nextCommandFor(argv, apply, meta.ifUnchanged ?? meta.snapshot);
+  const stdin = argv.some((word, index) => word === "-" && /^--(?:body|criteria|note)-file$/.test(argv[index - 1] ?? ""));
+  const pipeNote = stdin ? "note: the command reads stdin again; pipe the same bytes\n" : "";
+  return { ...result, stderr: result.stderr + pipeNote + `next: ${nextCommand}\n`, meta: { ...meta, nextCommand } };
 }
 
 /** Load a file for writing. Stdin is refused: there is nothing to write back. */
@@ -1967,6 +2030,8 @@ type CommitOptions = {
     report?: string;
     /** One line describing what changed; printed with the post-write snapshot. */
     receipt?: string;
+    /** How the preview is applied (#242); default `--if-unchanged S[-I]`. */
+    apply?: ApplyMode;
     appendedNote?: { key: string; lines: string[] };
     /** A criteria items frame this write appends; proved like a close note. */
     appendedItems?: { id: string; lines: string[] };
@@ -2172,7 +2237,7 @@ function commit(
   if (dryRun) {
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
     return {
-      code: 0, stdout: diff || "(no changes)\n", stderr: (report ?? "") + snapshotNote(loaded),
+      code: 0, stdout: diff || "(no changes)\n", stderr: (report ?? "") + snapshotNote(loaded, options.apply),
       meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt: wouldReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
     };
   }
@@ -2228,8 +2293,6 @@ type CommitWithArchiveOptions = CommitOptions & {
    * ledger diff's removed lines.
    */
   archiveSummary?: boolean;
-  /** A plan-gated verb's token: the dry-run hint names `--if-plan TOKEN` instead of `--if-unchanged`. */
-  planToken?: string;
 };
 
 /**
@@ -2293,7 +2356,7 @@ function commitWithArchive(
     const shown = (diff + tail) || "(no changes)\n";
     return {
       result: {
-        code: 0, stdout: shown, stderr: (report ?? "") + notes + archiveSnapshot + snapshotNote(loaded, options.planToken),
+        code: 0, stdout: shown, stderr: (report ?? "") + notes + archiveSnapshot + snapshotNote(loaded, options.apply),
         meta: { dryRun: true, snapshot: loaded.snapshot, diff: shown, receipt: wouldReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings] },
       },
       preview: { name: prepared.name, created: !prepared.current, frames: plannedFrames(prepared, frames) },
@@ -3503,6 +3566,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
       report: `note: ${key}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}`,
       appendedNote: { key, lines: frame },
       receipt: `#${idText} note ${key}`,
+      apply: { kind: "if-plan", token: plan },
     });
   };
   if (found.table === "closed") {
@@ -3945,6 +4009,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
     allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id === idText,
     preserveTrailingBlanks,
     receipt: `#${idText} closed as ${status}`,
+    ...(plan ? { apply: { kind: "if-plan", token: plan } as const } : {}),
     // A backed-up or kept body carries its pointers along (the gate finds
     // them in the frame or the kept payload); --drop-body is the user's
     // explicit delete, so it passes with the orphaned frames named.
@@ -4270,7 +4335,7 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
   }
   if (moves.length === 0) {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, diff: "(no changes)", plan: token, warnings: [] };
-    return { code: 0, stdout: "(no changes)\n", stderr: already + (dry ? snapshotNote(loaded, token) : ""), meta };
+    return { code: 0, stdout: "(no changes)\n", stderr: already + (dry ? snapshotNote(loaded, { kind: "if-plan", token }) : ""), meta };
   }
   // Under the lock the ledger bytes are re-proven by commitWithArchive; the
   // manifest is re-captured here, so an edit after the preview is exit 4.
@@ -4367,7 +4432,7 @@ function commitCriteriaMoves(
     receipt: `${ids}: criteria moved to ${archiveNameOf(loaded.path) ?? "the archive file"}`,
     archiveRefusal: (reason, code) => err(`${verb}: ${reason}; nothing written\n`, code),
     archiveSummary: true,
-    ...(batch ? { beforePublish: () => batch.recheck(), planToken: batch.plan } : {}),
+    ...(batch ? { beforePublish: () => batch.recheck(), apply: { kind: "if-plan", token: batch.plan } as const } : {}),
   });
   if (result.code !== 0 || !result.meta) return result;
   const archive = written
@@ -4409,7 +4474,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     const wanted = v.status;
     if (wanted == null || wanted === found.row.status) {
       return v["dry-run"]
-        ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(loaded) }
+        ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(loaded), meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } }
         : ok("(no changes)\n");
     }
     const lines = [...loaded.lines];
@@ -7159,7 +7224,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   const shown = report.length > 0 ? report.join("\n") + "\n" : "";
   if (frames.length === 0) {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, report: shown || undefined, plan: token, warnings: [], extra: { items: jsonItems } };
-    return { code: 0, stdout: "(no changes)\n", stderr: shown + already + (dry ? snapshotNote(loaded, token) : ""), meta };
+    return { code: 0, stdout: "(no changes)\n", stderr: shown + already + (dry ? snapshotNote(loaded, { kind: "if-plan", token }) : ""), meta };
   }
 
   // Ids cited only in the moved text stay reserved by the new frames (spec §15.2).
@@ -7207,7 +7272,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
     // The same allowance as the three verbs: nothing is dropped.
     archivedMarkers: { allowDrop: false },
     archiveSummary: true,
-    planToken: token,
+    apply: { kind: "if-plan", token },
   });
   if (result.code !== 0 || !result.meta) return result;
   const archive = written
@@ -7812,6 +7877,7 @@ function syncCriteriaItems(
   const result = commit(file, loaded, errors, lines, previewOnly, {
     report: preview,
     receipt: `recorded criteria items for ${candidates.length} closed row(s)`,
+    apply: { kind: "confirm" },
     validateCandidate(candidate) {
       if (archiveFramingSnapshot(ledger) !== archiveFramingSnapshot(candidate)) {
         return err("issuemd sync --criteria-items: refusing to write; existing archive framing would change\n", 3);
@@ -7819,9 +7885,6 @@ function syncCriteriaItems(
       return undefined;
     },
   });
-  if (previewOnly && result.code === 0 && result.meta) {
-    result.meta = { ...result.meta, nextCommand: `issuemd sync ${shellQuote(file)} --criteria-items --confirm --if-unchanged ${loaded.snapshot}` };
-  }
   return result;
 }
 
@@ -7861,7 +7924,6 @@ function syncDropCriteriaRecord(
       ? `after: #${idText} reads its cell '${clip(row.criteria)}' as ${fallback.length} item(s)`
       : `after: no closed row #${idText} uses this record`,
   ].join("\n") + "\n";
-  const nextCommand = `issuemd sync ${shellQuote(file)} --criteria-items --drop-record ${shellQuote(idText)} --confirm --if-unchanged ${loaded.snapshot}`;
   // Without --confirm this is a preview, exactly like --dry-run (#212/#233).
   const previewOnly = !!v["dry-run"] || !v.confirm;
   if (!previewOnly && v["if-unchanged"] !== loaded.snapshot) {
@@ -7877,6 +7939,7 @@ function syncDropCriteriaRecord(
   const result = commit(file, loaded, errors, lines, previewOnly, {
     report: preview,
     receipt: `#${idText} criteria items record dropped`,
+    apply: { kind: "confirm" },
     validateCandidate(candidate) {
       const others = (inv: ReturnType<typeof inventoryCriteriaItemsRecords>) =>
         JSON.stringify(inv.records.filter((r) => r.id !== idText).map(({ id, cell, items }) => ({ id, cell, items })));
@@ -7887,7 +7950,6 @@ function syncDropCriteriaRecord(
       return undefined;
     },
   });
-  if (previewOnly && result.code === 0 && result.meta) result.meta = { ...result.meta, nextCommand };
   return result.meta ? { ...result, meta: { ...result.meta, id: idText } } : result;
 }
 
@@ -7950,7 +8012,7 @@ function cmdPrune(rest: string[], v: Values): CliResult {
         return err(`issuemd prune: #${idText}'s kept body is in ${frame.name ?? "the archive file"}; frames there are never pruned (v1)\n`, 2);
       }
       if ("problem" in frame) return err(`issuemd prune: #${idText}'s pointer leads nowhere: ${frame.problem} (W278); nothing written\n`, 3);
-      return dry ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(loaded), meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } } : ok("(no changes)\n");
+      return dry ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(loaded, { kind: "confirm" }), meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } } : ok("(no changes)\n");
     }
     const locations = found.refusal.lines.map((line) => `L${line}`).join(", ");
     const where = locations ? ` (${locations})` : "";
@@ -7983,6 +8045,7 @@ function cmdPrune(rest: string[], v: Values): CliResult {
     return commit(file, loaded, errors, candidateLines, dry, {
       report: `pruned #${idText} archive at L${start}-L${end}\n`,
       receipt: `#${idText} archive pruned`,
+      apply: { kind: "confirm" },
       archivedMarkers: { hint: `Move the kept body into a frame instead, pointers included: issuemd prune ${file} ${idText} --to-archive\n` },
     });
   }
@@ -8013,6 +8076,7 @@ function cmdPrune(rest: string[], v: Values): CliResult {
   const { result, archive: written } = commitWithArchive(file, loaded, errors, moved, dry, [frame], {
     report: `moved #${idText} kept body (L${start}-L${end}, ${payload.length} lines) to ${archiveName}\n`,
     receipt: `#${idText} kept body moved to ${archiveName}`,
+    apply: { kind: "confirm" },
     archiveRefusal: (reason, code) => err(`issuemd prune: ${reason}; nothing written\n`, code),
   });
   if (result.code !== 0 || !written || !result.meta) return result;
@@ -8275,7 +8339,7 @@ function syncTitles(
   if (changes.length === 0) {
     // Same contract as every other dry-run: say "(no changes)", give the snapshot.
     return v["dry-run"]
-      ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(loaded) + notes }
+      ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(loaded) + notes, meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } }
       : { code: 0, stdout: "(no changes)\n", stderr: notes };
   }
 
