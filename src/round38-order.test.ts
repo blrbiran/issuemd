@@ -406,3 +406,106 @@ test("dry-run text and --json carry the order source", async () => {
   expect(compact.code).toBe(0);
   expect(compact.stderr).toContain("#1 order: inferred (reverse document order)\n");
 });
+
+// ---- ranking review follow-ups (Part C) ----
+
+test("an unstamped block dated on or after the earliest stamp is kept even when evidence agrees", async () => {
+  for (const date of ["2026-12-09", "2026-12-02"]) {
+    const ledger = await ledgerWith([
+      "**第一轮复核**：a",
+      "",
+      "**第二轮复核**：b",
+      "",
+      `**复测（${date}）**：old client --before`,
+      "",
+      `**复测记录**：s1${stamp(1, "2026-12-02")}`,
+      "",
+      `**复测记录 2**：s2${stamp(2, "2026-12-03")}`,
+    ]);
+    const result = plan(ledger);
+    expect(result.order).toBe("stamps");
+    expect(keptAs(result, "may be newer")).toEqual([`复测（${date}）`]);
+    expect(moved(result)).toEqual(["第一轮复核", "第二轮复核", "复测记录"]);
+  }
+});
+
+test("a single stamp: an unstamped block dated after it is kept", async () => {
+  const ledger = await ledgerWith([
+    "**复测（2026-12-05）**：a",
+    "",
+    `**复测记录**：s1${stamp(1, "2026-12-02")}`,
+    "",
+    "**第三轮复核**：c",
+    "",
+    "**第四轮复核**：d",
+  ]);
+  const result = plan(ledger);
+  expect(keptAs(result, "may be newer")).toContain("复测（2026-12-05）");
+  expect(moved(result)).not.toContain("复测（2026-12-05）");
+});
+
+test("an unstamped round number above every stamped round number is kept", async () => {
+  const ledger = await ledgerWith([
+    "**第一轮复核**：a",
+    "",
+    "**第二轮复核**：b",
+    "",
+    "**第九轮复核**：late legacy round",
+    "",
+    `**第七轮复核**：s1${stamp(1)}`,
+    "",
+    `**复测记录**：s2${stamp(2)}`,
+  ]);
+  const result = plan(ledger);
+  expect(keptAs(result, "may be newer")).toEqual(["第九轮复核"]);
+  expect(moved(result)).toEqual(["第一轮复核", "第二轮复核", "第七轮复核"]);
+});
+
+test("no stamps and N covers every round: a planned no-op even when unorderable", async () => {
+  const path = await ledgerFile("**第一轮复核**：a\n\n**2026-11-01 复测**：b\n");
+  const result = plan(parseLedger(readFileSync(path, "utf8")), { keepLatest: 2, keep: [] });
+  expect(result.unordered).toBeUndefined();
+  expect(result.runs).toEqual([]);
+  expect(keptAs(result, "latest 2").sort()).toEqual(["2026-11-01 复测", "第一轮复核"].sort());
+  const single = await run(["body", path, "1", "--to-archive", "--keep-latest", "2", "--dry-run"]);
+  expect(single.code).toBe(0);
+  expect(single.stderr).not.toContain("skip: unordered");
+  expect(single.stderr).toContain("move 0 blocks");
+  const all = await run(["body", path, "--all-open", "--to-archive", "--keep-latest", "5", "--dry-run"]);
+  expect(all.code).toBe(0);
+  expect(all.stderr).not.toContain("skip: unordered");
+});
+
+test("the unordered message names only the blocks the ranking had to order", async () => {
+  // Only 第一轮复核 and 2026-11-01 复测 are provably older; they cannot be
+  // compared. The may-be-newer rounds after the stamps (9 then 8) disagree
+  // with document order, but the ranking never needed them, so the message
+  // must not cite them.
+  const path = await ledgerFile([
+    "**第一轮复核**：a",
+    "",
+    "**2026-11-01 复测**：b",
+    "",
+    `**第五轮复核**：s1${stamp(1)}`,
+    "",
+    `**复测记录**：s2${stamp(2)}`,
+    "",
+    "**第九轮复核**：c",
+    "",
+    "**第八轮复核**：d",
+    "",
+  ].join("\n"));
+  const single = await run(["body", path, "1", "--to-archive", "--keep-latest", "3", "--dry-run"]);
+  expect(single.code).toBe(3);
+  expect(single.stderr).toContain("order: unordered (no evidence)");
+  expect(single.stderr).toMatch(/\*\*第一轮复核\*\* \(L\d+, round 1\) and \*\*2026-11-01 复测\*\* \(L\d+, [^)]*\) cannot be compared/u);
+  expect(single.stderr).not.toContain("第九轮复核");
+  expect(single.stderr).not.toContain("reversed");
+});
+
+test("a single-id unordered refusal carries order and orderReason in --json", async () => {
+  const path = await ledgerFile("**第一轮复核**：a\n\n**第三轮复核**：b\n\n**第二轮复核**：c\n\n**2026-11-01 复测**：d\n");
+  const result = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run", "--json"]);
+  expect(result.code).toBe(3);
+  expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, code: 3, order: "unordered", orderReason: "conflicting evidence" });
+});

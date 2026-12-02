@@ -275,6 +275,8 @@ export type EvidencePlan = {
   order?: OrderSource;
   /** Why the rounds could not be ranked, when `order` is `unordered`. */
   orderReason?: string;
+  /** The unstamped blocks the ranking failed to order, when `unordered` is set. */
+  unorderedBlocks?: RoundBlock[];
 };
 type PlanError = { error: string; code: 2 | 3 };
 
@@ -367,7 +369,7 @@ function stampDirection(stamped: readonly RoundBlock[], evidence: Evidence): Dir
  * moves and `order` is `unordered`.
  */
 export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: Set<string>):
-  { keep: Map<RoundBlock, string>; move: RoundBlock[]; order: OrderSource; unorderedReason?: string } {
+  { keep: Map<RoundBlock, string>; move: RoundBlock[]; order: OrderSource; unorderedReason?: string; unorderedBlocks?: RoundBlock[]; skip?: true } {
   const sorted = [...blocks].sort(byPosition);
   const stamped = sorted.filter((block) => block.stamp != null);
   const { evidence } = legacyEvidence(sorted.filter((block) => block.stamp == null));
@@ -375,12 +377,17 @@ export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: 
   const firstStamp = stamped[0]?.from ?? 0;
   const lastStamp = stamped.at(-1)?.from ?? 0;
   const earliestDate = stamped.reduce((min, block) => block.stampDate! < min ? block.stampDate! : min, "9999-99-99");
+  const stampedRounds = stamped.flatMap((block) => block.order.round != null ? [block.order.round] : []);
   const provablyOlder = (block: RoundBlock): boolean => {
     if (direction === undefined) return false;
     if (direction === "forward" ? block.from > firstStamp : block.from < lastStamp) return false;
     const { date, round } = block.order;
-    if (date != null && date < earliestDate) return true;
-    if (round != null && stamped.some((other) => other.order.round != null && round < other.order.round)) return true;
+    // A block's own evidence that it may be newer beats the legacy direction:
+    // a label date on or after the earliest stamp date (an older client's
+    // `--before` append), or a round number above every stamped round.
+    if (date != null) return date < earliestDate;
+    if (round != null && stampedRounds.length > 0 && round > Math.max(...stampedRounds)) return false;
+    if (round != null && stampedRounds.some((other) => round < other)) return true;
     return evidence === direction;
   };
 
@@ -405,9 +412,16 @@ export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: 
   }
   const room = keepLatest - ranked.length;
   if (stamped.length > 0 && older.length <= room) return result([...ranked, ...older], [], "stamps");
-  // The boundary falls among unstamped blocks (or there are no stamps): rank them.
   const legacy = legacyOrder(older);
-  if (legacy.order === "unordered") return { keep: new Map(), move: [], order: "unordered", unorderedReason: legacy.reason! };
+  // Rule 4: a total order is needed only when the N-th newest falls among
+  // unstamped blocks. When N covers them all nothing moves, ordered or not.
+  if (older.length <= room) {
+    return { ...result([...ranked, ...older], [], legacy.order), ...(legacy.reason ? { unorderedReason: legacy.reason } : {}) };
+  }
+  // The boundary falls among unstamped blocks (or there are no stamps): rank them.
+  if (legacy.order === "unordered") {
+    return { keep: new Map(), move: [], order: "unordered", unorderedReason: legacy.reason!, unorderedBlocks: older, skip: true };
+  }
   const cut = Math.max(0, legacy.sequence.length - room);
   return result([...ranked, ...legacy.sequence.slice(cut)], legacy.sequence.slice(0, cut), legacy.order);
 }
@@ -537,8 +551,8 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
     }
     const kept = stops.map(({ label }) => ({ label, reason: "stop label" }));
     const ranking = rankRoundBlocks(blocks, keepLatest, new Set(keep));
-    if (ranking.order === "unordered") {
-      return { id, runs: [], kept, skipped: [], unordered: true, order: "unordered", orderReason: ranking.unorderedReason! };
+    if (ranking.skip) {
+      return { id, runs: [], kept, skipped: [], unordered: true, order: "unordered", orderReason: ranking.unorderedReason!, unorderedBlocks: ranking.unorderedBlocks! };
     }
     const moves = new Set(ranking.move);
     const skipped: EvidencePlan["skipped"] = [];
@@ -551,7 +565,8 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
       else moving.push(block);
     }
     const built = buildRuns(ledger, body, moving);
-    return { id, runs: built.runs, kept: [...kept, ...built.kept], skipped, order: ranking.order };
+    return { id, runs: built.runs, kept: [...kept, ...built.kept], skipped, order: ranking.order,
+      ...(ranking.unorderedReason ? { orderReason: ranking.unorderedReason } : {}) };
   }
 
   const { block: wanted, occurrence } = select;

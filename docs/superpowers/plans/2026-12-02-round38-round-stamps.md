@@ -105,7 +105,7 @@ Note for step 5 when 0 < |S| < N: all S are kept; among provably-older U apply t
   - `continuation rides`: stamped rounds S1 (seq 1), S2 (seq 2); a `**补充**` line with a seq 3 stamp inside S1 → S1 still ranks by 1; keep-latest 1 keeps S2 (spec §9 Q1, Q8).
   - `older client late append kept`: forward issue, stamped S1 (2026-12-02), then unstamped `**复测（2026-12-01）**` after it → kept `may be newer`.
   - `stamped 结论 stays stop`.
-  - `reverse legacy keeps undated blocks` (Review Focus 1): undated unstamped block at top, older dated unstamped blocks, one stamped block at bottom → undated kept `may be newer`, dated-older ones move.
+  - `reverse legacy keeps undated blocks` (Review Focus 1): undated unstamped block at top, older dated unstamped blocks, one stamped block at bottom → with one stamp the direction comes from the legacy evidence (reverse), so the old side is below the stamp and nothing above it is provably older (§9 Q2): every unstamped block is kept `may be newer`, nothing moves. Companion test: with the stamp in the middle (undated block above it, dated-older blocks below), the dated-older blocks below the stamp move and the undated block above it is kept.
   - `same-day and later-dated unstamped blocks kept`.
   - `boundary inside stamps ignores legacy conflict`: 2 stamped + conflicting unstamped, keep-latest 1 → plans, does not report unordered.
   - `inferred reverse`: unstamped only, all comparable pairs reversed vs document order with one incomparable block → `order:"inferred-reverse"`, oldest by inference moves.

@@ -358,6 +358,9 @@ export type WriteMeta = {
   plan?: string;
   /** The one command that applies a reviewed preview (dogfood #212). */
   nextCommand?: string;
+  /** Why `--keep-latest` refused an id (round 38): the order source and its reason. */
+  order?: string;
+  orderReason?: string;
   warnings: Diagnostic[];
 };
 export type CliResult = { code: number; stdout: string; stderr: string; rawStdout?: true; meta?: WriteMeta };
@@ -506,6 +509,8 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
     if (result.meta?.dryRun != null) body.dryRun = result.meta.dryRun;
     if (result.meta?.report) body.report = result.meta.report;
     if (result.meta?.nextCommand) body.nextCommand = result.meta.nextCommand;
+    if (result.meta?.order) body.order = result.meta.order;
+    if (result.meta?.orderReason) body.orderReason = result.meta.orderReason;
     return { code: result.code, stdout: JSON.stringify(body) + "\n", stderr: result.stderr };
   }
   const meta = result.meta;
@@ -4739,8 +4744,10 @@ function cmdBodyArchive(rest: string[], v: Values): CliResult {
  * message: a pair for each direction when the evidence conflicts (round 38
  * §4.3 rule 2d), else a pair that cannot be compared (spec §15.4).
  */
-function unorderedPair(ledger: ReturnType<typeof parseLedger>, id: string): string {
-  const blocks = roundBlocks(ledger, id).blocks.filter((block) => block.stamp == null);
+function unorderedPair(plan: EvidencePlan): string {
+  // Only the blocks the ranking had to order (round 38 rule 4): kept
+  // may-be-newer blocks and stamped rounds play no part in the failure.
+  const blocks = [...(plan.unorderedBlocks ?? [])].sort((a, b) => a.from - b.from);
   const shown = (block: RoundBlock) => `**${block.label}** (L${block.line}, ${orderText(block.order) || "no date or round number"})`;
   const pairs: { forward?: string; reverse?: string; apart?: string } = {};
   for (let a = 0; a < blocks.length; a++) {
@@ -4868,7 +4875,7 @@ function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: strin
     if ("error" in planned) return planned;
     if (planned.unordered) {
       notes.push(`#${id} order: ${orderLine(planned)}`);
-      notes.push(`#${id} skip: unordered — ${unorderedPair(ledger, id)}; move its rounds by name: issuemd body ${file} ${id} --to-archive --block LABEL`);
+      notes.push(`#${id} skip: unordered — ${unorderedPair(planned)}; move its rounds by name: issuemd body ${file} ${id} --to-archive --block LABEL`);
       plans.push(planned);
       continue;
     }
@@ -4928,8 +4935,9 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
     const planned = planEvidenceMove(ledger, idText, select);
     if ("error" in planned) return err(`${planned.error}\n`, planned.code);
     if (planned.unordered) {
-      return err(`${verb}: #${idText}: order: ${orderLine(planned)} — ${unorderedPair(ledger, idText)}; ` +
+      const refused = err(`${verb}: #${idText}: order: ${orderLine(planned)} — ${unorderedPair(planned)}; ` +
         `--keep-latest cannot pick the newest. Name the blocks to move instead: issuemd body ${file} ${idText} --to-archive --block LABEL (repeatable)\n`, 3);
+      return { ...refused, meta: { id: idText, dryRun: dry, snapshot: loaded.snapshot, warnings: [], order: planned.order!, orderReason: planned.orderReason! } };
     }
     plans.push(planned);
   } else {
