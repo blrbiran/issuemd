@@ -42,7 +42,7 @@ import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifes
 import { archivedCriteriaPointers, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIds, locateSection, planBlockDrop, planSectionDrop } from "./drop.js";
-import { applyEvidencePlans, applySectionRun, comparable, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
+import { applyEvidencePlans, applySectionRun, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
@@ -4720,22 +4720,41 @@ function cmdBodyArchive(rest: string[], v: Values): CliResult {
   return bodyToArchive(file, allOpen ? undefined : rest[1]!, select, v);
 }
 
-/** A pair of round blocks of `id` that cannot be ordered (spec §15.4), described for a message. */
+/**
+ * Why the unstamped round blocks of `id` cannot be ordered, described for a
+ * message: a pair for each direction when the evidence conflicts (round 38
+ * §4.3 rule 2d), else a pair that cannot be compared (spec §15.4).
+ */
 function unorderedPair(ledger: ReturnType<typeof parseLedger>, id: string): string {
-  const { blocks } = roundBlocks(ledger, id);
+  const blocks = roundBlocks(ledger, id).blocks.filter((block) => block.stamp == null);
   const shown = (block: RoundBlock) => `**${block.label}** (L${block.line}, ${orderText(block.order) || "no date or round number"})`;
+  const pairs: { forward?: string; reverse?: string; apart?: string } = {};
   for (let a = 0; a < blocks.length; a++) {
     for (let b = a + 1; b < blocks.length; b++) {
-      if (!comparable(blocks[a]!.order, blocks[b]!.order)) return `${shown(blocks[a]!)} and ${shown(blocks[b]!)} cannot be compared`;
+      const [x, y] = [blocks[a]!, blocks[b]!];
+      if (!comparable(x.order, y.order)) pairs.apart ??= `${shown(x)} and ${shown(y)} cannot be compared`;
+      else if (compareRoundOrder(x.order, y.order) < 0) pairs.forward ??= `${shown(x)} before ${shown(y)}`;
+      else if (compareRoundOrder(x.order, y.order) > 0) pairs.reverse ??= `${shown(x)} before ${shown(y)}`;
     }
   }
-  return "its round blocks cannot be ordered";
+  if (pairs.forward && pairs.reverse) return `${pairs.forward} is in document order but ${pairs.reverse} is reversed`;
+  return pairs.apart ?? "its round blocks cannot be ordered";
+}
+
+/** Round 38 §4.3: the dry-run's `order:` value for a plan. */
+function orderLine(plan: EvidencePlan): string {
+  switch (plan.order) {
+    case "inferred-forward": return "inferred (document order)";
+    case "inferred-reverse": return "inferred (reverse document order)";
+    case "unordered": return `unordered (${plan.orderReason ?? "no evidence"})`;
+    default: return plan.order ?? "";
+  }
 }
 
 /** Spec §5.5: one id's preview lines (moves with excerpts, keeps, skips, total). */
 function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan): string[] {
   const { id } = plan;
-  const out: string[] = [];
+  const out: string[] = plan.order ? [`#${id} order: ${orderLine(plan)}`] : [];
   for (const run of plan.runs) {
     for (const block of run.blocks) {
       const text = ledger.lines.slice(block.from, block.to);
@@ -4792,6 +4811,8 @@ function evidenceItem(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan
     })),
     kept: plan.kept,
     skipped: plan.skipped,
+    ...(plan.order ? { order: plan.order } : {}),
+    ...(plan.orderReason ? { orderReason: plan.orderReason } : {}),
     ...(plan.unordered ? { unordered: true } : {}),
   };
 }
@@ -4832,6 +4853,7 @@ function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: strin
     const planned = planEvidenceMove(ledger, id, { keepLatest, keep: keep.filter((label) => heads.has(label)) });
     if ("error" in planned) return planned;
     if (planned.unordered) {
+      notes.push(`#${id} order: ${orderLine(planned)}`);
       notes.push(`#${id} skip: unordered — ${unorderedPair(ledger, id)}; move its rounds by name: issuemd body ${file} ${id} --to-archive --block LABEL`);
       plans.push(planned);
       continue;
@@ -4892,7 +4914,7 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
     const planned = planEvidenceMove(ledger, idText, select);
     if ("error" in planned) return err(`${planned.error}\n`, planned.code);
     if (planned.unordered) {
-      return err(`${verb}: #${idText}: ${unorderedPair(ledger, idText)} (spec: both dated, or both undated with a round number); ` +
+      return err(`${verb}: #${idText}: order: ${orderLine(planned)} — ${unorderedPair(ledger, idText)}; ` +
         `--keep-latest cannot pick the newest. Name the blocks to move instead: issuemd body ${file} ${idText} --to-archive --block LABEL (repeatable)\n`, 3);
     }
     plans.push(planned);

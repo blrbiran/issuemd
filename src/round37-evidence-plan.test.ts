@@ -302,7 +302,9 @@ test("unknown or closed id is code 2", async () => {
 });
 
 test("unordered id", async () => {
-  const ledger = await ledgerWith("**第三轮复核**：a\n\n**2026-11-30 复测**：b\n\n**第五轮复核**：c\n");
+  // Round 38 §4.3 rule 2c infers order when every comparable pair agrees, so
+  // this ledger needs conflicting evidence (第三轮 before 第五轮, 第五轮 before 第四轮).
+  const ledger = await ledgerWith("**第三轮复核**：a\n\n**2026-11-30 复测**：b\n\n**第五轮复核**：c\n\n**第四轮复核**：d\n");
   const result = plan(ledger, "1", { keepLatest: 1, keep: [] });
   expect(result.unordered).toBe(true);
   expect(result.runs).toEqual([]);

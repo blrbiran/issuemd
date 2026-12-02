@@ -74,6 +74,16 @@ function openSpan(line: string): string | undefined {
   }
 }
 
+/**
+ * The stamp that renders as a stamp on a visible label line: the trailing
+ * stamp, unless an earlier comment or code span on the line swallows it.
+ * Callers pass only lines outside fences and HTML comments.
+ */
+export function visibleStamp(line: string): Stamp | undefined {
+  const stamp = parseStamp(line);
+  return stamp && !openSpan(stripSeqStamp(line)) ? stamp : undefined;
+}
+
 /** `line` with `stamp` appended, or undefined when stamping it is unsafe (R5). */
 export function stampLine(line: string, stamp: Stamp): string | undefined {
   if (unstampable(line)) return undefined;
@@ -93,7 +103,7 @@ export function maxStampSeq(lines: readonly string[]): number {
   let max = 0;
   all.forEach((line, at) => {
     const stamp = parseStamp(line);
-    if (!stamp || fenced[at] || visibility.hidden[at] || openSpan(stripSeqStamp(line))) return;
+    if (!stamp || fenced[at] || visibility.hidden[at] || !visibleStamp(line)) return;
     max = Math.max(max, stamp.seq);
   });
   return max;
