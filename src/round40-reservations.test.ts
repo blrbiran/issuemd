@@ -105,8 +105,10 @@ test("new --id N for a skipped N is allowed and removes N from the marker in the
   expect(read(path)).toContain("| 4 | 未决 | P2 | 乙 |");
 });
 
-test("W282 does not count a skipped id as a missing number", async () => {
-  const path = fresh(withPreamble("<!-- issuemd:high-water: 5 -->\n<!-- issuemd:skipped: 4 -->"));
+test("W282 reports a missing id but not a skipped one", async () => {
+  const path = fresh(withPreamble("<!-- issuemd:high-water: 6 -->\n<!-- issuemd:skipped: 4 -->"));
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(report.warnings.filter((w: { code: string; id?: string }) => w.code === "W282" && w.id === "4")).toEqual([]);
+  const [w282] = report.warnings.filter((w: { code: string }) => w.code === "W282");
+  expect(w282.missingIds).toEqual([5, 6]);
+  expect(w282.missingIds).not.toContain(4);
 });

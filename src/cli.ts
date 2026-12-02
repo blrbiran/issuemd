@@ -158,7 +158,7 @@ export const COMMANDS = {
   split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
   expunge: { usage: "issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S) [--json]", options: ["to", "dry-run", "if-unchanged", "json"] },
-  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete]] [--json]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
+  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --expunged] [--json]", options: ["guide", "fix-tables", "expunged", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { usage: "issuemd section FILE \"TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
   compact: {
     usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]",
@@ -310,6 +310,9 @@ const OPTION_HELP: Record<string, string> = {
     "--drop-record <ID>        sync --criteria-items: remove ID's criteria items record (e.g. a wrong split\n" +
     "                            W274 names); preview first, apply with --confirm --if-unchanged <snapshot>",
   force: "--force                   sync --criteria-labels: rename even when the block has no list items",
+  expunged:
+    "--expunged                sync: record every id W282 reports as missing in the expunged marker\n" +
+    "                            (preview with --dry-run, apply with --if-unchanged <snapshot>)",
   "fix-hashes": "--fix-hashes              sync: wrap W202 literal hashes in safe body/appendix prose spans",
   "require-complete": "--require-complete       sync --fix-hashes: refuse if any W202 warning would remain",
   confirm: "--confirm                 prune: delete the reviewed archive; sync --criteria-items: apply the preview\n" +
@@ -521,6 +524,7 @@ const OPTIONS = {
   "drop-record": { type: "string" },
   force: { type: "boolean" },
   "fix-hashes": { type: "boolean" },
+  expunged: { type: "boolean" },
   "require-complete": { type: "boolean" },
   prefer: { type: "string" },
   "move-progress": { type: "boolean" },
@@ -8992,8 +8996,8 @@ function cmdSync(rest: string[], v: Values): CliResult {
   if (v["require-complete"] && !v["fix-hashes"]) {
     return err("issuemd sync: --require-complete requires --fix-hashes\n", 2);
   }
-  const modes = [!!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["merge-nearby"], !!v["criteria-items"], !!v["fix-hashes"]].filter(Boolean).length;
-  if (modes === 0) return err("issuemd sync: choose --guide, --fix-tables, --titles, --criteria-labels, --merge-nearby, --criteria-items or --fix-hashes\n", 2);
+  const modes = [!!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["merge-nearby"], !!v["criteria-items"], !!v["fix-hashes"], !!v.expunged].filter(Boolean).length;
+  if (modes === 0) return err("issuemd sync: choose --guide, --fix-tables, --titles, --criteria-labels, --merge-nearby, --criteria-items, --fix-hashes or --expunged\n", 2);
   if (modes > 1) return err("issuemd sync: run one mode at a time\n", 2);
   if ((v["move-progress"] || v["drop-progress"]) && !v.titles) {
     return err("issuemd sync: --move-progress/--drop-progress require --titles\n", 2);
@@ -9017,6 +9021,7 @@ function cmdSync(rest: string[], v: Values): CliResult {
   const { loaded, ledger, errors } = opened;
   if (v["fix-hashes"]) return syncFixHashes(file, loaded, ledger, errors, opened.warnings, v);
   if (v["criteria-items"]) return syncCriteriaItems(file, loaded, ledger, errors, v);
+  if (v.expunged) return syncExpunged(file, loaded, ledger, errors, v);
   let lines = loaded.lines;
 
   if (v.guide) {
@@ -9059,6 +9064,26 @@ function cmdSync(rest: string[], v: Values): CliResult {
   if (v["criteria-labels"]) return syncCriteriaLabels(file, loaded, ledger, errors, v);
   if (v["merge-nearby"]) return syncMergeNearby(file, loaded, ledger, errors, v);
   return syncTitles(file, loaded, ledger, errors, prefer, v);
+}
+
+/**
+ * `sync --expunged` (round 40 Task 3, dogfood #245): fold every id W282 reports
+ * as missing (read with the sibling archive, like `check`) into the expunged
+ * marker, so existing gaps are recorded once. Nothing missing: `(no changes)`.
+ */
+function syncExpunged(
+  file: string,
+  loaded: Loaded,
+  ledger: ReturnType<typeof parseLedger>,
+  errors: Diagnostic[],
+  v: Values,
+): CliResult {
+  const archive = archiveForCheck(file);
+  const report = checkParsedLedger(ledger, file, archive ? { archive } : {});
+  const missing = report.warnings.find(({ code }) => code === "W282")?.missingIds ?? [];
+  const lines = missing.length === 0 ? loaded.lines
+    : setIdMarker(loaded.lines, ledger, "expunged", [...expungedIds(ledger).ids, ...missing]);
+  return commit(file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --expunged" });
 }
 
 function syncMergeNearby(

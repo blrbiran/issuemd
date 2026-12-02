@@ -44,6 +44,8 @@ export type Diagnostic = {
   cue?: string;
   message: string;
   id?: string;
+  /** W282: every id missing from the tables (the message lists the first few). */
+  missingIds?: number[];
   expected?: string;
   actual?: string;
   /** W276 (write receipts only): the criteria items a write removed, and the counts. */

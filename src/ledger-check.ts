@@ -21,7 +21,7 @@ export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
  * Advisory warnings: they have a mechanical exit (or are guarded by close /
  * prune) and must not make a long-lived ledger permanently fail `--strict`.
  */
-export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279", "W283"]);
+export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279", "W282", "W283"]);
 const STATUS_LINES = [
   "| 状态 | 分类 |", "|---|---|",
   ...Object.entries(STATUS_CLASSES).map(([status, kind]) => `| ${status} | ${kind} |`),
@@ -972,6 +972,36 @@ export function checkLedger(src: string, file: string, options: Options = {}) {
   return checkParsedLedger(parseLedger(src), file, options);
 }
 
+const MISSING_IDS_SHOWN = 20;
+const MISSING_IDS_BOUND_LIMIT = 100_000;
+
+/**
+ * Ids in 1..upper bound that nothing accounts for (W282): not in a table row
+ * (ranges expanded), an unreadable/cited table, the expunged or skipped
+ * marker, a close note reservation, nor already named by W271 (`prose`).
+ * One pass over the ids; no per-id rescans.
+ */
+export function missingTableIds(parsed: Ledger, prose: ReadonlySet<number> = new Set()): number[] {
+  const bound = allocatedMax(parsed);
+  // A bound beyond what an expunged marker can hold (a typo'd or sentinel id) is not a gap list.
+  if (bound < 1 || bound > MISSING_IDS_BOUND_LIMIT) return [];
+  const present = new Uint8Array(bound + 2);
+  const mark = (id: number) => { if (id >= 1 && id <= bound) present[id] = 1; };
+  const markSpan = (span: IdSpan) => {
+    if (span.suffix !== "") { mark(span.start); return; }
+    for (let id = Math.max(span.start, 1); id <= Math.min(span.end, bound); id++) present[id] = 1;
+  };
+  for (const row of [...parsed.rows.open, ...parsed.rows.closed]) row.ids.forEach(markSpan);
+  for (const row of [...parsed.unreadable, ...parsed.cited]) (row.ids ?? []).forEach(markSpan);
+  for (const id of expungedIds(parsed).ids) mark(id);
+  for (const id of skippedIds(parsed).ids) mark(id);
+  for (const id of prose) mark(id);
+  for (const id of inventoryCloseNotes(parsed).reservedIds) mark(Number.parseInt(id, 10));
+  const missing: number[] = [];
+  for (let id = 1; id <= bound; id++) if (!present[id]) missing.push(id);
+  return missing;
+}
+
 /** Validate the same parsed snapshot a read command uses for its view. */
 export function checkParsedLedger(parsed: Ledger, file: string, options: Options = {}) {
   const ledger = {
@@ -1102,7 +1132,8 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     const expungedHere = expungedIds(parsed).ids;
     const skippedHere = skippedIds(parsed).ids;
     const upperBound = allocatedMax(parsed);
-    for (const { id, line, start } of missingProseReferences(parsed, framed)) {
+    const proseReferences = missingProseReferences(parsed, framed);
+    for (const { id, line, start } of proseReferences) {
       const number = Number(id);
       if (/^\d+$/.test(id) && expungedHere.has(number)) continue;
       const column = Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1;
@@ -1121,6 +1152,16 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
             `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise file it with 'issuemd new FILE --id ${id} --title …'`,
         });
       }
+    }
+    // Round 40 Task 3 (spec §3.3, §11 S3): one advisory summary of the ids
+    // below the upper bound that no table, marker, citation or note holds.
+    const missing = missingTableIds(parsed, new Set(proseReferences.map(({ id }) => Number(id))));
+    if (missing.length > 0) {
+      const shown = missing.slice(0, MISSING_IDS_SHOWN).join(", ") + (missing.length > MISSING_IDS_SHOWN ? `, … ${missing.length - MISSING_IDS_SHOWN} more` : "");
+      warnings.push({
+        code: "W282", line: highWaterRecords(parsed)[0]?.line ?? 1, missingIds: missing,
+        message: `ids missing from the tables: ${shown} (not expunged); run 'issuemd sync FILE --expunged' to record existing gaps`,
+      });
     }
     // Round 40 (spec §11 B2): an expunged id still counts as present for
     // W265, and a marker `new` cannot read is an error (E133): it could
