@@ -14,6 +14,7 @@ import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlock
 import { visibleStamp } from "./round-stamps.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { inventoryCloseNotes } from "./close-notes.js";
+import { strayAppendixRuns } from "./stray-appendix.js";
 import type { ArchiveBodyResolver, ArchiveFileBody } from "./archive-body.js";
 import { archivedCriteriaPointers, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { closedCriteriaItems, closedCriteriaSource, type ClosedCriteriaSource } from "./criteria-source.js";
@@ -656,6 +657,8 @@ export type LedgerSize = {
    * criteria items records — with their bytes (each line plus its newline).
    */
   appendixFrames: { closeNote: { frames: number; bytes: number }; criteriaItems: { frames: number; bytes: number } };
+  /** Round 40 §6 (W284): bytes of 附录 text that follows a managed block and belongs to no heading. */
+  strayAppendixBytes: number;
 };
 export type LedgerSizeReport = LedgerSize & {
   rawBytes: number; preambleBytes: number; unsectionedBytes: number; unattributedBytes: number;
@@ -733,7 +736,7 @@ export function ledgerSize(ledger: ReturnType<typeof parseLedger>, src: string, 
     bytes: frames.reduce((total, { start, end }) => total + ledger.lines.slice(start - 1, end).reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0), 0),
   });
   const appendixFrames = { closeNote: frameBytes(notes.notes), criteriaItems: frameBytes(inventoryCriteriaItemsRecords(ledger).records) };
-  const base = { bytes: Buffer.byteLength(src), lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks, archivedOut, appendixFrames };
+  const base = { bytes: Buffer.byteLength(src), lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks, archivedOut, appendixFrames, strayAppendixBytes: strayAppendixRuns(ledger).reduce((total, run) => total + run.bytes, 0) };
   return raw ? { ...base, ...sizeSections(src, raw) } : base;
 }
 

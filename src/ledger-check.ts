@@ -8,6 +8,7 @@ import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, missingProseReferences } from "./ledger-search.js";
 import { inventoryCloseNotes } from "./close-notes.js";
+import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
@@ -1096,6 +1097,15 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     const notes = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
     for (const problem of notes.problems) warnings.push({ code: "W273", ...problem });
     checkCloseNoteKeys(notes, warnings);
+  }
+  // Round 40 Task 6 (spec §6, §11 S4, dogfood #247): text after a managed
+  // block that sits under no heading. Not advisory: --strict fails on it.
+  for (const run of strayAppendixRuns(parsed)) {
+    warnings.push({
+      code: "W284", line: run.start,
+      message: `L${run.start}–L${run.end}: ${run.lines} line(s), ${run.bytes} bytes after ${run.after} belong to no block; ` +
+        `add a ### heading above them, then issuemd section FILE "TITLE" --drop or --to-archive`,
+    });
   }
   // A malformed record frame is an error: a later close/reopen must not guess
   // past it (E131). A stale record and an unrecorded flattened cell are

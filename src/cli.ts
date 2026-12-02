@@ -1080,7 +1080,8 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       }
     }
     const size = ledgerSize(ledger, loaded.src);
-    const archived = size.archivedBlocks > 0 ? ` · archived ${size.archivedLines} in ${size.archivedBlocks} block(s)` : "";
+    const archived = (size.archivedBlocks > 0 ? ` · archived ${size.archivedLines} in ${size.archivedBlocks} block(s)` : "") +
+      (size.strayAppendixBytes > 0 ? ` · stray 附录 text ${size.strayAppendixBytes} bytes` : "");
     const warningGroups = [
       ["format", report.warnings.filter(({ code }) => code === "W202").length],
       // W272 (archive volume) is an artifact count like W250, not "other" (dogfood #193).
