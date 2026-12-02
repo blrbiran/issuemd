@@ -3572,6 +3572,437 @@ function supersedesRefusal(idText: string, key: string, own: CloseNote[]): CliRe
   return undefined;
 }
 
+/** A planned open-row close: the candidate and everything its commit needs; nothing is written. */
+type OpenClosePlan = {
+  /** The candidate lines (not yet terminated). */
+  lines: string[];
+  /** The body backup frame for the archive file, when the body holds prose. */
+  frame?: FrameInput;
+  backup?: {
+    payload: string[];
+    refusal: (reason: string, code: number) => CliResult;
+    prose: { lines: number; bytes: number; labels: string[] };
+    what: string;
+  };
+  options: CommitOptions;
+  escapedNote: string;
+  keepBody: boolean;
+  status: string;
+  /** W201 for this id as the commit's check saw it (set by `options.observeCheck`). */
+  overLimit: () => Diagnostic | undefined;
+};
+
+/**
+ * Plan closing one open row (round 40 §5): the criteria inference, body
+ * backup, W264/W268/W281 refusals, note frame and criteria items record of
+ * `close FILE ID`, without writing anything. The single-id close commits the
+ * result; a batch plans each id on the previous id's candidate. `loaded` is
+ * the document the candidate starts from (`loaded.lines`), `ledger` its parse.
+ * `withPlan` computes the --if-plan token for a note (single id only).
+ */
+function planOpenClose(input: {
+  file: string;
+  v: Values;
+  idText: string;
+  found: NonNullable<ReturnType<typeof findRow>>;
+  ledger: ReturnType<typeof parseLedger>;
+  loaded: Loaded;
+  baselineWarnings: Diagnostic[];
+  note: { lines: string[]; digest: string } | undefined;
+  cellCriteria: string | undefined;
+  closeDate: string;
+  supersedes: string | undefined;
+  withPlan: boolean;
+}): CliResult | OpenClosePlan {
+  const { file, v, idText, found, ledger, loaded, baselineWarnings, note, cellCriteria, closeDate, supersedes, withPlan } = input;
+  if (cellCriteria != null && v.status == null) {
+    // Lead with the command that does what the caller asked for: close WITH
+    // criteria, which needs an explicit status. Only then mention the
+    // criteria-only verb (dogfood #188).
+    return err(
+      `issuemd close: #${idText} is open; to close it with supplied criteria pass --status S explicitly ` +
+        `(e.g. --status 已修); a body with prose is backed up to ${archiveNameHint(file)} by default (reopen restores it), ` +
+        `--keep-body keeps it inline in 附录 instead, --drop-body deletes it without a backup. ` +
+        `To edit its criteria without closing, use 'issuemd criteria FILE ID --criteria TEXT'.\n`,
+      2,
+    );
+  }
+  const status = v.status ?? "已修";
+  if (statusCategory(status) !== "closed") {
+    return err(`issuemd close: '${status}' is not a closed status\n`, 2);
+  }
+
+  // Match the full id: `2` and `2a` are distinct issues with distinct bodies.
+  const block = bodyBlocks(ledger).find(
+    (candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText,
+  );
+  const bodyText = block ? ledger.lines.slice(block.line - 1, block.end) : [];
+  const keepBody = !!v["keep-body"] && block != null;
+  const h2Sections = ledger.sections.filter((section) => section.level === 2);
+  const bodySection = h2Sections.find((section) => section.title === "正文");
+  const preserveTrailingBlanks = keepBody && bodySection != null && h2Sections.at(-1) === bodySection &&
+    block?.end === bodySection.line_end;
+  if (keepBody) {
+    const archiveIndex = discoverArchives(ledger);
+    const appendices = archiveIndex.appendices;
+    const ambiguity = duplicateAppendixRefusal("close", appendices);
+    if (ambiguity) return ambiguity;
+    const existing = archiveIndex.archives.find(({ id }) => id === idText)?.section;
+    if (existing) {
+      return err(
+        `issuemd close: 附录 already has an archive for #${idText} (L${existing.line_start}); ` +
+          "merge or remove it first, then close --keep-body\n",
+        3,
+      );
+    }
+    const hidden = hiddenArchiveNote(archiveIndex, idText, ledger);
+    if (hidden) return err(`issuemd close: ${hidden}\n`, 3);
+  }
+  // Criteria are stored once and must not vanish silently (spec §7.2): the
+  // body is deleted by close, so whatever it says has to land somewhere.
+  const fromBody = extractCriteria(bodyText);
+  const labelHint = block ? missingCriteriaHint(bodyText, block.line - 1) : undefined;
+  const hintText = labelHint ? `${labelHint.message}; ` : "";
+  const multipleCanonical = block && criteriaOccurrences(bodyText, block.line - 1)
+    .filter((occurrence) => occurrence.kind === "canonical" && occurrence.text.trim() !== "").length > 1;
+  const criteriaRisks = baselineWarnings.filter((warning) => warning.id === idText &&
+    (warning.code === "W268" || warning.code === "W264" || warning.code === "W281" ||
+      (multipleCanonical && warning.code === "W206" && warning.message.startsWith("Duplicate body label: 验收判据;"))));
+  const bare = block ? bareLabelHint(bodyText, block.line - 1) : undefined;
+  const bareText = bare ? `L${bare.line}: make '${bare.label}' bold (**验收判据**) so close can promote it; ` : "";
+  // A numbered criteria item under another label (W281, #241) is missing from
+  // the promoted criteria whether or not the body is kept, so --keep-body
+  // does not get past it; refused at the same place as W268.
+  const continuation = criteriaRisks.some(({ code }) => code === "W281");
+  if (block && criteriaRisks.length > 0 && (!keepBody || continuation) && cellCriteria == null && !v["no-criteria"]) {
+    const details = [...new Set(criteriaRisks.map(({ code, message }) => `${code} ${message}`))].join("; ");
+    return err(
+      `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ` +
+        (continuation
+          ? "fix the body first, or close with reviewed --status S --criteria TEXT or --no-criteria (--keep-body does not help: the cell would still miss the item)\n"
+          : "review and merge with --status S --criteria TEXT, use --no-criteria intentionally, or preserve the body with --keep-body " +
+            "(the default close then backs the body up to the archive file)\n"),
+      2,
+    );
+  }
+  let criteria: string;
+  if (cellCriteria != null) {
+    // Input convention, as for titles: `\|` is how a caller spells a literal
+    // pipe (unescapeCell); the cell then stores the escaped form. Newlines
+    // were refused above, so no folding happens here (dogfood #174).
+    criteria = unescapeCell(cellCriteria);
+  } else if (v["no-criteria"]) {
+    criteria = "";
+  } else if (v["criteria-from-body"]) {
+    if (fromBody == null) {
+      if (v["if-plan"]) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
+      return err(
+        `issuemd close: #${idText} has no non-empty **验收判据** in its body; ` +
+          (bareText || hintText || (fencedCriteriaLabel(bodyText) ? "a label line inside a code fence is an example and does not count; " : "")) +
+          "pass --status S --criteria TEXT or --no-criteria (the default close then backs the body up to the archive file)\n",
+        2,
+      );
+    }
+    criteria = fromBody;
+  } else if (fromBody != null) {
+    criteria = fromBody; // the default: promote what the body already says
+  } else if (keepBody) {
+    criteria = ""; // nothing is lost: the whole body moves to 附录
+  } else if (v["keep-body"]) {
+    return err(
+      `issuemd close: #${idText} has no body to keep and no criteria to record; ` +
+        "pass --status S --criteria TEXT, or --no-criteria to close it without criteria on purpose\n",
+      2,
+    );
+  } else {
+    if (v["if-plan"]) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
+    return err(
+      `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **验收判据** in the body). ` +
+        (bareText || (labelHint ? `${labelHint.message}. ` : "")) +
+        "Pass --status S --criteria TEXT to record a conclusion, or --no-criteria to leave the cell empty " +
+        `(the body is backed up to ${archiveNameHint(file)}, and reopen restores it; add --drop-body to delete it without a backup (the file shrinks), ` +
+        "or --keep-body to keep it inline in 附录 (the file grows; prune later when reopen is no longer needed))\n",
+      2,
+    );
+  }
+
+  // `new`/`rename` tell the caller a pipe was escaped in the cell (W205);
+  // `close --criteria` used to rewrite the input just as silently (dogfood
+  // #111). Report it on the same terms.
+  const escapedNote = cellCriteria == null ? "" : criteriaPipeNote(criteria, cellCriteria);
+  // A table cell cannot store a backslash directly before `|`: the reader
+  // takes it as a pipe escape (`echo a \| b` reads back as `echo a | b`), so
+  // promoting the text would change it silently. Refuse and name the ways
+  // out (round 14 black-box finding).
+  if (unescapeCell(escapeCell(criteria)) !== criteria) {
+    return err(
+      `issuemd close: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it; ` +
+        "pass --status S --criteria with the text as it should read in the table, or close with --no-criteria: the body, criteria included, " +
+        `is then backed up verbatim to ${archiveNameHint(file)} (add --keep-body to keep it inline in 附录 instead)\n`,
+      2,
+    );
+  }
+
+  // Round 36 (spec §6, revising round 35 D1): a body that holds prose is
+  // backed up to the archive file before it is deleted, unless --keep-body or
+  // --drop-body says otherwise. When the archive file cannot take it, the
+  // close is refused with both exits — never a silent fallback to deleting.
+  let backup: OpenClosePlan["backup"];
+  if (block && !keepBody && !v["drop-body"]) {
+    const promotes = fromBody != null && criteria === fromBody;
+    const prose = proseOf(bodyText.slice(1), promotes);
+    if (prose.lines > 0) {
+      const what = promotes ? "besides the criteria it promotes"
+        : v["no-criteria"] ? "(the whole body: the criteria cell is left empty)" : "(the whole body: the criteria come from the command line, not the body)";
+      const refusal = (reason: string, code: number): CliResult => code === 4 ? {
+        // A race is not a reason to delete without a backup: offering
+        // --drop-body here would turn a transient conflict into data loss.
+        code, stdout: "",
+        stderr: `issuemd close: #${idText}: the archive file changed while closing; nothing was deleted — retry the same command (${reason})\n`,
+        meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] },
+      } : {
+        code, stdout: "",
+        stderr: `issuemd close: #${idText} body has ${prose.lines} line(s), ${prose.bytes} bytes ${what} (labels: ${prose.labels.slice(0, 6).join(", ")}${prose.labels.length > 6 ? `, … ${prose.labels.length - 6} more` : ""}); it cannot be backed up: ${reason}.\n` +
+          "Choose: --keep-body (archive the body in 附录; reopen restores it) or --drop-body (delete it; git history keeps it)\n",
+        meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], prose },
+      };
+      if (!archiveWritesSupported()) return refusal("archive file writes are not supported on this platform", 2);
+      backup = { payload: bodyText.slice(1), refusal, prose, what };
+    }
+  }
+
+  // Highest line number first so earlier coordinates stay valid.
+  let lines = loaded.lines;
+
+  // The archived heading is deliberately not an `Issue N:` heading: 附录
+  // must not contain issue headings (E123), so the id moves into the text.
+  let archive: string[] | undefined;
+  let archivedPayloadLines: string[] | undefined;
+  /** 1-indexed line of the archive heading in the candidate, once inserted. */
+  let archiveLine: number | undefined;
+  if (block) {
+    if (keepBody) {
+      // Preserve the source block's lines exactly after its heading. The first
+      // blank separates heading from body; any additional edge blanks belong to
+      // the user's text and must survive close/reopen.
+      const kept = bodyText.slice(1);
+      if (endsInFence(kept, true)) {
+        return err(
+          `issuemd close: the body of #${idText} ends inside an unclosed code fence; close the fence before archiving it\n`,
+          3,
+        );
+      }
+      archivedPayloadLines = kept;
+      archive = serializeKeptBodyV3(idText, found.row.summary, kept);
+    }
+    lines = removeLines(lines, block.line, block.end - block.line + 1);
+  }
+  if (archive) {
+    // Locate 附录 *after* the body removal: it may sit before 正文, in which
+    // case inserting first would shift the block we then delete.
+    const afterRemoval = parseLedger(joinDocument(lines, loaded.doc));
+    const archiveIndex = discoverArchives(afterRemoval);
+    const appendixHeadings = afterRemoval.sections.filter((section) => section.level === 2 && section.title === "附录");
+    const hiddenAppendices = appendixHeadings.filter((section) =>
+      !archiveIndex.appendices.some((visible) => visible.line_start === section.line_start));
+    if (hiddenAppendices.length > 0) {
+      return err(`issuemd close: ## 附录 at L${hiddenAppendices[0]!.line_start} is inside an HTML/comment/fence block; move it outside before archiving\n`, 3);
+    }
+    if (archiveIndex.appendices.length > 1) {
+      return err(`issuemd close: duplicate ## 附录 headings (W266); resolve them before archiving\n`, 3);
+    }
+    const target = archiveIndex.appendices[0];
+    // Place the archive before the appendix's existing trailing blank lines so
+    // `reopen` can later restore those bytes instead of `terminate` discarding
+    // them when the archive is removed.
+    const scopeStart = target?.line_start ?? 0;
+    let last = target?.line_end ?? lines.length;
+    while (last > scopeStart && lines[last - 1] === "") last--;
+    const insertAt = last + 1;
+    // An archive inserted after an unclosed fence is code to every reader:
+    // check and reopen would never see it (the body is gone for good).
+    if (endsInFence(lines.slice(0, insertAt - 1))) {
+      return err(
+        `issuemd close: 附录 ends inside an unclosed code fence; close the fence first, ` +
+          "or the kept body would be swallowed by it\n",
+        3,
+      );
+    }
+    if (target) {
+      lines = insertLines(lines, insertAt, ["", ...archive]);
+      archiveLine = insertAt + 1;
+    } else {
+      lines = insertLines(lines, insertAt, ["", "## 附录", APPENDIX_AUTO, "", ...archive]);
+      archiveLine = insertAt + 4;
+    }
+  }
+  // The row is located again after the archive insertion: 附录 may sit above
+  // 索引, in which case the insertion shifts the row. Using the stale line
+  // number would delete the wrong line (and the gate would refuse with a
+  // confusing E102/E104 pointing at the user's ledger).
+  const afterArchive = parseLedger(lines.join("\n"));
+  const rowNow = findRow(afterArchive, idText);
+  if (!rowNow) return err(`issuemd close: #${idText} disappeared from the index during the edit\n`, 2);
+  lines = removeLines(lines, rowNow.row.line, 1);
+  const closedAt = tableRange(parseLedger(lines.join("\n")), "closed");
+  if (!closedAt) return err("issuemd close: the 已关闭 table is missing\n", 3);
+  lines = insertLines(lines, closedAt.end + 1, [
+    formatRow([idText, status, found.row.priority, found.row.summary, criteria]),
+  ]);
+
+  let noteKey: string | undefined;
+  let noteFrame: string[] | undefined;
+  let itemsFrame: string[] | undefined;
+  let plan: string | undefined;
+  // Items the body carried before this close; >1 means the cell alone cannot
+  // prove the boundaries (see the record below).
+  // `--keep-body` writes the record too: W274 reads only the cell and its
+  // record, so a kept body alone left a fresh close flagged (round 38).
+  const criteriaItems = block && fromBody != null && criteria === fromBody
+    ? criteriaItemsFromOccurrences(criteriaOccurrences(bodyText, block.line - 1))
+    : undefined;
+  // Body criteria promoted as a `；`-joined cell lose their item boundaries in
+  // a way no reader can prove (dogfood #169). Record the exact items beside
+  // the row, keyed by a fingerprint of the cell, so reopen/read can restore
+  // them and a later criteria correction invalidates the record. A single
+  // item is recorded too: `1. 甲；2. 乙` reads as two items to the fallback,
+  // and the body is gone by then (independent review of #169).
+  if (criteriaItems && criteriaItems.length > 0) {
+    const records = inventoryCriteriaItemsRecords(ledger);
+    if (records.problems.some((problem) => !problem.id || problem.id === idText)) {
+      return err("issuemd close: criteria items history is ambiguous for this ID; repair it first\n", 3);
+    }
+    const existing = records.records.find((record) => record.id === idText);
+    if (existing) {
+      return err(`issuemd close: 附录 already has a criteria items record for #${idText} (L${existing.start}); remove it before closing again\n`, 3);
+    }
+    // The record format has hard limits; exceeding them must be a named
+    // refusal, not an exception that kills the CLI (second independent review
+    // of #169).
+    const problem = criteriaItemsRecordProblem(criteriaItems);
+    if (problem) return err(`issuemd close: #${idText} cannot record its ${criteriaItems.length} criteria items: ${problem}; nothing written\n`, 3);
+    itemsFrame = serializeCriteriaItemsRecord(idText, closeDate, criteria, criteriaItems);
+  }
+  if (note || itemsFrame) {
+    const sourceNotes = inventoryCloseNotes(ledger);
+    if (sourceNotes.problems.some((problem) => !problem.id || problem.id === idText)) return err("issuemd close: W273 close note history is ambiguous for this ID; repair it first\n", 3);
+    const ownNotes = sourceNotes.notes.filter((entry) => entry.id === idText);
+    if (note && supersedes != null) {
+      const refused = supersedesRefusal(idText, supersedes, ownNotes);
+      if (refused) return refused;
+    }
+    const used = new Set(ownNotes.map((entry) => entry.key));
+    // max + 1, not the first gap: file order must equal key order (D3).
+    let sequence = 1 + Math.max(0, ...[...used].map(noteSequence));
+    while (used.has(`${idText}.${sequence}`)) sequence++;
+    const date = closeDate;
+    noteKey = note ? `${idText}.${sequence}` : undefined;
+    noteFrame = note ? serializeCloseNote(idText, date, sequence, note.lines, supersedes) : undefined;
+    const beforeNote = parseLedger(joinDocument(lines, loaded.doc));
+    const index = discoverArchives(beforeNote);
+    const headings = beforeNote.sections.filter((section) => section.level === 2 && section.title === "附录");
+    const noteFrames = [...inventoryCloseNotes(beforeNote).notes, ...inventoryCriteriaItemsRecords(beforeNote).records];
+    const hiddenAppendix = lines.some((line, at) => !noteFrames.some(({ start, end }) => at + 1 >= start && at + 1 <= end) && /^ {0,3}##[ \t]+附录[ \t]*#*[ \t]*$/.test(line) &&
+      (index.masks.fenced[at] || index.masks.comments[at] || index.masks.rawHtml[at]));
+    if (hiddenAppendix || headings.some((section) => !index.appendices.some((visible) => visible.line_start === section.line_start)) || index.appendices.length > 1) {
+      return err("issuemd close: duplicate or hidden ## 附录; repair it before adding a note\n", 3);
+    }
+    const appendix = index.appendices[0];
+    if (appendix && endsInFence(lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
+    const frames = [...(itemsFrame ?? []), ...(noteFrame ?? [])];
+    if (appendix) {
+      lines = insertNoteFrames(lines, beforeNote, appendix.line_start, idText, frames);
+    } else {
+      if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
+      lines = [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
+    }
+    const finalLines = terminate(lines, loaded.doc, loaded.lines, preserveTrailingBlanks);
+    const candidateText = joinDocument(finalLines, loaded.doc);
+    const candidate = parseLedger(candidateText);
+    if (archivePayloadSnapshot(ledger, keepBody ? idText : undefined) !== archivePayloadSnapshot(candidate, keepBody ? idText : undefined) ||
+        archiveFramingSnapshot(ledger, keepBody ? idText : undefined) !== archiveFramingSnapshot(candidate, keepBody ? idText : undefined)) {
+      return err("issuemd close: existing archive payload or framing would change\n", 3);
+    }
+    if (note && withPlan) {
+      plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, ...(supersedes != null ? { supersedes } : {}), candidate: candidateText }, date, givenPlan(v));
+      if (v["if-plan"] != null && v["if-plan"] !== plan) return err(`issuemd close: --if-plan no longer matches the candidate ${planBound(file)}\n`, 4);
+    }
+  }
+
+  // The pointer block opens 附录, so it goes in after any note or criteria
+  // frame inserted at the top. Every close path drops a stale pointer for
+  // this id first (spec §17 N1): one left behind by an older client would
+  // make a later reopen restore an old frame after --drop-body.
+  let frame: FrameInput | undefined;
+  try {
+    if (backup) {
+      frame = { kind: "body", key: idText, date: closeDate, payload: backup.payload };
+      lines = setArchivedPointer(lines, parseLedger(lines.join("\n")), idText, payloadSha(backup.payload).slice(0, 16));
+    } else {
+      lines = removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText);
+    }
+  } catch (error) {
+    return err(`issuemd close: cannot update the archive pointer in 附录: ${(error as Error).message}\n`, 3);
+  }
+
+  if (archive && archivedPayloadLines) {
+    const candidate = parseLedger(joinDocument(lines, loaded.doc));
+    const invalid = validateSerializedArchive(candidate, idText, archivedPayloadLines);
+    if (invalid) return err(`issuemd close: refusing to write v3 archive for #${idText}: ${invalid}\n`, 3);
+  }
+
+  const overrideNote = cellCriteria != null && fromBody != null && criteria !== fromBody
+    ? `#${idText} closing criteria override: ${shortenNote(fromBody)} → ${shortenNote(criteria)}\n`
+    : undefined;
+  // Close deletes the body by design (ADR-0003), but a silent deletion is how
+  // a reopen -> body --append -> close round loses the appended evidence
+  // (dogfood #183). Say what leaves the body and name the flag that keeps it.
+  const removedPayload = bodyText.slice(1);
+  const removedLines = removedPayload.length;
+  // Locate the archive in the final candidate: a note or criteria record
+  // inserted at the top of 附录 after the archive moved it down (dogfood #194).
+  if (archive) {
+    const index = lines.findIndex((_, at) => archive!.every((text, offset) => lines[at + offset] === text));
+    if (index >= 0) archiveLine = index + 1;
+  }
+  const removedBytes = Buffer.byteLength(removedPayload.join("\n"), "utf8");
+  const archiveName = backup ? archiveNameOf(loaded.path) ?? "the archive file" : undefined;
+  const bodyNotice = block == null ? "" : keepBody
+    ? `kept ${removedLines} body line(s), ${removedBytes} bytes in 附录${archiveLine ? ` at L${archiveLine}` : ""}\n`
+    : backup
+    ? v["dry-run"]
+      ? `#${idText} body would be backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen would restore it\n`
+      : `#${idText} body backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen restores it\n`
+    : `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (${v["no-criteria"] ? "closed with an empty criteria cell" : "criteria promoted into the table"})` +
+      (v["drop-body"] ? "\n" : "; use --keep-body to keep the body in 附录\n");
+  // Prose references (#N) in the body kept those ids reserved for `new`;
+  // with the body moved out they are free again. Closing deletes the body
+  // anyway, so this is a note, not a refusal (spec §6).
+  const freed = backup ? freedIdsNote(ledger, parseLedger(joinDocument(lines, loaded.doc)), archiveForReservations(file).archive) : "";
+  const freedNote = freed ? `note: no longer reserved after the body moved out: ${freed}\n` : "";
+  let overLimit: Diagnostic | undefined;
+  const options: CommitOptions = {
+    report: (overrideNote ?? "") + bodyNotice + (noteKey ? `note: ${noteKey}\nnote-sha256: ${note!.digest}\n${v["dry-run"] && plan ? `plan: ${plan}\n` : ""}` : ""),
+    // A criteria items record (or no note) uses the generic close-note
+    // preservation check; only an actual note needs the appended-frame proof.
+    ...(noteKey && noteFrame ? { appendedNote: { key: noteKey, lines: noteFrame } } : {}),
+    ...(itemsFrame ? { appendedItems: { id: idText, lines: itemsFrame } } : {}),
+    observeCheck(report) { overLimit = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
+    allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id === idText,
+    preserveTrailingBlanks,
+    receipt: `#${idText} closed as ${status}`,
+    ...(plan ? { apply: { kind: "if-plan", token: plan } as const } : {}),
+    // A backed-up or kept body carries its pointers along (the gate finds
+    // them in the frame or the kept payload); --drop-body is the user's
+    // explicit delete, so it passes with the orphaned frames named.
+    ...(v["drop-body"] ? { archivedMarkers: { allowDrop: true, warn: "--drop-body" } } : {}),
+  };
+  // The single-id write appends the freed-ids note after the report; the
+  // batch keeps it per id, in the same place.
+  if (backup && frame) options.report = (options.report ?? "") + freedNote;
+  return { lines, frame, backup, options, escapedNote, keepBody, status, overLimit: () => overLimit };
+}
+
 function cmdClose(rest: string[], v: Values): CliResult {
   if ((v.supersedes?.length ?? 0) > 1) return err("issuemd close: --supersedes takes one key\n", 2);
   const supersedes = v.supersedes?.[0];
@@ -3834,390 +4265,10 @@ function cmdClose(rest: string[], v: Values): CliResult {
       receipt: `#${idText} criteria`,
     });
   }
-  if (cellCriteria != null && v.status == null) {
-    // Lead with the command that does what the caller asked for: close WITH
-    // criteria, which needs an explicit status. Only then mention the
-    // criteria-only verb (dogfood #188).
-    return err(
-      `issuemd close: #${idText} is open; to close it with supplied criteria pass --status S explicitly ` +
-        `(e.g. --status 已修); a body with prose is backed up to ${archiveNameHint(file)} by default (reopen restores it), ` +
-        `--keep-body keeps it inline in 附录 instead, --drop-body deletes it without a backup. ` +
-        `To edit its criteria without closing, use 'issuemd criteria FILE ID --criteria TEXT'.\n`,
-      2,
-    );
-  }
-  const status = v.status ?? "已修";
-  if (statusCategory(status) !== "closed") {
-    return err(`issuemd close: '${status}' is not a closed status\n`, 2);
-  }
-
-  // Match the full id: `2` and `2a` are distinct issues with distinct bodies.
-  const block = bodyBlocks(ledger).find(
-    (candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText,
-  );
-  const bodyText = block ? ledger.lines.slice(block.line - 1, block.end) : [];
-  const keepBody = !!v["keep-body"] && block != null;
-  const h2Sections = ledger.sections.filter((section) => section.level === 2);
-  const bodySection = h2Sections.find((section) => section.title === "正文");
-  const preserveTrailingBlanks = keepBody && bodySection != null && h2Sections.at(-1) === bodySection &&
-    block?.end === bodySection.line_end;
-  if (keepBody) {
-    const archiveIndex = discoverArchives(ledger);
-    const appendices = archiveIndex.appendices;
-    const ambiguity = duplicateAppendixRefusal("close", appendices);
-    if (ambiguity) return ambiguity;
-    const existing = archiveIndex.archives.find(({ id }) => id === idText)?.section;
-    if (existing) {
-      return err(
-        `issuemd close: 附录 already has an archive for #${idText} (L${existing.line_start}); ` +
-          "merge or remove it first, then close --keep-body\n",
-        3,
-      );
-    }
-    const hidden = hiddenArchiveNote(archiveIndex, idText, ledger);
-    if (hidden) return err(`issuemd close: ${hidden}\n`, 3);
-  }
-  // Criteria are stored once and must not vanish silently (spec §7.2): the
-  // body is deleted by close, so whatever it says has to land somewhere.
-  const fromBody = extractCriteria(bodyText);
-  const labelHint = block ? missingCriteriaHint(bodyText, block.line - 1) : undefined;
-  const hintText = labelHint ? `${labelHint.message}; ` : "";
-  const multipleCanonical = block && criteriaOccurrences(bodyText, block.line - 1)
-    .filter((occurrence) => occurrence.kind === "canonical" && occurrence.text.trim() !== "").length > 1;
-  const criteriaRisks = baselineWarnings.filter((warning) => warning.id === idText &&
-    (warning.code === "W268" || warning.code === "W264" || warning.code === "W281" ||
-      (multipleCanonical && warning.code === "W206" && warning.message.startsWith("Duplicate body label: 验收判据;"))));
-  const bare = block ? bareLabelHint(bodyText, block.line - 1) : undefined;
-  const bareText = bare ? `L${bare.line}: make '${bare.label}' bold (**验收判据**) so close can promote it; ` : "";
-  // A numbered criteria item under another label (W281, #241) is missing from
-  // the promoted criteria whether or not the body is kept, so --keep-body
-  // does not get past it; refused at the same place as W268.
-  const continuation = criteriaRisks.some(({ code }) => code === "W281");
-  if (block && criteriaRisks.length > 0 && (!keepBody || continuation) && cellCriteria == null && !v["no-criteria"]) {
-    const details = [...new Set(criteriaRisks.map(({ code, message }) => `${code} ${message}`))].join("; ");
-    return err(
-      `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ` +
-        (continuation
-          ? "fix the body first, or close with reviewed --status S --criteria TEXT or --no-criteria (--keep-body does not help: the cell would still miss the item)\n"
-          : "review and merge with --status S --criteria TEXT, use --no-criteria intentionally, or preserve the body with --keep-body " +
-            "(the default close then backs the body up to the archive file)\n"),
-      2,
-    );
-  }
-  let criteria: string;
-  if (cellCriteria != null) {
-    // Input convention, as for titles: `\|` is how a caller spells a literal
-    // pipe (unescapeCell); the cell then stores the escaped form. Newlines
-    // were refused above, so no folding happens here (dogfood #174).
-    criteria = unescapeCell(cellCriteria);
-  } else if (v["no-criteria"]) {
-    criteria = "";
-  } else if (v["criteria-from-body"]) {
-    if (fromBody == null) {
-      if (v["if-plan"]) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
-      return err(
-        `issuemd close: #${idText} has no non-empty **验收判据** in its body; ` +
-          (bareText || hintText || (fencedCriteriaLabel(bodyText) ? "a label line inside a code fence is an example and does not count; " : "")) +
-          "pass --status S --criteria TEXT or --no-criteria (the default close then backs the body up to the archive file)\n",
-        2,
-      );
-    }
-    criteria = fromBody;
-  } else if (fromBody != null) {
-    criteria = fromBody; // the default: promote what the body already says
-  } else if (keepBody) {
-    criteria = ""; // nothing is lost: the whole body moves to 附录
-  } else if (v["keep-body"]) {
-    return err(
-      `issuemd close: #${idText} has no body to keep and no criteria to record; ` +
-        "pass --status S --criteria TEXT, or --no-criteria to close it without criteria on purpose\n",
-      2,
-    );
-  } else {
-    if (v["if-plan"]) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
-    return err(
-      `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **验收判据** in the body). ` +
-        (bareText || (labelHint ? `${labelHint.message}. ` : "")) +
-        "Pass --status S --criteria TEXT to record a conclusion, or --no-criteria to leave the cell empty " +
-        `(the body is backed up to ${archiveNameHint(file)}, and reopen restores it; add --drop-body to delete it without a backup (the file shrinks), ` +
-        "or --keep-body to keep it inline in 附录 (the file grows; prune later when reopen is no longer needed))\n",
-      2,
-    );
-  }
-
-  // `new`/`rename` tell the caller a pipe was escaped in the cell (W205);
-  // `close --criteria` used to rewrite the input just as silently (dogfood
-  // #111). Report it on the same terms.
-  const escapedNote = cellCriteria == null ? "" : criteriaPipeNote(criteria, cellCriteria);
-  // A table cell cannot store a backslash directly before `|`: the reader
-  // takes it as a pipe escape (`echo a \| b` reads back as `echo a | b`), so
-  // promoting the text would change it silently. Refuse and name the ways
-  // out (round 14 black-box finding).
-  if (unescapeCell(escapeCell(criteria)) !== criteria) {
-    return err(
-      `issuemd close: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it; ` +
-        "pass --status S --criteria with the text as it should read in the table, or close with --no-criteria: the body, criteria included, " +
-        `is then backed up verbatim to ${archiveNameHint(file)} (add --keep-body to keep it inline in 附录 instead)\n`,
-      2,
-    );
-  }
-
-  // Round 36 (spec §6, revising round 35 D1): a body that holds prose is
-  // backed up to the archive file before it is deleted, unless --keep-body or
-  // --drop-body says otherwise. When the archive file cannot take it, the
-  // close is refused with both exits — never a silent fallback to deleting.
-  let backup: { payload: string[]; refusal: (reason: string, code: number) => CliResult } | undefined;
-  if (block && !keepBody && !v["drop-body"]) {
-    const promotes = fromBody != null && criteria === fromBody;
-    const prose = proseOf(bodyText.slice(1), promotes);
-    if (prose.lines > 0) {
-      const what = promotes ? "besides the criteria it promotes"
-        : v["no-criteria"] ? "(the whole body: the criteria cell is left empty)" : "(the whole body: the criteria come from the command line, not the body)";
-      const refusal = (reason: string, code: number): CliResult => code === 4 ? {
-        // A race is not a reason to delete without a backup: offering
-        // --drop-body here would turn a transient conflict into data loss.
-        code, stdout: "",
-        stderr: `issuemd close: #${idText}: the archive file changed while closing; nothing was deleted — retry the same command (${reason})\n`,
-        meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] },
-      } : {
-        code, stdout: "",
-        stderr: `issuemd close: #${idText} body has ${prose.lines} line(s), ${prose.bytes} bytes ${what} (labels: ${prose.labels.slice(0, 6).join(", ")}${prose.labels.length > 6 ? `, … ${prose.labels.length - 6} more` : ""}); it cannot be backed up: ${reason}.\n` +
-          "Choose: --keep-body (archive the body in 附录; reopen restores it) or --drop-body (delete it; git history keeps it)\n",
-        meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], prose },
-      };
-      if (!archiveWritesSupported()) return refusal("archive file writes are not supported on this platform", 2);
-      backup = { payload: bodyText.slice(1), refusal };
-    }
-  }
-
-  // Highest line number first so earlier coordinates stay valid.
-  let lines = loaded.lines;
-
-  // The archived heading is deliberately not an `Issue N:` heading: 附录
-  // must not contain issue headings (E123), so the id moves into the text.
-  let archive: string[] | undefined;
-  let archivedPayloadLines: string[] | undefined;
-  /** 1-indexed line of the archive heading in the candidate, once inserted. */
-  let archiveLine: number | undefined;
-  if (block) {
-    if (keepBody) {
-      // Preserve the source block's lines exactly after its heading. The first
-      // blank separates heading from body; any additional edge blanks belong to
-      // the user's text and must survive close/reopen.
-      const kept = bodyText.slice(1);
-      if (endsInFence(kept, true)) {
-        return err(
-          `issuemd close: the body of #${idText} ends inside an unclosed code fence; close the fence before archiving it\n`,
-          3,
-        );
-      }
-      archivedPayloadLines = kept;
-      archive = serializeKeptBodyV3(idText, found.row.summary, kept);
-    }
-    lines = removeLines(lines, block.line, block.end - block.line + 1);
-  }
-  if (archive) {
-    // Locate 附录 *after* the body removal: it may sit before 正文, in which
-    // case inserting first would shift the block we then delete.
-    const afterRemoval = parseLedger(joinDocument(lines, loaded.doc));
-    const archiveIndex = discoverArchives(afterRemoval);
-    const appendixHeadings = afterRemoval.sections.filter((section) => section.level === 2 && section.title === "附录");
-    const hiddenAppendices = appendixHeadings.filter((section) =>
-      !archiveIndex.appendices.some((visible) => visible.line_start === section.line_start));
-    if (hiddenAppendices.length > 0) {
-      return err(`issuemd close: ## 附录 at L${hiddenAppendices[0]!.line_start} is inside an HTML/comment/fence block; move it outside before archiving\n`, 3);
-    }
-    if (archiveIndex.appendices.length > 1) {
-      return err(`issuemd close: duplicate ## 附录 headings (W266); resolve them before archiving\n`, 3);
-    }
-    const target = archiveIndex.appendices[0];
-    // Place the archive before the appendix's existing trailing blank lines so
-    // `reopen` can later restore those bytes instead of `terminate` discarding
-    // them when the archive is removed.
-    const scopeStart = target?.line_start ?? 0;
-    let last = target?.line_end ?? lines.length;
-    while (last > scopeStart && lines[last - 1] === "") last--;
-    const insertAt = last + 1;
-    // An archive inserted after an unclosed fence is code to every reader:
-    // check and reopen would never see it (the body is gone for good).
-    if (endsInFence(lines.slice(0, insertAt - 1))) {
-      return err(
-        `issuemd close: 附录 ends inside an unclosed code fence; close the fence first, ` +
-          "or the kept body would be swallowed by it\n",
-        3,
-      );
-    }
-    if (target) {
-      lines = insertLines(lines, insertAt, ["", ...archive]);
-      archiveLine = insertAt + 1;
-    } else {
-      lines = insertLines(lines, insertAt, ["", "## 附录", APPENDIX_AUTO, "", ...archive]);
-      archiveLine = insertAt + 4;
-    }
-  }
-  // The row is located again after the archive insertion: 附录 may sit above
-  // 索引, in which case the insertion shifts the row. Using the stale line
-  // number would delete the wrong line (and the gate would refuse with a
-  // confusing E102/E104 pointing at the user's ledger).
-  const afterArchive = parseLedger(lines.join("\n"));
-  const rowNow = findRow(afterArchive, idText);
-  if (!rowNow) return err(`issuemd close: #${idText} disappeared from the index during the edit\n`, 2);
-  lines = removeLines(lines, rowNow.row.line, 1);
-  const closedAt = tableRange(parseLedger(lines.join("\n")), "closed");
-  if (!closedAt) return err("issuemd close: the 已关闭 table is missing\n", 3);
-  lines = insertLines(lines, closedAt.end + 1, [
-    formatRow([idText, status, found.row.priority, found.row.summary, criteria]),
-  ]);
-
-  let noteKey: string | undefined;
-  let noteFrame: string[] | undefined;
-  let itemsFrame: string[] | undefined;
-  let plan: string | undefined;
-  // Items the body carried before this close; >1 means the cell alone cannot
-  // prove the boundaries (see the record below).
-  // `--keep-body` writes the record too: W274 reads only the cell and its
-  // record, so a kept body alone left a fresh close flagged (round 38).
-  const criteriaItems = block && fromBody != null && criteria === fromBody
-    ? criteriaItemsFromOccurrences(criteriaOccurrences(bodyText, block.line - 1))
-    : undefined;
-  // Body criteria promoted as a `；`-joined cell lose their item boundaries in
-  // a way no reader can prove (dogfood #169). Record the exact items beside
-  // the row, keyed by a fingerprint of the cell, so reopen/read can restore
-  // them and a later criteria correction invalidates the record. A single
-  // item is recorded too: `1. 甲；2. 乙` reads as two items to the fallback,
-  // and the body is gone by then (independent review of #169).
-  if (criteriaItems && criteriaItems.length > 0) {
-    const records = inventoryCriteriaItemsRecords(ledger);
-    if (records.problems.some((problem) => !problem.id || problem.id === idText)) {
-      return err("issuemd close: criteria items history is ambiguous for this ID; repair it first\n", 3);
-    }
-    const existing = records.records.find((record) => record.id === idText);
-    if (existing) {
-      return err(`issuemd close: 附录 already has a criteria items record for #${idText} (L${existing.start}); remove it before closing again\n`, 3);
-    }
-    // The record format has hard limits; exceeding them must be a named
-    // refusal, not an exception that kills the CLI (second independent review
-    // of #169).
-    const problem = criteriaItemsRecordProblem(criteriaItems);
-    if (problem) return err(`issuemd close: #${idText} cannot record its ${criteriaItems.length} criteria items: ${problem}; nothing written\n`, 3);
-    itemsFrame = serializeCriteriaItemsRecord(idText, closeDate, criteria, criteriaItems);
-  }
-  if (note || itemsFrame) {
-    const sourceNotes = inventoryCloseNotes(ledger);
-    if (sourceNotes.problems.some((problem) => !problem.id || problem.id === idText)) return err("issuemd close: W273 close note history is ambiguous for this ID; repair it first\n", 3);
-    const ownNotes = sourceNotes.notes.filter((entry) => entry.id === idText);
-    if (note && supersedes != null) {
-      const refused = supersedesRefusal(idText, supersedes, ownNotes);
-      if (refused) return refused;
-    }
-    const used = new Set(ownNotes.map((entry) => entry.key));
-    // max + 1, not the first gap: file order must equal key order (D3).
-    let sequence = 1 + Math.max(0, ...[...used].map(noteSequence));
-    while (used.has(`${idText}.${sequence}`)) sequence++;
-    const date = closeDate;
-    noteKey = note ? `${idText}.${sequence}` : undefined;
-    noteFrame = note ? serializeCloseNote(idText, date, sequence, note.lines, supersedes) : undefined;
-    const beforeNote = parseLedger(joinDocument(lines, loaded.doc));
-    const index = discoverArchives(beforeNote);
-    const headings = beforeNote.sections.filter((section) => section.level === 2 && section.title === "附录");
-    const noteFrames = [...inventoryCloseNotes(beforeNote).notes, ...inventoryCriteriaItemsRecords(beforeNote).records];
-    const hiddenAppendix = lines.some((line, at) => !noteFrames.some(({ start, end }) => at + 1 >= start && at + 1 <= end) && /^ {0,3}##[ \t]+附录[ \t]*#*[ \t]*$/.test(line) &&
-      (index.masks.fenced[at] || index.masks.comments[at] || index.masks.rawHtml[at]));
-    if (hiddenAppendix || headings.some((section) => !index.appendices.some((visible) => visible.line_start === section.line_start)) || index.appendices.length > 1) {
-      return err("issuemd close: duplicate or hidden ## 附录; repair it before adding a note\n", 3);
-    }
-    const appendix = index.appendices[0];
-    if (appendix && endsInFence(lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
-    const frames = [...(itemsFrame ?? []), ...(noteFrame ?? [])];
-    if (appendix) {
-      lines = insertNoteFrames(lines, beforeNote, appendix.line_start, idText, frames);
-    } else {
-      if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
-      lines = [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
-    }
-    const finalLines = terminate(lines, loaded.doc, loaded.lines, preserveTrailingBlanks);
-    const candidateText = joinDocument(finalLines, loaded.doc);
-    const candidate = parseLedger(candidateText);
-    if (archivePayloadSnapshot(ledger, keepBody ? idText : undefined) !== archivePayloadSnapshot(candidate, keepBody ? idText : undefined) ||
-        archiveFramingSnapshot(ledger, keepBody ? idText : undefined) !== archiveFramingSnapshot(candidate, keepBody ? idText : undefined)) {
-      return err("issuemd close: existing archive payload or framing would change\n", 3);
-    }
-    if (note) {
-      plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, ...(supersedes != null ? { supersedes } : {}), candidate: candidateText }, date, givenPlan(v));
-      if (v["if-plan"] != null && v["if-plan"] !== plan) return err(`issuemd close: --if-plan no longer matches the candidate ${planBound(file)}\n`, 4);
-    }
-  }
-
-  // The pointer block opens 附录, so it goes in after any note or criteria
-  // frame inserted at the top. Every close path drops a stale pointer for
-  // this id first (spec §17 N1): one left behind by an older client would
-  // make a later reopen restore an old frame after --drop-body.
-  let frame: FrameInput | undefined;
-  try {
-    if (backup) {
-      frame = { kind: "body", key: idText, date: closeDate, payload: backup.payload };
-      lines = setArchivedPointer(lines, parseLedger(lines.join("\n")), idText, payloadSha(backup.payload).slice(0, 16));
-    } else {
-      lines = removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText);
-    }
-  } catch (error) {
-    return err(`issuemd close: cannot update the archive pointer in 附录: ${(error as Error).message}\n`, 3);
-  }
-
-  if (archive && archivedPayloadLines) {
-    const candidate = parseLedger(joinDocument(lines, loaded.doc));
-    const invalid = validateSerializedArchive(candidate, idText, archivedPayloadLines);
-    if (invalid) return err(`issuemd close: refusing to write v3 archive for #${idText}: ${invalid}\n`, 3);
-  }
-
-  const overrideNote = cellCriteria != null && fromBody != null && criteria !== fromBody
-    ? `#${idText} closing criteria override: ${shortenNote(fromBody)} → ${shortenNote(criteria)}\n`
-    : undefined;
-  // Close deletes the body by design (ADR-0003), but a silent deletion is how
-  // a reopen -> body --append -> close round loses the appended evidence
-  // (dogfood #183). Say what leaves the body and name the flag that keeps it.
-  const removedPayload = bodyText.slice(1);
-  const removedLines = removedPayload.length;
-  // Locate the archive in the final candidate: a note or criteria record
-  // inserted at the top of 附录 after the archive moved it down (dogfood #194).
-  if (archive) {
-    const index = lines.findIndex((_, at) => archive!.every((text, offset) => lines[at + offset] === text));
-    if (index >= 0) archiveLine = index + 1;
-  }
-  const removedBytes = Buffer.byteLength(removedPayload.join("\n"), "utf8");
-  const archiveName = backup ? archiveNameOf(loaded.path) ?? "the archive file" : undefined;
-  const bodyNotice = block == null ? "" : keepBody
-    ? `kept ${removedLines} body line(s), ${removedBytes} bytes in 附录${archiveLine ? ` at L${archiveLine}` : ""}\n`
-    : backup
-    ? v["dry-run"]
-      ? `#${idText} body would be backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen would restore it\n`
-      : `#${idText} body backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen restores it\n`
-    : `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (${v["no-criteria"] ? "closed with an empty criteria cell" : "criteria promoted into the table"})` +
-      (v["drop-body"] ? "\n" : "; use --keep-body to keep the body in 附录\n");
-  // Prose references (#N) in the body kept those ids reserved for `new`;
-  // with the body moved out they are free again. Closing deletes the body
-  // anyway, so this is a note, not a refusal (spec §6).
-  const freed = backup ? freedIdsNote(ledger, parseLedger(joinDocument(lines, loaded.doc)), archiveForReservations(file).archive) : "";
-  const freedNote = freed ? `note: no longer reserved after the body moved out: ${freed}\n` : "";
-  let overLimit: Diagnostic | undefined;
-  const closeOptions: CommitOptions = {
-    report: (overrideNote ?? "") + bodyNotice + (noteKey ? `note: ${noteKey}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}` : ""),
-    // A criteria items record (or no note) uses the generic close-note
-    // preservation check; only an actual note needs the appended-frame proof.
-    ...(noteKey && noteFrame ? { appendedNote: { key: noteKey, lines: noteFrame } } : {}),
-    ...(itemsFrame ? { appendedItems: { id: idText, lines: itemsFrame } } : {}),
-    observeCheck(report) { overLimit = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
-    allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id === idText,
-    preserveTrailingBlanks,
-    receipt: `#${idText} closed as ${status}`,
-    ...(plan ? { apply: { kind: "if-plan", token: plan } as const } : {}),
-    // A backed-up or kept body carries its pointers along (the gate finds
-    // them in the frame or the kept payload); --drop-body is the user's
-    // explicit delete, so it passes with the orphaned frames named.
-    ...(v["drop-body"] ? { archivedMarkers: { allowDrop: true, warn: "--drop-body" } } : {}),
-  };
+  const planned = planOpenClose({ file, v, idText, found, ledger, loaded, baselineWarnings, note, cellCriteria, closeDate, supersedes, withPlan: true });
+  if ("code" in planned) return planned;
+  const { lines, frame, backup, options: closeOptions, escapedNote, keepBody, overLimit: overLimitOf } = planned;
   if (backup && frame) {
-    closeOptions.report = (closeOptions.report ?? "") + freedNote;
     const published = commitWithArchive(file, loaded, errors, lines, !!v["dry-run"], [frame], { ...closeOptions, archiveRefusal: backup.refusal });
     const { result: backedUp, archive: written, preview } = published;
     if (backedUp.code === 0 && preview && backedUp.meta) {
@@ -4250,6 +4301,7 @@ function cmdClose(rest: string[], v: Values): CliResult {
   }
   const result = commit(file, loaded, errors, lines, !!v["dry-run"], closeOptions);
   if (keepBody && result.code === 0) {
+    const overLimit = overLimitOf();
     const hint = overLimit ? `W201: #${idText} ${overLimit.message}\n` : "";
     return {
       ...result,
