@@ -39,6 +39,8 @@ issuemd split  FILE 24                                     # `20, 24, 29` → th
 issuemd prune  FILE 57 --dry-run                          # preview deleting one kept-body archive
 issuemd prune  FILE 57 --confirm --if-unchanged SNAPSHOT  # then delete exactly that archive
 issuemd prune  FILE 57 --to-archive --dry-run             # or move that kept body into <stem>.archive.md (reopen still works)
+issuemd expunge FILE 3 5 --to expunged.md --dry-run       # move closed single-id rows to a plain Markdown file
+issuemd expunge FILE 3 5 --to expunged.md --if-unchanged S # ids go into <!-- issuemd:expunged: … -->, never reused
 issuemd read    FILE "复核记录" > review.md                # export a custom section verbatim…
 issuemd section FILE "复核记录" --drop --dry-run           # …preview deleting it (lines, bytes, guide refs)
 issuemd section FILE "复核记录" --drop --if-unchanged S    # …then delete exactly that preview
@@ -181,13 +183,21 @@ When `new` fills a gap a prose reference reserved (`见本台账 #21`), it steps
 | `narrow --note` | before the criteria, while narrowing them | `**复核记录（YYYY-MM-DD）**：` | headings and comments on any line; an inner label from line 2 on |
 | `close --note` | a counted, frozen frame in 附录 | none (stored verbatim) | nothing in the text; one line for `--note`, any for `--note-file` |
 
+## expunge: closed rows out of the ledger
+
+`issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S)` moves closed single-id rows, byte for byte, into a plain Markdown file and adds their ids to the preamble's `<!-- issuemd:expunged: … -->` marker (a high-water marker is written first if there is none). Expunged ids are never allocated again; `show N` says `#N was expunged`. A new `PATH` starts with `# Expunged rows from <ledger>`, a blank line and the closed table's header; an existing one only gets rows appended and must have that same header. There is no reverse verb: the file is history for people, and git keeps the rest.
+
+- Refused with exit 2: open rows, comma or range rows (run `split` first), suffixed ids, an id already expunged, and a `--to` that is the ledger, any `*.archive.md`, or another ledger.
+- Refused with exit 3: a row that still has anything attached — a body, a kept body in 附录, a body/criteria/evidence pointer, a criteria items record, or close notes (in 附录 or moved to the archive file). The message names the verb that detaches it where one exists; archived bodies and close notes are history, and their row stays.
+- A crash after the target was written leaves the rows there and the ledger unchanged; rerun the same command (fresh preview) and it finishes without appending them twice. `check` reports an id that is in the marker but still has a row as W265.
+
 ## Write cost grows with the file
 
 **Write cost grows with the file.** Every write re-parses, re-checks and rewrites the whole ledger: one `body --append` took 0.5–0.7 s on a synthetic 803 KiB ledger and on an 847 KiB real one (round 37, idle machine), about twice a full `check`; budget roughly 1 s per write on ~850 KiB ledgers. To change many bodies, use one `body FILE --from-manifest PATH` batch (10 bodies: 0.74 s, against 5.5 s for 10 single writes).
 
 ## Write receipts in JSON
 
-**Write commands accept `--json`.** `new`, `close`, `reopen`, `status`, `rename`, `body`, `criteria`, `narrow`, `priority`, `split`, `prune`, `sync`, `adopt`, `limits`, `section` and `unlock` return one JSON object on stdout instead of text: `{ok, code, command, id?, dryRun, snapshot, receipt?, report?, plan?, diff?, warnings[], stdout?, error?}`. `snapshot` is what you pass to the next `--if-unchanged` (the post-write hash, or the current hash for `--dry-run`/no-op). `warnings` holds only the warnings this write *added*, plus write-time W276 entries for removed criteria items and W280 entries for removed, emptied or shrunk body blocks. On failure the exit code is unchanged (1/2/3/4), stdout is `{ok:false, code, command, error}`, and stderr keeps the human text. `--dry-run --json` carries `diff`; `close --note --dry-run --json` carries `plan`, so a script can preview then apply with `--if-plan`. Without `--json` every command prints exactly what it did before.
+**Write commands accept `--json`.** `new`, `close`, `reopen`, `status`, `rename`, `body`, `criteria`, `narrow`, `priority`, `split`, `prune`, `expunge`, `sync`, `adopt`, `limits`, `section` and `unlock` return one JSON object on stdout instead of text: `{ok, code, command, id?, dryRun, snapshot, receipt?, report?, plan?, diff?, warnings[], stdout?, error?}`. `snapshot` is what you pass to the next `--if-unchanged` (the post-write hash, or the current hash for `--dry-run`/no-op). `warnings` holds only the warnings this write *added*, plus write-time W276 entries for removed criteria items and W280 entries for removed, emptied or shrunk body blocks. On failure the exit code is unchanged (1/2/3/4), stdout is `{ok:false, code, command, error}`, and stderr keeps the human text. `--dry-run --json` carries `diff`; `close --note --dry-run --json` carries `plan`, so a script can preview then apply with `--if-plan`. Without `--json` every command prints exactly what it did before.
 
 ## Writing issues an owner can act on
 

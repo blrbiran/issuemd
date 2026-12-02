@@ -340,7 +340,7 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 | W281 | 第三十九轮（#241）：判据列表在另一个标签下续编号。从第一个 canonical 判据块起，**每一段连续判据块（canonical 或别名）之后紧随的第一个非判据标签块**里第一个列表项是有序项，且编号 = 该段判据最外层列表最后编号 + 1 时报出（后面再出现的判据别名块开始新的一段，重新布防），点名该标签与行号：`criteria list continues under **复核记录** (L61: "3. 丙。"); move the item into 验收判据 or renumber it`。每段只看这一个块，不跨块搜索；从 `1.` 重新开始不报。`show` 与 `list --with-body` 的 stderr 同 W268 一样给一行 `note: #ID criteria list continues at L… under another label (W281); …`。**不是 advisory，`--strict` 失败**。`close` 从正文取判据（默认或 `--criteria-from-body`）时遇到该 id 的 W281 exit 2、字节不变，`--keep-body` 也不放行（单元格仍会少一条）；用审阅后的 `--status S --criteria TEXT` 或 `--no-criteria` 关闭，或先修正文。 |
 | W270 | 正文或可见附录以未闭合代码围栏收尾，指出起始行。修复围栏后再写入；否则 `close --keep-body` 与 `reopen` 拒绝操作；`body` 的追加、替换、新建与 `body --from-manifest` 在该围栏起于写入位置或之前时 exit 3、不写，报出围栏起始行（第三十八轮，dogfood #228：否则文字落进围栏、跑到 `## 附录` 之后，或重复新建 `### Issue N:`）。`--strict` 失败。 |
 | W271 | 正文或附录中的可见 `#N` / `#Na` 引用了本台账未登记的编号。显式跨台账引用（如 `Orca 台账 #558`、`ledger #12`、`…/issue-*.md #N`）豁免；`本台账 #N`、`this ledger #N` 及动词前缀形式（`见本台账 #N`、`登记在本台账 #N`）仍按本台账引用。**裸写**引用只有当编号 ≤ high-water + 1（无标记时为表格最大号 + 1）才保留；更高的裸写视为历史或外部引用，不报、不占号。带编号和首次引用的位置；W271 为 advisory，不使 `--strict` 失败。`new` 顺序跳过本地引用；显式 `--id N` 对**仅被散文引用保留**的编号视为「登记」并在 stderr 打 `note: registers #N referenced at Lx ('…')`（第三十五轮，dogfood #171；行、关闭备注、被引用表格占用的编号仍拒绝）；新正文提及自身新编号不算冲突，默认分配与 `--id` 一致。持久化高水位继续独立追踪已分配号码。 |
-| W265 | 前言里的 `issuemd:high-water` 标记重复/格式错误，或它高于当前表格最大编号与 expunged 号（可能有历史行被删；expunged 号视为仍在，第四十轮）；`new` 使用该高水位避免重新分配编号。 |
+| W265 | 前言里的 `issuemd:high-water` 标记重复/格式错误，或它高于当前表格最大编号与 expunged 号（可能有历史行被删；expunged 号视为仍在，第四十轮）；`new` 使用该高水位避免重新分配编号。另：某号在 expunged marker 里却仍有表行（`expunge` 写完目标后崩溃，或手改）时每号一条 W265，提示用同一 `--to` 重跑 `expunge` 完成（§7.8a）。 |
 | W266 | 存在多个 `## 附录`，`check` 每个标题各报一条，`--strict` 失败。归档写入、恢复和 `read FILE 附录` 都报 W266、列出所有候选行号并拒绝猜选。 |
 | W267 | 台账前言的 `issuemd:limits` 格式无效或重复。使用默认值，`--strict` 失败。 |
 | W272 | 可见归档正文行数偏高：`archivedLines >= 500` 或 `archivedLines * 5 > 总行数`（即归档占全文 > 20%），二者任一成立。**advisory，不参与 `--strict`**。消息列出最大的 5 块（按行数）`#ID (N lines, B bytes)`，其余记为 `and K more`（第三十七轮，dogfood #193），并指向 `issuemd prune FILE ID --to-archive`（迁入归档文件，reopen 仍可恢复）、`issuemd prune FILE ID`（v2/v3 或可安全删除的 legacy 归档）或把长证据外移到链接文件。只统计可见归档；只有隐藏归档时 `archivedLines = 0`、不报。（dogfood #115） |
@@ -710,6 +710,22 @@ issuemd prune FILE ID --confirm --if-unchanged SNAPSHOT
 
 对**只有指针、没有附录归档**的 id 跑普通 `prune` → exit 2：`#N's kept body is in <stem>.archive.md; frames there are never pruned (v1)`。v1 不定义删帧。
 
+### 7.8a `expunge`（第四十轮，§3.1/§3.2/§11 B1/B2/S1/S5，dogfood #246）
+
+```bash
+issuemd expunge FILE ID [ID…] --to PATH --dry-run       # 预演：台账 diff + 目标文件增量
+issuemd expunge FILE ID [ID…] --to PATH --if-unchanged S
+```
+
+把已关闭表里的单号行**逐字节**移到一个纯 Markdown 文件 `PATH`，并把这些号并入前言的 `<!-- issuemd:expunged: … -->` marker（§4.4；台账没有高水位 marker 时先补写一个，值为当前最大号，含 expunged）。expunged 号永不再分配；`show N` / `reopen N` / `new --id N` 的口径见 §4.4。没有读回动词（设计 §9 第 2 条裁定）：目标文件就是普通 Markdown。
+
+- **目标格式**：不存在时新建，首行 `# Expunged rows from <台账文件名>`、空行、台账已关闭表的表头行与分隔行（原样复制），然后是行；已存在时只在末尾追加缺的行（原字节不动）。已存在的文件第一张表的表头两行必须与台账已关闭表逐字相同，否则 exit 3；要追加时最后一行必须是表格行（表后有正文 exit 3）；必须是 LF、UTF-8、无 BOM（否则 exit 3）。
+- **`--to` 校验（exit 2）**：等于台账本身（realpath 比较）、任何 `*.archive.md` 或带归档文件头的文件、能被识别为 issuemd 台账的文件（有 `## 索引`、`## 已关闭`、`## 正文`）、目录不存在、符号链接或特殊文件。与台账不在同一设备、有其他硬链接时 exit 3（与归档文件同一套保护）。
+- **逐号门禁**：后缀号（`4a`）exit 2（marker 只记整数）；开放行 exit 2；逗号行/区间行 exit 2 并点名 `split`；没有行且在 marker 里 exit 2 `already expunged`；没有行也不在 marker 里 exit 1 `no such issue`。仍挂着东西的行 exit 3，文案逐项点名：`## 正文` 下仍有正文块；附录 kept-body 归档（点名 `prune FILE ID --dry-run` 删除；`prune --to-archive` 则把它作为历史外移，行随之保留）；附录 `kind=body` 指针（归档正文以该行为锚，行保留）；`kind=criteria` 指针（点名 `close FILE ID --criteria TEXT` 改写判据、去掉指针）；evidence 指针；criteria-items 记录（点名 `sync FILE --criteria-items --drop-record ID`）；附录里的 close-note 帧（点名 `close --notes-to-archive` / `compact --close-notes`，并说明最新一条留在附录）；只剩外移的 close-note（指针）时说明 expunge 会让外移的 note 失去锚点、它们作为历史保留，不点名外移动词。任一号被拒则整条命令不写。删行会让被引用的号失去保留时 exit 3（与 `section --drop` 同规则）。expunged marker 不可读（E133）exit 3。
+- **写入顺序（§11 B1，与 §7.2a 同）**：锁外读与门禁 → 加锁 → 锁内重读台账字节，与预演快照不同 exit 4 → 目标文件：其字节必须仍是锁外读到的（否则 exit 4）；新建走 tmp → fsync → link（绝不覆盖中途出现的文件），追加走整文件原子替换（`O_NOFOLLOW` 读、按读到的 sha 守卫、rename）→ 回读逐字节比对（不同 exit 3，台账不动）→ 原子替换台账。
+- **崩溃重跑**：目标文件里已有逐字节相同的行就不再追加（`appendedRows: 0`，仍 fsync）；台账里删行、补 marker。某号已在 marker 里但表里还有行（目标写完、台账未写时崩溃，或手改）时，重跑 `expunge` 同一 id（新预演）照常完成：删行，marker 不变，目标不重复。`check` 对这种号报 W265（`#N is in the expunged marker but still has a row`，非 advisory）。
+- **输出**：预演 stdout 为台账 diff 加目标文件的新增行（`--- /dev/null` 或 `--- a/PATH`）；stderr 以 `preview: expunge #3, #5: 2 row(s) → PATH (+N bytes, creates the file|appends)` 开头，随后逐行列出被移走的行、`snapshot:` 与 `next:`。真写回执 `wrote FILE expunged #3, #5 → PATH (snapshot S)`，新建时另有 `note: created PATH — commit it together with the ledger`。`--json` 额外带 `ids`、`expunged: [ids]` 与 `target: { file, appendedRows, created }`。
+
 ## 8. 写入安全
 
 | 要求 | 判据 | 对应 |
@@ -772,6 +788,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd priority FILE ID [ID…] P0|P1|P2|P3|"" [--json]
   issuemd split   FILE ID [--json]
   issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]
+  issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S) [--json]
   issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete]] [--json]
   issuemd section FILE "TITLE" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]
   issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]

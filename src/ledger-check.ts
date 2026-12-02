@@ -1118,6 +1118,29 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
         message: `Allocation high-water mark ${highWater[0].value} exceeds the current highest issue id ${maximum}; a historical row may have been removed`,
       });
     }
+    // Round 40 Task 2: an expunged id that still has a row is a half-finished
+    // expunge (a crash between the target write and the ledger write) or a
+    // hand edit. The row wins everywhere; rerunning expunge finishes the job.
+    if (expunged.ids.size > 0) {
+      for (const row of [...ledger.rows.open, ...ledger.rows.closed]) {
+        const held = row.ids.flatMap((span) => {
+          if (span.suffix !== "") return [];
+          if (span.end - span.start >= expunged.ids.size) return [...expunged.ids].filter((id) => span.start <= id && id <= span.end);
+          const out: number[] = [];
+          for (let id = span.start; id <= span.end; id++) if (expunged.ids.has(id)) out.push(id);
+          return out;
+        });
+        for (const id of held) {
+          warnings.push({
+            code: "W265",
+            line: row.line,
+            id: String(id),
+            message: `#${id} is in the expunged marker but still has a row; finish with 'issuemd expunge FILE ${id} --to PATH' ` +
+              "(the same PATH: rows already there are not appended again), or take it out of the marker by hand",
+          });
+        }
+      }
+    }
     checkHashes(ledger, file, options.verifyCommits ?? false);
     const limitsRecordsFound = limitsRecords(ledger);
     if (limitsRecordsFound.length > 1 || limitsRecordsFound.some((record) => record.problem)) {

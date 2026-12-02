@@ -43,6 +43,7 @@ import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifes
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
+import { planExpunge, prepareExpungeTarget, publishExpungeTarget, targetTailDiff } from "./expunge.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, expungedIds, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
@@ -156,6 +157,7 @@ export const COMMANDS = {
   priority: { usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
   split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
+  expunge: { usage: "issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S) [--json]", options: ["to", "dry-run", "if-unchanged", "json"] },
   sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete]] [--json]", options: ["guide", "fix-tables", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { usage: "issuemd section FILE \"TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
   compact: {
@@ -267,6 +269,9 @@ const OPTION_HELP: Record<string, string> = {
     "                            section: move a custom H2 (with its H3/H4) or a 附录 \"### TITLE\" into <stem>.archive.md;\n" +
     "                            the heading stays, followed by one **外移记录** pointer block; a later run moves only\n" +
     "                            what follows the last pointer block (**外移记录 k**)",
+  to: "--to <PATH>               expunge: the plain Markdown file the closed rows move to (created with\n" +
+    "                            '# Expunged rows from <ledger>' and the closed table's header, else rows are appended;\n" +
+    "                            not the ledger, not *.archive.md, not another ledger). The ids go into the expunged marker",
   "from-archive": "--from-archive            body: put every evidence pointer block of an open body back from <stem>.archive.md\n" +
     "                            (the frames stay there); needs --dry-run or --if-unchanged\n" +
     "                            section: put every pointer block of the section back in place",
@@ -491,6 +496,7 @@ const OPTIONS = {
   "drop-body": { type: "boolean" },
   skeleton: { type: "boolean" },
   "to-archive": { type: "boolean" },
+  to: { type: "string" },
   "criteria-to-archive": { type: "boolean" },
   summary: { type: "string" },
   "criteria-manifest": { type: "string" },
@@ -528,7 +534,7 @@ const OPTIONS = {
 /** Commands that change the ledger; the only ones that accept `--json` receipts. */
 const WRITE_COMMANDS = new Set<string>([
   "new", "close", "reopen", "status", "rename", "body", "criteria", "narrow",
-  "priority", "split", "prune", "sync", "adopt", "limits", "section", "compact",
+  "priority", "split", "prune", "expunge", "sync", "adopt", "limits", "section", "compact",
 ]);
 /** Write commands whose second positional (after FILE) is one issue id. */
 const PER_ID_WRITES = new Set<string>(["close", "reopen", "status", "rename", "body", "criteria", "narrow", "priority", "split", "prune"]);
@@ -868,6 +874,8 @@ export async function run(argv: string[]): Promise<CliResult> {
       return cmdSplit(positionals.slice(1), values);
     case "prune":
       return cmdPrune(positionals.slice(1), values);
+    case "expunge":
+      return cmdExpunge(positionals.slice(1), values);
     case "section":
       return cmdSection(positionals.slice(1), values);
     case "sync":
@@ -8843,6 +8851,100 @@ function cmdPrune(rest: string[], v: Values): CliResult {
       file: written.name, kind: described.kind, key: described.key, sha256: described.sha256, lines: described.lines,
       bytes: described.bytes, appended: described.appended, created: written.created, durable: written.durable,
     } } },
+  };
+}
+
+/**
+ * `expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S)` (round 40
+ * spec §3.2, §11 B1/B2/S1; dogfood #246): closed single-id rows move byte for
+ * byte into a plain Markdown file and their ids into the expunged marker.
+ * Order (§11 B1, as for the archive file): read and gate outside the lock →
+ * lock → re-read the ledger bytes (changed: exit 4) → write the target whole,
+ * atomically → read it back → replace the ledger. A crash after the target
+ * landed leaves rows there that a rerun recognises and does not append again.
+ */
+function cmdExpunge(rest: string[], v: Values): CliResult {
+  const verb = "issuemd expunge";
+  const [file, ...ids] = rest;
+  if (file == null || ids.length === 0) return err(`usage: ${COMMANDS.expunge.usage}\n`, 2);
+  const to = v.to;
+  if (to == null || to === "") return err(`${verb}: needs --to PATH, the plain Markdown file the rows move to\n`, 2);
+  const dry = !!v["dry-run"];
+  if (!dry && v["if-unchanged"] == null) {
+    return err(`${verb} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`, 2);
+  }
+  const opened = openLedger(file, v["if-unchanged"]);
+  if ("code" in opened) return opened;
+  const { loaded, ledger, errors } = opened;
+  const plan = planExpunge(ledger, file, ids);
+  if ("error" in plan) {
+    return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } : err(`${verb}: ${plan.error}; nothing written\n`, plan.code);
+  }
+  const after = parseLedger(joinDocument(plan.lines, loaded.doc));
+  const freed = freedIds(ledger, after, archiveForReservations(file).archive);
+  if (freed) return err(`${verb}: removing the row(s) would free ids they reserve by reference (${freed}); nothing written\n`, 3);
+  let prepared: ReturnType<typeof prepareExpungeTarget>;
+  try {
+    prepared = prepareExpungeTarget(loaded.path, to, plan.header, plan.rows);
+  } catch (error) {
+    return writeFailure(to, error);
+  }
+  if ("refusal" in prepared) return err(`${verb}: ${prepared.refusal}; nothing written\n`, prepared.code);
+  const named = plan.ids.map((id) => `#${id}`);
+  const receipt = `expunged ${receiptIds(named, !!v.json)} → ${to}`;
+  const how = !prepared.current ? "creates the file" : prepared.appendedRows === plan.rows.length ? "appends" : `appends ${prepared.appendedRows}; ${plan.rows.length - prepared.appendedRows} already there`;
+  const report = `${dry ? "preview: " : ""}expunge ${receiptIds(named, !!v.json)}: ${plan.rows.length} row(s) → ${to} (+${prepared.addedBytes} bytes, ${how})\n` +
+    plan.rows.map((row) => `  ${row}\n`).join("");
+  const gated = gateCandidate(file, loaded, errors, plan.lines, { report });
+  if ("code" in gated) return gated;
+  const { newLines, content, introducedWarnings } = gated;
+  const extra = { expunged: plan.ids, target: { file: to, appendedRows: prepared.appendedRows, created: !prepared.current } };
+  if (dry) {
+    const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "﻿" : "") + targetTailDiff(prepared);
+    return {
+      code: 0, stdout: diff, stderr: (gated.report ?? "") + snapshotNote(loaded),
+      meta: { dryRun: true, snapshot: loaded.snapshot, diff, receipt: previewReceipt(receipt), report: gated.report, warnings: introducedWarnings, ids: plan.ids, extra },
+    };
+  }
+  const readOnly = readOnlyRefusal(file, loaded);
+  if (readOnly) return readOnly;
+  const target = prepared;
+  const source = joinDocument(loaded.lines, loaded.doc);
+  const sourceSha = createHash("sha256").update(source, "utf8").digest("hex");
+  let landed = false;
+  let locked: ReturnType<typeof withLedgerLock<{ refusal: CliResult } | { targetNote: string; ledgerNote: string }>>;
+  try {
+    locked = withLedgerLock(loaded.path, (ownsLock) => {
+      const now = createHash("sha256").update(readRaw(loaded.path).raw).digest("hex");
+      if (now !== sourceSha) return { refusal: err(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, 4) };
+      if (!ownsLock()) return { refusal: lockLost(file, "nothing written") };
+      const published = publishExpungeTarget(target, ownsLock);
+      if ("lockLost" in published) return { refusal: lockLost(file, "nothing written") };
+      if ("refusal" in published) return { refusal: err(`${verb}: ${published.refusal}\n`, published.code) };
+      landed = true;
+      const targetNote = published.durable ? "" : `note: ${to} written; durability not confirmed (directory fsync: ${published.code ?? "unknown"})\n`;
+      testStage("ledger-write");
+      const kept = `the rows are in '${to}' (harmless; a rerun finds them and does not append them again)`;
+      const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
+      if (!written.ok && "lockLost" in written) return { refusal: lockLost(file, `the ledger was not changed; ${kept}`) };
+      if (!written.ok) return { refusal: err(`issuemd: E130 '${file}' changed after it was read; the ledger was not changed; ${kept}. Re-read and retry\n`, 4) };
+      return { targetNote, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
+    });
+  } catch (error) {
+    if (landed) {
+      const { code, message } = error as NodeJS.ErrnoException;
+      return err(`${verb}: the rows were written to '${to}' (a rerun does not append them again); the ledger was not changed: ${code ? `${code}: ` : ""}${message}\n`, 2);
+    }
+    return writeFailure(file, error);
+  }
+  if ("locked" in locked) return locked.locked;
+  const value = locked.value;
+  if ("refusal" in value) return { ...value.refusal, stderr: value.refusal.stderr + locked.releaseWarning };
+  const created = target.current ? "" : `note: created ${to} — commit it together with the ledger\n`;
+  return {
+    code: 0, stdout: "",
+    stderr: (gated.report ?? "") + writeReceipt(file, receipt, content) + created + value.targetNote + value.ledgerNote + hardLinkNote(file, loaded) + locked.releaseWarning,
+    meta: { dryRun: false, snapshot: snapshotOf(content), receipt, report: gated.report, warnings: introducedWarnings, ids: plan.ids, extra },
   };
 }
 
