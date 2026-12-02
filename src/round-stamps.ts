@@ -1,0 +1,86 @@
+/**
+ * Round-order stamps (round 38, spec §4.1): ` <!-- issuemd:seq N YYYY-MM-DD -->`
+ * at the end of a label line. This module owns the grammar; it never decides
+ * which line gets a stamp or how blocks are ordered.
+ */
+import { bodyVisibility } from "./ledger-edit.js";
+import { fencedLines, inlineCodeRanges, isEscapedMarkdownChar } from "./scan.js";
+
+export type Stamp = { seq: number; date: string };
+
+const TRAILING_STAMP = / <!-- issuemd:seq ([1-9]\d*) (\d{4}-\d{2}-\d{2}) -->$/;
+const STAMP_COMMENT = /^<!-- issuemd:seq [1-9]\d* \d{4}-\d{2}-\d{2} -->$/;
+
+/** The stamp at the end of `line`, if it has exactly the stamp grammar. */
+export function parseStamp(line: string): Stamp | undefined {
+  const match = TRAILING_STAMP.exec(line);
+  return match ? { seq: Number(match[1]), date: match[2]! } : undefined;
+}
+
+/** `line` without its trailing stamp and that stamp's one leading space. */
+export function stripSeqStamp(line: string): string {
+  const match = TRAILING_STAMP.exec(line);
+  return match ? line.slice(0, match.index) : line;
+}
+
+/** True for the text of one seq stamp comment, `<!-- issuemd:seq N YYYY-MM-DD -->`. */
+export function isSeqStampComment(text: string): boolean {
+  return STAMP_COMMENT.test(text);
+}
+
+/**
+ * Why a stamp may not go at the end of `line` (R5), or undefined when it may:
+ * a stamp after an unclosed comment or code span would be swallowed by it,
+ * and one after a hard break would change the rendering.
+ */
+function unstampable(line: string): string | undefined {
+  if (parseStamp(line)) return "already stamped";
+  if (/(?: {2}|\\)$/.test(line)) return "ends with a hard line break";
+  return openSpan(line);
+}
+
+/** An inline code span or HTML comment that `line` opens and does not close. */
+function openSpan(line: string): string | undefined {
+  const code = inlineCodeRanges(line);
+  const inCode = (at: number) => code.some(([start, end]) => start <= at && at < end);
+  for (const tick of line.matchAll(/`+/g)) {
+    if (!inCode(tick.index!) && !isEscapedMarkdownChar(line, tick.index!)) return "has an unclosed code span";
+  }
+  let cursor = 0;
+  for (;;) {
+    const open = line.indexOf("<!--", cursor);
+    if (open < 0) return undefined;
+    if (inCode(open) || isEscapedMarkdownChar(line, open)) {
+      cursor = open + 4;
+      continue;
+    }
+    const close = line.indexOf("-->", open + 4);
+    if (close < 0) return "has an unclosed HTML comment";
+    cursor = close + 3;
+  }
+}
+
+/** `line` with `stamp` appended, or undefined when stamping it is unsafe (R5). */
+export function stampLine(line: string, stamp: Stamp): string | undefined {
+  if (unstampable(line)) return undefined;
+  return `${line} <!-- issuemd:seq ${stamp.seq} ${stamp.date} -->`;
+}
+
+/**
+ * The largest stamp number on lines that render: lines in fences or inside
+ * HTML comments are quoted text, and so is a stamp swallowed by an earlier
+ * unclosed comment or code span on its own line. 0 when there is none.
+ */
+export function maxStampSeq(lines: readonly string[]): number {
+  if (!lines.some((line) => TRAILING_STAMP.test(line))) return 0;
+  const all = [...lines];
+  const fenced = fencedLines(all, true);
+  const visibility = bodyVisibility(all, fenced);
+  let max = 0;
+  all.forEach((line, at) => {
+    const stamp = parseStamp(line);
+    if (!stamp || fenced[at] || visibility.hidden[at] || openSpan(stripSeqStamp(line))) return;
+    max = Math.max(max, stamp.seq);
+  });
+  return max;
+}
