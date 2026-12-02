@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-02（第三十八轮：**轮次章**——追加复核时工具在标签行尾写 `<!-- issuemd:seq N 日期 -->`，`--keep-latest` 按章排序、无章旧块按证据推断、拿不准就保留；`check --json.compaction` 候选清单；dogfood 复测问题批次 1/2：#124/#123/#214/#228/#199/#215(W280)/#222 锁自动回收/#224/#195）。写给下一位接手者。
+更新于 2026-12-03（第三十九轮：dogfood #229–#258 分诊修复——W281 续编号判据、reopen 回写改过的判据、`--if-unchanged S-I` 绑定输入文件（E132）、表格编号不再锁死外移、无序复核头保留、无冒号 `**X**（…）` 标签、v2 plan token 带预览日期、预演 `nextCommand`/`preview:` 回执、锁按 pid 命名空间回收、句子形粗体退出读视图键；第四十轮「已关闭历史清理」设计草案）。写给下一位接手者。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -15,7 +15,76 @@
 
 ## 一句话现状
 
-`issuemd` P0–P5 已完成，包版本 `0.1.0`（未发版）。第三十七轮修了第三十六轮留下的读路径回归（默认 close 后 `show` 读不到备份），按 owner 裁定处理了 #155/#211/#220/#222/#224 等，并实现台账精简：开放项旧轮次、整节、已关闭项长判据都能用工具搬进同目录 `<stem>.archive.md`，原位留指针，`show`/`read`/`find` 可读回，`--from-archive`/reopen 可逐字节搬回，`compact` 一次预演一次提交。第三十八轮解决「只留最新 N 轮」靠猜标签排序的问题：工具在写入时给复核轮次盖章，旧数据按证据推断，拿不准就保留；并修了 dogfood 台账复测出的一批问题。外部台账仍由测试者维护，本轮只读核对。
+`issuemd` P0–P5 已完成，包版本 `0.1.0`（未发版）。第三十七轮修了第三十六轮留下的读路径回归（默认 close 后 `show` 读不到备份），按 owner 裁定处理了 #155/#211/#220/#222/#224 等，并实现台账精简：开放项旧轮次、整节、已关闭项长判据都能用工具搬进同目录 `<stem>.archive.md`，原位留指针，`show`/`read`/`find` 可读回，`--from-archive`/reopen 可逐字节搬回，`compact` 一次预演一次提交。第三十八轮解决「只留最新 N 轮」靠猜标签排序的问题：工具在写入时给复核轮次盖章，旧数据按证据推断，拿不准就保留；并修了 dogfood 台账复测出的一批问题。第三十九轮按测试者 62 条开放项的分诊修了「静默写错数据 / 写入未审阅内容」与「预览→应用契约」两档问题，第三档（已关闭历史的清理动词）只出了设计草案。外部台账仍由测试者维护，本轮只读核对；测试者台账的 `<stem>.archive.md` 在测试者机器上，本机缺失属正常（owner 2026-12-02）。
+
+## 第三十九轮（2026-12-02）
+
+依据：
+- `issuemd_dogfooding/issue-20261124.md` 62 条开放项按第三十八轮代码分诊：4 个只读子代理逐条复现，#241 与 #237 亲手复现。第三十八轮之后新增 #229–#258 共 30 条；有争议的老条目 15 条按用户视角重判。
+- owner 在会话中的裁定：
+  - 第三十八轮报审四项：归档文件在测试者机器上，不用关心（只关心 issue 文件）；锁的残余风险要优化（本轮做了 pid 命名空间）；不做一次性补盖章，同意；注入标签带日期，同意。
+  - 与旧裁定冲突的 5 点「按建议走」：裸 `sync --criteria-items` 当预览（推翻 #212 旧裁定）；W202 至少含一位数字（推翻 #27 旧裁定）；#111 可逆编码延后；#155 只动寻址不动边界；两个头都有轮次号时按轮次号比较（改第三十七轮 compaction 规则）。
+  - owner 离开前授权：全部做完、遇问题按推荐执行、最后报审、本轮结束后 push `origin main`。
+
+文档：
+- spec：`docs/superpowers/specs/2026-12-02-round39-triage-design.md`（builder check 7 问全部按推荐裁定，写在 §12；**§12 优先于 §4–§7**）。
+- plan：`docs/superpowers/plans/2026-12-02-round39-triage.md`；只读复测：`docs/superpowers/plans/2026-12-02-round39-rehearsal.md`。
+- 第四十轮设计草案：`docs/superpowers/specs/2026-12-02-round39-history-hygiene-design.md`（第三档：`expunge` 关闭行退役、缺号检查、close-note 帧外移、判据指针不再静默丢、附录游离正文、占号口径、`--relabel`）。独立审阅 3 blocker + 6 should-fix 已折入 §11；§9 有 4 个待 owner 裁定点。
+
+### 本轮做了什么
+
+- **#241 W281**（非 advisory）：判据列表在另一个非判据标签下续编号（`3.` 接在 `1. 2.` 后）时报出；`close` 拒绝（含 `--keep-body`）；W268 后面还有续编号时改为建议「移动散文」而不是「加标签」。
+- **#237 reopen 回写判据**：已关闭项用 `close --criteria` 改过判据时，`reopen` 把表格判据写成正文的 `**验收判据**`，旧判据块（含别名块）整体改名为 `**重开前的验收条件**` 保留；只对 `已修` 行；先校验恢复字节再改写，改写后自检不过就退回第三十八轮行为；`--json` 带 `criteriaPromoted`。
+- **#251 复合快照 `S-I`**：读入 `--body-file`/`--criteria-file`/`--note-file`（含 stdin）的写动词，预演给 `--if-unchanged S-I`；输入变了 → **E132** exit 4（E131 已被占用）。只给 `S` 仍可写，打 note。输入按参数名排序后哈希，交换参数顺序不影响。plan 动词（manifest、compact）仍用 `--if-plan`。
+- **#248**：开放项外移轮次里的自由表格编号在归档 evidence 帧中继续占号，移动不再「释放」编号；`check` 的 W271 与 `show` 的「cited at」也看得到帧里的引用；close 的 note 改说 `#N was at Ln`。
+- **#240 复核头**：无序复核头只认标签名 `复核|复测|复跑`（可带 `记录`、可带编号）；它们永远保留、不计入 N、不作 riding；旧 `narrow` 写的 `**复核记录**：YYYY-MM-DD` 当作日期证据；两个无章头都有轮次号时按轮次号比较，章仍优先。
+- **#239**：整行 `**X**（…）` 无冒号也是标签，名字与带冒号形态相同；判据块内部的这种行仍是内容；W261 在 check、写入回执、close 拒绝三处给同一行号和同一提示（`missingCriteriaHint`）。`**验收判据**（全局）` 与带冒号形态一样是限定标签，不是 canonical 判据（W261 点名并给改名提示）。
+- **#229/#230 v2 plan token**：`v2:YYYY-MM-DD:HASH`，日期一并哈希；跨零点应用用预览日写帧；v1 仍接受。`--if-unchanged` 路径（注入标签、章日期）仍用写入当天。
+- **预览契约**：裸 `sync --criteria-items`/`--drop-record` 等同 `--dry-run`（exit 0、`ok:true`）；预演回执前缀 `preview: `；每个预演给 `nextCommand`（`--json`）与末行 `next: …`（插在 `--` 之前、`=`/`~` 等起首的词加引号，已用 sh/zsh/bash 真机回放）；`(no changes)` 的预演不给。
+- **小项**：同一 note 在已关闭项上重放 → `(no changes)`、`duplicate:true`（只比最新一帧，日期不参与）；manifest `items[].recordLines` 用原台账行号；`show --json` 按 id 未命中给错误信封；`body --append` 缺 `--body-file` 点名。
+- **#124 尾巴判为不是缺陷**：第三十八轮里 `show --json .criteriaItems` 与关闭单元格本就一致（都含围栏行），默认 close 也已拒绝。本轮试过「截掉围栏」，审阅发现会吞掉围栏后的判据，已撤回。
+- **锁**：锁文件多一行 `pidns=`（Linux `/proc/self/ns/pid`）；自动回收（含 sentinel）要求命名空间相同或双方都读不到；锁里没有、本进程有 → 不自动回收，`unlock` 可清（标为旧版 issuemd）。
+- **#155**：句子形粗体从 `show`/`list --with-body` 的 `labels`/`labelBlocks` 键里拿掉，内容并入上一个**非判据**块（判据块后面保留自己的键）；`--before` 指向句子 exit 2；`--label`/`--block` 仍可锚定；带章的句子标签照常是标签。共用层不变（compaction、盖章、W206/W275、W280、`--drop-block` 都照旧）。
+- **#252**：`复核记录（日期） 2` 不再判成句子。**#27**：W202 与 close 时的 hash 包裹都要求至少一位数字。**#123**：读视图的扁平 `.criteria` 按条目重新编号（关闭单元格不变）。重复标签：`new`/`body --body-file` 引入时 `--json.warnings` 带 W206/W275（原已如此，补了回归测试）。
+- **文档与文案**：help 与 `reading.md` 对齐真实 JSON 键和开放状态（#232）；`check-codes.md` 定义汇总四个桶（#254）；`--body-file` 拒绝文案给三条出路、`--drop-criteria` 回执合并（#257）；区间行 prune 指向 `split`（#193）；缺归档时文本 W278 合并为一行、提示复制/改名台账怎么做，同目录有帧对得上的 `*.archive.md` 时直接点名（#258，≤16 个、>64 MiB 跳过，只读一次）。
+
+### 有意行为变化（需知会消费者）
+
+- 新码 W281（`--strict` 失败）；新错误 E132（exit 4）。
+- `--if-unchanged` 可接受 `S-I`；预演提示与 `--json` 多 `inputs`/`ifUnchanged`/`nextCommand`，文本末行 `next: …`。
+- plan token 改为 v2（v1 仍可用）。
+- 预演 `receipt` 以 `preview: ` 开头。
+- 裸 `sync --criteria-items`/`--drop-record` exit 0。
+- `reopen` 可能改写正文判据（见上），`--json` 带 `criteriaPromoted`。
+- `show --json` 的 `labels`/`labelBlocks` 不再含未盖章的句子键（判据块后除外）；`--before` 指向句子 exit 2。
+- 无冒号 `**X**（…）` 成为标签：`narrow --note` 第 2 行起有这种行 exit 2；`body --append` 输入里带判据名的这种行 exit 2。
+- 全字母 hex（如 `deadbeef`）不再报 W202、也不再被 close 包进反引号；UUID 片段也不再被包。
+- compaction：裸 `**复核记录**` 等无序复核头保留并列入 `unordered`（可与 `candidates` 同时出现）；表格编号不再阻止外移。
+- `show --json` 按 id 未命中：stdout 有错误信封。
+- 锁文件多一行 `pidns=`。
+- 文本 `check` 缺归档时 W278 只一行。
+
+### 验证
+
+- `npm run typecheck`；`TZ=UTC npm test` **2258 pass / 0 fail**（终审修复后）；`npm run build`。机器高负载时 round17 计时基准仍可能偶发失败（本轮最后几次未出现）。
+- 审阅：spec builder check 一次；第四十轮草案独立审阅一次；13 个任务每个都有独立任务审阅（多数一轮修复，Task 5 的复核头分类曾被审出会把最新一轮搬走，已收窄）；全分支终审 1 important（reopen 晋升把 hash 包进反引号）+ 8 minor，修复波次后再审。
+- 三份真实台账只读复测：SHA 前后不变；error/warning 按码计数与第三十八轮完全相同；`check` 耗时持平（+3% 以内）。详见 rehearsal 记录。
+
+### 测试者可复测或关闭
+
+- **可关**：#229 #230 #232 #233 #234 #236 #237 #239 #240 #241 #242 #243 #248 #251 #252 #253 #254 #255 #258；#212（裸 sync 信封）；#155（句子标签不再是键，P1 建议降 P3）；#27（W202 数字规则）；#123（读视图编号）；第三十八轮小节已列的可关项不变。
+- **已修但测试者判据需对齐**：
+  - #239 判据 3：`**验收判据**（全局）` 走「W261 点名行号」这一支，不是读成 2 条；
+  - #257：采用方案 A（补文案），不采用方案 B（自动留空判据标签）；
+  - #124 判据 4 尾巴：判为不是缺陷（单元格与读视图一致）。
+- **老条目重判结论**：#120 #158 #177 #184 #201 #208 #211 已修可关；#213 不是缺陷；#193 已修（区间行提示本轮补）；#111 延后（可逆编码）；#216 剩 `--relabel`（第四十轮草案）。
+- **#231 #238 #244 #227**：复测/记录汇总，子项已逐条处理，建议关闭。
+
+### 未做 / 下一轮
+
+- **第三档（第四十轮）**：#235 #245 #246 #247 #249 #250 #256 #216 —— 设计草案已写并审过，§9 四个裁定点等 owner（见「等待用户决策」第 0 项）。
+- 延后的 minor（不影响正确性）：W281 只从第一个 canonical 判据块开始、bullet 判据不触发；无变化的 no-op 路径收到伪造 `S-I` 时 exit 0（不写任何东西）；第四轮外移帧引用的 `new --id` 拒绝没有给「先 `--from-archive` 再改表头」的路径；跨零点崩溃重试没有专门测试；note 去重不看日期（按 spec）。
+- #111 可逆编码（M），owner 同意延后。
 
 ## 第三十八轮（2026-12-02）
 
@@ -512,7 +581,22 @@
 
 ## 等待用户决策 / 动作
 
-0. **第三十八轮报审（均已按推荐执行，请复核）**：
+0. **第三十九轮报审（均已按推荐执行，请复核）**：
+   - **第四十轮设计草案待裁定**（`docs/superpowers/specs/2026-12-02-round39-history-hygiene-design.md` §9）：① 缺号检查 W282 建议 advisory；② `expunge` 目标文件用纯 Markdown、不做读回；③ #246 判据 3「把归档帧再搬到别的文件」建议不做；④ close-note 外移 `keep-latest` 必填。草案已改名 `retire` → `expunge`（与 GLOSSARY 的 Retired range 撞名）。
+   - **与旧裁定冲突的 5 点已按建议执行**（会话中 owner 同意）：裸 sync 当预览、W202 数字规则、#111 延后、#155 只动寻址、轮次号互比。
+   - 执行中的裁定（详见本轮小节与 `git log`）：
+     - W281 让 `close --keep-body` 也拒绝（否则仍会写出缺条目的单元格）；`narrow`/`append` 引入 W281 只报警不拒绝。
+     - reopen 回写只对 `已修` 行；历史块名 `**重开前的验收条件**`；判据原文逐字写回，不包反引号。
+     - 输入不符用 **E132**（E131 已表示判据条目记录损坏）；输入按参数名排序后哈希。
+     - 无序复核头只认 `复核|复测|复跑(记录)?( N)?`，旧 narrow 冒号后日期只认 `复核记录( N)?`。初版用子串匹配，审阅发现会把最新一轮搬走，已收窄。
+     - `**验收判据**（全局）` 不当 canonical 判据（与带冒号形态一致），走 W261 点名。
+     - 预演回执前缀 `preview: `（不用 `would ` + 过去时）；close --note 预演同时给 `ifUnchanged` 与 `--if-plan`，`nextCommand` 用后者。
+     - #124 尾巴的「截掉围栏」改动已撤回，判为不是缺陷。
+     - 锁里没有 `pidns`、本进程有：不自动回收，`unlock` 可清。
+     - 句子形粗体不并入判据块（`labels.<判据>` 必须等于判据解析结果）。
+     - 外移前的 hash 包裹规则与 W202 统一（全字母 hex 不包，UUID 不再被拆）；reopen 骨架判据也逐字恢复，代价是这类正文会出现 advisory W202。
+   - 手写的 `**复核记录**：日期` 子注释会被当作一轮（这正是旧 narrow 的写法），请留意。
+0a. **第三十八轮报审（owner 2026-12-02 已复核）**：归档文件在测试者机器上，不用关心；锁残余风险要优化（第三十九轮已做 pid 命名空间）；不做一次性补盖章：同意；注入标签带日期：同意。原文如下：
    - **需要人处理**：测试者台账缺归档文件，cafe 有 21 个、dogfood 有 1 个指针指向不存在的 `<stem>.archive.md`。请测试者找回并和台账一起提交；找不回的话，这些备份正文就丢了（见本轮「未做」）。
    - **推翻第三十六轮 Q4**：可证明失效的锁由写入方自动回收（同主机、pid 已死、锁龄 ≥ 60 s）。
      - 残余风险：共用主机名、但 pid 命名空间不同的容器会把仍在运行的持有者当成已死，此时只有 60 s 的锁龄在兜底。
@@ -527,7 +611,7 @@
    - `--all-open`/`compact` 遇到会释放被引用编号的 id 时跳过并点名；`check --json.compaction` 与之一致。
    - #214 的裸标题歧义要求写明层级，没有新增选择器语法。#228 只在未闭合围栏起点位于写入位置之前时拒绝。
    - #199：短名的近似建议阈值收紧（长度 < 4 只允许 1 处编辑）。
-0a. **第三十七轮报审（均已按推荐执行，请复核；完整清单见本轮 spec §13 与下列）**：
+0b. **第三十七轮报审（均已按推荐执行，请复核；完整清单见本轮 spec §13 与下列）**：
    - C1 section 外移保留标题行（不触发 W203）；C2 所有外移写入必须预演或带门禁；C3 外移内容里的 `#N` 读归档帧继续占号（不改 high-water）；C4 `--summary auto`=「N 条判据」+「（全文已外移）」；C5 轮次词族固定不可配置；C6 按日期→轮次排序，不可比的 id 跳过；C7 可见指针标签 `外移记录`、不写文件名；C8 `close --drop-body` 遇外移指针只警告。
    - 句子形标签若不满足轮次条件一律算停止标签（保守，少搬）；规范字面判定为轮次的几类（cafe #18「代码级能力矩阵」、dog #146「第X轮数据」、dog #223/#224「实测（…）」、orca #596「收尾更正」）保留为轮次，靠预演与 `--keep` 兜底。
    - `--all-open`/`compact` 遇合并开放行或无法排序的 id 是跳过并点名，不是整批失败。
@@ -537,7 +621,7 @@
    - #222 `--legacy` 的年龄阈值 10 分钟；#211 `--confirm` 在存在错误切分记录时 exit 2。
    - `section --line` 本轮先引入、合入前已改为 `--occurrence`，以与标签一致。
    - 停放到下一轮：section 同内容二次外移的重复标记（见本轮「未做」）。
-0b. **第三十六轮报审（均已按推荐执行，请复核）**：
+0c. **第三十六轮报审（均已按推荐执行，请复核）**：
    - Q1（#211 偏离会话表述）：会话里说「不可证明的单元格留在 W274 里」，实际做法是：它们算一条（`criteriaJoined`），不进 W274 汇总。原因是 `sync --criteria-items` 无法消除它们，留在 W274 里就成了永久噪声。由旧切分器写下的错误记录，另由逐条 W274 报出。推荐维持。
    - Q2（#215）：manifest 删除或清空非空块必须列进 `allowRemove`（含 `(preamble)`），否则整批 exit 2；单条 `body --body-file` 只给 warning。这是对批量脚本的破坏性变化。推荐维持。
    - Q3（#223）：`list --json --with-body` 默认字段收窄，旧消费者需加 `--fields all`。0.1.0 未发版，推荐维持。
@@ -559,7 +643,7 @@
      - Q3 改为方案 A，本轮已实现；
      - Q4 的 adopt 差异随 guide 关闭行改回而消失；
      - Q5 外移本轮先做 close 备份与 `prune --to-archive`，`section`/evidence 外移留下一轮。
-1. **push 默认由用户手动执行**。第三十八轮 owner 授权本轮结束后 push `origin main`；结果见会话报告，若被拦截请在终端执行 `git push origin main`。第三十六轮 owner 在会话中临时授权本轮结束后 push `origin main`；结果见会话报告，若被拦截请在终端执行 `git push origin main`。第三十五轮 owner 在会话中临时授权本轮结束后 push `origin main`；结果见本轮末尾的会话报告，若被拦截请在终端执行 `git push origin main`。第三十一轮会话内的临时 push 授权被权限分类器拦截（需要来自会话正文而非粘贴块的明确授权），且当时 `git fetch` 因网络失败，无法核实远端。第三十四轮 owner 已在会话正文中临时授权本轮结束后 push `origin main`；若分类器仍拦截，请用户在终端执行 `git push origin main`（若显示 `Everything up-to-date` 说明远端已含本轮）。是否有待推送提交以 `git rev-list --left-right --count origin/main...main` 现查为准。
+1. **push 默认由用户手动执行**。第三十九轮 owner 授权本轮结束后 push `origin main`。第三十八轮 owner 授权本轮结束后 push `origin main`；结果见会话报告，若被拦截请在终端执行 `git push origin main`。第三十六轮 owner 在会话中临时授权本轮结束后 push `origin main`；结果见会话报告，若被拦截请在终端执行 `git push origin main`。第三十五轮 owner 在会话中临时授权本轮结束后 push `origin main`；结果见本轮末尾的会话报告，若被拦截请在终端执行 `git push origin main`。第三十一轮会话内的临时 push 授权被权限分类器拦截（需要来自会话正文而非粘贴块的明确授权），且当时 `git fetch` 因网络失败，无法核实远端。第三十四轮 owner 已在会话正文中临时授权本轮结束后 push `origin main`；若分类器仍拦截，请用户在终端执行 `git push origin main`（若显示 `Everything up-to-date` 说明远端已含本轮）。是否有待推送提交以 `git rev-list --left-right --count origin/main...main` 现查为准。
 2. **发版（用户决定时机，2026-11-25 明确「暂不发版」）**：`npm version minor` → `npm publish`（`prepack` 会自动 build `dist/`）→ `git push --follow-tags`。发布前冒烟：`npm pack --pack-destination <scratch>` → 临时目录 `npm install <tgz>` → `npx issuemd new/check` + `import('@blrbiran/issuemd')`；包内不能出现 `.cafe`、`scripts/`、`.dist-test`。
 3. dogfooding 台账状态由测试者更新，**我们不写**（用户 2026-11-24 裁定）。#53 建议把已达标条目与「owner 裁定不做」的判据在台账里标注出来，这同样留给测试者。
 4. `.cafe` 已移出版本库并加入 `.gitignore`（本地文件保留）。其他 clone 拉到那次提交时，git 会删掉它们工作区里的 `.cafe`，需从上一提交恢复（`git show <移出前的提交>:.cafe > .cafe`）。
