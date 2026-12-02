@@ -23,10 +23,13 @@ async function ledgerFile(body: string): Promise<string> {
   const path = join(dir, `l${++files}.md`);
   const bodyFile = join(dir, `b${files}.md`);
   writeFileSync(path, template);
-  writeFileSync(bodyFile, body);
+  writeFileSync(bodyFile, SEED);
   expect((await run(["new", path, "--title", "t1", "--body-file", bodyFile])).code).toBe(0);
+  // `new --body-file` strips copied stamps; seed the stamped body in place.
+  writeFileSync(path, readFileSync(path, "utf8").replace(SEED, body.endsWith("\n") ? body : `${body}\n`));
   return path;
 }
+const SEED = "SEED-BODY\n";
 async function append(path: string, text: string, ...extra: string[]) {
   const input = join(dir, `a${++files}.md`);
   writeFileSync(input, text);
@@ -453,4 +456,74 @@ test("narrow --note takes the 2 suffix after an existing dated 复核记录", as
   const narrowed = await run(["narrow", path, "1", "--criteria", "乙", "--note", "再收窄"]);
   expect(narrowed.code).toBe(0);
   expect(readFileSync(path, "utf8")).toContain(`**复核记录（${D}） 2**：再收窄${stamp(1)}\n`);
+});
+
+test("new --body-file strips copied stamps and reports them like a create-by-replace (§8 R7)", async () => {
+  const path = join(dir, `l${++files}.md`);
+  writeFileSync(path, template);
+  const input = join(dir, `n${files}.md`);
+  writeFileSync(input, "**第9轮复测**：copied <!-- issuemd:seq 999999999 2026-11-03 -->\n\n**验收判据**\n- 甲\n");
+  const preview = await run(["new", path, "--title", "t1", "--body-file", input, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stderr).toContain("stamps: restored 0, dropped 0, stripped 1\n");
+  const result = await run(["new", path, "--title", "t1", "--body-file", input, "--json"]);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout).stamps).toEqual({ restored: 0, dropped: 0, stripped: 1 });
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain("**第9轮复测**：copied\n");
+  expect(text).not.toContain("issuemd:seq");
+  // The next append is not pushed to the cap by the copied number.
+  expect((await append(path, "**第10轮复测**：x\n")).code).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain(`**第10轮复测**：x${stamp(1)}`);
+});
+
+test("--from-manifest reports a restore-only item's stamp counts like a single replace; total = sum(items[].stamps)", async () => {
+  const path = await ledgerFile(STAMPED_BODY);
+  const before = readFileSync(path, "utf8");
+  const item = join(dir, `m${++files}.md`);
+  writeFileSync(item, unstamp(await bodyOnly(path)));
+  const manifest = join(dir, `m${files}.json`);
+  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "1", file: item.split("/").at(-1) }] }));
+  const preview = await run(["body", path, "--from-manifest", manifest, "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  const json = JSON.parse(preview.stdout);
+  expect(json.noChanges).toBe(true);
+  expect(json.stamps).toEqual({ restored: 2, dropped: 0, stripped: 0 });
+  expect(json.items).toEqual([{ id: "1", noChanges: true, stamps: { restored: 2, dropped: 0, stripped: 0 } }]);
+  const plain = await run(["body", path, "--from-manifest", manifest, "--if-plan", json.plan]);
+  expect(plain.code).toBe(0);
+  expect(plain.stdout).toBe("(no changes)\n");
+  expect(plain.stderr).toContain("stamps: restored 2, dropped 0, stripped 0\n");
+  expect(readFileSync(path, "utf8")).toBe(before);
+
+  // Mixed batch: a changed item and a restore-only one; the total is their sum.
+  const second = join(dir, `n${files}.md`);
+  writeFileSync(second, "**现象**：q\n\n**验收判据**\n\n- 乙\n");
+  expect((await run(["new", path, "--title", "t2", "--body-file", second])).code).toBe(0);
+  const changed = join(dir, `c${files}.md`);
+  writeFileSync(changed, "**现象**：q 改 <!-- issuemd:seq 7 2026-11-07 -->\n\n**验收判据**\n\n- 乙\n");
+  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "1", file: item.split("/").at(-1) }, { id: "2", file: changed.split("/").at(-1) }] }));
+  const mixed = JSON.parse((await run(["body", path, "--from-manifest", manifest, "--dry-run", "--json"])).stdout);
+  expect(mixed.items.map((entry: any) => [entry.id, entry.stamps, entry.noChanges ?? false])).toEqual([
+    ["2", { restored: 0, dropped: 0, stripped: 1 }, false],
+    ["1", { restored: 2, dropped: 0, stripped: 0 }, true],
+  ]);
+  expect(mixed.stamps).toEqual({ restored: 2, dropped: 0, stripped: 1 });
+});
+
+test("acceptance 6: a stamped body moved --to-archive comes back --from-archive byte for byte, stamps included", async () => {
+  const path = await ledgerFile(`${STAMPED_BODY}\n**第3轮复测**：c <!-- issuemd:seq 3 2026-11-03 -->\n`);
+  const original = readFileSync(path, "utf8");
+  const apply = async (args: string[]) => {
+    const preview = await run(["body", path, "1", ...args, "--dry-run"]);
+    expect(preview.code).toBe(0);
+    return run(["body", path, "1", ...args, "--if-unchanged", snapshot(preview.stderr)]);
+  };
+  expect((await apply(["--to-archive", "--keep-latest", "1"])).code).toBe(0);
+  const moved = readFileSync(path, "utf8");
+  expect(moved).not.toContain(`**第1轮复测**：a${S1}`);
+  expect(moved).not.toContain(`**第2轮复测**：b${S2}`);
+  expect(moved).toContain("**第3轮复测**：c <!-- issuemd:seq 3 2026-11-03 -->");
+  expect((await apply(["--from-archive"])).code).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(original);
 });

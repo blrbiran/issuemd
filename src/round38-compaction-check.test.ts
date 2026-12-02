@@ -1,9 +1,11 @@
 import { afterAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { inPlaceMarkers, parseLedger } from "./ledger.js";
+import { built } from "../tests/built.js";
 
 // Round 38 Task 6 (spec §4.4, §8 R10): `check` reports the issues whose older
 // review rounds `body --all-open --to-archive --keep-latest 1` would move, with
@@ -94,6 +96,14 @@ test("the compaction line quotes a file name that needs it", async () => {
   writeFileSync(spaced, readFileSync(path));
   const text = await run(["check", spaced]);
   expect(text.stdout).toContain(`issuemd body '${spaced}' --all-open`);
+});
+
+test("check - (stdin) reports the compaction line without a command to run", async () => {
+  const path = await ledgerFile([stamped]);
+  const piped = spawnSync("node", [built("bin/issuemd.js"), "check", "-"], { input: readFileSync(path, "utf8"), encoding: "utf8" });
+  expect(piped.status).toBe(0);
+  const line = piped.stdout.trimEnd().split("\n").at(-1)!;
+  expect(line).toMatch(/^compaction: 1 issue\(s\) hold [\d.]+ KiB of older rounds$/);
 });
 
 test("candidates change no warning count, no diagnostics and no --strict result", async () => {

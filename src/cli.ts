@@ -943,7 +943,8 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       const held = `compaction: ${compaction.candidates.length} issue(s) hold ${(compaction.bytes / 1024).toFixed(1)} KiB of older rounds`;
       lines.push(compaction.blocked
         ? `${held}, but archive writes are blocked: ${compaction.blocked}`
-        : `${held} — issuemd body ${shellQuote(file)} --all-open --to-archive --keep-latest 1 --dry-run`);
+        // Stdin has no file to move rounds into: no command to suggest.
+        : file === "-" ? held : `${held} — issuemd body ${shellQuote(file)} --all-open --to-archive --keep-latest 1 --dry-run`);
     }
     return { code, stdout: lines.join("\n") + "\n", stderr: "" };
   } catch (error) {
@@ -3045,10 +3046,15 @@ function cmdNew(rest: string[], v: Values): CliResult {
   if (!span) return err(`issuemd new: '${idText}' is not a valid issue id\n`, 2);
 
   let body: string[];
+  let stampCounts: StampCounts | undefined;
   if (v["body-file"] != null) {
     const read = readBodyFile(v["body-file"]);
     if ("code" in read) return read;
-    body = [`### Issue ${idText}: ${title}`, "", ...read.lines, ""];
+    // An initial body is not a review round and has no stamps to keep: a
+    // copied stamp is foreign and goes, as in a create-by-replace (§8 R7).
+    const reconciled = reconcileStamps([], read.lines);
+    stampCounts = reconciled;
+    body = [`### Issue ${idText}: ${title}`, "", ...reconciled.lines, ""];
   } else {
     body = bodySkeleton(idText, title);
   }
@@ -3111,7 +3117,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
     const aliasHint = criteriaAliasWriteHint(file, lines, idText);
     if (aliasHint) warnings.push(aliasHint);
   }
-  return result.code === 0 && warnings.length > 0 ? { ...result, stderr: result.stderr + warnings.join("") } : result;
+  return withStampCounts(result.code === 0 && warnings.length > 0 ? { ...result, stderr: result.stderr + warnings.join("") } : result, stampCounts);
 }
 
 /**
@@ -5895,6 +5901,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   type Target = { id: string; incoming: string[]; block: (typeof blocks)[number]; dropCriteria: boolean; allowRemove: string[] };
   const targets: Target[] = [];
   const itemStamps = new Map<string, StampCounts>();
+  const unchangedViews: Record<string, unknown>[] = [];
   for (const item of captured.items) {
     const ownerRows = [
       ...ledger.rows.open.map((row) => ({ table: "open" as const, row })),
@@ -5924,10 +5931,14 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     // digest of the candidate, sees the reconciled lines.
     const reconciled = reconcileStamps(current, normalised.lines);
     const counts = { restored: reconciled.restored, dropped: reconciled.dropped, stripped: reconciled.stripped };
-    // An item the reconciled text leaves unchanged writes nothing: it has no
-    // items[] entry, so its counts stay out of the total as well.
-    if (current.length === reconciled.lines.length && current.every((line, index) => line === reconciled.lines[index])) continue;
     if (stampCountsLine(counts)) itemStamps.set(item.id, counts);
+    // An item the reconciled text leaves unchanged writes nothing; like a
+    // single restore-only replace it still reports its stamp counts, in an
+    // items[] entry marked noChanges, so the total stays the items' sum.
+    if (current.length === reconciled.lines.length && current.every((line, index) => line === reconciled.lines[index])) {
+      if (itemStamps.has(item.id)) unchangedViews.push({ id: item.id, noChanges: true, stamps: counts });
+      continue;
+    }
     targets.push({ id: item.id, incoming: reconciled.lines, block: owned[0]!, dropCriteria: !!item.dropCriteria, allowRemove: item.allowRemove ?? [] });
   }
   const totalStamps: StampCounts = { restored: 0, dropped: 0, stripped: 0 };
@@ -6090,16 +6101,17 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     ...blockReports.filter(Boolean),
   ].join("\n");
 
+  const unchangedExtra = unchangedViews.length > 0 ? { extra: { items: unchangedViews } } : {};
   if (dry) {
     if (targets.length === 0) {
-      return withStampCounts({ code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: true, snapshot: loaded.snapshot, diff: "(no changes)", plan: token, warnings: [] } }, totalStamps);
+      return withStampCounts({ code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: true, snapshot: loaded.snapshot, diff: "(no changes)", plan: token, warnings: [], ...unchangedExtra } }, totalStamps);
     }
     const diff = unifiedDiff(lines, candidate, file, doc.finalNewline, doc.eol, doc.bom ? "﻿" : "");
     return withStampCounts({
       code: 0,
       stdout: diff || "(no changes)\n",
       stderr: `${report}\nplan: ${token}\nsnapshot: ${loaded.snapshot}\n`,
-      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", plan: token, report, warnings: batchWarnings, extra: { items: itemViews } },
+      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", plan: token, report, warnings: batchWarnings, extra: { items: [...itemViews, ...unchangedViews] } },
     }, totalStamps);
   }
   // The plan binds the exact inputs; a mismatch means something changed after
@@ -6108,13 +6120,13 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     return err("issuemd body --from-manifest: the ledger, manifest or a body changed since the preview; re-run --dry-run and retry\n", 4);
   }
   if (targets.length === 0) {
-    return withStampCounts({ code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: false, snapshot: loaded.snapshot, warnings: [] } }, totalStamps);
+    return withStampCounts({ code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: false, snapshot: loaded.snapshot, warnings: [], ...unchangedExtra } }, totalStamps);
   }
   const result = commit(file, loaded, errors, candidate, false, {
     receipt: `body --from-manifest (${targets.length} bodies)`, writeWarnings: batchWarnings, archivedMarkers: { allowDrop: archivedAllowed },
   });
   if (result.code !== 0) return result;
-  const tagged = result.meta ? { ...result, meta: { ...result.meta, report, extra: { items: itemViews } } } : result;
+  const tagged = result.meta ? { ...result, meta: { ...result.meta, report, extra: { items: [...itemViews, ...unchangedViews] } } } : result;
   return withStampCounts({ ...tagged, stderr: result.stderr + (report ? `${report}\n` : "") }, totalStamps);
 }
 

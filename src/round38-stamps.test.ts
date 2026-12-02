@@ -119,10 +119,13 @@ let seq = 0;
 const put = (name: string, text: string) => { const p = join(tmp, name); writeFileSync(p, text); return p; };
 async function ledgerWith(body: string): Promise<string> {
   const path = put(`${++seq}.md`, template);
-  const bodyFile = put(`b-${++seq}.md`, body);
+  const bodyFile = put(`b-${++seq}.md`, SEED);
   expect((await run(["new", path, "--title", "t1", "--body-file", bodyFile])).code).toBe(0);
+  // `new --body-file` strips copied stamps; seed the stamped body in place.
+  writeFileSync(path, readFileSync(path, "utf8").replace(SEED, body.endsWith("\n") ? body : `${body}\n`));
   return path;
 }
+const SEED = "SEED-BODY\n";
 const stamped = (body: string) => body.replace(/^(\*\*第66轮复测\*\*|\*\*补充\*\*|\*\*结论一句\*\*：好)$/mu, "$1 <!-- issuemd:seq 3 2026-12-02 -->");
 const unstamp = (text: string) => text.replaceAll(" <!-- issuemd:seq 3 2026-12-02 -->", "");
 
