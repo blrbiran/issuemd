@@ -85,7 +85,7 @@
 **Interfaces:**
 - Consumes: `parseStamp`, `stripSeqStamp` (Task 1).
 - Produces:
-  - `RoundBlock` gains `stamp?: number` (max seq over the block's head and riding label lines, R1) and `stampDate?: string` (date of that max stamp).
+  - `RoundBlock` gains `stamp?: number` and `stampDate?: string`, taken from the round-head line only (spec §9 Q1).
   - `classifyLabelLine(label: string, line: string): LabelClass` — the only classifier; stamped label: `other` → `round`; stop only-because-sentence → `round`; families 1–4 stop stay stop; `continue` stays `continue` (R1).
   - `type OrderSource = "stamps" | "parsed" | "inferred-forward" | "inferred-reverse" | "unordered"`
   - `rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: Set<string>): { keep: Map<RoundBlock, string>; move: RoundBlock[]; order: OrderSource; unorderedReason?: string }` — implements spec §4.3 + R2 + R12 + rule 4. Reasons: `latest N`, `--keep`, `may be newer`, `stop label`.
@@ -102,7 +102,8 @@ Note for step 5 when 0 < |S| < N: all S are kept; among provably-older U apply t
 
 - [ ] **Step 1: Write failing tests** (ledgers built with literal stamped lines):
   - `stamps order regardless of label text`: three stamped blocks with labels `**复测记录（2026-12-01）**`, `**它依赖 PATH 里有 node。**`, `**x**` (seq 1,2,3) → keep-latest 1 keeps seq 3 only, `order:"stamps"`.
-  - `continuation rides`: round `**第66轮复测** <!-- seq 4 -->` then `**补充**：… <!-- seq 5 -->` → one block with stamp 5; keep-latest 1 keeps both lines.
+  - `continuation rides`: stamped rounds S1 (seq 1), S2 (seq 2); a `**补充**` line with a seq 3 stamp inside S1 → S1 still ranks by 1; keep-latest 1 keeps S2 (spec §9 Q1, Q8).
+  - `older client late append kept`: forward issue, stamped S1 (2026-12-02), then unstamped `**复测（2026-12-01）**` after it → kept `may be newer`.
   - `stamped 结论 stays stop`.
   - `reverse legacy keeps undated blocks` (Review Focus 1): undated unstamped block at top, older dated unstamped blocks, one stamped block at bottom → undated kept `may be newer`, dated-older ones move.
   - `same-day and later-dated unstamped blocks kept`.
