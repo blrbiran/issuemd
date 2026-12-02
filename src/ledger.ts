@@ -1244,11 +1244,15 @@ export function validateSerializedArchive(
   return undefined;
 }
 
-export function archivePayloadSnapshot(ledger: ReturnType<typeof parseLedger>, excludeId?: string): string {
+/** An id to leave out of an archive snapshot: one (prune) or several (expunge). */
+const excludedId = (excludeId: string | ReadonlySet<string> | undefined, id: string) =>
+  typeof excludeId === "string" ? id === excludeId : excludeId?.has(id) ?? false;
+
+export function archivePayloadSnapshot(ledger: ReturnType<typeof parseLedger>, excludeId?: string | ReadonlySet<string>): string {
   const inventory = archiveInventory(ledger);
   const entries: string[] = [];
   for (const { id, section } of inventory.archives) {
-    if (id === excludeId) continue;
+    if (excludedId(excludeId, id)) continue;
     const located = locateArchivePayload(ledger, section, inventory.masks);
     if (!located.range) {
       entries.push(`${id}:!${located.refusal?.reason ?? "missing payload"}`);
@@ -1259,10 +1263,10 @@ export function archivePayloadSnapshot(ledger: ReturnType<typeof parseLedger>, e
   return entries.sort().join("\n---\n");
 }
 
-export function archiveFramingSnapshot(ledger: ReturnType<typeof parseLedger>, excludeId?: string): string {
+export function archiveFramingSnapshot(ledger: ReturnType<typeof parseLedger>, excludeId?: string | ReadonlySet<string>): string {
   const inventory = archiveInventory(ledger);
   const entries = inventory.archives.flatMap(({ id, section }) => {
-    if (id === excludeId) return [];
+    if (excludedId(excludeId, id)) return [];
     const located = locateArchivePayload(ledger, section, inventory.masks);
     if (!located.range) return [`${id}:!${located.refusal?.reason ?? "missing framing"}`];
     return [`${id}:${ledger.lines.slice(section.line_start - 1, located.range.framingEnd).join("\n")}`];

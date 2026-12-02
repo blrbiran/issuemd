@@ -1,6 +1,6 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
@@ -207,36 +207,158 @@ test("refusals: usage, the target path, and a stale snapshot", async () => {
   expect(existsSync(f.target)).toBe(false);
 });
 
-test("refusals: close notes in 附录 and in the archive file", async () => {
+// ---- attachments go with the row (controller ruling on Task 2) ----------
+
+/** The `## Attachments of #ID` section of a target, up to the next H2 or EOF. */
+const sectionOf = (text: string, id: string) => {
+  const start = text.indexOf(`## Attachments of #${id}\n`);
+  if (start < 0) return undefined;
+  const next = text.indexOf("\n## ", start + 1);
+  return text.slice(start, next < 0 ? undefined : next + 1);
+};
+/** A close-note frame's lines (heading through end marker). */
+const frameOf = (text: string, key: string) => {
+  const lines = text.split("\n");
+  const marker = lines.findIndex((line) => line.startsWith(`<!-- issuemd:close-note:v1 key=${key} `));
+  const end = lines.findIndex((line, index) => index > marker && line === "<!-- issuemd:close-note:end -->");
+  return lines.slice(marker - 1, end + 1).join("\n");
+};
+const idWarnings = (report: { warnings: { code: string; id?: string; message: string }[] }, id: string, ...wanted: string[]) =>
+  report.warnings.filter((warning) => wanted.includes(warning.code) && (warning.id === id || warning.message.includes(`#${id} `)));
+
+test("a default-closed id (body pointer) expunges; the pointer line moves into the target", async () => {
   const f = fresh();
-  for (const note of ["第一条", "第二条"]) expect((await run(["close", f.path, "1", "--note", note])).code).toBe(0);
-  await refused(f, ["1", "--to", f.target, "--dry-run"], 3, "close-note", "--notes-to-archive", "compact");
-  const preview = await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "1", "--dry-run"]);
-  expect((await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "1", "--if-unchanged", gateOf(preview.stderr)])).code).toBe(0);
-  // Remove the one frame left in 附录 by hand: only the archived note remains.
-  const lines = read(f.path).split("\n");
-  const start = lines.findIndex((line) => line.startsWith("### 关闭复核记录 #1"));
-  const end = lines.findIndex((line, index) => index > start && line === "<!-- issuemd:close-note:end -->");
-  lines.splice(start, end - start + 2);
-  writeFileSync(f.path, lines.join("\n"));
-  const result = await refused(f, ["1", "--to", f.target, "--dry-run"], 3, "archived close note");
-  expect(result.stderr).not.toContain("--notes-to-archive");
+  expect((await run(["close", f.path, "4", "--status", "已修", "--no-criteria"])).code).toBe(0);
+  expect((await run(["close", f.path, "3", "--status", "已修", "--no-criteria"])).code).toBe(0);
+  const before = read(f.path);
+  const pointer = before.split("\n").find((line) => line.startsWith("<!-- issuemd:archived kind=body key=4 "))!;
+  const other = before.split("\n").find((line) => line.startsWith("<!-- issuemd:archived kind=body key=3 "))!;
+  const archive = sha(f.archive);
+  const { applied } = await expunge(f.path, f.target, ["4"], "--json");
+  expect(applied.code).toBe(0);
+  expect(JSON.parse(applied.stdout)).toMatchObject({ attachments: [{ id: "4", blocks: 1, lines: 1 }], target: { appendedRows: 1, appendedAttachments: 1, created: true } });
+  const after = read(f.path);
+  expect(after).not.toContain(pointer);
+  expect(after).toContain(other);
+  expect(sha(f.archive)).toBe(archive);
+  expect(sectionOf(read(f.target), "4")).toBe(`## Attachments of #4\n\n\`\`\`\n${pointer}\n\`\`\`\n`);
+  const report = await checkJson(f.path);
+  expect(report.errors).toEqual([]);
+  expect(idWarnings(report, "4", "W278", "W279")).toEqual([]);
+  expect(codes(report.warnings)).not.toContain("W279");
 });
 
-test("refusals: kept body, body pointer, criteria pointer, criteria items record", async () => {
+test("close notes in 附录 and moved close notes go with the id; another id's notes stay byte for byte", async () => {
+  const f = fresh();
+  for (const [id, note] of [["1", "第一条"], ["1", "第二条"], ["1", "第三条"], ["5", "五号"]] as const) {
+    expect((await run(["close", f.path, id, "--note", note])).code).toBe(0);
+  }
+  const preview = await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "1", "--dry-run"]);
+  expect((await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "1", "--if-unchanged", gateOf(preview.stderr)])).code).toBe(0);
+  const before = read(f.path);
+  const kept = frameOf(before, "1.3");
+  const lines = before.split("\n");
+  const label = lines.findIndex((line) => line.startsWith("**外移记录**"));
+  const pointerBlock = lines.slice(label, label + 3).join("\n");
+  expect(pointerBlock).toContain("key=1.2");
+  const five = frameOf(before, "5.1");
+  const archive = sha(f.archive);
+  const { applied } = await expunge(f.path, f.target, ["1"]);
+  expect(applied.code).toBe(0);
+  const after = read(f.path);
+  expect(after).not.toContain("关闭复核记录 #1（");
+  expect(after).not.toContain("kind=close-note key=1.");
+  expect(after).not.toContain("**外移记录**");
+  expect(frameOf(after, "5.1")).toBe(five);
+  expect(sha(f.archive)).toBe(archive);
+  const section = sectionOf(read(f.target), "1")!;
+  expect(section).toContain(`\n${pointerBlock}\n`);
+  expect(section).toContain(`\n${kept}\n`);
+  const report = await checkJson(f.path);
+  expect(report.errors).toEqual([]);
+  expect(idWarnings(report, "1", "W278", "W279")).toEqual([]);
+  expect(codes(report.warnings)).not.toContain("W279");
+  expect(codes(report.warnings)).not.toContain("W278");
+  // The moved frames stay in the archive file as history.
+  expect(read(f.archive)).toContain("key=1.1");
+});
+
+test("a kept body, a criteria pointer and a criteria items record go with their ids", async () => {
   const f = fresh();
   expect((await run(["close", f.path, "3", "--status", "已修", "--no-criteria", "--keep-body"])).code).toBe(0);
-  await refused(f, ["3", "--to", f.target, "--dry-run"], 3, "kept body", "prune");
-  expect((await run(["close", f.path, "4", "--status", "已修", "--no-criteria"])).code).toBe(0);
-  await refused(f, ["4", "--to", f.target, "--dry-run"], 3, "archived body");
   const moved = await run(["close", f.path, "5", "--criteria-to-archive", "--dry-run"]);
   expect((await run(["close", f.path, "5", "--criteria-to-archive", "--if-unchanged", gateOf(moved.stderr)])).code).toBe(0);
-  await refused(f, ["5", "--to", f.target, "--dry-run"], 3, "criteria", "close");
   const items = join(f.dir, "c.md");
   writeFileSync(items, "- 第一条\n- 第二条\n");
   expect((await run(["criteria", f.path, "2", "--criteria-file", items])).code).toBe(0);
   expect((await run(["close", f.path, "2", "--status", "已修", "--criteria-from-body"])).code).toBe(0);
-  await refused(f, ["2", "--to", f.target, "--dry-run"], 3, "criteria items record", "--drop-record");
+  const before = read(f.path).split("\n");
+  const keptStart = before.findIndex((line) => /^### #3 /.test(line));
+  const keptEnd = before.findIndex((line, index) => index > keptStart && line === "<!-- issuemd:kept-body:end -->");
+  const keptBody = before.slice(keptStart, keptEnd + 1).join("\n");
+  const recordStart = before.findIndex((line) => line.startsWith("<!-- issuemd:criteria-items:v1 id=2 ")) - 1;
+  const recordEnd = before.findIndex((line) => line === "<!-- issuemd:criteria-items:end -->");
+  const record = before.slice(recordStart, recordEnd + 1).join("\n");
+  const criteriaPointer = before.find((line) => line.startsWith("<!-- issuemd:archived kind=criteria key=5 "))!;
+  const { applied } = await expunge(f.path, f.target, ["2", "3", "5"]);
+  expect(applied.code).toBe(0);
+  const after = read(f.path);
+  for (const gone of [keptBody, record, criteriaPointer]) expect(after).not.toContain(gone);
+  const target = read(f.target);
+  expect(sectionOf(target, "3")).toContain(`\n${keptBody}\n`);
+  expect(sectionOf(target, "2")).toContain(`\n${record}\n`);
+  expect(sectionOf(target, "5")).toContain(`\n${criteriaPointer}\n`);
+  const report = await checkJson(f.path);
+  expect(report.errors).toEqual([]);
+  expect(codes(report.warnings)).not.toContain("W279");
+  expect(codes(report.warnings)).not.toContain("W278");
+  expect(read(f.path)).toContain("<!-- issuemd:expunged: 2-3,5 -->");
+});
+
+test("a crash after the target landed with attachments: the rerun does not duplicate them", async () => {
+  const f = fresh();
+  for (const note of ["第一条", "第二条"]) expect((await run(["close", f.path, "1", "--note", note])).code).toBe(0);
+  const before = sha(f.path);
+  const preview = await run(["expunge", f.path, "1", "--to", f.target, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const repo = new URL("..", import.meta.url).pathname;
+  const child = Bun.spawn(["bun", "run", `${repo}bin/issuemd.ts`, "expunge", f.path, "1", "--to", f.target, "--if-unchanged", gateOf(preview.stderr)], {
+    stdout: "pipe", stderr: "pipe",
+    env: { ...process.env, ISSUEMD_TEST_HOOKS: "1", ISSUEMD_TEST_FAULT: "ledger-write" },
+  });
+  expect(await child.exited).not.toBe(0);
+  expect(sha(f.path)).toBe(before);
+  const landed = read(f.target);
+  expect(sectionOf(landed, "1")).toBeDefined();
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  process.env.ISSUEMD_TEST_LOCK_AGE_MS = "999999999";
+  expect((await run(["unlock", f.path, "--confirm"])).code).toBe(0);
+  delete process.env.ISSUEMD_TEST_LOCK_AGE_MS;
+  delete process.env.ISSUEMD_TEST_HOOKS;
+  const { applied } = await expunge(f.path, f.target, ["1"], "--json");
+  expect(applied.code).toBe(0);
+  expect(JSON.parse(applied.stdout).target).toMatchObject({ appendedRows: 0, appendedAttachments: 0, created: false });
+  expect(read(f.target)).toBe(landed);
+  expect(read(f.path)).not.toContain("关闭复核记录 #1（");
+});
+
+test("later rows join the target's table; attachment sections stay after it", async () => {
+  const f = fresh();
+  expect((await run(["close", f.path, "1", "--note", "一号"])).code).toBe(0);
+  expect((await expunge(f.path, f.target, ["1"])).applied.code).toBe(0);
+  expect((await expunge(f.path, f.target, ["5"])).applied.code).toBe(0);
+  const text = read(f.target);
+  expect(text.startsWith(`# Expunged rows from x.md\n\n${HEADER}${ROW1}\n${ROW5}\n\n## Attachments of #1\n`)).toBe(true);
+});
+
+test("refusals: a symlink --to is exit 3, a damaged close-note history is exit 3", async () => {
+  const f = fresh();
+  const real = join(f.dir, "real.md");
+  writeFileSync(real, "x\n");
+  symlinkSync(real, f.target);
+  await refused(f, ["5", "--to", f.target, "--dry-run"], 3, "symbolic link");
+  const g = fresh(`${canonical}\n### 关闭复核记录 #1（2026-11-30）\n<!-- issuemd:close-note:v1 key=1.1 lines=9 -->\n~~~\n坏\n~~~\n<!-- issuemd:close-note:end -->\n`);
+  await refused(g, ["5", "--to", g.target, "--dry-run"], 3, "W273");
 });
 
 test("help lists expunge", async () => {

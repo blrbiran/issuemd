@@ -780,10 +780,16 @@ export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): 
     return (index.get(payload[0]!) ?? []).some((at) => payload.every((line, offset) => text[at + offset] === line));
   });
   const closedRow = (id: string) => rowHolding(ledger.rows.closed, id);
+  // Round 40 Task 2: `expunge` took an id's pointers out of the ledger on
+  // purpose; its frames stay in the archive file as history, not orphans.
+  const expunged = expungedIds(ledger).ids;
+  const owner = (kind: string, key: string) => kind === "close-note" ? key.split(".")[0]! : kind === "section" ? undefined : key;
   const out: OrphanFrame[] = [];
   for (const { kind, key, sha256, payload } of candidates) {
     const sha16 = sha256.slice(0, 16);
     if (named.has(`${kind}\0${key}\0${sha16}`)) continue;
+    const id = owner(kind, key);
+    if (id !== undefined && /^\d+$/.test(id) && expunged.has(Number(id)) && !rowHolding(ledger.rows.closed, id) && !openId(ledger, id)) continue;
     if (kind === "criteria") {
       if (openId(ledger, key)) continue;
       const row = closedRow(key);

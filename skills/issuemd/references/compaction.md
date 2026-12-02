@@ -147,6 +147,10 @@ An id that was closed and reviewed many times collects `### 关闭复核记录 #
 - The dry-run prints the merged list (criteria, section, bodies) and `plan: v2:DATE:…` on stderr; stdout has the ledger diff and the new frames' headings only. Apply with `--if-plan TOKEN`: the token binds the ledger snapshot, the options and the manifest bytes, so a change to any of them — including a manifest edit while the write waits for the lock — is exit `4`. Under the lock the parts are undone in reverse order: every new evidence and section pointer block is put back by position, the criteria part is re-planned from the original bytes (a criteria move has no byte-exact inverse), and the close-note part is proved by its history check (ledger frames ∪ pointer-backed frames byte-identical, everything else equal); the result must equal the original ledger byte for byte, else exit `3`.
 - No options, or nothing to move: `(no changes)`, exit `0`. `--json` adds `plan`, `archive` and `items: [{kind: "criteria" | "section" | "evidence" | "close-note", …}]` (each kind keeps its verb's item fields; a close-note item is `{id, keys, kept}`).
 
+## Expunging closed rows
+
+When the closed table itself is what grew, `issuemd expunge FILE ID [ID…] --to PATH --dry-run` moves closed single-id rows, together with their pointers, close notes, criteria items record and kept body, into a plain Markdown file, and records the ids in the expunged marker so they are never reused. The archive file is not touched. See [writing.md](writing.md#expunge-closed-rows-out-of-the-ledger).
+
 ## The archive file
 
 `close` (default) and `prune --to-archive` write `<stem>.archive.md` next to the ledger. It belongs to that one ledger:

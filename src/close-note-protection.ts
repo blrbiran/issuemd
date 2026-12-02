@@ -38,9 +38,16 @@ export function closeNoteProtectedLines(ledger: Ledger): Set<number> {
 }
 
 /** Prove that existing note frames and any ambiguous history retain their context. */
-export function closeNotesPreserved(before: Ledger, after: Ledger): boolean {
-  const old = inventoryCloseNotes(before);
+export function closeNotesPreserved(before: Ledger, after: Ledger, expunged?: ReadonlySet<string>): boolean {
+  const all = inventoryCloseNotes(before);
   const next = inventoryCloseNotes(after);
+  // Round 40 Task 2: `expunge` takes exactly the notes and note pointers of
+  // the ids it expunges (an explicit allow-list); every other note must stay.
+  // Damaged history (W273) is refused by expunge before it gets here.
+  const old = expunged && expunged.size > 0
+    ? { ...all, notes: all.notes.filter((note) => !expunged.has(note.id)), pointers: all.pointers.filter((pointer) => !expunged.has(pointer.id)) }
+    : all;
+  if (expunged && expunged.size > 0 && (all.problems.length > 0 || next.notes.some((note) => expunged.has(note.id)) || next.pointers.some((pointer) => expunged.has(pointer.id)))) return false;
   if (!historyPreserved(before, old, after, next)) return false;
   if (!old.problems.length && !next.problems.length) return true;
   if (!old.problems.length || !next.problems.length || before.finalNewline !== after.finalNewline) return false;

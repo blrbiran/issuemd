@@ -185,11 +185,12 @@ When `new` fills a gap a prose reference reserved (`见本台账 #21`), it steps
 
 ## expunge: closed rows out of the ledger
 
-`issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S)` moves closed single-id rows, byte for byte, into a plain Markdown file and adds their ids to the preamble's `<!-- issuemd:expunged: … -->` marker (a high-water marker is written first if there is none). Expunged ids are never allocated again; `show N` says `#N was expunged`. A new `PATH` starts with `# Expunged rows from <ledger>`, a blank line and the closed table's header; an existing one only gets rows appended and must have that same header. There is no reverse verb: the file is history for people, and git keeps the rest.
+`issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S)` moves closed single-id rows, byte for byte, into a plain Markdown file and adds their ids to the preamble's `<!-- issuemd:expunged: … -->` marker (a high-water marker is written first if there is none). Expunged ids are never allocated again; `show N` says `#N was expunged`. There is no reverse verb: the file is history for people, and git keeps the rest.
 
-- Refused with exit 2: open rows, comma or range rows (run `split` first), suffixed ids, an id already expunged, and a `--to` that is the ledger, any `*.archive.md`, or another ledger.
-- Refused with exit 3: a row that still has anything attached — a body, a kept body in 附录, a body/criteria/evidence pointer, a criteria items record, or close notes (in 附录 or moved to the archive file). The message names the verb that detaches it where one exists; archived bodies and close notes are history, and their row stays.
-- A crash after the target was written leaves the rows there and the ledger unchanged; rerun the same command (fresh preview) and it finishes without appending them twice. `check` reports an id that is in the marker but still has a row as W265.
+- What the id still has in the ledger goes with it: its body/criteria pointer lines, its close-note frames and close-note pointer block, its criteria items record, its kept body in 附录, and evidence pointers outside any body. They land verbatim in the target under `## Attachments of #ID`, one fenced block per contiguous run. Frames in `<stem>.archive.md` stay there as history; `check` does not report them as W279 orphans once their id is expunged.
+- A new `PATH` starts with `# Expunged rows from <ledger>`, a blank line and the closed table's header; an existing one must have that same header in its first table. New rows join that table, new attachment sections go at the end.
+- Refused with exit 2: open rows, comma or range rows (run `split` first), suffixed ids, an id already expunged, and a `--to` that is the ledger, any `*.archive.md`, or another ledger. Exit 3: a body still under 正文, a kept body whose bounds `prune` cannot prove, damaged close-note history (W273), a symlink, hard-linked or other-device `--to`, or a removal that would free another id's reservation.
+- A crash after the target was written leaves the rows and attachments there and the ledger unchanged; rerun the same command (fresh preview) and it finishes without writing them twice. `check` reports an id that is in the marker but still has a row as W265.
 
 ## Write cost grows with the file
 

@@ -3,9 +3,17 @@
  * moves closed single-id table rows out of the ledger into a plain Markdown
  * file and records their ids in the `<!-- issuemd:expunged: … -->` marker.
  *
+ * The id's ledger-side attachments go with it (controller ruling on Task 2):
+ * its body/criteria pointer lines, evidence pointers outside any body, its
+ * close-note frames and close-note pointer block, its criteria items record
+ * and its kept-body archive in 附录. Each is copied verbatim into the target
+ * under `## Attachments of #ID`, one fenced block per contiguous run.
+ * Frames in `<stem>.archive.md` stay there as history.
+ *
  * The target is plain Markdown (spec §9 item 2): `# Expunged rows from
  * <ledger>`, a blank line, the ledger's closed-table header and separator,
- * then rows, byte for byte. There is no read-back verb.
+ * the rows (byte for byte), then the attachment sections. There is no
+ * read-back verb.
  *
  * `planExpunge` is pure: gates and the candidate ledger lines.
  * `prepareExpungeTarget` checks the target outside the lock;
@@ -22,14 +30,19 @@ import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, testStage, writeBufferAtomically } from "./io.js";
 import { parseId } from "./issue-id.js";
 import {
-  archiveInventory, archivedPointers, bodyBlocks, expungedIds, inPlaceMarkers, isLedger, setIdMarker, strayEvidenceMarkers, type parseLedger,
+  archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, bodyBlocks, expungedIds, inPlaceMarkers, isLedger,
+  POINTER_LABEL_LINE, prunableArchive, setIdMarker, strayEvidenceMarkers, type parseLedger,
 } from "./ledger.js";
 import { findRow, spanText } from "./ledger-read.js";
+import { unifiedDiff } from "./write.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
+type Range = { start: number; end: number };
 export type ExpungeRefusal = { error: string; code: 1 | 2 | 3 };
+/** One id's removed ledger lines: each chunk is one contiguous run, verbatim. */
+export type Attachment = { id: string; chunks: string[][] };
 export type ExpungePlan = {
-  /** The candidate ledger: rows deleted, expunged marker updated (high-water written if absent). */
+  /** The candidate ledger: rows and attachments deleted, expunged marker updated (high-water written if absent). */
   lines: string[];
   /** The ids, ascending, as the receipt names them. */
   ids: string[];
@@ -37,6 +50,10 @@ export type ExpungePlan = {
   rows: string[];
   /** The closed table's header and separator lines, verbatim. */
   header: string[];
+  /** Attachments per id, in ledger order; ids without any are left out. */
+  attachments: Attachment[];
+  /** 1-based source line ranges the attachments occupied (for the write gates' allow-lists). */
+  removed: Range[];
 };
 
 /**
@@ -54,7 +71,6 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
   }
   const wanted = [...new Set(ids)];
   const rows = new Map<number, { id: string; line: number }>();
-  const blocked: string[] = [];
   for (const given of wanted) {
     const parsed = parseId(given);
     if (!parsed) return { error: `'${given}' is not an issue id`, code: 2 };
@@ -75,16 +91,50 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
       const what = found.row.ids.length > 1 ? `shares a row with other ids (${found.row.ids.map(spanText).join(", ")})` : `is inside the range ${spanText(found.span)}`;
       return { error: `#${id} ${what}; expunge takes single-id rows. Split the row first: issuemd split ${file} ${id}`, code: 2 };
     }
-    const reasons = attachments(ledger, file, id);
-    if (reasons.length > 0) blocked.push(`#${id} cannot be expunged: it ${reasons.join("; it ")}`);
     rows.set(found.row.line, { id, line: found.row.line });
   }
-  if (blocked.length > 0) {
-    return { error: `${blocked.join(". ")}. The row stays`, code: 3 };
-  }
   const ordered = [...rows.values()].sort((left, right) => left.line - right.line);
-  const lines = [...ledger.lines];
-  for (const { line } of [...ordered].reverse()) lines.splice(line - 1, 1);
+  const notes = inventoryCloseNotes(ledger);
+  if (notes.problems.length > 0) {
+    const at = notes.problems.slice(0, 3).map(({ line }) => `L${line}`).join(", ");
+    return { error: `the close-note history is damaged (W273 at ${at}); repair it before expunging, so the move can be proven`, code: 3 };
+  }
+  // Each id's attachments: refusals first, then the line ranges.
+  const owned: { id: string; range: Range }[] = [];
+  const blocked: string[] = [];
+  for (const { id } of ordered) {
+    const found = attachmentRanges(ledger, notes, id);
+    if ("refusal" in found) blocked.push(`#${id} cannot be expunged: it ${found.refusal}`);
+    else owned.push(...found.ranges.map((range) => ({ id, range })));
+  }
+  if (blocked.length > 0) return { error: `${blocked.join(". ")}. The row stays`, code: 3 };
+  owned.sort((left, right) => left.range.start - right.range.start);
+  for (let index = 1; index < owned.length; index++) {
+    const previous = owned[index - 1]!;
+    const current = owned[index]!;
+    if (current.range.start > previous.range.end) continue;
+    if (current.id !== previous.id) {
+      return { error: `#${current.id}'s attachments overlap #${previous.id}'s at L${current.range.start}; nothing can be moved safely`, code: 3 };
+    }
+    previous.range = { start: previous.range.start, end: Math.max(previous.range.end, current.range.end) };
+    owned.splice(index--, 1);
+  }
+  const attachments: Attachment[] = [];
+  for (const { id } of ordered) {
+    const own = owned.filter((entry) => entry.id === id).map(({ range }) => range);
+    // Contiguous runs of one id become one chunk.
+    const merged: Range[] = [];
+    for (const range of own) {
+      const last = merged.at(-1);
+      if (last && range.start === last.end + 1) last.end = range.end;
+      else merged.push({ ...range });
+    }
+    if (merged.length > 0) attachments.push({ id, chunks: merged.map(({ start, end }) => ledger.lines.slice(start - 1, end)) });
+  }
+
+  const drop = deletionMask(ledger.lines, owned.map(({ range }) => range));
+  for (const { line } of ordered) drop[line - 1] = true;
+  const lines = ledger.lines.filter((_, index) => !drop[index]);
   const added = ordered.map(({ id }) => Number(id)).filter((id) => !marker.ids.has(id));
   // Only a new id changes the marker: a rerun after a crash leaves it byte for byte.
   const candidate = added.length > 0 ? setIdMarker(lines, ledger, "expunged", [...marker.ids, ...added]) : lines;
@@ -95,50 +145,142 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
     ids: [...ordered].sort((left, right) => Number(left.id) - Number(right.id)).map(({ id }) => id),
     rows: ordered.map(({ line }) => ledger.lines[line - 1]!),
     header: [ledger.lines[table.line - 1]!, ledger.lines[table.line]!],
+    attachments,
+    removed: owned.map(({ range }) => range),
   };
 }
 
-/** What still hangs off a closed id besides its row; each would be orphaned by expunge (spec §3.2, §11 S1). */
-function attachments(ledger: Ledger, file: string, id: string): string[] {
-  const out: string[] = [];
+/**
+ * The lines to delete: every attachment range; blank lines that only
+ * separated two removed ranges; and, where a removed run leaves two blank
+ * lines meeting, the blank run below them (or, at EOF, the blank above), so
+ * the gap keeps the separator that was above the removed lines.
+ */
+function deletionMask(lines: readonly string[], ranges: readonly Range[]): boolean[] {
+  const drop = lines.map(() => false);
+  for (const { start, end } of ranges) for (let line = start; line <= end; line++) drop[line - 1] = true;
+  const blank = (index: number) => lines[index]!.trim() === "";
+  // Fill blank-only gaps between removed lines.
+  let lastDropped = -1;
+  for (let index = 0; index < lines.length; index++) {
+    if (!drop[index]) continue;
+    if (lastDropped >= 0 && index > lastDropped + 1) {
+      let gapBlank = true;
+      for (let at = lastDropped + 1; at < index; at++) if (!blank(at)) gapBlank = false;
+      if (gapBlank) for (let at = lastDropped + 1; at < index; at++) drop[at] = true;
+    }
+    lastDropped = index;
+  }
+  // Close each removed run's gap to one separator.
+  const original = [...drop];
+  for (let index = 0; index < lines.length; index++) {
+    if (!original[index] || (index > 0 && original[index - 1])) continue;
+    let end = index;
+    while (end + 1 < lines.length && original[end + 1]) end++;
+    const before = index - 1;
+    const after = end + 1;
+    const blankBefore = before >= 0 && blank(before);
+    if (!blankBefore) continue;
+    // The separator above stays; the blank run below the removed lines goes.
+    let below = after;
+    while (below < lines.length && blank(below) && !original[below]) drop[below++] = true;
+    if (after >= lines.length) drop[before] = true;
+  }
+  return drop;
+}
+
+/** One id's attachment line ranges, or why it cannot be expunged (spec §11 S1 as ruled for Task 2). */
+function attachmentRanges(ledger: Ledger, notes: ReturnType<typeof inventoryCloseNotes>, id: string): { ranges: Range[] } | { refusal: string } {
   const at = (lines: number[]) => lines.map((line) => `L${line}`).join(", ");
   const body = bodyBlocks(ledger).filter((block) => spanText(block.id) === id);
-  if (body.length > 0) out.push(`still has a body under ## 正文 (${at(body.map(({ line }) => line))})`);
-  const kept = archiveInventory(ledger).archives.filter((archive) => archive.id === id);
-  if (kept.length > 0) {
-    out.push(`still has a kept body in 附录 (${at(kept.map(({ section }) => section.line_start))}); delete it first with ` +
-      `'issuemd prune ${file} ${id} --dry-run'. 'issuemd prune ${file} ${id} --to-archive' keeps it as history in the archive file instead, and then the row stays`);
+  if (body.length > 0) {
+    return { refusal: `still has a body under ## 正文 (${at(body.map(({ line }) => line))}); a closed issue's body belongs in 附录 or the archive file — repair it by hand first` };
   }
-  const pointers = archivedPointers(ledger).filter((pointer) => pointer.id === id);
-  const bodyPointers = pointers.filter((pointer) => pointer.kind === "body");
-  if (bodyPointers.length > 0) {
-    out.push(`has an archived body in the archive file (pointer at ${at(bodyPointers.map(({ line }) => line))}); expunging would orphan it, so the row stays as its anchor`);
+  const ranges: Range[] = [];
+  const inventory = archiveInventory(ledger);
+  if (inventory.archives.some((archive) => archive.id === id) || inventory.hiddenArchives.some((hidden) => hidden.id === id)) {
+    const kept = prunableArchive(ledger, id);
+    if (kept.refusal) {
+      const where = kept.refusal.lines.length ? ` (${at(kept.refusal.lines)})` : "";
+      return { refusal: `has a kept body in 附录 whose bounds cannot be proven: ${kept.refusal.reason}${where}` };
+    }
+    ranges.push({ start: kept.target.start, end: kept.target.end });
   }
-  const criteria = pointers.filter((pointer) => pointer.kind === "criteria");
-  if (criteria.length > 0) {
-    out.push(`has its criteria cell in the archive file (pointer at ${at(criteria.map(({ line }) => line))}); ` +
-      `rewrite the cell with 'issuemd close ${file} ${id} --criteria TEXT', which drops the pointer, then expunge`);
+  const inKept = (line: number) => ranges.some(({ start, end }) => line >= start && line <= end);
+  for (const pointer of archivedPointers(ledger)) if (pointer.id === id) ranges.push({ start: pointer.line, end: pointer.line });
+  // Evidence pointers of this id outside its kept body: only stray ones
+  // outside every body may go (one inside another issue's body is that issue's text).
+  const bodies = bodyBlocks(ledger);
+  const evidence = [...inPlaceMarkers(ledger), ...strayEvidenceMarkers(ledger)]
+    .filter((marker) => marker.kind === "evidence" && marker.id === id && !inKept(marker.line));
+  for (const line of [...new Set(evidence.map((marker) => marker.line))]) {
+    if (bodies.some((block) => line > block.line && line <= block.end)) {
+      return { refusal: `has an evidence pointer inside another issue's body (L${line}); move it by hand first` };
+    }
+    const label = POINTER_LABEL_LINE.test(ledger.lines[line - 2] ?? "") && !(ledger.lines[line] ?? "").startsWith("<!-- issuemd:archived ");
+    ranges.push({ start: label ? line - 1 : line, end: line });
   }
-  const evidence = [...inPlaceMarkers(ledger), ...strayEvidenceMarkers(ledger)].filter((marker) => marker.kind === "evidence" && marker.id === id);
-  if (evidence.length > 0) out.push(`has evidence pointer(s) into the archive file (${at([...new Set(evidence.map(({ line }) => line))])}); expunging would orphan them`);
-  const records = inventoryCriteriaItemsRecords(ledger).records.filter((record) => record.id === id);
-  if (records.length > 0) {
-    out.push(`has a criteria items record in 附录 (${at(records.map(({ start }) => start))}); remove it with ` +
-      `'issuemd sync ${file} --criteria-items --drop-record ${id}' if the items are no longer needed`);
+  for (const record of inventoryCriteriaItemsRecords(ledger).records) if (record.id === id) ranges.push({ start: record.start, end: record.end });
+  for (const note of notes.notes) if (note.id === id) ranges.push({ start: note.start, end: note.end });
+  for (const pointer of notes.pointers) {
+    if (pointer.id !== id) continue;
+    // The block's `**外移记录**` label sits above its first marker only.
+    const label = pointer.labelled && POINTER_LABEL_LINE.test(ledger.lines[pointer.line - 2] ?? "");
+    ranges.push({ start: label ? pointer.line - 1 : pointer.line, end: pointer.line });
   }
-  const notes = inventoryCloseNotes(ledger);
-  const inLedger = notes.notes.filter((note) => note.id === id);
-  const moved = notes.pointers.filter((pointer) => pointer.id === id);
-  if (inLedger.length > 0) {
-    out.push(`has ${inLedger.length} close-note frame(s) in 附录 (${at(inLedger.map(({ line }) => line))}); expunging would orphan them. ` +
-      `Close notes are history: 'issuemd close ${file} ${id} --notes-to-archive --keep-latest N' or 'issuemd compact ${file} --close-notes keep-latest=N' ` +
-      "moves older ones to the archive file, and the newest stays");
-  } else if (moved.length > 0) {
-    out.push(`has ${moved.length} archived close note(s) in the archive file (pointer at ${at(moved.map(({ line }) => line))}); ` +
-      "expunging would orphan them. They stay as history, and so does the row");
-  }
-  return out;
+  return { ranges: ranges.sort((left, right) => left.start - right.start) };
 }
+
+/**
+ * The write gates' allow-list proof (controller ruling): apart from the
+ * expunged ids' rows and attachments, nothing the ledger manages may change —
+ * other ids' body/criteria/evidence/section pointers, criteria items records,
+ * close notes and note pointers, and kept-body archives. Close notes are also
+ * proved by `closeNotesPreserved(…, expunged)` in the commit gate.
+ */
+export function expungeConservationProblem(before: Ledger, after: Ledger, plan: Pick<ExpungePlan, "ids" | "removed">): string | undefined {
+  const ids = new Set(plan.ids);
+  const removedLine = (line: number) => plan.removed.some(({ start, end }) => line >= start && line <= end);
+  const bag = (items: string[]) => items.sort().join("\n");
+  const pointers = (ledger: Ledger, filter: (line: number, id: string) => boolean) => bag([
+    ...archivedPointers(ledger).filter(({ line, id }) => filter(line, id)).map(({ line }) => ledger.lines[line - 1]!),
+    ...inPlaceMarkers(ledger).filter(({ line, id }) => filter(line, id)).map(({ line }) => ledger.lines[line - 1]!),
+    ...strayEvidenceMarkers(ledger).filter(({ line, id }) => filter(line, id)).map(({ line }) => `stray ${ledger.lines[line - 1]!}`),
+  ]);
+  if (pointers(before, (line, id) => !removedLine(line) && !ids.has(id)) !== pointers(after, () => true)) return "another id's archive pointers would change";
+  const records = (ledger: Ledger, keep: (id: string) => boolean) => JSON.stringify(inventoryCriteriaItemsRecords(ledger).records
+    .filter((record) => keep(record.id)).map(({ start, end }) => ledger.lines.slice(start - 1, end)));
+  if (records(before, (id) => !ids.has(id)) !== records(after, () => true)) return "another id's criteria items record would change";
+  const notes = (ledger: Ledger, keep: (id: string) => boolean) => {
+    const inventory = inventoryCloseNotes(ledger);
+    return JSON.stringify([
+      inventory.notes.filter((note) => keep(note.id)).map(({ start, end }) => ledger.lines.slice(start - 1, end)),
+      inventory.pointers.filter((pointer) => keep(pointer.id)).map(({ key, sha16 }) => `${key} ${sha16}`),
+    ]);
+  };
+  if (notes(before, (id) => !ids.has(id)) !== notes(after, () => true)) return "another id's close notes would change";
+  if (archivePayloadSnapshot(before, ids) !== archivePayloadSnapshot(after) || archiveFramingSnapshot(before, ids) !== archiveFramingSnapshot(after)) {
+    return "another kept-body archive's payload or framing would change";
+  }
+  if (plan.ids.some((id) => archiveInventory(after).archives.some((archive) => archive.id === id))) return "an expunged id's kept body would remain";
+  return undefined;
+}
+
+/** The fence for one chunk: backticks, one longer than any backtick run in it (at least three). */
+function fenceFor(chunk: readonly string[]): string {
+  let longest = 0;
+  for (const line of chunk) for (const run of line.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
+  return "`".repeat(Math.max(3, longest + 1));
+}
+
+/** One id's section in the target, without the separating blank line before it; ends with `\n`. */
+export function attachmentSection({ id, chunks }: Attachment): string {
+  return `## Attachments of #${id}\n\n` + chunks.map((chunk) => {
+    const fence = fenceFor(chunk);
+    return `${fence}\n${chunk.join("\n")}\n${fence}`;
+  }).join("\n\n") + "\n";
+}
+
 
 // ---- the target file ---------------------------------------------------
 
@@ -151,30 +293,28 @@ export type PreparedTarget = {
   current?: { raw: Buffer; dev: number; ino: number };
   /** A crash between link() and unlink(tmp) on creation left this second name; it is removed under the lock. */
   recoverTmp?: string;
-  /** The bytes after the write; equal to `current.raw` when every row is already there. */
+  /** The bytes after the write; equal to `current.raw` when every row and attachment is already there. */
   next: Buffer;
   appendedRows: number;
+  appendedAttachments: number;
   addedBytes: number;
   mode: number;
 };
 
 const sha256Hex = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
-/** The target's first table header: the first `|` line and the line after it. */
-function firstTableHeader(lines: string[]): string[] | undefined {
-  const at = lines.findIndex((line) => line.trimStart().startsWith("|"));
-  return at < 0 || at + 1 >= lines.length ? undefined : [lines[at]!, lines[at + 1]!];
-}
-
 /**
  * Everything a target write can check before the lock (spec §11 B1): the path
  * is not the ledger, not an archive file and not another ledger; it is a
  * regular single-link file on the ledger's device (or absent, in an existing
- * directory on that device); an existing file starts like an expunge target
- * with the same closed-table header and ends in a table row.
+ * directory on that device); an existing file has the same closed-table
+ * header in its first table. Missing rows go at the end of that table,
+ * missing attachment sections at the end of the file; everything already
+ * there stays byte for byte, and a row or section already there is not
+ * written twice (a crash rerun, spec §11 B1).
  */
 export function prepareExpungeTarget(
-  ledgerPath: string, target: string, header: readonly string[], rows: readonly string[],
+  ledgerPath: string, target: string, header: readonly string[], rows: readonly string[], attachments: readonly Attachment[] = [],
 ): PreparedTarget | { refusal: string; code: 2 | 3 } {
   const path = resolve(target);
   const ledger = lstatSync(ledgerPath);
@@ -203,16 +343,17 @@ export function prepareExpungeTarget(
     read = readBytesNoFollow(path);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOTREG") return { refusal: `--to '${target}' is not a regular file (a symbolic link or special file); issuemd will not write it`, code: 2 };
+    if (code === "ENOTREG") return { refusal: `--to '${target}' is not a regular file (a symbolic link or special file); issuemd will not write it`, code: 3 };
     if (code === "EACCES" || code === "EPERM") return { refusal: `cannot read --to '${target}': ${code}`, code: 2 };
     throw error;
   }
   const mode = ledger.mode & 0o7777;
   const rowBlock = rows.join("\n") + "\n";
+  const sections = attachments.map(attachmentSection);
   if (!read) {
     if (dirStat.dev !== ledger.dev) return { refusal: `--to '${target}' is on another device than the ledger`, code: 3 };
-    const next = Buffer.from(`# Expunged rows from ${basename(ledgerReal)}\n\n${header.join("\n")}\n${rowBlock}`);
-    return { shown: target, path, sha: "absent", next, appendedRows: rows.length, addedBytes: next.length, mode };
+    const next = Buffer.from(`# Expunged rows from ${basename(ledgerReal)}\n\n${header.join("\n")}\n${rowBlock}` + sections.map((section) => `\n${section}`).join(""));
+    return { shown: target, path, sha: "absent", next, appendedRows: rows.length, appendedAttachments: sections.length, addedBytes: next.length, mode };
   }
   const { raw, stat } = read;
   const text = raw.toString("utf8");
@@ -237,8 +378,10 @@ export function prepareExpungeTarget(
   if (!Buffer.from(text, "utf8").equals(raw) || text.includes("\r") || text.startsWith("﻿")) {
     return { refusal: `--to '${target}' is not LF-only UTF-8 without a BOM; issuemd appends only to files it can keep byte for byte`, code: 3 };
   }
-  const lines = (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n");
-  const found = firstTableHeader(lines);
+  const finalNewline = text.endsWith("\n");
+  const lines = (finalNewline ? text.slice(0, -1) : text).split("\n");
+  const headerAt = lines.findIndex((line) => line.trimStart().startsWith("|"));
+  const found = headerAt < 0 || headerAt + 1 >= lines.length ? undefined : [lines[headerAt]!, lines[headerAt + 1]!];
   if (!found || found[0] !== header[0] || found[1] !== header[1]) {
     return {
       refusal: `--to '${target}' exists but its first table header is not the closed table's (${header[0]}); ` +
@@ -249,30 +392,40 @@ export function prepareExpungeTarget(
   // A crash between the target write and the ledger write left these rows already (spec §11 B1).
   const present = new Set(lines);
   const fresh = rows.filter((row) => !present.has(row));
-  if (fresh.length > 0 && !(lines.at(-1) ?? "").trimStart().startsWith("|")) {
-    return { refusal: `--to '${target}' has text after its table; appended rows would not join it. Move that text above the table, or name a new file`, code: 3 };
+  let tableEnd = headerAt + 1;
+  while (tableEnd + 1 < lines.length && lines[tableEnd + 1]!.trimStart().startsWith("|")) tableEnd++;
+  const withRows = fresh.length === 0 ? text
+    : [...lines.slice(0, tableEnd + 1), ...fresh, ...lines.slice(tableEnd + 1)].join("\n") + (finalNewline || tableEnd + 1 >= lines.length ? "\n" : "");
+  let next = withRows;
+  let appendedAttachments = 0;
+  for (const [index, section] of sections.entries()) {
+    if (next.includes(section)) continue;
+    if (next.includes(`## Attachments of #${attachments[index]!.id}\n`)) {
+      return {
+        refusal: `--to '${target}' already has a '## Attachments of #${attachments[index]!.id}' section with other content; ` +
+          "it was edited since an earlier expunge wrote it, or belongs to another ledger. Name a new file",
+        code: 3,
+      };
+    }
+    next += (next.endsWith("\n") || next === "" ? "" : "\n") + `\n${section}`;
+    appendedAttachments++;
   }
-  const tail = fresh.length === 0 ? "" : (text.endsWith("\n") || text === "" ? "" : "\n") + fresh.join("\n") + "\n";
-  const next = Buffer.concat([raw, Buffer.from(tail)]);
+  const bytes = Buffer.from(next, "utf8");
   return {
-    shown: target, path, sha: sha256Hex(raw), current: { raw, dev: stat.dev, ino: stat.ino }, next, ...(recoverTmp ? { recoverTmp } : {}),
-    appendedRows: fresh.length, addedBytes: next.length - raw.length, mode,
+    shown: target, path, sha: sha256Hex(raw), current: { raw, dev: stat.dev, ino: stat.ino }, next: bytes, ...(recoverTmp ? { recoverTmp } : {}),
+    appendedRows: fresh.length, appendedAttachments, addedBytes: bytes.length - raw.length, mode,
   };
 }
 
-/** The target part of a preview: only the lines this write adds, as a diff. */
+/** The target part of a preview, as a diff: the whole new file, or what this write inserts. */
 export function targetTailDiff(prepared: PreparedTarget): string {
-  const old = prepared.current?.raw ?? Buffer.alloc(0);
-  if (prepared.next.length === old.length) return "";
-  const countLines = (data: Buffer) => data.length === 0 ? 0 : data.toString("utf8").split("\n").length - (data.at(-1) === 0x0a ? 1 : 0);
-  const added = prepared.next.subarray(old.length).toString("utf8").replace(/^\n/, "").replace(/\n$/, "").split("\n");
-  const start = countLines(old);
-  return [
-    prepared.current ? `--- a/${prepared.shown}` : "--- /dev/null",
-    `+++ b/${prepared.shown}`,
-    `@@ -${start},0 +${start + 1},${added.length} @@`,
-    ...added.map((line) => `+${line}`),
-  ].join("\n") + "\n";
+  if (!prepared.current) {
+    const added = prepared.next.toString("utf8").replace(/\n$/, "").split("\n");
+    return [`--- /dev/null`, `+++ b/${prepared.shown}`, `@@ -0,0 +1,${added.length} @@`, ...added.map((line) => `+${line}`)].join("\n") + "\n";
+  }
+  if (prepared.next.equals(prepared.current.raw)) return "";
+  const split = (data: Buffer) => data.toString("utf8").replace(/\n$/, "").split("\n");
+  return unifiedDiff(split(prepared.current.raw), split(prepared.next), prepared.shown, true);
 }
 
 export type PublishedTarget = { created: boolean; durable: boolean; code?: string };
@@ -338,7 +491,7 @@ export function publishExpungeTarget(
     const created = createTarget(prepared, stillOwned);
     if (!("created" in created)) return created;
     published = created;
-  } else if (prepared.appendedRows > 0) {
+  } else if (!prepared.next.equals(prepared.current.raw)) {
     const written = writeBufferAtomically(prepared.path, prepared.next, prepared.sha, prepared.mode, "expunge-target-renamed", stillOwned);
     if (!written.ok && "lockLost" in written) return written;
     if (!written.ok) return changed;

@@ -43,7 +43,7 @@ import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifes
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
-import { planExpunge, prepareExpungeTarget, publishExpungeTarget, targetTailDiff } from "./expunge.js";
+import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, targetTailDiff } from "./expunge.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, expungedIds, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
@@ -270,8 +270,10 @@ const OPTION_HELP: Record<string, string> = {
     "                            the heading stays, followed by one **外移记录** pointer block; a later run moves only\n" +
     "                            what follows the last pointer block (**外移记录 k**)",
   to: "--to <PATH>               expunge: the plain Markdown file the closed rows move to (created with\n" +
-    "                            '# Expunged rows from <ledger>' and the closed table's header, else rows are appended;\n" +
-    "                            not the ledger, not *.archive.md, not another ledger). The ids go into the expunged marker",
+    "                            '# Expunged rows from <ledger>' and the closed table's header, else rows join its table;\n" +
+    "                            not the ledger, not *.archive.md, not another ledger). Each id's pointers, close notes,\n" +
+    "                            criteria items record and kept body follow under '## Attachments of #ID' (verbatim, fenced);\n" +
+    "                            archive-file frames stay. The ids go into the expunged marker",
   "from-archive": "--from-archive            body: put every evidence pointer block of an open body back from <stem>.archive.md\n" +
     "                            (the frames stay there); needs --dry-run or --if-unchanged\n" +
     "                            section: put every pointer block of the section back in place",
@@ -2204,6 +2206,8 @@ type CommitOptions = {
      * commitWithArchive adds its frame payloads to `intoFrames` itself.
      */
     archivedMarkers?: MarkerAllowance & { warn?: string; hint?: string };
+    /** `expunge` (round 40 Task 2): the ids whose close notes and note pointers this write may remove, and no others. */
+    expunged?: ReadonlySet<string>;
 };
 
 const toArray = <T,>(value: T | T[] | undefined): T[] => value == null ? [] : Array.isArray(value) ? value : [value];
@@ -2263,7 +2267,7 @@ function gateCandidate(
   loaded: Loaded,
   before: Diagnostic[],
   candidate: string[],
-  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers }: CommitOptions = {},
+  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged }: CommitOptions = {},
 ): GatedCandidate | CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   if (newLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
@@ -2333,7 +2337,7 @@ function gateCandidate(
           !closeNotesPreserved(source, restored)) {
         return closeNoteRefusal(loaded.lines, candidateLines);
       }
-    } else if (!closeNotesPreserved(source, parseLedger(joinDocument(candidateLines, loaded.doc)))) {
+    } else if (!closeNotesPreserved(source, parseLedger(joinDocument(candidateLines, loaded.doc)), expunged)) {
       return closeNoteRefusal(loaded.lines, candidateLines);
     }
     // Damaged history the write proved untouched is named, not passed silently
@@ -8881,11 +8885,15 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
     return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } : err(`${verb}: ${plan.error}; nothing written\n`, plan.code);
   }
   const after = parseLedger(joinDocument(plan.lines, loaded.doc));
-  const freed = freedIds(ledger, after, archiveForReservations(file).archive);
-  if (freed) return err(`${verb}: removing the row(s) would free ids they reserve by reference (${freed}); nothing written\n`, 3);
+  const expungedSet = new Set(plan.ids);
+  // The expunged ids themselves stay reserved by the marker; anything else freed is refused.
+  const freed = freedIdList(ledger, after, archiveForReservations(file).archive).filter((entry) => !expungedSet.has(entry.replace(/^#/, "")));
+  if (freed.length > 0) return err(`${verb}: removing the row(s) and their attachments would free ids they reserve by reference (${freed.join(", ")}); nothing written\n`, 3);
+  const conservation = expungeConservationProblem(ledger, after, plan);
+  if (conservation) return err(`${verb}: refusing to write; ${conservation}; nothing written\n`, 3);
   let prepared: ReturnType<typeof prepareExpungeTarget>;
   try {
-    prepared = prepareExpungeTarget(loaded.path, to, plan.header, plan.rows);
+    prepared = prepareExpungeTarget(loaded.path, to, plan.header, plan.rows, plan.attachments);
   } catch (error) {
     return writeFailure(to, error);
   }
@@ -8893,12 +8901,23 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   const named = plan.ids.map((id) => `#${id}`);
   const receipt = `expunged ${receiptIds(named, !!v.json)} → ${to}`;
   const how = !prepared.current ? "creates the file" : prepared.appendedRows === plan.rows.length ? "appends" : `appends ${prepared.appendedRows}; ${plan.rows.length - prepared.appendedRows} already there`;
+  const carried = plan.attachments.map(({ id, chunks }) => `  #${id} attachments: ${chunks.reduce((total, chunk) => total + chunk.length, 0)} line(s) in ${chunks.length} block(s) → '## Attachments of #${id}'\n`).join("");
   const report = `${dry ? "preview: " : ""}expunge ${receiptIds(named, !!v.json)}: ${plan.rows.length} row(s) → ${to} (+${prepared.addedBytes} bytes, ${how})\n` +
-    plan.rows.map((row) => `  ${row}\n`).join("");
-  const gated = gateCandidate(file, loaded, errors, plan.lines, { report });
+    plan.rows.map((row) => `  ${row}\n`).join("") + carried;
+  const removedLine = (line: number) => plan.removed.some(({ start, end }) => line >= start && line <= end);
+  const gated = gateCandidate(file, loaded, errors, plan.lines, {
+    report,
+    expunged: expungedSet,
+    // Only markers on the removed attachment lines (the expunged ids' pointers, and markers inside their kept bodies) may go.
+    archivedMarkers: { allowDrop: (marker) => removedLine(marker.line) },
+  });
   if ("code" in gated) return gated;
   const { newLines, content, introducedWarnings } = gated;
-  const extra = { expunged: plan.ids, target: { file: to, appendedRows: prepared.appendedRows, created: !prepared.current } };
+  const extra = {
+    expunged: plan.ids,
+    attachments: plan.attachments.map(({ id, chunks }) => ({ id, blocks: chunks.length, lines: chunks.reduce((total, chunk) => total + chunk.length, 0) })),
+    target: { file: to, appendedRows: prepared.appendedRows, appendedAttachments: prepared.appendedAttachments, created: !prepared.current },
+  };
   if (dry) {
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "﻿" : "") + targetTailDiff(prepared);
     return {
