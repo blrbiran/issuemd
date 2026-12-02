@@ -44,8 +44,11 @@ async function bodyApply(path: string, args: string[]) {
 }
 
 const stamped = [`**复测记录（2026-11-01）**${stamp(1)}`, "一轮", "", `**复测记录（2026-11-02）**${stamp(2)}`, "二轮", "", `**复测记录（2026-11-03）**${stamp(3)}`, "三轮", ""].join("\n");
-// The old round holds the only reference to #485 (a W225-shaped cited table).
-const cited = [`**复测记录（2026-11-01）**${stamp(1)}`, "一轮", "", "| # | 摘要 |", "|---|---|", "| 485 | 旧引用 |", "",
+// The old round holds the only reference to #485: `本台账：` above makes it
+// local, and the archive frame, read alone, loses that declaration. (Round 39
+// #248: a numbered table in the round no longer frees its ids, so it is no
+// longer the fixture here; see round39-table-reservations.test.ts.)
+const cited = ["本台账：", `**复测记录（2026-11-01）**${stamp(1)}`, "一轮 #485", "",
   `**复测记录（2026-11-02）**${stamp(2)}`, "二轮", ""].join("\n");
 
 test("--all-open skips and names an id whose move would free referenced ids; the rest moves", async () => {
@@ -66,7 +69,7 @@ test("--all-open skips and names an id whose move would free referenced ids; the
   expect(written.code).toBe(0);
   expect(written.stderr).toContain("#1 skip:");
   const text = readFileSync(path, "utf8");
-  expect(text).toContain("| 485 | 旧引用 |");
+  expect(text).toContain("一轮 #485");
   expect(text).not.toContain("一轮\n\n**复测记录（2026-11-02）**" + stamp(2) + "\n二轮\n\n**复测记录（2026-11-03）**");
   expect((await run(["check", path])).code).toBe(0);
 });
@@ -76,7 +79,7 @@ test("the single-id form still refuses with exit 3", async () => {
   const before = readFileSync(path);
   const result = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
   expect(result.code).toBe(3);
-  expect(result.stderr).toContain("would free ids they reserve by reference (#485)");
+  expect(result.stderr).toMatch(/would free ids they reserve by reference \(#485 at L\d+\)/);
   expect(readFileSync(path)).toEqual(before);
 });
 
@@ -88,7 +91,7 @@ test("compact --bodies skips the id too", async () => {
   const token = /plan: (v1:[0-9a-f]{64})/.exec(dry.stderr)![1]!;
   const written = await run(["compact", path, "--bodies", "keep-latest=1", "--if-plan", token]);
   expect(written.code).toBe(0);
-  expect(readFileSync(path, "utf8")).toContain("| 485 | 旧引用 |");
+  expect(readFileSync(path, "utf8")).toContain("一轮 #485");
 });
 
 test("check lists the id under skipped, not candidates", async () => {
@@ -126,5 +129,5 @@ test("two ids that each hold the same reference: the first moves, the second is 
   expect(items.find((item) => item.id === "1")!.runs.length).toBe(1);
   expect(items.find((item) => item.id === "2")!.skip).toEqual({ reason: "would free referenced ids", ids: ["#485"] });
   expect((await bodyApply(path, ["--all-open", "--to-archive", "--keep-latest", "1"])).code).toBe(0);
-  expect(readFileSync(path, "utf8").split("| 485 | 旧引用 |").length).toBe(2);
+  expect(readFileSync(path, "utf8").split("一轮 #485").length).toBe(2);
 });

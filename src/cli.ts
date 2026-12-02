@@ -46,7 +46,7 @@ import { freedIdList, freedIds, locateSection, movesFreeNothing, planBlockDrop, 
 import { applyEvidencePlans, applySectionRun, classifyLabel, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, maxIssueId, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, type Diagnostic } from "./ledger.js";
 import { checkLedger, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
-import { findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
+import { archivedCitations, findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
@@ -3092,14 +3092,20 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // named with its line; a cited span is reported once, never per id (dogfood
   // #171: `new` silently filed #22 over `见本台账 #21`).
   const skippedIds: { id: string; line?: number; cited?: true; archived?: { kind: string; key: string } }[] = [];
+  // Round 39 #248: a moved round's numbered table still reserves its ids.
+  const framedCitations = archivedCitations(reservingArchive);
+  const framedHolding = (id: string) => {
+    const wanted = parseId(id);
+    return wanted ? framedCitations.find(({ ids }) => ids.some((span) => spanCovers(span, wanted))) : undefined;
+  };
   if (v.id == null) while (Number.isSafeInteger(next)) {
-    const cited = unreadableHolding(ledger, String(next), ledger.cited);
+    const cited = unreadableHolding(ledger, String(next), ledger.cited) ?? framedHolding(String(next));
     const prose = proseReservations.get(String(next));
     if (!cited && !prose && !noteReservations.has(String(next))) break;
     if (prose) skippedIds.push({ id: String(next), line: prose.line, ...(prose.archived ? { archived: prose.archived } : {}) });
     // Step over the whole cited span at once (`1–900000000` must not loop).
     const span = cited?.ids?.find((s) => s.suffix === "" && s.start <= next && next <= s.end);
-    if (cited && !prose) skippedIds.push({ id: span ? `${next}–${span.end}` : String(next), cited: true });
+    if (cited && !prose) skippedIds.push({ id: span ? `${next}–${span.end}` : String(next), cited: true, ...("archived" in cited ? { archived: cited.archived } : {}) });
     next = span ? span.end + 1 : next + 1;
   }
   let idText = String(next);
@@ -3141,6 +3147,14 @@ function cmdNew(rest: string[], v: Values): CliResult {
       return err(
         `issuemd new: id ${idText} is reserved: L${cited.line} is ${cited.reason}; ` +
           "pick another id, or rename that table's '#' column if its numbers are not issues\n",
+        2,
+      );
+    }
+    const framed = framedHolding(idText);
+    if (framed) {
+      return err(
+        `issuemd new: id ${idText} is reserved: a table in archived ${framed.archived.kind} frame ${framed.archived.key} cites it; ` +
+          "pick another id\n",
         2,
       );
     }
@@ -3206,7 +3220,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
   const warnings: string[] = archiveWarning ? [archiveWarning] : [];
   if (committed.code === 0 && skippedIds.length > 0) {
     const parts = skippedIds.map(({ id, line, cited, archived }) =>
-      cited ? `#${id} (reserved by a cited table)` : archived ? `#${id} (reserved by a reference in archived ${archived.kind} frame ${archived.key})` : line ? `#${id} (reserved by a prose reference at L${line})` : `#${id}`);
+      cited ? `#${id} (reserved by a cited table${archived ? ` in archived ${archived.kind} frame ${archived.key}` : ""})` : archived ? `#${id} (reserved by a reference in archived ${archived.kind} frame ${archived.key})` : line ? `#${id} (reserved by a prose reference at L${line})` : `#${id}`);
     warnings.push(`note: skipped ${parts.join(", ")}; filed #${idText}\n`);
   }
   if (result.code === 0 && registersNote) warnings.push(registersNote);

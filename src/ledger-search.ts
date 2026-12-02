@@ -376,6 +376,28 @@ export function reservedProseReferences(
 export type ArchivedFrames = { frames: readonly { kind: string; key: string; payload: readonly string[] }[] };
 
 /**
+ * One parse per payload array (round 39 #248): the prose scan and the table
+ * scan of a frame read the same pseudo-ledger, and the before/after sides of
+ * a freed-ids comparison share their frames. An evidence payload is read as
+ * if it still sat under `## 正文`, where it came from, so its free tables
+ * reserve ids by the same strayRows rule (spec round 39 §12 item 3);
+ * parseLedger reads tables only once the core sections exist.
+ */
+const EVIDENCE_PREFIX = ["# evidence", "## 索引", "## 已关闭", "## 正文"];
+const framePseudos = new WeakMap<readonly string[], { evidence: boolean; ledger: Ledger; first: number }>();
+function framePseudo(kind: string, payload: readonly string[]): { ledger: Ledger; first: number } {
+  const evidence = kind === "evidence";
+  let pseudo = framePseudos.get(payload);
+  if (pseudo?.evidence !== evidence) {
+    pseudo = evidence
+      ? { evidence, ledger: parseLedger([...EVIDENCE_PREFIX, ...payload].join("\n")), first: EVIDENCE_PREFIX.length + 1 }
+      : { evidence, ledger: parseLedger(payload.join("\n")), first: 1 };
+    framePseudos.set(payload, pseudo);
+  }
+  return pseudo;
+}
+
+/**
  * `#N` references inside moved evidence/section/criteria payloads, read with
  * the ledger's own prose rules. Body frames are excluded (the closed-body
  * rule). `line` is 0: these lines are not in the ledger; `archived` names the frame.
@@ -384,10 +406,24 @@ function archivedReferences(archive?: ArchivedFrames): ProseReference[] {
   const found: ProseReference[] = [];
   for (const { kind, key, payload } of archive?.frames ?? []) {
     if (kind !== "evidence" && kind !== "section" && kind !== "criteria") continue;
-    const pseudo = parseLedger(payload.join("\n"));
-    for (const reference of proseReferences(pseudo, [{ start: 1, end: payload.length, where: "archive" }])) {
+    const { ledger: pseudo, first } = framePseudo(kind, payload);
+    for (const reference of proseReferences(pseudo, [{ start: first, end: first + payload.length - 1, where: "archive" }])) {
       found.push({ ...reference, line: 0, archived: { kind, key } });
     }
+  }
+  return found;
+}
+
+/**
+ * Ids cited by free tables in evidence frames (round 39 #248): a moved round
+ * keeps the reservations its numbered tables held in the body, as `cited`
+ * rows do (no ceiling). Closed-body frames still reserve nothing.
+ */
+export function archivedCitations(archive?: ArchivedFrames): { ids: IdSpan[]; archived: { kind: string; key: string } }[] {
+  const found: { ids: IdSpan[]; archived: { kind: string; key: string } }[] = [];
+  for (const { kind, key, payload } of archive?.frames ?? []) {
+    if (kind !== "evidence") continue;
+    for (const row of framePseudo(kind, payload).ledger.cited) if (row.ids?.length) found.push({ ids: row.ids, archived: { kind, key } });
   }
   return found;
 }

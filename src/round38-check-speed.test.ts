@@ -60,7 +60,8 @@ test("context carried in from the line above declines the proof", async () => {
   // An unclosed code span or a link destination could pair with the pointer line.
   expect(proves(await ledgerFile(rounds(["前言 `未闭合"], "一轮")))).toBe(false);
   expect(proves(await ledgerFile(rounds(["见 [文档]("], "一轮")))).toBe(false);
-  // A cited table inside the run reserves its ids by itself.
+  // A cited table inside the run: the proof declines and the full comparison
+  // decides (round 39 #248: its evidence frame keeps the ids reserved).
   expect(proves(await ledgerFile(rounds([], "| # | 摘要 |\n|---|---|\n| 485 | 旧引用 |")))).toBe(false);
 });
 

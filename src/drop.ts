@@ -14,7 +14,7 @@ import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
 import { findRow, spanText } from "./ledger-read.js";
-import { proseScan, referenceCeiling, reservedProseReferences, type ArchivedFrames } from "./ledger-search.js";
+import { archivedCitations, proseScan, referenceCeiling, reservedProseReferences, type ArchivedFrames } from "./ledger-search.js";
 import { hasCloseNoteSignatures } from "./close-note-protection.js";
 import { isEscapedMarkdownChar } from "./scan.js";
 import { parseId } from "./issue-id.js";
@@ -26,23 +26,41 @@ export type DropRefusal = { error: string; code: 1 | 2 | 3; candidates?: string[
 const ISSUE_HEADING = /^ {0,3}#{1,6}[ \t]+Issue\s+\S+?\s*:/;
 const H1_H2 = /^ {0,3}(#{1,2})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
 
+/** Where a reservation comes from: a ledger line (a cited table row when `table`), or an archive frame. */
+type Reservation = { line?: number; table?: string; frame?: { kind: string; key: string } };
+
 /** The ids `new` would refuse or step over, minus the ones already filed. */
-function allocation(ledger: Ledger, archive?: ArchivedFrames): { max: number; reserved: Set<string> } {
+function allocation(ledger: Ledger, archive?: ArchivedFrames): { max: number; reserved: Map<string, Reservation> } {
   const highWater = highWaterRecords(ledger).reduce((top, record) => Math.max(top, record.value ?? 0), 0);
-  const reserved = new Set<string>();
-  for (const row of ledger.cited) for (const span of row.ids ?? []) reserved.add(`cited:${spanText(span)}`);
-  for (const id of inventoryCloseNotes(ledger).reservedIds) reserved.add(`note:${id}`);
-  for (const reference of reservedProseReferences(ledger, archive)) if (!findRow(ledger, reference.id)) reserved.add(`#${reference.id}`);
+  const reserved = new Map<string, Reservation>();
+  const add = (key: string, source: Reservation) => { if (!reserved.has(key)) reserved.set(key, source); };
+  for (const row of ledger.cited) for (const span of row.ids ?? []) add(`cited:${spanText(span)}`, { line: row.line, table: row.reason });
+  // Round 39 #248: a moved round's numbered table reserves as it did in the body.
+  for (const { ids, archived } of archivedCitations(archive)) for (const span of ids) add(`cited:${spanText(span)}`, { frame: archived });
+  for (const id of inventoryCloseNotes(ledger).reservedIds) add(`note:${id}`, {});
+  for (const reference of reservedProseReferences(ledger, archive)) {
+    if (!findRow(ledger, reference.id)) add(`#${reference.id}`, reference.archived ? { frame: reference.archived } : { line: reference.line });
+  }
   return { max: Math.max(maxIssueId(ledger.rows, ledger.unreadable), highWater), reserved };
+}
+
+/** Reserved ids the candidate would free, each with where `before` reserved it. */
+function freedEntries(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive): { id: string; source?: Reservation }[] {
+  const left = allocation(before, archive);
+  const right = allocation(after, archiveAfter);
+  const freed = new Map<string, Reservation>();
+  for (const [key, source] of left.reserved) {
+    const id = key.replace(/^(?:cited|note):/, "#");
+    if (!right.reserved.has(key) && !freed.has(id)) freed.set(id, source);
+  }
+  const entries: { id: string; source?: Reservation }[] = [...freed].map(([id, source]) => ({ id, source }));
+  if (right.max < left.max) entries.push({ id: `the highest id ${left.max}` });
+  return entries;
 }
 
 /** Reserved ids the candidate would free, one entry each (`#485`, `the highest id N`). */
 export function freedIdList(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive): string[] {
-  const left = allocation(before, archive);
-  const right = allocation(after, archiveAfter);
-  const freed = [...new Set([...left.reserved].filter((key) => !right.reserved.has(key)).map((key) => key.replace(/^(?:cited|note):/, "#")))];
-  if (right.max < left.max) freed.push(`the highest id ${left.max}`);
-  return freed;
+  return freedEntries(before, after, archive, archiveAfter).map(({ id }) => id);
 }
 
 /**
@@ -145,9 +163,17 @@ function closedCode(lines: string[], last: number, gap: (index: number) => boole
 
 const EMPTY = parseLedger("");
 
-/** Reserved ids the candidate would free, named for the refusal; "" when none. */
+/**
+ * Reserved ids the candidate would free, named for the refusal with where
+ * each is reserved (`#485 at L12`); "" when none. A table-cited id carries
+ * the same way out `new --id` names: rename that table's '#' column (round 39 #248).
+ */
 export function freedIds(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive): string {
-  return freedIdList(before, after, archive, archiveAfter).join(", ");
+  const entries = freedEntries(before, after, archive, archiveAfter);
+  const named = entries.map(({ id, source }) => source?.line ? `${id} at L${source.line}` : source?.frame ? `${id} in archived ${source.frame.kind} frame ${source.frame.key}` : id);
+  const table = entries.find(({ source }) => source?.table);
+  const hint = table ? ` — L${table.source!.line} is ${table.source!.table}; if that table's numbers are not issues, rename its '#' column` : "";
+  return named.join(", ") + hint;
 }
 
 /** GitHub-style heading slug, close enough to refuse a broken `](#slug)`. */
