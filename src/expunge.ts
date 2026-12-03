@@ -192,8 +192,8 @@ function deletionMask(lines: readonly string[], ranges: readonly Range[]): boole
   return drop;
 }
 
-/** The widest row `split` expands (mirrors `cmdSplit`'s LIMIT). */
-const SPLIT_ID_LIMIT = 1000;
+/** The widest row `split` expands; `cmdSplit` refuses anything larger. */
+export const SPLIT_ID_LIMIT = 1000;
 
 /**
  * Round 42 A2 (#276): a closed `并入 #N` row that STAYS must not lose its
