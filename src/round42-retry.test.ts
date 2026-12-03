@@ -300,3 +300,24 @@ test.each(captureCases)("%s manifest capture reports %s", async (verb, reason) =
     stub.mockRestore();
   }
 });
+
+test.each(["close", "expunge"] as const)("%s maps io's readRaw E130 to a ledger-changed retry", async (verb) => {
+  const { dir, path } = fixture();
+  const args = verb === "close" ? [verb, path, "2"] : [verb, path, "5", "--to", join(dir, "moved.md")];
+  if (verb === "expunge") args.push("--if-unchanged", (await preview(args)).ifUnchanged);
+  let reads = 0;
+  await withHook((stage) => {
+    if (stage !== "read-raw") return;
+    // The first read is openLedger's (it already surfaces exit 4); the second
+    // is the lock's re-read, which writeFailure would have made exit 2.
+    if (++reads === 2) throw new Error("E130 file changed while being read");
+  }, async () => {
+    const result = await run([...args, "--json"]);
+    expect(result.code, result.stderr).toBe(4);
+    expect(firstLine(result.stderr)).toContain("changed while it was being read");
+    expect(firstLine(result.stderr)).toContain("Re-read and retry");
+    expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, code: 4, reason: "ledger-changed" });
+  });
+  // Nothing was written: a rerun succeeds unchanged.
+  expect(diskSnapshot(path)).toBe(sha16(Buffer.from(canonical)));
+});

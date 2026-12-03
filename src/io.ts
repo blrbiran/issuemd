@@ -29,6 +29,7 @@ export function readRaw(path: string): { raw: Buffer; stat: ExpectedStat } {
     stat = fstatSync(fd);
     if (!stat.isFile()) throw new Error("expected a regular file");
     raw = readFileSync(fd);
+    testStage("read-raw");
     if (!sameSnapshot(stat, fstatSync(fd))) throw new Error("E130 file changed while being read");
   } finally {
     closeSync(fd);

@@ -124,3 +124,22 @@ test("starts a fresh run: input reads from an earlier command do not leak into i
   const next = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{32})/.exec(result.stderr)![1]!;
   expect(next.slice(33)).toBe(inputDigest([]));
 });
+
+test("a ledger changed during the lock's re-read: exit 4, ledger-changed, nothing written", async () => {
+  // `readRaw` throws io's E130 when another writer swaps the file between its
+  // two fstats. It must be the retryable race (§B1), never a writeFailure exit 2.
+  const { ledger, archivePath } = setup();
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  let reads = 0;
+  __setTestHook((stage) => {
+    if (stage !== "read-raw") return;
+    reads++;
+    if (reads === 2) throw new Error("E130 file changed while being read");
+  });
+  const { result } = await __commitWithArchiveForTest(ledger, build, false);
+  expect(result.code).toBe(4);
+  expect(result.stderr.split("\n")[0]).toBe(`issuemd: E130 '${ledger}' changed while it was being read; nothing written. Re-read and retry`);
+  expect(result.meta?.retry).toMatchObject({ reason: "ledger-changed" });
+  expect(existsSync(archivePath)).toBe(false);
+  expect(readFileSync(ledger, "utf8")).toBe(canonical);
+});

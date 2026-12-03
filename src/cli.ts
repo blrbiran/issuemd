@@ -2218,6 +2218,16 @@ export function openFailure(file: string, e: unknown): CliResult {
 }
 
 /**
+ * A `readRaw` under the lock can throw io's "E130 file changed while being
+ * read" when another writer swaps the ledger between its two fstats. That is
+ * the same retryable race as every other E130 (round 42 B1), not an I/O error:
+ * map it to `retry`, everything else keeps `writeFailure`.
+ */
+function isChangedWhileReading(error: unknown): boolean {
+  return (error as Error | undefined)?.message?.startsWith("E130 file changed while being read") === true;
+}
+
+/**
  * A document with no final newline must not end in a newline after a write.
  * An appended block usually ends in a blank line, and `join("\n")` would turn
  * that blank into a trailing newline — so drop trailing blank lines whenever
@@ -2910,6 +2920,9 @@ function commitWithArchive(
       return {
         result: err(`issuemd: backup frame written to ${landed.name} (harmless; a retry reuses it); the ledger was not changed: ${code ? `${code}: ` : ""}${message}\n`, 2),
       };
+    }
+    if (isChangedWhileReading(error)) {
+      return { result: retry(`issuemd: E130 '${file}' changed while it was being read; nothing written. Re-read and retry\n`, "ledger-changed") };
     }
     return { result: writeFailure(file, error) };
   }
@@ -9762,6 +9775,9 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
     if (landed) {
       const { code, message } = error as NodeJS.ErrnoException;
       return err(`${verb}: the rows were written to '${to}' (a rerun does not append them again); the ledger was not changed: ${code ? `${code}: ` : ""}${message}\n`, 2);
+    }
+    if (isChangedWhileReading(error)) {
+      return retry(`issuemd: E130 '${file}' changed while it was being read; ${landed ? `the rows are in '${to}' (a rerun finds them and does not append them again)` : "nothing written"}. Re-read and retry\n`, "ledger-changed");
     }
     return writeFailure(file, error);
   }
