@@ -30,7 +30,7 @@ import { TextDecoder } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import { inlineCodeRanges, scan } from "./scan.js";
-import { MAX_STAMP_SEQ, maxStampSeq, reconcileStamps, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, visibleStamp, type StampCounts } from "./round-stamps.js";
+import { inCommentSpan, MAX_STAMP_SEQ, maxStampSeq, reconcileStamps, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, visibleStamp, type StampCounts } from "./round-stamps.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
@@ -1881,8 +1881,13 @@ function snapshotNote(loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" 
  */
 function withNextCommand(argv: string[], result: CliResult): CliResult {
   const meta = result.meta;
-  // A preview whose apply would print "(no changes)" has nothing to apply.
-  if (result.code !== 0 || !meta?.dryRun || result.stdout === "(no changes)\n") return result;
+  // A preview whose apply would print "(no changes)" has nothing to apply:
+  // the snapshot line says so instead of asking to apply it (round 41 A13).
+  if (result.code === 0 && result.stdout.startsWith("(no changes)\n")) {
+    const stderr = result.stderr.replace(/^(snapshot: [0-9a-f]{16}) \(apply exactly this preview: [^)\n]*\)$/m, "$1 (no changes to apply)");
+    return stderr === result.stderr ? result : { ...result, stderr };
+  }
+  if (result.code !== 0 || !meta?.dryRun) return result;
   const apply: ApplyMode = runPreview ?? (meta.plan ? { kind: "if-plan", token: meta.plan } : { kind: "if-unchanged" });
   const nextCommand = nextCommandFor(argv, apply, meta.ifUnchanged ?? meta.snapshot);
   const end = argv.indexOf("--");
@@ -8733,7 +8738,7 @@ function syncFixHashes(
     }
     else if (rawHtml[warning.line - 1]) reason = "raw HTML block";
     else if (fenced[warning.line - 1]) reason = "fenced code";
-    else if (visibility.hidden[warning.line - 1] || line.includes("<!--") || line.includes("-->")) reason = "HTML comment text";
+    else if (visibility.hidden[warning.line - 1] || inCommentSpan(line, span.start + 1)) reason = "HTML comment text";
     else if (!editableBodyLines.has(warning.line) && !appendixLines.has(warning.line)) {
       reason = allBodyLines.has(warning.line) ? "body is not open" : "outside open bodies and appendix prose";
     } else {

@@ -83,7 +83,7 @@ Exit codes: `0` ok · `1` no such issue / empty result · `2` usage or I/O error
 issuemd sync FILE --titles --prefer=body --move-progress --dry-run
 issuemd sync FILE --fix-tables --dry-run
 issuemd sync FILE --criteria-labels --dry-run
-issuemd sync FILE --fix-hashes --dry-run
+issuemd sync FILE --fix-hashes --dry-run   # only a hash inside an HTML comment is skipped; one before a round stamp on the same line is wrapped
 issuemd sync FILE --guide --dry-run
 issuemd sync FILE --criteria-items --dry-run   # record item boundaries of flattened closed cells (W274)
 ```

@@ -265,7 +265,9 @@ test("review: plan-gated previews say --if-plan TOKEN, not --if-unchanged", asyn
   expect(preview.stderr).toContain(`add --if-plan ${planOf(preview.stderr)}`);
   expect(preview.stderr).not.toContain("add --if-unchanged");
   const none = await run(["compact", fresh(canonical).path, "--dry-run"]);
-  expect(none.stderr).toMatch(/add --if-plan v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}/);
+  // Nothing to apply: the snapshot line says so (round 41 A13).
+  expect(none.stdout).toStartWith("(no changes)");
+  expect(none.stderr).toContain("(no changes to apply)");
   expect(none.stderr).not.toContain("add --if-unchanged");
   const close = await run(["close", f.path, "--criteria-manifest", f.manifest, "--dry-run"]);
   expect(close.code).toBe(0);

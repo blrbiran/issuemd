@@ -1,3 +1,4 @@
+import { inCommentSpan } from "./round-stamps.js";
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 
 export type HashSpan = { hash: string; start: number; end: number };
@@ -136,7 +137,8 @@ function identifierAround(line: string, span: HashSpan): string | undefined {
 
 /** Why an otherwise-W202 source span is unsafe to wrap in inline code. */
 export function hashRepairSkipReason(line: string, span: HashSpan): string | undefined {
-  if (line.includes("<!--") || line.includes("-->")) return "HTML comment syntax";
+  // Only a hash inside a comment is comment text; a stamp elsewhere on the line is not (round 41 A5).
+  if (inCommentSpan(line, span.start + 1)) return "HTML comment syntax";
 
   const codeRanges = inlineCodeRanges(line);
   for (const marker of line.matchAll(/`+/g)) {
