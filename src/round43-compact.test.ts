@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArchive } from "./archive-file.js";
+import { compactPlanToken, ledgerIdentity, manifestPlanToken, captureJsonManifest } from "./body-manifest.js";
+import { createHash } from "node:crypto";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
 
@@ -191,6 +193,77 @@ test("exact restoration can recreate the reviewed intent, but not a changed poin
   expect(readFileSync(f.file, "utf8")).toBe(baseline);
   expect((await apply(f.args, pre.plan)).code).toBe(0);
   expect(parseArchive(readFileSync(f.archive)).frames).toHaveLength(1);
+});
+
+test("a v3 H2 selection stays H2 when a same-name appendix H3 is added", async () => {
+  const f = fixture(baseline.replace("## 附录\n", "## Review\n\nH2 payload.\n\n## 附录\n"));
+  const args = ["compact", f.file, "--section", "Review"];
+  const pre = await preview(args);
+  writeBefore(f.file, "## 附录\n", "## 附录\n\n### Review\n\nH3 stays.\n\n");
+  expect((await apply(args, pre.plan)).code).toBe(0);
+  expect(readFileSync(f.file, "utf8")).toContain("### Review\n\nH3 stays.");
+  expect(parseArchive(readFileSync(f.archive)).frames.map(frame => frame.payload)).toEqual([["H2 payload."]]);
+});
+
+test("one reopened criterion reports only that selected criterion gone", async () => {
+  const f = fixture();
+  const manifest = join(f.dir, "m.json");
+  writeFileSync(manifest, JSON.stringify([{ id: "1", summary: "one" }, { id: "5", summary: "five" }]));
+  const args = ["compact", f.file, "--criteria-manifest", manifest];
+  const pre = await preview(args);
+  expect((await run(["reopen", f.file, "1"])).code).toBe(0);
+  const before = readFileSync(f.file);
+  const result = await apply(args, pre.plan);
+  expect(result.code, result.stderr).toBe(4);
+  expect(result.data.changed).toEqual([{ id: "1", label: "1", why: "gone" }]);
+  expect(readFileSync(f.file)).toEqual(before);
+  expect(existsSync(f.archive)).toBe(false);
+});
+
+test.each([false, true])("same-byte manifest replacement preserves only legacy apply (v3=%p)", async v3 => {
+  const f = fixture();
+  const manifest = join(f.dir, "m.json");
+  writeFileSync(manifest, JSON.stringify([{ id: "5", summary: null }]));
+  const args = ["compact", f.file, "--criteria-manifest", manifest];
+  const pre = await preview(args);
+  const captured = captureJsonManifest(manifest, f.file).manifest;
+  const digest = manifestPlanToken({ path: captured.path, parent: captured.parentIdentity, hash: createHash("sha256").update(captured.bytes).digest("hex") });
+  const date = pre.plan.split(":")[1]!;
+  const token = v3 ? pre.plan : compactPlanToken(pre.snapshot, { bodies: null, keep: [], sections: [], criteriaManifest: true }, digest, ledgerIdentity(f.file), date);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook(stage => {
+    if (stage !== "ledger-locked") return;
+    writeFileSync(manifest + ".same", captured.bytes);
+    renameSync(manifest + ".same", manifest);
+  });
+  const result = await apply(args, token);
+  expect(result.code, result.stderr).toBe(v3 ? 4 : 0);
+  expect(existsSync(f.archive)).toBe(!v3);
+});
+
+test("pointer state invalidates the same review blocks without rewriting them", async () => {
+  const later = "\n**第三轮复核（2026-11-03）**：newest.\n";
+  const f = fixture(baseline.replace(latest, latest + later));
+  const move = ["body", f.file, "3", "--to-archive", "--block", "第二轮复核（2026-11-02）"];
+  const step = await json([...move, "--dry-run"]);
+  expect((await json([...move, "--if-unchanged", step.data.ifUnchanged])).code).toBe(0);
+  const before = await preview(f.args);
+  // Change only the live pointer. Both its archive frame and the move candidate remain.
+  writeBefore(f.file, "**外移记录**", "**外移记录 2**");
+  // Replacing the label is not a pointer identity change; adding a new live
+  // pointer to a separately archived manual evidence run is.
+  const extra = ["body", f.file, "3", "--append", "--body-file", join(f.dir, "extra.md")];
+  writeFileSync(extra.at(-1)!, "**补充块**：只验证指针。\n");
+  expect((await run(extra)).code).toBe(0);
+  const another = ["body", f.file, "3", "--to-archive", "--block", "补充块"];
+  const next = await json([...another, "--dry-run"]);
+  expect((await json([...another, "--if-unchanged", next.data.ifUnchanged])).code).toBe(0);
+  const ledger = readFileSync(f.file), archive = readFileSync(f.archive);
+  const result = await apply(f.args, before.plan);
+  expect(result.code).toBe(4);
+  expect(result.data.changed).toContainEqual({ id: "3", label: "第一轮复核（2026-11-01）", why: "changed" });
+  expect(readFileSync(f.file)).toEqual(ledger);
+  expect(readFileSync(f.archive)).toEqual(archive);
 });
 
 test("oversized intent uses a v2 token and therefore refuses unrelated bytes", async () => {

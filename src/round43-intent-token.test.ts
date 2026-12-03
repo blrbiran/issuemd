@@ -66,5 +66,8 @@ test("run boundaries, order, source bytes and pointer changes invalidate the int
     [{ ...item, labels: ["A"] }, { ...item, labels: ["B"] }],
     [{ ...item, pointers: [{ key: "2", sha16: "3".repeat(16) }] }],
   ]) expect(compareCompactIntent([item], current)).toContainEqual({ id: "2", label: "A", why: "changed" });
+  expect(compareCompactIntent([item], [{ ...item, sha256: hash("9") }])).toEqual([
+    { id: "2", label: "A", why: "changed" }, { id: "2", label: "B", why: "changed" },
+  ]);
   expect(compareCompactIntent([section], [])).toEqual([{ id: section.selector, label: section.selector, why: "gone" }]);
 });

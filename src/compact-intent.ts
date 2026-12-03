@@ -124,9 +124,16 @@ export function compareCompactIntent(expected: readonly CompactIntentItem[], act
     for (const label of gone) changes.push({ id, label, why: "gone" });
     for (const label of added) changes.push({ id, label, why: "added" });
     if (!gone.length && !added.length) {
-      const index = old.findIndex((item, at) => !next[at] || JSON.stringify(canonicalItem(item)) !== JSON.stringify(canonicalItem(next[at]!)));
-      const first = old[index < 0 ? 0 : index] ?? next[0]!;
-      changes.push({ id, label: first.labels[0] ?? first.selector, why: "changed" });
+      const volatile = new Set<string>();
+      for (const [at, item] of old.entries()) {
+        if (!next[at] || JSON.stringify(canonicalItem(item)) !== JSON.stringify(canonicalItem(next[at]!))) {
+          for (const label of labelsOf([item])) volatile.add(label);
+          if (next[at]) for (const label of labelsOf([next[at]!])) volatile.add(label);
+        }
+      }
+      // An evidence digest covers the whole run, including separators. Name
+      // its labels rather than claiming to know which line in it changed.
+      for (const label of volatile) changes.push({ id, label, why: "changed" });
     }
   }
   if (!changes.length) {

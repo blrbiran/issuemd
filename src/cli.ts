@@ -8855,13 +8855,15 @@ function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent 
     refusals.push(...batch.refusals);
     const unserialisable = unserialisableCriteria(batch.moves);
     if (unserialisable) refusals.push({ line: unserialisable, code: 3 });
-    if (batch.refusals.length === 0 && !unserialisable && batch.candidate) {
+    if (!unserialisable) {
       const pointers = archivedCriteriaPointers(ledger);
       logical.push(...batch.moves.map((move): CompactIntentItem => ({
         kind: "criteria", selector: move.frame.key, labels: [],
         sha256: createHash("sha256").update(JSON.stringify([move.sourcePayload, move.summary, move.frame.payload])).digest("hex"),
         pointers: (pointers.get(move.frame.key) ?? []).map(({ sha16 }) => ({ key: move.frame.key, sha16 })),
       })));
+    }
+    if (batch.refusals.length === 0 && !unserialisable && batch.candidate) {
       steps.push({ kind: "criteria", before: lines, after: batch.candidate });
       frames.push(...batch.moves.map((move) => move.frame));
       report.push(...criteriaMoveLines(batch.moves, loaded.path));
@@ -8874,8 +8876,9 @@ function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent 
 
   // 2. sections, in the order given
   for (const title of sections) {
-    if (sectionTargets && !sectionTargets.has(sectionSelector(title))) continue;
-    const move = planSectionCandidate(ledger, lines, title, undefined, date, snapshot);
+    const selector = sectionSelector(title);
+    if (sectionTargets && !sectionTargets.has(selector)) continue;
+    const move = planSectionCandidate(ledger, lines, intent ? selector : title, undefined, date, snapshot);
     if ("error" in move) {
       let message = move.error.replace(/^issuemd section --to-archive: /, "");
       // compact takes no --occurrence: name the single-section route instead.
@@ -9003,7 +9006,7 @@ function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent 
         const again = capturePlanManifestBytes(manifestPath);
         const first = captured!.manifest;
         if (again.path !== first.path || again.parentIdentity !== first.parentIdentity ||
-            again.stat.ino !== first.stat.ino || again.stat.dev !== first.stat.dev || !again.bytes.equals(first.bytes)) {
+            (intent && (again.stat.ino !== first.stat.ino || again.stat.dev !== first.stat.dev)) || !again.bytes.equals(first.bytes)) {
           return { stale: `${verb}: the manifest changed since the preview; re-run --dry-run and retry` };
         }
       } catch (error) {
