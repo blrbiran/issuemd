@@ -167,6 +167,7 @@ test("a destination record in an HTML example is ignored and preserved", async (
 test.each([
   { name: "a single opener", lines: ["<!-- example"], example: '<!-- issuemd:expunged-to: 3 path="x.md"' },
   { name: "a second comment on the same line", lines: ["Intro <!-- first --> <!-- example"], example: '<!-- issuemd:expunged-to: 3 path="x.md"' },
+  { name: "a backticked closer on the opener line", lines: ["Intro <!-- example `-->`"], example: '<!-- issuemd:expunged-to: 3 path="x.md"' },
   { name: "a backticked closer", lines: ["<!-- example", "`-->`"], example: '<!-- issuemd:expunged-to: 3 path="bad%ZZ.md" -->' },
 ])("a record inside a multiline comment produces no note after $name", async ({ lines, example }) => {
   const file = fixture(withPreamble([
@@ -278,4 +279,31 @@ test("re-expunging to a new target replaces the old record after a multi-line co
   const file = fixture(withPreamble(preamble));
   await expunge(file, join(dirname(file), "new.md"), "5");
   expect(recordLines(file)).toEqual(['<!-- issuemd:expunged-to: 5 path="new.md" -->']);
+  const shown = await run(["show", file, "5", "--json"]);
+  expect(JSON.parse(shown.stdout)).toMatchObject({ expungedTo: "new.md" });
+});
+
+
+test("a code span cannot hide the pre block protecting a fake destination from reads and writes", async () => {
+  const example = '<pre>\n<!-- issuemd:expunged-to: 5 path="example.md" -->\n</pre>';
+  const file = fixture(withPreamble(`Inline code \`start\nmiddle <!-- literal\nend\`\n${example}`));
+  const checked = await checkJson(file);
+  // Test the write even if the read was wrong: the example must stay verbatim.
+  await expunge(file, join(dirname(file), "new.md"), "5");
+  expect(readFileSync(file, "utf8")).toContain(example);
+  expect(checked.expunged).toEqual([]);
+  expect((await checkJson(file)).expunged).toEqual([{ ids: [5], path: "new.md", exists: true }]);
+});
+
+test("backticks in a real multi-line comment cannot pair across its boundary", async () => {
+  const file = fixture(withPreamble([
+    "<!-- issuemd:expunged: 5 -->",
+    "<!-- A real comment with an unmatched `",
+    "-->",
+    '<!-- issuemd:expunged-to: 5 path="closed.md" -->',
+    "A literal backtick here `",
+  ].join("\n"), without5));
+  writeFileSync(join(dirname(file), "closed.md"), "# closed\n");
+  expect((await checkJson(file)).expunged).toEqual([{ ids: [5], path: "closed.md", exists: true }]);
+  expect(JSON.parse((await run(["show", file, "5", "--json"])).stdout)).toMatchObject({ expungedTo: "closed.md" });
 });

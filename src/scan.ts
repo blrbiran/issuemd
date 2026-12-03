@@ -33,6 +33,34 @@ export const HTML_BLOCK_TAGS = new Set([
   "tfoot", "th", "thead", "title", "tr", "track", "ul",
 ]);
 
+/** Raw HTML block openers other than comments. `null` means it ends on this line. */
+export function rawHtmlBlockEnd(line: string, literalOnly = false): RegExp | "blank" | null | undefined {
+  const literal = /^ {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)/i.exec(line);
+  const end = literal ? new RegExp(`</${literal[1]}\\s*>`, "i")
+    : /^ {0,3}<!\[CDATA\[/.test(line) ? /\]\]>/
+    : /^ {0,3}<\?/.test(line) ? /\?>/
+    : /^ {0,3}<![A-Z]/.test(line) ? />/
+    : undefined;
+  if (end) return end.test(line) ? null : end;
+  if (literalOnly) return undefined;
+  const tag = /^ {0,3}<(\/)?([a-z][a-z0-9-]*)(?=[ \t/>]|$)/i.exec(line);
+  if (!tag) return undefined;
+  const name = tag[2]!.toLowerCase();
+  if (HTML_BLOCK_TAGS.has(name)) return !tag[1] && new RegExp(`</${name}\\s*>`, "i").test(line) ? null : "blank";
+  return name.includes("-") || /^ {0,3}<\/?[a-z][a-z0-9:-]*(?:[ \t]+[^<>]*)?\/?>[ \t]*$/i.test(line) ? "blank" : undefined;
+}
+
+/** Markdown indentation advances tabs to the next multiple of four columns. */
+export function indentWidth(line: string): number {
+  let width = 0;
+  for (const char of line) {
+    if (char === " ") width++;
+    else if (char === "\t") width += 4 - (width % 4);
+    else break;
+  }
+  return width;
+}
+
 export type Heading = {
   /** 1..6 */
   level: number;
@@ -204,8 +232,7 @@ export function scanFences(lines: string[], inBody = false, ignored: boolean[] =
     if (ignored[index]) continue;
     const line = lines[index]!;
     const leading = /^[ \t]*/.exec(line)![0];
-    let indent = 0;
-    for (const char of leading) indent += char === "\t" ? 4 - (indent % 4) : 1;
+    const indent = indentWidth(leading);
     const text = line.slice(leading.length);
     if (fence && fence.margin > indent && text) fence = undefined;
     if (!fence && inBody && text && indent < listMargin) listMargin = 0;
@@ -256,44 +283,30 @@ export function inlineCodeRanges(text: string): [number, number][] {
   return ranges;
 }
 
-/** Source ranges covered by inline code spans that cross one or more lines. */
-export function multilineInlineCodeRanges(lines: string[], fenced: boolean[]): Map<number, [number, number][]> {
-  const ranges = new Map<number, [number, number][]>();
-  const add = (line: number, start: number, end: number) => {
-    const current = ranges.get(line) ?? [];
-    current.push([start, end]);
-    ranges.set(line, current);
-  };
-  let paragraph: { line: number; text: string; ticks: RegExpMatchArray[] }[] = [];
+type CodeSpanEnd = { line: number; end: number };
+
+/**
+ * Possible code spans, indexed by opening line and column. A mixed Markdown
+ * scanner can choose only visible openers, so backticks already inside a
+ * comment or an HTML block never claim later lines as code.
+ */
+export function inlineCodeSpanEnds(lines: string[], fenced: boolean[]): Map<number, Map<number, CodeSpanEnd>> {
+  const spans = new Map<number, Map<number, CodeSpanEnd>>();
+  let paragraph: { line: number; start: number; length: number }[] = [];
   const flush = () => {
-    const runs = paragraph.flatMap((entry) => entry.ticks.map((tick) => ({
-      line: entry.line,
-      start: tick.index!,
-      length: tick[0].length,
-    })));
-    for (let at = 0; at < runs.length;) {
-      const opening = runs[at]!;
-      if (isEscapedMarkdownChar(lines[opening.line]!, opening.start)) {
-        at++;
-        continue;
+    const next = new Map<number, CodeSpanEnd>();
+    for (let at = paragraph.length - 1; at >= 0; at--) {
+      const { line, start, length } = paragraph[at]!;
+      const closing = next.get(length);
+      if (closing && !isEscapedMarkdownChar(lines[line]!, start)) {
+        const columns = spans.get(line) ?? new Map<number, CodeSpanEnd>();
+        columns.set(start, closing);
+        spans.set(line, columns);
       }
-      let closingAt = at + 1;
-      while (closingAt < runs.length && runs[closingAt]!.length !== opening.length) closingAt++;
-      if (closingAt >= runs.length) {
-        at++;
-        continue;
-      }
-      const closing = runs[closingAt]!;
-      if (closing.line > opening.line) {
-        add(opening.line, opening.start, lines[opening.line]!.length);
-        for (let line = opening.line + 1; line < closing.line; line++) add(line, 0, lines[line]!.length);
-        add(closing.line, 0, closing.start + closing.length);
-      }
-      at = closingAt + 1;
+      next.set(length, { line, end: start + length });
     }
     paragraph = [];
   };
-
   for (let line = 0; line < lines.length; line++) {
     const text = lines[line]!;
     const heading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(text);
@@ -304,10 +317,36 @@ export function multilineInlineCodeRanges(lines: string[], fenced: boolean[]): M
       continue;
     }
     if (listItem) flush();
-    const ticks = [...text.matchAll(/`+/g)];
-    paragraph.push({ line, text, ticks });
+    for (const tick of text.matchAll(/`+/g)) paragraph.push({ line, start: tick.index!, length: tick[0].length });
   }
   flush();
+  return spans;
+}
+
+/** Source ranges covered by inline code spans that cross one or more lines. */
+export function multilineInlineCodeRanges(lines: string[], fenced: boolean[]): Map<number, [number, number][]> {
+  const candidates = inlineCodeSpanEnds(lines, fenced);
+  const ranges = new Map<number, [number, number][]>();
+  const add = (line: number, start: number, end: number) => {
+    const current = ranges.get(line) ?? [];
+    current.push([start, end]);
+    ranges.set(line, current);
+  };
+  let through: CodeSpanEnd | undefined;
+  for (const [line, text] of lines.entries()) {
+    if (!candidates.has(line) || (through && line < through.line)) continue;
+    for (const tick of text.matchAll(/`+/g)) {
+      const start = tick.index!;
+      if (through && (line < through.line || (line === through.line && start < through.end))) continue;
+      const end = candidates.get(line)!.get(start);
+      if (!end) continue;
+      through = end;
+      if (end.line === line) continue;
+      add(line, start, text.length);
+      for (let inner = line + 1; inner < end.line; inner++) add(inner, 0, lines[inner]!.length);
+      add(end.line, 0, end.end);
+    }
+  }
   return ranges;
 }
 

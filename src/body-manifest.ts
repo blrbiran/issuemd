@@ -329,7 +329,9 @@ export function isCalendarDate(date: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!match) return false;
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const at = new Date(Date.UTC(year, month - 1, day));
+  // The four-digit grammar admits 0000–9999; Date.UTC remaps years 0–99.
+  const at = new Date(0);
+  at.setUTCFullYear(year, month - 1, day);
   return at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day;
 }
 

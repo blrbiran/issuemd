@@ -38,6 +38,7 @@ test("two different ids closed in a row leave exactly one blank line between fra
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", "x", "--note", "one"])).code).toBe(0);
   expect((await run(["close", path, "3", "--status", "已修", "--criteria", "y", "--note", "two"])).code).toBe(0);
   const text = readFileSync(path, "utf8");
+  expect(text).toMatch(/<!-- issuemd:close-note:end -->\n[ \t]*\n### 关闭复核记录 #2（/);
   expect(maxBlankRun(text)).toBe(1);
   expect(await w286(path)).toEqual([]);
 });
@@ -74,7 +75,7 @@ test("six blanks in 附录 report W286, pass --strict, and collapse with --blank
 });
 
 const legacy = "### #5 支持 IE11（已关闭，正文保留）\n\nold payload\n \n\nold tail\n\n \n\n";
-const code = "    first line\n\n \n\tlast line";
+const code = "    first line\n\n \n \tlast line";
 
 test("sync preserves legacy kept-body, indented code, fences, raw HTML and comments byte for byte", async () => {
   const literals = `${legacy}### Literals\n\n${code}\n\n~~~html\n\n\n~~~\n\n<pre>\n\n\n</pre>\n\n<!-- comment\n\n\n-->\n`;
@@ -121,12 +122,12 @@ test("compact --close-notes collapses the deletion seam and preserves unrelated 
   expect(after).toContain("<!-- issuemd:close-note:end -->\n\n \n\n### 2026-11-20 复核记录");
 });
 
-test("expunge collapses the adjacent separators while leaving a neighboring code block byte-identical", async () => {
+test.each([code, "    first\n\n \tsecond", "    first\n\n    second"])("expunge preserves a neighboring code block byte for byte: %j", async (code) => {
   const path = fixture();
   expect((await run(["close", path, "5", "--note", "reviewed"])).code).toBe(0);
   const before = readFileSync(path, "utf8").replace("## 附录\n\n", `## 附录\n\n${code}\n\n \n\n`);
   writeFileSync(path, before);
-  const args = ["expunge", path, "5", "--to", join(dir, "moved.md")];
+  const args = ["expunge", path, "5", "--to", `${path}.moved.md`];
   const preview = await run([...args, "--dry-run", "--json"]);
   expect(preview.code, preview.stderr).toBe(0);
   const applied = await run([...args, "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
@@ -151,4 +152,16 @@ test("sync keeps one blank at an unterminated EOF without adding a final newline
   const applied = await applyBlankLines(path);
   expect(applied.code, applied.stderr).toBe(0);
   expect(readFileSync(path, "utf8")).toBe(`${prefix}\n \t`);
+});
+
+
+test.each([" \tsecond", "    second"])("sync preserves the interior blank of indented code ending with %j", async (second) => {
+  const block = `    first\n\n${second}`;
+  const prose = "  prose\n\n\n  continuation";
+  const path = fixture(`${canonical}\n### Indentation\n\n${block}\n\n${prose}\n`);
+  const applied = await applyBlankLines(path);
+  expect(applied.code, applied.stderr).toBe(0);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain(block);
+  expect(text).toContain("  prose\n\n  continuation");
 });

@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
 
@@ -290,4 +290,22 @@ test("a visible definition in a reachable body frame is checked at its pointer",
   expect(await w289(path)).toEqual([{
     code: "W289", line: definitionLine(text, "<!-- issuemd:archived kind=body key=2 "), message: manualAdvice(anchor),
   }]);
+});
+
+
+test("a visible anchor element with content is a definition, but one inside pre is not", async () => {
+  const definition = `<a id="${anchor}">Source</a>`;
+  const live = fixture(`${canonical.trimEnd()}\n\n${definition}\n`);
+  const example = fixture(`${canonical.trimEnd()}\n\n<pre>\n${definition}\n</pre>\n`);
+  expect(await w289(live)).toHaveLength(1);
+  expect((await run(["check", live, "--strict"])).code).toBe(3);
+  expect(await w289(example)).toEqual([]);
+  expect((await run(["check", example, "--strict"])).code).toBe(0);
+});
+
+test("a same-file Markdown link counts as a full anchor mention", async () => {
+  const path = join(dir, "ledger.md");
+  writeFileSync(path, `${canonical.trimEnd()}\n\n<a id="${anchor}"></a>\n\n[证据](${basename(path)}#${anchor})\n`);
+  expect(await w289(path)).toEqual([]);
+  expect((await run(["check", path, "--strict"])).code).toBe(0);
 });

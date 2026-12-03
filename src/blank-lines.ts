@@ -1,10 +1,11 @@
 import { archiveInventory, KEPT_BODY_VERSION_V3, locateArchivePayload, type parseLedger } from "./ledger.js";
 
+import { indentWidth } from "./scan.js";
+
 type Ledger = ReturnType<typeof parseLedger>;
 export type BlankRun = { start: number; end: number; lines: number };
 
 const isBlank = (text: string | undefined) => text !== undefined && text.trim() === "";
-const isIndented = (text: string) => /^(?: {4}|\t)/.test(text);
 
 /** Blank separators in 附录, with managed payloads and literal Markdown protected. */
 export function appendixBlankLines(ledger: Ledger): boolean[] {
@@ -30,7 +31,7 @@ export function appendixBlankLines(ledger: Ledger): boolean[] {
       } else if (isBlank(text)) {
         blanks[index] = true;
       } else {
-        const nextIndented = isIndented(text);
+        const nextIndented = indentWidth(text) >= 4;
         if (indented && nextIndented) blanks.fill(false, pending, index);
         indented = nextIndented;
         pending = index + 1;
