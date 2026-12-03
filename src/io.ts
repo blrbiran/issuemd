@@ -195,6 +195,10 @@ export function fsyncDir(dir: string): { durable: boolean; code?: string } {
 
 const sha256Hex = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
+/** A previously regular sidecar changed during a no-follow read. */
+export const sidecarReadChanged = (error: unknown): boolean =>
+  (error as NodeJS.ErrnoException).code === "ENOTREG" || (error as Error).message === "E130 file changed while being read";
+
 /**
  * Replace `path` with `data` byte for byte, but only while its current bytes
  * still hash to `expectedSha` ("absent": the file must not exist).
@@ -220,7 +224,7 @@ export function writeBufferAtomically(
     let current: ReturnType<typeof readBytesNoFollow>;
     try { current = readBytesNoFollow(path); }
     catch (error) {
-      if (expectedIdentity && ((error as NodeJS.ErrnoException).code === "ENOTREG" || (error as Error).message === "E130 file changed while being read")) {
+      if (expectedIdentity && sidecarReadChanged(error)) {
         return { current: undefined, sha: "changed" };
       }
       throw error;

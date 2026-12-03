@@ -16,7 +16,7 @@ import {
   accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, unlinkSync, writeSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { fsyncDir, fsyncFile, readBytesNoFollow, testStage, writeBufferAtomically } from "./io.js";
+import { fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, writeBufferAtomically } from "./io.js";
 import { idText, parseId } from "./issue-id.js";
 
 // ---- names -------------------------------------------------------------
@@ -822,13 +822,13 @@ export function publishFrames(
   /** Round 38: the writer still holds its ledger lock, checked right before the link or rename. */
   stillOwned?: () => boolean,
 ): PublishedArchive | ArchiveRefusal | { lockLost: true } {
+  const changed = { refusal: `'${prepared.name}' changed after it was read; nothing written. Re-read and retry`, code: 4 as const };
   let now: ReturnType<typeof readBytesNoFollow>;
   try {
     now = readBytesNoFollow(prepared.path);
   } catch (error) {
-    return readError(prepared.name, error);
+    return prepared.current && sidecarReadChanged(error) ? changed : readError(prepared.name, error);
   }
-  const changed = { refusal: `'${prepared.name}' changed after it was read; nothing written. Re-read and retry`, code: 4 as const };
   if (now ? sha256Hex(now.raw) !== prepared.sha || !sameIdentity(prepared, now.stat) : prepared.sha !== "absent") return changed;
 
   if (prepared.recoverTmp) {

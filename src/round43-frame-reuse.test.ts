@@ -1,6 +1,6 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type Frame, type FrameInput } from "./archive-file.js";
@@ -257,6 +257,24 @@ test("a review label in a raw HTML block cannot be moved behind an unreadable fa
   expect(result.code === 3 || result.report.noChanges === true).toBe(true);
   expect(readFileSync(f.path, "utf8")).toBe(text);
   expect(readFileSync(f.archive)).toEqual(archive);
+});
+
+test("replacing a prepared archive with a symlink is a retryable conflict, not a write", async () => {
+  const f = fixture(ledgerWith(plainRounds(4)), [evidence(plainRounds(2))]);
+  const sentinel = join(f.dir, "sentinel.md");
+  writeFileSync(sentinel, "untouched\n");
+  const command = ["compact", f.path, ...bodies];
+  const pre = await cli([...command, "--dry-run"]);
+  const ledger = readFileSync(f.path);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook(stage => {
+    if (stage !== "ledger-locked") return;
+    symlinkSync(sentinel, f.archive + ".link");
+    renameSync(f.archive + ".link", f.archive);
+  });
+  expect((await cli([...command, "--if-plan", pre.report.plan])).code).toBe(4);
+  expect(readFileSync(f.path)).toEqual(ledger);
+  expect(readFileSync(sentinel, "utf8")).toBe("untouched\n");
 });
 
 test("normal compact retains previous ledger and archive bytes", async () => {
