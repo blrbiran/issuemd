@@ -214,13 +214,16 @@ export function writeBufferAtomically(
   renamedStage = "buffer-renamed",
   /** Last check right before the rename (round 38: the writer still holds its lock). */
   stillOwned?: () => boolean,
+  expectedIdentity?: { dev: number; ino: number },
 ): { ok: true; durable: boolean; code?: string } | { ok: false; stale: true } | { ok: false; lockLost: true } {
   const shaNow = () => {
     const current = readBytesNoFollow(path);
     return { current, sha: current ? sha256Hex(current.raw) : "absent" };
   };
+  const matches = (at: ReturnType<typeof shaNow>) => at.sha === expectedSha && (!expectedIdentity ||
+    (at.current?.stat.dev === expectedIdentity.dev && at.current?.stat.ino === expectedIdentity.ino));
   const before = shaNow();
-  if (before.sha !== expectedSha) return { ok: false, stale: true };
+  if (!matches(before)) return { ok: false, stale: true };
 
   const temp = join(dirname(path), `.issuemd-${randomUUID()}.tmp`);
   const fd = openSync(temp, "wx", 0o600);
@@ -236,7 +239,7 @@ export function writeBufferAtomically(
       closeSync(fd);
     }
     testStage("buffer-before-rename");
-    if (shaNow().sha !== expectedSha) return { ok: false, stale: true };
+    if (!matches(shaNow())) return { ok: false, stale: true };
     if (stillOwned && !stillOwned()) return { ok: false, lockLost: true };
     renameSync(temp, path);
     renamed = true;

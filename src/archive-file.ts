@@ -625,7 +625,7 @@ function readError(name: string, error: unknown): ArchiveRefusal {
  */
 export function prepareArchive(
   ledgerPath: string,
-  { pointers = [], siblings }: { pointers?: readonly PointerLike[]; siblings?: SiblingScan } = {},
+  { pointers = [], siblings, selected }: { pointers?: readonly PointerLike[]; siblings?: SiblingScan; selected?: PreparedArchive } = {},
 ): PreparedArchive | ArchiveRefusal {
   const dir = dirname(ledgerPath);
   const ledger = lstatSync(ledgerPath);
@@ -637,14 +637,17 @@ export function prepareArchive(
   if ("refusal" in named) return named;
   const ledgerName = entries.find((entry) => entry.ino === ledger.ino)!.name;
   const path = join(dir, named.name);
+  const changed = { refusal: `'${named.name}' changed after frame selection; nothing written. Re-run --dry-run`, code: 4 as const };
+  if (selected && path !== selected.path) return changed;
   const base = { name: named.name, path, ledgerName, ledgerMode: ledger.mode & 0o7777, notes: [] as string[] };
 
   let read: ReturnType<typeof readBytesNoFollow>;
   try {
     read = readBytesNoFollow(path);
   } catch (error) {
-    return readError(named.name, error);
+    return selected ? changed : readError(named.name, error);
   }
+  if (selected && (!read || !selected.current || !sameIdentity(selected, read.stat) || !selected.current.raw.equals(read.raw))) return changed;
   if (!read) {
     if (pointers.length > 0) {
       const scanned = siblings?.dir === dir ? siblings.archives : siblingArchives(dir, entries, named.name);
@@ -843,7 +846,7 @@ export function publishFrames(
     if ("refusal" in created || "lockLost" in created) return created;
     sync = created;
   } else if (next) {
-    const written = writeBufferAtomically(prepared.path, next, prepared.sha, prepared.ledgerMode, "archive-renamed", stillOwned);
+    const written = writeBufferAtomically(prepared.path, next, prepared.sha, prepared.ledgerMode, "archive-renamed", stillOwned, prepared.current);
     if (!written.ok && "lockLost" in written) return written;
     if (!written.ok) return changed;
     sync = written;

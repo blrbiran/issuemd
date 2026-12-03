@@ -1,13 +1,13 @@
 import { isCalendarDate } from "./body-manifest.js";
 import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
 import { createHash } from "node:crypto";
-import { payloadSha, type Frame, type FrameInput } from "./archive-file.js";
+import { payloadSha, sectionFrameTitle, type Frame, type FrameInput } from "./archive-file.js";
 import { closeNotePointerLabel, closeNotePointerLine, inventoryCloseNotes } from "./close-notes.js";
 import { closeNotesPreserved } from "./close-note-protection.js";
 import { locateSection, managedProblem, type SectionRange } from "./drop.js";
 import { idText, parseId, spanCovers } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
-import { bodyBlocks, inPlaceMarkers, parseLedger, POINTER_LABEL_LINE, sectionOwners } from "./ledger.js";
+import { archiveInventory, bodyBlocks, inPlaceMarkers, parseLedger, POINTER_LABEL_LINE, sectionOwners } from "./ledger.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
@@ -313,6 +313,8 @@ export type PlannedRun = {
   /** `lines.slice(from, to)`, verbatim. */
   payload: string[];
   sha256: string;
+  /** Set only for a byte-exact portion pointing to a previously unclaimed frame. */
+  reused?: true;
   /** The visible line and the marker line. */
   pointer: string[];
 };
@@ -711,6 +713,85 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
   return { id, runs: built.runs, kept: built.kept, skipped: [] };
 }
 
+/** Select the longest disjoint archived whole-block slices; all other blocks form new runs. */
+export function reuseEvidenceRuns(ledger: Ledger, plans: EvidencePlan[], frames: readonly Frame[], claimed: ReadonlySet<string>): EvidencePlan[] {
+  const eligible = unclaimedUniqueFrames(frames, claimed).filter((frame) => frame.kind === "evidence");
+  if (!eligible.length) return plans;
+  const byIssue = new Map<string, Frame[]>();
+  for (const frame of eligible) {
+    const previous = byIssue.get(frame.key);
+    if (previous) previous.push(frame);
+    else byIssue.set(frame.key, [frame]);
+  }
+  return plans.map(plan => {
+    const candidates = byIssue.get(plan.id);
+    if (!candidates || !plan.runs.length) return plan;
+    const existing = inPlaceMarkers(ledger).filter(({ kind, id }) => kind === "evidence" && id === plan.id);
+    const used = new Set(existing.map(({ sha16 }) => sha16));
+    const chosen = new Set<Frame>();
+    const splits: { runs: PlannedRun[]; changed: boolean }[] = [];
+    for (const run of plan.runs) {
+      const ends = new Map(run.blocks.map(({ to }, i) => [to, i]));
+      const matches = candidates.flatMap(frame => run.blocks.flatMap(({ from }, start) => {
+        const end = ends.get(from + frame.payload.length);
+        return end === undefined || end < start || !linesMatch(ledger.lines, from, frame.payload) ? [] : [{ start, end, frame }];
+      })).sort((a, b) => b.frame.payload.length - a.frame.payload.length || a.start - b.start || a.frame.sha256.localeCompare(b.frame.sha256));
+      const selected: typeof matches = [];
+      for (const candidate of matches) {
+        if (chosen.has(candidate.frame) || selected.some(other => other.start <= candidate.end && candidate.start <= other.end)) continue;
+        chosen.add(candidate.frame);
+        selected.push(candidate);
+      }
+      if (!selected.length) { splits.push({ runs: [run], changed: false }); continue; }
+      selected.sort((a, b) => a.start - b.start);
+      const make = (start: number, end: number, reused?: true): PlannedRun => {
+        const blocks = run.blocks.slice(start, end + 1);
+        const from = blocks[0]!.from;
+        const to = blocks.at(-1)!.to;
+        const payload = ledger.lines.slice(from, to);
+        return { id: run.id, from, to, blocks, payload, ...pointerLines(run.id, 1, blocks.length, payload), ...(reused ? { reused } : {}) };
+      };
+      const runs: PlannedRun[] = [];
+      let at = 0;
+      for (const { start, end } of selected) {
+        if (at < start) runs.push(make(at, start - 1));
+        runs.push(make(start, end, true));
+        at = end + 1;
+      }
+      if (at < run.blocks.length) runs.push(make(at, run.blocks.length - 1));
+      splits.push({ runs, changed: true });
+    }
+    if (!splits.some(({ changed }) => changed)) return plan;
+    const all = splits.flatMap(({ runs }) => runs);
+    for (const run of all) {
+      const short = run.sha256.slice(0, 16);
+      if (used.has(short)) return plan;
+      used.add(short);
+    }
+    const body = openBody(ledger, plan.id, "compact");
+    if ("error" in body) return plan;
+    const pointers = pointerBlocks(ledger, body);
+    const numbered = new Set(pointers.flatMap(({ k }) => k === undefined ? [] : [k]));
+    let k = pointers.length;
+    return { ...plan, runs: all.map(run => {
+      do k++; while (numbered.has(k));
+      return { ...run, ...pointerLines(run.id, k, run.blocks.length, run.payload) };
+    }) };
+  });
+}
+
+const linesMatch = (lines: readonly string[], from: number, payload: readonly string[]) => payload.every((line, offset) => lines[from + offset] === line);
+
+function unclaimedUniqueFrames(frames: readonly Frame[], claimed: ReadonlySet<string>): Frame[] {
+  const counts = new Map<string, Frame | null>();
+  for (const frame of frames) {
+    const key = `${frame.kind}\0${frame.key}\0${frame.sha256.slice(0, 16)}`;
+    if (claimed.has(key)) continue;
+    counts.set(key, counts.has(key) ? null : frame);
+  }
+  return [...counts.values()].filter((frame): frame is Frame => frame !== null);
+}
+
 /** Replace each run's range by its two pointer lines, last first so earlier indexes hold. */
 export function applyEvidencePlans(lines: string[], plans: EvidencePlan[]): string[] {
   const runs = plans.flatMap((plan) => plan.runs).sort((a, b) => b.from - a.from);
@@ -835,6 +916,7 @@ export type SectionRun = {
   pointer: string[];
   /** `外移记录 k`. */
   k: number;
+  reused?: true;
 };
 export type SectionMove = {
   section: SectionRange;
@@ -910,13 +992,52 @@ export function planSectionMove(ledger: Ledger, title: string, occurrence?: numb
   do k++; while (used.has(k));
   const heading = ledger.lines[section.from - 1]!;
   const key = pointers[0]?.key ?? `s-${createHash("sha256").update(`${heading}\n${payload.join("\n")}`, "utf8").digest("hex").slice(0, 12)}`;
+  const run = sectionRun(ledger, section, key, from, to, k);
+  return { section, run, refs: { guide, issues }, pointers };
+}
+
+function sectionRun(ledger: Ledger, section: SectionRange, key: string, from: number, to: number, k: number): SectionRun {
+  const payload = ledger.lines.slice(from, to);
+  const sha256 = payloadSha(payload);
   const label = k === 1 ? "外移记录" : `外移记录 ${k}`;
   const bytes = Buffer.byteLength(payload.join("\n"), "utf8");
   const pointer = [
     `**${label}**：本节 ${payload.length} 行（${thousands(bytes)} 字节）已外移到归档文件（逐字保留；\`issuemd read FILE "${sectionArgument(section)}" --archived\` 可读）`,
     archivedPointerLine(key, sha256.slice(0, 16), "section"),
   ];
-  return { section, run: { key, from, to, payload, sha256, pointer, k }, refs: { guide, issues }, pointers };
+  return { key, from, to, payload, sha256, pointer, k };
+}
+
+/** Only a complete, attributable prefix can be reused for a section. */
+export function reuseSectionRun(ledger: Ledger, move: SectionMove, frames: readonly Frame[], claimed: ReadonlySet<string>): SectionRun[] {
+  const { section, run, pointers } = move;
+  if (!run) return [];
+  // An initial frame key cannot distinguish two headings of the same level
+  // and title. Explicit --occurrence selects source text, not frame ownership.
+  if (!pointers.length && !("error" in locateSection(ledger, `${"#".repeat(section.level)} ${section.title}`, 2, "move"))) return [run];
+  const heading = ledger.lines[section.from - 1]!;
+  const matches = unclaimedUniqueFrames(frames, claimed).filter(frame => frame.kind === "section" &&
+    (pointers.length ? frame.key === run.key : sectionFrameTitle(frame.heading) === section.title &&
+      frame.key === `s-${createHash("sha256").update(`${heading}\n${frame.payload.join("\n")}`, "utf8").digest("hex").slice(0, 12)}`) &&
+    frame.payload.length <= run.payload.length && linesMatch(ledger.lines, run.from, frame.payload))
+    .sort((a, b) => b.payload.length - a.payload.length || a.sha256.localeCompare(b.sha256));
+  const masks = archiveInventory(ledger).masks;
+  for (const frame of matches) {
+    const end = run.from + frame.payload.length;
+    // Do not break a paragraph or a masked literal to insert a pointer.
+    if (end < run.to && (!isBlank(ledger.lines[end]!) || masks.fenced[end] || masks.comments[end] || masks.rawHtml[end])) continue;
+    let start = end;
+    while (start < run.to && isBlank(ledger.lines[start]!)) start++;
+    const prefix = { ...sectionRun(ledger, section, frame.key, run.from, end, run.k), reused: true as const };
+    if (start === run.to) return [prefix];
+    let k = prefix.k + 1;
+    while (pointers.some(pointer => pointer.k === k)) k++;
+    const suffix = sectionRun(ledger, section, frame.key, start, run.to, k);
+    const short = suffix.sha256.slice(0, 16);
+    if (short === frame.sha256.slice(0, 16) || pointers.some(pointer => pointer.sha16 === short)) continue;
+    return [prefix, suffix];
+  }
+  return [run];
 }
 
 /** `lines` with the run replaced by its two pointer lines. */
