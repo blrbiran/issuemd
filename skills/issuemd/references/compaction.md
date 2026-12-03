@@ -32,7 +32,7 @@ git add x.md x.archive.md && git commit -m "compact issue ledger"
 ```
 
 - Reading moved text: `issuemd show x.md 120 --archived` (an open body with its old rounds expanded in place), `issuemd read x.md "复核记录" --archived` (a section), `issuemd show x.md 191 --archived` (a closed body plus its original criteria). On a closed id, `show --archived` prints the body frame as it was closed: evidence pointer blocks nested in it are not expanded. To read those rounds, `reopen` first, then `show ID --archived`. `find` searches every frame.
-- A crash mid-write is recovered by `issuemd unlock x.md --confirm` (if the lock is left) and rerunning the same command: frames already written are reused, never duplicated.
+- A crash mid-write can leave an archive frame unclaimed while its text still stands in the ledger (`check` W288, advisory). A deliberate restore can leave the same state. Rerunning the command reuses an identical frame; if the planned payload changed, review the new preview before applying.
 - One part at a time works the same way: `body --to-archive` (below), `section --to-archive`, `close --criteria-to-archive`. `compact` gives the same bytes as running them in its fixed order.
 
 **Undoing each kind** (every frame stays in the archive file; undoing only rewrites the ledger):

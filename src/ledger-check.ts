@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
-import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
+import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead, type Frame } from "./archive-file.js";
 import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
 import { hashSpans } from "./hash-scan.js";
@@ -26,7 +26,7 @@ export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
  * Advisory warnings: they have a mechanical exit (or are guarded by close /
  * prune) and must not make a long-lived ledger permanently fail `--strict`.
  */
-export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279", "W282", "W283", "W285", "W286", "W287"]);
+export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279", "W282", "W283", "W285", "W286", "W287", "W288"]);
 const STATUS_LINES = [
   "| 状态 | 分类 |", "|---|---|",
   ...Object.entries(STATUS_CLASSES).map(([status, kind]) => `| ${status} | ${kind} |`),
@@ -802,23 +802,11 @@ export function misplacedSectionMarkers(ledger: Ledger) {
   });
 }
 
-/** An evidence, section or criteria frame nothing in the ledger leads to (W279). */
+/** Identity of an archive frame listed by check (W279/W288). */
 export type OrphanFrame = { kind: string; key: string; sha16: string };
 
-/**
- * W279 (round 37 spec §7, §15.5): evidence, section and criteria frames that
- * nothing leads to. A frame is kept when a marker in the ledger or in any
- * frame's payload (a closed body's, a kept body's) names it; when its payload
- * stands verbatim in the ledger or inside a body frame (restored); or, for criteria, when the
- * id is open again or its cell no longer ends with `（全文已外移）` (rewritten by
- * `close --criteria`, which also drops the pointer, or by hand). Body frames
- * are never reported (round 36 §14.4).
- */
-export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): OrphanFrame[] {
-  if (!archive?.parsed || archive.problem) return [];
-  const { frames } = archive.parsed;
-  const candidates = frames.filter(({ kind }) => kind === "evidence" || kind === "section" || kind === "criteria" || kind === "close-note");
-  if (candidates.length === 0) return [];
+/** Conservative shared claim set: a marker in backed-up text can still be live. */
+export function claimedFrameIdentities(ledger: Ledger, frames: readonly Frame[]): Set<string> {
   const named = new Set<string>();
   const note = (text: string) => {
     if (!text.startsWith("<!-- issuemd:archived ")) return;
@@ -826,18 +814,18 @@ export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): 
     if (marker) named.add(`${marker.kind}\0${marker.id}\0${marker.sha16}`);
   };
   for (const line of ledger.lines) note(line);
-  // A moved close note is named by its own pointer (round 40 §4, §11 S2).
-  if (candidates.some(({ kind }) => kind === "close-note")) {
+  for (const { kind, id, sha16 } of archivedPointers(ledger)) named.add(`${kind}\0${id}\0${sha16}`);
+  if (frames.some(({ kind }) => kind === "close-note")) {
     for (const pointer of inventoryCloseNotes(ledger).pointers) named.add(`close-note\0${pointer.key}\0${pointer.sha16}`);
   }
   for (const frame of frames) for (const line of frame.payload) note(line);
-  // Restored text counts wherever it now stands: in the ledger (a kept
-  // body's payload is ledger text) or inside a closed body's frame, where a
-  // default close carried it after `--from-archive` (§7, review ruling).
-  const texts: readonly (readonly string[])[] = [ledger.lines, ...frames.filter(({ kind }) => kind === "body").map(({ payload }) => payload)];
-  const indexes: (Map<string, number[]> | undefined)[] = [];
-  const standsVerbatim = (payload: readonly string[]) => texts.some((text, which) => {
-    let index = indexes[which];
+  return named;
+}
+
+/** Exact contiguous payload search, indexed on demand for every text used. */
+function verbatimPayloadIn(text: readonly string[]): (payload: readonly string[]) => boolean {
+  let index: Map<string, number[]> | undefined;
+  return (payload) => {
     if (!index) {
       index = new Map();
       text.forEach((line, at) => {
@@ -845,31 +833,55 @@ export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): 
         if (seen) seen.push(at);
         else index!.set(line, [at]);
       });
-      indexes[which] = index;
     }
     return (index.get(payload[0]!) ?? []).some((at) => payload.every((line, offset) => text[at + offset] === line));
-  });
+  };
+}
+
+type FrameDiagnostics = { orphanFrames: OrphanFrame[]; unclaimedFrames: OrphanFrame[] };
+
+/** W279 keeps its archived-body exemptions; W288 checks text on the live ledger only. */
+function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefined): FrameDiagnostics {
+  const out: FrameDiagnostics = { orphanFrames: [], unclaimedFrames: [] };
+  if (!archive?.parsed || archive.problem) return out;
+  const { frames } = archive.parsed;
+  if (frames.length === 0) return out;
+  const named = claimedFrameIdentities(ledger, frames);
+  const standsInLedger = verbatimPayloadIn(ledger.lines);
+  const standsInBackup = frames.filter(({ kind }) => kind === "body").map(({ payload }) => verbatimPayloadIn(payload));
+  let bodies: Map<string, ReturnType<typeof bodyBlocks>[number] | null> | undefined;
+  const equalsOpenBody = (id: string, payload: readonly string[]) => {
+    if (!openId(ledger, id)) return false;
+    if (!bodies) {
+      bodies = new Map();
+      for (const body of bodyBlocks(ledger)) {
+        const key = idText(body.id);
+        bodies.set(key, bodies.has(key) ? null : body);
+      }
+    }
+    const body = bodies.get(id);
+    // Default close archives exactly the lines after the issue heading.
+    return !!body && body.end - body.line === payload.length && payload.every((line, at) => ledger.lines[body.line + at] === line);
+  };
   const closedRow = (id: string) => rowHolding(ledger.rows.closed, id);
-  // Round 40 Task 2: `expunge` took an id's pointers out of the ledger on
-  // purpose; its frames stay in the archive file as history, not orphans.
+  // Expunge takes the pointers out on purpose and leaves frames as history.
   const expunged = expungedIds(ledger).ids;
-  const owner = (kind: string, key: string) => kind === "close-note" ? key.split(".")[0]! : kind === "section" ? undefined : key;
-  // Round 40 §11 B3: only an id's newest criteria frame can be an orphan;
-  // older ones are reopen history (a later close moved new criteria).
+  // Only an id's newest criteria frame is eligible for W279.
   const newestCriteria = new Map<string, string>();
   for (const frame of frames) if (frame.kind === "criteria") newestCriteria.set(frame.key, frame.sha256);
-  const out: OrphanFrame[] = [];
-  for (const { kind, key, sha256, payload } of candidates) {
+  for (const { kind, key, sha256, payload } of frames) {
     const sha16 = sha256.slice(0, 16);
     if (named.has(`${kind}\0${key}\0${sha16}`)) continue;
-    const id = owner(kind, key);
-    if (id !== undefined && /^\d+$/.test(id) && expunged.has(Number(id)) && !rowHolding(ledger.rows.closed, id) && !openId(ledger, id)) continue;
+    const id = kind === "close-note" ? key.split(".")[0]! : kind === "section" ? undefined : key;
+    if (id !== undefined && /^\d+$/.test(id) && expunged.has(Number(id)) && !closedRow(id) && !openId(ledger, id)) continue;
+    const info = { kind, key, sha16 };
+    if (kind === "body") {
+      if (equalsOpenBody(key, payload)) out.unclaimedFrames.push(info);
+      continue;
+    }
     if (kind === "criteria") {
-      if (newestCriteria.get(key) !== sha256) continue;
-      if (openId(ledger, key)) continue;
-      // A rewritten cell (`close --criteria --replace-archived-criteria`)
-      // leaves the frame an orphan unless the cell now holds the same items:
-      // that is the text restored by hand (dogfood #249).
+      if (newestCriteria.get(key) !== sha256 || openId(ledger, key)) continue;
+      // A changed cell is an orphan unless it actually restored the items.
       const row = closedRow(key);
       const cell = row?.criteria ?? "";
       if (row && !cell.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) {
@@ -877,8 +889,11 @@ export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): 
         const record = criteriaItemsRecordFor(inventoryCriteriaItemsRecords(ledger), key, cell);
         if (sameCriteriaItems(criteriaItemsOf(archived.cell, archived.record), criteriaItemsOf(cell, record?.items))) continue;
       }
-    } else if (standsVerbatim(payload)) continue;
-    out.push({ kind, key, sha16 });
+    } else if (standsInLedger(payload)) {
+      out.unclaimedFrames.push(info);
+      continue;
+    } else if (standsInBackup.some((matches) => matches(payload))) continue;
+    out.orphanFrames.push(info);
   }
   return out;
 }
@@ -890,7 +905,7 @@ export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): 
  * advisory summary of frames nothing leads to. All are reported against the
  * ledger line they concern; archive-file lines are named in the message.
  */
-function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes?: CloseNoteInventory): OrphanFrame[] {
+function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes?: CloseNoteInventory): FrameDiagnostics {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
   const inPlace = inPlaceMarkers(ledger);
@@ -1000,7 +1015,8 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes?: CloseNot
     else if (labelled && unreadableNoteReasons.has(line)) w278(`#${id}'s moved close note ${key} cannot be read: ${unreadableNoteReasons.get(line)}`);
   }
 
-  const orphans = orphanFrames(ledger, archive);
+  const diagnostics = archiveFrameDiagnostics(ledger, archive);
+  const orphans = diagnostics.orphanFrames;
   if (orphans.length > 0) {
     const shown = orphans.slice(0, 8).map(({ kind, key, sha16 }) => `${kind} ${kind === "section" ? key : `#${key}`} ${sha16}`).join(", ") +
       (orphans.length > 8 ? `, … ${orphans.length - 8} more` : "");
@@ -1010,7 +1026,14 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes?: CloseNot
         "the text is still there and 'issuemd find FILE TEXT' searches it — put a pointer back or restore the text by hand, or leave it (check --json: archive.orphanFrames)",
     });
   }
-  return orphans;
+  for (const { kind, key, sha16 } of diagnostics.unclaimedFrames) {
+    warnings.push({
+      code: "W288", line: anchor,
+      message: `archive frame ${kind} ${kind === "section" ? key : `#${key}`} sha256 ${sha16} is not claimed by the ledger; ` +
+        "its text still stands in the ledger (restored, or left by an interrupted write)",
+    });
+  }
+  return diagnostics;
 }
 
 /**
@@ -1367,7 +1390,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
   });
   checkArchiveMarkers(ledger);
   checkEvidenceEntries(ledger, file, options.archive);
-  const orphans = options.archive ? checkArchiveFile(ledger, options.archive, closeNotes) : undefined;
+  const archive = options.archive ? checkArchiveFile(ledger, options.archive, closeNotes) : undefined;
   const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);
   errors.sort(compare);
   warnings.sort(compare);
@@ -1379,6 +1402,6 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     file, counts, errors, warnings, ok: errors.length === 0 && (!options.strict || strictFailures.length === 0),
     expunged,
     ...(notes.length > 0 ? { notes } : {}),
-    ...(orphans ? { archive: { orphanFrames: orphans } } : {}),
+    ...(archive ? { archive } : {}),
   };
 }
