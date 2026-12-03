@@ -1713,7 +1713,13 @@ const EVIDENCE_DEFINITION = new RegExp(
   String.raw`\{#(${EVIDENCE_ANCHOR})\}|(?:^|[\s<])id\s*=\s*(?:"(${EVIDENCE_ANCHOR_START}[^"\r\n]*)"|'(${EVIDENCE_ANCHOR_START}[^'\r\n]*)'|(${EVIDENCE_ANCHOR})(?=[\s>]|$))`, "g",
 );
 
-/** W289: raw mentions count outside all of the anchor's definition lines. */
+/**
+ * W289: raw mentions count outside all of the anchor's definition lines.
+ * A mention must not extend into a longer defined anchor: after moving twice,
+ * `#issuemd-evidence-2` appears inside `#issuemd-evidence-2-2`, and deleting
+ * the first block's link must still be reported. Prose punctuation
+ * (`See #issuemd-evidence-2.`) is not another anchor, so it keeps counting.
+ */
 export function evidenceAnchorsWithoutMentions({ lines }: { lines: string[] }): { anchor: string; line: number }[] {
   const definitions = new Map<string, { line: number; start: number; end: number }[]>();
   let start = 0;
@@ -1731,13 +1737,32 @@ export function evidenceAnchorsWithoutMentions({ lines }: { lines: string[] }): 
   }
   if (definitions.size === 0) return [];
   const raw = lines.join("\n");
+  // A mention of `anchor` whose following characters spell a longer anchor
+  // that this ledger also defines points at that longer anchor, not this one.
+  const extendsIntoDefined = (at: number, anchor: string): boolean => {
+    const rest = raw.slice(at + 1 + anchor.length);
+    const longer = /^[A-Za-z0-9_.:-]+/.exec(rest)?.[0];
+    if (!longer) return false;
+    for (let length = longer.length; length >= 1; length--) {
+      if (definitions.has(`${anchor}${longer.slice(0, length)}`)) return true;
+    }
+    return false;
+  };
+  const nextMention = (anchor: string, from: number): number => {
+    let mention = from < 0 ? -1 : raw.indexOf(`#${anchor}`, from);
+    // The leading boundary: `#` starts a fresh name, so only a mention that
+    // runs on into a longer defined anchor is a different anchor's mention.
+    while (mention >= 0 && extendsIntoDefined(mention, anchor)) {
+      mention = raw.indexOf(`#${anchor}`, mention + 1 + anchor.length);
+    }
+    return mention;
+  };
   const missing: { anchor: string; line: number }[] = [];
   for (const [anchor, own] of definitions) {
-    const needle = `#${anchor}`;
-    let mention = raw.indexOf(needle);
+    let mention = nextMention(anchor, 0);
     for (const { start, end } of own) {
       if (mention < start) break;
-      if (mention < end) mention = raw.indexOf(needle, end);
+      if (mention < end) mention = nextMention(anchor, end);
     }
     if (mention === -1) missing.push({ anchor, line: own[0]!.line });
   }

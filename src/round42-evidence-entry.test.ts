@@ -214,3 +214,26 @@ test("only the unmentioned anchor is reported when another anchor keeps its link
   const path = fixture(text);
   expect(await w289(path)).toEqual([{ code: "W289", line: definitionLine(text, missing), message: advice(other, path, "3") }]);
 });
+
+test("deleting the first of two moved blocks reports the first anchor only", async () => {
+  const path = fixture();
+  expect((await run(["body", path, "2", "--move-evidence", "根因"])).code).toBe(0);
+  expect((await run(["body", path, "2", "--move-evidence", "期望"])).code).toBe(0);
+  const text = readFileSync(path, "utf8");
+  // The second anchor's name begins with the first's: `…-2-2` must not count
+  // as a link to `…-2`.
+  expect(text).toContain(`[移动证据](#${anchor})`);
+  expect(text).toContain(`[移动证据](#${anchor}-2)`);
+  expect(await w289(path)).toEqual([]);
+  const args = ["body", path, "2", "--drop-block", "根因"];
+  const preview = await run([...args, "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  expect((await run([...args, "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged])).code).toBe(0);
+  const after = readFileSync(path, "utf8");
+  expect(after).not.toContain(`[移动证据](#${anchor})`);
+  expect(after).toContain(`[移动证据](#${anchor}-2)`);
+  expect(await w289(path)).toEqual([
+    { code: "W289", line: definitionLine(after, `<a id="${anchor}"></a>`), message: expect.stringContaining(`#${anchor} has no link`) },
+  ]);
+  expect((await run(["check", path, "--strict"])).code).toBe(3);
+});
