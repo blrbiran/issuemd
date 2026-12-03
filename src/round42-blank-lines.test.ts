@@ -53,19 +53,19 @@ test("sync --criteria-items leaves no two-blank run in 附录", async () => {
   expect(await w286(path)).toEqual([]);
 });
 
-test("six blanks in 附录 report W286, pass --strict, and collapse with --blank-lines", async () => {
-  const blanks = ["", " ", "", "\t", "", ""].join("\n");
-  const path = fixture(canonical.replace("## 附录\n\n", `## 附录\n${blanks}\n`));
+test("five blanks between plain prose in 附录 report W286, pass --strict, and collapse", async () => {
+  const blanks = ["", " ", "", "\t", ""].join("\n");
+  const path = fixture(`${canonical}\nFirst prose line\n${blanks}\nSecond prose line\n`);
   const before = await w286(path);
-  expect(before).toEqual([expect.objectContaining({ code: "W286", line: expect.any(Number), lines: 6 })]);
+  expect(before).toEqual([expect.objectContaining({ code: "W286", line: expect.any(Number), lines: 5 })]);
   expect(before[0].message).toContain("collapse it with: issuemd sync FILE --blank-lines --dry-run");
   // Advisory: --strict still exits 0.
   expect((await run(["check", path, "--strict"])).code).toBe(0);
-  expect((await checkJson(path)).size.blankRunLines).toBe(6);
+  expect((await checkJson(path)).size.blankRunLines).toBe(5);
 
   const preview = await run(["sync", path, "--blank-lines", "--dry-run"]);
   expect(preview.code).toBe(0);
-  expect(preview.stderr).toMatch(/L\d+–L\d+: 6 → 1/);
+  expect(preview.stderr).toMatch(/L\d+–L\d+: 5 → 1/);
   expect(preview.stderr.trimEnd().split("\n").at(-1)).toStartWith("next: ");
 
   const applied = await applyBlankLines(path);
@@ -79,13 +79,13 @@ const code = "    first line\n\n \n \tlast line";
 
 test("sync preserves legacy kept-body, indented code, fences, raw HTML and comments byte for byte", async () => {
   const literals = `${legacy}### Literals\n\n${code}\n\n~~~html\n\n\n~~~\n\n<pre>\n\n\n</pre>\n\n<!-- comment\n\n\n-->\n`;
-  const text = canonical.trimEnd() + "\n\n\n\n" + literals;
+  const text = `${canonical}\nFirst prose line\n\n\n\nSecond prose line\n\n${literals}`;
   const path = fixture(text);
   const before = await checkJson(path);
   expect(before.size.blankRunLines).toBe(3);
   const applied = await applyBlankLines(path);
   expect(applied.code, applied.stderr).toBe(0);
-  expect(readFileSync(path, "utf8")).toBe(canonical.trimEnd() + "\n\n" + literals);
+  expect(readFileSync(path, "utf8")).toBe(text.replace("First prose line\n\n\n\n", "First prose line\n\n"));
   expect((await checkJson(path)).warnings.filter(({ code }: { code: string }) => code !== "W286")).toEqual(
     before.warnings.filter(({ code }: { code: string }) => code !== "W286").map((warning: { line: number; code: string }) =>
       warning.code === "W250" ? { ...warning, line: warning.line - 2 } : warning),
@@ -145,23 +145,31 @@ test("reopen then close --keep-body preserves a counted archive and its trailing
 });
 
 
-test("sync keeps one blank at an unterminated EOF without adding a final newline", async () => {
-  const prefix = canonical.trimEnd();
-  const path = fixture(`${prefix}\n\n \n \t`);
-  expect((await checkJson(path)).size.blankRunLines).toBe(3);
-  const applied = await applyBlankLines(path);
-  expect(applied.code, applied.stderr).toBe(0);
-  expect(readFileSync(path, "utf8")).toBe(`${prefix}\n \t`);
+test("sync leaves unbounded blanks at an unterminated EOF untouched", async () => {
+  const text = `${canonical.trimEnd()}\n\n \n \t`;
+  const path = fixture(text);
+  expect((await checkJson(path)).size.blankRunLines).toBe(0);
+  expect((await run(["sync", path, "--blank-lines", "--dry-run"])).stdout).toBe("(no changes)\n");
+  expect(readFileSync(path, "utf8")).toBe(text);
 });
 
-
-test.each([" \tsecond", "    second"])("sync preserves the interior blank of indented code ending with %j", async (second) => {
-  const block = `    first\n\n${second}`;
-  const prose = "  prose\n\n\n  continuation";
-  const path = fixture(`${canonical}\n### Indentation\n\n${block}\n\n${prose}\n`);
-  const applied = await applyBlankLines(path);
-  expect(applied.code, applied.stderr).toBe(0);
-  const text = readFileSync(path, "utf8");
-  expect(text).toContain(block);
-  expect(text).toContain("  prose\n\n  continuation");
+test.each([" \tsecond", "    second"])("sync preserves the interior blanks of indented code ending with %j", async (second) => {
+  const text = `${canonical}\n### Indentation\n\n    first\n\n\n${second}\n\n  prose\n\n\n  continuation\n`;
+  const path = fixture(text);
+  expect((await checkJson(path)).size.blankRunLines).toBe(0);
+  expect((await run(["sync", path, "--blank-lines", "--dry-run"])).stdout).toBe("(no changes)\n");
+  expect(readFileSync(path, "utf8")).toBe(text);
 });
+
+test.each(["- item", "* item", "+ item", "> quote", "| row |", "### Heading", "  indented"])(
+  "sync skips the entire run beside %j even when its other boundary is prose", async (boundary) => {
+    for (const [left, right] of [[boundary, "Plain prose"], ["Plain prose", boundary]]) {
+      const text = `${canonical}\n${left}${"\n".repeat(39)}${right}\n`;
+      const path = fixture(text);
+      expect(await w286(path)).toEqual([]);
+      expect((await checkJson(path)).size.blankRunLines).toBe(0);
+      expect((await run(["sync", path, "--blank-lines", "--dry-run"])).stdout).toBe("(no changes)\n");
+      expect(readFileSync(path, "utf8")).toBe(text);
+    }
+  },
+);

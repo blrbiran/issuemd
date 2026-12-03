@@ -44,7 +44,7 @@ import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifes
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
-import { expungedDestination, setExpungeTo } from "./expunge-to.js";
+import { expungedDestination, inventoryExpungeTo, setExpungeTo } from "./expunge-to.js";
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, SPLIT_ID_LIMIT, targetTailDiff } from "./expunge.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
@@ -363,8 +363,8 @@ const OPTION_HELP: Record<string, string> = {
     "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
     "                            token (S-I), or run its nextCommand.",
   "blank-lines":
-    "--blank-lines             sync: collapse runs of two or more blank lines in ## 附录 to one (W286), outside\n" +
-    "                            managed frames, fences, comments, raw HTML and indented code; never adds a blank.\n" +
+    "--blank-lines             sync: collapse W286 blank runs between plain prose lines in ## 附录 to one;\n" +
+    "                            skips protected Markdown and managed content, and never adds a blank.\n" +
     "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
     "                            token (S-I), or run its nextCommand.",
   "fix-hashes": "--fix-hashes              sync: wrap W202 literal hashes in safe body/appendix prose spans",
@@ -9693,7 +9693,8 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   }
   if ("refusal" in prepared) return err(`${verb}: ${prepared.refusal}; nothing written\n`, prepared.code);
   const destination = { ids: plan.ids.map(Number), path: prepared.recordedPath };
-  const lines = setExpungeTo(plan.lines, parseLedger(joinDocument(plan.lines, loaded.doc)), destination);
+  const destinations = inventoryExpungeTo(parseLedger(joinDocument(plan.lines, loaded.doc)));
+  const lines = setExpungeTo(plan.lines, destinations, destination);
   const after = parseLedger(joinDocument(lines, loaded.doc));
   const expungedSet = new Set(plan.ids);
   // The expunged ids themselves stay reserved by the marker; anything else freed is refused.

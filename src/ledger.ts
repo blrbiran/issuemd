@@ -784,13 +784,12 @@ export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedg
   return out;
 }
 
-export type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; rawHtmlBlocks: boolean[]; comments: boolean[]; commentOpeners: ReadonlySet<number> };
+export type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlySet<number> };
 const archiveMaskCache = new WeakMap<string[], ArchiveMasks>();
 
 /** One pass over Markdown blocks: comment syntax inside raw HTML stays raw text. */
 function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMasks, "fenced"> {
   const rawHtml = Array(lines.length).fill(false) as boolean[];
-  const rawHtmlBlocks = Array(lines.length).fill(false) as boolean[];
   const comments = Array(lines.length).fill(false) as boolean[];
   const commentOpeners = new Set<number>();
   let state: { kind: "comment" } | { kind: "raw"; end: RegExp } | { kind: "blank" } | undefined;
@@ -802,7 +801,7 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMas
       continue;
     }
     if (state?.kind === "raw") {
-      rawHtml[index] = rawHtmlBlocks[index] = true;
+      rawHtml[index] = true;
       if (state.end.test(line)) state = undefined;
       continue;
     }
@@ -811,14 +810,14 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMas
         state = undefined;
         continue;
       }
-      rawHtml[index] = rawHtmlBlocks[index] = true;
+      rawHtml[index] = true;
       continue;
     }
     if (fenced[index]) continue;
 
     const literal = rawHtmlBlockEnd(line, true);
     if (literal !== undefined) {
-      rawHtml[index] = rawHtmlBlocks[index] = true;
+      rawHtml[index] = true;
       if (literal instanceof RegExp) state = { kind: "raw", end: literal };
       continue;
     }
@@ -834,13 +833,11 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMas
     }
 
     const html = rawHtmlBlockEnd(line);
-    rawHtmlBlocks[index] = html !== undefined;
-    // The archive marker scan has historically also masked inline tags that
-    // start a line. W289 needs the narrower block mask.
-    rawHtml[index] = rawHtmlBlocks[index] || /^ {0,3}<\/?[a-z][a-z0-9-]*(?=[ \t/>]|$)/i.test(line);
+    // The archive marker scan also masks inline tags at the start of a line.
+    rawHtml[index] = html !== undefined || /^ {0,3}<\/?[a-z][a-z0-9-]*(?=[ \t/>]|$)/i.test(line);
     if (html === "blank") state = { kind: "blank" };
   }
-  return { rawHtml, rawHtmlBlocks, comments, commentOpeners };
+  return { rawHtml, comments, commentOpeners };
 }
 
 export function archiveMasks(lines: string[], fenced: boolean[] = fencedLines(lines, true)): ArchiveMasks {
@@ -1688,9 +1685,11 @@ export function evidenceAnchorsWithoutMentions(
   const mentions: string[] = [];
   const definitions = new Map<string, { line: number; archived?: true }>();
   const definitionOffsets = new Map<string, Set<number>>();
+  const ownMarkdown = fileName && /\.md$/i.test(fileName) ? fileName : undefined;
+  const encodedName = ownMarkdown && encodeURIComponent(ownMarkdown);
   for (const { lines, pointerLine } of [{ lines: ledger.lines, pointerLine: undefined }, ...reachable]) {
     if (!lines.some((line) => line.includes("issuemd-evidence-"))) continue;
-    const { fenced, rawHtmlBlocks, comments } = archiveMasks(lines);
+    const { fenced, comments } = archiveMasks(lines);
     const visible = bodyVisibility(lines, fenced);
     for (const [index, text] of lines.entries()) {
       if (!text.includes("issuemd-evidence-")) continue;
@@ -1701,7 +1700,7 @@ export function evidenceAnchorsWithoutMentions(
         offsets.add(offset);
         definitionOffsets.set(anchor, offsets);
       }
-      if (fenced[index] || comments[index] || visible.hidden[index] || rawHtmlBlocks[index]) continue;
+      if (fenced[index] || comments[index] || visible.hidden[index]) continue;
       for (const anchor of names(visible.text[index]!)) {
         if (!definitions.has(anchor)) definitions.set(anchor, pointerLine === undefined
           ? { line: index + 1 }
@@ -1716,12 +1715,10 @@ export function evidenceAnchorsWithoutMentions(
     const found = mentions.some((text, index) => {
       if (own?.has(index)) return false;
       for (let start = text.indexOf(needle); start >= 0; start = text.indexOf(needle, start + needle.length)) {
-        if (/[\w#-]/.test(text[start - 1] ?? "")) {
-          // A relative link to this ledger can place its filename right
-          // before the fragment delimiter, unlike a bare prose mention.
-          const path = /(?:^|[\s("'<>])([^\s()"'<>#]+)$/.exec(text.slice(0, start))?.[1];
-          const name = path?.split("/").at(-1);
-          if (!fileName || (name !== fileName && name !== encodeURIComponent(fileName))) continue;
+        if (/[A-Za-z0-9_-]/.test(text[start - 1] ?? "")) {
+          // Only a bare same-file Markdown filename may run into the `#`.
+          const name = /(?:^|[\s("'<>])([^/\s()"'<>#]+)$/.exec(text.slice(0, start))?.[1];
+          if (!name || (name !== ownMarkdown && name !== encodedName)) continue;
         }
         const tail = text.slice(start + needle.length);
         if (/^[\w-]|^[.:][\w.:-]/.test(tail)) continue;

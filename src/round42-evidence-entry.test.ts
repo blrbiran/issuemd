@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
 
@@ -212,12 +212,6 @@ test("a definition inside an example fence is not a definition", async () => {
   expect((await run(["check", path, "--strict"])).code).toBe(0);
 });
 
-test("a definition inside a raw HTML example block is not a definition", async () => {
-  const path = fixture(`${canonical.trimEnd()}\n\n<pre>\n<a id="${anchor}"></a>\n</pre>\n`);
-  expect(await w289(path)).toEqual([]);
-  expect((await run(["check", path, "--strict"])).code).toBe(0);
-});
-
 test("a moved definition whose link travels into the body frame is not lost", async () => {
   const path = fixture();
   expect((await run(["body", path, "2", "--move-evidence", "根因"])).code).toBe(0);
@@ -293,19 +287,24 @@ test("a visible definition in a reachable body frame is checked at its pointer",
 });
 
 
-test("a visible anchor element with content is a definition, but one inside pre is not", async () => {
+test.each(["", "<div>Example</div>\n", "<pre>\n"])("HTML does not mask an evidence definition: %j", async (prefix) => {
   const definition = `<a id="${anchor}">Source</a>`;
-  const live = fixture(`${canonical.trimEnd()}\n\n${definition}\n`);
-  const example = fixture(`${canonical.trimEnd()}\n\n<pre>\n${definition}\n</pre>\n`);
-  expect(await w289(live)).toHaveLength(1);
-  expect((await run(["check", live, "--strict"])).code).toBe(3);
-  expect(await w289(example)).toEqual([]);
-  expect((await run(["check", example, "--strict"])).code).toBe(0);
+  const suffix = prefix === "<pre>\n" ? "</pre>\n" : "";
+  const path = fixture(`${canonical.trimEnd()}\n\n${prefix}${definition}\n${suffix}`);
+  expect(await w289(path)).toHaveLength(1);
+  expect((await run(["check", path, "--strict"])).code).toBe(3);
 });
 
-test("a same-file Markdown link counts as a full anchor mention", async () => {
-  const path = join(dir, "ledger.md");
-  writeFileSync(path, `${canonical.trimEnd()}\n\n<a id="${anchor}"></a>\n\n[证据](${basename(path)}#${anchor})\n`);
+test.each(["", "/", ".", '"', "'", "(", " ", "#"])("a bare fragment after %j is a full mention", async (before) => {
+  const path = fixture(`${canonical.trimEnd()}\n\n<a id="${anchor}"></a>\n\n${before}#${anchor}\n`);
   expect(await w289(path)).toEqual([]);
-  expect((await run(["check", path, "--strict"])).code).toBe(0);
+});
+
+test.each([
+  ["ledger.md", false], ["other.md", true], ["./ledger.md", true], ["sub/ledger.md", true], ["/ledger.md", true],
+] as const)("a filename fragment from %s must be a bare same-file link", async (target, warns) => {
+  const path = join(dir, "ledger.md");
+  writeFileSync(path, `${canonical.trimEnd()}\n\n<a id="${anchor}"></a>\n\n[证据](${target}#${anchor})\n`);
+  expect(await w289(path)).toHaveLength(warns ? 1 : 0);
+  expect((await run(["check", path, "--strict"])).code).toBe(warns ? 3 : 0);
 });

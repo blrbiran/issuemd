@@ -307,3 +307,16 @@ test("backticks in a real multi-line comment cannot pair across its boundary", a
   expect((await checkJson(file)).expunged).toEqual([{ ids: [5], path: "closed.md", exists: true }]);
   expect(JSON.parse((await run(["show", file, "5", "--json"])).stdout)).toMatchObject({ expungedTo: "closed.md" });
 });
+
+
+test("rewriting a real record does not edit a matching fake record in pre", async () => {
+  const fake = '<pre>\n<!-- issuemd:expunged-to: 5,6 path="old.md" -->\n</pre>';
+  const real = '<!-- issuemd:expunged-to: 5 path="old.md" -->';
+  const file = fixture(withPreamble(`${fake}\n\n${real}`));
+  expect((await checkJson(file)).expunged).toEqual([{ ids: [5], path: "old.md", exists: false }]);
+  await expunge(file, join(dirname(file), "new.md"), "5");
+  const after = readFileSync(file, "utf8");
+  expect(after).toContain(fake);
+  expect(after).not.toContain(real);
+  expect((await checkJson(file)).expunged).toEqual([{ ids: [5], path: "new.md", exists: true }]);
+});

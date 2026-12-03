@@ -88,25 +88,34 @@ export function decodeExpungeTo(line: string): ExpungeRecord | undefined {
 
 const preambleEnd = (ledger: Ledger) => (ledger.sections.find((section) => section.level === 2)?.line_start ?? ledger.lines.length + 1) - 1;
 
-/** Scan the whole preamble. A skipped marker can sit between the id marker and these records. */
-export function inventoryExpungeTo(ledger: Ledger): { records: (ExpungeRecord & { line: number })[]; notes: string[] } {
-  return readPreamble(ledger, preambleEnd(ledger));
-}
+type ExpungeToInventory = {
+  records: (ExpungeRecord & { line: number })[];
+  notes: string[];
+  /** Zero-based insertion position in the same snapshot as `records`. */
+  insertion: number;
+};
 
-function readPreamble(ledger: Ledger, end: number, scanned?: ReturnType<typeof preambleVisibility>) {
-  const records: (ExpungeRecord & { line: number })[] = [];
-  const notes: string[] = [];
+/** Inventory the real destinations and the safe insertion point in one scan. */
+export function inventoryExpungeTo(ledger: Ledger): ExpungeToInventory {
+  const end = preambleEnd(ledger);
   const preamble = ledger.lines.slice(0, end);
-  if (!preamble.some((text) => PREFIX.test(text))) return { records, notes };
-  const { visible } = scanned ?? preambleVisibility(ledger, end);
+  const { visible, insertable } = preambleVisibility(ledger, end);
+  const records: ExpungeToInventory["records"] = [];
+  const notes: string[] = [];
   for (const [index, text] of preamble.entries()) {
-    const line = index + 1;
     if (!PREFIX.test(text) || !visible[index]) continue;
+    const line = index + 1;
     const record = decodeExpungeTo(text);
     if (record) records.push({ ...record, line });
     else notes.push(`L${line}: expunged-to record is malformed (destination not recorded)`);
   }
-  return { records, notes };
+  let insertion = idMarkerRecords({ lines: preamble, sections: [] }, "expunged")[0]?.line ?? end;
+  if (!insertable[insertion]) {
+    // If the marker sits inside a literal block, move to a visible boundary.
+    insertion = end;
+    while (insertion > 0 && !insertable[insertion]) insertion--;
+  }
+  return { records, notes, insertion };
 }
 
 export function expungeRecords(ledger: Ledger): ExpungeRecord[] {
@@ -119,28 +128,15 @@ export function expungedDestination(ledger: Ledger, id: number): { path?: string
   return { path, notes, suffix: path === undefined ? " (destination not recorded)" : ` (moved to ${path})` };
 }
 
-/** `ledger` describes the preamble of `lines`, including the updated expunged marker. */
-export function setExpungeTo(lines: string[], ledger: Ledger, record: ExpungeRecord): string[] {
-  const end = preambleEnd(ledger);
-  const scanned = preambleVisibility(ledger, end);
-  const { records } = readPreamble(ledger, end, scanned);
+/** Rewrite only record lines identified by the inventory of these exact lines. */
+export function setExpungeTo(lines: string[], { records, insertion: markerLine }: ExpungeToInventory, record: ExpungeRecord): string[] {
   const moved = new Set(record.ids);
   const destination = records.find(({ path }) => path === record.path);
   const ids = records.filter(({ path }) => path === record.path).flatMap(({ ids }) => ids);
   const updated = encodeExpungeTo({ path: record.path, ids: [...record.ids, ...ids] });
   const out = [...lines];
-  let markerLine = idMarkerRecords(ledger, "expunged")[0]?.line ?? end;
-  if (!destination) {
-    const { insertable } = scanned;
-    // Legacy id markers can sit inside a raw HTML block. Put a new record
-    // at the end of the preamble, or before anything that still masks it.
-    if (!insertable[markerLine]) {
-      markerLine = end;
-      while (markerLine > 0 && !insertable[markerLine]) markerLine--;
-    }
-  }
   let insertion = markerLine;
-  for (const previous of records.reverse()) {
+  for (const previous of [...records].reverse()) {
     if (previous.path === record.path) {
       if (previous === destination) out[previous.line - 1] = updated;
       else out.splice(previous.line - 1, 1);

@@ -1,7 +1,5 @@
 import { archiveInventory, KEPT_BODY_VERSION_V3, locateArchivePayload, type parseLedger } from "./ledger.js";
 
-import { indentWidth } from "./scan.js";
-
 type Ledger = ReturnType<typeof parseLedger>;
 export type BlankRun = { start: number; end: number; lines: number };
 
@@ -31,7 +29,8 @@ export function appendixBlankLines(ledger: Ledger): boolean[] {
       } else if (isBlank(text)) {
         blanks[index] = true;
       } else {
-        const nextIndented = indentWidth(text) >= 4;
+        // For managed-block deletion, preserve blanks between any indented lines.
+        const nextIndented = /^[ \t]/.test(text);
         if (indented && nextIndented) blanks.fill(false, pending, index);
         indented = nextIndented;
         pending = index + 1;
@@ -47,14 +46,27 @@ const runsByLedger = new WeakMap<Ledger["lines"], BlankRun[]>();
 export function appendixBlankRuns(ledger: Ledger): BlankRun[] {
   const cached = runsByLedger.get(ledger.lines);
   if (cached) return cached;
+  const { lines } = ledger;
+  const { appendices } = archiveInventory(ledger);
   const blanks = appendixBlankLines(ledger);
   const runs: BlankRun[] = [];
-  for (let start = 0; start < blanks.length; start++) {
-    if (!blanks[start]) continue;
-    let end = start + 1;
-    while (blanks[end]) end++;
-    if (end - start >= 2) runs.push({ start: start + 1, end, lines: end - start });
-    start = end - 1;
+  const prose = (line: string | undefined) => line !== undefined && !isBlank(line) && !/^[ \t*+>|#-]/.test(line);
+  for (const { line_start, line_end } of appendices) {
+    for (let start = line_start; start < line_end; start++) {
+      if (!isBlank(lines[start])) continue;
+      let end = start + 1;
+      let safe = blanks[start];
+      // Test the entire physical run. A protected line disqualifies the run,
+      // rather than splitting it into smaller, seemingly editable runs.
+      while (end < line_end && isBlank(lines[end])) {
+        safe = safe && blanks[end];
+        end++;
+      }
+      if (safe && end - start >= 2 && end < line_end && prose(lines[start - 1]) && prose(lines[end])) {
+        runs.push({ start: start + 1, end, lines: end - start });
+      }
+      start = end - 1;
+    }
   }
   runsByLedger.set(ledger.lines, runs);
   return runs;
@@ -67,11 +79,7 @@ export function blankRunLines(ledger: Ledger): number {
 export function collapseBlankRuns(ledger: Ledger): { lines: string[]; changed: BlankRun[] } {
   const changed = appendixBlankRuns(ledger);
   const lines = [...ledger.lines];
-  for (const run of [...changed].reverse()) {
-    // Only a whitespace-bearing line can remain blank at an unterminated EOF.
-    const keepLast = !ledger.finalNewline && run.end === ledger.lines.length;
-    lines.splice(keepLast ? run.start - 1 : run.start, run.lines - 1);
-  }
+  for (const run of [...changed].reverse()) lines.splice(run.start, run.lines - 1);
   return { lines, changed };
 }
 
