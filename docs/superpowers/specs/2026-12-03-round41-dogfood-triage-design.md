@@ -265,3 +265,17 @@
 ### F5 给测试者的复测清单（不写代码）
 
 handoff 收尾时一并产出，不进本 spec 的实现任务。
+
+### G. §F 独立审阅折入（**§G 优先于 §F**）
+
+审阅：4 blocker（F1、F2a、F2d、F3a）+ should-fix，全部按下列口径。
+
+- **G1（F1）**：三条基准用本进程 CPU 时间（`process.cpuUsage`，含 GC/JIT 线程，可接受），单条 ≤ 3,000 ms；五用例那条另加规模比断言：`CPU(paired-*/12800) / CPU(paired-*/6400) < 3`（线性≈2，平方≈4；仅当 6400 那次 ≥ 50 ms 时断言，避免过小的分母）。每条用 bun 的第三参数设超时 `test(name, fn, 60_000)`。**变异测试为强制**：实现时临时把被测索引改成平方，记录变异版的 CPU 与比值，确认测试失败，写进报告与提交说明（补丁不提交）。
+- **G2（F2a）**：`find` 的命中字段是 `table`（`src/ledger-search.ts` ~527）。命中 id 是纯数字且在 `expungedIds(ledger).ids` 中时 `table: "expunged"`，判定先于 open/closed；只放宽 `ledger-search.ts` 的 Hit 类型为 `TableKind | "expunged"`，不改共享的 `TableKind`。文本输出同列同值。`docs/spec.md`（find 节）与 `reading.md` 写明 `find` 的 `table` 可为 `expunged`（`list` 仍只有 open/closed）。
+- **G3（F2b）**：manifest 无变化判断两边都 `trimBlank` 后比较（中间行仍逐字节）；测试：只差末尾空行 → 只有 `(no changes)`；中间改一个字 → 仍 `replaced`。同时核对 `targets.length === 0` 的两处提前返回不再打 replaced 回执。
+- **G4（F2c）**：主 `commit` 路径已先门禁；漏洞只在不经 `commit` 的提前 `(no changes)` 返回（如 `close --note` 重复笔记 ~4576、以及审阅点名的 ~5005、~6262/~6308 等）。修法：在包装 `withInputSnapshot` 的公共出口，对 `code === 0 && !dryRun` 的结果补一次 `inputsRefusal()`（只在给了 `S-I` 时触发），不产生写入。每条已知提前返回路径各一个测试：伪造 `S-I` → exit 4（E132），文件字节不变。
+- **G5（F2d）**：拒绝文案（`cli.ts` ~3519 `a table in archived evidence frame KEY cites it; pick another id`）在帧所属 id（帧 key）是**开放行**时改为：`…cites it; to put that round back first: issuemd body '<file>' <KEY> --from-archive --dry-run (then --if-unchanged S), then edit the table or pick another id`（文件名 shell 转义）；所属行已关闭或不存在时保持原文。默认取号路径的 note 不改。
+- **G6（F3a）**：表头用台账真实小节名 `## 索引` 与 `## 已关闭`，只在 `list --all` 文本模式；某张表为空（当前会丢掉空段）则该段连同表头都不打印；`table === "stray"` 的行保持现位置、不加表头；非 `--all` 不变；`--json` 不变。更新 `src/round40-list-all.test.ts`（逐字节断言）与 `reading.md`。
+- **G7（F3b）**：W250（`ledger-check.ts` ~420）在找得到对应关闭行时加 `(closed row L<n>)`；找不到则不加。更新 `src/prune-messages.test.ts` 的逐字断言与 spec/check-codes 里引用该文案处。
+- **G8（F3c）**：只改 W278 缺归档提示（`archive-file.ts` ~456）为：`…edit its first two lines to \`# <new> 归档\` and \`<!-- issuemd:archive-file:v1 ledger=<new> -->\``（`<new>` 为台账文件名）；W277 改名场景（`archive-file.ts` ~389）保持「line 2」。同步 `docs/spec.md`、`check-codes.md`、`compaction.md` 与 `round39-docs-text.test.ts` 相关断言。
+- **G9（F4）**：文档改述为：首个标签属 stop 家族时不盖章——stop 家族是骨架词（现象、根因、影响…）、判据族（验收判据…）、决策词（结论、建议、修法、优先级、档位、范围）与指针标签；`决定` 不在其中（会盖章）。盖章落在追加文本的第一个非 stop 标签上。放在 `writing.md` 现有「手写 `**结论**：` + 列表触发 W268」那段旁边。
