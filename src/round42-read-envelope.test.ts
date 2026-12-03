@@ -56,6 +56,49 @@ test("a globally recognized option still needs to be declared by the read comman
   expect(read.stdout).toBe("");
 });
 
+test("a command spelled as an option value does not select a JSON envelope", async () => {
+  const result = await run(["--title", "counts", "bogus", "--json", "--bogus"]);
+  expect(result.code).toBe(2);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toContain("Unknown option '--bogus'");
+});
+
+for (const filter of [["--status", "观察"], ["--status=观察"]]) {
+  test(`a parse failure finds list after ${filter.join(" ")}`, async () => {
+    const result = await run([...filter, "list", canonical, "--json", "--bogus"]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("Unknown option '--bogus'");
+    expect(JSON.parse(result.stdout)).toEqual({ ok: false, code: 2, command: "list", error: result.stderr.trimEnd() });
+  });
+}
+
+for (const flag of ["--help", "-h", "--version"]) {
+  test(`list ${flag} with an unknown option keeps stderr-only output`, async () => {
+    const result = await run(["list", flag, "--json", "--bogus"]);
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("Unknown option '--bogus'");
+  });
+}
+
+test("a --json token used as an option value does not select a JSON envelope", async () => {
+  const result = await run(["counts", canonical, "--title", "--json", "--bogus"]);
+  expect(result.code).toBe(2);
+  expect(result.stdout).toBe("");
+});
+
+test("list with no file keeps its usage error byte for byte in text and JSON", async () => {
+  // Captured from fdb10eb before --ids-only was introduced.
+  const usage = "usage: issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--with-body [--fields LIST|all]]]";
+  const stderr = usage + "\n";
+  expect(await run(["list"])).toEqual({ code: 2, stdout: "", stderr });
+  expect(await run(["list", "--json"])).toEqual({
+    code: 2,
+    stdout: `{"ok":false,"code":2,"command":"list","error":"${usage}"}\n`,
+    stderr,
+  });
+});
+
 test("list keeps the bytes of its existing failure envelope", async () => {
   const result = await run(["list", canonical, "--all", "--closed", "--json"]);
   expect(result).toEqual({

@@ -146,7 +146,7 @@ const EXIT_CODES =
  */
 export const COMMANDS = {
   check: { usage: "issuemd check   FILE [--json] [--strict] [--verify-commits]", options: ["json", "strict", "verify-commits"] },
-  list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--ids-only | --with-body [--fields LIST|all]]]", options: ["status", "priority", "closed", "all", "expand", "json", "ids-only", "with-body", "fields"] },
+  list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--with-body [--fields LIST|all]]]", options: ["status", "priority", "closed", "all", "expand", "json", "ids-only", "with-body", "fields"] },
   show: { usage: "issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]", options: ["json", "label", "occurrence", "archived", "body-only"] },
   counts: { usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
   find: { usage: "issuemd find    FILE PATTERN [--json] [--positions]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions"] },
@@ -418,7 +418,9 @@ const COMMAND_OPTION_HELP: Partial<Record<Command, Partial<Record<keyof typeof O
 
 function commandHelp(name: Command): string {
   const { usage, options } = COMMANDS[name];
-  const lines = [`usage: ${usage}`, ""];
+  // Advertise the new list mode here while preserving the usage printed on errors.
+  const helpUsage = name === "list" ? usage.replace("[--with-body", "[--ids-only | --with-body") : usage;
+  const lines = [`usage: ${helpUsage}`, ""];
   const own = COMMAND_OPTION_HELP[name] ?? {};
   if (options.length > 0) lines.push("Options:", ...options.map((option) => `  ${own[option as keyof typeof OPTION_HELP] ?? OPTION_HELP[option as keyof typeof OPTION_HELP]}`), "");
   lines.push(EXIT_CODES, "");
@@ -852,6 +854,7 @@ function findDashPatternHint(argv: string[], error: Error): string | undefined {
 }
 
 export async function run(argv: string[]): Promise<CliResult> {
+  const rawArgv = argv;
   argv = mergeListFilters(argv);
   runArgv = argv;
   let parsed;
@@ -864,7 +867,14 @@ export async function run(argv: string[]): Promise<CliResult> {
     });
   } catch (e) {
     const error = e as Error;
-    const word = argv.find((token) => !token.startsWith("-"));
+    // Scan the original tokens with the same option definitions so string
+    // values and arguments after `--` are classified as parseArgs sees them.
+    const { values: flags, positionals: [word] } = parseArgs({
+      args: rawArgv,
+      options: OPTIONS,
+      allowPositionals: true,
+      strict: false,
+    });
     // Keep the copyable `find` hint and the `body`/`new` input hint when
     // formatting the same parse failure for JSON callers (#197, #226).
     const dash = findDashPatternHint(argv, error);
@@ -878,10 +888,7 @@ export async function run(argv: string[]): Promise<CliResult> {
         `  printf '%s\\n' 'text' | issuemd ${word === "body" ? "body FILE ID --append" : "new FILE --title T"} --body-file -\n`;
     }
     const refusal = err(message, 2);
-    // After a parse error, look for the JSON flag before the positional delimiter.
-    const json = argv.indexOf("--json");
-    const delimiter = argv.indexOf("--");
-    if (word == null || !acceptsJson(word) || json < 0 || (delimiter >= 0 && delimiter < json)) return refusal;
+    if (word == null || !acceptsJson(word) || flags.json !== true || flags.help !== undefined || flags.version !== undefined) return refusal;
     return jsonReadFailure(word, refusal);
   }
 
