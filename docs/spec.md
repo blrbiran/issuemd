@@ -760,7 +760,7 @@ issuemd counts FILE [--json | --markdown]
 
 ### 7.7b `sync --blank-lines`（第四十二轮 A4/#271）
 
-`## 附录` 内连续 ≥ 2 个空行（`trim() === ""`，纯空白行也算），只有整段两侧的非空行都是普通正文时才收成 1 个。任一侧缺失、缩进（空格或 tab）、或以 `-`、`*`、`+`、`>`、`|`、`#` 开头，就保留整段；触及受管帧、围栏、HTML 注释或 raw HTML 块也不动。宁可漏报，例如紧邻列表项的 38 连空也不清理。**不新增空行**，原本 0 空行处保持 0。必须 `--dry-run` 预演、再 `--if-unchanged S`（或 `--if-unchanged S-I`）应用；预演 stderr 逐段列 `L<a>–L<b>: <n> → 1`，末行 `next:`；无可收时 `(no changes)`。W286（advisory）与这个动词用同一阈值与同一排除判定（`src/blank-lines.ts` 的 `appendixBlankRuns`），`check --json.size.blankRunLines` 是这些 run 的空行总数。写入侧同口径的不变量：插入受管块时相邻已是空行就不再多加一个，删除受管块后把编辑点上下空行合并为 1 个（`insertBlock` / `collapseDeletionBlanks`）；`section --to-archive`/`--from-archive` 不参与（其守恒证明要求逐行还原）。
+`## 附录` 内连续 ≥ 2 个空行（`trim() === ""`，纯空白行也算），只有整段两侧的非空行都是普通正文，或正好连接两个已经验证的内联关闭复核帧时，才收成 1 个。普通正文边界缺失、缩进（空格或 tab）、或以 `-`、`*`、`+`、`>`、`|`、`#` 开头就保留整段；触及受管帧或字面块内部的空行也不动。帧间接缝的例外只用 ledger-only 清单，排除其中的 W273 和同 key 丢失记录。**不新增空行**，原本 0 空行处保持 0。必须 `--dry-run` 预演、再 `--if-unchanged S`（或 `--if-unchanged S-I`）应用；预演 stderr 逐段列 `L<a>–L<b>: <n> → 1`，末行 `next:`；无可收时 `(no changes)`。W286（advisory）与这个动词用同一阈值与同一排除判定（`src/blank-lines.ts` 的 `appendixBlankRuns`），`check --json.size.blankRunLines` 是这些 run 的空行总数。写入侧同口径的不变量：插入受管块时相邻已是空行就不再多加一个，删除受管块后把编辑点上下空行合并为 1 个（`insertBlock` / `collapseDeletionBlanks`）；`section --to-archive`/`--from-archive` 不参与（其守恒证明要求逐行还原）。
 
 ### 7.8 `prune`
 

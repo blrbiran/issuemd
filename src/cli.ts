@@ -364,7 +364,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
     "                            token (S-I), or run its nextCommand.",
   "blank-lines":
-    "--blank-lines             sync: collapse W286 blank runs between plain prose lines in ## 附录 to one;\n" +
+    "--blank-lines             sync: collapse W286 blank runs in ## 附录 to one (plain prose or complete close-note frames);\n" +
     "                            skips protected Markdown and managed content, and never adds a blank.\n" +
     "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
     "                            token (S-I), or run its nextCommand.",

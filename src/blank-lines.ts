@@ -1,4 +1,5 @@
 import { archiveInventory, KEPT_BODY_VERSION_V3, locateArchivePayload, type parseLedger } from "./ledger.js";
+import { inventoryCloseNotes } from "./close-notes.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 export type BlankRun = { start: number; end: number; lines: number };
@@ -51,6 +52,18 @@ export function appendixBlankRuns(ledger: Ledger): BlankRun[] {
   const blanks = appendixBlankLines(ledger);
   const runs: BlankRun[] = [];
   const prose = (line: string | undefined) => line !== undefined && !isBlank(line) && !/^[ \t*+>|#-]/.test(line);
+  let noteEdges: { starts: Set<number>; ends: Set<number> } | undefined;
+  const betweenNotes = (start: number, end: number) => {
+    // Cheap shape check only; inventory proves the actual boundaries.
+    if (lines[start - 1] !== "<!-- issuemd:close-note:end -->" || !lines[end]?.startsWith("### 关闭复核记录 #")) return false;
+    if (!noteEdges) {
+      const notes = inventoryCloseNotes(ledger);
+      const lost = new Set(notes.lost.map(({ key }) => key));
+      const sound = notes.problems.length ? [] : notes.notes.filter(({ key }) => !lost.has(key));
+      noteEdges = { starts: new Set(sound.map(note => note.start)), ends: new Set(sound.map(note => note.end)) };
+    }
+    return noteEdges.ends.has(start) && noteEdges.starts.has(end + 1);
+  };
   for (const { line_start, line_end } of appendices) {
     for (let start = line_start; start < line_end; start++) {
       if (!isBlank(lines[start])) continue;
@@ -62,7 +75,7 @@ export function appendixBlankRuns(ledger: Ledger): BlankRun[] {
         safe = safe && blanks[end];
         end++;
       }
-      if (safe && end - start >= 2 && end < line_end && prose(lines[start - 1]) && prose(lines[end])) {
+      if (safe && end - start >= 2 && end < line_end && ((prose(lines[start - 1]) && prose(lines[end])) || betweenNotes(start, end))) {
         runs.push({ start: start + 1, end, lines: end - start });
       }
       start = end - 1;

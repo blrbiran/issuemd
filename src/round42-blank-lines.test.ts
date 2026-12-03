@@ -43,6 +43,42 @@ test("two different ids closed in a row leave exactly one blank line between fra
   expect(await w286(path)).toEqual([]);
 });
 
+test.each(["\n", "\r\n"])("38 blank lines between verified close note frames collapse byte-for-byte (%j)", async eol => {
+  const path = fixture();
+  expect((await run(["close", path, "1", "--note", "one"])).code).toBe(0);
+  expect((await run(["close", path, "5", "--note", "two"])).code).toBe(0);
+  const clean = readFileSync(path, "utf8");
+  const seam = /<!-- issuemd:close-note:end -->\n\n(?=### 关闭复核记录)/;
+  expect(clean).toMatch(seam);
+  const dirty = clean.replace(seam, "<!-- issuemd:close-note:end -->" + "\n".repeat(39));
+  writeFileSync(path, dirty.replaceAll("\n", eol));
+  expect(await w286(path)).toEqual([expect.objectContaining({ code: "W286", lines: 38 })]);
+  expect((await checkJson(path)).size.blankRunLines).toBe(38);
+  expect((await run(["check", path, "--strict"])).code).toBe(0);
+  const preview = await run(["sync", path, "--blank-lines", "--dry-run"]);
+  expect(preview.code, preview.stderr).toBe(0);
+  expect(preview.stderr).toContain("38 → 1");
+  expect((await applyBlankLines(path)).code).toBe(0);
+  expect(readFileSync(path)).toEqual(Buffer.from(clean.replaceAll("\n", eol)));
+  expect((await checkJson(path)).size.blankRunLines).toBe(0);
+});
+
+test("close-note-like boundaries with a damaged history do not authorize blank cleanup", async () => {
+  const path = fixture();
+  for (const [id, note] of [["1", "one"], ["5", "two"]]) expect((await run(["close", path, id!, "--note", note!])).code).toBe(0);
+  const text = readFileSync(path, "utf8").replace(/<!-- issuemd:close-note:end -->\n\n(?=### 关闭复核记录)/, "<!-- issuemd:close-note:end -->" + "\n".repeat(39));
+  for (const malformed of [text.replace(/(<!-- issuemd:close-note:v1 key=\S+ lines=)1 -->/, "$199 -->"),
+    text.replace("## 附录\n", "## 附录\n\n### 关闭复核记录 #1（2026-12-04）\n\n缺帧。\n")]) {
+    expect(malformed).not.toBe(text);
+    writeFileSync(path, malformed);
+    const report = await checkJson(path);
+    expect(report.warnings.map((warning: { code: string }) => warning.code)).toContain("W273");
+    expect(report.size.blankRunLines).toBe(0);
+    expect((await run(["sync", path, "--blank-lines", "--dry-run"])).stdout).toBe("(no changes)\n");
+    expect(readFileSync(path, "utf8")).toBe(malformed);
+  }
+});
+
 test("sync --criteria-items leaves no two-blank run in 附录", async () => {
   const ledger = canonical.replace("| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n",
     "| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n| 6 | 已修 | P2 | flat | 1. 甲；2. 乙 |\n| 7 | 已修 | P2 | flat2 | 1. 丙；2. 丁 |\n");
