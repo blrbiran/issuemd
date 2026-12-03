@@ -12,7 +12,7 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 let seq = 0;
 const bytesOf = (lines: string[]) => lines.reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0);
-const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{32})?)\)/.exec(stderr)![1]!;
+const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{48})?)\)/.exec(stderr)![1]!;
 
 async function build(stray: string[]) {
   const dir = join(root, `${++seq}`);

@@ -145,7 +145,7 @@ test("the token the preview gives applies on the same file and exits 4 on a copy
   const copy = join(path, "..", "copy.md");
   copyFileSync(path, copy);
   const preview = JSON.parse((await run(["status", path, "2", "观察", "--dry-run", "--json"])).stdout);
-  expect(preview.ifUnchanged).toMatch(/^[0-9a-f]{16}-[0-9a-f]{32}$/);
+  expect(preview.ifUnchanged).toMatch(/^[0-9a-f]{16}-[0-9a-f]{48}$/);
   const refused = await run(["status", copy, "2", "观察", "--if-unchanged", preview.ifUnchanged, "--json"]);
   expect(refused.code).toBe(4);
   expect((await run(["status", path, "2", "观察", "--if-unchanged", preview.ifUnchanged])).code).toBe(0);
@@ -167,7 +167,7 @@ test.each([
   }
   const refused = await run([...argvFor(path), "--confirm"]);
   expect(refused.code).toBe(2);
-  const token = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{32})/.exec(refused.stderr)?.[1];
+  const token = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{48})/.exec(refused.stderr)?.[1];
   expect(token).toBeDefined();
   const copy = join(path, "..", "copy.md");
   copyFileSync(path, copy);

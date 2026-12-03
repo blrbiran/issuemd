@@ -45,7 +45,7 @@ test("preview gives nextCommand and the apply drops only the block", async () =>
   expect(result.code).toBe(0);
   const dry = JSON.parse(result.stdout);
   expect(dry.snapshot).toMatch(/^[0-9a-f]{16}$/);
-  expect(dry.ifUnchanged).toBe(`${dry.snapshot}-${ledgerIdentityDigest(path)}${inputDigest([])}`);
+  expect(dry.ifUnchanged.slice(0, 49)).toBe(`${dry.snapshot}-${ledgerIdentityDigest(path)}${inputDigest([])}`);
   const args = printedArgs(dry.nextCommand);
   expect(args).toEqual(["body", path, "1", "--drop-block", "根因", "--if-unchanged", dry.ifUnchanged]);
   expect(readFileSync(path, "utf8")).toBe(before);

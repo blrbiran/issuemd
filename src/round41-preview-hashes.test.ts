@@ -33,8 +33,8 @@ for (const [name, argv] of emptyPreviews) {
     const result = await run(argv(path));
     expect(result.code).toBe(0);
     expect(result.stdout.startsWith("(no changes)")).toBe(true);
-    expect(result.stderr).toMatch(/snapshot: [0-9a-f]{16}(?:-[0-9a-f]{32})? \(no changes to apply\)/);
-    expect(result.stderr).not.toContain("apply exactly this preview");
+    expect(result.stderr).toMatch(/snapshot: [0-9a-f]{16}(?:-[0-9a-f]{48})? \(no changes to apply\)/);
+    expect(result.stderr).not.toContain("apply this reviewed operation");
     expect(result.stderr).not.toContain("next:");
     const json = JSON.parse((await run([...argv(path), "--json"])).stdout);
     expect(json.snapshot).toMatch(/^[0-9a-f]{16}$/);
@@ -48,7 +48,7 @@ test("prune --to-archive of a default-closed id: nothing to apply", async () => 
   const result = await run(["prune", path, "2", "--to-archive", "--dry-run"]);
   expect(result.code).toBe(0);
   expect(result.stdout.startsWith("(no changes)")).toBe(true);
-  expect(result.stderr).not.toContain("apply exactly this preview");
+  expect(result.stderr).not.toContain("apply this reviewed operation");
   expect(result.stderr).not.toContain("next:");
 });
 
@@ -57,7 +57,7 @@ test("a preview with changes keeps its apply hint and next:", async () => {
   const result = await run(["close", path, "2", "--dry-run"]);
   expect(result.code).toBe(0);
   expect(result.stdout).not.toStartWith("(no changes)");
-  expect(result.stderr).toContain("apply exactly this preview");
+  expect(result.stderr).toContain("apply this reviewed operation");
   expect(result.stderr).toContain("next: ");
 });
 

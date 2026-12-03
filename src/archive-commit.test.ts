@@ -115,14 +115,14 @@ test("starts a fresh run: input reads from an earlier command do not leak into i
   // A preview that read --body-file records its input for that run: the token's
   // second half is that digest, not the empty-input one.
   const preview = await run(["body", earlier.ledger, "2", "--body-file", bodyFile, "--dry-run"]);
-  const token = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{32})/.exec(preview.stderr)![1]!;
-  expect(token.slice(33)).not.toBe(inputDigest([]));
+  const token = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{48})/.exec(preview.stderr)![1]!;
+  expect(token.slice(33, 49)).not.toBe(inputDigest([]));
   const { ledger } = setup();
   const { result } = await __commitWithArchiveForTest(ledger, build, true);
   expect(result.code).toBe(0);
   // The test entry starts a fresh run: its token's second half is the empty input digest.
-  const next = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{32})/.exec(result.stderr)![1]!;
-  expect(next.slice(33)).toBe(inputDigest([]));
+  const next = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{48})/.exec(result.stderr)![1]!;
+  expect(next.slice(33, 49)).toBe(inputDigest([]));
 });
 
 test("a ledger changed during the lock's re-read: exit 4, ledger-changed, nothing written", async () => {

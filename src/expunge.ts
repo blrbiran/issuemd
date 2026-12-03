@@ -324,6 +324,7 @@ export type PreparedTarget = {
   path: string;
   /** Destination relative to the real ledger directory, with parent aliases resolved. */
   recordedPath: string;
+  parent: { dev: number; ino: number };
   /** Bytes read, or "absent". */
   sha: string;
   current?: { raw: Buffer; dev: number; ino: number };
@@ -339,6 +340,22 @@ export type PreparedTarget = {
 
 const sha256Hex = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
+/** Resolve the destination independently of whether its final file exists. */
+export function resolveExpungeDestination(target: string): { path: string; dir: string; dirStat: { dev: number; ino: number } } | { refusal: string; code: 2 } {
+  const requested = resolve(target);
+  const requestedDir = dirname(requested);
+  let dir: string;
+  let dirStat: ReturnType<typeof statSync>;
+  try {
+    dir = realpathSync(requestedDir);
+    dirStat = statSync(dir);
+  } catch {
+    return { refusal: `--to '${target}': the directory '${requestedDir}' does not exist`, code: 2 as const };
+  }
+  if (!dirStat.isDirectory()) return { refusal: `--to '${target}': '${requestedDir}' is not a directory`, code: 2 as const };
+  return { path: join(dir, basename(requested)), dir, dirStat };
+}
+
 /**
  * Everything a target write can check before the lock (spec §11 B1): the path
  * is not the ledger, not an archive file and not another ledger; it is a
@@ -352,20 +369,11 @@ const sha256Hex = (data: Buffer) => createHash("sha256").update(data).digest("he
 export function prepareExpungeTarget(
   ledgerPath: string, target: string, header: readonly string[], rows: readonly string[], attachments: readonly Attachment[] = [],
 ): PreparedTarget | { refusal: string; code: 2 | 3 } {
-  const requested = resolve(target);
   const ledger = lstatSync(ledgerPath);
   const ledgerReal = realpathSync(ledgerPath);
-  const requestedDir = dirname(requested);
-  let dir: string;
-  let dirStat: ReturnType<typeof statSync>;
-  try {
-    dir = realpathSync(requestedDir);
-    dirStat = statSync(dir);
-  } catch {
-    return { refusal: `--to '${target}': the directory '${requestedDir}' does not exist`, code: 2 };
-  }
-  if (!dirStat.isDirectory()) return { refusal: `--to '${target}': '${requestedDir}' is not a directory`, code: 2 };
-  const path = join(dir, basename(requested));
+  const destination = resolveExpungeDestination(target);
+  if ("refusal" in destination) return destination;
+  const { path, dir, dirStat } = destination;
   let sameAsLedger = path === ledgerReal;
   try {
     sameAsLedger ||= realpathSync(path) === ledgerReal;
@@ -398,7 +406,7 @@ export function prepareExpungeTarget(
       return { refusal: `cannot create --to '${target}': ${(error as NodeJS.ErrnoException).code ?? "EACCES"}: the directory '${dir}' is not writable`, code: 2 };
     }
     const next = Buffer.from(`# Expunged rows from ${basename(ledgerReal)}\n\n${header.join("\n")}\n${rowBlock}` + sections.map((section) => `\n${section}`).join(""));
-    return { shown: target, path, recordedPath, sha: "absent", next, appendedRows: rows.length, appendedAttachments: sections.length, addedBytes: next.length, mode };
+    return { shown: target, path, recordedPath, parent: dirStat, sha: "absent", next, appendedRows: rows.length, appendedAttachments: sections.length, addedBytes: next.length, mode };
   }
   const { raw, stat } = read;
   const text = raw.toString("utf8");
@@ -460,7 +468,7 @@ export function prepareExpungeTarget(
   }
   const bytes = Buffer.from(next, "utf8");
   return {
-    shown: target, path, recordedPath, sha: sha256Hex(raw), current: { raw, dev: stat.dev, ino: stat.ino }, next: bytes, ...(recoverTmp ? { recoverTmp } : {}),
+    shown: target, path, recordedPath, parent: dirStat, sha: sha256Hex(raw), current: { raw, dev: stat.dev, ino: stat.ino }, next: bytes, ...(recoverTmp ? { recoverTmp } : {}),
     appendedRows: fresh.length, appendedAttachments, addedBytes: bytes.length - raw.length, mode,
   };
 }
@@ -516,6 +524,18 @@ export function targetTailDiff(prepared: PreparedTarget): string {
 
 export type PublishedTarget = { created: boolean; durable: boolean; code?: string };
 
+function targetParentMatches(prepared: PreparedTarget): boolean {
+  try {
+    const dir = dirname(prepared.path);
+    const current = statSync(dir);
+    return current.isDirectory() && current.dev === prepared.parent.dev && current.ino === prepared.parent.ino && realpathSync(dir) === dir;
+  } catch { return false; }
+}
+
+const targetChanged = (prepared: PreparedTarget) => ({
+  refusal: `--to '${prepared.shown}' changed after it was read; nothing written. Re-run the preview`, code: 4 as const,
+});
+
 /** Create the target without ever overwriting a file that appeared meanwhile: tmp → fsync → link → unlink. */
 function createTarget(prepared: PreparedTarget, stillOwned: () => boolean): PublishedTarget | { refusal: string; code: 2 | 4 } | { lockLost: true } {
   const temp = join(dirname(prepared.path), `.issuemd-${randomUUID()}.tmp`);
@@ -530,6 +550,7 @@ function createTarget(prepared: PreparedTarget, stillOwned: () => boolean): Publ
       closeSync(fd);
     }
     if (!stillOwned()) return { lockLost: true };
+    if (!targetParentMatches(prepared)) return targetChanged(prepared);
     try {
       linkSync(temp, prepared.path);
     } catch (error) {
@@ -541,7 +562,7 @@ function createTarget(prepared: PreparedTarget, stillOwned: () => boolean): Publ
       throw error;
     }
   } finally {
-    unlinkSync(temp);
+    if (targetParentMatches(prepared)) unlinkSync(temp);
   }
   return { created: true, ...fsyncDir(dirname(prepared.path)) };
 }
@@ -555,7 +576,8 @@ function createTarget(prepared: PreparedTarget, stillOwned: () => boolean): Publ
 export function publishExpungeTarget(
   prepared: PreparedTarget, stillOwned: () => boolean,
 ): PublishedTarget | { refusal: string; code: 2 | 3 | 4 } | { lockLost: true } {
-  const changed = { refusal: `--to '${prepared.shown}' changed after it was read; nothing written. Re-run the preview`, code: 4 as const };
+  const changed = targetChanged(prepared);
+  if (!targetParentMatches(prepared)) return changed;
   let now: ReturnType<typeof readBytesNoFollow>;
   try {
     now = readBytesNoFollow(prepared.path);
@@ -578,7 +600,8 @@ export function publishExpungeTarget(
     if (!("created" in created)) return created;
     published = created;
   } else if (!prepared.next.equals(prepared.current.raw)) {
-    const written = writeBufferAtomically(prepared.path, prepared.next, prepared.sha, prepared.mode, "expunge-target-renamed", stillOwned);
+    const written = writeBufferAtomically(prepared.path, prepared.next, prepared.sha, prepared.mode, "expunge-target-renamed", stillOwned, prepared.current,
+      () => targetParentMatches(prepared));
     if (!written.ok && "lockLost" in written) return written;
     if (!written.ok) return changed;
     published = { created: false, durable: written.durable, ...(written.code ? { code: written.code } : {}) };

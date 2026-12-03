@@ -219,6 +219,8 @@ export function writeBufferAtomically(
   /** Last check right before the rename (round 38: the writer still holds its lock). */
   stillOwned?: () => boolean,
   expectedIdentity?: { dev: number; ino: number },
+  /** A derived destination may also depend on a stable parent. */
+  destinationStable?: () => boolean,
 ): { ok: true; durable: boolean; code?: string } | { ok: false; stale: true } | { ok: false; lockLost: true } {
   const shaNow = () => {
     let current: ReturnType<typeof readBytesNoFollow>;
@@ -233,6 +235,7 @@ export function writeBufferAtomically(
   };
   const matches = (at: ReturnType<typeof shaNow>) => at.sha === expectedSha && (!expectedIdentity ||
     (at.current?.stat.dev === expectedIdentity.dev && at.current?.stat.ino === expectedIdentity.ino));
+  if (destinationStable && !destinationStable()) return { ok: false, stale: true };
   const before = shaNow();
   if (!matches(before)) return { ok: false, stale: true };
 
@@ -252,11 +255,12 @@ export function writeBufferAtomically(
     testStage("buffer-before-rename");
     if (!matches(shaNow())) return { ok: false, stale: true };
     if (stillOwned && !stillOwned()) return { ok: false, lockLost: true };
+    if (destinationStable && !destinationStable()) return { ok: false, stale: true };
     renameSync(temp, path);
     renamed = true;
     testStage(renamedStage);
     return { ok: true, ...fsyncDir(dirname(path)) };
   } finally {
-    if (!renamed) unlinkSync(temp);
+    if (!renamed && (!destinationStable || destinationStable())) unlinkSync(temp);
   }
 }

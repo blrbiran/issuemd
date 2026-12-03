@@ -79,7 +79,7 @@ test("sync --expunged --dry-run previews the marker; applying it clears W282 and
   expect(preview.code).toBe(0);
   expect(preview.stdout).toContain("+<!-- issuemd:expunged: 5-6,21-22 -->");
   expect(preview.stdout).toContain("-<!-- issuemd:expunged: 21 -->");
-  expect(preview.stderr).toContain("preview:");
+  expect(preview.stderr).toContain("apply this reviewed operation:");
   expect(preview.stderr).toContain("next:");
   expect(read(path)).toBe(before);
   const snapshot = /--if-unchanged ([0-9a-f]{16})/.exec(preview.stderr)?.[1];

@@ -75,7 +75,7 @@ test("E132 reports both digests and each input read for the comparison", async (
   fs.writeFileSync(body, "**现象**：甲。\n\n**验收判据**：乙。\n");
   const args = ["body", path, "2", "--body-file", body];
   const dry = await preview(args);
-  const expected = dry.ifUnchanged.slice(-16);
+  const expected = dry.ifUnchanged.slice(33, 49);
   const edited = Buffer.from("**现象**：丙。\n\n**验收判据**：乙。\n");
   fs.writeFileSync(body, edited);
   const actual = sha16(Buffer.concat([Buffer.from(`--body-file\0${edited.length}\0`), edited]));

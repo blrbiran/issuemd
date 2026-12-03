@@ -26,7 +26,7 @@ const fresh = (text = canonical) => {
 };
 const sha = (path: string) => existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : "absent";
 const read = (path: string) => readFileSync(path, "utf8");
-const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{32})?)\)/.exec(stderr)![1]!;
+const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{48})?)\)/.exec(stderr)![1]!;
 const checkJson = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout);
 const codes = (entries: { code: string }[]) => entries.map(({ code }) => code);
 
@@ -64,7 +64,7 @@ test("preview shows the rows, the target and its added bytes, and writes nothing
   expect(preview.stderr).toContain(f.target);
   const created = `# Expunged rows from x.md\n\n${HEADER}${ROW1}\n${ROW5}\n`;
   expect(preview.stderr).toContain(`+${Buffer.byteLength(created)} bytes`);
-  expect(preview.stderr).toMatch(/\nnext: issuemd expunge .* --if-unchanged [0-9a-f]{16}-[0-9a-f]{32}\n$/);
+  expect(preview.stderr).toMatch(/\nnext: issuemd expunge .* --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}\n$/);
   expect(preview.stdout).toContain(`-${ROW1}`);
   expect(sha(f.path)).toBe(before);
   expect(existsSync(f.target)).toBe(false);

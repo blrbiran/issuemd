@@ -21,7 +21,7 @@ function fixture(text = canonical, name = "x.md"): string {
   writeFileSync(path, text);
   return path;
 }
-const TOKEN = /^[0-9a-f]{16}-[0-9a-f]{32}$/;
+const TOKEN = /^[0-9a-f]{16}-[0-9a-f]{48}$/;
 
 async function preview(argv: string[]): Promise<{ ifUnchanged: string; inputs?: string }> {
   const dry = await run([...argv, "--dry-run", "--json"]);
@@ -36,9 +36,9 @@ test("a preview token binds the file and the inputs; nextCommand carries it", as
   const path = fixture();
   const body = fixture("**现象**：甲。\n\n**验收判据**：乙。\n", "b.md");
   const dry = await preview(["body", path, "2", "--body-file", body]);
-  expect(dry.ifUnchanged.slice(-16)).toBe(inputDigest([{ flag: "--body-file", bytes: readFileSync(body) }]));
+  expect(dry.ifUnchanged.slice(33, 49)).toBe(inputDigest([{ flag: "--body-file", bytes: readFileSync(body) }]));
   const status = await preview(["status", path, "2", "观察"]);
-  expect(status.ifUnchanged.slice(-16)).toBe(inputDigest([]));
+  expect(status.ifUnchanged.slice(33, 49)).toBe(inputDigest([]));
   expect(status.inputs).toBeUndefined();
 });
 
@@ -79,8 +79,8 @@ test("changed input after preview exits 4 naming expected and actual digests", a
   const path = fixture();
   const body = fixture("**现象**：甲。\n\n**验收判据**：乙。\n", "b.md");
   const dry = await preview(["body", path, "2", "--body-file", body]);
-  // The token's second half is the input digest.
-  const expected = dry.ifUnchanged.slice(-16);
+  // The token's middle segment is the input digest.
+  const expected = dry.ifUnchanged.slice(33, 49);
   expect(expected).toBe(dry.inputs);
   writeFileSync(body, "**现象**：改过。\n\n**验收判据**：乙。\n");
   const before = readFileSync(path, "utf8");

@@ -46,7 +46,8 @@ import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, CR
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
 import { expungedDestination, inventoryExpungeTo, setExpungeTo } from "./expunge-to.js";
-import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, SPLIT_ID_LIMIT, targetTailDiff } from "./expunge.js";
+import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, resolveExpungeDestination, SPLIT_ID_LIMIT, targetTailDiff } from "./expunge.js";
+import { operationDigest } from "./preview-operation.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, evidenceSwaps, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, reuseEvidenceRuns, reuseSectionRun, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { appendixBlankLines, collapseBlankRuns, removeAppendixBlock } from "./blank-lines.js";
@@ -386,7 +387,7 @@ const OPTION_HELP: Record<string, string> = {
   "dry-run": "--dry-run                 write: print a unified diff, don't modify the file; stderr gives its snapshot",
   "if-unchanged":
     "--if-unchanged <S|S-I>    write: apply a preview with its ifUnchanged token (S-I) or run its nextCommand.\n" +
-    "                            S-I binds the file and inputs. A mismatch or a token from an older build\n" +
+    "                            S-I binds the file, operation, target and inputs. A mismatch or an older token\n" +
     "                            exits 4 (E132). Re-run --dry-run.\n" +
     "                            snapshot is the file as the command leaves it, a content baseline.\n" +
     "                            A bare S from snapshot checks ledger content only (E130).\n" +
@@ -961,7 +962,14 @@ export async function run(argv: string[]): Promise<CliResult> {
   // Keep the snapshot available for verbs that require a gate. The full
   // token is checked when the target ledger is opened (round 42 B3, #213).
   if (gate) values["if-unchanged"] = gate.ledger;
-  runInputs = { reads: [], gate, file: positionals[1] };
+  const expungeDestination = head === "expunge" && typeof values.to === "string" ? resolveExpungeDestination(values.to) : undefined;
+  const destination = expungeDestination && !("refusal" in expungeDestination) ? expungeDestination : undefined;
+  const canonicalTo = destination && expungeOperationDestination(destination.path, destination.dirStat);
+  runInputs = { reads: [], gate, file: positionals[1], destination: canonicalTo,
+    operation: isWrite ? operationDigest(head, positionals.slice(2), canonicalTo === undefined ? values : { ...values, to: canonicalTo }) : undefined,
+    rejectOperation: gate?.operation && (values["if-plan"] != null || (head === "adopt" && !values["dry-run"] && values.report != null))
+      ? "use a single preview gate and do not add a report to an apply command" : undefined,
+  };
   runPreview = undefined;
   runPreviewToken = undefined;
 
@@ -1930,28 +1938,20 @@ type Loaded = { doc: Document; lines: string[]; path: string; links: number; sna
 export function snapshotOf(bytes: string | Buffer): string {
   return createHash("sha256").update(bytes).digest("hex").slice(0, 16);
 }
-/**
- * `S` (content only), `S-I` where I is 32 hex (round 42 B3, #213: identity +
- * inputs), and the round-41 `S-I` with a 16-hex I, kept only to be recognised
- * and refused (an older build's token).
- */
-const IF_UNCHANGED = /^([0-9a-f]{16})(?:-([0-9a-f]{32}))?$/;
-const IF_UNCHANGED_LEGACY = /^([0-9a-f]{16})-([0-9a-f]{16})$/;
+/** Bare S binds only content; the reviewed token adds identity, inputs and operation. */
+const IF_UNCHANGED = /^([0-9a-f]{16})(?:-([0-9a-f]{48}))?$/;
+const IF_UNCHANGED_LEGACY = /^([0-9a-f]{16})-(?:[0-9a-f]{16}|[0-9a-f]{32})$/;
 
-type ParsedIfUnchanged = { ledger: string; identity?: string; inputs?: string; legacy?: true };
+type ParsedIfUnchanged = { ledger: string; identity?: string; inputs?: string; operation?: string; legacy?: true };
 
-/**
- * The preview token: `S` alone binds the content only; `S-I` binds the file
- * (the first 16 hex of I) and the inputs (the second 16) as well. `S-I` with
- * a 16-hex I is a round-41 token, recognised so the refusal can say so.
- */
+/** Both older token layouts are recognized solely to ask for another preview. */
 export function parseIfUnchanged(value: string): ParsedIfUnchanged | undefined {
   const legacy = IF_UNCHANGED_LEGACY.exec(value);
   if (legacy) return { ledger: legacy[1]!, legacy: true };
   const match = IF_UNCHANGED.exec(value);
   if (!match) return undefined;
   return match[2]
-    ? { ledger: match[1]!, identity: match[2].slice(0, 16), inputs: match[2].slice(16) }
+    ? { ledger: match[1]!, identity: match[2].slice(0, 16), inputs: match[2].slice(16, 32), operation: match[2].slice(32) }
     : { ledger: match[1]! };
 }
 
@@ -1977,7 +1977,8 @@ export function inputDigest(parts: { flag: string; bytes: Buffer }[]): string {
  */
 type InputFlag = "body-file" | "criteria-file" | "note-file";
 type InputRead = { flag: string; spec: string; bytes: Buffer };
-let runInputs: { reads: InputRead[]; gate?: ParsedIfUnchanged; file?: string; target?: { file: string; path: string } } = { reads: [] };
+let runInputs: { reads: InputRead[]; gate?: ParsedIfUnchanged; file?: string; operation?: string; destination?: string;
+  rejectOperation?: string; target?: { file: string; path: string } } = { reads: [] };
 
 /** Reuse the byte stream captured for the gate, including when the input was stdin. */
 function readInputBytes(flag: InputFlag, spec: string, verb: string): Buffer | CliResult {
@@ -2008,9 +2009,10 @@ function currentInputs(): string | undefined {
   return runInputs.reads.length === 0 ? undefined : inputDigest(orderedInputs());
 }
 
-/** S-I, with the ledger identity and the input digest in separate halves of I. */
+/** S-I binds the file, its inputs, and the operation in separate segments. */
 function ifUnchangedToken(snapshot: string, file: string, inputs: string | undefined): string {
-  return `${snapshot}-${ledgerIdentityDigest(file)}${inputs ?? inputDigest([])}`;
+  const operation = runInputs.operation ?? operationDigest("internal", [], {});
+  return `${snapshot}-${ledgerIdentityDigest(file)}${inputs ?? inputDigest([])}${operation}`;
 }
 
 /** Reconstruct the S-I token a preview of this ledger and these inputs would print. */
@@ -2029,6 +2031,15 @@ function previewIdentityRefusal(file: string, path: string): CliResult | undefin
   return undefined;
 }
 
+function operationRefusal(): CliResult | undefined {
+  const gate = runInputs.gate;
+  if (gate?.operation == null) return;
+  if (runInputs.rejectOperation) return retry(`issuemd: E132 ${runInputs.rejectOperation}; re-run --dry-run\n`, "plan-changed");
+  if (gate.operation !== runInputs.operation) {
+    return retry("issuemd: E132 operation or target changed since the preview; re-run --dry-run\n", "plan-changed");
+  }
+}
+
 function inputDigestRefusal(): CliResult | undefined {
   const gate = runInputs.gate;
   if (gate?.inputs == null) return undefined;
@@ -2045,15 +2056,15 @@ function inputDigestRefusal(): CliResult | undefined {
 
 /** Check the non-content parts of a preview token before comparing the snapshot. */
 function inputsRefusal(file: string, path: string): CliResult | undefined {
-  return previewIdentityRefusal(file, path) ?? inputDigestRefusal();
+  return previewIdentityRefusal(file, path) ?? operationRefusal() ?? inputDigestRefusal();
 }
 
 /** Capture every input in reader order before validating any of their contents. */
 function checkPreviewInputs(file: string, verb: string, v: Values, ...flags: InputFlag[]): CliResult | undefined {
   const gate = runInputs.gate;
   if (file === "-" || (gate?.identity == null && !gate?.legacy)) return undefined;
-  const identity = previewIdentityRefusal(file, file);
-  if (identity) return identity;
+  const mismatch = previewIdentityRefusal(file, file) ?? operationRefusal();
+  if (mismatch) return mismatch;
   for (const flag of flags) {
     const spec = v[flag];
     if (spec == null) continue;
@@ -2101,7 +2112,7 @@ function snapshotNote(loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" 
   const token = ifUnchangedToken(loaded.snapshot, loaded.path, currentInputs());
   runPreviewToken = token;
   const gate = apply.kind === "confirm" ? `--confirm --if-unchanged ${token}` : `--if-unchanged ${token}`;
-  return `snapshot: ${loaded.snapshot} (apply exactly this preview: add ${gate})\n`;
+  return `snapshot: ${loaded.snapshot} (apply this reviewed operation: add ${gate})\n`;
 }
 
 /**
@@ -2118,7 +2129,7 @@ function withNextCommand(argv: string[], result: CliResult): CliResult {
     if (!meta?.dryRun) return result;
     const token = meta.ifUnchanged ?? meta.snapshot;
     const line = `snapshot: ${token} (no changes to apply)`;
-    const applyHint = /^snapshot: [0-9a-f]{16}(?:-[0-9a-f]{32})? \(apply exactly this preview: [^)\n]*\)$/m;
+    const applyHint = /^snapshot: [0-9a-f]{16}(?:-[0-9a-f]{48})? \(apply (?:exactly this preview|this reviewed operation): [^)\n]*\)$/m;
     if (applyHint.test(result.stderr)) return { ...result, stderr: result.stderr.replace(applyHint, line) };
     return meta.ifUnchanged == null ? result : { ...result, stderr: result.stderr + line + "\n" };
   }
@@ -9858,6 +9869,10 @@ function cmdPrune(rest: string[], v: Values): CliResult {
  * atomically → read it back → replace the ledger. A crash after the target
  * landed leaves rows there that a rerun recognises and does not append again.
  */
+function expungeOperationDestination(path: string, parent: { dev: number; ino: number }): string {
+  return JSON.stringify([path, parent.dev, parent.ino]);
+}
+
 function cmdExpunge(rest: string[], v: Values): CliResult {
   const verb = "issuemd expunge";
   const [file, ...ids] = rest;
@@ -9883,6 +9898,9 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
     return writeFailure(to, error);
   }
   if ("refusal" in prepared) return err(`${verb}: ${prepared.refusal}; nothing written\n`, prepared.code);
+  if ((dry || runInputs.gate?.operation != null) && expungeOperationDestination(prepared.path, prepared.parent) !== runInputs.destination) {
+    return retry(`${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
+  }
   const destination = { ids: plan.ids.map(Number), path: prepared.recordedPath };
   const destinations = inventoryExpungeTo(parseLedger(joinDocument(plan.lines, loaded.doc)));
   const lines = setExpungeTo(plan.lines, destinations, destination);
@@ -9932,6 +9950,7 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { targetNote: string; ledgerNote: string }>>;
   try {
     locked = withLedgerLock(loaded.path, (ownsLock) => {
+      testStage("expunge-locked");
       const changed = lockedLedgerChange(file, loaded.path, sourceSha);
       if (changed) return changed;
       if (!ownsLock()) return { refusal: () => lockLost(file, "nothing written") };
