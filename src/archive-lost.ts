@@ -25,9 +25,10 @@ import { CRITERIA_LOST_SUFFIX, CRITERIA_MOVED_SUFFIX } from "./criteria-items-re
 import { idText, parseId, spanCovers } from "./issue-id.js";
 import { misplacedSectionMarkers } from "./ledger-check.js";
 import {
-  archivedPointers, archiveInventory, hasPointerLabel, inPlaceMarkers, lostRecordLine, lostRecordLines, lostRecordOwner, POINTER_LABEL_LINE,
-  strayEvidenceMarkers, type parseLedger,
+  archivedPointers, archiveInventory, bodyBlocks, hasPointerLabel, parseLedger, inPlaceMarkers, lostRecordLine, lostRecordLines, lostRecordOwner, POINTER_LABEL_LINE,
+  strayEvidenceMarkers,
 } from "./ledger.js";
+import { criteriaBoundaryHints, criteriaItemsFromOccurrences, criteriaOccurrences } from "./ledger-edit.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -202,4 +203,34 @@ export function hasLostBody(ledger: Ledger, id: string): boolean {
 /** `#2 evidence 2 sha256=…` (a section has no id). */
 export function describeLostPointer({ id, kind, key, sha256 }: { id?: string; kind: string; key: string; sha256: string }): string {
   return `${id === undefined ? "" : `#${id} `}${kind} ${key} sha256=${sha256}`;
+}
+
+/** How #id's criteria read: items and boundary hints (the close cell and W268 come from these). */
+function criteriaProjection(ledger: Ledger, block: ReturnType<typeof bodyBlocks>[number]): string {
+  const body = ledger.lines.slice(block.line, block.end);
+  return JSON.stringify({
+    items: criteriaItemsFromOccurrences(criteriaOccurrences(body)) ?? null,
+    hints: criteriaBoundaryHints(body).map(({ detail }) => detail),
+  });
+}
+
+/**
+ * Final review C1 backstop: the open ids whose criteria items or boundary
+ * hints would read differently in `afterLines`. `--archive-lost` must never
+ * change criteria; any id listed here refuses the whole write.
+ */
+export function criteriaProjectionChanges(before: Ledger, afterLines: readonly string[]): string[] {
+  const after = parseLedger(afterLines.join("\n"));
+  const openIds = (ledger: Ledger) => {
+    const map = new Map<string, string>();
+    for (const block of bodyBlocks(ledger)) {
+      const id = `${block.id.start}${block.id.suffix}`;
+      if (rows(ledger, id, "open").length === 0 || map.has(id)) continue;
+      map.set(id, criteriaProjection(ledger, block));
+    }
+    return map;
+  };
+  const was = openIds(before);
+  const now = openIds(after);
+  return [...new Set([...was.keys(), ...now.keys()])].filter((id) => was.get(id) !== now.get(id));
 }

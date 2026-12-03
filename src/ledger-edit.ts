@@ -9,7 +9,7 @@
  */
 
 import type { LedgerRow, TableKind } from "./ledger.js";
-import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, htmlBlockLines, APPENDIX_AUTO, archiveInventory, archivedPointers, type parseLedger } from "./ledger.js";
+import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, htmlBlockLines, APPENDIX_AUTO, archiveInventory, archivedPointers, LOST_RECORD, type parseLedger } from "./ledger.js";
 import { compareIds, idText, parseId } from "./issue-id.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { stripSeqStamp, visibleStamp } from "./round-stamps.js";
@@ -372,6 +372,18 @@ function parseLabelLine(raw: string, bare = false): { label: string; rest: strin
     : { label: match[3]!, rest: match[4] ?? "" };
 }
 
+/**
+ * Whether a visible line ends the label block above it: a label line, or a
+ * lost-record line (final review C1). `sync --archive-lost` replaces a
+ * `**外移记录**` label and its marker with one lost-record line; the label
+ * ended the block (criteria included), so the record must end it too, or
+ * the record would silently become a criteria item. Every block-end
+ * decision goes through here.
+ */
+function endsLabelBlock(text: string, bare = false): boolean {
+  return parseLabelLine(text, bare) != null || LOST_RECORD.test(text);
+}
+
 /** `**验收判据：**` and `**验收判据**：` name the same label. */
 export const labelName = (raw: string) => raw.trim().replace(/[:：]\s*$/, "").trim();
 export function* bodyLabels(lines: string[], start: number, end: number, fenced = fencedLines(lines, true), visibility = bodyVisibility(lines, fenced)) {
@@ -618,7 +630,7 @@ function continuesCriteriaList(blockLines: string[], blockLine: number, boundary
   for (let line = boundaryLine + 1; line <= visibility.text.length; line++) {
     if (fenced[line - 1] || visibility.hidden[line - 1]) continue;
     const text = visibility.text[line - 1]!;
-    if (/^ {0,3}#{1,6}(?:\s|$)/.test(text) || parseLabelLine(text)) return false;
+    if (/^ {0,3}#{1,6}(?:\s|$)/.test(text) || endsLabelBlock(text)) return false;
     const later = listMarker(text);
     if (!later) continue;
     if (earlier.ordered && later.ordered) return later.number! > earlier.number!;    return !earlier.ordered && !later.ordered;
@@ -711,7 +723,7 @@ function labelBlockAt(
     const hidden = visibility.hidden[stop - 1];
     const inFence = fenced[stop - 1];
     if (!inFence && !hidden) {
-      if (parseLabelLine(text, bare)) {
+      if (endsLabelBlock(text, bare)) {
         boundary = { line: stop, sawListItem: listMargins.length > 0 };
         break;
       }
@@ -720,7 +732,7 @@ function labelBlockAt(
     if (label === "验收判据" && lastMarker && !hidden && !inFence && text.trim() === "") {
       let look = stop + 1;
       while (look <= last && (visibility.hidden[look - 1] || visibility.text[look - 1]!.trim() === "")) look++;
-      if (look <= last && !fenced[look - 1] && parseLabelLine(visibility.text[look - 1]!)) {
+      if (look <= last && !fenced[look - 1] && endsLabelBlock(visibility.text[look - 1]!)) {
         boundary = { line: look, sawListItem: true };
         break;
       }
@@ -733,7 +745,7 @@ function labelBlockAt(
         for (let next = look + 1; next <= last; next++) {
           if (visibility.hidden[next - 1]) continue;
           const candidate = visibility.text[next - 1]!;
-          if (!fenced[next - 1] && (parseLabelLine(candidate) != null || /^ {0,3}#{1,6}(?:\s|$)/.test(candidate))) break;
+          if (!fenced[next - 1] && (endsLabelBlock(candidate) || /^ {0,3}#{1,6}(?:\s|$)/.test(candidate))) break;
           if (fenced[next - 1] || /^[ \t]*(?:`{3,}|~{3,})/.test(candidate) || isListContinuation(candidate, listMargins)) {
             continues = true;
             break;
@@ -1347,13 +1359,13 @@ export function criteriaBoundaryHints(
     for (let line = block.line + block.lines.length; line <= lines.length; line++) {
       const index = line - 1;
       if (rawText[index] || html[index]) {
-        if (block.boundary?.line === line || parseLabelLine(lines[index]!)) hiddenBoundary = true;
+        if (block.boundary?.line === line || endsLabelBlock(lines[index]!)) hiddenBoundary = true;
         continue;
       }
       if (diagnosticFenced[index]) continue;
       const text = diagnosticVisibility.text[index] ?? "";
       if (diagnosticVisibility.hidden[index] && (!lines[index]!.includes("<!--") || text.trim() === "")) continue;
-      if (/^ {0,3}#{1,6}(?:\s|$)/u.test(text)) break;
+      if (/^ {0,3}#{1,6}(?:\s|$)/u.test(text) || LOST_RECORD.test(text)) break;
       const bold = /^ {0,3}\*\*([^*]+)\*\*(.*)$/u.exec(text);
       if (bold) {
         const name = labelName(bold[1]!);

@@ -39,7 +39,7 @@ import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archi
 import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
-import { describeLostPointer, hasLostBody, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
+import { criteriaProjectionChanges, describeLostPointer, hasLostBody, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
 import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ledgerIdentity, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
@@ -9474,6 +9474,12 @@ function syncArchiveLost(
       `copy ${holders.length === 1 ? named : "the one it came from"} to '${name}' and edit its line 2 to \`ledger=${basename(loaded.path)}\` (see 'issuemd check' W278). Nothing written\n`, 2);
   }
   const plan = planArchiveLost(ledger, loaded.lines, name, localDate(), shellQuote(file));
+  // Final review C1: recording a loss must never change how an open issue's criteria read.
+  const moved = criteriaProjectionChanges(ledger, plan.lines);
+  if (moved.length > 0) {
+    return err(`issuemd sync --archive-lost: the rewrite would change how the criteria of ${moved.map((id) => `#${id}`).join(", ")} read ` +
+      `(criteriaItems or W268 boundaries); nothing written. Review those bodies (issuemd check ${shellQuote(file)}) and report this\n`, 3);
+  }
   const dryRun = !!v["dry-run"];
   const leftLines = plan.left.map((entry) => `left: ${entry.reason}: L${entry.line} ${describeLostPointer(entry)}\n`).join("");
   const extra = { lost: plan.lost, left: plan.left };
