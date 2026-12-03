@@ -1,8 +1,37 @@
 import { isAbsolute } from "node:path";
 import { archiveMasks, formatIdRanges, idMarkerRecords, parseIdRanges, type parseLedger } from "./ledger.js";
-import { inlineCodeRanges, isEscapedMarkdownChar } from "./scan.js";
+import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 
 type Ledger = Pick<ReturnType<typeof parseLedger>, "lines" | "sections" | "visible">;
+
+/**
+ * Which preamble lines may hold a record, by the one visibility rule read and
+ * write share: fenced and raw-HTML lines are examples; a line inside an HTML
+ * comment a previous line opened is hidden, but a line that itself opens an
+ * unterminated comment stays visible (a record is malformed metadata, not an
+ * example). Inline and cross-line code spans hide their delimiters.
+ */
+function preambleVisibility(lines: string[]): (index: number) => boolean {
+  const { fenced, rawHtml } = archiveMasks(lines);
+  const multilineCode = multilineInlineCodeRanges(lines, fenced);
+  let inComment = false;
+  const hidden: boolean[] = [];
+  for (const [index, text] of lines.entries()) {
+    const continuation = inComment;
+    if (!continuation && (fenced[index] || rawHtml[index])) { hidden[index] = false; continue; }
+    if (/<!--|-->/.test(text)) {
+      const code = [...inlineCodeRanges(text), ...(multilineCode.get(index) ?? [])];
+      for (const delimiter of text.matchAll(/<!--|-->/g)) {
+        const at = delimiter.index!;
+        if (code.some(([start, end]) => at >= start && at < end)) continue;
+        if (isEscapedMarkdownChar(text, at)) continue;
+        inComment = delimiter[0] === "<!--";
+      }
+    }
+    hidden[index] = continuation;
+  }
+  return (index) => !fenced[index] && !rawHtml[index] && !hidden[index];
+}
 export type ExpungeRecord = { ids: number[]; path: string };
 const PREFIX = /^ {0,3}<!-- issuemd:expunged-to:/;
 const RECORD = /^ {0,3}<!-- issuemd:expunged-to: (\S+) path="([^"<>\p{Cc}\u2028\u2029]+)" -->[ \t]*$/u;
@@ -33,28 +62,14 @@ export function inventoryExpungeTo(ledger: Ledger): { records: (ExpungeRecord & 
   const end = ledger.sections.find((section) => section.level === 2)?.line_start ?? ledger.lines.length + 1;
   const preamble = ledger.lines.slice(0, end - 1);
   if (!preamble.some((text) => PREFIX.test(text))) return { records, notes };
-  const { fenced, rawHtml } = archiveMasks(ledger.lines);
-  let inComment = false;
-  const hiddenByComment = preamble.map((text, index) => {
-    // Only a line that continues a comment already open at its start is
-    // hidden. A line whose own trailing text opens an unterminated comment
-    // stays visible: a record is malformed metadata, not an example.
-    const continuation = inComment;
-    if (!continuation && (fenced[index] || rawHtml[index])) return false;
-    if (!/<!--|-->/.test(text)) return continuation;
-    const code = inlineCodeRanges(text);
-    for (const delimiter of text.matchAll(/<!--|-->/g)) {
-      const at = delimiter.index!;
-      if (code.some(([start, end]) => at >= start && at < end)) continue;
-      if (isEscapedMarkdownChar(text, at)) continue;
-      inComment = delimiter[0] === "<!--";
-    }
-    return continuation;
-  });
+  // A code span crossing lines hides its delimiters exactly as one on a single
+  // line does; without this a `<!--` in the span opened a comment that swallowed
+  // a later, real record (T6 deferred minor).
+  const visible = preambleVisibility(preamble);
   for (const [index, text] of preamble.entries()) {
     const line = index + 1;
     if (!ledger.visible.has(line) || !PREFIX.test(text)) continue;
-    if (fenced[index] || rawHtml[index] || hiddenByComment[index]) continue;
+    if (!visible(index)) continue;
     const record = decodeExpungeTo(text);
     if (record) records.push({ ...record, line });
     else notes.push(`L${line}: expunged-to record is malformed (destination not recorded)`);
@@ -83,13 +98,13 @@ export function setExpungeTo(lines: string[], ledger: Ledger, record: ExpungeRec
   const preambleEnd = (ledger.sections.find((section) => section.level === 2)?.line_start ?? lines.length + 1) - 1;
   let markerLine = idMarkerRecords(ledger, "expunged")[0]?.line ?? preambleEnd;
   if (!destination) {
-    const { fenced, rawHtml, comments } = archiveMasks(ledger.lines);
-    const hidden = (index: number) => fenced[index] || rawHtml[index] || comments[index];
+    // The same predicate the reader uses decides where a new record may sit.
+    const visible = preambleVisibility(ledger.lines);
     // Legacy id markers can sit inside a raw HTML block. Put a new record
     // at the end of the preamble, or before anything that still masks it.
-    if (hidden(markerLine - 1)) {
+    if (!visible(markerLine - 1)) {
       markerLine = preambleEnd;
-      while (markerLine > 0 && hidden(markerLine - 1) && hidden(markerLine)) markerLine--;
+      while (markerLine > 0 && !visible(markerLine - 1) && !visible(markerLine)) markerLine--;
     }
   }
   let insertion = markerLine;

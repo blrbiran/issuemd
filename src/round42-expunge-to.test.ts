@@ -243,3 +243,39 @@ test("stdin has no base directory for W287", () => {
   expect(report.warnings).toEqual([]);
   expect(report.expunged).toEqual([]);
 });
+
+test("a multi-line code span in the preamble does not hide a later record", async () => {
+  // Three-line inline code whose middle line contains `<!--`: a per-line scan
+  // entered comment state and skipped the real record below it (T6 follow-up).
+  // A span whose middle line opens `<!--` and never closes it: the old
+  // per-line scan read every later line as a comment continuation, so the
+  // record below (the first line carrying `-->`) was skipped.
+  const preamble = [
+    "<!-- issuemd:expunged: 5 -->",
+    "Inline code `start",
+    "middle <!-- literal",
+    "end`",
+    '<!-- issuemd:expunged-to: 5 path="closed.md" -->',
+  ].join("\n");
+  const file = fixture(withPreamble(preamble, without5));
+  writeFileSync(join(dirname(file), "closed.md"), "# closed\n");
+  const checked = await checkJson(file);
+  expect(checked.expunged).toEqual([{ ids: [5], path: "closed.md", exists: true }]);
+  expect(checked.warnings.filter(({ code }: { code: string }) => code === "W287")).toEqual([]);
+  const shown = await run(["show", file, "5", "--json"]);
+  expect(JSON.parse(shown.stdout)).toMatchObject({ expungedTo: "closed.md", error: expect.stringContaining("(moved to closed.md)") });
+});
+
+test("re-expunging to a new target replaces the old record after a multi-line code span", async () => {
+  // The real record sits below a three-line code span whose middle line holds
+  // `<!--`; an unshared, per-line scan missed it and the old record survived.
+  const preamble = [
+    "Inline code `start",
+    "middle <!-- literal",
+    "end`",
+    '<!-- issuemd:expunged-to: 5 path="old.md" -->',
+  ].join("\n");
+  const file = fixture(withPreamble(preamble));
+  await expunge(file, join(dirname(file), "new.md"), "5");
+  expect(recordLines(file)).toEqual(['<!-- issuemd:expunged-to: 5 path="new.md" -->']);
+});
