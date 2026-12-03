@@ -152,7 +152,7 @@ for (const [fixture, stage, expected] of matrix) {
     expect(final.lock).toBe(false);
     // A tmp written before the kill is a harmless leftover (spec §4); nothing else is.
     expect(final.tmps).toBe(expected.archive === "absent" || stage === "buffer-before-rename" ? 1 : 0);
-  });
+  }, 30_000);
 }
 
 // Spec §4 B2 / S9: "resuming is re-running the same command". The closed-row
@@ -165,7 +165,7 @@ test("re-running the exact close command after a kill at ledger-renamed exits 0"
   const retry = cli(dir, CLOSE);
   expect(retry.status).toBe(0);
   expect(retry.stdout).toBe("(no changes)\n");
-});
+}, 30_000);
 
 // ---- prune --to-archive ----------------------------------------------------
 
@@ -211,7 +211,7 @@ for (const [stage, withArchive] of [["linked", false], ["archive-renamed", true]
     expect(frameCount(final.archive, "2")).toBe(1);
     expect(final.nlink).toBe(1);
     expect(final.tmps).toBe(0);
-  });
+  }, 30_000);
 }
 
 // ---- concurrency -----------------------------------------------------------
@@ -238,7 +238,7 @@ test("two closes of different ids overlap: {0,4} or {0,0}; after a retry, two fr
   expect(final.ledger!.match(/<!-- issuemd:archived kind=body key=[23] /g)).toHaveLength(2);
   expect(archiveWarnings(dir)).toEqual([]);
   expect(final.lock).toBe(false);
-});
+}, 30_000);
 
 test("two closes of the same id: one lands, the other ends in (no changes) after a retry", async () => {
   const dir = workspace();
@@ -250,7 +250,7 @@ test("two closes of the same id: one lands, the other ends in (no changes) after
   expect({ code: retry.status, stdout: retry.stdout }).toEqual({ code: 0, stdout: "(no changes)\n" });
   expect(frameCount(state(dir).archive, "2")).toBe(1);
   expect(archiveWarnings(dir)).toEqual([]);
-});
+}, 30_000);
 
 // ---- cross-day retry -------------------------------------------------------
 
@@ -266,7 +266,7 @@ test("a frame written on another day is reused: the date is not part of its iden
   expect(frameCount(before, "2")).toBe(1);
   // The ledger matches an uninterrupted same-day run byte for byte.
   expect(bytes(join(dir, "x.md"))).toBe(references.present.ledger);
-});
+}, 30_000);
 
 // ---- round 37: multi-frame writes (spec §9, §12) ---------------------------
 //

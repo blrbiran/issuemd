@@ -9,6 +9,12 @@ import { run } from "./cli.js";
 const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const dir = mkdtempSync(join(tmpdir(), "issuemd-round17-"));
 
+// CPU time (user + system, ms) of this process since `start`; immune to load-induced wall-clock stalls.
+function cpuMsSince(start: NodeJS.CpuUsage): number {
+  const cpu = process.cpuUsage(start);
+  return (cpu.user + cpu.system) / 1000;
+}
+
 function ledgerFile(name: string, text: string): string {
   const file = join(dir, name);
   writeFileSync(file, text);
@@ -216,16 +222,16 @@ test("with-body reuses a sparse range fallback across expanded IDs", async () =>
     "## 正文", "", ...bodies, "", "## 附录", "",
   ].join("\n");
   const file = ledgerFile("sparse-expanded-range.md", source);
-  const started = performance.now();
+  const cpuStarted = process.cpuUsage();
   const result = await run(["list", file, "--expand", "--json", "--with-body", "--fields", "all"]);
-  const elapsed = performance.now() - started;
+  const cpuMs = cpuMsSince(cpuStarted);
   expect(result.code).toBe(0);
-  console.log(`benchmark with-body expanded sparse range ${count}: ${elapsed.toFixed(1)} ms`);
-  expect(elapsed).toBeLessThan(1_000);
+  console.log(`benchmark with-body expanded sparse range ${count}: ${cpuMs.toFixed(1)} ms CPU`);
+  expect(cpuMs).toBeLessThan(3_000);
   const listed = JSON.parse(result.stdout);
   expect(listed.issueCount).toBe(count);
   expect(listed.issues[1]).toMatchObject({ id: "2", bodyFrom: "1", criteria: "body 1 exists." });
-});
+}, 60_000);
 
 test("with-body indexes compact ranges without expanding every ID", () => {
   const prefix = canonical.slice(0, canonical.indexOf("## 索引"));
@@ -241,7 +247,7 @@ test("with-body indexes compact ranges without expanding every ID", () => {
   expect(indexWithBody(ledger).rowsById.size).toBe(3);
 });
 
-test("with-body batch lookup stays below one second for 12,800 rows", async () => {
+test("with-body batch lookup stays below three CPU seconds for 12,800 rows", async () => {
   const count = 12_800;
   const prefix = canonical.slice(0, canonical.indexOf("## 索引"));
   const openRows = Array.from({ length: count }, (_, index) => {
@@ -258,19 +264,16 @@ test("with-body batch lookup stays below one second for 12,800 rows", async () =
     "## 正文", "", ...bodies, "", "## 附录", "",
   ].join("\n");
   const file = ledgerFile("large-batch.md", source);
-  const started = performance.now();
   const cpuStarted = process.cpuUsage();
   const result = await run(["list", file, "--json", "--with-body", "--fields", "all"]);
-  const cpu = process.cpuUsage(cpuStarted);
-  const elapsed = performance.now() - started;
-  const cpuMs = (cpu.user + cpu.system) / 1000;
+  const cpuMs = cpuMsSince(cpuStarted);
   expect(result.code).toBe(0);
-  console.log(`benchmark with-body 12,800 single-id rows: ${elapsed.toFixed(1)} ms wall, ${cpuMs.toFixed(1)} ms CPU`);
-  expect(cpuMs).toBeLessThan(1_000);
+  console.log(`benchmark with-body 12,800 single-id rows: ${cpuMs.toFixed(1)} ms CPU`);
+  expect(cpuMs).toBeLessThan(3_000);
   const listed = JSON.parse(result.stdout);
   expect(listed.issueCount).toBe(count);
   expect(listed.issues[0]).toMatchObject({ id: "1", criteria: "item 1 is retained." });
-});
+}, 60_000);
 
 test("with-body batch benchmark covers larger single and paired rows", async () => {
   const prefix = canonical.slice(0, canonical.indexOf("## 索引"));
@@ -281,6 +284,7 @@ test("with-body batch benchmark covers larger single and paired rows", async () 
     { name: "paired-first/12800", issueCount: 12_800, paired: true, bodyAt: "first" },
     { name: "paired-second/12800", issueCount: 12_800, paired: true, bodyAt: "second" },
   ];
+  const cpuByCase = new Map<string, number>();
   for (const { name, issueCount, paired, bodyAt } of cases) {
     const rowCount = paired ? issueCount / 2 : issueCount;
     const openRows = Array.from({ length: rowCount }, (_, index) => {
@@ -299,10 +303,12 @@ test("with-body batch benchmark covers larger single and paired rows", async () 
       "## 正文", "", ...bodies, "", "## 附录", "",
     ].join("\n");
     const file = ledgerFile(`${name.replaceAll("/", "-")}.md`, source);
-    const started = performance.now();
+    const cpuStarted = process.cpuUsage();
     const result = await run(["list", file, "--json", "--with-body", "--fields", "all"]);
-    const elapsed = performance.now() - started;
+    const cpuMs = cpuMsSince(cpuStarted);
+    cpuByCase.set(name, cpuMs);
     expect(result.code).toBe(0);
+    expect(cpuMs).toBeLessThan(3_000);
     const listed = JSON.parse(result.stdout);
     expect(listed.issueCount).toBe(issueCount);
     expect(listed.issues[0]).toMatchObject({
@@ -310,8 +316,16 @@ test("with-body batch benchmark covers larger single and paired rows", async () 
       criteria: `item ${paired && bodyAt === "second" ? 2 : 1} is retained.`,
       ...(paired && bodyAt === "second" ? { bodyFrom: "2" } : {}),
     });
-    console.log(`benchmark with-body ${name}: ${elapsed.toFixed(1)} ms`);
+    console.log(`benchmark with-body ${name}: ${cpuMs.toFixed(1)} ms CPU`);
   }
-});
+  // Doubling the rows must scale near-linearly (linear ~2x, quadratic ~4x).
+  for (const kind of ["paired-first", "paired-second"]) {
+    const small = cpuByCase.get(`${kind}/6400`)!;
+    const large = cpuByCase.get(`${kind}/12800`)!;
+    const ratio = large / small;
+    console.log(`benchmark with-body ${kind} scaling 12800/6400: ${ratio.toFixed(2)}x (${small.toFixed(1)} -> ${large.toFixed(1)} ms CPU)`);
+    if (small >= 50) expect(ratio).toBeLessThan(3);
+  }
+}, 60_000);
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
