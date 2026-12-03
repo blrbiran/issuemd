@@ -220,9 +220,17 @@ function danglingMergeRefusal(ledger: Ledger, removed: readonly { line: number }
     affected.get(idText(right.target))! - affected.get(idText(left.target))! ||
     compareIds(left.target, right.target) || left.row.line - right.row.line);
   const named = dangling.slice(0, 5).map(({ row, target }) => {
-    const dependent = idText(row.ids[0]!);
     const merged = idText(target);
-    return `#${dependent} is merged into #${merged}; expunging #${merged} would leave it dangling (W210); add ${dependent} to the ids, or keep ${merged}`;
+    // The first line keeps the single-id wording. A range, comma or suffixed
+    // row cannot be passed to expunge as it is, so "add it to the ids" would
+    // not run: name the split that would.
+    const only = row.ids[0]!;
+    const plain = row.ids.length === 1 && only.start === only.end && only.suffix === "";
+    const source = row.ids.map(spanText).join(", ");
+    const remedy = plain
+      ? `add ${idText(only)} to the ids, or keep ${merged}`
+      : `split ${source} first (issuemd split FILE ${idText(only)}), then expunge it with the target, or keep ${merged}`;
+    return `#${idText(only)} is merged into #${merged}; expunging #${merged} would leave it dangling (W210); ${remedy}`;
   });
   if (dangling.length > 5) named.push(`… and ${dangling.length - 5} more`);
   return named.join("\n  ");

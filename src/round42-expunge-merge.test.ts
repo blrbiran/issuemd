@@ -60,10 +60,12 @@ test("applying with a bare snapshot still refuses the dangling merge", async () 
 });
 
 test("expunging target and dependent together succeeds", async () => {
-  const path = fixture(mergedLedger());
-  expect((await applyExpungePreview(path, ["91", "98"])).code).toBe(0);
-  const checked = await run(["check", path]);
-  expect(checked.stdout).not.toContain("W210");
+  // 21 and 22 sit right above canonical's closed 7–20 range, so the fixture
+  // has no unrelated W282 gaps and "0 warnings" can be asserted exactly.
+  const path = fixture(mergedLedger("| 21 | 并入 | | 重复的导出器 | 并入 #22 |\n| 22 | 已修 | | 旧导出器 | 已替换 |\n"));
+  expect((await applyExpungePreview(path, ["21", "22"])).code).toBe(0);
+  const report = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect({ errors: report.errors, warnings: report.warnings }).toEqual({ errors: [], warnings: [] });
 });
 
 test("expunging only the dependent leaves the target and succeeds", async () => {
@@ -90,6 +92,21 @@ test("a suffixed merge target is a different id: #98a is not covered by #98", as
   const other = await run(["expunge", only98, "98", "--to", targetOf(only98), "--dry-run"]);
   expect(other.code).toBe(0);
   expect(other.stderr).not.toContain("would leave it dangling");
+});
+
+test("a range or comma row as the dependent: the remedy is the split, not a non-runnable add", async () => {
+  const rows = "| 91–92 | 并入 | | 重复的导出器 | 并入 #98 |\n| 98 | 已修 | | 旧导出器 | 已替换 |\n";
+  const path = fixture(mergedLedger(rows));
+  const r = await run(["expunge", path, "98", "--to", targetOf(path), "--dry-run"]);
+  expect(r.code).toBe(2);
+  expect(r.stderr).toContain("expunging #98 would leave it dangling (W210); split 91–92 first (issuemd split FILE 91), then expunge it with the target, or keep 98");
+  expect(r.stderr).not.toContain("add 91–92 to the ids");
+
+  const comma = fixture(mergedLedger("| 91a, 92 | 并入 | | 重复的导出器 | 并入 #98 |\n| 98 | 已修 | | 旧导出器 | 已替换 |\n"));
+  const c = await run(["expunge", comma, "98", "--to", targetOf(comma), "--dry-run"]);
+  expect(c.code).toBe(2);
+  expect(c.stderr).toContain("split 91a, 92 first (issuemd split FILE 91a), then expunge it with the target, or keep 98");
+  expect(c.stderr).not.toContain("add 91a");
 });
 
 test("more than five dangling relationships: the first five, then the count", async () => {
