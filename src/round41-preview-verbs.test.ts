@@ -65,6 +65,38 @@ test("compact preview receipt", async () => {
   await previews(["compact", path, "--bodies", "keep-latest=1"]);
 });
 
+// Round 42 B6 (#253 criterion 2): these verbs join the per-verb assertion.
+function sideFile(content: string): string {
+  const dir = join(root, `side-${++seq}`);
+  mkdirSync(dir);
+  const path = join(dir, "in.md");
+  writeFileSync(path, content);
+  return path;
+}
+test("new preview receipt", async () => {
+  await previews(["new", fixture(), "--title", "新条目"]);
+});
+test("rename preview receipt", async () => {
+  await previews(["rename", fixture(), "2", "新标题"]);
+});
+test("body --append preview receipt", async () => {
+  await previews(["body", fixture(), "2", "--append", "--body-file", sideFile("**复测**：仍然复现。\n")]);
+});
+test("body --drop-block preview receipt", async () => {
+  await previews(["body", fixture(), "2", "--drop-block", "根因"]);
+});
+test("expunge preview receipt", async () => {
+  const path = fixture();
+  await previews(["expunge", path, "5", "--to", join(path, "..", "expunged.md")]);
+});
+test("adopt preview receipt", async () => {
+  const cafe = readFileSync(new URL("../fixtures/cafe-shaped.md", import.meta.url), "utf8");
+  await previews(["adopt", fixture(cafe)]);
+});
+test("unlock preview receipt", async () => {
+  await previews(["unlock", fixture()]);
+});
+
 test("W282 with a single gap carries id; missingIds unchanged; several gaps carry no id", async () => {
   const one = fixture(canonical.replace("| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n", ""));
   const w = JSON.parse((await run(["check", one, "--json"])).stdout).warnings.filter((x: { code: string }) => x.code === "W282");
