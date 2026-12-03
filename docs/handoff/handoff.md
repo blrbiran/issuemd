@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-03（第四十一轮：按测试者 dogfood 复测分诊修复——修好让整本台账无法 close 的围栏 `## 附录` 误判（#266）、会剪判据的提示（W281/W268）、#262 追加闸门误报、走不通的出口（锁、复核标签同日重复、限定名判据、manifest 缺文件、预演无变化仍提示应用）；新增 `sync --archive-lost`（归档真丢时的显式出口）、`check` 瘦身提示行、W285（重开后 `**关闭时判据**` 与 `**验收判据**` 不一致）；round17 基准改为 CPU 时间加规模比）。写给下一位接手者。
+更新于 2026-12-04（第四十二轮：删除闸门、脚本契约与精简可用性——`--drop-block` 强制预览、`expunge` 拒绝悬空并入、区间行 close note 归属、附录空行不变量与 `sync --blank-lines`、`size` 与 W201 同口径、`expunge` 去向记录与 W287、统一 exit 4 信封（`reason`/`snapshot`）、读命令失败信封、预览令牌绑定文件身份（`S-<identity16><inputs16>`）、`snapshotBefore`、`list --ids-only`、单章号 `--keep-latest`、批次汇总、`limits --id`；W289、W286、W287 三个新码；第四十三轮 spec/plan 已合入但未实现。上版为第四十一轮：按测试者 dogfood 复测分诊修复——修好让整本台账无法 close 的围栏 `## 附录` 误判（#266）、会剪判据的提示（W281/W268）、#262 追加闸门误报、走不通的出口（锁、复核标签同日重复、限定名判据、manifest 缺文件、预演无变化仍提示应用）；新增 `sync --archive-lost`（归档真丢时的显式出口）、`check` 瘦身提示行、W285（重开后 `**关闭时判据**` 与 `**验收判据**` 不一致）；round17 基准改为 CPU 时间加规模比）。写给下一位接手者。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -15,7 +15,71 @@
 
 ## 一句话现状
 
-`issuemd` P0–P5 已完成，包版本 `0.1.0`（未发版）。第三十七轮修了第三十六轮留下的读路径回归（默认 close 后 `show` 读不到备份），按 owner 裁定处理了 #155/#211/#220/#222/#224 等，并实现台账精简：开放项旧轮次、整节、已关闭项长判据都能用工具搬进同目录 `<stem>.archive.md`，原位留指针，`show`/`read`/`find` 可读回，`--from-archive`/reopen 可逐字节搬回，`compact` 一次预演一次提交。第三十八轮解决「只留最新 N 轮」靠猜标签排序的问题：工具在写入时给复核轮次盖章，旧数据按证据推断，拿不准就保留；并修了 dogfood 台账复测出的一批问题。第三十九轮按测试者 62 条开放项的分诊修了「静默写错数据 / 写入未审阅内容」与「预览→应用契约」两档问题。第四十轮修了测试者 #259–#265 的关闭工作流问题，并把第三档（已关闭历史的清理与守恒）全部落地。第四十一轮按测试者实际遇到的问题逐条复现后修复（含测试者 2026-12-03 第八十一轮复测新数据），并给归档真丢失的台账加了显式出口。外部台账仍由测试者维护，本轮只读核对；测试者台账的 `<stem>.archive.md` 在测试者机器上，本机缺失属正常（owner 2026-12-02）。
+`issuemd` P0–P5 已完成，包版本 `0.1.0`（未发版）。第三十七轮修了第三十六轮留下的读路径回归（默认 close 后 `show` 读不到备份），按 owner 裁定处理了 #155/#211/#220/#222/#224 等，并实现台账精简：开放项旧轮次、整节、已关闭项长判据都能用工具搬进同目录 `<stem>.archive.md`，原位留指针，`show`/`read`/`find` 可读回，`--from-archive`/reopen 可逐字节搬回，`compact` 一次预演一次提交。第三十八轮解决「只留最新 N 轮」靠猜标签排序的问题：工具在写入时给复核轮次盖章，旧数据按证据推断，拿不准就保留；并修了 dogfood 台账复测出的一批问题。第三十九轮按测试者 62 条开放项的分诊修了「静默写错数据 / 写入未审阅内容」与「预览→应用契约」两档问题。第四十轮修了测试者 #259–#265 的关闭工作流问题，并把第三档（已关闭历史的清理与守恒）全部落地。第四十一轮按测试者实际遇到的问题逐条复现后修复（含测试者 2026-12-03 第八十一轮复测新数据），并给归档真丢失的台账加了显式出口。第四十二轮按测试者第八十四轮复测与 #267–#283 逐条修复，补齐了脚本契约（统一 exit 4 信封、读失败信封、令牌绑定文件身份）与精简出口；第四十三轮的多 agent 稳健性设计已定、代码待做。外部台账仍由测试者维护，本轮只读核对；测试者台账的 `<stem>.archive.md` 在测试者机器上，本机缺失属正常（owner 2026-12-02）。
+
+## 第四十二轮（2026-12-04）
+
+依据：
+- `issuemd_dogfooding/issue-20261124.md` 第八十四轮复测（#273，HEAD `5fdb675`）与测试者新立的 #267–#283；#283/#275/#272/#213/#271/#282 亲手复现，#274/#278 由读代码确认。
+- owner 裁定（2026-12-03，会话中）：A+B+C 三组为本轮；#280 并入；推翻四处旧裁定（#283 必须先预览、#213 令牌绑文件身份、#278 改单章号方向规则、#280 记录 expunge 去向）；#251 并入统一 exit 4 信封；D 组（#277/#279/#281）另立第四十三轮 spec，其中 #277 只加 warning 与契约、不加状态文件、不查编号倒退。owner 睡前授权：全部做完、按推荐执行、合入 `main` 并 push `origin main`。
+
+文档：spec `docs/superpowers/specs/2026-12-03-round42-contracts-and-hygiene-design.md`（一次独立审阅 2 Critical + 8 Important 全部折入）；plan `docs/superpowers/plans/2026-12-03-round42-contracts-and-hygiene.md`（17 任务）；第四十三轮 spec/plan 同批落地但未实现。
+
+### 本轮做了什么
+
+删除与数据安全：
+- **#283（A1）**：`body --drop-block` 必须先预览（与 `section --drop` 同一闸，exit 2 + 可照抄命令）。证据入口保护**不在删除时做链接解析**（两次审阅共查出 8 个误判形状后的裁定），改为 `check` 的 **W289**：每个 `issuemd-evidence-*` 锚点若在全台账无任何字面提及 → 报出并让 `--strict` 失败（非 advisory）。
+- **#276（A2）**：`expunge` 在规划时用 W210 同一判定拒绝会让「并入 #N」悬空的删除；补救按来源行形态给可执行命令（普通号 `add`，区间/逗号行 `split`，后缀或超宽行给手工提示）。
+- **#275（A3）**：区间行的 close note 归属改为整行覆盖匹配；`closeNotes` 每项新增 `id`；损坏时 `closeNotesComplete:false` 必附解释性诊断；`movedOut` 同一修正。顺带消除 `list --with-body` 的平方级过滤与 `ledger-check → ledger-read` 运行时循环。
+- **#271（A4）**：附录空行——写入侧不再在帧组之间产生 2 连空；新增 **W286（advisory）**、`check --json.size.blankRunLines` 与 `sync --blank-lines`。**注意**：Task 4 在批次派发中被跳过、终审才发现，补齐时改为失败安全判定（只在两侧都是纯正文时才动空行），代价是列表项下的空行会漏报。
+- **#274（A5）**：`size.openBodies` 与 W201 共用 `bodyBytesOf`（不含标题行），两者数字一致。
+- **#280（A6）**：`expunge` 写 `<!-- issuemd:expunged-to: … -->` 记录去向（相对台账目录、百分号编码）；`show`/`new --id`/`reopen`/二次 expunge 带 `(moved to PATH)`；新增 **W287（advisory）** 与 `check --json.expunged`。
+
+脚本契约：
+- **统一 exit 4 信封（B1，含 #282/#251/#279 判据 4）**：`retry(message, reason, detail)`，`reason` 为 `ledger-changed | plan-changed | wrong-file | inputs-changed | lock-held | lock-lost | input-unstable`；`--json` 带 `reason`、当前 `snapshot`、按需 `inputs`/`lock`/`changed`；文本模式（锁类除外）加 `snapshot: S (current; re-run the preview)`。锁内 `readRaw` 的 E130、manifest 捕获竞争都归入 4。
+- **#272（B2）**：读命令 `--json` 失败统一 `{ok:false,code,command,error}`；解析失败按命令声明的 `json` 选项判断；`list` 与 `show` 的旧信封逐字节不变；`list` 的错误 usage 也保持原样（仅 `--help` 宣传 `--ids-only`）。
+- **#213（B3）**：预览令牌改为 `S-<identity16><inputs16>`；应用顺序 身份 → 输入 → 内容；旧 16+16 令牌 exit 4 提示重新预演；裸 `S` 仍只比内容。**这是对外可见的变化**：所有钉死裸 `S` 的脚本需改用预览给的令牌。
+- **#268（B4）**：应用成功回执加 `snapshotBefore`；`snapshot` 语义不变；`--help`/spec/concurrency 明确「应用预演用 S-I，不要用裸 snapshot」。
+- **#269（B5）**：`list --json --ids-only`；`references/reading.md` 加两种取法对照表，示例由测试真实执行。
+- **#253 判据 2（B6）**：`adopt`/`unlock` 补 `receipt`；逐动词预演回执测试扩到 7 个动词。
+
+精简可用性：
+- **#278（C1）**：只剩一个章号时，无章块凭自身证据（轮次号 < 最小有章轮、日期 < 最早章日期，两者都有须都成立，冲突或无法证明则保留）可被 `--keep-latest` 搬走；无效日历日期不作证据。真实台账：Orca 新增 33,577 B 可搬（原 16,806），dogfood/cafe 不变。
+- **#270（C2）**：`--all-open --to-archive` 文本与 `--json.batch` 给批次汇总，位置在逐项明细之后、`next:` 之前（保住「stderr 末行是 next:」协议）；`compaction.md` 补 `items[]` 字段与可执行 jq 示例。
+- **#267（C3）**：`limits FILE --id ID` 走只读派发，给 `bodyBytes`/`bodyLines`/`limits`/`remaining`；越限写入与预演给 `after/limit/over` 与 `wouldExceed`，下一步只在确有可搬轮次且能通过真实闸门时给出归档命令，否则给 `REVIEWED.md` 审阅副本命令（`check` 与写入用同一句）。
+
+### 有意行为变化（需知会消费者）
+
+- 预览令牌 `S-<identity16><inputs16>`；round-41 的 16+16 令牌被拒（exit 4，「older build」）。
+- 所有写动词 exit 4 的 `--json` 信封新增 `reason`/`snapshot`；文本多一行 `snapshot:`（锁类除外）。
+- 读命令 `--json` 失败现在有信封（此前 0 字节）；写命令 help/version + 未知选项仍给信封，读命令不给。
+- 应用成功回执新增 `snapshotBefore`；`adopt`/`unlock` 新增 `receipt`。
+- `body --drop-block` 不再能裸调用；`check` 新增 W286（advisory）、W287（advisory）、W289（**非** advisory，`--strict` 会失败）。
+- `list --json` 新增 `--ids-only`；`list --all` 文本表头沿用第四十一轮；`--with-body` 的 close note 新增 `id` 字段。
+- `--keep-latest` 在单章号下会多搬严格更旧的轮次（Orca +16,771 B）。
+- `sync --blank-lines` 新增；`check --json.size.blankRunLines` 新增。
+- manifest 捕获竞争由 exit 2 改为 exit 4（`input-unstable`/`ledger-changed`）。
+- `sync --criteria-items --drop-record` 在记录已不存在且带 `--dry-run --confirm` 时回执 `dryRun:true`（原 `false`）。
+
+### 验证
+
+- `npm run typecheck`；`TZ=UTC npm test` 合入 `main` 后 **2838 pass / 0 fail**（222 files，15,444 asserts）；`npm run build`。
+- 审阅：spec 独立审阅 1 次；17 个任务各有任务审阅（T1 五轮、T2 两轮、T3/T5 一轮、T6 四轮、T7 一轮、T8 一轮、T9 两轮、T10/T12 两轮、T14 一轮、T15/16/17 两轮）；全分支终审 7 Important + 1 Minor，一个修复波次 + 两轮定向复审。
+- 三份真实台账只读复测：SHA 前后不变、0 error；按码计数除新增诊断外与 main 基线相同。`check.compaction.bytes` 与隔离副本上的 `--all-open` 预演搬移字节完全相等（6,274 / 46,908 / 34,720）。Orca 的 1 条 W289 经核实是真阳性（`<a id="issuemd-evidence-516">` 无任何链接）。
+- 测试者台账的 `<stem>.archive.md` 本机仍缺失（W278 属正常，owner 2026-12-02）。
+
+### 测试者可复测或关闭
+
+1. 先复测 #283（裸 `--drop-block` 应 exit 2）、#276、#275、#274（`size` 与 W201 一致）、#280。
+2. 契约类：#282/#251（exit 4 信封带 reason/snapshot）、#272（读命令失败有信封）、#213（副本应 exit 4）、#268（`snapshotBefore`）、#269（`--ids-only`）。
+3. 精简类：#278（Orca 可搬量增加）、#270（`batch:` 行）、#267（`limits --id` 与越限提示）。
+4. 需注意的判据变化：W289 让 `--strict` 失败（测试者 #283 判据 3 允许非 advisory 诊断）；#271 的 W286 在列表项下的空行会漏报（已记入偏离）。
+
+### 未做 / 下一轮
+
+- 第四十三轮（#277/#279/#281）spec 与 plan 已合入 `main`，**代码未实现**：D1 未认领帧复用、D2 compact 意图令牌 v3、D3 W288。
+- 延后的 minor：W289 在散文提及 `#anchor` 时会漏报、附录诊断无 `id`；`--keep-latest` 的时间窗边界；`sync --blank-lines` 在列表项/缩进行的空行漏报；`check` 的 W201 归档探测最多 3 次（超出给审阅副本命令）；round22/round25 的既有边界。
+- 第四十二轮的一个流程教训：Task 13 被并进 Task 4 后，批次派发直接跳过，唯一发现者是全分支终审——下一位接手者请以「spec 每节都有对应任务且任务台账逐项打勾」作为收口检查。
 
 ## 第四十一轮（2026-12-03）
 
@@ -720,7 +784,16 @@ C（已关闭历史清理与守恒）：
 
 ## 等待用户决策 / 动作
 
-0. **第四十一轮报审（均已按推荐执行，请复核）**：
+0. **第四十二轮报审（owner 睡前授权：按推荐执行、合入 main 并 push；以下逐条请复核）**：
+   - **偏离 spec 或新口径（对外可见）**：
+     - #283 的证据入口改为写后诊断 W289（spec 原写「删除时阻拦」）。原因：删除时做链接解析在两轮审阅中查出 8 个误判形状；W289 是非 advisory，`--strict` 会失败，符合测试者判据 3 的第二种选项。代价：删除不会被拦，只会在下一次 `check` 报出。
+     - #271 在 Task 4 被批次派发跳过（我的流程失误，终审才发现），补做时改为失败安全：只有两侧都是纯正文的空行才报/才收。代价：列表项、缩进块下的空行漏报。
+     - #280 的目标路径一律相对台账目录（外部目标用 `..`），不写绝对路径，避免把家目录写进可提交文件。
+     - #267 的 `limits --id` 字段名按测试者判据用 `bodyBytes`/`bodyLines`，id 不存在 exit 3（判据写的是 exit 1）。
+     - #278 的 `check.compaction.bytes` 与预演的一致性在真实台账上并不存在差异（独立审阅未能复现 45.3 KiB vs 0），只加了回归测试。
+   - **流程例外**：终审后多做了两轮定向修复（超出 SDD 的「一个修复波次」）。理由：剩余缺陷在本轮新增功能上是字节保真与 `--strict` 死胡同，属 spec 的反目标。
+1. **第四十一轮报审（owner 尚未复核；第四十二轮沿用了全部口径）**：
+   0. **第四十一轮报审（均已按推荐执行，请复核）**：
    - **偏离 spec 或新口径（对外可见）**：
      - W285 是新码（spec 原定「不新增诊断码」）：W264 的定义明文排除 `关闭时判据` 且以 `--keep-body` 为出口，同码异义会误导，并会让 `narrow`/`--before` 的守卫堵死正常收窄。
      - 台账没有可见 `## 附录` 时，任何被遮住的附录标题仍拒绝写入（E1 字面会允许，但写入会新建第二个附录）。
