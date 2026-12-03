@@ -867,14 +867,16 @@ export async function run(argv: string[]): Promise<CliResult> {
     });
   } catch (e) {
     const error = e as Error;
-    // Scan the original tokens with the same option definitions so string
-    // values and arguments after `--` are classified as parseArgs sees them.
-    const { values: flags, positionals: [word] } = parseArgs({
-      args: rawArgv,
+    // Stop before `--` so permissive parsing cannot consume it as a value.
+    const delimiter = rawArgv.indexOf("--");
+    const optionEnd = delimiter < 0 ? rawArgv.length : delimiter;
+    const { values: flags, positionals } = parseArgs({
+      args: rawArgv.slice(0, optionEnd),
       options: OPTIONS,
       allowPositionals: true,
       strict: false,
     });
+    const word = positionals[0] ?? rawArgv[optionEnd + 1];
     // Keep the copyable `find` hint and the `body`/`new` input hint when
     // formatting the same parse failure for JSON callers (#197, #226).
     const dash = findDashPatternHint(argv, error);

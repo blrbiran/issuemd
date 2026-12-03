@@ -87,6 +87,20 @@ test("a --json token used as an option value does not select a JSON envelope", a
   expect(result.stdout).toBe("");
 });
 
+test("a bare -- terminates option scanning even after a string option", async () => {
+  const result = await run(["--title", "--", "counts", canonical, "--json"]);
+  expect(result.code).toBe(2);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toContain("--title");
+});
+
+test("list treats --json after the delimiter as an extra positional", async () => {
+  const result = await run(["list", canonical, "--", "--json"]);
+  expect(result.code).toBe(2);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toStartWith("usage: issuemd list");
+});
+
 test("list with no file keeps its usage error byte for byte in text and JSON", async () => {
   // Captured from fdb10eb before --ids-only was introduced.
   const usage = "usage: issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--with-body [--fields LIST|all]]]";
