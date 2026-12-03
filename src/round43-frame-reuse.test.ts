@@ -248,6 +248,17 @@ test("split-only heading serialization failure falls back to the safe whole fram
   expect(archiveFrames(f.archive).map(frame => frame.payload)).toEqual([[old[0]!], [old[0]!, "", old[1]!]]);
 });
 
+test("a review label in a raw HTML block cannot be moved behind an unreadable fallback pointer", async () => {
+  const old = plainRounds(3);
+  const text = canonical.replace(anchor, anchor + `\n<pre>\n\n${old.join("\n\n")}\n\n</pre>\n`);
+  const f = fixture(text, [evidence(old.slice(0, 1))]);
+  const archive = readFileSync(f.archive);
+  const result = await cli(["compact", f.path, ...bodies, "--dry-run"]);
+  expect(result.code === 3 || result.report.noChanges === true).toBe(true);
+  expect(readFileSync(f.path, "utf8")).toBe(text);
+  expect(readFileSync(f.archive)).toEqual(archive);
+});
+
 test("normal compact retains previous ledger and archive bytes", async () => {
   process.env.ISSUEMD_TEST_HOOKS = "1";
   process.env.ISSUEMD_TEST_DATE = date;

@@ -6542,10 +6542,13 @@ type EvidenceCandidate = {
  * `compact`): one frame per run, the candidate, where each pointer block
  * lands (for the conservation proof), the preview and the `--json` items.
  */
-function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: string[], plans: EvidencePlan[], notes: string[], date: string, snapshot?: ReuseSnapshot):
+function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: string[], plans: EvidencePlan[], notes: string[], date: string, snapshot?: ReuseSnapshot, allowSplit = true):
   EvidenceCandidate | { error: string; code: number } {
   const logical = plans;
-  if (snapshot) plans = reuseEvidenceRuns(ledger, plans, snapshot.frames, snapshot.claimed);
+  const fallbackOrRefuse = (problem: string) => allowSplit && plans !== logical
+    ? planEvidenceCandidate(ledger, lines, logical, notes, date, snapshot, false)
+    : { error: problem, code: 3 as const };
+  if (snapshot && allowSplit) plans = reuseEvidenceRuns(ledger, plans, snapshot.frames, snapshot.claimed);
   const frameOf = new Map<PlannedRun, FrameInput>();
   for (const plan of plans) {
     for (const run of plan.runs) {
@@ -6553,8 +6556,7 @@ function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: st
       try {
         serializeArchiveFrame(frame);
       } catch (error) {
-        if (plans !== logical) return planEvidenceCandidate(ledger, lines, logical, notes, date);
-        return { error: `#${plan.id} **${frame.label}** cannot become an archive frame: ${(error as Error).message}`, code: 3 };
+        return fallbackOrRefuse(`#${plan.id} **${frame.label}** cannot become an archive frame: ${(error as Error).message}`);
       }
       frameOf.set(run, frame);
     }
@@ -6567,19 +6569,21 @@ function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: st
   if (frames.length === 0) return { frames, candidate: lines, restored: [], report, items };
   const candidate = applyEvidencePlans(lines, plans);
   let restored = pointerPositions(plans, frameOf);
-  if (reused.length) {
-    const parsed = parseLedger(candidate.join("\n"));
-    const afterFrames = reuseAfter(snapshot!, frames);
+  const parsed = parseLedger(candidate.join("\n"));
+  const found = new Set(inPlaceMarkers(parsed).filter(({ kind }) => kind === "evidence").map(({ line }) => line));
+  if (restored.some(({ pointerLine }) => !found.has(pointerLine))) return fallbackOrRefuse("an evidence pointer would not be readable; nothing moved");
+  if (snapshot) {
+    const afterFrames = reuseAfter(snapshot, frames);
     const wanted = new Set(restored.map(({ pointerLine }) => pointerLine));
     const readBack: typeof restored = [];
     for (const plan of plans) {
       if (!plan.runs.length) continue;
       const swaps = evidenceSwaps(parsed, plan.id, afterFrames, "compact");
-      if ("error" in swaps) return planEvidenceCandidate(ledger, lines, logical, notes, date);
+      if ("error" in swaps) return fallbackOrRefuse(swaps.error);
       for (const swap of swaps.swaps) if (wanted.has(swap.marker + 1)) readBack.push({ pointerLine: swap.marker + 1, payload: swap.frame.payload });
     }
     if (readBack.length !== wanted.size || !uniqueArchiveClaims(parsed) || conservationProblem(lines, candidate, readBack)) {
-      return planEvidenceCandidate(ledger, lines, logical, notes, date);
+      return fallbackOrRefuse("the proposed evidence pointers do not restore the original bytes");
     }
     restored = readBack;
   }
@@ -6754,7 +6758,7 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
   const ids = receiptIds(plans.filter((plan) => plan.runs.length > 0).map((plan) => `#${plan.id}`), !!v.json);
   const { result, archive: written, preview: planned } = commitWithArchive(file, loaded, errors, candidate, dry, frames, {
-    ...(evidence.reused?.length ? { reuseSnapshot: snapshot!.prepared } : {}),
+    ...(snapshot ? { reuseSnapshot: snapshot.prepared } : {}),
     report: (report ?? "") + reservations.warning,
     receipt: `${ids}: ${frames.length} evidence run(s) moved to ${archiveName}`,
     archiveRefusal: (reason) => ({ stderr: `issuemd body: ${reason}; nothing written\n` }),

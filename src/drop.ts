@@ -330,6 +330,26 @@ const MANAGED_H3 = /^(?:Evidence from Issue #|关闭复核记录(?=[\s#（(]|$)|
 /** A located section: heading at 1-based `from`, content up to `to` (exclusive). */
 export type SectionRange = { from: number; to: number; level: 2 | 3; title: string };
 
+function visibleSectionHeadings(ledger: Ledger) {
+  const inventory = archiveInventory(ledger);
+  const masks = inventory.masks;
+  const hidden = (line: number) => masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1];
+  const headings: { line: number; level: number; title: string }[] = [];
+  ledger.lines.forEach((text, index) => {
+    const match = H1_H3.exec(text);
+    if (match && !hidden(index + 1)) headings.push({ line: index + 1, level: match[1]!.length, title: match[2]!.trim() });
+  });
+  const appendix = inventory.appendices.length === 1 ? inventory.appendices[0]! : undefined;
+  const subsections = headings.filter((heading) => heading.level === 3 && appendix && heading.line > appendix.line_start && heading.line <= appendix.line_end);
+  return { inventory, headings, appendix, subsections };
+}
+
+/** Attribute an initial archived section independently of its moveability. */
+export function uniqueSectionHeading(ledger: Ledger, section: SectionRange): boolean {
+  const { headings, subsections } = visibleSectionHeadings(ledger);
+  return (section.level === 2 ? headings : subsections).filter(({ level, title }) => level === section.level && title === section.title).length === 1;
+}
+
 /**
  * Find the section `section FILE "TITLE"` names and its raw range, with the
  * refusals every whole-section verb shares (round 35 B §2, round 37 §6.1).
@@ -339,20 +359,12 @@ export type SectionRange = { from: number; to: number; level: 2 | 3; title: stri
  * next visible H1–H3 or the end of 附录. `verb` words the not-found hints.
  */
 export function locateSection(ledger: Ledger, title: string, occurrence?: number, verb = "drop"): SectionRange | DropRefusal {
-  const inventory = archiveInventory(ledger);
+  const { inventory, headings, appendix, subsections } = visibleSectionHeadings(ledger);
   const masks = inventory.masks;
   const hidden = (line: number) => masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1];
-  const headings: { line: number; level: number; title: string }[] = [];
-  ledger.lines.forEach((text, index) => {
-    const match = H1_H3.exec(text);
-    if (match && !hidden(index + 1)) headings.push({ line: index + 1, level: match[1]!.length, title: match[2]!.trim() });
-  });
   const prefix = /^(#{2,3})[ \t]+/.exec(title.trim());
   const level = prefix ? prefix[1]!.length as 2 | 3 : 2;
   const wanted = title.trim().slice(prefix?.[0].length ?? 0).trim();
-  const appendix = inventory.appendices.length === 1 ? inventory.appendices[0]! : undefined;
-  const inAppendix = (line: number) => !!appendix && line > appendix.line_start && line <= appendix.line_end;
-  const subsections = headings.filter((heading) => heading.level === 3 && inAppendix(heading.line));
   const matches = level === 2
     ? headings.filter((heading) => heading.level === 2 && heading.title === wanted)
     : subsections.filter((heading) => heading.title === wanted);

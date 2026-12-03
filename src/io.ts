@@ -217,7 +217,14 @@ export function writeBufferAtomically(
   expectedIdentity?: { dev: number; ino: number },
 ): { ok: true; durable: boolean; code?: string } | { ok: false; stale: true } | { ok: false; lockLost: true } {
   const shaNow = () => {
-    const current = readBytesNoFollow(path);
+    let current: ReturnType<typeof readBytesNoFollow>;
+    try { current = readBytesNoFollow(path); }
+    catch (error) {
+      if (expectedIdentity && ((error as NodeJS.ErrnoException).code === "ENOTREG" || (error as Error).message === "E130 file changed while being read")) {
+        return { current: undefined, sha: "changed" };
+      }
+      throw error;
+    }
     return { current, sha: current ? sha256Hex(current.raw) : "absent" };
   };
   const matches = (at: ReturnType<typeof shaNow>) => at.sha === expectedSha && (!expectedIdentity ||

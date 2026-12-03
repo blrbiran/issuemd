@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { payloadSha, sectionFrameTitle, type Frame, type FrameInput } from "./archive-file.js";
 import { closeNotePointerLabel, closeNotePointerLine, inventoryCloseNotes } from "./close-notes.js";
 import { closeNotesPreserved } from "./close-note-protection.js";
-import { locateSection, managedProblem, type SectionRange } from "./drop.js";
+import { locateSection, managedProblem, uniqueSectionHeading, type SectionRange } from "./drop.js";
 import { idText, parseId, spanCovers } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
 import { archiveInventory, bodyBlocks, inPlaceMarkers, parseLedger, POINTER_LABEL_LINE, sectionOwners } from "./ledger.js";
@@ -1014,7 +1014,7 @@ export function reuseSectionRun(ledger: Ledger, move: SectionMove, frames: reado
   if (!run) return [];
   // An initial frame key cannot distinguish two headings of the same level
   // and title. Explicit --occurrence selects source text, not frame ownership.
-  if (!pointers.length && !("error" in locateSection(ledger, `${"#".repeat(section.level)} ${section.title}`, 2, "move"))) return [run];
+  if (!pointers.length && !uniqueSectionHeading(ledger, section)) return [run];
   const heading = ledger.lines[section.from - 1]!;
   const matches = unclaimedUniqueFrames(frames, claimed).filter(frame => frame.kind === "section" &&
     (pointers.length ? frame.key === run.key : sectionFrameTitle(frame.heading) === section.title &&
