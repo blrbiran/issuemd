@@ -31,10 +31,10 @@ owner 在会话中的裁定（2026-12-03）：
 
 改为：
 1. 与 `cmdSection` 同一闸门：非 `--dry-run` 且无 `--if-unchanged` → exit 2、字节不变，文案 `issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT`。预演走既有 `nextCommand`。
-2. 证据入口保护：被删行里有 Markdown 链接 `](#ANCHOR)`，且 ANCHOR 在台账其余部分有定义（`id="ANCHOR"` / `{#ANCHOR}`，删除范围之外），且删除后台账里不再有任何指向 ANCHOR 的链接 → exit 3，文案点名 `**LABEL** holds the only link to #ANCHOR (L<n>); move the link elsewhere first, or drop the target too`。只链到外部 URL 或链接仍有其他入口时不拦。
-3. usage、`docs/spec.md`、`references/writing.md` 快速参考同步为 `(--dry-run | --if-unchanged S)`。`round35-drop.test.ts` 里断言「直接成功」的用例改为先预览。
+2. 证据入口保护：删除范围里有**可见的活动链接**指向锚点 A（内联 `[x](#A)`、引用式 `[x][r]` + `[r]: #A`、`<a href="#A">`；标题与尖括号/单双引号形式都算），A 在删除范围之外有定义（`id="A"` / `id='A'` / `id=A` / `{#A}`，覆盖 `move-evidence.ts` `moveAnchor` 认的全部形式），且删除后台账里再无**可见的**指向 A 的链接 → exit 3。围栏、行内代码、HTML 注释、受管帧、legacy kept-body 里的同串不算入口（#283 正文自己就在围栏里引了该串）。链接只指外部 URL，或仍有其他可见入口时不拦。文案给出可执行出路：`**LABEL** holds the only link to #A; append a link elsewhere first: issuemd body FILE ID --append --body-file -`（拼真实 file / id / label）。不提供「把目标也删掉」的说法——目标在 `### Evidence from Issue #N` 下，`section --drop` 拒删受管 H3。
+3. 顺序：闸门在 `openLedger` 之前判定（缺失 file/id 的用法错误先按现有顺序报），闸门之后才是标签匹配与 `planBlockDrop` 的既有拒绝。usage、`docs/spec.md`、`references/writing.md` 快速参考同步为 `(--dry-run | --if-unchanged S)`。受影响的既有测试：`round35-drop`（:92 :98 :105 :117）、`round37-labels`（:103 :106）、`round37-marker-guard:198`、`round38-label-miss:35`、`round38-stamps`（:167 :177 :181）——裸调用类改成先预览或断言闸门文案，拒绝类保留断言在闸门之后仍命中。
 
-验收：干净夹具上裸 `--drop-block` exit 2、SHA 不变；`--dry-run --json` 给 `nextCommand`，照抄应用 exit 0 且只删目标块；旧快照重放 exit 4；`--move-evidence` 之后删含链接的块 exit 3；删一个只含外链的块正常。
+验收：干净夹具上裸 `--drop-block` exit 2、SHA 不变，stderr 的 `--dry-run` 命令可直接照抄；`--dry-run --json` 给 `nextCommand`，照抄应用 exit 0 且只删目标块；旧快照重放 exit 4；`--move-evidence` 之后删含链接的块 exit 3，把链接用 `body --append` 补到别处后同一块可删；块里的链接只出现在围栏/行内代码里时正常删除；引用式与 `<a href>` 形式同样拦截；删一个只含外链的块正常。
 
 ### A2 #276 `expunge` 让「并入 #N」悬空
 
@@ -48,7 +48,7 @@ owner 在会话中的裁定（2026-12-03）：
 
 现状：`viewIssue`（ledger-read.ts ~963）用 `note.id === found.id` 过滤，区间行的 `found.id` 是 `"7–20"`，永不相等；`closeNotesComplete` 的首项 `parseId(found.id) != null` 恒 false，于是干净台账上也打印「关闭复核记录不完整；请运行 check」。
 
-改为：note 归属复用正文那套整行匹配（`found.row.ids.some(span => covers(span, note.id))`）；同一缺陷的 `movedOut`（:960，`pointer.id === found.id`）一并改。`closeNotes` 是该行覆盖的所有号的 note 并集，按号再按 key 排序；**所有**输出 closeNotes 的地方（`show --json`、`list --json --with-body` 等）每项新增 `id` 字段（只增字段，单号 `show` 也带）；完整性判定对行覆盖的每个号逐一计算后取「全部完整」。`closeNotesComplete: false` 时 `diagnostics.warnings` 必须含对应的 W273（与 `check` 同源），否则视为 bug。
+改为：note 归属复用正文那套整行匹配（`found.row.ids.some(span => covers(span, note.id))`）；同一缺陷的 `movedOut`（:960，`pointer.id === found.id`）一并改。`closeNotes` 是该行覆盖的所有号的 note 并集，按号再按 key 排序；**所有**输出 closeNotes 的地方（`show --json`、`list --json --with-body` 等）每项新增 `id` 字段（只增字段，单号 `show` 也带）；完整性判定对行覆盖的每个号逐一计算后取「全部完整」；同处 `problem.id === found.id`（ledger-read.ts ~976）也改成覆盖关系。`closeNotesComplete: false` 时 `diagnostics` 必须附带至少一条解释原因的诊断（W273 坏帧 / W277、W278 归档缺失或不可读 / 对应的 E 码；归档缺失等情形现代码也会置 false），不能只有 false 而无解释。
 
 验收：canonical 夹具 `show '7–20' --json` → `closeNotes: []`、`closeNotesComplete: true`，文本无「不完整」；区间内 7、9、20 各有 note 合回区间行 → 三条都在且各带 `id`，与 `show 7` 等逐字段相同；放一个坏帧 → `false` 且带 W273；`round14.test.ts` 的 `body.id` / `inherited` 不回退；逗号行仍 exit 2。
 
@@ -57,11 +57,12 @@ owner 在会话中的裁定（2026-12-03）：
 现状：`insertNoteFrames` 顶部插入（cli.ts ~3731）`insertLines(at, ["", ...frames, ""])` 与 `sync --criteria-items`（~8976/8989，frames 自带前导 `""`）在新帧组与相邻块之间留 2 空行；`strayAppendixRuns` 的 `count === 0` 早退（stray-appendix.ts:91）让纯空行 run 不进任何读数；没有清理动词。
 
 改为：
-1. **写入侧不变量**：任何在 `## 附录` 内插入或删除受管块的写入，提交前把编辑点两侧相邻的空行 run 收成恰好 1 个（插入点前后已是空行就不再加；删除后上下空行合并）。实现为一个共用 helper，至少覆盖 close 的 note/判据帧顶部插入、`sync --criteria-items`、`prune`、`compact --close-notes`、`section --to-archive/--from-archive`、`expunge`，与 `insertBlock` 的 `before.trim() !== "" ? [""] : []` 同口径。只动编辑点相邻的空行，不碰台账其他位置。
-2. **读数**：新码 **W286（advisory）**：`## 附录` 内、受管帧 / 围栏 / 注释 / raw HTML 之外，连续 ≥ 3 个空行 → `blank run L<a>–L<b> (<n> lines) in ## 附录; collapse it with: issuemd sync FILE --blank-lines --dry-run`，`--json` 带 `line`、`lines`。`check --json.size` 加 `blankRunLines`（这些 run 的空行总数）。W284 / `strayAppendixBytes` 的口径不变。
-3. **清理入口**：`sync FILE --blank-lines (--dry-run | --if-unchanged S)`：把附录内上述范围外的连续 ≥ 2 空行收成 1 个；受管帧内部、围栏 / 注释 / raw HTML 内的空行逐字不动；预演给 diff 与 `L<a>–L<b>: <n> → 1` 逐段列表；无可收时 `(no changes)`。
+1. **写入侧不变量**：在 `## 附录` 内**插入**受管块时，若插入点相邻已是空行就不再额外加一个；**删除**受管块后把编辑点上下相邻空行合并为 1 个。实现为一个共用 helper，覆盖 close 的 note/判据帧顶部插入、`sync --criteria-items`、`prune`、`compact --close-notes`、`expunge`，与 `insertBlock` 的 `before.trim() !== "" ? [""] : []` 同口径。**不**覆盖 `section --to-archive/--from-archive`：`planSectionMove` 把载荷首尾空行裁在 run 之外、`conservationProblem` 要求逐行还原，归一化会破坏守恒或迫使放松它。只动编辑点相邻的空行，不碰台账其他位置，**绝不新增空行**（原本 0 空行处保持 0）。
+2. **读数**：新码 **W286（advisory）**：`## 附录` 内、以下全部排除区之外，连续 ≥ 2 个空行 → `blank run L<a>–L<b> (<n> lines) in ## 附录; collapse it with: issuemd sync FILE --blank-lines --dry-run`，`--json` 带 `line`、`lines`。排除区：所有受管帧（含 `criteria-items`、`close-note`、`evidence`、`section`）、**任何版本的 kept-body 区段（含无 end marker 的 legacy 整段，载荷直到下一个 H3）**、围栏（```` ``` ````/`~~~`）、HTML 注释、raw HTML 块、**缩进代码块（≥4 空格或 tab 开头）**。`check --json.size` 加 `blankRunLines`（这些 run 的空行总数）。W284 / `strayAppendixBytes` 的口径不变。
+3. **清理入口**：`sync FILE --blank-lines (--dry-run | --if-unchanged S)`：把上述非排除区内的连续 ≥ 2 空行收成 1 个；原为 0 空行处不新增；排除区内的空行逐字不动；预演给 diff 与 `L<a>–L<b>: <n> → 1` 逐段列表；无可收时 `(no changes)`。W286 与清理用同一阈值与同一排除判定（一个函数）。
+   - **实现方裁定**：「空行」包括纯空白行（与 `expunge.ts` `deletionMask` 只认 `""` 不同，这里按 `trim() === ""` 计）。
 
-验收：同一台账先后 close 两个不同 id，帧组间恰好 1 空行（`round35-batch` 同 id 断言不回退）；`sync --criteria-items` 同；插入 6 连空 → `check` W286、`--strict` rc=0（advisory）；`--blank-lines` 应用后 W286 消失、帧内与围栏内空行逐字不变、其余 warning 不变；测试者台账副本上 38 连空被收成 1；`#162` prune 场景与 `reopen → close --keep-body` 6 轮字节稳定不回退。
+验收：同一台账先后 close 两个不同 id，帧组间恰好 1 空行（`round35-batch` 同 id 断言不回退）；`sync --criteria-items` 同；无 legacy kept-body 的台账里插入 6 连空 → `check` W286、`--strict` rc=0（advisory）；`--blank-lines` 应用后 W286 消失、帧内与围栏内空行逐字不变、其余 warning 不变；测试者台账副本上 38 连空被收成 1；**逐字节用例**：legacy kept-body（无 end marker）内部与其后的空行、缩进代码块内部的空行，经 `--blank-lines` 与「删块合并」都不变；`reopen → close --keep-body` 逐字节还原（含归档尾部空行）；`#162` prune 场景不回退。
 
 ### A5 #274 `size:` 与 W201 两种字节口径
 
@@ -69,20 +70,20 @@ owner 在会话中的裁定（2026-12-03）：
 
 改为：抽 `bodyBytesOf(lines, block)`，口径与 W201 相同（不含标题行、末行换行规则同 `checkBodySize`）；`size.openBodies` 的 `bytes` / `largest[]` 与 W201、§C3 的预算都用它。`size:` 行文字不变。
 
-验收：构造「含标题 20,500 B / 不含 20,300 B」的正文（限额 20,480）：`largest` 该条 ≤ 20,480 且无 W201；再加 200 B → 二者同时越线且数字相等。
+验收：构造「含标题 20,500 B / 不含 20,300 B」的正文（限额 20,480）：`largest` 该条 ≤ 20,480 且无 W201；再加 200 B → 二者同时越线且数字相等。对脚本可见的变化：`size.openBodies.bytes` / `share` / `largest[]` 与按 50% 门槛出行的瘦身提示会被这一改动移动少量字节——写进 handoff「有意行为变化」，并同步 `references/*.md` 与相关测试数字。
 
 ### A6 #280 expunge 记录去向，`check` 发现目标丢失
 
 现状：expunge 后台账只有 `<!-- issuemd:expunged: 3 -->`；`--to` 路径不落盘；`show` / 二次 expunge 只说「see the expunged marker」；目标改名或删除后 `check` 0/0。
 
 改为：
-1. 新增记录行（只增，不改 `expunged` marker 语法）：紧跟 `expunged` marker 之后，每个目标一行 `<!-- issuemd:expunged-to: 3,5-7 path="expunged-closed-20261203.md" -->`。`path` 按台账目录的相对路径写（目标在台账目录之外时写绝对路径）；同一目标再次 expunge 时合并 id 区间，不新增行。路径里的 `"` 与 `\` 用反斜杠转义。
+1. 新增记录行（只增，不改 `expunged` marker 语法）：写在前面区域（preamble），每个目标一行 `<!-- issuemd:expunged-to: 3,5-7 path="expunged-closed-20261203.md" -->`。`path` 按台账目录的相对路径写；目标在台账目录之外时写绝对路径，并在 `--help` 写明这一口径（#280 判据 1）。路径做百分号编码：`%`、`"`、`<`、`>`、换行、控制字符全部编码，保证不出现 `-->`、不拆行、不丢 `ISSUEMD_METADATA` 的 W202 豁免（ledger-check.ts ~550）。同一目标再次 expunge 时合并 id 区间；同一 id 记到新目标时从旧记录里移除该 id（旧记录变空则整行删除）。读侧扫整个 preamble，不依赖「紧跟 marker」——`setIdMarker` 会把新 skipped marker 插在 expunged marker 紧后（ledger.ts ~764）。记录行损坏（无法解码）时按「未记录去向」处理并给一条 note，**不得**挡住写入。`expungeConservationProblem` 放行记录行。
 2. 读侧：`show ID`（文本与 `--json` 的 `error`）、`new --id`、`reopen` 与二次 expunge 的拒绝文案带 `(moved to PATH)`；`--json` 的失败信封加 `expungedTo: PATH`。没有记录的旧 id 说 `(destination not recorded)`。
 3. `check`：记录的目标文件不存在 → 新码 **W287（advisory）** `expunged rows #3,5–7 were moved to 'PATH', which is missing; restore it (for example from git)`；`--json` 顶层加 `expunged: [{ids, path, exists}]`。只查存在性，不读内容（沿用第三十九轮「不读回」）。
    - **实现方裁定**：W287 定为 advisory，而非测试者判据 2 要的 `--strict` 失败。理由：目标是外部管理的纯 Markdown，工具对它没有修复动词；让 `--strict` 失败而没有出路就是 #160 式死胡同。若 owner 要硬失败，需先给「登记目标已丢失」的出口。
 4. `expunge` 的预览与回执写明会写入记录行。
 
-验收：expunge 后台账含记录行、`show 3` 与 `--json` 给出路径；改名目标 → `check` W287、`--json.expunged[].exists=false`；二次 expunge 文案带路径；旧台账（只有 marker）`check` 不新增 warning，`show` 说 `destination not recorded`；W265 / E133 不变。
+验收：expunge 后台账含记录行、`show 3` 与 `--json` 给出路径；路径含 `>`、`<`、空格、非 ASCII 字符时记录行仍单行、`check` 无 W202、`show` 还原原路径；改名目标 → `check` W287、`--json.expunged[].exists=false`；二次 expunge 文案带路径；同一 id 换目标后旧记录不再含该 id；旧台账（只有 marker）`check` 不新增 warning，`show` 说 `destination not recorded`；`check` 从 stdin 读入时跳过 W287；W265 / E133 不变。
 
 ## B. 脚本与 agent 的机器契约
 
@@ -95,14 +96,17 @@ owner 在会话中的裁定（2026-12-03）：
    - `ledger-changed`：E130 各变体、`--if-unchanged` 的 S 不符；
    - `inputs-changed`：E132；
    - `plan-changed`：`--if-plan` 不符（close / compact / manifest / note）；
+   - `wrong-file`：预览令牌的 file 身份不符（§B3）；
    - `lock-held`：等锁超时；
-   - `lock-lost`：写入过程中锁被移除或替换；
-   - `input-unstable`：manifest 输入在读取中变化（body-manifest.ts 的 `ManifestError(…, 4)`）。
+   - `lock-lost`：写入过程中锁被移除或替换；`unlock` 的两处 exit 4（cli.ts ~7995/7998，已有自己的信封）与 `publishRefusal` 的 `stale`（~2737）也归此；
+   - `input-unstable`：**输入文件**在读取中变化（body-manifest.ts ~60/74/81）；同一捕获也用于台账本身，台账变化归 `ledger-changed`。
+   - `cli.ts ~4835`（带 `--if-plan` 时把任意拒绝改写成 exit 4）按其拒绝原因归入上列，拿不准归 `plan-changed` 并在回执里保留原文案。
 2. `--json` 的 exit 4 信封统一加 `reason` 与 `snapshot`（失败时重新读一次磁盘得到的当前快照；读不到为 `null`）；`inputs-changed` 另加 `inputs: {expected, actual, read: [{flag, path}]}`（`expected` / `actual` 是合并后的 I 摘要）；`lock-held` 另加 `lock: {path, pid, host, ageSeconds}`（能读到的字段）。
-3. 文本模式：`ledger-changed` / `plan-changed` / `inputs-changed` 在原文案后多一行 `snapshot: S (current; re-run the preview)`；E132 文案加 `(expected I1, now I2)`。`lock-held` 不加快照行。
+3. 文本模式：`ledger-changed` / `plan-changed` / `wrong-file` / `inputs-changed` 在原文案后多一行 `snapshot: S (current; re-run the preview)`；E132 文案加 `(expected I1, now I2)`。`lock-held` / `lock-lost` 不加快照行。文档写明：信封里的 `snapshot` 只能用于重新预演的对照，**不能**直接拿去重放删除类写入（例如 `expunge`、`--drop-block`），必须重新走预演。
+5. #279 的「期望 4」（`changed: ["ledger"]` 加受影响 id 列表）不在本轮：D2（第四十三轮 spec）改成意图令牌后，`plan-changed` 的 `changed: [{id,label,why}]` 由那一轮提供；本轮 `plan-changed` 只带 `snapshot` 与原文案。
 4. 不改退出码，不改原有文案首行。`docs/spec.md` 与 `concurrency.md` 写明 `reason` 枚举与各自的处理方式（`lock-held` / `lock-lost` 等一会儿原样重试；其余重新预览）。
 
-验收：每个 `reason` 一个用例，`--json` 可 `JSON.parse`、含 `reason`，`snapshot` 等于当时磁盘 SHA 前 16 位；E132 含两个摘要与输入路径；文本模式行尾 `snapshot:` 行；成功路径逐字不变（`nextCommand` 以 §B3 之后的形状为基线；实现顺序 B3 先于 B1）。
+验收：每个 `reason` 一个用例（含 `unlock` 两处与 `stale`），`--json` 可 `JSON.parse`、含 `reason`，`snapshot` 等于当时磁盘 SHA 前 16 位；E132 含两个摘要与输入路径；文本模式行尾 `snapshot:` 行；成功路径逐字不变（`nextCommand` 以 §B3 之后的形状为基线；实现顺序 B3 先于 B1）。
 
 ### B2 #272 读命令的 `--json` 失败信封
 
@@ -118,9 +122,9 @@ owner 在会话中的裁定（2026-12-03）：
 
 改为：
 1. 每个以 `--if-unchanged` 应用的写动词，预览一律产出 `S-I`。`I` 仍是 16 位 hex（正则与两段格式不变），但分成两半：前 8 位是 `ledgerIdentity(file)`（realpath + 父目录 dev:ino，与 `--if-plan` 同一函数）的摘要，后 8 位是既有输入摘要（`inputDigest` 截 8 位；无输入时为空输入的摘要）。两半分开校验，所以能分辨「换了文件」与「输入变了」。32 位用于变化检测足够（不是安全边界）。第四十一轮产出的旧 `S-I` 升级后会 exit 4，重新预览即可（预期，handoff 知会）。`--json` 的 `ifUnchanged` 与 `nextCommand`、文本的 `snapshot:` 行随之改为 `S-I`。
-2. 应用时 `I` 不符：后半不同走 §B1 的 `inputs-changed`（`expected`/`actual` 为后半）；前半不同报 E132 的新变体 `issuemd: E132 this preview was made for another file (…); re-run with --dry-run`，`reason: "inputs-changed"`，`inputs.read` 为空时不列。
+2. 应用时 `I` 不符：后半不同走 §B1 的 `inputs-changed`（`expected`/`actual` 为后半）；前半不同报 E132 的新变体 `issuemd: E132 this preview was made for another file (…); re-run with --dry-run`，`reason: "wrong-file"`，不给 `inputs`。校验必须覆盖所有调用点：`inputsRefusal()`（cli.ts ~1871，现无 file 参数）、`withInputSnapshot` 的 no-change 早退（~1884）、以及每个经 `openLedger(file, v["if-unchanged"])` 的写路径。
 3. 裸 `S` 继续接受（读视图的 `snapshot`、旧脚本），语义为「只比对内容」，带输入时仍打印既有的 `inputs were not compared` note。`concurrency.md` 的「not tied to a path」改写为：「`S-I` from a preview binds the file and the inputs; a bare `S` from a read view checks content only」。
-4. `round39-input-snapshot.test.ts` 中断言「无输入时 `ifUnchanged` 为 undefined」的两处按新契约改。
+4. 受影响的既有测试：`round39-input-snapshot`（:199 :211 :215 起）、`round39-next-command`（:77 :102 :119 :144）、`round40-expunge:67`，凡钉死裸 `S` 结尾的都按新形状改。E132 文案对旧版本预览的情况加一句提示 `(or from a preview made by an older build; re-run --dry-run)`。
 
 验收：`S.md` 的预览令牌应用到同内容 `T.md` → exit 4、`T.md` SHA 不变；对 `status`（无输入）同样；原文件照 `nextCommand` 应用 rc=0；裸 `S` 跨副本仍 rc=0（兼容，文档化）；改名台账后应用旧令牌 exit 4（身份变化，预期）。
 
@@ -128,13 +132,15 @@ owner 在会话中的裁定（2026-12-03）：
 
 现状：预演与应用的 `snapshot` 都等于「执行后磁盘的状态 = 下一次 `--if-unchanged` 的值」（预演未写，所以等于写前），但没有文档，测试者靠 `shasum` 反推。
 
-改为：应用成功的 `--json` 回执加 `snapshotBefore`（本次写入读到的快照）；`snapshot` 语义不变。`--help` 的 `--if-unchanged` 一行与 `concurrency.md` 写明：「`snapshot` is always the file as this command leaves it — the value for your next `--if-unchanged`; `snapshotBefore` (writes only) is what the write read」。文本回执不变。
+改为：应用成功的 `--json` 回执加 `snapshotBefore`（本次写入读到的快照）；`snapshot` 语义不变。`--help`（cli.ts ~360）的 `--if-unchanged` 一行、`docs/spec.md:415` 与 `concurrency.md` 改写成：「apply a preview with its `ifUnchanged` / `nextCommand` (`S-I`) — that is what binds the file and the inputs; `snapshot` is the file as this command leaves it, the content baseline for later reads; `snapshotBefore` (writes only) is what the write read」。代码里写死裸 `S` 的应用提示（cli.ts ~8971、~9049 的 `--confirm needs --if-unchanged ${loaded.snapshot}`）改用预演产出的 `S-I`。
+   - **对测试者判据的偏离**：判据 1、2 要 `snapshotBefore` + `snapshotAfter`，且 dry-run 与实写字段一致。本轮只加 `snapshotBefore`（实写），`snapshot` 保留既名；dry-run 的「写后会是什么」用 `nextCommand` 与 `no changes to apply` 表达。理由：`snapshotAfter` 与 `snapshot` 同义，加两个同义字段反而增歧义。
+   - `--help` 的 `--if-unchanged` 段写明「与实际预览令牌比对」；验收加一条：照 `--help` 的描述（拿预演输出的 `S-I`）跨副本应用必须 exit 4。
 
 验收：`body --append` / `close` / `status` / `rename` 的 `--json` 有 `snapshotBefore`，等于写前 SHA；`snapshot` 等于写后 SHA；`--dry-run` 不带 `snapshotBefore`。
 
-### B5 #269 list / show 取值对照（只改文档）
+### B5 #269 list / show 取值对照
 
-在 `references/reading.md` 加一张「同一 issue 的两种取法」表，含逐字可执行的 `jq` 例子：`issuemd list F --json | jq -r '.issues[].id'`、`issuemd show F ID --json | jq -r '.criteriaItems[]'`、`list --json --with-body` 的条目路径。加一条测试在 canonical 夹具上执行这些例子里的取值路径（用 JSON 解析代替 `jq`），保证文档不过时。
+新增只读选项 `list FILE --json --ids-only`：`{file, snapshot, ids: ["289", …]}`（只增选项，不改现有形状）。`references/reading.md` 加一张「同一 issue 的两种取法」表，含逐字可执行的 `jq` 例子：`issuemd list F --json | jq -r '.issues[].id'`、`issuemd show F ID --json | jq -r '.criteriaItems[]'`、`list --json --with-body` 的条目路径。加一条测试在 canonical 夹具上执行这些例子里的取值路径（用 JSON 解析代替 `jq`），保证文档不过时。
 
 ### B6 #253 判据 2：`adopt` / `unlock` 的 `receipt`
 
@@ -147,11 +153,11 @@ owner 在会话中的裁定（2026-12-03）：
 现状：`stampDirection`（compaction.ts:418）在不同章号 < 2 时只看无章块之间的 legacy 证据；判不出方向时 `provablyOlder` 首行 `return false`，所有无章旧轮 `may be newer`。dogfood 19 块、Orca 24 块因此不搬；`check` 的 compaction 读数却按另一口径报可压。
 
 改为：
-1. 方向未知时（只发生在不同章号 < 2），无章块凭**自身证据**判断，不看文档位置：它带的每一种证据都指向「更旧」才算可证更旧——有轮次号时须严格小于某个有章块的轮次号，有日期时须严格早于最早的章日期，且至少有一种；任一证据指向「不旧」（轮次号 ≥ 所有有章块的、日期 ≥ 最早章日期）或两种证据矛盾 → `may be newer`；都没有 → `may be newer`。宁可少搬。方向已知时的规则不变。
-2. `check --json.compaction` 已经调用 `planAllOpenEvidence(ledger, file, 1, [])`（cli.ts ~6120），口径差异不在规划器本身。测试者看到的「check 说 45.3 KiB、预演 move 0」要在测试者台账 `e1d5a96` 版本（`git -C issuemd_dogfooding show e1d5a96:issue-20261124.md`，那时 19 块还在）上复现定位：可能是字节口径（`check` 用 `payload.join("\n")` 不计末尾换行），也可能是 `unordered`/`skipped` 的归类。改为两者给出同一字节数（验收以该版本为准）。
+1. 方向未知时（只发生在不同章号 < 2），无章块凭**自身证据**判断，不看文档位置：它带的每一种证据都指向「更旧」才算可证更旧——有轮次号时须严格小于**所有**有轮次号的有章块的轮次号（即最小值；有章块都没有轮次号时轮次号不构成证据），有日期时须严格早于最早的章日期，且至少有一种；任一证据指向「不旧」（轮次号 ≥ 任一有章块、日期 ≥ 最早章日期）或两种证据矛盾 → `may be newer`；都没有 → `may be newer`。宁可少搬。方向已知时的规则不变。
+2. 独立审阅实测：`e1d5a96` 版副本上 `check.compaction.bytes` 与 `--all-open` 预演的 move 字节**相同**（37536 / 16 条），两处公式也相同（cli.ts ~5985 与 ~6142），测试者报的「45.3 KiB 对 0」在该版本上**未能复现**。所以本条第 2 点降为：加一条一致性回归测试（两数相等），并把验收改为断言那些 `may be newer` 块按新规则**变为可搬**（这才是测试者真正的痛点），另加 #278 判据 3 的 Orca 台账要求。
 3. `docs/spec.md` 对应段（原「方向未知则不搬」）改写；`compaction.md` 同步。
 
-验收：一块无章旧轮（第六十七轮）+ 一块有章新轮（第八十一轮），`--keep-latest 1 --dry-run` → `move 1 blocks`，搬的是旧轮；把旧轮号改成大于有章块 → 仍 `may be newer`；有日期无轮次号的同理；三份真实台账副本上 `check --json.compaction.bytes` 等于 `--all-open` 预演的 move 字节；两章号以上台账的结果与 base 构建逐字相同。
+验收：一块无章旧轮（第六十七轮）+ 一块有章新轮（第八十一轮），`--keep-latest 1 --dry-run` → `move 1 blocks`，搬的是旧轮；同一章号写入里有两个头（第 60 轮、第 81 轮）+ 无章第 70 轮 → 仍是 `may be newer`（70 不小于全部有章块）；把旧轮号改成大于有章块 → `may be newer`；有日期无轮次号的同理；轮次号与日期矛盾 → 不搬；三份真实台账副本上 `check --json.compaction.bytes` 等于 `--all-open` 预演的 move 字节（回归）；两章号以上台账的结果与 base 构建逐字相同；Orca 台账副本上原本 24 块 `may be newer` 中严格更旧的部分变为可搬。
 
 ### C2 #270 `--all-open --to-archive` 的批次汇总与 JSON 文档
 
@@ -160,16 +166,19 @@ owner 在会话中的裁定（2026-12-03）：
 ### C3 #267 append 前的预算与 W201 的出口
 
 改为：
-1. `limits FILE --id ID [--json]`：纯读模式（`limits` 本身是写动词，在 `cmdLimits` 里分叉；与 `--body-bytes`/`--body-lines`/`--clear`/`--dry-run`/`--if-unchanged` 合用 exit 2）。给该条正文的 `bytes` / `lines`（§A5 口径）、限额、剩余（可为负）。`--json` 为读视图形状 `{file, snapshot, id, bytes, lines, limits:{bytes,lines}, remaining:{bytes,lines}}`，不带 `nextCommand`；id 不存在 exit 1，信封 `{ok:false, code:1, command:"limits", id, error}`。
-2. `body --append`（含 `--before`）、`new --body-file`、`body --body-file` 的预演与应用：若写后越过限额，W201 文案后接 `after <x> bytes / limit <y>, over by <z>; move older rounds out with: issuemd body FILE ID --to-archive --keep-latest 1 --dry-run`。`check` 里 W201 的提示语同样把 `move older evidence to a linked file` 改为指向 `--to-archive --keep-latest 1`。W201 仍是 advisory，不拦写入（与测试者判据 2 的第二种选项一致）。
+1. `limits FILE --id ID [--json]`：纯读模式。`limits` 在 `WRITE_COMMANDS` 里（cli.ts ~573），所以**派发层**要按「argv 含 `--id`」把它当读命令：不套 `jsonWriteResult`（否则被包成写回执），用读路径加载而非 `openLedger`。与 `--body-bytes`/`--body-lines`/`--clear`/`--dry-run`/`--if-unchanged` 合用 exit 2。字段名照测试者判据 1：`bodyBytes` / `bodyLines` / 限额（`limits.bodyBytes`、`limits.bodyLines`）/ 剩余（`remaining.bodyBytes`、`remaining.bodyLines`）；顶层 `{file, snapshot, id, bodyBytes, bodyLines, limits, remaining}`，不带 `nextCommand`；id 不存在 **exit 3**，信封 `{ok:false, code:3, command:"limits", id, error}`。
+2. `body --append`（含 `--before`）、`new --body-file`、`body --body-file` 的预演与应用：若写后越过限额，W201 文案后接 `after <x> bytes / limit <y>, over by <z>`，再接下一步。下一步只在本次规划**确有可搬轮次**时给 `move older rounds out with: issuemd body FILE ID --to-archive --keep-latest 1 --dry-run`；否则给 `trim the body with: issuemd body FILE ID --body-file -`（不会空转）。
+3. `check` 的 W201（ledger-check.ts `checkBodySize`，现无下一步提示）加上同一句 `move older evidence with: issuemd body FILE ID --to-archive --keep-latest 1 --dry-run`，仅在该 id 有可搬轮次时。写入路径 `cli.ts ~6772` 的 `move older evidence to a linked file` 改为同一句（`--move-evidence` 不减总量，见 #158 判据 5）。W201 仍是 advisory，不拦写入。
+   - **对测试者判据的偏离**：判据 2 的第二种选项要求 `--json` 带 `wouldExceed: true` 并写进 `--help`。本轮同时提供：写入与预演的 `--json` 在越限时带 `wouldExceed: true` 与 `after` / `limit` / `over`，`--help` 写明「W201 is advisory; the write still applies」。
 
-验收：`limits --id` 的数字与 W201 一致；超限 append 预演含 `over by` 与可照抄的下一步，照做后 W201 消失；未超限 append 输出逐字不变。
+验收：`limits --id` 的数字与 W201 一致；超限 append 预演含 `over by`、`wouldExceed: true` 与可照抄的下一步，照做后 W201 消失；无可搬轮次时给的是 trim 出路、不是空转的 `--keep-latest`；未超限 append 输出逐字不变。
 
 ## 横向要求
 
 - 新码 W286、W287 都是 advisory：进 `STRICT_EXEMPT_WARNINGS`、`check-codes.md`、SKILL.md advisory 清单、`--help`。
 - 新选项：`body --drop-block` 的闸门、`sync --blank-lines`、`limits --id`。usage 与 `docs/spec.md` §9 同步（守护测试）。
-- 三份真实台账只读复测：SHA 前后不变；除 W286（新增、预期）与 C1 改变的 compaction 读数外，按码计数与 base 构建相同。差异逐条写进 rehearsal。
+- 三份真实台账只读复测：SHA 前后不变；除 W286（新增、预期）、W287（仅在目标缺失时）与 C1 改变的 compaction 读数外，按码计数与 base 构建相同。差异逐条写进 rehearsal。
+- 未声明偏离的清单（handoff「等待用户决策」逐条列出）：#280 判据 2 改 advisory（§A6）、#268 判据 1/2 只加 `snapshotBefore`（§B4）、#269 判据 1 不改形状（§B5 给 `--ids-only` 作判据 4 的替代）、#279 判据 4 延后到第四十三轮（§B1）、#267 的 `limits` 字段名与 exit 3、§C1 第 2 点未复现。
 
 ## 留给实现方
 
@@ -178,6 +187,6 @@ owner 在会话中的裁定（2026-12-03）：
 - A6 记录行在 frontmatter 里的精确位置（紧跟 `expunged` marker；没有 marker 时随 marker 一起写入）。
 - C1 中 `check` compaction 读数与预演不一致的根因定位。
 
-## D 组（本轮不实现，单独设计）
+## D 组（独立 spec，同一会话继续实现）
 
-#277（外部整份写回覆盖 issuemd 写入，high-water 倒退导致编号复用）、#279（compact 绑整本快照，并发下成功率低）、#281（compact 崩溃后有写入，重试再发一帧）。在本轮会话中另行讨论，结论写入下一轮 spec。
+#277、#279、#281 的 owner 裁定与设计见 `2026-12-03-round43-multi-agent-design.md`（#277 只给 warning 与契约，不加状态文件、不查编号倒退；#279 意图令牌 + 锁内重规划；#281 复用未认领帧）。它与本轮同一分支、在本轮之后实现；两轮共享 B1 的 `retry` 信封（D2 的 `plan-changed` 带 `changed: [{id,label,why}]`）。
