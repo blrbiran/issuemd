@@ -339,9 +339,9 @@ Run: `bun test src/round42-blank-lines.test.ts src/round35-batch.test.ts && TZ=U
 
 **Interfaces:**
 - Produces:
-  - `ifUnchangedToken(loaded: Loaded, file: string, inputs: string | undefined): string` → `${snapshot}-${identity8}${inputs ? inputs.slice(0, 8) : inputDigest([]).slice(0, 8)}`
-  - `parseIfUnchanged` 不变（仍是 16+16 hex）
-  - `ledgerIdentityDigest(path: string): string`（8 hex）
+  - `ifUnchangedToken(loaded: Loaded, file: string, inputs: string | undefined): string` → `${snapshot}-${identity16}${inputs ?? inputDigest([])}`
+  - `parseIfUnchanged` 支持 16 位裸 S、16+32 位新格式，并识别 16+16 的旧格式（应用 exit 4，重新预演）。
+  - `ledgerIdentityDigest(path: string): string`（16 hex）
 - 语义：`I` 前半 = 文件身份，后半 = 输入摘要。校验分别比较。
 
 - [ ] **Step 1: 测试**
@@ -349,10 +349,10 @@ Run: `bun test src/round42-blank-lines.test.ts src/round35-batch.test.ts && TZ=U
 test("a preview token does not apply to a same-content copy", async () => {
   const a = fixture(); const b = join(dirname(a), "b.md"); copyFileSync(a, b);
   const dry = JSON.parse((await run(["status", a, "2", "观察", "--dry-run", "--json"])).stdout);
-  expect(dry.ifUnchanged).toMatch(/^[0-9a-f]{16}-[0-9a-f]{16}$/);
+  expect(dry.ifUnchanged).toMatch(/^[0-9a-f]{16}-[0-9a-f]{32}$/);
   const r = await run(["status", b, "2", "观察", "--if-unchanged", dry.ifUnchanged, "--json"]);
   expect(r.code).toBe(4);
-  expect(JSON.parse(r.stdout).reason).toBe("wrong-file");
+  expect(r.stderr).toContain("E132");
   expect((await run(["status", a, "2", "观察", "--if-unchanged", dry.ifUnchanged])).code).toBe(0);
 });
 test("a bare snapshot from a read view still applies (compatibility)", async () => {
@@ -360,7 +360,7 @@ test("a bare snapshot from a read view still applies (compatibility)", async () 
   const snap = JSON.parse((await run(["list", path, "--json"])).stdout).snapshot;
   expect((await run(["status", path, "2", "观察", "--if-unchanged", snap])).code).toBe(0);
 });
-test("a changed input names expected and actual", async () => { /* E132 信封带 inputs.expected/actual */ });
+test("a v41 S-I from the same file requests a new preview", async () => { /* 16+16 → exit 4 and no writes */ });
 ```
 - [ ] **Step 2: RED**
 - [ ] **Step 3: 实现**：预览一律产 `S-I`；`inputsRefusal` 收 `{ file }` 并区分前后半；`wrong-file` 由 Task 8 的 `retry()` 带出（本节先只保证 exit 4 与文案，若 Task 8 未完成则用临时文案）。

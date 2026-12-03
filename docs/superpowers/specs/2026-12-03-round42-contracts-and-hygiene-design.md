@@ -121,7 +121,7 @@ owner 在会话中的裁定（2026-12-03）：
 现状：`S-I` 只在读了输入文件时产出，`I = inputDigest(inputs)` 不含路径；同内容副本互相接受预览（tester 复现 rc=0）。`--if-plan` 已绑 `ledgerIdentity`。
 
 改为：
-1. 每个以 `--if-unchanged` 应用的写动词，预览一律产出 `S-I`。`I` 仍是 16 位 hex（正则与两段格式不变），但分成两半：前 8 位是 `ledgerIdentity(file)`（realpath + 父目录 dev:ino，与 `--if-plan` 同一函数）的摘要，后 8 位是既有输入摘要（`inputDigest` 截 8 位；无输入时为空输入的摘要）。两半分开校验，所以能分辨「换了文件」与「输入变了」。32 位用于变化检测足够（不是安全边界）。第四十一轮产出的旧 `S-I` 升级后会 exit 4，重新预览即可（预期，handoff 知会）。`--json` 的 `ifUnchanged` 与 `nextCommand`、文本的 `snapshot:` 行随之改为 `S-I`。
+1. 每个以 `--if-unchanged` 应用的写动词，预览一律产出 `S-I`。`I` 为 32 位 hex：前 16 位是 `ledgerIdentity(file)`（realpath + 父目录 dev:ino，与 `--if-plan` 同一函数）的摘要，后 16 位是现有输入摘要（无输入时用空输入的摘要）。两半分开校验，区分「换了文件」与「输入变了」，且不缩短现有输入摘要。旧 16 位 `I` 可识别，但不再作为应用门禁通过，返回 exit 4 并提示重新预演。`S` 与两段分隔符不变，`--json.ifUnchanged`、`nextCommand`、文本提示提供完整令牌。
 2. 应用时 `I` 不符：后半不同走 §B1 的 `inputs-changed`（`expected`/`actual` 为后半）；前半不同报 E132 的新变体 `issuemd: E132 this preview was made for another file (…); re-run with --dry-run`，`reason: "wrong-file"`，不给 `inputs`。校验必须覆盖所有调用点：`inputsRefusal()`（cli.ts ~1871，现无 file 参数）、`withInputSnapshot` 的 no-change 早退（~1884）、以及每个经 `openLedger(file, v["if-unchanged"])` 的写路径。
 3. 裸 `S` 继续接受（读视图的 `snapshot`、旧脚本），语义为「只比对内容」，带输入时仍打印既有的 `inputs were not compared` note。`concurrency.md` 的「not tied to a path」改写为：「`S-I` from a preview binds the file and the inputs; a bare `S` from a read view checks content only」。
 4. 受影响的既有测试：`round39-input-snapshot`（:199 :211 :215 起）、`round39-next-command`（:77 :102 :119 :144）、`round40-expunge:67`，凡钉死裸 `S` 结尾的都按新形状改。E132 文案对旧版本预览的情况加一句提示 `(or from a preview made by an older build; re-run --dry-run)`。
