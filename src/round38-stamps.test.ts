@@ -204,8 +204,8 @@ test("T2 sync --merge-nearby merges a stamped criteria supplement like the unsta
   expect(withStamp.stderr).not.toContain("markup");
   expect(withStamp.code).toBe(0);
   const report = (out: string) => JSON.parse(out).merged ?? JSON.parse(out);
-  expect(JSON.stringify(report(withStamp.stdout)).replaceAll(stampedPath, "F").replace(/"snapshot":"[0-9a-f]+"/u, ""))
-    .toBe(JSON.stringify(report(plain.stdout)).replaceAll(plainPath, "F").replace(/"snapshot":"[0-9a-f]+"/u, ""));
+  expect(JSON.stringify(report(withStamp.stdout)).replaceAll(stampedPath, "F").replace(/"snapshot(?:Before)?":"[0-9a-f]{16}"/gu, ""))
+    .toBe(JSON.stringify(report(plain.stdout)).replaceAll(plainPath, "F").replace(/"snapshot(?:Before)?":"[0-9a-f]{16}"/gu, ""));
   // The supplement label (and its stamp) folds away; the files then agree.
   expect(readFileSync(stampedPath, "utf8")).toBe(readFileSync(plainPath, "utf8"));
   expect(readFileSync(plainPath, "utf8")).not.toContain("追加判据");
