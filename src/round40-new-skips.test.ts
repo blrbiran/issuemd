@@ -52,7 +52,8 @@ test("new --id N equal to the next free id, or below it, records nothing", async
   expect(read(next)).not.toContain("issuemd:skipped");
   const suffixed = fresh(canonical);
   expect((await run(["new", suffixed, "--title", "后缀", "--id", "24a"])).code).toBe(0);
-  expect(read(suffixed)).not.toContain("issuemd:skipped");
+  // Round 41 A14: a suffixed id jumps by its integer part, like 24.
+  expect(read(suffixed)).toContain("<!-- issuemd:skipped: 21-23 -->");
 });
 
 test("ids a cited table holds are not recorded as jumped", async () => {

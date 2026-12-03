@@ -48,7 +48,7 @@ test("W271 on a registered id whose row is gone does not suggest new --id", asyn
   const found = (await w271(path)).filter((w) => w.id === "2");
   const gone = found.length ? found : (await w271(fresh(citing("见 #2 的后续。", withPreamble("<!-- issuemd:high-water: 9 -->", small.replace(/\| 2 \|[^\n]*\n/, ""))))));
   expect(gone.length).toBeGreaterThan(0);
-  expect(gone[0]!.message).toContain("#2 was registered and its row was removed (or expunged)");
+  expect(gone[0]!.message).toContain("#2 was registered and its row was removed");
   expect(gone[0]!.message).not.toContain("new FILE --id");
 });
 

@@ -47,8 +47,8 @@ import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishE
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
-import { checkLedger, checkParsedLedger, missingIdsNotes, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
-import { archivedCitations, findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
+import { checkLedger, checkParsedLedger, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
+import { archivedCitations, findLedgerText, findScope, missingProseReferences, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
@@ -3529,8 +3529,8 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // This extends spec §7 (prose-only skips). Ids held otherwise (a cited
   // table, a close note, the expunged marker) keep their own reservation.
   let jumped: number[] = [];
-  const jumpsTooFar = v.id != null && /^\d+$/.test(idText) && span.start - max - 1 > MAX_JUMPED_IDS;
-  if (v.id != null && /^\d+$/.test(idText) && !jumpsTooFar) {
+  const jumpsTooFar = v.id != null && span.start - max - 1 > MAX_JUMPED_IDS;
+  if (v.id != null && !jumpsTooFar) {
     for (let id = max + 1; id < span.start; id++) {
       const text = String(id);
       if (skippedMarked.has(id) || isExpunged(ledger, text) || noteReservations.has(text)) continue;
@@ -9315,7 +9315,11 @@ function syncExpunged(
 ): CliResult {
   const archive = archiveForCheck(file);
   const report = checkParsedLedger(ledger, file, archive ? { archive } : {});
-  const missing = report.warnings.find(({ code }) => code === "W282")?.missingIds ?? [];
+  // Round 41 A9: ids W271 calls "registered, row removed" are retired too;
+  // the same helper words them in check, so the two cannot disagree.
+  const framed = archivedCitations(archive?.parsed).flatMap(({ ids }) => ids);
+  const removed = registeredRemovedIds(ledger, missingProseReferences(ledger, framed));
+  const missing = [...new Set([...(report.warnings.find(({ code }) => code === "W282")?.missingIds ?? []), ...removed])].sort((a, b) => a - b);
   const notes = missingIdsNotes(ledger).map((note) => `note: ${note}\n`).join("");
   if (missing.length === 0) {
     const result = commit(file, loaded, errors, loaded.lines, !!v["dry-run"], { receipt: "sync --expunged" });
@@ -9325,7 +9329,10 @@ function syncExpunged(
     return err("issuemd sync --expunged needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n", 2);
   }
   const lines = setIdMarker(loaded.lines, ledger, "expunged", [...expungedIds(ledger).ids, ...missing]);
-  return commit(file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --expunged" });
+  const result = commit(file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --expunged" });
+  return v["dry-run"] && result.code === 0
+    ? { ...result, stderr: result.stderr + "note: if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good\n" }
+    : result;
 }
 
 function syncMergeNearby(

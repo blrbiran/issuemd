@@ -37,7 +37,7 @@ test("one W282 per ledger lists the missing ids; a range row covers its ids; --s
   const { code, w282 } = await report(path, "--strict");
   expect(w282).toHaveLength(1);
   expect(w282[0]!.missingIds).toEqual([5, 6]);
-  expect(w282[0]!.message).toBe("ids missing from the tables: 5, 6 (not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps");
+  expect(w282[0]!.message).toBe("ids missing from the tables: 5, 6 (not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps; if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good");
   expect(code).toBe(0);
   const text = await run(["check", path]);
   expect(text.stdout + text.stderr).toContain("W282");

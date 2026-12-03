@@ -6,7 +6,7 @@ import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead } fr
 import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, skippedIds, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
-import { archivedCitations, missingProseReferences } from "./ledger-search.js";
+import { archivedCitations, missingProseReferences, type ProseReference } from "./ledger-search.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
@@ -991,6 +991,28 @@ function checkCloseNoteKeys(notes: ReturnType<typeof inventoryCloseNotes>, warni
   }
 }
 
+/**
+ * Ids W271 calls "registered and its row was removed": cited in prose, at or
+ * under the allocation upper bound, not skipped, not expunged, and with no
+ * suffixed sibling row (`22a` never registered the integer 22, round 41 E4).
+ * `check` words them and `sync --expunged` retires them from this one list.
+ */
+export function registeredRemovedIds(parsed: Ledger, references: readonly ProseReference[]): number[] {
+  const expungedHere = expungedIds(parsed).ids;
+  const skippedHere = skippedIds(parsed).ids;
+  const upperBound = allocatedMax(parsed);
+  const suffixed = new Set<number>();
+  for (const row of [...parsed.rows.open, ...parsed.rows.closed]) for (const span of row.ids) if (span.suffix !== "") suffixed.add(span.start);
+  const found = new Set<number>();
+  for (const { id } of references) {
+    if (!/^\d+$/.test(id)) continue;
+    const number = Number(id);
+    if (expungedHere.has(number) || skippedHere.has(number) || suffixed.has(number)) continue;
+    if (number >= 1 && number <= upperBound) found.add(number);
+  }
+  return [...found].sort((a, b) => a - b);
+}
+
 export function checkLedger(src: string, file: string, options: Options = {}) {
   return checkParsedLedger(parseLedger(src), file, options);
 }
@@ -1170,8 +1192,8 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     // allocation upper bound, no row) each get their own wording.
     const expungedHere = expungedIds(parsed).ids;
     const skippedHere = skippedIds(parsed).ids;
-    const upperBound = allocatedMax(parsed);
     const proseReferences = missingProseReferences(parsed, framed);
+    const registeredRemoved = new Set(registeredRemovedIds(parsed, proseReferences));
     for (const { id, line, start } of proseReferences) {
       const number = Number(id);
       if (/^\d+$/.test(id) && expungedHere.has(number)) continue;
@@ -1180,10 +1202,10 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
         warnings.push({ code: "W271", id, line, column,
           message: `#${id} was skipped by new (cited at L${line}); if it is meant to be filed, use new --id ${id}`,
         });
-      } else if (/^\d+$/.test(id) && number <= upperBound) {
+      } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
         warnings.push({ code: "W271", id, line, column,
-          message: `#${id} was registered and its row was removed (or expunged); this ID is still reserved against reuse here. ` +
-            `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger`,
+          message: `#${id} was registered and its row was removed; if that was on purpose, 'issuemd sync FILE --expunged --dry-run' records it as retired; ` +
+            `if it belongs to another ledger, add a source prefix ('Orca 台账 #N' or 'Orca 的 #N')`,
         });
       } else {
         warnings.push({ code: "W271", id, line, column,
@@ -1199,7 +1221,8 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
       const shown = missing.slice(0, MISSING_IDS_SHOWN).join(", ") + (missing.length > MISSING_IDS_SHOWN ? `, … ${missing.length - MISSING_IDS_SHOWN} more` : "");
       warnings.push({
         code: "W282", line: highWaterRecords(parsed)[0]?.line ?? 1, missingIds: missing,
-        message: `ids missing from the tables: ${shown} (not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps`,
+        message: `ids missing from the tables: ${shown} (not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps; ` +
+          `if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good`,
       });
     }
     // Round 40 (spec §11 B2): an expunged id still counts as present for
