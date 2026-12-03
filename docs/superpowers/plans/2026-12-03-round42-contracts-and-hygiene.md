@@ -18,7 +18,7 @@
 - 每个写动词的预览→应用契约不变：`--dry-run` 给 `next:` / `nextCommand`，应用用 `--if-unchanged S-I` 或 `--if-plan TOKEN`。
 - 行为变化同步 `docs/spec.md`（`--help` 文本在 `src/cli.ts` 的 `COMMANDS` / `HELP`）与 `skills/issuemd/references/*.md`；SKILL.md + references 的行长与总预算测试（`round36-small`）必须过。
 - 不写 `/Users/biran/code/skills/orca/` 下三份真实台账；需要时只读或拷到临时目录。
-- 每个任务：先 RED 再 GREEN；`npm run typecheck` 与本任务测试通过后跑全量 `TZ=UTC npm test`；单独提交，信息结尾 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
+- 每个任务：先 RED 再 GREEN；提交前跑 `npm run typecheck`、聚焦测试和待改契约的相关既有测试。每一组或合并前跑一次全量 `TZ=UTC npm test`；正文步骤里的「全量」可在该组验收时统一执行，避免重复重建与并发污染。单独提交，信息结尾 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
 - 单测命令：`bun test src/round42-<topic>.test.ts`。
 
 ## Review Focus
