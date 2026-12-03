@@ -435,10 +435,11 @@ function stampDirection(stamped: readonly RoundBlock[], evidence: Evidence): Dir
  * Pick the `keepLatest` newest round blocks; the rest move (round 38 §4.3,
  * §8 R2/R12, §9 Q1–Q2). Stamped blocks rank by their head-line stamp, then
  * document position; blocks sharing a stamp are one unit (one append wrote
- * them), kept or moved together and counted once toward N. An unstamped block can move only when it is provably
- * older than every stamped block: it lies on their old side under direction
- * D, and its label date is before the earliest stamp date, or its round
- * number is below a stamped block's, or the legacy evidence agrees with D.
+ * them), kept or moved together and counted once toward N. An unstamped block
+ * can move only when it is provably older. With a known direction, it must
+ * lie on the old side and have supporting date, round, or legacy evidence.
+ * With one distinct stamp and unknown direction, the block needs at least
+ * one piece of its own comparable evidence, and each must point older.
  * Any other unstamped block is kept `may be newer` and does not count toward
  * N; nor do `--keep` blocks. With no stamps, unstamped blocks rank by round
  * 37's parsed order or rule 2c's inference. A total order is needed only when
@@ -455,10 +456,19 @@ export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: 
   const lastStamp = stamped.at(-1)?.from ?? 0;
   const earliestDate = stamped.reduce((min, block) => block.stampDate! < min ? block.stampDate! : min, "9999-99-99");
   const stampedRounds = stamped.flatMap((block) => block.order.round != null ? [block.order.round] : []);
+  const singleStamp = stamped.length > 0 && stamped.every((block) => block.stamp === stamped[0]!.stamp);
+  const minStampedRound = stampedRounds.reduce((min, round) => Math.min(min, round), Infinity);
   const provablyOlder = (block: RoundBlock): boolean => {
-    if (direction === undefined) return false;
-    if (direction === "forward" ? block.from > firstStamp : block.from < lastStamp) return false;
     const { date, round } = block.order;
+    if (direction === undefined) {
+      // Conflicting positions of distinct stamps still prevent inference.
+      if (!singleStamp) return false;
+      const hasRoundEvidence = round != null && stampedRounds.length > 0;
+      if (hasRoundEvidence && round >= minStampedRound) return false;
+      if (date != null && date >= earliestDate) return false;
+      return hasRoundEvidence || date != null;
+    }
+    if (direction === "forward" ? block.from > firstStamp : block.from < lastStamp) return false;
     // A block's own evidence that it may be newer beats the legacy direction:
     // a label date on or after the earliest stamp date (an older client's
     // `--before` append), or a round number above every stamped round.

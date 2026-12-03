@@ -122,14 +122,14 @@ test("older client late append kept", async () => {
   expect(moved(result)).toEqual(["第一轮复核（2026-11-01）", "第二轮复核（2026-11-10）"]);
 });
 
-test("older client late append kept when it is the only unstamped block (direction unknown)", async () => {
+test("older client late append with a newer date stays when direction is unknown", async () => {
   const ledger = await ledgerWith([
     `**复测记录**：s1${stamp(1)}`,
     "",
-    "**复测（2026-12-01）**：appended by a round-37 client",
+    "**复测（2026-12-03）**：appended by a round-37 client",
   ]);
   const result = plan(ledger);
-  expect(keptAs(result, "may be newer")).toEqual(["复测（2026-12-01）"]);
+  expect(keptAs(result, "may be newer")).toEqual(["复测（2026-12-03）"]);
   expect(keptAs(result, "latest 1")).toEqual(["复测记录"]);
   expect(result.runs).toEqual([]);
 });
@@ -340,8 +340,8 @@ test("quoted stamp is inert", async () => {
   expect(blocks.map((block) => [block.label, block.stamp])).toEqual([["第一轮复核（2026-11-01）", undefined], ["复测记录", 1]]);
   const result = plan(ledger);
   expect(keptAs(result, "latest 1")).toEqual(["复测记录"]);
-  // One stamp and no legacy pair: direction unknown, the legacy block stays.
-  expect(keptAs(result, "may be newer")).toEqual(["第一轮复核（2026-11-01）"]);
+  // The quoted stamp has no effect and the label date is older than the real stamp.
+  expect(moved(result)).toEqual(["第一轮复核（2026-11-01）"]);
 });
 
 test("--block on stamped sentence label", async () => {
