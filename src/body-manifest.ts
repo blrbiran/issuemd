@@ -325,16 +325,21 @@ export function planToken(value: unknown, date: string): string {
 
 export type ParsedPlanToken = { version: 1; hash: string } | { version: 2; date: string; hash: string };
 
+export function isCalendarDate(date: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const at = new Date(Date.UTC(year, month - 1, day));
+  return at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day;
+}
+
 /** A v1 or v2 token, or undefined when it is malformed or its date is not a real calendar day. */
 export function parsePlanToken(token: string): ParsedPlanToken | undefined {
   const v1 = /^v1:([0-9a-f]{64})$/.exec(token);
   if (v1) return { version: 1, hash: v1[1]! };
-  const v2 = /^v2:((\d{4})-(\d{2})-(\d{2})):([0-9a-f]{64})$/.exec(token);
-  if (!v2) return undefined;
-  const [year, month, day] = [Number(v2[2]), Number(v2[3]), Number(v2[4])];
-  const at = new Date(Date.UTC(year, month - 1, day));
-  if (at.getUTCFullYear() !== year || at.getUTCMonth() !== month - 1 || at.getUTCDate() !== day) return undefined;
-  return { version: 2, date: v2[1]!, hash: v2[5]! };
+  const v2 = /^v2:(\d{4}-\d{2}-\d{2}):([0-9a-f]{64})$/.exec(token);
+  if (!v2 || !isCalendarDate(v2[1]!)) return undefined;
+  return { version: 2, date: v2[1]!, hash: v2[2]! };
 }
 
 /**

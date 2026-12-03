@@ -141,3 +141,11 @@ test("show keeps the bytes of its id-miss envelope and text output", async () =>
   expect(result.stdout).toBe(`{"ok":false,"code":1,"command":"show","id":"9999","error":"issuemd show: no such issue: 9999","snapshot":"${snapshot}"}\n`);
   expect(await run(["show", canonical, "9999"])).toEqual({ code: 1, stdout: "(no such issue: 9999)\n", stderr: "" });
 });
+
+
+test("limits --id is a read command for help parse failures", async () => {
+  const result = await run(["limits", canonical, "--id", "2", "--help", "--json", "--bogus"]);
+  expect(result.code).toBe(2);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toContain("Unknown option '--bogus'");
+});

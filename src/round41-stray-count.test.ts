@@ -45,7 +45,9 @@ test("W284 counts the range with blank and fenced lines; section --drop removes 
   expect(dry.code).toBe(0);
   expect((await run(["section", f.path, "### 游离", "--drop", "--if-unchanged", gateOf(dry.stderr)])).code).toBe(0);
   const after = readFileSync(f.path, "utf8");
-  // Plus the one blank separator line that follows the run, which the section owns too.
-  expect(before.split("\n").length - after.split("\n").length).toBe(9 + 1 + 1);
-  expect(Buffer.byteLength(before) - Buffer.byteLength(after)).toBe(bytesOf(stray) + Buffer.byteLength("### 游离") + 1 + 1);
+  // Round 42 A4 no longer lets the close note leave an extra blank above the
+  // stray run, so the section now owns exactly the range plus its heading and
+  // leaves the single separator blank in place.
+  expect(before.split("\n").length - after.split("\n").length).toBe(9 + 1);
+  expect(Buffer.byteLength(before) - Buffer.byteLength(after)).toBe(bytesOf(stray) + Buffer.byteLength("### 游离") + 1);
 });

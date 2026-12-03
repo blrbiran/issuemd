@@ -11,8 +11,9 @@ type Ledger = Pick<ReturnType<typeof parseLedger>, "lines" | "sections" | "visib
  * unterminated comment stays visible (a record is malformed metadata, not an
  * example). Inline and cross-line code spans hide their delimiters.
  */
-function preambleVisibility(lines: string[]): (index: number) => boolean {
-  const { fenced, rawHtml } = archiveMasks(lines);
+function preambleVisibility(ledger: Ledger, end: number): (index: number) => boolean {
+  const { fenced, rawHtml } = archiveMasks(ledger.lines);
+  const lines = ledger.lines.slice(0, end);
   const multilineCode = multilineInlineCodeRanges(lines, fenced);
   let inComment = false;
   const hidden: boolean[] = [];
@@ -30,7 +31,12 @@ function preambleVisibility(lines: string[]): (index: number) => boolean {
     }
     hidden[index] = continuation;
   }
-  return (index) => !fenced[index] && !rawHtml[index] && !hidden[index];
+  return (index) => {
+    if (index !== end && !ledger.visible.has(index + 1)) return false;
+    const first = lines[index]?.search(/\S/) ?? -1;
+    return !fenced[index] && !rawHtml[index] && !hidden[index] &&
+      !multilineCode.get(index)?.some(([start, stop]) => start <= first && first < stop);
+  };
 }
 export type ExpungeRecord = { ids: number[]; path: string };
 const PREFIX = /^ {0,3}<!-- issuemd:expunged-to:/;
@@ -65,11 +71,10 @@ export function inventoryExpungeTo(ledger: Ledger): { records: (ExpungeRecord & 
   // A code span crossing lines hides its delimiters exactly as one on a single
   // line does; without this a `<!--` in the span opened a comment that swallowed
   // a later, real record (T6 deferred minor).
-  const visible = preambleVisibility(preamble);
+  const visible = preambleVisibility(ledger, preamble.length);
   for (const [index, text] of preamble.entries()) {
     const line = index + 1;
-    if (!ledger.visible.has(line) || !PREFIX.test(text)) continue;
-    if (!visible(index)) continue;
+    if (!PREFIX.test(text) || !visible(index)) continue;
     const record = decodeExpungeTo(text);
     if (record) records.push({ ...record, line });
     else notes.push(`L${line}: expunged-to record is malformed (destination not recorded)`);
@@ -99,7 +104,7 @@ export function setExpungeTo(lines: string[], ledger: Ledger, record: ExpungeRec
   let markerLine = idMarkerRecords(ledger, "expunged")[0]?.line ?? preambleEnd;
   if (!destination) {
     // The same predicate the reader uses decides where a new record may sit.
-    const visible = preambleVisibility(ledger.lines);
+    const visible = preambleVisibility(ledger, preambleEnd);
     // Legacy id markers can sit inside a raw HTML block. Put a new record
     // at the end of the preamble, or before anything that still masks it.
     if (!visible(markerLine - 1)) {

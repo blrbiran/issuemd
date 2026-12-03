@@ -1,3 +1,4 @@
+import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
 /**
  * Round 40 C (spec §3.1, §3.2, §11 B1/B2/S1/S5; dogfood #246): `expunge`
  * moves closed single-id table rows out of the ledger into a plain Markdown
@@ -138,7 +139,7 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
     if (merged.length > 0) attachments.push({ id, chunks: merged.map(({ start, end }) => ledger.lines.slice(start - 1, end)) });
   }
 
-  const drop = deletionMask(ledger.lines, owned.map(({ range }) => range));
+  const drop = deletionMask(ledger, owned.map(({ range }) => range));
   for (const { line } of ordered) drop[line - 1] = true;
   const lines = ledger.lines.filter((_, index) => !drop[index]);
   const added = ordered.map(({ id }) => Number(id)).filter((id) => !marker.ids.has(id));
@@ -156,43 +157,11 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
   };
 }
 
-/**
- * The lines to delete: every attachment range; blank lines that only
- * separated two removed ranges; and, where a removed run leaves two blank
- * lines meeting, the blank run below them (or, at EOF, the blank above), so
- * the gap keeps the separator that was above the removed lines.
- */
-function deletionMask(lines: readonly string[], ranges: readonly Range[]): boolean[] {
-  const drop = lines.map(() => false);
+/** Delete only owned attachments and collapse their adjacent appendix separators. */
+function deletionMask(ledger: Ledger, ranges: readonly Range[]): boolean[] {
+  const drop = ledger.lines.map(() => false);
   for (const { start, end } of ranges) for (let line = start; line <= end; line++) drop[line - 1] = true;
-  // Only an empty line is a separator; a whitespace-only line is content and stays.
-  const blank = (index: number) => lines[index] === "";
-  // Fill blank-only gaps between removed lines.
-  let lastDropped = -1;
-  for (let index = 0; index < lines.length; index++) {
-    if (!drop[index]) continue;
-    if (lastDropped >= 0 && index > lastDropped + 1) {
-      let gapBlank = true;
-      for (let at = lastDropped + 1; at < index; at++) if (!blank(at)) gapBlank = false;
-      if (gapBlank) for (let at = lastDropped + 1; at < index; at++) drop[at] = true;
-    }
-    lastDropped = index;
-  }
-  // Close each removed run's gap to one separator.
-  const original = [...drop];
-  for (let index = 0; index < lines.length; index++) {
-    if (!original[index] || (index > 0 && original[index - 1])) continue;
-    let end = index;
-    while (end + 1 < lines.length && original[end + 1]) end++;
-    const before = index - 1;
-    const after = end + 1;
-    const blankBefore = before >= 0 && blank(before);
-    if (!blankBefore) continue;
-    // The separator above stays; the blank run below the removed lines goes.
-    let below = after;
-    while (below < lines.length && blank(below) && !original[below]) drop[below++] = true;
-    if (after >= lines.length) drop[before] = true;
-  }
+  collapseDeletionBlanks(drop, appendixBlankLines(ledger), undefined, ledger.lines);
   return drop;
 }
 

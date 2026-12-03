@@ -21,7 +21,7 @@ Run `command -v issuemd`. Missing: `npm install -g @blrbiran/issuemd` (Node.js 2
 ## Non-negotiable rules
 
 1. Never hand-edit the table and a body together: status, title, criteria and body change only through a ledger verb (`references/writing.md`).
-2. Check after writing: `issuemd check FILE`; exit `3` = errors; fix them first. `check FILE --strict` — warnings fail, except W201/W202/W203/W250/W264/W271/W272/W274/W275/W279/W282/W283/W285/W287 (advisory) (`references/check-codes.md`).
+2. Check after writing: `issuemd check FILE`; exit `3` = errors; fix them first. `check FILE --strict` — warnings fail, except W201/W202/W203/W250/W264/W271/W272/W274/W275/W279/W282/W283/W285/W286/W287 (advisory) (`references/check-codes.md`).
 3. Preview with `--dry-run`, then run the preview's last `next:` line (`--json`: `nextCommand`); it carries `--if-unchanged S` or `--if-plan TOKEN`. Exit `4` = re-read, retry (`references/concurrency.md`).
 4. Commit the archive file with the ledger: a default `close` backs prose up to `<stem>.archive.md`; never hand-edit its frames; if it is truly lost: `issuemd sync FILE --archive-lost --dry-run` (`references/compaction.md`).
 5. Status lives only in the table; criteria use `**验收判据**`; no headings in a body, no repeated label (`references/format-and-adopt.md`).

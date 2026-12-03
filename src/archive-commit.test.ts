@@ -138,7 +138,7 @@ test("a ledger changed during the lock's re-read: exit 4, ledger-changed, nothin
   });
   const { result } = await __commitWithArchiveForTest(ledger, build, false);
   expect(result.code).toBe(4);
-  expect(result.stderr.split("\n")[0]).toBe(`issuemd: E130 '${ledger}' changed while it was being read; nothing written. Re-read and retry`);
+  expect(result.stderr.split("\n")[0]).toBe(`issuemd: cannot write '${ledger}': E130 file changed while being read`);
   expect(result.meta?.retry).toMatchObject({ reason: "ledger-changed" });
   expect(existsSync(archivePath)).toBe(false);
   expect(readFileSync(ledger, "utf8")).toBe(canonical);

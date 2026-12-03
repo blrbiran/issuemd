@@ -1,3 +1,5 @@
+import { isCalendarDate } from "./body-manifest.js";
+import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
 import { createHash } from "node:crypto";
 import { payloadSha, type Frame, type FrameInput } from "./archive-file.js";
 import { closeNotePointerLabel, closeNotePointerLine, inventoryCloseNotes } from "./close-notes.js";
@@ -390,14 +392,6 @@ function consistent(sequence: readonly RoundBlock[]): boolean {
   return true;
 }
 
-/** True only for a real calendar day: `2026-02-30` and `2026-00-10` are not evidence. */
-function isCalendarDate(date: string): boolean {
-  const [year, month, day] = date.split("-").map(Number);
-  if (!/\d{4}-\d{2}-\d{2}/.test(date) || year == null || month == null || day == null) return false;
-  const at = new Date(Date.UTC(year, month - 1, day));
-  return at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day;
-}
-
 /**
  * Oldest-first order of unstamped blocks (§4.3 rule 2): parsed order when
  * every pair is comparable (ties keep document order), else document order
@@ -464,6 +458,7 @@ export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: 
   const lastStamp = stamped.at(-1)?.from ?? 0;
   const stampedDates = stamped.flatMap((block) => block.stampDate != null ? [block.stampDate] : []);
   // Preserve the known-direction comparison when stamp dates are absent.
+  const comparableDates = direction === undefined ? stampedDates.filter(isCalendarDate) : [];
   const earliestDate = stampedDates.reduce((min, date) => date < min ? date : min, "9999-99-99");
   const stampedRounds = stamped.flatMap((block) => block.order.round != null ? [block.order.round] : []);
   const singleStamp = stamped.length > 0 && stamped.every((block) => block.stamp === stamped[0]!.stamp);
@@ -476,9 +471,9 @@ export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: 
       const hasRoundEvidence = round != null && stampedRounds.length > 0;
       // A label whose date is not a real calendar day proves nothing; a
       // string comparison would let `2026-00-10` pass as the only evidence.
-      const hasDateEvidence = date != null && stampedDates.length > 0 && isCalendarDate(date);
+      const hasDateEvidence = date != null && comparableDates.length > 0 && isCalendarDate(date);
       if (hasRoundEvidence && round >= minStampedRound) return false;
-      if (hasDateEvidence && date >= earliestDate) return false;
+      if (hasDateEvidence && comparableDates.some((stampedDate) => date >= stampedDate)) return false;
       return hasRoundEvidence || hasDateEvidence;
     }
     if (direction === "forward" ? block.from > firstStamp : block.from < lastStamp) return false;
@@ -970,7 +965,7 @@ const noteSequence = (key: string) => Number(key.split(".").at(-1));
  * `**外移记录**：N 条关闭复核记录…` label, put where the first moved frame
  * was (file order). A block the id already has is extended instead: its
  * label is rewritten with the new count and the markers are appended. A moved
- * frame other than the anchor goes with one blank line next to it.
+ * frame other than the anchor is removed and the adjacent separators are collapsed.
  *
  * Damaged history (W273) or a pointer without its label line in scope is
  * code 3: the frames cannot be proved, so nothing moves.
@@ -991,10 +986,9 @@ export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | un
   const scope = ids === undefined ? order : order.filter((id) => ids.includes(id));
   const replace = new Map<number, string[]>();
   const append = new Map<number, string[]>();
-  const remove = new Set<number>();
+  const remove = Array<boolean>(lines.length).fill(false);
   const frames: FrameInput[] = [];
   const moves: CloseNoteMove[] = [];
-  const blank = (index: number) => index >= 0 && index < lines.length && lines[index]!.trim() === "" && !remove.has(index);
   for (const id of scope) {
     const own = inventory.notes.filter((note) => note.id === id).sort((a, b) => noteSequence(a.key) - noteSequence(b.key));
     if (own.length <= keepLatest) continue;
@@ -1017,18 +1011,16 @@ export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | un
       replace.set(anchor, [closeNotePointerLabel(id, moving.length), ...markers]);
     }
     for (const note of moving) {
-      for (let index = note.start - 1; index < note.end; index++) if (index !== anchor) remove.add(index);
-      if (note.start - 1 === anchor) continue;
-      if (blank(note.start - 2)) remove.add(note.start - 2);
-      else if (blank(note.end)) remove.add(note.end);
+      for (let index = note.start - 1; index < note.end; index++) remove[index] = true;
     }
     moves.push({ id, keys: moving.map((note) => note.key), kept: kept.map((note) => note.key) });
   }
+  collapseDeletionBlanks(remove, appendixBlankLines(ledger), new Set(replace.keys()));
   const candidate: string[] = [];
   for (let index = 0; index < lines.length; index++) {
     const swapped = replace.get(index);
     if (swapped) candidate.push(...swapped);
-    else if (!remove.has(index)) candidate.push(lines[index]!);
+    else if (!remove[index]) candidate.push(lines[index]!);
     const after = append.get(index);
     if (after) candidate.push(...after);
   }

@@ -269,3 +269,25 @@ test("deleting the first of two moved blocks reports the first anchor only", asy
   ]);
   expect((await run(["check", path, "--strict"])).code).toBe(3);
 });
+
+
+test.each(["prefix#issuemd-evidence-2", "#issuemd-evidence-2-extra", "#issuemd-evidence-2a", "#issuemd-evidence-2.example"])(
+  "W289 requires a complete anchor mention: %s", async (mention) => {
+    const path = fixture(`${canonical.trimEnd()}\n\n<a id="${anchor}"></a>\n\nSee ${mention}.\n`);
+    expect(await w289(path)).toHaveLength(1);
+  },
+);
+
+test("an anchor in an inline HTML comment is ignored", async () => {
+  const path = fixture(`${canonical.trimEnd()}\n\nExample <!-- <a id="${anchor}"></a> -->\n`);
+  expect(await w289(path)).toEqual([]);
+});
+
+test("a visible definition in a reachable body frame is checked at its pointer", async () => {
+  const path = fixture(canonical.replace(rootCause, `${rootCause} <a id="${anchor}"></a>`));
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "x"])).code).toBe(0);
+  const text = readFileSync(path, "utf8");
+  expect(await w289(path)).toEqual([{
+    code: "W289", line: definitionLine(text, "<!-- issuemd:archived kind=body key=2 "), message: manualAdvice(anchor),
+  }]);
+});

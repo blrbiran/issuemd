@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
-import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, lostRecordLines, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
@@ -16,6 +16,7 @@ import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, closingCriteriaMismatch, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
+import { appendixBlankRuns } from "./blank-lines.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
 export { STATUS_CLASSES };
@@ -25,7 +26,7 @@ export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
  * Advisory warnings: they have a mechanical exit (or are guarded by close /
  * prune) and must not make a long-lived ledger permanently fail `--strict`.
  */
-export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279", "W282", "W283", "W285", "W287"]);
+export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279", "W282", "W283", "W285", "W286", "W287"]);
 const STATUS_LINES = [
   "| 状态 | 分类 |", "|---|---|",
   ...Object.entries(STATUS_CLASSES).map(([status, kind]) => `| ${status} | ${kind} |`),
@@ -678,17 +679,17 @@ function checkMovedCriteriaCells(ledger: Ledger) {
 }
 
 function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveRead) {
-  const missing = evidenceAnchorsWithoutMentions(ledger, evidenceFrameLines(ledger), evidenceReachableBodies(ledger, archive));
+  const missing = evidenceAnchorsWithoutMentions(ledger, evidenceReachableBodies(ledger, archive));
   if (missing.length === 0) return;
   const blocks = bodyBlocks(ledger);
   const { appendices } = archiveInventory(ledger);
   const quotedFile = `'${file.replaceAll("'", "'\\''")}'`;
   let at = 0;
-  for (const { anchor, line } of missing) {
+  for (const { anchor, line, archived } of missing) {
     while (blocks[at] && blocks[at]!.end < line) at++;
     const owner = blocks[at];
     const id = owner && owner.line <= line ? idText(owner.id) : undefined;
-    const appendixId = appendices.some((section) => section.line_start < line && line <= section.line_end)
+    const appendixId = !archived && appendices.some((section) => section.line_start < line && line <= section.line_end)
       ? /^issuemd-evidence-(\d+)$/.exec(anchor)?.[1]
       : undefined;
     const target = appendixId === undefined ? undefined : parseId(appendixId);
@@ -707,37 +708,15 @@ function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveRea
   }
 }
 
-/**
- * 0-based ledger lines a managed frame owns (round 42 A1 fix wave): kept-body
- * archives, close-note frames, criteria-items records and pointer lines. A
- * definition or link inside one is that frame's frozen data, not live text a
- * reader follows.
- */
-function evidenceFrameLines(ledger: Ledger): Set<number> {
-  const framed = new Set<number>();
-  const own = (from: number, to: number) => { for (let line = from; line <= to; line++) framed.add(line - 1); };
-  for (const { section } of archiveInventory(ledger).archives) own(section.line_start, section.line_end);
-  const notes = inventoryCloseNotes(ledger);
-  for (const note of notes.notes) own(note.start, note.end);
-  for (const record of inventoryCriteriaItemsRecords(ledger).records) own(record.start, record.end);
-  for (const { line } of [...notes.pointers, ...archivedPointers(ledger), ...lostRecordLines(ledger)]) framed.add(line - 1);
-  return framed;
-}
-
-/**
- * Frozen `kind=body` payloads the ledger still reaches through a body pointer
- * (round 42 A1 fix wave): a definition or link carried into a closed body's
- * frame is still the ledger's text. Read from the archive file when present;
- * `check -` and the write gate have none and skip it.
- */
-function evidenceReachableBodies(ledger: Ledger, archive: ArchiveRead | undefined): readonly string[][] {
-  const parsed = archive?.parsed && !archive.problem ? archive.parsed : undefined;
-  if (!parsed) return [];
-  const sha16 = (value: string) => value.slice(0, 16);
-  const frames = new Map(parsed.frames.filter(({ kind }) => kind === "body").map((frame) => [`${frame.key}\0${sha16(frame.sha256)}`, frame]));
-  const wanted = new Set<string>();
-  for (const pointer of archivedPointers(ledger)) if (pointer.kind === "body") wanted.add(`${pointer.id}\0${pointer.sha16}`);
-  return [...wanted].flatMap((key): string[][] => { const frame = frames.get(key); return frame ? [frame.payload] : []; });
+/** Only body frames reachable through a live, unambiguous pointer supply evidence text. */
+function evidenceReachableBodies(ledger: Ledger, archive: ArchiveRead | undefined): { lines: string[]; pointerLine: number }[] {
+  if (!archive?.parsed || archive.problem) return [];
+  const parsed = archive.parsed;
+  return archivedPointers(ledger).flatMap(({ kind, id, sha16, line }) => {
+    if (kind !== "body") return [];
+    const found = findFrame(parsed, kind, id, sha16);
+    return "frame" in found ? [{ lines: found.frame.payload, pointerLine: line }] : [];
+  });
 }
 
 /**
@@ -1222,6 +1201,16 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
       message: `L${run.start}–L${run.end}: ${run.totalLines} line(s) (${run.textLines} with text), ${run.totalBytes} bytes after ${run.after} belong to no block; ` +
         `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive; ` +
         "or, if it introduces the appendix, move it directly under ## 附录",
+    });
+  }
+  // Round 42 A4 (#271): a blank run of two or more lines inside 附录, outside
+  // every managed frame, fence, comment, raw HTML block and indented code
+  // block. Advisory; `sync FILE --blank-lines` collapses it with the same
+  // predicate.
+  for (const run of appendixBlankRuns(parsed)) {
+    warnings.push({
+      code: "W286", line: run.start, lines: run.lines,
+      message: `blank run L${run.start}–L${run.end} (${run.lines} lines) in ## 附录; collapse it with: issuemd sync FILE --blank-lines --dry-run`,
     });
   }
   // A malformed record frame is an error: a later close/reopen must not guess

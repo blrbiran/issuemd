@@ -1,4 +1,4 @@
-import { fencedLines, scanFences, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS } from "./scan.js";
+import { bodyVisibility, fencedLines, scanFences, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
 import { idText, parseId, parseIds, spanCovers, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
@@ -82,7 +82,8 @@ export type Diagnostic = {
   label?: string;
   occurrence?: number;
   change?: "removed" | "emptied" | "shrunk";
-  lines?: { before: number; after: number };
+  /** W280: non-empty line counts before/after; W286: the blank-run line count. */
+  lines?: number | { before: number; after: number };
   bytes?: { before: number; after: number };
 };
 export type LedgerRow = {
@@ -1404,13 +1405,7 @@ export type ArchivePruneTarget = {
   /** The archive heading and envelope, reported back to the caller. */
   start: number;
   end: number;
-  /**
-   * What to delete: the blank separator before the heading through the blank
-   * lines after the end marker (already proven empty). Leaving them behind made
-   * each prune add one more blank line, which only surfaced at EOF (dogfood #162).
-   */
-  deleteStart: number;
-  deleteEnd: number;
+
 };
 
 /** Locate one uniquely-owned, visible v2/v3 archive eligible for explicit pruning. */
@@ -1518,11 +1513,7 @@ export function prunableArchive(
     }
   }
   return {
-    target: {
-      section, start: section.line_start, end,
-      deleteStart: ledger.lines[section.line_start - 2]?.trim() === "" ? section.line_start - 1 : section.line_start,
-      deleteEnd: section.line_end,
-    },
+    target: { section, start: section.line_start, end },
   };
 }
 
@@ -1713,112 +1704,60 @@ const EVIDENCE_DEFINITION = new RegExp(
   String.raw`\{#(${EVIDENCE_ANCHOR})\}|(?:^|[\s<])id\s*=\s*(?:"(${EVIDENCE_ANCHOR_START}[^"\r\n]*)"|'(${EVIDENCE_ANCHOR_START}[^'\r\n]*)'|(${EVIDENCE_ANCHOR})(?=[\s>]|$))`, "g",
 );
 
-/**
- * W289: raw mentions count outside all of the anchor's definition lines.
- *
- * A definition is real only where the ledger can see it: a visible line (not
- * fenced, commented or raw HTML) and not inside a managed frame (kept-body
- * archives, close-note and criteria-items frames, pointer blocks), or a
- * visible line of a `kind=body` frame the ledger still points at (read back
- * from the archive file, passed as `reachable`). A definition inside an
- * example fence, or quoted in a moved frame, is text, not a definition.
- * Mentions stay a literal count (the accepted miss direction): a prose or
- * example `#ANCHOR`, in the ledger or in a reachable body, suppresses it.
- *
- * A mention must not extend into a longer defined anchor: after moving twice,
- * `#issuemd-evidence-2` appears inside `#issuemd-evidence-2-2`, and deleting
- * the first block's link must still be reported. Prose punctuation
- * (`See #issuemd-evidence-2.`) is not another anchor, so it keeps counting.
- */
+/** W289 definitions use Markdown visibility. Mentions remain literal, including in examples. */
 export function evidenceAnchorsWithoutMentions(
-  ledger: { lines: string[]; sections?: Section[] },
-  /** 0-based ledger lines owned by a managed frame; the caller names them. */
-  framed: ReadonlySet<number> = new Set(),
-  /** Body payloads the ledger can still reach (a `kind=body` archive frame). */
-  reachable: readonly (readonly string[])[] = [],
-): { anchor: string; line: number }[] {
-  const { lines } = ledger;
-  const parsed = ledger as ReturnType<typeof parseLedger>;
-  const { masks } = archiveInventory(parsed);
-
-  // Each source is scanned on its own masks; `offset` keeps definition ranges
-  // aligned with the concatenated raw text mentions are counted in.
-  const sources = [lines, ...reachable];
-  // `definitions` are the ones W289 reports (visible, outside a managed frame);
-  // `exclusion` is every line that spells an anchor's definition anywhere, so
-  // a mention beside the definition on the same line is still not a link.
-  const definitions = new Map<string, { line: number; start: number; end: number }[]>();
-  const exclusion = new Map<string, { start: number; end: number }[]>();
-  let offset = 0;
-  for (const [which, source] of sources.entries()) {
-    const sourceMasks = which === 0 ? masks : archiveMasks(source as string[]);
-    // A standalone `<a id=…></a>` line opens a one-line raw HTML block, so the
-    // mask flags the definition's own line. It is a definition unless it sits
-    // *inside* a raw block that started earlier (a `<pre>` example).
-    const isAnchorOnly = (text: string) => /^ {0,3}<a\b[\s\S]*<\/a>\s*$/.test(text);
-    // A raw run that begins with a standalone anchor line is a stack of
-    // anchor definitions, not an example; one that begins with `<pre>`/`<div>`
-    // (or any other opener) hides every anchor line inside it.
-    const runOpener: number[] = [];
-    for (let index = 0; index < source.length; index++) {
-      runOpener[index] = sourceMasks.rawHtml[index]
-        ? (index > 0 && sourceMasks.rawHtml[index - 1] ? runOpener[index - 1]! : index)
-        : -1;
-    }
-    const anchorDefinition = (index: number, text: string) =>
-      !sourceMasks.fenced[index] && !sourceMasks.comments[index] &&
-      (!sourceMasks.rawHtml[index] || (isAnchorOnly(text) && isAnchorOnly(source[runOpener[index] ?? index] ?? "")));
-    for (const [index, text] of source.entries()) {
-      const end = offset + text.length + 1;
-      if (!text.includes("issuemd-evidence-")) { offset = end; continue; }
-      const names = new Set([...text.matchAll(EVIDENCE_DEFINITION)].map((match) => (match[1] ?? match[2] ?? match[3] ?? match[4])!));
-      const visible = anchorDefinition(index, text) && !(which === 0 && framed.has(index));
-      for (const anchor of names) {
-        const excluded = exclusion.get(anchor) ?? [];
-        excluded.push({ start: offset, end });
-        exclusion.set(anchor, excluded);
-        if (!visible) continue;
-        const list = definitions.get(anchor) ?? [];
-        // Only a ledger definition has a ledger line to report; one seen
-        // solely inside a reachable body suppresses a report but cannot
-        // anchor a W289 line in this ledger.
-        list.push({ line: which === 0 ? index + 1 : 0, start: offset, end });
-        definitions.set(anchor, list);
+  ledger: ReturnType<typeof parseLedger>,
+  reachable: readonly { lines: string[]; pointerLine: number }[] = [],
+): { anchor: string; line: number; archived?: true }[] {
+  const mentions: string[] = [];
+  const definitions = new Map<string, { line: number; archived?: true }>();
+  const definitionOffsets = new Map<string, Set<number>>();
+  const anchorTag = /^ {0,3}<a\b[^>]*><\/a>/i;
+  for (const { lines, pointerLine } of [{ lines: ledger.lines, pointerLine: undefined }, ...reachable]) {
+    if (!lines.some((line) => line.includes("issuemd-evidence-"))) continue;
+    const { fenced, rawHtml, comments } = archiveMasks(lines);
+    const visible = bodyVisibility(lines, fenced);
+    let anchorsInRawRun = false;
+    for (const [index, text] of lines.entries()) {
+      // A standalone generated anchor is marked raw HTML itself. Keep a run
+      // of anchor tags and reject ones nested in a raw example such as <pre>.
+      if (!rawHtml[index - 1]) anchorsInRawRun = anchorTag.test(text);
+      else if (!anchorTag.test(text)) anchorsInRawRun = false;
+      if (!text.includes("issuemd-evidence-")) continue;
+      const offset = mentions.push(text) - 1;
+      const names = (line: string) => [...line.matchAll(EVIDENCE_DEFINITION)].map((match) => (match[1] ?? match[2] ?? match[3] ?? match[4])!);
+      for (const anchor of names(text)) {
+        const offsets = definitionOffsets.get(anchor) ?? new Set<number>();
+        offsets.add(offset);
+        definitionOffsets.set(anchor, offsets);
       }
-      offset = end;
+      if (fenced[index] || comments[index] || visible.hidden[index] || (rawHtml[index] && !anchorsInRawRun)) continue;
+      for (const anchor of names(visible.text[index]!)) {
+        if (!definitions.has(anchor)) definitions.set(anchor, pointerLine === undefined
+          ? { line: index + 1 }
+          : { line: pointerLine, archived: true });
+      }
     }
   }
-  if (definitions.size === 0) return [];
-  const raw = sources.map((source) => source.join("\n")).join("\n");
-  // A mention of `anchor` whose following characters spell a longer anchor
-  // that this ledger also defines points at that longer anchor, not this one.
-  const extendsIntoDefined = (at: number, anchor: string): boolean => {
-    const rest = raw.slice(at + 1 + anchor.length);
-    const longer = /^[A-Za-z0-9_.:-]+/.exec(rest)?.[0];
-    if (!longer) return false;
-    for (let length = longer.length; length >= 1; length--) {
-      if (definitions.has(`${anchor}${longer.slice(0, length)}`)) return true;
-    }
-    return false;
-  };
-  const nextMention = (anchor: string, from: number): number => {
-    let mention = from < 0 || from > raw.length ? -1 : raw.indexOf(`#${anchor}`, from);
-    while (mention >= 0 && extendsIntoDefined(mention, anchor)) {
-      mention = raw.indexOf(`#${anchor}`, mention + 1 + anchor.length);
-    }
-    return mention;
-  };
-  const missing: { anchor: string; line: number }[] = [];
-  for (const [anchor, own] of definitions) {
-    let mention = nextMention(anchor, 0);
-    for (const { start, end } of (exclusion.get(anchor) ?? []).sort((a, b) => a.start - b.start)) {
-      if (mention < start) break;
-      if (mention < end) mention = nextMention(anchor, end);
-    }
-    const line = own.find((entry) => entry.line > 0)?.line;
-    if (mention === -1 && line !== undefined) missing.push({ anchor, line });
+  const missing: { anchor: string; line: number; archived?: true }[] = [];
+  for (const [anchor, at] of definitions) {
+    const needle = `#${anchor}`;
+    const own = definitionOffsets.get(anchor);
+    const found = mentions.some((text, index) => {
+      if (own?.has(index)) return false;
+      for (let start = text.indexOf(needle); start >= 0; start = text.indexOf(needle, start + needle.length)) {
+        if (/[\w#-]/.test(text[start - 1] ?? "")) continue;
+        const tail = text.slice(start + needle.length);
+        if (/^[\w-]|^[.:][\w.:-]/.test(tail)) continue;
+        // A period or colon can end prose, or be the last byte of a custom id.
+        if (/^[.:]/.test(tail) && definitions.has(anchor + tail[0])) continue;
+        return true;
+      }
+      return false;
+    });
+    if (!found) missing.push({ anchor, ...at });
   }
-  return missing;
+  return missing.sort((a, b) => a.line - b.line);
 }
 
 /** Count a body on W201's UTF-8 basis. `line` is the one-based heading line. */

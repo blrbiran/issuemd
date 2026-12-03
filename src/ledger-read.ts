@@ -15,6 +15,7 @@ import { visibleStamp } from "./round-stamps.js";
 import { STATUS_CLASSES } from "./statuses.js";
 import { inventoryCloseNotes, type CloseNote, type CloseNoteInventory } from "./close-notes.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
+import { blankRunLines } from "./blank-lines.js";
 import type { ArchiveBodyResolver, ArchiveFileBody } from "./archive-body.js";
 import { archivedCriteriaPointers, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { closedCriteriaItems, closedCriteriaSource, type ClosedCriteriaSource } from "./criteria-source.js";
@@ -676,6 +677,8 @@ export type LedgerSize = {
   strayAppendixBytes: number;
   /** Round 41 B2: bytes of open issue bodies (`### Issue N:` heading to body end, LF-counted), their share of the ledger, and the five largest. */
   openBodies: { bytes: number; share: number; largest: { id: string; bytes: number }[] };
+  /** Round 42 A4 (W286): blank lines inside the runs `sync --blank-lines` would collapse. */
+  blankRunLines: number;
 };
 export type LedgerSizeReport = LedgerSize & {
   rawBytes: number; preambleBytes: number; unsectionedBytes: number; unattributedBytes: number;
@@ -764,7 +767,7 @@ export function ledgerSize(ledger: ReturnType<typeof parseLedger>, src: string, 
     share: totalBytes > 0 ? Math.round((openBytes / totalBytes) * 100) / 100 : 0,
     largest: perBody.sort((a, b) => b.bytes - a.bytes || compareIds(a.span, b.span)).slice(0, 5).map(({ span, bytes }) => ({ id: idText(span), bytes })),
   };
-  const base = { bytes: totalBytes, lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks, archivedOut, appendixFrames, strayAppendixBytes: strayAppendixRuns(ledger).reduce((total, run) => total + run.totalBytes, 0), openBodies };
+  const base = { bytes: totalBytes, lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks, archivedOut, appendixFrames, strayAppendixBytes: strayAppendixRuns(ledger).reduce((total, run) => total + run.totalBytes, 0), openBodies, blankRunLines: blankRunLines(ledger) };
   return raw ? { ...base, ...sizeSections(src, raw) } : base;
 }
 

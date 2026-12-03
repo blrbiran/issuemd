@@ -48,6 +48,7 @@ import { expungedDestination, setExpungeTo } from "./expunge-to.js";
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, SPLIT_ID_LIMIT, targetTailDiff } from "./expunge.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
+import { appendixBlankLines, collapseBlankRuns, removeAppendixBlock } from "./blank-lines.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { archivedCitations, findLedgerText, findScope, missingProseReferences, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
@@ -180,7 +181,7 @@ export const COMMANDS = {
   split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
   expunge: { usage: "issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S) [--json] (records ledger-relative PATH)", options: ["to", "dry-run", "if-unchanged", "json"] },
-  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --archive-lost (--dry-run | --if-unchanged S) | --expunged (--dry-run | --if-unchanged S)] [--json]", options: ["guide", "fix-tables", "expunged", "archive-lost", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
+  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged (--dry-run | --if-unchanged S)] [--json]", options: ["guide", "fix-tables", "expunged", "archive-lost", "blank-lines", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
   compact: {
     usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]",
@@ -359,6 +360,11 @@ const OPTION_HELP: Record<string, string> = {
     "--archive-lost            sync: when <stem>.archive.md is missing for good, turn every pointer into it into a\n" +
     "                            visible '> 外移内容已丢失：…' line (lost criteria cells end in （全文已丢失）); irreversible.\n" +
     "                            Refused when the file exists or a sibling *.archive.md holds the frames (copy that).\n" +
+    "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
+    "                            token (S-I), or run its nextCommand.",
+  "blank-lines":
+    "--blank-lines             sync: collapse runs of two or more blank lines in ## 附录 to one (W286), outside\n" +
+    "                            managed frames, fences, comments, raw HTML and indented code; never adds a blank.\n" +
     "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
     "                            token (S-I), or run its nextCommand.",
   "fix-hashes": "--fix-hashes              sync: wrap W202 literal hashes in safe body/appendix prose spans",
@@ -621,6 +627,7 @@ const OPTIONS = {
   "fix-hashes": { type: "boolean" },
   expunged: { type: "boolean" },
   "archive-lost": { type: "boolean" },
+  "blank-lines": { type: "boolean" },
   "require-complete": { type: "boolean" },
   prefer: { type: "string" },
   "move-progress": { type: "boolean" },
@@ -911,7 +918,8 @@ export async function run(argv: string[]): Promise<CliResult> {
     if (word == null || !acceptsJson(word) || flags.json !== true) return refusal;
     // `--help` / `--version` suppress the envelope only for read commands; a
     // write command that produced one before round 42 still does (#282 fix wave).
-    if ((flags.help !== undefined || flags.version !== undefined) && !WRITE_COMMANDS.has(word)) return refusal;
+    const write = WRITE_COMMANDS.has(word) && !(word === "limits" && flags.id !== undefined);
+    if ((flags.help !== undefined || flags.version !== undefined) && !write) return refusal;
     return jsonReadFailure(word, refusal);
   }
 
@@ -1014,9 +1022,9 @@ export async function run(argv: string[]): Promise<CliResult> {
   }
   };
   const dispatched = withInputSnapshot(dispatch());
-  const completed = isWrite ? withNextCommand(argv, dispatched) : dispatched;
-  const batchLine = completed.meta?.batchLine;
-  const result = batchLine ? { ...completed, stderr: withBatchSummary(completed.stderr, batchLine) } : completed;
+  const batchLine = dispatched.meta?.batchLine;
+  const reported = batchLine ? { ...dispatched, stderr: dispatched.stderr + batchLine } : dispatched;
+  const result = isWrite ? withNextCommand(argv, reported) : reported;
   if (!values.json) return withRetrySnapshot(result);
   if (!isWrite) return acceptsJson(head) ? jsonReadFailure(head, result) : result;
   // Every per-id write names its id in the envelope, even when the verb did
@@ -1518,10 +1526,11 @@ function criteriaCutNote(warnings: Diagnostic[], ids: Set<string>): string {
 }
 
 function diagnosticJson(diagnostic: Diagnostic): Record<string, unknown> {
-  const { code, line, id, message, expected, actual } = diagnostic;
+  const { code, line, id, message, expected, actual, lines } = diagnostic;
   return {
     code, line, ...(id !== undefined ? { id } : {}), message,
     ...(expected !== undefined ? { expected, actual } : {}),
+    ...(typeof lines === "number" ? { lines } : {}),
   };
 }
 
@@ -2097,7 +2106,7 @@ function snapshotNote(loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" 
 /**
  * Every successful preview of a write ends with the one command that applies
  * it (#242): `--json` carries it as `nextCommand` and text prints
- * `next: <command>` before any trailing batch summary. A command that reads stdin needs the
+ * `next: <command>` after the batch summary, if any. A command that reads stdin needs the
  * same bytes piped again; the input digest in `S-I` checks them.
  */
 function withNextCommand(argv: string[], result: CliResult): CliResult {
@@ -2121,18 +2130,6 @@ function withNextCommand(argv: string[], result: CliResult): CliResult {
     (word === "-" && /^--(?:body|criteria|note)-file$/.test(options[index - 1] ?? "")));
   const pipeNote = stdin ? "note: the command reads stdin again; pipe the same bytes\n" : "";
   return { ...result, stderr: result.stderr + pipeNote + `next: ${nextCommand}\n`, meta: { ...meta, nextCommand } };
-}
-
-/**
- * The batch summary belongs before `next:` (the last stderr line is the one
- * an agent replays, round 42 C2); `snapshot:` keeps its place above both.
- */
-function withBatchSummary(stderr: string, batchLine: string): string {
-  const at = stderr.lastIndexOf("\nnext: ");
-  if (at < 0) return stderr + batchLine;
-  const head = stderr.slice(0, at + 1);
-  const tail = stderr.slice(at + 1);
-  return head + batchLine + tail;
 }
 
 /** Load a file for writing. Stdin is refused: there is nothing to write back. */
@@ -2215,16 +2212,6 @@ export function openFailure(file: string, e: unknown): CliResult {
     return retry(`issuemd: E130 '${file}' changed while it was being read; re-read and retry\n`, "ledger-changed", { snapshot: currentSnapshot(file) });
   }
   return err(`issuemd: cannot open '${file}': ${message}\n`, 2);
-}
-
-/**
- * A `readRaw` under the lock can throw io's "E130 file changed while being
- * read" when another writer swaps the ledger between its two fstats. That is
- * the same retryable race as every other E130 (round 42 B1), not an I/O error:
- * map it to `retry`, everything else keeps `writeFailure`.
- */
-function isChangedWhileReading(error: unknown): boolean {
-  return (error as Error | undefined)?.message?.startsWith("E130 file changed while being read") === true;
 }
 
 /**
@@ -2782,6 +2769,18 @@ type ArchiveRefusalText = Pick<CliResult, "stderr" | "meta">;
 /** Render the refusal after lock cleanup so a retry snapshot never extends the write lock. */
 type LockedRefusal = { refusal: () => CliResult };
 
+function lockedLedgerChange(file: string, path: string, sourceSha: string): LockedRefusal | undefined {
+  let raw: Buffer;
+  try {
+    raw = readRaw(path).raw;
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== "E130 file changed while being read") throw error;
+    return { refusal: () => retry(`issuemd: cannot write '${file}': ${error.message}\nRe-read and retry\n`, "ledger-changed") };
+  }
+  if (createHash("sha256").update(raw).digest("hex") === sourceSha) return undefined;
+  return { refusal: () => retry(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, "ledger-changed") };
+}
+
 type CommitWithArchiveOptions = CommitOptions & {
   /** Format the verb's own message for an archive-file refusal. */
   archiveRefusal?: (reason: string, code: number) => ArchiveRefusalText;
@@ -2890,8 +2889,8 @@ function commitWithArchive(
       testStage("ledger-locked");
       // Bytes, not stat (B4): equal bytes prove the gate above judged exactly
       // what is on disk now, so it need not run again under the lock.
-      const now = createHash("sha256").update(readRaw(loaded.path).raw).digest("hex");
-      if (now !== sourceSha) return { refusal: () => retry(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, "ledger-changed") };
+      const changed = lockedLedgerChange(file, loaded.path, sourceSha);
+      if (changed) return changed;
       // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
       const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
       if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
@@ -2920,9 +2919,6 @@ function commitWithArchive(
       return {
         result: err(`issuemd: backup frame written to ${landed.name} (harmless; a retry reuses it); the ledger was not changed: ${code ? `${code}: ` : ""}${message}\n`, 2),
       };
-    }
-    if (isChangedWhileReading(error)) {
-      return { result: retry(`issuemd: E130 '${file}' changed while it was being read; nothing written. Re-read and retry\n`, "ledger-changed") };
     }
     return { result: writeFailure(file, error) };
   }
@@ -4015,10 +4011,11 @@ function insertNoteFrames(lines: string[], ledger: ReturnType<typeof parseLedger
   if (last && !inventory.problems.some((problem) => problem.line < last.end)) return insertBlock(lines, last.end + 1, frames);
   // Below the appendix's intro prose, so the intro is not pushed under the
   // frame and reported as stray (W284). Damaged history keeps the old place.
+  // Round 42 A4: add a blank only where none is adjacent already; two closes
+  // in a row must leave exactly one blank line between their frame groups.
   const intro = inventory.problems.length === 0 ? appendixIntroEnd(ledger) : undefined;
-  return insertLines(lines, (intro ?? appendixLine) + 1, ["", ...frames, ""]);
+  return insertBlock(lines, (intro ?? appendixLine) + 1, frames);
 }
-
 
 function duplicateAppendixRefusal(verb: string, appendices: { line_start: number }[], code = 2): CliResult | undefined {
   if (appendices.length <= 1) return;
@@ -5037,7 +5034,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
     const record = inventoryCriteriaItemsRecords(ledger).records.find((candidate) => candidate.id === idText);
     let lines = [...loaded.lines];
     lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 4, criteria);
-    if (record) lines = removeLines(lines, record.removeStart, record.removeEnd - record.removeStart + 1);
+    if (record) lines = removeAppendixBlock(parseLedger(joinDocument(lines, loaded.doc)), record.start, record.end);
     // A moved cell (round 37 §6.3, round 40 §5): the new text replaces the
     // short summary, so the criteria pointer goes and the frame becomes an
     // orphan W279 reports. That is never silent: it needs
@@ -5710,10 +5707,8 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     const rebuilt = restoreArchivedBody(criteria, restored, criterionEvidence);
     if (rebuilt.replaced != null && archivedPayloadLines) archivedPayloadLines[rebuilt.replaced] = rebuilt.lines[rebuilt.replaced]!;
     restored = rebuilt.lines;
-    const start = archived.line_start > 1 && loaded.lines[archived.line_start - 2] === ""
-      ? archived.line_start - 1
-      : archived.line_start;
-    archiveSpan = { start, end: range.framingEnd };
+    const leadingBlank = loaded.lines[archived.line_start - 2] === "" && appendixBlankLines(ledger)[archived.line_start - 2];
+    archiveSpan = { start: leadingBlank ? archived.line_start - 1 : archived.line_start, end: range.framingEnd };
   } else if (framePayload) {
     const rebuilt = restoreArchivedBody(criteria, framePayload, criterionEvidence);
     restored = rebuilt.lines;
@@ -5751,12 +5746,16 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   }
   const itemsRecord = recordInv.records.find((record) => record.id === idText);
   const removals = [
-    { line: found.row.line, count: 1 },
-    ...(archiveSpan ? [{ line: archiveSpan.start, count: archiveSpan.end - archiveSpan.start + 1 }] : []),
-    ...(itemsRecord ? [{ line: itemsRecord.removeStart, count: itemsRecord.removeEnd - itemsRecord.removeStart + 1 }] : []),
+    { line: found.row.line, end: found.row.line, managed: false },
+    ...(archiveSpan ? [{ line: archiveSpan.start, end: archiveSpan.end, managed: false }] : []),
+    ...(itemsRecord ? [{ line: itemsRecord.start, end: itemsRecord.end, managed: true }] : []),
   ].sort((a, b) => b.line - a.line);
   let lines = loaded.lines;
-  for (const removal of removals) lines = removeLines(lines, removal.line, removal.count);
+  for (const removal of removals) {
+    lines = removal.managed
+      ? removeAppendixBlock(parseLedger(joinDocument(lines, loaded.doc)), removal.line, removal.end)
+      : removeLines(lines, removal.line, removal.end - removal.line + 1);
+  }
   // A kept body and its items record can share a generated 附录, and a
   // dropped body leaves the record alone in one; the span check above sees
   // only the archive, so reclaim an emptied auto 附录 whenever a record went.
@@ -9431,25 +9430,27 @@ function syncCriteriaItems(
   if (!previewOnly && wrong.length > 0) {
     return err(`issuemd sync --criteria-items: refusing --confirm while a wrong-split record exists; nothing written:\n${wrong.map((line) => `  ${line}`).join("\n")}\n`, 2);
   }
-  const frames = candidates.flatMap(({ id, record, items: proposed }) => {
+  // Round 42 A4: records are joined by one blank; the edges' blanks are the
+  // insertion point's job (insertBlock), so none is doubled.
+  const frames = candidates.flatMap(({ id, record, items: proposed }, index) => {
     const row = ledger.rows.closed.find((candidate) => `${candidate.ids[0]!.start}${candidate.ids[0]!.suffix}` === id)!;
     const items = record ? criteriaItemsFromCell(row.criteria).items : proposed;
-    return ["", ...serializeCriteriaItemsRecord(id, localDate(), row.criteria, items)];
+    return [...(index === 0 ? [] : [""]), ...serializeCriteriaItemsRecord(id, localDate(), row.criteria, items)];
   });
   const priorRecords = candidates.flatMap(({ record }) => record ? [record] : []);
   const appendix = discoverArchives(ledger).appendices[0];
   let lines = loaded.lines;
   for (const record of [...priorRecords].sort((a, b) => b.start - a.start)) {
-    lines = removeLines(lines, record.removeStart, record.removeEnd - record.removeStart + 1);
+    lines = removeAppendixBlock(parseLedger(joinDocument(lines, loaded.doc)), record.start, record.end);
   }
   const fresh = parseLedger(lines.join("\n"));
   const target = discoverArchives(fresh).appendices[0];
   const at = target ? appendixIntroEnd(fresh) ?? target.line_start : appendix?.line_start;
   if (at != null) {
-    lines = insertLines(lines, at + 1, [...frames, ""]);
+    lines = insertBlock(lines, at + 1, frames);
   } else {
     if (endsInFence(lines, true)) return err("issuemd sync --criteria-items: ledger ends inside an unclosed fence\n", 3);
-    lines = [...lines, "", "## 附录", ...frames, "", APPENDIX_AUTO];
+    lines = [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
   }
   const result = commit(file, loaded, errors, lines, previewOnly, {
     report: preview,
@@ -9510,13 +9511,7 @@ function syncDropCriteriaRecord(
   if (!previewOnly && v["if-unchanged"] !== loaded.snapshot) {
     return err(`issuemd sync --criteria-items --drop-record: --confirm needs --if-unchanged ${applyToken(loaded)} (the previewed state's S-I token)\n`, 2);
   }
-  let lines = removeLines(loaded.lines, record.removeStart, record.removeEnd - record.removeStart + 1);
-  // Two non-blank neighbours would merge into one paragraph; keep one blank.
-  const above = lines[record.removeStart - 2];
-  const below = lines[record.removeStart - 1];
-  if (above !== undefined && above.trim() !== "" && below !== undefined && below.trim() !== "") {
-    lines = insertLines(lines, record.removeStart, [""]);
-  }
+  const lines = removeAppendixBlock(ledger, record.start, record.end);
   const result = commit(file, loaded, errors, lines, previewOnly, {
     report: preview,
     receipt: `#${idText} criteria items record dropped`,
@@ -9599,19 +9594,8 @@ function cmdPrune(rest: string[], v: Values): CliResult {
     const where = locations ? ` (${locations})` : "";
     return err(`issuemd prune: #${idText}: ${found.refusal.reason}${where}; nothing written\n`, found.refusal.code);
   }
-  const { start, end, deleteStart, deleteEnd } = found.target;
-  const candidate = loaded.lines.slice();
-  // Delete the block's own separators too: the blank line before the heading
-  // and the blank lines after the end marker (proven empty by prunableArchive).
-  // Leaving them behind added one blank line per prune (dogfood #162).
-  candidate.splice(deleteStart - 1, deleteEnd - deleteStart + 1);
-  // Keep one separating blank line when the neighbours are both non-blank, so
-  // two blocks on either side of the hole stay paragraphs rather than merging.
-  const above = candidate[deleteStart - 2];
-  const below = candidate[deleteStart - 1];
-  if (above !== undefined && above.trim() !== "" && below !== undefined && below.trim() !== "") {
-    candidate.splice(deleteStart - 1, 0, "");
-  }
+  const { start, end } = found.target;
+  const candidate = removeAppendixBlock(ledger, start, end);
   const candidateLines = terminate(candidate, loaded.doc, loaded.lines);
   const candidateDoc = parseLedger(joinDocument(candidateLines, loaded.doc));
   const afterErrors = checkParsedLedger(candidateDoc, file).errors;
@@ -9756,8 +9740,8 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { targetNote: string; ledgerNote: string }>>;
   try {
     locked = withLedgerLock(loaded.path, (ownsLock) => {
-      const now = createHash("sha256").update(readRaw(loaded.path).raw).digest("hex");
-      if (now !== sourceSha) return { refusal: () => retry(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, "ledger-changed") };
+      const changed = lockedLedgerChange(file, loaded.path, sourceSha);
+      if (changed) return changed;
       if (!ownsLock()) return { refusal: () => lockLost(file, "nothing written") };
       const published = publishExpungeTarget(target, ownsLock);
       if ("lockLost" in published) return { refusal: () => lockLost(file, "nothing written") };
@@ -9775,9 +9759,6 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
     if (landed) {
       const { code, message } = error as NodeJS.ErrnoException;
       return err(`${verb}: the rows were written to '${to}' (a rerun does not append them again); the ledger was not changed: ${code ? `${code}: ` : ""}${message}\n`, 2);
-    }
-    if (isChangedWhileReading(error)) {
-      return retry(`issuemd: E130 '${file}' changed while it was being read; ${landed ? `the rows are in '${to}' (a rerun finds them and does not append them again)` : "nothing written"}. Re-read and retry\n`, "ledger-changed");
     }
     return writeFailure(file, error);
   }
@@ -9806,8 +9787,9 @@ function cmdSync(rest: string[], v: Values): CliResult {
   if (v["require-complete"] && !v["fix-hashes"]) {
     return err("issuemd sync: --require-complete requires --fix-hashes\n", 2);
   }
-  const modes = [!!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["merge-nearby"], !!v["criteria-items"], !!v["fix-hashes"], !!v.expunged, !!v["archive-lost"]].filter(Boolean).length;
-  if (modes === 0) return err("issuemd sync: choose --guide, --fix-tables, --titles, --criteria-labels, --merge-nearby, --criteria-items, --fix-hashes, --expunged or --archive-lost\n", 2);
+  const modes = [!!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["merge-nearby"], !!v["criteria-items"], !!v["fix-hashes"], !!v.expunged, !!v["archive-lost"], !!v["blank-lines"]].filter(Boolean).length;
+  if (modes === 0) return err("issuemd sync: choose --guide, --fix-tables, --titles, --criteria-labels, --merge-nearby, --criteria-items, --fix-hashes, --expunged or --archive-lost\n" +
+    "  --blank-lines is also available for appendix blank runs (W286)\n", 2);
   if (modes > 1) return err("issuemd sync: run one mode at a time\n", 2);
   if ((v["move-progress"] || v["drop-progress"]) && !v.titles) {
     return err("issuemd sync: --move-progress/--drop-progress require --titles\n", 2);
@@ -9833,6 +9815,7 @@ function cmdSync(rest: string[], v: Values): CliResult {
   if (v["criteria-items"]) return syncCriteriaItems(file, loaded, ledger, errors, v);
   if (v.expunged) return syncExpunged(file, loaded, ledger, errors, v);
   if (v["archive-lost"]) return syncArchiveLost(file, loaded, ledger, errors, v);
+  if (v["blank-lines"]) return syncBlankLines(file, loaded, ledger, errors, v);
   let lines = loaded.lines;
 
   if (v.guide) {
@@ -9979,6 +9962,33 @@ function syncArchiveLost(
     archivedMarkers: { allowDrop: plan.allowDrop },
     lostNotes: plan.lostNotes,
   });
+}
+
+/**
+ * `sync --blank-lines` (round 42 A4, #271): collapse every blank run W286
+ * reports inside `## 附录` to one line. The same predicate decides what W286
+ * reports, so `(no changes)` means check has nothing left to report. Never
+ * adds a blank line and never touches an excluded region.
+ */
+function syncBlankLines(
+  file: string,
+  loaded: Loaded,
+  ledger: ReturnType<typeof parseLedger>,
+  errors: Diagnostic[],
+  v: Values,
+): CliResult {
+  const dryRun = !!v["dry-run"];
+  if (!dryRun && v["if-unchanged"] == null) {
+    return err("issuemd sync --blank-lines needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n", 2);
+  }
+  const { lines, changed } = collapseBlankRuns(ledger);
+  if (changed.length === 0) {
+    return commit(file, loaded, errors, loaded.lines, dryRun, { receipt: "sync --blank-lines" });
+  }
+  const perRun = changed.map((run) => `L${run.start}–L${run.end}: ${run.lines} → 1`).join("\n");
+  const report = `${dryRun ? "preview: " : ""}collapse ${changed.length} blank run(s) in ## 附录 to 1 line each\n${perRun}\n`;
+  const extra = { blankRuns: changed };
+  return commit(file, loaded, errors, lines, dryRun, { receipt: `sync --blank-lines: collapsed ${changed.length} run(s)`, report, extra });
 }
 
 function syncMergeNearby(

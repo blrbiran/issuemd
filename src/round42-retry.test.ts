@@ -314,9 +314,10 @@ test.each(["close", "expunge"] as const)("%s maps io's readRaw E130 to a ledger-
   }, async () => {
     const result = await run([...args, "--json"]);
     expect(result.code, result.stderr).toBe(4);
-    expect(firstLine(result.stderr)).toContain("changed while it was being read");
-    expect(firstLine(result.stderr)).toContain("Re-read and retry");
-    expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, code: 4, reason: "ledger-changed" });
+    expect(firstLine(result.stderr)).toBe(`issuemd: cannot write '${path}': E130 file changed while being read`);
+    expect(result.stderr).toContain("Re-read and retry");
+    expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, code: 4, reason: "ledger-changed", snapshot: diskSnapshot(path) });
+    expect(fs.existsSync(lockPath(path))).toBe(false);
   });
   // Nothing was written: a rerun succeeds unchanged.
   expect(diskSnapshot(path)).toBe(sha16(Buffer.from(canonical)));
