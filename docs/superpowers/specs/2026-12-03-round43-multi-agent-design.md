@@ -34,7 +34,7 @@
 3. **拆分**：本次搬移拆成 [`前差异`, `复用`, `后差异`]（复用落在中间时是 3 段）。复用段只加指针、不重发帧；差异段各发一个帧。指针块按现有 `外移记录` / `外移记录 2` / `外移记录 3` 编号规则排列。回执与 `--json` 说明复用了哪一帧：`reused unclaimed frame sha256 …`，不推定此帧的历史来源。
 4. **多个未认领帧**（连续崩溃两次）：按「最长、块对齐、互不重叠」确定性选择，每帧最多复用一次；被取代的较小帧成为 W279（已知限制，写进文档与验收）。
 5. 复用帧要作为 `FrameInput` 传给 `publishFrames`（`planFrames` 认出 identity 后不追加，回读校验也覆盖它），并加入 `gateCandidate` 的 `intoFrames`。复用判断必须基于 `prepared.sha` 对应的那份归档字节。
-6. 守恒证明按拆分后的帧集合做；反向 `--from-archive` 逐字节还原整段。
+6. 守恒证明按拆分后的帧集合做。用同一份已校验归档构造发布后的归档视图，验证最终候选里所有新旧活指针的 `(kind,key,sha16)` 不重复。按实际 `evidenceSwaps` / `sectionSwaps` 解析新指针并逐字回填，与拆分前的输入比对，而不只使用规划器旁路传入的载荷。重复载荷或不可证明时回退到原整段安全路径；仍不可证明则在发布前拒绝。
 
 验收：
 - `ISSUEMD_TEST_FAULT=ledger-write` 崩溃 → 另一写者在**同一个被搬的 id** 新增一轮 → 重新预演并应用：归档里同一批旧轮次只有一份，第二帧只含差异，`check` 0 warning，`show --archived` / `read --archived` / `body --from-archive` 逐字还原。新一轮使预演集合改变，原令牌按 D2 拒绝。对不在计划内 id 的追加，原令牌可重试。
@@ -50,8 +50,8 @@
 现状：`compactPlanToken(snapshot, options, manifest, ledgerIdentity, date)` 绑整本快照，锁内用同一 snapshot 重算，任何字节变化都 exit 4。
 
 改为：
-1. **令牌 v3**（见「取舍」）：每项为 `{kind, selector, labels, sha256, pointers}`。`selector` 对正文和判据是 issue id，对关闭复核是 note key（`ID.N`），对整节是带明确层级的标题。正文以一段连续搬移为一项，`labels` 是其有序块标签，`sha256` 包括实际随段搬移的空行和分隔线。整节与关闭复核绑定原始载荷，判据绑定实际将要发布的帧及候选单元格。`pointers` 表示同一选择器下原有指针的有序摘要。比较保留重复项，仅略过由无关修改引起的行号偏移。
-2. **先限定再规划**：应用时只对令牌里出现的 id / section 做规划（`planAllOpenEvidence` 收一个 id 白名单），无关 id 规划出错不影响本次。任何意图项的规划被拒（section 改名或重名、id 被关闭、criteria 目标被 reopen）一律归 `gone`。
+1. **令牌 v3**（见「取舍」）：每项为 `{kind, selector, labels, sha256, pointers}`。`selector` 对正文和判据是 issue id，对关闭复核是 note key（`ID.N`），对整节是带明确层级的标题。正文以一段连续搬移为一项，`labels` 是其有序块标签，`sha256` 包括实际随段搬移的空行和分隔线。整节与关闭复核绑定原始载荷；判据除将发布的帧和候选单元格外，还绑定源单元格原始字节和实际被移除的判据记录原文。认领了条目相同但字节不同的旧帧时，源空格或连接符变化仍须拒绝。`pointers` 表示同一选择器下原有指针的有序摘要。比较保留重复项，仅略过由无关修改引起的行号偏移。
+2. **先限定再规划**：按原意图的 kind 各构造白名单，空集合表示跳过该步。证据按 issue id；关闭复核从 `ID.N` 导出 issue id，然后在这些 id 的完整复核历史上重算 `keep-latest`，用 note key 比较意图项；判据先验证完整 manifest，再只取白名单内条目，守恒重规划使用同一子集；整节只重解析预演确实搬移的选择器。任何意图项的规划被拒（section 改名或重名、id 被关闭、criteria 目标被 reopen）一律归 `gone`。
 3. **应用流程（审阅 I4）**：锁外按最新字节重规划并核对意图 → 锁内仍按字节复查（`commitWithArchive` 现有 E130）→ 若锁内发现字节已变，放锁、重来，最多 3 次；每轮都重新核对意图。不把 parse / 计划 / gate / 守恒证明搬进锁内（`LOCK_WAIT_MS` 只有 2 s，会把失败转嫁给其他写者）。
 4. **比较结果**：
    - 完全相同 → 按新字节搬，其他条目的改动原样保留。守恒证明在新字节上照做。回执与 `--json` 在快照变化时写 `applied on newer bytes (preview snapshot X → Y)`。应用只检查已选范围，新的候选由后续预演报告。
@@ -74,15 +74,15 @@
 
 改为：
 1. **未认领帧可见**：`check` 新增 advisory **W288**（`STRICT_EXEMPT_WARNINGS`、`check-codes.md`、SKILL.md advisory 清单、`check --help`）：
-   - 只对 `evidence`、`section`、`close-note` 三种帧判定（`body` 排除：reopen 之后与崩溃现场无法区分；`criteria` 排除：载荷不逐字出现在台账里，且与 reopen 历史相同）。
-   - 判定：归档里有该帧、台账任何位置都没有认领它的标记 / 指针（与 `orphanFrames` 同一套 `named`）、且载荷逐字出现在台账里（`orphanFrames` 的 `standsVerbatim`）。expunged id 的帧沿用现有豁免。
+   - `evidence`、`section`、`close-note` 按下条判定。`body` 额外要求帧的 issue id 对应恰好一个开放正文，且该正文转成归档载荷后逐字匹配（覆盖 #277 判据 7）；非同 id 的匹配不算。`criteria` 排除：载荷并不逐字出现在正文。
+   - 判定：归档里有该帧、台账和备份正文任何位置都没有认领它的标记 / 指针（与 `orphanFrames` 同一套 `named`）、且载荷仍逐字在台账里。expunged id 的帧沿用现有豁免。
    - 文案中性（审阅 C3）：`archive frame <kind> #<key> sha256 … is not claimed by the ledger; its text still stands in the ledger (restored, or left by an interrupted write)`。`--json.archive.unclaimedFrames`。
    - **已知误报**：`--from-archive` / `reopen` 之后不再改动、且没有再外移的帧会持续报 W288（它与崩溃现场不可区分）。这是 owner「只做提示」的直接结果；三份真实台账的实测计数写进验收与 handoff。
 2. **契约文档**：`concurrency.md` 与 SKILL.md 写明：台账只经 issuemd 写；issuemd 写者之间的并发安全；issuemd 之外的整份写回不受支持，发生时以磁盘内容为准（包括编号可能被复用），issuemd 不检测也不恢复。
 3. **文档措辞**（#281 判据 5）：`compaction.md:35/173` 与 `cli.ts:2685/2689/2699` 的「a retry reuses it」限定为「当台账字节未变、或该帧是 evidence/section 且可块对齐复用时」。
 4. 不做：状态文件、generation、编号倒退检测、expunge 目标的未认领行检查（中途失败没有台账记录可定位目标；重试幂等，`appendedRows: 0`；判据 10 标为实现方裁定，待 owner 复核）。#277 判据 1、2、6、8、9、10 据此不满足。
 
-验收：证据外移在归档落盘后、台账写回前失败时，`check` 报 W288 并点名帧。`--from-archive` 恢复过的 evidence/section 帧也可能报 W288，计数写进 handoff。`body` / `criteria` 帧不报。`--strict` 不因 W288 失败。SKILL.md 与 `concurrency.md` 含契约段。
+验收：证据外移或 `close` 在归档落盘后、台账写回前失败时，`check` 报 W288 并点名帧。`--from-archive` 或 `reopen` 恢复过的帧也可能符合这一状态，计数写进 handoff。非同 id 正文和 `criteria` 帧不报。`--strict` 不因 W288 失败。SKILL.md 与 `concurrency.md` 含契约段。
 
 ## 与第四十二轮的接口
 

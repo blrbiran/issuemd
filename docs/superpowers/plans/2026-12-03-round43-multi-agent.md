@@ -33,7 +33,7 @@
 **Interfaces:** 从归档指针扫描提取 `claimedFrameIdentities(ledger, frames): Set<string>`，键保持 `kind\0key\0sha16`。现有 W279 使用同一清单。`check --json.archive.unclaimedFrames` 为 `{kind,key,sha16}[]`。
 
 - [ ] 写 RED，精确验证未认领且载荷仍在台账的帧触发 W288 与 JSON 字段，`--strict` 返回 0。
-- [ ] 用被台账以及备份正文认领、expunged、已恢复的帧夹具验证边界。确认 body / criteria 维持原口径。
+- [ ] 用被台账以及备份正文认领、expunged、已恢复的帧夹具验证边界。对同 id 且载荷相同的开放 `body`，分别测 close 中断、正常 reopen；只匹配不同 id 时不报。`criteria` 维持原口径。
 - [ ] 将新清单接到 `check`，文案可描述恢复与中断两种状态。同步四处 advisory 与外部写回契约。
 - [ ] 跑 `bun test src/round43-unclaimed.test.ts src/round36-small.test.ts`、typecheck，审 diff 后按路径提交。
 
@@ -46,7 +46,7 @@
 - [ ] 写 RED：模拟发布 39 个块的帧后台账未写成功，新增同 id 一轮，再预演并应用 40 个块。断言原帧未重复写、差异帧只含新增载荷、`--from-archive` 内容逐字恢复。
 - [ ] 新增中间复用三段、两个重叠帧、超集、同 sha16 歧义以及同标题 H2 / 附录 H3 的用例。第一次 section 外移缺指针时以唯一可定位的标题与连续载荷比较，审阅与恢复均能定位到原节。
 - [ ] 块切分按照原 `PlannedRun.from/to` 中的已排序 `RoundBlock` 边界，内部间隔按原 run 保留。切分边界未进入任何帧的行原位保留。对整节仅用从首行连续的 section 帧前缀复用，当分段会改变下一次 `planSectionMove` 的可见边界时保留原路径。普通无复用路径字节不变。
-- [ ] 复跑 `round37-compact`、`round37-body-archive-cli` 与现有守恒测试。验证 `show --archived` / `read --archived` 读视图及两个恢复动词的确切字节。
+- [ ] 用实际 swaps 验证候选中新指针与归档能逐字回填，断言活指针不出现重复元组。用整节连续两段相同载荷测试回退或拒绝。复跑 `round37-compact`、`round37-body-archive-cli` 与现有守恒测试。验证 `show --archived` / `read --archived` 读视图及两个恢复动词的确切字节。
 - [ ] 单次故障场景与已知限制写入 compaction.md，复核文案后提交。
 
 ### Task 3: compact 令牌 v3 编解码（#279）
@@ -67,7 +67,7 @@
 **Interfaces:** compact 专用分派调用 `decodeCompactIntent`。从原始逻辑计划（切分重用之前）生成意图项与快照，在新字节上限定规划 ID 或 section。`planAllOpenEvidence` 新增可选白名单。`planCloseNoteArchive` 复用其 `ids` 参数。`retry` 给 `reason: "plan-changed"` 与 `changed`。旧令牌沿用 `compactPlanToken`。
 
 - [ ] 写 RED：在 canonical 副本预演 #3，修改 #4 再应用，验证新写入与已审阅搬移都在；预演后新增原范围外的候选，验证该候选仍在正文；修改、删除、增加目标块分别命中结构化变化原因且不写盘。
-- [ ] 测 `--close-notes`、section 改名与重名、移动指针变化、过期令牌、另一个文件、manifest 锁内替换以及 v1/v2 对照。
+- [ ] 测 `--close-notes`（从 `ID.N` 导出白名单 ID，重排完整历史）、section 改名与重名、移动指针变化、过期令牌、另一个文件、manifest 锁内替换以及 v1/v2 对照。用 `round40-criteria-pointer` 的认领夹具测试预演后只改源单元格空格或连接符，断言 `changed` 与两文件不变。混合计划中未搬的节后来新增正文应留在原位。
 - [ ] 应用先校验身份与选项，再按目标限制重规划。保留 `freedIds`、最新归档指针、`compactConservation` 与锁内复查。仅在确认本次尚未发布归档的 E130 后放锁重来，最多三次，每次重新判定意图。
 - [ ] 跑专门的 600 KB 并发夹具，连续 20 次用计划外 id 作为追加对象，计 compact 和追加双方成功率，并逐字核对所有新增内容。故障恢复与性能验证串行进行。
 - [ ] 同步 `--help` 和 compaction.md，保留 v2 语义说明。跑聚焦套件、typecheck，审 diff 后提交。
