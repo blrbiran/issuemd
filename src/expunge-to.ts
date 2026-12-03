@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { archiveMasks, formatIdRanges, idMarkerRecords, parseIdRanges, type parseLedger } from "./ledger.js";
+import { inlineCodeRanges } from "./scan.js";
 
 type Ledger = Pick<ReturnType<typeof parseLedger>, "lines" | "sections" | "visible">;
 export type ExpungeRecord = { ids: number[]; path: string };
@@ -30,14 +31,26 @@ export function inventoryExpungeTo(ledger: Ledger): { records: (ExpungeRecord & 
   const records: (ExpungeRecord & { line: number })[] = [];
   const notes: string[] = [];
   const end = ledger.sections.find((section) => section.level === 2)?.line_start ?? ledger.lines.length + 1;
-  let masks: ReturnType<typeof archiveMasks> | undefined;
-  for (let line = 1; line < end; line++) {
-    const text = ledger.lines[line - 1]!;
+  const preamble = ledger.lines.slice(0, end - 1);
+  if (!preamble.some((text) => PREFIX.test(text))) return { records, notes };
+  const { fenced, rawHtml } = archiveMasks(ledger.lines);
+  let inComment = false;
+  const hiddenByComment = preamble.map((text, index) => {
+    const continuation = inComment;
+    if (!continuation && (fenced[index] || rawHtml[index])) return false;
+    if (!/<!--|-->/.test(text)) return continuation;
+    const code = inlineCodeRanges(text);
+    for (const delimiter of text.matchAll(/<!--|-->/g)) {
+      const at = delimiter.index!;
+      if (code.some(([start, end]) => at >= start && at < end)) continue;
+      inComment = delimiter[0] === "<!--";
+    }
+    return continuation || inComment;
+  });
+  for (const [index, text] of preamble.entries()) {
+    const line = index + 1;
     if (!ledger.visible.has(line) || !PREFIX.test(text)) continue;
-    const { fenced, rawHtml, comments, commentOpeners } = masks ??= archiveMasks(ledger.lines);
-    const index = line - 1;
-    // A record can itself be a broken opener. Ignore continuations of other comments.
-    if (fenced[index] || rawHtml[index] || (comments[index] && !commentOpeners.has(index))) continue;
+    if (fenced[index] || rawHtml[index] || hiddenByComment[index]) continue;
     const record = decodeExpungeTo(text);
     if (record) records.push({ ...record, line });
     else notes.push(`L${line}: expunged-to record is malformed (destination not recorded)`);

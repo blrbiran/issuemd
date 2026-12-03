@@ -786,20 +786,6 @@ export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedg
 export type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlySet<number> };
 const archiveMaskCache = new WeakMap<string[], ArchiveMasks>();
 
-/** Whether a comment is still open at the end of this line. */
-function commentContinues(line: string, inComment: boolean): boolean {
-  if (!line.includes(inComment ? "-->" : "<!--")) return inComment;
-  const code = inlineCodeRanges(line);
-  let cursor = 0;
-  for (;;) {
-    const delimiter = inComment ? "-->" : "<!--";
-    const at = line.indexOf(delimiter, cursor);
-    if (at < 0) return inComment;
-    cursor = at + delimiter.length;
-    if (!code.some(([start, end]) => at >= start && at < end)) inComment = !inComment;
-  }
-}
-
 /** One pass over Markdown blocks: comment syntax inside raw HTML stays raw text. */
 function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMasks, "fenced"> {
   const rawHtml = Array(lines.length).fill(false) as boolean[];
@@ -810,7 +796,7 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMas
     const line = lines[index]!;
     if (state?.kind === "comment") {
       comments[index] = true;
-      if (!commentContinues(line, true)) state = undefined;
+      if (line.includes("-->")) state = undefined;
       continue;
     }
     if (state?.kind === "raw") {
@@ -851,7 +837,10 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMas
       continue;
     }
 
-    if (commentContinues(line, false)) {
+    const code = inlineCodeRanges(line);
+    let open = line.indexOf("<!--");
+    while (open >= 0 && code.some(([start, end]) => open >= start && open < end)) open = line.indexOf("<!--", open + 4);
+    if (open >= 0 && line.indexOf("-->", open + 4) < 0) {
       comments[index] = true;
       commentOpeners.add(index);
       state = { kind: "comment" };

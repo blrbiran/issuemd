@@ -164,10 +164,14 @@ test("a destination record in an HTML example is ignored and preserved", async (
   expect((await checkJson(file)).expunged).toEqual([{ ids: [5], path: "closed.md", exists: true }]);
 });
 
-test.each(["<!-- example", "Intro <!-- first --> <!-- example"])("an incomplete record inside a multiline comment produces no note (%s)", async (opener) => {
+test.each([
+  { name: "a single opener", lines: ["<!-- example"], example: '<!-- issuemd:expunged-to: 3 path="x.md"' },
+  { name: "a second comment on the same line", lines: ["Intro <!-- first --> <!-- example"], example: '<!-- issuemd:expunged-to: 3 path="x.md"' },
+  { name: "a backticked closer", lines: ["<!-- example", "`-->`"], example: '<!-- issuemd:expunged-to: 3 path="bad%ZZ.md" -->' },
+])("a record inside a multiline comment produces no note after $name", async ({ lines, example }) => {
   const file = fixture(withPreamble([
-    opener,
-    '<!-- issuemd:expunged-to: 3 path="x.md"',
+    ...lines,
+    example,
     "-->",
   ].join("\n")));
   const { receipt } = await expunge(file, join(dirname(file), "closed.md"), "5");
@@ -175,6 +179,13 @@ test.each(["<!-- example", "Intro <!-- first --> <!-- example"])("an incomplete 
   const checked = await checkJson(file);
   expect(checked).not.toHaveProperty("notes");
   expect(checked.expunged).toEqual([{ ids: [5], path: "closed.md", exists: true }]);
+});
+
+test("a multiline comment opener alone produces no malformed destination note", async () => {
+  const file = fixture(withPreamble('<!-- issuemd:expunged-to: 5 path="x.md"\n-->'));
+  const checked = await checkJson(file);
+  expect(checked).not.toHaveProperty("notes");
+  expect(checked.expunged).toEqual([]);
 });
 
 test("expunge writes a visible destination after an HTML block in the preamble", async () => {
