@@ -12,7 +12,7 @@ import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, closingCriteriaMismatch, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaContinuation, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
+import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, closingCriteriaMismatch, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
@@ -223,9 +223,12 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
       // A repeated criteria label is a data question (which block is the
       // criteria?); any other repeat only affects addressing (#155, W275).
       const criteria = name === "验收判据" || isCriteriaLabel(name);
+      // Round 41 H3b: say how many items the merged read view holds.
+      const itemCount = criteria ? criteriaItemsFromOccurrences(criteriaOccurrences(bodyLines, 0, fenced))?.length : undefined;
+      const merged = itemCount ? `; read as one list of ${itemCount} items` : "";
       for (const current of positions.slice(1)) {
         warnings.push(criteria
-          ? { code: "W206", line: line + current - 1, id, message: `Duplicate body label: ${name}; occurrences at ${locations}` }
+          ? { code: "W206", line: line + current - 1, id, message: `Duplicate body label: ${name}; occurrences at ${locations}${merged}` }
           : { code: "W275", line: line + current - 1, id, message: `Duplicate label **${name}** (${locations}); show --label returns the first, --before/--move-evidence/--drop-block refuse unless given --occurrence N, or rename one with issuemd body FILE ${id} --relabel "${name}" --to "NEW" --occurrence N` });
       }
     }
@@ -1231,6 +1234,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
       const shown = missing.slice(0, MISSING_IDS_SHOWN).join(", ") + (missing.length > MISSING_IDS_SHOWN ? `, … ${missing.length - MISSING_IDS_SHOWN} more` : "");
       warnings.push({
         code: "W282", line: highWaterRecords(parsed)[0]?.line ?? 1, missingIds: missing,
+        ...(missing.length === 1 ? { id: String(missing[0]) } : {}),
         message: `ids missing from the tables: ${shown} (not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps; ` +
           `if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good`,
       });
