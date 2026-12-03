@@ -64,23 +64,41 @@ test("largest keeps five, bytes descending, ties by id", async () => {
   expect(largest.map(({ id }: { id: string }) => id)).toEqual(["1", "2", "3", "4", "5"]);
 });
 
-test("blocked archive writes point at sync --archive-lost", async () => {
-  const path = await ledgerFile([filler(70, "a") + rounds, filler(70, "b") + rounds]);
+async function missingArchive(bodies: string[]): Promise<string> {
+  const path = await ledgerFile(bodies);
   const preview = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
   const snap = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)![1]!;
   expect((await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--if-unchanged", snap])).code).toBe(0);
   const archive = join(path, "..", "ledger.archive.md");
   expect(existsSync(archive)).toBe(true);
   unlinkSync(archive);
-  const line = (await run(["check", path])).stdout.split("\n").find((entry) => entry.startsWith("size:"))!;
-  expect(line).toContain("; archive writes are blocked (");
-  expect(line).toContain("is missing");
-  expect(line).toContain(", so closing issues will not shrink it; restore it (for example from git) or record the loss with issuemd sync '" + path + "' --archive-lost --dry-run");
+  return path;
+}
+
+test("blocked archive writes: with a compaction line the size line points at it instead of repeating the reason", async () => {
+  const path = await missingArchive([filler(70, "a") + rounds, filler(70, "b") + rounds]);
+  const text = (await run(["check", path])).stdout.split("\n");
+  const compaction = text.find((entry) => entry.startsWith("compaction:"))!;
+  expect(compaction).toContain("archive writes are blocked: ");
+  expect(compaction).toContain("--archive-lost --dry-run");
+  const line = text.find((entry) => entry.startsWith("size:"))!;
+  expect(line).toEndWith("; archive writes are blocked (see the compaction line above), so closing issues will not shrink it");
+  expect(line).not.toContain("--archive-lost");
   expect(line).not.toContain("issuemd close");
+});
+
+test("blocked archive writes without a compaction line: the reason once, with the real file", async () => {
+  // #1's older rounds moved out, #2 has none: no compaction line.
+  const path = await missingArchive([filler(70, "a") + rounds, filler(70, "b")]);
+  const text = (await run(["check", path])).stdout.split("\n");
+  expect(text.some((entry) => entry.startsWith("compaction:"))).toBe(false);
+  const line = text.find((entry) => entry.startsWith("size:"))!;
+  expect(line).toContain("; archive writes are blocked (the ledger points to 1 frame(s) in 'ledger.archive.md', but that file is missing; restore it (for example from git)");
+  expect(line).toContain(`record the loss with issuemd sync '${path}' --archive-lost --dry-run`);
+  expect(line.split("--archive-lost").length).toBe(2);
+  expect(line.split("restore it").length).toBe(2);
+  expect(line).toEndWith(", so closing issues will not shrink it");
   expect(line).not.toContain("moves its body");
-  const compaction = (await run(["check", path])).stdout.split("\n").find((entry) => entry.startsWith("compaction:"))!;
-  const reason = /archive writes are blocked \((.*)\), so closing/.exec(line)![1]!;
-  expect(compaction).toContain(reason);
 });
 
 test("a small ledger prints no size line and keeps its json size fields", async () => {

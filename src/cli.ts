@@ -1144,10 +1144,16 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     if (size.bytes >= SIZE_HINT_MIN_BYTES && size.openBodies.share >= SIZE_HINT_MIN_SHARE) {
       const blocked = file === "-" ? undefined : archiveWriteBlocked(file, ledger, siblingScan);
       const head = `size: open bodies hold ${(size.openBodies.bytes / 1024).toFixed(1)} KiB (${Math.round(size.openBodies.share * 100)}%); largest ${size.openBodies.largest.map(({ id, bytes }) => `#${id} ${(bytes / 1024).toFixed(1)} KiB`).join(", ")}`;
-      if (blocked) {
-        // --archive-lost only applies when the archive file itself is missing.
-        const lost = blocked.archiveMissing ? `; restore it (for example from git) or record the loss with issuemd sync ${shellQuote(file)} --archive-lost --dry-run` : "";
-        lines.push(`${head}; archive writes are blocked (${blocked.reason}), so closing issues will not shrink it${lost}`);
+      if (blocked && compaction.candidates.length > 0 && compaction.blocked) {
+        // Final review Minor 2: the compaction line already gave the reason and the way out.
+        lines.push(`${head}; archive writes are blocked (see the compaction line above), so closing issues will not shrink it`);
+      } else if (blocked) {
+        // A missing archive's reason already says restore / --archive-lost (or
+        // reopen a kept body) once; give it the real file instead of repeating it.
+        const reason = blocked.archiveMissing
+          ? blocked.reason.replace(/issuemd (sync|reopen) FILE /gu, (_, verb: string) => `issuemd ${verb} ${shellQuote(file)} `)
+          : blocked.reason;
+        lines.push(`${head}; archive writes are blocked (${reason}), so closing issues will not shrink it`);
       } else {
         const name = archiveNameHint(file);
         lines.push(`${head}; closing a finished issue moves its body to ${name}${file === "-" ? "" : ` (issuemd close ${shellQuote(file)} ID --dry-run)`}`);

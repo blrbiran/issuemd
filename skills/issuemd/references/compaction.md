@@ -8,7 +8,7 @@ To reduce the file, first inspect `check --json` → `size.sections` and back up
 
 ## Where the bytes are
 
-In a big ledger the open bodies are usually most of the file. `check --json` reports `size.openBodies: {bytes, share, largest: [{id, bytes}]}` (the five largest, biggest first), and text `check` adds one `size:` line once the ledger is at least 128 KiB and open bodies are at least half of it. The biggest lever is closing finished issues: `close` moves their bodies to `<stem>.archive.md`. Moving older review rounds out (`body --to-archive`, below) comes second. When archive writes are blocked, the line says so with the same reason the `compaction:` line gives (closing will not shrink the ledger); if the cause is a missing archive file it also points at `issuemd sync FILE --archive-lost --dry-run`.
+In a big ledger the open bodies are usually most of the file. `check --json` reports `size.openBodies: {bytes, share, largest: [{id, bytes}]}` (the five largest, biggest first), and text `check` adds one `size:` line once the ledger is at least 128 KiB and open bodies are at least half of it. The biggest lever is closing finished issues: `close` moves their bodies to `<stem>.archive.md`. Moving older review rounds out (`body --to-archive`, below) comes second. When archive writes are blocked, the line says closing will not shrink the ledger and refers to the `compaction:` line above for the reason; with no `compaction:` line it gives the reason itself, once (for a missing archive file that reason already names `issuemd sync FILE --archive-lost --dry-run`, with the real file).
 
 ## Compaction workflow
 
