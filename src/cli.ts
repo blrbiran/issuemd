@@ -97,7 +97,7 @@ import {
   statusBlockLines,
   tableRange,
   closingCriteriaMismatch,
-  CLOSING_CRITERIA_ADVICE,
+  closingCriteriaAdvice,
   normalizedCriteriaItems,
 } from "./ledger-edit.js";
 import {
@@ -3973,7 +3973,7 @@ function planOpenClose(input: {
     ? closingCriteriaMismatch(bodyText, block.line - 1)
     : undefined;
   if (closingMismatch) {
-    return err(`issuemd close: #${idText}: L${closingMismatch.line}: ${CLOSING_CRITERIA_ADVICE}; nothing written\n`, 2);
+    return err(`issuemd close: #${idText}: L${closingMismatch.line}: ${closingCriteriaAdvice(shellQuote(file), idText)}; nothing written\n`, 2);
   }
   const bare = block ? bareLabelHint(bodyText, block.line - 1) : undefined;
   const bareText = bare ? `L${bare.line}: make '${bare.label}' bold (**验收判据**) so close can promote it; ` : "";

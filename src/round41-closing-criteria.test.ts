@@ -108,7 +108,10 @@ test("close refuses while 关闭时判据 differs: default, --criteria-from-body
     const result = await run(args);
     expect({ args: args.slice(2), code: result.code }).toEqual({ args: args.slice(2), code: 2 });
     expect(result.stderr).toContain(`L${line}: **关闭时判据** differs from **验收判据**`);
-    expect(result.stderr).toContain("issuemd criteria FILE ID --criteria-file F");
+    // Final review Minor 4: the refusal names the real file and id.
+    expect(result.stderr).toContain(`issuemd criteria '${path}' 2 --criteria-file F`);
+    expect(result.stderr).toContain(`issuemd body '${path}' 2 --drop-block 关闭时判据`);
+    expect(result.stderr).not.toContain("FILE ID");
     expect(result.stderr).toContain("--drop-block 关闭时判据");
     expect(result.stderr).toContain("--criteria TEXT");
     expect(result.stderr).not.toContain("use --keep-body");
