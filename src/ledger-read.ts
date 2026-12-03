@@ -40,6 +40,8 @@ export type ListedIssue = {
   criteriaArchived?: CriteriaArchived;
   /** `--with-body`: the cell moved but its frame cannot be read; `criteriaItems` is then `[]`. */
   criteriaUnavailable?: string;
+  /** Round 41 E3: the cell ends with （全文已丢失） (`sync --archive-lost`); `criteriaItems` is then `[]`. */
+  criteriaLost?: true;
   /** `--with-body`: where `criteria` came from (open: the body; closed: the column). */
   criteriaSource?: "body" | "table";
   /** `--with-body`: the id whose body supplied labels/criteria when it is a sibling's. */
@@ -68,8 +70,9 @@ export type CriteriaArchived = { file: string; sha256: string };
  * a moved cell reads its frame; a frame that cannot be read gives `[]` plus
  * the reason, and the short summary is never split.
  */
-function closedCriteriaFields(source: ClosedCriteriaSource): { criteriaArchived?: CriteriaArchived; criteriaUnavailable?: string } {
+function closedCriteriaFields(source: ClosedCriteriaSource): { criteriaArchived?: CriteriaArchived; criteriaUnavailable?: string; criteriaLost?: true } {
   if (source.unavailable) return { criteriaUnavailable: source.unavailable };
+  if (source.lost) return { criteriaLost: true };
   return source.archived ? { criteriaArchived: { file: source.archived.file, sha256: source.archived.sha256 } } : {};
 }
 
@@ -880,6 +883,8 @@ export type IssueView = {
   criteriaArchived?: CriteriaArchived;
   /** The cell moved but its frame cannot be read; `criteriaItems` is then `[]` and the summary is not split. */
   criteriaUnavailable?: string;
+  /** Round 41 E3: the cell ends with （全文已丢失） (`sync --archive-lost`); `criteriaItems` is then `[]`. */
+  criteriaLost?: true;
   /** The id whose body supplied `criteria`, when that body is a row sibling's. */
   criteriaFrom?: string;
   line: number;

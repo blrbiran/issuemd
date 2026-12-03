@@ -19,6 +19,7 @@ import {
   criteriaItemsFromCell,
   criteriaItemsRecordFor,
   criteriaItemsRecordFromLines,
+  CRITERIA_LOST_SUFFIX,
   CRITERIA_MOVED_SUFFIX,
   inventoryCriteriaItemsRecords,
   unprovenCriteriaItemsRecords,
@@ -39,7 +40,7 @@ import {
 import { parseId, spanCovers } from "./issue-id.js";
 import { parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
 
-export { CRITERIA_MOVED_SUFFIX, archivedCriteriaPointers } from "./criteria-items-record.js";
+export { CRITERIA_LOST_SUFFIX, CRITERIA_MOVED_SUFFIX, archivedCriteriaPointers } from "./criteria-items-record.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -52,6 +53,8 @@ export type ClosedCriteriaSource = {
   archived?: { file: string; sha256: string; frameLine: number };
   /** Set when the cell moved but its frame cannot be read; `cell` is then the short summary and must not be split. */
   unavailable?: string;
+  /** Round 41 E3: the cell ends with （全文已丢失）; the frame is gone for good and `cell` is only the summary. */
+  lost?: true;
 };
 
 /** Precomputed indexes for callers that resolve many ids from one parse. */
@@ -77,6 +80,8 @@ export function closedCriteriaSource(
 ): ClosedCriteriaSource {
   const pointers = (index.pointers ?? archivedCriteriaPointers(ledger)).get(id);
   if (!pointers) {
+    // Round 41 E3: recorded as lost by sync --archive-lost; never split the summary.
+    if (cell.trimEnd().endsWith(CRITERIA_LOST_SUFFIX)) return { cell, lost: true };
     // The cell says its text moved, yet nothing leads to the frame: the
     // summary is not the criteria, and reading it as such would turn it into
     // the criteria on reopen (W278 names the state).
@@ -140,7 +145,7 @@ export function closedCriteriaItems(
   source: ClosedCriteriaSource,
   bodyOccurrences?: CriteriaOccurrence[],
 ): { criteriaItems?: string[]; criteriaJoined?: true } {
-  if (source.unavailable) return { criteriaItems: [] };
+  if (source.unavailable || source.lost) return { criteriaItems: [] };
   if (bodyOccurrences && criteriaTextFromOccurrences(bodyOccurrences) === source.cell) {
     const items = criteriaItemsFromOccurrences(bodyOccurrences);
     if (items) return { criteriaItems: items };
@@ -202,6 +207,9 @@ export function planCriteriaMove(
   if (moved) return { unchanged: true };
   if (row.criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) {
     return { error: `#${id}'s cell ends with ${CRITERIA_MOVED_SUFFIX} but 附录 has no criteria pointer for it (W278); restore the pointer, or rewrite the cell first: issuemd close ${quotedFile} ${id} --criteria "TEXT"`, code: 3 };
+  }
+  if (row.criteria.trimEnd().endsWith(CRITERIA_LOST_SUFFIX)) {
+    return { error: `#${id}'s criteria were lost with the archive file (the cell ends with ${CRITERIA_LOST_SUFFIX}); there is nothing to move. Write them first: issuemd close ${quotedFile} ${id} --criteria "TEXT"`, code: 2 };
   }
   if (row.criteria.trim() === "") return { error: `#${id} records no criteria; nothing to move`, code: 2 };
   // A 并入 row's cell is the merge pointer W210 reads (`并入 #N`), not

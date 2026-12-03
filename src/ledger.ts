@@ -26,6 +26,26 @@ export const APPENDIX_AUTO = "<!-- issuemd:appendix:auto -->";
  */
 export const ARCHIVED_POINTER = /^<!-- issuemd:archived kind=(body|evidence|section|criteria) key=([1-9]\d*[a-z]?|s-[0-9a-f]{12}) sha256=([0-9a-f]{16}) -->$/;
 
+/**
+ * Round 41 B3/E3: the visible line `sync --archive-lost` writes in place of a
+ * pointer into a missing archive file. It is not a marker (nothing reads a
+ * frame through it); it keeps a close-note key taken, counts as a managed
+ * 附录 line (not W284 stray text), lets reopen rebuild a skeleton body, and
+ * its hex is tool data, not a pinned commit (W202).
+ */
+export const LOST_RECORD = /^> 外移内容已丢失：kind=(\S+) key=(\S+) sha256=([0-9a-f]{16})（/u;
+
+/** Parse one lost-record line (round 41 E3). */
+export function parseLostRecord(line: string): { kind: string; key: string; sha256: string } | undefined {
+  const match = LOST_RECORD.exec(line);
+  return match ? { kind: match[1]!, key: match[2]!, sha256: match[3]! } : undefined;
+}
+
+/** The lost-record line for one pointer (round 41 E3), exactly as `sync --archive-lost` writes it. */
+export function lostRecordLine(kind: string, key: string, sha16: string, archiveName: string, date: string): string {
+  return `> 外移内容已丢失：kind=${kind} key=${key} sha256=${sha16}（${archiveName} 缺失，${date} 由 issuemd sync --archive-lost 记录）`;
+}
+
 const CORE = ["索引", "已关闭", "正文"] as const;
 
 export type TableKind = "open" | "closed";

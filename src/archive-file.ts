@@ -454,18 +454,25 @@ export function missingArchiveHint(
   pointers: readonly PointerLike[],
 ): string {
   const fix = (from: string) => `copy ${from} to '${archiveName}' and edit its line 2 to \`ledger=${ledgerName}\``;
-  const holders = pointers.length === 0 ? [] : siblings.filter(({ parsed }) =>
-    pointers.every(({ kind, id, sha16 }) => !("missing" in findFrame(parsed, kind, id, sha16))));
+  // Round 41 B3: the last resort when no copy turns up.
+  const lost = "; if it cannot be found, record the loss with issuemd sync FILE --archive-lost --dry-run";
+  const holders = archiveHolders(siblings, pointers);
   if (holders.length === 1) {
     return `if this ledger was copied or renamed: '${holders[0]!.name}' beside it holds every frame it points to — ${fix(`'${holders[0]!.name}'`)}; ` +
-      "otherwise restore it (for example from git)";
+      `otherwise restore it (for example from git)${lost}`;
   }
   if (holders.length > 1) {
     const named = holders.slice(0, 3).map(({ name }) => `'${name}'`).join(", ") + (holders.length > 3 ? `, … ${holders.length - 3} more` : "");
     return `if this ledger was copied or renamed: ${named} beside it each hold every frame it points to — ${fix("the one it came from")}; ` +
-      "otherwise restore it (for example from git)";
+      `otherwise restore it (for example from git)${lost}`;
   }
-  return `restore it (for example from git); if this ledger was copied or renamed, ${fix("'<old>.archive.md'")}`;
+  return `restore it (for example from git); if this ledger was copied or renamed, ${fix("'<old>.archive.md'")}${lost}`;
+}
+
+/** The sibling archives that hold every frame `pointers` name (#258): a copied or renamed ledger's old archive. */
+export function archiveHolders(siblings: readonly SiblingArchive[], pointers: readonly PointerLike[]): SiblingArchive[] {
+  return pointers.length === 0 ? [] : siblings.filter(({ parsed }) =>
+    pointers.every(({ kind, id, sha16 }) => !("missing" in findFrame(parsed, kind, id, sha16))));
 }
 
 // ---- reading (reopen, check, find) --------------------------------------
@@ -533,7 +540,12 @@ export function readArchivedFrame(ledgerPath: string, kind: string, key: string,
 
 // ---- publishing (spec §4) ----------------------------------------------
 
-export type ArchiveRefusal = { refusal: string; code: 2 | 3 | 4 };
+/**
+ * `archiveMissing` (round 41): set only when the refusal is "the ledger points
+ * into an archive file that does not exist", the one state `sync
+ * --archive-lost` handles; `archiveName` and `siblings` come with it.
+ */
+export type ArchiveRefusal = { refusal: string; code: 2 | 3 | 4; archiveMissing?: boolean; archiveName?: string; siblings?: readonly SiblingArchive[] };
 
 export type PreparedArchive = {
   /** The archive file's name and path, derived from the ledger's real entry. */
@@ -628,7 +640,7 @@ export function prepareArchive(
       const hint = missingArchiveHint(ledgerName, named.name, scanned, pointers);
       return {
         refusal: `the ledger points to ${pointers.length} frame(s) in '${named.name}', but that file is missing; ${hint}; then retry. issuemd will not create a new one`,
-        code: 3,
+        code: 3, archiveMissing: true, archiveName: named.name, siblings: scanned,
       };
     }
     return { ...base, sha: "absent" };

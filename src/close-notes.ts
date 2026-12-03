@@ -1,5 +1,5 @@
 import { findFrame, type ParsedArchive } from "./archive-file.js";
-import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
+import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, parseLostRecord, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { endsInFence } from "./ledger-edit.js";
 
@@ -116,6 +116,12 @@ export type CloseNoteInventory = {
   archived: CloseNote[];
   /** With `archive`: pointers whose frame could not be read back. */
   unreadable: UnreadableNote[];
+  /**
+   * Round 41 E3: moved notes whose archive file was lost (`sync
+   * --archive-lost` lines in 附录). Their keys stay taken: never handed out
+   * again, and they count for `supersedes` and W283 like a pointer.
+   */
+  lost: { id: string; key: string; line: number }[];
 };
 
 /**
@@ -267,6 +273,21 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, arch
     }
   }
 
+  const lost: { id: string; key: string; line: number }[] = [];
+  if (lines.some((text) => text.startsWith("> 外移内容已丢失：kind=close-note "))) {
+    for (const { line_start, line_end } of appendices) {
+      for (let line = line_start + 1; line <= line_end; line++) {
+        const record = parseLostRecord(lines[line - 1]!);
+        const match = record?.kind === "close-note" ? /^([1-9]\d*[a-z]?)\.([1-9]\d*)$/.exec(record.key) : null;
+        if (!match || hidden(line) || payloads.some(({ start, end }) => line >= start && line <= end)) continue;
+        const id = owner(match[1]);
+        if (id !== match[1] || !Number.isSafeInteger(Number(match[2]))) continue;
+        lost.push({ id, key: record!.key, line });
+        reserved.add(id);
+      }
+    }
+  }
+
   const duplicateKeys = new Set<string>();
   for (const [key, claims] of keyLines) {
     if (claims.size < 2) continue;
@@ -290,7 +311,7 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, arch
   // each note is superseded at most once (round 40 §6/§12 R8). The frame is
   // readable either way; the relation is what is ambiguous, so W273. A moved
   // note exists by its pointer, read back or not.
-  const keys = new Set([...kept.map((note) => note.key), ...pointers.filter((pointer) => !duplicateKeys.has(pointer.key)).map((pointer) => pointer.key)]);
+  const keys = new Set([...kept.map((note) => note.key), ...pointers.filter((pointer) => !duplicateKeys.has(pointer.key)).map((pointer) => pointer.key), ...lost.map((record) => record.key)]);
   const supersededBy = new Map<string, CloseNote[]>();
   for (const note of [...archived, ...kept]) {
     const target = note.supersedes;
@@ -319,6 +340,7 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, arch
     pointers,
     archived,
     unreadable,
+    lost,
   };
 }
 

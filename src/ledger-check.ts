@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, type IdSpan } from "./issue-id.js";
 import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
-import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, skippedIds, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, missingProseReferences, type ProseReference } from "./ledger-search.js";
@@ -578,7 +578,8 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
   ledger.lines.forEach((line, index) => {
     const lineNo = index + 1;
     if (!ledger.visible.has(lineNo)) return;
-    if (isIssuemdMetadataLine(line)) return;
+    // A lost-record line's sha prefix and section key are tool data (round 41 E3).
+    if (isIssuemdMetadataLine(line) || LOST_RECORD.test(line)) return;
     const codeRanges = inlineCodeRanges(line);
     const criteriaRange = closedLines.has(lineNo) ? lastCellRange(line) : undefined;
     for (const span of hashSpans(line)) {
@@ -731,7 +732,7 @@ function checkArchiveMarkers(ledger: Ledger) {
 }
 
 /** Live section markers whose owning section (by position) is a ledger section or none at all. */
-function misplacedSectionMarkers(ledger: Ledger) {
+export function misplacedSectionMarkers(ledger: Ledger) {
   if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=section "))) return [];
   const owner = sectionOwners(ledger);
   return inPlaceMarkers(ledger).flatMap((marker) => {
@@ -964,7 +965,8 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
 function checkCloseNoteKeys(notes: ReturnType<typeof inventoryCloseNotes>, warnings: Diagnostic[]) {
   const damaged = new Set(notes.problems.map(({ id }) => id));
   const keys = new Map<string, { sequences: Set<number>; line: number }>();
-  for (const { id, key, line } of [...notes.notes, ...notes.pointers]) {
+  // A lost note (round 41 E3) still took its key: no gap.
+  for (const { id, key, line } of [...notes.notes, ...notes.pointers, ...notes.lost]) {
     const entry = keys.get(id) ?? { sequences: new Set<number>(), line };
     entry.sequences.add(Number(key.split(".").at(-1)));
     entry.line = Math.min(entry.line, line);

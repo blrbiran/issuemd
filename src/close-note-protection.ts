@@ -38,9 +38,18 @@ export function closeNoteProtectedLines(ledger: Ledger): Set<number> {
 }
 
 /** Prove that existing note frames and any ambiguous history retain their context. */
-export function closeNotesPreserved(before: Ledger, after: Ledger, expunged?: ReadonlySet<string>): boolean {
-  const all = inventoryCloseNotes(before);
+export function closeNotesPreserved(before: Ledger, after: Ledger, expunged?: ReadonlySet<string>, lostNotes?: ReadonlySet<string>): boolean {
+  const recorded = inventoryCloseNotes(before);
   const next = inventoryCloseNotes(after);
+  // Round 41 E3: `sync --archive-lost` turns exactly these pointers into
+  // lost-record lines; each must come back as one, and nothing else changes.
+  if (lostNotes && lostNotes.size > 0) {
+    const records = new Set(next.lost.map(({ key }) => key));
+    if (![...lostNotes].every((key) => records.has(key) && recorded.pointers.some((pointer) => pointer.key === key))) return false;
+  }
+  const all = lostNotes && lostNotes.size > 0
+    ? { ...recorded, pointers: recorded.pointers.filter((pointer) => !lostNotes.has(pointer.key)) }
+    : recorded;
   // Round 40 Task 2: `expunge` takes exactly the notes and note pointers of
   // the ids it expunges (an explicit allow-list); every other note must stay.
   // Damaged history (W273) is refused by expunge before it gets here.

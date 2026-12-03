@@ -1,0 +1,212 @@
+/**
+ * Round 41 B3/E3: `sync FILE --archive-lost`. When `<stem>.archive.md` is gone
+ * for good, every pointer that leads into it becomes one visible lost-record
+ * line (`lostRecordLine`), so archive writes stop refusing and W278 stops
+ * reporting what cannot come back. Nothing else changes.
+ *
+ * Per kind (spec E3):
+ * - 附录 body / criteria pointer (closed id): the marker line becomes the
+ *   record; a criteria cell ending in （全文已外移） ends in （全文已丢失）.
+ * - evidence (in its own open body) and section pointer blocks: the
+ *   `**外移记录[ k]**` label and the marker become one record, in place.
+ * - close-note pointer block: each marker becomes a record, the label goes.
+ * - left as they are (their W278 is about more than the missing file): a
+ *   marker in a kept body's frozen payload, stray or misplaced markers,
+ *   markers without their label, duplicates, a body or criteria pointer on
+ *   an open or unknown id, a body pointer beside a kept body.
+ * Hidden marker-shaped text (fences, comments, raw HTML) is not a marker and
+ * is never touched.
+ *
+ * `planArchiveLost` is pure: the caller has proved the archive file is
+ * missing and that no sibling archive holds the frames.
+ */
+import { inventoryCloseNotes } from "./close-notes.js";
+import { CRITERIA_LOST_SUFFIX, CRITERIA_MOVED_SUFFIX } from "./criteria-items-record.js";
+import { idText, parseId, spanCovers } from "./issue-id.js";
+import { misplacedSectionMarkers } from "./ledger-check.js";
+import {
+  archivedPointers, archiveInventory, hasPointerLabel, inPlaceMarkers, lostRecordLine, parseLostRecord, POINTER_LABEL_LINE,
+  strayEvidenceMarkers, type parseLedger,
+} from "./ledger.js";
+
+type Ledger = ReturnType<typeof parseLedger>;
+
+/** One pointer recorded as lost; `line` is its line in the ledger as read. */
+export type LostPointer = { id?: string; kind: string; key: string; sha256: string; line: number };
+/** One pointer left as it is, and why. */
+export type LeftPointer = { id?: string; kind: string; key: string; sha256: string; line: number; reason: string };
+
+export type ArchiveLostPlan = {
+  lines: string[];
+  lost: LostPointer[];
+  left: LeftPointer[];
+  /** The evidence/section markers this plan rewrites, for the marker guard. */
+  allowDrop: (marker: { kind: string; id: string; sha16: string; line: number }) => boolean;
+  /** The close-note pointer keys this plan rewrites, for the close-note history proof. */
+  lostNotes: ReadonlySet<string>;
+};
+
+const rows = (ledger: Ledger, id: string, table: "open" | "closed") => {
+  const parsed = parseId(id);
+  return parsed ? ledger.rows[table].filter((row) => row.ids.some((span) => spanCovers(span, parsed))) : [];
+};
+
+export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiveName: string, today: string): ArchiveLostPlan {
+  const replace = new Map<number, string>();
+  const remove = new Set<number>();
+  const lost: LostPointer[] = [];
+  const left: LeftPointer[] = [];
+  const dropped = new Set<string>();
+  const lostNotes = new Set<string>();
+  const record = (entry: Omit<LostPointer, "sha256"> & { sha16: string }) => {
+    const { sha16, ...rest } = entry;
+    replace.set(entry.line, lostRecordLine(entry.kind, entry.key, sha16, archiveName, today));
+    lost.push({ ...rest, sha256: sha16 });
+  };
+  const leave = (entry: Omit<LeftPointer, "sha256"> & { sha16: string }) => {
+    const { sha16, ...rest } = entry;
+    left.push({ ...rest, sha256: sha16 });
+  };
+
+  // 附录 body and criteria pointers: one per (kind, id), on a closed id.
+  const inventory = archiveInventory(ledger);
+  const kept = new Set(inventory.archives.map(({ id }) => id));
+  const byKindId = new Map<string, ReturnType<typeof archivedPointers>>();
+  for (const pointer of archivedPointers(ledger)) {
+    const group = `${pointer.kind}\0${pointer.id}`;
+    byKindId.set(group, [...(byKindId.get(group) ?? []), pointer]);
+  }
+  for (const own of byKindId.values()) {
+    const { kind, id } = own[0]!;
+    const closed = rows(ledger, id, "closed").length > 0;
+    const open = rows(ledger, id, "open").length > 0;
+    const why = own.length > 1 ? `#${id} has ${own.length} ${kind} pointers; keep the one for the current frame`
+      : open ? `#${id} is open but 附录 still has its ${kind} pointer`
+      : !closed ? `#${id} is not in the ledger`
+      : kind === "body" && kept.has(id) ? `#${id} has both a kept-body archive and a body pointer`
+      : undefined;
+    for (const pointer of own) {
+      const entry = { id, kind, key: id, sha16: pointer.sha16, line: pointer.line };
+      if (why) { leave({ ...entry, reason: why }); continue; }
+      record(entry);
+    }
+    if (why || kind !== "criteria") continue;
+    // The cell that says its text moved now says it is lost.
+    const row = ledger.rows.closed.find((candidate) => candidate.ids.length === 1 &&
+      candidate.ids[0]!.start === candidate.ids[0]!.end && idText(candidate.ids[0]!) === id);
+    if (!row || !row.criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) continue;
+    const text = lines[row.line - 1]!;
+    const at = text.lastIndexOf(CRITERIA_MOVED_SUFFIX);
+    if (at < 0 || !/^[ \t]*\|?[ \t]*$/.test(text.slice(at + CRITERIA_MOVED_SUFFIX.length))) continue;
+    replace.set(row.line, text.slice(0, at) + CRITERIA_LOST_SUFFIX + text.slice(at + CRITERIA_MOVED_SUFFIX.length));
+  }
+
+  // In-place markers: evidence in its own open body, section under its heading.
+  const strays = strayEvidenceMarkers(ledger);
+  const stray = new Set(strays.map(({ line }) => line));
+  const misplaced = new Set(misplacedSectionMarkers(ledger).map(({ line }) => line));
+  const markers = inPlaceMarkers(ledger);
+  const copies = new Map<string, number>();
+  for (const marker of markers) {
+    if (marker.inKeptBody) continue;
+    const group = `${marker.kind}\0${marker.id}\0${marker.sha16}`;
+    copies.set(group, (copies.get(group) ?? 0) + 1);
+  }
+  const keptOwner = (line: number) => inventory.archives
+    .filter(({ section }) => section.line_start < line)
+    .reduce<string | undefined>((_, { id }) => id, undefined);
+  for (const marker of markers) {
+    const { kind, id, sha16, line } = marker;
+    const entry = { ...(kind === "section" ? {} : { id }), kind, key: id, sha16, line };
+    const count = copies.get(`${kind}\0${id}\0${sha16}`) ?? 0;
+    const why = marker.inKeptBody ? `inside kept body #${keptOwner(line) ?? "?"} (prune or reopen first)`
+      : stray.has(line) ? `the evidence marker for #${id} sits outside #${id}'s own open body`
+      : misplaced.has(line) ? "the section marker does not follow the heading of the section it was moved from"
+      : count > 1 ? `the ${kind} marker appears ${count} times; keep one`
+      : !hasPointerLabel(lines, line) ? "no **外移记录** line directly above the marker"
+      : undefined;
+    if (why) { leave({ ...entry, reason: why }); continue; }
+    record(entry);
+    remove.add(line - 1);
+    dropped.add(`${kind}\0${id}\0${sha16}\0${line}`);
+  }
+  // A stray evidence marker outside every body is not an in-place marker; it is still W278.
+  const listed = new Set(markers.map(({ line }) => line));
+  for (const { id, sha16, line } of strays) {
+    if (listed.has(line)) continue;
+    leave({ id, kind: "evidence", key: id, sha16, line, reason: `the evidence marker for #${id} sits outside #${id}'s own open body` });
+  }
+
+  // Close-note pointer blocks: a label line, then one marker per moved note.
+  const notes = inventoryCloseNotes(ledger);
+  const keyCount = new Map<string, number>();
+  for (const { key } of [...notes.notes, ...notes.pointers]) keyCount.set(key, (keyCount.get(key) ?? 0) + 1);
+  const blocks: (typeof notes.pointers)[] = [];
+  for (const pointer of notes.pointers) {
+    const block = blocks.at(-1);
+    if (block && block.at(-1)!.line === pointer.line - 1) block.push(pointer);
+    else blocks.push([pointer]);
+  }
+  for (const block of blocks) {
+    const first = block[0]!;
+    const labelled = first.labelled && POINTER_LABEL_LINE.test(lines[first.line - 2] ?? "");
+    const duplicate = block.find(({ key }) => (keyCount.get(key) ?? 0) > 1);
+    const why = !labelled ? "the close-note pointer block has no **外移记录** label line"
+      : duplicate ? `the block holds duplicate close note key ${duplicate.key}`
+      : undefined;
+    for (const { id, key, sha16, line } of block) {
+      const entry = { id, kind: "close-note", key, sha16, line };
+      if (why) { leave({ ...entry, reason: why }); continue; }
+      record(entry);
+      lostNotes.add(key);
+    }
+    if (!why) remove.add(first.line - 1);
+  }
+
+  const out: string[] = [];
+  lines.forEach((text, index) => {
+    const line = index + 1;
+    if (remove.has(line)) return;
+    out.push(replace.get(line) ?? text);
+  });
+  const byLine = (a: { line: number }, b: { line: number }) => a.line - b.line;
+  return {
+    lines: out,
+    lost: lost.sort(byLine),
+    left: left.sort(byLine),
+    allowDrop: (marker) => dropped.has(`${marker.kind}\0${marker.id}\0${marker.sha16}\0${marker.line}`),
+    lostNotes,
+  };
+}
+
+/**
+ * The 附录 lost-record lines that belong to #id (round 41 E3): its body and
+ * criteria records and its close-note records, in file order.
+ */
+export function lostRecordsFor(ledger: Ledger, id: string): { line: number; kind: string; key: string; text: string }[] {
+  const { lines } = ledger;
+  if (!lines.some((text) => text.startsWith("> 外移内容已丢失："))) return [];
+  const { appendices, masks } = archiveInventory(ledger);
+  const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
+  const out: { line: number; kind: string; key: string; text: string }[] = [];
+  for (const { line_start, line_end } of appendices) {
+    for (let line = line_start + 1; line <= line_end; line++) {
+      const text = lines[line - 1] ?? "";
+      const found = parseLostRecord(text);
+      if (!found || hidden(line)) continue;
+      const owner = found.kind === "close-note" ? found.key.split(".")[0] : found.kind === "body" || found.kind === "criteria" ? found.key : undefined;
+      if (owner === id) out.push({ line, kind: found.kind, key: found.key, text });
+    }
+  }
+  return out;
+}
+
+/** True when 附录 records #id's body as lost (round 41 E3): reopen then rebuilds a skeleton. */
+export function hasLostBody(ledger: Ledger, id: string): boolean {
+  return lostRecordsFor(ledger, id).some(({ kind }) => kind === "body");
+}
+
+/** `#2 evidence 2 sha256=…` (a section has no id). */
+export function describeLostPointer({ id, kind, key, sha256 }: { id?: string; kind: string; key: string; sha256: string }): string {
+  return `${id === undefined ? "" : `#${id} `}${kind} ${key} sha256=${sha256}`;
+}

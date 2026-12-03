@@ -200,6 +200,12 @@ export function staleCriteriaItemsRecords(
 
 /** The fixed tail of a closed cell whose full text moved to the archive file (round 37 §4.3). */
 export const CRITERIA_MOVED_SUFFIX = "（全文已外移）";
+/**
+ * Round 41 E3: the tail `sync --archive-lost` gives a moved cell whose frame
+ * went with a lost archive file. The cell is then a summary of criteria that
+ * no longer exist anywhere: reads give no items and reopen needs new criteria.
+ */
+export const CRITERIA_LOST_SUFFIX = "（全文已丢失）";
 
 /**
  * Closed ids whose criteria cell moved to the archive file (round 37 §4.3):

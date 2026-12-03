@@ -36,11 +36,12 @@ import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archivedEvidence, expandEvidence } from "./archive-body.js";
-import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
+import { describeLostPointer, hasLostBody, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
 import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ledgerIdentity, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
-import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
+import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, targetTailDiff } from "./expunge.js";
@@ -168,7 +169,7 @@ export const COMMANDS = {
   split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
   expunge: { usage: "issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S) [--json]", options: ["to", "dry-run", "if-unchanged", "json"] },
-  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --expunged (--dry-run | --if-unchanged S)] [--json]", options: ["guide", "fix-tables", "expunged", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
+  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --archive-lost (--dry-run | --if-unchanged S) | --expunged (--dry-run | --if-unchanged S)] [--json]", options: ["guide", "fix-tables", "expunged", "archive-lost", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
   compact: {
     usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]",
@@ -310,7 +311,8 @@ const OPTION_HELP: Record<string, string> = {
   section: "--section <TITLE>         compact: move this section's text out, as section --to-archive (repeatable; in order)",
   block: "--block <LABEL>           body --to-archive: move exactly this block (repeatable; --occurrence needs a single --block)",
   skeleton: "--skeleton                reopen: rebuild a skeleton body when the archive-file frame the pointer names is\n" +
-    "                            missing or unreadable (the pointer is removed; the archive file is left as it is)",
+    "                            missing or unreadable (the pointer is removed; the archive file is left as it is),\n" +
+    "                            or when sync --archive-lost recorded the body as lost (a skeleton either way)",
   "drop-body": "--drop-body               close: delete a body that holds prose with no backup and no pointer (git history keeps it);\n" +
     "                            a no-op when nothing would be deleted. Without either flag, close backs a prose body\n" +
     "                            up to <stem>.archive.md first (commit that file with the ledger)",
@@ -331,6 +333,10 @@ const OPTION_HELP: Record<string, string> = {
   expunged:
     "--expunged                sync: record every id W282 reports as missing in the expunged marker\n" +
     "                            (preview with --dry-run, apply with --if-unchanged <snapshot>)",
+  "archive-lost":
+    "--archive-lost            sync: when <stem>.archive.md is missing for good, turn every pointer into it into a\n" +
+    "                            visible '> 外移内容已丢失：…' line (lost criteria cells end in （全文已丢失）); irreversible.\n" +
+    "                            Refused when the file exists or a sibling *.archive.md holds the frames (copy that)",
   "fix-hashes": "--fix-hashes              sync: wrap W202 literal hashes in safe body/appendix prose spans",
   "require-complete": "--require-complete        sync --fix-hashes: refuse if any W202 warning would remain",
   confirm: "--confirm                 prune: delete the reviewed archive; sync --criteria-items: apply the preview\n" +
@@ -547,6 +553,7 @@ const OPTIONS = {
   force: { type: "boolean" },
   "fix-hashes": { type: "boolean" },
   expunged: { type: "boolean" },
+  "archive-lost": { type: "boolean" },
   "require-complete": { type: "boolean" },
   prefer: { type: "string" },
   "move-progress": { type: "boolean" },
@@ -1136,8 +1143,8 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       const head = `size: open bodies hold ${(size.openBodies.bytes / 1024).toFixed(1)} KiB (${Math.round(size.openBodies.share * 100)}%); largest ${size.openBodies.largest.map(({ id, bytes }) => `#${id} ${(bytes / 1024).toFixed(1)} KiB`).join(", ")}`;
       if (blocked) {
         // --archive-lost only applies when the archive file itself is missing.
-        const lost = /\bis missing\b/.test(blocked) ? `; restore it (for example from git) or record the loss with issuemd sync ${shellQuote(file)} --archive-lost --dry-run` : "";
-        lines.push(`${head}; archive writes are blocked (${blocked}), so closing issues will not shrink it${lost}`);
+        const lost = blocked.archiveMissing ? `; restore it (for example from git) or record the loss with issuemd sync ${shellQuote(file)} --archive-lost --dry-run` : "";
+        lines.push(`${head}; archive writes are blocked (${blocked.reason}), so closing issues will not shrink it${lost}`);
       } else {
         const name = archiveNameHint(file);
         lines.push(`${head}; closing a finished issue moves its body to ${name}${file === "-" ? "" : ` (issuemd close ${shellQuote(file)} ID --dry-run)`}`);
@@ -1525,8 +1532,10 @@ function cmdShow(rest: string[], v: Values): CliResult {
     ? `warning: #${view.id}'s criteria were moved to the archive file but cannot be read: ${view.criteriaUnavailable}; ` +
       `criteriaItems is empty (see W278 in: issuemd check ${shellQuote(file)})\n`
     : "";
+  // Round 41 E3: what sync --archive-lost recorded as lost for this id, verbatim.
+  const lostNote = lostRecordsFor(ledger, view.id).map(({ line, text }) => `note: L${line} ${text}\n`).join("");
   const baseNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) + inheritedNote +
-    criteriaCutNote(report.warnings, new Set([view.id])) + externalNote + criteriaNote;
+    criteriaCutNote(report.warnings, new Set([view.id])) + externalNote + criteriaNote + lostNote;
   const withNote = (result: CliResult): CliResult =>
     baseNote === "" && twinNote === "" ? result : { ...result, stderr: baseNote + twinNote + result.stderr };
 
@@ -2260,6 +2269,8 @@ type CommitOptions = {
     archivedMarkers?: MarkerAllowance & { warn?: string; hint?: string };
     /** `expunge` (round 40 Task 2): the ids whose close notes and note pointers this write may remove, and no others. */
     expunged?: ReadonlySet<string>;
+    /** `sync --archive-lost` (round 41 E3): the close-note pointer keys this write turns into lost-record lines. */
+    lostNotes?: ReadonlySet<string>;
 };
 
 const toArray = <T,>(value: T | T[] | undefined): T[] => value == null ? [] : Array.isArray(value) ? value : [value];
@@ -2319,7 +2330,7 @@ function gateCandidate(
   loaded: Loaded,
   before: Diagnostic[],
   candidate: string[],
-  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged }: CommitOptions = {},
+  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes }: CommitOptions = {},
 ): GatedCandidate | CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   if (newLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
@@ -2389,7 +2400,7 @@ function gateCandidate(
           !closeNotesPreserved(source, restored)) {
         return closeNoteRefusal(loaded.lines, candidateLines);
       }
-    } else if (!closeNotesPreserved(source, parseLedger(joinDocument(candidateLines, loaded.doc)), expunged)) {
+    } else if (!closeNotesPreserved(source, parseLedger(joinDocument(candidateLines, loaded.doc)), expunged, lostNotes)) {
       return closeNoteRefusal(loaded.lines, candidateLines);
     }
     // Damaged history the write proved untouched is named, not passed silently
@@ -2597,10 +2608,7 @@ function commitWithArchive(
       frame.kind === pointer.kind && frame.key === pointer.id &&
       (pointer.kind !== "evidence" && pointer.kind !== "section" && pointer.kind !== "close-note" || payloadSha(frame.payload).startsWith(pointer.sha16)));
     // Moved close notes (round 40 §4) rely on the archive file the same way, keyed `ID.N`.
-    const notePointers = current.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))
-      ? inventoryCloseNotes(current).pointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 }))
-      : [];
-    const relied = [...archivedPointers(current), ...inPlaceMarkers(current), ...notePointers].filter((pointer) => !publishes(pointer));
+    const relied = reliedPointers(current).filter((pointer) => !publishes(pointer));
     prepared = prepareArchive(loaded.path, { pointers: relied });
   } catch (error) {
     return { result: writeFailure(file, error) };
@@ -4157,7 +4165,8 @@ function planOpenClose(input: {
       const refused = supersedesRefusal(idText, supersedes, ownNotes);
       if (refused) return refused;
     }
-    const used = new Set(ownNotes.map((entry) => entry.key));
+    // A key recorded as lost (round 41 E3) stays taken.
+    const used = new Set([...ownNotes.map((entry) => entry.key), ...sourceNotes.lost.filter((record) => record.id === idText).map((record) => record.key)]);
     // max + 1, not the first gap: file order must equal key order (D3).
     let sequence = 1 + Math.max(0, ...[...used].map(noteSequence));
     while (used.has(`${idText}.${sequence}`)) sequence++;
@@ -4595,7 +4604,8 @@ function closeCommand(rest: string[], v: Values): CliResult {
       const refused = supersedesRefusal(idText, supersedes, own);
       if (refused) return refused;
     }
-    const used = new Set(own.map((entry) => entry.key));
+    // A key recorded as lost (round 41 E3) stays taken.
+    const used = new Set([...own.map((entry) => entry.key), ...inventory.lost.filter((record) => record.id === idText).map((record) => record.key)]);
     // max + 1, not the first gap: file order must equal key order (D3).
     let sequence = 1 + Math.max(0, ...[...used].map(noteSequence));
     while (used.has(`${idText}.${sequence}`)) sequence++;
@@ -5256,6 +5266,11 @@ function cmdReopen(rest: string[], v: Values): CliResult {
       `If the frame is lost for good, rewrite the cell first: issuemd close ${shellQuote(file)} ${idText} --criteria "TEXT" --replace-archived-criteria, then reopen ` +
       "(--skeleton does not cover criteria; it only replaces a lost body)\n", 3);
   }
+  if (criteriaSource.lost) {
+    // Round 41 E3: the summary is all that is left; it must not become the criteria.
+    return err(`issuemd reopen: #${idText}'s criteria were lost with the archive file (the cell ends with ${CRITERIA_LOST_SUFFIX}); ` +
+      `the summary is not the criteria. Write them first: issuemd close ${shellQuote(file)} ${idText} --criteria "TEXT", then reopen\n`, 2);
+  }
   const closedCell = criteriaSource.cell;
   const criteria = closedCell.trim();
   const criterionEvidence = inlineCodeCommitHashes(criteria);
@@ -5319,7 +5334,8 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     } else {
       framePayload = frame.frame.payload;
     }
-  } else if (v.skeleton) {
+  } else if (v.skeleton && (archived || !hasLostBody(ledger, idText))) {
+    // Round 41 E3: a body recorded as lost by sync --archive-lost reopens as a skeleton either way.
     return err(`issuemd reopen: --skeleton applies only when #${idText}'s archive pointer names a frame that cannot be read; #${idText} has no archive pointer\n`, 2);
   }
   // The archive spans heading → end marker. Archives written before the
@@ -6074,7 +6090,7 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
   }
   if (report.candidates.length > 0 && file !== "-") {
     const blocked = archiveWriteBlocked(file, ledger, siblings);
-    if (blocked) report.blocked = blocked;
+    if (blocked) report.blocked = blocked.reason;
   }
   return report;
 }
@@ -6085,14 +6101,26 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
  * missing archive the ledger points into, a damaged or foreign archive), or
  * undefined. Read-only.
  */
-function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger>, siblings?: SiblingScan): string | undefined {
-  if (!archiveWritesSupported()) return "archive file writes are not supported on this platform";
+function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger>, siblings?: SiblingScan): { reason: string; archiveMissing: boolean } | undefined {
+  if (!archiveWritesSupported()) return { reason: "archive file writes are not supported on this platform", archiveMissing: false };
   try {
-    const prepared = prepareArchive(file, { pointers: [...archivedPointers(ledger), ...inPlaceMarkers(ledger)], ...(siblings ? { siblings } : {}) });
-    return "refusal" in prepared ? prepared.refusal : undefined;
+    const prepared = prepareArchive(file, { pointers: reliedPointers(ledger), ...(siblings ? { siblings } : {}) });
+    return "refusal" in prepared ? { reason: prepared.refusal, archiveMissing: prepared.archiveMissing === true } : undefined;
   } catch (error) {
-    return (error as Error).message;
+    return { reason: (error as Error).message, archiveMissing: false };
   }
+}
+
+/**
+ * Every pointer and marker that relies on the archive file, in the shape
+ * `prepareArchive` takes: 附录 body/criteria pointers, in-place markers (kept
+ * bodies included) and moved close notes (keyed `ID.N`).
+ */
+function reliedPointers(ledger: ReturnType<typeof parseLedger>): { kind: string; id: string; sha16: string }[] {
+  const notePointers = ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))
+    ? inventoryCloseNotes(ledger).pointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 }))
+    : [];
+  return [...archivedPointers(ledger), ...inPlaceMarkers(ledger), ...notePointers];
 }
 
 /**
@@ -9246,8 +9274,8 @@ function cmdSync(rest: string[], v: Values): CliResult {
   if (v["require-complete"] && !v["fix-hashes"]) {
     return err("issuemd sync: --require-complete requires --fix-hashes\n", 2);
   }
-  const modes = [!!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["merge-nearby"], !!v["criteria-items"], !!v["fix-hashes"], !!v.expunged].filter(Boolean).length;
-  if (modes === 0) return err("issuemd sync: choose --guide, --fix-tables, --titles, --criteria-labels, --merge-nearby, --criteria-items, --fix-hashes or --expunged\n", 2);
+  const modes = [!!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["merge-nearby"], !!v["criteria-items"], !!v["fix-hashes"], !!v.expunged, !!v["archive-lost"]].filter(Boolean).length;
+  if (modes === 0) return err("issuemd sync: choose --guide, --fix-tables, --titles, --criteria-labels, --merge-nearby, --criteria-items, --fix-hashes, --expunged or --archive-lost\n", 2);
   if (modes > 1) return err("issuemd sync: run one mode at a time\n", 2);
   if ((v["move-progress"] || v["drop-progress"]) && !v.titles) {
     return err("issuemd sync: --move-progress/--drop-progress require --titles\n", 2);
@@ -9272,6 +9300,7 @@ function cmdSync(rest: string[], v: Values): CliResult {
   if (v["fix-hashes"]) return syncFixHashes(file, loaded, ledger, errors, opened.warnings, v);
   if (v["criteria-items"]) return syncCriteriaItems(file, loaded, ledger, errors, v);
   if (v.expunged) return syncExpunged(file, loaded, ledger, errors, v);
+  if (v["archive-lost"]) return syncArchiveLost(file, loaded, ledger, errors, v);
   let lines = loaded.lines;
 
   if (v.guide) {
@@ -9348,6 +9377,63 @@ function syncExpunged(
   return v["dry-run"] && result.code === 0
     ? { ...result, stderr: result.stderr + "note: if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good\n" }
     : result;
+}
+
+/**
+ * `sync --archive-lost` (round 41 B3/E3): the archive file is gone for good,
+ * so every pointer into it becomes a visible lost-record line. Only when the
+ * file is missing (not unreadable, foreign or ambiguous: exit 3) and no
+ * sibling `*.archive.md` holds the frames (a copied ledger: exit 2). No
+ * pointer: `(no changes)`.
+ */
+function syncArchiveLost(
+  file: string,
+  loaded: Loaded,
+  ledger: ReturnType<typeof parseLedger>,
+  errors: Diagnostic[],
+  v: Values,
+): CliResult {
+  const relied = reliedPointers(ledger);
+  if (relied.length === 0) return commit(file, loaded, errors, loaded.lines, !!v["dry-run"], { receipt: "sync --archive-lost" });
+  if (!v["dry-run"] && v["if-unchanged"] == null) {
+    return err("issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n", 2);
+  }
+  let prepared: ReturnType<typeof prepareArchive>;
+  try {
+    prepared = prepareArchive(loaded.path, { pointers: relied });
+  } catch (error) {
+    return err(`issuemd sync --archive-lost: ${(error as Error).message}\n`, 2);
+  }
+  if (!("refusal" in prepared)) {
+    return err(`issuemd sync --archive-lost: '${prepared.name}' is there; --archive-lost only records pointers into a missing archive file. ` +
+      "Nothing written; see 'issuemd check' W278 for the pointers' state\n", 3);
+  }
+  if (!prepared.archiveMissing) {
+    return err(`issuemd sync --archive-lost: ${prepared.refusal}; --archive-lost only applies when the archive file is missing (see 'issuemd check' W278). Nothing written\n`, 3);
+  }
+  const name = prepared.archiveName!;
+  const holders = archiveHolders(prepared.siblings ?? [], relied);
+  if (holders.length > 0) {
+    const named = holders.slice(0, 3).map(({ name: sibling }) => `'${sibling}'`).join(", ");
+    return err(`issuemd sync --archive-lost: ${named} beside the ledger ${holders.length === 1 ? "holds" : "each hold"} every frame it points to, so nothing is lost: ` +
+      `copy ${holders.length === 1 ? named : "the one it came from"} to '${name}' and edit its line 2 to \`ledger=${basename(loaded.path)}\` (see 'issuemd check' W278). Nothing written\n`, 2);
+  }
+  const plan = planArchiveLost(ledger, loaded.lines, name, localDate());
+  const dryRun = !!v["dry-run"];
+  const leftLines = plan.left.map((entry) => `left: ${entry.reason}: L${entry.line} ${describeLostPointer(entry)}\n`).join("");
+  const extra = { lost: plan.lost, left: plan.left };
+  if (plan.lost.length === 0) {
+    return commit(file, loaded, errors, loaded.lines, dryRun, { receipt: "sync --archive-lost", ...(leftLines ? { report: leftLines } : {}), extra });
+  }
+  const receipt = `sync --archive-lost: ${plan.lost.length} pointer(s) into ${name} recorded as lost`;
+  const report = (dryRun ? `preview: ${receipt}\n` : "") +
+    plan.lost.map((entry) => `${describeLostPointer(entry)} → recorded as lost\n`).join("") + leftLines +
+    `note: irreversible — if ${name} is found later, put it back with git instead of reusing it; its frames would be orphans (W279)\n`;
+  return commit(file, loaded, errors, plan.lines, dryRun, {
+    receipt, report, extra,
+    archivedMarkers: { allowDrop: plan.allowDrop },
+    lostNotes: plan.lostNotes,
+  });
 }
 
 function syncMergeNearby(
