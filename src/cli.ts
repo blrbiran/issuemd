@@ -6518,8 +6518,8 @@ function checkBodyAdvice(file: string, ledger: ReturnType<typeof parseLedger>, r
   const byteBudget = 3 * 1024 * 1024;
   let remaining = Math.min(3, Math.floor(byteBudget / Math.max(1, raw.length)));
   let source: ArchiveAdviceSource | undefined;
-  return (id: string): string | undefined => {
-    if (remaining <= 0) return;
+  return (id: string): string => {
+    if (remaining <= 0) return trimmedBodyAdvice(file, id);
     remaining--;
     return archiveBodyAdvice(file, id, ledger, () => {
       if (source) return source;
@@ -6531,7 +6531,7 @@ function checkBodyAdvice(file: string, ledger: ReturnType<typeof parseLedger>, r
       const loaded = { doc, path, lines: ledger.lines };
       source = { loaded, errors: checkParsedLedger(ledger, file).errors };
       return source;
-    }, siblings);
+    }, siblings) ?? trimmedBodyAdvice(file, id);
   };
 }
 
@@ -6563,6 +6563,10 @@ function archiveBodyAdvice(
 /** A relative path beginning with '-' must also survive argument parsing. */
 const bodyFileArgument = (file: string) => shellQuote(file.startsWith("-") ? `./${file}` : file);
 
+function trimmedBodyAdvice(file: string, id: string): string {
+  return `save the original evidence, then review a trimmed copy with: issuemd body ${bodyFileArgument(file)} ${id} --body-file REVIEWED.md --dry-run`;
+}
+
 function withBodyBudget(
   result: CliResult, file: string, before: Loaded, id: string,
   budget: { ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] } | undefined,
@@ -6584,8 +6588,7 @@ function withBodyBudget(
     const text = lines.join("\n") + (candidate.finalNewline ? "\n" : "");
     const doc = { ...before.doc, text, finalNewline: candidate.finalNewline };
     return { loaded: { doc, lines, path: before.path }, errors };
-  }) ??
-    `save the original evidence, then review a trimmed copy with: issuemd body ${bodyFileArgument(file)} ${id} --body-file REVIEWED.md --dry-run`;
+  }) ?? trimmedBodyAdvice(file, id);
   const message = `Issue body exceeds limits: ${dimensions.join("; ")}; ${advice}`;
   return {
     ...result,

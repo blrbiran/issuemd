@@ -44,7 +44,9 @@ test("append before a label previews an over-limit body and names a working arch
   const budget = { wouldExceed: true, after: { bodyBytes, bodyLines }, limit: { bodyBytes: 750, bodyLines: 300 }, over: { bodyBytes: bodyBytes - 750, bodyLines: 0 } };
   expect(proposed).toMatchObject(budget);
   expect(applied).toMatchObject(budget);
-  expect(await warning(file, "2")).toContain(archiveHint(file));
+  const checkWarning = await warning(file, "2");
+  expect(checkWarning).toContain(archiveHint(file));
+  expect(checkWarning).not.toContain(trimHint(file, "2"));
   const compact = JSON.parse((await run(["body", file, "2", ...argvArchive, "--dry-run", "--json"])).stdout);
   expect(compact.items[0].runs).toHaveLength(1);
   expect((await run(["body", file, "2", ...argvArchive, "--if-unchanged", compact.ifUnchanged])).code).toBe(0);
@@ -65,7 +67,9 @@ for (const verb of ["new", "body"]) {
     expect(applied.ok).toBe(true);
     expect(applied).toMatchObject({ wouldExceed: true, after: proposed.after, limit: proposed.limit, over: proposed.over });
     expect(applied.report).toContain(trimHint(file, id));
-    expect(await warning(file, id)).not.toContain("--to-archive");
+    const checkWarning = await warning(file, id);
+    expect(checkWarning).toContain(trimHint(file, id));
+    expect(checkWarning).not.toContain("--to-archive");
   });
 }
 
@@ -88,6 +92,7 @@ test("check withholds the W201 archive command when the preview rejects a bare C
   expect(preview.stderr).toContain("refusing a candidate containing a bare CR");
   const message = await warning(file, "2");
   expect(message).toContain("Issue body exceeds limits");
+  expect(message).toContain(trimHint(file, "2"));
   expect(message).not.toContain(archiveHint(file));
 });
 
@@ -108,7 +113,9 @@ test("W201 withholds an archive move that would expose a structural error", asyn
   expect(archive.code).toBe(3);
   expect(archive.stderr).toContain("the change would introduce 1 error(s)");
   expect(archive.stderr).toContain("E131");
-  expect(await warning(file, "2")).not.toContain(archiveHint(file));
+  const checkWarning = await warning(file, "2");
+  expect(checkWarning).toContain(trimHint(file, "2"));
+  expect(checkWarning).not.toContain(archiveHint(file));
 });
 
 test("check bounds the number of archive proofs for ledgers with many oversized bodies", async () => {
@@ -119,8 +126,15 @@ test("check bounds the number of archive proofs for ledgers with many oversized 
     .replace("## 附录", `${bodies}\n## 附录`));
   const { warnings } = JSON.parse((await run(["check", file, "--json"])).stdout);
   const oversized = warnings.filter(({ code }: { code: string }) => code === "W201");
-  expect(oversized).toHaveLength(ids.length);
-  expect(oversized.filter(({ message }: { message: string }) => message.includes("move older rounds out with:")).length).toBe(3);
+  expect(oversized.map(({ id }: { id: string }) => id)).toEqual(ids.map(String));
+  for (const { id, message } of oversized.slice(0, 3)) {
+    expect(message).toContain(`issuemd body '${file}' ${id} ${argvArchive.join(" ")} --dry-run`);
+    expect(message).not.toContain(trimHint(file, id));
+  }
+  for (const { id, message } of oversized.slice(3)) {
+    expect(message).toContain(trimHint(file, id));
+    expect(message).not.toContain("--to-archive");
+  }
 });
 
 test("under-budget append has no budget warning or receipt fields", async () => {
