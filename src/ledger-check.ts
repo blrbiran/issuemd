@@ -672,11 +672,15 @@ function checkEvidenceEntries(ledger: Ledger, file: string) {
   const missing = evidenceAnchorsWithoutMentions(ledger);
   if (missing.length === 0) return;
   const blocks = bodyBlocks(ledger);
-  const evidence = ledger.sections.flatMap((section) => {
+  const evidence = ledger.sections.flatMap((section, index) => {
     const appendix = section.parent;
     if (section.level !== 3 || appendix?.level !== 2 || appendix.title !== "附录") return [];
     const id = /^Evidence from Issue #([1-9]\d*[a-z]?)(?:[ \t]+\{#[^}]+\})?$/.exec(section.title)?.[1];
-    return id ? [{ id, start: section.line_start, end: appendix.line_end }] : [];
+    if (!id) return [];
+    const next = ledger.sections[index + 1];
+    // Section ranges include child headings. Only the evidence heading's own lines qualify.
+    const end = next ? Math.min(next.line_start - 1, appendix.line_end) : appendix.line_end;
+    return [{ id, start: section.line_start + 1, end }];
   });
   const quotedFile = `'${file.replaceAll("'", "'\\''")}'`;
   let at = 0;

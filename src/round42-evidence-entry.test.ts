@@ -73,14 +73,26 @@ test("the evidence heading supplies the issue ID independently of the anchor nam
   ]);
 });
 
-test.each([
-  `### Evidence from Issue #2\n\n{#${anchor}}\n\n### Evidence from Issue #3`,
-  `### Evidence from Issue #2 {#${anchor}}`,
-])("an appendix definition uses the closest preceding evidence heading: %s", async (evidence) => {
-  const text = `${canonical.trimEnd()}\n\n${evidence}\n`;
+test("the last definition line before the next evidence heading still belongs to its section", async () => {
+  const definition = `{#${anchor}}`;
+  const text = `${canonical.trimEnd()}\n\n### Evidence from Issue #2\n\n${definition}\n### Evidence from Issue #3\n`;
   const path = fixture(text);
   expect(await w289(path)).toEqual([
-    { code: "W289", line: definitionLine(text, `{#${anchor}}`), id: "2", message: advice(anchor, path, "2") },
+    { code: "W289", line: definitionLine(text, definition), id: "2", message: advice(anchor, path, "2") },
+  ]);
+});
+
+test.each([
+  ["in an unrelated H3", `### Evidence from Issue #2\n\n### 其他\n\n{#${anchor}}`, `{#${anchor}}`],
+  ["under an H4", `### Evidence from Issue #2\n\n#### 其他\n\n{#${anchor}}`, `{#${anchor}}`],
+  ["on the heading line in braces", `### Evidence from Issue #2 {#${anchor}}`, `{#${anchor}}`],
+  ["on the heading line in HTML", `### Evidence from Issue #2 <a id="${anchor}"></a>`, `id="${anchor}"`],
+  ["above the first evidence heading", `{#${anchor}}\n\n### Evidence from Issue #2`, `{#${anchor}}`],
+  ["in another appendix", `### Evidence from Issue #2\n\n## 附录\n\n{#${anchor}}`, `{#${anchor}}`],
+])("an appendix definition %s gets manual repair advice", async (_position, evidence, definition) => {
+  const text = `${canonical.trimEnd()}\n\n${evidence}\n`;
+  expect(await w289(fixture(text))).toEqual([
+    { code: "W289", line: definitionLine(text, definition), message: manualAdvice(anchor) },
   ]);
 });
 
@@ -110,15 +122,14 @@ test.each([
   ]);
 });
 
-const custom = "issuemd-evidence-custom";
-test.each([
-  `<a id="${custom}"></a>`, `<a id='${custom}'></a>`, `<a id=${custom}></a>`, `{#${custom}}`,
-])("an anchor can have a custom name: %s", async (definition) => {
-  const text = canonical.replace(rootCause, `${rootCause} ${definition}`);
-  const path = fixture(text);
-  expect(await w289(path)).toEqual([
-    { code: "W289", line: definitionLine(text, definition), id: "2", message: advice(custom, path, "2") },
-  ]);
+test.each(["issuemd-evidence-custom", "issuemd-evidence-a:b"])("an anchor can have a custom name: %s", async (name) => {
+  for (const definition of [`<a id="${name}"></a>`, `<a id='${name}'></a>`, `<a id=${name}></a>`, `{#${name}}`]) {
+    const text = canonical.replace(rootCause, `${rootCause} ${definition}`);
+    const path = fixture(text);
+    expect(await w289(path)).toEqual([
+      { code: "W289", line: definitionLine(text, definition), id: "2", message: advice(name, path, "2") },
+    ]);
+  }
 });
 
 test.each(['"', "'"])("a quoted id keeps its NBSP and the rest of its value: %s", async (quote) => {
@@ -131,21 +142,28 @@ test.each(['"', "'"])("a quoted id keeps its NBSP and the rest of its value: %s"
   ]);
 });
 
-test("dropping the last link succeeds, then W289 clears after a link is appended on stdin", async () => {
-  const path = fixture();
-  expect((await run(["body", path, "2", "--move-evidence", "根因"])).code).toBe(0);
+test("the W289 repair command appends a link on stdin and clears the warning", async () => {
+  const definition = `<a id="${anchor}"></a>`;
+  const body = canonical.replace(rootCause, `**根因**：[移动证据](#${anchor})`);
+  const text = `${body.trimEnd()}\n\n### Evidence from Issue #2\n\n${definition}\n`;
+  const path = fixture(text);
   expect(await w289(path)).toEqual([]);
   const args = ["body", path, "2", "--drop-block", "根因"];
   const preview = await run([...args, "--dry-run", "--json"]);
   expect(preview.code).toBe(0);
   const applied = await run([...args, "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
   expect(applied.code).toBe(0);
-  const line = definitionLine(readFileSync(path, "utf8"), `id="${anchor}"`);
-  expect(line).toBeGreaterThan(0);
-  expect(await w289(path)).toEqual([{ code: "W289", line, message: manualAdvice(anchor) }]);
+  const warnings = await w289(path);
+  const line = definitionLine(readFileSync(path, "utf8"), definition);
+  expect(warnings).toEqual([
+    { code: "W289", line, id: "2", message: advice(anchor, path, "2") },
+  ]);
   expect((await run(["check", path, "--strict"])).code).toBe(3);
 
-  const append = spawnSync(process.execPath, [bin, "body", path, "2", "--append", "--body-file", "-"], {
+  const command = warnings[0].message.split("append one with: ")[1];
+  // Replay the printed command with this checkout's CLI behind the issuemd name.
+  const script = `bin=$1\nissuemd() { "$0" "$bin" "$@"; }\n${command}`;
+  const append = spawnSync("sh", ["-c", script, process.execPath, bin], {
     input: `**证据入口**：[移动证据](#${anchor})\n`, encoding: "utf8",
   });
   expect({ code: append.status, error: append.status === 0 ? "" : append.stderr }).toEqual({ code: 0, error: "" });

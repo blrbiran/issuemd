@@ -1695,7 +1695,7 @@ export function effectiveLimits(ledger: { lines: string[]; sections: Section[] }
   return { ...DEFAULT_LIMITS, source: "default" };
 }
 
-const EVIDENCE_ANCHOR_START = "issuemd-evidence-[A-Za-z0-9_.-]";
+const EVIDENCE_ANCHOR_START = "issuemd-evidence-[A-Za-z0-9_.:-]";
 const EVIDENCE_ANCHOR = `${EVIDENCE_ANCHOR_START}+`;
 const EVIDENCE_DEFINITION = new RegExp(
   String.raw`\{#(${EVIDENCE_ANCHOR})\}|(?:^|[\s<])id\s*=\s*(?:"(${EVIDENCE_ANCHOR_START}[^"\r\n]*)"|'(${EVIDENCE_ANCHOR_START}[^'\r\n]*)'|(${EVIDENCE_ANCHOR})(?=[\s>]|$))`, "g",
