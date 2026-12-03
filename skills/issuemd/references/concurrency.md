@@ -25,6 +25,8 @@ A successful write (exit `0`) is never lost to another cooperating CLI writer us
 
 While waiting for `.FILE.issuemd-lock`, a write reclaims a leftover lock by itself when every `unlock` check below passes (same host, pid not running, at least 60 s old, same pid namespace, bytes unchanged), prints one `note: reclaimed a stale lock …` line, and proceeds. It never reclaims a lock from another host, a pid-only lock, a lock younger than 60 s, one whose holder is running, a lock from another pid namespace, or a lock that records no pid namespace when this process has one (written by an issuemd older than round 39; `unlock` can still clear it). When a lock is not reclaimed, a writer that waits too long exits `4` and says who holds it: pid, host, age, and whether that pid is running on this host. If the holder is still running, wait and retry. If it is a leftover:
 
+When the holder's pid is dead on this host and the only unmet check is age, the timeout message (exit `4`) says the lock is reclaimed automatically once it is 60 s old and to retry in about K s, and `unlock --confirm` exits `3` with the same retry-in-about-K-s advice; neither points at removing the lock by hand. A lock whose `started=` is later than this clock uses its mtime for the age, shows `clock skew`, and ages never display below 0. A manifest path (`--criteria-manifest`, `--from-manifest`) whose file or parent directory does not exist exits `2`; a change during capture stays `4`.
+
 ```bash
 issuemd unlock FILE --dry-run     # list each check; nothing removed
 issuemd unlock FILE --confirm     # remove the lock only if every check passes

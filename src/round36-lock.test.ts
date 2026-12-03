@@ -24,7 +24,8 @@ test("a timeout names the holder and says the pid is gone", async () => {
   expect(result.code).toBe(4);
   expect(result.stderr).toContain(`pid ${dead} on ${hostname()}`);
   expect(result.stderr).toContain("not running on this host");
-  expect(result.stderr).toContain("issuemd unlock");
+  // Round 41 A4: a young lock says when it is reclaimed instead of pointing at unlock.
+  expect(result.stderr).toContain("retry in about");
   expect(existsSync(lockOf(path))).toBe(true);
 });
 

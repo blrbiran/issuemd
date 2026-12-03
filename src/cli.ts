@@ -119,7 +119,7 @@ import {
 } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
 import { adopt, type Decision } from "./adopt.js";
-import { describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
+import { youngDeadHolderWaitMs, describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
 
 /** The skipped marker holds at most this many ids (E133); `new --id N` records a jump only within it (W282 skips a range past 100,000 anyway). */
 const MAX_JUMPED_IDS = 100_000;
@@ -7870,6 +7870,11 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
       ? "This is a pid-only lock from an older issuemd: it records no host, so a writer on another machine sharing this disk cannot be ruled out. " +
         `If no writer runs anywhere, 'issuemd unlock FILE --confirm --legacy' removes it when its pid is not running on this host and its mtime is at least ${LEGACY_UNLOCK_MIN_AGE_MS / 60_000} min old (preview with --dry-run --legacy)\n`
       : "If you are sure no writer is running anywhere, remove the lock by hand\n";
+    const waitMs = legacy ? undefined : youngDeadHolderWaitMs(info);
+    if (waitMs != null) {
+      const young = `issuemd unlock: not removed: the lock is only ${Math.round(Math.max(0, info.ageMs ?? 0) / 1000)} s old; retry in about ${Math.ceil(waitMs / 1000)} s (or let the next write reclaim it)\n`;
+      return envelope(3, false) ?? err(lines.join("\n") + "\n" + young, 3);
+    }
     const reason = `issuemd unlock: not removed; ${checks.filter((check) => !check.ok).map((check) => check.name).join(", ")} failed. ` + legacyHint;
     return envelope(3, false) ?? err(lines.join("\n") + "\n" + reason, 3);
   }

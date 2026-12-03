@@ -45,7 +45,14 @@ function captureRegular(input: string): Captured {
     if (process.platform === "win32" || typeof constants.O_NOFOLLOW !== "number" || typeof constants.O_NONBLOCK !== "number" || typeof constants.O_DIRECTORY !== "number") {
       throw new ManifestError("safe nonblocking, no-follow input reads are unavailable on this platform");
     }
-    const parent = realpathSync(dirname(original));
+    let parent: string;
+    try {
+      parent = realpathSync(dirname(original));
+    } catch (error) {
+      // A parent directory that never existed is a usage error, not a race (round 41 A7).
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new ManifestError(`cannot capture '${input}': ${(error as Error).message}`, 2);
+      throw error;
+    }
     directoryFd = openSync(parent, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
     const directory = fstatSync(directoryFd);
     observed = true;
@@ -53,7 +60,14 @@ function captureRegular(input: string): Captured {
       throw new ManifestError(`parent directory changed while opening: ${input}`, 4);
     }
     const path = join(parent, basename(original));
-    const initial = lstatSync(path);
+    let initial: ReturnType<typeof lstatSync>;
+    try {
+      initial = lstatSync(path);
+    } catch (error) {
+      // The file was never there: exit 2. A change during capture stays 4.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new ManifestError(`cannot capture '${input}': ${(error as Error).message}`, 2);
+      throw error;
+    }
     if (!initial.isFile() || initial.isSymbolicLink()) throw new ManifestError(`not a regular non-symlink file: ${input}`);
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const before = fstatSync(fd);

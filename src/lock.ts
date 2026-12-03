@@ -70,6 +70,8 @@ export function lockContent(): string {
 }
 
 export type LockInfo = {
+  /** The recorded start time is later than this clock; the age came from the mtime. */
+  clockSkew?: boolean;
   path: string;
   /** "file" for a regular lock file; anything else is reported, never read. */
   kind: "file" | "missing" | "other";
@@ -132,13 +134,16 @@ export function readLock(ledgerPath: string, now = Date.now()): LockInfo {
   // Test-only clock override; inert unless the test-hook switch is also set,
   // so it cannot become a production bypass of the age check.
   const testAge = process.env.ISSUEMD_TEST_HOOKS === "1" ? process.env.ISSUEMD_TEST_LOCK_AGE_MS : undefined;
-  const ageMs = testAge != null && /^\d+$/.test(testAge) ? Number(testAge) : now - (Number.isFinite(startedMs) ? startedMs : mtimeMs);
+  // A start time later than this clock is skew, not an age: fall back to the
+  // mtime and never report a negative age (round 41 A4).
+  const clockSkew = Number.isFinite(startedMs) && startedMs > now;
+  const ageMs = testAge != null && /^\d+$/.test(testAge) ? Number(testAge) : Math.max(0, now - (Number.isFinite(startedMs) && !clockSkew ? startedMs : mtimeMs));
   // A pid from another pid namespace says nothing about this one (round 39).
   const liveness = pid == null || host == null || host !== hostname() || (pidns != null && pidns !== currentPidNamespace()) ? "unknown" : pidState(pid);
   const legacy = pid != null && /^\d+\r?\n?$/.test(raw);
-  const mtimeAgeMs = testAge != null && /^\d+$/.test(testAge) ? Number(testAge) : now - mtimeMs;
+  const mtimeAgeMs = testAge != null && /^\d+$/.test(testAge) ? Number(testAge) : Math.max(0, now - mtimeMs);
   return {
-    path, kind: "file", raw, ...(pid != null ? { pid } : {}), ...(host ? { host } : {}), ...(pidns ? { pidns } : {}), ...(started ? { started } : {}), ageMs, liveness,
+    path, kind: "file", raw, ...(pid != null ? { pid } : {}), ...(host ? { host } : {}), ...(pidns ? { pidns } : {}), ...(started ? { started } : {}), ageMs, liveness, ...(clockSkew ? { clockSkew: true } : {}),
     ...(legacy ? { legacy: true, mtimeAgeMs } : {}),
   };
 }
@@ -160,13 +165,18 @@ export function describeLock(info: LockInfo, file: string): string {
   if (info.kind === "missing") return "";
   if (info.kind === "other") return `the lock path is not a regular file; inspect '${info.path}' by hand\n`;
   const who = `held by pid ${info.pid ?? "?"}${info.host ? ` on ${info.host}` : " (no host recorded)"}` +
-    `${info.ageMs != null ? `, ${Math.round(info.ageMs / 1000)} s old` : ""}`;
+    `${info.ageMs != null ? `, ${Math.round(Math.max(0, info.ageMs) / 1000)} s old` : ""}` +
+    `${info.clockSkew ? " (its start time is in the future; clock skew?)" : ""}`;
   const namespace = pidNamespaceMatch(info);
   if (namespace === "other" && info.host != null && info.host === hostname()) {
     return `lock ${who} was written in another pid namespace (lock ${info.pidns}, this process ${currentPidNamespace() ?? "none readable"}), ` +
       `so whether that pid runs cannot be checked from here (a container sharing this hostname, say). Confirm no writer is running there, then remove '${info.path}' by hand\n`;
   }
   if (info.liveness === "dead") {
+    const waitMs = youngDeadHolderWaitMs(info);
+    if (waitMs != null) {
+      return `lock ${who}; that pid is not running on this host. issuemd reclaims it automatically once it is ${UNLOCK_MIN_AGE_MS / 1000} s old — retry in about ${Math.ceil(waitMs / 1000)} s\n`;
+    }
     const quoted = `'${file.replaceAll("'", "'\\''")}'`;
     // Two whole commands, never wrapped in another pair of quotes: a quoted
     // path inside '…' does not paste back into a shell (round 37 A3c).
@@ -183,6 +193,20 @@ export function describeLock(info: LockInfo, file: string): string {
       `check it with 'issuemd unlock ${quoted} --dry-run --legacy'\n`;
   }
   return `lock ${who}; its owner cannot be checked from this host. Confirm no writer is running, then remove '${info.path}' by hand\n`;
+}
+
+/**
+ * Milliseconds until a waiting write reclaims this lock, when the only thing
+ * standing in the way is its youth: same host, pid not running, a pid
+ * namespace a waiting write accepts (round 41 A4). Otherwise undefined.
+ */
+export function youngDeadHolderWaitMs(info: LockInfo): number | undefined {
+  if (info.kind !== "file" || info.legacy || info.liveness !== "dead") return undefined;
+  const failed = unlockChecks(info).filter((check) => !check.ok);
+  if (failed.length !== 1 || failed[0]!.name !== "old enough") return undefined;
+  const namespace = pidNamespaceMatch(info);
+  if (namespace !== "same" && namespace !== "none") return undefined;
+  return Math.max(0, UNLOCK_MIN_AGE_MS - Math.max(0, info.ageMs ?? 0));
 }
 
 export type UnlockCheck = { name: string; ok: boolean; detail: string };

@@ -33,15 +33,15 @@ test("a stale lock older than the threshold with a dead pid is reclaimed and the
   expect(readFileSync(path, "utf8")).toContain("reclaimed");
 });
 
-test("a young stale lock still exits 4 with the unlock hint", async () => {
+test("a young stale lock still exits 4 and says when it will be reclaimed", async () => {
   const path = ledger();
   const content = `${dead}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=bb\n`;
   writeFileSync(lockOf(path), content);
   const result = await run(["new", path, "--title", "t"]);
   expect(result.code).toBe(4);
   expect(result.stderr).toContain("not running on this host");
-  expect(result.stderr).toContain("issuemd unlock");
-  expect(result.stderr).not.toContain("reclaimed");
+  expect(result.stderr).toContain("retry in about");
+  expect(result.stderr).not.toContain("reclaimed;");
   expect(readFileSync(lockOf(path), "utf8")).toBe(content);
 });
 
