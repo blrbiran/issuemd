@@ -1132,9 +1132,16 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     }
     // Round 41 B2: a big ledger mostly made of open bodies says where the bytes are.
     if (size.bytes >= SIZE_HINT_MIN_BYTES && size.openBodies.share >= SIZE_HINT_MIN_SHARE) {
-      const way = file === "-" ? ""
-        : ` (${archiveWriteBlocked(file, ledger, siblingScan) ? `issuemd sync ${shellQuote(file)} --archive-lost --dry-run` : "issuemd close FILE ID --dry-run"})`;
-      lines.push(`size: open bodies hold ${(size.openBodies.bytes / 1024).toFixed(1)} KiB (${Math.round(size.openBodies.share * 100)}%); largest ${size.openBodies.largest.map(({ id, bytes }) => `#${id} ${(bytes / 1024).toFixed(1)} KiB`).join(", ")}; closing a finished issue moves its body to <stem>.archive.md${way}`);
+      const blocked = file === "-" ? undefined : archiveWriteBlocked(file, ledger, siblingScan);
+      const head = `size: open bodies hold ${(size.openBodies.bytes / 1024).toFixed(1)} KiB (${Math.round(size.openBodies.share * 100)}%); largest ${size.openBodies.largest.map(({ id, bytes }) => `#${id} ${(bytes / 1024).toFixed(1)} KiB`).join(", ")}`;
+      if (blocked) {
+        // --archive-lost only applies when the archive file itself is missing.
+        const lost = /\bis missing\b/.test(blocked) ? `; restore it (for example from git) or record the loss with issuemd sync ${shellQuote(file)} --archive-lost --dry-run` : "";
+        lines.push(`${head}; archive writes are blocked (${blocked}), so closing issues will not shrink it${lost}`);
+      } else {
+        const name = archiveNameHint(file);
+        lines.push(`${head}; closing a finished issue moves its body to ${name}${file === "-" ? "" : ` (issuemd close ${shellQuote(file)} ID --dry-run)`}`);
+      }
     }
     return { code, stdout: lines.join("\n") + "\n", stderr: "" };
   } catch (error) {

@@ -2,6 +2,8 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
 
 // Round 41 B2: a big ledger made mostly of open bodies says where the bytes
@@ -47,7 +49,7 @@ test("a big ledger of open bodies gets a size line after the compaction line; js
   expect(line.startsWith("size: open bodies hold ")).toBe(true);
   expect(line).toContain(`hold ${(openBodies.bytes / 1024).toFixed(1)} KiB (${Math.round(openBodies.share * 100)}%)`);
   expect(line).toContain(`largest #1 ${(openBodies.largest[0].bytes / 1024).toFixed(1)} KiB, #2 `);
-  expect(line).toContain("closing a finished issue moves its body to <stem>.archive.md (issuemd close FILE ID --dry-run)");
+  expect(line).toContain(`closing a finished issue moves its body to ledger.archive.md (issuemd close '${path}' ID --dry-run)`);
 });
 
 test("without a compaction line the size line follows the summary", async () => {
@@ -72,8 +74,14 @@ test("blocked archive writes point at sync --archive-lost", async () => {
   expect(existsSync(archive)).toBe(true);
   unlinkSync(archive);
   const line = (await run(["check", path])).stdout.split("\n").find((entry) => entry.startsWith("size:"))!;
-  expect(line).toContain(`(issuemd sync '${path}' --archive-lost --dry-run)`);
+  expect(line).toContain("; archive writes are blocked (");
+  expect(line).toContain("is missing");
+  expect(line).toContain(", so closing issues will not shrink it; restore it (for example from git) or record the loss with issuemd sync '" + path + "' --archive-lost --dry-run");
   expect(line).not.toContain("issuemd close");
+  expect(line).not.toContain("moves its body");
+  const compaction = (await run(["check", path])).stdout.split("\n").find((entry) => entry.startsWith("compaction:"))!;
+  const reason = /archive writes are blocked \((.*)\), so closing/.exec(line)![1]!;
+  expect(compaction).toContain(reason);
 });
 
 test("a small ledger prints no size line and keeps its json size fields", async () => {
@@ -86,4 +94,11 @@ test("a small ledger prints no size line and keeps its json size fields", async 
   const json = JSON.parse((await run(["check", big, "--json"])).stdout);
   expect(json.size.openBodies.share).toBeLessThan(0.5);
   expect((await run(["check", big])).stdout).not.toContain("size:");
+});
+
+test("stdin: real-name fallback and no command in the size line", async () => {
+  const path = await ledgerFile([filler(140, "a")]);
+  const piped = spawnSync("node", [fileURLToPath(new URL("../dist/bin/issuemd.js", import.meta.url)), "check", "-"], { input: readFileSync(path, "utf8"), encoding: "utf8" });
+  const line = piped.stdout.split("\n").find((entry) => entry.startsWith("size:"))!;
+  expect(line).toEndWith("closing a finished issue moves its body to <stem>.archive.md");
 });
