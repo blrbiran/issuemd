@@ -6425,6 +6425,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   let blockChange: ReturnType<typeof blockReport>["changes"];
   let stampNote: string | undefined;
   let stampCounts: StampCounts | undefined;
+  let relabeled: { from: string; to: string } | undefined;
   if (incoming.length === 0) {
     return commit(file, loaded, errors, lines, !!v["dry-run"]);
   }
@@ -6458,13 +6459,26 @@ function cmdBody(rest: string[], v: Values): CliResult {
         // Dated (round 38 §8 R8): without its stamp the label still reads as
         // a round head, so a lost stamp only weakens the order.
         const dated = `复测记录（${localDate()}）`;
-        let reviewLabel = dated;
-        for (let suffix = 2; reserved.has(reviewLabel); suffix++) reviewLabel = `${dated} ${suffix}`;
+        const reviewLabel = unusedReviewLabel(dated, reserved);
         if (boldOpen) {
           const heading = incoming[firstContent]!.trim();
           addition = [`**${reviewLabel}**：${heading}`, ...incoming.slice(firstContent + 1)];
         } else {
           addition = [`**${reviewLabel}**：`, "", ...incoming];
+        }
+      }
+      // A repeated dated review label is renamed to the next free serial
+      // before stamping and the duplicate check (round 41 A3); any other
+      // repeated label still falls through to the refusal.
+      const firstLabel = [...bodyLabels(addition, 1, addition.length)][0];
+      const family = firstLabel ? REVIEW_FAMILY_LABEL.exec(firstLabel.label) : null;
+      if (firstLabel && family && currentLabels.some(({ label }) => label === firstLabel.label)) {
+        const used = new Set([...currentLabels, ...[...bodyLabels(addition, 1, addition.length)].slice(1)].map(({ label }) => label));
+        const renamed = unusedReviewLabel(family[1]!, used);
+        const rawLine = addition[firstLabel.line - 1]!;
+        if (rawLine.includes(`**${firstLabel.label}**`)) {
+          addition = addition.map((line, index) => index === firstLabel.line - 1 ? line.replace(`**${firstLabel.label}**`, `**${renamed}**`) : line);
+          relabeled = { from: firstLabel.label, to: renamed };
         }
       }
       const end = bodyContentEnd(lines, block.line, block.end);
@@ -6656,10 +6670,12 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const roundNote = stampNote ? `note: #${idText} round not stamped: ${stampNote}; its order falls back to the label\n` : "";
   // A preview says what the write would say (round 40 §8, #262).
   const continuation = criteriaCutNote((result.meta?.warnings ?? []).filter(({ code }) => code === "W281"), new Set([idText]));
-  const notes = `${aliasHint}${overLimitNote}${continuation}${introducedDuplicateNote(result.meta?.warnings, idText)}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}`;
+  const relabelNote = relabeled ? `note: renamed **${relabeled.from}** to **${relabeled.to}** (already used in #${idText})\n` : "";
+  const notes = `${relabelNote}${aliasHint}${overLimitNote}${continuation}${introducedDuplicateNote(result.meta?.warnings, idText)}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}`;
   const extra = {
     ...(blockChange ? { blocks: blockChange } : {}),
     ...(criteriaChanged.length > 0 ? { criteriaChanged } : {}),
+    ...(relabeled ? { relabeled } : {}),
   };
   const tagged = result.meta
     ? { ...result, meta: { ...result.meta, id: idText, ...(Object.keys(extra).length > 0 ? { extra } : {}) } }
@@ -7612,13 +7628,14 @@ function stampWrittenRound(
 }
 
 /** `**复核记录（date）**`, with ` 2`, ` 3` on a clash (round 38 §9 Q5). */
-function unusedReviewLabel(labels: string[]): string {
-  const used = new Set(labels);
-  const dated = `复核记录（${localDate()}）`;
-  let name = dated;
-  for (let suffix = 2; used.has(name); suffix++) name = `${dated} ${suffix}`;
+function unusedReviewLabel(base: string, used: ReadonlySet<string>): string {
+  let name = base;
+  for (let suffix = 2; used.has(name); suffix++) name = `${base} ${suffix}`;
   return name;
 }
+
+/** A dated review-family label, optionally with its ` N` serial (round 41 A3). */
+const REVIEW_FAMILY_LABEL = /^((?:复核|复测|复跑)记录（\d{4}-\d{2}-\d{2}）)(?: \d+)?$/u;
 
 /**
  * One atomic semantic edit for an open issue: narrow the criteria, optionally
@@ -7713,11 +7730,11 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
     if (authorLabel) {
       // Keep the author's label; rename only when it collides with an
       // existing one, and never add a second date (dogfood #170).
-      label = used.includes(authorLabel) ? unusedReviewLabel(used) : authorLabel;
+      label = used.includes(authorLabel) ? unusedReviewLabel(`复核记录（${localDate()}）`, new Set(used)) : authorLabel;
       note = [`**${label}**：${noteLines[0]!.replace(/^ {0,3}\*\*[^*]+\*\*[ \t]*[:：]?[ \t]*/u, "")}`, ...noteLines.slice(1)];
     } else {
       // The label carries the date now; the note text stays as written.
-      label = unusedReviewLabel(used);
+      label = unusedReviewLabel(`复核记录（${localDate()}）`, new Set(used));
       note = [`**${label}**：${noteLines[0]}`, ...noteLines.slice(1)];
     }
     const at = bodyBlock.line - 1 + canonical.line;
