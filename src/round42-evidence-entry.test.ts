@@ -206,6 +206,38 @@ test.each([
   expect((await run(["check", path, "--strict"])).code).toBe(0);
 });
 
+test("a definition inside an example fence is not a definition", async () => {
+  const path = fixture(`${canonical.trimEnd()}\n\n~~~html\n<a id="${anchor}"></a>\n~~~\n`);
+  expect(await w289(path)).toEqual([]);
+  expect((await run(["check", path, "--strict"])).code).toBe(0);
+});
+
+test("a definition inside a raw HTML example block is not a definition", async () => {
+  const path = fixture(`${canonical.trimEnd()}\n\n<pre>\n<a id="${anchor}"></a>\n</pre>\n`);
+  expect(await w289(path)).toEqual([]);
+  expect((await run(["check", path, "--strict"])).code).toBe(0);
+});
+
+test("a moved definition whose link travels into the body frame is not lost", async () => {
+  const path = fixture();
+  expect((await run(["body", path, "2", "--move-evidence", "根因"])).code).toBe(0);
+  // The default close backs the body up into its archive frame; the link rides
+  // into the frozen payload while the anchor stays in 附录.
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "x"])).code).toBe(0);
+  expect(await w289(path)).toEqual([]);
+  expect((await run(["check", path, "--strict"])).code).toBe(0);
+});
+
+test("a genuinely lost entry still fires W289 and fails --strict", async () => {
+  const path = fixture();
+  expect((await run(["body", path, "2", "--move-evidence", "根因"])).code).toBe(0);
+  const args = ["body", path, "2", "--drop-block", "根因"];
+  const preview = await run([...args, "--dry-run", "--json"]);
+  expect((await run([...args, "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged])).code).toBe(0);
+  expect(await w289(path)).toHaveLength(1);
+  expect((await run(["check", path, "--strict"])).code).toBe(3);
+});
+
 test("only the unmentioned anchor is reported when another anchor keeps its link", async () => {
   const other = "issuemd-evidence-3";
   const missing = `<a id="${other}"></a>`;

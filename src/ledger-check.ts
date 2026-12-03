@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
-import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, lostRecordLines, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
@@ -677,8 +677,8 @@ function checkMovedCriteriaCells(ledger: Ledger) {
   }
 }
 
-function checkEvidenceEntries(ledger: Ledger, file: string) {
-  const missing = evidenceAnchorsWithoutMentions(ledger);
+function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveRead) {
+  const missing = evidenceAnchorsWithoutMentions(ledger, evidenceFrameLines(ledger), evidenceReachableBodies(ledger, archive));
   if (missing.length === 0) return;
   const blocks = bodyBlocks(ledger);
   const { appendices } = archiveInventory(ledger);
@@ -705,6 +705,39 @@ function checkEvidenceEntries(ledger: Ledger, file: string) {
       message: `moved evidence #${anchor} has no link in the ledger; ${advice}`,
     });
   }
+}
+
+/**
+ * 0-based ledger lines a managed frame owns (round 42 A1 fix wave): kept-body
+ * archives, close-note frames, criteria-items records and pointer lines. A
+ * definition or link inside one is that frame's frozen data, not live text a
+ * reader follows.
+ */
+function evidenceFrameLines(ledger: Ledger): Set<number> {
+  const framed = new Set<number>();
+  const own = (from: number, to: number) => { for (let line = from; line <= to; line++) framed.add(line - 1); };
+  for (const { section } of archiveInventory(ledger).archives) own(section.line_start, section.line_end);
+  const notes = inventoryCloseNotes(ledger);
+  for (const note of notes.notes) own(note.start, note.end);
+  for (const record of inventoryCriteriaItemsRecords(ledger).records) own(record.start, record.end);
+  for (const { line } of [...notes.pointers, ...archivedPointers(ledger), ...lostRecordLines(ledger)]) framed.add(line - 1);
+  return framed;
+}
+
+/**
+ * Frozen `kind=body` payloads the ledger still reaches through a body pointer
+ * (round 42 A1 fix wave): a definition or link carried into a closed body's
+ * frame is still the ledger's text. Read from the archive file when present;
+ * `check -` and the write gate have none and skip it.
+ */
+function evidenceReachableBodies(ledger: Ledger, archive: ArchiveRead | undefined): readonly string[][] {
+  const parsed = archive?.parsed && !archive.problem ? archive.parsed : undefined;
+  if (!parsed) return [];
+  const sha16 = (value: string) => value.slice(0, 16);
+  const frames = new Map(parsed.frames.filter(({ kind }) => kind === "body").map((frame) => [`${frame.key}\0${sha16(frame.sha256)}`, frame]));
+  const wanted = new Set<string>();
+  for (const pointer of archivedPointers(ledger)) if (pointer.kind === "body") wanted.add(`${pointer.id}\0${pointer.sha16}`);
+  return [...wanted].flatMap((key): string[][] => { const frame = frames.get(key); return frame ? [frame.payload] : []; });
 }
 
 /**
@@ -1344,7 +1377,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     return { ids, path, exists };
   });
   checkArchiveMarkers(ledger);
-  checkEvidenceEntries(ledger, file);
+  checkEvidenceEntries(ledger, file, options.archive);
   const orphans = options.archive ? checkArchiveFile(ledger, options.archive, closeNotes) : undefined;
   const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);
   errors.sort(compare);

@@ -1715,28 +1715,81 @@ const EVIDENCE_DEFINITION = new RegExp(
 
 /**
  * W289: raw mentions count outside all of the anchor's definition lines.
+ *
+ * A definition is real only where the ledger can see it: a visible line (not
+ * fenced, commented or raw HTML) and not inside a managed frame (kept-body
+ * archives, close-note and criteria-items frames, pointer blocks), or a
+ * visible line of a `kind=body` frame the ledger still points at (read back
+ * from the archive file, passed as `reachable`). A definition inside an
+ * example fence, or quoted in a moved frame, is text, not a definition.
+ * Mentions stay a literal count (the accepted miss direction): a prose or
+ * example `#ANCHOR`, in the ledger or in a reachable body, suppresses it.
+ *
  * A mention must not extend into a longer defined anchor: after moving twice,
  * `#issuemd-evidence-2` appears inside `#issuemd-evidence-2-2`, and deleting
  * the first block's link must still be reported. Prose punctuation
  * (`See #issuemd-evidence-2.`) is not another anchor, so it keeps counting.
  */
-export function evidenceAnchorsWithoutMentions({ lines }: { lines: string[] }): { anchor: string; line: number }[] {
+export function evidenceAnchorsWithoutMentions(
+  ledger: { lines: string[]; sections?: Section[] },
+  /** 0-based ledger lines owned by a managed frame; the caller names them. */
+  framed: ReadonlySet<number> = new Set(),
+  /** Body payloads the ledger can still reach (a `kind=body` archive frame). */
+  reachable: readonly (readonly string[])[] = [],
+): { anchor: string; line: number }[] {
+  const { lines } = ledger;
+  const parsed = ledger as ReturnType<typeof parseLedger>;
+  const { masks } = archiveInventory(parsed);
+
+  // Each source is scanned on its own masks; `offset` keeps definition ranges
+  // aligned with the concatenated raw text mentions are counted in.
+  const sources = [lines, ...reachable];
+  // `definitions` are the ones W289 reports (visible, outside a managed frame);
+  // `exclusion` is every line that spells an anchor's definition anywhere, so
+  // a mention beside the definition on the same line is still not a link.
   const definitions = new Map<string, { line: number; start: number; end: number }[]>();
-  let start = 0;
-  for (const [index, text] of lines.entries()) {
-    const end = start + text.length + 1;
-    if (text.includes("issuemd-evidence-")) {
-      const names = new Set([...text.matchAll(EVIDENCE_DEFINITION)].map((match) => (match[1] ?? match[2] ?? match[3] ?? match[4])!));
-      for (const anchor of names) {
-        const own = definitions.get(anchor) ?? [];
-        own.push({ line: index + 1, start, end });
-        definitions.set(anchor, own);
-      }
+  const exclusion = new Map<string, { start: number; end: number }[]>();
+  let offset = 0;
+  for (const [which, source] of sources.entries()) {
+    const sourceMasks = which === 0 ? masks : archiveMasks(source as string[]);
+    // A standalone `<a id=…></a>` line opens a one-line raw HTML block, so the
+    // mask flags the definition's own line. It is a definition unless it sits
+    // *inside* a raw block that started earlier (a `<pre>` example).
+    const isAnchorOnly = (text: string) => /^ {0,3}<a\b[\s\S]*<\/a>\s*$/.test(text);
+    // A raw run that begins with a standalone anchor line is a stack of
+    // anchor definitions, not an example; one that begins with `<pre>`/`<div>`
+    // (or any other opener) hides every anchor line inside it.
+    const runOpener: number[] = [];
+    for (let index = 0; index < source.length; index++) {
+      runOpener[index] = sourceMasks.rawHtml[index]
+        ? (index > 0 && sourceMasks.rawHtml[index - 1] ? runOpener[index - 1]! : index)
+        : -1;
     }
-    start = end;
+    const anchorDefinition = (index: number, text: string) =>
+      !sourceMasks.fenced[index] && !sourceMasks.comments[index] &&
+      (!sourceMasks.rawHtml[index] || (isAnchorOnly(text) && isAnchorOnly(source[runOpener[index] ?? index] ?? "")));
+    for (const [index, text] of source.entries()) {
+      const end = offset + text.length + 1;
+      if (!text.includes("issuemd-evidence-")) { offset = end; continue; }
+      const names = new Set([...text.matchAll(EVIDENCE_DEFINITION)].map((match) => (match[1] ?? match[2] ?? match[3] ?? match[4])!));
+      const visible = anchorDefinition(index, text) && !(which === 0 && framed.has(index));
+      for (const anchor of names) {
+        const excluded = exclusion.get(anchor) ?? [];
+        excluded.push({ start: offset, end });
+        exclusion.set(anchor, excluded);
+        if (!visible) continue;
+        const list = definitions.get(anchor) ?? [];
+        // Only a ledger definition has a ledger line to report; one seen
+        // solely inside a reachable body suppresses a report but cannot
+        // anchor a W289 line in this ledger.
+        list.push({ line: which === 0 ? index + 1 : 0, start: offset, end });
+        definitions.set(anchor, list);
+      }
+      offset = end;
+    }
   }
   if (definitions.size === 0) return [];
-  const raw = lines.join("\n");
+  const raw = sources.map((source) => source.join("\n")).join("\n");
   // A mention of `anchor` whose following characters spell a longer anchor
   // that this ledger also defines points at that longer anchor, not this one.
   const extendsIntoDefined = (at: number, anchor: string): boolean => {
@@ -1749,9 +1802,7 @@ export function evidenceAnchorsWithoutMentions({ lines }: { lines: string[] }): 
     return false;
   };
   const nextMention = (anchor: string, from: number): number => {
-    let mention = from < 0 ? -1 : raw.indexOf(`#${anchor}`, from);
-    // The leading boundary: `#` starts a fresh name, so only a mention that
-    // runs on into a longer defined anchor is a different anchor's mention.
+    let mention = from < 0 || from > raw.length ? -1 : raw.indexOf(`#${anchor}`, from);
     while (mention >= 0 && extendsIntoDefined(mention, anchor)) {
       mention = raw.indexOf(`#${anchor}`, mention + 1 + anchor.length);
     }
@@ -1760,11 +1811,12 @@ export function evidenceAnchorsWithoutMentions({ lines }: { lines: string[] }): 
   const missing: { anchor: string; line: number }[] = [];
   for (const [anchor, own] of definitions) {
     let mention = nextMention(anchor, 0);
-    for (const { start, end } of own) {
+    for (const { start, end } of (exclusion.get(anchor) ?? []).sort((a, b) => a.start - b.start)) {
       if (mention < start) break;
       if (mention < end) mention = nextMention(anchor, end);
     }
-    if (mention === -1) missing.push({ anchor, line: own[0]!.line });
+    const line = own.find((entry) => entry.line > 0)?.line;
+    if (mention === -1 && line !== undefined) missing.push({ anchor, line });
   }
   return missing;
 }
