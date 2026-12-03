@@ -880,13 +880,15 @@ function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefine
     if (!FRAME_KINDS.some((known) => known === kind)) continue;
     const sha16 = sha256.slice(0, 16);
     if (named.has(`${kind}\0${key}\0${sha16}`)) continue;
-    const id = kind === "close-note" ? key.split(".")[0]! : kind === "section" ? undefined : key;
-    if (id !== undefined && /^\d+$/.test(id) && expunged.has(Number(id)) && !closedRow(id) && !openId(ledger, id)) continue;
     const info = { kind, key, sha16 };
     if (kind === "body") {
+      // An open row is already required, so retired ids with no live row
+      // skip this diagnostic even without scanning the closed table.
       if (unclaimed && equalsOpenBody(key, payload)) unclaimed.push(info);
       continue;
     }
+    const id = kind === "close-note" ? key.split(".")[0]! : kind === "section" ? undefined : key;
+    if (id !== undefined && /^\d+$/.test(id) && expunged.has(Number(id)) && !closedRow(id) && !openId(ledger, id)) continue;
     if (kind === "criteria") {
       if (newestCriteria.get(key) !== sha256 || openId(ledger, key)) continue;
       // A changed cell is an orphan unless it actually restored the items.
