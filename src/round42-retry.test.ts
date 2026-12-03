@@ -116,20 +116,89 @@ test("a close --if-plan mismatch reports plan-changed after a ledger edit", asyn
     `issuemd close: --if-plan no longer matches the candidate (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ${path})`, { id: "2" });
 });
 
-test("a manifest edit after the plan check reports plan-changed", async () => {
+test.each([false, true])("a manifest edit after the plan check reports the right reason (ledger edited: %s)", async (editLedger) => {
   const { dir, path } = fixture();
   const manifest = join(dir, "m.json");
   fs.writeFileSync(manifest, '[{"id":"5","summary":null}]');
   const args = ["close", path, "--criteria-manifest", manifest];
   const dry = await preview(args);
+  let rechecking = false;
+  let ledgerEdited = false;
   await withHook((stage) => {
-    if (stage === "ledger-locked") fs.writeFileSync(manifest, '[{"id":"5","summary":"edited"}]');
+    if (stage !== "ledger-locked") return;
+    rechecking = true;
+    fs.writeFileSync(manifest, '[{"id":"5","summary":"edited"}]');
   }, async () => {
-    const result = await run([...args, "--if-plan", dry.plan, "--json"]);
-    expect(result.code, result.stderr).toBe(4);
-    expect(JSON.parse(result.stdout)).toMatchObject({ reason: "plan-changed", snapshot: diskSnapshot(path) });
-    expect(firstLine(result.stderr)).toBe("issuemd: issuemd close --criteria-manifest: the manifest changed since the preview; re-run --dry-run and retry; nothing written");
+    const open = fs.openSync;
+    const input = fs.realpathSync(manifest);
+    const stub = spyOn(fs, "openSync").mockImplementation((file, flags, mode) => {
+      if (editLedger && rechecking && !ledgerEdited && file === input) {
+        fs.appendFileSync(path, "\n<!-- edited after ledger recheck -->\n");
+        ledgerEdited = true;
+      }
+      return open(file, flags, mode);
+    });
+    try {
+      const result = await run([...args, "--if-plan", dry.plan, "--json"]);
+      expect(result.code, result.stderr).toBe(4);
+      expect(firstLine(result.stderr)).toBe("issuemd: issuemd close --criteria-manifest: the manifest changed since the preview; re-run --dry-run and retry; nothing written");
+      expect(JSON.parse(result.stdout)).toMatchObject({ reason: editLedger ? "ledger-changed" : "plan-changed", snapshot: diskSnapshot(path) });
+    } finally {
+      stub.mockRestore();
+    }
   });
+});
+
+test("a publication race with an unreadable ledger stays plan-changed", async () => {
+  const { dir, path } = fixture();
+  await withHook((stage) => {
+    if (stage !== "archive-link") return;
+    fs.unlinkSync(path);
+    fs.writeFileSync(join(dir, "x.archive.md"), "an archive appeared\n");
+  }, async () => {
+    const result = await run(["close", path, "2", "--json"]);
+    expect(result.code, result.stderr).toBe(4);
+    expect(firstLine(result.stderr)).toContain("archive file changed while closing");
+    expect(JSON.parse(result.stdout)).toMatchObject({ reason: "plan-changed", snapshot: null });
+  });
+});
+
+test.each(["close", "expunge"] as const)("%s reads the lock-lost snapshot after lock cleanup", async (verb) => {
+  const { dir, path } = fixture();
+  const lock = lockPath(path);
+  const args = verb === "close" ? [verb, path, "2"] : [verb, path, "5", "--to", join(dir, "moved.md")];
+  if (verb === "expunge") args.push("--if-unchanged", (await preview(args)).ifUnchanged);
+  const snapshot = diskSnapshot(path);
+  const ledger = fs.realpathSync(path);
+  const read = fs.readFileSync;
+  const open = fs.openSync;
+  const events: string[] = [];
+  let lost = false;
+  const readSpy = spyOn(fs, "readFileSync").mockImplementation((file, options) => {
+    if (lost && file === lock) events.push("lock check");
+    return read(file, options);
+  });
+  const openSpy = spyOn(fs, "openSync").mockImplementation((file, flags, mode) => {
+    if (lost && file === ledger) events.push("snapshot read");
+    return open(file, flags, mode);
+  });
+  try {
+    await withHook((stage) => {
+      if (stage !== "commit-check") return;
+      fs.unlinkSync(lock);
+      lost = true;
+    }, async () => {
+      const result = await run([...args, "--json"]);
+      expect(result.code, result.stderr).toBe(4);
+      expect(firstLine(result.stderr)).toContain("the write lost its lock");
+      expect(result.stderr).not.toMatch(/^snapshot: /m);
+      expect(JSON.parse(result.stdout)).toMatchObject({ reason: "lock-lost", snapshot });
+      expect(events).toEqual(["lock check", "lock check", "snapshot read"]);
+    });
+  } finally {
+    openSpy.mockRestore();
+    readSpy.mockRestore();
+  }
 });
 
 test("a write blocked by a foreign lock reports its holder and current snapshot", async () => {
@@ -191,11 +260,16 @@ test.each(["busy", "changed"] as const)("unlock keeps its checks when removal is
   });
 });
 
-test.each(["input-unstable", "ledger-changed"] as const)("manifest capture reports %s for the file that moved during the read", async (reason) => {
+const captureCases = (["close", "body", "compact"] as const).flatMap((verb) =>
+  (["input-unstable", "ledger-changed"] as const).map((reason) => [verb, reason] as const));
+
+test.each(captureCases)("%s manifest capture reports %s", async (verb, reason) => {
   const { dir, path } = fixture();
   const manifest = join(dir, "m.json");
-  fs.writeFileSync(manifest, '[{"id":"5","summary":null}]');
-  const changed = reason === "input-unstable" ? manifest : path;
+  const body = join(dir, "body.md");
+  fs.writeFileSync(body, "**现象**：test。\n");
+  fs.writeFileSync(manifest, verb === "body" ? '{"version":1,"items":[{"id":"2","file":"body.md"}]}' : '[{"id":"5","summary":null}]');
+  const changed = reason === "ledger-changed" ? path : verb === "body" ? fs.realpathSync(body) : manifest;
   const { ino, dev } = fs.statSync(changed);
   const fstat = fs.fstatSync;
   let stats = 0;
@@ -207,13 +281,16 @@ test.each(["input-unstable", "ledger-changed"] as const)("manifest capture repor
     }
     return stat;
   });
-  const args = ["close", path, "--criteria-manifest", manifest, "--dry-run"];
-  const message = `issuemd close --criteria-manifest: input changed while being read: ${changed}; nothing written`;
+  const args = [verb, path, verb === "body" ? "--from-manifest" : "--criteria-manifest", manifest, "--dry-run"];
+  const failure = `input changed while being read: ${changed}`;
+  const message = verb === "compact" ? "issuemd compact: nothing written:" : verb === "body"
+    ? `issuemd body --from-manifest: ${failure}` : `issuemd close --criteria-manifest: ${failure}; nothing written`;
   try {
     const json = await run([...args, "--json"]);
     expect(json.code, json.stderr).toBe(4);
     expect(firstLine(json.stderr)).toBe(message);
-    expect(JSON.parse(json.stdout)).toMatchObject({ reason, snapshot: diskSnapshot(path), error: message });
+    expect(json.stderr).toContain(failure);
+    expect(JSON.parse(json.stdout)).toMatchObject({ reason, snapshot: diskSnapshot(path), error: json.stderr.trimEnd() });
     stats = 0;
     const text = await run(args);
     expect(text.code, text.stderr).toBe(4);

@@ -33,7 +33,7 @@ An exit `4` JSON envelope includes `reason` and `snapshot`. The snapshot is the 
 | `lock-held` | Wait for the holder to finish and retry the same command. `lock` gives `path` and, when available, `pid`, `host`, and `ageSeconds`. |
 | `lock-lost` | Wait briefly and retry the same write. For `unlock`, run `--dry-run` again to check the current lock. The JSON keeps `lock`, `checks`, `removed`, and `dryRun`. |
 
-Text refusals other than `lock-held` and `lock-lost` end with `snapshot: S (current; re-run the preview)`, where `S` may be `null`. A manifest or its parent directory that is missing before capture is a usage error (exit `2`).
+Text refusals other than `lock-held` and `lock-lost` end with `snapshot: S (current; re-run the preview)`, where `S` may be `null`. A file that changes during manifest capture exits `4`. A manifest or its parent directory that is missing before capture is a usage error (exit `2`).
 
 ## A write says the lock is held
 

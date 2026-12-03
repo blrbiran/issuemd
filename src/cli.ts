@@ -2713,6 +2713,9 @@ function commit(
 
 type ArchiveRefusalText = Pick<CliResult, "stderr" | "meta">;
 
+/** Render the refusal after lock cleanup so a retry snapshot never extends the write lock. */
+type LockedRefusal = { refusal: () => CliResult };
+
 type CommitWithArchiveOptions = CommitOptions & {
   /** Format the verb's own message for an archive-file refusal. */
   archiveRefusal?: (reason: string, code: number) => ArchiveRefusalText;
@@ -2790,7 +2793,7 @@ function commitWithArchive(
 
   if (dryRun) {
     const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
-    if (refusal) return { result: publishRefusal(refusal) };
+    if (refusal) return { result: publishRefusal(file, loaded.snapshot, refusal) };
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
     const tail = options.archiveSummary ? archiveFrameSummary(prepared, frames) : archiveTailDiff(prepared, frames);
     const shown = (diff + tail) || "(no changes)\n";
@@ -2809,7 +2812,7 @@ function commitWithArchive(
   if (readOnly) return { result: readOnly };
 
   const sourceSha = createHash("sha256").update(source, "utf8").digest("hex");
-  let locked: ReturnType<typeof withLedgerLock<{ refusal: CliResult } | { archive: PublishedArchive; ledgerNote: string }>>;
+  let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { archive: PublishedArchive; ledgerNote: string }>>;
   // Set once the frames are on disk: a ledger write that throws after that
   // point must not claim "nothing written" (review #7).
   let landed: PublishedArchive | undefined;
@@ -2819,25 +2822,25 @@ function commitWithArchive(
       // Bytes, not stat (B4): equal bytes prove the gate above judged exactly
       // what is on disk now, so it need not run again under the lock.
       const now = createHash("sha256").update(readRaw(loaded.path).raw).digest("hex");
-      if (now !== sourceSha) return { refusal: retry(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, "ledger-changed") };
+      if (now !== sourceSha) return { refusal: () => retry(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, "ledger-changed") };
       // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
       const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
-      if (refusal) return { refusal: publishRefusal(refusal) };
-      if (!ownsLock()) return { refusal: lockLost(file, "nothing written") };
+      if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
+      if (!ownsLock()) return { refusal: () => lockLost(file, "nothing written") };
       const published = publishFrames(prepared, frames, ownsLock);
-      if ("lockLost" in published) return { refusal: lockLost(file, "nothing written") };
-      if ("refusal" in published) return { refusal: refuse(published.refusal, published.code) };
+      if ("lockLost" in published) return { refusal: () => lockLost(file, "nothing written") };
+      if ("refusal" in published) return { refusal: () => refuse(published.refusal, published.code) };
       landed = published;
       if (unchangedLedger) return { archive: published, ledgerNote: "" };
       testStage("ledger-write");
       const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
       if (!written.ok && "lockLost" in written) {
         const frameState = published.appended ? `the backup frame was written to '${published.name}' (harmless; a retry reuses it)` : `'${published.name}' was not changed`;
-        return { refusal: lockLost(file, `the ledger was not changed; ${frameState}`) };
+        return { refusal: () => lockLost(file, `the ledger was not changed; ${frameState}`) };
       }
       if (!written.ok) {
         const frameState = published.appended ? `the backup frame was written to '${published.name}' (harmless; a retry reuses it)` : `'${published.name}' was not changed`;
-        return { refusal: retry(`issuemd: E130 '${file}' changed after it was read; ${frameState}. Re-read and retry\n`, "ledger-changed") };
+        return { refusal: () => retry(`issuemd: E130 '${file}' changed after it was read; ${frameState}. Re-read and retry\n`, "ledger-changed") };
       }
       faultPoint("ledger-renamed");
       return { archive: published, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
@@ -2853,7 +2856,10 @@ function commitWithArchive(
   }
   if ("locked" in locked) return { result: locked.locked };
   const value = locked.value;
-  if ("refusal" in value) return { result: { ...value.refusal, stderr: value.refusal.stderr + locked.releaseWarning } };
+  if ("refusal" in value) {
+    const refusal = value.refusal();
+    return { result: { ...refusal, stderr: refusal.stderr + locked.releaseWarning } };
+  }
   const archive = value.archive;
   const archiveNote = archive.durable ? "" : `note: written; durability not confirmed (directory fsync: ${archive.code ?? "unknown"})\n`;
   const finalContent = unchangedLedger ? source : content;
@@ -2880,11 +2886,15 @@ function createdNote(written: PublishedArchive | undefined): string {
   return written.newFile ? `note: ${written.name} holds only frames this command wrote; if it is not committed yet, commit it together with the ledger\n` : "";
 }
 
-/** Archive and expunge target races invalidate the plan, unless the ledger moved too. */
+/** Report a ledger change when the snapshot confirms it, or retain the known cause. */
+function publicationRetry(file: string, before: string, message: string, reason: RetryReason = "plan-changed"): CliResult {
+  const snapshot = currentSnapshot(file);
+  return retry(message, snapshot !== null && snapshot !== before ? "ledger-changed" : reason, { snapshot });
+}
+
 function publicationRefusal(file: string, before: string, code: number, { stderr, meta }: ArchiveRefusalText): CliResult {
   if (code !== 4) return { ...err(stderr, code), ...(meta ? { meta } : {}) };
-  const snapshot = currentSnapshot(file);
-  const result = retry(stderr, snapshot === before ? "plan-changed" : "ledger-changed", { snapshot });
+  const result = publicationRetry(file, before, stderr);
   return { ...result, meta: { ...meta, ...result.meta } };
 }
 
@@ -2896,10 +2906,10 @@ function manifestRetryReason(error: unknown): StalePlan["reason"] {
 }
 
 /** A failed proof is exit 3; staleness since the preview is exit 4. */
-function publishRefusal(refusal: string | StalePlan): CliResult {
+function publishRefusal(file: string, before: string, refusal: string | StalePlan): CliResult {
   return typeof refusal === "string"
     ? err(`issuemd: refusing to write; ${refusal}; nothing written\n`, 3)
-    : retry(`issuemd: ${refusal.stale}; nothing written\n`, refusal.reason ?? "plan-changed");
+    : publicationRetry(file, before, `issuemd: ${refusal.stale}; nothing written\n`, refusal.reason);
 }
 
 /** Test-only entry to commitWithArchive (round 36 T5; options since round 37 T4). */
@@ -7507,7 +7517,9 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   try {
     captured = captureManifest(manifest, file);
   } catch (error) {
-    return err(`issuemd body --from-manifest: ${(error as Error).message}\n`, 2);
+    const message = `issuemd body --from-manifest: ${(error as Error).message}\n`;
+    const reason = manifestRetryReason(error);
+    return reason ? retry(message, reason) : err(message, 2);
   }
   const blocked = writeBlockReason(captured.ledger.bytes);
   // writeBlockReason only treats a bare CR as a line-ending problem when close
@@ -8418,7 +8430,10 @@ function cmdCompact(rest: string[], v: Values): CliResult {
       captured = captureJsonManifest(manifestPath, file);
       items = criteriaManifestItems(captured.parsed);
     } catch (error) {
-      refusals.push({ line: `--criteria-manifest: ${(error as Error).message}`, code: error instanceof ManifestError ? error.code : 2 });
+      const line = `--criteria-manifest: ${(error as Error).message}`;
+      const reason = manifestRetryReason(error);
+      if (reason) return retry(`${verb}: nothing written:\n  ${line}\n`, reason);
+      refusals.push({ line, code: 2 });
     }
   }
   const opened = openLedger(file);
@@ -9490,22 +9505,22 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   const source = joinDocument(loaded.lines, loaded.doc);
   const sourceSha = createHash("sha256").update(source, "utf8").digest("hex");
   let landed = false;
-  let locked: ReturnType<typeof withLedgerLock<{ refusal: CliResult } | { targetNote: string; ledgerNote: string }>>;
+  let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { targetNote: string; ledgerNote: string }>>;
   try {
     locked = withLedgerLock(loaded.path, (ownsLock) => {
       const now = createHash("sha256").update(readRaw(loaded.path).raw).digest("hex");
-      if (now !== sourceSha) return { refusal: retry(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, "ledger-changed") };
-      if (!ownsLock()) return { refusal: lockLost(file, "nothing written") };
+      if (now !== sourceSha) return { refusal: () => retry(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, "ledger-changed") };
+      if (!ownsLock()) return { refusal: () => lockLost(file, "nothing written") };
       const published = publishExpungeTarget(target, ownsLock);
-      if ("lockLost" in published) return { refusal: lockLost(file, "nothing written") };
-      if ("refusal" in published) return { refusal: publicationRefusal(file, loaded.snapshot, published.code, { stderr: `${verb}: ${published.refusal}\n` }) };
+      if ("lockLost" in published) return { refusal: () => lockLost(file, "nothing written") };
+      if ("refusal" in published) return { refusal: () => publicationRefusal(file, loaded.snapshot, published.code, { stderr: `${verb}: ${published.refusal}\n` }) };
       landed = true;
       const targetNote = published.durable ? "" : `note: ${to} written; durability not confirmed (directory fsync: ${published.code ?? "unknown"})\n`;
       testStage("ledger-write");
       const kept = `the rows are in '${to}' (harmless; a rerun finds them and does not append them again)`;
       const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
-      if (!written.ok && "lockLost" in written) return { refusal: lockLost(file, `the ledger was not changed; ${kept}`) };
-      if (!written.ok) return { refusal: retry(`issuemd: E130 '${file}' changed after it was read; the ledger was not changed; ${kept}. Re-read and retry\n`, "ledger-changed") };
+      if (!written.ok && "lockLost" in written) return { refusal: () => lockLost(file, `the ledger was not changed; ${kept}`) };
+      if (!written.ok) return { refusal: () => retry(`issuemd: E130 '${file}' changed after it was read; the ledger was not changed; ${kept}. Re-read and retry\n`, "ledger-changed") };
       return { targetNote, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
     });
   } catch (error) {
@@ -9517,7 +9532,10 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   }
   if ("locked" in locked) return locked.locked;
   const value = locked.value;
-  if ("refusal" in value) return { ...value.refusal, stderr: value.refusal.stderr + locked.releaseWarning };
+  if ("refusal" in value) {
+    const refusal = value.refusal();
+    return { ...refusal, stderr: refusal.stderr + locked.releaseWarning };
+  }
   const created = target.current ? "" : `note: created ${to} — commit it together with the ledger\n`;
   return {
     code: 0, stdout: "",
