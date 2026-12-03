@@ -727,6 +727,8 @@ issuemd counts FILE [--json | --markdown]
 
 丢失记录行由 `src/ledger.ts` 的一个正则识别：close-note 的 key 仍算已用（`close --note` 取 `max+1` 时计入，不复用；`supersedes` 与 W283 也计入）；附录里的记录行算受管行（不算 W284 游离文本，也不算附录前言）；它的 sha 与 section key 不报 W202；`show` 在 stderr 原样列出该 id 的附录记录行（`note: L<n> > 外移内容已丢失：…`）；`show --json` / `list --json --with-body` 对 `（全文已丢失）` 单元格带 `criteriaLost: true` 且 `criteriaItems: []`（不把摘要切成判据）。reopen 见 §7.5。
 
+**判据不变（终审 C1）**：丢失记录行像 `**外移记录**` 标签行一样结束它上方的标签块（`ledger-edit.ts` 的 `endsLabelBlock`：标签行或丢失记录行；所有块边界判定都经过它），所以紧跟 `**验收判据**` 的 evidence 指针块换成记录行后不会变成判据条目。兜底：写入前对每个开放 id 比较改写前后的 `criteriaItems` 与判据边界提示（W268 的来源），任一不同 → exit 3，消息点名这些 id，`nothing written`。
+
 归档缺失的 W278 文案、`check --json.compaction.blocked` 与写入拒绝都在末尾给出这个出口：`if it cannot be found, record the loss with issuemd sync FILE --archive-lost --dry-run`。丢失记录行不是指针，不报 W278。当剩下的指针全是 kept-body 载荷里的 marker 时，这一句换成 reopen 建议：`if it cannot be found, the pointers left are inside kept body #ID: reopen it first (issuemd reopen FILE ID), then follow check again; close ID --keep-body later if you still want it kept`。`expunge`（裁定 J2）把该 id 的丢失记录行（body、criteria、close-note）与其他附属物一起搬进 `## Attachments of #ID`。
 
 ### 7.8 `prune`
