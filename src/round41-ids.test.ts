@@ -97,3 +97,15 @@ test("E4: an integer with a suffixed sibling is not retired by sync --expunged",
   const preview = await run(["sync", cited, "--expunged", "--dry-run"]);
   expect(preview.stdout).not.toMatch(/issuemd:expunged:[^>]*\b22\b/);
 });
+
+test("a close-note-held id cited in prose is not retired by sync --expunged", async () => {
+  const path = fresh(canonical);
+  expect((await run(["close", path, "2", "--status", "已修", "--note", "reviewed", "--drop-body"])).code).toBe(0);
+  const text = read(path).replace(/\| 2 \|[^\n]*\n/, "");
+  writeFileSync(path, citing("见 #2 的后续。", text));
+  expect(await warnings(path, "W282")).toEqual([]);
+  const found = (await warnings(path, "W271")).filter((w) => w.id === "2");
+  for (const w of found) expect(w.message).not.toContain("records it as retired");
+  const preview = await run(["sync", path, "--expunged", "--dry-run"]);
+  expect(preview.stdout).not.toMatch(/issuemd:expunged:[^>]*\b2\b/);
+});

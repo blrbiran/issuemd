@@ -1003,11 +1003,14 @@ export function registeredRemovedIds(parsed: Ledger, references: readonly ProseR
   const upperBound = allocatedMax(parsed);
   const suffixed = new Set<number>();
   for (const row of [...parsed.rows.open, ...parsed.rows.closed]) for (const span of row.ids) if (span.suffix !== "") suffixed.add(span.start);
+  for (const row of [...parsed.unreadable, ...parsed.cited]) for (const span of row.ids ?? []) if (span.suffix !== "") suffixed.add(span.start);
+  // A close note still holds its id (W282 skips it too): not retired here.
+  const noted = new Set(inventoryCloseNotes(parsed).reservedIds.map((id) => Number.parseInt(id, 10)));
   const found = new Set<number>();
   for (const { id } of references) {
     if (!/^\d+$/.test(id)) continue;
     const number = Number(id);
-    if (expungedHere.has(number) || skippedHere.has(number) || suffixed.has(number)) continue;
+    if (expungedHere.has(number) || skippedHere.has(number) || suffixed.has(number) || noted.has(number)) continue;
     if (number >= 1 && number <= upperBound) found.add(number);
   }
   return [...found].sort((a, b) => a - b);
