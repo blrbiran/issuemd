@@ -1136,7 +1136,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
   for (const run of strayAppendixRuns(parsed)) {
     warnings.push({
       code: "W284", line: run.start,
-      message: `L${run.start}–L${run.end}: ${run.lines} line(s), ${run.bytes} bytes after ${run.after} belong to no block; ` +
+      message: `L${run.start}–L${run.end}: ${run.totalLines} line(s) (${run.textLines} with text), ${run.totalBytes} bytes after ${run.after} belong to no block; ` +
         `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive; ` +
         "or, if it introduces the appendix, move it directly under ## 附录",
     });

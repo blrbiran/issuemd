@@ -49,7 +49,7 @@ test("text after a close-note frame is one W284 with its range and bytes; --stri
   expect(found).toHaveLength(1);
   expect(found[0]!.line).toBe(f.endLine + 1);
   expect(found[0]!.message).toBe(
-    `L${f.endLine + 1}–L${f.endLine + 3}: 3 line(s), ${bytes(text)} bytes after the close note #1.1 belong to no block; ` +
+    `L${f.endLine + 1}–L${f.endLine + 3}: 3 line(s) (3 with text), ${bytes(text)} bytes after the close note #1.1 belong to no block; ` +
     `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive; ` +
     "or, if it introduces the appendix, move it directly under ## 附录");
   expect(code).toBe(0);
@@ -65,10 +65,11 @@ test("the tester's shape: 63 stray lines after a frame, with blank lines inside 
   const { json } = await checkJson(f.path);
   const found = w284(json);
   expect(found).toHaveLength(1);
-  expect(found[0]!.message).toContain("63 line(s)");
-  expect(found[0]!.message).toContain(`${bytes(text)} bytes`);
+  // Round 41 A10: the range counts the blank line inside it (64 lines, 63 with text).
+  expect(found[0]!.message).toContain("64 line(s) (63 with text)");
+  expect(found[0]!.message).toContain(`${bytes(withBlanks)} bytes`);
   expect(found[0]!.message).toMatch(new RegExp(`^L${f.endLine + 2}–L${f.endLine + 2 + 63}: `));
-  expect(json.size.strayAppendixBytes).toBe(bytes(text));
+  expect(json.size.strayAppendixBytes).toBe(bytes(withBlanks));
 });
 
 test("a ### heading above the run clears W284, and the section exit the message offers works", async () => {
@@ -120,7 +121,7 @@ test("text after a close-note pointer block is W284 and names the moved note", a
   const { json } = await checkJson(f.path);
   const found = w284(json);
   expect(found).toHaveLength(1);
-  expect(found[0]!.message).toContain("2 line(s)");
+  expect(found[0]!.message).toContain("2 line(s) (2 with text)");
   expect(found[0]!.message).toContain("after the moved close note #1.1");
 });
 
@@ -138,7 +139,7 @@ test("text after a criteria pointer is W284", async () => {
   writeFileSync(f.path, lines.join("\n"));
   const { json } = await checkJson(f.path);
   expect(w284(json)).toHaveLength(1);
-  expect(w284(json)[0]!.message).toContain("1 line(s)");
+  expect(w284(json)[0]!.message).toContain("1 line(s) (1 with text)");
 });
 
 test("a clean ledger and a ledger with frames and no stray text have no W284 and zero stray bytes", async () => {
@@ -170,6 +171,6 @@ test("text after a criteria items record is W284 naming the record", async () =>
   const f = fresh(canonical.replace("## 附录\n", `## 附录\n\n${record.join("\n")}\n游离甲\n游离乙\n`));
   const found = w284((await checkJson(f.path)).json);
   expect(found).toHaveLength(1);
-  expect(found[0]!.message).toContain("2 line(s)");
+  expect(found[0]!.message).toContain("2 line(s) (2 with text)");
   expect(found[0]!.message).toContain("after the criteria items record #1");
 });

@@ -736,7 +736,7 @@ export function ledgerSize(ledger: ReturnType<typeof parseLedger>, src: string, 
     bytes: frames.reduce((total, { start, end }) => total + ledger.lines.slice(start - 1, end).reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0), 0),
   });
   const appendixFrames = { closeNote: frameBytes(notes.notes), criteriaItems: frameBytes(inventoryCriteriaItemsRecords(ledger).records) };
-  const base = { bytes: Buffer.byteLength(src), lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks, archivedOut, appendixFrames, strayAppendixBytes: strayAppendixRuns(ledger).reduce((total, run) => total + run.bytes, 0) };
+  const base = { bytes: Buffer.byteLength(src), lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks, archivedOut, appendixFrames, strayAppendixBytes: strayAppendixRuns(ledger).reduce((total, run) => total + run.totalBytes, 0) };
   return raw ? { ...base, ...sizeSections(src, raw) } : base;
 }
 

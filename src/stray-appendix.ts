@@ -10,9 +10,15 @@ export type StrayRun = {
   /** First and last visible non-blank line of the run (1-based). */
   start: number;
   end: number;
-  /** Visible non-blank lines in the run, and their bytes (each line plus its newline). */
-  lines: number;
-  bytes: number;
+  /**
+   * The whole range L<start>..L<end>: every line in it (blank, fenced, comment
+   * and raw HTML lines included, since `section --drop` removes them too) and
+   * its bytes (each line plus its newline). `textLines` counts only the visible
+   * non-blank ones (round 41 A10).
+   */
+  totalLines: number;
+  textLines: number;
+  totalBytes: number;
   /** The managed block the run follows, for the message (`the close note #519.1`). */
   after: string;
 };
@@ -65,7 +71,6 @@ export function strayAppendixRuns(ledger: ReturnType<typeof parseLedger>): Stray
     let start = 0;
     let last = 0;
     let count = 0;
-    let bytes = 0;
     for (let line = end + 1; line <= appendix.line_end; line++) {
       if (headings.has(line) || owned.has(line)) break;
       const text = lines[line - 1] ?? "";
@@ -73,9 +78,11 @@ export function strayAppendixRuns(ledger: ReturnType<typeof parseLedger>): Stray
       if (start === 0) start = line;
       last = line;
       count++;
-      bytes += Buffer.byteLength(text) + 1;
     }
-    if (count > 0) runs.push({ start, end: last, lines: count, bytes, after });
+    if (count === 0) continue;
+    let totalBytes = 0;
+    for (let line = start; line <= last; line++) totalBytes += Buffer.byteLength(lines[line - 1] ?? "") + 1;
+    runs.push({ start, end: last, totalLines: last - start + 1, textLines: count, totalBytes, after });
   }
   return runs;
 }
