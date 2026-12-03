@@ -135,7 +135,9 @@ test("criteria set to a third text still reports; aligned criteria or --drop-blo
   expect((await run(["close", path, "2", "--dry-run"])).code).toBe(0);
 
   const dropped = await deferredReopened();
-  await ok(["body", dropped, "2", "--drop-block", "关闭时判据"]);
+  const args = ["body", dropped, "2", "--drop-block", "关闭时判据"];
+  const preview = JSON.parse((await run([...args, "--dry-run", "--json"])).stdout);
+  await ok([...args, "--if-unchanged", preview.ifUnchanged]);
   expect(bodyOf(dropped)).not.toContain("关闭时判据");
   expect(await w285(dropped)).toEqual([]);
   await ok(["close", dropped, "2"]);

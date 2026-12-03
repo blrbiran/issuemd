@@ -32,7 +32,7 @@ test("#199 --before with a suggestion: three lines, no candidate list", async ()
 
 test("#199 --drop-block with a suggestion: at most three lines", async () => {
   const path = fixture();
-  const result = await run(["body", path, "2", "--drop-block", "根音"]);
+  const result = await run(["body", path, "2", "--drop-block", "根音", "--dry-run"]);
   expect(result.code).not.toBe(0);
   const out = lines(result.stderr);
   expect(out.length).toBeLessThanOrEqual(3);

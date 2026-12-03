@@ -9,7 +9,7 @@
 import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
 import { hasNonStampMarker } from "./round-stamps.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { allocatedMax, archiveInventory, archiveMasks, bodyBlocks, CORE_SECTIONS, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
+import { allocatedMax, archiveInventory, archiveMasks, bodyBlocks, CORE_SECTIONS, isTableSection, KEPT_BODY_VERSION_V3, locateArchivePayload, parseArchivedMarker, parseLedger } from "./ledger.js";
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
@@ -18,6 +18,7 @@ import { archivedCitations, proseScan, referenceCeiling, reservedProseReferences
 import { hasCloseNoteSignatures } from "./close-note-protection.js";
 import { isEscapedMarkdownChar } from "./scan.js";
 import { parseId } from "./issue-id.js";
+import { anchorDefinedOutside, visibleAnchorLinks } from "./visible-links.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 export type DropPlan = { lines: string[]; from: number; to: number; removed: string[] };
@@ -462,7 +463,34 @@ export function planSectionDrop(ledger: Ledger, title: string, occurrence?: numb
   return managedProblem(ledger, from, to, "section") ?? finish(ledger, from, to, archive);
 }
 
-export function planBlockDrop(ledger: Ledger, idText: string, requested: string, occurrence?: number, archive?: ArchivedFrames): DropPlan | DropRefusal {
+/** Active ledger prose excludes kept bodies. Managed frame payloads are fenced. */
+function activeLinkLines(ledger: Ledger): string[] {
+  const { lines } = ledger;
+  const { archives, masks } = archiveInventory(ledger);
+  if (archives.length === 0) return lines;
+  const active = [...lines];
+  for (const { section, appendix } of archives) {
+    const counted = lines[section.line_start]?.trim() === KEPT_BODY_VERSION_V3;
+    const { range } = locateArchivePayload(ledger, counted ? { ...section, line_end: appendix.line_end } : section, masks);
+    active.fill("", section.line_start - 1, range?.framingEnd ?? section.line_end);
+  }
+  return active;
+}
+
+function lastLinkLost(ledger: Ledger, from: number, to: number): string | undefined {
+  const lines = activeLinkLines(ledger);
+  const except = { from: from - 1, to: to - 1 };
+  const targets = visibleAnchorLinks(lines, except.from, except.to)
+    .filter(({ anchor }) => anchorDefinedOutside(lines, anchor, except));
+  if (targets.length === 0) return undefined;
+  // Resolve surviving references against surviving definitions. A reference
+  // outside the block can depend on a definition inside it.
+  const remaining = activeLinkLines(parseLedger(splice(ledger.lines, from, to).join("\n")));
+  const surviving = new Set(visibleAnchorLinks(remaining, 0, remaining.length).map(({ anchor }) => anchor));
+  return targets.find(({ anchor }) => !surviving.has(anchor))?.anchor;
+}
+
+export function planBlockDrop(ledger: Ledger, idText: string, requested: string, occurrence?: number, archive?: ArchivedFrames, quotedFile = "FILE"): DropPlan | DropRefusal {
   const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
   if (!block) return { code: 1, error: `#${idText} has no body block` };
   const payload = ledger.lines.slice(block.line, block.end);
@@ -490,6 +518,10 @@ export function planBlockDrop(ledger: Ledger, idText: string, requested: string,
   const from = block.line + found.line;
   let to = from + last;
   while (to <= block.end && (ledger.lines[to - 1] ?? "x").trim() === "" && to < block.end) to++;
+  const anchor = lastLinkLost(ledger, from, to);
+  if (anchor) {
+    return { code: 3, error: `**${wanted}** holds the only link to #${anchor}; append a link elsewhere first: issuemd body ${quotedFile} ${idText} --append --body-file -` };
+  }
   const managed = managedProblem(ledger, from, to, "block");
   if (managed) return managed;
   const plan = finish(ledger, from, to, archive);

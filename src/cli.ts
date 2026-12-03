@@ -159,7 +159,8 @@ export const COMMANDS = {
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N] | --drop-block LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--json]\n" +
+  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--json]\n" +
+    "                or: issuemd body FILE ID --drop-block LABEL [--occurrence N] (--dry-run | --if-unchanged S) [--json]\n" +
     "                or: issuemd body FILE ID --relabel \"OLD\" --to \"NEW\" [--occurrence K] (--dry-run | --if-unchanged S) [--json]\n" +
     "                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
     "                or: issuemd body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged S) [--json]\n" +
@@ -268,7 +269,8 @@ const OPTION_HELP: Record<string, string> = {
     "--allow-archived-drop     body --body-file: allow the replacement to delete **外移记录** pointer blocks (their frames in\n" +
     "                            <stem>.archive.md become orphans; without it such a rewrite exits 2; --from-archive first keeps the text)",
   "move-evidence": "--move-evidence <LABEL>   body: move one visible evidence block into 附录 and link it from the body",
-  "drop-block": "--drop-block <LABEL>      body: delete one visible non-criteria label block from an open body",
+  "drop-block": "--drop-block <LABEL>      body: delete one visible non-criteria label block from an open body\n" +
+    "                            preview with --dry-run, apply with --if-unchanged",
   drop: "--drop                    section: delete a custom H2 section, or with \"### TITLE\" one H3 subsection inside ## 附录\n" +
     "                            (not frames issuemd manages); preview with --dry-run, apply with --if-unchanged",
   criteria: "--criteria <TEXT>         criteria/narrow/close: one Markdown line, no newline\n" +
@@ -7254,6 +7256,10 @@ function bodyRelabel(rest: string[], v: Values): CliResult {
 
 /** `body FILE ID --drop-block LABEL` (round 35, dogfood #196). */
 function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
+  if (!v["dry-run"] && v["if-unchanged"] == null) {
+    return err("issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT\n" +
+      `${replayCommand(runArgv, new Set(), "--dry-run")}\n`, 2);
+  }
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
@@ -7266,7 +7272,7 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   if (typeof occurrence === "object") return occurrence;
   const pointer = pointerBlockRefusal(ledger, file, idText, labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim()), "--drop-block", occurrence);
   if (pointer) return pointer;
-  const plan = planBlockDrop(ledger, idText, v["drop-block"]!, occurrence, archiveForReservations(file).archive);
+  const plan = planBlockDrop(ledger, idText, v["drop-block"]!, occurrence, archiveForReservations(file).archive, shellWord(file));
   if ("error" in plan) {
     const wanted = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
     const suggestion = plan.candidates?.length ? suggestLabel(wanted, plan.candidates) : "";
@@ -7279,7 +7285,12 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   const result = commit(file, loaded, errors, plan.lines, !!v["dry-run"], {
     receipt: `dropped **${label}** (${kept.length} lines, ${bytes} bytes) from #${idText}`,
   });
-  return result.meta ? { ...result, meta: { ...result.meta, id: idText, extra: { blocks: { removed: [{ label, lines: kept.length, bytes }] } } } } : result;
+  if (!result.meta) return result;
+  return { ...result, meta: {
+    ...result.meta, id: idText,
+    ...(result.meta.dryRun ? { ifUnchanged: result.meta.ifUnchanged ?? result.meta.snapshot } : {}),
+    extra: { blocks: { removed: [{ label, lines: kept.length, bytes }] } },
+  } };
 }
 
 /**

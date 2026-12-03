@@ -164,7 +164,9 @@ test("T2 show --label prints the stamped line verbatim", async () => {
 
 test("T2 body --drop-block drops a stamped block (a seq stamp is not managed data)", async () => {
   const path = await ledgerWith(stamped(roundBody));
-  const dropped = await run(["body", path, "1", "--drop-block", "第66轮复测"]);
+  const args = ["body", path, "1", "--drop-block", "第66轮复测"];
+  const preview = JSON.parse((await run([...args, "--dry-run", "--json"])).stdout);
+  const dropped = await run([...args, "--if-unchanged", preview.ifUnchanged]);
   expect(dropped.stderr).not.toContain("managed");
   expect(dropped.code).toBe(0);
   const text = readFileSync(path, "utf8");
@@ -174,11 +176,11 @@ test("T2 body --drop-block drops a stamped block (a seq stamp is not managed dat
 
 test("T2 body --drop-block still refuses other issuemd markers", async () => {
   const path = await ledgerWith(roundBody.replace("复测通过。", "复测通过。 <!-- issuemd:kept-body v3 -->"));
-  const dropped = await run(["body", path, "1", "--drop-block", "第66轮复测"]);
+  const dropped = await run(["body", path, "1", "--drop-block", "第66轮复测", "--dry-run"]);
   expect(dropped.code).toBe(3);
   expect(dropped.stderr).toContain("issuemd marker");
   const both = await ledgerWith(stamped(roundBody).replace("复测通过。", "复测通过。 <!-- issuemd:kept-body v3 -->"));
-  expect((await run(["body", both, "1", "--drop-block", "第66轮复测"])).code).toBe(3);
+  expect((await run(["body", both, "1", "--drop-block", "第66轮复测", "--dry-run"])).code).toBe(3);
 });
 
 test("T2 body --to-archive --block plans a stamped block", async () => {

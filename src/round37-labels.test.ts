@@ -100,10 +100,12 @@ test("#201 --before with a duplicate label: refusal names --occurrence; --occurr
 
 test("#216 --drop-block and --move-evidence accept --occurrence", async () => {
   const path = await duplicated();
-  const refused = await run(["body", path, "1", "--drop-block", "复核记录"]);
+  const refused = await run(["body", path, "1", "--drop-block", "复核记录", "--dry-run"]);
   expect(refused.code).toBe(2);
   expect(refused.stderr).toContain("--occurrence N");
-  const dropped = await run(["body", path, "1", "--drop-block", "复核记录", "--occurrence", "1"]);
+  const args = ["body", path, "1", "--drop-block", "复核记录", "--occurrence", "1"];
+  const preview = JSON.parse((await run([...args, "--dry-run", "--json"])).stdout);
+  const dropped = await run([...args, "--if-unchanged", preview.ifUnchanged]);
   expect(dropped.code).toBe(0);
   const body = (await run(["show", path, "1", "--body-only"])).stdout;
   expect(body).not.toContain("first");

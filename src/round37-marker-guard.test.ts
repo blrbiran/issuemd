@@ -195,7 +195,7 @@ test("--move-evidence on a pointer block exits 2: 这是外移指针，用 --fro
 
 test("--drop-block on a pointer block exits 2: 这是外移指针，用 --from-archive", async () => {
   const f = fresh();
-  const result = await run(["body", f.path, "2", "--drop-block", "**外移记录**"]);
+  const result = await run(["body", f.path, "2", "--drop-block", "**外移记录**", "--dry-run"]);
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("这是外移指针，用 `--from-archive`");
   expect(result.stderr).toMatch(/pointer/);

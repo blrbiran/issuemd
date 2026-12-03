@@ -75,7 +75,9 @@ test("section --drop --json carries the section summary", async () => {
 
 test("body --drop-block removes one ordinary block and reports it", async () => {
   const path = fixture();
-  const result = await run(["body", path, "2", "--drop-block", "**根因**", "--json"]);
+  const args = ["body", path, "2", "--drop-block", "**根因**", "--json"];
+  const preview = JSON.parse((await run([...args, "--dry-run"])).stdout);
+  const result = await run([...args, "--if-unchanged", preview.ifUnchanged]);
   expect(result.code).toBe(0);
   const envelope = JSON.parse(result.stdout);
   expect(envelope.blocks.removed).toEqual([expect.objectContaining({ label: "根因", lines: 1 })]);
@@ -88,21 +90,25 @@ test("body --drop-block removes one ordinary block and reports it", async () => 
 test("body --drop-block refuses criteria, unknown and duplicate labels", async () => {
   const path = fixture();
   const before = readFileSync(path);
-  expect((await run(["body", path, "2", "--drop-block", "验收判据"])).code).toBe(2);
-  const miss = await run(["body", path, "2", "--drop-block", "根原"]);
+  const criteria = await run(["body", path, "2", "--drop-block", "验收判据", "--dry-run"]);
+  expect(criteria.code).toBe(2);
+  expect(criteria.stderr).toContain("is criteria");
+  const miss = await run(["body", path, "2", "--drop-block", "根原", "--dry-run"]);
   expect(miss.code).not.toBe(0);
   expect(miss.stderr).toContain("did you mean **根因**?");
   expect(readFileSync(path)).toEqual(before);
   const dup = fixture();
   await run(["body", dup, "2", "--body-file", file("**建议**：一\n\n**建议**：二\n\n**验收判据**：x\n"), "--drop-criteria"]);
-  expect((await run(["body", dup, "2", "--drop-block", "建议"])).code).toBe(2);
+  const duplicate = await run(["body", dup, "2", "--drop-block", "建议", "--dry-run"]);
+  expect(duplicate.code).toBe(2);
+  expect(duplicate.stderr).toContain("occurs 2 times");
 });
 
 test("body --drop-block refuses a block whose reference reserves an unregistered id", async () => {
   const path = fixture();
   await run(["body", path, "2", "--body-file", file("**现象**：x\n\n**备注**：见 #21\n\n**验收判据**：y\n"), "--drop-criteria"]);
   const before = readFileSync(path);
-  const result = await run(["body", path, "2", "--drop-block", "备注"]);
+  const result = await run(["body", path, "2", "--drop-block", "备注", "--dry-run"]);
   expect(result.code).toBe(3);
   expect(result.stderr).toContain("#21");
   expect(readFileSync(path)).toEqual(before);
@@ -114,7 +120,9 @@ test("body --drop-block is exclusive with other body modes", async () => {
 
 test("body --drop-block keeps adjacent label lines adjacent", async () => {
   const path = fixture();
-  expect((await run(["body", path, "2", "--drop-block", "根因"])).code).toBe(0);
+  const args = ["body", path, "2", "--drop-block", "根因"];
+  const preview = JSON.parse((await run([...args, "--dry-run", "--json"])).stdout);
+  expect((await run([...args, "--if-unchanged", preview.ifUnchanged])).code).toBe(0);
   expect((await run(["show", path, "2", "--body-only"])).stdout).toBe("**现象**：侧栏固定 240px，无法拖拽。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n");
 });
 
@@ -149,7 +157,7 @@ test("review: section --drop refuses a section whose unclosed fence or comment h
 });
 
 test("review: drop-block miss ends with the candidates, not a dangling suffix", async () => {
-  const miss = await run(["body", fixture(), "2", "--drop-block", "根原"]);
+  const miss = await run(["body", fixture(), "2", "--drop-block", "根原", "--dry-run"]);
   expect(miss.stderr.trimEnd().endsWith("nothing written")).toBe(false);
   expect(miss.stderr).toContain("nothing written");
 });

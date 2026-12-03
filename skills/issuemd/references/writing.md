@@ -45,7 +45,8 @@ issuemd read    FILE "复核记录" > review.md                # export a custom
 issuemd section FILE "复核记录" --drop --dry-run           # …preview deleting it (lines, bytes, guide refs)
 issuemd section FILE "复核记录" --drop --if-unchanged S    # …then delete exactly that preview
 issuemd section FILE "### 旧小节" --drop --dry-run         # one H3 subsection inside 附录
-issuemd body    FILE 57 --drop-block 根因                  # delete one non-criteria label block
+issuemd body    FILE 57 --drop-block 根因 --dry-run        # preview deleting one non-criteria block
+issuemd body    FILE 57 --drop-block 根因 --if-unchanged S # apply with the snapshot from the preview
 issuemd body    FILE --from-manifest m.json --dry-run      # several bodies, one plan (see below)
 ```
 
@@ -156,7 +157,7 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - With no kept-body archive, only `已修` restores the closed-table cell as `**验收判据**`; other closed statuses restore it as `**关闭理由**`.
   - If the cell is empty, reopen succeeds but stderr says to add acceptance criteria; W261 remains, so `--strict` fails until you add them.
   - A restored body (kept or backed up) whose closed-table criteria differ: for `已修` the table's items become `**验收判据**` and the old block is kept as `**重开前的验收条件**`; for other statuses the body's `**验收判据**` stays and the table value is recorded as one `**关闭时判据**` line (a later reopen updates that line in place instead of adding a second).
-  - If that `**关闭时判据**` differs from `**验收判据**`, `check` reports W285 (advisory) and a close that takes criteria from the body — default, `--criteria-from-body`, `--keep-body`, several ids — exits `2`: update 验收判据 with `issuemd criteria`, drop the line with `body FILE ID --drop-block 关闭时判据`, or close with reviewed `--status S --criteria TEXT`.
+  - If that `**关闭时判据**` differs from `**验收判据**`, `check` reports W285 (advisory) and a close that takes criteria from the body — default, `--criteria-from-body`, `--keep-body`, several ids — exits `2`: update 验收判据 with `issuemd criteria`, preview dropping the line with `body FILE ID --drop-block 关闭时判据 --dry-run`, or close with reviewed `--status S --criteria TEXT`.
   - For a closed issue, duplicate `## 附录` sections make `reopen` refuse with exit `2` (W266). Duplicate archives within one section still give exit `3`. `close --keep-body` can create a missing appendix and refuses duplicate sections.
   - `reopen` reclaims an empty, tool-created appendix carrying `<!-- issuemd:appendix:auto -->`, while preserving pre-existing appendices and any user content.
   - **Reading a backed-up body** needs no reopen: `show`, `show --body-only`, `show --label` (and `--archived`) and `list --json --with-body` resolve the pointer to its frame (sha checked as reopen does). Text views say `note: #57 body read from issue-x.archive.md (frame L…, sha256 …)` on stderr; `--body-only` prints exactly what a kept body would. A missing or mismatched frame is named on stderr (`… cannot be read: …; see W277/W278 in: issuemd check FILE`); `--body-only` then exits `1`.
