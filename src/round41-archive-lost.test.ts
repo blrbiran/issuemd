@@ -193,6 +193,9 @@ test("refusals: archive present exit 3, a sibling copy exit 2, no pointers no ch
   const sibling = await run(["sync", path, "--archive-lost", "--dry-run"]);
   expect(sibling.code).toBe(2);
   expect(sibling.stderr).toContain("copy 'old.archive.md'");
+  // Final review Minor 1: the same first-two-lines wording as W278's hint.
+  expect(sibling.stderr).toContain("copy 'old.archive.md' to 'ledger.archive.md' and edit its first two lines to `# ledger.md 归档` and `<!-- issuemd:archive-file:v1 ledger=ledger.md -->`");
+  expect(sibling.stderr).not.toContain("line 2");
 
   const bare = join(root, "bare.md");
   writeFileSync(bare, template);
