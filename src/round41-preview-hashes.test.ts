@@ -33,7 +33,7 @@ for (const [name, argv] of emptyPreviews) {
     const result = await run(argv(path));
     expect(result.code).toBe(0);
     expect(result.stdout.startsWith("(no changes)")).toBe(true);
-    expect(result.stderr).toMatch(/snapshot: [0-9a-f]{16} \(no changes to apply\)/);
+    expect(result.stderr).toMatch(/snapshot: [0-9a-f]{16}(?:-[0-9a-f]{32})? \(no changes to apply\)/);
     expect(result.stderr).not.toContain("apply exactly this preview");
     expect(result.stderr).not.toContain("next:");
     const json = JSON.parse((await run([...argv(path), "--json"])).stdout);
