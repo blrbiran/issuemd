@@ -30,6 +30,19 @@ test("help usage restores --fields LIST|all and the \"### TITLE\" selector; sync
   expect(help).toContain("--expunged (--dry-run | --if-unchanged S)] [--json]");
 });
 
+test("sync --help points both repair modes to the bound preview token", async () => {
+  const help = (await run(["sync", "--help"])).stdout;
+  const options = help.split("Options:\n")[1]!.split(/^  (?=--)/m);
+  for (const flag of ["--expunged", "--archive-lost"]) {
+    const description = options.find((option) => option.startsWith(`${flag} `));
+    expect(description, flag).toBeDefined();
+    expect(description, flag).not.toContain("--if-unchanged <snapshot>");
+    expect(description, flag).toContain("ifUnchanged");
+    expect(description, flag).toContain("nextCommand");
+    expect(description, flag).toContain("S-I");
+  }
+});
+
 test("every option help line starts its description in the same column", async () => {
   const help = (await run(["--help"])).stdout;
   const options = help.split("Options:\n")[1]!.split("\n\nExit codes")[0]!.split("\n");

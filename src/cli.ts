@@ -348,11 +348,14 @@ const OPTION_HELP: Record<string, string> = {
   force: "--force                   sync --criteria-labels: rename even when the block has no list items",
   expunged:
     "--expunged                sync: record every id W282 reports as missing in the expunged marker\n" +
-    "                            (preview with --dry-run, apply with --if-unchanged <snapshot>)",
+    "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
+    "                            token (S-I), or run its nextCommand.",
   "archive-lost":
     "--archive-lost            sync: when <stem>.archive.md is missing for good, turn every pointer into it into a\n" +
     "                            visible '> 外移内容已丢失：…' line (lost criteria cells end in （全文已丢失）); irreversible.\n" +
-    "                            Refused when the file exists or a sibling *.archive.md holds the frames (copy that)",
+    "                            Refused when the file exists or a sibling *.archive.md holds the frames (copy that).\n" +
+    "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
+    "                            token (S-I), or run its nextCommand.",
   "fix-hashes": "--fix-hashes              sync: wrap W202 literal hashes in safe body/appendix prose spans",
   "require-complete": "--require-complete        sync --fix-hashes: refuse if any W202 warning would remain",
   confirm: "--confirm                 prune: delete the reviewed archive; sync --criteria-items: apply the preview\n" +
