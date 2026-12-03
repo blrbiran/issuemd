@@ -4,6 +4,23 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { archiveMasks } from "./ledger.js";
+
+test.each([
+  { line: "a <!-- b --> c <!-- d", masked: true },
+  { line: "a <!-- b -->", masked: false },
+  { line: "a `<!-- b`", masked: false },
+  { line: "a <!-- b `-->`", masked: true },
+])("archive comment mask after $line", ({ line, masked }) => {
+  const masks = archiveMasks([line, "next line", "-->", "visible again"]);
+  expect(masks.comments).toEqual([masked, masked, masked, false]);
+  expect(masks.commentOpeners.has(0)).toBe(masked);
+});
+
+test("the archive comment mask skips a code-span closer and tracks a reopened comment", () => {
+  const masks = archiveMasks(["<!-- first", "`-->`", "still in first", "--> <!-- second", "still in second", "-->", "visible again"]);
+  expect(masks.comments).toEqual([true, true, true, true, true, true, false]);
+});
 
 const tempDir = mkdtempSync(join(tmpdir(), "issuemd-round25-"));
 afterAll(() => rmSync(tempDir, { recursive: true, force: true }));

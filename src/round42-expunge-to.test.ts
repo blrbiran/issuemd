@@ -164,9 +164,9 @@ test("a destination record in an HTML example is ignored and preserved", async (
   expect((await checkJson(file)).expunged).toEqual([{ ids: [5], path: "closed.md", exists: true }]);
 });
 
-test("an incomplete record inside a multiline comment produces no note", async () => {
+test.each(["<!-- example", "Intro <!-- first --> <!-- example"])("an incomplete record inside a multiline comment produces no note (%s)", async (opener) => {
   const file = fixture(withPreamble([
-    "<!-- example",
+    opener,
     '<!-- issuemd:expunged-to: 3 path="x.md"',
     "-->",
   ].join("\n")));
