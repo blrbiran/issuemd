@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { rankRoundBlocks, type RoundBlock } from "./compaction.js";
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-r42-keep-latest-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -105,4 +106,23 @@ test("conflicting positions of distinct stamps still keep unstamped rounds", asy
   const path = fixture(head("第八十轮复核", 2), head(label), head("第六十轮复核", 1), head("第八十一轮复核", 2));
   const item = await expectConsistentPreview(path, ["第六十轮复核"]);
   expect(item.kept).toContainEqual({ label, reason: "may be newer" });
+});
+
+const datedLegacy: RoundBlock = { label: "复测（2026-12-03）", line: 1, from: 0, to: 1, order: { date: "2026-12-03" }, riding: [] };
+const datelessStamp: RoundBlock = { label: "日志", line: 2, from: 1, to: 2, order: {}, riding: [], stamp: 1 };
+
+test("one stamp without a date cannot prove a date-only legacy block older", () => {
+  const result = rankRoundBlocks([datedLegacy, datelessStamp], 1, new Set());
+  expect(result.move).toEqual([]);
+  expect(result.keep.get(datedLegacy)).toBe("may be newer");
+});
+
+test("one stamp with a later date proves a date-only legacy block older", () => {
+  const stamped = { ...datelessStamp, stampDate: "2026-12-04" };
+  expect(rankRoundBlocks([datedLegacy, stamped], 1, new Set()).move).toEqual([datedLegacy]);
+});
+
+test("known stamp direction retains its existing date comparison when stamp dates are missing", () => {
+  const laterStamp = { ...datelessStamp, label: "日志 2", line: 3, from: 2, to: 3, stamp: 2 };
+  expect(rankRoundBlocks([datedLegacy, datelessStamp, laterStamp], 1, new Set()).move).toEqual([datedLegacy, datelessStamp]);
 });

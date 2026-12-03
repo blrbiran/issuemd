@@ -454,7 +454,9 @@ export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: 
   const direction = stamped.length > 0 ? stampDirection(stamped, evidence) : undefined;
   const firstStamp = stamped[0]?.from ?? 0;
   const lastStamp = stamped.at(-1)?.from ?? 0;
-  const earliestDate = stamped.reduce((min, block) => block.stampDate! < min ? block.stampDate! : min, "9999-99-99");
+  const stampedDates = stamped.flatMap((block) => block.stampDate != null ? [block.stampDate] : []);
+  // Preserve the known-direction comparison when stamp dates are absent.
+  const earliestDate = stampedDates.reduce((min, date) => date < min ? date : min, "9999-99-99");
   const stampedRounds = stamped.flatMap((block) => block.order.round != null ? [block.order.round] : []);
   const singleStamp = stamped.length > 0 && stamped.every((block) => block.stamp === stamped[0]!.stamp);
   const minStampedRound = stampedRounds.reduce((min, round) => Math.min(min, round), Infinity);
@@ -464,9 +466,10 @@ export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: 
       // Conflicting positions of distinct stamps still prevent inference.
       if (!singleStamp) return false;
       const hasRoundEvidence = round != null && stampedRounds.length > 0;
+      const hasDateEvidence = date != null && stampedDates.length > 0;
       if (hasRoundEvidence && round >= minStampedRound) return false;
-      if (date != null && date >= earliestDate) return false;
-      return hasRoundEvidence || date != null;
+      if (hasDateEvidence && date >= earliestDate) return false;
+      return hasRoundEvidence || hasDateEvidence;
     }
     if (direction === "forward" ? block.from > firstStamp : block.from < lastStamp) return false;
     // A block's own evidence that it may be newer beats the legacy direction:
