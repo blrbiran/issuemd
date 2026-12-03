@@ -47,17 +47,26 @@ test("a single issue preview keeps its per-issue output", async () => {
   expect(JSON.parse((await run([...args, "--json"])).stdout)).not.toHaveProperty("batch");
 });
 
-test("the documented jq example finds only moving ids and their payload bytes", async () => {
+const jq = Bun.which("jq");
+test(jq ? "the documented jq example finds moving ids and bytes" : "the JSON mirror of the documented jq path finds moving ids and bytes", async () => {
   const docs = readFileSync(new URL("../skills/issuemd/references/compaction.md", import.meta.url), "utf8");
-  const filter = `.items[] | select(.runs | length > 0) | {id, bytes: ([.runs[].bytes] | add)}`;
-  expect(docs).toContain(`issuemd body FILE ${batchArgs.join(" ")} --dry-run --json | jq -c '${filter}'`);
+  const example = docs.split("\n").find((line) => line.startsWith(`issuemd body FILE ${batchArgs.join(" ")} --dry-run --json | jq -c `));
+  expect(example).toBeDefined();
+  const filter = /\| jq -c '([^']+)'$/.exec(example!)?.[1];
+  expect(filter).toBe(`.items[] | select(.runs | length > 0) | {id, bytes: ([.runs[].bytes] | add)}`);
   expect(docs).toContain("`runs` is empty = this id does not move");
   const file = fixture("jq");
   const result = await run(["body", file, ...batchArgs, "--dry-run", "--json"]);
   expect(result.code).toBe(0);
   const { items, report } = JSON.parse(result.stdout);
-  const extracted = items.filter(({ runs }: { runs: unknown[] }) => runs.length > 0)
-    .map(({ id, runs }: { id: string; runs: { bytes: number }[] }) => ({ id, bytes: runs.reduce((sum, run) => sum + run.bytes, 0) }));
-  expect(extracted).toEqual([{ id: "2", bytes }]);
+  if (jq) {
+    const filtered = Bun.spawnSync([jq, "-c", filter!], { stdin: Buffer.from(result.stdout) });
+    expect(filtered.exitCode, filtered.stderr.toString()).toBe(0);
+    expect(filtered.stdout.toString().trimEnd().split("\n").map((line) => JSON.parse(line))).toEqual([{ id: "2", bytes }]);
+  } else {
+    const extracted = items.filter(({ runs }: { runs: unknown[] }) => runs.length > 0)
+      .map(({ id, runs }: { id: string; runs: { bytes: number }[] }) => ({ id, bytes: runs.reduce((sum, run) => sum + run.bytes, 0) }));
+    expect(extracted).toEqual([{ id: "2", bytes }]);
+  }
   expect(report).toContain("kept 1 ids unchanged; skipped 1");
 });

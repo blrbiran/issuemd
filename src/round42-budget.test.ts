@@ -79,6 +79,50 @@ test("append with a blocked archive offers a trim even when the planner finds an
   expect(result.stderr).not.toContain(archiveHint(file));
 });
 
+test("check withholds the W201 archive command when the preview rejects a bare CR", async () => {
+  const body = canonical.replace(criteria, `${largeRound}\n\n${newRound}\n\n${criteria}`)
+    .replace("**期望**：可拖拽并记忆。", "**期望**：可拖拽\r并记忆。");
+  const file = fixture("bare-cr", 750, 300, body);
+  const preview = await run(["body", file, "2", ...argvArchive, "--dry-run"]);
+  expect(preview.code).toBe(2);
+  expect(preview.stderr).toContain("refusing a candidate containing a bare CR");
+  const message = await warning(file, "2");
+  expect(message).toContain("Issue body exceeds limits");
+  expect(message).not.toContain(archiveHint(file));
+});
+
+test("W201 withholds an archive move that would expose a structural error", async () => {
+  const body = canonical.replace(criteria, `${largeRound}\n<pre>\n\n${criteria}`) +
+    "\n### 关闭判据记录 #1（2026-11-30）\n</pre>\n";
+  const file = fixture("structural-error", 750, 300, body);
+  const input = write("structural-input", newRound + "\n");
+  const args = ["body", file, "2", "--append", "--before", "验收判据", "--body-file", input];
+  const proposed = await run([...args, "--dry-run"]);
+  expect(proposed.code).toBe(0);
+  expect(proposed.stderr).toContain(trimHint(file, "2"));
+  const applied = await run(args);
+  expect(applied.code).toBe(0);
+  expect(applied.stderr).toContain(trimHint(file, "2"));
+
+  const archive = await run(["body", file, "2", ...argvArchive, "--dry-run"]);
+  expect(archive.code).toBe(3);
+  expect(archive.stderr).toContain("the change would introduce 1 error(s)");
+  expect(archive.stderr).toContain("E131");
+  expect(await warning(file, "2")).not.toContain(archiveHint(file));
+});
+
+test("check bounds the number of archive proofs for ledgers with many oversized bodies", async () => {
+  const ids = Array.from({ length: 8 }, (_, i) => i + 21);
+  const rows = ids.map((id) => `| ${id} | 未决 | P2 | Budget ${id} |`).join("\n");
+  const bodies = ids.map((id) => `### Issue ${id}: Budget ${id}\n\n${largeRound}\n\n${newRound}\n\n${criteria}\n`).join("\n");
+  const file = fixture("many-oversized", 750, 300, canonical.replace("\n## 已关闭", `${rows}\n\n## 已关闭`)
+    .replace("## 附录", `${bodies}\n## 附录`));
+  const { warnings } = JSON.parse((await run(["check", file, "--json"])).stdout);
+  const oversized = warnings.filter(({ code }: { code: string }) => code === "W201");
+  expect(oversized).toHaveLength(ids.length);
+  expect(oversized.filter(({ message }: { message: string }) => message.includes("move older rounds out with:")).length).toBe(3);
+});
+
 test("under-budget append has no budget warning or receipt fields", async () => {
   const file = fixture("under", 1000, 300);
   const input = write("small", newRound + "\n");

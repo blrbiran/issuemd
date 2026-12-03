@@ -1145,13 +1145,9 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     const archive = file === "-" ? undefined : archiveForCheck(file);
     // Siblings read for the #258 hint are reused by compaction's write probe.
     const siblingScan = archive?.siblings && archive.siblingsDir ? { dir: archive.siblingsDir, archives: archive.siblings } : undefined;
-    let archiveAdvice: ReturnType<typeof archiveBodyAdvice> | undefined;
     const report = checkParsedLedger(ledger, file, {
       strict: v.strict,
-      bodySizeAdvice: file === "-" ? undefined : (id) => {
-        archiveAdvice ??= writeBlockReason(loaded.raw) ? () => undefined : archiveBodyAdvice(file, ledgerFilePath(file), ledger, siblingScan);
-        return archiveAdvice(id);
-      },
+      bodySizeAdvice: file === "-" ? undefined : checkBodyAdvice(file, ledger, loaded.raw, siblingScan),
       verifyCommits: v["verify-commits"],
       ...(archive ? { archive } : {}),
       expungeTargetDir: file === "-" ? undefined : dirname(realpathSync(file)),
@@ -2488,7 +2484,7 @@ const toArray = <T,>(value: T | T[] | undefined): T[] => value == null ? [] : Ar
  * combined blank-line stripping is attempted.
  */
 function batchFramesRefusal(
-  loaded: Loaded,
+  loaded: Pick<Loaded, "doc" | "lines">,
   newLines: string[],
   notes: { key: string; lines: string[] }[],
   items: { id: string; lines: string[] }[],
@@ -2532,7 +2528,7 @@ type GatedCandidate = {
  */
 function gateCandidate(
   file: string,
-  loaded: Loaded,
+  loaded: Pick<Loaded, "doc" | "lines">,
   before: Diagnostic[],
   candidate: string[],
   { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes }: CommitOptions = {},
@@ -2781,6 +2777,24 @@ type CommitWithArchiveOptions = CommitOptions & {
   archiveSummary?: boolean;
 };
 
+function gateArchiveCandidate(file: string, loaded: Pick<Loaded, "doc" | "lines">, before: Diagnostic[], candidate: string[], frames: FrameInput[], options: CommitOptions = {}) {
+  return gateCandidate(file, loaded, before, candidate, {
+    ...options,
+    archivedMarkers: { ...options.archivedMarkers, intoFrames: [...(options.archivedMarkers?.intoFrames ?? []), ...frames.map((frame) => frame.payload)] },
+  });
+}
+
+function prepareArchiveForFrames(path: string, ledger: ReturnType<typeof parseLedger>, frames: FrameInput[], siblings?: SiblingScan) {
+  // A body or criteria pointer can be replaced in the same write. For
+  // evidence, sections and close notes, only the exact publishing hash can
+  // be excused: an older archive copy may lack earlier frames of that key.
+  const publishes = (pointer: { kind: string; id: string; sha16: string }) => frames.some((frame) =>
+    frame.kind === pointer.kind && frame.key === pointer.id &&
+    (pointer.kind !== "evidence" && pointer.kind !== "section" && pointer.kind !== "close-note" || payloadSha(frame.payload).startsWith(pointer.sha16)));
+  const pointers = reliedPointers(ledger).filter((pointer) => !publishes(pointer));
+  return prepareArchive(path, { pointers, siblings });
+}
+
 /**
  * `commit` for a write that also publishes frames to the archive file
  * (round 36 spec §4). The ledger passes the same gate; then, under one lock:
@@ -2804,29 +2818,14 @@ function commitWithArchive(
   if (!archiveWritesSupported()) {
     return { result: refuse("archive file writes are not supported on this platform; use --keep-body or --drop-body", 2) };
   }
-  const gated = gateCandidate(file, loaded, before, candidate, {
-    ...options,
-    archivedMarkers: { ...options.archivedMarkers, intoFrames: [...(options.archivedMarkers?.intoFrames ?? []), ...frames.map((frame) => frame.payload)] },
-  });
+  const gated = gateArchiveCandidate(file, loaded, before, candidate, frames, options);
   if ("code" in gated) return { result: gated };
   const { newLines, content, report, introducedWarnings } = gated;
   const { receipt, writeWarnings = [] } = options;
   const source = joinDocument(loaded.lines, loaded.doc);
   let prepared: ReturnType<typeof prepareArchive>;
   try {
-    // Every marker kind relies on the archive file, in place and inside kept
-    // bodies too (round 37 spec §9, §15.8). A body or criteria pointer whose
-    // (kind, key) this write publishes is being replaced, not relied on. An
-    // evidence or section key holds several runs, so only the exact
-    // (kind, key, sha16) this write publishes is excused: an older archive
-    // copy that lacks an earlier run of the same key is still refused.
-    const current = parseLedger(source);
-    const publishes = (pointer: { kind: string; id: string; sha16: string }) => frames.some((frame) =>
-      frame.kind === pointer.kind && frame.key === pointer.id &&
-      (pointer.kind !== "evidence" && pointer.kind !== "section" && pointer.kind !== "close-note" || payloadSha(frame.payload).startsWith(pointer.sha16)));
-    // Moved close notes (round 40 §4) rely on the archive file the same way, keyed `ID.N`.
-    const relied = reliedPointers(current).filter((pointer) => !publishes(pointer));
-    prepared = prepareArchive(loaded.path, { pointers: relied });
+    prepared = prepareArchiveForFrames(loaded.path, parseLedger(source), frames);
   } catch (error) {
     return { result: writeFailure(file, error) };
   }
@@ -3883,11 +3882,11 @@ function cmdNew(rest: string[], v: Values): CliResult {
   if (markerChanged) lines = setIdMarker(lines, ledger, "skipped", [...wantSkipped]);
   lines = writeHighWaterMark(lines, markerChanged ? parseLedger(lines.join("\n")) : ledger, Math.max(max, span.start));
 
-  let budgetCandidate: ReturnType<typeof parseLedger> | undefined;
+  let budgetCandidate: { ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] } | undefined;
   const committed = commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} new`,
     observeCheck(report, candidate) {
-      if (bodyFile != null && report.warnings.some(({ code, id }) => code === "W201" && id === idText)) budgetCandidate = candidate;
+      if (bodyFile != null && report.warnings.some(({ code, id }) => code === "W201" && id === idText)) budgetCandidate = { ledger: candidate, errors: report.errors };
     },
     validateCandidate(candidate) {
       // A body citing its own new id is not a collision, with or without
@@ -3938,7 +3937,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
     if (duplicate) warnings.push(duplicate);
   }
   const withWarnings = result.code === 0 && warnings.length > 0 ? { ...result, stderr: result.stderr + warnings.join("") } : result;
-  return withStampCounts(withBodyBudget(withWarnings, file, loaded.path, idText, budgetCandidate), stampCounts);
+  return withStampCounts(withBodyBudget(withWarnings, file, loaded, idText, budgetCandidate), stampCounts);
 }
 
 /**
@@ -6465,14 +6464,21 @@ function reliedPointers(ledger: ReturnType<typeof parseLedger>): { kind: string;
   return [...archivedPointers(ledger), ...inPlaceMarkers(ledger), ...notePointers];
 }
 
+type EvidenceCandidate = {
+  frames: FrameInput[];
+  candidate: string[];
+  restored: { pointerLine: number; payload: string[] }[];
+  report?: string;
+  items: ReturnType<typeof evidenceItem>[];
+};
+
 /**
  * Evidence plans applied to `lines` (shared by `body --to-archive` and
  * `compact`): one frame per run, the candidate, where each pointer block
  * lands (for the conservation proof), the preview and the `--json` items.
  */
 function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: string[], plans: EvidencePlan[], notes: string[], date: string):
-  { frames: FrameInput[]; candidate: string[]; restored: { pointerLine: number; payload: string[] }[]; report?: string; items: ReturnType<typeof evidenceItem>[] } |
-  { error: string; code: number } {
+  EvidenceCandidate | { error: string; code: number } {
   const frameOf = new Map<PlannedRun, FrameInput>();
   for (const plan of plans) {
     for (const run of plan.runs) {
@@ -6493,26 +6499,76 @@ function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: st
   return { frames, candidate: applyEvidencePlans(lines, plans), restored: pointerPositions(plans, frameOf), report, items };
 }
 
-/** Offer the single-id archive preview only if it has a move and passes the archive checks. */
-function archiveBodyAdvice(file: string, path: string, ledger: ReturnType<typeof parseLedger>, siblings?: SiblingScan) {
-  let blocked: boolean | undefined;
+/** Prove the proposed move preserves its source text and reserved IDs. */
+function validateEvidenceMove(file: string, loaded: Pick<Loaded, "doc" | "lines">, ledger: ReturnType<typeof parseLedger>, evidence: EvidenceCandidate) {
+  const { candidate, restored, frames } = evidence;
+  const early = conservationProblem(loaded.lines, candidate, restored);
+  if (early) return err(`issuemd body --to-archive: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
+  const reservations = archiveForReservations(file);
+  const archiveAfter = { frames: [...(reservations.archive?.frames ?? []), ...frames] };
+  const freed = freedIds(ledger, parseLedger(joinDocument(candidate, loaded.doc)), reservations.archive, archiveAfter);
+  if (freed) return err(`issuemd body --to-archive: moving these rounds out would free ids they reserve by reference (${freed}); nothing written\n`, 3);
+  return reservations;
+}
+
+type ArchiveAdviceSource = { loaded: Pick<Loaded, "doc" | "lines" | "path">; errors: Diagnostic[] };
+
+/** Bound full-ledger proofs by the number of W201s shown in text and by ledger size. */
+function checkBodyAdvice(file: string, ledger: ReturnType<typeof parseLedger>, raw: Buffer, siblings?: SiblingScan) {
+  const byteBudget = 3 * 1024 * 1024;
+  let remaining = Math.min(3, Math.floor(byteBudget / Math.max(1, raw.length)));
+  let source: ArchiveAdviceSource | undefined;
   return (id: string): string | undefined => {
+    if (remaining <= 0) return;
+    remaining--;
+    return archiveBodyAdvice(file, id, ledger, () => {
+      if (source) return source;
+      if (writeBlockReason(raw)) return;
+      const path = ledgerFilePath(file);
+      const stat = statSync(path);
+      if (!stat.isFile()) return;
+      const doc = { ...decodeDocument(raw), stat };
+      const loaded = { doc, path, lines: ledger.lines };
+      source = { loaded, errors: checkParsedLedger(ledger, file).errors };
+      return source;
+    }, siblings);
+  };
+}
+
+function archiveBodyAdvice(
+  file: string, id: string, ledger: ReturnType<typeof parseLedger>,
+  loadSource: () => ArchiveAdviceSource | undefined, siblings?: SiblingScan,
+): string | undefined {
+  if (!archiveWritesSupported()) return;
+  try {
+    // Rank this body's rounds and find its runs before building or checking a replacement ledger.
     const plan = planEvidenceMove(ledger, id, { keepLatest: 1, keep: [] });
     if ("error" in plan || plan.runs.length === 0) return;
-    const evidence = planEvidenceCandidate(ledger, ledger.lines, [plan], [], localDate());
-    if ("error" in evidence || conservationProblem(ledger.lines, evidence.candidate, evidence.restored)) return;
-    blocked ??= archiveWriteBlocked(path, ledger, siblings) !== undefined;
-    if (blocked) return;
-    if (freeingPlans(ledger, path, [plan], []).size > 0) return;
+    const source = loadSource();
+    if (!source) return;
+    const { loaded, errors } = source;
+    const evidence = planEvidenceCandidate(ledger, loaded.lines, [plan], [], localDate());
+    if ("error" in evidence || "code" in validateEvidenceMove(file, loaded, ledger, evidence)) return;
+    const { candidate, frames, restored } = evidence;
+    const gated = gateArchiveCandidate(file, loaded, errors, candidate, frames);
+    if ("code" in gated || conservationProblem(loaded.lines, gated.newLines, restored)) return;
+    if ("refusal" in prepareArchiveForFrames(loaded.path, ledger, frames, siblings)) return;
     return `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run`;
-  };
+  } catch {
+    // An advisory must not turn a read or a successful write into a refusal.
+    return undefined;
+  }
 }
 
 /** A relative path beginning with '-' must also survive argument parsing. */
 const bodyFileArgument = (file: string) => shellQuote(file.startsWith("-") ? `./${file}` : file);
 
-function withBodyBudget(result: CliResult, file: string, path: string, id: string, candidate: ReturnType<typeof parseLedger> | undefined): CliResult {
-  if (result.code !== 0 || !candidate || !result.meta) return result;
+function withBodyBudget(
+  result: CliResult, file: string, before: Loaded, id: string,
+  budget: { ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] } | undefined,
+): CliResult {
+  if (result.code !== 0 || !budget || !result.meta) return result;
+  const { ledger: candidate, errors } = budget;
   const block = bodyBlocks(candidate).find((entry) => spanText(entry.id) === id);
   if (!block) return result;
   const after = measureBody(candidate.lines, block.line, block.end);
@@ -6523,7 +6579,12 @@ function withBodyBudget(result: CliResult, file: string, path: string, id: strin
   if (over.bodyBytes > 0) dimensions.push(`after ${after.bodyBytes} bytes / limit ${bodyBytes}, over by ${over.bodyBytes}`);
   if (over.bodyLines > 0) dimensions.push(`after ${after.bodyLines} lines / limit ${bodyLines}, over by ${over.bodyLines}`);
   if (dimensions.length === 0) return result;
-  const advice = archiveBodyAdvice(file, path, candidate)(id) ??
+  const advice = archiveBodyAdvice(file, id, candidate, () => {
+    const lines = candidate.lines;
+    const text = lines.join("\n") + (candidate.finalNewline ? "\n" : "");
+    const doc = { ...before.doc, text, finalNewline: candidate.finalNewline };
+    return { loaded: { doc, lines, path: before.path }, errors };
+  }) ??
     `save the original evidence, then review a trimmed copy with: issuemd body ${bodyFileArgument(file)} ${id} --body-file REVIEWED.md --dry-run`;
   const message = `Issue body exceeds limits: ${dimensions.join("; ")}; ${advice}`;
   return {
@@ -6596,14 +6657,8 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
     return { code: 0, stdout: "(no changes)\n", stderr: (report ?? "") + reviewHeadsNote(plans, file) + (dry ? snapshotNote(loaded) : ""), meta };
   }
 
-  const conservation = (original: string[], final: string[]) => conservationProblem(original, final, restored);
-  const early = conservation(loaded.lines, candidate);
-  if (early) return err(`${verb}: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
-  // Ids cited only in the moved prose stay reserved by the new frames (spec §15.2).
-  const reservations = archiveForReservations(file);
-  const archiveAfter = { frames: [...(reservations.archive?.frames ?? []), ...frames] };
-  const freed = freedIds(ledger, parseLedger(joinDocument(candidate, loaded.doc)), reservations.archive, archiveAfter);
-  if (freed) return err(`${verb}: moving these rounds out would free ids they reserve by reference (${freed}); nothing written\n`, 3);
+  const reservations = validateEvidenceMove(file, loaded, ledger, evidence);
+  if ("code" in reservations) return reservations;
 
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
   const ids = receiptIds(plans.filter((plan) => plan.runs.length > 0).map((plan) => `#${plan.id}`), !!v.json);
@@ -6612,7 +6667,7 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
     receipt: `${ids}: ${frames.length} evidence run(s) moved to ${archiveName}`,
     archiveRefusal: (reason) => ({ stderr: `issuemd body: ${reason}; nothing written\n` }),
     beforePublish: (lockedLines, _archive, finalLines) => {
-      const problem = conservation(lockedLines, finalLines);
+      const problem = conservationProblem(lockedLines, finalLines, restored);
       return problem ? `conservation check failed: ${problem}` : undefined;
     },
     archiveSummary: true,
@@ -7089,13 +7144,13 @@ function cmdBody(rest: string[], v: Values): CliResult {
   }
   const bytes = Buffer.byteLength(incoming.join("\n"));
   const receipt = v.append ? `#${idText} body appended, ${bytes} bytes` : `#${idText} body replaced, ${bytes} bytes`;
-  let budgetCandidate: ReturnType<typeof parseLedger> | undefined;
+  let budgetCandidate: { ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] } | undefined;
   const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt,
     writeWarnings: bodyWarnings,
     archivedMarkers: { allowDrop: !!v["allow-archived-drop"], warn: "--allow-archived-drop" },
     observeCheck(report, candidate) {
-      if (report.warnings.some(({ code, id }) => code === "W201" && id === idText)) budgetCandidate = candidate;
+      if (report.warnings.some(({ code, id }) => code === "W201" && id === idText)) budgetCandidate = { ledger: candidate, errors: report.errors };
     },
   });
   if (result.code !== 0) return result;
@@ -7114,7 +7169,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
     ? { ...result, meta: { ...result.meta, id: idText, ...(Object.keys(extra).length > 0 ? { extra } : {}) } }
     : result;
   const withNotes = notes ? { ...tagged, stderr: tagged.stderr + notes } : tagged;
-  return withStampCounts(withBodyBudget(withNotes, file, loaded.path, idText, budgetCandidate), stampCounts);
+  return withStampCounts(withBodyBudget(withNotes, file, loaded, idText, budgetCandidate), stampCounts);
 }
 
 /**
