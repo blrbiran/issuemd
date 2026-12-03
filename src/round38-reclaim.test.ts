@@ -167,7 +167,7 @@ test("a close whose lock token is gone at the ledger rename (archive frame alrea
   expect(result.code).toBe(4);
   expect(result.stderr).toContain(`the write lost its lock on '${path}'`);
   expect(result.stderr).toContain("the ledger was not changed; the backup frame was written to");
-  expect(result.stderr).toContain("(harmless; a retry reuses it)");
+  expect(result.stderr).toContain("(a retry reuses an identical frame)");
   expect(readFileSync(path, "utf8")).toBe(before);
   expect(existsSync(archiveOf(path))).toBe(true);
   expect(readFileSync(lockOf(path), "utf8")).toBe(intruder);

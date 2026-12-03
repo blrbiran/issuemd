@@ -3,13 +3,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
-import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead, type Frame } from "./archive-file.js";
+import { FRAME_KINDS, findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead, type Frame } from "./archive-file.js";
 import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, missingProseReferences, type ProseReference } from "./ledger-search.js";
-import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
+import { inventoryCloseNotes, parseCloseNotePointer, type CloseNoteInventory } from "./close-notes.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
@@ -42,6 +42,8 @@ type Options = {
    * archive file never blocks an unrelated ledger write.
    */
   archive?: ArchiveRead;
+  /** W288 and its inventory are explicit check output, not read-view diagnostics. */
+  includeUnclaimedFrames?: boolean;
   /** Directory of a named ledger for `check` to probe expunge targets. */
   expungeTargetDir?: string;
   /** CLI check can verify whether this open body can move older rounds to its archive. */
@@ -818,7 +820,11 @@ export function claimedFrameIdentities(ledger: Ledger, frames: readonly Frame[])
   if (frames.some(({ kind }) => kind === "close-note")) {
     for (const pointer of inventoryCloseNotes(ledger).pointers) named.add(`close-note\0${pointer.key}\0${pointer.sha16}`);
   }
-  for (const frame of frames) for (const line of frame.payload) note(line);
+  for (const frame of frames) for (const line of frame.payload) {
+    note(line);
+    const pointer = parseCloseNotePointer(line);
+    if (pointer) named.add(`close-note\0${pointer.key}\0${pointer.sha16}`);
+  }
   return named;
 }
 
@@ -838,11 +844,12 @@ function verbatimPayloadIn(text: readonly string[]): (payload: readonly string[]
   };
 }
 
-type FrameDiagnostics = { orphanFrames: OrphanFrame[]; unclaimedFrames: OrphanFrame[] };
+type FrameDiagnostics = { orphanFrames: OrphanFrame[]; unclaimedFrames?: OrphanFrame[] };
 
 /** W279 keeps its archived-body exemptions; W288 checks text on the live ledger only. */
-function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefined): FrameDiagnostics {
-  const out: FrameDiagnostics = { orphanFrames: [], unclaimedFrames: [] };
+function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefined, includeUnclaimed: boolean): FrameDiagnostics {
+  const unclaimed: OrphanFrame[] | undefined = includeUnclaimed ? [] : undefined;
+  const out: FrameDiagnostics = { orphanFrames: [], ...(unclaimed ? { unclaimedFrames: unclaimed } : {}) };
   if (!archive?.parsed || archive.problem) return out;
   const { frames } = archive.parsed;
   if (frames.length === 0) return out;
@@ -851,7 +858,6 @@ function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefine
   const standsInBackup = frames.filter(({ kind }) => kind === "body").map(({ payload }) => verbatimPayloadIn(payload));
   let bodies: Map<string, ReturnType<typeof bodyBlocks>[number] | null> | undefined;
   const equalsOpenBody = (id: string, payload: readonly string[]) => {
-    if (!openId(ledger, id)) return false;
     if (!bodies) {
       bodies = new Map();
       for (const body of bodyBlocks(ledger)) {
@@ -861,7 +867,8 @@ function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefine
     }
     const body = bodies.get(id);
     // Default close archives exactly the lines after the issue heading.
-    return !!body && body.end - body.line === payload.length && payload.every((line, at) => ledger.lines[body.line + at] === line);
+    return !!body && body.end - body.line === payload.length &&
+      payload.every((line, at) => ledger.lines[body.line + at] === line) && openId(ledger, id);
   };
   const closedRow = (id: string) => rowHolding(ledger.rows.closed, id);
   // Expunge takes the pointers out on purpose and leaves frames as history.
@@ -870,13 +877,14 @@ function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefine
   const newestCriteria = new Map<string, string>();
   for (const frame of frames) if (frame.kind === "criteria") newestCriteria.set(frame.key, frame.sha256);
   for (const { kind, key, sha256, payload } of frames) {
+    if (!FRAME_KINDS.some((known) => known === kind)) continue;
     const sha16 = sha256.slice(0, 16);
     if (named.has(`${kind}\0${key}\0${sha16}`)) continue;
     const id = kind === "close-note" ? key.split(".")[0]! : kind === "section" ? undefined : key;
     if (id !== undefined && /^\d+$/.test(id) && expunged.has(Number(id)) && !closedRow(id) && !openId(ledger, id)) continue;
     const info = { kind, key, sha16 };
     if (kind === "body") {
-      if (equalsOpenBody(key, payload)) out.unclaimedFrames.push(info);
+      if (unclaimed && equalsOpenBody(key, payload)) unclaimed.push(info);
       continue;
     }
     if (kind === "criteria") {
@@ -890,7 +898,7 @@ function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefine
         if (sameCriteriaItems(criteriaItemsOf(archived.cell, archived.record), criteriaItemsOf(cell, record?.items))) continue;
       }
     } else if (standsInLedger(payload)) {
-      out.unclaimedFrames.push(info);
+      unclaimed?.push(info);
       continue;
     } else if (standsInBackup.some((matches) => matches(payload))) continue;
     out.orphanFrames.push(info);
@@ -905,7 +913,7 @@ function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefine
  * advisory summary of frames nothing leads to. All are reported against the
  * ledger line they concern; archive-file lines are named in the message.
  */
-function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes?: CloseNoteInventory): FrameDiagnostics {
+function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean): FrameDiagnostics {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
   const inPlace = inPlaceMarkers(ledger);
@@ -1015,7 +1023,7 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes?: CloseNot
     else if (labelled && unreadableNoteReasons.has(line)) w278(`#${id}'s moved close note ${key} cannot be read: ${unreadableNoteReasons.get(line)}`);
   }
 
-  const diagnostics = archiveFrameDiagnostics(ledger, archive);
+  const diagnostics = archiveFrameDiagnostics(ledger, archive, includeUnclaimed);
   const orphans = diagnostics.orphanFrames;
   if (orphans.length > 0) {
     const shown = orphans.slice(0, 8).map(({ kind, key, sha16 }) => `${kind} ${kind === "section" ? key : `#${key}`} ${sha16}`).join(", ") +
@@ -1026,7 +1034,7 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes?: CloseNot
         "the text is still there and 'issuemd find FILE TEXT' searches it — put a pointer back or restore the text by hand, or leave it (check --json: archive.orphanFrames)",
     });
   }
-  for (const { kind, key, sha16 } of diagnostics.unclaimedFrames) {
+  for (const { kind, key, sha16 } of diagnostics.unclaimedFrames ?? []) {
     warnings.push({
       code: "W288", line: anchor,
       message: `archive frame ${kind} ${kind === "section" ? key : `#${key}`} sha256 ${sha16} is not claimed by the ledger; ` +
@@ -1390,7 +1398,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
   });
   checkArchiveMarkers(ledger);
   checkEvidenceEntries(ledger, file, options.archive);
-  const archive = options.archive ? checkArchiveFile(ledger, options.archive, closeNotes) : undefined;
+  const archive = options.archive ? checkArchiveFile(ledger, options.archive, closeNotes, options.includeUnclaimedFrames === true) : undefined;
   const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);
   errors.sort(compare);
   warnings.sort(compare);

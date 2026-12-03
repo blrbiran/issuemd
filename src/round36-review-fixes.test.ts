@@ -111,7 +111,7 @@ test("7: a ledger write that fails after the frame landed says so and keeps exit
   });
   const result = await run(["close", path, "2"]);
   expect(result.code).toBe(2);
-  expect(result.stderr).toContain("backup frame written to x.archive.md (harmless; a retry reuses it); the ledger was not changed:");
+  expect(result.stderr).toContain("backup frame written to x.archive.md (a retry reuses an identical frame); the ledger was not changed:");
   expect(result.stderr).toContain("no space left on device");
   expect(result.stderr).not.toContain("nothing written");
   expect(read(path)).toBe(before);

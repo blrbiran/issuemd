@@ -377,6 +377,8 @@ test("an archive frame of a kind this version does not know is W277, kept as is"
   expect(archive.problems.map((problem) => problem.message).join("\n")).toContain("kind=future-kind");
   const report = await checkJson(f.path);
   expect(report.warnings.some((warning: { code: string; message: string }) => warning.code === "W277" && warning.message.includes("future-kind"))).toBe(true);
+  expect(report.archive.orphanFrames).toEqual([]);
+  expect(report.archive.unclaimedFrames).toEqual([]);
   // Reads still work.
   expect((await showJson(f.path, "1")).closeNotesComplete).toBe(true);
 });

@@ -88,3 +88,24 @@ test("a close-note frame still inline is unclaimed, unlike a frame reached by a 
   writeFileSync(f.path, canonical + `\n**外移记录**：已外移。\n${marker(note)}\n`);
   expect((await check(f.path)).report.archive.unclaimedFrames).toEqual([]);
 });
+
+test("a close-note pointer inside backed-up text counts as a claim", async () => {
+  const payload = serializeCloseNote("1", date, 1, ["报告正文。"]);
+  const note: FrameInput = { kind: "close-note", key: "1.1", date, payload };
+  const backup: FrameInput = { kind: "body", key: "5", date, payload: ["备份正文。", marker(note)] };
+  const f = fixture(canonical + "\n" + payload.join("\n") + "\n", [note, backup]);
+  expect((await check(f.path)).report.archive).toEqual({ orphanFrames: [], unclaimedFrames: [] });
+});
+
+test("archive-aware show and list do not inherit check-only W288", async () => {
+  const payload = serializeCloseNote("1", date, 1, ["已外移的复核。"]);
+  const note: FrameInput = { kind: "close-note", key: "1.1", date, payload };
+  const f = fixture(openEvidence(round.join("\n")) + `\n**外移记录**：已外移。\n${marker(note)}\n`, [note, evidence]);
+  expect((await check(f.path)).report.archive.unclaimedFrames).toEqual([identity(evidence)]);
+  for (const args of [["show", f.path, "1"], ["list", f.path, "--all", "--with-body"]]) {
+    const result = await run([...args, "--json"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("已外移的复核。");
+    expect(result.stdout).not.toContain("W288");
+  }
+});

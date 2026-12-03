@@ -1160,7 +1160,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       strict: v.strict,
       bodySizeAdvice: file === "-" ? undefined : checkBodyAdvice(file, ledger, loaded.raw, siblingScan),
       verifyCommits: v["verify-commits"],
-      ...(archive ? { archive } : {}),
+      ...(archive ? { archive, includeUnclaimedFrames: true } : {}),
       expungeTargetDir: file === "-" ? undefined : dirname(realpathSync(file)),
     });
     const notes = [...missingIdsNotes(ledger), ...(report.notes ?? [])];
@@ -2903,11 +2903,11 @@ function commitWithArchive(
       testStage("ledger-write");
       const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
       if (!written.ok && "lockLost" in written) {
-        const frameState = published.appended ? `the backup frame was written to '${published.name}' (harmless; a retry reuses it)` : `'${published.name}' was not changed`;
+        const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;
         return { refusal: () => lockLost(file, `the ledger was not changed; ${frameState}`) };
       }
       if (!written.ok) {
-        const frameState = published.appended ? `the backup frame was written to '${published.name}' (harmless; a retry reuses it)` : `'${published.name}' was not changed`;
+        const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;
         return { refusal: () => retry(`issuemd: E130 '${file}' changed after it was read; ${frameState}. Re-read and retry\n`, "ledger-changed") };
       }
       faultPoint("ledger-renamed");
@@ -2917,7 +2917,7 @@ function commitWithArchive(
     if (landed) {
       const { code, message } = error as NodeJS.ErrnoException;
       return {
-        result: err(`issuemd: backup frame written to ${landed.name} (harmless; a retry reuses it); the ledger was not changed: ${code ? `${code}: ` : ""}${message}\n`, 2),
+        result: err(`issuemd: backup frame written to ${landed.name} (a retry reuses an identical frame); the ledger was not changed: ${code ? `${code}: ` : ""}${message}\n`, 2),
       };
     }
     return { result: writeFailure(file, error) };
