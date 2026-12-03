@@ -313,3 +313,8 @@ handoff 收尾时一并产出，不进本 spec 的实现任务。
 - **I6（H2）**：只在有变化的夹具上断言（`compact` 无变化时只有 `noChanges:true`）；复用 `src/round39-preview-envelope.test.ts` 的夹具；`split` 用 en dash 区间 `7–20`。
 - **I7（H3a）**：W282 单缺号时 `id: String(n)`；实现后全量测试确认 per-id 过滤（`warning.id === idText`）不误关联。
 - **I8（H3b）**：N = `criteriaItemsFromOccurrences` 去重后的条目数，文案写 `; read as one list of N items`；保留现有前缀（cli.ts ~3930 的 `startsWith` 守卫依赖它）。
+
+### J. 实现中的裁定
+
+- **J1（E3 表 kept-body 行）**：`prune` 在归档缺失时必然拒绝（普通 prune 会丢 marker，`--to-archive` 要写归档），所以「prune or reopen first」是死路。改为只给 reopen：left 原因写 `inside kept body #ID (reopen it first: issuemd reopen FILE ID, rerun --archive-lost, then close ID --keep-body again if you still want it kept)`；剩余指针全在 kept body 时，`(no changes)` 结果末行给 `next: issuemd reopen FILE ID`；W278 缺归档提示与 `compaction.blocked` 在待处理指针全是 kept-body marker 时，以同一 reopen 建议代替 `--archive-lost` 那一句。
+- **J2**：`expunge` 把该 id 的丢失记录行与其他附属物一起搬进目标文件。
