@@ -1,4 +1,4 @@
-import { archiveInventory, bodyBlocks, parseLedger } from "./ledger.js";
+import { archiveInventory, bodyBlocks, hiddenAppendixHeadings, hiddenAppendixReason, parseLedger } from "./ledger.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaOccurrences, endsInFence, fencedLines, insertBlock, insertLines, isCriteriaLabel, labelBlock, removeLines } from "./ledger-edit.js";
 import { proseReferences } from "./ledger-search.js";
@@ -63,10 +63,10 @@ function reservationIds(ledger: Ledger): string[] {
 function visibleAppendixProblem(ledger: Ledger): string | undefined {
   const inventory = archiveInventory(ledger);
   if (inventory.appendices.length > 1) return "multiple visible ## 附录 sections; review the appendix before retrying";
-  const appendixLine = /^ {0,3}##[ \t]+附录(?:[ \t]+#+)?[ \t]*$/;
-  const masked = ledger.lines.findIndex((line, index) => appendixLine.test(line) &&
-    (inventory.masks.fenced[index] || inventory.masks.comments[index] || inventory.masks.rawHtml[index]));
-  if (masked >= 0) return `an ## 附录 heading is masked at L${masked + 1}; review it before retrying`;
+  // A closed fence quoting `## 附录` in a body, payload or note frame is text
+  // (round 41 E1); only a block that never closes can hide the real heading.
+  const masked = hiddenAppendixHeadings(ledger)[0];
+  if (masked != null) return `${hiddenAppendixReason(ledger, masked)}; move it out or remove it, then retry`;
   if (inventory.appendices.length === 0 && endsInFence(ledger.lines)) return "the ledger ends inside a code fence; cannot safely create ## 附录";
   return undefined;
 }

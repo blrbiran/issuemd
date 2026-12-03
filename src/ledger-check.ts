@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, type IdSpan } from "./issue-id.js";
 import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
-import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, skippedIds, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, skippedIds, limitsRecords, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, missingProseReferences } from "./ledger-search.js";
@@ -364,6 +364,12 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
       message: `Duplicate ## 附录 heading (${appendices.length} found); resolve the ambiguity before reading the section or writing archives`,
     });
   }
+  // The same judgement the archive writers refuse on (round 41 E1), so a
+  // refused close always has a matching check line.
+  for (const line of hiddenAppendixHeadings(ledger)) warnings.push({
+    code: "W266", line,
+    message: `${hiddenAppendixReason(ledger, line)}; archive writes refuse until it is moved out or removed`,
+  });
   const archiveByLine = new Map(archives.map((archive) => [archive.section.line_start, archive] as const));
   const single = (kind: TableKind, id: string) =>
     rows[kind].find((row) => row.ids.length === 1 && idText(row.ids[0]) === id);

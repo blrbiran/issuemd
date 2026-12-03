@@ -1,4 +1,4 @@
-import { fencedLines, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS } from "./scan.js";
+import { fencedLines, scanFences, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
 import { idText, parseId, parseIds, spanCovers, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
@@ -1088,6 +1088,57 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
     }
   }
   return { appendices, archives, hiddenArchives, masks };
+}
+
+const APPENDIX_HEADING_LINE = /^ {0,3}##[ \t]+附录(?:[ \t]+#+)?[ \t]*$/;
+
+/**
+ * 1-based lines shaped like `## 附录` that a fence / HTML comment / raw HTML
+ * block hides from every reader, *and* that the archive writers must refuse
+ * on (round 41 E1). A hidden line is exempt when its masking block opens and
+ * closes inside one visible unit: an issue body, a kept-body payload, a
+ * close-note or criteria-items frame, or the stretch between two visible
+ * headings (preamble, `## 怎么用`, an appendix `###`). A masked block cannot
+ * contain a visible heading, so every block that ends is already inside one
+ * such stretch; what is left to refuse is a block that never closes — an
+ * unclosed fence or comment that runs to the end of the file and swallows
+ * the real heading.
+ *
+ * With no visible `## 附录` at all there is nothing to tell a quoted example
+ * from the real heading wrapped in a closed block, and a write would create a
+ * second appendix next to it; every hidden line counts then (the pre-round-41
+ * contract, kept).
+ */
+export function hiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>, lines: string[] = ledger.lines): number[] {
+  const inventory = lines === ledger.lines ? archiveInventory(ledger) : archiveInventory(parseLedger(lines.join("\n")));
+  const { masks } = inventory;
+  const strict = inventory.appendices.length === 0;
+  const unclosedFence = scanFences(lines, true).unclosed?.line;
+  const last = lines.length - 1;
+  const commentRunsToEnd = (at: number) => {
+    for (let index = at; index <= last; index++) if (!masks.comments[index]) return false;
+    return !(lines[last] ?? "").includes("-->");
+  };
+  const hidden: number[] = [];
+  lines.forEach((line, at) => {
+    if (!APPENDIX_HEADING_LINE.test(line)) return;
+    if (!masks.fenced[at] && !masks.comments[at] && !masks.rawHtml[at]) return;
+    if (strict) hidden.push(at + 1);
+    else if (masks.fenced[at]) {
+      if (unclosedFence != null && unclosedFence <= at + 1) hidden.push(at + 1);
+    } else if (masks.comments[at]) {
+      if (commentRunsToEnd(at)) hidden.push(at + 1);
+    }
+    // Raw HTML blocks end at the next blank line or the end of the file;
+    // they never stay open past a unit.
+  });
+  return hidden;
+}
+
+/** Why `line` (from `hiddenAppendixHeadings`) blocks archive writes. */
+export function hiddenAppendixReason(ledger: ReturnType<typeof parseLedger>, line: number): string {
+  const lone = archiveInventory(ledger).appendices.length === 0;
+  return `## 附录 at L${line} is hidden inside a fence/comment/HTML block${lone ? " and the ledger has no visible ## 附录" : ""}`;
 }
 
 export type ArchivePayloadVersion = "v2" | "v3" | "legacy";

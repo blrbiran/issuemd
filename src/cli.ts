@@ -46,7 +46,7 @@ import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, p
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, targetTailDiff } from "./expunge.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
-import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
+import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, missingIdsNotes, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { archivedCitations, findLedgerText, findScope, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -3669,10 +3669,28 @@ function insertNoteFrames(lines: string[], ledger: ReturnType<typeof parseLedger
 }
 
 
-function duplicateAppendixRefusal(verb: string, appendices: { line_start: number }[]): CliResult | undefined {
+function duplicateAppendixRefusal(verb: string, appendices: { line_start: number }[], code = 2): CliResult | undefined {
   if (appendices.length <= 1) return;
   const locations = appendices.map(({ line_start }) => `L${line_start}`).join(", ");
-  return err(`issuemd ${verb}: W266 multiple ## 附录 sections (${locations}); resolve the duplicate headings before writing archives\n`, 2);
+  return err(`issuemd ${verb}: W266 multiple ## 附录 sections (${locations}); resolve the duplicate headings before writing archives\n`, code);
+}
+
+/**
+ * Refuse an archive/note write when a `## 附录`-shaped line is hidden by a
+ * block that does not close inside its own unit (round 41 E1). The judgement
+ * is made on `planned`, the in-memory ledger the write will extend (moving a
+ * body out can remove the block that hid the heading); the line number is
+ * taken from `source`, the ledger as the user has it, when it shows one too.
+ */
+function hiddenAppendixGuard(source: ReturnType<typeof parseLedger>, planned: ReturnType<typeof parseLedger> = source): CliResult | undefined {
+  const hidden = hiddenAppendixHeadings(planned);
+  if (hidden.length === 0) return;
+  const fromSource = hiddenAppendixHeadings(source)[0];
+  const [ledger, line] = fromSource != null ? [source, fromSource] : [planned, hidden[0]!];
+  if (discoverArchives(ledger).appendices.length === 0) {
+    return err(`issuemd close: ${hiddenAppendixReason(ledger, line)}; move it out or remove it, then retry\n`, 3);
+  }
+  return err(`issuemd close: ## 附录 at L${line} is hidden inside a fence/comment/HTML block outside any issue body; move it out or remove it, then retry\n`, 3);
 }
 
 /**
@@ -4015,12 +4033,8 @@ function planOpenClose(input: {
     // case inserting first would shift the block we then delete.
     const afterRemoval = parseLedger(joinDocument(lines, loaded.doc));
     const archiveIndex = discoverArchives(afterRemoval);
-    const appendixHeadings = afterRemoval.sections.filter((section) => section.level === 2 && section.title === "附录");
-    const hiddenAppendices = appendixHeadings.filter((section) =>
-      !archiveIndex.appendices.some((visible) => visible.line_start === section.line_start));
-    if (hiddenAppendices.length > 0) {
-      return err(`issuemd close: ## 附录 at L${hiddenAppendices[0]!.line_start} is inside an HTML/comment/fence block; move it outside before archiving\n`, 3);
-    }
+    const hiddenAppendix = hiddenAppendixGuard(ledger, afterRemoval);
+    if (hiddenAppendix) return hiddenAppendix;
     if (archiveIndex.appendices.length > 1) {
       return err(`issuemd close: duplicate ## 附录 headings (W266); resolve them before archiving\n`, 3);
     }
@@ -4113,13 +4127,10 @@ function planOpenClose(input: {
     noteFrame = note ? serializeCloseNote(idText, date, sequence, note.lines, supersedes) : undefined;
     const beforeNote = parseLedger(joinDocument(lines, loaded.doc));
     const index = discoverArchives(beforeNote);
-    const headings = beforeNote.sections.filter((section) => section.level === 2 && section.title === "附录");
-    const noteFrames = [...inventoryCloseNotes(beforeNote).notes, ...inventoryCriteriaItemsRecords(beforeNote).records];
-    const hiddenAppendix = lines.some((line, at) => !noteFrames.some(({ start, end }) => at + 1 >= start && at + 1 <= end) && /^ {0,3}##[ \t]+附录[ \t]*#*[ \t]*$/.test(line) &&
-      (index.masks.fenced[at] || index.masks.comments[at] || index.masks.rawHtml[at]));
-    if (hiddenAppendix || headings.some((section) => !index.appendices.some((visible) => visible.line_start === section.line_start)) || index.appendices.length > 1) {
-      return err("issuemd close: duplicate or hidden ## 附录; repair it before adding a note\n", 3);
-    }
+    const appendixProblem = hiddenAppendixGuard(ledger, beforeNote) ??
+      duplicateAppendixRefusal("close", index.appendices.length > 1 ? discoverArchives(ledger).appendices : [], 3) ??
+      duplicateAppendixRefusal("close", index.appendices, 3);
+    if (appendixProblem) return appendixProblem;
     const appendix = index.appendices[0];
     if (appendix && endsInFence(lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
     const frames = [...(itemsFrame ?? []), ...(noteFrame ?? [])];
@@ -4554,16 +4565,11 @@ function closeCommand(rest: string[], v: Values): CliResult {
     const frame = serializeCloseNote(idText, date, sequence, note!.lines, supersedes);
     const before = parseLedger(joinDocument(loaded.lines, loaded.doc));
     const index = discoverArchives(before);
-    const headings = before.sections.filter((section) => section.level === 2 && section.title === "附录");
-    // A earlier note may quote a literal `## 附录` inside its own fence; that
-    // line is frozen note payload, not a second heading (review finding 4).
-    const noteFrames = [...inventoryCloseNotes(before).notes, ...inventoryCriteriaItemsRecords(before).records];
-    const insideFrame = (at: number) => noteFrames.some(({ start, end }) => at >= start && at <= end);
-    const hiddenAppendix = loaded.lines.some((line, at) => !insideFrame(at + 1) && /^ {0,3}##[ \t]+附录[ \t]*#*[ \t]*$/.test(line) &&
-      (index.masks.fenced[at] || index.masks.comments[at] || index.masks.rawHtml[at]));
-    if (hiddenAppendix || headings.some((section) => !index.appendices.some((visible) => visible.line_start === section.line_start)) || index.appendices.length > 1) {
-      return err("issuemd close: duplicate or hidden ## 附录; repair it before adding a note\n", 3);
-    }
+    // An earlier note, a kept body or an issue body may quote a literal
+    // `## 附录` inside its own closed fence; that is payload, not a second
+    // heading (review finding 4, round 41 E1).
+    const appendixProblem = hiddenAppendixGuard(before) ?? duplicateAppendixRefusal("close", index.appendices, 3);
+    if (appendixProblem) return appendixProblem;
     const appendix = index.appendices[0];
     if (appendix && endsInFence(loaded.lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
     let lines = loaded.lines;
