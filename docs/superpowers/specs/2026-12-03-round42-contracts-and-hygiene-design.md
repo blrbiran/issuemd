@@ -31,10 +31,13 @@ owner 在会话中的裁定（2026-12-03）：
 
 改为：
 1. 与 `cmdSection` 同一闸门：非 `--dry-run` 且无 `--if-unchanged` → exit 2、字节不变，文案 `issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT`。预演走既有 `nextCommand`。
-2. 证据入口保护：删除范围里有**可见的活动链接**指向锚点 A（内联 `[x](#A)`、引用式 `[x][r]` + `[r]: #A`、`<a href="#A">`；标题与尖括号/单双引号形式都算），A 在删除范围之外有定义（`id="A"` / `id='A'` / `id=A` / `{#A}`，覆盖 `move-evidence.ts` `moveAnchor` 认的全部形式），且删除后台账里再无**可见的**指向 A 的链接 → exit 3。围栏、行内代码、HTML 注释、受管帧、legacy kept-body 里的同串不算入口（#283 正文自己就在围栏里引了该串）。链接只指外部 URL，或仍有其他可见入口时不拦。文案给出可执行出路：`**LABEL** holds the only link to #A; append a link elsewhere first: issuemd body FILE ID --append --body-file -`（拼真实 file / id / label）。不提供「把目标也删掉」的说法——目标在 `### Evidence from Issue #N` 下，`section --drop` 拒删受管 H3。
+2. **证据入口改为写后诊断，不在删除时判链接**（实现方裁定，见下）：删除动词不解析 Markdown / HTML 链接语法，不做链接闸门。`check` 新增 **W289**：对台账里每个 `{#id}` / `id="id"` 定义的 `issuemd-evidence-N` 锚点，在全部原始行（不遮罩、不解析）里数 `#issuemd-evidence-N` 的字面出现次数；定义行本身不计；为 0 时在定义处报 `moved evidence #ANCHOR has no link in the ledger; append one with: issuemd body FILE ID --append --body-file -`。
+   - **为何这样选**：本项曾在删除时做链接闸门（内联/引用式/`<a href>`、围栏/注释/代码跨度遮罩）。两轮独立审阅共查出 8 个误判形状（跨行链接、引用块围栏、`<pre>`、注释里的 `<pre>`、转义 `\[` 内的 `<a>`、注释与反引号跨行配对、注释遮罩拼接出假 `#A`、带 NBSP 的 id），每一个都在已正确的情形里放行或误拒。字面计数不需要遮罩，这些形状一个都不存在；它还覆盖手工编辑与历史遗留的丢失，而不只是本动词。
+   - W289 **不是 advisory**：不加入 `STRICT_EXEMPT_WARNINGS`，`--strict` 会失败（#283 判据 3 允许「非 advisory 诊断」）。它不拦任何写入。
+   - 已接受的局限：正文里提到 `#ANCHOR`（未成链接）会被算作入口 —— 漏报，不会误报；删除后要等下一次 `check` 才报出。
 3. 顺序：闸门在 `openLedger` 之前判定（缺失 file/id 的用法错误先按现有顺序报），闸门之后才是标签匹配与 `planBlockDrop` 的既有拒绝。usage、`docs/spec.md`、`references/writing.md` 快速参考同步为 `(--dry-run | --if-unchanged S)`。受影响的既有测试：`round35-drop`（:92 :98 :105 :117）、`round37-labels`（:103 :106）、`round37-marker-guard:198`、`round38-label-miss:35`、`round38-stamps`（:167 :177 :181）——裸调用类改成先预览或断言闸门文案，拒绝类保留断言在闸门之后仍命中。
 
-验收：干净夹具上裸 `--drop-block` exit 2、SHA 不变，stderr 的 `--dry-run` 命令可直接照抄；`--dry-run --json` 给 `nextCommand`，照抄应用 exit 0 且只删目标块；旧快照重放 exit 4；`--move-evidence` 之后删含链接的块 exit 3，把链接用 `body --append` 补到别处后同一块可删；块里的链接只出现在围栏/行内代码里时正常删除；引用式与 `<a href>` 形式同样拦截；删一个只含外链的块正常。
+验收：干净夹具上裸 `--drop-block` exit 2、SHA 不变，stderr 的 `--dry-run` 命令可直接照抄；`--dry-run --json` 给 `nextCommand`，照抄应用 exit 0 且只删目标块；旧快照重放 exit 4；`--move-evidence` 之后删含链接的块 —— 删除照常成功，随后 `check` 报 W289、`--strict` exit 3；用 `body --append --body-file -` 补一条链接后 W289 消失、`--strict` 恢复；只有围栏里的示例提到该锚点时**不报** W289（字面计数不区分语境，这是已接受漏报方向的另一面，写成用例固定预期）。
 
 ### A2 #276 `expunge` 让「并入 #N」悬空
 

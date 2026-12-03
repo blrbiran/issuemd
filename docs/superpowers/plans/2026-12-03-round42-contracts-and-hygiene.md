@@ -24,7 +24,7 @@
 ## Review Focus
 
 1. **legacy kept-body 与缩进代码块**：`--blank-lines` 与删块合并都不能改它们内部的空行（Task 4 用无 end marker 的 kept-body 和 4 空格代码块逐字节断言）。
-2. **证据链接的可见性**：围栏/行内代码/注释里的同串不算入口；引用式与 `<a href>` 要拦（Task 1）。
+2. **W289 的计数方向**：只有围栏里的示例提及锚点时不报（漏报，已接受）；手工删掉唯一链接后下一次 `check` 必须报并让 `--strict` 失败（Task 1）。
 3. **区间行的 note 归属**：`show '7–20'` 必须看到 7、9、20 的 note 且各带 `id`；坏帧时 `closeNotesComplete:false` 必须伴随解释性诊断（Task 3）。
 4. **预览令牌跨副本**：`S-I` 应用到同内容另一份台账必须 exit 4；裸 `S` 仍兼容（Task 7）。
 5. **`limits --id` 的派发层分叉**：它不能走 `jsonWriteResult`，否则拿到写回执形状（Task 16）。
@@ -32,102 +32,44 @@
 
 ---
 
-### Task 1: `body --drop-block` 预览闸门与证据入口保护（#283）
+### Task 1: `body --drop-block` 预览闸门 + W289 证据入口诊断（#283）
 
 **Files:**
-- Modify: `src/cli.ts:7256`（`bodyDropBlock`）、`src/drop.ts:465`（`planBlockDrop`）
-- Create: `src/visible-links.ts`（可见链接与锚点扫描）
-- Test: `src/round42-drop-block.test.ts`
+- Modify: `src/cli.ts:7256`（`bodyDropBlock`）、`src/drop.ts`（撤掉链接闸门相关改动）、`src/ledger-check.ts`（W289）
+- Delete: `src/visible-links.ts`（改写为字面量诊断后不再需要）
+- Test: `src/round42-drop-block.test.ts`、`src/round42-evidence-entry.test.ts`
 
 **Interfaces:**
-- Consumes: `planBlockDrop(ledger, idText, requested, occurrence?, archive?)` 现有签名。
-- Produces:
-  - `visibleAnchorLinks(lines: string[], from: number, to: number): { anchor: string; line: number }[]` —— 0 基 `[from, to)` 范围内的可见活动链接指向的片段锚点。
-  - `anchorDefinedOutside(lines: string[], anchor: string, except: { from: number; to: number }): boolean`
-  - `planBlockDrop` 返回新增拒绝形态 `{ code: 3, error: string }`（沿用 `DropRefusal`）。
+- Produces: `evidenceAnchorsWithoutMentions(ledger): {anchor: string; line: number}[]`（`ledger.ts`，纯字面量：定义行不计数）。
 
 - [ ] **Step 1: 写失败的测试**
 
 ```ts
-// src/round42-drop-block.test.ts
-// 裸调用 exit 2；--dry-run 给 nextCommand；照抄应用成功；旧快照 exit 4；
-// --move-evidence 后删含链接的块 exit 3；围栏里的同串不拦。
 test("bare --drop-block refuses without touching bytes", async () => {
   const path = fixture(); const before = readFileSync(path);
   const r = await run(["body", path, "1", "--drop-block", "根因"]);
   expect(r.code).toBe(2);
-  expect(r.stderr).toContain("--drop-block deletes a block; preview with --dry-run");
+  expect(r.stderr).toContain("preview with --dry-run");
   expect(readFileSync(path)).toEqual(before);
 });
-test("preview gives nextCommand and the apply drops only the block", async () => {
-  const path = fixture();
-  const dry = JSON.parse((await run(["body", path, "1", "--drop-block", "根因", "--dry-run", "--json"])).stdout);
-  const applied = await run(["body", path, "1", "--drop-block", "根因", "--if-unchanged", dry.ifUnchanged]);
-  expect(applied.code).toBe(0);
-  expect(applied.stderr).toContain("dropped **根因**");
-  expect(readFileSync(path, "utf8")).not.toContain("**根因**");
-});
-test("stale snapshot refuses", async () => {
-  const path = fixture();
-  const dry = JSON.parse((await run(["body", path, "1", "--drop-block", "根因", "--dry-run", "--json"])).stdout);
-  writeFileSync(path, readFileSync(path, "utf8").replace("**现象**：甲", "**现象**：甲改"));
-  expect((await run(["body", path, "1", "--drop-block", "根因", "--if-unchanged", dry.ifUnchanged])).code).toBe(4);
-});
-test("the only link to a moved-evidence anchor blocks the drop", async () => {
+test("preview applies and only the block goes", async () => { /* nextCommand → apply → block gone */ });
+test("a v41 bare snapshot from a read view still applies", async () => { /* compatibility */ });
+test("deleting the only link is allowed, then check reports W289 and --strict fails", async () => {
   const path = fixture();
   await run(["body", path, "1", "--move-evidence", "现场"]);
-  const r = await run(["body", path, "1", "--drop-block", "现场", "--dry-run"]);
-  expect(r.code).toBe(3);
-  expect(r.stderr).toContain("holds the only link to #issuemd-evidence-1");
-  expect(r.stderr).toContain("issuemd body");
+  const dry = JSON.parse((await run(["body", path, "1", "--drop-block", "现场", "--dry-run", "--json"])).stdout);
+  expect((await run(["body", path, "1", "--drop-block", "现场", "--if-unchanged", dry.ifUnchanged])).code).toBe(0);
+  expect((await run(["check", path])).stdout).toContain("W289");
+  expect((await run(["check", "--strict", path])).code).toBe(3);
 });
-test("the same string inside a fence is not a link", async () => {
-  const path = fixture(buildLedger({ body: "**现场**：x\n\n```\n[移动证据](#issuemd-evidence-1)\n```\n" }));
-  expect((await run(["body", path, "1", "--drop-block", "现场", "--dry-run"])).code).toBe(0);
-});
-test("reference-style and <a href> links count", async () => {
-  for (const body of ["**现场**：见 [记录][ev]\n\n[ev]: #issuemd-evidence-1\n", "**现场**：<a href=\"#issuemd-evidence-1\">x</a>\n"]) {
-    const path = fixture(buildLedger({ body, anchor: true }));
-    expect((await run(["body", path, "1", "--drop-block", "现场", "--dry-run"])).code).toBe(3);
-  }
-});
+test("appending a link clears W289 and --strict", async () => { /* body --append --body-file - with the link */ });
+test("a mention only inside a fence suppresses W289 (accepted miss)", async () => { /* documented expectation */ });
+test("a definition with no mention anywhere reports W289 with its line", async () => { /* hand-edited ledger */ });
 ```
-
-- [ ] **Step 2: 跑测试确认 RED**
-
-Run: `bun test src/round42-drop-block.test.ts` — 期望第一条失败于 `code === 0`（当前直接写盘）。
-
-- [ ] **Step 3: 实现**
-
-`bodyDropBlock` 开头（在 `openLedger` 之前）加闸门：
-
-```ts
-if (!v["dry-run"] && v["if-unchanged"] == null) {
-  return err("issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT\n", 2);
-}
-```
-
-`src/visible-links.ts` 用 `fencedLines` / `bodyVisibility` 已有的遮罩，扫内联 `](#A)`、`[x][r]` + `^\[r\]:\s*#A`、`<a ... href="#A">`；锚点定义认 `id="A" | id='A' | id=A | {#A}`（与 `move-evidence.ts` `moveAnchor` 同集合）。`planBlockDrop` 在 `finish` 之前调用二者；命中时返回：
-
-```ts
-{ code: 3, error: `**${wanted}** holds the only link to #${anchor}; append a link elsewhere first: issuemd body FILE ${idText} --append --body-file -` }
-```
-
-（`FILE` 由 `bodyDropBlock` 把真实路径拼进去，或让 `planBlockDrop` 收 `file` 参数。）
-
-- [ ] **Step 4: 跑测试至 GREEN，并跑既有相关测试**
-
-Run: `bun test src/round42-drop-block.test.ts src/round35-drop.test.ts src/round37-labels.test.ts src/round37-marker-guard.test.ts src/round38-label-miss.test.ts src/round38-stamps.test.ts`
-把裸调用类旧用例改为先预览（spec §A1 第 3 条的清单）。
-
-- [ ] **Step 5: 同步文档与提交**
-
-`COMMANDS.body` usage 的 `--drop-block` 分支改为 `(--dry-run | --if-unchanged S)`；`docs/spec.md` 对应段；`references/writing.md` 快速参考。
-
-```bash
-git add src/round42-drop-block.test.ts src/visible-links.ts src/drop.ts src/cli.ts docs/spec.md skills/issuemd/references/writing.md src/round35-drop.test.ts src/round37-*.test.ts src/round38-*.test.ts
-git commit -m "feat(body): --drop-block requires a preview and keeps the last link to a moved-evidence anchor (#283)"
-```
+- [ ] **Step 2: RED** — bare drop returns 0 today; W289 does not exist.
+- [ ] **Step 3: 实现**：删除 `visible-links.ts` 与 `planBlockDrop` 的链接闸门；`bodyDropBlock` 保留预览闸门；`ledger-check.ts` 在定义扫描处加 W289（不进 `STRICT_EXEMPT_WARNINGS`）。
+- [ ] **Step 4: GREEN + 相关套件**（`round35-drop`、`round37-labels`、`round37-marker-guard`、`round38-label-miss`、`round38-stamps`、`round41-closing-criteria`）。
+- [ ] **Step 5: 文档与提交**（usage、`docs/spec.md`、`references/writing.md`、`references/check-codes.md`；SKILL 的 advisory 清单不变，因为 W289 不是 advisory）。
 
 ---
 
@@ -519,3 +461,5 @@ test("two-or-more stamps behave exactly as before", async () => { /* base 构建
 - Spec 覆盖：A1→T1、A2→T2、A3→T3、A4→T4、A5→T5、A6→T6、B1→T8、B2→T9、B3→T7、B4→T10、B5→T11、B6→T12、C1→T14、C2→T15、C3→T16+T17。无遗漏。
 - 顺序：T7（令牌）先于 T8（信封），因为 T8 的 `wrong-file` 依赖 T7 的前后半校验。
 - 已知风险：T4 触及最多写入路径，是全分支终审重点；T7 改动对外令牌形状，凡是钉死裸 `S` 的测试都要一并改。
+- T1 的设计在实现中改过一次（链接闸门 → W289 写后诊断），原因与代价见 SDD ledger 的 Ruling 行与 spec §A1；旧实现 `visible-links.ts` 按 T1 删除。
+- 新码更正：本轮新码是 **W286 / W287 / W289**（W288 属于第四十三轮）。
