@@ -102,6 +102,7 @@ test.each([
   ["an external URL", `[记录](https://example.test/#${anchor})`],
   ["an external link title", `[记录](https://example.test "${link}")`],
   ["an HTML attribute", `<span title='<a href="#${anchor}">'>x</span>`],
+  ["an HTML link inside an external link title", `[记录](https://example.test '<a href="#${anchor}">example</a>')`],
 ])("a lookalike in %s does not block the drop", async (_name, text) => {
   const path = fixture(`**现场**：内容 ${text}\n\n**验收判据**：可用\n`, target);
   expect((await preview(path)).code).toBe(0);
@@ -114,6 +115,9 @@ test.each([
   ["HTML link with single quotes", `<a href='#${anchor}'>x</a>`, `<span id='${anchor}'>证据</span>`],
   ["Markdown link with an angle destination and title", `[记录](<#${anchor}> "证据")`, `### 证据 {#${anchor}}`],
   ["Markdown link with a code span as its label", `[\`记录\`](#${anchor})`, target],
+  ["multiline Markdown destination and title", `[记录](\n<#${anchor}> "证据"\n)`, target],
+  ["reference whose destination starts on the next line", "[记录][ev]", `${target}\n\n[ev]:\n  #${anchor}`],
+  ["real link after a multiline code span", `\`example\n\` ${link} \``, target],
 ])("the only link is protected for %s", async (_name, text, definition) => {
   const path = fixture(`**现场**：${text}\n\n**验收判据**：可用\n`, definition);
   const result = await preview(path);
@@ -127,6 +131,9 @@ test.each([
   ["commented", `<!-- ${link} -->`],
   ["moved evidence payload", `### Evidence from Issue #1\n\n~~~\n${link}\n~~~`],
   ["legacy kept body", `### #2 旧记录（已关闭，正文保留）\n\n${link}`],
+  ["blockquote fence", `> ~~~\n> ${link}\n> ~~~`],
+  ["raw pre block", `<pre>\n${link}\n</pre>`],
+  ["HTML link in an external image title", `![说明](https://example.test '<a href="#${anchor}">example</a>')`],
 ])("a %s copy cannot replace the last visible link", async (_name, copy) => {
   const path = fixture(`**现场**：${link}\n\n**验收判据**：可用\n`, `${target}\n\n${copy}`);
   const result = await preview(path);

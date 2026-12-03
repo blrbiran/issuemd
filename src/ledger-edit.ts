@@ -1071,7 +1071,7 @@ export function normalizedCriteriaItems(text: string): string[] {
 /** The W285 advice; close's refusal passes the shell-quoted file and the id (final review Minor 4), check keeps FILE ID. */
 export function closingCriteriaAdvice(file = "FILE", id = "ID"): string {
   return "**关闭时判据** differs from **验收判据**; closing from the body would use 验收判据 — " +
-    `update 验收判据 (issuemd criteria ${file} ${id} --criteria-file F), drop the old line (issuemd body ${file} ${id} --drop-block 关闭时判据), ` +
+    `update 验收判据 (issuemd criteria ${file} ${id} --criteria-file F), preview dropping the old line (issuemd body ${file} ${id} --drop-block 关闭时判据 --dry-run), ` +
     "or close with reviewed --criteria TEXT";
 }
 export const CLOSING_CRITERIA_ADVICE = closingCriteriaAdvice();

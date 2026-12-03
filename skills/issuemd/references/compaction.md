@@ -98,7 +98,7 @@ Preview moving a unique evidence label out of an open issue with `issuemd body F
 - `section FILE "### TITLE" --drop (--dry-run | --if-unchanged S)` drops one H3 subsection inside the visible `## 附录`. It ends at the next visible H1–H3 or the end of 附录.
   - issuemd's own frames are refused: kept-body archives (use `prune`), close notes, criteria records and moved evidence.
   - A bare title with no H2 match but an H3 match in 附录 is exit `1`, and the error suggests `"### TITLE"`.
-- `body FILE ID --drop-block LABEL` deletes one visible, unique, non-criteria label block of an open body with the same protections, keeping the criteria read exactly as before.
+- `body FILE ID --drop-block LABEL (--dry-run | --if-unchanged S)` deletes one visible, unique, non-criteria label block of an open body with the same protections, keeping the criteria read exactly as before. Preview first, then apply the printed command. The drop refuses to delete the last active link to an anchor that remains.
 - To move a section to another file, export it with `issuemd read FILE "TITLE" > other.md`, check it, then drop it — cross-file moves in one command are not provided yet.
 
 ## Moving a section to the archive file

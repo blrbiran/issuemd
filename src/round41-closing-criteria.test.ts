@@ -84,7 +84,7 @@ test("延后 + rewritten criteria + reopen → W285 with the three ways out; che
   expect(warnings[0]!.line).toBe(line);
   expect(warnings[0]!.message).toBe(
     `L${line}: **关闭时判据** differs from **验收判据**; closing from the body would use 验收判据 — update 验收判据 ` +
-      "(issuemd criteria FILE ID --criteria-file F), drop the old line (issuemd body FILE ID --drop-block 关闭时判据), or close with reviewed --criteria TEXT",
+      "(issuemd criteria FILE ID --criteria-file F), preview dropping the old line (issuemd body FILE ID --drop-block 关闭时判据 --dry-run), or close with reviewed --criteria TEXT",
   );
   const strict = await run(["check", path, "--strict"]);
   expect(strict.code).toBe(0);
@@ -110,13 +110,27 @@ test("close refuses while 关闭时判据 differs: default, --criteria-from-body
     expect(result.stderr).toContain(`L${line}: **关闭时判据** differs from **验收判据**`);
     // Final review Minor 4: the refusal names the real file and id.
     expect(result.stderr).toContain(`issuemd criteria '${path}' 2 --criteria-file F`);
-    expect(result.stderr).toContain(`issuemd body '${path}' 2 --drop-block 关闭时判据`);
+    expect(result.stderr).toContain(`issuemd body '${path}' 2 --drop-block 关闭时判据 --dry-run`);
     expect(result.stderr).not.toContain("FILE ID");
-    expect(result.stderr).toContain("--drop-block 关闭时判据");
     expect(result.stderr).toContain("--criteria TEXT");
     expect(result.stderr).not.toContain("use --keep-body");
     expect(sha(path)).toBe(before);
   }
+});
+
+test.each(["docs/spec.md", "skills/issuemd/references/check-codes.md", "skills/issuemd/references/writing.md"])(
+  "%s documents the W285 preview command, not a bare drop",
+  (file) => {
+    const docs = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    const commands = docs.match(/--drop-block 关闭时判据[^)`]*/g) ?? [];
+    expect(commands.length).toBeGreaterThan(0);
+    for (const command of commands) expect(command).toBe("--drop-block 关闭时判据 --dry-run");
+  },
+);
+
+test("the compaction reference documents the drop-block gate", () => {
+  const docs = readFileSync(new URL("../skills/issuemd/references/compaction.md", import.meta.url), "utf8");
+  expect(docs).toContain("--drop-block LABEL (--dry-run | --if-unchanged S)");
 });
 
 test("close --criteria TEXT and --no-criteria pass", async () => {

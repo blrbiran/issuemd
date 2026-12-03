@@ -1,4 +1,4 @@
-import { fencedLines, scanFences, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS } from "./scan.js";
+import { fencedLines, scanFences, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, rawTextBlockEnd, scan, HTML_BLOCK_TAGS } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
 import { idText, parseId, parseIds, spanCovers, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
@@ -817,11 +817,10 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): { rawHtml: bool
       if (!line.includes(">")) state = { kind: "raw", end: />/ };
       continue;
     }
-    const rawOpen = /^ {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)/i.exec(line);
-    if (rawOpen) {
+    const rawEnd = rawTextBlockEnd(line);
+    if (rawEnd) {
       rawHtml[index] = true;
-      const close = new RegExp(`</${rawOpen[1]}\\s*>`, "i");
-      if (!close.test(line)) state = { kind: "raw", end: close };
+      if (!rawEnd.test(line)) state = { kind: "raw", end: rawEnd };
       continue;
     }
 
