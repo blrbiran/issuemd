@@ -6,6 +6,10 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 
 To reduce the file, first inspect `check --json` → `size.sections` and back up or export evidence you still need. `prune FILE ID --to-archive` moves a kept body out of the ledger without losing `reopen`. Preview each safe `prune` and apply it only after deciding the retained body is no longer needed for `reopen`; use a fresh snapshot after each write. For an open body, preserve needed evidence in a separate file, then review a `body --body-file ... --dry-run` replacement that keeps the current criteria and a clear link. Re-run `check` and compare `size.rawBytes` afterward. To rewrite several open bodies at once, use `body FILE --from-manifest PATH` (one reviewed plan, one commit).
 
+## Where the bytes are
+
+In a big ledger the open bodies are usually most of the file. `check --json` reports `size.openBodies: {bytes, share, largest: [{id, bytes}]}` (the five largest, biggest first), and text `check` adds one `size:` line once the ledger is at least 128 KiB and open bodies are at least half of it. The biggest lever is closing finished issues: `close` moves their bodies to `<stem>.archive.md`. Moving older review rounds out (`body --to-archive`, below) comes second. When archive writes are blocked (the archive file is missing), the line points at `issuemd sync FILE --archive-lost --dry-run` instead.
+
 ## Compaction workflow
 
 Moving history out of a large ledger into `<stem>.archive.md` keeps every byte: the ledger keeps a two-line pointer block where the text was, and the text can always be moved back. One reviewed preview, one write:

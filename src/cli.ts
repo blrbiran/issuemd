@@ -116,6 +116,8 @@ import {
   indexWithBody,
   bodyContentLines,
   criteriaViewText,
+  SIZE_HINT_MIN_BYTES,
+  SIZE_HINT_MIN_SHARE,
 } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
 import { adopt, type Decision } from "./adopt.js";
@@ -1127,6 +1129,12 @@ function cmdCheck(rest: string[], v: Values): CliResult {
         ? `${held}, but archive writes are blocked: ${compaction.blocked}`
         // Stdin has no file to move rounds into: no command to suggest.
         : file === "-" ? held : `${held} — issuemd body ${shellQuote(file)} --all-open --to-archive --keep-latest 1 --dry-run`);
+    }
+    // Round 41 B2: a big ledger mostly made of open bodies says where the bytes are.
+    if (size.bytes >= SIZE_HINT_MIN_BYTES && size.openBodies.share >= SIZE_HINT_MIN_SHARE) {
+      const way = file === "-" ? ""
+        : ` (${archiveWriteBlocked(file, ledger, siblingScan) ? `issuemd sync ${shellQuote(file)} --archive-lost --dry-run` : "issuemd close FILE ID --dry-run"})`;
+      lines.push(`size: open bodies hold ${(size.openBodies.bytes / 1024).toFixed(1)} KiB (${Math.round(size.openBodies.share * 100)}%); largest ${size.openBodies.largest.map(({ id, bytes }) => `#${id} ${(bytes / 1024).toFixed(1)} KiB`).join(", ")}; closing a finished issue moves its body to <stem>.archive.md${way}`);
     }
     return { code, stdout: lines.join("\n") + "\n", stderr: "" };
   } catch (error) {

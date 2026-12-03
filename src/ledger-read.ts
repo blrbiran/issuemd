@@ -6,7 +6,7 @@
  * module writes to disk.
  */
 
-import { parseId, spanCovers, type IdSpan } from "./issue-id.js";
+import { compareIds, idText, parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { archivedPointers, archiveInventory, archivePayloadRange, inPlaceMarkers, bodyBlocks, parseLedger, type BodyBlock, type LedgerRow, type TableKind } from "./ledger.js";
 import { fencedLines } from "./scan.js";
 import { scanSizeHeadings } from "./size-scan.js";
@@ -648,6 +648,10 @@ export function withBody(
 }
 
 
+/** Round 41 B2 thresholds for the text `size:` hint in `check`. */
+export const SIZE_HINT_MIN_BYTES = 131072;
+export const SIZE_HINT_MIN_SHARE = 0.5;
+
 export type LedgerSize = {
   bytes: number; lines: number; bodyLines: number; archivedLines: number; archivedBlocks: number;
   /** Live markers of content moved to the archive file (round 37 §7); a kept body's frozen copies do not count. */
@@ -659,6 +663,8 @@ export type LedgerSize = {
   appendixFrames: { closeNote: { frames: number; bytes: number }; criteriaItems: { frames: number; bytes: number } };
   /** Round 40 §6 (W284): bytes of 附录 text that follows a managed block and belongs to no heading. */
   strayAppendixBytes: number;
+  /** Round 41 B2: bytes of open issue bodies (`### Issue N:` heading to body end, LF-counted), their share of the ledger, and the five largest. */
+  openBodies: { bytes: number; share: number; largest: { id: string; bytes: number }[] };
 };
 export type LedgerSizeReport = LedgerSize & {
   rawBytes: number; preambleBytes: number; unsectionedBytes: number; unattributedBytes: number;
@@ -736,7 +742,18 @@ export function ledgerSize(ledger: ReturnType<typeof parseLedger>, src: string, 
     bytes: frames.reduce((total, { start, end }) => total + ledger.lines.slice(start - 1, end).reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0), 0),
   });
   const appendixFrames = { closeNote: frameBytes(notes.notes), criteriaItems: frameBytes(inventoryCriteriaItemsRecords(ledger).records) };
-  const base = { bytes: Buffer.byteLength(src), lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks, archivedOut, appendixFrames, strayAppendixBytes: strayAppendixRuns(ledger).reduce((total, run) => total + run.totalBytes, 0) };
+  const totalBytes = Buffer.byteLength(src);
+  const perBody = blocks.map((block) => ({
+    span: block.id,
+    bytes: ledger.lines.slice(block.line - 1, block.end).reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0),
+  }));
+  const openBytes = perBody.reduce((sum, { bytes }) => sum + bytes, 0);
+  const openBodies = {
+    bytes: openBytes,
+    share: totalBytes > 0 ? Math.round((openBytes / totalBytes) * 100) / 100 : 0,
+    largest: perBody.sort((a, b) => b.bytes - a.bytes || compareIds(a.span, b.span)).slice(0, 5).map(({ span, bytes }) => ({ id: idText(span), bytes })),
+  };
+  const base = { bytes: totalBytes, lines: ledger.lines.length, bodyLines, archivedLines, archivedBlocks, archivedOut, appendixFrames, strayAppendixBytes: strayAppendixRuns(ledger).reduce((total, run) => total + run.totalBytes, 0), openBodies };
   return raw ? { ...base, ...sizeSections(src, raw) } : base;
 }
 
