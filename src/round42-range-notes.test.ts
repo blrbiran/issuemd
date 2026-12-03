@@ -69,6 +69,24 @@ test("list with body attributes notes on range and expanded entries", async () =
   expect((await list("--expand")).find(({ id }) => id === "9")?.closeNotes).toEqual(view.closeNotes.filter(({ id }) => id === "9"));
 });
 
+test("a note-heavy list keeps each row's note and source line", async () => {
+  const ids = Array.from({ length: 512 }, (_, index) => String(index + 21));
+  const rows = ids.map((id) => `| ${id} | 撤回 | | Issue ${id} | Retired ${id} |`);
+  const ledger = canonical.replace("\n## 正文", `\n${rows.join("\n")}\n\n## 正文`).trimEnd();
+  const frames = ids.flatMap((id) => [...note(id, 1, `Review for ${id}`), ""]);
+  const path = fixture(`${ledger}\n\n${frames.join("\n")}`);
+  const result = await run(["list", path, "--closed", "--json", "--with-body"]);
+  expect(result.code).toBe(0);
+  const { issues } = JSON.parse(result.stdout) as { issues: ListedIssue[] };
+  const firstNoteLine = ledger.split("\n").length + 2;
+  expect(issues.slice(-ids.length).map(({ id, closeNotes, closeNotesComplete }) => ({ id, closeNotes, closeNotesComplete })))
+    .toEqual(ids.map((id, index) => ({
+      id,
+      closeNotes: [{ id, key: `${id}.1`, date, text: `Review for ${id}`, line: firstNoteLine + 7 * index, archived: false }],
+      closeNotesComplete: true,
+    })));
+});
+
 test("a broken note makes its owner and the range incomplete with W273", async () => {
   const frame = note("9", 1, "body").slice(0, -1);
   const path = fixture(append(...frame));
@@ -94,6 +112,23 @@ test("missing archive frames make the range incomplete with W278", async () => {
   const view = await show(path);
   expect(view.closeNotesComplete).toBe(false);
   expect(view.diagnostics.warnings.map(({ code }) => code)).toContain("W278");
+});
+
+test("show reports an orphaned moved note only for a selection that reaches its pointer", async () => {
+  const payload = note("9", 1, "orphaned review");
+  const source = append(...note("7", 1, "inline review"), "", closeNotePointerLabel("9", 1),
+    closeNotePointerLine("9.1", "0123456789abcdef"));
+  const frame = serializeArchiveFrame({ kind: "close-note", key: "9.1", date, payload });
+  const path = fixture(source, [...ARCHIVE_HEADER("ledger.md"), "", ...frame]);
+  const inline = await show(path, "7");
+  expect(inline.closeNotesComplete).toBe(true);
+  expect(inline.closeNotes.map(({ id, text }) => [id, text])).toEqual([["7", "inline review"]]);
+  const inlineWarnings = inline.diagnostics.warnings.map(({ code }) => code);
+  expect(inlineWarnings).not.toContain("W278");
+  expect(inlineWarnings).not.toContain("W279");
+  const moved = await show(path, "9");
+  expect(moved.closeNotesComplete).toBe(false);
+  expect(moved.diagnostics.warnings.map(({ code }) => code)).toEqual(expect.arrayContaining(["W278", "W279"]));
 });
 
 test("a matching archive frame with an unreadable note payload reports W278", async () => {

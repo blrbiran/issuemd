@@ -1743,6 +1743,11 @@ export function evidenceAnchorsWithoutMentions({ lines }: { lines: string[] }): 
   return missing;
 }
 
+/** Count a body on W201's UTF-8 basis. `line` is the one-based heading line. */
+export function bodyBytesOf(lines: string[], line: number, end: number, finalNewline = false): number {
+  return Buffer.byteLength(lines.slice(line, end).join("\n")) + (end > line && finalNewline ? 1 : 0);
+}
+
 /** Well-formed `### Issue N: title` bodies strictly inside `## 正文`. */
 const bodyBlockCache = new WeakMap<readonly Section[], BodyBlock[]>();
 

@@ -105,6 +105,7 @@ import {
   splitFilter,
   findLabel,
   findRow,
+  closeNoteScope,
   expandIssues,
   formatListedIssue,
   labelsIn,
@@ -1206,8 +1207,22 @@ function cmdList(rest: string[], v: Values): CliResult {
   return { ...result, stdout: JSON.stringify({ ok: false, code: result.code, command: "list", error: result.stderr.trimEnd() }) + "\n" };
 }
 
-function closeNoteArchiveForDiagnostics(ledger: ReturnType<typeof parseLedger>, readArchive: () => ArchiveRead | undefined): ArchiveRead | undefined {
+function closeNoteArchiveForDiagnostics(
+  ledger: ReturnType<typeof parseLedger>,
+  readArchive: () => ArchiveRead | undefined,
+  selection?: string,
+): ArchiveRead | undefined {
   if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))) return undefined;
+  if (selection != null) {
+    const found = findRow(ledger, selection);
+    if (!found) return undefined;
+    const scope = closeNoteScope(found);
+    const hasPointer = inventoryCloseNotes(ledger).pointers.some(({ id }) => {
+      const owner = parseId(id);
+      return owner != null && scope.some((span) => spanCovers(span, owner));
+    });
+    if (!hasPointer) return undefined;
+  }
   return readArchive() ?? { problem: "the ledger was read from stdin, so its archive file cannot be located" };
 }
 
@@ -1481,7 +1496,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
-  const report = checkParsedLedger(ledger, file, { archive: closeNoteArchiveForDiagnostics(ledger, archiveFile.archive) });
+  const report = checkParsedLedger(ledger, file, { archive: closeNoteArchiveForDiagnostics(ledger, archiveFile.archive, id) });
   const view = viewIssue(ledger, id, archiveFile);
   if (!view) {
     const bad = unreadableHolding(ledger, id);
