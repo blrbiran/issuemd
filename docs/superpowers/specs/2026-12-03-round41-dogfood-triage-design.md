@@ -173,3 +173,60 @@
 - 各新文案的精确措辞（保持上文要点，必含命令可原样粘贴）。
 - B2 阈值（128 KiB / 50%）可在测试中微调，但须写进 spec.md。
 - B3 中丢失记录行的确切格式，只要可见、不被解析成 marker、含 kind/key/sha256/日期。
+
+## E. 独立审阅折入（**§E 优先于 §A–§D**）
+
+审阅：2 blocker（A1、B1）+ 若干 should-fix，全部按下列口径处理。
+
+### E1（blocker，替换 A1 第 1 点的豁免规则）
+
+被遮住的 `## 附录` 形行**豁免**，当且仅当遮住它的 fence / 注释 / raw HTML 块**在同一个可见单元内开、闭**。可见单元：`### Issue N:` 正文、附录里的 kept-body payload、close-note 帧、判据条目记录帧、任一可见标题（任意级别）到下一个可见标题之间的区段（覆盖前言、`## 怎么用`、附录 `###` 小节里的示例围栏）。遮挡块未闭合、或跨越了可见标题/单元边界 → 不豁免（真附录被未闭合围栏吞掉的情形仍拒绝）。
+- 共用函数同时用于：两处 close 守卫（含可见重复附录的旧文案，一并换成 W266 文案，不再说「adding a note」）、`close --keep-body` 守卫、`src/move-evidence.ts` 的 `visibleAppendixProblem`（它现在连 note 帧都不豁免）。
+- check 的新 W266（hidden）只报不豁免的情形；因此前言/怎么用里闭合的示例围栏不会让 `--strict` 变红。
+- 验收追加：kept-body payload 里带围栏 ` ## 附录` → close / move-evidence 正常；末尾 Issue 未闭合围栏吞掉真附录 → close exit 3、check W266（另有现有 W270）；`## 怎么用` 里闭合围栏示例 → check 无 W266。
+
+### E2（blocker，替换 B1 第 1 点）
+
+不放宽句子标点规则（`2026-11-30-criteria-list-boundary-design.md` 的契约：句形冒号标签 + 换型列表必须报 W268，否则 `**结论**：数据已失真。` 后的 `- 丙` 会在 close 时静默丢失）。改为：**带 issuemd 轮次章（`<!-- issuemd:seq N YYYY-MM-DD -->`）的标签行，在 `criteriaBoundaryHints` 的向后扫描里与复核类标签同等对待（停止扫描，不算句子）**。理由：章只由工具在 `body --append` / `narrow --note` 写入时盖上，它证明这是一个单独追加的轮次，而不是被切断的判据续写。boundary 分支（编号续接，`continuesCriteriaList`）不受影响，编号续接仍由 W268/W281 拦住。
+- 追加闸门须在**盖章之后**的候选上计算 hint（现在是盖章前），否则自己刚追加的块仍会触发。实现方须确认 §B1 验收里的三个标签（`现场`、`r78 补记`、`第 78 轮`）都会被盖章（不是 stop 标签）；若某个不盖章，就在验收里说明并调整。
+- 拒绝文案按 §B1 第 2 点。
+- 回归测试新增：手写（无章）`**结论**：数据已失真。` 后接 `- 丙`、以及后接 `1. 丙`，W268 与 close 拒绝都保持。
+- 真实台账回归三份：`issuemd_dogfooding/issue-20261124.md`、`cafe_dogfooding/issue-20261119.md`、`orca_archived_files/issue-20261023.md`（均在 `/Users/biran/code/skills/orca/` 下，只读拷贝）。W268 计数只减不增，减少的逐条列出。
+
+### E3（B3 指针种类与改写后的行为，替换 §B3「动作」与「改写后」的对应部分）
+
+**丢失记录行**是工具识别的可见行（不是 marker），形如：
+`> 外移内容已丢失：kind=<kind> key=<key> sha256=<16hex>（<归档名> 缺失，<YYYY-MM-DD> 由 issuemd sync --archive-lost 记录）`
+工具用一个正则识别它（`src/ledger.ts` 一处定义），用途：close-note key 分配、W284 游离判定与 `appendixIntroEnd`（算受管行，不算游离）、reopen 判定、W278 不报。
+
+逐种类（以 `archivedPointers`、`inPlaceMarkers`、close-note 指针清单、`checkArchiveMarkers` 为准）：
+
+| 种类 | 位置 | 处理 |
+|---|---|---|
+| body / criteria 指针块（已关闭 id） | 附录顶部 | 改写：指针块换成一行丢失记录 |
+| criteria 单元格 `（全文已外移）` | 已关闭表 | 后缀改为 `（全文已丢失）` |
+| evidence 指针块 | 开放正文原位 | 原位改写为丢失记录 |
+| section 指针块 | 任意标题下原位（含附录 `###`） | 原位改写 |
+| close-note 指针块（一行标签 + N 个 marker） | 附录 | 每个 marker 一行丢失记录，标签行去掉 |
+| kept-body payload 里的 marker | 冻结正文 | **不改**（不动冻结 payload），预演列为 `left: inside kept body #ID (prune or reopen first)`，其 W278 仍报 |
+| 错位 / stray marker、开放 id 上的 body 指针、重复指针、未知 id 的指针 | 各处 | **不改**，预演列为 `left: <原 W278 原因>`，W278 照报（它们的问题不只是归档缺失） |
+| 被遮住的 marker 形字面文本 | fence/注释里 | 不动 |
+
+改写后：
+- close-note key：`max+1` 的取值集合包含丢失记录里该 id 的 key（不复用）。
+- `reopen`：body 指针已成丢失记录 → 骨架正文，带不带 `--skeleton` 都放行（现在没指针时 `--skeleton` exit 2，这里要放行）；单元格是 `（全文已丢失）` → exit 2，要求显式 `--criteria TEXT`（不得把摘要当判据提升）。
+- `show`/`--json`：丢失记录原样显示；`.criteria` 读到 `（全文已丢失）` 单元格时 `--json` 加 `criteriaLost: true`。
+- 不可逆：预演与回执各一行 `note: irreversible — if <归档名> is found later, put it back with git instead of reusing it; its frames would be orphans (W279)`；docs 写明。
+- 新码不引入。验收：§B3 夹具 + kept-body 内 marker（保留并列出）+ close-note 指针（改写后再 `close --note` 得到不重复的 key）+ 改写后 reopen 两种情形。
+
+### E4（A9 × A14 冲突）
+
+整数 `N` 存在后缀兄弟行（如 `Na`）时，正文引用 `#N` 不归入 W271 第二类，也不进 `sync --expunged` 登记集合（它从未被作为整数号登记）；走第三类文案。A14 验收追加：`new --id 22a` 后正文引用 `#22`，`sync --expunged --dry-run` 不含 22。
+
+### E5（小项）
+
+- A3：先把 `unusedReviewLabel` 泛化为 `(baseName, usedLabels)`，narrow 与 append 共用。
+- A4：用 mtime 计龄时同样下限 0。
+- A6：审阅已确认 `--relabel` 对括注在粗体外的标签可命中，无需另修。
+- A7：父目录不存在同样 exit 2。
+- B3 文案里「附录里的 evidence/section」改为「原位」（见 E3 表）。
