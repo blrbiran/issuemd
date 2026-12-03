@@ -35,7 +35,8 @@ async function applyWith(args: string[]) {
 }
 
 test("find: a hit in an expunged number's archived frame is table expunged; an unexpunged closed id stays closed", async () => {
-  const f = fresh();
+  // Round 42 A2: row 6 merges into #3, so #3 cannot leave the ledger alone.
+  const f = fresh(canonical.replace("| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n", ""));
   // Close #3 and #4 with their bodies backed up to the archive file, then expunge #3.
   await applyWith(["close", f.path, "3", "--status", "已修", "--criteria", "ok"]);
   await applyWith(["close", f.path, "4", "--status", "已修", "--criteria", "ok"]);
@@ -165,7 +166,8 @@ test("new --id: a CLOSED owner keeps the original wording", async () => {
 });
 
 test("G4 fix: expunge with a forged S-I exits 4 and writes nothing; the real S still works", async () => {
-  const f = fresh();
+  // Round 42 A2: row 6 merges into #3, so #3 cannot leave the ledger alone.
+  const f = fresh(canonical.replace("| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n", ""));
   await applyWith(["close", f.path, "3", "--status", "已修", "--criteria", "ok"]);
   const snapshot = await snapshotOf(f.path);
   const before = sha(f.path);

@@ -28,10 +28,10 @@ import { archiveHeaderLedger, directoryEntries } from "./archive-file.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, testStage, writeBufferAtomically } from "./io.js";
-import { parseId } from "./issue-id.js";
+import { compareIds, idText, parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import {
   archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, bodyBlocks, expungedIds, inPlaceMarkers, isLedger, lostRecordLines, lostRecordOwner,
-  POINTER_LABEL_LINE, prunableArchive, setIdMarker, strayEvidenceMarkers, type parseLedger,
+  mergeTargetOf, POINTER_LABEL_LINE, prunableArchive, setIdMarker, strayEvidenceMarkers, type LedgerRow, type parseLedger,
 } from "./ledger.js";
 import { findRow, spanText } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
@@ -94,6 +94,8 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
     rows.set(found.row.line, { id, line: found.row.line });
   }
   const ordered = [...rows.values()].sort((left, right) => left.line - right.line);
+  const mergeRefusal = danglingMergeRefusal(ledger, ordered);
+  if (mergeRefusal) return { error: mergeRefusal, code: 2 };
   const notes = inventoryCloseNotes(ledger);
   if (notes.problems.length > 0) {
     const at = notes.problems.slice(0, 3).map(({ line }) => `L${line}`).join(", ");
@@ -188,6 +190,42 @@ function deletionMask(lines: readonly string[], ranges: readonly Range[]): boole
     if (after >= lines.length) drop[before] = true;
   }
   return drop;
+}
+
+/**
+ * Round 42 A2 (#276): a closed `并入 #N` row that STAYS must not lose its
+ * target to this expunge. Only newly dangling relationships count — a target
+ * no row held before was already W210 and is not this move's doing. The check
+ * is `spanCovers` over the remaining rows' ids (no enumeration), so a range
+ * row that still holds N keeps it alive. Named at most five, then the count.
+ */
+function danglingMergeRefusal(ledger: Ledger, removed: readonly { line: number }[]): string | undefined {
+  const removedLines = new Set(removed.map(({ line }) => line));
+  // Only closed rows can be expunged (checked above), so open rows all stay.
+  const remainingClosed = ledger.rows.closed.filter((row) => !removedLines.has(row.line));
+  const remaining = [...ledger.rows.open, ...remainingClosed];
+  const holders = [...ledger.rows.open, ...ledger.rows.closed];
+  const covered = (rows: readonly LedgerRow[], id: IdSpan) => rows.some((row) => row.ids.some((span) => spanCovers(span, id)));
+  const dangling = remainingClosed
+    .filter((row) => row.status === "并入")
+    .flatMap((row) => {
+      const target = mergeTargetOf(row);
+      return target && covered(holders, target) && !covered(remaining, target) ? [{ row, target }] : [];
+    });
+  if (dangling.length === 0) return undefined;
+  // Most affected target first, then by target id, then by the dependent row.
+  const affected = new Map<string, number>();
+  for (const { target } of dangling) affected.set(idText(target), (affected.get(idText(target)) ?? 0) + 1);
+  dangling.sort((left, right) =>
+    affected.get(idText(right.target))! - affected.get(idText(left.target))! ||
+    compareIds(left.target, right.target) || left.row.line - right.row.line);
+  const named = dangling.slice(0, 5).map(({ row, target }) => {
+    const dependent = idText(row.ids[0]!);
+    const merged = idText(target);
+    return `#${dependent} is merged into #${merged}; expunging #${merged} would leave it dangling (W210); add ${dependent} to the ids, or keep ${merged}`;
+  });
+  if (dangling.length > 5) named.push(`… and ${dangling.length - 5} more`);
+  return named.join("\n  ");
 }
 
 /** One id's attachment line ranges, or why it cannot be expunged (spec §11 S1 as ruled for Task 2). */

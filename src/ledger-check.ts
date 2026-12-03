@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
-import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, missingProseReferences, type ProseReference } from "./ledger-search.js";
@@ -343,7 +343,7 @@ function checkRows(ledger: Ledger, ids: Record<TableKind, IdSet>) {
         });
       }
       if (kind === "closed" && row.status === "并入") {
-        const target = parseId(/#(\d+[a-z]?)\b/.exec(row.criteria)?.[1] ?? "");
+        const target = mergeTargetOf(row);
         if (!target || (!ids.open.has(target) && !ids.closed.has(target))) {
           warnings.push({ ...info, code: "W210", message: "Merge target is missing from the ledger" });
         }

@@ -284,7 +284,8 @@ test("close notes in 附录 and moved close notes go with the id; another id's n
 });
 
 test("a kept body, a criteria pointer and a criteria items record go with their ids", async () => {
-  const f = fresh();
+  // Round 42 A2: row 6 merges into #3, so #3 cannot leave the ledger alone.
+  const f = fresh(canonical.replace(`${ROW6}\n`, ""));
   expect((await run(["close", f.path, "3", "--status", "已修", "--no-criteria", "--keep-body"])).code).toBe(0);
   const moved = await run(["close", f.path, "5", "--criteria-to-archive", "--dry-run"]);
   expect((await run(["close", f.path, "5", "--criteria-to-archive", "--if-unchanged", gateOf(moved.stderr)])).code).toBe(0);
@@ -362,7 +363,8 @@ test("refusals: a symlink --to is exit 3, a damaged close-note history is exit 3
 });
 
 test("a row quoted inside an earlier attachment is still written to the table", async () => {
-  const f = fresh();
+  // Round 42 A2: row 6 merges into #3, so #3 cannot leave the ledger alone.
+  const f = fresh(canonical.replace(`${ROW6}\n`, ""));
   const quote = join(f.dir, "q.md");
   writeFileSync(quote, `**引用**：\n${ROW5}\n`);
   expect((await run(["body", f.path, "3", "--append", "--body-file", quote])).code).toBe(0);

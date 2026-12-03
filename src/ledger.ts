@@ -95,6 +95,17 @@ export type LedgerRow = {
 };
 
 /**
+ * The id a closed `并入` row merges into (W210): the FIRST `#N` in its
+ * criteria cell, suffix kept. Only the status decides: other rows' cells are
+ * criteria, whatever they cite. Missing or unreadable → undefined, which W210
+ * reports and `expunge` treats as no relationship to protect.
+ */
+export function mergeTargetOf(row: Pick<LedgerRow, "status" | "criteria">): IdSpan | undefined {
+  if (row.status !== "并入") return undefined;
+  return parseId(/#(\d+[a-z]?)\b/.exec(row.criteria)?.[1] ?? "");
+}
+
+/**
  * A table row in 索引/已关闭 that could not be read (wrong cell count, bad id).
  * It is not in `rows`, but its ids — when the first cell still parses — are
  * real and must not be reused or reported as missing (dogfood #36).
