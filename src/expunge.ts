@@ -192,6 +192,9 @@ function deletionMask(lines: readonly string[], ranges: readonly Range[]): boole
   return drop;
 }
 
+/** The widest row `split` expands (mirrors `cmdSplit`'s LIMIT). */
+const SPLIT_ID_LIMIT = 1000;
+
 /**
  * Round 42 A2 (#276): a closed `并入 #N` row that STAYS must not lose its
  * target to this expunge. Only newly dangling relationships count — a target
@@ -221,15 +224,19 @@ function danglingMergeRefusal(ledger: Ledger, removed: readonly { line: number }
     compareIds(left.target, right.target) || left.row.line - right.row.line);
   const named = dangling.slice(0, 5).map(({ row, target }) => {
     const merged = idText(target);
-    // The first line keeps the single-id wording. A range, comma or suffixed
-    // row cannot be passed to expunge as it is, so "add it to the ids" would
-    // not run: name the split that would.
+    // The hint must be a valid command for the shape it names (not a promise
+    // that split's own limits accept this row). A single plain id goes with
+    // "add"; a plain multi-id row has a one-step `split`; a suffixed member or
+    // a row wider than split takes has only the manual route.
     const only = row.ids[0]!;
     const plain = row.ids.length === 1 && only.start === only.end && only.suffix === "";
-    const source = row.ids.map(spanText).join(", ");
+    const members = row.ids.reduce((total, span) => total + (span.end - span.start + 1), 0);
+    const splittable = row.ids.every((span) => span.suffix === "") && members <= SPLIT_ID_LIMIT;
     const remedy = plain
       ? `add ${idText(only)} to the ids, or keep ${merged}`
-      : `split ${source} first (issuemd split FILE ${idText(only)}), then expunge it with the target, or keep ${merged}`;
+      : splittable
+        ? `split ${row.ids.map(spanText).join(", ")} first (issuemd split FILE ${idText(only)}), then expunge it with the target, or keep ${merged}`
+        : `split the source row into plain single ids by hand, then expunge it with the target, or keep #${merged}`;
     return `#${idText(only)} is merged into #${merged}; expunging #${merged} would leave it dangling (W210); ${remedy}`;
   });
   if (dangling.length > 5) named.push(`… and ${dangling.length - 5} more`);
