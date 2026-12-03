@@ -40,7 +40,7 @@ import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFra
 import { parseId, parseIds, compareIds, IdSet, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaProjectionChanges, describeLostPointer, hasLostBody, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
-import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ledgerIdentity, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
+import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ledgerIdentity, ledgerIdentityDigest, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
@@ -135,7 +135,7 @@ const MAX_JUMPED_IDS = 100_000;
 /** Exit codes, shared by the global and per-command help. */
 const EXIT_CODES =
   "Exit codes: 0 ok, 1 no such issue / empty result, 2 usage or I/O error, 3 ledger validation error,\n" +
-  "            4 the file changed after it was read (E130), or an S-I preview's input files changed (E132)\n" +
+  "            4 ledger content changed (E130), or the preview token, file or inputs no longer match (E132)\n" +
   "              — re-read or re-run the dry-run, and retry.";
 
 /**
@@ -362,11 +362,10 @@ const OPTION_HELP: Record<string, string> = {
   report: "--report <path>           adopt: write the decision list to a new file (or over an earlier report)",
   "dry-run": "--dry-run                 write: print a unified diff, don't modify the file; stderr gives its snapshot",
   "if-unchanged":
-    "--if-unchanged <S|S-I>    write: exit 4 unless the file still has snapshot S (printed by --dry-run;\n" +
-    "                            also the `snapshot` field of JSON views), so you apply what you reviewed.\n" +
-    "                            A preview that read --body-file/--criteria-file/--note-file (file or stdin)\n" +
-    "                            prints S-I: I also binds those input bytes, and changed inputs exit 4 (E132).\n" +
-    "                            A bare S still applies but does not compare the inputs (a note says so)",
+    "--if-unchanged <S|S-I>    write: apply a preview with its S-I token from ifUnchanged or nextCommand.\n" +
+    "                            I binds the file identity and input bytes, including stdin. A mismatch\n" +
+    "                            or a token from an older build exits 4 (E132). Re-run --dry-run.\n" +
+    "                            A bare S from a JSON view's snapshot checks ledger content only (E130)",
 };
 
 const READ_COMMANDS: Command[] = ["check", "list", "show", "find", "counts", "read"];
@@ -435,8 +434,9 @@ export type WriteMeta = {
   plan?: string;
   /** The one command that applies a reviewed preview (dogfood #212). */
   nextCommand?: string;
-  /** A dry run that read input files: their digest I, and the `S-I` that applies the preview (#251). */
+  /** The 16-hex input digest for a dry run that read input files (#251). */
   inputs?: string;
+  /** The full `S-I` (identity + inputs) that applies this preview (round 42, #213). */
   ifUnchanged?: string;
   /** Why `--keep-latest` refused an id (round 38): the order source and its reason. */
   order?: string;
@@ -869,16 +869,17 @@ export async function run(argv: string[]): Promise<CliResult> {
   const gate = expected == null ? undefined : parseIfUnchanged(expected);
   if (expected != null && !gate) {
     const refusal = err(
-      `issuemd: --if-unchanged expects the 16-hex-digit snapshot printed by --dry-run or a --json view, ` +
-        `or the S-I pair a preview printed, got '${expected}'\n`,
+      `issuemd: --if-unchanged expects a 16-hex-digit content snapshot or the S-I token printed by the preview, got '${expected}'\n`,
       2,
     );
     return head != null && WRITE_COMMANDS.has(head) && values.json ? jsonWriteResult(head, refusal) : refusal;
   }
-  // Verbs compare the ledger half; the input half is checked before a write (#251).
+  // Keep the snapshot available for verbs that require a gate. The full
+  // token is checked when the target ledger is opened (round 42 B3, #213).
   if (gate) values["if-unchanged"] = gate.ledger;
-  runInputs = { reads: [], expected: gate?.inputs, bare: gate && gate.inputs == null ? gate.ledger : undefined };
+  runInputs = { reads: [], gate };
   runPreview = undefined;
+  runPreviewToken = undefined;
 
   const dispatch = (): CliResult => {
   switch (head) {
@@ -1846,16 +1847,29 @@ type Loaded = { doc: Document; lines: string[]; path: string; links: number; sna
 export function snapshotOf(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
 }
-const IF_UNCHANGED = /^([0-9a-f]{16})(?:-([0-9a-f]{16}))?$/;
+/**
+ * `S` (content only), `S-I` where I is 32 hex (round 42 B3, #213: identity +
+ * inputs), and the round-41 `S-I` with a 16-hex I, kept only to be recognised
+ * and refused (an older build's token).
+ */
+const IF_UNCHANGED = /^([0-9a-f]{16})(?:-([0-9a-f]{32}))?$/;
+const IF_UNCHANGED_LEGACY = /^([0-9a-f]{16})-([0-9a-f]{16})$/;
+
+type ParsedIfUnchanged = { ledger: string; identity?: string; inputs?: string; legacy?: true };
 
 /**
- * `--if-unchanged S` or the composite `S-I` (#251): S is the ledger snapshot,
- * I the digest of the input files the preview read.
+ * The preview token: `S` alone binds the content only; `S-I` binds the file
+ * (the first 16 hex of I) and the inputs (the second 16) as well. `S-I` with
+ * a 16-hex I is a round-41 token, recognised so the refusal can say so.
  */
-export function parseIfUnchanged(value: string): { ledger: string; inputs?: string } | undefined {
+export function parseIfUnchanged(value: string): ParsedIfUnchanged | undefined {
+  const legacy = IF_UNCHANGED_LEGACY.exec(value);
+  if (legacy) return { ledger: legacy[1]!, legacy: true };
   const match = IF_UNCHANGED.exec(value);
   if (!match) return undefined;
-  return match[2] ? { ledger: match[1]!, inputs: match[2] } : { ledger: match[1]! };
+  return match[2]
+    ? { ledger: match[1]!, identity: match[2].slice(0, 16), inputs: match[2].slice(16) }
+    : { ledger: match[1]! };
 }
 
 /**
@@ -1879,7 +1893,7 @@ export function inputDigest(parts: { flag: string; bytes: Buffer }[]): string {
  * cannot interleave with another.
  */
 type InputRead = { flag: string; spec: string; bytes: Buffer };
-let runInputs: { reads: InputRead[]; expected?: string; bare?: string } = { reads: [] };
+let runInputs: { reads: InputRead[]; gate?: ParsedIfUnchanged; target?: { file: string; path: string } } = { reads: [] };
 
 /** Remember the bytes an input reader actually read (stdin included). */
 function recordInput(flag: string, spec: string, bytes: Buffer): void {
@@ -1894,38 +1908,52 @@ function orderedInputs(): InputRead[] {
   return [...runInputs.reads].sort((a, b) => (a.flag < b.flag ? -1 : a.flag > b.flag ? 1 : 0));
 }
 
-/** I for this run's inputs, or undefined when it read none. */
+/** The input digest for this run, or undefined when it read no inputs. */
 function currentInputs(): string | undefined {
   return runInputs.reads.length === 0 ? undefined : inputDigest(orderedInputs());
 }
 
-/** E132: the inputs this run read are not the ones the `S-I` preview read. */
-function inputsRefusal(): CliResult | undefined {
-  if (runInputs.expected == null) return undefined;
-  if (currentInputs() === runInputs.expected) return undefined;
-  const named = orderedInputs().map(({ flag, spec }) => `${flag} ${spec}`).join(", ") || "no input files were read";
-  return err(`issuemd: E132 inputs changed since the preview (${named}); re-run with --dry-run\n`, 4);
+/** S-I, with the ledger identity and the input digest in separate halves of I. */
+function ifUnchangedToken(loaded: Pick<Loaded, "snapshot">, file: string, inputs: string | undefined): string {
+  return `${loaded.snapshot}-${ledgerIdentityDigest(file)}${inputs ?? inputDigest([])}`;
 }
 
-/**
- * A previewed write that read inputs reports I and the `S-I` to apply it
- * with; an apply gated by a bare S says the inputs went unchecked.
- */
+/** Check the non-content parts of a preview token before comparing the snapshot. */
+function inputsRefusal(file: string, path: string): CliResult | undefined {
+  const gate = runInputs.gate;
+  if (gate?.legacy) {
+    return err("issuemd: E132 this preview came from an older build; re-run --dry-run\n", 4);
+  }
+  if (gate?.identity != null && ledgerIdentityDigest(path) !== gate.identity) {
+    return err(`issuemd: E132 this preview was made for another file (${file}); re-run with --dry-run\n`, 4);
+  }
+  if (gate?.inputs == null) return undefined;
+  const actual = currentInputs() ?? inputDigest([]);
+  if (actual === gate.inputs) return undefined;
+  const named = orderedInputs().map(({ flag, spec }) => `${flag} ${spec}`).join(", ") || "no input files were read";
+  return err(
+    `issuemd: E132 inputs changed since the preview (${named}) (expected ${gate.inputs}, now ${actual}); re-run with --dry-run\n`,
+    4,
+  );
+}
+
 function withInputSnapshot(result: CliResult): CliResult {
-  // Round 41 G4: a no-change early return skips `commit`'s gate, so a forged
-  // `S-I` would exit 0; check it here for every applied (non-preview) success.
-  // Only results that wrote nothing: a verb that wrote is gated before it writes.
-  if (result.code === 0 && !result.meta?.dryRun && result.stdout.startsWith("(no changes)")) {
-    const changedInputs = inputsRefusal();
-    if (changedInputs) return changedInputs;
-  }
+  if (result.code !== 0) return result;
   const inputs = currentInputs();
-  if (result.code !== 0 || inputs == null || !result.meta) return result;
-  if (result.meta.dryRun) {
-    return { ...result, meta: { ...result.meta, inputs, ifUnchanged: `${result.meta.snapshot}-${inputs}` } };
+  const target = runInputs.target;
+  if (result.meta?.dryRun) {
+    // Close with --note-file also accepts --if-unchanged, while its text and
+    // nextCommand recommend --if-plan. Other plan modes have no input digest.
+    const token = runPreviewToken ?? (target && inputs != null ? ifUnchangedToken(result.meta, target.path, inputs) : undefined);
+    return token == null ? result : { ...result, meta: { ...result.meta, inputs, ifUnchanged: token } };
   }
-  if (runInputs.bare == null) return result;
-  const note = `note: --if-unchanged ${runInputs.bare} checks the ledger only; inputs were not compared (use S-I from the preview)\n`;
+  if (target && result.stdout.startsWith("(no changes)")) {
+    const refusal = inputsRefusal(target.file, target.path);
+    if (refusal) return refusal;
+  }
+  const gate = runInputs.gate;
+  if (inputs == null || gate == null || gate.identity != null || gate.legacy) return result;
+  const note = `note: --if-unchanged ${gate.ledger} checks the ledger only; inputs were not compared (use S-I from the preview)\n`;
   return { ...result, stderr: result.stderr + note };
 }
 
@@ -1935,6 +1963,7 @@ function withInputSnapshot(result: CliResult): CliResult {
  * one record per synchronous run.
  */
 let runPreview: ApplyMode | undefined;
+let runPreviewToken: string | undefined;
 /** This run's argv, for refusals that print the command that would work (#265). */
 let runArgv: string[] = [];
 
@@ -1942,8 +1971,8 @@ function snapshotNote(loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" 
   runPreview = apply;
   // A plan-gated verb (compact, close --note, close --criteria-manifest) applies with --if-plan, not --if-unchanged.
   if (apply.kind === "if-plan") return `snapshot: ${loaded.snapshot} (apply exactly this preview: add --if-plan ${apply.token})\n`;
-  const inputs = currentInputs();
-  const token = inputs ? `${loaded.snapshot}-${inputs}` : loaded.snapshot;
+  const token = ifUnchangedToken(loaded, loaded.path, currentInputs());
+  runPreviewToken = token;
   const gate = apply.kind === "confirm" ? `--confirm --if-unchanged ${token}` : `--if-unchanged ${token}`;
   return `snapshot: ${loaded.snapshot} (apply exactly this preview: add ${gate})\n`;
 }
@@ -1999,6 +2028,7 @@ function loadWritable(file: string, expected?: string): Loaded | CliResult {
   if (file === "-") return err("issuemd: write commands do not support stdin ('-')\n", 2);
   try {
     const path = ledgerFilePath(file);
+    runInputs.target = { file, path };
     const links = statSync(path).nlink;
     // Validation, parsing and the snapshot come from one stable byte read.
     const { raw, stat } = readRaw(path);
@@ -2026,6 +2056,8 @@ function loadWritable(file: string, expected?: string): Loaded | CliResult {
       ? []
       : (doc.finalNewline ? doc.text.slice(0, -1) : doc.text).split("\n");
     const snapshot = snapshotOf(joinDocument(lines, doc));
+    const refusal = expected == null ? undefined : inputsRefusal(file, path);
+    if (refusal) return refusal;
     if (expected != null && expected !== snapshot) {
       return err(
         `issuemd: E130 '${file}' changed since snapshot ${expected} (now ${snapshot}); ` +
@@ -2554,7 +2586,7 @@ function commit(
   dryRun: boolean,
   options: CommitOptions = {},
 ): CliResult {
-  const changedInputs = inputsRefusal();
+  const changedInputs = inputsRefusal(file, loaded.path);
   if (changedInputs) return changedInputs;
   const gated = gateCandidate(file, loaded, before, candidate, options);
   if ("code" in gated) return gated;
@@ -2639,7 +2671,7 @@ function commitWithArchive(
   options: CommitWithArchiveOptions = {},
 ): { result: CliResult; archive?: PublishedArchive; preview?: { name: string; created: boolean; frames: PublishedFrame[] } } {
   const refuse = (reason: string, code: number) => options.archiveRefusal?.(reason, code) ?? err(`issuemd: ${reason}\n`, code);
-  const changedInputs = inputsRefusal();
+  const changedInputs = inputsRefusal(file, loaded.path);
   if (changedInputs) return { result: changedInputs };
   if (!archiveWritesSupported()) {
     return { result: refuse("archive file writes are not supported on this platform; use --keep-body or --drop-body", 2) };
@@ -2786,6 +2818,7 @@ export async function __commitWithArchiveForTest(
   // an earlier call in the same process (round 39 Task 3 review).
   runInputs = { reads: [] };
   runPreview = undefined;
+  runPreviewToken = undefined;
   const opened = openLedger(file);
   if ("code" in opened) return { result: opened };
   const { candidate, frames } = build(opened.ledger, opened.loaded.lines);
@@ -3486,6 +3519,10 @@ function cmdNew(rest: string[], v: Values): CliResult {
     );
   }
 
+  // Composite guards compare the input digest before the ledger snapshot.
+  const bodyFile = v["body-file"];
+  const capturedBody = bodyFile != null && runInputs.gate?.inputs != null ? readBodyFile(bodyFile) : undefined;
+  if (capturedBody && "code" in capturedBody) return capturedBody;
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
@@ -3629,8 +3666,8 @@ function cmdNew(rest: string[], v: Values): CliResult {
 
   let body: string[];
   let stampCounts: StampCounts | undefined;
-  if (v["body-file"] != null) {
-    const read = readBodyFile(v["body-file"]);
+  if (bodyFile != null) {
+    const read = capturedBody ?? readBodyFile(bodyFile);
     if ("code" in read) return read;
     // An initial body is not a review round and has no stamps to keep: a
     // copied stamp is foreign and goes, as in a create-by-replace (§8 R7).
@@ -7331,7 +7368,6 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   if (!result.meta) return result;
   return { ...result, meta: {
     ...result.meta, id: idText,
-    ...(result.meta.dryRun ? { ifUnchanged: result.meta.ifUnchanged ?? result.meta.snapshot } : {}),
     extra: { blocks: { removed: [{ label, lines: kept.length, bytes }] } },
   } };
 }
@@ -8729,7 +8765,7 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
     result.lines.every((line, index) => line === loaded.lines[index]);
   let releaseWarning = "";
   if (!unchanged) {
-    const changedInputs = inputsRefusal();
+    const changedInputs = inputsRefusal(file, loaded.path);
     if (changedInputs) return changedInputs;
     const readOnly = readOnlyRefusal(file, loaded);
     if (readOnly) return readOnly;
@@ -9336,7 +9372,7 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
       meta: { dryRun: true, snapshot: loaded.snapshot, diff, receipt: previewReceipt(receipt), report: gated.report, warnings: introducedWarnings, ids: plan.ids, extra },
     };
   }
-  const changedInputs = inputsRefusal();
+  const changedInputs = inputsRefusal(file, loaded.path);
   if (changedInputs) return changedInputs;
   const readOnly = readOnlyRefusal(file, loaded);
   if (readOnly) return readOnly;

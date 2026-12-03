@@ -24,7 +24,7 @@ const checkJson = async (path: string, ...extra: string[]) => {
   return { code: result.code, json: JSON.parse(result.stdout) };
 };
 const w284 = (json: { warnings: { code: string; message: string; line: number }[] }) => json.warnings.filter(({ code }) => code === "W284");
-const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{16})?)\)/.exec(stderr)![1]!;
+const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{32})?)\)/.exec(stderr)![1]!;
 
 /** A ledger with close note #1.1 as the last thing in 附录, then `after` straight after its end marker. */
 async function withNote(after: string[]) {

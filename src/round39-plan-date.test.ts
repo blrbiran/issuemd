@@ -178,7 +178,7 @@ test("body --append (an --if-unchanged path) still dates the injected label with
   on("2026-12-01");
   const preview = await run([...args, "--dry-run"]);
   expect(preview.stdout).toContain("复测记录（2026-12-01）");
-  const guard = /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{16})?)/.exec(preview.stderr)![1]!;
+  const guard = /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{32})?)/.exec(preview.stderr)![1]!;
   on("2026-12-02");
   expect((await run([...args, "--if-unchanged", guard])).code).toBe(0);
   expect(read(f.path)).toContain("复测记录（2026-12-02）");

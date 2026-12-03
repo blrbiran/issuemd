@@ -30,7 +30,7 @@ const sha = (path: string) => createHash("sha256").update(readFileSync(path)).di
 const read = (path: string) => readFileSync(path, "utf8");
 const archives = (dir: string) => readdirSync(dir).filter((name) => name.endsWith(".archive.md"));
 const show = async (path: string, id: string) => JSON.parse((await run(["show", path, id, "--json"])).stdout);
-const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{16})?)\)/.exec(stderr)![1]!;
+const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{32})?)\)/.exec(stderr)![1]!;
 
 /** #4's body gains a supplement criteria block: W264, which close refuses. */
 const withW264 = canonical.replace(
@@ -186,7 +186,7 @@ test("--note-file: the preview gives S-I; changed note exits 4; one frame per id
   writeFileSync(noteFile, "复核：三条一起关\n");
   const preview = JSON.parse((await run(["close", f.path, "2", "3", "4", "--note-file", noteFile, "--status", "已修", "--dry-run", "--json"])).stdout);
   expect(preview.ok).toBe(true);
-  expect(preview.ifUnchanged).toMatch(/^[0-9a-f]{16}-[0-9a-f]{16}$/);
+  expect(preview.ifUnchanged).toMatch(/^[0-9a-f]{16}-[0-9a-f]{32}$/);
   expect(preview.nextCommand).toContain(`--if-unchanged ${preview.ifUnchanged}`);
   expect(preview.plan).toBeUndefined();
   expect(preview.notes).toEqual([{ id: "2", key: "2.1" }, { id: "3", key: "3.1" }, { id: "4", key: "4.1" }]);

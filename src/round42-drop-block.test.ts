@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { run } from "./cli.js";
+import { ledgerIdentityDigest } from "./body-manifest.js";
+import { inputDigest, run } from "./cli.js";
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-round42-drop-block-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -44,7 +45,7 @@ test("preview gives nextCommand and the apply drops only the block", async () =>
   expect(result.code).toBe(0);
   const dry = JSON.parse(result.stdout);
   expect(dry.snapshot).toMatch(/^[0-9a-f]{16}$/);
-  expect(dry.ifUnchanged).toBe(dry.snapshot);
+  expect(dry.ifUnchanged).toBe(`${dry.snapshot}-${ledgerIdentityDigest(path)}${inputDigest([])}`);
   const args = printedArgs(dry.nextCommand);
   expect(args).toEqual(["body", path, "1", "--drop-block", "根因", "--if-unchanged", dry.ifUnchanged]);
   expect(readFileSync(path, "utf8")).toBe(before);

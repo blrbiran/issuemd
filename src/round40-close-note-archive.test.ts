@@ -29,7 +29,7 @@ const fresh = (text = canonical) => {
 };
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const read = (path: string) => readFileSync(path, "utf8");
-const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{16})?)\)/.exec(stderr)![1]!;
+const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{32})?)\)/.exec(stderr)![1]!;
 const planOf = (stderr: string) => /--if-plan (v\d:[^\s)]+)/.exec(stderr)![1]!;
 const showJson = async (path: string, id: string) => JSON.parse((await run(["show", path, id, "--json"])).stdout);
 const checkJson = async (path: string, ...extra: string[]) => JSON.parse((await run(["check", path, "--json", ...extra])).stdout);

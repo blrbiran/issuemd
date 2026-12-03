@@ -2,12 +2,14 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ledgerIdentityDigest } from "./body-manifest.js";
 import { inputDigest, parseIfUnchanged, run } from "./cli.js";
 
 // #251: `--if-unchanged S` only compared the ledger bytes. Editing the
 // --body-file/--criteria-file/--note-file between the preview and the apply
 // wrote content nobody reviewed, exit 0. The preview now prints a composite
-// `S-I` (I hashes the input bytes) and the apply refuses changed inputs (E132).
+// `S-I` and refuses changed inputs (E132). Round 42 adds the file identity
+// alongside the input digest in I.
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-input-snapshot-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -18,7 +20,7 @@ function fixture(text: string, name = `${++sequence}.md`): string {
   writeFileSync(path, text);
   return path;
 }
-const COMPOSITE = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{16})/;
+const COMPOSITE = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{32})/;
 
 async function preview(argv: string[]): Promise<string> {
   const result = await run([...argv, "--dry-run"]);
@@ -36,7 +38,10 @@ test("inputDigest and parseIfUnchanged", () => {
   expect(inputDigest([{ flag: "--a", bytes: Buffer.from("xy") }, { flag: "--b", bytes: Buffer.from("") }]))
     .not.toBe(inputDigest([{ flag: "--a", bytes: Buffer.from("x") }, { flag: "--b", bytes: Buffer.from("y") }]));
   expect(parseIfUnchanged("0123456789abcdef")).toEqual({ ledger: "0123456789abcdef" });
-  expect(parseIfUnchanged("0123456789abcdef-fedcba9876543210")).toEqual({ ledger: "0123456789abcdef", inputs: "fedcba9876543210" });
+  expect(parseIfUnchanged("0123456789abcdef-fedcba98765432100123456789abcdef")).toEqual(
+    { ledger: "0123456789abcdef", identity: "fedcba9876543210", inputs: "0123456789abcdef" });
+  // A round-41 token (16-hex I) is recognised only to be refused.
+  expect(parseIfUnchanged("0123456789abcdef-fedcba9876543210")).toEqual({ ledger: "0123456789abcdef", legacy: true });
   expect(parseIfUnchanged("0123456789abcdef-")).toBeUndefined();
   expect(parseIfUnchanged("xyz")).toBeUndefined();
 });
@@ -46,11 +51,11 @@ test("preview with --body-file prints S-I", async () => {
   const body = fixture("**现象**：甲。\n\n**验收判据**：乙。\n");
   const text = await run(["body", path, "2", "--body-file", body, "--dry-run"]);
   expect(text.code).toBe(0);
-  expect(text.stderr).toMatch(/apply exactly this preview: add --if-unchanged [0-9a-f]{16}-[0-9a-f]{16}\)/);
+  expect(text.stderr).toMatch(/apply exactly this preview: add --if-unchanged [0-9a-f]{16}-[0-9a-f]{32}\)/);
   const json = JSON.parse((await run(["body", path, "2", "--body-file", body, "--dry-run", "--json"])).stdout);
   expect(json.snapshot).toMatch(/^[0-9a-f]{16}$/);
   expect(json.inputs).toMatch(/^[0-9a-f]{16}$/);
-  expect(json.ifUnchanged).toBe(`${json.snapshot}-${json.inputs}`);
+  expect(json.ifUnchanged).toBe(`${json.snapshot}-${ledgerIdentityDigest(path)}${json.inputs}`);
   expect(text.stderr).toContain(`--if-unchanged ${json.ifUnchanged}`);
 });
 
@@ -154,7 +159,7 @@ test("close --note-file: changed input is E132", async () => {
   // and is still reported as --json ifUnchanged.
   const dry = JSON.parse((await run(["close", path, "2", "--status", "已修", "--note-file", note, "--dry-run", "--json"])).stdout);
   const token: string = dry.ifUnchanged;
-  expect(token).toMatch(/^[0-9a-f]{16}-[0-9a-f]{16}$/);
+  expect(token).toMatch(/^[0-9a-f]{16}-[0-9a-f]{32}$/);
   writeFileSync(note, "没复测。\n");
   const before = readFileSync(path, "utf8");
   const applied = await run(["close", path, "2", "--status", "已修", "--note-file", note, "--if-unchanged", token]);
@@ -204,23 +209,24 @@ test("body --from-manifest stays plan-gated: a changed item file is refused with
   expect(readFileSync(path, "utf8")).toBe(before);
 });
 
-test("--criteria TEXT previews only S", async () => {
+test("--criteria TEXT reads no input, but the preview still binds the file", async () => {
+  // Round 42 B3 (#213): every preview of an --if-unchanged verb prints S-I;
+  // with no input files the second half is the empty-input digest.
   const path = fixture(canonical);
   const result = await run(["criteria", path, "2", "--criteria", "新判据。", "--dry-run"]);
   expect(result.code).toBe(0);
-  expect(result.stderr).toMatch(/--if-unchanged [0-9a-f]{16}\)/);
-  expect(result.stderr).not.toMatch(COMPOSITE);
+  expect(result.stderr).toMatch(/--if-unchanged [0-9a-f]{16}-[0-9a-f]{32}\)/);
   const json = JSON.parse((await run(["criteria", path, "2", "--criteria", "新判据。", "--dry-run", "--json"])).stdout);
   expect(json.inputs).toBeUndefined();
-  expect(json.ifUnchanged).toBeUndefined();
+  expect(json.ifUnchanged).toBe(`${json.snapshot}-${ledgerIdentityDigest(path)}${inputDigest([])}`);
 });
 
-test("S-I on a verb that reads no input is E132", async () => {
+test("a nonempty input digest on a verb that reads no inputs is E132", async () => {
   const path = fixture(canonical);
   const snapshot = JSON.parse((await run(["show", path, "2", "--json"])).stdout).snapshot as string;
-  const applied = await run(["priority", path, "2", "P0", "--if-unchanged", `${snapshot}-0123456789abcdef`]);
+  const applied = await run(["priority", path, "2", "P0", "--if-unchanged", `${snapshot}-${ledgerIdentityDigest(path)}0123456789abcdef`]);
   expect(applied.code).toBe(4);
-  expect(applied.stderr).toContain("E132");
+  expect(applied.stderr).toContain("E132 inputs changed since the preview (no input files were read)");
 });
 
 test("a malformed composite is a usage error", async () => {

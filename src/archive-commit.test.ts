@@ -2,7 +2,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { __commitWithArchiveForTest } from "./cli.js";
+import { __commitWithArchiveForTest, inputDigest } from "./cli.js";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type FrameInput } from "./archive-file.js";
 import { __setTestHook } from "./io.js";
 import { lockPath } from "./lock.js";
@@ -112,10 +112,15 @@ test("starts a fresh run: input reads from an earlier command do not leak into i
   const earlier = setup();
   const bodyFile = join(root, `b-${++seq}.md`);
   writeFileSync(bodyFile, "**现象**：x\n\n**验收判据**：y\n");
-  // A preview that read --body-file records its input for that run.
-  expect((await run(["body", earlier.ledger, "2", "--body-file", bodyFile, "--dry-run"])).stderr).toMatch(/--if-unchanged [0-9a-f]{16}-[0-9a-f]{16}/);
+  // A preview that read --body-file records its input for that run: the token's
+  // second half is that digest, not the empty-input one.
+  const preview = await run(["body", earlier.ledger, "2", "--body-file", bodyFile, "--dry-run"]);
+  const token = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{32})/.exec(preview.stderr)![1]!;
+  expect(token.slice(33)).not.toBe(inputDigest([]));
   const { ledger } = setup();
   const { result } = await __commitWithArchiveForTest(ledger, build, true);
   expect(result.code).toBe(0);
-  expect(result.stderr).not.toMatch(/--if-unchanged [0-9a-f]{16}-[0-9a-f]{16}/);
+  // The test entry starts a fresh run: its token's second half is the empty input digest.
+  const next = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{32})/.exec(result.stderr)![1]!;
+  expect(next.slice(33)).toBe(inputDigest([]));
 });

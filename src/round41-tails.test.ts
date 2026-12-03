@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ledgerIdentityDigest } from "./body-manifest.js";
 import { run } from "./cli.js";
 
 // Round 41 Task 13 (spec F2a-F2d, G2-G5): expunged find hits, the manifest
@@ -22,7 +23,7 @@ const fresh = (text = canonical) => {
 };
 const read = (path: string) => readFileSync(path, "utf8");
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
-const gateOf = (stderr: string) => /--if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{16})?)\)/.exec(stderr)![1]!;
+const gateOf = (stderr: string) => /--if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{32})?)\)/.exec(stderr)![1]!;
 const FORGED = "0123456789abcdef";
 
 /** Preview then apply, with the preview's own gate. */
@@ -108,7 +109,7 @@ test("G4: a forged S-I on a no-change path exits 4 with E132 and leaves the file
   const bare = await run(["close", f.path, "3", "--note-file", note, "--if-unchanged", snapshot]);
   expect(bare.code).toBe(0);
   expect(bare.stdout).toBe("(no changes)\n");
-  const forged = await run(["close", f.path, "3", "--note-file", note, "--if-unchanged", `${snapshot}-${FORGED}`]);
+  const forged = await run(["close", f.path, "3", "--note-file", note, "--if-unchanged", `${snapshot}-${ledgerIdentityDigest(f.path)}${FORGED}`]);
   expect(forged.code).toBe(4);
   expect(forged.stderr).toContain("E132");
   expect(sha(f.path)).toBe(before);
@@ -127,7 +128,7 @@ test("G4: a forged S-I on other no-change returns exits 4 (E132)", async () => {
   ]) {
     const bare = await run([...args, "--if-unchanged", snapshot]);
     expect({ args, code: bare.code, out: bare.stdout }).toEqual({ args, code: 0, out: "(no changes)\n" });
-    const forged = await run([...args, "--if-unchanged", `${snapshot}-${FORGED}`]);
+    const forged = await run([...args, "--if-unchanged", `${snapshot}-${ledgerIdentityDigest(f.path)}${FORGED}`]);
     expect({ args, code: forged.code }).toEqual({ args, code: 4 });
     expect(forged.stderr).toContain("E132");
   }
@@ -171,7 +172,7 @@ test("G4 fix: expunge with a forged S-I exits 4 and writes nothing; the real S s
   await applyWith(["close", f.path, "3", "--status", "已修", "--criteria", "ok"]);
   const snapshot = await snapshotOf(f.path);
   const before = sha(f.path);
-  const forged = await run(["expunge", f.path, "3", "--to", f.target, "--if-unchanged", `${snapshot}-${FORGED}`]);
+  const forged = await run(["expunge", f.path, "3", "--to", f.target, "--if-unchanged", `${snapshot}-${ledgerIdentityDigest(f.path)}${FORGED}`]);
   expect(forged.code).toBe(4);
   expect(forged.stderr).toContain("E132");
   expect(sha(f.path)).toBe(before);

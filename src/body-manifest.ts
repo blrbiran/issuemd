@@ -31,6 +31,16 @@ export function ledgerIdentity(path: string): { real: string; parent: string } {
   }
 }
 
+/**
+ * A 16-hex digest of `ledgerIdentity(path)` (round 42 B3, dogfood #213): the
+ * `--if-unchanged` preview token's first half. A symlink, a relative spelling
+ * and the absolute path hash the same; a same-content copy elsewhere does not.
+ */
+export function ledgerIdentityDigest(path: string): string {
+  const { real, parent } = ledgerIdentity(path);
+  return createHash("sha256").update(`${real}\0${parent}`, "utf8").digest("hex").slice(0, 16);
+}
+
 /** Capture exactly one stable regular file, without following its final link. */
 function captureRegular(input: string): Captured {
   const original = resolve(input);

@@ -27,7 +27,7 @@ const fresh = (text: string) => {
   return path;
 };
 const read = (path: string) => readFileSync(path, "utf8");
-const gateOf = (stderr: string) => /--if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{16})?)/.exec(stderr)![1]!;
+const gateOf = (stderr: string) => /--if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{32})?)/.exec(stderr)![1]!;
 const w284 = async (path: string) => {
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
   return json.warnings.filter(({ code }: { code: string }) => code === "W284") as { message: string; line: number }[];
