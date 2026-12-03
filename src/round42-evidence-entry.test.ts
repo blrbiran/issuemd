@@ -71,7 +71,26 @@ test.each([
   const text = `${canonical.trimEnd()}\n\n${heading}\n\n${definition}\n`;
   const path = fixture(text);
   expect(await w289(path)).toEqual([
-    { code: "W289", line: definitionLine(text, definition), id: "2", message: advice(anchor, path, "2") },
+    { code: "W289", line: definitionLine(text, definition), message: advice(anchor, path, "2") },
+  ]);
+});
+
+test("list-fenced headings cannot truncate the appendix for W289", async () => {
+  const example = "- 示例\n\n    ~~~\n  ## 附录\n  ## 其他\n    ~~~";
+  const definition = `<a id="${anchor}"></a>`;
+  const text = `${canonical.trimEnd()}\n\n${example}\n\n${definition}\n`;
+  const path = fixture(text);
+  expect(await w289(path)).toEqual([
+    { code: "W289", line: definitionLine(text, definition), message: advice(anchor, path, "2") },
+  ]);
+});
+
+test("a list-fenced appendix heading does not make a body definition eligible for a command", async () => {
+  const example = "- 示例\n\n    ~~~\n  ## 附录\n    ~~~";
+  const definition = `<a id="${anchor}"></a>`;
+  const text = canonical.replace("\n## 附录", `\n${example}\n\n${definition}\n\n## 附录`);
+  expect(await w289(fixture(text))).toEqual([
+    { code: "W289", line: definitionLine(text, definition), message: manualAdvice(anchor) },
   ]);
 });
 
@@ -93,7 +112,7 @@ test.each(["2", "999"])("an appendix anchor for non-writable issue #%s gives man
   const text = `${ledger.trimEnd()}\n\n### Evidence from Issue #${id}\n\n${definition}\n`;
   const path = fixture(text);
   expect(await w289(path)).toEqual([
-    { code: "W289", line: definitionLine(text, definition), id, message: manualAdvice(name) },
+    { code: "W289", line: definitionLine(text, definition), message: manualAdvice(name) },
   ]);
   const strict = await run(["check", path, "--strict"]);
   expect(strict.code).toBe(3);
@@ -110,7 +129,7 @@ test.each([
   const result = await run(["check", fixture(text), "--json"]);
   const warnings = JSON.parse(result.stdout).warnings.filter(({ code }: { code: string }) => code === "W289");
   expect(warnings).toEqual([
-    { code: "W289", line: definitionLine(text, definition), id: "2", message: manualAdvice(anchor) },
+    { code: "W289", line: definitionLine(text, definition), message: manualAdvice(anchor) },
   ]);
 });
 
@@ -148,7 +167,7 @@ test("the W289 repair command appends a link on stdin and clears the warning", a
   const warnings = await w289(path);
   const line = definitionLine(readFileSync(path, "utf8"), definition);
   expect(warnings).toEqual([
-    { code: "W289", line, id: "2", message: advice(anchor, path, "2") },
+    { code: "W289", line, message: advice(anchor, path, "2") },
   ]);
   expect((await run(["check", path, "--strict"])).code).toBe(3);
 
@@ -193,5 +212,5 @@ test("only the unmentioned anchor is reported when another anchor keeps its link
   const text = canonical.replace(rootCause, `${rootCause} [证据](#${anchor})`).trimEnd() +
     `\n\n<a id="${anchor}"></a>\n${missing}\n`;
   const path = fixture(text);
-  expect(await w289(path)).toEqual([{ code: "W289", line: definitionLine(text, missing), id: "3", message: advice(other, path, "3") }]);
+  expect(await w289(path)).toEqual([{ code: "W289", line: definitionLine(text, missing), message: advice(other, path, "3") }]);
 });

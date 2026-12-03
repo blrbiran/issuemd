@@ -672,17 +672,16 @@ function checkEvidenceEntries(ledger: Ledger, file: string) {
   const missing = evidenceAnchorsWithoutMentions(ledger);
   if (missing.length === 0) return;
   const blocks = bodyBlocks(ledger);
-  const appendices = ledger.sections.filter((section) => section.level === 2 && section.title === "附录");
+  const { appendices } = archiveInventory(ledger);
   const quotedFile = `'${file.replaceAll("'", "'\\''")}'`;
   let at = 0;
   for (const { anchor, line } of missing) {
     while (blocks[at] && blocks[at]!.end < line) at++;
     const owner = blocks[at];
-    const bodyId = owner && owner.line <= line ? idText(owner.id) : undefined;
+    const id = owner && owner.line <= line ? idText(owner.id) : undefined;
     const appendixId = appendices.some((section) => section.line_start < line && line <= section.line_end)
       ? /^issuemd-evidence-(\d+)$/.exec(anchor)?.[1]
       : undefined;
-    const id = bodyId ?? appendixId;
     const target = appendixId === undefined ? undefined : parseId(appendixId);
     const matches = target && idText(target) === appendixId
       ? ledger.rows.open.filter((row) => row.ids.some((span) => spanCovers(span, target)))
