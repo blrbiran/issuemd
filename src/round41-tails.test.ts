@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
@@ -162,4 +162,30 @@ test("new --id: a CLOSED owner keeps the original wording", async () => {
   expect(refused.code).toBe(2);
   expect(refused.stderr).toContain("cites it; pick another id\n");
   expect(refused.stderr).not.toContain("--from-archive");
+});
+
+test("G4 fix: expunge with a forged S-I exits 4 and writes nothing; the real S still works", async () => {
+  const f = fresh();
+  await applyWith(["close", f.path, "3", "--status", "已修", "--criteria", "ok"]);
+  const snapshot = await snapshotOf(f.path);
+  const before = sha(f.path);
+  const forged = await run(["expunge", f.path, "3", "--to", f.target, "--if-unchanged", `${snapshot}-${FORGED}`]);
+  expect(forged.code).toBe(4);
+  expect(forged.stderr).toContain("E132");
+  expect(sha(f.path)).toBe(before);
+  expect(existsSync(f.target)).toBe(false);
+  const real = await run(["expunge", f.path, "3", "--to", f.target, "--if-unchanged", snapshot]);
+  expect(real.code).toBe(0);
+  expect(existsSync(f.target)).toBe(true);
+});
+
+test("G4 fix: a committed write with the correct S-I still exits 0", async () => {
+  const f = fresh();
+  const body = join(f.dir, "b.md");
+  writeFileSync(body, "**现象**：新。\n\n**根因**：甲\n\n**期望**：乙\n\n**验收判据**\n- 甲\n");
+  const preview = await run(["body", f.path, "2", "--body-file", body, "--dry-run"]);
+  const token = gateOf(preview.stderr);
+  expect(token).toContain("-");
+  const applied = await run(["body", f.path, "2", "--body-file", body, "--if-unchanged", token]);
+  expect(applied.code).toBe(0);
 });

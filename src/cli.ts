@@ -1870,7 +1870,8 @@ function inputsRefusal(): CliResult | undefined {
 function withInputSnapshot(result: CliResult): CliResult {
   // Round 41 G4: a no-change early return skips `commit`'s gate, so a forged
   // `S-I` would exit 0; check it here for every applied (non-preview) success.
-  if (result.code === 0 && !result.meta?.dryRun) {
+  // Only results that wrote nothing: a verb that wrote is gated before it writes.
+  if (result.code === 0 && !result.meta?.dryRun && result.stdout.startsWith("(no changes)")) {
     const changedInputs = inputsRefusal();
     if (changedInputs) return changedInputs;
   }
@@ -9231,6 +9232,8 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
       meta: { dryRun: true, snapshot: loaded.snapshot, diff, receipt: previewReceipt(receipt), report: gated.report, warnings: introducedWarnings, ids: plan.ids, extra },
     };
   }
+  const changedInputs = inputsRefusal();
+  if (changedInputs) return changedInputs;
   const readOnly = readOnlyRefusal(file, loaded);
   if (readOnly) return readOnly;
   const target = prepared;
