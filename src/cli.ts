@@ -111,6 +111,7 @@ import {
   formatListedIssue,
   labelsIn,
   openStatusCounts,
+  rowIds,
   spanText,
   ledgerSize,
   summaryLine,
@@ -145,7 +146,7 @@ const EXIT_CODES =
  */
 export const COMMANDS = {
   check: { usage: "issuemd check   FILE [--json] [--strict] [--verify-commits]", options: ["json", "strict", "verify-commits"] },
-  list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--with-body [--fields LIST|all]]]", options: ["status", "priority", "closed", "all", "expand", "json", "with-body", "fields"] },
+  list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--ids-only | --with-body [--fields LIST|all]]]", options: ["status", "priority", "closed", "all", "expand", "json", "ids-only", "with-body", "fields"] },
   show: { usage: "issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]", options: ["json", "label", "occurrence", "archived", "body-only"] },
   counts: { usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
   find: { usage: "issuemd find    FILE PATTERN [--json] [--positions]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions"] },
@@ -186,6 +187,12 @@ export const COMMANDS = {
 } as const satisfies Record<string, { usage: string; options: readonly string[] }>;
 type Command = keyof typeof COMMANDS;
 
+function acceptsJson(command: string): boolean {
+  if (!Object.hasOwn(COMMANDS, command)) return false;
+  const options: readonly string[] = COMMANDS[command as Command].options;
+  return options.includes("json");
+}
+
 const statusesOf = (kind: "open" | "closed") => Object.entries(STATUS_CLASSES).filter(([, k]) => k === kind).map(([status]) => status);
 
 /** Option help, one entry per flag; continuation lines start with spaces. */
@@ -211,6 +218,7 @@ const OPTION_HELP: Record<string, string> = {
   all: "--all                     list: both tables from one parse (open first, then closed; --json table:\"all\", each issue has table); a closed-category --status alone reads the closed table",
   markdown: "--markdown                counts: print one Markdown bullet with the same counts",
   expand: "--expand                  list: one entry per id (a `20, 24` or `7–20` row becomes several)",
+  "ids-only": "--ids-only                list --json: return file, snapshot and row ids (excludes --with-body, --fields and --expand)",
   "with-body":
     "--with-body               list --json: add each issue's body.content and criteriaItems from one parse\n" +
     "                            (instead of one `show --json` call per issue)",
@@ -602,6 +610,7 @@ const OPTIONS = {
   report: { type: "string" },
   // list
   expand: { type: "boolean" },
+  "ids-only": { type: "boolean" },
   "with-body": { type: "boolean" },
   fields: { type: "string" },
 } satisfies NonNullable<ParseArgsConfig["options"]>;
@@ -613,6 +622,14 @@ const WRITE_COMMANDS = new Set<string>([
 ]);
 /** Write commands whose second positional (after FILE) is one issue id. */
 const PER_ID_WRITES = new Set<string>(["close", "reopen", "status", "rename", "body", "criteria", "narrow", "priority", "split", "prune"]);
+
+function jsonReadFailure(command: string, result: CliResult): CliResult {
+  const { code, stderr, meta } = result;
+  if (code === 0 || result.stdout !== "") return result;
+  // `show` id misses already include the requested id and ledger snapshot.
+  const body = { ok: false, code, command, id: meta?.id, error: stderr.trimEnd(), snapshot: meta?.snapshot };
+  return { code, stdout: JSON.stringify(body) + "\n", stderr };
+}
 
 /**
  * One JSON object per write, so a script can read `snapshot`, `warnings` and
@@ -846,32 +863,26 @@ export async function run(argv: string[]): Promise<CliResult> {
       strict: true,
     });
   } catch (e) {
-    // A pattern that starts with '-' is read as an unknown option. Node's own
-    // hint (`'-- "--file'`) cannot be pasted as a command; rebuild the real one
-    // from the original argv so it can be copied and run (dogfood #197).
-    const dash = findDashPatternHint(argv, e as Error);
-    if (dash) return err(dash, 2);
-    const message = (e as Error).message;
-    // `--body TEXT` is the natural guess for body/new; Node's hint ("place it
-    // after --") leads nowhere (dogfood #226). Name the real input.
-    const verb = argv.find((token) => !token.startsWith("-"));
-    const inline = /Unknown option '(--(?:body|body-text|text|content))'/.exec(message)?.[1];
-    if (inline && (verb === "body" || verb === "new")) {
-      const refusal = err(
-        `issuemd ${verb}: there is no ${inline} option; body text comes from a file or stdin with --body-file PATH|-, e.g.\n` +
-          `  printf '%s\\n' 'text' | issuemd ${verb === "body" ? "body FILE ID --append" : "new FILE --title T"} --body-file -\n`,
-        2,
-      );
-      return argv.includes("--json") ? jsonWriteResult(verb, refusal) : refusal;
-    }
-    const hint = /ambiguous/.test(message)
+    const error = e as Error;
+    const word = argv.find((token) => !token.startsWith("-"));
+    // Keep the copyable `find` hint and the `body`/`new` input hint when
+    // formatting the same parse failure for JSON callers (#197, #226).
+    const dash = findDashPatternHint(argv, error);
+    const inline = /Unknown option '(--(?:body|body-text|text|content))'/.exec(error.message)?.[1];
+    const hint = /ambiguous/.test(error.message)
       ? "A value that starts with '-' must be attached with '=', e.g. --title=\"--body-file is confusing\".\n"
       : "";
-    const refusal = err(`issuemd: ${message}\n${hint}Try 'issuemd --help'.\n`, 2);
-    // parseArgs failed, so read the command word and --json from raw argv: a
-    // write command asked for JSON still gets its envelope (dogfood #204).
-    const word = argv.find((token) => !token.startsWith("-"));
-    return word != null && WRITE_COMMANDS.has(word) && argv.includes("--json") ? jsonWriteResult(word, refusal) : refusal;
+    let message = dash ?? `issuemd: ${error.message}\n${hint}Try 'issuemd --help'.\n`;
+    if (inline && (word === "body" || word === "new")) {
+      message = `issuemd ${word}: there is no ${inline} option; body text comes from a file or stdin with --body-file PATH|-, e.g.\n` +
+        `  printf '%s\\n' 'text' | issuemd ${word === "body" ? "body FILE ID --append" : "new FILE --title T"} --body-file -\n`;
+    }
+    const refusal = err(message, 2);
+    // After a parse error, look for the JSON flag before the positional delimiter.
+    const json = argv.indexOf("--json");
+    const delimiter = argv.indexOf("--");
+    if (word == null || !acceptsJson(word) || json < 0 || (delimiter >= 0 && delimiter < json)) return refusal;
+    return jsonReadFailure(word, refusal);
   }
 
   const { values, positionals } = parsed;
@@ -891,9 +902,7 @@ export async function run(argv: string[]): Promise<CliResult> {
           `not supported by '${command}'\nusage: ${COMMANDS[command].usage}\n`,
         2,
       );
-      // A usage error after parsing is still a write result; a --json caller
-      // gets its envelope here too (review finding 3).
-      return WRITE_COMMANDS.has(command) && values.json ? jsonWriteResult(command, refusal) : refusal;
+      return values.json && allowed.includes("json") ? jsonReadFailure(command, refusal) : refusal;
     }
   }
   // Hex is case-insensitive; snapshots are printed (and compared) in lower case.
@@ -974,7 +983,7 @@ export async function run(argv: string[]): Promise<CliResult> {
   const dispatched = withInputSnapshot(dispatch());
   const result = WRITE_COMMANDS.has(head) ? withNextCommand(argv, dispatched) : dispatched;
   if (!values.json) return withRetrySnapshot(result);
-  if (!WRITE_COMMANDS.has(head)) return result;
+  if (!WRITE_COMMANDS.has(head)) return acceptsJson(head) ? jsonReadFailure(head, result) : result;
   // Every per-id write names its id in the envelope, even when the verb did
   // not set meta.id itself (reopen did not, dogfood #204).
   const id = PER_ID_WRITES.has(head) ? positionals[2] : undefined;
@@ -1241,16 +1250,6 @@ function cmdFind(rest: string[], v: Values): CliResult {
   return { code: 0, stdout, stderr: structureNote(errors) };
 }
 
-/**
- * A `list --json` failure (exit >= 2) is an error envelope on stdout, never a
- * success-shaped empty list (#263). Exit 1 (no rows matched) keeps its shape.
- */
-function cmdList(rest: string[], v: Values): CliResult {
-  const result = cmdListRows(rest, v);
-  if (!v.json || result.code < 2 || result.stdout !== "") return result;
-  return { ...result, stdout: JSON.stringify({ ok: false, code: result.code, command: "list", error: result.stderr.trimEnd() }) + "\n" };
-}
-
 function closeNoteArchiveForDiagnostics(
   ledger: ReturnType<typeof parseLedger>,
   readArchive: () => ArchiveRead | undefined,
@@ -1270,10 +1269,16 @@ function closeNoteArchiveForDiagnostics(
   return readArchive() ?? { problem: "the ledger was read from stdin, so its archive file cannot be located" };
 }
 
-function cmdListRows(rest: string[], v: Values): CliResult {
+function cmdList(rest: string[], v: Values): CliResult {
   const file = rest[0];
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.list.usage}\n`, 2);
+  }
+  if (v["ids-only"]) {
+    if (!v.json) return err("issuemd list: --ids-only requires --json\n", 2);
+    if (v["with-body"] || v.fields != null || v.expand) {
+      return err("issuemd list: --ids-only cannot be combined with --with-body, --fields or --expand\n", 2);
+    }
   }
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
@@ -1351,6 +1356,10 @@ function cmdListRows(rest: string[], v: Values): CliResult {
   const incomplete = unreadableNote(ledger);
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
     wrongPriority + undeclaredStatus + incomplete;
+  if (v["ids-only"]) {
+    const body = { file, snapshot: snapshotOf(loaded.src), ids: rows.map(rowIds) };
+    return { code: rows.length === 0 ? 1 : 0, stdout: JSON.stringify(body, null, 2) + "\n", stderr };
+  }
   let issues = rows.map((row) => {
     const kind = table === "all" ? tableOf(row) : table;
     return table === "all" ? { ...toListedIssue(row, kind), table: kind } : toListedIssue(row, kind);
@@ -1557,8 +1566,6 @@ function cmdShow(rest: string[], v: Values): CliResult {
         ? { ...gone, stdout: JSON.stringify({ ok: false, code: 1, command: "show", id, error, snapshot: snapshotOf(loaded.src), expungedTo: path, ...(notes.length ? { notes } : {}) }) + "\n" }
         : gone;
     }
-    // With --json, stdout is JSON or nothing: a script parsing it must not
-    // get the text-mode placeholder.
     // Cited by a W225 table: not tracked, but say where the number is used.
     const cited = unreadableHolding(ledger, id, ledger.cited);
     // Round 39 #248: or by a table in a moved round (an evidence frame).
@@ -1572,11 +1579,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const missNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line)));
     const withCited = citedNote && missing.code === 1 ? { ...missing, stderr: citedNote + missing.stderr } : missing;
     const result = missNote === "" ? withCited : { ...withCited, stderr: missNote + withCited.stderr };
-    // --json: the failure envelope on stdout, its error the whole stderr text,
-    // as a --label miss and every write verb give it (#243).
-    return v.json
-      ? { ...result, stdout: JSON.stringify({ ok: false, code: result.code, command: "show", id, error: result.stderr.trimEnd(), snapshot: snapshotOf(loaded.src) }) + "\n" }
-      : result;
+    return v.json ? { ...result, meta: { id, snapshot: snapshotOf(loaded.src) } } : result;
   }
   // The same id may also sit in a row show cannot read (an old 待处理 table,
   // E124): this view is then only one of two conflicting records.

@@ -37,15 +37,29 @@ An unknown `--status` word is exit `2` (with the vocabulary listed). A closed-ca
 
 `--all` lists both tables (text mode puts a `## 索引` line before the open rows and a `## 已关闭` line before the closed rows; a table with no rows prints neither its header nor rows; `--json`: `table:"all"`, every issue has `table: "open"|"closed"`, one `snapshot`, `rowCount`/`issueCount` summed; `--status`/`--priority`/`--expand`/`--with-body` apply to both) and `--all --closed` is exit `2`.
 
-With `--json`, any `list` failure with exit `2` or higher prints an error envelope on stdout (`{ok:false, code, command:"list", error}`); exit `1` (no rows matched) keeps the normal envelope.
+A read command that accepts `--json` prints `{ok:false, code, command, error}` when it fails without a view. `check --json` keeps its diagnostic view when the ledger fails validation. A `list` with no matching rows exits `1` with an empty list in its usual JSON shape.
 
-An undeclared status that actually appears in the ledger is still filterable so you can inspect it, but stderr warns W220. `check` / `counts` text summaries include every open-table status, including undeclared words, so the buckets do not silently omit them. A priority that occurs only in the other table gets the parallel `add --closed` / `drop --closed` hint (`add --all` when the closed table was chosen by a closed `--status`). If stderr says some table rows **could not be read**, the result is incomplete — run `check` and fix those rows first. If `check` itself would fail, `list`/`counts`/`show` still exit 0/1 but print a `note: 'issuemd check' reports N error(s) …` line. Their JSON always includes `diagnostics: {errors, warnings}` arrays, including empty arrays. `check --json` and `counts --json` expose `citedRows` when present, with the same shape as `list --json`.
+An undeclared status that actually appears in the ledger is still filterable so you can inspect it, but stderr warns W220. `check` / `counts` text summaries include every open-table status, including undeclared words, so the buckets do not silently omit them. A priority that occurs only in the other table gets the parallel `add --closed` / `drop --closed` hint (`add --all` when the closed table was chosen by a closed `--status`). If stderr says some table rows **could not be read**, the result is incomplete — run `check` and fix those rows first. If `check` itself would fail, `list`/`counts`/`show` still exit 0/1 but print a `note: 'issuemd check' reports N error(s) …` line. The full JSON views include `diagnostics: {errors, warnings}` arrays, including empty arrays. `check --json` and `counts --json` expose `citedRows` when present, with the same shape as `list --json`.
 
 **Feeding `list` back into per-id commands:** an `id` is the cell as written. A comma cell (`30, 31`) is not a single issue: use `ids[]` (or `--expand`) and pass one id, or you get exit `2` naming the ids. A pure range cell (`7–20`) is accepted by `show` and renders the whole row.
 
 `issuemd FILE` is not a shortcut: it exits `2` with `unknown command`. Every command takes only its own options (`issuemd <command> --help`); a stray option is exit `2`, not silently ignored.
 
 ## Read one issue
+
+### Two ways to read one issue
+
+Use `list` to find the row and `show` to read its criteria. Use `list --with-body` to inspect several bodies in one read. Replace `F` with the ledger path and `ID` with an issue ID.
+
+| Get | Command |
+| --- | --- |
+| Row IDs from the full list | `issuemd list F --json \| jq -r '.issues[].id'` |
+| The same row IDs in a compact view | `issuemd list F --json --ids-only \| jq -r '.ids[]'` |
+| Criteria for one issue | `issuemd show F ID --json \| jq -r '.criteriaItems[]'` |
+| Row ID and `0` when `body.text` is absent | `issuemd list F --json --with-body \| jq -r '.issues[] \| "\(.id)\t\(.body.text \| length)"'` |
+| Row ID and body text length | `issuemd list F --json --with-body --fields bodyText \| jq -r '.issues[] \| "\(.id)\t\(.body.text \| length)"'` |
+
+`--ids-only` returns `{file, snapshot, ids}` with one ID cell per matching row. It requires `--json` and is mutually exclusive with `--with-body`, `--fields` and `--expand`.
 
 ```bash
 issuemd show FILE 65                 # read with table row, line range and heading

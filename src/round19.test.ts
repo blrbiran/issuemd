@@ -177,7 +177,11 @@ test("#97 body-only rejects competing stdout modes", async () => {
     const result = await run(["show", ledger, "2", "--body-only", ...flags]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("cannot combine");
-    expect(result.stdout).toBe("");
+    if (flags.includes("--json")) {
+      expect(JSON.parse(result.stdout)).toEqual({ ok: false, code: 2, command: "show", error: result.stderr.trimEnd() });
+    } else {
+      expect(result.stdout).toBe("");
+    }
   }
 });
 

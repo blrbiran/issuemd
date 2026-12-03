@@ -1,0 +1,75 @@
+import { afterAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { run } from "./cli.js";
+
+const canonical = fileURLToPath(new URL("../fixtures/canonical-clean.md", import.meta.url));
+const root = mkdtempSync(join(tmpdir(), "issuemd-read-envelope-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+const missing = join(root, "missing.md");
+const broken = join(root, "broken.md");
+writeFileSync(broken, "# Plain text\n");
+
+for (const [command, ...args] of [["counts"], ["find", "登录"], ["check"], ["show", "2"]]) {
+  const refusals = [
+    { name: "missing file", argv: [command, missing, ...args], code: 2, error: "not found" },
+    { name: "unknown option", argv: [command, canonical, ...args, "--bogus"], code: 2, error: "Unknown option" },
+  ];
+  if (command !== "check") {
+    refusals.push({ name: "E120", argv: [command, broken, ...args], code: 3, error: "E120" });
+  }
+  for (const { name, argv, code, error } of refusals) {
+    test(`${command} --json prints an envelope for ${name}`, async () => {
+      const text = await run(argv);
+      expect(text.code).toBe(code);
+      expect(text.stdout).toBe("");
+      expect(text.stderr).toContain(error);
+      const result = await run([...argv, "--json"]);
+      expect(result.code).toBe(code);
+      expect(result.stderr).toBe(text.stderr);
+      expect(JSON.parse(result.stdout)).toEqual({ ok: false, code: result.code, command, error: text.stderr.trimEnd() });
+    });
+  }
+}
+
+test("check --json keeps the full diagnostic view on E120", async () => {
+  const result = await run(["check", broken, "--json"]);
+  expect(result.code).toBe(3);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    ok: false,
+    file: broken,
+    snapshot: expect.stringMatching(/^[a-f0-9]{16}$/),
+    errors: [expect.objectContaining({ code: "E120" })],
+  });
+});
+
+test("a globally recognized option still needs to be declared by the read command", async () => {
+  const result = await run(["counts", canonical, "--json", "--strict"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("--strict is not supported");
+  expect(JSON.parse(result.stdout)).toEqual({ ok: false, code: 2, command: "counts", error: result.stderr.trimEnd() });
+  const read = await run(["read", canonical, "附录", "--json", "--bogus"]);
+  expect(read.code).toBe(2);
+  expect(read.stdout).toBe("");
+});
+
+test("list keeps the bytes of its existing failure envelope", async () => {
+  const result = await run(["list", canonical, "--all", "--closed", "--json"]);
+  expect(result).toEqual({
+    code: 2,
+    stdout: '{"ok":false,"code":2,"command":"list","error":"issuemd list: --all lists both tables; drop --closed"}\n',
+    stderr: "issuemd list: --all lists both tables; drop --closed\n",
+  });
+});
+
+test("show keeps the bytes of its id-miss envelope and text output", async () => {
+  const snapshot = createHash("sha256").update(readFileSync(canonical)).digest("hex").slice(0, 16);
+  const result = await run(["show", canonical, "9999", "--json"]);
+  expect(result.code).toBe(1);
+  expect(result.stderr).toBe("issuemd show: no such issue: 9999\n");
+  expect(result.stdout).toBe(`{"ok":false,"code":1,"command":"show","id":"9999","error":"issuemd show: no such issue: 9999","snapshot":"${snapshot}"}\n`);
+  expect(await run(["show", canonical, "9999"])).toEqual({ code: 1, stdout: "(no such issue: 9999)\n", stderr: "" });
+});
