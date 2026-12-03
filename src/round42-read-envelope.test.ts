@@ -81,6 +81,17 @@ for (const flag of ["--help", "-h", "--version"]) {
   });
 }
 
+for (const flag of ["--help", "-h", "--version"]) {
+  test(`a write command's ${flag} parse failure keeps its JSON envelope`, async () => {
+    for (const argv of [["new", canonical, "--title", "t"], ["close", canonical, "2"]]) {
+      const result = await run([...argv, flag, "--json", "--bogus"]);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain("Unknown option '--bogus'");
+      expect(JSON.parse(result.stdout)).toEqual({ ok: false, code: 2, command: argv[0], error: result.stderr.trimEnd() });
+    }
+  });
+}
+
 test("a --json token used as an option value does not select a JSON envelope", async () => {
   const result = await run(["counts", canonical, "--title", "--json", "--bogus"]);
   expect(result.code).toBe(2);

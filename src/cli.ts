@@ -908,7 +908,10 @@ export async function run(argv: string[]): Promise<CliResult> {
         `  printf '%s\\n' 'text' | issuemd ${word === "body" ? "body FILE ID --append" : "new FILE --title T"} --body-file -\n`;
     }
     const refusal = err(message, 2);
-    if (word == null || !acceptsJson(word) || flags.json !== true || flags.help !== undefined || flags.version !== undefined) return refusal;
+    if (word == null || !acceptsJson(word) || flags.json !== true) return refusal;
+    // `--help` / `--version` suppress the envelope only for read commands; a
+    // write command that produced one before round 42 still does (#282 fix wave).
+    if ((flags.help !== undefined || flags.version !== undefined) && !WRITE_COMMANDS.has(word)) return refusal;
     return jsonReadFailure(word, refusal);
   }
 
