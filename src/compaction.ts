@@ -390,6 +390,14 @@ function consistent(sequence: readonly RoundBlock[]): boolean {
   return true;
 }
 
+/** True only for a real calendar day: `2026-02-30` and `2026-00-10` are not evidence. */
+function isCalendarDate(date: string): boolean {
+  const [year, month, day] = date.split("-").map(Number);
+  if (!/\d{4}-\d{2}-\d{2}/.test(date) || year == null || month == null || day == null) return false;
+  const at = new Date(Date.UTC(year, month - 1, day));
+  return at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day;
+}
+
 /**
  * Oldest-first order of unstamped blocks (§4.3 rule 2): parsed order when
  * every pair is comparable (ties keep document order), else document order
@@ -466,7 +474,9 @@ export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: 
       // Conflicting positions of distinct stamps still prevent inference.
       if (!singleStamp) return false;
       const hasRoundEvidence = round != null && stampedRounds.length > 0;
-      const hasDateEvidence = date != null && stampedDates.length > 0;
+      // A label whose date is not a real calendar day proves nothing; a
+      // string comparison would let `2026-00-10` pass as the only evidence.
+      const hasDateEvidence = date != null && stampedDates.length > 0 && isCalendarDate(date);
       if (hasRoundEvidence && round >= minStampedRound) return false;
       if (hasDateEvidence && date >= earliestDate) return false;
       return hasRoundEvidence || hasDateEvidence;

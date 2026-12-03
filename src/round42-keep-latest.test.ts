@@ -84,6 +84,19 @@ test.each([
   await expectConsistentPreview(fixture(head(label), stamped), [label]);
 });
 
+test.each([
+  { label: "复测（2026-00-10）", reason: "an invalid calendar date" },
+  { label: "复测（2026-02-30）", reason: "a day the month does not have" },
+])("one stamp keeps an unstamped round whose only evidence is $reason", async ({ label }) => {
+  const path = fixture(head(label), newest);
+  const item = await expectConsistentPreview(path, []);
+  expect(item.kept).toContainEqual({ label, reason: "may be newer" });
+});
+
+test("one stamp still moves an unstamped round with a valid older date alone", async () => {
+  await expectConsistentPreview(fixture(head("复测（2026-10-10）"), newest), ["复测（2026-10-10）"]);
+});
+
 test("an unstamped review head with no order can still be moved explicitly by name", async () => {
   const label = "复测记录";
   const path = fixture(head(label));
