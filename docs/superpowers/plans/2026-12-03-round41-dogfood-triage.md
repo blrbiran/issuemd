@@ -184,3 +184,42 @@
 - [ ] Step 2: SKILL.md 按 spec A16：规则 2 去掉 advisory 码清单；规则 3 改为「执行预演末行 `next:`（`--json`: `nextCommand`）」，保留 `--if-unchanged S`、`--if-plan TOKEN` 字样；规则 4 补 `issuemd sync FILE --archive-lost --dry-run`；合并 Compact 两行。目标：SKILL.md 比现在少 ≥ 300 B。
 - [ ] Step 3: `bun test src/round36-small.test.ts` 通过（含「skill 里提到的命令都在 --help」）；`wc -c` 记录前后字节写进提交说明。全量。
 - [ ] Step 4: 提交 `docs(skill): shorter core rules that follow next: (round 41 A15 A16)`。
+
+---
+
+## 第三批（spec §F + §G，§G 优先）
+
+执行顺序：Task 10 → 12 → 13 → 14 → 11（Task 11 动 SKILL.md，放最后）。
+
+### Task 12: round17 基准抗负载（F1 + G1）
+
+**Files:** Modify `src/round17.test.ts`（~205 墙钟那条、~244 CPU 那条、~275 五用例那条）。Test: 同文件。
+
+- [ ] Step 1: 三条改为 CPU 时间（`process.cpuUsage`）≤ 3,000 ms；五用例那条加规模比断言 `CPU(12800)/CPU(6400) < 3`（paired-first 与 paired-second 各一对；6400 那次 < 50 ms 时跳过比值断言）；三条都 `test(name, fn, 60_000)`；保留 `console.log` 基准输出并打印比值。
+- [ ] Step 2: 强制变异测试：临时把 `indexWithBody`（或被测查找）改成对每个 id 线性扫描所有行，跑 `bun test src/round17.test.ts`，记录三条的 CPU 与比值并确认失败；撤销补丁（`git diff` 为空才继续）。
+- [ ] Step 3: 制造负载（`for i in $(seq $(sysctl -n hw.ncpu)); do yes > /dev/null & done`，结束后 `kill` 它们）下连续 3 次 `bun test src/round17.test.ts` 全过；负载进程必须清理。
+- [ ] Step 4: 全量 `TZ=UTC npm test`。提交 `test(round17): CPU-time benchmarks with a scaling check (round 41 F1)`，提交说明写变异版实测数值。
+
+### Task 13: 延后的小尾巴（F2a–F2d + G2–G5）
+
+**Files:** Modify `src/ledger-search.ts`（Hit.table、~527）、`src/cli.ts`（find 文本列、manifest 无变化判断 ~7273、`withInputSnapshot` 公共出口、`new --id` 拒绝 ~3519）、`docs/spec.md`、`skills/issuemd/references/reading.md`、`writing.md`。Test: `src/round41-tails.test.ts`。
+
+- [ ] Step 1: 测试：
+  - expunge #3 后 `find FILE '…'` 命中其归档帧：`--json` hit `table: "expunged"`，文本同列 `expunged`；未 expunge 的已关闭号仍 `closed`。
+  - manifest 条目与现状只差末尾空行 → stdout `(no changes)` 且 stderr 无 `replaced`；中间改一个字 → `replaced`。
+  - 对 G4 点名的每条提前 `(no changes)` 路径（至少 `close --note` 重复笔记），给 `--if-unchanged S-<伪造 16hex>` → exit 4，stderr 含 `E132`，文件 SHA 不变；裸 `S` 行为不变。
+  - `new --id N`，N 只被开放行 #K 的已外移 evidence 帧里的表格引用 → exit 2，stderr 含 `issuemd body` `K --from-archive --dry-run`；K 为已关闭行时文案为原文。
+- [ ] Step 2: RED。Step 3: 实现。Step 4: GREEN + 全量（列出全部失败名）。
+- [ ] Step 5: 提交 `fix: expunged find hits, manifest trailing-blank no-op, input gate on no-op paths, new --id archived-frame hint (round 41 F2)`。
+
+### Task 14: 测试者零碎与盖章文档（F3a–F3c + F4 + G6–G9）
+
+**Files:** Modify `src/cli.ts`（`list --all` 文本 ~1292-1318）、`src/ledger-check.ts`（W250 ~420-432）、`src/archive-file.ts`（W278 提示 ~456）、`docs/spec.md`、`skills/issuemd/references/reading.md`、`check-codes.md`、`compaction.md`、`writing.md`。Test: `src/round41-copy-bits.test.ts`；更新 `src/round40-list-all.test.ts:40-46`、`src/prune-messages.test.ts:51`、`src/round39-docs-text.test.ts:194`。
+
+- [ ] Step 1: 测试：
+  - `list FILE --all`（两表非空）stdout 含 `## 索引` 行在开放行之前、`## 已关闭` 行在关闭行之前；已关闭表为空时不打印 `## 已关闭`；`--json` 与改动前相同。
+  - 单号 W250 message 含 `(closed row L<n>)`，n 为该号已关闭行行号。
+  - 复制改名后的台账 check 的 W278 提示含 `edit its first two lines to` 与 `<!-- issuemd:archive-file:v1 ledger=`；W277 改名场景文案不变。
+  - `writing.md` 含 G9 的段落（测试断言出现 `决策词` 或 `stop` 与 `结论` 同段，按实际措辞）。
+- [ ] Step 2: RED。Step 3: 实现。Step 4: GREEN + 全量。
+- [ ] Step 5: 提交 `fix: list --all section headers, W250 table line, W278 copy hint names both header lines; stamp docs (round 41 F3 F4)`。
