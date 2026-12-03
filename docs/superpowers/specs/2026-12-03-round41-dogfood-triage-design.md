@@ -300,3 +300,16 @@ handoff 收尾时一并产出，不进本 spec 的实现任务。
 
 - H3a #245：W282 只缺一个号时 `--json` 该条带 `id`（`missingIds` 照旧）。
 - H3b #123：W206（判据重复）文案末尾加 `; read as one list of N items`，N 为合并读视图的条目数。
+
+### I. §H 独立审阅折入（**§I 优先于 §H**）
+
+审阅：3 blocker（均在 H1）+ should-fix，按下列口径。
+
+- **I1（B2：不复用 W264）**：H1 用**新码 W285**（advisory，加入 `STRICT_EXEMPT_WARNINGS`，汇总归 `other` 组；与全局「不新增诊断码」约束的例外，理由：W264 的定义在 spec 中明文排除 `关闭时判据` 且以 `--keep-body` 为合法出口，同码异义会误导读者，并会让 `narrow`/`body --before` 的「不得新增 W264」守卫堵死正常收窄）。`narrow`/`--before` 的守卫键表不加 W285。close 的拒绝**单独判断**（不经 `criteriaRisks` 的拼装，不出现「use --keep-body」），默认、`--criteria-from-body`、`--keep-body`、多 id 批量都拒；`--criteria TEXT`、`--no-criteria` 放行。
+- **I2（B1：比较口径）**：取块（`labelBlocksIn`，非围栏、粗体标签行起的整块，含其后列表）文本，两边都规整为条目数组再比较：`unescapeCell` 解码 → 去掉 hash 包裹（反引号及 `inlineCodeCommitHashes` 插入的空格，逆其规则）→ 按换行与 `；` 切分 → 去列表标记与 `N.`/`N)` 序号 → 折叠空白、trim → 丢空项。`**验收判据**` 用同一函数。规整后数组相同即视为相同。空的 `**关闭时判据**：` 不报。
+- **I3（B3 + S2：多处与过期）**：比较取**最后一处** `**关闭时判据**`。同时修源头：`restoreArchivedBody` 在载荷已含 `**关闭时判据**` 时，就地替换最后一处的该行（单行形态）而不是再追加一行；载荷中该行是工具派生的历史行，就地更新不违背载荷逐字节（在 spec reopen 节写明这一例外）。文案不说「last closed with」。
+- **I4（S1 文案与出路）**：W285 文案：`L<n>: **关闭时判据** differs from **验收判据**; closing from the body would use 验收判据 — update 验收判据 (issuemd criteria FILE ID --criteria-file F), drop the old line (issuemd body FILE ID --drop-block 关闭时判据), or close with reviewed --criteria TEXT`。close 拒绝文案点名同一行与同三条出路。
+- **I5（验收补充）**：`已修` + reopen（判据含 hash、`；` 分隔、多行列表三种）→ check 0 个 W285；`延后` 路径 → W285；`criteria` 改成第三种文本仍报，`--drop-block 关闭时判据` 后消失；多 id close 拒绝；`--criteria TEXT`/`--no-criteria` 放行；连续两次「改判据-关闭-重开」后正文只有一处 `**关闭时判据**`。
+- **I6（H2）**：只在有变化的夹具上断言（`compact` 无变化时只有 `noChanges:true`）；复用 `src/round39-preview-envelope.test.ts` 的夹具；`split` 用 en dash 区间 `7–20`。
+- **I7（H3a）**：W282 单缺号时 `id: String(n)`；实现后全量测试确认 per-id 过滤（`warning.id === idText`）不误关联。
+- **I8（H3b）**：N = `criteriaItemsFromOccurrences` 去重后的条目数，文案写 `; read as one list of N items`；保留现有前缀（cli.ts ~3930 的 `startsWith` 守卫依赖它）。

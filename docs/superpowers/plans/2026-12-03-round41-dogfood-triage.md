@@ -223,3 +223,25 @@
   - `writing.md` 含 G9 的段落（测试断言出现 `决策词` 或 `stop` 与 `结论` 同段，按实际措辞）。
 - [ ] Step 2: RED。Step 3: 实现。Step 4: GREEN + 全量。
 - [ ] Step 5: 提交 `fix: list --all section headers, W250 table line, W278 copy hint names both header lines; stamp docs (round 41 F3 F4)`。
+
+## 第四批（spec §H + §I，§I 优先）
+
+执行顺序更新：Task 9 → 10 → 12 → 13 → 14 → 15 → 16 → 11。
+
+### Task 15: W285 关闭时判据与验收判据不一致（H1 + I1–I5）
+
+**Files:** Modify `src/ledger-check.ts`（新 W285；`STRICT_EXEMPT_WARNINGS`）、`src/criteria-source.ts` 或 `src/ledger-edit.ts`（规整比较函数，一处定义）、`src/cli.ts`（`planOpenClose` 单独拒绝分支；`restoreArchivedBody` ~4816 就地替换）、`docs/spec.md`（诊断码表、汇总分组、reopen 节、close 节）、`skills/issuemd/references/check-codes.md`（W285 + advisory 列表 + other 组）、`writing.md`。Test: `src/round41-closing-criteria.test.ts`。
+
+**Interfaces:** Produces `normalizedCriteriaItems(text: string): string[]`（I2 规则）与 `closingCriteriaMismatch(bodyLines: string[], offset: number): { line: number } | undefined`（取最后一处非空 `**关闭时判据**` 块，与 canonical 比较）。check 与 close 共用后者。
+
+- [ ] Step 1: 测试覆盖 I5 全部用例（每条断言 W285 有无、close exit 码与文件 SHA）；W285 文案含 `--drop-block 关闭时判据` 与 `--criteria TEXT`；close 拒绝不含 `use --keep-body`；`check --strict` 不因 W285 失败。
+- [ ] Step 2: RED。Step 3: 实现。Step 4: GREEN + 全量（列出全部失败名）；三份真实台账临时拷贝上 W285 计数写进报告（预期 0 或可解释）。
+- [ ] Step 5: 提交 `feat(check): W285 when a reopened body's 关闭时判据 differs from 验收判据; close refuses (#237, round 41 H1)`。
+
+### Task 16: 逐动词预演回执测试与两处小改（H2 + H3 + I6–I8）
+
+**Files:** Modify `src/ledger-check.ts`（W282 ~1226 单号 id；W206 ~228 文案）、`docs/spec.md`、`check-codes.md`。Test: `src/round41-preview-verbs.test.ts`。
+
+- [ ] Step 1: 测试：`reopen`、`status`、`priority`、`criteria`、`narrow`、`prune`、`section`、`split`、`compact` 有变化的 `--dry-run --json` 各 `dryRun:true`、`receipt` 以 `preview: ` 开头；只缺一个号的台账 W282 `id === "N"` 且 `missingIds` 不变；两段判据 W206 message 以 `Duplicate body label: 验收判据;` 开头并以 `; read as one list of N items` 结尾，N 正确。
+- [ ] Step 2: RED（H2 预期直接 GREEN，记录即可）。Step 3: 实现 H3。Step 4: GREEN + 全量。
+- [ ] Step 5: 提交 `test+fix: per-verb preview receipts; W282 single id; W206 item count (round 41 H2 H3)`。
