@@ -279,3 +279,24 @@ handoff 收尾时一并产出，不进本 spec 的实现任务。
 - **G7（F3b）**：W250（`ledger-check.ts` ~420）在找得到对应关闭行时加 `(closed row L<n>)`；找不到则不加。更新 `src/prune-messages.test.ts` 的逐字断言与 spec/check-codes 里引用该文案处。
 - **G8（F3c）**：只改 W278 缺归档提示（`archive-file.ts` ~456）为：`…edit its first two lines to \`# <new> 归档\` and \`<!-- issuemd:archive-file:v1 ledger=<new> -->\``（`<new>` 为台账文件名）；W277 改名场景（`archive-file.ts` ~389）保持「line 2」。同步 `docs/spec.md`、`check-codes.md`、`compaction.md` 与 `round39-docs-text.test.ts` 相关断言。
 - **G9（F4）**：文档改述为：首个标签属 stop 家族时不盖章——stop 家族是骨架词（现象、根因、影响…）、判据族（验收判据…）、决策词（结论、建议、修法、优先级、档位、范围）与指针标签；`决定` 不在其中（会盖章）。盖章落在追加文本的第一个非 stop 标签上。放在 `writing.md` 现有「手写 `**结论**：` + 列表触发 W268」那段旁边。
+
+## H. 第四批：测试者第八十一轮复测仍红项（2026-12-03 新数据）
+
+依据：测试者 2026-12-03 在 `55bcbad` 上逐条复测（台账提交 `e1d5a96`），新立 #266（= 本轮 A1，已修）。只读分诊（新旧两个构建逐条复现）结论：仍红判据里大部分已由本轮修复、属 owner 既有裁定（判据需对齐）或测试者误判；真正剩下的是下面两项，另有三项可选小改。#251 的 E132 补 `expected/actual` 与 owner「维持第三十九轮裁定」冲突，不做，记入 handoff。
+
+### H1 #237 判据 4：非「已修」项重开后再关闭会静默退回旧判据
+
+现状：第三十九轮只对 `已修` 行在 reopen 时把表格判据提升为正文 `**验收判据**`（owner 已复核）。其他关闭状态（如 `延后`）用 `close --criteria` 改过判据后 reopen，正文保留旧 `**验收判据**`，另起一行 `**关闭时判据**：新判据`（`restoreArchivedBody`，cli.ts ~4816）；`check` 0/0；再 `close --criteria-from-body`（含 `--keep-body`）静默写回旧判据。
+改为（不改「只对已修提升」的裁定）：
+1. `check`：开放正文里有 `**关闭时判据**` 行，且其条目（按现有判据条目化规则，逐项去首尾空白）与 canonical `**验收判据**` 条目不同 → 报 **W264**（沿用码，advisory），文案：`L<n>: **关闭时判据** (the criteria #ID was last closed with) differs from **验收判据**; closing from the body would use 验收判据 — update 验收判据 (issuemd criteria FILE ID --criteria-file F) or close with reviewed --criteria TEXT`。条目相同则不报。
+2. `close` 从正文取判据（默认与 `--criteria-from-body`，**含 `--keep-body`**，含多 id 批量）遇到上述不一致 → exit 2，点名该行与两种出路，字节不变。显式 `--criteria TEXT`、`--no-criteria` 不受影响。
+验收：`延后` 行 → `close --criteria 'new-a；new-b'` → `reopen` → check 有该 W264；`close --criteria-from-body --keep-body --dry-run` exit 2；`criteria` 改正文后（或删掉该行）W264 消失、close 正常；`已修` 行的既有提升路径不受影响（现有测试不回归）；正文 `**关闭时判据**` 与 canonical 相同时无 W264。
+
+### H2 #253 判据 2：逐动词预演回执测试
+
+只补测试：`reopen`、`status`、`priority`、`criteria`、`narrow`、`prune`、`section`、`split`、`compact` 的 `--dry-run --json` 各断言 `dryRun: true` 且 `receipt` 以 `preview: ` 开头（无变化的除外）。
+
+### H3 可选小改（让判据直接转绿，不改裁定）
+
+- H3a #245：W282 只缺一个号时 `--json` 该条带 `id`（`missingIds` 照旧）。
+- H3b #123：W206（判据重复）文案末尾加 `; read as one list of N items`，N 为合并读视图的条目数。
