@@ -1695,9 +1695,10 @@ export function effectiveLimits(ledger: { lines: string[]; sections: Section[] }
   return { ...DEFAULT_LIMITS, source: "default" };
 }
 
-const EVIDENCE_ANCHOR = "issuemd-evidence-[\\w:.-]+";
+const EVIDENCE_ANCHOR_START = "issuemd-evidence-[A-Za-z0-9_.-]";
+const EVIDENCE_ANCHOR = `${EVIDENCE_ANCHOR_START}+`;
 const EVIDENCE_DEFINITION = new RegExp(
-  String.raw`\{#(${EVIDENCE_ANCHOR})\}|(?:^|[\s<])id\s*=\s*(?:"(issuemd-evidence-\d[^"\r\n]*)"|'(issuemd-evidence-\d[^'\r\n]*)'|(${EVIDENCE_ANCHOR})(?=[\s>]|$))`, "g",
+  String.raw`\{#(${EVIDENCE_ANCHOR})\}|(?:^|[\s<])id\s*=\s*(?:"(${EVIDENCE_ANCHOR_START}[^"\r\n]*)"|'(${EVIDENCE_ANCHOR_START}[^'\r\n]*)'|(${EVIDENCE_ANCHOR})(?=[\s>]|$))`, "g",
 );
 
 /** W289: raw mentions count outside all of the anchor's definition lines. */

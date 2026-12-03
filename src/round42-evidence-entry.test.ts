@@ -73,6 +73,54 @@ test("the evidence heading supplies the issue ID independently of the anchor nam
   ]);
 });
 
+test.each([
+  `### Evidence from Issue #2\n\n{#${anchor}}\n\n### Evidence from Issue #3`,
+  `### Evidence from Issue #2 {#${anchor}}`,
+])("an appendix definition uses the closest preceding evidence heading: %s", async (evidence) => {
+  const text = `${canonical.trimEnd()}\n\n${evidence}\n`;
+  const path = fixture(text);
+  expect(await w289(path)).toEqual([
+    { code: "W289", line: definitionLine(text, `{#${anchor}}`), id: "2", message: advice(anchor, path, "2") },
+  ]);
+});
+
+test.each(["1", "999"])("an appendix heading for non-writable issue #%s gives manual advice", async (id) => {
+  const definition = `<a id="${anchor}"></a>`;
+  const text = `${canonical.trimEnd()}\n\n### Evidence from Issue #${id}\n\n${definition}\n`;
+  const path = fixture(text);
+  expect(await w289(path)).toEqual([
+    { code: "W289", line: definitionLine(text, definition), id, message: manualAdvice(anchor) },
+  ]);
+  const strict = await run(["check", path, "--strict"]);
+  expect(strict.code).toBe(3);
+  expect(strict.stdout).toContain("--strict fails on: W289 x1");
+});
+
+test.each([
+  "| 2 | 未决 | P1 | 侧栏宽度不可调 |\n| 2 | 未决 | P1 | 侧栏宽度不可调 |",
+  "| 2, 8 | 未决 | P1 | 侧栏宽度不可调 |",
+])("an ambiguous or shared open row gives manual advice: %s", async (rows) => {
+  const definition = `<a id="${anchor}"></a>`;
+  const ledger = canonical.replace("| 2 | 未决 | P1 | 侧栏宽度不可调 |", rows);
+  const text = `${ledger.trimEnd()}\n\n### Evidence from Issue #2\n\n${definition}\n`;
+  const result = await run(["check", fixture(text), "--json"]);
+  const warnings = JSON.parse(result.stdout).warnings.filter(({ code }: { code: string }) => code === "W289");
+  expect(warnings).toEqual([
+    { code: "W289", line: definitionLine(text, definition), id: "2", message: manualAdvice(anchor) },
+  ]);
+});
+
+const custom = "issuemd-evidence-custom";
+test.each([
+  `<a id="${custom}"></a>`, `<a id='${custom}'></a>`, `<a id=${custom}></a>`, `{#${custom}}`,
+])("an anchor can have a custom name: %s", async (definition) => {
+  const text = canonical.replace(rootCause, `${rootCause} ${definition}`);
+  const path = fixture(text);
+  expect(await w289(path)).toEqual([
+    { code: "W289", line: definitionLine(text, definition), id: "2", message: advice(custom, path, "2") },
+  ]);
+});
+
 test.each(['"', "'"])("a quoted id keeps its NBSP and the rest of its value: %s", async (quote) => {
   const name = `${anchor} tail`;
   const definition = `<a id=${quote}${name}${quote}></a>`;
@@ -94,7 +142,7 @@ test("dropping the last link succeeds, then W289 clears after a link is appended
   expect(applied.code).toBe(0);
   const line = definitionLine(readFileSync(path, "utf8"), `id="${anchor}"`);
   expect(line).toBeGreaterThan(0);
-  expect(await w289(path)).toEqual([{ code: "W289", line, id: "2", message: advice(anchor, path, "2") }]);
+  expect(await w289(path)).toEqual([{ code: "W289", line, message: manualAdvice(anchor) }]);
   expect((await run(["check", path, "--strict"])).code).toBe(3);
 
   const append = spawnSync(process.execPath, [bin, "body", path, "2", "--append", "--body-file", "-"], {

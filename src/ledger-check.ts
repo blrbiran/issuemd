@@ -1,7 +1,7 @@
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
-import { compareIds, idText, IdSet, parseId, rowHolding, type IdSpan } from "./issue-id.js";
+import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
 import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
@@ -675,12 +675,8 @@ function checkEvidenceEntries(ledger: Ledger, file: string) {
   const evidence = ledger.sections.flatMap((section) => {
     const appendix = section.parent;
     if (section.level !== 3 || appendix?.level !== 2 || appendix.title !== "附录") return [];
-    const id = /^Evidence from Issue #([1-9]\d*[a-z]?)$/.exec(section.title)?.[1];
-    if (!id) return [];
-    // --move-evidence places the anchor above the heading, with a blank line between.
-    const start = section.line_start - 2 > appendix.line_start && ledger.lines[section.line_start - 2] === ""
-      ? section.line_start - 2 : section.line_start;
-    return [{ id, start, end: section.line_end }];
+    const id = /^Evidence from Issue #([1-9]\d*[a-z]?)(?:[ \t]+\{#[^}]+\})?$/.exec(section.title)?.[1];
+    return id ? [{ id, start: section.line_start, end: appendix.line_end }] : [];
   });
   const quotedFile = `'${file.replaceAll("'", "'\\''")}'`;
   let at = 0;
@@ -692,7 +688,11 @@ function checkEvidenceEntries(ledger: Ledger, file: string) {
     const frame = evidence[frameAt];
     const bodyId = owner && owner.line <= line ? idText(owner.id) : undefined;
     const id = bodyId ?? (frame && line <= frame.end ? frame.id : undefined);
-    const advice = id && file !== "-"
+    const target = id === undefined ? undefined : parseId(id);
+    const matches = target ? ledger.rows.open.filter((row) => row.ids.some((span) => spanCovers(span, target))) : [];
+    const spans = matches[0]?.ids;
+    const writable = matches.length === 1 && spans?.length === 1 && spans[0]!.start === spans[0]!.end;
+    const advice = writable && file !== "-"
       ? `append one with: issuemd body ${quotedFile} ${id} --append --body-file -`
       : "move the definition back into its issue body, or re-link it by hand";
     ledger.warnings.push({
