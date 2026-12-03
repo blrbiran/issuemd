@@ -50,7 +50,8 @@ test("preview gives nextCommand and the apply drops only the block", async () =>
   const result = await run(["body", path, "1", "--drop-block", "根因", "--dry-run", "--json"]);
   expect(result.code).toBe(0);
   const dry = JSON.parse(result.stdout);
-  expect(dry.ifUnchanged).toMatch(/^[0-9a-f]{16}(?:-[0-9a-f]{16})?$/);
+  expect(dry.snapshot).toMatch(/^[0-9a-f]{16}$/);
+  expect(dry.ifUnchanged).toBe(dry.snapshot);
   const args = printedArgs(dry.nextCommand);
   expect(args).toEqual(["body", path, "1", "--drop-block", "根因", "--if-unchanged", dry.ifUnchanged]);
   expect(readFileSync(path, "utf8")).toBe(before);
@@ -65,8 +66,7 @@ test("stale snapshot refuses", async () => {
   const dry = JSON.parse((await run(["body", path, "1", "--drop-block", "根因", "--dry-run", "--json"])).stdout);
   const edited = readFileSync(path, "utf8").replace("**现象**：甲", "**现象**：甲改");
   writeFileSync(path, edited);
-  // Older previews only carry the snapshot, so this also exercises the pre-existing guard in RED.
-  expect((await run(["body", path, "1", "--drop-block", "根因", "--if-unchanged", dry.ifUnchanged ?? dry.snapshot])).code).toBe(4);
+  expect((await run(["body", path, "1", "--drop-block", "根因", "--if-unchanged", dry.ifUnchanged])).code).toBe(4);
   expect(readFileSync(path, "utf8")).toBe(edited);
 });
 
@@ -97,26 +97,33 @@ test.each([
   ["inline code", `\` ${link} \``],
   ["multiline inline code", `\`example\n${link}\nend\``],
   ["an HTML comment", `<!-- ${link} -->`],
+])("a masked mention in %s does not block the drop", async (_name, text) => {
+  const path = fixture(`**现场**：内容 ${text}\n\n**验收判据**：可用\n`, target);
+  expect((await preview(path)).code).toBe(0);
+});
+
+test.each([
   ["an escaped link", `\\${link}`],
   ["an image", `!${link}`],
   ["an external URL", `[记录](https://example.test/#${anchor})`],
   ["an external link title", `[记录](https://example.test "${link}")`],
   ["an HTML attribute", `<span title='<a href="#${anchor}">'>x</span>`],
   ["an HTML link inside an external link title", `[记录](https://example.test '<a href="#${anchor}">example</a>')`],
-])("a lookalike in %s does not block the drop", async (_name, text) => {
+])("a literal mention in %s is protected too", async (_name, text) => {
   const path = fixture(`**现场**：内容 ${text}\n\n**验收判据**：可用\n`, target);
-  expect((await preview(path)).code).toBe(0);
+  const result = await preview(path);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain(`holds the only link to #${anchor}`);
 });
 
 test.each([
   ["reference with definition in the same block", `见 [记录][ev]\n\n[ev]: #${anchor}`, target],
-  ["reference with a remote definition and title", "见 [记录][EVIDENCE  REF]", `${target}\n\n[evidence ref]: <#${anchor}> '记录'`],
   ["HTML link with double quotes", `<a class="sample" href="#${anchor}">x</a>`, `<h3 id=${anchor}>证据</h3>`],
   ["HTML link with single quotes", `<a href='#${anchor}'>x</a>`, `<span id='${anchor}'>证据</span>`],
   ["Markdown link with an angle destination and title", `[记录](<#${anchor}> "证据")`, `### 证据 {#${anchor}}`],
   ["Markdown link with a code span as its label", `[\`记录\`](#${anchor})`, target],
   ["multiline Markdown destination and title", `[记录](\n<#${anchor}> "证据"\n)`, target],
-  ["reference whose destination starts on the next line", "[记录][ev]", `${target}\n\n[ev]:\n  #${anchor}`],
+  ["reference whose destination starts on the next line of the block", `[记录][ev]\n\n[ev]:\n  #${anchor}`, target],
   ["real link after a multiline code span", `\`example\n\` ${link} \``, target],
 ])("the only link is protected for %s", async (_name, text, definition) => {
   const path = fixture(`**现场**：${text}\n\n**验收判据**：可用\n`, definition);
@@ -133,12 +140,38 @@ test.each([
   ["legacy kept body", `### #2 旧记录（已关闭，正文保留）\n\n${link}`],
   ["blockquote fence", `> ~~~\n> ${link}\n> ~~~`],
   ["raw pre block", `<pre>\n${link}\n</pre>`],
-  ["HTML link in an external image title", `![说明](https://example.test '<a href="#${anchor}">example</a>')`],
 ])("a %s copy cannot replace the last visible link", async (_name, copy) => {
   const path = fixture(`**现场**：${link}\n\n**验收判据**：可用\n`, `${target}\n\n${copy}`);
   const result = await preview(path);
   expect(result.code).toBe(3);
   expect(result.stderr).toContain(`holds the only link to #${anchor}`);
+});
+
+test.each([
+  ["raw pre id", `#${anchor}`, `<pre id="${anchor}">evidence</pre>`],
+  ["pre inside a comment", `#${anchor}`, `<!--\n<pre>\n-->\n\n${target}`],
+  ["escaped bracket with inner HTML", `\\[<a href="#${anchor}">entry</a>](https://example.test)`, target],
+  ["comment backticks next to a code span", `<!-- \` --> \`sample\` #${anchor} \``, target],
+])("the only visible literal is protected for %s", async (_name, text, definition) => {
+  const path = fixture(`**现场**：${text}\n\n**验收判据**：可用\n`, definition);
+  const before = readFileSync(path);
+  const result = await preview(path);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain(`holds the only link to #${anchor}`);
+  expect(readFileSync(path)).toEqual(before);
+});
+
+test.each([
+  ["ordinary prose", `another mention of #${anchor}`],
+  ["an external image title", `![说明](https://example.test '<a href="#${anchor}">example</a>')`],
+])("a retained literal in %s is enough to allow the drop", async (_name, retained) => {
+  const path = fixture(`**现场**：${link}\n\n**验收判据**：可用\n`, `${target}\n\n${retained}`);
+  expect((await preview(path)).code).toBe(0);
+});
+
+test("a remote reference label is not itself a literal occurrence", async () => {
+  const path = fixture("**现场**：见 [记录][EVIDENCE  REF]\n\n**验收判据**：可用\n", `${target}\n\n[evidence ref]: <#${anchor}> '记录'`);
+  expect((await preview(path)).code).toBe(0);
 });
 
 test("a link to an undefined anchor can be dropped", async () => {

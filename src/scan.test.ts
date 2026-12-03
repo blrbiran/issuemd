@@ -109,6 +109,10 @@ test("prose masks nested quoted fences and raw-text HTML, not adjacent links", (
   ];
   expect(proseLiteralLines(lines)).toEqual([true, true, true, false, true, true, true, false, false]);
   expect(proseLiteralLines(["> ~~~", "> sample", "visible outside the quote"])).toEqual([true, true, false]);
+  const rawOpeners = new Map<number, string>();
+  const commentsAndRaw = ["<!--", "<pre>", "-->", '<pre id="target">', "code", "</pre>", "visible"];
+  expect(proseLiteralLines(commentsAndRaw, rawOpeners)).toEqual([false, false, false, true, true, true, false]);
+  expect([...rawOpeners]).toEqual([[3, '<pre id="target">']]);
 });
 
 test("paragraph code spans cannot reuse a backtick that just closed a multiline span", () => {

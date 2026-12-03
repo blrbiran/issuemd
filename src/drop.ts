@@ -18,7 +18,7 @@ import { archivedCitations, proseScan, referenceCeiling, reservedProseReferences
 import { hasCloseNoteSignatures } from "./close-note-protection.js";
 import { isEscapedMarkdownChar } from "./scan.js";
 import { parseId } from "./issue-id.js";
-import { anchorDefinedOutside, visibleAnchorLinks } from "./visible-links.js";
+import { lastAnchorMentionLost } from "./visible-links.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 export type DropPlan = { lines: string[]; from: number; to: number; removed: string[] };
@@ -478,16 +478,10 @@ function activeLinkLines(ledger: Ledger): string[] {
 }
 
 function lastLinkLost(ledger: Ledger, from: number, to: number): string | undefined {
+  if (!ledger.lines.slice(from - 1, to - 1).some((line) => line.includes("#"))) return undefined;
   const lines = activeLinkLines(ledger);
   const except = { from: from - 1, to: to - 1 };
-  const targets = visibleAnchorLinks(lines, except.from, except.to)
-    .filter(({ anchor }) => anchorDefinedOutside(lines, anchor, except));
-  if (targets.length === 0) return undefined;
-  // Resolve surviving references against surviving definitions. A reference
-  // outside the block can depend on a definition inside it.
-  const remaining = activeLinkLines(parseLedger(splice(ledger.lines, from, to).join("\n")));
-  const surviving = new Set(visibleAnchorLinks(remaining, 0, remaining.length).map(({ anchor }) => anchor));
-  return targets.find(({ anchor }) => !surviving.has(anchor))?.anchor;
+  return lastAnchorMentionLost(lines, except, splice(lines, from, to));
 }
 
 export function planBlockDrop(ledger: Ledger, idText: string, requested: string, occurrence?: number, archive?: ArchivedFrames, quotedFile = "FILE"): DropPlan | DropRefusal {

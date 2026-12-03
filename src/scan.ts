@@ -207,11 +207,19 @@ export function rawTextBlockEnd(line: string): RegExp | undefined {
 }
 
 /** Prose scans also suppress quoted fences and raw-text HTML blocks. */
-export function proseLiteralLines(lines: string[]): boolean[] {
-  return scanLiteralBlocks(lines, true, [], true).fenced;
+export function proseLiteralLines(lines: string[], rawOpeners?: Map<number, string>): boolean[] {
+  const fenced = scanLiteralBlocks(lines, true, [], true).fenced;
+  // A raw-looking opener in a comment cannot start a block. Real raw
+  // blocks still end on the raw closing line, even if their payload contains
+  // comment-looking text.
+  const { text, hidden } = bodyVisibility(lines, fenced);
+  return scanLiteralBlocks(lines, true, [], true, text.map((line, index) =>
+    hidden[index] && line === lines[index] ? "" : line), rawOpeners).fenced;
 }
 
-function scanLiteralBlocks(lines: string[], inBody: boolean, ignored: boolean[], prose: boolean): FenceScan {
+function scanLiteralBlocks(
+  lines: string[], inBody: boolean, ignored: boolean[], prose: boolean, visible?: string[], rawOpeners?: Map<number, string>,
+): FenceScan {
   const fenced = new Array<boolean>(lines.length).fill(false);
   let fence: { char: string; len: number; margin: number; line: number; quoteDepth: number } | undefined;
   let raw: { end: RegExp; quoteDepth: number } | undefined;
@@ -234,8 +242,10 @@ function scanLiteralBlocks(lines: string[], inBody: boolean, ignored: boolean[],
       if (raw && quoteDepth < raw.quoteDepth) raw = undefined;
       if (quoteDepth !== previousQuoteDepth) listMargin = 0;
       previousQuoteDepth = quoteDepth;
-      const end = raw?.end ?? (!fence ? rawTextBlockEnd(line) : undefined);
+      const opener = visible?.[index]?.replace(/^(?: {0,3}>[ \t]?)+/, "");
+      const end = raw?.end ?? (!fence && opener !== undefined ? rawTextBlockEnd(opener) : undefined);
       if (end) {
+        if (!raw && opener !== undefined) rawOpeners?.set(index, opener);
         fenced[index] = true;
         raw = end.test(line) ? undefined : { end, quoteDepth };
         continue;
