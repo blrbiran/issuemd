@@ -92,3 +92,16 @@ test("A12: W268 + W281 refusal names --keep-body once; check W268 drops the 复�
   expect(refused.stderr.split("--keep-body").length - 1).toBe(1);
   expect(refused.stderr).toContain("--keep-body does not help");
 });
+
+test("final review Minor 3: W264 + W281 refusal names --keep-body once", async () => {
+  const path = ledger(`**现象**：x\n\n**验收判据**\n\n1. 甲。\n2. 乙。\n\n**复核记录**：说明。\n\n3. 丙。\n\n**补充判据**：丁。\n`);
+  const codes = (await warningsOf(path)).map(({ code }) => code);
+  expect(codes).toContain("W281");
+  expect(codes).toContain("W264");
+  const refused = await run(["close", path, "2", "--keep-body", "--criteria-from-body"]);
+  expect(refused.code).toBe(2);
+  expect(refused.stderr).toContain("W264 ");
+  expect(refused.stderr).toContain("Merge it with 'issuemd sync FILE --merge-nearby', or pass reviewed --criteria TEXT");
+  expect(refused.stderr.split("--keep-body").length - 1).toBe(1);
+  expect(refused.stderr).toContain("--keep-body does not help");
+});

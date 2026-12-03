@@ -3983,9 +3983,10 @@ function planOpenClose(input: {
   const continuation = criteriaRisks.some(({ code }) => code === "W281");
   if (block && criteriaRisks.length > 0 && (!keepBody || continuation) && cellCriteria == null && !v["no-criteria"]) {
     // With a W281 in the list the sentence below says --keep-body does not
-    // help; the embedded W268 must not recommend it too (round 41 A12).
+    // help; the embedded W268 and W264 must not recommend it too (round 41
+    // A12, final review Minor 3).
     const details = [...new Set(criteriaRisks.map(({ code, message }) =>
-      `${code} ${continuation ? message.replace(/, or use --keep-body$/, "") : message}`))].join("; ");
+      `${code} ${continuation ? message.replace(/, or use --keep-body$/, "").replace(/, close with --keep-body,/, ",") : message}`))].join("; ");
     return err(
       `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ` +
         (continuation
