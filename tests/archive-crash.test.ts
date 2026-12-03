@@ -329,7 +329,7 @@ type Verb = { name: string; dry: string[]; gate: (stderr: string) => string[]; f
 const gated = (dry: string[], flag: "--if-unchanged" | "--if-plan", pattern: RegExp) =>
   (stderr: string) => [...dry, flag, pattern.exec(stderr)![1]!];
 const SNAPSHOT = /snapshot: ([0-9a-f]{16})/;
-const PLAN = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/;
+const PLAN = /plan: (v3:\S+)/;
 const BODY_ONE = ["body", "x.md", "2", "--to-archive", "--keep-latest", "1"];
 const BODY_ALL = ["body", "x.md", "--all-open", "--to-archive", "--keep-latest", "1"];
 const COMPACT = ["compact", "x.md", "--criteria-manifest", "m.json", "--section", "复核记录", "--bodies", "keep-latest=1"];

@@ -207,7 +207,17 @@ test("compact --criteria-manifest claims the frame (dogfood #249 step 3)", async
   writeFileSync(manifest, JSON.stringify([{ id: "1", summary: null }]));
   const preview = await run(["compact", f.path, "--criteria-manifest", manifest, "--dry-run"]);
   expect({ code: preview.code, stderr: preview.stderr }).toMatchObject({ code: 0 });
-  const token = /plan: (v2:\S+)/.exec(preview.stderr)![1]!;
+  const token = /plan: (v3:\S+)/.exec(preview.stderr)![1]!;
+  const unedited = read(f.path);
+  const withPadding = unedited.replace("| 1. 甲；  2. 乙；3.  丙 |", "|  1. 甲；  2. 乙；3.  丙 |");
+  expect(withPadding).not.toBe(unedited);
+  writeFileSync(f.path, withPadding);
+  const drift = await run(["compact", f.path, "--criteria-manifest", manifest, "--if-plan", token, "--json"]);
+  expect(drift.code).toBe(4);
+  expect(JSON.parse(drift.stdout).changed).toContainEqual({ id: "1", label: "1", why: "changed" });
+  expect(read(f.path)).toBe(withPadding);
+  expect(read(f.archive)).toBe(archiveBefore);
+  writeFileSync(f.path, unedited);
   const applied = await run(["compact", f.path, "--criteria-manifest", manifest, "--if-plan", token]);
   expect({ code: applied.code, stderr: applied.stderr }).toMatchObject({ code: 0 });
   expect(read(f.archive)).toBe(archiveBefore);

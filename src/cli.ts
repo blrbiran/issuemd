@@ -40,7 +40,8 @@ import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, parseArchi
 import { parseId, parseIds, compareIds, IdSet, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaProjectionChanges, describeLostPointer, hasLostBody, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
-import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ledgerIdentity, ledgerIdentityDigest, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
+import { captureJsonManifest, captureManifest, capturePlanManifestBytes, compactPlanToken, criteriaManifestItems, ledgerIdentity, ledgerIdentityDigest, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
+import { compareCompactIntent, decodeCompactIntent, encodeCompactIntent, intentDateCurrent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, type CompactIntentChange, type CompactIntentItem, type DecodedCompactIntent } from "./compact-intent.js";
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
@@ -258,11 +259,11 @@ const OPTION_HELP: Record<string, string> = {
     "                            any bad item writes nothing; preview with --dry-run, apply with --if-plan;\n" +
     "                            compact: the criteria part of a compaction",
   "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan or --criteria-manifest preview; body --from-manifest,\n" +
-    "                            compact: apply the preview.\n" +
-    "                            Requires the same inputs and the same ledger file; exits 4 when anything changed\n" +
-    "                            since the preview, or on a copy of the ledger previewed elsewhere.\n" +
-    "                            The token is v2:DATE:HASH (DATE = the preview's day, written into the frames this\n" +
-    "                            write adds, so a preview applies after midnight); v1:HASH still works on the same day",
+    "                            compact: apply the reviewed intent (v3; unaffected by unrelated edits).\n" +
+    "                            Requires the same inputs and ledger file. Compact v3 accepts today or yesterday;\n" +
+    "                            changed selections exit 4. Intents over 16 KiB fall back to a v2 whole-file token.\n" +
+    "                            Other plans and legacy compact v2:DATE:HASH bind the whole snapshot and write\n" +
+    "                            frames with the preview date; v1:HASH still works on the same day",
   title: "--title <T>               new: summary/body title (starts with '-'? write --title=\"-…\")",
   id: "--id <ID>                 limits: read one open body's budget; new: set the issue id explicitly\n" +
     "                            new records jumped ids in the skipped marker (still fileable with --id).\n" +
@@ -485,7 +486,7 @@ type RetryDetail = {
 };
 type RetryMeta = RetryDetail & { reason: RetryReason; snapshot: string | null };
 type ResultMeta = Partial<WriteMeta> & { retry?: RetryMeta };
-export type CliResult = { code: number; stdout: string; stderr: string; rawStdout?: true; meta?: ResultMeta; expungedTo?: string };
+export type CliResult = { code: number; stdout: string; stderr: string; rawStdout?: true; meta?: ResultMeta; expungedTo?: string; prePublishLedgerRace?: true };
 
 function ok(s: string): CliResult {
   return { code: 0, stdout: s, stderr: "" };
@@ -2769,15 +2770,16 @@ type ArchiveRefusalText = Pick<CliResult, "stderr" | "meta">;
 /** Render the refusal after lock cleanup so a retry snapshot never extends the write lock. */
 type LockedRefusal = { refusal: () => CliResult };
 
-function lockedLedgerChange(file: string, path: string, sourceSha: string): LockedRefusal | undefined {
-  let raw: Buffer;
+function lockedLedgerChange(file: string, path: string, sourceSha: string, expected?: Document["stat"]): LockedRefusal | undefined {
+  let raw: Buffer, stat: Document["stat"];
   try {
-    raw = readRaw(path).raw;
+    ({ raw, stat } = readRaw(path));
   } catch (error) {
     if (!(error instanceof Error) || error.message !== "E130 file changed while being read") throw error;
     return { refusal: () => retry(`issuemd: cannot write '${file}': ${error.message}\nRe-read and retry\n`, "ledger-changed") };
   }
-  if (createHash("sha256").update(raw).digest("hex") === sourceSha) return undefined;
+  if ((!expected || (stat.ino === expected.ino && stat.dev === expected.dev && stat.mtimeMs === expected.mtimeMs && stat.ctimeMs === expected.ctimeMs)) &&
+      createHash("sha256").update(raw).digest("hex") === sourceSha) return undefined;
   return { refusal: () => retry(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, "ledger-changed") };
 }
 
@@ -2793,6 +2795,10 @@ type CommitWithArchiveOptions = CommitOptions & {
    * `--dry-run` runs it too, so a preview never promises a write it refuses.
    */
   beforePublish?: (lockedLines: string[], lockedArchive: ParsedArchive | undefined, finalLines: string[]) => string | StalePlan | undefined;
+  /** Prove the final gated bytes without extending the duration of the lock. */
+  beforeLock?: (finalLines: string[]) => string | undefined;
+  /** For a compact v3 attempt, detect an inode-only change before publishing. */
+  allowPrePublishReplan?: true;
   /**
    * `--dry-run` shows each new frame's heading and size instead of the
    * archive payload diff (round 37 spec §5.5): the payload is already the
@@ -2847,6 +2853,8 @@ function commitWithArchive(
   const gated = gateArchiveCandidate(file, loaded, before, candidate, frames, options);
   if ("code" in gated) return { result: gated };
   const { newLines, content, report, introducedWarnings } = gated;
+  const problem = options.beforeLock?.(newLines);
+  if (problem) return { result: publishRefusal(file, loaded.snapshot, problem) };
   const { receipt, writeWarnings = [] } = options;
   const source = joinDocument(loaded.lines, loaded.doc);
   let prepared: ReturnType<typeof prepareArchive>;
@@ -2892,8 +2900,8 @@ function commitWithArchive(
       testStage("ledger-locked");
       // Bytes, not stat (B4): equal bytes prove the gate above judged exactly
       // what is on disk now, so it need not run again under the lock.
-      const changed = lockedLedgerChange(file, loaded.path, sourceSha);
-      if (changed) return changed;
+      const changed = lockedLedgerChange(file, loaded.path, sourceSha, options.allowPrePublishReplan ? loaded.doc.stat : undefined);
+      if (changed) return options.allowPrePublishReplan ? { refusal: () => ({ ...changed.refusal(), prePublishLedgerRace: true as const }) } : changed;
       // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
       const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
       if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
@@ -5441,7 +5449,7 @@ const planBound = (file: string) =>
  * `close --criteria-manifest` and `compact`). Every refused item is listed;
  * ids already moved are `unchanged`. `candidate` is the last move's lines.
  */
-function planCriteriaBatch(ledger: ReturnType<typeof parseLedger>, loaded: Loaded, items: CriteriaManifestItem[], date: string, file: string) {
+function planCriteriaBatch(ledger: ReturnType<typeof parseLedger>, loaded: Loaded, items: CriteriaManifestItem[], date: string, file: string, archiveSnapshot?: ArchiveRead) {
   const moves: PlannedCriteriaMove[] = [];
   const refusals: { line: string; code: number }[] = [];
   const unchanged: string[] = [];
@@ -5449,7 +5457,7 @@ function planCriteriaBatch(ledger: ReturnType<typeof parseLedger>, loaded: Loade
   // in that intermediate text. Report the lines of the ledger the user is
   // reviewing instead (#236).
   const original = inventoryCriteriaItemsRecords(ledger).records;
-  const archive = onceArchive(loaded.path);
+  const archive = archiveSnapshot ? () => archiveSnapshot : onceArchive(loaded.path);
   for (const item of items) {
     let planned = planCriteriaMove(ledger, item.id, item.summary, date, shellQuote(file), archive);
     if ("error" in planned) {
@@ -6341,7 +6349,7 @@ function pointerPositions(plans: EvidencePlan[], frames: Map<PlannedRun, FrameIn
  * plan order, so the accepted runs together never free an id. `pending`:
  * frames an earlier part of the same run (compact) will publish.
  */
-function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: string, keepLatest: number, keep: string[], pending: FrameInput[] = []):
+function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: string, keepLatest: number, keep: string[], pending: FrameInput[] = [], selected?: ReadonlySet<string>):
   { plans: EvidencePlan[]; notes: string[] } | { error: string; code: number } {
   const plans: EvidencePlan[] = [];
   const notes: string[] = [];
@@ -6349,6 +6357,7 @@ function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: strin
   for (const row of ledger.rows.open) {
     const single = row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
     if (!single) {
+      if (selected) continue;
       // Only a row with rounds to move has anything to skip (parked item 3).
       const hasRounds = bodies
         .filter((body) => row.ids.some((span) => spanCovers(span, body.id)))
@@ -6357,6 +6366,7 @@ function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: strin
       continue;
     }
     const id = spanText(row.ids[0]!);
+    if (selected && !selected.has(id)) continue;
     if (!bodies.some((body) => `${body.id.start}${body.id.suffix}` === id)) continue;
     // Only --keep needs the heads; without it, planEvidenceMove's own scan is enough.
     const heads = new Set(keep.length > 0 ? roundBlocks(ledger, id).blocks.map((block) => block.label) : []);
@@ -6496,14 +6506,14 @@ function reliedPointers(ledger: ReturnType<typeof parseLedger>): { kind: string;
 
 type ReuseSnapshot = { prepared: PreparedArchive; frames: ParsedArchive["frames"]; claimed: Set<string> };
 
-function reuseSnapshot(path: string, ledger: ReturnType<typeof parseLedger>): ReuseSnapshot | undefined {
+function reuseSnapshot(path: string, ledger: ReturnType<typeof parseLedger>, includeAll = false): ReuseSnapshot | undefined {
   try {
     // The final prepare still validates all relied-on pointers. Only use this
     // early snapshot for choosing possible reuse and proving the split.
     const prepared = prepareArchive(path);
     if ("refusal" in prepared) return;
-    const frames = prepared.current?.parsed.frames;
-    if (!frames?.some(({ kind }) => kind === "evidence" || kind === "section")) return;
+    const frames = prepared.current?.parsed.frames ?? [];
+    if (!includeAll && !frames.some(({ kind }) => kind === "evidence" || kind === "section")) return;
     return { prepared, frames, claimed: claimedFrameIdentities(ledger, frames) };
   } catch { /* the final prepare reports the original archive failure */ }
   return undefined;
@@ -8580,6 +8590,7 @@ type SectionCandidateResult =
     restoredAt: { pointerLine: number; payload: string[] }[];
     report: string;
     item: { level: number; [key: string]: unknown };
+    sourcePointers: { key: string; sha16: string }[];
     reused: string[];
   };
 
@@ -8635,7 +8646,8 @@ function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lines: str
   }
   const item = { title: section.title, level: section.level, key: runs[0]!.key, from: run.from + 1, to: run.to, lines: run.payload.length, bytes, sha256: run.sha256, k: run.k, refs,
     ...(reused.length ? { runs: runs.map(({ from, to, sha256, reused }) => ({ from: from + 1, to, sha256, reused: !!reused })) } : {}) };
-  return { section, run, frames, candidate, restoredAt, report: report + reuseReport(reused), item, reused };
+  return { section, run, frames, candidate, restoredAt, report: report + reuseReport(reused), item, reused,
+    sourcePointers: plan.pointers.map(({ key, sha16 }) => ({ key, sha16 })) };
 }
 
 function sectionArchive(file: string, title: string, v: Values): CliResult {
@@ -8737,6 +8749,27 @@ type CompactStep =
  * previewed together and written by one commitWithArchive.
  */
 function cmdCompact(rest: string[], v: Values): CliResult {
+  const token = v["if-plan"];
+  const intent = token?.startsWith("v3:") ? decodeCompactIntent(token) : undefined;
+  const first = () => compactAttempt(rest, v, intent);
+  let result = first();
+  for (let attempt = 1; intent && result.prePublishLedgerRace && attempt < 3; attempt++) result = first();
+  return result;
+}
+
+const sectionSelector = (title: string) => {
+  const text = title.trim();
+  const prefix = /^(#{2,3})[ \t]+/.exec(text);
+  return `${prefix?.[1] ?? "##"} ${text.slice(prefix?.[0].length ?? 0).trim()}`;
+};
+
+function changedCompactPlan(changed: CompactIntentChange[]): CliResult {
+  const summary = changed.slice(0, 5).map(({ id, label, why }) => `${id.startsWith("#") ? id : `#${id}`} ${label}: ${why}`).join("; ");
+  const more = changed.length > 5 ? `; ${changed.length - 5} more` : "";
+  return retry(`issuemd compact: the reviewed move changed (${summary}${more}); re-run --dry-run\n`, "plan-changed", { changed });
+}
+
+function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent | undefined): CliResult {
   const verb = "issuemd compact";
   const file = rest[0];
   if (file == null || rest.length !== 1) return err(`usage: ${COMMANDS.compact.usage}\n`, 2);
@@ -8744,7 +8777,8 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   const plan = v["if-plan"];
   if (v["if-unchanged"] != null) return err(`${verb}: --if-unchanged does not apply here; the --if-plan token from --dry-run binds the ledger, the options and the manifest\n`, 2);
   if (dry === (plan != null)) return err(`${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n`, 2);
-  if (plan != null && !parsePlanToken(plan)) return err(`${verb}: --if-plan expects a token from the preview (v2:DATE:HASH, or v1:HASH)\n`, 2);
+  if (plan != null && !intent && !parsePlanToken(plan)) return err(`${verb}: --if-plan expects a v3, v2 or v1 token from the preview\n`, 2);
+  if (intent && !intentDateCurrent(intent.date, localDate())) return retry(`${verb}: the preview date is outside the accepted window; re-run --dry-run\n`, "plan-changed");
   let keepLatest: number | undefined;
   if (v.bodies != null) {
     const match = /^keep-latest=(\d{1,6})$/.exec(v.bodies);
@@ -8789,12 +8823,25 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   if ("code" in opened) return opened;
   const { loaded, errors } = opened;
   const asLedger = (lines: string[]) => parseLedger(joinDocument(lines, loaded.doc));
-  const date = planDate(v);
+  const date = intent?.date ?? planDate(v);
+  const binding = {
+    ledger: ledgerIdentity(loaded.path),
+    options: { ...options, sections: sections.map(sectionSelector) },
+    manifest: captured ? digestOf(captured.manifest) : undefined,
+  };
+  if (intent && !verifyCompactIntent(intent, binding)) {
+    return retry(`${verb}: the file, options or manifest differ from the preview ${planBound(file)}\n`, "plan-changed");
+  }
+  const selected = (kind: CompactIntentItem["kind"]) => intent && new Set(intent.items.filter(item => item.kind === kind).map(item => item.selector));
+  const sectionTargets = selected("section"), evidenceTargets = selected("evidence"), criteriaTargets = selected("criteria"), notesTargets = selected("close-note");
+  const selectedNotes = notesTargets && [...new Set([...notesTargets].map(key => key.split(".")[0]!))];
+  if (criteriaTargets) items = items.filter(item => criteriaTargets.has(item.id));
+  const logical: CompactIntentItem[] = [];
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
   let ledger = opened.ledger;
   let lines = loaded.lines;
-  const snapshot = sections.length || keepLatest !== undefined ? reuseSnapshot(loaded.path, ledger) : undefined;
-  const reused: string[] = [];
+  const snapshot = reuseSnapshot(loaded.path, ledger, true);
+  const archiveSnapshot: ArchiveRead | undefined = snapshot && { parsed: snapshot.prepared.current?.parsed, ...(snapshot.prepared.current ? {} : { missing: true }) };
   const steps: CompactStep[] = [];
   const frames: FrameInput[] = [];
   const report: string[] = [];
@@ -8803,12 +8850,18 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   // 1. criteria
   let unchanged: string[] = [];
   if (items.length > 0) {
-    const batch = planCriteriaBatch(ledger, loaded, items, date, file);
+    const batch = planCriteriaBatch(ledger, loaded, items, date, file, archiveSnapshot);
     unchanged = batch.unchanged;
     refusals.push(...batch.refusals);
     const unserialisable = unserialisableCriteria(batch.moves);
     if (unserialisable) refusals.push({ line: unserialisable, code: 3 });
     if (batch.refusals.length === 0 && !unserialisable && batch.candidate) {
+      const pointers = archivedCriteriaPointers(ledger);
+      logical.push(...batch.moves.map((move): CompactIntentItem => ({
+        kind: "criteria", selector: move.frame.key, labels: [],
+        sha256: createHash("sha256").update(JSON.stringify([move.sourcePayload, move.summary, move.frame.payload])).digest("hex"),
+        pointers: (pointers.get(move.frame.key) ?? []).map(({ sha16 }) => ({ key: move.frame.key, sha16 })),
+      })));
       steps.push({ kind: "criteria", before: lines, after: batch.candidate });
       frames.push(...batch.moves.map((move) => move.frame));
       report.push(...criteriaMoveLines(batch.moves, loaded.path));
@@ -8821,6 +8874,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
 
   // 2. sections, in the order given
   for (const title of sections) {
+    if (sectionTargets && !sectionTargets.has(sectionSelector(title))) continue;
     const move = planSectionCandidate(ledger, lines, title, undefined, date, snapshot);
     if ("error" in move) {
       let message = move.error.replace(/^issuemd section --to-archive: /, "");
@@ -8842,7 +8896,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
     }
     steps.push({ kind: "section", before: lines, after: move.candidate, restored: move.restoredAt });
     frames.push(...move.frames);
-    reused.push(...move.reused);
+    logical.push({ kind: "section", selector: sectionSelector(title), labels: [], sha256: move.run.sha256, pointers: move.sourcePointers });
     report.push(move.report.trimEnd());
     jsonItems.push({ kind: "section", ...move.item });
     lines = move.candidate;
@@ -8851,9 +8905,16 @@ function cmdCompact(rest: string[], v: Values): CliResult {
 
   // 3. bodies (body --all-open --to-archive --keep-latest N)
   if (keepLatest !== undefined) {
-    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, frames);
+    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, frames, evidenceTargets);
     if ("error" in all) refusals.push({ line: all.error, code: all.code });
     else {
+      const markers = inPlaceMarkers(ledger);
+      for (const plan of all.plans) {
+        if (!plan.runs.length) continue;
+        const pointers = markers.filter(marker => marker.kind === "evidence" && marker.id === plan.id && !marker.inKeptBody)
+          .map(({ id, sha16 }) => ({ key: id, sha16 }));
+        for (const run of plan.runs) logical.push({ kind: "evidence", selector: plan.id, labels: run.blocks.map(block => block.label), sha256: run.sha256, pointers });
+      }
       const evidence = planEvidenceCandidate(ledger, lines, all.plans, all.notes, date, snapshot);
       if ("error" in evidence) refusals.push({ line: evidence.error, code: evidence.code });
       else {
@@ -8865,7 +8926,6 @@ function cmdCompact(rest: string[], v: Values): CliResult {
           if (evidence.frames.length > 0) {
             steps.push({ kind: "evidence", before: lines, after: evidence.candidate, restored: evidence.restored });
             frames.push(...evidence.frames);
-            reused.push(...(evidence.reused ?? []));
             lines = evidence.candidate;
           }
         }
@@ -8874,13 +8934,20 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   }
 
   // 4. close notes (close --notes-to-archive --keep-latest N, every id)
-  if (noteKeep !== undefined) {
-    const notes = planCloseNoteArchive(asLedger(lines), undefined, noteKeep, date, `${verb} --close-notes`);
+  if (noteKeep !== undefined && (!selectedNotes || selectedNotes.length > 0)) {
+    const noteLedger = asLedger(lines);
+    const notes = planCloseNoteArchive(noteLedger, selectedNotes, noteKeep, date, `${verb} --close-notes`);
     if ("error" in notes) refusals.push({ line: notes.error.replace(/^issuemd compact --close-notes: /, "close notes: "), code: notes.code });
     else if (notes.frames.length > 0) {
       const problem = closeNoteMoveProblem(lines, notes.candidate, notes.frames);
       if (problem) refusals.push({ line: `close notes: conservation check failed: ${problem}`, code: 3 });
       else {
+        const inventory = inventoryCloseNotes(noteLedger);
+        for (const frame of notes.frames) {
+          const owner = frame.key.split(".")[0]!;
+          logical.push({ kind: "close-note", selector: frame.key, labels: [], sha256: payloadSha(frame.payload),
+            pointers: inventory.pointers.filter(({ id }) => id === owner).map(({ key, sha16 }) => ({ key, sha16 })) });
+        }
         steps.push({ kind: "close-note", before: lines, after: notes.candidate, frames: notes.frames });
         frames.push(...notes.frames);
         report.push(...closeNoteMoveLines(notes.moves, archiveName, dry));
@@ -8890,15 +8957,24 @@ function cmdCompact(rest: string[], v: Values): CliResult {
     }
   }
 
+  if (intent) {
+    const changed = compareCompactIntent(intent.items, logical);
+    if (changed.length) return changedCompactPlan(changed);
+  }
   if (refusals.length > 0) {
     // Any structural refusal (exit 3) wins; everything else is input (exit 2).
     const code = refusals.some((refusal) => refusal.code === 3) ? 3 : 2;
     return err(`${verb}: nothing written:\n${refusals.map(({ line }) => `  ${line}`).join("\n")}\n`, code);
   }
-  const token = compactPlanToken(loaded.snapshot, options, captured ? digestOf(captured.manifest) : undefined, ledgerIdentity(file), date, givenPlan(v));
-  if (plan != null && plan !== token) {
+  const legacy = compactPlanToken(loaded.snapshot, options, binding.manifest, binding.ledger, date, givenPlan(v));
+  if (plan != null && !intent && plan !== legacy) {
     return retry(`${verb}: the ledger, the options or the manifest changed since the preview ${planBound(file)}\n`, "plan-changed");
   }
+  const encoded = dry ? encodeCompactIntent(date, { snapshot: loaded.snapshot, items: logical }, binding) : undefined;
+  const oversized = encoded !== undefined && encoded.length > MAX_COMPACT_INTENT_TOKEN;
+  const token = intent ? plan! : encoded && !oversized ? encoded : legacy;
+  if (oversized) report.push("note: the reviewed intent exceeds 16 KiB; this preview uses a v2 whole-ledger token");
+  if (intent && intent.snapshot !== loaded.snapshot) report.push(`applied on newer bytes (preview snapshot ${intent.snapshot} → ${loaded.snapshot})`);
   const shown = report.length > 0 ? report.join("\n") + "\n" : "";
   if (frames.length === 0) {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, ...(dry ? {} : { snapshotBefore: loaded.snapshot }), report: shown || undefined, plan: token, warnings: [], extra: { items: jsonItems } };
@@ -8906,37 +8982,35 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   }
 
   // Ids cited only in the moved text stay reserved by the new frames (spec §15.2).
-  const reservations = archiveForReservations(file);
+  const reservations = snapshot ? { archive: archiveSnapshot?.parsed, warning: "" } : archiveForReservations(file);
   const archiveAfter = { frames: [...(reservations.archive?.frames ?? []), ...frames] };
   const freed = freedIds(opened.ledger, asLedger(lines), reservations.archive, archiveAfter);
   if (freed) return err(`${verb}: this compaction would free ids the moved text reserves by reference (${freed}); nothing written\n`, 3);
 
-  // Under the lock (ledger bytes re-proven by commitWithArchive): the
-  // manifest is re-read and the plan recomputed (exit 4 on change), then the
-  // parts are undone in reverse order — evidence and section pointer blocks
-  // restored by position, the criteria part re-planned from the original
-  // bytes and required to match (no byte-exact criteria inverse exists).
-  const beforePublish = (lockedLines: string[], _archive: ParsedArchive | undefined, finalLines: string[]) => {
-    let digest: string | undefined;
+  // Do the inverse proof outside the lock. Under it, recheck only the
+  // identity and stable raw bytes captured by the successful plan attempt.
+  const proof = (first: string[], final: string[]) => compactConservation(steps, first, final, (target) => {
+    const batch = planCriteriaBatch(asLedger(target), loaded, items, date, file, archiveSnapshot);
+    return batch.refusals.length === 0 ? batch.candidate : undefined;
+  });
+  const beforePublish = () => {
+    const current = ledgerIdentity(file);
+    if (current.real !== binding.ledger.real || current.parent !== binding.ledger.parent) {
+      return { stale: `${verb}: the ledger's identity changed since planning; re-run --dry-run` };
+    }
     if (manifestPath != null) {
       try {
-        const again = captureJsonManifest(manifestPath, file);
-        if (manifestHash(again.manifest.bytes) !== manifestHash(captured!.manifest.bytes)) {
+        const again = capturePlanManifestBytes(manifestPath);
+        const first = captured!.manifest;
+        if (again.path !== first.path || again.parentIdentity !== first.parentIdentity ||
+            again.stat.ino !== first.stat.ino || again.stat.dev !== first.stat.dev || !again.bytes.equals(first.bytes)) {
           return { stale: `${verb}: the manifest changed since the preview; re-run --dry-run and retry` };
         }
-        digest = digestOf(again.manifest);
       } catch (error) {
         return { stale: `${verb}: the manifest can no longer be read (${(error as Error).message}); re-run --dry-run and retry`, reason: manifestRetryReason(error) };
       }
     }
-    // commitWithArchive has proven the ledger bytes equal to `loaded` before
-    // calling this, so the preview's snapshot is the locked ledger's snapshot.
-    const again = compactPlanToken(loaded.snapshot, options, digest, ledgerIdentity(file), date, givenPlan(v));
-    if (again !== token) return { stale: `${verb}: the ledger, the options or the manifest changed since the preview; re-run --dry-run and retry` };
-    return compactConservation(steps, lockedLines, finalLines, (target) => {
-      const batch = planCriteriaBatch(asLedger(target), loaded, items, date, file);
-      return batch.refusals.length === 0 ? batch.candidate : undefined;
-    });
+    return undefined;
   };
 
   // Only ids that move: criteria items, and evidence items with at least one run (skipped/unordered ids stay out).
@@ -8947,6 +9021,8 @@ function cmdCompact(rest: string[], v: Values): CliResult {
     ...(snapshot ? { reuseSnapshot: snapshot.prepared } : {}),
     receipt: `compact: ${frames.length} frame(s) moved to ${archiveName}${ids.length ? ` (${receiptIds([...new Set(ids)], !!v.json)})` : ""}`,
     archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
+    beforeLock: (finalLines) => proof(loaded.lines, finalLines),
+    ...(intent ? { allowPrePublishReplan: true } : {}),
     beforePublish,
     // The same allowance as the three verbs: nothing is dropped.
     archivedMarkers: { allowDrop: false },

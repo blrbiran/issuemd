@@ -27,7 +27,7 @@ const copy = (from: { dir: string }) => {
 };
 const read = (path: string) => readFileSync(path, "utf8");
 const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
-const planOf = (stderr: string) => /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(stderr)![1]!;
+const planOf = (stderr: string) => /plan: (v[23]:\S+)/.exec(stderr)![1]!;
 const frames = (path: string) => parseArchive(Buffer.from(read(path))).frames;
 
 const ROUNDS2 = [
@@ -140,7 +140,7 @@ test("--if-plan stale → 4; the ledger or the manifest edited after the preview
   writeFileSync(f.manifest, JSON.stringify([{ id: "5", summary: "改了" }]));
   expect((await run(["compact", f.path, ...ALL(f), "--if-plan", plan])).code).toBe(4);
   writeFileSync(f.manifest, MANIFEST);
-  writeFileSync(f.path, original.replace("**现象**：侧栏固定 240px", "**现象**：侧栏固定 241px"));
+  writeFileSync(f.path, original.replace("**第一轮复核（2026-11-01）**：仍可复现", "**第一轮复核（2026-11-01）**：已修改"));
   expect((await run(["compact", f.path, ...ALL(f), "--if-plan", plan])).code).toBe(4);
   writeFileSync(f.path, original);
   expect(existsSync(f.archive)).toBe(false);
@@ -181,7 +181,7 @@ test("dry-run shows the merged list, the ledger diff and frame headers only", as
   expect(s).toBeGreaterThan(c);
   expect(b).toBeGreaterThan(s);
   expect(result.stderr).toMatch(/#2 total: move 2 blocks in 1 runs/);
-  expect(result.stderr).toMatch(/plan: v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}/);
+  expect(result.stderr).toMatch(/plan: v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}/);
   // stdout: the ledger diff, then each new frame's heading — no payload diff.
   expect(result.stdout).toContain("-- 步骤 a");
   expect(result.stdout).toContain("archive x.archive.md (new file): append 3 frame(s)");
@@ -197,7 +197,7 @@ test("--json merges the items of the three parts", async () => {
   expect(json.ok).toBe(true);
   expect(json.command).toBe("compact");
   expect(json.dryRun).toBe(true);
-  expect(json.plan).toMatch(/^v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
+  expect(json.plan).toMatch(/^v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}$/);
   expect(json.items.map((item: { kind: string }) => item.kind)).toEqual(["criteria", "section", "evidence"]);
   expect(json.items[0]).toMatchObject({ kind: "criteria", id: "5", summary: "只支持常青（全文已外移）" });
   expect(json.items[1]).toMatchObject({ kind: "section", title: "复核记录", lines: 5 });
@@ -289,7 +289,7 @@ test("review: nothing to move still carries plan in --json; --keep repeats are o
   const f = fresh(canonical);
   const json = JSON.parse((await run(["compact", f.path, "--bodies", "keep-latest=1", "--dry-run", "--json"])).stdout);
   expect(json.noChanges).toBe(true);
-  expect(json.plan).toMatch(/^v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
+  expect(json.plan).toMatch(/^v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}$/);
   const g = fresh(ledger());
   const result = await run(["compact", g.path, "--bodies", "keep-latest=1", "--keep", "不存在", "--keep", "**不存在**", "--dry-run"]);
   expect(result.code).toBe(0);

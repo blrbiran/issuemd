@@ -647,7 +647,7 @@ export function prepareArchive(
   } catch (error) {
     return selected ? changed : readError(named.name, error);
   }
-  if (selected && (!read || !selected.current || !sameIdentity(selected, read.stat) || !selected.current.raw.equals(read.raw))) return changed;
+  if (selected && (read ? !selected.current || !sameIdentity(selected, read.stat) || !selected.current.raw.equals(read.raw) : selected.sha !== "absent")) return changed;
   if (!read) {
     if (pointers.length > 0) {
       const scanned = siblings?.dir === dir ? siblings.archives : siblingArchives(dir, entries, named.name);

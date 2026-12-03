@@ -179,6 +179,11 @@ function manifestItemProblem(item: unknown): string | undefined {
 /** A manifest file captured safely beside its ledger, parsed but not yet validated. */
 export type CapturedJson = { ledger: Captured; manifest: Captured; parsed: unknown };
 
+/** Re-read a captured manifest without parsing JSON or re-reading the locked ledger. */
+export function capturePlanManifestBytes(path: string): Captured {
+  return captureRegular(path);
+}
+
 /**
  * The safe read every manifest shares: both files captured as stable regular
  * non-symlink files, not aliasing each other, the manifest strict UTF-8 JSON

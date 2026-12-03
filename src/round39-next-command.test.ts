@@ -111,7 +111,7 @@ test("compact --dry-run applies with --if-plan", async () => {
   ];
   const criteria = "**验收判据**：重启后保持上次宽度。\n";
   const path = fixture(canonical.replace(criteria, criteria + rounds.join("\n") + "\n"));
-  await previewThenApply(["compact", path, "--bodies", "keep-latest=1"], / --if-plan v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
+  await previewThenApply(["compact", path, "--bodies", "keep-latest=1"], / --if-plan v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}$/);
 });
 
 test("a path that needs quoting survives the round trip", async () => {

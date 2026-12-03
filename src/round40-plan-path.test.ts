@@ -41,7 +41,7 @@ const pair = (text: string) => {
   return { base, dirA, A, B, archiveA: join(dirA, "x.archive.md"), archiveB: join(dirB, "x.archive.md") };
 };
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
-const planOf = (stderr: string) => /plan: (v[12]:[0-9a-f:-]+)/.exec(stderr)![1]!;
+const planOf = (stderr: string) => /plan: (v[123]:\S+)/.exec(stderr)![1]!;
 const BOUND = "(a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ";
 
 const cwd = process.cwd();
@@ -91,6 +91,11 @@ for (const verb of verbs) {
     const original = readFileSync(f.A);
     writeFileSync(f.A, original.toString("utf8").replace("128/128", "128/129"));
     const edited = await run([...verb.args(f.A, f.base), "--if-plan", token]);
+    if (verb.name.startsWith("compact")) {
+      expect(edited.code).toBe(0);
+      expect(readFileSync(f.A, "utf8")).toContain("128/129");
+      return;
+    }
     expect(edited.code).toBe(4);
     expect(edited.stderr).toContain(BOUND);
 

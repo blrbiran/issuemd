@@ -15,7 +15,7 @@ In a big ledger the open bodies are usually most of the file. `check --json` rep
 Moving history out of a large ledger into `<stem>.archive.md` keeps every byte: the ledger keeps a two-line pointer block where the text was, and the text can always be moved back. One reviewed preview, one write:
 
 ```bash
-# 1. Preview. Nothing is written; stderr lists each move and ends with `plan: v2:DATE:…`.
+# 1. Preview. Nothing is written; stderr lists each move and prints `plan: v3:DATE:…`.
 issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --criteria-manifest m.json --dry-run
 #    m.json (optional): [{"id": "191", "summary": null}]   (null = "N 条判据")
 
@@ -24,7 +24,7 @@ issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --criteria-
 #    ordered are skipped ("#ID skip: unordered — …"); move them by name with --block.
 
 # 3. Apply exactly that preview.
-issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --criteria-manifest m.json --if-plan v2:…
+issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --criteria-manifest m.json --if-plan v3:…
 
 # 4. Prove it and commit both files together.
 issuemd check x.md
@@ -172,7 +172,9 @@ An id that was closed and reviewed many times collects `### 关闭复核记录 #
 
 - Fixed order: criteria (as `close --criteria-manifest`), then each `--section` in the order given (as `section --to-archive`), then bodies (`--bodies keep-latest=N` is `body --all-open --to-archive --keep-latest N`; `--keep` as there), then close notes (`--close-notes keep-latest=N` is `close --notes-to-archive --keep-latest N` for every id). Each part is planned on the ledger the previous part produced, so its line numbers refer to that intermediate ledger.
 - Any refusal in any part writes nothing and lists every refusal; exit `3` if one of them is structural, else `2`. Ids whose rounds cannot be ordered, ids whose move would free reserved ids and merged open rows are skipped and named, as with `--all-open`.
-- The dry-run prints the merged list (criteria, section, bodies, close notes) and `plan: v2:DATE:…` on stderr; stdout has the ledger diff and the new frames' headings only. Apply with `--if-plan TOKEN`: the token binds the ledger snapshot, the options and the manifest bytes, so a change to any of them — including a manifest edit while the write waits for the lock — is exit `4`. Under the lock the parts are undone in reverse order: every new evidence and section pointer block is put back by position, the criteria part is re-planned from the original bytes (a criteria move has no byte-exact inverse), and the close-note part is proved by its history check (ledger frames ∪ pointer-backed frames byte-identical, everything else equal); the result must equal the original ledger byte for byte, else exit `3`.
+- The dry-run prints the merged list (criteria, section, bodies, close notes) and a `plan: v3:DATE:PAYLOAD:HASH`. Apply with the emitted `next:` command or `--if-plan TOKEN`. V3 binds the file, options, manifest and selected content, not the whole ledger snapshot. Unrelated edits and new candidates outside the reviewed selection are left alone. Changes to selected text, pointers or scope exit `4` (`reason: "plan-changed"`, with `changed: [{id, label, why}]` when a selection drifted); review a new preview.
+- V3 accepts today's or yesterday's preview and keeps its frame date. If the reviewed intent exceeds 16 KiB, the preview says so and uses v2 (whole-ledger snapshot). Existing v1/v2 tokens keep their old semantics. Single `body --to-archive` and `section --to-archive` still use a whole-ledger `--if-unchanged` gate.
+- Compaction re-plans selected content and proves byte conservation before locking. Under the lock it rechecks the ledger, manifest and archive before publishing. A ledger conflict **before** publication can retry the same intent up to three total attempts; a failure **after** publication is always returned to you. Unclaimed frames appearing after preview can change the pointer layout at apply, but not the reviewed moved text.
 - No options, or nothing to move: `(no changes)`, exit `0`. `--json` adds `plan`, `archive` and `items: [{kind: "criteria" | "section" | "evidence" | "close-note", …}]` (each kind keeps its verb's item fields; a close-note item is `{id, keys, kept}`).
 
 ## Expunging closed rows

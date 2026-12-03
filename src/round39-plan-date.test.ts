@@ -22,7 +22,7 @@ const fresh = (text = canonical) => {
   return { dir, path, archive: join(dir, "x.archive.md"), manifest: join(dir, "m.json") };
 };
 const read = (path: string) => readFileSync(path, "utf8");
-const TOKEN = /plan: (v[12]:[0-9a-f:-]+)/;
+const TOKEN = /plan: (v[123]:\S+)/;
 const planOf = (stderr: string) => TOKEN.exec(stderr)![1]!;
 const on = (date: string) => { process.env.ISSUEMD_TEST_DATE = date; };
 
@@ -89,8 +89,7 @@ test("a v1 token is still accepted (compact, whose v1 plan value is reproducible
   const options = { bodies: 1, keep: [], sections: [], criteriaManifest: false };
   const v1 = compactPlanToken(snapshot, options, undefined, ledgerIdentity(f.path), "2026-12-01", { version: 1, hash: "" });
   expect(v1).toMatch(/^v1:[0-9a-f]{64}$/);
-  // The v2 token printed is the same plan, dated.
-  expect(planOf(preview.stderr)).toBe(compactPlanToken(snapshot, options, undefined, ledgerIdentity(f.path), "2026-12-01"));
+  expect(planOf(preview.stderr)).toMatch(/^v3:2026-12-01:/);
   const applied = await run([...args, "--if-plan", v1]);
   expect(applied.code).toBe(0);
   expect(read(f.archive)).toContain("date=2026-12-01");
@@ -113,7 +112,7 @@ test("a v2 token whose date is not a real day is a usage error (exit 2) for ever
   for (const args of cases) {
     const result = await run(args);
     expect({ args, code: result.code }).toEqual({ args, code: 2 });
-    expect(result.stderr).toContain("(v2:DATE:HASH, or v1:HASH)");
+    expect(result.stderr).toContain(args[0] === "compact" ? "v3, v2 or v1 token" : "(v2:DATE:HASH, or v1:HASH)");
   }
   expect(read(f.path)).toBe(canonical);
   // A well-formed v2 token that does not match is exit 4, as for v1.
@@ -137,7 +136,7 @@ test("compact token carries the preview date: archive frames say date=12-01 when
   const args = ["compact", f.path, "--bodies", "keep-latest=1", "--criteria-manifest", f.manifest];
   on("2026-12-01");
   const token = planOf((await run([...args, "--dry-run"])).stderr);
-  expect(token).toMatch(/^v2:2026-12-01:[0-9a-f]{64}$/);
+  expect(token).toMatch(/^v3:2026-12-01:[A-Za-z0-9_-]+:[0-9a-f]{64}$/);
   on("2026-12-02");
   const applied = await run([...args, "--if-plan", token]);
   expect(applied.code).toBe(0);
@@ -190,8 +189,8 @@ test("help names the v2 token", async () => {
   expect(help.stdout + help.stderr).toContain("v2:");
 });
 
-test("a v2 token whose date was edited exits 4 for every plan verb and writes nothing", async () => {
-  const forge = (token: string) => token.replace(/^v2:\d{4}-\d{2}-\d{2}:/, "v2:2099-01-01:");
+test("a dated token whose date was edited exits 4 for every plan verb and writes nothing", async () => {
+  const forge = (token: string) => token.replace(/^(v[23]):\d{4}-\d{2}-\d{2}:/, "$1:2099-01-01:");
   on("2026-12-01");
   const cases: { f: ReturnType<typeof fresh>; args: string[] }[] = [];
   {

@@ -62,8 +62,9 @@ export function unescapeCell(text: string): string {
 }
 
 /** Data cell `index` exactly as written (escapes kept), padding trimmed. */
-export function rawCellAt(line: string, index: number): string {
-  return (rawCellsEscaped(line)[index + 1] ?? "").trim();
+export function rawCellAt(line: string, index: number, preservePadding = false): string {
+  const cell = rawCellsEscaped(line)[index + 1] ?? "";
+  return preservePadding ? cell : cell.trim();
 }
 
 /** Like `rawCells`, but a `\|` keeps its backslash: the cell's source bytes. */

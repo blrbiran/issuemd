@@ -163,6 +163,8 @@ export type PlannedCriteriaMove = {
   summary: string;
   /** The original cell, decoded. */
   original: string;
+  /** Exact source cell and record, even when the output reclaims an item-equivalent frame. */
+  sourcePayload: string[];
   /** The record frame that moved with the cell, if any (1-based ledger lines). */
   record?: { start: number; end: number };
   /**
@@ -253,8 +255,10 @@ export function planCriteriaMove(
   if (unprovenCriteriaItemsRecords(ledger).some((entry) => entry.id === id)) {
     return { error: `#${id}'s criteria items record (L${record?.start ?? "?"}) matches an unproven split of its cell; ${dropFirst}`, code: 3 };
   }
-  const raw = rawCellAt(ledger.lines[row.line - 1]!, 4);
+  const sourceLine = ledger.lines[row.line - 1]!;
+  const raw = rawCellAt(sourceLine, 4);
   const payload = [raw, ...(record ? ["", ...ledger.lines.slice(record.start - 1, record.end)] : [])];
+  const sourcePayload = [rawCellAt(sourceLine, 4, true), ...payload.slice(1)];
   if (payload.some((line) => /[\r\n]/.test(line))) return { error: `#${id}: the cell contains a CR; normalise the ledger's line endings first`, code: 3 };
   // A cell whose pointer was dropped (`close --criteria
   // --replace-archived-criteria`, or an older client) and that now moves the
@@ -285,7 +289,7 @@ export function planCriteriaMove(
     return { error: `#${id}: ${(error as Error).message}`, code: 3 };
   }
   return {
-    candidate: lines, frame, summary: next, original: row.criteria, warnings,
+    candidate: lines, frame, summary: next, original: row.criteria, sourcePayload, warnings,
     ...(record ? { record: { start: record.start, end: record.end } } : {}),
     ...(claim ? { claimed: claim.sha256.slice(0, 16) } : {}),
   };
