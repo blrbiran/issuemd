@@ -409,7 +409,8 @@ test("the whole ledger after expunging an id with a close note: the original min
   expect((await expunge(f.path, f.target, ["1"])).applied.code).toBe(0);
   const expected = canonical
     .replace(`${ROW1}\n`, "")
-    .replace("`issuemd check <file>`\n", "`issuemd check <file>`\n<!-- issuemd:high-water: 20 -->\n<!-- issuemd:expunged: 1 -->\n");
+    .replace("`issuemd check <file>`\n", "`issuemd check <file>`\n<!-- issuemd:high-water: 20 -->\n<!-- issuemd:expunged: 1 -->\n" +
+      '<!-- issuemd:expunged-to: 1 path="expunged.md" -->\n');
   expect(read(f.path)).toBe(expected);
 });
 

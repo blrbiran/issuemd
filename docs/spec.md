@@ -245,7 +245,7 @@ Ledger
 
 `^[0-9]+[a-z]?$`（实测有 `393b`）。为正，不回收；`new` 取 `max+1`（区间端点参与 max 计算）。每次 `new` 在 H1 前言写入或推进 `<!-- issuemd:high-water: N -->`，即使已关闭行后来被删，默认取号仍从已分配高水位继续。没有标记的旧台账以首次 `new` 时仍可见的最大编号为起点，无法追溯标记出现前已删除的历史。
 
-id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `<!-- issuemd:expunged: 3,5-9 -->`（`expunge` 从表里移除的号）与 `<!-- issuemd:skipped: … -->`（`new` 因正文引用跳过的号）。格式：升序、去重、连续号写成 `a-b`（两个连续号也写 `5-6`），逗号分隔、无空格；只认前言（第一个 H2 之前、围栏外），与高水位同规则。只有工具写：没有高水位 marker 时先补写一个（值为当前最大号，含 expunged）。expunged 号计入取号上限与裸 `#N` 本地上限：`new` 不再分配，`new --id N` exit 2，`reopen N` exit 2（`no such issue: N; #N was expunged …`），`show N` exit 1、stderr `#N was expunged (see the expunged marker)`（`--json` 为失败信封）；W265 把 expunged 号视为仍在。marker 格式错或重复是 E133（error），`new` 遇到时 exit 3 不取号。
+id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `<!-- issuemd:expunged: 3,5-9 -->`（`expunge` 从表里移除的号）与 `<!-- issuemd:skipped: … -->`（`new` 因正文引用跳过的号）。格式：升序、去重、连续号写成 `a-b`（两个连续号也写 `5-6`），逗号分隔、无空格；只认前言（第一个 H2 之前、围栏外），与高水位同规则。只有工具写：没有高水位 marker 时先补写一个（值为当前最大号，含 expunged）。expunged 号计入取号上限与裸 `#N` 本地上限：`new` 不再分配，`new --id N` exit 2，`reopen N` exit 2（`no such issue: N; #N was expunged …`），`show N` exit 1、stderr `#N was expunged (moved to PATH)` 或 `#N was expunged (destination not recorded)`（`--json` 为失败信封，包含 `expungedTo`（已有去向时））；W265 把 expunged 号视为仍在。marker 格式错或重复是 E133（error），`new` 遇到时 exit 3 不取号。
 
 ### 4.5 列映射
 
@@ -282,7 +282,7 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 
 ## 6. check 规则
 
-文本输出末行是汇总：`N errors, M warnings · format a, artifacts b, strict c, other d · …`。`format` = W202，`artifacts` = W201/W250/W272（W272 第三十七轮起归入此组），`strict` = 会使 `--strict` 失败的 warning，`other` = 其余 advisory（W203/W264/W271/W274/W275/W279/W282/W283/W285）；为 0 的组省略。四个组的定义同步写在 `skills/issuemd/references/check-codes.md`（第三十九轮，dogfood #254）。`--strict` 因 warning 失败时，汇总前多一行 `--strict fails on: W261 x1, … (advisory warnings do not count)`（第三十五轮，dogfood #115）。advisory 集合：W201、W202、W203、W250、W264、W271、W272、W274、W275、W279（第三十七轮）；第四十轮起另含 W282、W283；第四十一轮起另含 W285。
+文本输出末行是汇总：`N errors, M warnings · format a, artifacts b, strict c, other d · …`。`format` = W202，`artifacts` = W201/W250/W272（W272 第三十七轮起归入此组），`strict` = 会使 `--strict` 失败的 warning，`other` = 其余 advisory（W203/W264/W271/W274/W275/W279/W282/W283/W285/W287）；为 0 的组省略。四个组的定义同步写在 `skills/issuemd/references/check-codes.md`（第三十九轮，dogfood #254）。`--strict` 因 warning 失败时，汇总前多一行 `--strict fails on: W261 x1, … (advisory warnings do not count)`（第三十五轮，dogfood #115）。advisory 集合：W201、W202、W203、W250、W264、W271、W272、W274、W275、W279（第三十七轮）；第四十轮起另含 W282、W283；第四十一轮起另含 W285；第四十二轮起另含 W287。
 
 ### 6.1 errors（退出码 3）
 
@@ -754,7 +754,9 @@ issuemd expunge FILE ID [ID…] --to PATH --dry-run       # 预演：台账 diff
 issuemd expunge FILE ID [ID…] --to PATH --if-unchanged S
 ```
 
-把已关闭表里的单号行**逐字节**（行尾除外：目标文件只用 LF）移到一个纯 Markdown 文件 `PATH`，连同该 id 在台账里挂着的东西一起移走，并把这些号并入前言的 `<!-- issuemd:expunged: … -->` marker（§4.4；台账没有高水位 marker 时先补写一个，值为当前最大号，含 expunged）。expunged 号永不再分配；`show N` / `reopen N` / `new --id N` 的口径见 §4.4。没有读回动词（设计 §9 第 2 条裁定）：目标文件就是普通 Markdown。
+把已关闭表里的单号行**逐字节**（行尾除外：目标文件只用 LF）移到一个纯 Markdown 文件 `PATH`，连同该 id 在台账里挂着的东西一起移走，并把这些号并入前言的 `<!-- issuemd:expunged: … -->` marker（§4.4；台账没有高水位 marker 时先补写一个，值为当前最大号，含 expunged）。expunged 号永不再分配；`show N` / `reopen N` / `new --id N` 的口径见 §4.4。已有去向时，`show N`、`reopen N`、`new --id N` 与再次 `expunge N` 的拒绝文案带 `(moved to PATH)`，`--json` 失败信封带 `expungedTo`。目标文件就是普通 Markdown。
+
+第四十二轮（#280）：同一事务写入前言的 `<!-- issuemd:expunged-to: 3,5-7 path="closed.md" -->`。路径相对台账所在目录。`%`、`"`、`<`、`>`、控制字符与行分隔符做 UTF-8 百分号编码，显示时解码。同一目标合并编号，再次搬移的编号从旧记录移除。`check` 只探测路径是否存在，目标缺失报 advisory W287。`check --json` 给出 `expunged: [{ids, path, exists}]`（stdin 为 `[]`）。损坏的去向记录在 `notes` 中报告。
 
 - **随行移走的附件（owner 裁定）**：该 id 的附录 `kind=body` / `kind=criteria` 指针行；不在任何正文里的 evidence 指针（及其正上方只属于它的 `**外移记录**` 标签行）；附录里该 id 的 close-note 帧（标题到 end 标记）；该 id 的 close-note 指针块（`**外移记录**` 标签 + `kind=close-note` 标记）；该 id 的 criteria-items 记录；该 id 的 kept-body 归档（标题到 end 标记，边界须能被 `prune` 证明，否则 exit 3 并给出 prune 的理由）。移走后被删区段两侧的空行收拢为原来上方的那个分隔。`<stem>.archive.md` 里的帧**不动**，作为历史保留：`check` 的 W279 不报属主 id 在 expunged marker 里（且已没有表行）的 evidence/criteria/close-note 帧，W278 也因指针随行移走而无可报。
 - **目标格式**：不存在时新建，首行 `# Expunged rows from <台账文件名>`、空行、台账已关闭表的表头行与分隔行（原样复制）、行；然后每个有附件的 id 一节：空行、`## Attachments of #ID`、空行，每段连续被删的行放进一个围栏块（反引号围栏，长度比该段里最长的反引号串多 1，至少 3），段与段之间一个空行；围栏内是台账原行，逐字节（行尾除外：目标文件只用 LF，CRLF 台账的行以 LF 写出）。只有空串行算分隔空行；只含空白的行是内容，随附件一起复制或留在台账里。已存在时：第一张表的表头两行必须与台账已关闭表逐字相同（否则 exit 3）；缺的行插到这张表最后一行之后，缺的附件节追加到文件末尾；原有字节不动。判断「已有」只看这张表自己的行，以及表后在行首、且不在任何围栏里的 `## Attachments of #ID` 节——引在别的附件围栏里的同样文字不算。同 id 已有内容不同的节 exit 3。必须是 LF、UTF-8、无 BOM（否则 exit 3）。
@@ -765,7 +767,7 @@ issuemd expunge FILE ID [ID…] --to PATH --if-unchanged S
 - **目标不受快照约束**：`--if-unchanged S` 只绑定台账。目标文件每次执行都在锁外重新读取、重新规划（所以预演之后目标被别人追加了行，应用时按新内容计算）；锁内发现它与这次读到的字节不同则 exit 4。
 - **写入顺序（§11 B1，与 §7.2a 同）**：锁外读与门禁 → 加锁 → 锁内重读台账字节，与预演快照不同 exit 4 → 目标文件：其字节必须仍是锁外读到的（否则 exit 4）；新建走 tmp → fsync → link（绝不覆盖中途出现的文件），已有文件走整文件原子替换（`O_NOFOLLOW` 读、按读到的 sha 守卫、rename）→ 回读逐字节比对（不同 exit 3，台账不动）→ 原子替换台账。
 - **崩溃重跑**：目标文件里已有逐字节相同的行、已有逐字节相同的附件节就不再写（`appendedRows: 0`、`appendedAttachments: 0`，仍 fsync）；台账里删行与附件、补 marker。某号已在 marker 里但表里还有行（目标写完、台账未写时崩溃，或手改）时，重跑 `expunge` 同一 id（新预演）照常完成：marker 不变，目标不重复。`check` 对这种号报 W265（`#N is in the expunged marker but still has a row`，非 advisory）。窄情形（第四十轮修复波）：崩溃之后、重跑之前又有别的写入改了该 id 留在台账里的附件（例如又追加了一条关闭复核记录），重跑拟写的 `## Attachments of #ID` 节与目标里已有的同 id 节内容不同，按上一条规则 exit 3、什么都不写；此时用一个**新的 `--to` 文件**重跑（旧目标里那份是崩溃前的附件，作为历史保留），而不是手改旧目标。
-- **输出**：预演 stdout 为台账 diff 加目标文件 diff（新建为 `--- /dev/null`）；stderr 以 `preview: expunge #3, #5: 2 row(s) → PATH (+N bytes, creates the file|appends)` 开头，随后逐行列出被移走的行与每个 id 的附件行数/块数、`snapshot:` 与 `next:`。真写回执 `wrote FILE expunged #3, #5 → PATH (snapshot S)`，新建时另有 `note: created PATH — commit it together with the ledger`。`--json` 额外带 `ids`、`expunged: [ids]`、`attachments: [{id, blocks, lines}]` 与 `target: { file, appendedRows, appendedAttachments, created }`。
+- **输出**：预演 stdout 为台账 diff 加目标文件 diff（新建为 `--- /dev/null`）；stderr 以 `preview: expunge #3, #5: 2 row(s) → PATH (+N bytes, creates the file|appends)` 开头，随后逐行列出被移走的行与每个 id 的附件行数/块数、`snapshot:` 与 `next:`。真写回执 `wrote FILE expunged #3, #5 → PATH (destination recorded in issuemd:expunged-to) (snapshot S)`；新建时另有 `note: created PATH — commit it together with the ledger`。`--json` 额外带 `ids`、`expunged: [ids]`、`attachments: [{id, blocks, lines}]` 与 `target: { file, appendedRows, appendedAttachments, created }`。
 
 ## 8. 写入安全
 

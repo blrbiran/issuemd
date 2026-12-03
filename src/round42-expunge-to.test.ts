@@ -1,0 +1,163 @@
+import { afterAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { run } from "./cli.js";
+
+const root = mkdtempSync(join(tmpdir(), "issuemd-round42-expunge-to-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const row5 = "| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n";
+const without5 = canonical.replace(row5, "");
+const withPreamble = (markers: string, text = canonical) => text.replace("## 怎么用", `${markers}\n\n## 怎么用`);
+let sequence = 0;
+function fixture(text = canonical): string {
+  const dir = join(root, String(++sequence));
+  mkdirSync(dir);
+  const file = join(dir, "issues.md");
+  writeFileSync(file, text);
+  return file;
+}
+
+async function expunge(file: string, target: string, ...ids: string[]) {
+  const args = ["expunge", file, ...ids, "--to", target, "--json"];
+  const preview = await run([...args, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const plan = JSON.parse(preview.stdout);
+  const applied = await run([...args, "--if-unchanged", plan.ifUnchanged ?? plan.snapshot]);
+  expect(applied.code).toBe(0);
+  return { plan, receipt: JSON.parse(applied.stdout) };
+}
+
+const recordLines = (file: string) => readFileSync(file, "utf8").split("\n").filter((line) => line.startsWith("<!-- issuemd:expunged-to:"));
+const checkJson = async (file: string) => JSON.parse((await run(["check", file, "--json"])).stdout);
+
+test("expunge writes a ledger-relative destination with the marker and names it in the preview and receipt", async () => {
+  const file = fixture();
+  const target = join(dirname(file), "..", "closed.md");
+  const { plan, receipt } = await expunge(file, target, "5");
+  const line = '<!-- issuemd:expunged-to: 5 path="../closed.md" -->';
+  expect(readFileSync(file, "utf8")).toContain(`<!-- issuemd:expunged: 5 -->\n${line}\n\n## 怎么用`);
+  expect(plan.diff).toContain(`+${line}`);
+  expect(plan.receipt).toContain("destination");
+  expect(receipt.receipt).toContain("destination");
+  expect((await checkJson(file)).expunged).toEqual([{ ids: [5], path: "../closed.md", exists: true }]);
+});
+
+test("every expunged-id refusal reports the recorded destination", async () => {
+  const file = fixture();
+  await expunge(file, join(dirname(file), "closed.md"), "5");
+  // An explicit leap inserts a skipped marker between the expunged marker and the destination.
+  expect((await run(["new", file, "--id", "22", "--title", "next"])).code).toBe(0);
+  expect(readFileSync(file, "utf8")).toContain("<!-- issuemd:expunged: 5 -->\n<!-- issuemd:skipped: 21 -->");
+  const cases = [
+    { args: ["show", file, "5"], code: 1 },
+    { args: ["new", file, "--id", "5", "--title", "reuse"], code: 2 },
+    { args: ["reopen", file, "5"], code: 2 },
+    { args: ["expunge", file, "5", "--to", join(dirname(file), "another.md"), "--dry-run"], code: 2 },
+  ];
+  for (const { args, code } of cases) {
+    const text = await run(args);
+    expect(text.code).toBe(code);
+    expect(text.stderr).toContain("(moved to closed.md)");
+    const json = await run([...args, "--json"]);
+    expect(json.code).toBe(code);
+    expect(JSON.parse(json.stdout)).toMatchObject({ ok: false, code, expungedTo: "closed.md", error: expect.stringContaining("(moved to closed.md)") });
+  }
+});
+
+test("a destination with comment delimiters and controls round-trips on one record line without W202", async () => {
+  const file = fixture();
+  const path = '中文 a1b2c3d <!--%"-->\n\t\u0085.md';
+  await expunge(file, join(dirname(file), path), "5");
+  expect(recordLines(file)).toEqual(['<!-- issuemd:expunged-to: 5 path="中文 a1b2c3d %3C!--%25%22--%3E%0A%09%C2%85.md" -->']);
+  expect((await checkJson(file)).warnings).toEqual([]);
+  const shown = await run(["show", file, "5", "--json"]);
+  expect(JSON.parse(shown.stdout)).toMatchObject({ expungedTo: path, error: expect.stringContaining(`(moved to ${path})`) });
+});
+
+test("a missing target reports W287 at the record line and passes strict check", async () => {
+  const file = fixture();
+  const target = join(dirname(file), "closed.md");
+  await expunge(file, target, "1", "5");
+  await expunge(file, target, "6");
+  const line = '<!-- issuemd:expunged-to: 1,5-6 path="closed.md" -->';
+  renameSync(target, join(dirname(file), "renamed.md"));
+  const checked = await run(["check", file, "--strict", "--json"]);
+  expect(checked.code).toBe(0);
+  const report = JSON.parse(checked.stdout);
+  expect(report.expunged).toEqual([{ ids: [1, 5, 6], path: "closed.md", exists: false }]);
+  expect(report.warnings).toEqual([{ code: "W287", line: readFileSync(file, "utf8").split("\n").indexOf(line) + 1,
+    message: "expunged rows #1,5–6 were moved to 'closed.md', which is missing; restore it (for example from git)" }]);
+  expect((await run(["check", file, "--strict"])).stdout).toContain("warning W287 x1");
+});
+
+test("re-expunging restored rows removes their ids from older destination records", async () => {
+  const file = fixture(withPreamble([
+    "<!-- issuemd:high-water: 20 -->",
+    '<!-- issuemd:expunged-to: 6 path="other.md" -->',
+    "<!-- issuemd:expunged: 1,5-6 -->",
+    '<!-- issuemd:expunged-to: 1,5 path="old.md" -->',
+  ].join("\n")));
+  expect((await checkJson(file)).warnings.filter(({ code }: { code: string }) => code === "W265")).toHaveLength(3);
+  await expunge(file, join(dirname(file), "new.md"), "5", "6");
+  expect(recordLines(file)).toEqual([
+    '<!-- issuemd:expunged-to: 5-6 path="new.md" -->',
+    '<!-- issuemd:expunged-to: 1 path="old.md" -->',
+  ]);
+  expect((await checkJson(file)).warnings.filter(({ code }: { code: string }) => code === "W265")).toHaveLength(1);
+});
+
+test("a historical expunged marker without a destination still reserves the id without a warning", async () => {
+  const marker = "<!-- issuemd:expunged: 5 -->";
+  const file = fixture(withPreamble(marker, without5));
+  const report = await checkJson(file);
+  expect(report.warnings).toEqual([]);
+  expect(report.expunged).toEqual([]);
+  const shown = await run(["show", file, "5", "--json"]);
+  expect(JSON.parse(shown.stdout)).toMatchObject({ code: 1, error: expect.stringContaining("(destination not recorded)") });
+  expect(JSON.parse(shown.stdout)).not.toHaveProperty("expungedTo");
+  const invalid = fixture(withPreamble(marker.replace("5", "5,,6"), without5));
+  expect((await checkJson(invalid)).errors).toContainEqual(expect.objectContaining({ code: "E133" }));
+});
+
+test("malformed destination metadata gives a note and survives a successful expunge", async () => {
+  const broken = '<!-- issuemd:expunged-to: 5 path="invalid%ZZ.md" -->';
+  const file = fixture(withPreamble(`<!-- issuemd:expunged: 5 -->\n${broken}`, without5));
+  const shown = await run(["show", file, "5"]);
+  expect(shown.stderr).toContain("(destination not recorded)");
+  expect(shown.stderr).toMatch(/note: .*expunged-to.*malformed/);
+  const checked = await checkJson(file);
+  expect(checked.warnings).toEqual([]);
+  expect(checked.notes).toEqual([expect.stringMatching(/expunged-to.*malformed/)]);
+  const { receipt } = await expunge(file, join(dirname(file), "closed.md"), "1");
+  expect(receipt.report).toMatch(/note: .*expunged-to.*malformed/);
+  expect(recordLines(file)).toContain(broken);
+});
+
+test("a destination record in an HTML example is ignored and preserved", async () => {
+  const example = '<!-- issuemd:expunged-to: 5 path="example.md" -->';
+  const file = fixture(withPreamble(`<pre>\n${example}\n</pre>`, canonical));
+  expect((await checkJson(file)).expunged).toEqual([]);
+  await expunge(file, join(dirname(file), "closed.md"), "5");
+  expect(readFileSync(file, "utf8")).toContain(`<pre>\n${example}\n</pre>`);
+  expect((await checkJson(file)).expunged).toEqual([{ ids: [5], path: "closed.md", exists: true }]);
+});
+
+test("expunge writes a visible destination after an HTML block in the preamble", async () => {
+  const file = fixture(withPreamble("<div>\ntext"));
+  await expunge(file, join(dirname(file), "closed.md"), "5");
+  expect((await checkJson(file)).expunged).toEqual([{ ids: [5], path: "closed.md", exists: true }]);
+});
+
+test("stdin has no base directory for W287", () => {
+  const bin = fileURLToPath(new URL("../bin/issuemd.ts", import.meta.url));
+  const input = withPreamble('<!-- issuemd:expunged: 5 -->\n<!-- issuemd:expunged-to: 5 path="missing.md" -->', without5);
+  const checked = spawnSync(process.execPath, [bin, "check", "-", "--json"], { input, encoding: "utf8" });
+  expect(checked.status).toBe(0);
+  const report = JSON.parse(checked.stdout);
+  expect(report.warnings).toEqual([]);
+  expect(report.expunged).toEqual([]);
+});

@@ -27,6 +27,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { archiveHeaderLedger, directoryEntries } from "./archive-file.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
+import { expungedDestination } from "./expunge-to.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, testStage, writeBufferAtomically } from "./io.js";
 import { compareIds, idText, parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import {
@@ -38,7 +39,7 @@ import { unifiedDiff } from "./write.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type Range = { start: number; end: number };
-export type ExpungeRefusal = { error: string; code: 1 | 2 | 3 };
+export type ExpungeRefusal = { error: string; code: 1 | 2 | 3; expungedTo?: string; notes?: string[] };
 /** One id's removed ledger lines: each chunk is one contiguous run, verbatim. */
 export type Attachment = { id: string; chunks: string[][] };
 export type ExpungePlan = {
@@ -81,7 +82,10 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
     if ([...rows.values()].some((row) => row.id === id)) continue;
     const found = findRow(ledger, id);
     if (!found) {
-      if (marker.ids.has(parsed.start)) return { error: `#${id} is already expunged (see the expunged marker); nothing to do`, code: 2 };
+      if (marker.ids.has(parsed.start)) {
+        const { path, suffix, notes } = expungedDestination(ledger, parsed.start);
+        return { error: `#${id} is already expunged${suffix}; nothing to do`, code: 2, expungedTo: path, notes };
+      }
       return { error: `no such issue: ${id}`, code: 1 };
     }
     if (found.table === "open") {
@@ -294,7 +298,8 @@ function attachmentRanges(ledger: Ledger, notes: ReturnType<typeof inventoryClos
  * expunged ids' rows and attachments, nothing the ledger manages may change —
  * other ids' body/criteria/evidence/section pointers, criteria items records,
  * close notes and note pointers, and kept-body archives. Close notes are also
- * proved by `closeNotesPreserved(…, expunged)` in the commit gate.
+ * proved by `closeNotesPreserved(…, expunged)` in the commit gate. Preamble
+ * metadata (the expunged marker and destination records) can change.
  */
 export function expungeConservationProblem(before: Ledger, after: Ledger, plan: Pick<ExpungePlan, "ids" | "removed">): string | undefined {
   const ids = new Set(plan.ids);

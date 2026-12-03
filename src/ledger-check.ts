@@ -1,9 +1,11 @@
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
-import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { inventoryExpungeTo } from "./expunge-to.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, missingProseReferences, type ProseReference } from "./ledger-search.js";
@@ -23,7 +25,7 @@ export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
  * Advisory warnings: they have a mechanical exit (or are guarded by close /
  * prune) and must not make a long-lived ledger permanently fail `--strict`.
  */
-export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279", "W282", "W283", "W285"]);
+export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279", "W282", "W283", "W285", "W287"]);
 const STATUS_LINES = [
   "| 状态 | 分类 |", "|---|---|",
   ...Object.entries(STATUS_CLASSES).map(([status, kind]) => `| ${status} | ${kind} |`),
@@ -39,6 +41,8 @@ type Options = {
    * archive file never blocks an unrelated ledger write.
    */
   archive?: ArchiveRead;
+  /** Directory of a named ledger for `check` to probe expunge targets. */
+  expungeTargetDir?: string;
 };
 type RowId = { span: IdSpan; row: LedgerRow };
 const flatten = (rows: LedgerRow[]): RowId[] => rows.flatMap((row) => row.ids.map((span) => ({ span, row })));
@@ -547,7 +551,7 @@ function checkDuplicateSummaries(ledger: Ledger) {
  * data, not author-pinned commits, so W202 must not flag them (dogfood #27).
  * A comment with visible text beside it is not metadata and stays covered.
  */
-const ISSUEMD_METADATA = /^ {0,3}<!-- issuemd:[a-z][a-z0-9-]*(?::[a-z0-9-]+)*[ \t][^>]*-->[ \t]*$/;
+const ISSUEMD_METADATA = /^ {0,3}<!-- issuemd:(?:[a-z][a-z0-9-]*(?::[a-z0-9-]+)*|expunged-to:)[ \t][^>]*-->[ \t]*$/;
 function isIssuemdMetadataLine(line: string): boolean {
   return ISSUEMD_METADATA.test(line);
 }
@@ -1324,6 +1328,16 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
       });
     }
   }
+  const { records: destinations, notes } = inventoryExpungeTo(ledger);
+  const targetDir = options.expungeTargetDir;
+  const expunged = targetDir === undefined || file === "-" ? [] : destinations.map(({ ids, path, line }) => {
+    const exists = existsSync(resolve(targetDir, path));
+    if (!exists) {
+      const range = formatIdRanges(ids).replaceAll("-", "–");
+      warnings.push({ code: "W287", line, message: `expunged rows #${range} were moved to '${path}', which is missing; restore it (for example from git)` });
+    }
+    return { ids, path, exists };
+  });
   checkArchiveMarkers(ledger);
   checkEvidenceEntries(ledger, file);
   const orphans = options.archive ? checkArchiveFile(ledger, options.archive, closeNotes) : undefined;
@@ -1336,6 +1350,8 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
   const strictFailures = warnings.filter(({ code }) => !STRICT_EXEMPT_WARNINGS.has(code));
   return {
     file, counts, errors, warnings, ok: errors.length === 0 && (!options.strict || strictFailures.length === 0),
+    expunged,
+    ...(notes.length > 0 ? { notes } : {}),
     ...(orphans ? { archive: { orphanFrames: orphans } } : {}),
   };
 }

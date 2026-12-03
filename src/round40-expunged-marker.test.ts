@@ -93,12 +93,12 @@ test("show of an expunged id: exit 1 with a stderr note, and the --json envelope
   const text = await run(["show", path, "4"]);
   expect(text.code).toBe(1);
   expect(text.stdout).toBe("");
-  expect(text.stderr).toContain("#4 was expunged (see the expunged marker)");
+  expect(text.stderr).toContain("#4 was expunged (destination not recorded)");
   const json = await run(["show", path, "4", "--json"]);
   expect(json.code).toBe(1);
   const body = JSON.parse(json.stdout);
   expect(body).toMatchObject({ ok: false, code: 1, command: "show", id: "4" });
-  expect(body.error).toContain("#4 was expunged (see the expunged marker)");
+  expect(body.error).toContain("#4 was expunged (destination not recorded)");
 });
 
 test("check: an expunged id keeps the high-water mark explained (no W265)", async () => {

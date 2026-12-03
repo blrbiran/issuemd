@@ -25,7 +25,7 @@ import {
   accessSync, closeSync, constants as fsConstants, existsSync, lstatSync, openSync, readFileSync, realpathSync, statSync,
   unlinkSync, writeFileSync, writeSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import { fileURLToPath } from "node:url";
 
@@ -44,6 +44,7 @@ import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifes
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
+import { expungedDestination, setExpungeTo } from "./expunge-to.js";
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, SPLIT_ID_LIMIT, targetTailDiff } from "./expunge.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
@@ -297,7 +298,8 @@ const OPTION_HELP: Record<string, string> = {
     "                            '# Expunged rows from <ledger>' and the closed table's header, else rows join its table;\n" +
     "                            not the ledger, not *.archive.md, not another ledger). Each id's pointers, close notes,\n" +
     "                            criteria items record and kept body follow under '## Attachments of #ID' (verbatim, fenced);\n" +
-    "                            archive-file frames stay. The ids go into the expunged marker\n" +
+    "                            archive-file frames stay. The ledger records the ids in its expunged marker and the\n" +
+    "                            destination in an issuemd:expunged-to preamble record, relative to the ledger's directory.\n" +
     "                            body --relabel: the new name of the label line (no '**', one line)",
   "from-archive": "--from-archive            body: put every evidence pointer block of an open body back from <stem>.archive.md\n" +
     "                            (the frames stay there); needs --dry-run or --if-unchanged\n" +
@@ -441,7 +443,7 @@ export type WriteMeta = {
   orderReason?: string;
   warnings: Diagnostic[];
 };
-export type CliResult = { code: number; stdout: string; stderr: string; rawStdout?: true; meta?: WriteMeta };
+export type CliResult = { code: number; stdout: string; stderr: string; rawStdout?: true; meta?: WriteMeta; expungedTo?: string };
 
 function ok(s: string): CliResult {
   return { code: 0, stdout: s, stderr: "" };
@@ -598,6 +600,7 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
     if (result.meta?.nextCommand) body.nextCommand = result.meta.nextCommand;
     if (result.meta?.order) body.order = result.meta.order;
     if (result.meta?.orderReason) body.orderReason = result.meta.orderReason;
+    if (result.expungedTo !== undefined) body.expungedTo = result.expungedTo;
     return { code: result.code, stdout: JSON.stringify(body) + "\n", stderr: result.stderr };
   }
   const meta = result.meta;
@@ -1017,9 +1020,13 @@ function onceArchive(file: string): () => ArchiveRead | undefined {
   return () => (read ??= { value: archiveForCheck(file) }).value;
 }
 
+function ledgerFilePath(file: string): string {
+  return lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
+}
+
 function archiveForCheck(file: string): ArchiveRead | undefined {
   try {
-    const path = lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
+    const path = ledgerFilePath(file);
     // Siblings are read only when the archive is missing (#258 hint).
     return readArchiveFor(path, { siblings: true });
   } catch (error) {
@@ -1066,7 +1073,9 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       strict: v.strict,
       verifyCommits: v["verify-commits"],
       ...(archive ? { archive } : {}),
+      expungeTargetDir: file === "-" ? undefined : dirname(ledgerFilePath(file)),
     });
+    const notes = [...missingIdsNotes(ledger), ...(report.notes ?? [])];
     const code = report.ok ? 0 : 3;
     const archiveFile = archive?.parsed && archive.name
       ? { name: archive.name, bytes: archive.bytes ?? 0, frames: archive.parsed.frames.length, byKind: framesByKind(archive.parsed.frames), ...(archive.parsed.duplicates > 0 ? { duplicates: archive.parsed.duplicates } : {}) }
@@ -1076,7 +1085,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       const compaction = compactionReport(ledger, file, siblingScan);
       return {
         code,
-        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: snapshotOf(loaded.src), compaction, ...(missingIdsNotes(ledger).length ? { notes: missingIdsNotes(ledger) } : {}), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
+        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: snapshotOf(loaded.src), compaction, ...(notes.length ? { notes } : {}), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
         stderr: "",
       };
     }
@@ -1133,7 +1142,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     lines.push(
       `${report.errors.length} errors, ${report.warnings.length} warnings${warningGroups ? ` · ${warningGroups}` : ""} · ${(size.bytes / 1024).toFixed(1)} KiB / ${size.lines} lines · body ${size.bodyLines}${archived}`,
     );
-    for (const note of missingIdsNotes(ledger)) lines.push(`note: ${note}`);
+    for (const note of notes) lines.push(`note: ${note}`);
     // Round 38 §4.4: at most one advisory line, never a warning.
     const compaction = compactionReport(ledger, file, siblingScan);
     if (compaction.candidates.length > 0) {
@@ -1506,9 +1515,11 @@ function cmdShow(rest: string[], v: Values): CliResult {
     // Round 40: an expunged id left the tables on purpose; say so instead of
     // "no such issue" (spec §3.2).
     if (isExpunged(ledger, id)) {
-      const gone = { code: 1, stdout: "", stderr: `issuemd show: #${id} was expunged (see the expunged marker)\n` };
+      const { path, suffix, notes } = expungedDestination(ledger, Number(id));
+      const error = `issuemd show: #${id} was expunged${suffix}`;
+      const gone = expungedRefusal(error, 1, path, notes);
       return v.json
-        ? { ...gone, stdout: JSON.stringify({ ok: false, code: 1, command: "show", id, error: gone.stderr.trimEnd(), snapshot: snapshotOf(loaded.src) }) + "\n" }
+        ? { ...gone, stdout: JSON.stringify({ ok: false, code: 1, command: "show", id, error, snapshot: snapshotOf(loaded.src), expungedTo: path, ...(notes.length ? { notes } : {}) }) + "\n" }
         : gone;
     }
     // With --json, stdout is JSON or nothing: a script parsing it must not
@@ -1987,7 +1998,7 @@ function writeBlockReason(raw: Buffer): "utf8" | "eol" | undefined {
 function loadWritable(file: string, expected?: string): Loaded | CliResult {
   if (file === "-") return err("issuemd: write commands do not support stdin ('-')\n", 2);
   try {
-    const path = lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
+    const path = ledgerFilePath(file);
     const links = statSync(path).nlink;
     // Validation, parsing and the snapshot come from one stable byte read.
     const { raw, stat } = readRaw(path);
@@ -2453,6 +2464,10 @@ function gateCandidate(
     }
   }
   const checked = checkParsedLedger(parsed, file);
+  if (checked.notes) {
+    const prior = report && !report.endsWith("\n") ? `${report}\n` : report ?? "";
+    report = prior + checked.notes.map((note) => `note: ${note}\n`).join("");
+  }
   const after = checked.errors;
   observeCheck?.(checked);
   // Count, don't set: several codes (E110, E108, E122, …) carry no id, so a
@@ -3299,6 +3314,11 @@ function isExpunged(ledger: ReturnType<typeof parseLedger>, id: string): boolean
   return /^[1-9]\d*$/.test(id) && expungedIds(ledger).ids.has(Number(id));
 }
 
+/** A failure can carry the decoded destination alongside its human-readable message. */
+function expungedRefusal(message: string, code: number, expungedTo?: string, notes: string[] = []): CliResult {
+  return { ...err(`${message}\n${notes.map((note) => `note: ${note}\n`).join("")}`, code), ...(expungedTo === undefined ? {} : { expungedTo }) };
+}
+
 function writeHighWaterMark(lines: string[], ledger: ReturnType<typeof parseLedger>, value: number): string[] {
   const marker = `${HIGH_WATER_MARKER} ${value} -->`;
   const records = highWaterRecords(ledger);
@@ -3555,7 +3575,8 @@ function cmdNew(rest: string[], v: Values): CliResult {
     reusedNumber = /^\d+$/.test(idText) && Number.parseInt(idText, 10) <= max && !claimsSkipped;
     if (findRow(ledger, idText)) return err(`issuemd new: id ${idText} already exists\n`, 2);
     if (isExpunged(ledger, idText)) {
-      return err(`issuemd new: id ${idText} was expunged (see the expunged marker); expunged ids are never reused, pick another id\n`, 2);
+      const { path, suffix, notes } = expungedDestination(ledger, Number(idText));
+      return expungedRefusal(`issuemd new: id ${idText} was expunged${suffix}; expunged ids are never reused, pick another id`, 2, path, notes);
     }
     if (noteReservations.has(idText)) return err(`issuemd new: id ${idText} is reserved by close note history\n`, 2);
     const bad = unreadableHolding(ledger, idText);
@@ -5284,7 +5305,8 @@ function cmdReopen(rest: string[], v: Values): CliResult {
 
   const found = findRow(ledger, idText);
   if (!found && isExpunged(ledger, idText)) {
-    return err(`issuemd reopen: no such issue: ${idText}; #${idText} was expunged (see the expunged marker) and cannot be reopened\n`, 2);
+    const { path, suffix, notes } = expungedDestination(ledger, Number(idText));
+    return expungedRefusal(`issuemd reopen: no such issue: ${idText}; #${idText} was expunged${suffix} and cannot be reopened`, 2, path, notes);
   }
   if (!found) return missingIssue("reopen", idText);
   const refused = perIdRefusal("reopen", idText, found);
@@ -9267,9 +9289,13 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   const { loaded, ledger, errors } = opened;
   const plan = planExpunge(ledger, file, ids);
   if ("error" in plan) {
-    return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } : err(`${verb}: ${plan.error}; nothing written\n`, plan.code);
+    return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } :
+      expungedRefusal(`${verb}: ${plan.error}; nothing written`, plan.code, plan.expungedTo, plan.notes);
   }
-  const after = parseLedger(joinDocument(plan.lines, loaded.doc));
+  const destination = { ids: plan.ids.map(Number), path: relative(dirname(loaded.path), resolve(to)) };
+  if (isAbsolute(destination.path)) return err(`${verb}: --to must be expressible relative to the ledger's directory; nothing written\n`, 2);
+  const lines = setExpungeTo(plan.lines, parseLedger(joinDocument(plan.lines, loaded.doc)), destination);
+  const after = parseLedger(joinDocument(lines, loaded.doc));
   const expungedSet = new Set(plan.ids);
   // The expunged ids themselves stay reserved by the marker; anything else freed is refused.
   const freed = freedIdList(ledger, after, archiveForReservations(file).archive).filter((entry) => !expungedSet.has(entry.replace(/^#/, "")));
@@ -9284,13 +9310,14 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   }
   if ("refusal" in prepared) return err(`${verb}: ${prepared.refusal}; nothing written\n`, prepared.code);
   const named = plan.ids.map((id) => `#${id}`);
-  const receipt = `expunged ${receiptIds(named, !!v.json)} → ${to}`;
+  const receipt = `expunged ${receiptIds(named, !!v.json)} → ${to} (destination recorded in issuemd:expunged-to)`;
   const how = !prepared.current ? "creates the file" : prepared.appendedRows === plan.rows.length ? "appends" : `appends ${prepared.appendedRows}; ${plan.rows.length - prepared.appendedRows} already there`;
   const carried = plan.attachments.map(({ id, chunks }) => `  #${id} attachments: ${chunks.reduce((total, chunk) => total + chunk.length, 0)} line(s) in ${chunks.length} block(s) → '## Attachments of #${id}'\n`).join("");
   const report = `${dry ? "preview: " : ""}expunge ${receiptIds(named, !!v.json)}: ${plan.rows.length} row(s) → ${to} (+${prepared.addedBytes} bytes, ${how})\n` +
-    plan.rows.map((row) => `  ${row}\n`).join("") + carried;
+    plan.rows.map((row) => `  ${row}\n`).join("") + carried +
+    `  ${dry ? "records" : "recorded"} the destination relative to the ledger's directory\n`;
   const removedLine = (line: number) => plan.removed.some(({ start, end }) => line >= start && line <= end);
-  const gated = gateCandidate(file, loaded, errors, plan.lines, {
+  const gated = gateCandidate(file, loaded, errors, lines, {
     report,
     expunged: expungedSet,
     // Only markers on the removed attachment lines (the expunged ids' pointers, and markers inside their kept bodies) may go.

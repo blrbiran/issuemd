@@ -700,7 +700,7 @@ export type IdMarkerSet = { ids: Set<number>; problems: { line: number; message:
  * markers from the document preamble, by the high-water rule: only before the
  * first H2, never inside a fence.
  */
-function idMarkerRecords(ledger: { lines: string[]; sections: Section[] }, kind: IdMarkerKind): IdMarkerRecord[] {
+export function idMarkerRecords(ledger: { lines: string[]; sections: Section[] }, kind: IdMarkerKind): IdMarkerRecord[] {
   const firstH2 = ledger.sections.find((section) => section.level === 2)?.line_start ?? ledger.lines.length + 1;
   const fenced = fencedLines(ledger.lines, true);
   const prefix = new RegExp(`^ {0,3}<!-- issuemd:${kind}:`);
