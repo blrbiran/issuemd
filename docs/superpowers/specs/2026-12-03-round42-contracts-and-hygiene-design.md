@@ -178,9 +178,10 @@ owner 在会话中的裁定（2026-12-03）：
 
 ## 横向要求
 
-- 新码 W286、W287 都是 advisory：进 `STRICT_EXEMPT_WARNINGS`、`check-codes.md`、SKILL.md advisory 清单、`--help`。
+- 新码 W286、W287 是 advisory：进 `STRICT_EXEMPT_WARNINGS`、`check-codes.md`、SKILL.md advisory 清单、`--help`。
+- 新码 **W289 不是 advisory**：只进 `check-codes.md`，**不**进 `STRICT_EXEMPT_WARNINGS`、不进 SKILL.md 与 `--help` 的 advisory 清单（`#207` 的测试把两处清单绑定到豁免集合）。
 - 新选项：`body --drop-block` 的闸门、`sync --blank-lines`、`limits --id`。usage 与 `docs/spec.md` §9 同步（守护测试）。
-- 三份真实台账只读复测：SHA 前后不变；除 W286（新增、预期）、W287（仅在目标缺失时）与 C1 改变的 compaction 读数外，按码计数与 base 构建相同。差异逐条写进 rehearsal。
+- 三份真实台账只读复测：SHA 前后不变；除 W286（新增、预期）、W287（仅在目标缺失时）、W289（新增、预期：真实台账里若有失去入口的 moved-evidence 锚点）与 C1 改变的 compaction 读数外，按码计数与 base 构建相同。差异逐条写进 rehearsal。
 - 未声明偏离的清单（handoff「等待用户决策」逐条列出）：#280 判据 2 改 advisory（§A6）、#268 判据 1/2 只加 `snapshotBefore`（§B4）、#269 判据 1 不改形状（§B5 给 `--ids-only` 作判据 4 的替代）、#279 判据 4 延后到第四十三轮（§B1）、#267 的 `limits` 字段名与 exit 3、§C1 第 2 点未复现。
 
 ## 留给实现方
