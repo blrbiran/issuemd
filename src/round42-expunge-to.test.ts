@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,6 +44,24 @@ test("expunge writes a ledger-relative destination with the marker and names it 
   expect(plan.receipt).toContain("destination");
   expect(receipt.receipt).toContain("destination");
   expect((await checkJson(file)).expunged).toEqual([{ ids: [5], path: "../closed.md", exists: true }]);
+});
+
+test("expunge and check agree on the destination through a symlinked directory", async () => {
+  const dir = join(root, "realpath", "ledgers");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "issues.md");
+  writeFileSync(file, canonical);
+  const alias = join(root, "alias");
+  symlinkSync(dir, alias, "dir");
+  const aliasFile = join(alias, "issues.md");
+  await expunge(aliasFile, join(dir, "closed.md"), "5");
+  const expected = [{ ids: [5], path: "closed.md", exists: true }];
+  expect((await checkJson(file)).expunged).toEqual(expected);
+  expect((await checkJson(aliasFile)).expunged).toEqual(expected);
+  expect((await checkJson(file)).warnings).toEqual([]);
+  // An alias and a real path to the same file merge into one record.
+  await expunge(file, join(alias, "closed.md"), "6");
+  expect(recordLines(file)).toEqual(['<!-- issuemd:expunged-to: 5-6 path="closed.md" -->']);
 });
 
 test("every expunged-id refusal reports the recorded destination", async () => {
@@ -144,6 +162,19 @@ test("a destination record in an HTML example is ignored and preserved", async (
   await expunge(file, join(dirname(file), "closed.md"), "5");
   expect(readFileSync(file, "utf8")).toContain(`<pre>\n${example}\n</pre>`);
   expect((await checkJson(file)).expunged).toEqual([{ ids: [5], path: "closed.md", exists: true }]);
+});
+
+test("an incomplete record inside a multiline comment produces no note", async () => {
+  const file = fixture(withPreamble([
+    "<!-- example",
+    '<!-- issuemd:expunged-to: 3 path="x.md"',
+    "-->",
+  ].join("\n")));
+  const { receipt } = await expunge(file, join(dirname(file), "closed.md"), "5");
+  expect(receipt.report).not.toContain("malformed");
+  const checked = await checkJson(file);
+  expect(checked).not.toHaveProperty("notes");
+  expect(checked.expunged).toEqual([{ ids: [5], path: "closed.md", exists: true }]);
 });
 
 test("expunge writes a visible destination after an HTML block in the preamble", async () => {

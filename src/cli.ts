@@ -25,7 +25,7 @@ import {
   accessSync, closeSync, constants as fsConstants, existsSync, lstatSync, openSync, readFileSync, realpathSync, statSync,
   unlinkSync, writeFileSync, writeSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import { fileURLToPath } from "node:url";
 
@@ -174,7 +174,7 @@ export const COMMANDS = {
   priority: { usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
   split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
-  expunge: { usage: "issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S) [--json]", options: ["to", "dry-run", "if-unchanged", "json"] },
+  expunge: { usage: "issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S) [--json] (records ledger-relative PATH)", options: ["to", "dry-run", "if-unchanged", "json"] },
   sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --archive-lost (--dry-run | --if-unchanged S) | --expunged (--dry-run | --if-unchanged S)] [--json]", options: ["guide", "fix-tables", "expunged", "archive-lost", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
   compact: {
@@ -1073,7 +1073,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       strict: v.strict,
       verifyCommits: v["verify-commits"],
       ...(archive ? { archive } : {}),
-      expungeTargetDir: file === "-" ? undefined : dirname(ledgerFilePath(file)),
+      expungeTargetDir: file === "-" ? undefined : dirname(realpathSync(file)),
     });
     const notes = [...missingIdsNotes(ledger), ...(report.notes ?? [])];
     const code = report.ok ? 0 : 3;
@@ -9292,8 +9292,14 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
     return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } :
       expungedRefusal(`${verb}: ${plan.error}; nothing written`, plan.code, plan.expungedTo, plan.notes);
   }
-  const destination = { ids: plan.ids.map(Number), path: relative(dirname(loaded.path), resolve(to)) };
-  if (isAbsolute(destination.path)) return err(`${verb}: --to must be expressible relative to the ledger's directory; nothing written\n`, 2);
+  let prepared: ReturnType<typeof prepareExpungeTarget>;
+  try {
+    prepared = prepareExpungeTarget(loaded.path, to, plan.header, plan.rows, plan.attachments);
+  } catch (error) {
+    return writeFailure(to, error);
+  }
+  if ("refusal" in prepared) return err(`${verb}: ${prepared.refusal}; nothing written\n`, prepared.code);
+  const destination = { ids: plan.ids.map(Number), path: prepared.recordedPath };
   const lines = setExpungeTo(plan.lines, parseLedger(joinDocument(plan.lines, loaded.doc)), destination);
   const after = parseLedger(joinDocument(lines, loaded.doc));
   const expungedSet = new Set(plan.ids);
@@ -9302,13 +9308,6 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   if (freed.length > 0) return err(`${verb}: removing the row(s) and their attachments would free ids they reserve by reference (${freed.join(", ")}); nothing written\n`, 3);
   const conservation = expungeConservationProblem(ledger, after, plan);
   if (conservation) return err(`${verb}: refusing to write; ${conservation}; nothing written\n`, 3);
-  let prepared: ReturnType<typeof prepareExpungeTarget>;
-  try {
-    prepared = prepareExpungeTarget(loaded.path, to, plan.header, plan.rows, plan.attachments);
-  } catch (error) {
-    return writeFailure(to, error);
-  }
-  if ("refusal" in prepared) return err(`${verb}: ${prepared.refusal}; nothing written\n`, prepared.code);
   const named = plan.ids.map((id) => `#${id}`);
   const receipt = `expunged ${receiptIds(named, !!v.json)} → ${to} (destination recorded in issuemd:expunged-to)`;
   const how = !prepared.current ? "creates the file" : prepared.appendedRows === plan.rows.length ? "appends" : `appends ${prepared.appendedRows}; ${plan.rows.length - prepared.appendedRows} already there`;

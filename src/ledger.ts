@@ -783,13 +783,14 @@ export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedg
   return out;
 }
 
-export type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[] };
+export type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlySet<number> };
 const archiveMaskCache = new WeakMap<string[], ArchiveMasks>();
 
 /** One pass over Markdown blocks: comment syntax inside raw HTML stays raw text. */
-function markdownBlockMasks(lines: string[], fenced: boolean[]): { rawHtml: boolean[]; comments: boolean[] } {
+function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMasks, "fenced"> {
   const rawHtml = Array(lines.length).fill(false) as boolean[];
   const comments = Array(lines.length).fill(false) as boolean[];
+  const commentOpeners = new Set<number>();
   let state: { kind: "comment" } | { kind: "raw"; end: RegExp } | { kind: "blank" } | undefined;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
@@ -841,6 +842,7 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): { rawHtml: bool
     while (open >= 0 && code.some(([start, end]) => open >= start && open < end)) open = line.indexOf("<!--", open + 4);
     if (open >= 0 && line.indexOf("-->", open + 4) < 0) {
       comments[index] = true;
+      commentOpeners.add(index);
       state = { kind: "comment" };
       continue;
     }
@@ -862,14 +864,13 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): { rawHtml: bool
     const closingTag = new RegExp(`</${tag}\\s*>`, "i");
     if (!closingTag.test(line)) state = { kind: "blank" };
   }
-  return { rawHtml, comments };
+  return { rawHtml, comments, commentOpeners };
 }
 
 export function archiveMasks(lines: string[], fenced: boolean[] = fencedLines(lines, true)): ArchiveMasks {
   const cached = archiveMaskCache.get(lines);
   if (cached) return cached;
-  const { comments, rawHtml } = markdownBlockMasks(lines, fenced);
-  const masks = { fenced, comments, rawHtml };
+  const masks = { fenced, ...markdownBlockMasks(lines, fenced) };
   archiveMaskCache.set(lines, masks);
   return masks;
 }

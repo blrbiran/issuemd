@@ -23,7 +23,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { archiveHeaderLedger, directoryEntries } from "./archive-file.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
@@ -353,6 +353,8 @@ export type PreparedTarget = {
   /** The path as given (for messages and the receipt). */
   shown: string;
   path: string;
+  /** Destination relative to the real ledger directory, with parent aliases resolved. */
+  recordedPath: string;
   /** Bytes read, or "absent". */
   sha: string;
   current?: { raw: Buffer; dev: number; ino: number };
@@ -381,19 +383,21 @@ const sha256Hex = (data: Buffer) => createHash("sha256").update(data).digest("he
 export function prepareExpungeTarget(
   ledgerPath: string, target: string, header: readonly string[], rows: readonly string[], attachments: readonly Attachment[] = [],
 ): PreparedTarget | { refusal: string; code: 2 | 3 } {
-  const path = resolve(target);
+  const requested = resolve(target);
   const ledger = lstatSync(ledgerPath);
   const ledgerReal = realpathSync(ledgerPath);
-  const dir = dirname(path);
+  const requestedDir = dirname(requested);
+  let dir: string;
   let dirStat: ReturnType<typeof statSync>;
   try {
+    dir = realpathSync(requestedDir);
     dirStat = statSync(dir);
   } catch {
-    return { refusal: `--to '${target}': the directory '${dir}' does not exist`, code: 2 };
+    return { refusal: `--to '${target}': the directory '${requestedDir}' does not exist`, code: 2 };
   }
-  if (!dirStat.isDirectory()) return { refusal: `--to '${target}': '${dir}' is not a directory`, code: 2 };
-  const real = join(realpathSync(dir), basename(path));
-  let sameAsLedger = real === ledgerReal;
+  if (!dirStat.isDirectory()) return { refusal: `--to '${target}': '${requestedDir}' is not a directory`, code: 2 };
+  const path = join(dir, basename(requested));
+  let sameAsLedger = path === ledgerReal;
   try {
     sameAsLedger ||= realpathSync(path) === ledgerReal;
   } catch {
@@ -412,6 +416,8 @@ export function prepareExpungeTarget(
     if (code === "EACCES" || code === "EPERM") return { refusal: `cannot read --to '${target}': ${code}`, code: 2 };
     throw error;
   }
+  const recordedPath = relative(dirname(ledgerReal), path);
+  if (isAbsolute(recordedPath)) return { refusal: "--to must be expressible relative to the ledger's directory", code: 2 };
   const mode = ledger.mode & 0o7777;
   const rowBlock = rows.join("\n") + "\n";
   const sections = attachments.map(attachmentSection);
@@ -423,7 +429,7 @@ export function prepareExpungeTarget(
       return { refusal: `cannot create --to '${target}': ${(error as NodeJS.ErrnoException).code ?? "EACCES"}: the directory '${dir}' is not writable`, code: 2 };
     }
     const next = Buffer.from(`# Expunged rows from ${basename(ledgerReal)}\n\n${header.join("\n")}\n${rowBlock}` + sections.map((section) => `\n${section}`).join(""));
-    return { shown: target, path, sha: "absent", next, appendedRows: rows.length, appendedAttachments: sections.length, addedBytes: next.length, mode };
+    return { shown: target, path, recordedPath, sha: "absent", next, appendedRows: rows.length, appendedAttachments: sections.length, addedBytes: next.length, mode };
   }
   const { raw, stat } = read;
   const text = raw.toString("utf8");
@@ -485,7 +491,7 @@ export function prepareExpungeTarget(
   }
   const bytes = Buffer.from(next, "utf8");
   return {
-    shown: target, path, sha: sha256Hex(raw), current: { raw, dev: stat.dev, ino: stat.ino }, next: bytes, ...(recoverTmp ? { recoverTmp } : {}),
+    shown: target, path, recordedPath, sha: sha256Hex(raw), current: { raw, dev: stat.dev, ino: stat.ino }, next: bytes, ...(recoverTmp ? { recoverTmp } : {}),
     appendedRows: fresh.length, appendedAttachments, addedBytes: bytes.length - raw.length, mode,
   };
 }

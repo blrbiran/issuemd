@@ -756,7 +756,7 @@ issuemd expunge FILE ID [ID…] --to PATH --if-unchanged S
 
 把已关闭表里的单号行**逐字节**（行尾除外：目标文件只用 LF）移到一个纯 Markdown 文件 `PATH`，连同该 id 在台账里挂着的东西一起移走，并把这些号并入前言的 `<!-- issuemd:expunged: … -->` marker（§4.4；台账没有高水位 marker 时先补写一个，值为当前最大号，含 expunged）。expunged 号永不再分配；`show N` / `reopen N` / `new --id N` 的口径见 §4.4。已有去向时，`show N`、`reopen N`、`new --id N` 与再次 `expunge N` 的拒绝文案带 `(moved to PATH)`，`--json` 失败信封带 `expungedTo`。目标文件就是普通 Markdown。
 
-第四十二轮（#280）：同一事务写入前言的 `<!-- issuemd:expunged-to: 3,5-7 path="closed.md" -->`。路径相对台账所在目录。`%`、`"`、`<`、`>`、控制字符与行分隔符做 UTF-8 百分号编码，显示时解码。同一目标合并编号，再次搬移的编号从旧记录移除。`check` 只探测路径是否存在，目标缺失报 advisory W287。`check --json` 给出 `expunged: [{ids, path, exists}]`（stdin 为 `[]`）。损坏的去向记录在 `notes` 中报告。
+第四十二轮（#280）：同一事务写入前言的 `<!-- issuemd:expunged-to: 3,5-7 path="closed.md" -->`。路径以台账解析符号链接后的所在目录为基准，目标的父目录也解析符号链接。`%`、`"`、`<`、`>`、控制字符与行分隔符做 UTF-8 百分号编码，显示时解码。同一目标合并编号，再次搬移的编号从旧记录移除。`check` 只探测路径是否存在，目标缺失报 advisory W287。`check --json` 给出 `expunged: [{ids, path, exists}]`（stdin 为 `[]`）。损坏的去向记录在 `notes` 中报告。
 
 - **随行移走的附件（owner 裁定）**：该 id 的附录 `kind=body` / `kind=criteria` 指针行；不在任何正文里的 evidence 指针（及其正上方只属于它的 `**外移记录**` 标签行）；附录里该 id 的 close-note 帧（标题到 end 标记）；该 id 的 close-note 指针块（`**外移记录**` 标签 + `kind=close-note` 标记）；该 id 的 criteria-items 记录；该 id 的 kept-body 归档（标题到 end 标记，边界须能被 `prune` 证明，否则 exit 3 并给出 prune 的理由）。移走后被删区段两侧的空行收拢为原来上方的那个分隔。`<stem>.archive.md` 里的帧**不动**，作为历史保留：`check` 的 W279 不报属主 id 在 expunged marker 里（且已没有表行）的 evidence/criteria/close-note 帧，W278 也因指针随行移走而无可报。
 - **目标格式**：不存在时新建，首行 `# Expunged rows from <台账文件名>`、空行、台账已关闭表的表头行与分隔行（原样复制）、行；然后每个有附件的 id 一节：空行、`## Attachments of #ID`、空行，每段连续被删的行放进一个围栏块（反引号围栏，长度比该段里最长的反引号串多 1，至少 3），段与段之间一个空行；围栏内是台账原行，逐字节（行尾除外：目标文件只用 LF，CRLF 台账的行以 LF 写出）。只有空串行算分隔空行；只含空白的行是内容，随附件一起复制或留在台账里。已存在时：第一张表的表头两行必须与台账已关闭表逐字相同（否则 exit 3）；缺的行插到这张表最后一行之后，缺的附件节追加到文件末尾；原有字节不动。判断「已有」只看这张表自己的行，以及表后在行首、且不在任何围栏里的 `## Attachments of #ID` 节——引在别的附件围栏里的同样文字不算。同 id 已有内容不同的节 exit 3。必须是 LF、UTF-8、无 BOM（否则 exit 3）。
@@ -835,7 +835,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd priority FILE ID [ID…] P0|P1|P2|P3|"" [--json]
   issuemd split   FILE ID [--json]
   issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]
-  issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S) [--json]
+  issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S) [--json] (records ledger-relative PATH)
   issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --archive-lost (--dry-run | --if-unchanged S) | --expunged (--dry-run | --if-unchanged S)] [--json]
   issuemd section FILE "TITLE"|"### TITLE" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]
   issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]

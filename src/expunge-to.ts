@@ -34,10 +34,10 @@ export function inventoryExpungeTo(ledger: Ledger): { records: (ExpungeRecord & 
   for (let line = 1; line < end; line++) {
     const text = ledger.lines[line - 1]!;
     if (!ledger.visible.has(line) || !PREFIX.test(text)) continue;
-    const { fenced, rawHtml, comments } = masks ??= archiveMasks(ledger.lines);
-    // Preserve examples inside fences or HTML. An unterminated opener is
-    // itself marked as a comment and still needs the malformed-record note.
-    if (fenced[line - 1] || rawHtml[line - 1] || (comments[line - 1] && text.includes("-->"))) continue;
+    const { fenced, rawHtml, comments, commentOpeners } = masks ??= archiveMasks(ledger.lines);
+    const index = line - 1;
+    // A record can itself be a broken opener. Ignore continuations of other comments.
+    if (fenced[index] || rawHtml[index] || (comments[index] && !commentOpeners.has(index))) continue;
     const record = decodeExpungeTo(text);
     if (record) records.push({ ...record, line });
     else notes.push(`L${line}: expunged-to record is malformed (destination not recorded)`);
