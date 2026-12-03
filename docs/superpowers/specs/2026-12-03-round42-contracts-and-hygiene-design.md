@@ -43,7 +43,7 @@ owner 在会话中的裁定（2026-12-03）：
 
 现状：`planExpunge`（expunge.ts ~66）不看表行的合并关系；删掉目标后 `check` 才报 W210（ledger-check.ts ~348），写入与预览都不提示。
 
-改为：规划阶段，用 W210 的同一判定（抽成共用函数）在「删除后的行集合」上算新增的悬空合并：剩余行里有 `并入 #N` 而 N 在本次 ids 中 → exit 2，文案 `issuemd expunge: #91 is merged into #98; expunging #98 would leave it dangling (W210); add 91 to the ids, or keep 98`（多个时逐条列）。被删行自身指向剩余行的合并关系不受限。
+改为：规划阶段，用 W210 的同一判定（抽成共用函数）在「删除后的行集合」上算新增的悬空合并：剩余行里有 `并入 #N` 而 N 在本次 ids 中 → exit 2，文案 `issuemd expunge: #91 is merged into #98; expunging #98 would leave it dangling (W210); add 91 to the ids, or keep 98`。多个时按受影响目标排序，最多列 5 条，其余以 `… and N more` 计数（与既有长列表文案口径一致）。出口必须可执行：来源行不是单个普通号（区间、逗号行、后缀号）时，给的是 `split` 后再移出的命令，而不是「add X」。被删行自身指向剩余行的合并关系不受限。
 
 验收：#91 并入 #98，只 expunge 98 → exit 2、字节不变；91 98 一起 → 成功、`check` 0 warning；只 expunge 91 → 成功。
 
