@@ -27,8 +27,10 @@ async function w289(path: string) {
 }
 
 const definitionLine = (text: string, definition: string) => text.split("\n").findIndex((line) => line.includes(definition)) + 1;
-const advice = (anchor: string, path: string, id = "") =>
-  `moved evidence #${anchor} has no link in the ledger; append one with: issuemd body '${path}'${id ? ` ${id}` : ""} --append --body-file -`;
+const advice = (anchor: string, path: string, id: string) =>
+  `moved evidence #${anchor} has no link in the ledger; append one with: issuemd body '${path}' ${id} --append --body-file -`;
+const manualAdvice = (anchor: string) =>
+  `moved evidence #${anchor} has no link in the ledger; move the definition back into its issue body, or re-link it by hand`;
 
 test.each([
   `<a id="${anchor}"></a>`, `<a id='${anchor}'></a>`, `<a id=${anchor}></a>`, `证据 {#${anchor}}`,
@@ -42,6 +44,45 @@ test.each([
   expect(strict.stdout).toContain("--strict fails on: W289 x1");
 });
 
+test.each([
+  [`证据 {#${anchor}}`, `另一个证据 {#${anchor}}`],
+  [`<a id="${anchor}"></a>`, `<a id='${anchor}'></a>`],
+  [`<a id="${anchor}"></a>`, `<a id="${anchor}"></a> #${anchor}`],
+  [`证据 {#${anchor}}`, `<a id="${anchor}"></a>`],
+])("duplicate definitions report once at the first line: %s / %s", async (first, second) => {
+  const text = canonical.replace(rootCause, `${rootCause}\n${first}\n${second}`);
+  expect(await w289(fixture(text))).toEqual([
+    { code: "W289", line: definitionLine(text, first), id: "2", message: expect.stringContaining(`#${anchor} has no link`) },
+  ]);
+});
+
+test("a mention between duplicate definitions still suppresses W289", async () => {
+  const text = canonical.replace(rootCause, `${rootCause}\n证据 {#${anchor}}\nSee #${anchor}.\n<a id="${anchor}"></a>`);
+  expect(await w289(fixture(text))).toEqual([]);
+});
+
+test("the evidence heading supplies the issue ID independently of the anchor name", async () => {
+  const definition = `<a id="${anchor}"></a>`;
+  const withIssue7 = canonical.replace("\n\n## 已关闭", "\n| 7 | 未决 | | 证据 |\n\n## 已关闭")
+    .replace("| 7–20 |", "| 8–20 |")
+    .replace("\n## 附录", "\n### Issue 7: 证据\n\n**验收判据**：能打开证据。\n\n## 附录");
+  const text = `${withIssue7.trimEnd()}\n\n### Evidence from Issue #7\n\n${definition}\n`;
+  const path = fixture(text);
+  expect(await w289(path)).toEqual([
+    { code: "W289", line: definitionLine(text, definition), id: "7", message: advice(anchor, path, "7") },
+  ]);
+});
+
+test.each(['"', "'"])("a quoted id keeps its NBSP and the rest of its value: %s", async (quote) => {
+  const name = `${anchor} tail`;
+  const definition = `<a id=${quote}${name}${quote}></a>`;
+  const text = canonical.replace(rootCause, `${rootCause} ${definition}`);
+  const path = fixture(text);
+  expect(await w289(path)).toEqual([
+    { code: "W289", line: definitionLine(text, definition), id: "2", message: advice(name, path, "2") },
+  ]);
+});
+
 test("dropping the last link succeeds, then W289 clears after a link is appended on stdin", async () => {
   const path = fixture();
   expect((await run(["body", path, "2", "--move-evidence", "根因"])).code).toBe(0);
@@ -53,7 +94,7 @@ test("dropping the last link succeeds, then W289 clears after a link is appended
   expect(applied.code).toBe(0);
   const line = definitionLine(readFileSync(path, "utf8"), `id="${anchor}"`);
   expect(line).toBeGreaterThan(0);
-  expect(await w289(path)).toEqual([{ code: "W289", line, message: advice(anchor, path) }]);
+  expect(await w289(path)).toEqual([{ code: "W289", line, id: "2", message: advice(anchor, path, "2") }]);
   expect((await run(["check", path, "--strict"])).code).toBe(3);
 
   const append = spawnSync(process.execPath, [bin, "body", path, "2", "--append", "--body-file", "-"], {
@@ -62,6 +103,21 @@ test("dropping the last link succeeds, then W289 clears after a link is appended
   expect({ code: append.status, error: append.status === 0 ? "" : append.stderr }).toEqual({ code: 0, error: "" });
   expect(await w289(path)).toEqual([]);
   expect((await run(["check", path, "--strict"])).code).toBe(0);
+});
+
+test.each([true, false])("deleting the last link leaves the JSON receipt warning-free (dry-run: %s)", async (dryRun) => {
+  const path = fixture();
+  expect((await run(["body", path, "2", "--move-evidence", "根因"])).code).toBe(0);
+  const args = ["body", path, "2", "--drop-block", "根因", "--json"];
+  const preview = await run([...args, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const applied = dryRun ? preview : await run([...args, "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
+  expect(applied.code).toBe(0);
+  expect(JSON.parse(applied.stdout).warnings).toEqual([]);
+  if (!dryRun) {
+    expect(await w289(path)).toHaveLength(1);
+    expect((await run(["check", path, "--strict"])).code).toBe(3);
+  }
 });
 
 test.each([
@@ -79,5 +135,5 @@ test("only the unmentioned anchor is reported when another anchor keeps its link
   const text = canonical.replace(rootCause, `${rootCause} [证据](#${anchor})`).trimEnd() +
     `\n\n<a id="${anchor}"></a>\n${missing}\n`;
   const path = fixture(text);
-  expect(await w289(path)).toEqual([{ code: "W289", line: definitionLine(text, missing), message: advice(other, path) }]);
+  expect(await w289(path)).toEqual([{ code: "W289", line: definitionLine(text, missing), message: manualAdvice(other) }]);
 });

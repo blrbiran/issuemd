@@ -672,15 +672,32 @@ function checkEvidenceEntries(ledger: Ledger, file: string) {
   const missing = evidenceAnchorsWithoutMentions(ledger);
   if (missing.length === 0) return;
   const blocks = bodyBlocks(ledger);
+  const evidence = ledger.sections.flatMap((section) => {
+    const appendix = section.parent;
+    if (section.level !== 3 || appendix?.level !== 2 || appendix.title !== "附录") return [];
+    const id = /^Evidence from Issue #([1-9]\d*[a-z]?)$/.exec(section.title)?.[1];
+    if (!id) return [];
+    // --move-evidence places the anchor above the heading, with a blank line between.
+    const start = section.line_start - 2 > appendix.line_start && ledger.lines[section.line_start - 2] === ""
+      ? section.line_start - 2 : section.line_start;
+    return [{ id, start, end: section.line_end }];
+  });
   const quotedFile = `'${file.replaceAll("'", "'\\''")}'`;
   let at = 0;
+  let frameAt = -1;
   for (const { anchor, line } of missing) {
     while (blocks[at] && blocks[at]!.end < line) at++;
+    while (evidence[frameAt + 1] && evidence[frameAt + 1]!.start <= line) frameAt++;
     const owner = blocks[at];
-    const id = owner && owner.line <= line ? idText(owner.id) : undefined;
+    const frame = evidence[frameAt];
+    const bodyId = owner && owner.line <= line ? idText(owner.id) : undefined;
+    const id = bodyId ?? (frame && line <= frame.end ? frame.id : undefined);
+    const advice = id && file !== "-"
+      ? `append one with: issuemd body ${quotedFile} ${id} --append --body-file -`
+      : "move the definition back into its issue body, or re-link it by hand";
     ledger.warnings.push({
       code: "W289", line, ...(id === undefined ? {} : { id }),
-      message: `moved evidence #${anchor} has no link in the ledger; append one with: issuemd body ${quotedFile}${id ? ` ${id}` : ""} --append --body-file -`,
+      message: `moved evidence #${anchor} has no link in the ledger; ${advice}`,
     });
   }
 }

@@ -2462,6 +2462,8 @@ function gateCandidate(
     warnBudget.set(key, (warnBudget.get(key) ?? 0) + 1);
   }
   const introducedWarnings = checked.warnings.filter((diagnostic) => {
+    // W289 is reported by the next check, even when this edit drops the last link.
+    if (diagnostic.code === "W289") return false;
     const key = diagnosticKey(diagnostic);
     const remaining = warnBudget.get(key) ?? 0;
     if (remaining === 0) return true;

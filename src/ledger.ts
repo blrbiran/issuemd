@@ -1697,29 +1697,38 @@ export function effectiveLimits(ledger: { lines: string[]; sections: Section[] }
 
 const EVIDENCE_ANCHOR = "issuemd-evidence-[\\w:.-]+";
 const EVIDENCE_DEFINITION = new RegExp(
-  String.raw`\{#(${EVIDENCE_ANCHOR})\}|(?:^|[\s<])id\s*=\s*(?:"(${EVIDENCE_ANCHOR})"|'(${EVIDENCE_ANCHOR})'|(${EVIDENCE_ANCHOR})(?=[\s>]|$))`, "g",
+  String.raw`\{#(${EVIDENCE_ANCHOR})\}|(?:^|[\s<])id\s*=\s*(?:"(issuemd-evidence-\d[^"\r\n]*)"|'(issuemd-evidence-\d[^'\r\n]*)'|(${EVIDENCE_ANCHOR})(?=[\s>]|$))`, "g",
 );
 
-/** W289: anywhere in raw source counts, except the definition's own line. */
+/** W289: raw mentions count outside all of the anchor's definition lines. */
 export function evidenceAnchorsWithoutMentions({ lines }: { lines: string[] }): { anchor: string; line: number }[] {
-  const definitions: { anchor: string; line: number; start: number; end: number }[] = [];
+  const definitions = new Map<string, { line: number; start: number; end: number }[]>();
   let start = 0;
   for (const [index, text] of lines.entries()) {
     const end = start + text.length + 1;
     if (text.includes("issuemd-evidence-")) {
       const names = new Set([...text.matchAll(EVIDENCE_DEFINITION)].map((match) => (match[1] ?? match[2] ?? match[3] ?? match[4])!));
-      for (const anchor of names) definitions.push({ anchor, line: index + 1, start, end });
+      for (const anchor of names) {
+        const own = definitions.get(anchor) ?? [];
+        own.push({ line: index + 1, start, end });
+        definitions.set(anchor, own);
+      }
     }
     start = end;
   }
-  if (definitions.length === 0) return [];
+  if (definitions.size === 0) return [];
   const raw = lines.join("\n");
-  return definitions.flatMap(({ anchor, line, start, end }) => {
+  const missing: { anchor: string; line: number }[] = [];
+  for (const [anchor, own] of definitions) {
     const needle = `#${anchor}`;
-    const first = raw.indexOf(needle);
-    if (first < 0 || (first >= start && first < end && raw.indexOf(needle, end) < 0)) return [{ anchor, line }];
-    return [];
-  });
+    let mention = raw.indexOf(needle);
+    for (const { start, end } of own) {
+      if (mention < start) break;
+      if (mention < end) mention = raw.indexOf(needle, end);
+    }
+    if (mention === -1) missing.push({ anchor, line: own[0]!.line });
+  }
+  return missing;
 }
 
 /** Well-formed `### Issue N: title` bodies strictly inside `## 正文`. */
