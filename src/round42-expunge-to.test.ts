@@ -181,8 +181,48 @@ test.each([
   expect(checked.expunged).toEqual([{ ids: [5], path: "closed.md", exists: true }]);
 });
 
-test("a multiline comment opener alone produces no malformed destination note", async () => {
+test("a record line that opens an unclosed comment still reports its malformed destination", async () => {
   const file = fixture(withPreamble('<!-- issuemd:expunged-to: 5 path="x.md"\n-->'));
+  const checked = await checkJson(file);
+  expect(checked.notes).toEqual([
+    `L${readFileSync(file, "utf8").split("\n").indexOf('<!-- issuemd:expunged-to: 5 path="x.md"') + 1}: ` +
+      "expunged-to record is malformed (destination not recorded)",
+  ]);
+  expect(checked.expunged).toEqual([]);
+});
+
+test("a standalone unclosed record opener hides only the continuation, not itself", async () => {
+  const file = fixture(withPreamble([
+    '<!-- issuemd:expunged-to: 3 path="x.md"',
+    '<!-- issuemd:expunged-to: 5 path="next.md" -->',
+  ].join("\n")));
+  const checked = await checkJson(file);
+  // The rule skips only continuations: the second line sits inside the comment
+  // the first line opened, so it yields neither a note nor a record.
+  expect(checked.notes).toEqual([
+    `L${readFileSync(file, "utf8").split("\n").indexOf('<!-- issuemd:expunged-to: 3 path="x.md"') + 1}: ` +
+      "expunged-to record is malformed (destination not recorded)",
+  ]);
+  expect(checked.expunged).toEqual([]);
+});
+
+test("an escaped comment opener does not hide a following record", async () => {
+  const file = fixture(withPreamble([
+    "Intro <!-- first --> \\<!-- escaped",
+    '<!-- issuemd:expunged-to: 5 path="closed.md" -->',
+  ].join("\n")));
+  const checked = await checkJson(file);
+  expect(checked).not.toHaveProperty("notes");
+  expect(checked.expunged).toEqual([{ ids: [5], path: "closed.md", exists: false }]);
+});
+
+test("a closer inside a backticked span does not close the comment for later lines", async () => {
+  const file = fixture(withPreamble([
+    "Intro <!-- example",
+    '<!-- issuemd:expunged-to: 3 path="bad%ZZ.md" `-->`',
+    '<!-- issuemd:expunged-to: 5 path="hidden.md" -->',
+    "-->",
+  ].join("\n")));
   const checked = await checkJson(file);
   expect(checked).not.toHaveProperty("notes");
   expect(checked.expunged).toEqual([]);

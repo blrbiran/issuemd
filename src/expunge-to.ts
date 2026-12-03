@@ -1,6 +1,6 @@
 import { isAbsolute } from "node:path";
 import { archiveMasks, formatIdRanges, idMarkerRecords, parseIdRanges, type parseLedger } from "./ledger.js";
-import { inlineCodeRanges } from "./scan.js";
+import { inlineCodeRanges, isEscapedMarkdownChar } from "./scan.js";
 
 type Ledger = Pick<ReturnType<typeof parseLedger>, "lines" | "sections" | "visible">;
 export type ExpungeRecord = { ids: number[]; path: string };
@@ -36,6 +36,9 @@ export function inventoryExpungeTo(ledger: Ledger): { records: (ExpungeRecord & 
   const { fenced, rawHtml } = archiveMasks(ledger.lines);
   let inComment = false;
   const hiddenByComment = preamble.map((text, index) => {
+    // Only a line that continues a comment already open at its start is
+    // hidden. A line whose own trailing text opens an unterminated comment
+    // stays visible: a record is malformed metadata, not an example.
     const continuation = inComment;
     if (!continuation && (fenced[index] || rawHtml[index])) return false;
     if (!/<!--|-->/.test(text)) return continuation;
@@ -43,9 +46,10 @@ export function inventoryExpungeTo(ledger: Ledger): { records: (ExpungeRecord & 
     for (const delimiter of text.matchAll(/<!--|-->/g)) {
       const at = delimiter.index!;
       if (code.some(([start, end]) => at >= start && at < end)) continue;
+      if (isEscapedMarkdownChar(text, at)) continue;
       inComment = delimiter[0] === "<!--";
     }
-    return continuation || inComment;
+    return continuation;
   });
   for (const [index, text] of preamble.entries()) {
     const line = index + 1;
