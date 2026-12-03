@@ -37,7 +37,7 @@ test("W281 when a numbered item continues the criteria under another label", asy
   expect(found[0]!.id).toBe("2");
   expect(found[0]!.message).toContain("**复核记录**");
   expect(found[0]!.message).toContain("3. 丙");
-  expect(found[0]!.message).toContain("move the item into 验收判据 or renumber it");
+  expect(found[0]!.message).toContain("move the item into 验收判据 (renumbering it only hides it from the criteria)");
   const strict = await run(["check", path, "--strict"]);
   expect(strict.code).toBe(3);
 });

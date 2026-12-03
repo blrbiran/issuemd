@@ -231,10 +231,13 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
     }
     const visibility = bodyVisibility(bodyLines, fenced);
     const sourceBlocks = labelBlocksIn(bodyLines, 2, bodyLines.length, fenced, visibility);
+    const continuation = criteriaContinuation(bodyLines, line - 1, fenced, visibility, sourceBlocks);
     for (const hint of criteriaBoundaryHints(bodyLines, line - 1, fenced, visibility, sourceBlocks)) {
       // Numbered items after the prose: a label on the prose would move them
       // out of the criteria (#241), so suggest moving the prose instead.
-      const advice = hint.numbered
+      // A W281 on the same issue says the same thing about the items; do not
+      // also recommend a **复核记录** label (round 41 A12).
+      const advice = hint.numbered || continuation
         ? "The numbered items after it are still criteria; move this prose after the list or merge it into an item,"
         : "Mark review notes with **复核记录**：";
       warnings.push({
@@ -242,10 +245,9 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
         message: `L${hint.line}: ${hint.detail}. ${advice} or close with --status S and reviewed --criteria TEXT, or use --keep-body`,
       });
     }
-    const continuation = criteriaContinuation(bodyLines, line - 1, fenced, visibility, sourceBlocks);
     if (continuation) warnings.push({
       code: "W281", line: continuation.line, id,
-      message: `criteria list continues under **${continuation.label}** (L${continuation.line}: "${continuation.text}"); move the item into 验收判据 or renumber it`,
+      message: `criteria list continues under **${continuation.label}** (L${continuation.line}: "${continuation.text}"); move the item into 验收判据 (renumbering it only hides it from the criteria)`,
     });
     checkBodySize(lines, line, end, limits, id, warnings);
     // An open issue whose body has no non-empty 验收判据 can never be closed
@@ -259,7 +261,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
       const bare = bareLabelHint(bodyLines, line - 1);
       const hint = bare
         ? { line: bare.line, message: `L${bare.line}: '${bare.label}' is plain text; write **${bare.label}** (bold) so close can promote it` }
-        : missingCriteriaHint(bodyLines, line - 1, fenced, visibility);
+        : missingCriteriaHint(bodyLines, line - 1, fenced, visibility, { file: "FILE", id });
       warnings.push({
         code: "W261", line: hint?.line ?? line, id,
         message: "Open issue has no non-empty **验收判据**; `close --criteria-from-body` will refuse it" +

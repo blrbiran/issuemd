@@ -70,7 +70,7 @@ test("criteria label with paren opens criteria, classified like the colon form",
   const bareWarnings = await warnings(bareBody);
   expect(bareWarnings.map(({ code, message }) => [code, message])).toEqual(
     (await warnings(colonBody)).map(({ code, message }) => [code, message]));
-  expect(bareWarnings.find(({ code }) => code === "W261")!.message).toContain("rename **验收判据（全局）** to **验收判据**");
+  expect(bareWarnings.find(({ code }) => code === "W261")!.message).toContain('--relabel "验收判据（全局）" --to 验收判据');
   // It opens a criteria block: a colon-less paren line inside it is content.
   const nested = await show("**验收判据**：x\n\n**复核记录**：r\n\n**追加判据**（全局）\n\n- a\n**注**（补充）\n- b\n");
   expect(Object.keys(nested.labels)).toEqual(["验收判据", "复核记录", "追加判据（全局）"]);

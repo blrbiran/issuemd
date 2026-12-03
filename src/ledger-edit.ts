@@ -485,14 +485,33 @@ export function missingCriteriaHint(
   offset = 0,
   fenced = fencedLines(lines, true),
   visibility = bodyVisibility(lines, fenced),
+  target: { file: string; id: string } = { file: "FILE", id: "ID" },
 ): { line: number; message: string; unreadable?: { line: number; message: string } } | undefined {
   const unreadable = unreadableCriteriaLabelHint(lines, offset, fenced, visibility);
-  const label = criteriaLabelHint(lines, offset, fenced);
+  let label = criteriaLabelHint(lines, offset, fenced);
+  // A qualifier outside the bold label (`**验收判据**（全局）`) is not renamed
+  // by `sync --criteria-labels`; `body --relabel` is the way out (round 41 A6).
+  const repair = label ? criteriaAliasRepair(lines, offset, fenced) : undefined;
+  if (label && repair?.qualified) {
+    label = { line: repair.qualified.line, message: `L${repair.qualified.line}: ${relabelAdvice(target.file, target.id, repair.qualified.label)}` };
+  }
   if (!unreadable) return label;
-  if (label && criteriaAliasRepair(lines, offset, fenced)?.eligible) {
+  if (label && (repair?.eligible || repair?.qualified)) {
     return { line: label.line, message: `${label.message}; also ${unreadable.message}`, unreadable };
   }
   return { ...unreadable, unreadable };
+}
+
+/** `issuemd body FILE ID --relabel "LABEL" --to 验收判据`, quoted for a shell. */
+export function relabelCommand(file: string, id: string, label: string): string {
+  const word = (value: string) => /^[A-Za-z0-9_@%+:,./-][A-Za-z0-9_@%+=:,./-]*$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+  return `issuemd body ${word(file)} ${word(id)} --relabel "${label.replace(/(["\\$`])/g, "\\$1")}" --to 验收判据`;
+}
+
+/** The one sentence `check`, the write receipts and `sync --criteria-labels` share for a qualified criteria label. */
+export function relabelAdvice(file: string, id: string, label: string): string {
+  const qualifier = label.slice(label.search(/[（(]/));
+  return `run ${relabelCommand(file, id, label)} (preview with --dry-run, then apply with --if-unchanged SNAPSHOT; the qualifier ${qualifier} is dropped; keep it in the text if it matters)`;
 }
 
 /** Whole-word synonyms authors use for 验收判据; renamed like 判据 aliases (dogfood #104). */
@@ -506,6 +525,8 @@ export type CriteriaAliasRepair = {
   candidates: { label: string; line: number }[];
   eligible?: { label: string; line: number };
   reason?: string;
+  /** The only blocker is a qualifier outside the bold label; `body --relabel` renames it. */
+  qualified?: { label: string; line: number };
 };
 
 /** Share the exact automatic-rename eligibility used by `sync --criteria-labels`. */
@@ -532,7 +553,10 @@ export function criteriaAliasRepair(lines: string[], offset = 0, fenced = fenced
   const eligible = nonEmpty[0]!;
   const visibility = bodyVisibility(lines, fenced);
   if (qualifiedLabelLine(visibility.text[eligible.line - 1]!, true)) {
-    return { candidates, reason: "a qualifier outside the bold label needs manual review" };
+    return {
+      candidates, reason: "a qualifier outside the bold label needs manual review",
+      qualified: { label: eligible.label, line: eligible.line + offset },
+    };
   }
   return { candidates, eligible: { label: eligible.label, line: eligible.line + offset } };
 }

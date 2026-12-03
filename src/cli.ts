@@ -56,6 +56,7 @@ import {
   bodyVisibility,
   escapeCell,
   missingCriteriaHint,
+  relabelAdvice,
   bareLabelHint,
   criteriaAliasRepair,
   criteriaOccurrences,
@@ -114,6 +115,7 @@ import {
   withBody,
   indexWithBody,
   bodyContentLines,
+  criteriaViewText,
 } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
 import { adopt, type Decision } from "./adopt.js";
@@ -3310,6 +3312,15 @@ function cmdLimits(rest: string[], v: Values): CliResult {
   return commit(file, loaded, errors, lines, !!v["dry-run"], { receipt });
 }
 
+/**
+ * The duplicate-label warnings this write introduced, one stderr line each,
+ * the same ones `--json` carries in `warnings` (round 41 A11).
+ */
+function introducedDuplicateNote(warnings: Diagnostic[] | undefined, id: string): string {
+  return (warnings ?? []).filter((warning) => warning.code === "W206" && warning.id === id)
+    .map((warning) => `warning: W206 L${warning.line}: ${warning.message}\n`).join("");
+}
+
 function criteriaAliasWriteHint(file: string, lines: string[], id: string): string {
   const candidate = parseLedger(lines.join("\n"));
   const block = bodyBlocks(candidate).find((entry) => `${entry.id.start}${entry.id.suffix}` === id);
@@ -3326,7 +3337,7 @@ function criteriaAliasWriteHint(file: string, lines: string[], id: string): stri
   const promoted = criteriaTextFromOccurrences(occurrences);
   if (promoted == null) {
     if (bare) return `W261: #${id} has no non-empty **验收判据** at L${bare.line}: ${bareText}\n`;
-    const hint = missingCriteriaHint(bodyLines, block.line - 1);
+    const hint = missingCriteriaHint(bodyLines, block.line - 1, undefined, undefined, { file, id });
     if (!hint) return "";
     const repair = criteriaAliasRepair(bodyLines, block.line - 1);
     const mapping = "闭表判据列只从正文 **验收判据** 标签提升";
@@ -3334,6 +3345,7 @@ function criteriaAliasWriteHint(file: string, lines: string[], id: string): stri
     // Same line and same unreadable-line hint as `check` (round 39 #239).
     const also = hint.unreadable ? `; also ${hint.unreadable.message}` : "";
     if (!repair?.eligible) {
+      if (repair?.qualified) return `${base}. ${hint.message}\n`;
       if (hint.unreadable) return `${base}. ${hint.unreadable.message}\n`;
       // Do not recommend a rename the verb would refuse (a canonical label
       // already exists, or several candidates compete).
@@ -3613,6 +3625,8 @@ function cmdNew(rest: string[], v: Values): CliResult {
   if (result.code === 0) {
     const aliasHint = criteriaAliasWriteHint(file, lines, idText);
     if (aliasHint) warnings.push(aliasHint);
+    const duplicate = introducedDuplicateNote(committed.meta?.warnings, idText);
+    if (duplicate) warnings.push(duplicate);
   }
   return withStampCounts(result.code === 0 && warnings.length > 0 ? { ...result, stderr: result.stderr + warnings.join("") } : result, stampCounts);
 }
@@ -3891,8 +3905,10 @@ function planOpenClose(input: {
   }
   // Criteria are stored once and must not vanish silently (spec §7.2): the
   // body is deleted by close, so whatever it says has to land somewhere.
-  const fromBody = extractCriteria(bodyText);
-  const labelHint = block ? missingCriteriaHint(bodyText, block.line - 1) : undefined;
+  // Several canonical blocks are numbered like the read view's `.criteria`, so
+  // a --keep-body cell does not read `1. A；2. B；1. C` (round 41 A11).
+  const fromBody = criteriaViewText(criteriaOccurrences(bodyText, 0));
+  const labelHint = block ? missingCriteriaHint(bodyText, block.line - 1, undefined, undefined, { file, id: idText }) : undefined;
   const hintText = labelHint ? `${labelHint.message}; ` : "";
   const multipleCanonical = block && criteriaOccurrences(bodyText, block.line - 1)
     .filter((occurrence) => occurrence.kind === "canonical" && occurrence.text.trim() !== "").length > 1;
@@ -3906,7 +3922,10 @@ function planOpenClose(input: {
   // does not get past it; refused at the same place as W268.
   const continuation = criteriaRisks.some(({ code }) => code === "W281");
   if (block && criteriaRisks.length > 0 && (!keepBody || continuation) && cellCriteria == null && !v["no-criteria"]) {
-    const details = [...new Set(criteriaRisks.map(({ code, message }) => `${code} ${message}`))].join("; ");
+    // With a W281 in the list the sentence below says --keep-body does not
+    // help; the embedded W268 must not recommend it too (round 41 A12).
+    const details = [...new Set(criteriaRisks.map(({ code, message }) =>
+      `${code} ${continuation ? message.replace(/, or use --keep-body$/, "") : message}`))].join("; ");
     return err(
       `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ` +
         (continuation
@@ -6627,7 +6646,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const roundNote = stampNote ? `note: #${idText} round not stamped: ${stampNote}; its order falls back to the label\n` : "";
   // A preview says what the write would say (round 40 §8, #262).
   const continuation = criteriaCutNote((result.meta?.warnings ?? []).filter(({ code }) => code === "W281"), new Set([idText]));
-  const notes = `${aliasHint}${overLimitNote}${continuation}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}`;
+  const notes = `${aliasHint}${overLimitNote}${continuation}${introducedDuplicateNote(result.meta?.warnings, idText)}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}`;
   const extra = {
     ...(blockChange ? { blocks: blockChange } : {}),
     ...(criteriaChanged.length > 0 ? { criteriaChanged } : {}),
@@ -9352,7 +9371,8 @@ function syncCriteriaLabels(
     if (!repair.eligible) {
       // With a canonical label present, the nearby block is merged, not renamed (dogfood #104).
       const merge = repair.reason?.startsWith("a canonical") ? `; merge it with issuemd sync ${shellQuote(file)} --merge-nearby` : "";
-      skipped.push(`#${id}: ${repair.reason ?? "nearby criteria labels need review"}${merge}`);
+      const relabel = repair.qualified ? `; ${relabelAdvice(file, id, repair.qualified.label)}` : "";
+      skipped.push(`#${id}: ${repair.reason ?? "nearby criteria labels need review"}${merge}${relabel}`);
       continue;
     }
     const candidate = repair.eligible;

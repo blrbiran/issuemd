@@ -234,10 +234,10 @@ function sentenceText(block: LabelBlock, visibility: BodyVisibility): string {
 /**
  * The open read views' flat `.criteria` (round 39 #123). One canonical block
  * reads as before; several are renumbered from `criteriaItems` so two blocks
- * no longer read `1. A；1. B`. Only this view: the close cell still takes
- * `criteriaTextFromOccurrences`.
+ * no longer read `1. A；1. B`. The `close --keep-body` cell takes the same text
+ * (round 41 A11).
  */
-function criteriaViewText(occurrences: ReturnType<typeof criteriaOccurrences>): string | undefined {
+export function criteriaViewText(occurrences: ReturnType<typeof criteriaOccurrences>): string | undefined {
   const text = criteriaTextFromOccurrences(occurrences);
   const blocks = new Set(occurrences.filter(({ kind, text: own }) => kind === "canonical" && own !== "").map(({ text: own }) => own));
   if (text == null || blocks.size < 2) return text;
