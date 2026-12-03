@@ -197,60 +197,12 @@ export type FenceScan = { fenced: boolean[]; unclosed?: { line: number } };
 
 /** Scan fence masks and retain the opener of a fence left open at the range end. */
 export function scanFences(lines: string[], inBody = false, ignored: boolean[] = []): FenceScan {
-  return scanLiteralBlocks(lines, inBody, ignored, false);
-}
-
-/** The closing tag of an HTML block whose content is not Markdown. */
-export function rawTextBlockEnd(line: string): RegExp | undefined {
-  const tag = /^ {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)/i.exec(line)?.[1];
-  return tag == null ? undefined : new RegExp(`</${tag}\\s*>`, "i");
-}
-
-/** Prose scans also suppress quoted fences and raw-text HTML blocks. */
-export function proseLiteralLines(lines: string[], rawOpeners?: Map<number, string>): boolean[] {
-  const fenced = scanLiteralBlocks(lines, true, [], true).fenced;
-  // A raw-looking opener in a comment cannot start a block. Real raw
-  // blocks still end on the raw closing line, even if their payload contains
-  // comment-looking text.
-  const { text, hidden } = bodyVisibility(lines, fenced);
-  return scanLiteralBlocks(lines, true, [], true, text.map((line, index) =>
-    hidden[index] && line === lines[index] ? "" : line), rawOpeners).fenced;
-}
-
-function scanLiteralBlocks(
-  lines: string[], inBody: boolean, ignored: boolean[], prose: boolean, visible?: string[], rawOpeners?: Map<number, string>,
-): FenceScan {
   const fenced = new Array<boolean>(lines.length).fill(false);
-  let fence: { char: string; len: number; margin: number; line: number; quoteDepth: number } | undefined;
-  let raw: { end: RegExp; quoteDepth: number } | undefined;
+  let fence: { char: string; len: number; margin: number; line: number } | undefined;
   let listMargin = 0;
-  let previousQuoteDepth = 0;
   for (let index = 0; index < lines.length; index++) {
     if (ignored[index]) continue;
-    let line = lines[index]!;
-    let quoteDepth = 0;
-    if (prose) {
-      // A quote marker inside an existing literal block is payload, not a new
-      // container. A literal block cannot outlive its containing quote.
-      const limit = fence?.quoteDepth ?? raw?.quoteDepth ?? Infinity;
-      for (; quoteDepth < limit; quoteDepth++) {
-        const prefix = /^ {0,3}>[ \t]?/.exec(line);
-        if (!prefix) break;
-        line = line.slice(prefix[0].length);
-      }
-      if (fence && quoteDepth < fence.quoteDepth) fence = undefined;
-      if (raw && quoteDepth < raw.quoteDepth) raw = undefined;
-      if (quoteDepth !== previousQuoteDepth) listMargin = 0;
-      previousQuoteDepth = quoteDepth;
-      const opener = visible?.[index]?.replace(/^(?: {0,3}>[ \t]?)+/, "");
-      const end = raw?.end ?? (!fence && opener !== undefined ? rawTextBlockEnd(opener) : undefined);
-      if (end) {
-        if (!raw && opener !== undefined) rawOpeners?.set(index, opener);
-        fenced[index] = true;
-        raw = end.test(line) ? undefined : { end, quoteDepth };
-        continue;
-      }
-    }
+    const line = lines[index]!;
     const leading = /^[ \t]*/.exec(line)![0];
     let indent = 0;
     for (const char of leading) indent += char === "\t" ? 4 - (indent % 4) : 1;
@@ -261,7 +213,7 @@ function scanLiteralBlocks(
     const delimiter = indent >= margin && indent - margin <= 3 ? /^(`{3,}|~{3,})([\s\S]*)$/.exec(text) : null;
     if (!fence) {
       if (delimiter && !(delimiter[1]!.startsWith("`") && delimiter[2]!.includes("`"))) {
-        fence = { char: delimiter[1]![0]!, len: delimiter[1]!.length, margin, line: index + 1, quoteDepth };
+        fence = { char: delimiter[1]![0]!, len: delimiter[1]!.length, margin, line: index + 1 };
         fenced[index] = true;
       } else if (inBody && indent - listMargin <= 3) {
         const item = /^(?:[-*+]|\d{1,9}[.)])( {1,4})(?=\S)/.exec(text);
@@ -306,15 +258,6 @@ export function inlineCodeRanges(text: string): [number, number][] {
 
 /** Source ranges covered by inline code spans that cross one or more lines. */
 export function multilineInlineCodeRanges(lines: string[], fenced: boolean[]): Map<number, [number, number][]> {
-  return scanCodeSpans(lines, fenced, false);
-}
-
-/** Single- and multiline code spans paired together in Markdown reading order. */
-export function paragraphInlineCodeRanges(lines: string[], fenced: boolean[]): Map<number, [number, number][]> {
-  return scanCodeSpans(lines, fenced, true);
-}
-
-function scanCodeSpans(lines: string[], fenced: boolean[], includeSameLine: boolean): Map<number, [number, number][]> {
   const ranges = new Map<number, [number, number][]>();
   const add = (line: number, start: number, end: number) => {
     const current = ranges.get(line) ?? [];
@@ -345,8 +288,6 @@ function scanCodeSpans(lines: string[], fenced: boolean[], includeSameLine: bool
         add(opening.line, opening.start, lines[opening.line]!.length);
         for (let line = opening.line + 1; line < closing.line; line++) add(line, 0, lines[line]!.length);
         add(closing.line, 0, closing.start + closing.length);
-      } else if (includeSameLine) {
-        add(opening.line, opening.start, closing.start + closing.length);
       }
       at = closingAt + 1;
     }
@@ -360,9 +301,6 @@ function scanCodeSpans(lines: string[], fenced: boolean[], includeSameLine: bool
     const listItem = /^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(text);
     if (fenced[line] || text.trim() === "" || heading || thematicBreak) {
       flush();
-      if (includeSameLine && heading && !fenced[line]) {
-        for (const [start, end] of inlineCodeRanges(text)) add(line, start, end);
-      }
       continue;
     }
     if (listItem) flush();
@@ -378,7 +316,7 @@ export type BodyVisibility = { hidden: boolean[]; text: string[] };
 export function bodyVisibility(lines: string[], fenced: boolean[]): BodyVisibility {
   const hidden = Array(lines.length).fill(false) as boolean[];
   const text = [...lines];
-  const codeSpans = paragraphInlineCodeRanges(lines, fenced);
+  const multilineCode = multilineInlineCodeRanges(lines, fenced);
   let inComment = false;
   for (let index = 0; index < lines.length; index++) {
     const raw = lines[index]!;
@@ -397,7 +335,8 @@ export function bodyVisibility(lines: string[], fenced: boolean[]): BodyVisibili
       continue;
     }
     if (!raw.includes("<!--")) continue;
-    const code = codeSpans.get(index) ?? [];
+    const code = inlineCodeRanges(raw);
+    const crossLineCode = multilineCode.get(index) ?? [];
     let cursor = 0;
     let rendered = "";
     for (;;) {
@@ -406,7 +345,8 @@ export function bodyVisibility(lines: string[], fenced: boolean[]): BodyVisibili
         rendered += raw.slice(cursor);
         break;
       }
-      const codeRange = code.find(([start, end]) => start <= open && open < end);
+      const codeRange = code.find(([start, end]) => start <= open && open < end) ??
+        crossLineCode.find(([start, end]) => start <= open && open < end);
       if (codeRange) {
         rendered += raw.slice(cursor, codeRange[1]);
         cursor = codeRange[1];

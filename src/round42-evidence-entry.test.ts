@@ -1,0 +1,83 @@
+import { afterAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { run } from "./cli.js";
+
+const dir = mkdtempSync(join(tmpdir(), "issuemd-round42-evidence-entry-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const bin = fileURLToPath(new URL("../bin/issuemd.ts", import.meta.url));
+const anchor = "issuemd-evidence-2";
+const rootCause = "**根因**：宽度写死在 CSS 变量。";
+let sequence = 0;
+
+function fixture(text = canonical): string {
+  const path = join(dir, `ledger ${++sequence}.md`);
+  writeFileSync(path, text);
+  return path;
+}
+
+async function w289(path: string) {
+  const result = await run(["check", path, "--json"]);
+  expect(result.code).toBe(0);
+  return JSON.parse(result.stdout).warnings.filter(({ code }: { code: string }) => code === "W289");
+}
+
+const definitionLine = (text: string, definition: string) => text.split("\n").findIndex((line) => line.includes(definition)) + 1;
+const advice = (anchor: string, path: string, id = "") =>
+  `moved evidence #${anchor} has no link in the ledger; append one with: issuemd body '${path}'${id ? ` ${id}` : ""} --append --body-file -`;
+
+test.each([
+  `<a id="${anchor}"></a>`, `<a id='${anchor}'></a>`, `<a id=${anchor}></a>`, `证据 {#${anchor}}`,
+])("a bare definition reports W289 at its line: %s", async (definition) => {
+  // Even a second occurrence on the definition line does not count.
+  const text = canonical.replace(rootCause, `${rootCause} ${definition} #${anchor}`);
+  const path = fixture(text);
+  expect(await w289(path)).toEqual([{ code: "W289", line: definitionLine(text, definition), id: "2", message: advice(anchor, path, "2") }]);
+  const strict = await run(["check", path, "--strict"]);
+  expect(strict.code).toBe(3);
+  expect(strict.stdout).toContain("--strict fails on: W289 x1");
+});
+
+test("dropping the last link succeeds, then W289 clears after a link is appended on stdin", async () => {
+  const path = fixture();
+  expect((await run(["body", path, "2", "--move-evidence", "根因"])).code).toBe(0);
+  expect(await w289(path)).toEqual([]);
+  const args = ["body", path, "2", "--drop-block", "根因"];
+  const preview = await run([...args, "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  const applied = await run([...args, "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
+  expect(applied.code).toBe(0);
+  const line = definitionLine(readFileSync(path, "utf8"), `id="${anchor}"`);
+  expect(line).toBeGreaterThan(0);
+  expect(await w289(path)).toEqual([{ code: "W289", line, message: advice(anchor, path) }]);
+  expect((await run(["check", path, "--strict"])).code).toBe(3);
+
+  const append = spawnSync(process.execPath, [bin, "body", path, "2", "--append", "--body-file", "-"], {
+    input: `**证据入口**：[移动证据](#${anchor})\n`, encoding: "utf8",
+  });
+  expect({ code: append.status, error: append.status === 0 ? "" : append.stderr }).toEqual({ code: 0, error: "" });
+  expect(await w289(path)).toEqual([]);
+  expect((await run(["check", path, "--strict"])).code).toBe(0);
+});
+
+test.each([
+  ["a fenced example", `~~~\n[example](#${anchor})\n~~~`],
+  ["prose ending in punctuation", `See #${anchor}.`],
+])("a mention only in %s suppresses W289 (raw counting)", async (_name, mention) => {
+  const path = fixture(`${canonical.trimEnd()}\n\n<a id="${anchor}"></a>\n\n${mention}\n`);
+  expect(await w289(path)).toEqual([]);
+  expect((await run(["check", path, "--strict"])).code).toBe(0);
+});
+
+test("only the unmentioned anchor is reported when another anchor keeps its link", async () => {
+  const other = "issuemd-evidence-3";
+  const missing = `<a id="${other}"></a>`;
+  const text = canonical.replace(rootCause, `${rootCause} [证据](#${anchor})`).trimEnd() +
+    `\n\n<a id="${anchor}"></a>\n${missing}\n`;
+  const path = fixture(text);
+  expect(await w289(path)).toEqual([{ code: "W289", line: definitionLine(text, missing), message: advice(other, path) }]);
+});

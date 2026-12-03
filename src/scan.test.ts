@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { paragraphInlineCodeRanges, proseLiteralLines, scan } from "./scan.js";
+import { scan } from "./scan.js";
 
 describe("scan", () => {
   test("empty input", () => {
@@ -100,24 +100,4 @@ describe("scan", () => {
     const src = "# real\n\n```\n# fake\nmore code\n";
     expect(scan(src)).toEqual([{ level: 1, title: "real", line: 1 }]);
   });
-});
-
-test("prose masks nested quoted fences and raw-text HTML, not adjacent links", () => {
-  const lines = [
-    "> > ~~~", "> > sample", "> > ~~~", "> visible",
-    "<pre>", "```", "</pre>", "visible", "<a href='#target'>visible</a>",
-  ];
-  expect(proseLiteralLines(lines)).toEqual([true, true, true, false, true, true, true, false, false]);
-  expect(proseLiteralLines(["> ~~~", "> sample", "visible outside the quote"])).toEqual([true, true, false]);
-  const rawOpeners = new Map<number, string>();
-  const commentsAndRaw = ["<!--", "<pre>", "-->", '<pre id="target">', "code", "</pre>", "visible"];
-  expect(proseLiteralLines(commentsAndRaw, rawOpeners)).toEqual([false, false, false, true, true, true, false]);
-  expect([...rawOpeners]).toEqual([[3, '<pre id="target">']]);
-});
-
-test("paragraph code spans cannot reuse a backtick that just closed a multiline span", () => {
-  const lines = ["`first", "` visible `", "", "`last`"];
-  expect([...paragraphInlineCodeRanges(lines, [])]).toEqual([
-    [0, [[0, 6]]], [1, [[0, 1]]], [3, [[0, 6]]],
-  ]);
 });

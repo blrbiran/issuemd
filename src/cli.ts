@@ -7272,7 +7272,7 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   if (typeof occurrence === "object") return occurrence;
   const pointer = pointerBlockRefusal(ledger, file, idText, labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim()), "--drop-block", occurrence);
   if (pointer) return pointer;
-  const plan = planBlockDrop(ledger, idText, v["drop-block"]!, occurrence, archiveForReservations(file).archive, shellWord(file));
+  const plan = planBlockDrop(ledger, idText, v["drop-block"]!, occurrence, archiveForReservations(file).archive);
   if ("error" in plan) {
     const wanted = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
     const suggestion = plan.candidates?.length ? suggestLabel(wanted, plan.candidates) : "";

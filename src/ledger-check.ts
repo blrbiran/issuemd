@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, type IdSpan } from "./issue-id.js";
 import { findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
-import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, effectiveLimits, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, missingProseReferences, type ProseReference } from "./ledger-search.js";
@@ -668,6 +668,23 @@ function checkMovedCriteriaCells(ledger: Ledger) {
   }
 }
 
+function checkEvidenceEntries(ledger: Ledger, file: string) {
+  const missing = evidenceAnchorsWithoutMentions(ledger);
+  if (missing.length === 0) return;
+  const blocks = bodyBlocks(ledger);
+  const quotedFile = `'${file.replaceAll("'", "'\\''")}'`;
+  let at = 0;
+  for (const { anchor, line } of missing) {
+    while (blocks[at] && blocks[at]!.end < line) at++;
+    const owner = blocks[at];
+    const id = owner && owner.line <= line ? idText(owner.id) : undefined;
+    ledger.warnings.push({
+      code: "W289", line, ...(id === undefined ? {} : { id }),
+      message: `moved evidence #${anchor} has no link in the ledger; append one with: issuemd body ${quotedFile}${id ? ` ${id}` : ""} --append --body-file -`,
+    });
+  }
+}
+
 /**
  * The W278 findings that need only the ledger (round 37 spec §7, §15.1), so
  * `check -` and the write gate see them too: an in-place marker repeated, an
@@ -1294,6 +1311,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     }
   }
   checkArchiveMarkers(ledger);
+  checkEvidenceEntries(ledger, file);
   const orphans = options.archive ? checkArchiveFile(ledger, options.archive) : undefined;
   const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);
   errors.sort(compare);

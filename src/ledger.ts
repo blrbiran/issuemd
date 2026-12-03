@@ -1,4 +1,4 @@
-import { fencedLines, scanFences, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, rawTextBlockEnd, scan, HTML_BLOCK_TAGS } from "./scan.js";
+import { fencedLines, scanFences, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
 import { idText, parseId, parseIds, spanCovers, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
@@ -817,10 +817,11 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): { rawHtml: bool
       if (!line.includes(">")) state = { kind: "raw", end: />/ };
       continue;
     }
-    const rawEnd = rawTextBlockEnd(line);
-    if (rawEnd) {
+    const rawOpen = /^ {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)/i.exec(line);
+    if (rawOpen) {
       rawHtml[index] = true;
-      if (!rawEnd.test(line)) state = { kind: "raw", end: rawEnd };
+      const close = new RegExp(`</${rawOpen[1]}\\s*>`, "i");
+      if (!close.test(line)) state = { kind: "raw", end: close };
       continue;
     }
 
@@ -1692,6 +1693,33 @@ export function effectiveLimits(ledger: { lines: string[]; sections: Section[] }
     };
   }
   return { ...DEFAULT_LIMITS, source: "default" };
+}
+
+const EVIDENCE_ANCHOR = "issuemd-evidence-[\\w:.-]+";
+const EVIDENCE_DEFINITION = new RegExp(
+  String.raw`\{#(${EVIDENCE_ANCHOR})\}|(?:^|[\s<])id\s*=\s*(?:"(${EVIDENCE_ANCHOR})"|'(${EVIDENCE_ANCHOR})'|(${EVIDENCE_ANCHOR})(?=[\s>]|$))`, "g",
+);
+
+/** W289: anywhere in raw source counts, except the definition's own line. */
+export function evidenceAnchorsWithoutMentions({ lines }: { lines: string[] }): { anchor: string; line: number }[] {
+  const definitions: { anchor: string; line: number; start: number; end: number }[] = [];
+  let start = 0;
+  for (const [index, text] of lines.entries()) {
+    const end = start + text.length + 1;
+    if (text.includes("issuemd-evidence-")) {
+      const names = new Set([...text.matchAll(EVIDENCE_DEFINITION)].map((match) => (match[1] ?? match[2] ?? match[3] ?? match[4])!));
+      for (const anchor of names) definitions.push({ anchor, line: index + 1, start, end });
+    }
+    start = end;
+  }
+  if (definitions.length === 0) return [];
+  const raw = lines.join("\n");
+  return definitions.flatMap(({ anchor, line, start, end }) => {
+    const needle = `#${anchor}`;
+    const first = raw.indexOf(needle);
+    if (first < 0 || (first >= start && first < end && raw.indexOf(needle, end) < 0)) return [{ anchor, line }];
+    return [];
+  });
 }
 
 /** Well-formed `### Issue N: title` bodies strictly inside `## 正文`. */

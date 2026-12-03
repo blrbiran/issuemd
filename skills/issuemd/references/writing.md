@@ -47,6 +47,7 @@ issuemd section FILE "复核记录" --drop --if-unchanged S    # …then delete 
 issuemd section FILE "### 旧小节" --drop --dry-run         # one H3 subsection inside 附录
 issuemd body    FILE 57 --drop-block 根因 --dry-run        # preview deleting one non-criteria block
 issuemd body    FILE 57 --drop-block 根因 --if-unchanged S # apply with the snapshot from the preview
+issuemd check   FILE --strict                              # after deleting evidence links, look for W289
 issuemd body    FILE --from-manifest m.json --dry-run      # several bodies, one plan (see below)
 ```
 
