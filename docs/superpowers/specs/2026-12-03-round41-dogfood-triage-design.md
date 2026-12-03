@@ -1,0 +1,175 @@
+# 第四十一轮：dogfood 复测分诊修复（设计）
+
+日期：2026-12-03。依据：`issuemd_dogfooding/issue-20261124.md` 61 条开放项在第四十轮 HEAD 上的逐条复现（4 个只读子代理 + 亲手复现 ★）。owner 在会话中的裁定：
+
+- 第一批范围同意；第二批三项「按建议走」：瘦身提示（§B2）、归档丢失出口（§B3）、#262（§B1）。
+- #251 维持第三十九轮裁定，只补文档（§A15）。
+- 维持原裁定：#234 A-B-A 不去重、#230 `--if-unchanged` 外移跨天用应用当天、#235 删最新帧静默、归档只增不减（第四十轮 §9）。
+- 后缀号跳号（`--id 24a`）按整数部分记录（§A14）。
+- SKILL.md 由实现方评估是否精简（§A16）。
+- owner 离开前授权：全部做完、遇问题按推荐执行、最后报审、合入后 push `origin main`。
+
+目标：用户（测试者、agent）照工具给的提示做，结果正确；同一件事 `check` 与写入口径一致；不新增需要人判断的闸门。
+非目标：#111 可逆编码；归档帧删除；expunged marker 记录去向（#246 坑二，延后）；`lock` 动词。
+反目标：为了让检查变绿而放松会丢判据的检测；改变现有 marker / 帧的字节格式。
+
+约定：每项给「现状 → 改为 → 验收」。测试按惯例放 `src/round41-*.test.ts`；改动的文案同步 `docs/spec.md`（§9 必须逐行镜像 `--help`，有守护测试）与 `skills/issuemd/references/*.md`。
+
+## A. 第一批（各自 S）
+
+### A1 ★ 围栏里的 `## 附录` 让整本台账无法 close（新发现 N1，阻塞）
+
+现状：`planOpenClose`（cli.ts ~4115）与已关闭行追加 note（~4556）把「被 fence / 注释 / raw HTML 遮住、形如 `## 附录` 的行」一律当成藏起来的附录，exit 3 `duplicate or hidden ## 附录; repair it before adding a note`。测试者台账 #262 正文围栏里有一行 ` ## 附录`（diff 上下文行），于是每个 id 的默认 close、`--keep-body`、`--drop-body` 都 exit 3；`check` 不报任何东西；文案在没有 note 的 close 上也说「adding a note」。
+
+改为：
+1. 抽一个共用判定 `hiddenAppendixHeadings(ledger, lines)`：被遮住的 `## 附录` 形行，**位于 `## 正文` 下某条 `### Issue N:` 正文范围内**（或位于 close-note 帧 / 判据条目记录帧内，现有豁免）时不算。其余仍算（例如未闭合围栏吞掉了真正的附录标题、注释里的附录）。
+2. 两处 close 守卫与 `close --keep-body` 的 `## 附录 at L… is inside an HTML/comment/fence block`（cli.ts ~4017）都改用它。
+3. 文案点名行号与动作，不再提 note：`issuemd close: ## 附录 at L<n> is hidden inside a fence/comment/HTML block outside any issue body; move it out or remove it, then retry`；可见的重复仍走现有 W266 文案。
+4. `check` 对同一判定报 **W266**（沿用码，新文案 `## 附录 at L<n> is hidden inside a fence/comment/HTML block; archive writes refuse until it is moved out or removed`），这样写入拒绝时 `check` 一定也有一条。
+
+验收：正文围栏里含 ` ## 附录`/`## 附录` 的台账，默认 close、`--keep-body`、多 id close、已关闭行 `--note` 都正常；check 不报。正文之外的被遮住附录标题：close exit 3 文案如上，check 报 W266。测试者台账副本（拷到临时目录）上 `close 237 --dry-run` 不再报该错（会因缺归档走既有的 `--keep-body/--drop-body` 选择，这是预期）。
+
+### A2 ★ W281 的「or renumber it」会剪掉判据（#241 变体）
+
+现状：W281 文案 `move the item into 验收判据 or renumber it`；照做把 `3.` 改为 `1.`，`--strict` 转绿而该条不再算判据。
+改为：`move the item into 验收判据 (renumbering it only hides it from the criteria)`。check-codes.md、spec.md 同步。
+验收：文案不再出现 `or renumber it`；旧测试按新文案更新。
+
+### A3 #265 推荐的「只追加记录」命令同一天第二次被拒
+
+现状：拒绝文案给 `printf … '**复核记录（YYYY-MM-DD）**：…' | issuemd body FILE ID --append --body-file -`；同一天第二次 → `append would create duplicate label`。
+改为：`body --append`（含 `--before`）追加文本的**首个标签**是复核族带日期标签（名字匹配 `^(复核|复测|复跑)记录（\d{4}-\d{2}-\d{2}）$`，可带已有的 ` N` 序号）且会与已有标签重复时，工具把它改名为下一个未用的 `… 2`/`… 3`（与 `narrow` 的 `unusedReviewLabel` 同一函数），stderr 打 `note: renamed **X** to **X 2** (already used in #ID)`，`--json` 带 `relabeled: {from, to}`。其他标签仍按原规则拒绝。改名发生在盖章之前，章照常盖。
+验收：同一天连续三次执行该推荐命令，得到 `（日期）`、`（日期） 2`、`（日期） 3` 三块，全部 rc=0；`**现象**` 等非复核标签重复仍 exit 2。
+
+### A4 #222 刚死的锁把用户引向手删；负锁龄
+
+现状：同主机持有者 pid 已死、锁龄 < 60 s 时，写入 exit 4 建议 `unlock --confirm`，`unlock` 又因 `old enough` 拒绝并建议手删；`started` 晚于本机时钟时锁龄为负。
+改为：
+1. `describeLock`：pid 已死且同主机、唯一不满足的是锁龄时，文案 `held by pid N (not running), M s old; issuemd reclaims it automatically once it is 60 s old — retry in about K s`，不提 `unlock`/手删。
+2. `unlock` 失败且失败项只有 `old enough`：`not removed: the lock is only M s old; retry in about K s (or let the next write reclaim it)`，不提手删。
+3. 锁龄：`started` 在未来时改用 mtime 计龄，并在描述里加 `(its start time is in the future; clock skew?)`；任何显示的锁龄下限 0。
+验收：三种情形的单测；原有 `round36-lock`、`round37-unlock-legacy` 测试不回归。
+
+### A5 ★ `sync --fix-hashes` 跳过带章标签行上的 hash（新发现 N2）
+
+现状：cli.ts ~8679 只要整行含 `<!--` 就以 `HTML comment text` 跳过，带轮次章的标签行上的 hash 修不掉。
+改为：判断 hash 的列区间是否落在该行某个注释的列区间内；只有落在里面才跳过。
+验收：`**复核记录（z）**：修复在 1a2b3c4d 提交。 <!-- issuemd:seq 1 … -->` 被包成反引号，章原样保留；注释里的 hash 仍跳过。
+
+### A6 #239 限定名判据标签的出路互相打架
+
+现状：`**验收判据**（全局）` 时，W261 提示跑 `sync --criteria-labels`，后者对这种形态 `skipped … a qualifier outside the bold label needs manual review`；`new` 回执说 `review or edit the body manually`。真正可用的 `body --relabel` 没人提。
+改为：这种形态（`criteriaAliasRepair` 返回 qualifier 原因）下，W261 hint、`new`/`body` 回执、`sync --criteria-labels` 的 skip 文案都给同一条命令：`issuemd body FILE ID --relabel "验收判据（全局）" --to 验收判据`（标签名按实际），并注明 `(the qualifier （全局） is dropped; keep it in the text if it matters)`。实现方须先确认 `--relabel` 对「括注在粗体外」的标签行能命中且只改该行；不能则一并修。
+验收：三处文案相同；照抄执行后 W261 消失、`criteriaItems` 等于原块条目。
+
+### A7 ★ `close --criteria-manifest` 文件不存在 exit 4（新发现 N3）
+
+改为：`captureRegular`（body-manifest.ts）首次 `lstat` 就 ENOENT（文件从未存在）时用 exit 2；捕获过程中文件变化仍是 4。三个入口（close/compact/body manifest）一致。
+验收：三入口指向不存在的文件都 exit 2，`--json` 信封 `code:2`。
+
+### A8 #245 W282 只给「登记作废」
+
+改为：W282 文案追加 `; if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good`。`sync --expunged` 预演回执同样多一行 note。
+验收：文案测试。
+
+### A9 #250 外删行在正文被引用：无法登记、无法消警
+
+现状：W271 第二类（`was registered and its row was removed (or expunged)`）给跨台账前缀出口；这些号不进 W282，`sync --expunged` `(no changes)`。
+改为：
+1. `sync --expunged` 的登记集合 = W282 的缺号 ∪ W271 第二类的号（已登记、行被删、不在 skipped/expunged）。
+2. W271 第二类文案：`#N was registered and its row was removed; if that was on purpose, 'issuemd sync FILE --expunged --dry-run' records it as retired; if it belongs to another ledger, add a source prefix ('Orca 台账 #N')`；去掉永远不成立的 `(or expunged)`。
+验收：外删行 + 正文引用 → `sync --expunged` 登记它 → W271 与 W282 都不再报；skipped 号（W271 第一类）不被登记。
+
+### A10 #247 W284 计数口径
+
+改为：W284 报整个区间：`L<a>–L<b>: <n> line(s) (<k> with text), <bytes> bytes …`，`n` 与 `bytes` 按 L<a>..L<b> 全部行（含空行与被遮行，每行加换行）计算，等于随后 `section --drop` 实际删除的量（标题行除外）。`size.strayAppendixBytes` 同口径。spec.md 对应行改写。
+验收：测试者台账副本上 W284 报的行数/字节与补标题后 `section --drop --dry-run` 删除量一致（扣除补的标题行）。
+
+### A11 #123 `--keep-body` 关闭两段判据时单元格编号 `1.；2.；1.`
+
+现状：默认 close 对 W206（多个 canonical 判据块）拒绝；`--keep-body` 放行，单元格把两块原样拼接。
+改为：`--keep-body` 仍放行（正文会被保留，与 W268/W264 的既有口径一致），但单元格按读视图 `.criteria` 的同一重编号规则写（第三十九轮 #123）。另外 `new`/`body` 文本模式把本次写入**新引入的** W206 打到 stderr（`warning: W206 L…: …`），与 `--json.warnings` 同源。
+验收：两段判据 `--keep-body` 关闭后单元格 `1. A；2. B；3. C`，与 `show --json .criteria` 一致；`new` 引入重复判据标签时文本模式有一行 W206。
+
+### A12 #124 同一拒绝里「use --keep-body」与「--keep-body does not help」并存
+
+改为：close 拒绝里存在 W281 时，嵌入的 W268 文本去掉 `, or use --keep-body`；同一 id 有 W281 时，check 的 W268 advice 不再建议加 `**复核记录**`（改用 numbered 那一支的「move this prose」文案）。
+验收：W268+W281 夹具的拒绝文案只出现一次 `--keep-body`（does not help 那句）。
+
+### A13 无变化的预演仍提示应用；`next:` 抑制只认整串 stdout
+
+改为：预演结果为无变化（stdout 以 `(no changes)` 开头）时，`snapshotNote` 写 `snapshot: S (no changes to apply)`；`withNextCommand` 对 stdout 以 `(no changes)\n` **开头**的也不加 `next:`（覆盖 adopt 的情形）。`--json` 的 `snapshot` 不变，`nextCommand` 不出现。
+验收：`prune --to-archive` 对已默认 close 的 id、空跑 `sync --criteria-items`/`--fix-hashes`、adopt 无变化——都不再有 `apply exactly this preview`，也没有 `next:`。
+
+### A14 后缀号跳号（owner 已裁定）
+
+改为：`new --id Na` 与 `new --id N` 同样把 `max+1..N-1` 中可登记的号写进 skipped marker（cli.ts ~3516 去掉 `/^\d+$/` 限定，用整数部分），note/`--json.skipped` 同形。
+验收：max=1 时 `new --id 5a` → marker `2-4`，W282 不报，`sync --expunged` 不登记它们；`round40-new-skips` 中旧的「后缀不登记」断言改为新行为。
+
+### A15 #251 文档（owner：维持裁定）
+
+`concurrency.md` 加一句：脚本应用预演时执行 `nextCommand`（文本末行 `next:`）或取 `--json.ifUnchanged`；`.snapshot` 只覆盖台账，不覆盖 `--body-file` 等输入。
+
+### A16 SKILL.md 精简
+
+现状 SKILL.md 6590 B + new-and-close.md 1599 B = 8189 / 8192。
+改为（实现方可调整措辞，守护测试的必含短语保留）：
+- 规则 2 删掉 advisory 码清单（每轮都会过时，已漏 W284 的说明），改为「advisory 码不计入 `--strict`，见 check-codes.md；汇总行的 `other N` 就是它们」。
+- 规则 3 改为：预演后执行它末行的 `next:`（`--json`: `nextCommand`），其中带 `--if-unchanged S` 或 `--if-plan TOKEN`；exit 4 = 重读重试。
+- 规则 4 补半句：归档文件真丢了用 `issuemd sync FILE --archive-lost --dry-run`（§B3）。
+- Quick reference 的「Compact」与「Move history out」两行可合并。
+目标：SKILL.md 至少腾出 300 B，new-and-close.md 不变或更短。
+
+## B. 第二批
+
+### B1 ★ #262 合法的「标签 + 列表」追加被拒；W268 误报
+
+根因：`criteriaBoundaryHints` 末段的向后扫描（ledger-edit.ts ~1263–1305）把「冒号后文字以 `。！？` 结尾」的粗体标签行算作句子，于是 `**现场**：补充。` + 无序列表被判成「a later list may contain criteria after a sentence」。追加闸门（cli.ts ~6500）以「新增 hint」为准，所以同一误报既让追加 exit 2，又让手写后的 W268 使 `--strict` 失败。
+
+改为：
+1. 只在这段向后扫描里，句子判定只看**粗体内的标签文字**（以句末标点结尾，或长于 `SENTENCE_LABEL_CHARS`），不再看冒号后文字的标点。紧随判据、编号续接的那一支（boundary 分支，`continuesCriteriaList` 为真时）保持原规则不变——那里的风险是真的会切掉判据。
+2. 追加闸门仍以「判据出现变化或新增 hint」为准（与 check 同源，不另立规则）。拒绝文案：首行已经是非句子的标签时，不再说 `or any '**名称**：…'`，改为 `start the text with a review label ('**复核记录（YYYY-MM-DD）**：…') or insert it before the criteria with --before 验收判据`；首行是句子或不是标签时保留现有说明。
+3. 回归：三份真实台账（只读副本）check 前后 W268 计数只减不增；每一条消失的 W268 在 rehearsal 里逐条列出并说明为什么是误报。
+
+验收：判据 `1. 甲。2. 乙。` 后追加 `**现场**：补充。`、`**r78 补记**：补充。`、`**第 78 轮**：补充。`（各带两条 bullet）都 rc=0，`criteriaItems` 不变；手写同样正文 check 无 W268；`**结论**：数据已失真。` 后紧跟 `3. 丙` 仍报 W268/W281（现有测试不回归）。
+
+### B2 瘦身提示：`check` 指出最大的抓手
+
+现状：dogfood 台账 86% 字节在开放正文，`check` 只说 `compaction: 3 issue(s) hold 6.5 KiB of older rounds`。
+改为：
+1. `check --json.size` 新增 `openBodies: {bytes, share, largest: [{id, bytes}]}`（`largest` 取前 5，按字节降序、同字节按 id）。`share` = 开放正文字节 / 台账字节，保留两位小数。
+2. 文本 `check`：当台账 ≥ 128 KiB 且开放正文占比 ≥ 50% 时，在 compaction 行之后（没有 compaction 行时就在汇总行之后）多一行：
+   `size: open bodies hold <X> KiB (<P>%); largest #124 17.0 KiB, #158 …, #159 …; closing a finished issue moves its body to <stem>.archive.md (issuemd close FILE ID --dry-run)`。
+   归档写入被阻塞时，括号里改为指向 §B3 的出口。
+3. compaction.md 增加一小节「Where the bytes are」：开放正文是主要体积，关闭已达标项是最大抓手，轮次外移次之。
+验收：测试者台账副本出现该行，数值与 `--json` 一致；小台账（< 128 KiB）文本输出不变。
+
+### B3 归档文件丢失后的显式出口 `sync --archive-lost`
+
+现状：台账指向 `<stem>.archive.md`，文件不存在 → 所有外移动词与默认 close 永久 exit 3（工具按旧裁定不新建归档），`--strict` 永久红（W278）。唯一出路是从 git 找回。
+
+改为：新增 `issuemd sync FILE --archive-lost (--dry-run | --if-unchanged S)`：
+- 前提：该台账的归档文件**不存在**（不是读不了、不是有歧义的候选——那些 exit 3 并沿用 W278 文案）；台账里至少有一个指向它的指针/marker，否则 `(no changes)`。同目录存在帧对得上的 `*.archive.md` 时（第三十九轮 #258 的副本检测）exit 2，文案让用户先按 W278 提示复制/改名，而不是宣告丢失。
+- 动作：把台账里每一个指向缺失归档的指针 / marker 改写为**可见的丢失记录**，不再是 issuemd marker；其余字节不动。逐种类：
+  - 附录里的 body/evidence/section/close-note/criteria 指针块：去掉 `<!-- issuemd:archived … -->` 行（及该块只为指针存在的锚点/标签行），换成一行 `> 外移内容已丢失：kind=<k> key=<key> sha256=<h>（<stem>.archive.md 缺失，<YYYY-MM-DD> 由 sync --archive-lost 记录）`，放在原指针块位置。
+  - 开放正文里的 in-place marker（`**外移记录**` 指针块）：同样换成该行，留在原位。
+  - 已关闭表判据单元格以 `（全文已外移）` 结尾且其 criteria 指针被改写的：后缀改为 `（全文已丢失）`。
+  具体每种指针块由哪些行组成，实现方以现有 `archivedPointers` / `inPlaceMarkers` / close-note 指针清单为准，要求：改写后 `check` 对该归档名的 W278 全部消失、不引入任何新的 error/warning、再跑一次为 `(no changes)`。
+- 改写后：不再有指针指向旧归档，下一次需要归档的写入（默认 close、compact…）按现有规则新建 `<stem>.archive.md`。`show` 对这些号读到丢失记录行；对 body 指针被改写的已关闭号，`reopen` 走骨架正文（等同 `--skeleton`），不报错。
+- 预演：diff + 每条一行 `#<id> <kind> <key> sha256=<h> → recorded as lost`；`--json`: `lost: [{id?, kind, key, sha256, line}]`。
+- W278 缺归档的文案与 `compaction.blocked` 文案都加一句：`if it cannot be found, record the loss with issuemd sync FILE --archive-lost --dry-run`。
+- help 与 spec §9 增加该选项（§9 逐行镜像 `--help`）。
+
+验收：夹具（有 body 备份指针、开放正文外移标记、判据外移单元格、close-note 外移指针，归档文件删除）→ 预演列出全部 → 应用后 check 0 W278、无新码 → 默认 close 另一条 id 成功并新建归档 → `reopen` 丢失正文的号得到骨架。同目录有对得上的副本 → exit 2。测试者台账副本上预演可跑通（只在临时目录）。
+
+## C. 文档与收尾
+
+- docs/spec.md：A1（W266 行）、A2、A3、A4、A8、A9、A10、A11、A13、A14、B1、B2、B3 相关行；§9 镜像 help。
+- references：check-codes.md（W266、W271、W281、W282、W284、W278）、writing.md（A3、B1）、concurrency.md（A4、A15）、compaction.md（B2、B3）。
+- 交接文档记录本轮裁定与测试者可关清单。
+
+## D. 实现方可自行决定的
+
+- 各新文案的精确措辞（保持上文要点，必含命令可原样粘贴）。
+- B2 阈值（128 KiB / 50%）可在测试中微调，但须写进 spec.md。
+- B3 中丢失记录行的确切格式，只要可见、不被解析成 marker、含 kind/key/sha256/日期。
