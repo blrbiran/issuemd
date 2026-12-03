@@ -9409,7 +9409,9 @@ function syncArchiveLost(
       "Nothing written; see 'issuemd check' W278 for the pointers' state\n", 3);
   }
   if (!prepared.archiveMissing) {
-    return err(`issuemd sync --archive-lost: ${prepared.refusal}; --archive-lost only applies when the archive file is missing (see 'issuemd check' W278). Nothing written\n`, 3);
+    // The refusal is worded for close; --keep-body/--drop-body mean nothing here.
+    const reason = prepared.refusal.replace(/;? ?(?:nothing written; )?use --keep-body or --drop-body$/, "");
+    return err(`issuemd sync --archive-lost: ${reason}; --archive-lost only applies when the archive file is missing (see 'issuemd check' W278). Nothing written\n`, 3);
   }
   const name = prepared.archiveName!;
   const holders = archiveHolders(prepared.siblings ?? [], relied);
@@ -9418,12 +9420,17 @@ function syncArchiveLost(
     return err(`issuemd sync --archive-lost: ${named} beside the ledger ${holders.length === 1 ? "holds" : "each hold"} every frame it points to, so nothing is lost: ` +
       `copy ${holders.length === 1 ? named : "the one it came from"} to '${name}' and edit its line 2 to \`ledger=${basename(loaded.path)}\` (see 'issuemd check' W278). Nothing written\n`, 2);
   }
-  const plan = planArchiveLost(ledger, loaded.lines, name, localDate());
+  const plan = planArchiveLost(ledger, loaded.lines, name, localDate(), shellQuote(file));
   const dryRun = !!v["dry-run"];
   const leftLines = plan.left.map((entry) => `left: ${entry.reason}: L${entry.line} ${describeLostPointer(entry)}\n`).join("");
   const extra = { lost: plan.lost, left: plan.left };
   if (plan.lost.length === 0) {
-    return commit(file, loaded, errors, loaded.lines, dryRun, { receipt: "sync --archive-lost", ...(leftLines ? { report: leftLines } : {}), extra });
+    const result = commit(file, loaded, errors, loaded.lines, dryRun, { receipt: "sync --archive-lost", ...(leftLines ? { report: leftLines } : {}), extra });
+    // Round 41 J1: only kept bodies hold what is left; reopening one is the way on.
+    const kept = plan.left.length > 0 && plan.left.every(({ keptId }) => keptId !== undefined) ? plan.left[0]!.keptId! : undefined;
+    if (result.code !== 0 || kept === undefined) return result;
+    const nextCommand = `issuemd reopen ${shellQuote(file)} ${kept}`;
+    return { ...result, stderr: result.stderr + `next: ${nextCommand}\n`, meta: { ...result.meta!, nextCommand } };
   }
   const receipt = `sync --archive-lost: ${plan.lost.length} pointer(s) into ${name} recorded as lost`;
   const report = (dryRun ? `preview: ${receipt}\n` : "") +

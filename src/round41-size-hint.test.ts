@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
 
 // Round 41 B2: a big ledger made mostly of open bodies says where the bytes
@@ -96,7 +97,7 @@ test("a small ledger prints no size line and keeps its json size fields", async 
 
 test("stdin: real-name fallback and no command in the size line", async () => {
   const path = await ledgerFile([filler(140, "a")]);
-  const piped = Bun.spawn(["bun", "run", "bin/issuemd.ts", "check", "-"], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  const piped = Bun.spawn(["bun", "run", fileURLToPath(new URL("../bin/issuemd.ts", import.meta.url)), "check", "-"], { cwd: tmpdir(), stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   piped.stdin.write(readFileSync(path, "utf8"));
   piped.stdin.end();
   const stdout = await new Response(piped.stdout).text();

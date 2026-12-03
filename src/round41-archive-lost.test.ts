@@ -63,6 +63,8 @@ async function lostFixture() {
   return made;
 }
 
+const keptReason = (path: string) =>
+  `inside kept body #6 (reopen it first: issuemd reopen '${path}' 6, rerun --archive-lost, then close 6 --keep-body again if you still want it kept)`;
 const markerLine = (text: string) => text.startsWith("<!-- issuemd:archived ");
 const keptBodyLines = (lines: string[]) => {
   const start = lines.findIndex((line) => line.startsWith("### #6 t6"));
@@ -83,7 +85,7 @@ test("dry-run lists every pointer as lost, the kept-body marker as left, and say
   expect(lostLines).toContainEqual(expect.stringMatching(/^#3 criteria 3 sha256=[0-9a-f]{16} → recorded as lost$/));
   expect(lostLines).toContainEqual(expect.stringMatching(/^#4 close-note 4\.1 sha256=[0-9a-f]{16} → recorded as lost$/));
   expect(lostLines).toContainEqual(expect.stringMatching(/^section s-[0-9a-f]{12} sha256=[0-9a-f]{16} → recorded as lost$/));
-  expect(preview.stderr).toContain("left: inside kept body #6 (prune or reopen first)");
+  expect(preview.stderr).toContain(`left: ${keptReason(path)}: L`);
   expect(preview.stderr).toContain("note: irreversible — if ledger.archive.md is found later, put it back with git instead of reusing it; its frames would be orphans (W279)");
   expect(preview.stderr).toContain("preview: ");
   const next = /^next: (.*)$/m.exec(preview.stderr)![1]!;
@@ -96,7 +98,7 @@ test("dry-run lists every pointer as lost, the kept-body marker as left, and say
   expect(json.lost).toHaveLength(5);
   expect(json.lost).toContainEqual(expect.objectContaining({ id: "4", kind: "close-note", key: "4.1", sha256: expect.stringMatching(/^[0-9a-f]{16}$/) }));
   expect(json.lost.find((entry: { kind: string }) => entry.kind === "section").id).toBeUndefined();
-  expect(json.left).toEqual([expect.objectContaining({ reason: "inside kept body #6 (prune or reopen first)" })]);
+  expect(json.left).toEqual([expect.objectContaining({ reason: keptReason(path) })]);
 });
 
 test("applied: no missing-archive W278 but the kept body's, no new codes, idempotent, other bytes unchanged", async () => {
@@ -127,7 +129,8 @@ test("applied: no missing-archive W278 but the kept body's, no new codes, idempo
   const again = await run(["sync", path, "--archive-lost", "--dry-run"]);
   expect(again.code).toBe(0);
   expect(again.stdout).toBe("(no changes)\n");
-  expect(again.stderr).toContain("left: inside kept body #6 (prune or reopen first)");
+  expect(again.stderr).toContain(`left: ${keptReason(path)}: L`);
+  expect(again.stderr.trimEnd().split("\n").at(-1)).toBe(`next: issuemd reopen '${path}' 6`);
 
   // Everything but the rewritten lines is byte-identical.
   const outsideKept = (lines: string[]) => {
@@ -219,4 +222,39 @@ test("a damaged archive header is blocked but not 'missing': the size line does 
   const size = (await run(["check", path])).stdout.split("\n").find((line) => line.startsWith("size:"))!;
   expect(size).toContain("archive writes are blocked");
   expect(size).not.toContain("--archive-lost");
+});
+
+test("kept-body leftovers: check advises reopen, not --archive-lost; following it clears W278 (J1)", async () => {
+  const { path } = await lostFixture();
+  await applied(["sync", path, "--archive-lost"]);
+  const text = (await run(["check", path])).stdout;
+  const w278 = text.split("\n").find((line) => line.includes("which is missing"))!;
+  expect(w278).toContain("issuemd reopen FILE 6");
+  expect(w278).not.toContain("--archive-lost");
+  const json = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(json.compaction.blocked).toContain("issuemd reopen FILE 6");
+  expect(json.compaction.blocked).not.toContain("--archive-lost");
+  const dry = JSON.parse((await run(["sync", path, "--archive-lost", "--dry-run", "--json"])).stdout);
+  expect(dry.noChanges).toBe(true);
+  expect(dry.nextCommand).toBe(`issuemd reopen '${path}' 6`);
+
+  await must(["reopen", path, "6"]);
+  await applied(["sync", path, "--archive-lost"]);
+  await must(["close", path, "6", "--status", "已修", "--keep-body"]);
+  const after = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(after.warnings.filter(({ code }: { code: string }) => code === "W278")).toEqual([]);
+  expect(after.compaction.blocked).toBeUndefined();
+});
+
+test("expunge takes the id's lost-record lines with it (J2)", async () => {
+  const { dir, path } = await lostFixture();
+  await applied(["sync", path, "--archive-lost"]);
+  const target = join(dir, "expunged.md");
+  await applied(["expunge", path, "4", "--to", target]);
+  expect(readFileSync(path, "utf8")).not.toContain("kind=close-note key=4.1");
+  expect(readFileSync(target, "utf8")).toContain(`${LOST}kind=close-note key=4.1 sha256=`);
+  await applied(["expunge", path, "1", "--to", target]);
+  expect(readFileSync(path, "utf8")).not.toContain("kind=body key=1 ");
+  expect(readFileSync(target, "utf8")).toContain(`${LOST}kind=body key=1 sha256=`);
+  expect(readFileSync(path, "utf8")).toContain(`${LOST}kind=criteria key=3 sha256=`);
 });

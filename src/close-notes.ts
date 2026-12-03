@@ -1,5 +1,5 @@
 import { findFrame, type ParsedArchive } from "./archive-file.js";
-import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, parseLostRecord, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
+import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { endsInFence } from "./ledger-edit.js";
 
@@ -274,18 +274,13 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, arch
   }
 
   const lost: { id: string; key: string; line: number }[] = [];
-  if (lines.some((text) => text.startsWith("> 外移内容已丢失：kind=close-note "))) {
-    for (const { line_start, line_end } of appendices) {
-      for (let line = line_start + 1; line <= line_end; line++) {
-        const record = parseLostRecord(lines[line - 1]!);
-        const match = record?.kind === "close-note" ? /^([1-9]\d*[a-z]?)\.([1-9]\d*)$/.exec(record.key) : null;
-        if (!match || hidden(line) || payloads.some(({ start, end }) => line >= start && line <= end)) continue;
-        const id = owner(match[1]);
-        if (id !== match[1] || !Number.isSafeInteger(Number(match[2]))) continue;
-        lost.push({ id, key: record!.key, line });
-        reserved.add(id);
-      }
-    }
+  for (const record of lostRecordLines(ledger)) {
+    const match = record.kind === "close-note" ? /^([1-9]\d*[a-z]?)\.([1-9]\d*)$/.exec(record.key) : null;
+    if (!match || !inAppendix(record.line) || payloads.some(({ start, end }) => record.line >= start && record.line <= end)) continue;
+    const id = owner(match[1]);
+    if (id !== match[1] || !Number.isSafeInteger(Number(match[2]))) continue;
+    lost.push({ id, key: record.key, line: record.line });
+    reserved.add(id);
   }
 
   const duplicateKeys = new Set<string>();

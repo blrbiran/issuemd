@@ -11,7 +11,7 @@
  *   `**外移记录[ k]**` label and the marker become one record, in place.
  * - close-note pointer block: each marker becomes a record, the label goes.
  * - left as they are (their W278 is about more than the missing file): a
- *   marker in a kept body's frozen payload, stray or misplaced markers,
+ *   marker in a kept body's frozen payload (reopen it first, ruling J1), stray or misplaced markers,
  *   markers without their label, duplicates, a body or criteria pointer on
  *   an open or unknown id, a body pointer beside a kept body.
  * Hidden marker-shaped text (fences, comments, raw HTML) is not a marker and
@@ -25,7 +25,7 @@ import { CRITERIA_LOST_SUFFIX, CRITERIA_MOVED_SUFFIX } from "./criteria-items-re
 import { idText, parseId, spanCovers } from "./issue-id.js";
 import { misplacedSectionMarkers } from "./ledger-check.js";
 import {
-  archivedPointers, archiveInventory, hasPointerLabel, inPlaceMarkers, lostRecordLine, parseLostRecord, POINTER_LABEL_LINE,
+  archivedPointers, archiveInventory, hasPointerLabel, inPlaceMarkers, lostRecordLine, lostRecordLines, lostRecordOwner, POINTER_LABEL_LINE,
   strayEvidenceMarkers, type parseLedger,
 } from "./ledger.js";
 
@@ -34,7 +34,7 @@ type Ledger = ReturnType<typeof parseLedger>;
 /** One pointer recorded as lost; `line` is its line in the ledger as read. */
 export type LostPointer = { id?: string; kind: string; key: string; sha256: string; line: number };
 /** One pointer left as it is, and why. */
-export type LeftPointer = { id?: string; kind: string; key: string; sha256: string; line: number; reason: string };
+export type LeftPointer = { id?: string; kind: string; key: string; sha256: string; line: number; reason: string; keptId?: string };
 
 export type ArchiveLostPlan = {
   lines: string[];
@@ -51,7 +51,13 @@ const rows = (ledger: Ledger, id: string, table: "open" | "closed") => {
   return parsed ? ledger.rows[table].filter((row) => row.ids.some((span) => spanCovers(span, parsed))) : [];
 };
 
-export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiveName: string, today: string): ArchiveLostPlan {
+/** The left reason for a marker frozen in a kept body (round 41 J1): only reopen gets it out. */
+export function keptBodyLeftReason(quotedFile: string, id: string): string {
+  return `inside kept body #${id} (reopen it first: issuemd reopen ${quotedFile} ${id}, rerun --archive-lost, then close ${id} --keep-body again if you still want it kept)`;
+}
+
+/** `quotedFile` is the ledger path as it pastes back into a shell, for the advice in `left` reasons. */
+export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiveName: string, today: string, quotedFile: string): ArchiveLostPlan {
   const replace = new Map<number, string>();
   const remove = new Set<number>();
   const lost: LostPointer[] = [];
@@ -112,20 +118,17 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
     const group = `${marker.kind}\0${marker.id}\0${marker.sha16}`;
     copies.set(group, (copies.get(group) ?? 0) + 1);
   }
-  const keptOwner = (line: number) => inventory.archives
-    .filter(({ section }) => section.line_start < line)
-    .reduce<string | undefined>((_, { id }) => id, undefined);
   for (const marker of markers) {
     const { kind, id, sha16, line } = marker;
     const entry = { ...(kind === "section" ? {} : { id }), kind, key: id, sha16, line };
     const count = copies.get(`${kind}\0${id}\0${sha16}`) ?? 0;
-    const why = marker.inKeptBody ? `inside kept body #${keptOwner(line) ?? "?"} (prune or reopen first)`
+    const why = marker.inKeptBody ? keptBodyLeftReason(quotedFile, marker.keptId ?? id)
       : stray.has(line) ? `the evidence marker for #${id} sits outside #${id}'s own open body`
       : misplaced.has(line) ? "the section marker does not follow the heading of the section it was moved from"
       : count > 1 ? `the ${kind} marker appears ${count} times; keep one`
       : !hasPointerLabel(lines, line) ? "no **外移记录** line directly above the marker"
       : undefined;
-    if (why) { leave({ ...entry, reason: why }); continue; }
+    if (why) { leave({ ...entry, reason: why, ...(marker.inKeptBody ? { keptId: marker.keptId ?? id } : {}) }); continue; }
     record(entry);
     remove.add(line - 1);
     dropped.add(`${kind}\0${id}\0${sha16}\0${line}`);
@@ -184,21 +187,11 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
  * criteria records and its close-note records, in file order.
  */
 export function lostRecordsFor(ledger: Ledger, id: string): { line: number; kind: string; key: string; text: string }[] {
-  const { lines } = ledger;
-  if (!lines.some((text) => text.startsWith("> 外移内容已丢失："))) return [];
-  const { appendices, masks } = archiveInventory(ledger);
-  const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
-  const out: { line: number; kind: string; key: string; text: string }[] = [];
-  for (const { line_start, line_end } of appendices) {
-    for (let line = line_start + 1; line <= line_end; line++) {
-      const text = lines[line - 1] ?? "";
-      const found = parseLostRecord(text);
-      if (!found || hidden(line)) continue;
-      const owner = found.kind === "close-note" ? found.key.split(".")[0] : found.kind === "body" || found.kind === "criteria" ? found.key : undefined;
-      if (owner === id) out.push({ line, kind: found.kind, key: found.key, text });
-    }
-  }
-  return out;
+  const records = lostRecordLines(ledger);
+  if (records.length === 0) return [];
+  const { appendices } = archiveInventory(ledger);
+  return records.filter((record) => record.kind !== "evidence" && lostRecordOwner(record) === id &&
+    appendices.some(({ line_start, line_end }) => record.line > line_start && record.line <= line_end));
 }
 
 /** True when 附录 records #id's body as lost (round 41 E3): reopen then rebuilds a skeleton. */

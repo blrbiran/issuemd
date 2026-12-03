@@ -414,7 +414,8 @@ const SIBLING_BYTES_LIMIT = 64 * 1024 * 1024;
 export type SiblingArchive = { name: string; parsed: ParsedArchive };
 /** Siblings already read for `dir`, so one run scans them once. */
 export type SiblingScan = { dir: string; archives: readonly SiblingArchive[] };
-type PointerLike = { kind: string; id: string; sha16: string };
+/** `inKeptBody`/`keptId`: a marker frozen in a kept body (round 41 J1), which only reopen can bring back to life. */
+type PointerLike = { kind: string; id: string; sha16: string; inKeptBody?: boolean; keptId?: string };
 
 /**
  * The other `*.archive.md` files beside a ledger, parsed (#258). Callers read
@@ -455,7 +456,12 @@ export function missingArchiveHint(
 ): string {
   const fix = (from: string) => `copy ${from} to '${archiveName}' and edit its line 2 to \`ledger=${ledgerName}\``;
   // Round 41 B3: the last resort when no copy turns up.
-  const lost = "; if it cannot be found, record the loss with issuemd sync FILE --archive-lost --dry-run";
+  // Round 41 J1: markers frozen in a kept body are left by --archive-lost, so
+  // when nothing else remains, reopening that body is the way on.
+  const kept = pointers.length > 0 && pointers.every(({ inKeptBody }) => inKeptBody) ? pointers[0]!.keptId ?? pointers[0]!.id : undefined;
+  const lost = kept !== undefined
+    ? `; if it cannot be found, the pointers left are inside kept body #${kept}: reopen it first (issuemd reopen FILE ${kept}), then follow check again; close ${kept} --keep-body later if you still want it kept`
+    : "; if it cannot be found, record the loss with issuemd sync FILE --archive-lost --dry-run";
   const holders = archiveHolders(siblings, pointers);
   if (holders.length === 1) {
     return `if this ledger was copied or renamed: '${holders[0]!.name}' beside it holds every frame it points to — ${fix(`'${holders[0]!.name}'`)}; ` +
@@ -614,7 +620,7 @@ function readError(name: string, error: unknown): ArchiveRefusal {
  */
 export function prepareArchive(
   ledgerPath: string,
-  { pointers = [], siblings }: { pointers?: readonly { kind: string; id: string; sha16: string }[]; siblings?: SiblingScan } = {},
+  { pointers = [], siblings }: { pointers?: readonly PointerLike[]; siblings?: SiblingScan } = {},
 ): PreparedArchive | ArchiveRefusal {
   const dir = dirname(ledgerPath);
   const ledger = lstatSync(ledgerPath);

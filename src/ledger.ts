@@ -41,6 +41,12 @@ export function parseLostRecord(line: string): { kind: string; key: string; sha2
   return match ? { kind: match[1]!, key: match[2]!, sha256: match[3]! } : undefined;
 }
 
+/** The id a lost record belongs to (body/criteria/evidence: the key; close-note: the id of `ID.N`; section: none). */
+export function lostRecordOwner(record: { kind: string; key: string }): string | undefined {
+  if (record.kind === "section") return undefined;
+  return record.kind === "close-note" ? record.key.split(".")[0] : record.key;
+}
+
 /** The lost-record line for one pointer (round 41 E3), exactly as `sync --archive-lost` writes it. */
 export function lostRecordLine(kind: string, key: string, sha16: string, archiveName: string, date: string): string {
   return `> 外移内容已丢失：kind=${kind} key=${key} sha256=${sha16}（${archiveName} 缺失，${date} 由 issuemd sync --archive-lost 记录）`;
@@ -901,14 +907,15 @@ function markerScope(ledger: ReturnType<typeof parseLedger>) {
   const inventory = archiveInventory(ledger);
   const { masks } = inventory;
   const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
-  const payloads = inventory.archives.flatMap(({ section, appendix }) => {
+  const payloads = inventory.archives.flatMap(({ id, section, appendix }) => {
     // A counted v3 payload may run past a literal H3 inside it (see close-notes).
     const counted = lines[section.line_start]?.trim() === KEPT_BODY_VERSION_V3;
     const { range } = locateArchivePayload(ledger, counted ? { ...section, line_end: appendix.line_end } : section, masks);
-    return range ? [{ start: range.start, end: range.end }] : [];
+    return range ? [{ id, start: range.start, end: range.end }] : [];
   });
   const inPayload = (line: number) => payloads.some(({ start, end }) => line >= start && line <= end);
-  return { inventory, hidden, payloads, inPayload };
+  const keptOwner = (line: number) => payloads.find(({ start, end }) => line >= start && line <= end)?.id;
+  return { inventory, hidden, payloads, inPayload, keptOwner };
 }
 
 /**
@@ -933,6 +940,23 @@ export function archivedPointers(ledger: ReturnType<typeof parseLedger>): Archiv
   return out;
 }
 
+/**
+ * Every lost-record line (round 41 E3) that is live text: not hidden (fence,
+ * comment, raw HTML) and not inside a kept body's frozen payload. One
+ * scanner for every reader (close-note keys, W284, reopen, show, expunge).
+ */
+export function lostRecordLines(ledger: ReturnType<typeof parseLedger>): { line: number; kind: string; key: string; sha256: string; text: string }[] {
+  const { lines } = ledger;
+  if (!lines.some((text) => LOST_RECORD.test(text))) return [];
+  const { hidden, inPayload } = markerScope(ledger);
+  const out: { line: number; kind: string; key: string; sha256: string; text: string }[] = [];
+  lines.forEach((text, index) => {
+    const record = parseLostRecord(text);
+    if (record && !hidden(index + 1) && !inPayload(index + 1)) out.push({ line: index + 1, ...record, text });
+  });
+  return out;
+}
+
 /** An evidence or section pointer block's label line: `**外移记录**` or `**外移记录 k**` (round 37 §4.1). */
 export const POINTER_LABEL_LINE = /^\*\*外移记录(?: ([1-9]\d*))?\*\*/u;
 
@@ -948,7 +972,7 @@ export function hasPointerLabel(lines: readonly string[], line: number): boolean
  * (`inKeptBody`), which still relies on the archive file. Hidden lines are
  * text, as for `archivedPointers`.
  */
-export function inPlaceMarkers(ledger: ReturnType<typeof parseLedger>): (ArchivedPointer & { inKeptBody: boolean })[] {
+export function inPlaceMarkers(ledger: ReturnType<typeof parseLedger>): (ArchivedPointer & { inKeptBody: boolean; keptId?: string })[] {
   const cached = inPlaceCache.get(ledger.lines);
   if (cached) return cached;
   const markers = computeInPlaceMarkers(ledger);
@@ -960,21 +984,21 @@ export function inPlaceMarkers(ledger: ReturnType<typeof parseLedger>): (Archive
  * One `inPlaceMarkers` result per parse (round 38 §8 R10), keyed like the
  * archive inventory on the shared `lines` array; callers only read it.
  */
-const inPlaceCache = new WeakMap<readonly string[], (ArchivedPointer & { inKeptBody: boolean })[]>();
+const inPlaceCache = new WeakMap<readonly string[], (ArchivedPointer & { inKeptBody: boolean; keptId?: string })[]>();
 
-function computeInPlaceMarkers(ledger: ReturnType<typeof parseLedger>): (ArchivedPointer & { inKeptBody: boolean })[] {
+function computeInPlaceMarkers(ledger: ReturnType<typeof parseLedger>): (ArchivedPointer & { inKeptBody: boolean; keptId?: string })[] {
   const { lines } = ledger;
-  const { hidden, inPayload } = markerScope(ledger);
+  const { hidden, inPayload, keptOwner } = markerScope(ledger);
   const bodies = bodyBlocks(ledger);
   const inBody = (line: number) => bodies.some(({ line: start, end }) => line > start && line <= end);
   const firstHeading = Math.min(...ledger.sections.map(({ line_start }) => line_start));
-  const out: (ArchivedPointer & { inKeptBody: boolean })[] = [];
+  const out: (ArchivedPointer & { inKeptBody: boolean; keptId?: string })[] = [];
   for (let line = 1; line <= lines.length; line++) {
     const text = lines[line - 1]!;
     if (!text.startsWith("<!-- issuemd:archived ")) continue;
     const marker = parseArchivedMarker(text);
     if (!marker || hidden(line)) continue;
-    if (inPayload(line)) out.push({ ...marker, line, inKeptBody: true });
+    if (inPayload(line)) out.push({ ...marker, line, inKeptBody: true, ...(keptOwner(line) !== undefined ? { keptId: keptOwner(line) } : {}) });
     else if (marker.kind === "evidence" ? inBody(line) : marker.kind === "section" && line > firstHeading) {
       out.push({ ...marker, line, inKeptBody: false });
     }

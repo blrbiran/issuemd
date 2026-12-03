@@ -1,4 +1,4 @@
-import { APPENDIX_AUTO, archivedPointers, archiveInventory, parseLostRecord, type parseLedger } from "./ledger.js";
+import { APPENDIX_AUTO, archivedPointers, archiveInventory, lostRecordLines, type parseLedger } from "./ledger.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 
@@ -65,7 +65,7 @@ export function strayAppendixRuns(ledger: ReturnType<typeof parseLedger>): Stray
   // Round 41 E3: a lost-record line is managed. One that replaced a 附录
   // pointer block ends a block as that pointer did; one that replaced a
   // section pointer is followed by the section's own content, as before.
-  const lost = lostRecordLines(ledger, hidden);
+  const lost = appendixLostRecords(ledger);
   for (const [index, record] of lost.entries()) {
     owned.add(record.line);
     if (record.kind === "section" || record.kind === "evidence") continue;
@@ -119,7 +119,7 @@ export function appendixIntroEnd(ledger: ReturnType<typeof parseLedger>): number
   for (const problem of notes.problems) managed.add(problem.line);
   for (const record of inventoryCriteriaItemsRecords(ledger).records) own(record.start, record.end);
   for (const { section } of archives) own(section.line_start, section.line_end);
-  for (const { line } of [...notes.pointers, ...archivedPointers(ledger), ...lostRecordLines(ledger, hidden)]) managed.add(line);
+  for (const { line } of [...notes.pointers, ...archivedPointers(ledger), ...appendixLostRecords(ledger)]) managed.add(line);
   const headings = new Set(ledger.sections.filter(({ line_start }) => !hidden(line_start)).map(({ line_start }) => line_start));
   let end: number | undefined;
   for (let line = appendix.line_start + 1; line <= appendix.line_end; line++) {
@@ -132,16 +132,8 @@ export function appendixIntroEnd(ledger: ReturnType<typeof parseLedger>): number
   return end;
 }
 
-/** Visible lost-record lines in the 附录 (round 41 E3), in file order. */
-function lostRecordLines(ledger: ReturnType<typeof parseLedger>, hidden: (line: number) => boolean | undefined): { line: number; kind: string; key: string }[] {
-  const { lines } = ledger;
-  if (!lines.some((text) => text.startsWith("> 外移内容已丢失："))) return [];
-  const out: { line: number; kind: string; key: string }[] = [];
-  for (const { line_start, line_end } of archiveInventory(ledger).appendices) {
-    for (let line = line_start + 1; line <= line_end; line++) {
-      const record = parseLostRecord(lines[line - 1] ?? "");
-      if (record && !hidden(line)) out.push({ line, kind: record.kind, key: record.key });
-    }
-  }
-  return out;
+/** Lost-record lines in the 附录 (round 41 E3), in file order. */
+function appendixLostRecords(ledger: ReturnType<typeof parseLedger>): { line: number; kind: string; key: string }[] {
+  const { appendices } = archiveInventory(ledger);
+  return lostRecordLines(ledger).filter(({ line }) => appendices.some(({ line_start, line_end }) => line > line_start && line <= line_end));
 }

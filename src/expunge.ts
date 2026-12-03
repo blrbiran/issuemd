@@ -30,7 +30,7 @@ import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, testStage, writeBufferAtomically } from "./io.js";
 import { parseId } from "./issue-id.js";
 import {
-  archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, bodyBlocks, expungedIds, inPlaceMarkers, isLedger,
+  archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, bodyBlocks, expungedIds, inPlaceMarkers, isLedger, lostRecordLines, lostRecordOwner,
   POINTER_LABEL_LINE, prunableArchive, setIdMarker, strayEvidenceMarkers, type parseLedger,
 } from "./ledger.js";
 import { findRow, spanText } from "./ledger-read.js";
@@ -229,6 +229,10 @@ function attachmentRanges(ledger: Ledger, notes: ReturnType<typeof inventoryClos
     const label = pointer.labelled && POINTER_LABEL_LINE.test(ledger.lines[pointer.line - 2] ?? "");
     ranges.push({ start: label ? pointer.line - 1 : pointer.line, end: pointer.line });
   }
+  // Round 41 J2: the id's lost-record lines (sync --archive-lost) go with it.
+  for (const record of lostRecordLines(ledger)) {
+    if (lostRecordOwner(record) === id && !inKept(record.line)) ranges.push({ start: record.line, end: record.line });
+  }
   return { ranges: ranges.sort((left, right) => left.start - right.start) };
 }
 
@@ -247,6 +251,8 @@ export function expungeConservationProblem(before: Ledger, after: Ledger, plan: 
     ...archivedPointers(ledger).filter(({ line, id }) => filter(line, id)).map(({ line }) => ledger.lines[line - 1]!),
     ...inPlaceMarkers(ledger).filter(({ line, id }) => filter(line, id)).map(({ line }) => ledger.lines[line - 1]!),
     ...strayEvidenceMarkers(ledger).filter(({ line, id }) => filter(line, id)).map(({ line }) => `stray ${ledger.lines[line - 1]!}`),
+    // Round 41 J2: another id's lost-record lines stay exactly as they were.
+    ...lostRecordLines(ledger).filter((record) => filter(record.line, lostRecordOwner(record) ?? "")).map(({ text }) => `lost ${text}`),
   ]);
   if (pointers(before, (line, id) => !removedLine(line) && !ids.has(id)) !== pointers(after, () => true)) return "another id's archive pointers would change";
   const records = (ledger: Ledger, keep: (id: string) => boolean) => JSON.stringify(inventoryCriteriaItemsRecords(ledger).records
