@@ -436,7 +436,9 @@ error 28, warning 2。exit 3。
 
 `issuemd limits FILE --body-bytes N --body-lines N` 在首个 H2 之前写入 `<!-- issuemd:limits: body-bytes=N body-lines=N -->`。每个值为正安全整数，可只设置一维。`--clear` 删除标记并恢复默认值。支持 `--dry-run` 和 `--if-unchanged`。只有前言中可见、独立成行、且不在 fence、多行注释或 raw HTML block 里的标记才生效；示例内容（如 `<div>` 中的标记）保持用户原文，`limits --clear` 不会删除。`limits` 可按台账配置。行数更贴近阅读篇幅，UTF-8 字节数约束输入体积；文本密度会让两个维度在不同语料上先触发：英文约 34 B/行，300 行约 10 KiB；中文约 113 B/行，300 行约 33 KiB。它们不是等价尺度，读取 `--strict` 结果时应同时看 `size` 和生效 `limits`。
 
-`check --json` 提供 `limits: {bodyBytes, bodyLines, source}`（`source` 为 `default` 或 `ledger`）与 `size`。既有 `bytes` 是 UTF-8 解码后字符串的字节数，遇无效 UTF-8 可能与原文件不同；`rawBytes` 始终是输入的原始字节。`preambleBytes`、`unsectionedBytes`、`unattributedBytes` 与 `sections[].bytes` 相加等于 `rawBytes`；每节还给出标题及 1-based 起止行。BOM 归前言，末尾 LF 不生成虚构行；未闭合围栏或明确终止符的 HTML/注释使 `sectionsComplete: false`，无法确认的区域计入 `unattributedBytes`。分节使用独立的可见标题扫描，不改变旧正文/归档行数或 check 的退出码。第三十六轮起 `size` 另含 `archiveFile: {name, bytes, frames}`（台账旁归档文件的名字、原始字节数与去重后的帧数，§7.2a）；文件不存在时省略，不计入 `rawBytes`。`check` 的文本摘要也显示体积。`body` 在首次超限时提示，`close --keep-body` 在归档 payload 超限时提示，预演也显示提示。整理长正文时，可将历史证据存到单独文件，再使用 `body --body-file` 留下链接及判据。
+`issuemd limits FILE --id ID [--json]` 只读取一个开放项正文的预算，可从 `-` 读取台账。JSON 返回 `{file, snapshot, id, bodyBytes, bodyLines, limits: {bodyBytes, bodyLines}, remaining: {bodyBytes, bodyLines}}`。字节和行数与 W201 同口径，不含标题行；剩余量为限额减用量，可以为负。id 不存在或没有开放正文时 exit 3，`--json` 返回 `{ok:false, code:3, command:"limits", id, error}`。与 `--body-bytes`、`--body-lines`、`--clear`、`--dry-run` 或 `--if-unchanged` 合用时 exit 2。
+
+`check --json` 提供 `limits: {bodyBytes, bodyLines, source}`（`source` 为 `default` 或 `ledger`）与 `size`。既有 `bytes` 是 UTF-8 解码后字符串的字节数，遇无效 UTF-8 可能与原文件不同；`rawBytes` 始终是输入的原始字节。`preambleBytes`、`unsectionedBytes`、`unattributedBytes` 与 `sections[].bytes` 相加等于 `rawBytes`；每节还给出标题及 1-based 起止行。BOM 归前言，末尾 LF 不生成虚构行；未闭合围栏或明确终止符的 HTML/注释使 `sectionsComplete: false`，无法确认的区域计入 `unattributedBytes`。分节使用独立的可见标题扫描，不改变旧正文/归档行数或 check 的退出码。第三十六轮起 `size` 另含 `archiveFile: {name, bytes, frames}`（台账旁归档文件的名字、原始字节数与去重后的帧数，§7.2a）；文件不存在时省略，不计入 `rawBytes`。`check` 的文本摘要也显示体积。`new --body-file`、`body --body-file` 与 `body --append` 的预演及写入在结果超限时都给出 `after / limit / over by`；JSON 增加 `wouldExceed: true` 以及 `after`、`limit`、`over`，三者各含 `bodyBytes` 和 `bodyLines`，未超限维度的 `over` 为 0。W201 仍是 advisory，写入照常应用。有可搬轮次且归档可写时，提示预演 `body FILE ID --to-archive --keep-latest 1 --dry-run`，`check` 的 W201 也给出这条命令。其他超限写入提示用 `body FILE ID --body-file REVIEWED.md --dry-run` 审阅精简副本。`close --keep-body` 在归档 payload 超限时也提示。
 
 ### 7.1 `new`
 
@@ -834,6 +836,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 
 台账写（全部 --dry-run，原子写且保持 BOM/行尾/模式位）
   issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]
+                or: issuemd limits FILE --id ID [--json]
   issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]
   issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]
                 or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] (--dry-run | --if-unchanged S[-I]) [--json]

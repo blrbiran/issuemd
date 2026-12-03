@@ -49,7 +49,7 @@ import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishE
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
-import { checkLedger, checkParsedLedger, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
+import { checkLedger, checkParsedLedger, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { archivedCitations, findLedgerText, findScope, missingProseReferences, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
@@ -150,7 +150,11 @@ export const COMMANDS = {
   show: { usage: "issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]", options: ["json", "label", "occurrence", "archived", "body-only"] },
   counts: { usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
   find: { usage: "issuemd find    FILE PATTERN [--json] [--positions]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions"] },
-  limits: { usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]", options: ["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"] },
+  limits: {
+    usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]\n" +
+      "                or: issuemd limits FILE --id ID [--json]",
+    options: ["id", "body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"],
+  },
   read: { usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\"|\"### TITLE\" --archived [--occurrence N]", options: ["archived", "occurrence"] },
   new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]\n" +
@@ -259,13 +263,14 @@ const OPTION_HELP: Record<string, string> = {
     "                            The token is v2:DATE:HASH (DATE = the preview's day, written into the frames this\n" +
     "                            write adds, so a preview applies after midnight); v1:HASH still works on the same day",
   title: "--title <T>               new: summary/body title (starts with '-'? write --title=\"-…\")",
-  id: "--id <N>                  new: explicit issue id; ids it jumps over past the next free one go into the skipped\n" +
-    "                            marker (still fileable with --id). new --json: skipped: [{id, cited: [{line}]}] lists the\n" +
+  id: "--id <ID>                 limits: read one open body's budget; new: set the issue id explicitly\n" +
+    "                            new records jumped ids in the skipped marker (still fileable with --id).\n" +
+    "                            new --json: skipped: [{id, cited: [{line}]}] lists the\n" +
     "                            ids this write records as skipped (cited: [] for a jumped id)",
   "allow-duplicate-title":
     "--allow-duplicate-title   write it even though another open issue has the same summary",
   "body-file": "--body-file <path|->      new/body: use bold labels inside the body; no #, ##, or leading ### Issue heading\n" +
-    "                            Pass '-' to read from stdin",
+    "                            Pass '-' to read from stdin. W201 is advisory; the write still applies",
   "from-manifest":
     "--from-manifest <path>    body: replace several bodies from {\"version\":1,\"items\":[{id,file}]} in one\n" +
     "                            commit; preview with --dry-run, apply with --if-plan <token> from the preview;\n" +
@@ -452,6 +457,8 @@ export type WriteMeta = {
   receipt?: string;
   report?: string;
   plan?: string;
+  /** The trailing batch summary, printed after the preview's apply command. */
+  batchLine?: string;
   /** The one command that applies a reviewed preview (dogfood #212). */
   nextCommand?: string;
   /** The 16-hex input digest for a dry run that read input files (#251). */
@@ -925,16 +932,19 @@ export async function run(argv: string[]): Promise<CliResult> {
       return values.json && allowed.includes("json") ? jsonReadFailure(command, refusal) : refusal;
     }
   }
+  const limitsRead = head === "limits" && values.id != null;
+  const isWrite = WRITE_COMMANDS.has(head) && !limitsRead;
   // Hex is case-insensitive; snapshots are printed (and compared) in lower case.
   if (typeof values["if-unchanged"] === "string") values["if-unchanged"] = values["if-unchanged"].toLowerCase();
-  const expected = values["if-unchanged"];
+  // The read mode rejects the flag itself, regardless of its value.
+  const expected = limitsRead ? undefined : values["if-unchanged"];
   const gate = expected == null ? undefined : parseIfUnchanged(expected);
   if (expected != null && !gate) {
     const refusal = err(
       `issuemd: --if-unchanged expects a 16-hex-digit content snapshot or the S-I token printed by the preview, got '${expected}'\n`,
       2,
     );
-    return head != null && WRITE_COMMANDS.has(head) && values.json ? jsonWriteResult(head, refusal) : refusal;
+    return isWrite && values.json ? jsonWriteResult(head, refusal) : refusal;
   }
   // Keep the snapshot available for verbs that require a gate. The full
   // token is checked when the target ledger is opened (round 42 B3, #213).
@@ -1001,9 +1011,11 @@ export async function run(argv: string[]): Promise<CliResult> {
   }
   };
   const dispatched = withInputSnapshot(dispatch());
-  const result = WRITE_COMMANDS.has(head) ? withNextCommand(argv, dispatched) : dispatched;
+  const completed = isWrite ? withNextCommand(argv, dispatched) : dispatched;
+  const batchLine = completed.meta?.batchLine;
+  const result = batchLine ? { ...completed, stderr: completed.stderr + batchLine } : completed;
   if (!values.json) return withRetrySnapshot(result);
-  if (!WRITE_COMMANDS.has(head)) return acceptsJson(head) ? jsonReadFailure(head, result) : result;
+  if (!isWrite) return acceptsJson(head) ? jsonReadFailure(head, result) : result;
   // Every per-id write names its id in the envelope, even when the verb did
   // not set meta.id itself (reopen did not, dogfood #204).
   const id = PER_ID_WRITES.has(head) ? positionals[2] : undefined;
@@ -1133,8 +1145,13 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     const archive = file === "-" ? undefined : archiveForCheck(file);
     // Siblings read for the #258 hint are reused by compaction's write probe.
     const siblingScan = archive?.siblings && archive.siblingsDir ? { dir: archive.siblingsDir, archives: archive.siblings } : undefined;
+    let archiveAdvice: ReturnType<typeof archiveBodyAdvice> | undefined;
     const report = checkParsedLedger(ledger, file, {
       strict: v.strict,
+      bodySizeAdvice: file === "-" ? undefined : (id) => {
+        archiveAdvice ??= writeBlockReason(loaded.raw) ? () => undefined : archiveBodyAdvice(file, ledgerFilePath(file), ledger, siblingScan);
+        return archiveAdvice(id);
+      },
       verifyCommits: v["verify-commits"],
       ...(archive ? { archive } : {}),
       expungeTargetDir: file === "-" ? undefined : dirname(realpathSync(file)),
@@ -2080,8 +2097,8 @@ function snapshotNote(loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" 
 
 /**
  * Every successful preview of a write ends with the one command that applies
- * it (#242): `--json` carries it as `nextCommand`, the text preview's last
- * stderr line is `next: <command>`. A command that reads stdin needs the
+ * it (#242): `--json` carries it as `nextCommand` and text prints
+ * `next: <command>` before any trailing batch summary. A command that reads stdin needs the
  * same bytes piped again; the input digest in `S-I` checks them.
  */
 function withNextCommand(argv: string[], result: CliResult): CliResult {
@@ -2424,7 +2441,7 @@ type CommitOptions = {
     /** Existing errors a verb is allowed to resolve intentionally. */
     allowLost?: (diagnostic: Diagnostic) => boolean;
     /** Optional observer for warnings computed with the candidate snapshot. */
-    observeCheck?: (report: ReturnType<typeof checkLedger>) => void;
+    observeCheck?: (report: ReturnType<typeof checkLedger>, candidate: ReturnType<typeof parseLedger>) => void;
     validateCandidate?: (ledger: ReturnType<typeof parseLedger>) => CliResult | undefined;
     /** Reopen may restore source body lines that were archived before EOF. */
     preserveTrailingBlanks?: boolean;
@@ -2606,7 +2623,7 @@ function gateCandidate(
     report = prior + checked.notes.map((note) => `note: ${note}\n`).join("");
   }
   const after = checked.errors;
-  observeCheck?.(checked);
+  observeCheck?.(checked, parsed);
   // Count, don't set: several codes (E110, E108, E122, …) carry no id, so a
   // second copy of an error that already exists must still be refused. One
   // baseline error buys exactly one identical candidate error, no more.
@@ -3517,12 +3534,39 @@ function writeLimitsMarker(lines: string[], ledger: ReturnType<typeof parseLedge
   return insertLines(lines, at, [marker]);
 }
 
-/** Set or clear the per-ledger W201 limits kept in the preamble. */
+function cmdLimitsForId(file: string, id: string, v: Values): CliResult {
+  const conflicting = (["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged"] as const)
+    .filter((name) => v[name] != null).map((name) => `--${name}`);
+  if (conflicting.length > 0) return err(`issuemd limits: --id cannot be combined with ${conflicting.join(", ")}\n`, 2);
+  const bad = badIdText("limits", id);
+  if (bad) return bad;
+  const loaded = loadFile(file);
+  if ("code" in loaded) return loaded;
+  const ledger = parseLedger(loaded.src);
+  const unusable = unusableLedger(ledger);
+  if (unusable) return unusable;
+  const found = findRow(ledger, id);
+  const block = found?.table === "open" ? bodyBlocks(ledger).find((entry) => spanText(entry.id) === id) : undefined;
+  if (!block) {
+    const reason = found ? `#${id} has no open body` : `no such issue: ${id}`;
+    return { ...err(`issuemd limits: ${reason}\n`, 3), meta: { id } };
+  }
+  const { bodyBytes, bodyLines } = measureBody(ledger.lines, block.line, block.end);
+  const { bodyBytes: maxBytes, bodyLines: maxLines } = effectiveLimits(ledger);
+  const limits = { bodyBytes: maxBytes, bodyLines: maxLines };
+  const remaining = { bodyBytes: maxBytes - bodyBytes, bodyLines: maxLines - bodyLines };
+  if (v.json) return ok(JSON.stringify({ file, snapshot: snapshotOf(loaded.raw), id, bodyBytes, bodyLines, limits, remaining }, null, 2) + "\n");
+  return ok(`#${id} body: ${bodyBytes} bytes / limit ${maxBytes} (${remaining.bodyBytes} remaining), ` +
+    `${bodyLines} lines / limit ${maxLines} (${remaining.bodyLines} remaining)\n`);
+}
+
+/** Read one body's budget, or set or clear the ledger limits in the preamble. */
 function cmdLimits(rest: string[], v: Values): CliResult {
   const file = rest[0];
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.limits.usage}\n`, 2);
   }
+  if (v.id != null) return cmdLimitsForId(file, v.id, v);
   const bytes = v["body-bytes"];
   const linesOption = v["body-lines"];
   if (v.clear && (bytes != null || linesOption != null)) {
@@ -3839,8 +3883,12 @@ function cmdNew(rest: string[], v: Values): CliResult {
   if (markerChanged) lines = setIdMarker(lines, ledger, "skipped", [...wantSkipped]);
   lines = writeHighWaterMark(lines, markerChanged ? parseLedger(lines.join("\n")) : ledger, Math.max(max, span.start));
 
+  let budgetCandidate: ReturnType<typeof parseLedger> | undefined;
   const committed = commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} new`,
+    observeCheck(report, candidate) {
+      if (bodyFile != null && report.warnings.some(({ code, id }) => code === "W201" && id === idText)) budgetCandidate = candidate;
+    },
     validateCandidate(candidate) {
       // A body citing its own new id is not a collision, with or without
       // --id (dogfood #171); only a table citation in the candidate reserves.
@@ -3889,7 +3937,8 @@ function cmdNew(rest: string[], v: Values): CliResult {
     const duplicate = introducedDuplicateNote(committed.meta?.warnings, idText);
     if (duplicate) warnings.push(duplicate);
   }
-  return withStampCounts(result.code === 0 && warnings.length > 0 ? { ...result, stderr: result.stderr + warnings.join("") } : result, stampCounts);
+  const withWarnings = result.code === 0 && warnings.length > 0 ? { ...result, stderr: result.stderr + warnings.join("") } : result;
+  return withStampCounts(withBodyBudget(withWarnings, file, loaded.path, idText, budgetCandidate), stampCounts);
 }
 
 /**
@@ -6222,6 +6271,25 @@ function evidenceItem(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan
   };
 }
 
+/** Aggregate the same items the JSON receipt exposes. */
+function evidenceBatch(items: ReturnType<typeof evidenceItem>[]) {
+  const totals = { ids: [] as string[], runs: 0, bytes: 0, skipped: 0 };
+  let kept = 0;
+  for (const item of items) {
+    if (item.runs.length > 0) {
+      totals.ids.push(item.id);
+      totals.runs += item.runs.length;
+      for (const run of item.runs) totals.bytes += run.bytes;
+    } else if (!item.unordered && !item.skip && item.skipped.length === 0) {
+      kept++;
+    }
+    totals.skipped += item.skipped.length + Number(!!(item.unordered || item.skip));
+  }
+  const ids = totals.ids.length > 0 ? totals.ids.map((id) => `#${id}`).join(", ") : "no ids";
+  const line = `batch: move ${thousands(totals.bytes)} bytes in ${totals.runs} runs from ${ids}; kept ${kept} ids unchanged; skipped ${totals.skipped}\n`;
+  return { totals, line };
+}
+
 /** The `--json` reason for an id skipped because its move would free reserved ids. */
 const FREED_REASON = "would free referenced ids";
 
@@ -6425,6 +6493,46 @@ function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: st
   return { frames, candidate: applyEvidencePlans(lines, plans), restored: pointerPositions(plans, frameOf), report, items };
 }
 
+/** Offer the single-id archive preview only if it has a move and passes the archive checks. */
+function archiveBodyAdvice(file: string, path: string, ledger: ReturnType<typeof parseLedger>, siblings?: SiblingScan) {
+  let blocked: boolean | undefined;
+  return (id: string): string | undefined => {
+    const plan = planEvidenceMove(ledger, id, { keepLatest: 1, keep: [] });
+    if ("error" in plan || plan.runs.length === 0) return;
+    const evidence = planEvidenceCandidate(ledger, ledger.lines, [plan], [], localDate());
+    if ("error" in evidence || conservationProblem(ledger.lines, evidence.candidate, evidence.restored)) return;
+    blocked ??= archiveWriteBlocked(path, ledger, siblings) !== undefined;
+    if (blocked) return;
+    if (freeingPlans(ledger, path, [plan], []).size > 0) return;
+    return `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run`;
+  };
+}
+
+/** A relative path beginning with '-' must also survive argument parsing. */
+const bodyFileArgument = (file: string) => shellQuote(file.startsWith("-") ? `./${file}` : file);
+
+function withBodyBudget(result: CliResult, file: string, path: string, id: string, candidate: ReturnType<typeof parseLedger> | undefined): CliResult {
+  if (result.code !== 0 || !candidate || !result.meta) return result;
+  const block = bodyBlocks(candidate).find((entry) => spanText(entry.id) === id);
+  if (!block) return result;
+  const after = measureBody(candidate.lines, block.line, block.end);
+  const { bodyBytes, bodyLines } = effectiveLimits(candidate);
+  const limit = { bodyBytes, bodyLines };
+  const over = { bodyBytes: Math.max(0, after.bodyBytes - bodyBytes), bodyLines: Math.max(0, after.bodyLines - bodyLines) };
+  const dimensions: string[] = [];
+  if (over.bodyBytes > 0) dimensions.push(`after ${after.bodyBytes} bytes / limit ${bodyBytes}, over by ${over.bodyBytes}`);
+  if (over.bodyLines > 0) dimensions.push(`after ${after.bodyLines} lines / limit ${bodyLines}, over by ${over.bodyLines}`);
+  if (dimensions.length === 0) return result;
+  const advice = archiveBodyAdvice(file, path, candidate)(id) ??
+    `save the original evidence, then review a trimmed copy with: issuemd body ${bodyFileArgument(file)} ${id} --body-file REVIEWED.md --dry-run`;
+  const message = `Issue body exceeds limits: ${dimensions.join("; ")}; ${advice}`;
+  return {
+    ...result,
+    stderr: result.stderr + `W201: #${id} ${message}\n`,
+    meta: { ...result.meta, extra: { ...result.meta.extra, wouldExceed: true, after, limit, over } },
+  };
+}
+
 /** A receipt's id list: the first 10, then `… and N more`; `--json` keeps every id. */
 function receiptIds(ids: string[], json: boolean): string {
   if (json || ids.length <= 10) return ids.join(", ");
@@ -6479,10 +6587,12 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
 
   const evidence = planEvidenceCandidate(ledger, loaded.lines, plans, notes, localDate());
   if ("error" in evidence) return err(`${verb}: ${evidence.error}; nothing written\n`, evidence.code);
-  const { frames, report, candidate, restored } = evidence;
-  const extra = { items: evidence.items };
+  const { frames, report, candidate, restored, items } = evidence;
+  const batch = idText === undefined ? evidenceBatch(items) : undefined;
+  const batchLine = batch?.line;
+  const extra = { items, ...(batch ? { batch: batch.totals } : {}) };
   if (frames.length === 0) {
-    const meta = { dryRun: dry, snapshot: loaded.snapshot, ...(dry ? {} : { snapshotBefore: loaded.snapshot }), report, warnings: [], extra };
+    const meta = { dryRun: dry, snapshot: loaded.snapshot, ...(dry ? {} : { snapshotBefore: loaded.snapshot }), report, warnings: [], extra, batchLine };
     return { code: 0, stdout: "(no changes)\n", stderr: (report ?? "") + reviewHeadsNote(plans, file) + (dry ? snapshotNote(loaded) : ""), meta };
   }
 
@@ -6515,7 +6625,7 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
   return {
     ...result,
     stderr: result.stderr + created,
-    meta: { ...result.meta, extra: { ...result.meta.extra, ...extra, ...(archive ? { archive } : {}) } },
+    meta: { ...result.meta, ...(batchLine ? { batchLine } : {}), extra: { ...result.meta.extra, ...extra, ...(archive ? { archive } : {}) } },
   };
 }
 
@@ -6688,7 +6798,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   }
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings } = opened;
+  const { loaded, ledger, errors } = opened;
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("body", idText);
   const refused = perIdRefusal("body", idText, found);
@@ -6979,23 +7089,22 @@ function cmdBody(rest: string[], v: Values): CliResult {
   }
   const bytes = Buffer.byteLength(incoming.join("\n"));
   const receipt = v.append ? `#${idText} body appended, ${bytes} bytes` : `#${idText} body replaced, ${bytes} bytes`;
-  let overLimit: Diagnostic | undefined;
+  let budgetCandidate: ReturnType<typeof parseLedger> | undefined;
   const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
     receipt,
     writeWarnings: bodyWarnings,
     archivedMarkers: { allowDrop: !!v["allow-archived-drop"], warn: "--allow-archived-drop" },
-    observeCheck(report) { overLimit = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
+    observeCheck(report, candidate) {
+      if (report.warnings.some(({ code, id }) => code === "W201" && id === idText)) budgetCandidate = candidate;
+    },
   });
   if (result.code !== 0) return result;
   const aliasHint = criteriaAliasWriteHint(file, lines, idText);
-  const overLimitNote = overLimit && !warnings.some(({ code, id }) => code === "W201" && id === idText)
-    ? `W201: #${idText} ${overLimit.message}; move older evidence to a linked file\n`
-    : "";
   const roundNote = stampNote ? `note: #${idText} round not stamped: ${stampNote}; its order falls back to the label\n` : "";
   // A preview says what the write would say (round 40 §8, #262).
   const continuation = criteriaCutNote((result.meta?.warnings ?? []).filter(({ code }) => code === "W281"), new Set([idText]));
   const relabelNote = relabeled ? `note: renamed **${relabeled.from}** to **${relabeled.to}** (already used in #${idText})\n` : "";
-  const notes = `${relabelNote}${aliasHint}${overLimitNote}${continuation}${introducedDuplicateNote(result.meta?.warnings, idText)}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}`;
+  const notes = `${relabelNote}${aliasHint}${continuation}${introducedDuplicateNote(result.meta?.warnings, idText)}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}`;
   const extra = {
     ...(blockChange ? { blocks: blockChange } : {}),
     ...(criteriaChanged.length > 0 ? { criteriaChanged } : {}),
@@ -7004,7 +7113,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const tagged = result.meta
     ? { ...result, meta: { ...result.meta, id: idText, ...(Object.keys(extra).length > 0 ? { extra } : {}) } }
     : result;
-  return withStampCounts(notes ? { ...tagged, stderr: tagged.stderr + notes } : tagged, stampCounts);
+  const withNotes = notes ? { ...tagged, stderr: tagged.stderr + notes } : tagged;
+  return withStampCounts(withBodyBudget(withNotes, file, loaded.path, idText, budgetCandidate), stampCounts);
 }
 
 /**

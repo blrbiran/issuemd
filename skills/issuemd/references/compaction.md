@@ -69,6 +69,26 @@ Restoring evidence and sections is byte-for-byte: after `--from-archive` the led
 - The dry-run prints `#ID move La-Lb (N lines, B bytes) **LABEL** [round n, date]` with the first line and riding labels, `keep`/`skip` lines with reasons, and `#ID total: …`; stdout has the ledger diff and only the new frames' headings. Under the lock the write proves that putting each pointer block back gives the original ledger byte for byte and that the id's criteria read the same; otherwise exit `3`, nothing written. Ids cited only in moved text stay reserved for `new`; if the archive file is missing or unreadable while the ledger has archive markers, `new` still allocates but warns that those ids are not reserved.
 - **`--all-open`** (`body FILE --all-open --to-archive --keep-latest N [--keep LABEL …]`) runs `--keep-latest` on every open id in one snapshot and one write. Per-id skips never fail the batch and are named in the preview: unordered ids, merged open rows whose body has rounds (`split` first; a merged row without rounds is not mentioned), a `--keep` that is not a round head in that id (ignored), rounds holding managed content. The receipt (`wrote …`) lists the first 10 moved ids and `… and N more`; `--json` lists them all. **Batch exit codes**: an input error in any id (for example an id with two bodies) is exit `2`; a structural one (a moved round's label cannot become a frame heading, the conservation proof fails under the lock) is exit `3`; either way nothing is written. Nothing to move is `(no changes)`.
 - An id whose move would free ids its rounds reserve by reference (a cited table, for example) is skipped too: `#ID skip: moving its older rounds would free ids they reserve by reference (#485, …)`, and its `--json` item has no runs and `skip: {reason: "would free referenced ids", ids}`. The single-id `body FILE ID --to-archive` still refuses with exit `3`.
+
+Batch previews and applies end the per-issue details with a `batch: move …` line. The top-level JSON `batch` gives `ids` (issues with runs to move), `runs` (run count), `bytes` (total payload bytes), and `skipped`. The skip count sums the blocks in `items[].skipped` and counts each whole-issue skip recorded by `unordered` or `skip` once. Merged rows are named in the text report. The text’s unchanged count covers items with no runs or skips.
+
+Each entry in `items[]` contains:
+
+| Field | Meaning |
+|---|---|
+| `id` | Issue ID as a string |
+| `order` | How the rounds were ranked, when available |
+| `orderReason` | Why the order is `unordered`, when applicable |
+| `runs[]` | Contiguous payloads to move. Each run has `from` and `to` (inclusive source lines), `lines` (line count), `bytes` (UTF-8 payload bytes), `sha256`, and `blocks` with the source text and round details. `runs` is empty = this id does not move. |
+| `kept[]` | Labels kept in the body and their reasons (`{label, reason}`) |
+| `skipped[]` | Blocks skipped and their reasons (`{label, reason}`) |
+
+Replace `FILE` with the ledger path to see which issues will move and how many bytes each will move:
+
+```sh
+issuemd body FILE --all-open --to-archive --keep-latest 1 --dry-run --json | jq -c '.items[] | select(.runs | length > 0) | {id, bytes: ([.runs[].bytes] | add)}'
+```
+
 - **`check` names the candidates.** `check --json` has a top-level `compaction: {keepLatest: 1, candidates: [{id, blocks, bytes, order}], unordered: [{id, reason}], skipped: [{id, reason, ids}], bytes, blocked?}`, planned exactly as `body FILE --all-open --to-archive --keep-latest 1 --dry-run` would: the same ids, block counts and bytes, and the same skipped `unordered` ids; ids skipped for freeing reserved ids are under `skipped`, not `candidates`. Text `check` adds one line after the summary only when there are candidates: `compaction: N issue(s) hold X KiB of older rounds — issuemd body 'FILE' --all-open --to-archive --keep-latest 1 --dry-run` (`check -` reading stdin stops before the dash). It is advisory, not a warning: counts, exit codes and `--strict` do not change.
 - When the archive file would refuse the write (the ledger has pointers but the archive file is missing, or it is damaged, foreign or hard-linked), the batch still exits `3`; `check` sets `compaction.blocked` to the reason and its text line ends `, but archive writes are blocked: <reason>` instead of naming the command.
 - `body FILE ID --from-archive (--dry-run | --if-unchanged S)` puts every evidence pointer block of the open body back in place. A missing frame, an ambiguous sha or an unreadable archive file is exit `3` and nothing is restored (see W278); a closed id is exit `2`.

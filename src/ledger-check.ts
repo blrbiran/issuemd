@@ -43,6 +43,8 @@ type Options = {
   archive?: ArchiveRead;
   /** Directory of a named ledger for `check` to probe expunge targets. */
   expungeTargetDir?: string;
+  /** CLI check can verify whether this open body can move older rounds to its archive. */
+  bodySizeAdvice?: (id: string) => string | undefined;
 };
 type RowId = { span: IdSpan; row: LedgerRow };
 const flatten = (rows: LedgerRow[]): RowId[] => rows.flatMap((row) => row.ids.map((span) => ({ span, row })));
@@ -122,11 +124,6 @@ function checkStatusBlock(ledger: Ledger) {
   }
 }
 
-/**
- * W201: one issue body is longer than the ledger's limits. Only the
- * dimensions that actually exceed are named; a bare "exceeds limits" left
- * users unable to tell whether to shorten, split, or raise the limit (#118).
- */
 function ignoredFenceLines(
   lines: string[],
   masks: { fenced: boolean[]; comments: boolean[]; rawHtml: boolean[] },
@@ -152,6 +149,12 @@ function ignoredFenceLines(
   });
 }
 
+/** Count the payload on W201's basis, including blank lines and excluding the heading. */
+export function measureBody(lines: string[], line: number, end: number, finalNewline = false) {
+  return { bodyBytes: bodyBytesOf(lines, line, end, finalNewline), bodyLines: end - line };
+}
+
+/** W201 names only the dimensions that exceed their limits. */
 function checkBodySize(
   lines: string[],
   line: number,
@@ -162,19 +165,21 @@ function checkBodySize(
   diagnosticLine = line,
   subject = "Issue body",
   finalNewline = false,
+  advice?: () => string | undefined,
 ): void {
-  const lineCount = end - line;
-  const byteCount = bodyBytesOf(lines, line, end, finalNewline);
+  const { bodyBytes: byteCount, bodyLines: lineCount } = measureBody(lines, line, end, finalNewline);
   if (lineCount <= limits.bodyLines && byteCount <= limits.bodyBytes) return;
   const over: string[] = [];
   if (byteCount > limits.bodyBytes) {
     over.push(`${byteCount} UTF-8 bytes (limit ${limits.bodyBytes})`);
   }
   if (lineCount > limits.bodyLines) over.push(`${lineCount} lines (limit ${limits.bodyLines})`);
-  warnings.push({ code: "W201", line: diagnosticLine, ...(id != null ? { id } : {}), message: `${subject} exceeds limits: ${over.join(", ")}` });
+  const next = advice?.();
+  warnings.push({ code: "W201", line: diagnosticLine, ...(id != null ? { id } : {}),
+    message: `${subject} exceeds limits: ${over.join(", ")}${next ? `; ${next}` : ""}` });
 }
 
-function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits) {
+function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: Options["bodySizeAdvice"]) {
   const { lines, visible, errors, warnings } = ledger;
   const { body, bodies } = checkHeadings(ledger);
   const markdownMasks = archiveInventory(ledger).masks;
@@ -256,7 +261,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
       code: "W281", line: continuation.line, id,
       message: `criteria list continues under **${continuation.label}** (L${continuation.line}: "${continuation.text}"); move the item into 验收判据 (renumbering it only hides it from the criteria)`,
     });
-    checkBodySize(lines, line, end, limits, id, warnings);
+    checkBodySize(lines, line, end, limits, id, warnings, line, "Issue body", false, advice && (() => advice(id)));
     // An open issue whose body has no non-empty 验收判据 can never be closed
     // (`close --criteria-from-body` refuses it), so a bare `new` skeleton or a
     // deleted criteria block leaves an open item that is not verifiable at
@@ -1227,7 +1232,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
         errors.push({ code: "E104", line: row.line, id: idText({ ...span, start: overlap }), message: "ID appears in both tables" });
       }
     }
-    checkBodies(ledger, open, ids, limits);
+    checkBodies(ledger, open, ids, limits, options.bodySizeAdvice);
     checkRows(ledger, ids);
     checkDuplicateSummaries(ledger);
     checkAppendix(ledger, limits);
