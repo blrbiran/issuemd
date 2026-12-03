@@ -473,7 +473,9 @@ export function planBlockDrop(ledger: Ledger, idText: string, requested: string,
   const available = [...new Set(blocks.map((entry) => entry.label))];
   // A label miss is a usage-level error, exit 2 like --before/--move-evidence (round 37).
   if (matches.length === 0) return { code: 2, error: `no visible **${wanted}** label in #${idText}`, candidates: available };
-  if (wanted === "验收判据" || wanted === "关闭时判据" || isCriteriaLabel(wanted)) {
+  // **关闭时判据** is reopen's history line, not criteria: dropping it is
+  // one of W285's ways out (round 41 I4).
+  if (wanted === "验收判据" || isCriteriaLabel(wanted)) {
     return { code: 2, error: `**${wanted}** is criteria; edit it with 'issuemd criteria' or 'narrow'` };
   }
   if (occurrence != null && occurrence > matches.length) {

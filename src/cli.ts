@@ -96,6 +96,9 @@ import {
   rewriteBlock,
   statusBlockLines,
   tableRange,
+  closingCriteriaMismatch,
+  CLOSING_CRITERIA_ADVICE,
+  normalizedCriteriaItems,
 } from "./ledger-edit.js";
 import {
   filterRows,
@@ -3955,6 +3958,17 @@ function planOpenClose(input: {
   const criteriaRisks = baselineWarnings.filter((warning) => warning.id === idText &&
     (warning.code === "W268" || warning.code === "W264" || warning.code === "W281" ||
       (multipleCanonical && warning.code === "W206" && warning.message.startsWith("Duplicate body label: 验收判据;"))));
+  // Round 41 H1/I1: the body's last **关闭时判据** (reopen's record of the
+  // criteria it was closed with) differs from 验收判据, so a close that takes
+  // its criteria from the body would silently put the old ones back (#237).
+  // Its own refusal, whatever --keep-body says; --criteria TEXT and
+  // --no-criteria are explicit and pass.
+  const closingMismatch = block && cellCriteria == null && !v["no-criteria"]
+    ? closingCriteriaMismatch(bodyText, block.line - 1)
+    : undefined;
+  if (closingMismatch) {
+    return err(`issuemd close: #${idText}: L${closingMismatch.line}: ${CLOSING_CRITERIA_ADVICE}; nothing written\n`, 2);
+  }
   const bare = block ? bareLabelHint(bodyText, block.line - 1) : undefined;
   const bareText = bare ? `L${bare.line}: make '${bare.label}' bold (**验收判据**) so close can promote it; ` : "";
   // A numbered criteria item under another label (W281, #241) is missing from
@@ -4841,21 +4855,38 @@ function inlineCodeCommitHashes(text: string): string {
  * The body lines reopen puts under `### Issue N:` from an archived payload.
  * A table-only close criterion stays history separate from the payload: it
  * is appended as `**关闭时判据**` unless the payload already states it. The
- * line is derived at reopen time, never part of an archived payload.
+ * line is derived at reopen time, never part of an archived payload; so when
+ * the payload already holds a one-line `**关闭时判据**` (an earlier reopen
+ * wrote it), the last one is updated in place instead of adding a second
+ * (round 41 I3). `replaced` is the payload index of that line.
  */
-function restoreArchivedBody(criteria: string, payload: string[], criterionEvidence: string): string[] {
+function restoreArchivedBody(criteria: string, payload: string[], criterionEvidence: string): { lines: string[]; replaced?: number } {
   const restored = [...payload];
   const archivedCriteria = extractCriteria(restored);
-  const archivedHistory = findLabel(restored, 1, restored.length, "关闭时判据")?.text.trim();
-  if (criteria !== "" && archivedCriteria !== criteria && archivedHistory !== criteria) {
-    // Insert before the payload's trailing blank lines, so the line keeps one
-    // blank before it and the next heading keeps its separator (a push after
-    // the trailing blank left a double blank above and none below).
-    let end = restored.length;
-    while (end > 0 && restored[end - 1]!.trim() === "") end--;
-    restored.splice(end, 0, "", `**关闭时判据**：${criterionEvidence}`);
+  if (criteria === "") return { lines: restored };
+  const history = labelBlocksIn(restored).filter(({ label }) => label === "关闭时判据").at(-1);
+  const wanted = JSON.stringify(normalizedCriteriaItems(criteria));
+  if (history) {
+    if (JSON.stringify(normalizedCriteriaItems([history.inline, ...history.lines.slice(1)].join("\n"))) === wanted) return { lines: restored };
+    // Only the one-line form is rewritten; a hand-written block with more
+    // lines stays, and the new line goes after it (the last one counts).
+    if (history.lines.slice(1).every((line) => line.trim() === "")) {
+      const at = history.line - 1;
+      if (/^\*\*关闭时判据\*\*[:：]/.test(restored[at]!)) {
+        restored[at] = `**关闭时判据**：${criterionEvidence}`;
+        return { lines: restored, replaced: at };
+      }
+    }
+  } else if (archivedCriteria === criteria) {
+    return { lines: restored };
   }
-  return restored;
+  // Insert before the payload's trailing blank lines, so the line keeps one
+  // blank before it and the next heading keeps its separator (a push after
+  // the trailing blank left a double blank above and none below).
+  let end = restored.length;
+  while (end > 0 && restored[end - 1]!.trim() === "") end--;
+  restored.splice(end, 0, "", `**关闭时判据**：${criterionEvidence}`);
+  return { lines: restored };
 }
 
 /**
@@ -5375,14 +5406,20 @@ function cmdReopen(rest: string[], v: Values): CliResult {
       // Legacy keeps its original H3 and provenance note as restored body text.
       restored = loaded.lines.slice(archived.line_start, range.end);
     }
-    restored = restoreArchivedBody(criteria, restored, criterionEvidence);
+    const rebuilt = restoreArchivedBody(criteria, restored, criterionEvidence);
+    if (rebuilt.replaced != null && archivedPayloadLines) archivedPayloadLines[rebuilt.replaced] = rebuilt.lines[rebuilt.replaced]!;
+    restored = rebuilt.lines;
     const start = archived.line_start > 1 && loaded.lines[archived.line_start - 2] === ""
       ? archived.line_start - 1
       : archived.line_start;
     archiveSpan = { start, end: range.framingEnd };
   } else if (framePayload) {
-    restored = restoreArchivedBody(criteria, framePayload, criterionEvidence);
+    const rebuilt = restoreArchivedBody(criteria, framePayload, criterionEvidence);
+    restored = rebuilt.lines;
     archivedPayloadLines = [...framePayload];
+    // The in-place update of the derived **关闭时判据** line is the one
+    // change to the payload; the restore check expects it (round 41 I3).
+    if (rebuilt.replaced != null) archivedPayloadLines[rebuilt.replaced] = rebuilt.lines[rebuilt.replaced]!;
   }
 
   // Reclaim only the exact generated section, and only if every remaining

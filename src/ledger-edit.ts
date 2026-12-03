@@ -13,6 +13,7 @@ import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_E
 import { compareIds, idText, parseId } from "./issue-id.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { stripSeqStamp, visibleStamp } from "./round-stamps.js";
+import { hashSpans } from "./hash-scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { bodyVisibility, type BodyVisibility, inlineCodeRanges, fencedLines, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "./scan.js";
 export { fencedLines } from "./scan.js";
@@ -1035,6 +1036,60 @@ function isCriteriaSupplement(label: string): boolean {
   if (label === "关闭时判据") return false;
   return isCriteriaAlias(label) || /判据(?:（[^）]*）|\([^)]*\))?$/.test(label) ||
     CRITERIA_SYNONYMS.includes(label);
+}
+
+/**
+ * Round 41 I2: the one comparison form for criteria text, used to tell
+ * whether reopen's `**关闭时判据**` says the same as `**验收判据**`. Both
+ * sides go through it: cell escapes are decoded, the inline-code wrapping
+ * reopen puts around commit hashes (`` ` a1b2c3d ` ``) is undone, the text is
+ * cut at newlines and `；`, list markers and `N.`/`N)` numbering are dropped,
+ * whitespace is folded, and empty items go.
+ */
+export function normalizedCriteriaItems(text: string): string[] {
+  const unwrapped = unescapeCell(text).replace(/(?<!`)(`+) (`*[0-9a-f]{7,40}`*) \1(?!`)/g, (whole, _ticks: string, content: string) =>
+    hashSpans(content.replace(/`/g, " ")).length > 0 ? content : whole);
+  return unwrapped
+    .split(/\n|；/)
+    .map((item) => item.replace(/^\s*(?:[-*+]|\d+[.)])(?=\s|$)/, "").replace(/\s+/g, " ").trim())
+    .filter((item) => item !== "");
+}
+
+/** W285's text after `L<n>: `, shared by `check` and the close refusal (round 41 I4). */
+export const CLOSING_CRITERIA_ADVICE = "**关闭时判据** differs from **验收判据**; closing from the body would use 验收判据 — " +
+  "update 验收判据 (issuemd criteria FILE ID --criteria-file F), drop the old line (issuemd body FILE ID --drop-block 关闭时判据), " +
+  "or close with reviewed --criteria TEXT";
+
+/** A label block's content as written: the text after the label, then its other lines. */
+const labelBlockSource = (block: LabelBlock) => [block.inline, ...block.lines.slice(1)].join("\n");
+
+/**
+ * Round 41 H1/I2/I3: the last non-empty `**关闭时判据**` of a body (fenced
+ * examples do not count) when its items differ from the canonical
+ * `**验收判据**` items, both read through `normalizedCriteriaItems`. A close
+ * that takes its criteria from the body would silently use 验收判据, so
+ * `check` reports W285 here and `close` refuses. `line` is 1-indexed and
+ * shifted by `offset`.
+ */
+export function closingCriteriaMismatch(bodyLines: string[], offset: number): { line: number } | undefined {
+  // Cheap gate: `check` asks this for every open body.
+  if (!bodyLines.some((line) => line.includes("关闭时判据"))) return undefined;
+  const blocks = labelBlocksIn(bodyLines);
+  const closing = blocks
+    .filter(({ label }) => label === "关闭时判据")
+    .map((block) => ({ block, items: normalizedCriteriaItems(labelBlockSource(block)) }))
+    .filter(({ items }) => items.length > 0)
+    .at(-1);
+  if (!closing) return undefined;
+  const seen = new Set<string>();
+  const canonical: string[] = [];
+  for (const block of blocks) {
+    if (block.label !== "验收判据" || block.text === "" || seen.has(block.text)) continue;
+    seen.add(block.text);
+    canonical.push(...normalizedCriteriaItems(labelBlockSource(block)));
+  }
+  if (JSON.stringify(canonical) === JSON.stringify(closing.items)) return undefined;
+  return { line: closing.block.line + offset };
 }
 
 export function isCriteriaLabel(label: string): boolean {

@@ -68,9 +68,12 @@ test("a reviewed override or preserved body can close with an overlooked criteri
 });
 
 test("historical, earlier, and comment-only labels do not block automatic close", async () => {
+  // A **关闭时判据** that differs from 验收判据 is W285 and does block a close
+  // from the body (round 41 H1, src/round41-closing-criteria.test.ts); one that
+  // agrees is history only.
   const ledger = await ledgerWithBody([
     "**判据**：Earlier descriptive label.", "", "**验收判据**：Works online.", "",
-    "**关闭时判据**：Prior closed row.", "", "**补充判据**", "", "<!-- no additional conditions -->", "",
+    "**关闭时判据**：Works online.", "", "**补充判据**", "", "<!-- no additional conditions -->", "",
   ].join("\n"));
   const report = JSON.parse((await run(["check", ledger, "--json"])).stdout);
   expect(report.warnings).not.toContainEqual(expect.objectContaining({ code: "W264", id: "2" }));
