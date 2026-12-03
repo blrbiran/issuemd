@@ -34,7 +34,7 @@ import { inCommentSpan, MAX_STAMP_SEQ, maxStampSeq, reconcileStamps, stampCounts
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
-import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
+import { decodeDocument, fsyncDir, joinDocument, readBytesNoFollow, readRaw, testStage, writeAtomically, type Document } from "./io.js";
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archivedEvidence, expandEvidence } from "./archive-body.js";
 import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveCopyFix, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
@@ -443,7 +443,16 @@ export type WriteMeta = {
   orderReason?: string;
   warnings: Diagnostic[];
 };
-export type CliResult = { code: number; stdout: string; stderr: string; rawStdout?: true; meta?: WriteMeta; expungedTo?: string };
+type RetryReason = "ledger-changed" | "plan-changed" | "wrong-file" | "inputs-changed" | "lock-held" | "lock-lost" | "input-unstable";
+type RetryDetail = {
+  snapshot?: string | null;
+  inputs?: { expected: string; actual: string; read: { flag: string; path: string }[] };
+  lock?: { path: string; pid?: number; host?: string; ageSeconds?: number };
+  changed?: { id: string; label: string; why: "changed" | "gone" | "added" }[];
+};
+type RetryMeta = RetryDetail & { reason: RetryReason; snapshot: string | null };
+type ResultMeta = Partial<WriteMeta> & { retry?: RetryMeta };
+export type CliResult = { code: number; stdout: string; stderr: string; rawStdout?: true; meta?: ResultMeta; expungedTo?: string };
 
 function ok(s: string): CliResult {
   return { code: 0, stdout: s, stderr: "" };
@@ -480,6 +489,29 @@ function badIdText(verb: string, id: string): CliResult | undefined {
 }
 function err(s: string, code = 1): CliResult {
   return { code, stdout: "", stderr: s };
+}
+
+/** Hash the bytes on disk at refusal time, including bytes a parser would reject. */
+function currentSnapshot(file: string | undefined): string | null {
+  if (file == null || file === "-") return null;
+  try {
+    const current = readBytesNoFollow(realpathSync(file));
+    return current ? snapshotOf(current.raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function retry(message: string, reason: RetryReason, detail: RetryDetail = {}): CliResult {
+  const snapshot = detail.snapshot === undefined ? currentSnapshot(runInputs.file) : detail.snapshot;
+  return { code: 4, stdout: "", stderr: message, meta: { retry: { ...detail, reason, snapshot } } };
+}
+
+function withRetrySnapshot(result: CliResult): CliResult {
+  const detail = result.meta?.retry;
+  if (!detail || detail.reason === "lock-held" || detail.reason === "lock-lost") return result;
+  const separator = result.stderr.endsWith("\n") ? "" : "\n";
+  return { ...result, stderr: `${result.stderr}${separator}snapshot: ${detail.snapshot} (current; re-run the preview)\n` };
 }
 
 const OPTIONS = {
@@ -601,6 +633,7 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
     if (result.meta?.order) body.order = result.meta.order;
     if (result.meta?.orderReason) body.orderReason = result.meta.orderReason;
     if (result.expungedTo !== undefined) body.expungedTo = result.expungedTo;
+    if (result.code === 4) Object.assign(body, result.meta?.retry);
     return { code: result.code, stdout: JSON.stringify(body) + "\n", stderr: result.stderr };
   }
   const meta = result.meta;
@@ -877,7 +910,7 @@ export async function run(argv: string[]): Promise<CliResult> {
   // Keep the snapshot available for verbs that require a gate. The full
   // token is checked when the target ledger is opened (round 42 B3, #213).
   if (gate) values["if-unchanged"] = gate.ledger;
-  runInputs = { reads: [], gate };
+  runInputs = { reads: [], gate, file: positionals[1] };
   runPreview = undefined;
   runPreviewToken = undefined;
 
@@ -940,7 +973,8 @@ export async function run(argv: string[]): Promise<CliResult> {
   };
   const dispatched = withInputSnapshot(dispatch());
   const result = WRITE_COMMANDS.has(head) ? withNextCommand(argv, dispatched) : dispatched;
-  if (!(WRITE_COMMANDS.has(head) && values.json)) return result;
+  if (!values.json) return withRetrySnapshot(result);
+  if (!WRITE_COMMANDS.has(head)) return result;
   // Every per-id write names its id in the envelope, even when the verb did
   // not set meta.id itself (reopen did not, dogfood #204).
   const id = PER_ID_WRITES.has(head) ? positionals[2] : undefined;
@@ -1844,8 +1878,8 @@ type Loaded = { doc: Document; lines: string[]; path: string; links: number; sna
  * file no longer has it — closing the gap between a reviewed preview and the
  * real run that E130 (which only guards one command's own read) cannot see.
  */
-export function snapshotOf(text: string): string {
-  return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
+export function snapshotOf(bytes: string | Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex").slice(0, 16);
 }
 /**
  * `S` (content only), `S-I` where I is 32 hex (round 42 B3, #213: identity +
@@ -1894,7 +1928,7 @@ export function inputDigest(parts: { flag: string; bytes: Buffer }[]): string {
  */
 type InputFlag = "body-file" | "criteria-file" | "note-file";
 type InputRead = { flag: string; spec: string; bytes: Buffer };
-let runInputs: { reads: InputRead[]; gate?: ParsedIfUnchanged; target?: { file: string; path: string } } = { reads: [] };
+let runInputs: { reads: InputRead[]; gate?: ParsedIfUnchanged; file?: string; target?: { file: string; path: string } } = { reads: [] };
 
 /** Reuse the byte stream captured for the gate, including when the input was stdin. */
 function readInputBytes(flag: InputFlag, spec: string, verb: string): Buffer | CliResult {
@@ -1926,17 +1960,17 @@ function currentInputs(): string | undefined {
 }
 
 /** S-I, with the ledger identity and the input digest in separate halves of I. */
-function ifUnchangedToken(loaded: Pick<Loaded, "snapshot">, file: string, inputs: string | undefined): string {
-  return `${loaded.snapshot}-${ledgerIdentityDigest(file)}${inputs ?? inputDigest([])}`;
+function ifUnchangedToken(snapshot: string, file: string, inputs: string | undefined): string {
+  return `${snapshot}-${ledgerIdentityDigest(file)}${inputs ?? inputDigest([])}`;
 }
 
 function previewIdentityRefusal(file: string, path: string): CliResult | undefined {
   const gate = runInputs.gate;
   if (gate?.legacy) {
-    return err("issuemd: E132 this preview came from an older build; re-run --dry-run\n", 4);
+    return retry("issuemd: E132 this preview came from an older build; re-run --dry-run\n", "plan-changed");
   }
   if (gate?.identity != null && ledgerIdentityDigest(path) !== gate.identity) {
-    return err(`issuemd: E132 this preview was made for another file (${file}); re-run with --dry-run\n`, 4);
+    return retry(`issuemd: E132 this preview was made for another file (${file}); re-run with --dry-run\n`, "wrong-file");
   }
   return undefined;
 }
@@ -1946,10 +1980,12 @@ function inputDigestRefusal(): CliResult | undefined {
   if (gate?.inputs == null) return undefined;
   const actual = currentInputs() ?? inputDigest([]);
   if (actual === gate.inputs) return undefined;
-  const named = orderedInputs().map(({ flag, spec }) => `${flag} ${spec}`).join(", ") || "no input files were read";
-  return err(
+  const read = orderedInputs().map(({ flag, spec }) => ({ flag, path: spec }));
+  const named = read.map(({ flag, path }) => `${flag} ${path}`).join(", ") || "no input files were read";
+  return retry(
     `issuemd: E132 inputs changed since the preview (${named}) (expected ${gate.inputs}, now ${actual}); re-run with --dry-run\n`,
-    4,
+    "inputs-changed",
+    { inputs: { expected: gate.inputs, actual, read } },
   );
 }
 
@@ -1980,7 +2016,8 @@ function withInputSnapshot(result: CliResult): CliResult {
   if (result.meta?.dryRun) {
     // Close with --note-file also accepts --if-unchanged, while its text and
     // nextCommand recommend --if-plan. Other plan modes have no input digest.
-    const token = runPreviewToken ?? (target && inputs != null ? ifUnchangedToken(result.meta, target.path, inputs) : undefined);
+    const snapshot = result.meta.snapshot;
+    const token = runPreviewToken ?? (target && inputs != null && snapshot != null ? ifUnchangedToken(snapshot, target.path, inputs) : undefined);
     return token == null ? result : { ...result, meta: { ...result.meta, inputs, ifUnchanged: token } };
   }
   if (target && result.stdout.startsWith("(no changes)")) {
@@ -2007,7 +2044,7 @@ function snapshotNote(loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" 
   runPreview = apply;
   // A plan-gated verb (compact, close --note, close --criteria-manifest) applies with --if-plan, not --if-unchanged.
   if (apply.kind === "if-plan") return `snapshot: ${loaded.snapshot} (apply exactly this preview: add --if-plan ${apply.token})\n`;
-  const token = ifUnchangedToken(loaded, loaded.path, currentInputs());
+  const token = ifUnchangedToken(loaded.snapshot, loaded.path, currentInputs());
   runPreviewToken = token;
   const gate = apply.kind === "confirm" ? `--confirm --if-unchanged ${token}` : `--if-unchanged ${token}`;
   return `snapshot: ${loaded.snapshot} (apply exactly this preview: add ${gate})\n`;
@@ -2031,7 +2068,7 @@ function withNextCommand(argv: string[], result: CliResult): CliResult {
     if (applyHint.test(result.stderr)) return { ...result, stderr: result.stderr.replace(applyHint, line) };
     return meta.ifUnchanged == null ? result : { ...result, stderr: result.stderr + line + "\n" };
   }
-  if (result.code !== 0 || !meta?.dryRun) return result;
+  if (result.code !== 0 || !meta?.dryRun || meta.snapshot == null) return result;
   const apply: ApplyMode = runPreview ?? (meta.plan ? { kind: "if-plan", token: meta.plan } : { kind: "if-unchanged" });
   const nextCommand = nextCommandFor(argv, apply, meta.ifUnchanged ?? meta.snapshot);
   const end = argv.indexOf("--");
@@ -2099,10 +2136,10 @@ function loadWritable(file: string, expected?: string): Loaded | CliResult {
     const refusal = expected == null ? undefined : inputsRefusal(file, path);
     if (refusal) return refusal;
     if (expected != null && expected !== snapshot) {
-      return err(
+      return retry(
         `issuemd: E130 '${file}' changed since snapshot ${expected} (now ${snapshot}); ` +
           "re-read or re-run the dry-run, review again, then retry\n",
-        4,
+        "ledger-changed",
       );
     }
     return { doc, lines, path, links, snapshot };
@@ -2119,7 +2156,7 @@ function loadWritable(file: string, expected?: string): Loaded | CliResult {
 export function openFailure(file: string, e: unknown): CliResult {
   const message = (e as Error).message;
   if (message.startsWith("E130")) {
-    return err(`issuemd: E130 '${file}' changed while it was being read; re-read and retry\n`, 4);
+    return retry(`issuemd: E130 '${file}' changed while it was being read; re-read and retry\n`, "ledger-changed", { snapshot: currentSnapshot(file) });
   }
   return err(`issuemd: cannot open '${file}': ${message}\n`, 2);
 }
@@ -2660,7 +2697,7 @@ function commit(
     if ("locked" in written) return written.locked;
     releaseWarning = written.durabilityNote + written.releaseWarning;
     if (!written.result.ok) {
-      return err(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, 4);
+      return retry(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
     }
   } catch (error) {
     return writeFailure(file, error);
@@ -2674,9 +2711,11 @@ function commit(
   };
 }
 
+type ArchiveRefusalText = Pick<CliResult, "stderr" | "meta">;
+
 type CommitWithArchiveOptions = CommitOptions & {
-  /** Turn an archive-file refusal (reason, exit code) into the verb's own message. */
-  archiveRefusal?: (reason: string, code: number) => CliResult;
+  /** Format the verb's own message for an archive-file refusal. */
+  archiveRefusal?: (reason: string, code: number) => ArchiveRefusalText;
   /**
    * Last check before anything is published (round 37 spec §9): runs under the
    * lock once the ledger bytes are proven unchanged, with those ledger lines,
@@ -2685,7 +2724,7 @@ type CommitWithArchiveOptions = CommitOptions & {
    * `{ stale }` says an input changed since the preview: exit 4.
    * `--dry-run` runs it too, so a preview never promises a write it refuses.
    */
-  beforePublish?: (lockedLines: string[], lockedArchive: ParsedArchive | undefined, finalLines: string[]) => string | { stale: string } | undefined;
+  beforePublish?: (lockedLines: string[], lockedArchive: ParsedArchive | undefined, finalLines: string[]) => string | StalePlan | undefined;
   /**
    * `--dry-run` shows each new frame's heading and size instead of the
    * archive payload diff (round 37 spec §5.5): the payload is already the
@@ -2710,7 +2749,8 @@ function commitWithArchive(
   frames: FrameInput[],
   options: CommitWithArchiveOptions = {},
 ): { result: CliResult; archive?: PublishedArchive; preview?: { name: string; created: boolean; frames: PublishedFrame[] } } {
-  const refuse = (reason: string, code: number) => options.archiveRefusal?.(reason, code) ?? err(`issuemd: ${reason}\n`, code);
+  const refuse = (reason: string, code: number) => publicationRefusal(file, loaded.snapshot, code,
+    options.archiveRefusal?.(reason, code) ?? { stderr: `issuemd: ${reason}\n` });
   const changedInputs = inputsRefusal(file, loaded.path);
   if (changedInputs) return { result: changedInputs };
   if (!archiveWritesSupported()) {
@@ -2779,7 +2819,7 @@ function commitWithArchive(
       // Bytes, not stat (B4): equal bytes prove the gate above judged exactly
       // what is on disk now, so it need not run again under the lock.
       const now = createHash("sha256").update(readRaw(loaded.path).raw).digest("hex");
-      if (now !== sourceSha) return { refusal: err(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, 4) };
+      if (now !== sourceSha) return { refusal: retry(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, "ledger-changed") };
       // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
       const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
       if (refusal) return { refusal: publishRefusal(refusal) };
@@ -2797,7 +2837,7 @@ function commitWithArchive(
       }
       if (!written.ok) {
         const frameState = published.appended ? `the backup frame was written to '${published.name}' (harmless; a retry reuses it)` : `'${published.name}' was not changed`;
-        return { refusal: err(`issuemd: E130 '${file}' changed after it was read; ${frameState}. Re-read and retry\n`, 4) };
+        return { refusal: retry(`issuemd: E130 '${file}' changed after it was read; ${frameState}. Re-read and retry\n`, "ledger-changed") };
       }
       faultPoint("ledger-renamed");
       return { archive: published, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
@@ -2840,11 +2880,26 @@ function createdNote(written: PublishedArchive | undefined): string {
   return written.newFile ? `note: ${written.name} holds only frames this command wrote; if it is not committed yet, commit it together with the ledger\n` : "";
 }
 
-/** A `beforePublish` refusal: a failed proof is exit 3; an input that changed since the preview (`stale`) is exit 4. */
-function publishRefusal(refusal: string | { stale: string }): CliResult {
+/** Archive and expunge target races invalidate the plan, unless the ledger moved too. */
+function publicationRefusal(file: string, before: string, code: number, { stderr, meta }: ArchiveRefusalText): CliResult {
+  if (code !== 4) return { ...err(stderr, code), ...(meta ? { meta } : {}) };
+  const snapshot = currentSnapshot(file);
+  const result = retry(stderr, snapshot === before ? "plan-changed" : "ledger-changed", { snapshot });
+  return { ...result, meta: { ...meta, ...result.meta } };
+}
+
+type StalePlan = { stale: string; reason?: "ledger-changed" | "input-unstable" };
+
+function manifestRetryReason(error: unknown): StalePlan["reason"] {
+  if (!(error instanceof ManifestError) || error.code !== 4) return undefined;
+  return error.source === "ledger" ? "ledger-changed" : "input-unstable";
+}
+
+/** A failed proof is exit 3; staleness since the preview is exit 4. */
+function publishRefusal(refusal: string | StalePlan): CliResult {
   return typeof refusal === "string"
     ? err(`issuemd: refusing to write; ${refusal}; nothing written\n`, 3)
-    : err(`issuemd: ${refusal.stale}; nothing written\n`, 4);
+    : retry(`issuemd: ${refusal.stale}; nothing written\n`, refusal.reason ?? "plan-changed");
 }
 
 /** Test-only entry to commitWithArchive (round 36 T5; options since round 37 T4). */
@@ -2856,7 +2911,7 @@ export async function __commitWithArchiveForTest(
 ): Promise<{ result: CliResult; archive?: PublishedArchive }> {
   // A fresh run, as `run` starts one: no input reads or S-I left over from
   // an earlier call in the same process (round 39 Task 3 review).
-  runInputs = { reads: [] };
+  runInputs = { reads: [], file };
   runPreview = undefined;
   runPreviewToken = undefined;
   const opened = openLedger(file);
@@ -2887,7 +2942,7 @@ const LOCK_WAIT_MS = 2000;
 
 /** Exit 4 when a writer finds its own lock gone or replaced right before committing. */
 function lockLost(file: string, what: string): CliResult {
-  return err(`issuemd: the write lost its lock on '${file}' (removed or replaced by another process); ${what}. Re-read and retry\n`, 4);
+  return retry(`issuemd: the write lost its lock on '${file}' (removed or replaced by another process); ${what}. Re-read and retry\n`, "lock-lost");
 }
 
 /**
@@ -2915,15 +2970,23 @@ function withLedgerLock<T>(path: string, fn: (ownsLock: () => boolean) => T): { 
     // Report who holds it (dogfood #222). readLock never follows a link or
     // blocks on a FIFO; a lock it cannot read is reported as such.
     let holder = "";
-    try { holder = describeLock(readLock(path), path); } catch { /* keep the plain message */ }
+    const detail: NonNullable<RetryDetail["lock"]> = { path: lock };
+    try {
+      const info = readLock(path);
+      if (info.pid != null) detail.pid = info.pid;
+      if (info.host != null) detail.host = info.host;
+      if (info.ageMs != null) detail.ageSeconds = Math.round(info.ageMs / 1000);
+      holder = describeLock(info, path);
+    } catch { /* keep the plain message */ }
     // A stale lock nobody can reclaim because a sentinel is in the way: name it.
     try { if (holder) holder += describeSentinel(path); } catch { /* keep the lock line */ }
     return {
-      locked: err(
+      locked: retry(
         (reclaimed ?? "") +
         `issuemd: another issuemd write is in progress (lock '${lock}'); nothing written. Retry` +
           (holder ? `.\n${holder}` : "; before manually clearing a leftover lock, stop all writers and confirm its owner exited\n"),
-        4,
+        "lock-held",
+        { lock: detail },
       ),
     };
   };
@@ -3023,7 +3086,8 @@ function lockedWrite(
   });
   if ("locked" in locked) return locked;
   if (!locked.value.result.ok && "lockLost" in locked.value.result) {
-    return { locked: { ...lockLost(path, "nothing written"), stderr: lockLost(path, "nothing written").stderr + locked.releaseWarning } };
+    const refusal = lockLost(path, "nothing written");
+    return { locked: { ...refusal, stderr: refusal.stderr + locked.releaseWarning } };
   }
   return { result: locked.value.result, releaseWarning: locked.releaseWarning, durabilityNote: locked.value.note };
 }
@@ -3982,7 +4046,7 @@ type OpenClosePlan = {
   frame?: FrameInput;
   backup?: {
     payload: string[];
-    refusal: (reason: string, code: number) => CliResult;
+    refusal: (reason: string, code: number) => ArchiveRefusalText;
     prose: { lines: number; bytes: number; labels: string[] };
     what: string;
   };
@@ -4116,7 +4180,7 @@ function planOpenClose(input: {
     criteria = "";
   } else if (v["criteria-from-body"]) {
     if (fromBody == null) {
-      if (v["if-plan"]) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
+      if (v["if-plan"]) return retry("issuemd close: --if-plan no longer matches the candidate\n", "plan-changed");
       return err(
         `issuemd close: #${idText} has no non-empty **验收判据** in its body; ` +
           (bareText || hintText || (fencedCriteriaLabel(bodyText) ? "a label line inside a code fence is an example and does not count; " : "")) +
@@ -4136,7 +4200,7 @@ function planOpenClose(input: {
       2,
     );
   } else {
-    if (v["if-plan"]) return err("issuemd close: --if-plan no longer matches the candidate\n", 4);
+    if (v["if-plan"]) return retry("issuemd close: --if-plan no longer matches the candidate\n", "plan-changed");
     return err(
       `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **验收判据** in the body). ` +
         (bareText || (labelHint ? `${labelHint.message}. ` : "")) +
@@ -4175,19 +4239,17 @@ function planOpenClose(input: {
     if (prose.lines > 0) {
       const what = promotes ? "besides the criteria it promotes"
         : v["no-criteria"] ? "(the whole body: the criteria cell is left empty)" : "(the whole body: the criteria come from the command line, not the body)";
-      const refusal = (reason: string, code: number): CliResult => code === 4 ? {
+      const refusal = (reason: string, code: number): ArchiveRefusalText => code === 4 ? {
         // A race is not a reason to delete without a backup: offering
         // --drop-body here would turn a transient conflict into data loss.
-        code, stdout: "",
         stderr: `issuemd close: #${idText}: the archive file changed while closing; nothing was deleted — retry the same command (${reason})\n`,
         meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] },
       } : {
-        code, stdout: "",
         stderr: `issuemd close: #${idText} body has ${prose.lines} line(s), ${prose.bytes} bytes ${what} (labels: ${prose.labels.slice(0, 6).join(", ")}${prose.labels.length > 6 ? `, … ${prose.labels.length - 6} more` : ""}); it cannot be backed up: ${reason}.\n` +
           "Choose: --keep-body (archive the body in 附录; reopen restores it) or --drop-body (delete it; git history keeps it)\n",
         meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], prose },
       };
-      if (!archiveWritesSupported()) return refusal("archive file writes are not supported on this platform", 2);
+      if (!archiveWritesSupported()) return { code: 2, stdout: "", ...refusal("archive file writes are not supported on this platform", 2) };
       backup = { payload: bodyText.slice(1), refusal, prose, what };
     }
   }
@@ -4340,7 +4402,7 @@ function planOpenClose(input: {
     }
     if (note && withPlan) {
       plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, ...(supersedes != null ? { supersedes } : {}), candidate: candidateText }, date, givenPlan(v));
-      if (v["if-plan"] != null && v["if-plan"] !== plan) return err(`issuemd close: --if-plan no longer matches the candidate ${planBound(file)}\n`, 4);
+      if (v["if-plan"] != null && v["if-plan"] !== plan) return retry(`issuemd close: --if-plan no longer matches the candidate ${planBound(file)}\n`, "plan-changed");
     }
   }
 
@@ -4564,11 +4626,10 @@ function closeBatch(rest: string[], v: Values): CliResult {
   const backedUp = steps.filter(({ plan }) => plan.backup);
   const named = ids.map((id) => `#${id}`).join(", ");
   // §12 R3: one refusal for the batch. A race never suggests --drop-body.
-  const archiveRefusal = (reason: string, code: number): CliResult => code === 4 ? {
-    code, stdout: "", meta,
+  const archiveRefusal = (reason: string, code: number): ArchiveRefusalText => code === 4 ? {
+    meta,
     stderr: `issuemd close: the archive file changed while closing ${named}; nothing was deleted — retry the same command (${reason})\n`,
   } : {
-    code, stdout: "",
     meta: { ...meta, prose: backedUp.map(({ idText, plan }) => ({ id: idText, ...plan.backup!.prose })) },
     stderr: `issuemd close: the bodies of ${backedUp.map(({ idText }) => `#${idText}`).join(", ")} cannot be backed up: ${reason}.\n` +
       backedUp.map(({ idText, plan }) => `  #${idText}: ${plan.backup!.prose.lines} line(s), ${plan.backup!.prose.bytes} bytes ${plan.backup!.what}\n`).join("") +
@@ -4703,7 +4764,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
   let openNoteRefusal: CliResult | undefined;
   const execute = (): CliResult => {
   const found = findRow(ledger, idText);
-  if (!found) return v["if-plan"] ? err("issuemd close: --if-plan no longer matches the ledger\n", 4) : missingIssue("close", idText);
+  if (!found) return v["if-plan"] ? retry("issuemd close: --if-plan no longer matches the ledger\n", "plan-changed") : missingIssue("close", idText);
   // Same row, same diagnosis for every per-id verb: check the row shape
   // before "already closed", or a multi-id closed row reads as a state error.
   const refused = perIdRefusal("close", idText, found);
@@ -4784,7 +4845,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
     const plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, mode: "closed-note", digest: note!.digest, date, key, ...(supersedes != null ? { supersedes } : {}),
       noteSource: v.note != null ? "note" : "note-file", candidate: createHash("sha256").update(candidateText, "utf8").digest("hex") }, date, givenPlan(v));
     if (v["if-plan"] != null && v["if-plan"] !== plan) {
-      return err(`issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText} ${planBound(file)}\n`, 4);
+      return retry(`issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText} ${planBound(file)}\n`, "plan-changed");
     }
     return commit(file, loaded, errors, lines, !!v["dry-run"], {
       report: `note: ${key}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}`,
@@ -4946,7 +5007,9 @@ function closeCommand(rest: string[], v: Values): CliResult {
   }
   if (!v["if-plan"] || result.code === 0 || result.code === 1 || result === openNoteRefusal) return result;
   const lead = "issuemd close: --if-plan no longer matches a safe candidate\n";
-  return err(result.stderr.startsWith(lead) || / --if-plan no longer matches/.test(result.stderr) ? result.stderr : lead + result.stderr, 4);
+  const message = result.stderr.startsWith(lead) || / --if-plan no longer matches/.test(result.stderr) ? result.stderr : lead + result.stderr;
+  const detail = result.meta?.retry;
+  return retry(message, detail?.reason ?? "plan-changed", detail);
 }
 
 /**
@@ -5205,7 +5268,9 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
     captured = captureJsonManifest(manifestPath, file);
     items = criteriaManifestItems(captured.parsed);
   } catch (error) {
-    return err(`${verb}: ${(error as Error).message}; nothing written\n`, error instanceof ManifestError ? error.code : 2);
+    const message = `${verb}: ${(error as Error).message}; nothing written\n`;
+    const reason = manifestRetryReason(error);
+    return reason ? retry(message, reason) : err(message, 2);
   }
   const opened = openLedger(file);
   if ("code" in opened) return opened;
@@ -5229,7 +5294,7 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
   }, date, givenPlan(v));
   const already = criteriaAlreadyNote(unchanged);
   if (plan != null && plan !== token) {
-    return err(`${verb}: the ledger or the manifest changed since the preview ${planBound(file)}\n`, 4);
+    return retry(`${verb}: the ledger or the manifest changed since the preview ${planBound(file)}\n`, "plan-changed");
   }
   if (moves.length === 0) {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, diff: "(no changes)", plan: token, warnings: [] };
@@ -5245,7 +5310,7 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
         ? undefined
         : { stale: `${verb}: the manifest changed since the preview; re-run --dry-run and retry` };
     } catch (error) {
-      return { stale: `${verb}: the manifest can no longer be read (${(error as Error).message}); re-run --dry-run and retry` };
+      return { stale: `${verb}: the manifest can no longer be read (${(error as Error).message}); re-run --dry-run and retry`, reason: manifestRetryReason(error) };
     }
   };
   return commitCriteriaMoves(file, opened, moves, candidate, dry, verb, { plan: token, already, recheck });
@@ -5330,7 +5395,7 @@ function commitCriteriaMoves(
   candidate: string[],
   dry: boolean,
   verb: string,
-  batch?: { plan: string; already: string; recheck: () => { stale: string } | undefined },
+  batch?: { plan: string; already: string; recheck: () => StalePlan | undefined },
 ): CliResult {
   const { loaded, errors } = opened;
   const frames = moves.map((move) => move.frame);
@@ -5342,7 +5407,7 @@ function commitCriteriaMoves(
   const { result, archive: written, preview } = commitWithArchive(file, loaded, errors, candidate, dry, frames, {
     report,
     receipt: `${ids}: criteria moved to ${archiveNameOf(loaded.path) ?? "the archive file"}`,
-    archiveRefusal: (reason, code) => err(`${verb}: ${reason}; nothing written\n`, code),
+    archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
     archiveSummary: true,
     ...(batch ? { beforePublish: () => batch.recheck(), apply: { kind: "if-plan", token: batch.plan } as const } : {}),
   });
@@ -6397,7 +6462,7 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
   const { result, archive: written, preview: planned } = commitWithArchive(file, loaded, errors, candidate, dry, frames, {
     report: (report ?? "") + reservations.warning,
     receipt: `${ids}: ${frames.length} evidence run(s) moved to ${archiveName}`,
-    archiveRefusal: (reason, code) => err(`issuemd body: ${reason}; nothing written\n`, code),
+    archiveRefusal: (reason) => ({ stderr: `issuemd body: ${reason}; nothing written\n` }),
     beforePublish: (lockedLines, _archive, finalLines) => {
       const problem = conservation(lockedLines, finalLines);
       return problem ? `conservation check failed: ${problem}` : undefined;
@@ -6486,7 +6551,7 @@ function commitCloseNoteMoves(
   const { result, archive: written, preview } = commitWithArchive(file, loaded, errors, candidate, dry, frames, {
     report: report + reservations.warning,
     receipt: `${ids}: ${frames.length} close note frame(s) moved to ${archiveName}`,
-    archiveRefusal: (reason, code) => err(`${verb}: ${reason}; nothing written\n`, code),
+    archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
     beforePublish: (lockedLines, _archive, finalLines) => {
       const problem = closeNoteMoveProblem(lockedLines, finalLines, frames);
       return problem ? `conservation check failed: ${problem}` : undefined;
@@ -7681,7 +7746,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   // The plan binds the exact inputs; a mismatch means something changed after
   // review, so refuse with exit 4 (retryable), never write half a batch.
   if (token !== plan) {
-    return err(`issuemd body --from-manifest: the ledger, manifest or a body changed since the preview ${planBound(file)}\n`, 4);
+    return retry(`issuemd body --from-manifest: the ledger, manifest or a body changed since the preview ${planBound(file)}\n`, "plan-changed");
   }
   if (targets.length === 0) {
     return withStampCounts({ code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: false, snapshot: loaded.snapshot, warnings: [], ...unchangedExtra } }, totalStamps);
@@ -8096,9 +8161,13 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
     ...(info.raw != null ? info.raw.trimEnd().split("\n").map((line) => `  | ${line}`) : []),
     ...checks.map((check) => `${check.ok ? "ok  " : "FAIL"} ${check.name}: ${check.detail}`),
   ];
-  const envelope = (code: number, removed: boolean) => v.json
-    ? { code, stdout: JSON.stringify({ ok: code === 0, code, command: "unlock", lock: { ...info, raw: undefined }, checks, removed, dryRun: !!v["dry-run"], ...(legacy ? { legacy: true } : {}) }) + "\n", stderr: code === 0 ? "" : lines.join("\n") + "\n" }
+  const envelope = (code: number, removed: boolean, detail?: RetryMeta) => v.json
+    ? { code, stdout: JSON.stringify({ ok: code === 0, code, command: "unlock", lock: { ...info, raw: undefined }, checks, removed, dryRun: !!v["dry-run"], ...(legacy ? { legacy: true } : {}), ...(detail ? { reason: detail.reason, snapshot: detail.snapshot } : {}) }) + "\n", stderr: code === 0 ? "" : lines.join("\n") + "\n" }
     : undefined;
+  const retryUnlock = (message: string) => {
+    const refusal = retry(message, "lock-lost");
+    return envelope(refusal.code, false, refusal.meta?.retry) ?? refusal;
+  };
   if (info.kind === "missing") return envelope(0, false) ?? ok("(no changes)\n");
   if (!passed) {
     // A pid-only lock (older build) has its own opt-in; name it and its
@@ -8123,10 +8192,10 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
   if (removal === "busy") {
     let sentinel = "";
     try { sentinel = describeSentinel(file); } catch { /* keep the plain refusal */ }
-    return envelope(4, false) ?? err("issuemd unlock: another process is removing this lock right now; nothing removed. Re-run --dry-run\n" + sentinel, 4);
+    return retryUnlock("issuemd unlock: another process is removing this lock right now; nothing removed. Re-run --dry-run\n" + sentinel);
   }
   if (removal === "changed") {
-    return envelope(4, false) ?? err("issuemd unlock: the lock changed while it was checked; nothing removed. Re-run --dry-run\n", 4);
+    return retryUnlock("issuemd unlock: the lock changed while it was checked; nothing removed. Re-run --dry-run\n");
   }
   return envelope(0, true) ?? { code: 0, stdout: "", stderr: lines.join("\n") + `\nremoved ${info.path}\n` };
 }
@@ -8270,7 +8339,7 @@ function sectionArchive(file: string, title: string, v: Values): CliResult {
   const { result, archive: written, preview: planned } = commitWithArchive(file, loaded, errors, candidate, dry, [frame], {
     report: report + reservations.warning,
     receipt: `section "${section.title}": ${run.payload.length} lines moved to ${archiveName}`,
-    archiveRefusal: (reason, code) => err(`issuemd section: ${reason}; nothing written\n`, code),
+    archiveRefusal: (reason) => ({ stderr: `issuemd section: ${reason}; nothing written\n` }),
     beforePublish: (lockedLines, _archive, finalLines) => {
       const problem = conservation(lockedLines, finalLines);
       return problem ? `conservation check failed: ${problem}` : undefined;
@@ -8460,7 +8529,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   }
   const token = compactPlanToken(loaded.snapshot, options, captured ? digestOf(captured.manifest) : undefined, ledgerIdentity(file), date, givenPlan(v));
   if (plan != null && plan !== token) {
-    return err(`${verb}: the ledger, the options or the manifest changed since the preview ${planBound(file)}\n`, 4);
+    return retry(`${verb}: the ledger, the options or the manifest changed since the preview ${planBound(file)}\n`, "plan-changed");
   }
   const shown = report.length > 0 ? report.join("\n") + "\n" : "";
   if (frames.length === 0) {
@@ -8489,7 +8558,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
         }
         digest = digestOf(again.manifest);
       } catch (error) {
-        return { stale: `${verb}: the manifest can no longer be read (${(error as Error).message}); re-run --dry-run and retry` };
+        return { stale: `${verb}: the manifest can no longer be read (${(error as Error).message}); re-run --dry-run and retry`, reason: manifestRetryReason(error) };
       }
     }
     // commitWithArchive has proven the ledger bytes equal to `loaded` before
@@ -8508,7 +8577,7 @@ function cmdCompact(rest: string[], v: Values): CliResult {
   const { result, archive: written, preview } = commitWithArchive(file, loaded, errors, lines, dry, frames, {
     report: shown + already + reservations.warning + (dry ? `plan: ${token}\n` : ""),
     receipt: `compact: ${frames.length} frame(s) moved to ${archiveName}${ids.length ? ` (${receiptIds([...new Set(ids)], !!v.json)})` : ""}`,
-    archiveRefusal: (reason, code) => err(`${verb}: ${reason}; nothing written\n`, code),
+    archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
     beforePublish,
     // The same allowance as the three verbs: nothing is dropped.
     archivedMarkers: { allowDrop: false },
@@ -8814,7 +8883,7 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
       const written = lockedWrite(loaded.path, target, loaded.doc.stat);
       if ("locked" in written) return written.locked;
       releaseWarning = written.durabilityNote + written.releaseWarning;
-      if (!written.result.ok) return err(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, 4);
+      if (!written.result.ok) return retry(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
     } catch (error) {
       return writeFailure(file, error);
     }
@@ -9326,7 +9395,7 @@ function cmdPrune(rest: string[], v: Values): CliResult {
     report: `moved #${idText} kept body (L${start}-L${end}, ${payload.length} lines) to ${archiveName}\n`,
     receipt: `#${idText} kept body moved to ${archiveName}`,
     apply: { kind: "confirm" },
-    archiveRefusal: (reason, code) => err(`issuemd prune: ${reason}; nothing written\n`, code),
+    archiveRefusal: (reason) => ({ stderr: `issuemd prune: ${reason}; nothing written\n` }),
   });
   if (result.code !== 0 || !written || !result.meta) return result;
   // Same `archive` envelope as a backing-up close, so scripts read one shape.
@@ -9425,18 +9494,18 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   try {
     locked = withLedgerLock(loaded.path, (ownsLock) => {
       const now = createHash("sha256").update(readRaw(loaded.path).raw).digest("hex");
-      if (now !== sourceSha) return { refusal: err(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, 4) };
+      if (now !== sourceSha) return { refusal: retry(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, "ledger-changed") };
       if (!ownsLock()) return { refusal: lockLost(file, "nothing written") };
       const published = publishExpungeTarget(target, ownsLock);
       if ("lockLost" in published) return { refusal: lockLost(file, "nothing written") };
-      if ("refusal" in published) return { refusal: err(`${verb}: ${published.refusal}\n`, published.code) };
+      if ("refusal" in published) return { refusal: publicationRefusal(file, loaded.snapshot, published.code, { stderr: `${verb}: ${published.refusal}\n` }) };
       landed = true;
       const targetNote = published.durable ? "" : `note: ${to} written; durability not confirmed (directory fsync: ${published.code ?? "unknown"})\n`;
       testStage("ledger-write");
       const kept = `the rows are in '${to}' (harmless; a rerun finds them and does not append them again)`;
       const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
       if (!written.ok && "lockLost" in written) return { refusal: lockLost(file, `the ledger was not changed; ${kept}`) };
-      if (!written.ok) return { refusal: err(`issuemd: E130 '${file}' changed after it was read; the ledger was not changed; ${kept}. Re-read and retry\n`, 4) };
+      if (!written.ok) return { refusal: retry(`issuemd: E130 '${file}' changed after it was read; the ledger was not changed; ${kept}. Re-read and retry\n`, "ledger-changed") };
       return { targetNote, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
     });
   } catch (error) {

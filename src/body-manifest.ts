@@ -4,8 +4,10 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import { idText, parseId } from "./issue-id.js";
 
+type CaptureSource = "ledger" | "input";
+
 export class ManifestError extends Error {
-  constructor(message: string, public readonly code: 2 | 4 = 2) { super(message); }
+  constructor(message: string, public readonly code: 2 | 4 = 2, public readonly source: CaptureSource = "input") { super(message); }
 }
 
 export type Captured = { path: string; parentIdentity: string; bytes: Buffer; stat: Stats };
@@ -42,7 +44,7 @@ export function ledgerIdentityDigest(path: string): string {
 }
 
 /** Capture exactly one stable regular file, without following its final link. */
-function captureRegular(input: string): Captured {
+function captureRegular(input: string, source: CaptureSource = "input"): Captured {
   const original = resolve(input);
   let fd: number | undefined;
   let directoryFd: number | undefined;
@@ -67,7 +69,7 @@ function captureRegular(input: string): Captured {
     const directory = fstatSync(directoryFd);
     observed = true;
     if (!directory.isDirectory() || identity(directory) !== identity(lstatSync(parent))) {
-      throw new ManifestError(`parent directory changed while opening: ${input}`, 4);
+      throw new ManifestError(`parent directory changed while opening: ${input}`, 4, source);
     }
     const path = join(parent, basename(original));
     let initial: ReturnType<typeof lstatSync>;
@@ -81,14 +83,14 @@ function captureRegular(input: string): Captured {
     if (!initial.isFile() || initial.isSymbolicLink()) throw new ManifestError(`not a regular non-symlink file: ${input}`);
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const before = fstatSync(fd);
-    if (!before.isFile() || !sameFile(initial, before)) throw new ManifestError(`input changed while opening: ${input}`, 4);
+    if (!before.isFile() || !sameFile(initial, before)) throw new ManifestError(`input changed while opening: ${input}`, 4, source);
     const bytes = readFileSync(fd);
     const after = fstatSync(fd);
     const final = lstatSync(path);
     if (!sameFile(before, after) || !sameFile(before, final) || bytes.length !== before.size ||
         realpathSync(dirname(original)) !== parent || identity(fstatSync(directoryFd)) !== identity(directory) ||
         identity(lstatSync(parent)) !== identity(directory)) {
-      throw new ManifestError(`input changed while being read: ${input}`, 4);
+      throw new ManifestError(`input changed while being read: ${input}`, 4, source);
     }
     // Canonicalize the final component too: case-insensitive file systems give
     // one directory entry two spellings, and a swap between captures would
@@ -97,7 +99,7 @@ function captureRegular(input: string): Captured {
     return { path: canonical, parentIdentity: identity(directory), bytes, stat: before };
   } catch (error) {
     const changed = observed && ["ENOENT", "ELOOP", "ENOTDIR", "ESTALE"].includes((error as NodeJS.ErrnoException).code ?? "");
-    primary = error instanceof ManifestError ? error : new ManifestError(`cannot capture '${input}': ${(error as Error).message}`, changed ? 4 : 2);
+    primary = error instanceof ManifestError ? error : new ManifestError(`cannot capture '${input}': ${(error as Error).message}`, changed ? 4 : 2, source);
     throw primary;
   } finally {
     const closeErrors: string[] = [];
@@ -183,7 +185,7 @@ export type CapturedJson = { ledger: Captured; manifest: Captured; parsed: unkno
  * without duplicate keys. Item validation is the caller's.
  */
 export function captureJsonManifest(path: string, ledgerPath: string): CapturedJson {
-  const ledger = captureRegular(ledgerPath);
+  const ledger = captureRegular(ledgerPath, "ledger");
   const manifest = captureRegular(path);
   if (ledger.path === manifest.path || identity(ledger.stat) === identity(manifest.stat)) throw new ManifestError("manifest aliases the ledger");
   const source = decode(manifest.bytes, path);

@@ -19,11 +19,27 @@ A successful write (exit `0`) is never lost to another cooperating CLI writer us
 - Don't have two agents edit the same issue at once; if a `close` says "already closed", someone else closed it — re-read before acting.
 - Use one path for a shared ledger. A symlink is fine (writes go through to the target); a hard link is not (the other name keeps the old content after a write — you get a warning).
 
+## Exit `4` recovery
+
+An exit `4` JSON envelope includes `reason` and `snapshot`. The snapshot is the first 16 hex digits of the SHA-256 of the current ledger bytes, read again when the command refuses. It is `null` if those bytes are unavailable. Use it to compare with a fresh preview. Always review a fresh preview before applying a destructive write such as `expunge` or `body --drop-block`.
+
+| `reason` | What to do |
+| --- | --- |
+| `ledger-changed` | Re-read the ledger and review a fresh preview. |
+| `plan-changed` | Preview again with the intended options and inputs. This also covers an older preview token and changes to an archive or expunge target. |
+| `wrong-file` | Check the path and preview the intended ledger. |
+| `inputs-changed` | Review the current inputs and preview again. `inputs.expected` and `inputs.actual` are the 16-hex input digests. `inputs.read` lists the `{flag, path}` pairs read, with `-` for stdin. |
+| `input-unstable` | Wait for the manifest or input file to settle, then preview again. |
+| `lock-held` | Wait for the holder to finish and retry the same command. `lock` gives `path` and, when available, `pid`, `host`, and `ageSeconds`. |
+| `lock-lost` | Wait briefly and retry the same write. For `unlock`, run `--dry-run` again to check the current lock. The JSON keeps `lock`, `checks`, `removed`, and `dryRun`. |
+
+Text refusals other than `lock-held` and `lock-lost` end with `snapshot: S (current; re-run the preview)`, where `S` may be `null`. A manifest or its parent directory that is missing before capture is a usage error (exit `2`).
+
 ## A write says the lock is held
 
 While waiting for `.FILE.issuemd-lock`, a write reclaims a leftover lock by itself when every `unlock` check below passes (same host, pid not running, at least 60 s old, same pid namespace, bytes unchanged), prints one `note: reclaimed a stale lock …` line, and proceeds. It never reclaims a lock from another host, a pid-only lock, a lock younger than 60 s, one whose holder is running, a lock from another pid namespace, or a lock that records no pid namespace when this process has one (written by an issuemd older than round 39; `unlock` can still clear it). When a lock is not reclaimed, a writer that waits too long exits `4` and says who holds it: pid, host, age, and whether that pid is running on this host. If the holder is still running, wait and retry. If it is a leftover:
 
-When the holder's pid is dead on this host and the only unmet check is age, the timeout message (exit `4`) says the lock is reclaimed automatically once it is 60 s old and to retry in about K s, and `unlock --confirm` exits `3` with the same retry-in-about-K-s advice; neither points at removing the lock by hand. A lock whose `started=` is later than this clock uses its mtime for the age, shows `clock skew`, and ages never display below 0. A manifest path (`--criteria-manifest`, `--from-manifest`) whose file or parent directory does not exist exits `2`; a change during capture stays `4`.
+When the holder's pid is dead on this host and the only unmet check is age, the timeout message (exit `4`) says the lock is reclaimed automatically once it is 60 s old and to retry in about K s, and `unlock --confirm` exits `3` with the same retry-in-about-K-s advice; neither points at removing the lock by hand. A lock whose `started=` is later than this clock uses its mtime for the age, shows `clock skew`, and ages never display below 0.
 
 ```bash
 issuemd unlock FILE --dry-run     # list each check; nothing removed
