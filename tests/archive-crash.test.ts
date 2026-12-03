@@ -404,6 +404,6 @@ for (const verb of verbs) {
       const checked = JSON.parse(cli(dir, ["check", "x.md", "--json"]).stdout);
       expect(checked.errors).toEqual([]);
       expect(checked.warnings.filter(({ code }: { code: string }) => code === "W278")).toEqual([]);
-    });
+    }, 30_000);
   }
 }

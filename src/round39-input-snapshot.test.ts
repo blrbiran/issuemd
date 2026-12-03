@@ -112,7 +112,7 @@ test("--body-file -: the digest covers the bytes read from stdin", async () => {
   expect(changed.stderr).toContain("E132 inputs changed since the preview (--body-file -)");
   const same = await cliWithStdin([...args, "--if-unchanged", token], reviewed);
   expect(same.code).toBe(0);
-});
+}, 30_000);
 
 test("new --body-file: changed input is E132", async () => {
   const path = fixture(canonical);

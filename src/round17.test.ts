@@ -279,6 +279,7 @@ test("with-body batch benchmark covers larger single and paired rows", async () 
   const prefix = canonical.slice(0, canonical.indexOf("## 索引"));
   const cases = [
     { name: "single/6400", issueCount: 6_400, paired: false, bodyAt: "first" },
+    { name: "single/12800", issueCount: 12_800, paired: false, bodyAt: "first" },
     { name: "paired-first/6400", issueCount: 6_400, paired: true, bodyAt: "first" },
     { name: "paired-second/6400", issueCount: 6_400, paired: true, bodyAt: "second" },
     { name: "paired-first/12800", issueCount: 12_800, paired: true, bodyAt: "first" },
@@ -319,7 +320,7 @@ test("with-body batch benchmark covers larger single and paired rows", async () 
     console.log(`benchmark with-body ${name}: ${cpuMs.toFixed(1)} ms CPU`);
   }
   // Doubling the rows must scale near-linearly (linear ~2x, quadratic ~4x).
-  for (const kind of ["paired-first", "paired-second"]) {
+  for (const kind of ["single", "paired-first", "paired-second"]) {
     const small = cpuByCase.get(`${kind}/6400`)!;
     const large = cpuByCase.get(`${kind}/12800`)!;
     const ratio = large / small;
