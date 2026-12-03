@@ -165,3 +165,34 @@ test("an already-open issue still rejects a preview token for another file", asy
   expect(refused.code).toBe(4);
   expect(refused.stderr).toContain("another file");
 });
+
+test.each(["new", "narrow"] as const)("%s checks preview inputs before validating their contents", async (verb) => {
+  const original = fixture();
+  const copy = fixture();
+  const body = verb === "new";
+  const flag = body ? "--body-file" : "--note-file";
+  const reviewed = body ? "**现象**：甲。\n\n**验收判据**：乙。\n" : "复测通过。\n";
+  const invalid = body ? "### Issue 9: 意外标题\n" : "## 意外标题\n";
+  const input = fixture(reviewed, "input.md");
+  const criteria = fixture("1. 新判据甲。\n2. 新判据乙。\n", "criteria.md");
+  const args = (file: string) => [verb, file, ...(body ? ["--title", "新条目"] : ["2", "--criteria-file", criteria]), flag, input];
+  const dry = await preview(args(original));
+  const apply = (file: string) => run([...args(file), "--if-unchanged", dry.ifUnchanged]);
+  const wrongFile = await apply(copy);
+  expect(wrongFile.code).toBe(4);
+  expect(wrongFile.stderr).toContain(`another file (${copy})`);
+  writeFileSync(input, invalid);
+  const changed = await apply(original);
+  expect(changed.code).toBe(4);
+  expect(changed.stderr).toContain("inputs changed since the preview");
+  const actual = inputDigest([
+    ...(body ? [] : [{ flag: "--criteria-file", bytes: readFileSync(criteria) }]),
+    { flag, bytes: Buffer.from(invalid) },
+  ]);
+  expect(changed.stderr).toContain(`expected ${dry.inputs}, now ${actual}`);
+  const wrongFileWithInvalidInput = await apply(copy);
+  expect(wrongFileWithInvalidInput.code).toBe(4);
+  expect(wrongFileWithInvalidInput.stderr).toContain(`another file (${copy})`);
+  expect(readFileSync(original, "utf8")).toBe(canonical);
+  expect(readFileSync(copy, "utf8")).toBe(canonical);
+});

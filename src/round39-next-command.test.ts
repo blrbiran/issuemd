@@ -155,7 +155,7 @@ test("--body-file=- also gets the stdin note", async () => {
   expect(lines.at(-1)).toMatch(/^next: issuemd body .* --body-file=- --if-unchanged [0-9a-f]{16}-[0-9a-f]{32}$/);
 });
 
-test("a preview whose apply changes nothing prints no next command", async () => {
+test("a no-change preview prints its full token and omits the next command", async () => {
   const path = fixture(canonical);
   const text = await run(["reopen", path, "2", "--dry-run"]);
   expect(text.code).toBe(0);
@@ -164,6 +164,8 @@ test("a preview whose apply changes nothing prints no next command", async () =>
   const json = JSON.parse((await run(["reopen", path, "2", "--dry-run", "--json"])).stdout);
   expect(json.dryRun).toBe(true);
   expect(json.nextCommand).toBeUndefined();
+  expect(json.ifUnchanged).toMatch(/^[0-9a-f]{16}-[0-9a-f]{32}$/);
+  expect(text.stderr).toContain(`snapshot: ${json.ifUnchanged} (no changes to apply)\n`);
 });
 
 /** A shim `issuemd` on PATH, so a real shell can run the printed command. */

@@ -1892,12 +1892,24 @@ export function inputDigest(parts: { flag: string; bytes: Buffer }[]): string {
  * synchronous from parsing to its result, so one module-level record per run
  * cannot interleave with another.
  */
+type InputFlag = "body-file" | "criteria-file" | "note-file";
 type InputRead = { flag: string; spec: string; bytes: Buffer };
 let runInputs: { reads: InputRead[]; gate?: ParsedIfUnchanged; target?: { file: string; path: string } } = { reads: [] };
 
-/** Remember the bytes an input reader actually read (stdin included). */
-function recordInput(flag: string, spec: string, bytes: Buffer): void {
-  runInputs.reads.push({ flag: `--${flag}`, spec, bytes });
+/** Reuse the byte stream captured for the gate, including when the input was stdin. */
+function readInputBytes(flag: InputFlag, spec: string, verb: string): Buffer | CliResult {
+  const option = `--${flag}`;
+  const captured = runInputs.reads.find((entry) => entry.flag === option && entry.spec === spec);
+  if (captured) return captured.bytes;
+  try {
+    const bytes = readFileSync(spec === "-" ? 0 : spec);
+    runInputs.reads.push({ flag: option, spec, bytes });
+    return bytes;
+  } catch (error) {
+    if (flag === "note-file" && verb === "close") return err("issuemd close: cannot read --note-file as UTF-8\n", 2);
+    const prefix = flag === "criteria-file" ? `issuemd ${verb}:` : "issuemd:";
+    return err(`${prefix} cannot read ${option}: ${(error as Error).message}\n`, 2);
+  }
 }
 
 /**
@@ -1918,8 +1930,7 @@ function ifUnchangedToken(loaded: Pick<Loaded, "snapshot">, file: string, inputs
   return `${loaded.snapshot}-${ledgerIdentityDigest(file)}${inputs ?? inputDigest([])}`;
 }
 
-/** Check the non-content parts of a preview token before comparing the snapshot. */
-function inputsRefusal(file: string, path: string): CliResult | undefined {
+function previewIdentityRefusal(file: string, path: string): CliResult | undefined {
   const gate = runInputs.gate;
   if (gate?.legacy) {
     return err("issuemd: E132 this preview came from an older build; re-run --dry-run\n", 4);
@@ -1927,6 +1938,11 @@ function inputsRefusal(file: string, path: string): CliResult | undefined {
   if (gate?.identity != null && ledgerIdentityDigest(path) !== gate.identity) {
     return err(`issuemd: E132 this preview was made for another file (${file}); re-run with --dry-run\n`, 4);
   }
+  return undefined;
+}
+
+function inputDigestRefusal(): CliResult | undefined {
+  const gate = runInputs.gate;
   if (gate?.inputs == null) return undefined;
   const actual = currentInputs() ?? inputDigest([]);
   if (actual === gate.inputs) return undefined;
@@ -1935,6 +1951,26 @@ function inputsRefusal(file: string, path: string): CliResult | undefined {
     `issuemd: E132 inputs changed since the preview (${named}) (expected ${gate.inputs}, now ${actual}); re-run with --dry-run\n`,
     4,
   );
+}
+
+/** Check the non-content parts of a preview token before comparing the snapshot. */
+function inputsRefusal(file: string, path: string): CliResult | undefined {
+  return previewIdentityRefusal(file, path) ?? inputDigestRefusal();
+}
+
+/** Capture every input in reader order before validating any of their contents. */
+function checkPreviewInputs(file: string, verb: string, v: Values, ...flags: InputFlag[]): CliResult | undefined {
+  const gate = runInputs.gate;
+  if (file === "-" || (gate?.identity == null && !gate?.legacy)) return undefined;
+  const identity = previewIdentityRefusal(file, file);
+  if (identity) return identity;
+  for (const flag of flags) {
+    const spec = v[flag];
+    if (spec == null) continue;
+    const read = readInputBytes(flag, spec, verb);
+    if (!Buffer.isBuffer(read)) return read;
+  }
+  return inputDigestRefusal();
 }
 
 function withInputSnapshot(result: CliResult): CliResult {
@@ -1988,8 +2024,12 @@ function withNextCommand(argv: string[], result: CliResult): CliResult {
   // A preview whose apply would print "(no changes)" has nothing to apply:
   // the snapshot line says so instead of asking to apply it (round 41 A13).
   if (result.code === 0 && result.stdout.startsWith("(no changes)\n")) {
-    const stderr = result.stderr.replace(/^(snapshot: [0-9a-f]{16}) \(apply exactly this preview: [^)\n]*\)$/m, "$1 (no changes to apply)");
-    return stderr === result.stderr ? result : { ...result, stderr };
+    if (!meta?.dryRun) return result;
+    const token = meta.ifUnchanged ?? meta.snapshot;
+    const line = `snapshot: ${token} (no changes to apply)`;
+    const applyHint = /^snapshot: [0-9a-f]{16}(?:-[0-9a-f]{32})? \(apply exactly this preview: [^)\n]*\)$/m;
+    if (applyHint.test(result.stderr)) return { ...result, stderr: result.stderr.replace(applyHint, line) };
+    return meta.ifUnchanged == null ? result : { ...result, stderr: result.stderr + line + "\n" };
   }
   if (result.code !== 0 || !meta?.dryRun) return result;
   const apply: ApplyMode = runPreview ?? (meta.plan ? { kind: "if-plan", token: meta.plan } : { kind: "if-unchanged" });
@@ -3166,14 +3206,9 @@ function titleEndsWithHash(title: string): string | null {
  * `--body-file PATH|-` wins over the default skeleton; a bare `-` is stdin.
  * `narrow --note-file` reads through here too, so `flag` names the input.
  */
-function readBodyFile(spec: string, verb = "new", flag = "body-file"): { lines: string[] } | CliResult {
-  try {
-    const bytes = readFileSync(spec === "-" ? 0 : spec);
-    recordInput(flag, spec, bytes);
-    return normaliseBody(bytes.toString("utf8"), verb);
-  } catch (e) {
-    return err(`issuemd: cannot read --${flag}: ${(e as Error).message}\n`, 2);
-  }
+function readBodyFile(spec: string, verb = "new", flag: InputFlag = "body-file"): { lines: string[] } | CliResult {
+  const bytes = readInputBytes(flag, spec, verb);
+  return Buffer.isBuffer(bytes) ? normaliseBody(bytes.toString("utf8"), verb) : bytes;
 }
 
 const CRITERIA_ONE_LINE_HINT = "pass the criteria as a list with --criteria-file PATH|-";
@@ -3243,14 +3278,9 @@ function normaliseBody(raw: string, verb: string, where = "--body-file"): { line
  * A table cell cannot hold a newline, so `close` re-checks the line count.
  */
 function readCriteriaFile(spec: string, verb: string): { lines: string[] } | CliResult {
-  let raw: string;
-  try {
-    const bytes = readFileSync(spec === "-" ? 0 : spec);
-    recordInput("criteria-file", spec, bytes);
-    raw = bytes.toString("utf8");
-  } catch (e) {
-    return err(`issuemd ${verb}: cannot read --criteria-file: ${(e as Error).message}\n`, 2);
-  }
+  const bytes = readInputBytes("criteria-file", spec, verb);
+  if (!Buffer.isBuffer(bytes)) return bytes;
+  let raw = bytes.toString("utf8");
   if (raw.charCodeAt(0) === 0xfeff) raw = raw.slice(1);
   if (/\r(?!\n)/.test(raw)) return err(`issuemd ${verb}: --criteria-file contains a bare CR\n`, 2);
   if (Buffer.byteLength(raw) > 64 * 1024) return err(`issuemd ${verb}: --criteria-file exceeds 64 KiB\n`, 2);
@@ -3519,10 +3549,9 @@ function cmdNew(rest: string[], v: Values): CliResult {
     );
   }
 
-  // Composite guards compare the input digest before the ledger snapshot.
   const bodyFile = v["body-file"];
-  const capturedBody = bodyFile != null && runInputs.gate?.inputs != null ? readBodyFile(bodyFile) : undefined;
-  if (capturedBody && "code" in capturedBody) return capturedBody;
+  const inputRefusal = checkPreviewInputs(file, "new", v, "body-file");
+  if (inputRefusal) return inputRefusal;
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
@@ -3667,7 +3696,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
   let body: string[];
   let stampCounts: StampCounts | undefined;
   if (bodyFile != null) {
-    const read = capturedBody ?? readBodyFile(bodyFile);
+    const read = readBodyFile(bodyFile);
     if ("code" in read) return read;
     // An initial body is not a review round and has no stamps to keep: a
     // copied stamp is foreign and goes, as in a create-by-replace (§8 R7).
@@ -3903,10 +3932,10 @@ function closeNoteInput(v: Values): { lines: string[]; digest: string } | CliRes
     text = v.note;
     if (/[\r\n]/.test(text) || Array.from(text).some((char) => char.codePointAt(0) === 0x2028 || char.codePointAt(0) === 0x2029)) return err("issuemd close: --note must be one line\n", 2);
   } else {
+    const raw = readInputBytes("note-file", v["note-file"]!, "close");
+    if (!Buffer.isBuffer(raw)) return raw;
+    if (raw.length > 16 * 1024 + 3) return err("issuemd close: note exceeds 16 KiB\n", 2);
     try {
-      const raw = readFileSync(v["note-file"] === "-" ? 0 : v["note-file"]!);
-      recordInput("note-file", v["note-file"]!, raw);
-      if (raw.length > 16 * 1024 + 3) return err("issuemd close: note exceeds 16 KiB\n", 2);
       text = new TextDecoder("utf-8", { fatal: true }).decode(raw);
     } catch {
       return err("issuemd close: cannot read --note-file as UTF-8\n", 2);
@@ -4416,6 +4445,8 @@ function closeBatch(rest: string[], v: Values): CliResult {
   const status = v.status ?? "已修";
   if (statusCategory(status) !== "closed") return err(`issuemd close: '${status}' is not a closed status\n`, 2);
   const ungated = !v["dry-run"] && v["if-unchanged"] == null;
+  const inputRefusal = checkPreviewInputs(file, "close", v, "note-file");
+  if (inputRefusal) return inputRefusal;
   const note = closeNoteInput(v);
   if (note && "code" in note) return note;
   const opened = openLedger(file, v["if-unchanged"]);
@@ -4614,6 +4645,8 @@ function closeCommand(rest: string[], v: Values): CliResult {
   // archive frame): the v2 token's preview date when applying one.
   const closeDate = planDate(v);
   if (v["keep-body"] && v["drop-body"]) return err("issuemd close: choose --keep-body (archive the body) or --drop-body (delete it), not both\n", 2);
+  const inputRefusal = checkPreviewInputs(file, "close", v, "note-file", "criteria-file");
+  if (inputRefusal) return inputRefusal;
   const note = closeNoteInput(v);
   if (note && "code" in note) return note;
   if (v.criteria != null && v["criteria-file"] != null) {
@@ -6540,6 +6573,8 @@ function cmdBody(rest: string[], v: Values): CliResult {
   if (v["allow-archived-drop"] && (v.append || moving)) {
     return err("issuemd body: --allow-archived-drop only applies to a body replacement (--body-file without --append)\n", 2);
   }
+  const inputRefusal = checkPreviewInputs(file, "body", v, "body-file");
+  if (inputRefusal) return inputRefusal;
   let incoming: string[] = [];
   let originalIncoming: string[] = [];
   if (!moving) {
@@ -7661,6 +7696,10 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
 
 function cmdCriteria(rest: string[], v: Values): CliResult {
   const [file, idText] = rest;
+  if (file != null && idText != null && rest.length === 2) {
+    const inputRefusal = checkPreviewInputs(file, "criteria", v, "criteria-file");
+    if (inputRefusal) return inputRefusal;
+  }
   const input = criteriaInput(v, "criteria");
   if ("code" in input) return input;
   if (file == null || idText == null || rest.length !== 2) {
@@ -7844,6 +7883,8 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
     return err(`usage: ${COMMANDS.narrow.usage}\n`, 2);
   }
   if (v.note != null && v["note-file"] != null) return err("issuemd narrow: choose --note or --note-file\n", 2);
+  const inputRefusal = checkPreviewInputs(file, "narrow", v, "criteria-file", "note-file");
+  if (inputRefusal) return inputRefusal;
   const input = criteriaInput(v, "narrow");
   if ("code" in input) return input;
   let noteLines: string[] = [];
