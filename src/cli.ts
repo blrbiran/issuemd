@@ -1206,6 +1206,11 @@ function cmdList(rest: string[], v: Values): CliResult {
   return { ...result, stdout: JSON.stringify({ ok: false, code: result.code, command: "list", error: result.stderr.trimEnd() }) + "\n" };
 }
 
+function closeNoteArchiveForDiagnostics(ledger: ReturnType<typeof parseLedger>, readArchive: () => ArchiveRead | undefined): ArchiveRead | undefined {
+  if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))) return undefined;
+  return readArchive() ?? { problem: "the ledger was read from stdin, so its archive file cannot be located" };
+}
+
 function cmdListRows(rest: string[], v: Values): CliResult {
   const file = rest[0];
   if (file == null || rest.length !== 1) {
@@ -1224,7 +1229,8 @@ function cmdListRows(rest: string[], v: Values): CliResult {
   if (v["with-body"] && !v.json) {
     return err("issuemd list: --with-body applies to --json output; add --json\n", 2);
   }
-  const report = checkParsedLedger(ledger, file);
+  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
+  const report = checkParsedLedger(ledger, file, { archive: v["with-body"] ? closeNoteArchiveForDiagnostics(ledger, archiveFile.archive) : undefined });
   if (v.all && v.closed) return err("issuemd list: --all lists both tables; drop --closed\n", 2);
 
   // A typo'd filter used to look exactly like an empty result (dogfood #33).
@@ -1299,8 +1305,6 @@ function cmdListRows(rest: string[], v: Values): CliResult {
   if (v["with-body"]) {
     const blocks = bodyBlocks(ledger);
     const index = indexWithBody(ledger, issues, blocks);
-    // One resolver per invocation: the archive file is read at most once.
-    const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
     issues = issues.map((issue) => compactWithBody(withBody(ledger, issue, index, archiveFile), extraFields));
     // One note per pointer: --expand and multi-id rows reach the same pointer
     // from several entries (round 37 review).
@@ -1476,8 +1480,8 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const ledger = parseLedger(loaded.src);
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
-  const report = checkParsedLedger(ledger, file);
   const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
+  const report = checkParsedLedger(ledger, file, { archive: closeNoteArchiveForDiagnostics(ledger, archiveFile.archive) });
   const view = viewIssue(ledger, id, archiveFile);
   if (!view) {
     const bad = unreadableHolding(ledger, id);

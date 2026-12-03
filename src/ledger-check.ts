@@ -7,7 +7,8 @@ import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inP
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, missingProseReferences, type ProseReference } from "./ledger-search.js";
-import { inventoryCloseNotes } from "./close-notes.js";
+import { bodyBytesOf } from "./ledger-read.js";
+import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
@@ -160,7 +161,7 @@ function checkBodySize(
   finalNewline = false,
 ): void {
   const lineCount = end - line;
-  const byteCount = Buffer.byteLength(lines.slice(line, end).join("\n")) + (lineCount > 0 && finalNewline ? 1 : 0);
+  const byteCount = bodyBytesOf(lines, line, end, finalNewline);
   if (lineCount <= limits.bodyLines && byteCount <= limits.bodyBytes) return;
   const over: string[] = [];
   if (byteCount > limits.bodyBytes) {
@@ -869,13 +870,11 @@ export function orphanFrames(ledger: Ledger, archive: ArchiveRead | undefined): 
  * advisory summary of frames nothing leads to. All are reported against the
  * ledger line they concern; archive-file lines are named in the message.
  */
-function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
+function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes?: CloseNoteInventory): OrphanFrame[] {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
   const inPlace = inPlaceMarkers(ledger);
-  // Moved close notes (round 40 §4): keyed `ID.N`, one pointer per frame.
-  const notePointers = ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))
-    ? inventoryCloseNotes(ledger).pointers : [];
+  const notePointers = notes?.pointers ?? [];
   const name = archive.name ?? "the archive file";
   const anchorLine = pointers[0]?.line ?? Math.min(...inPlace.map(({ line }) => line), ...notePointers.map(({ line }) => line), Infinity);
   const anchor = Number.isFinite(anchorLine) ? anchorLine : 1;
@@ -970,13 +969,15 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead): OrphanFrame[] {
     }
   }
 
-  for (const { id, key, sha16, line } of notePointers) {
+  const unreadableNoteReasons = new Map(notes?.unreadable.map(({ line, reason }) => [line, reason]));
+  for (const { id, key, sha16, line, labelled } of notePointers) {
     const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", id, line, message, ...flag });
     if (archive.missing) { w278(`#${id}'s moved close note ${key} is in ${missing}`, missingFlag); continue; }
     if (!parsed || archive.problem) { w278(`#${id}'s moved close note ${key} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
     const frame = findFrame(parsed, "close-note", key, sha16);
     if ("missing" in frame) w278(`#${id}'s close-note pointer ${key} names no close-note frame with sha256 ${sha16} in ${name}; the moved note is gone or was edited`);
     else if ("ambiguous" in frame) w278(`#${id}'s close-note pointer ${key} sha256 ${sha16} matches ${frame.ambiguous.length} close-note frames in ${name}`);
+    else if (labelled && unreadableNoteReasons.has(line)) w278(`#${id}'s moved close note ${key} cannot be read: ${unreadableNoteReasons.get(line)}`);
   }
 
   const orphans = orphanFrames(ledger, archive);
@@ -1161,15 +1162,16 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
     }
   }
 
+  let closeNotes: CloseNoteInventory | undefined;
   if (hasCloseNoteSignatures(parsed.lines)) {
     // With the archive file read, moved notes join the inventory, so W273
     // also covers `supersedes` relations that involve them (round 40 §4 review:
     // a second correction of a moved note written while the archive was away).
     const ledgerOnly = inventoryCloseNotes(parsed);
     const readable = options.archive?.parsed && !options.archive.problem ? options.archive.parsed : undefined;
-    const notes = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
-    for (const problem of notes.problems) warnings.push({ code: "W273", ...problem });
-    checkCloseNoteKeys(notes, warnings);
+    closeNotes = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
+    for (const problem of closeNotes.problems) warnings.push({ code: "W273", ...problem });
+    checkCloseNoteKeys(closeNotes, warnings);
   }
   // Round 40 Task 6 (spec §6, §11 S4, dogfood #247): text after a managed
   // block that sits under no heading. Not advisory: --strict fails on it.
@@ -1325,7 +1327,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: Options
   }
   checkArchiveMarkers(ledger);
   checkEvidenceEntries(ledger, file);
-  const orphans = options.archive ? checkArchiveFile(ledger, options.archive) : undefined;
+  const orphans = options.archive ? checkArchiveFile(ledger, options.archive, closeNotes) : undefined;
   const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);
   errors.sort(compare);
   warnings.sort(compare);

@@ -6,13 +6,13 @@
  * module writes to disk.
  */
 
-import { compareIds, idText, parseId, spanCovers, type IdSpan } from "./issue-id.js";
+import { compareIds, idText, IdSet, parseId, parseIds, spanCovers, type IdSpan } from "./issue-id.js";
 import { archivedPointers, archiveInventory, archivePayloadRange, inPlaceMarkers, bodyBlocks, parseLedger, type BodyBlock, type LedgerRow, type TableKind } from "./ledger.js";
 import { fencedLines } from "./scan.js";
 import { scanSizeHeadings } from "./size-scan.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, isCriteriaLabel, isSentenceLikeLabel, joinClauses } from "./ledger-edit.js";
 import { visibleStamp } from "./round-stamps.js";
-import { STATUS_CLASSES } from "./ledger-check.js";
+import { STATUS_CLASSES } from "./statuses.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import type { ArchiveBodyResolver, ArchiveFileBody } from "./archive-body.js";
@@ -30,6 +30,9 @@ export type ListedIssue = {
   priority: string;
   summary: string;
   criteria?: string;
+  /** `--with-body`: close notes for the ids covered by this entry. */
+  closeNotes?: CloseNotesView["closeNotes"];
+  closeNotesComplete?: boolean;
   /** `list --all`: which table the row came from. */
   table?: TableKind;
   /** Item boundaries when they can be recovered from a body/archive block. */
@@ -147,6 +150,8 @@ export type WithBodyIndex = {
   explicitRowsById: Map<string, Set<number>>;
   fallbackBodiesByRowLine: Map<number, BodyBlock | null>;
   archiveBodiesById: Map<string, ArchivedBody | null>;
+  /** Shared by the entries in one list operation. */
+  closeNotesFor?: ReturnType<typeof closeNoteReader>;
   /** Closed rows: the exact item list recorded at close time, keyed by cell. */
   itemsRecords: CriteriaItemsRecord[];
   /** Closed rows whose cell moved to the archive file (round 37 §4.3); built on first use. */
@@ -575,6 +580,9 @@ export function withBody(
   index = indexWithBody(ledger),
   archiveFile?: ArchiveBodyResolver,
 ): ListedIssue {
+  index.closeNotesFor ??= closeNoteReader(ledger, archiveFile);
+  const spans = parseIds(issue.id);
+  if (spans) issue = { ...issue, ...index.closeNotesFor(spans, issue.criteria == null ? "open" : "closed") };
   if (issue.criteria != null) {
     const first = issue.ids[0] ?? issue.id;
     // One source for closed criteria (round 37 §6.3): a moved cell reads its
@@ -709,6 +717,11 @@ function sizeSections(src: string, raw: Buffer): Omit<LedgerSizeReport, keyof Le
     sectionsComplete: unclosedAt == null, sections };
 }
 
+/** Count a body on W201's UTF-8 basis. `line` is the one-based heading line. */
+export function bodyBytesOf(lines: string[], line: number, end: number, finalNewline = false): number {
+  return Buffer.byteLength(lines.slice(line, end).join("\n")) + (end > line && finalNewline ? 1 : 0);
+}
+
 /**
  * How big this ledger is, and how much of it is issue bodies versus frozen
  * archives (`check --json size`, dogfood #115). Without these numbers an agent
@@ -748,7 +761,7 @@ export function ledgerSize(ledger: ReturnType<typeof parseLedger>, src: string, 
   const totalBytes = Buffer.byteLength(src);
   const perBody = blocks.map((block) => ({
     span: block.id,
-    bytes: ledger.lines.slice(block.line - 1, block.end).reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0),
+    bytes: bodyBytesOf(ledger.lines, block.line, block.end),
   }));
   const openBytes = perBody.reduce((sum, { bytes }) => sum + bytes, 0);
   const openBodies = {
@@ -854,19 +867,61 @@ export function labelsIn(
   return out;
 }
 
-export type IssueView = {
-  /**
-   * `beforeReopen: true` on every note of an open issue (round 40 §3): a note
-   * is written only at or after a close, so on an open row it predates the
-   * latest reopen. Absent on closed issues. `supersedes`/`supersededBy`
-   * (round 40 §6, dogfood #264) link a correction and the note it replaces.
-   */
-  /**
-   * `archived` (round 40 §4): the frame was moved to the archive file and read
-   * back through its pointer; `line` is then the pointer marker's ledger line.
-   */
-  closeNotes: { key: string; date: string; text: string; line: number; beforeReopen?: true; supersedes?: string; supersededBy?: string; archived: boolean }[];
+type CloseNotesView = {
+  /** `id` names the note owner. On open issues, `beforeReopen` marks notes from before the latest reopen. */
+  closeNotes: {
+    id: string; key: string; date: string; text: string; line: number;
+    beforeReopen?: true; supersedes?: string; supersededBy?: string;
+    /** When archived, `line` is the pointer's ledger line. */
+    archived: boolean;
+  }[];
   closeNotesComplete: boolean;
+};
+
+function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: ArchiveBodyResolver) {
+  const ledgerNotes = inventoryCloseNotes(ledger);
+  let archiveNotes: typeof ledgerNotes | undefined;
+  const spans = [...ledger.rows.open, ...ledger.rows.closed].flatMap((row) => row.ids).sort(compareIds);
+  const uncertain = ledger.unreadable.flatMap((row) => row.ids ?? []);
+  const unknownOccupancy = ledger.unreadable.some((row) => !row.ids);
+  const rightmost = new Map<string, number>();
+  // Record only the intersections between claims. A range can be partly
+  // occupied twice even when neither row spells any ID in that overlap.
+  for (const span of spans) {
+    const end = rightmost.get(span.suffix) ?? 0;
+    if (span.start <= end) uncertain.push({ ...span, end: Math.min(span.end, end) });
+    rightmost.set(span.suffix, Math.max(end, span.end));
+  }
+  const uncertainIds = new IdSet(uncertain);
+  return (scope: readonly IdSpan[], table: TableKind): CloseNotesView => {
+    const matches = (id: string) => {
+      const candidate = parseId(id);
+      return candidate != null && scope.some((span) => covers(span, candidate));
+    };
+    const movedOut = ledgerNotes.pointers.some(({ id }) => matches(id));
+    if (movedOut && !archiveNotes) {
+      const read = archiveFile?.archive();
+      archiveNotes = inventoryCloseNotes(ledger, read?.parsed && !read.problem ? read.parsed : { frames: [] });
+    }
+    const notes = movedOut ? archiveNotes! : ledgerNotes;
+    // Sequence order is chronological within an owner (D3, dogfood #204).
+    const own = [...notes.notes, ...notes.archived].filter(({ id }) => matches(id)).sort((a, b) =>
+      compareIds(parseId(a.id)!, parseId(b.id)!) || Number(a.key.split(".")[1]) - Number(b.key.split(".")[1]));
+    const supersededBy = new Map(own.filter((note) => note.supersedes && !note.supersedesInvalid)
+      .map((note) => [note.supersedes, note.key] as const));
+    return {
+      closeNotes: own.map(({ id, key, date, lines, line, supersedes, supersedesInvalid, archived }) => {
+        const by = supersededBy.get(key);
+        return { id, key, date, text: lines.join("\n"), line, ...(table === "open" ? { beforeReopen: true as const } : {}),
+          ...(supersedes && !supersedesInvalid ? { supersedes } : {}), ...(by != null ? { supersededBy: by } : {}), archived: archived === true };
+      }),
+      closeNotesComplete: !unknownOccupancy && !scope.some((span) => uncertainIds.firstOverlap(span) != null) &&
+        !notes.problems.some(({ id }) => !id || matches(id)) && !notes.unreadable.some(({ id }) => matches(id)),
+    };
+  };
+}
+
+export type IssueView = CloseNotesView & {
   id: string;
   table: TableKind;
   status: string;
@@ -953,33 +1008,10 @@ export function viewIssue(
   const external = found.table === "closed" && !block && !kept ? archiveFile?.forRow(found.row.ids, found.id) : undefined;
   const externalBody = external && !("problem" in external) ? external : undefined;
   const archived = kept ?? (externalBody ? archiveFileBodyView(externalBody) : undefined);
-  const ledgerNotes = inventoryCloseNotes(ledger);
-  // Round 40 §4: moved notes are read back through their pointers, so show
-  // lists the same notes as before the move (each with `archived`). The
-  // archive file is read only when this id has a pointer.
-  const movedOut = ledgerNotes.pointers.some((pointer) => pointer.id === found.id);
-  const archiveRead = movedOut ? archiveFile?.archive() : undefined;
-  const noteInventory = movedOut ? inventoryCloseNotes(ledger, archiveRead?.parsed && !archiveRead.problem ? archiveRead.parsed : { frames: [] }) : ledgerNotes;
   const noteOwner = parseId(found.id);
-  const ownNotes = [...noteInventory.notes, ...noteInventory.archived].filter((note) => note.id === found.id)
-    .sort((left, right) => Number(left.key.split(".").at(-1)) - Number(right.key.split(".").at(-1)));
+  const noteScope = noteOwner ? [noteOwner] : found.row.ids;
   const view: IssueView = {
-    // Key order is time order (D3, dogfood #204); older files stored notes
-    // newest first at the top of 附录.
-    closeNotes: ownNotes
-      .map(({ key, date, lines, line, supersedes: written, supersedesInvalid, archived }) => {
-        // Only relations that passed inventoryCloseNotes are links; a W273
-        // relation is shown as no link (closeNotesComplete is false).
-        const supersedes = supersedesInvalid ? undefined : written;
-        const by = ownNotes.find((note) => note.supersedes === key && !note.supersedesInvalid)?.key;
-        return { key, date, text: lines.join("\n"), line, ...(found.table === "open" ? { beforeReopen: true as const } : {}),
-          ...(supersedes != null ? { supersedes } : {}), ...(by != null ? { supersededBy: by } : {}), archived: archived === true };
-      }),
-    // A moved note that cannot be read back (archive missing, frame gone) makes the list incomplete.
-    closeNotesComplete: noteOwner != null && !noteInventory.problems.some((problem) => !problem.id || problem.id === found.id) &&
-      !noteInventory.unreadable.some((note) => note.id === found.id) &&
-      [...ledger.rows.open, ...ledger.rows.closed].flatMap((row) => row.ids).filter((span) => covers(span, noteOwner)).length === 1 &&
-      !ledger.unreadable.some((row) => !row.ids || row.ids.some((span) => covers(span, noteOwner))),
+    ...closeNoteReader(ledger, archiveFile)(noteScope, found.table),
     id: found.id,
     table: found.table,
     status: found.row.status,

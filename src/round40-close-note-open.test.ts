@@ -141,9 +141,10 @@ test("reopened issue marks earlier notes", async () => {
   const text = await run(["show", f.path, "2"]);
   expect(text.stdout).toMatch(/关闭复核记录 2\.1（\d{4}-\d{2}-\d{2}，L\d+，重开前）/);
 
-  // R10: list --with-body gets no closeNotes field.
   const listed = JSON.parse((await run(["list", f.path, "--json", "--with-body"])).stdout);
-  expect(JSON.stringify(listed)).not.toContain("beforeReopen");
+  const issue = listed.issues.find(({ id }: { id: string }) => id === "2");
+  expect(issue?.closeNotes).toEqual(reopened.closeNotes);
+  expect(issue?.closeNotesComplete).toBe(true);
 });
 
 test("close --help names the open-row rule", async () => {
