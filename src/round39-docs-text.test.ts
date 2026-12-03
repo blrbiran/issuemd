@@ -174,6 +174,7 @@ test("#258: text check rolls a missing archive into one W278 line naming the sib
   expect(w278[0]).toContain("copied or renamed");
   expect(w278[0]).toContain("'x.archive.md'");
   expect(w278[0]).toContain("ledger=y.md");
+  expect(w278[0]).toContain("edit its first two lines to");
   // --json keeps one entry per pointer.
   const json = JSON.parse((await run(["check", copy, "--json"])).stdout);
   const entries = json.warnings.filter((warning: { code: string }) => warning.code === "W278");

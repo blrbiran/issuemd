@@ -8,7 +8,7 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 issuemd list FILE               # open issues: id, status, priority, summary
 issuemd list FILE --status 未决
 issuemd list FILE --closed      # the closed table; text output includes 判据
-issuemd list FILE --all         # both tables from one parse: open section, a blank line, closed section
+issuemd list FILE --all         # both tables from one parse: `## 索引` + open section, a blank line, `## 已关闭` + closed section
 issuemd list FILE --status 已修  # a closed-category status reads the closed table by itself
 issuemd find FILE '关键词' --json  # search summaries, closed criteria, bodies, readable archives,
                                   # close notes and moved evidence; column/columns locate all
@@ -35,7 +35,7 @@ The other views are opt-in: `--fields labels,labelBlocks,criteriaBlocks,preamble
 
 An unknown `--status` word is exit `2` (with the vocabulary listed). A closed-category `--status` (alone, or all values closed) reads the closed table without `--closed`; a mix of open and closed statuses is exit `2` and asks for `--all`; an open status with `--closed` is exit `2` (`drop --closed`).
 
-`--all` lists both tables (`--json`: `table:"all"`, every issue has `table: "open"|"closed"`, one `snapshot`, `rowCount`/`issueCount` summed; `--status`/`--priority`/`--expand`/`--with-body` apply to both) and `--all --closed` is exit `2`.
+`--all` lists both tables (text mode puts a `## 索引` line before the open rows and a `## 已关闭` line before the closed rows; a table with no rows prints neither its header nor rows; `--json`: `table:"all"`, every issue has `table: "open"|"closed"`, one `snapshot`, `rowCount`/`issueCount` summed; `--status`/`--priority`/`--expand`/`--with-body` apply to both) and `--all --closed` is exit `2`.
 
 With `--json`, any `list` failure with exit `2` or higher prints an error envelope on stdout (`{ok:false, code, command:"list", error}`); exit `1` (no rows matched) keeps the normal envelope.
 

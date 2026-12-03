@@ -52,7 +52,8 @@ test("W250 on a closed singleton keeps its exact wording", async () => {
   const path = fixture();
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", "ok", "--keep-body"])).code).toBe(0);
   const check = await run(["check", path]);
-  expect(check.stdout).toContain("Issue body kept in 附录 by close --keep-body; remove with 'issuemd prune FILE ID' when reopen is no longer needed");
+  const closedRow = readFileSync(path, "utf8").split("\n").findIndex((line) => /^\| 2 \|/.test(line)) + 1;
+  expect(check.stdout).toContain(`Issue body kept in 附录 by close --keep-body (closed row L${closedRow}); remove with 'issuemd prune FILE ID' when reopen is no longer needed`);
 });
 
 test("W250 on a merged closed row points at split first", async () => {

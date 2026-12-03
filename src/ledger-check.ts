@@ -417,9 +417,11 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
       // so point at split first (dogfood #193).
       const mergedRow = rows.closed.find((row) => (row.ids.length > 1 || row.ids.some((span) => span.start !== span.end)) &&
         row.ids.some((span) => span.suffix === parseId(id)?.suffix && span.start <= parseId(id)!.start && parseId(id)!.start <= span.end));
+      const closedRow = single("closed", id);
+      const at = closedRow ? ` (closed row L${closedRow.line})` : "";
       warnings.push({ code: "W250", line, id, message: mergedRow
         ? `Issue body kept in 附录; the closed row L${mergedRow.line} holds several ids — run 'issuemd split FILE ID' first, then 'issuemd prune FILE ID'`
-        : "Issue body kept in 附录 by close --keep-body; remove with 'issuemd prune FILE ID' when reopen is no longer needed" });
+        : `Issue body kept in 附录 by close --keep-body${at}; remove with 'issuemd prune FILE ID' when reopen is no longer needed` });
       const located = locateArchivePayload(ledger, archive.section, masks);
       if (located.refusal?.recognized) warnings.push({
         code: "W269", line: located.refusal.line, id,
@@ -429,7 +431,6 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
         const range = located.range;
         checkBodySize(lines, range.start - 1, range.end, limits, id, warnings, line, "Archived body", range.finalNewline);
       }
-      const closedRow = single("closed", id);
       if (closedRow && foldWhitespace(closedRow.summary) !== foldWhitespace(unescapeCell(summary))) {
         warnings.push({
           code: "W251", line, id, message: "Archive heading summary differs from the closed table",

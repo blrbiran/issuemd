@@ -445,7 +445,7 @@ export function siblingArchives(dir: string, entries: readonly DirEntry[], own: 
  * What to do when the ledger points into an archive file that is missing
  * (#258). The archive name follows the ledger's file name, so a copied or
  * renamed ledger looks for an archive that was never there; the fix is to
- * copy the old archive under the new name and edit its header (line 2). A
+ * copy the old archive under the new name and edit its first two lines. A
  * sibling archive that holds every frame the ledger points to is named.
  */
 export function missingArchiveHint(
@@ -454,7 +454,7 @@ export function missingArchiveHint(
   siblings: readonly SiblingArchive[],
   pointers: readonly PointerLike[],
 ): string {
-  const fix = (from: string) => `copy ${from} to '${archiveName}' and edit its line 2 to \`ledger=${ledgerName}\``;
+  const fix = (from: string) => `copy ${from} to '${archiveName}' and edit its first two lines to \`# ${ledgerName} 归档\` and \`<!-- issuemd:archive-file:v1 ledger=${ledgerName} -->\``;
   // Round 41 B3: the last resort when no copy turns up.
   // Round 41 J1: markers frozen in a kept body are left by --archive-lost, so
   // when nothing else remains, reopening that body is the way on.

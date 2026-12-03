@@ -1333,10 +1333,13 @@ function cmdListRows(rest: string[], v: Values): CliResult {
   }
   if (rows.length === 0) return { code: 1, stdout: "(no issues)\n", stderr: stderr + cutNote };
   const text = (list: ListedIssue[]) => list.map(formatListedIssue).join("\n") + "\n";
-  // --all: the open section, one blank line, the closed section (same form as --closed).
+  // --all: `## 索引` + the open section, one blank line, `## 已关闭` + the
+  // closed section. An empty table prints neither its header nor its rows;
+  // stray rows keep their place without a header (round 41 G6).
   const stdout = table === "all"
-    ? [issues.filter((issue) => issue.table === "open"), issues.filter((issue) => issue.table === "closed")]
-      .filter((section) => section.length > 0).map(text).join("\n")
+    ? [["## 索引\n", issues.filter((issue) => issue.table === "open")] as const,
+       ["## 已关闭\n", issues.filter((issue) => issue.table === "closed")] as const]
+      .filter(([, section]) => section.length > 0).map(([header, section]) => header + text(section)).join("\n")
     : text(issues);
   return { code: 0, stdout, stderr: stderr + cutNote };
 }
