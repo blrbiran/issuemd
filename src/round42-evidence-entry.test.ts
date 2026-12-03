@@ -38,7 +38,7 @@ test.each([
   // Even a second occurrence on the definition line does not count.
   const text = canonical.replace(rootCause, `${rootCause} ${definition} #${anchor}`);
   const path = fixture(text);
-  expect(await w289(path)).toEqual([{ code: "W289", line: definitionLine(text, definition), id: "2", message: advice(anchor, path, "2") }]);
+  expect(await w289(path)).toEqual([{ code: "W289", line: definitionLine(text, definition), id: "2", message: manualAdvice(anchor) }]);
   const strict = await run(["check", path, "--strict"]);
   expect(strict.code).toBe(3);
   expect(strict.stdout).toContain("--strict fails on: W289 x1");
@@ -61,47 +61,39 @@ test("a mention between duplicate definitions still suppresses W289", async () =
   expect(await w289(fixture(text))).toEqual([]);
 });
 
-test("the evidence heading supplies the issue ID independently of the anchor name", async () => {
+test.each([
+  ["under its evidence heading", "### Evidence from Issue #2"],
+  ["under a different evidence heading", "### Evidence from Issue #3"],
+  ["after an unrelated Setext heading", "### Evidence from Issue #2\n\n其他\n----"],
+  ["after an unrelated ATX heading", "### Evidence from Issue #2\n\n### 其他"],
+])("an appendix anchor names its issue %s", async (_position, heading) => {
   const definition = `<a id="${anchor}"></a>`;
-  const withIssue7 = canonical.replace("\n\n## 已关闭", "\n| 7 | 未决 | | 证据 |\n\n## 已关闭")
-    .replace("| 7–20 |", "| 8–20 |")
-    .replace("\n## 附录", "\n### Issue 7: 证据\n\n**验收判据**：能打开证据。\n\n## 附录");
-  const text = `${withIssue7.trimEnd()}\n\n### Evidence from Issue #7\n\n${definition}\n`;
-  const path = fixture(text);
-  expect(await w289(path)).toEqual([
-    { code: "W289", line: definitionLine(text, definition), id: "7", message: advice(anchor, path, "7") },
-  ]);
-});
-
-test("the last definition line before the next evidence heading still belongs to its section", async () => {
-  const definition = `{#${anchor}}`;
-  const text = `${canonical.trimEnd()}\n\n### Evidence from Issue #2\n\n${definition}\n### Evidence from Issue #3\n`;
+  const text = `${canonical.trimEnd()}\n\n${heading}\n\n${definition}\n`;
   const path = fixture(text);
   expect(await w289(path)).toEqual([
     { code: "W289", line: definitionLine(text, definition), id: "2", message: advice(anchor, path, "2") },
   ]);
 });
 
-test.each([
-  ["in an unrelated H3", `### Evidence from Issue #2\n\n### 其他\n\n{#${anchor}}`, `{#${anchor}}`],
-  ["under an H4", `### Evidence from Issue #2\n\n#### 其他\n\n{#${anchor}}`, `{#${anchor}}`],
-  ["on the heading line in braces", `### Evidence from Issue #2 {#${anchor}}`, `{#${anchor}}`],
-  ["on the heading line in HTML", `### Evidence from Issue #2 <a id="${anchor}"></a>`, `id="${anchor}"`],
-  ["above the first evidence heading", `{#${anchor}}\n\n### Evidence from Issue #2`, `{#${anchor}}`],
-  ["in another appendix", `### Evidence from Issue #2\n\n## 附录\n\n{#${anchor}}`, `{#${anchor}}`],
-])("an appendix definition %s gets manual repair advice", async (_position, evidence, definition) => {
-  const text = `${canonical.trimEnd()}\n\n${evidence}\n`;
-  expect(await w289(fixture(text))).toEqual([
-    { code: "W289", line: definitionLine(text, definition), message: manualAdvice(anchor) },
-  ]);
-});
+test.each(["issuemd-evidence-custom", "issuemd-evidence-2-2", "issuemd-evidence-02"])(
+  "an appendix anchor without an exact open issue ID gets manual advice: %s", async (name) => {
+    const definition = `<a id="${name}"></a>`;
+    const text = `${canonical.trimEnd()}\n\n### Evidence from Issue #2\n\n${definition}\n`;
+    const [warning] = await w289(fixture(text));
+    expect(warning).toMatchObject({ code: "W289", line: definitionLine(text, definition), message: manualAdvice(name) });
+  },
+);
 
-test.each(["1", "999"])("an appendix heading for non-writable issue #%s gives manual advice", async (id) => {
-  const definition = `<a id="${anchor}"></a>`;
-  const text = `${canonical.trimEnd()}\n\n### Evidence from Issue #${id}\n\n${definition}\n`;
+test.each(["2", "999"])("an appendix anchor for non-writable issue #%s gives manual advice", async (id) => {
+  const name = `issuemd-evidence-${id}`;
+  const definition = `<a id="${name}"></a>`;
+  const ledger = canonical.replace("| 2 | 未决 | P1 | 侧栏宽度不可调 |\n", "")
+    .replace("| 5 | 决定不改", "| 2 | 已修 | P1 | 侧栏宽度不可调 | 重启后保持上次宽度。 |\n| 5 | 决定不改")
+    .replace(/### Issue 2:[\s\S]*?(?=### Issue 3:)/, "");
+  const text = `${ledger.trimEnd()}\n\n### Evidence from Issue #${id}\n\n${definition}\n`;
   const path = fixture(text);
   expect(await w289(path)).toEqual([
-    { code: "W289", line: definitionLine(text, definition), id, message: manualAdvice(anchor) },
+    { code: "W289", line: definitionLine(text, definition), id, message: manualAdvice(name) },
   ]);
   const strict = await run(["check", path, "--strict"]);
   expect(strict.code).toBe(3);
@@ -127,7 +119,7 @@ test.each(["issuemd-evidence-custom", "issuemd-evidence-a:b"])("an anchor can ha
     const text = canonical.replace(rootCause, `${rootCause} ${definition}`);
     const path = fixture(text);
     expect(await w289(path)).toEqual([
-      { code: "W289", line: definitionLine(text, definition), id: "2", message: advice(name, path, "2") },
+      { code: "W289", line: definitionLine(text, definition), id: "2", message: manualAdvice(name) },
     ]);
   }
 });
@@ -138,7 +130,7 @@ test.each(['"', "'"])("a quoted id keeps its NBSP and the rest of its value: %s"
   const text = canonical.replace(rootCause, `${rootCause} ${definition}`);
   const path = fixture(text);
   expect(await w289(path)).toEqual([
-    { code: "W289", line: definitionLine(text, definition), id: "2", message: advice(name, path, "2") },
+    { code: "W289", line: definitionLine(text, definition), id: "2", message: manualAdvice(name) },
   ]);
 });
 
@@ -201,5 +193,5 @@ test("only the unmentioned anchor is reported when another anchor keeps its link
   const text = canonical.replace(rootCause, `${rootCause} [证据](#${anchor})`).trimEnd() +
     `\n\n<a id="${anchor}"></a>\n${missing}\n`;
   const path = fixture(text);
-  expect(await w289(path)).toEqual([{ code: "W289", line: definitionLine(text, missing), message: manualAdvice(other) }]);
+  expect(await w289(path)).toEqual([{ code: "W289", line: definitionLine(text, missing), id: "3", message: advice(other, path, "3") }]);
 });

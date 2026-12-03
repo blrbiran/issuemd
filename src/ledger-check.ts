@@ -672,32 +672,25 @@ function checkEvidenceEntries(ledger: Ledger, file: string) {
   const missing = evidenceAnchorsWithoutMentions(ledger);
   if (missing.length === 0) return;
   const blocks = bodyBlocks(ledger);
-  const evidence = ledger.sections.flatMap((section, index) => {
-    const appendix = section.parent;
-    if (section.level !== 3 || appendix?.level !== 2 || appendix.title !== "附录") return [];
-    const id = /^Evidence from Issue #([1-9]\d*[a-z]?)(?:[ \t]+\{#[^}]+\})?$/.exec(section.title)?.[1];
-    if (!id) return [];
-    const next = ledger.sections[index + 1];
-    // Section ranges include child headings. Only the evidence heading's own lines qualify.
-    const end = next ? Math.min(next.line_start - 1, appendix.line_end) : appendix.line_end;
-    return [{ id, start: section.line_start + 1, end }];
-  });
+  const appendices = ledger.sections.filter((section) => section.level === 2 && section.title === "附录");
   const quotedFile = `'${file.replaceAll("'", "'\\''")}'`;
   let at = 0;
-  let frameAt = -1;
   for (const { anchor, line } of missing) {
     while (blocks[at] && blocks[at]!.end < line) at++;
-    while (evidence[frameAt + 1] && evidence[frameAt + 1]!.start <= line) frameAt++;
     const owner = blocks[at];
-    const frame = evidence[frameAt];
     const bodyId = owner && owner.line <= line ? idText(owner.id) : undefined;
-    const id = bodyId ?? (frame && line <= frame.end ? frame.id : undefined);
-    const target = id === undefined ? undefined : parseId(id);
-    const matches = target ? ledger.rows.open.filter((row) => row.ids.some((span) => spanCovers(span, target))) : [];
+    const appendixId = appendices.some((section) => section.line_start < line && line <= section.line_end)
+      ? /^issuemd-evidence-(\d+)$/.exec(anchor)?.[1]
+      : undefined;
+    const id = bodyId ?? appendixId;
+    const target = appendixId === undefined ? undefined : parseId(appendixId);
+    const matches = target && idText(target) === appendixId
+      ? ledger.rows.open.filter((row) => row.ids.some((span) => spanCovers(span, target)))
+      : [];
     const spans = matches[0]?.ids;
     const writable = matches.length === 1 && spans?.length === 1 && spans[0]!.start === spans[0]!.end;
     const advice = writable && file !== "-"
-      ? `append one with: issuemd body ${quotedFile} ${id} --append --body-file -`
+      ? `append one with: issuemd body ${quotedFile} ${appendixId} --append --body-file -`
       : "move the definition back into its issue body, or re-link it by hand";
     ledger.warnings.push({
       code: "W289", line, ...(id === undefined ? {} : { id }),
