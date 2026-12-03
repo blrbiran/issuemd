@@ -12,7 +12,7 @@ import type { LedgerRow, TableKind } from "./ledger.js";
 import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, htmlBlockLines, APPENDIX_AUTO, archiveInventory, archivedPointers, type parseLedger } from "./ledger.js";
 import { compareIds, idText, parseId } from "./issue-id.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
-import { stripSeqStamp } from "./round-stamps.js";
+import { stripSeqStamp, visibleStamp } from "./round-stamps.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { bodyVisibility, type BodyVisibility, inlineCodeRanges, fencedLines, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "./scan.js";
 export { fencedLines } from "./scan.js";
@@ -1310,6 +1310,11 @@ export function criteriaBoundaryHints(
         if (isCriteriaLabel(name) || ["复核记录", "非目标", "风险点"].includes(name) ||
             (/^(?:\d{4}-\d{2}-\d{2}|第.+?轮|本轮|下一轮).*?(?:复核|复测|实测|核对|边界)/u.test(name) || /(?:复核|复测|实测|核对|边界)$/u.test(name)) ||
             (isReviewSectionLabel(name) && !/^(?:本轮|下一轮)/u.test(name) && !/[。！？.!?]$/u.test(name))) break;
+        // Round 41 E2 (#262): a round stamp is written only by the tool on an
+        // appended round's label line, so it marks a separate round, not a
+        // cut criteria continuation; it stops the scan like a review label.
+        // The stamp is a comment, so look for it on the raw line.
+        if (visibleStamp(lines[index]!)) break;
         if (sentence) {
           if (sentenceLine == null) {
             sentenceLine = line;

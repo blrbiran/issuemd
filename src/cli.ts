@@ -6504,17 +6504,20 @@ function cmdBody(rest: string[], v: Values): CliResult {
         const candidateBody = candidate.slice(candidateBlock.line - 1, candidateBlock.end);
         const duplicate = appendedDuplicate(currentBody, candidateBody, idText, block.line - 1);
         if (duplicate) return err(duplicate, 2);
+        // Judge the body as it will be written, stamps included (round 41
+        // E2): the stamp is what marks the inserted text as its own round.
+        const stamped = stampWrittenRound(candidate, { from: candidateBlock.line - 1, to: candidateBlock.end },
+          { from: at - 1, to: at - 1 + candidate.length - lines.length }, () => nextStampSeq(ledger, idText, file));
+        const stampedBody = stamped.lines.slice(candidateBlock.line - 1, candidateBlock.end);
         const beforeOccurrences = criteriaOccurrences(currentBody);
-        const afterOccurrences = criteriaOccurrences(candidateBody);
+        const afterOccurrences = criteriaOccurrences(stampedBody);
         const normalized = (occurrences: typeof beforeOccurrences) => occurrences.map(({ label, kind, lines }) => ({ label, kind, lines }));
         const sameCriteria = criteriaTextFromOccurrences(beforeOccurrences) === criteriaTextFromOccurrences(afterOccurrences) &&
           JSON.stringify(normalized(beforeOccurrences)) === JSON.stringify(normalized(afterOccurrences));
         const hints = (body: string[]) => criteriaBoundaryHints(body).map(({ detail }) => detail).sort();
-        if (!sameCriteria || JSON.stringify(hints(currentBody)) !== JSON.stringify(hints(candidateBody))) {
+        if (!sameCriteria || JSON.stringify(hints(currentBody)) !== JSON.stringify(hints(stampedBody))) {
           return err(`issuemd body: --before **${wanted}** would change or obscure criteria for #${idText}; choose another label\n`, 2);
         }
-        const stamped = stampWrittenRound(candidate, { from: candidateBlock.line - 1, to: candidateBlock.end },
-          { from: at - 1, to: at - 1 + candidate.length - lines.length }, () => nextStampSeq(ledger, idText, file));
         stampNote = stamped.note;
         if (stamped.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: stamped.stripped };
         lines = stamped.lines;
@@ -6523,10 +6526,15 @@ function cmdBody(rest: string[], v: Values): CliResult {
         const candidateBody = candidate.slice(block.line - 1, block.end + candidate.length - lines.length);
         const duplicate = appendedDuplicate(currentBody, candidateBody, idText, block.line - 1);
         if (duplicate) return err(duplicate, 2);
+        // Judge the body as it will be written, stamps included (round 41
+        // E2): the stamp is what marks the appended text as its own round.
+        const stamped = stampWrittenRound(candidate, { from: block.line - 1, to: block.end + candidate.length - lines.length },
+          { from: end, to: end + candidate.length - lines.length }, () => nextStampSeq(ledger, idText, file));
+        const stampedBody = stamped.lines.slice(block.line - 1, block.end + candidate.length - lines.length);
         const before = criteriaOccurrences(currentBody);
-        const after = criteriaOccurrences(candidateBody);
+        const after = criteriaOccurrences(stampedBody);
         const previousHints = new Set(criteriaBoundaryHints(currentBody).map(({ line, detail }) => `${line}:${detail}`));
-        const newHint = criteriaBoundaryHints(candidateBody).find(({ line, detail }) => !previousHints.has(`${line}:${detail}`));
+        const newHint = criteriaBoundaryHints(stampedBody).find(({ line, detail }) => !previousHints.has(`${line}:${detail}`));
         if (JSON.stringify(before) !== JSON.stringify(after) || newHint) {
           const where = newHint ? ` at L${block.line + newHint.line - 1}` : "";
           // The first line decides the advice: a sentence-form bold is not a
@@ -6535,12 +6543,14 @@ function cmdBody(rest: string[], v: Values): CliResult {
           const sentence = boldOpen && isSentenceLikeLabel(openLabel)
             ? `the first line '**${openLabel}**' reads as a sentence, not a label, so the list after it could continue the criteria; `
             : "";
+          // Already opening with a plain label, "any label" is no way out
+          // (round 41 B1 §2): only a review label or --before helps.
+          const way = opensWithLabel && !sentence
+            ? "start the text with a review label ('**复核记录（YYYY-MM-DD）**：…') "
+            : "start the text with a label line ('**复核记录（YYYY-MM-DD）**：…' or any '**名称**：…'), ";
           return err(`issuemd body: append would change or obscure criteria for #${idText}${where}: ${sentence}` +
-            "start the text with a label line ('**复核记录（YYYY-MM-DD）**：…' or any '**名称**：…'), " +
-            "or insert it before the criteria with --before 验收判据\n", 2);
+            way + "or insert it before the criteria with --before 验收判据\n", 2);
         }
-        const stamped = stampWrittenRound(candidate, { from: block.line - 1, to: block.end + candidate.length - lines.length },
-          { from: end, to: end + candidate.length - lines.length }, () => nextStampSeq(ledger, idText, file));
         stampNote = stamped.note;
         if (stamped.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: stamped.stripped };
         lines = stamped.lines;

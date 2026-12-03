@@ -27,11 +27,24 @@ const withList = "**现象**：x\n**验收判据**：\n1. 甲\n2. 乙";
 test("sentence-form bold first line gets the label-or-before guidance", async () => {
   const f = await fresh(withList);
   const before = sha(f.path);
-  const r = await run(["body", f.path, "2", "--append", "--body-file", bf(f, "**r78 补记（2026-12-02）：字段本身没问题。**\n\n- 证据一")]);
+  // Round 41 E2: a continuation first line (`补充…`) is not stamped, so its
+  // list can still continue the criteria. (A stamped round such as
+  // `**r78 补记（…）：…。**` is its own round and appends: see below.)
+  const r = await run(["body", f.path, "2", "--append", "--body-file", bf(f, "**补充：字段本身没问题。**\n\n- 证据一")]);
   expect(r.code).toBe(2);
   expect(r.stderr).toContain("reads as a sentence, not a label");
   expect(r.stderr).toContain("--before 验收判据");
   expect(sha(f.path)).toBe(before);
+});
+
+test("round 41 E2: a stamped sentence-form round with a list appends without W268", async () => {
+  const f = await fresh(withList);
+  const r = await run(["body", f.path, "2", "--append", "--body-file", bf(f, "**r78 补记（2026-12-02）：字段本身没问题。**\n\n- 证据一")]);
+  expect(r.code).toBe(0);
+  expect(readFileSync(f.path, "utf8")).toContain("**r78 补记（2026-12-02）：字段本身没问题。** <!-- issuemd:seq ");
+  expect(JSON.parse((await run(["show", f.path, "2", "--json"])).stdout).criteriaItems).toEqual(["甲", "乙"]);
+  const warnings = JSON.parse((await run(["check", f.path, "--json"])).stdout).warnings as { code: string }[];
+  expect(warnings.map(({ code }) => code)).not.toContain("W268");
 });
 
 test("other append refusals end with both ways out", async () => {
