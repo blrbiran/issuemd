@@ -341,10 +341,10 @@ const OPTION_HELP: Record<string, string> = {
     "                            blocks are removed, new items appended; prose blocks are refused)",
   "criteria-items":
     "--criteria-items          sync: preview the item boundaries a flattened closed cell would be\n" +
-    "                            recorded with; apply only with --confirm --if-unchanged <previewed snapshot>",
+    "                            recorded with. Apply with --confirm --if-unchanged S-I from the preview.",
   "drop-record":
     "--drop-record <ID>        sync --criteria-items: remove ID's criteria items record (e.g. a wrong split\n" +
-    "                            W274 names); preview first, apply with --confirm --if-unchanged <snapshot>",
+    "                            W274 names). Preview first, then apply with --confirm --if-unchanged S-I.",
   force: "--force                   sync --criteria-labels: rename even when the block has no list items",
   expunged:
     "--expunged                sync: record every id W282 reports as missing in the expunged marker\n" +
@@ -356,7 +356,7 @@ const OPTION_HELP: Record<string, string> = {
   "fix-hashes": "--fix-hashes              sync: wrap W202 literal hashes in safe body/appendix prose spans",
   "require-complete": "--require-complete        sync --fix-hashes: refuse if any W202 warning would remain",
   confirm: "--confirm                 prune: delete the reviewed archive; sync --criteria-items: apply the preview\n" +
-    "                            (both require --if-unchanged with the previewed snapshot);\n" +
+    "                            (both apply with --if-unchanged and the preview's S-I token).\n" +
     "                            unlock: remove a leftover lock after every check passes",
   relabel: "--relabel <OLD>           body: rename one label line to --to NEW (colon, trailing text and round stamp kept;\n" +
     "                            refuses a name already in use and criteria <-> plain; --occurrence K picks the copy)",
@@ -370,13 +370,12 @@ const OPTION_HELP: Record<string, string> = {
   report: "--report <path>           adopt: write the decision list to a new file (or over an earlier report)",
   "dry-run": "--dry-run                 write: print a unified diff, don't modify the file; stderr gives its snapshot",
   "if-unchanged":
-    "--if-unchanged <S|S-I>    write: apply a preview with its ifUnchanged / nextCommand token (S-I);\n" +
-    "                            that is what binds the file and the inputs. A mismatch or a token from\n" +
-    "                            an older build exits 4 (E132). Re-run --dry-run.\n" +
-    "                            snapshot is the file as the command leaves it: content baseline for later\n" +
-    "                            reads, and the value for the next --if-unchanged. snapshotBefore (writes\n" +
-    "                            only, --json) is what the write read. A bare S (a JSON view's snapshot)\n" +
-    "                            checks ledger content only (E130)",
+    "--if-unchanged <S|S-I>    write: apply a preview with its ifUnchanged token (S-I) or run its nextCommand.\n" +
+    "                            S-I binds the file and inputs. A mismatch or a token from an older build\n" +
+    "                            exits 4 (E132). Re-run --dry-run.\n" +
+    "                            snapshot is the file as the command leaves it, a content baseline.\n" +
+    "                            A bare S from snapshot checks ledger content only (E130).\n" +
+    "                            snapshotBefore (applied writes, --json) is what the write read.",
 };
 
 const READ_COMMANDS: Command[] = ["check", "list", "show", "find", "counts", "read"];
@@ -439,7 +438,7 @@ export type WriteMeta = {
   /** What a refused close would have deleted (round 35 D1). */
   prose?: { lines: number; bytes: number; labels: string[] } | { id: string; lines: number; bytes: number; labels: string[] }[];
   dryRun: boolean;
-  /** The value to pass to the next --if-unchanged: post-write hash, or the current one for --dry-run/no-op. */
+  /** The ledger's content hash as the command leaves it. */
   snapshot: string;
   /**
    * The content this write read (#268). Set on an applied write only, never on
@@ -1985,14 +1984,9 @@ function ifUnchangedToken(snapshot: string, file: string, inputs: string | undef
   return `${snapshot}-${ledgerIdentityDigest(file)}${inputs ?? inputDigest([])}`;
 }
 
-/**
- * The runnable token for the preview this run would have printed (#268): the
- * `S-I` the preview recorded, or one rebuilt from what it read. A refusal that
- * asks for `--if-unchanged` uses this instead of a bare `S`, which a copy of
- * the ledger elsewhere would accept.
- */
+/** Reconstruct the S-I token a preview of this ledger and these inputs would print. */
 function applyToken(loaded: Loaded): string {
-  return runPreviewToken ?? ifUnchangedToken(loaded.snapshot, loaded.path, currentInputs());
+  return ifUnchangedToken(loaded.snapshot, loaded.path, currentInputs());
 }
 
 function previewIdentityRefusal(file: string, path: string): CliResult | undefined {
@@ -5497,7 +5491,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     if (wanted == null || wanted === found.row.status) {
       return v["dry-run"]
         ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(loaded), meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } }
-        : ok("(no changes)\n");
+        : { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, warnings: [] } };
     }
     const lines = [...loaded.lines];
     lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 1, wanted);
@@ -8210,7 +8204,7 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
       stdout: JSON.stringify({
         ok: code === 0, code, command: "unlock", lock: { ...info, raw: undefined }, checks, removed,
         dryRun: !!v["dry-run"], ...(legacy ? { legacy: true } : {}),
-        ...(code === 0 ? { receipt: unlockReceipt(file, info.kind !== "missing", removed, !!v["dry-run"]) } : {}),
+        ...(code === 0 ? { receipt: unlockReceipt(file, info.kind !== "missing", !!v["dry-run"]) } : {}),
         ...(detail ? { reason: detail.reason, snapshot: detail.snapshot } : {}),
       }) + "\n",
       stderr: code === 0 ? "" : lines.join("\n") + "\n",
@@ -8257,11 +8251,9 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
  * every other write verb — a `preview: `-prefixed one on --dry-run. With no
  * lock to remove either way, it says so instead of previewing a removal.
  */
-function unlockReceipt(file: string, present: boolean, removed: boolean, dryRun: boolean): string {
+function unlockReceipt(file: string, present: boolean, dryRun: boolean): string {
   if (!present) return dryRun ? `preview: no lock for ${file}` : `no lock for ${file}`;
-  if (removed) return `removed the lock for ${file}`;
-  if (dryRun) return `preview: would remove the lock for ${file}`;
-  return `left the lock for ${file} in place`;
+  return dryRun ? `preview: would remove the lock for ${file}` : `removed the lock for ${file}`;
 }
 
 /**
@@ -9279,7 +9271,7 @@ function syncCriteriaItems(
  * criteria items record, with the blank separators the writer owns (the same
  * range reopen reclaims). After it the read falls back to the cell itself.
  * Same protocol as recording: preview (bare or --dry-run, exit 0), then
- * --confirm --if-unchanged <previewed snapshot>.
+ * --confirm --if-unchanged S-I from the preview.
  */
 function syncDropCriteriaRecord(
   file: string,
@@ -9294,11 +9286,17 @@ function syncDropCriteriaRecord(
   if (ownProblems.length > 0) {
     return err(`issuemd sync --criteria-items --drop-record: #${idText}'s record is malformed (${ownProblems.map((p) => `L${p.line}: ${p.message}`).join("; ")}); nothing written\n`, 3);
   }
+  // Without --confirm this is a preview, exactly like --dry-run (#212/#233).
+  const previewOnly = !!v["dry-run"] || !v.confirm;
   const record = inventory.records.find((candidate) => candidate.id === idText);
   // A retry of an applied drop, guarded by the current snapshot, asks for the
   // state the ledger is already in: same answer as every other write verb.
   if (!record && v.confirm && v["if-unchanged"] === loaded.snapshot) {
-    return { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, warnings: [], id: idText } };
+    return {
+      ...ok("(no changes)\n"),
+      stderr: previewOnly ? snapshotNote(loaded, { kind: "confirm" }) : "",
+      meta: { dryRun: previewOnly, snapshot: loaded.snapshot, ...(previewOnly ? {} : { snapshotBefore: loaded.snapshot }), warnings: [], id: idText },
+    };
   }
   if (!record) return err(`issuemd sync --criteria-items --drop-record: no criteria items record for #${idText}; nothing written\n`, 2);
   const row = ledger.rows.closed.find((candidate) => candidate.ids.length === 1 && `${candidate.ids[0]!.start}${candidate.ids[0]!.suffix}` === idText);
@@ -9310,8 +9308,6 @@ function syncDropCriteriaRecord(
       ? `after: #${idText} reads its cell '${clip(row.criteria)}' as ${fallback.length} item(s)`
       : `after: no closed row #${idText} uses this record`,
   ].join("\n") + "\n";
-  // Without --confirm this is a preview, exactly like --dry-run (#212/#233).
-  const previewOnly = !!v["dry-run"] || !v.confirm;
   if (!previewOnly && v["if-unchanged"] !== loaded.snapshot) {
     return err(`issuemd sync --criteria-items --drop-record: --confirm needs --if-unchanged ${applyToken(loaded)} (the previewed state's S-I token)\n`, 2);
   }

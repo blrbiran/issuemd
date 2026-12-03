@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { run, snapshotOf } from "./cli.js";
 
 // Round 42 B4 (#268): an applied write's JSON says what it read and what it
-// left. `snapshot` keeps its meaning (the file as the command leaves it, the
-// value for the next --if-unchanged); `snapshotBefore` (writes only) is the
+// left. `snapshot` is the content baseline as the command leaves it.
+// `snapshotBefore` (writes only) is the
 // content the write read. `--dry-run` has no `snapshotBefore`; an applied
 // `(no changes)` has both equal. Text receipts gain no line.
 
@@ -81,6 +81,33 @@ test("an applied (no changes) write carries both snapshots, equal", async () => 
   expect(json.snapshot).toBe(before);
 });
 
+test("reopen on an open issue reports both snapshots on apply", async () => {
+  const path = fixture();
+  const before = readFileSync(path);
+  const snapshot = sha(path);
+  const result = await run(["reopen", path, "2", "--json"]);
+  expect(result.code, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({ dryRun: false, noChanges: true, snapshot, snapshotBefore: snapshot });
+  expect(readFileSync(path)).toEqual(before);
+});
+
+test("a guarded drop-record retry honors --dry-run when the record is already absent", async () => {
+  const path = fixture();
+  const before = readFileSync(path);
+  const snapshot = sha(path);
+  const argv = ["sync", path, "--criteria-items", "--drop-record", "1", "--confirm", "--if-unchanged", snapshot, "--json"];
+  const result = await run([...argv, "--dry-run"]);
+  expect(result.code, result.stderr).toBe(0);
+  const preview = JSON.parse(result.stdout);
+  expect(preview).toMatchObject({ dryRun: true, noChanges: true, snapshot });
+  expect(preview).not.toHaveProperty("snapshotBefore");
+  expect(preview).not.toHaveProperty("nextCommand");
+  const applied = await run(argv);
+  expect(applied.code, applied.stderr).toBe(0);
+  expect(JSON.parse(applied.stdout)).toMatchObject({ dryRun: false, noChanges: true, snapshot, snapshotBefore: snapshot });
+  expect(readFileSync(path)).toEqual(before);
+});
+
 test("an already-canonical adopt with no changes carries both snapshots, equal", async () => {
   const path = fixture();
   // Adopt the fixture once, then adopt again: the second is a no-op write.
@@ -108,7 +135,9 @@ test("--help explains snapshot and snapshotBefore and points at the S-I apply to
   expect(line).toBeDefined();
   expect(help).toContain("snapshotBefore");
   expect(help).toContain("what the write read");
-  expect(help).toContain("as the command leaves it");
+  expect(help).toContain("as the command leaves it, a content baseline");
+  expect(help).toContain("ifUnchanged token (S-I) or run its nextCommand");
+  expect(help).toContain("the preview's S-I token");
 });
 
 test("the token the preview gives applies on the same file and exits 4 on a copy", async () => {
@@ -140,5 +169,13 @@ test.each([
   expect(refused.code).toBe(2);
   const token = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{32})/.exec(refused.stderr)?.[1];
   expect(token).toBeDefined();
-  expect((await run([...argvFor(path), "--confirm", "--if-unchanged", token!])).code).toBe(0);
+  const copy = join(path, "..", "copy.md");
+  copyFileSync(path, copy);
+  const before = readFileSync(copy);
+  const apply = ["--confirm", "--if-unchanged", token!];
+  const wrongFile = await run([...argvFor(copy), ...apply, "--json"]);
+  expect(wrongFile.code).toBe(4);
+  expect(JSON.parse(wrongFile.stdout).reason).toBe("wrong-file");
+  expect(readFileSync(copy)).toEqual(before);
+  expect((await run([...argvFor(path), ...apply])).code).toBe(0);
 });
