@@ -1016,7 +1016,7 @@ export async function run(argv: string[]): Promise<CliResult> {
   const dispatched = withInputSnapshot(dispatch());
   const completed = isWrite ? withNextCommand(argv, dispatched) : dispatched;
   const batchLine = completed.meta?.batchLine;
-  const result = batchLine ? { ...completed, stderr: completed.stderr + batchLine } : completed;
+  const result = batchLine ? { ...completed, stderr: withBatchSummary(completed.stderr, batchLine) } : completed;
   if (!values.json) return withRetrySnapshot(result);
   if (!isWrite) return acceptsJson(head) ? jsonReadFailure(head, result) : result;
   // Every per-id write names its id in the envelope, even when the verb did
@@ -2121,6 +2121,18 @@ function withNextCommand(argv: string[], result: CliResult): CliResult {
     (word === "-" && /^--(?:body|criteria|note)-file$/.test(options[index - 1] ?? "")));
   const pipeNote = stdin ? "note: the command reads stdin again; pipe the same bytes\n" : "";
   return { ...result, stderr: result.stderr + pipeNote + `next: ${nextCommand}\n`, meta: { ...meta, nextCommand } };
+}
+
+/**
+ * The batch summary belongs before `next:` (the last stderr line is the one
+ * an agent replays, round 42 C2); `snapshot:` keeps its place above both.
+ */
+function withBatchSummary(stderr: string, batchLine: string): string {
+  const at = stderr.lastIndexOf("\nnext: ");
+  if (at < 0) return stderr + batchLine;
+  const head = stderr.slice(0, at + 1);
+  const tail = stderr.slice(at + 1);
+  return head + batchLine + tail;
 }
 
 /** Load a file for writing. Stdin is refused: there is nothing to write back. */
