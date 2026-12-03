@@ -85,7 +85,7 @@ test("a ledger changed before the lock re-read: 4, and the archive is not create
   expect(existsSync(lockPath(ledger))).toBe(false);
 });
 
-test("a ledger replaced after the frame landed: 4, saying the frame is written and a retry reuses it", async () => {
+test("a ledger replaced after the frame landed: 4, saying only an identical frame will be reused", async () => {
   const { ledger, archivePath } = setup();
   process.env.ISSUEMD_TEST_HOOKS = "1";
   __setTestHook((stage) => {
@@ -94,7 +94,7 @@ test("a ledger replaced after the frame landed: 4, saying the frame is written a
   const { result } = await __commitWithArchiveForTest(ledger, build, false);
   expect(result.code).toBe(4);
   expect(result.stderr).toContain("x.archive.md");
-  expect(result.stderr).toContain("retry reuses it");
+  expect(result.stderr).toContain("retry reuses an identical frame");
   expect(parseArchive(readFileSync(archivePath)).frames).toHaveLength(1);
 });
 
