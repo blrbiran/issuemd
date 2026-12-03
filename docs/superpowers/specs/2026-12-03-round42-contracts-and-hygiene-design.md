@@ -167,7 +167,7 @@ owner 在会话中的裁定（2026-12-03）：
 
 改为：
 1. `limits FILE --id ID [--json]`：纯读模式。`limits` 在 `WRITE_COMMANDS` 里（cli.ts ~573），所以**派发层**要按「argv 含 `--id`」把它当读命令：不套 `jsonWriteResult`（否则被包成写回执），用读路径加载而非 `openLedger`。与 `--body-bytes`/`--body-lines`/`--clear`/`--dry-run`/`--if-unchanged` 合用 exit 2。字段名照测试者判据 1：`bodyBytes` / `bodyLines` / 限额（`limits.bodyBytes`、`limits.bodyLines`）/ 剩余（`remaining.bodyBytes`、`remaining.bodyLines`）；顶层 `{file, snapshot, id, bodyBytes, bodyLines, limits, remaining}`，不带 `nextCommand`；id 不存在 **exit 3**，信封 `{ok:false, code:3, command:"limits", id, error}`。
-2. `body --append`（含 `--before`）、`new --body-file`、`body --body-file` 的预演与应用：若写后越过限额，W201 文案后接 `after <x> bytes / limit <y>, over by <z>`，再接下一步。下一步只在本次规划**确有可搬轮次**时给 `move older rounds out with: issuemd body FILE ID --to-archive --keep-latest 1 --dry-run`；否则给 `trim the body with: issuemd body FILE ID --body-file -`（不会空转）。
+2. `body --append`（含 `--before`）、`new --body-file`、`body --body-file` 的预演与应用：若写后越过限额，W201 文案给出用量、上限、超出量，分别报告越限的字节和行数。下一步只在此状态确有可搬轮次、归档可写时给 `issuemd body FILE ID --to-archive --keep-latest 1 --dry-run`；否则建议先导出正文、保留原始证据，再用 `issuemd body FILE ID --body-file REVIEWED.md --dry-run` 审阅精简后的副本。不暗示外移一定足以解除越限。
 3. `check` 的 W201（ledger-check.ts `checkBodySize`，现无下一步提示）加上同一句 `move older evidence with: issuemd body FILE ID --to-archive --keep-latest 1 --dry-run`，仅在该 id 有可搬轮次时。写入路径 `cli.ts ~6772` 的 `move older evidence to a linked file` 改为同一句（`--move-evidence` 不减总量，见 #158 判据 5）。W201 仍是 advisory，不拦写入。
    - **对测试者判据的偏离**：判据 2 的第二种选项要求 `--json` 带 `wouldExceed: true` 并写进 `--help`。本轮同时提供：写入与预演的 `--json` 在越限时带 `wouldExceed: true` 与 `after` / `limit` / `over`，`--help` 写明「W201 is advisory; the write still applies」。
 

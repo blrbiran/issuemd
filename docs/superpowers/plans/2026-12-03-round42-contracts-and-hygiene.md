@@ -138,7 +138,7 @@ git commit -m "feat(body): --drop-block requires a preview and keeps the last li
 - Test: `src/round42-expunge-merge.test.ts`
 
 **Interfaces:**
-- Produces: `mergeTargetsOf(row: LedgerRow): number[]`（在 `ledger-check.ts` 导出；W210 也改用它）、`planExpunge` 新增拒绝 `{ code: 2, error }`。
+- Produces: `mergeTargetOf(row: LedgerRow): IdSpan | undefined`（放 `ledger.ts`，W210 与 expunge 共用；只有 `并入` 行才读取判据里的第一个 `#N`，保留后缀）。`planExpunge` 返回现有拒绝形态 `{ code: 2, error }`。
 
 - [ ] **Step 1: 写失败的测试**
 
@@ -146,7 +146,7 @@ git commit -m "feat(body): --drop-block requires a preview and keeps the last li
 test("expunging a merge target alone is refused", async () => {
   const path = fixture(mergedLedger());           // | 91 | 并入 | … | 并入 #98 | 与 | 98 | 已修 | … |
   const before = readFileSync(path);
-  const r = await run(["expunge", path, "98", "--to", join(dirname(path), "rows.md")]);
+  const r = await run(["expunge", path, "98", "--to", join(dirname(path), "rows.md"), "--dry-run"]);
   expect(r.code).toBe(2);
   expect(r.stderr).toContain("#91 is merged into #98");
   expect(readFileSync(path)).toEqual(before);
@@ -154,12 +154,12 @@ test("expunging a merge target alone is refused", async () => {
 });
 test("expunging target and dependent together succeeds", async () => {
   const path = fixture(mergedLedger());
-  expect((await run(["expunge", path, "91", "98", "--to", join(dirname(path), "rows.md")])).code).toBe(0);
+  expect((await applyExpungePreview(path, ["91", "98"])).code).toBe(0);
   expect((await run(["check", path])).stdout).not.toContain("W210");
 });
 test("expunging only the dependent succeeds", async () => {
   const path = fixture(mergedLedger());
-  expect((await run(["expunge", path, "91", "--to", join(dirname(path), "rows.md")])).code).toBe(0);
+  expect((await applyExpungePreview(path, ["91"])).code).toBe(0);
 });
 ```
 
@@ -167,7 +167,7 @@ test("expunging only the dependent succeeds", async () => {
 
 - [ ] **Step 3: 实现**
 
-`ledger-check.ts` 导出 `mergeTargetsOf(row)`（复用 W210 处现有的 `并入 #N` 解析，含 `#N`、`N`、`N-N` 形态）。`planExpunge` 在规划时对「剩余行」集合算：`for (row of remaining) for (target of mergeTargetsOf(row)) if (ids.has(target)) → refusal`，文案逐条列出，最多 5 条后 `and N more`。
+`mergeTargetOf` 复用当前 W210 解析规则：只读 `并入` 行判据里第一个 `#N`，用 `parseId` 保留后缀，不扩张到其它字段或裸编号。`planExpunge` 在 id 校验后扫描留下的关闭行。若 `mergeTargetOf(row)` 所指编号因为本次删除不再被任一 open 或 closed 行覆盖，拒绝（W210）；沿用 `spanCovers`，不枚举区间。用已现存的悬空关系和 #98a 夹具验证不新增误拒。`applyExpungePreview` 先 `--dry-run --json`，取 `ifUnchanged ?? snapshot`，再走应用。另用裸内容快照直走应用测试悬空关系仍拒绝。
 
 - [ ] **Step 4: GREEN + 全量**
 
@@ -220,7 +220,7 @@ test("a real bad frame makes it false and says why", async () => {
 
 - [ ] **Step 3: 实现**
 
-`note.id` 过滤改 `found.row.ids.some((span) => covers(span, note.id))`；`problem.id` / `unreadable.id` 同理；`movedOut` 用 `row.ids`。`closeNotes` 每项加 `id: note.id`。完整性改为对行覆盖的每个号各算一次原表达式再取 `every`。
+区间选择器用 `found.row.ids.some((span) => covers(span, parsedNoteId))`，涵盖 `problem.id`、`unreadable.id` 和 `movedOut`；单号选择器仍仅匹配该号（即使处在区间行内）。`closeNotes` 每项加 `id: note.id`。完整性用区间交集检测重复占用与 unreadable，不枚举范围内每个编号；加入极大区间用例。正文继承行为保持不变，归档指针读取与缺失诊断一起测。
 
 - [ ] **Step 4: GREEN + `round14` 回归**
 
