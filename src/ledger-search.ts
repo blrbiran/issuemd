@@ -2,7 +2,7 @@ import { sectionFrameTitle } from "./archive-file.js";
 import { IdSet, idText, parseId, rowHolding, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { allocatedMax, archiveInventory, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
+import { allocatedMax, archiveInventory, expungedIds, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason } from "./hash-scan.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 
@@ -12,7 +12,7 @@ export type ProseReference = { id: string; line: number; start: number; end: num
 export type SearchMatch = {
   /** null only for a section frame in the archive file, which belongs to no issue (round 37 §7). */
   /** Absent only for a section frame in the archive file: it belongs to no issue, so to no table. */
-  id: string | null; table?: TableKind; line: number;
+  id: string | null; table?: TableKind | "expunged"; line: number;
   where: "id" | "summary" | "criteria" | "body" | "archive" | "evidence" | "close-note" | "reference" | "archive-file";
   text: string; column: number; columns: number[];
   /** archive-file hits only: the frame kind and the archive file name; `line` is a line of that file. */
@@ -524,7 +524,8 @@ export function findLedgerText(ledger: Ledger, pattern: string, allPositions = t
   for (const frame of archive?.frames ?? []) {
     // A moved close note (round 40 §4) is keyed `ID.N`; it belongs to ID.
     const id = frame.kind === "close-note" ? frame.key.replace(/\.\d+$/, "") : frame.key;
-    const table: TableKind = rowHolding(ledger.rows.open, id) ? "open" : "closed";
+    // Round 41 G2: a moved round of an expunged number is neither open nor closed.
+    const table: TableKind | "expunged" = /^\d+$/.test(id) && expungedIds(ledger).ids.has(Number(id)) ? "expunged" : rowHolding(ledger.rows.open, id) ? "open" : "closed";
     // A section frame belongs to no issue: its key is a content hash, so the
     // hit names the section's title instead (round 37 §7, review Q4).
     const owner = frame.kind === "section" ? { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key } : { id, table };

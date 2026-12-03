@@ -37,7 +37,7 @@ import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, type Document } from "./io.js";
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archivedEvidence, expandEvidence } from "./archive-body.js";
 import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
-import { parseId, parseIds, compareIds, IdSet, spanCovers, type IdSpan } from "./issue-id.js";
+import { parseId, parseIds, compareIds, IdSet, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { describeLostPointer, hasLostBody, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
 import { captureJsonManifest, captureManifest, compactPlanToken, criteriaManifestItems, ledgerIdentity, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
@@ -1868,6 +1868,12 @@ function inputsRefusal(): CliResult | undefined {
  * with; an apply gated by a bare S says the inputs went unchecked.
  */
 function withInputSnapshot(result: CliResult): CliResult {
+  // Round 41 G4: a no-change early return skips `commit`'s gate, so a forged
+  // `S-I` would exit 0; check it here for every applied (non-preview) success.
+  if (result.code === 0 && !result.meta?.dryRun) {
+    const changedInputs = inputsRefusal();
+    if (changedInputs) return changedInputs;
+  }
   const inputs = currentInputs();
   if (result.code !== 0 || inputs == null || !result.meta) return result;
   if (result.meta.dryRun) {
@@ -3539,7 +3545,9 @@ function cmdNew(rest: string[], v: Values): CliResult {
     if (framed) {
       return err(
         `issuemd new: id ${idText} is reserved: a table in archived ${framed.archived.kind} frame ${framed.archived.key} cites it; ` +
-          "pick another id\n",
+          (rowHolding(ledger.rows.open, framed.archived.key.replace(/\.\d+$/, ""))
+            ? `to put that round back first: issuemd body ${shellQuote(file)} ${framed.archived.key.replace(/\.\d+$/, "")} --from-archive --dry-run (then --if-unchanged S), then edit the table or pick another id\n`
+            : "pick another id\n"),
         2,
       );
     }
@@ -7316,7 +7324,9 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
     // An item the reconciled text leaves unchanged writes nothing; like a
     // single restore-only replace it still reports its stamp counts, in an
     // items[] entry marked noChanges, so the total stays the items' sum.
-    if (current.length === reconciled.lines.length && current.every((line, index) => line === reconciled.lines[index])) {
+    // Round 41 G3: trailing blank lines alone are no change (middle lines stay byte-exact).
+    const wanted = trimBlank(reconciled.lines);
+    if (current.length === wanted.length && current.every((line, index) => line === wanted[index])) {
       if (itemStamps.has(item.id)) unchangedViews.push({ id: item.id, noChanges: true, stamps: counts });
       continue;
     }
