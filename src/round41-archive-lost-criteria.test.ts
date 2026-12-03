@@ -84,3 +84,34 @@ test("the backstop names an open id whose criteria items or boundary hints would
   const after = before.filter((_, index) => index !== second);
   expect(criteriaProjectionChanges(ledger, after)).toEqual(["2"]);
 });
+
+test("the backstop also refuses when a criteria diagnostic (W281) would disappear", async () => {
+  const dir = join(root, `d${++dirs}`);
+  mkdirSync(dir);
+  const path = join(dir, "ledger.md");
+  writeFileSync(path, template);
+  const body = join(dir, "b.md");
+  writeFileSync(body, "描述\n\n**验收判据**\n1. 甲\n2. 乙\n");
+  await must(["new", path, "--title", "t1", "--body-file", body]);
+  for (const n of [1, 2]) {
+    const round = join(dir, `r${n}.md`);
+    writeFileSync(round, `**复测记录（2026-11-0${n}）**\n第${n}轮\n`);
+    await must(["body", path, "1", "--body-file", round, "--append"]);
+  }
+  await applied(["body", path, "1", "--to-archive", "--keep-latest", "1"]);
+  // Put `3. 丙` right after the pointer block: before the loss it reads as a
+  // criteria item cut off under **外移记录** (W281).
+  const lines = readFileSync(path, "utf8").split("\n");
+  const marker = lines.findIndex((line) => line.startsWith("<!-- issuemd:archived kind=evidence"));
+  expect(lines[marker - 1]).toMatch(/^\*\*外移记录/);
+  lines.splice(marker + 1, 0, "", "3. 丙");
+  writeFileSync(path, lines.join("\n"));
+  unlinkSync(join(dir, "ledger.archive.md"));
+  expect(await codes(path)).toContain("W281");
+  const before = readFileSync(path, "utf8");
+  const refused = await run(["sync", path, "--archive-lost", "--dry-run"]);
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain("#1");
+  expect(refused.stderr).toContain("nothing written");
+  expect(readFileSync(path, "utf8")).toBe(before);
+});

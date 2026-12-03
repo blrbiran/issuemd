@@ -23,7 +23,7 @@
 import { inventoryCloseNotes } from "./close-notes.js";
 import { CRITERIA_LOST_SUFFIX, CRITERIA_MOVED_SUFFIX } from "./criteria-items-record.js";
 import { idText, parseId, spanCovers } from "./issue-id.js";
-import { misplacedSectionMarkers } from "./ledger-check.js";
+import { checkParsedLedger, misplacedSectionMarkers } from "./ledger-check.js";
 import {
   archivedPointers, archiveInventory, bodyBlocks, hasPointerLabel, parseLedger, inPlaceMarkers, lostRecordLine, lostRecordLines, lostRecordOwner, POINTER_LABEL_LINE,
   strayEvidenceMarkers,
@@ -205,32 +205,42 @@ export function describeLostPointer({ id, kind, key, sha256 }: { id?: string; ki
   return `${id === undefined ? "" : `#${id} `}${kind} ${key} sha256=${sha256}`;
 }
 
-/** How #id's criteria read: items and boundary hints (the close cell and W268 come from these). */
-function criteriaProjection(ledger: Ledger, block: ReturnType<typeof bodyBlocks>[number]): string {
-  const body = ledger.lines.slice(block.line, block.end);
-  return JSON.stringify({
-    items: criteriaItemsFromOccurrences(criteriaOccurrences(body)) ?? null,
-    hints: criteriaBoundaryHints(body).map(({ detail }) => detail),
-  });
+/** The check codes that say how an open body's criteria read (final review C1). */
+const CRITERIA_CODES = new Set(["W206", "W261", "W264", "W268", "W281", "W285"]);
+
+/**
+ * Per open id, how its criteria read: items, boundary hints, and the
+ * criteria diagnostics the ledger check emits for it (code + message, line
+ * numbers masked since the rewrite shifts lines).
+ */
+function criteriaProjections(ledger: Ledger): Map<string, string> {
+  const diagnostics = new Map<string, string[]>();
+  for (const { code, id, message } of checkParsedLedger(ledger, "-").warnings) {
+    if (!id || !CRITERIA_CODES.has(code)) continue;
+    diagnostics.set(id, [...(diagnostics.get(id) ?? []), `${code} ${message.replace(/\bL\d+\b/gu, "L?")}`]);
+  }
+  const map = new Map<string, string>();
+  for (const block of bodyBlocks(ledger)) {
+    const id = `${block.id.start}${block.id.suffix}`;
+    if (rows(ledger, id, "open").length === 0 || map.has(id)) continue;
+    const body = ledger.lines.slice(block.line, block.end);
+    map.set(id, JSON.stringify({
+      items: criteriaItemsFromOccurrences(criteriaOccurrences(body)) ?? null,
+      hints: criteriaBoundaryHints(body).map(({ detail }) => detail),
+      diagnostics: (diagnostics.get(id) ?? []).sort(),
+    }));
+  }
+  return map;
 }
 
 /**
- * Final review C1 backstop: the open ids whose criteria items or boundary
- * hints would read differently in `afterLines`. `--archive-lost` must never
- * change criteria; any id listed here refuses the whole write.
+ * Final review C1 backstop: the open ids whose criteria items, boundary
+ * hints or criteria diagnostics (W206 W261 W264 W268 W281 W285) would differ
+ * in `afterLines`. `--archive-lost` must never change criteria; any id
+ * listed here refuses the whole write.
  */
 export function criteriaProjectionChanges(before: Ledger, afterLines: readonly string[]): string[] {
-  const after = parseLedger(afterLines.join("\n"));
-  const openIds = (ledger: Ledger) => {
-    const map = new Map<string, string>();
-    for (const block of bodyBlocks(ledger)) {
-      const id = `${block.id.start}${block.id.suffix}`;
-      if (rows(ledger, id, "open").length === 0 || map.has(id)) continue;
-      map.set(id, criteriaProjection(ledger, block));
-    }
-    return map;
-  };
-  const was = openIds(before);
-  const now = openIds(after);
+  const was = criteriaProjections(before);
+  const now = criteriaProjections(parseLedger(afterLines.join("\n")));
   return [...new Set([...was.keys(), ...now.keys()])].filter((id) => was.get(id) !== now.get(id));
 }

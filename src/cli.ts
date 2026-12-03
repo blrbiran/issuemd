@@ -9485,7 +9485,7 @@ function syncArchiveLost(
   const moved = criteriaProjectionChanges(ledger, plan.lines);
   if (moved.length > 0) {
     return err(`issuemd sync --archive-lost: the rewrite would change how the criteria of ${moved.map((id) => `#${id}`).join(", ")} read ` +
-      `(criteriaItems or W268 boundaries); nothing written. Review those bodies (issuemd check ${shellQuote(file)}) and report this\n`, 3);
+      `(criteriaItems, boundaries or W206/W261/W264/W268/W281/W285); nothing written. Review those bodies (issuemd check ${shellQuote(file)}) and report this\n`, 3);
   }
   const dryRun = !!v["dry-run"];
   const leftLines = plan.left.map((entry) => `left: ${entry.reason}: L${entry.line} ${describeLostPointer(entry)}\n`).join("");
