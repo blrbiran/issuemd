@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { __resetTestParseCounts, __testParseCounts } from "./io.js";
+import { __resetTestParseCounts, __setTestHook, __testParseCounts } from "./io.js";
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-r45-counts-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -31,15 +31,19 @@ test("check parses its one stable read once", async () => {
   expect(parses).toBe(1);
 });
 
-test.each(["status", "rename"])("%s checks distinct source and candidate parses only once", async (verb) => {
+test.each([["status", "观察"], ["rename", "新标题"], ["priority", "P0"]] as const)("%s checks the original and candidate once each", async (verb, value) => {
   const path = join(dir, `${verb}.md`);
   writeFileSync(path, canonical);
-  const value = verb === "status" ? "观察" : "新标题";
-  const { result, parses } = await measure([verb, path, "2", value, "--dry-run"]);
-  expect(result.code).toBe(0);
-  expect(result.stdout).toContain(value);
-  expect(parses).toBe(2);
-  expect(readFileSync(path, "utf8")).toBe(canonical);
+  let checks = 0;
+  __setTestHook((stage) => { if (stage === "check-parsed-ledger") checks++; });
+  try {
+    const { result, parses } = await measure([verb, path, "2", value, "--dry-run"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(value);
+    expect(parses).toBe(2);
+    expect(checks).toBe(2);
+    expect(readFileSync(path, "utf8")).toBe(canonical);
+  } finally { __setTestHook(undefined); }
 });
 
 test.each(["\n", "\r\n"] as const)("close reuses serially identical source and final candidate work (%p)", async (eol) => {

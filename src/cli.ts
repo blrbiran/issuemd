@@ -36,7 +36,7 @@ import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readBytesNoFollow, readRaw, testStage, writeAtomically, type Document } from "./io.js";
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archivedEvidence, expandEvidence } from "./archive-body.js";
-import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, parseArchive, planArchiveAppend, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveCopyFix, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, parseArchive, planArchiveAppend, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchiveForCheck, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveCopyFix, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, withArchiveManifest, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaProjectionChanges, describeLostPointer, hasLostBody, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
@@ -48,7 +48,7 @@ import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, p
 import { expungedDestination, inventoryExpungeTo, setExpungeTo } from "./expunge-to.js";
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, resolveExpungeDestination, SPLIT_ID_LIMIT, targetTailDiff } from "./expunge.js";
 import { operationDigest } from "./preview-operation.js";
-import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, evidenceSwaps, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, reuseEvidenceRuns, reuseSectionRun, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
+import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, evidenceSwaps, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, reuseEvidenceRuns, reuseSectionRun, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointerSwaps, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { appendixBlankLines, collapseBlankRuns, removeAppendixBlock } from "./blank-lines.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
@@ -1132,11 +1132,11 @@ function ledgerFilePath(file: string): string {
   return lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
 }
 
-function archiveForCheck(file: string): ArchiveRead | undefined {
+function archiveForCheck(file: string, siblings = true): ArchiveRead | undefined {
   try {
     const path = ledgerFilePath(file);
     // Siblings are read only when the archive is missing (#258 hint).
-    return readArchiveFor(path, { siblings: true });
+    return readArchiveFor(path, { siblings });
   } catch (error) {
     return archiveReadThrew(error);
   }
@@ -1173,7 +1173,10 @@ function cmdCheck(rest: string[], v: Values): CliResult {
   try {
     const { ledger, archive, siblings: siblingScan, report, notes } = inspectLedger(loaded, file, {
       strict: v.strict,
-      readArchive: () => archiveForCheck(file),
+      readArchive: () => {
+        try { return readArchiveForCheck(ledgerFilePath(file)); }
+        catch (error) { return archiveReadThrew(error); }
+      },
       bodySizeAdvice: (ledger, raw, siblings) => checkBodyAdvice(file, ledger, raw, siblings),
       verifyCommits: v["verify-commits"],
     });
@@ -1292,7 +1295,7 @@ function cmdFind(rest: string[], v: Values): CliResult {
   // Bodies a default close backed up live in the archive file (#219). A file
   // that exists but cannot be used (unreadable, another ledger's) is skipped
   // and makes the scope incomplete; a missing one is simply not there.
-  const archive = file === "-" ? undefined : archiveForCheck(file);
+  const archive = file === "-" ? undefined : archiveForCheck(file, false);
   const usable = archive?.parsed && archive.name && !archive.problem ? { name: archive.name, frames: archive.parsed.frames } : undefined;
   const skipped = archive != null && !archive.missing && !usable && (archive.parsed != null || archive.name != null);
   const matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, usable);
@@ -1896,17 +1899,25 @@ function readArchivedSection(file: string, src: string, title: string, v: Values
   }
   const pointers = sectionPointers(ledger, located);
   if (pointers.length === 0) return err(`${verb}: section "${located.title}" (L${located.from}) has no **外移记录** pointer block; read it without --archived\n`, 1);
-  const archive = archiveForCheck(file);
-  if (archive?.missing) {
-    return err(`${verb}: section "${located.title}" has ${pointers.length} pointer block(s) but the archive file ${archive.name ? `'${archive.name}' ` : ""}is missing; restore it (for example from git) (see 'issuemd check' W278)\n`, 3);
+  try {
+    const archive = withArchiveManifest(ledgerFilePath(file), (manifest, loadPayload) => {
+      const found = sectionPointerSwaps(pointers, manifest.frames, verb);
+      if ("error" in found) return found;
+      return { parts: found.swaps.map((swap) => ({ swap, payload: loadPayload(swap.frame) })) };
+    });
+    if ("value" in archive) {
+      if ("error" in archive.value) return err(`${archive.value.error}\n`, archive.value.code);
+      const { parts } = archive.value;
+      const notes = parts.map(({ swap, payload }) => `${archive.name}:L${swap.frame.line} section ${swap.frame.key} sha256 ${swap.sha16} (pointer L${swap.marker + 1}, ${payload.length} lines)`);
+      return { code: 0, stdout: parts.map(({ payload }) => payload.join("\n")).join("\n\n") + "\n", stderr: notes.join("\n") + "\n" };
+    }
+    if (archive.missing) {
+      return err(`${verb}: section "${located.title}" has ${pointers.length} pointer block(s) but the archive file ${archive.name ? `'${archive.name}' ` : ""}is missing; restore it (for example from git) (see 'issuemd check' W278)\n`, 3);
+    }
+    return err(`${verb}: ${archive.problem ?? "the archive file cannot be read"} (see 'issuemd check' W278)\n`, 3);
+  } catch (error) {
+    return err(`${verb}: ${archiveReadThrew(error).problem} (see 'issuemd check' W278)\n`, 3);
   }
-  if (!archive?.parsed || archive.problem) {
-    return err(`${verb}: ${archive?.problem ?? "the archive file cannot be read"} (see 'issuemd check' W278)\n`, 3);
-  }
-  const found = sectionSwaps(ledger, title, occurrence, archive.parsed.frames, verb);
-  if ("error" in found) return err(`${found.error}\n`, found.code);
-  const notes = found.swaps.map((swap) => `${archive.name}:L${swap.frame.line} section ${swap.frame.key} sha256 ${swap.sha16} (pointer L${swap.marker + 1}, ${swap.frame.payload.length} lines)`);
-  return { code: 0, stdout: found.swaps.map((swap) => swap.frame.payload.join("\n")).join("\n\n") + "\n", stderr: notes.join("\n") + "\n" };
 }
 
 // ---- shared write plumbing --------------------------------------------
@@ -2444,6 +2455,8 @@ type CommitOptions = {
     /** Optional observer for warnings computed with the candidate snapshot. */
     observeCheck?: (report: ReturnType<typeof checkLedger>, candidate: ReturnType<typeof parseLedger>) => void;
     validateCandidate?: (ledger: ReturnType<typeof parseLedger>) => CliResult | undefined;
+    /** Full baseline warnings from the same parsed and normalized source. */
+    baselineWarnings?: { parsed: ReturnType<typeof parseLedger>; warnings: readonly Diagnostic[] };
     /** Optional analysis of a candidate; reusable only for identical gated text. */
     candidateParse?: ParsedText;
     /** Reopen may restore source body lines that were archived before EOF. */
@@ -2520,7 +2533,9 @@ function batchFramesRefusal(
   return undefined;
 }
 
-type GatedCandidate = {
+/** Validated output consumed by both the preview and application paths. */
+type EditPlan = {
+  unchanged: boolean;
   newLines: string[];
   content: string;
   parsed: ReturnType<typeof parseLedger>;
@@ -2571,8 +2586,8 @@ function gateCandidate(
   loaded: Pick<Loaded, "doc" | "lines">,
   before: Diagnostic[],
   candidate: string[],
-  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes }: CommitOptions = {},
-): GatedCandidate | CliResult {
+  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes }: CommitOptions = {},
+): EditPlan | CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   if (newLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
   const content = joinDocument(newLines, loaded.doc);
@@ -2680,7 +2695,8 @@ function gateCandidate(
   // baseline is the same ledger re-checked before the change, counted like
   // errors so one pre-existing copy buys exactly one identical candidate copy.
   const warnBudget = new Map<string, number>();
-  for (const diagnostic of checkParsedLedger(source, file).warnings) {
+  const sourceWarnings = baselineWarnings?.parsed === source ? baselineWarnings.warnings : checkParsedLedger(source, file).warnings;
+  for (const diagnostic of sourceWarnings) {
     const key = diagnosticKey(diagnostic);
     warnBudget.set(key, (warnBudget.get(key) ?? 0) + 1);
   }
@@ -2727,7 +2743,7 @@ function gateCandidate(
   }
   const candidateRefusal = validateCandidate?.(parsed);
   if (candidateRefusal) return candidateRefusal;
-  return { newLines, content, parsed, errors: after, report, introducedWarnings };
+  return { unchanged: unchangedCandidate, newLines, content, parsed, errors: after, report, introducedWarnings };
 }
 
 /** A preview's receipt is marked as one (#253); the real write keeps the plain receipt. */
@@ -2747,7 +2763,7 @@ function commit(
   if (changedInputs) return changedInputs;
   const gated = gateCandidate(file, loaded, before, candidate, options);
   if ("code" in gated) return gated;
-  const { newLines, content, report, introducedWarnings } = gated;
+  const { newLines, content, report, introducedWarnings, unchanged } = gated;
   const { receipt, writeWarnings = [] } = options;
   const extra = options.extra ? { extra: options.extra } : {};
   if (dryRun) {
@@ -2757,8 +2773,6 @@ function commit(
       meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt: previewReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
     };
   }
-  const unchanged = newLines.length === loaded.lines.length &&
-    newLines.every((line, index) => line === loaded.lines[index]);
   // A verb that asked for the state the ledger is already in changed nothing;
   // say that on stdout (the same words `--dry-run` uses) instead of exiting 0
   // with empty output, which a retrying caller could not tell from a write
@@ -2893,7 +2907,7 @@ function commitWithArchive(
   if ("refusal" in prepared) return { result: refuse(prepared.refusal, prepared.code) };
   const notes = prepared.notes.join("");
   const archiveSnapshot = `archive: ${prepared.name} ${prepared.sha === "absent" ? "absent" : `sha256 ${prepared.sha.slice(0, 16)}`}\n`;
-  const unchangedLedger = newLines.length === loaded.lines.length && newLines.every((line, index) => line === loaded.lines[index]);
+  const unchangedLedger = gated.unchanged;
   const append = planArchiveAppend(prepared, frames);
 
   if (dryRun) {
@@ -5964,7 +5978,7 @@ function cmdStatus(rest: string[], v: Values): CliResult {
   if (!statusCategory(next)) return err(`issuemd status: unknown status '${next}'\n`, 2);
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings } = opened;
 
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("status", idText);
@@ -5987,6 +6001,7 @@ function cmdStatus(rest: string[], v: Values): CliResult {
   const lines = [...loaded.lines];
   lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 1, next);
   return commit(file, loaded, errors, lines, !!v["dry-run"], {
+    baselineWarnings: { parsed: ledger, warnings },
     receipt: `#${idText} status ${found.row.status} → ${next}`,
   });
 }
@@ -6007,7 +6022,7 @@ function cmdRename(rest: string[], v: Values): CliResult {
   if (badTitle) return err(`issuemd rename: ${badTitle}\n`, 2);
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings } = opened;
 
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("rename", idText);
@@ -6061,7 +6076,7 @@ function cmdRename(rest: string[], v: Values): CliResult {
       reportTitle("archive title", unescapeCell(match[2]!));
     }
   }
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], { receipt: `#${idText} renamed` });
+  const result = commit(file, loaded, errors, lines, !!v["dry-run"], { baselineWarnings: { parsed: ledger, warnings }, receipt: `#${idText} renamed` });
   if (result.code !== 0) return result;
   if (next.includes("|")) {
     changes.push("W205: the new title contains a pipe; it was escaped in the table cell\n");
@@ -8480,7 +8495,7 @@ function cmdPriority(rest: string[], v: Values): CliResult {
   }
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings } = opened;
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("priority", idText);
   const refused = perIdRefusal("priority", idText, found);
@@ -8488,6 +8503,7 @@ function cmdPriority(rest: string[], v: Values): CliResult {
   const lines = [...loaded.lines];
   lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 2, next);
   return commit(file, loaded, errors, lines, !!v["dry-run"], {
+    baselineWarnings: { parsed: ledger, warnings },
     receipt: `#${idText} priority ${found.row.priority || "(none)"} → ${next || "(none)"}`,
   });
 }

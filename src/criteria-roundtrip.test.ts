@@ -1,23 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { run } from "./cli.js";
+import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
 
 // #169 / #173: a closed table cell is `；`-joined. When the parts carry list
 // markers (`1. 甲；2. 乙`), the boundaries are recoverable; the flat cell no
 // longer forces `criteriaItems` to length 1 and reopen rebuilds the list.
 // `criteriaJoined` means "has `；` and the boundaries cannot be proven".
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-criteria-roundtrip-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text: string, name = `${++sequence}.md`): string {
-  const path = join(dir, name);
-  writeFileSync(path, text);
-  return path;
-}
+const { fixture } = round42Fixtures("criteria-roundtrip");
+const canonical = canonicalLedger();
 async function ledger(body: string): Promise<string> {
   const path = fixture(canonical);
   expect((await run(["body", path, "2", "--body-file", fixture(body)])).code).toBe(0);

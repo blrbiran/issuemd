@@ -803,12 +803,14 @@ export function applyEvidencePlans(lines: string[], plans: EvidencePlan[]): stri
   return out;
 }
 
-export type PointerSwap = {
+type FrameIdentity = Pick<Frame, "kind" | "key" | "sha256">;
+
+export type PointerSwap<T extends FrameIdentity = Frame> = {
   /** 0-based ledger index of the `**外移记录[ k]**` line; the marker is the next line. */
   label: number;
   marker: number;
   sha16: string;
-  frame: Frame;
+  frame: T;
 };
 export type EvidenceSwap = PointerSwap;
 
@@ -819,14 +821,14 @@ type FoundPointer = { label: number; marker: number; sha16: string; k?: number }
  * document order. A missing or ambiguous frame, or a marker without its label
  * line, is code 3. Shared by evidence and section restore and read views.
  */
-function matchSwaps(pointers: FoundPointer[], frames: readonly Frame[], kind: "evidence" | "section", key: string, verb: string): { swaps: PointerSwap[] } | PlanError {
-  const swaps: PointerSwap[] = [];
+function matchSwaps<T extends FrameIdentity>(pointers: FoundPointer[], frames: readonly T[], kind: "evidence" | "section", key: string, verb: string): { swaps: PointerSwap<T>[] } | PlanError {
+  const swaps: PointerSwap<T>[] = [];
   const who = kind === "evidence" ? `evidence ${key}` : `section ${key}`;
   for (const pointer of pointers) {
     if (pointer.k === undefined) {
       return { error: `${verb}: ${kind} marker at L${pointer.marker + 1} has no **外移记录** line above it; put it back by hand (see 'issuemd check' W278)`, code: 3 };
     }
-    const matches = new Map<string, Frame>();
+    const matches = new Map<string, T>();
     for (const frame of frames) {
       if (frame.kind === kind && frame.key === key && frame.sha256.startsWith(pointer.sha16)) matches.set(frame.sha256, frame);
     }
@@ -1054,13 +1056,20 @@ export function sectionSwaps(ledger: Ledger, title: string, occurrence: number |
   { section: SectionRange; swaps: PointerSwap[] } | SectionError {
   const section = locateSection(ledger, title, occurrence, verb.includes("read") ? "read" : "restore");
   if ("error" in section) return section;
-  const swaps: PointerSwap[] = [];
-  for (const pointer of sectionPointers(ledger, section)) {
+  const found = sectionPointerSwaps(sectionPointers(ledger, section), frames, verb);
+  return "error" in found ? found : { section, swaps: found.swaps };
+}
+
+/** Same pointer checks for the materialized restore and metadata-only read paths. */
+export function sectionPointerSwaps<T extends FrameIdentity>(pointers: readonly SectionPointer[], frames: readonly T[], verb: string):
+  { swaps: PointerSwap<T>[] } | SectionError {
+  const swaps: PointerSwap<T>[] = [];
+  for (const pointer of pointers) {
     const found = matchSwaps([pointer], frames, "section", pointer.key, verb);
     if ("error" in found) return found;
     swaps.push(...found.swaps);
   }
-  return { section, swaps };
+  return { swaps };
 }
 
 /** §6.1 `--from-archive`: every pointer block of the section back in place, from its frame. */

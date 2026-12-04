@@ -1,22 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { run } from "./cli.js";
+import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
 
 // #182: `body --body-file` is the only sanctioned way to rewrite a body, so a
 // rewrite that drops criteria must be a hard refusal, not the advisory W261.
 // `--drop-criteria` is the explicit opt-in.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-body-criteria-gate-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text: string, name = `${++sequence}.md`): string {
-  const path = join(dir, name);
-  writeFileSync(path, text);
-  return path;
-}
+const { fixture } = round42Fixtures("body-criteria-gate");
+const canonical = canonicalLedger();
 async function ledger(body: string): Promise<string> {
   const path = fixture(canonical);
   // The canonical row starts with its own criterion; the fixture sets the

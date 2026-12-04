@@ -1,18 +1,9 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
 import { run } from "./cli.js";
+import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-append-before-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text: string, name = `${++sequence}.md`): string {
-  const path = join(dir, name);
-  writeFileSync(path, text);
-  return path;
-}
+const { fixture } = round42Fixtures("append-before");
+const canonical = canonicalLedger();
 async function ledger(body: string): Promise<string> {
   const path = fixture(canonical);
   expect((await run(["body", path, "2", "--body-file", fixture(body)])).code).toBe(0);

@@ -17,7 +17,8 @@ import {
   accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, unlinkSync, writeSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, writeBufferAtomically } from "./io.js";
+import { ArchiveFileLines, readArchiveBytes, unstableArchiveRead, type ArchiveCursor, type ArchiveLine } from "./archive-file-lines.js";
+import { fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, withRegularFileNoFollow, writeBufferAtomically } from "./io.js";
 import { idText, parseId } from "./issue-id.js";
 
 // ---- names -------------------------------------------------------------
@@ -262,40 +263,115 @@ export function serializeArchiveFrame({ kind, key, date, payload, label, title, 
   ];
 }
 
-/**
- * Read one frame starting at 0-indexed `at`. Like close-note `readFrame`, the
- * closing fence and end marker must sit exactly where the count puts them:
- * searching forward would let a payload line impersonate the frame's end.
- */
-function readFrame(lines: string[], at: number): { frame: Frame } | { problem: string } | undefined {
-  const heading = lines[at]!;
-  if (!heading.startsWith("### ")) return undefined;
-  const meta = FRAME_MARKER.exec(lines[at + 1] ?? "");
+/** Raw byte ranges address the same fd that supplied this manifest. */
+export type FrameMeta = Omit<Frame, "payload" | "heading"> & { payloadStart: number; payloadEnd: number };
+export type ArchiveManifest = Omit<ParsedArchive, "frames"> & { frames: readonly FrameMeta[] };
+
+type ScannedFrame = FrameMeta & Pick<Frame, "heading">;
+type FrameRead = { frame: ScannedFrame; payload?: string[] } | { problem: string };
+const truncated = "archive frame is truncated or its fence is missing";
+const brokenFence = "archive frame payload is empty or breaks its fence";
+
+/** The cursor has just consumed the heading. Always check frame boundaries first. */
+function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, collect: boolean): FrameRead {
+  const marker = cursor.next();
+  const meta = FRAME_MARKER.exec(marker?.text ?? "");
   if (!meta) return { problem: "archive frame heading without a valid frame marker" };
   const [, kind, key, sha256, count, date] = meta as unknown as [string, string, string, string, string, string];
   const size = Number(count);
-  const fence = lines[at + 2] ?? "";
-  // The end marker sits at at+4+size; a count reaching past EOF is a torn frame.
-  if (!/^~{3,}$/.test(fence) || !Number.isSafeInteger(size) || at + 4 + size > lines.length - 1) {
-    return { problem: "archive frame is truncated or its fence is missing" };
+  const fence = cursor.next()?.text ?? "";
+  if (!/^~{3,}$/.test(fence) || !Number.isSafeInteger(size)) return { problem: truncated };
+  const framing = cursor.countedEnd?.(size, fence, END_MARKER);
+  if (framing === "truncated") return { problem: truncated };
+  const misplaced = () => ({ problem: `archive frame does not end where lines=${size} says` });
+  if (framing === "misplaced") return misplaced();
+
+  testStage("archive-frame-payload");
+  const payloadStart = cursor.offset;
+  let payloadEnd = payloadStart;
+  const payload = collect ? [] as string[] : undefined;
+  const hash = collect ? undefined : createHash("sha256");
+  let nonBlank = false;
+  let breaksFence = false;
+  let cr = heading.text.includes("\r") || marker!.text.includes("\r");
+  for (let i = 0; i < size; i++) {
+    const item = cursor.next();
+    if (!item) return { problem: truncated };
+    const text = item.text;
+    payloadEnd = item.end;
+    nonBlank ||= text.trim() !== "";
+    breaksFence ||= tildeRun(text) >= fence.length;
+    cr ||= text.includes("\r");
+    if (payload) payload.push(text);
+    else {
+      if (i > 0) hash!.update("\n");
+      hash!.update(text, "utf8");
+    }
   }
-  const close = at + 3 + size;
-  if (lines[close] !== fence || lines[close + 1] !== END_MARKER) {
-    return { problem: `archive frame does not end where lines=${size} says` };
-  }
-  const payload = lines.slice(at + 3, close);
-  if (kind === "body" && (heading !== bodyHeading(key) || !canonicalKey(key))) {
+  const close = cursor.next();
+  const end = cursor.next();
+  if (!close || !end) return { problem: truncated };
+  if (close.text !== fence || end.text !== END_MARKER) return misplaced();
+  if (kind === "body" && (heading.text !== bodyHeading(key) || !canonicalKey(key))) {
     return { problem: "archive body frame heading does not match its key" };
   }
-  if (!payload.some((line) => line.trim() !== "") || payload.some((line) => tildeRun(line) >= fence.length)) {
-    return { problem: "archive frame payload is empty or breaks its fence" };
-  }
-  if (lines.slice(at, close + 2).some((line) => line.includes("\r"))) {
-    return { problem: "archive frame contains a CR (archive files are LF only)" };
-  }
+  if (!nonBlank || breaksFence) return { problem: brokenFence };
+  if (cr) return { problem: "archive frame contains a CR (archive files are LF only)" };
   if (!validDate(date)) return { problem: "archive frame date is invalid" };
-  if (payloadSha(payload) !== sha256) return { problem: "archive frame sha256 does not match its payload (edited by hand?)" };
-  return { frame: { kind, key, sha256, date, payload, line: at + 1, end: close + 2, heading } };
+  if ((payload ? payloadSha(payload) : hash!.digest("hex")) !== sha256) {
+    return { problem: "archive frame sha256 does not match its payload (edited by hand?)" };
+  }
+  return { frame: { kind, key, sha256, date, line, end: line + size + 4, heading: heading.text, payloadStart, payloadEnd }, payload };
+}
+
+/** Scan both storage views with the same grammar and ordered damage recovery. */
+function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T) {
+  let ledger: string | undefined;
+  let line = 1;
+  const first = cursor.offset;
+  const heading = cursor.next();
+  const marker = HEADER_MARKER.exec(cursor.next()?.text ?? "");
+  if (marker && /^# .+ 归档$/.test(heading?.text ?? "")) {
+    ledger = marker[1];
+    line += 2;
+  } else cursor.offset = first;
+
+  const frames: T[] = [];
+  const problems: ArchiveProblem[] = [];
+  const seen = new Set<string>();
+  let duplicates = 0;
+  let damage: ArchiveProblem | undefined;
+  for (let head = cursor.next(); head; head = cursor.next()) {
+    if (!head.text.startsWith("### ")) {
+      if (head.text.trim() !== "") damage ??= { line, message: "unexpected text between archive frames" };
+      line++;
+      continue;
+    }
+    const nextStart = cursor.offset;
+    const read = readFrame(cursor, head, line, collect);
+    if ("problem" in read) {
+      damage ??= { line, message: read.problem };
+      // Failed metadata/payload can contain the real next heading. Start at
+      // the line *after* the failed heading, never at that heading again.
+      cursor.offset = nextStart;
+      line++;
+      continue;
+    }
+    const { frame, payload } = read;
+    if (damage) problems.push(damage);
+    damage = undefined;
+    if (!(FRAME_KINDS as readonly string[]).includes(frame.kind)) {
+      problems.push({ line, message: `archive frame kind=${frame.kind} is not known to this version of issuemd; it is kept as is (a newer version wrote it; upgrade to read it)` });
+    }
+    const identity = `${frame.kind}\0${frame.key}\0${frame.sha256}`;
+    if (seen.has(identity)) duplicates++;
+    else {
+      seen.add(identity);
+      frames.push(project(frame, payload));
+    }
+    line = frame.end + 1;
+  }
+  return { ...(ledger !== undefined ? { ledger } : {}), frames, problems, ...(damage ? { tornTail: damage.line } : {}), duplicates };
 }
 
 function encodingOf(raw: Buffer): ParsedArchive["encoding"] {
@@ -304,15 +380,7 @@ function encodingOf(raw: Buffer): ParsedArchive["encoding"] {
   return raw.includes("\r\n") ? "crlf" : "ok";
 }
 
-/**
- * Parse an archive file: header, then complete frames with only blank lines
- * between them (spec §5).
- *
- * Damage is never repaired here. A bad stretch followed by a valid frame is
- * a problem the next append may leave in place; a bad stretch with nothing
- * valid after it is a torn tail, which blocks appends until a person decides
- * what those bytes are — truncating would delete user data.
- */
+/** Buffered compatibility API; no byte offsets leak to existing consumers. */
 export function parseArchive(raw: Buffer): ParsedArchive {
   const encoding = encodingOf(raw);
   let text = raw.toString("utf8");
@@ -320,58 +388,22 @@ export function parseArchive(raw: Buffer): ParsedArchive {
   const finalNewline = text.endsWith("\n");
   const lines = text.split("\n");
   if (finalNewline) lines.pop();
-
-  let ledger: string | undefined;
-  let at = 0;
-  const marker = HEADER_MARKER.exec(lines[1] ?? "");
-  // Line 2 alone names the owner: after a ledger rename the user edits that
-  // one line (spec §1), and line 1 is a heading for people.
-  if (marker && /^# .+ 归档$/.test(lines[0] ?? "")) {
-    ledger = marker[1];
-    at = 2;
-  }
-
-  const frames: Frame[] = [];
-  const problems: ArchiveProblem[] = [];
-  const seen = new Set<string>();
-  let duplicates = 0;
-  let tornTail: number | undefined;
-  while (at < lines.length) {
-    if (lines[at]!.trim() === "") {
-      at++;
-      continue;
-    }
-    const read = readFrame(lines, at);
-    if (read && "frame" in read) {
-      const identity = `${read.frame.kind}\0${read.frame.key}\0${read.frame.sha256}`;
-      // Round 40 §11 S2: a kind this version does not write came from a newer
-      // client. Keep the frame (never repair or drop it) and say so (W277).
-      if (!(FRAME_KINDS as readonly string[]).includes(read.frame.kind)) {
-        problems.push({ line: at + 1, message: `archive frame kind=${read.frame.kind} is not known to this version of issuemd; it is kept as is (a newer version wrote it; upgrade to read it)` });
-      }
-      if (seen.has(identity)) duplicates++;
-      else {
-        seen.add(identity);
-        frames.push(read.frame);
-      }
-      at = read.frame.end;
-      continue;
-    }
-    // Resynchronise only on a line that starts a complete, valid frame.
-    let next = at + 1;
-    while (next < lines.length) {
-      const candidate = readFrame(lines, next);
-      if (candidate && "frame" in candidate) break;
-      next++;
-    }
-    if (next >= lines.length) {
-      tornTail = at + 1;
-      break;
-    }
-    problems.push({ line: at + 1, message: read?.problem ?? "unexpected text between archive frames" });
-    at = next;
-  }
-  return { ...(ledger !== undefined ? { ledger } : {}), frames, problems, ...(tornTail !== undefined ? { tornTail } : {}), duplicates, finalNewline, encoding };
+  const cursor: ArchiveCursor = {
+    offset: 0,
+    countedEnd(count, fence, endMarker) {
+      if (count >= lines.length - this.offset - 1) return "truncated";
+      const close = this.offset + count;
+      if (lines[close] !== fence || lines[close + 1] !== endMarker) return "misplaced";
+    },
+    next() {
+      if (this.offset >= lines.length) return undefined;
+      const start = this.offset++;
+      return { text: lines[start]!, start, end: this.offset };
+    },
+  };
+  const scanned = scanFrames(cursor, true, ({ payloadStart: _start, payloadEnd: _end, ...frame }, payload): Frame =>
+    ({ ...frame, payload: payload! }));
+  return { ...scanned, finalNewline, encoding };
 }
 
 /**
@@ -432,34 +464,49 @@ const SIBLING_SCAN_LIMIT = 16;
 /** A sibling larger than this is not read: a hint is not worth parsing a huge file. */
 const SIBLING_BYTES_LIMIT = 64 * 1024 * 1024;
 
-export type SiblingArchive = { name: string; parsed: ParsedArchive };
+type FrameIdentity = Pick<Frame, "kind" | "key" | "sha256">;
+type NamedSibling<T> = { name: string; parsed: T };
+export type SiblingArchive = NamedSibling<ParsedArchive>;
+type SiblingIdentity = NamedSibling<{ frames: readonly FrameIdentity[] }>;
 /** Siblings already read for `dir`, so one run scans them once. */
-export type SiblingScan = { dir: string; archives: readonly SiblingArchive[] };
-/** `inKeptBody`/`keptId`: a marker frozen in a kept body (round 41 J1), which only reopen can bring back to life. */
+export type SiblingScan = { dir: string; archives: readonly SiblingIdentity[] };
+/** `inKeptBody` (with `keptId`) identifies a pointer frozen inside a kept body. */
 type PointerLike = { kind: string; id: string; sha16: string; inKeptBody?: boolean; keptId?: string };
 
-/**
- * The other `*.archive.md` files beside a ledger, parsed (#258). Callers read
- * them only when the ledger's own archive is missing, so a healthy ledger
- * costs nothing more. An unreadable sibling, or one over 64 MiB, is simply
- * not a candidate.
- */
-export function siblingArchives(dir: string, entries: readonly DirEntry[], own: string): SiblingArchive[] {
+/** The first eligible sibling names in sorted order, skipping unreadable files. */
+function readSiblings<T>(dir: string, entries: readonly DirEntry[], own: string, read: (path: string) => T | undefined): NamedSibling<T>[] {
   const names = entries.map(({ name }) => name)
     .filter((name) => name !== own && name.endsWith(".archive.md") && !reservedName(name))
     .sort()
     .slice(0, SIBLING_SCAN_LIMIT);
-  const out: SiblingArchive[] = [];
+  const out: NamedSibling<T>[] = [];
   for (const name of names) {
     try {
-      if (lstatSync(join(dir, name)).size > SIBLING_BYTES_LIMIT) continue;
-      const read = readBytesNoFollow(join(dir, name));
-      if (read) out.push({ name, parsed: parseArchive(read.raw) });
+      const path = join(dir, name);
+      if (lstatSync(path).size > SIBLING_BYTES_LIMIT) continue;
+      const parsed = read(path);
+      if (parsed) out.push({ name, parsed });
     } catch {
       // Not a regular file, or unreadable: not a candidate.
     }
   }
   return out;
+}
+
+export function siblingArchives(dir: string, entries: readonly DirEntry[], own: string): SiblingArchive[] {
+  return readSiblings(dir, entries, own, (path) => {
+    const read = readBytesNoFollow(path);
+    return read && parseArchive(read.raw);
+  });
+}
+
+/** For hints only: the verified identities, never payloads or heading text. */
+function siblingIdentities(dir: string, entries: readonly DirEntry[], own: string): SiblingIdentity[] {
+  return readSiblings(dir, entries, own, (path) => withRegularFileNoFollow(path, (fd, stat) => {
+    if (stat.size > SIBLING_BYTES_LIMIT) return undefined;
+    const frames = scanFrames(new ArchiveFileLines(fd, stat.size), false, ({ kind, key, sha256 }) => ({ kind, key, sha256 }));
+    return { frames: frames.frames };
+  }));
 }
 
 /** How to put a copied ledger's old archive under the new name (#258): its first two lines name the ledger. */
@@ -477,7 +524,7 @@ export function archiveCopyFix(from: string, archiveName: string, ledgerName: st
 export function missingArchiveHint(
   ledgerName: string,
   archiveName: string,
-  siblings: readonly SiblingArchive[],
+  siblings: readonly SiblingIdentity[],
   pointers: readonly PointerLike[],
 ): string {
   const fix = (from: string) => archiveCopyFix(from, archiveName, ledgerName);
@@ -502,24 +549,29 @@ export function missingArchiveHint(
 }
 
 /** The sibling archives that hold every frame `pointers` name (#258): a copied or renamed ledger's old archive. */
-export function archiveHolders(siblings: readonly SiblingArchive[], pointers: readonly PointerLike[]): SiblingArchive[] {
+export function archiveHolders<T extends SiblingIdentity>(siblings: readonly T[], pointers: readonly PointerLike[]): T[] {
+  // Hints only ask if the prefix occurs; ambiguity is still presence here.
   return pointers.length === 0 ? [] : siblings.filter(({ parsed }) =>
-    pointers.every(({ kind, id, sha16 }) => !("missing" in findFrame(parsed, kind, id, sha16))));
+    pointers.every(({ kind, id, sha16 }) => parsed.frames.some((frame) =>
+      frame.kind === kind && frame.key === id && frame.sha256.startsWith(sha16))));
 }
 
 // ---- reading (reopen, check, find) --------------------------------------
 
-export type ArchiveRead = {
+type ArchiveReadBase = {
   name?: string; parsed?: ParsedArchive; bytes?: number; missing?: true; problem?: string;
   /** The file is there and readable, but its header names another ledger (usually a rename). */
   foreign?: true;
   /** When missing: the ledger's own entry name, for the copied-ledger hint (#258). */
   ledgerName?: string;
-  /** When missing and asked for: the other archive files beside the ledger (#258). */
-  siblings?: SiblingArchive[];
   /** The directory `siblings` were read from. */
   siblingsDir?: string;
 };
+
+/** Existing consumer shape, including the materialized sibling input. */
+export type ArchiveRead = ArchiveReadBase & { siblings?: SiblingArchive[] };
+/** Internal check path only; the exported checkLedger wrapper still accepts ArchiveRead. */
+export type ArchiveCheckRead = ArchiveReadBase & { siblings?: SiblingIdentity[] };
 
 /**
  * Read the archive file of `ledgerPath` for a read path. Never refuses the
@@ -528,30 +580,91 @@ export type ArchiveRead = {
  * another ledger.
  */
 export function readArchiveFor(ledgerPath: string, { siblings = false }: { siblings?: boolean } = {}): ArchiveRead {
-  const ledger = lstatSync(ledgerPath);
-  const entries = directoryEntries(dirname(ledgerPath));
-  const named = archiveNameFor(basename(ledgerPath), entries, ledger.ino);
-  if ("refusal" in named) return { problem: named.refusal };
-  const { name } = named;
+  return readArchiveAndSiblings(ledgerPath, siblings ? siblingArchives : undefined);
+}
+
+export function readArchiveForCheck(ledgerPath: string): ArchiveCheckRead {
+  return readArchiveAndSiblings(ledgerPath, siblingIdentities);
+}
+
+function readArchiveAndSiblings<T extends SiblingIdentity>(
+  ledgerPath: string,
+  scanSiblings?: (dir: string, entries: readonly DirEntry[], own: string) => T[],
+): ArchiveReadBase & { siblings?: T[] } {
+  const location = archiveLocation(ledgerPath);
+  if ("problem" in location) return location;
+  const { name, dir, entries, ino } = location;
   let read: ReturnType<typeof readBytesNoFollow>;
   try {
-    read = readBytesNoFollow(join(dirname(ledgerPath), name));
+    read = readBytesNoFollow(join(dir, name));
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    return { name, problem: code === "ENOTREG" ? `'${name}' is not a regular file` : `cannot read '${name}': ${code ?? (error as Error).message}` };
+    return archiveReadFailure(name, error);
   }
   if (!read) {
     return {
       name, missing: true, problem: `'${name}' is missing`,
-      ledgerName: entries.find((entry) => entry.ino === ledger.ino)?.name ?? basename(ledgerPath),
-      ...(siblings ? { siblings: siblingArchives(dirname(ledgerPath), entries, name), siblingsDir: dirname(ledgerPath) } : {}),
+      ledgerName: entries.find((entry) => entry.ino === ino)?.name ?? basename(ledgerPath),
+      ...(scanSiblings ? { siblings: scanSiblings(dir, entries, name), siblingsDir: dir } : {}),
     };
   }
   const parsed = parseArchive(read.raw);
-  const owner = archiveOwnerProblem(parsed, entriesName(ledgerPath, ledger.ino) ?? basename(ledgerPath), name);
+  const owner = archiveOwnerProblem(parsed, entriesName(ledgerPath, ino) ?? basename(ledgerPath), name);
   const bytes = read.raw.length;
   if (!owner) return { name, parsed, bytes };
   return { name, parsed, bytes, problem: owner, ...(parsed.ledger !== undefined ? { foreign: true as const } : {}) };
+}
+
+function archiveLocation(ledgerPath: string) {
+  const dir = dirname(ledgerPath);
+  const { ino } = lstatSync(ledgerPath);
+  const entries = directoryEntries(dir);
+  const named = archiveNameFor(basename(ledgerPath), entries, ino);
+  return "refusal" in named ? { problem: named.refusal } : { ...named, dir, entries, ino };
+}
+
+function archiveReadFailure(name: string, error: unknown) {
+  const code = (error as NodeJS.ErrnoException).code;
+  return { name, problem: code === "ENOTREG" ? `'${name}' is not a regular file` : `cannot read '${name}': ${code ?? (error as Error).message}` };
+}
+
+type ManifestRead<T> = { name: string; value: T } | Pick<ArchiveRead, "name" | "problem" | "missing" | "foreign">;
+
+/** Read and verify the complete file, retaining only metadata and selected payloads. */
+export function withArchiveManifest<T>(
+  ledgerPath: string,
+  consume: (manifest: ArchiveManifest, loadPayload: (frame: FrameMeta) => string[]) => T,
+): ManifestRead<T> {
+  const location = archiveLocation(ledgerPath);
+  if ("problem" in location) return { problem: location.problem };
+  const { name, dir, ino } = location;
+  try {
+    const result = withRegularFileNoFollow(join(dir, name), (fd, stat): ManifestRead<T> => {
+      const cursor = new ArchiveFileLines(fd, stat.size);
+      const scan = scanFrames(cursor, false, ({ heading: _heading, ...frame }) => frame);
+      const manifest = { ...scan, ...cursor.encodingFacts() };
+      let ledgerName: string;
+      try { ledgerName = entriesName(ledgerPath, ino) ?? basename(ledgerPath); }
+      catch (error) { return { problem: `cannot read the archive file: ${(error as Error).message}` }; }
+      const owner = archiveOwnerProblem(manifest, ledgerName, name);
+      if (owner) return { name, problem: owner, ...(manifest.ledger !== undefined ? { foreign: true } : {}) };
+      testStage("archive-manifest-read");
+      let active = true;
+      try {
+        const value = consume(manifest, (frame) => {
+          if (!active) throw new Error("archive payload read outside its descriptor scope");
+          const payload = readArchiveBytes(fd, frame.payloadStart, frame.payloadEnd - frame.payloadStart).toString("utf8").split("\n");
+          if (payloadSha(payload) !== frame.sha256) throw unstableArchiveRead();
+          return payload;
+        });
+        return { name, value };
+      } finally {
+        active = false;
+      }
+    });
+    return result ?? { name, missing: true, problem: `'${name}' is missing` };
+  } catch (error) {
+    return archiveReadFailure(name, error);
+  }
 }
 
 function entriesName(ledgerPath: string, ino: number | bigint): string | undefined {
@@ -577,7 +690,7 @@ export function readArchivedFrame(ledgerPath: string, kind: string, key: string,
  * into an archive file that does not exist", the one state `sync
  * --archive-lost` handles; `archiveName` and `siblings` come with it.
  */
-export type ArchiveRefusal = { refusal: string; code: 2 | 3 | 4; archiveMissing?: boolean; archiveName?: string; siblings?: readonly SiblingArchive[] };
+export type ArchiveRefusal = { refusal: string; code: 2 | 3 | 4; archiveMissing?: boolean; archiveName?: string; siblings?: readonly SiblingIdentity[] };
 
 export type PreparedArchive = {
   /** The archive file's name and path, derived from the ledger's real entry. */
@@ -671,7 +784,7 @@ export function prepareArchive(
   if (selected && (read ? !selected.current || !sameIdentity(selected, read.stat) || !selected.current.raw.equals(read.raw) : selected.sha !== "absent")) return changed;
   if (!read) {
     if (pointers.length > 0) {
-      const scanned = siblings?.dir === dir ? siblings.archives : siblingArchives(dir, entries, named.name);
+      const scanned = siblings?.dir === dir ? siblings.archives : siblingIdentities(dir, entries, named.name);
       const hint = missingArchiveHint(ledgerName, named.name, scanned, pointers);
       return {
         refusal: `the ledger points to ${pointers.length} frame(s) in '${named.name}', but that file is missing; ${hint}; then retry. issuemd will not create a new one`,

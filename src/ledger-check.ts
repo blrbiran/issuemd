@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
-import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, sectionFrameTitle, type ArchiveRead, type Frame } from "./archive-file.js";
+import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead, type Frame } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
@@ -17,6 +17,7 @@ import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, closingCriteriaMismatch, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
+import { testStage } from "./io.js";
 import { appendixBlankRuns } from "./blank-lines.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
@@ -50,6 +51,7 @@ type Options = {
   /** CLI check can verify whether this open body can move older rounds to its archive. */
   bodySizeAdvice?: (id: string) => string | undefined;
 };
+type ParsedCheckOptions = Omit<Options, "archive"> & { archive?: ArchiveCheckRead };
 type RowId = { span: IdSpan; row: LedgerRow };
 const flatten = (rows: LedgerRow[]): RowId[] => rows.flatMap((row) => row.ids.map((span) => ({ span, row })));
 
@@ -703,7 +705,7 @@ function checkMovedCriteriaCells(ledger: Ledger) {
   }
 }
 
-function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveRead) {
+function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveCheckRead) {
   const missing = evidenceAnchorsWithoutMentions(ledger, evidenceReachableBodies(ledger, archive), file === "-" ? undefined : basename(file));
   if (missing.length === 0) return;
   const blocks = bodyBlocks(ledger);
@@ -734,7 +736,7 @@ function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveRea
 }
 
 /** Only body frames reachable through a live, unambiguous pointer supply evidence text. */
-function evidenceReachableBodies(ledger: Ledger, archive: ArchiveRead | undefined): { lines: string[]; pointerLine: number }[] {
+function evidenceReachableBodies(ledger: Ledger, archive: ArchiveCheckRead | undefined): { lines: string[]; pointerLine: number }[] {
   if (!archive?.parsed || archive.problem) return [];
   const find = indexFrameLookup(archive.parsed);
   return archivedPointers(ledger).flatMap(({ kind, id, sha16, line }) => {
@@ -854,7 +856,7 @@ export function claimedFrameIdentities(ledger: Ledger, frames: readonly Frame[])
 type FrameDiagnostics = { orphanFrames: OrphanFrame[]; unclaimedFrames?: OrphanFrame[] };
 
 /** W279 keeps its archived-body exemptions; W288 checks text on the live ledger only. */
-function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefined, includeUnclaimed: boolean): FrameDiagnostics {
+function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveCheckRead | undefined, includeUnclaimed: boolean): FrameDiagnostics {
   const unclaimed: OrphanFrame[] | undefined = includeUnclaimed ? [] : undefined;
   const out: FrameDiagnostics = { orphanFrames: [], ...(unclaimed ? { unclaimedFrames: unclaimed } : {}) };
   if (!archive?.parsed || archive.problem) return out;
@@ -931,7 +933,7 @@ function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefine
  * advisory summary of frames nothing leads to. All are reported against the
  * ledger line they concern; archive-file lines are named in the message.
  */
-function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean): FrameDiagnostics {
+function checkArchiveFile(ledger: Ledger, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean): FrameDiagnostics {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
   const inPlace = inPlaceMarkers(ledger);
@@ -1168,7 +1170,8 @@ export function missingIdsNotes(parsed: Ledger): string[] {
 }
 
 /** Validate the same parsed snapshot a read command uses for its view. */
-export function checkParsedLedger(parsed: Ledger, file: string, options: Options = {}) {
+export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedCheckOptions = {}) {
+  testStage("check-parsed-ledger");
   const ledger = {
     ...parsed,
     errors: parsed.errors.map((diagnostic) => ({ ...diagnostic })),

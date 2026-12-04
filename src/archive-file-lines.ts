@@ -1,0 +1,100 @@
+import { readSync } from "node:fs";
+import { TextDecoder } from "node:util";
+
+const LF = 10;
+const CR = 13;
+const CHUNK_BYTES = 256 * 1024;
+
+export type ArchiveEncoding = "ok" | "bom" | "crlf" | "invalid-utf8";
+export type ArchiveLine = { text: string; start: number; end: number };
+export type ArchiveCursor = {
+  offset: number;
+  next(): ArchiveLine | undefined;
+  /** Optional cheap rejection before walking a candidate's payload. */
+  countedEnd?(count: number, fence: string, endMarker: string): "truncated" | "misplaced" | undefined;
+};
+
+export const unstableArchiveRead = () => new Error("E130 file changed while being read");
+
+/** Positional access on the same descriptor for scanning and selected payloads. */
+export function readArchiveBytes(fd: number, start: number, length: number): Buffer {
+  const bytes = Buffer.allocUnsafe(length);
+  for (let filled = 0; filled < length;) {
+    const read = readSync(fd, bytes, filled, length - filled, start + filled);
+    if (read === 0) throw unstableArchiveRead();
+    filled += read;
+  }
+  return bytes;
+}
+
+/** A fixed read window; a line crossing windows retains only its own fragments. */
+export class ArchiveFileLines implements ArchiveCursor {
+  offset = 0;
+  private base = 0;
+  private chunk: Buffer = Buffer.alloc(0);
+  private furthest = 0;
+  private last = -1;
+  private crlf = false;
+  private invalid = false;
+  private readonly decoder = new TextDecoder("utf-8", { fatal: true });
+  private readonly bom: boolean;
+
+  constructor(private readonly fd: number, private readonly size: number) {
+    if (size) this.fill();
+    this.bom = this.chunk[0] === 0xef && this.chunk[1] === 0xbb && this.chunk[2] === 0xbf;
+    if (this.bom) this.offset = 3;
+  }
+
+  private fill(): void {
+    // Align the read so rewinding within one clean or damaged block does not
+    // repeatedly fetch the same prefix (and no refill skips physical bytes).
+    this.base = Math.floor(this.offset / CHUNK_BYTES) * CHUNK_BYTES;
+    this.chunk = readArchiveBytes(this.fd, this.base, Math.min(CHUNK_BYTES, this.size - this.base));
+    if (this.base + this.chunk.length <= this.furthest) return;
+    // Observe raw encoding only on the first traversal of each chunk. The
+    // decoder carries an incomplete code point across chunk boundaries.
+    this.crlf ||= (this.last === CR && this.chunk[0] === LF) || this.chunk.includes("\r\n");
+    this.last = this.chunk[this.chunk.length - 1]!;
+    this.furthest = this.base + this.chunk.length;
+    if (!this.invalid) {
+      try { this.decoder.decode(this.chunk, { stream: true }); }
+      catch { this.invalid = true; }
+    }
+  }
+
+  countedEnd(count: number): "truncated" | undefined {
+    // Even empty physical lines consume LF bytes before the nonempty end marker.
+    if (count >= this.size - this.offset) return "truncated";
+  }
+
+  next(): ArchiveLine | undefined {
+    const start = this.offset;
+    if (start >= this.size) return undefined;
+    let parts: Buffer[] | undefined;
+    while (this.offset < this.size) {
+      if (this.offset < this.base || this.offset >= this.base + this.chunk.length) this.fill();
+      const from = this.offset - this.base;
+      const lf = this.chunk.indexOf(LF, from);
+      const part = this.chunk.subarray(from, lf === -1 ? this.chunk.length : lf);
+      this.offset += part.length;
+      if (lf !== -1 || this.offset === this.size) {
+        const end = this.offset;
+        if (lf !== -1) this.offset++;
+        if (parts) parts.push(part);
+        const bytes = parts ? Buffer.concat(parts, end - start) : part;
+        return { start, end, text: bytes.toString("utf8") };
+      }
+      (parts ??= []).push(part);
+    }
+    return undefined;
+  }
+
+  encodingFacts(): { encoding: ArchiveEncoding; finalNewline: boolean } {
+    if (!this.invalid) {
+      try { this.decoder.decode(); }
+      catch { this.invalid = true; }
+    }
+    const encoding = this.invalid ? "invalid-utf8" : this.bom ? "bom" : this.crlf ? "crlf" : "ok";
+    return { encoding, finalNewline: this.last === LF };
+  }
+}

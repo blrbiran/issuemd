@@ -1,23 +1,16 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
 
 // #168 / #174: the same multi-line criteria input must reach every verb with
 // the same rule. Body write entry points accept a list block; a table cell
 // cannot hold a newline, so `close --criteria` refuses instead of folding the
 // newlines into spaces (which silently joined items).
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-criteria-input-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text: string, name = `${++sequence}.md`): string {
-  const path = join(dir, name);
-  writeFileSync(path, text);
-  return path;
-}
+const { root: dir, fixture } = round42Fixtures("criteria-input");
+const canonical = canonicalLedger();
 async function ledger(body = "**现象**：甲。\n\n**验收判据**：旧。\n"): Promise<string> {
   const path = fixture(canonical);
   expect((await run(["body", path, "2", "--body-file", fixture(body)])).code).toBe(0);

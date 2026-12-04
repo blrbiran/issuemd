@@ -26,9 +26,11 @@ const cases = new Map([
   ...defaultCases,
   // Select the heavier workloads explicitly to keep the default suite short.
   ["100mb-archive-check", ["check", "ledger.md", "--json"]],
+  ["100mb-archive-siblings", ["check", "ledger.md", "--json"]],
   ["100mb-archive-close-patch", ["close", "ledger.md", "2", "--dry-run", "--archive-patch", "--json"]],
   ["100mb-archive-read", ["read", "ledger.md", archiveTarget, "--archived"]],
   ["100mb-archive-find", ["find", "ledger.md", archiveNeedle, "--json"]],
+  ["5mb-archive-find-dense", ["find", "ledger.md", archiveNeedle, "--json"]],
   ["68k-similar-frame-check", ["check", "ledger.md", "--json"]],
 ]);
 const selection = process.env.ISSUEMD_PROBE_CASE;
@@ -126,6 +128,7 @@ if (mode === "parity") {
   ];
   const writeCases = [
     ["status", "ledger.md", "2", "观察"], ["rename", "ledger.md", "2", "新标题"],
+    ["priority", "ledger.md", "2", "P0"],
     ["close", "ledger.md", "2"], ["close", "ledger.md", "3", "2", "--note", "已验证", "--status", "已修"],
     ["close", "ledger.md", "2", "--keep-body"], ["expunge", "ledger.md", "1", "--to", "rows.md"],
   ];
@@ -175,8 +178,30 @@ if (mode === "parity") {
   const rounds = canonical.replace(anchor, `${anchor}\n**第一轮复核（2026-11-01）**：前次。\n\n**第二轮复核（2026-11-02）**：本次。\n`);
   replay(["compact", "ledger.md", "--bodies", "keep-latest=1"], rounds,
     rounds.replace("**期望**：60fps 稳定。", "**期望**：计划外的新正文。"), (token) => token.startsWith("v3:"));
-  const { ARCHIVE_HEADER, serializeArchiveFrame } = await import(pathToFileURL(join(builds[0], "src/archive-file.js")));
+  const { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame } = await import(pathToFileURL(join(builds[0], "src/archive-file.js")));
   const date = "2026-12-04";
+  const payload = ["Archived content 😀", ""];
+  const sha16 = payloadSha(payload).slice(0, 16);
+  const section = { kind: "section", key: "s-0123456789ab", title: archiveTarget, date, payload };
+  const frame = serializeArchiveFrame(section);
+  const damaged = serializeArchiveFrame({ kind: "body", key: "8", date, payload: ["before", ...frame, "after"] });
+  damaged[3] = "changed";
+  const sectionLedger = `${canonical}\n## ${archiveTarget}\n\n**外移记录**：本节 2 行已外移到归档文件\n<!-- issuemd:archived kind=section key=${section.key} sha256=${sha16} -->\n`;
+  const sectionArgs = ["read", "ledger.md", archiveTarget, "--archived"];
+  const content = (owner, frameLines) => [...ARCHIVE_HEADER(owner), "", ...frameLines].join("\n");
+  for (const archiveBytes of [undefined, content("another.md", frame), content("ledger.md", frame), content("ledger.md", damaged), `﻿${content("ledger.md", [...frame, "", ...frame])}`]) {
+    reset(sectionLedger, archiveBytes);
+    assert.deepEqual(cli(builds[1], sectionArgs), cli(builds[0], sectionArgs), "archived section read");
+    comparisons++;
+  }
+  const sibling = join(cwd, "previous.archive.md");
+  writeFileSync(sibling, content("previous.md", damaged));
+  reset(sectionLedger);
+  for (const args of [["check", "ledger.md"], ["check", "ledger.md", "--json"], ["find", "ledger.md", "Archived", "--json"]]) {
+    assert.deepEqual(cli(builds[1], args), cli(builds[0], args), `with sibling archive: ${args.join(" ")}`);
+    comparisons++;
+  }
+  unlinkSync(sibling);
   const evidence = (payload) => ({ kind: "evidence", key: "2", date, label: "复核", blocks: 1, payload });
   const frames = [
     evidence(["shared", "live"]), evidence(["shared", "backup"]), evidence(["shared", "split"]),
@@ -212,17 +237,41 @@ if (mode === "parity") {
     const { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame } = await import(pathToFileURL(join(builds[0], "src/archive-file.js")));
     const date = env.ISSUEMD_TEST_DATE;
     const shared = "repeat payload";
-    const large = name.startsWith("100mb-");
+    const dense = name === "5mb-archive-find-dense";
+    const large = name.startsWith("100mb-") || dense;
     const targetPayload = [archiveNeedle];
     const targetKey = `s-${payloadSha([`## ${archiveTarget}`, ...targetPayload]).slice(0, 12)}`;
     const target = `\n## ${archiveTarget}\n\n**外移记录**：本节 1 行已外移到归档文件\n<!-- issuemd:archived kind=section key=${targetKey} sha256=${payloadSha(targetPayload).slice(0, 16)} -->\n`;
     const corpus = source + `\n## 载荷\n\n${`${shared}\n`.repeat(12_000)}`;
     reset(large ? source.replace("## 附录", `${target}\n## 附录`) : corpus);
+    if (name === "100mb-archive-siblings") {
+      const padding = Array(1000).fill("x".repeat(999));
+      for (let sibling = 0; sibling < 4; sibling++) {
+        const owner = `previous-${sibling}.md`;
+        const fd = openSync(join(cwd, `previous-${sibling}.archive.md`), "wx");
+        try {
+          writeFileSync(fd, `${ARCHIVE_HEADER(owner).join("\n")}\n`);
+          const append = (frame) => writeFileSync(fd, `\n${serializeArchiveFrame({ ...frame, date }).join("\n")}\n`);
+          for (let i = 0; i < largePaddingFrames / 4; i++) {
+            padding[0] = String(i).padStart(999, "x");
+            append({ kind: "body", key: String(i + 1000), payload: padding });
+          }
+          append({ kind: "section", key: targetKey, title: archiveTarget, payload: targetPayload });
+        } finally { closeSync(fd); }
+      }
+      return;
+    }
     const fd = openSync(archive, "wx");
     try {
       writeFileSync(fd, `${ARCHIVE_HEADER("ledger.md").join("\n")}\n`);
       const append = (frame) => writeFileSync(fd, `\n${serializeArchiveFrame({ ...frame, date }).join("\n")}\n`);
-      if (large) {
+      if (dense) {
+        // 25,000 matching lines with two code-point positions each; results
+        // remain small enough for the separate correctness (unmeasured) pass.
+        const line = `😀 ${archiveNeedle} ${archiveNeedle} `.padEnd(195, "x");
+        const payload = Array(1000).fill(line);
+        for (let i = 0; i < 25; i++) append({ kind: "body", key: String(i + 1000), payload });
+      } else if (large) {
         // 100 frames × 1000 lines × 1000 bytes per line including LF,
         // plus frame metadata and one small section at the end.
         const padding = Array(1000).fill("x".repeat(999));
@@ -264,7 +313,15 @@ if (mode === "parity") {
         results[index].push(metrics);
       }
     }
-    if (name === "100mb-archive-find") {
+    if (name === "100mb-archive-siblings") {
+      for (const build of builds) {
+        const result = cli(build, args, "utf8");
+        assert.equal(result.status, 0, result.stderr);
+        const report = JSON.parse(result.stdout);
+        assert.ok(report.warnings.some(({ code, message }) => code === "W278" && /previous-0\.archive\.md.*… 1 more.*each hold every frame/.test(message)), "sibling archive hints were not verified");
+      }
+    }
+    if (name === "5mb-archive-find-dense" || name === "100mb-archive-find") {
       // A skipped archive can still produce successful JSON. Check coverage
       // separately after the timed rounds, leaving the timed pipes unbuffered.
       for (const [index, build] of builds.entries()) {
@@ -272,8 +329,14 @@ if (mode === "parity") {
         const result = cli(build, args, "utf8");
         assert.equal(result.status, 0, `${label}: ${result.stderr}`);
         const { scope, matches } = JSON.parse(result.stdout);
-        assert.equal(scope.archiveFrames, largePaddingFrames + 1, label);
-        assert.ok(matches.some((hit) => hit.file === "ledger.archive.md" && hit.text === archiveNeedle), `${label}: archived needle missing`);
+        if (name === "5mb-archive-find-dense") {
+          assert.equal(scope.archiveFrames, 25, label);
+          assert.equal(matches.length, 25_000, label);
+          assert.ok(matches.every(({ file, columns }) => file === "ledger.archive.md" && columns.length === 2 && columns[0] === 3), label);
+        } else {
+          assert.equal(scope.archiveFrames, largePaddingFrames + 1, label);
+          assert.ok(matches.some((hit) => hit.file === "ledger.archive.md" && hit.text === archiveNeedle), `${label}: archived needle missing`);
+        }
       }
     }
     console.log(JSON.stringify({ name, baseline: results[0], candidate: results[1] }));

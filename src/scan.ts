@@ -261,6 +261,11 @@ export function fencedLines(lines: string[], inBody = false): boolean[] {
   return scanFences(lines, inBody).fenced;
 }
 
+/** True when the last line leaves a code fence open in the given context. */
+export function endsInFence(lines: string[], inBody = false): boolean {
+  return scanFences(lines, inBody).unclosed !== undefined;
+}
+
 export function isEscapedMarkdownChar(text: string, at: number): boolean {
   let slashes = 0;
   for (let cursor = at - 1; cursor >= 0 && text[cursor] === "\\"; cursor--) slashes++;

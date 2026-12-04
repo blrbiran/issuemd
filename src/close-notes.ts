@@ -1,7 +1,7 @@
 import { findFrame, type ParsedArchive } from "./archive-file.js";
 import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
-import { endsInFence } from "./ledger-edit.js";
+import { endsInFence } from "./scan.js";
 
 /**
  * `supersedes` (round 40 §6, dogfood #264): the earlier key of the same id this

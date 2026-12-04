@@ -1,6 +1,6 @@
 import { dirname } from "node:path";
 import { realpathSync } from "node:fs";
-import type { ArchiveRead, SiblingScan } from "./archive-file.js";
+import type { ArchiveCheckRead, ArchiveRead, SiblingScan } from "./archive-file.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { checkParsedLedger, missingIdsNotes } from "./ledger-check.js";
 import type { LedgerDocument } from "./ledger-document.js";
@@ -10,10 +10,10 @@ import { parseId, spanCovers } from "./issue-id.js";
 type Ledger = ReturnType<LedgerDocument["parsed"]>;
 type CheckOptions = NonNullable<Parameters<typeof checkParsedLedger>[2]>;
 type CheckReport = ReturnType<typeof checkParsedLedger>;
-type LedgerInspection = { ledger: Ledger; archive?: ArchiveRead; siblings?: SiblingScan; report: CheckReport; notes: string[] };
+type LedgerInspection = { ledger: Ledger; archive?: ArchiveCheckRead; siblings?: SiblingScan; report: CheckReport; notes: string[] };
 
 type CheckInput = Pick<CheckOptions, "strict" | "verifyCommits"> & {
-  readArchive: () => ArchiveRead | undefined;
+  readArchive: () => ArchiveCheckRead | undefined;
   bodySizeAdvice: (ledger: Ledger, raw: Buffer, siblings?: SiblingScan) => CheckOptions["bodySizeAdvice"];
 };
 

@@ -11,12 +11,12 @@
 import type { LedgerRow, TableKind } from "./ledger.js";
 import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, htmlBlockLines, APPENDIX_AUTO, archiveInventory, archivedPointers, LOST_RECORD, type parseLedger } from "./ledger.js";
 import { compareIds, idText, parseId } from "./issue-id.js";
-import { STATUS_CLASSES } from "./ledger-check.js";
+import { STATUS_CLASSES } from "./statuses.js";
 import { stripSeqStamp, visibleStamp } from "./round-stamps.js";
 import { hashSpans } from "./hash-scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
-import { bodyVisibility, type BodyVisibility, inlineCodeRanges, fencedLines, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "./scan.js";
-export { fencedLines } from "./scan.js";
+import { bodyVisibility, type BodyVisibility, endsInFence, inlineCodeRanges, fencedLines, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "./scan.js";
+export { endsInFence, fencedLines } from "./scan.js";
 
 // ---- cells -------------------------------------------------------------
 
@@ -186,13 +186,6 @@ export function tableRange(
 /** `true` when every data row in the table is ascending by first id. */
 export function ascendingRows(rows: LedgerRow[]): boolean {
   return rows.every((row, index) => index === 0 || rows[index - 1]!.ids[0]!.start < row.ids[0]!.start);
-}
-
-// ---- fences ------------------------------------------------------------
-
-/** True when the last line leaves a code fence open. */
-export function endsInFence(lines: string[], inBody = false): boolean {
-  return scanFences(lines, inBody).unclosed !== undefined;
 }
 
 // ---- bodies ------------------------------------------------------------

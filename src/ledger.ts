@@ -1039,20 +1039,25 @@ export function sectionOwners(ledger: ReturnType<typeof parseLedger>): (line: nu
   const headings = ledger.sections.filter((section) => section.level <= 3 && !hidden(section.line_start))
     .sort((left, right) => left.line_start - right.line_start);
   const appendix = inventory.appendices.length === 1 ? inventory.appendices[0]! : undefined;
-  return (line) => {
-    let top: Section | undefined;
-    let sub: Section | undefined;
-    for (const heading of headings) {
-      if (heading.line_start >= line) break;
-      if (heading.level <= 2) {
-        top = heading;
-        sub = undefined;
-      } else if (top && top.line_start === appendix?.line_start) {
-        sub = heading;
-      }
+  const boundaries: { line: number; owner?: OwnerHeading }[] = [];
+  let inAppendix = false;
+  for (const { level, line_start: line, title } of headings) {
+    if (level <= 2) inAppendix = line === appendix?.line_start;
+    if (level <= 2 || inAppendix) {
+      boundaries.push(level === 1 ? { line } : { line, owner: { line, level, title } });
     }
-    const owner = sub ?? top;
-    return !owner || owner.level === 1 ? undefined : { line: owner.line_start, level: owner.level, title: owner.title };
+  }
+  return (line) => {
+    // The heading itself still belongs to the previous section. Find the
+    // last boundary strictly before it, not the first boundary at it.
+    let lo = 0, hi = boundaries.length;
+    while (lo < hi) {
+      const mid = lo + Math.floor((hi - lo) / 2);
+      if (boundaries[mid]!.line < line) lo = mid + 1;
+      else hi = mid;
+    }
+    const owner = boundaries[lo - 1]?.owner;
+    return owner && { ...owner };
   };
 }
 

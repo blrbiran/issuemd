@@ -166,6 +166,11 @@ function notRegular(path: string): Error {
  * The lstat/fstat identity check closes the swap-between-calls window.
  */
 export function readBytesNoFollow(path: string): { raw: Buffer; stat: Stats } | undefined {
+  return withRegularFileNoFollow(path, (fd, stat) => ({ raw: readFileSync(fd), stat }));
+}
+
+/** Keep the existing sidecar identity checks around all reads on one fd. */
+export function withRegularFileNoFollow<T>(path: string, read: (fd: number, stat: Stats) => T): T | undefined {
   const linked = currentFile(path);
   if (!linked) return undefined;
   if (!linked.isFile()) throw notRegular(path);
@@ -181,9 +186,9 @@ export function readBytesNoFollow(path: string): { raw: Buffer; stat: Stats } | 
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.dev !== linked.dev || stat.ino !== linked.ino) throw notRegular(path);
-    const raw = readFileSync(fd);
+    const value = read(fd, stat);
     if (!sameSnapshot(stat, fstatSync(fd))) throw new Error("E130 file changed while being read");
-    return { raw, stat };
+    return value;
   } finally {
     closeSync(fd);
   }
