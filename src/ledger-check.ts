@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { FRAME_KINDS, findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead, type Frame } from "./archive-file.js";
+import { matchArchivePayloads } from "./archive-payload-match.js";
 import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
 import { hashSpans } from "./hash-scan.js";
@@ -850,22 +851,6 @@ export function claimedFrameIdentities(ledger: Ledger, frames: readonly Frame[])
   return named;
 }
 
-/** Exact contiguous payload search, indexed on demand for every text used. */
-function verbatimPayloadIn(text: readonly string[]): (payload: readonly string[]) => boolean {
-  let index: Map<string, number[]> | undefined;
-  return (payload) => {
-    if (!index) {
-      index = new Map();
-      text.forEach((line, at) => {
-        const seen = index!.get(line);
-        if (seen) seen.push(at);
-        else index!.set(line, [at]);
-      });
-    }
-    return (index.get(payload[0]!) ?? []).some((at) => payload.every((line, offset) => text[at + offset] === line));
-  };
-}
-
 type FrameDiagnostics = { orphanFrames: OrphanFrame[]; unclaimedFrames?: OrphanFrame[] };
 
 /** W279 keeps its archived-body exemptions; W288 checks text on the live ledger only. */
@@ -876,8 +861,6 @@ function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefine
   const { frames } = archive.parsed;
   if (frames.length === 0) return out;
   const named = claimedFrameIdentities(ledger, frames);
-  const standsInLedger = verbatimPayloadIn(ledger.lines);
-  const standsInBackup = frames.filter(({ kind }) => kind === "body").map(({ payload }) => verbatimPayloadIn(payload));
   let bodies: Map<string, ReturnType<typeof bodyBlocks>[number] | null> | undefined;
   const equalsOpenBody = (id: string, payload: readonly string[]) => {
     if (!bodies) {
@@ -895,13 +878,26 @@ function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefine
   const closedRow = (id: string) => rowHolding(ledger.rows.closed, id);
   // Expunge takes the pointers out on purpose and leaves frames as history.
   const expunged = expungedIds(ledger).ids;
+  const namedOrRetired = ({ kind, key, sha256 }: Frame): boolean => {
+    if (named.has(`${kind}\0${key}\0${sha256.slice(0, 16)}`)) return true;
+    // Body frames use equalsOpenBody below, not the retired-ID test.
+    if (kind === "body" || kind === "section") return false;
+    const id = kind === "close-note" ? key.split(".")[0]! : key;
+    return /^\d+$/.test(id) && expunged.has(Number(id)) && !closedRow(id) && !openId(ledger, id);
+  };
+  const known = ({ kind }: Frame) => FRAME_KINDS.some((supported) => supported === kind);
+  // Exclude claimed/retired frames before building any payload index. Keep
+  // original order for the public orphan / unclaimed reports.
+  const candidates = frames.filter((frame) => known(frame) && !namedOrRetired(frame));
+  const { inLedger, inBackup } = matchArchivePayloads(
+    candidates.filter(({ kind }) => kind !== "body" && kind !== "criteria").map(({ payload }) => payload),
+    ledger.lines, frames.filter(({ kind }) => kind === "body").map(({ payload }) => payload),
+  );
   // Only an id's newest criteria frame is eligible for W279.
   const newestCriteria = new Map<string, string>();
   for (const frame of frames) if (frame.kind === "criteria") newestCriteria.set(frame.key, frame.sha256);
-  for (const { kind, key, sha256, payload } of frames) {
-    if (!FRAME_KINDS.some((known) => known === kind)) continue;
+  for (const { kind, key, sha256, payload } of candidates) {
     const sha16 = sha256.slice(0, 16);
-    if (named.has(`${kind}\0${key}\0${sha16}`)) continue;
     const info = { kind, key, sha16 };
     if (kind === "body") {
       // An open row is already required, so retired ids with no live row
@@ -909,8 +905,6 @@ function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefine
       if (unclaimed && equalsOpenBody(key, payload)) unclaimed.push(info);
       continue;
     }
-    const id = kind === "close-note" ? key.split(".")[0]! : kind === "section" ? undefined : key;
-    if (id !== undefined && /^\d+$/.test(id) && expunged.has(Number(id)) && !closedRow(id) && !openId(ledger, id)) continue;
     if (kind === "criteria") {
       if (newestCriteria.get(key) !== sha256 || openId(ledger, key)) continue;
       // A changed cell is an orphan unless it actually restored the items.
@@ -921,10 +915,10 @@ function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveRead | undefine
         const record = criteriaItemsRecordFor(inventoryCriteriaItemsRecords(ledger), key, cell);
         if (sameCriteriaItems(criteriaItemsOf(archived.cell, archived.record), criteriaItemsOf(cell, record?.items))) continue;
       }
-    } else if (standsInLedger(payload)) {
+    } else if (inLedger.has(payload)) {
       unclaimed?.push(info);
       continue;
-    } else if (standsInBackup.some((matches) => matches(payload))) continue;
+    } else if (inBackup.has(payload)) continue;
     out.orphanFrames.push(info);
   }
   return out;

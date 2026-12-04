@@ -73,6 +73,18 @@ test("a marker quoted inside a backup still protects the claim, and restored bac
   expect((await check(f.path)).report.archive).toEqual({ orphanFrames: [], unclaimedFrames: [] });
 });
 
+test("many orphan candidates retain live, backup-only and cross-frame distinctions", async () => {
+  const live = { ...section, payload: ["shared", "live"] };
+  const backup = { ...evidence, payload: ["shared", "backup"] };
+  const orphan = { ...evidence, payload: ["shared", "split"] };
+  const prefix: FrameInput = { kind: "body", key: "8", date, payload: ["shared", "backup", "shared"] };
+  const suffix: FrameInput = { kind: "body", key: "9", date, payload: ["split"] };
+  const misses = Array.from({ length: 32 }, (_, i) => ({ ...evidence, payload: ["shared", `missing ${i}`] }));
+  const file = fixture(openEvidence("shared\nlive"), [orphan, prefix, live, backup, ...misses, suffix]);
+  const { report } = await check(file.path);
+  expect(report.archive).toEqual({ orphanFrames: [orphan, ...misses].map(identity), unclaimedFrames: [identity(live)] });
+});
+
 test("an expunged evidence frame remains history even if its text still stands", async () => {
   const retired: FrameInput = { ...evidence, key: "1" };
   const ledger = openEvidence(round.join("\n")).replace("\n## 怎么用", "\n<!-- issuemd:expunged: 1 -->\n\n## 怎么用");

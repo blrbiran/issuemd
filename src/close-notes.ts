@@ -130,7 +130,29 @@ export type CloseNoteInventory = {
  * reserved and count for `supersedes`. With `archiveFile` (the archive file's
  * frames, for reads), each pointer is read back into `archived`.
  */
+/**
+ * One ledger-only inventory per parsed ledger (round 45): `check`,
+ * `strayAppendixRuns`, `appendixIntroEnd`, search and the write gates ask for
+ * the same answer many times over the same parse. Keyed by the ledger's
+ * `lines` array, which no caller mutates and every derived view shares; a
+ * ledger whose lines were replaced is inventoried again.
+ *
+ * Only the ledger-only inventory is cached. The archive-enriched inventory
+ * writes `supersedesInvalid` onto note objects, so it is always built fresh
+ * and must not leak archive-dependent state into a later ledger-only read.
+ */
+const noteInventories = new WeakMap<readonly string[], CloseNoteInventory>();
+
 export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?: Pick<ParsedArchive, "frames">): CloseNoteInventory {
+  if (archiveFile) return computeCloseNotes(ledger, archiveFile);
+  const cached = noteInventories.get(ledger.lines);
+  if (cached) return cached;
+  const inventory = computeCloseNotes(ledger, undefined);
+  noteInventories.set(ledger.lines, inventory);
+  return inventory;
+}
+
+function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?: Pick<ParsedArchive, "frames">): CloseNoteInventory {
   const { lines } = ledger;
   const { archives, appendices, masks } = archiveInventory(ledger);
   const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
@@ -141,12 +163,24 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, arch
   // Only a body whose fences all close inside it can quote a frame: an
   // unclosed body fence can swallow ## 附录 itself, and a real damaged frame
   // behind it must not pass as a quoted example (round 36 review).
-  const bodyRanges = appendices.length === 0 ? [] : bodyBlocks(ledger)
-    .filter(({ line, end }) => !endsInFence(lines.slice(line, end), true))
-    .map(({ line, end }) => ({ start: line, end }));
   const inAppendix = (line: number) => appendices.some(({ line_start, line_end }) => line > line_start && line <= line_end);
-  const bodyFenceExample = (line: number) =>
-    masks.fenced[line - 1] && !inAppendix(line) && bodyRanges.some(({ start, end }) => line > start && line <= end);
+  let bodies: ReturnType<typeof bodyBlocks> | undefined;
+  const closesInside = new Map<number, boolean>();
+  const bodyFenceExample = (line: number): boolean => {
+    if (!appendices.length || !masks.fenced[line - 1] || inAppendix(line)) return false;
+    // Same body-local scan as before, but only when there is a signed-looking
+    // example to classify. Never inherit the whole document's fence state.
+    bodies ??= bodyBlocks(ledger);
+    return bodies.some(({ line: start, end }) => {
+      if (line <= start || line > end) return false;
+      let closed = closesInside.get(start);
+      if (closed === undefined) {
+        closed = !endsInFence(lines.slice(start, end), true);
+        closesInside.set(start, closed);
+      }
+      return closed;
+    });
+  };
   const payloads: { start: number; end: number }[] = [];
   const disputedPayloads: { start: number; end: number }[] = [];
   const uncertainAfter = new Set<number>();
@@ -194,13 +228,10 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, arch
     // real frames live in 附录, which bodyFenceExample excludes. A heading
     // with no marker is the most common quote of a damaged frame, and the
     // body that reports such damage must be writable (dogfood #206).
-    if (bodyFenceExample(line) && (headingSignature.test(text) || markerSignature.test(text) || endMarker === text.trim())) {
-      continue;
-    }
     const headSignature = headingSignature.exec(text);
     const markerText = headSignature ? lines[line] ?? "" : text;
     const hasMarker = markerSignature.test(markerText);
-    if (!headSignature && !hasMarker) continue;
+    if ((!headSignature && !hasMarker) || bodyFenceExample(line)) continue;
     // A nested archive cannot settle ownership inside a disputed outer range.
     const disputed = disputedPayloads.some(({ start, end }) => line >= start && line <= end);
     const payload = payloads[archive];

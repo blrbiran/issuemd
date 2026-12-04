@@ -91,6 +91,19 @@ test("body --body-file that loses a pointer block exits 2, names the marker, wri
   }
 });
 
+test("a residual CR in a CRLF ledger does not hide a removed evidence marker from the write gate", async () => {
+  const source = moved.replaceAll("\n", "\r\n").replace(`${marker}\r\n`, `${marker}\r\r\n`);
+  const f = fresh(source);
+  const body = join(f.dir, "body.md");
+  writeFileSync(body, `**现象**：改写过。\n\n${CRITERIA2}`);
+  for (const mode of [["--dry-run"], []]) {
+    const result = await run(["body", f.path, "2", "--body-file", body, ...mode]);
+    expect(result.code).toBe(2);
+    expectGuardRefusal(result.stderr, markerLine(moved));
+    expectUnchanged(f, source);
+  }
+});
+
 test("body --body-file that keeps the pointer block is not refused", async () => {
   const f = fresh();
   const body = join(f.dir, "body.md");

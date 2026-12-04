@@ -120,6 +120,21 @@ let testHook: TestHook | undefined;
 export function __setTestHook(hook: TestHook | undefined): void {
   testHook = hook;
 }
+/**
+ * Parse counts for the differential benchmark (round 45): incremented only
+ * under `ISSUEMD_TEST_HOOKS=1`, so a normal command does not touch it.
+ */
+let parseLedgerCount = 0;
+export function noteParseLedger(): void {
+  if (process.env.ISSUEMD_TEST_HOOKS === "1") parseLedgerCount++;
+}
+export function __testParseCounts(): { parseLedger: number } {
+  return { parseLedger: parseLedgerCount };
+}
+export function __resetTestParseCounts(): void {
+  parseLedgerCount = 0;
+}
+
 export function testStage(stage: string): void {
   if (process.env.ISSUEMD_TEST_HOOKS !== "1") return;
   testHook?.(stage);

@@ -2524,13 +2524,13 @@ const toArray = <T,>(value: T | T[] | undefined): T[] => value == null ? [] : Ar
  * combined blank-line stripping is attempted.
  */
 function batchFramesRefusal(
-  loaded: Pick<Loaded, "doc" | "lines">,
+  loaded: Pick<Loaded, "lines">,
   newLines: string[],
+  source: ReturnType<typeof parseLedger>,
+  candidate: ReturnType<typeof parseLedger>,
   notes: { key: string; lines: string[] }[],
   items: { id: string; lines: string[] }[],
 ): CliResult | undefined {
-  const source = parseLedger(loaded.doc.text);
-  const candidate = parseLedger(joinDocument(newLines, loaded.doc));
   const text = (ledger: ReturnType<typeof parseLedger>, ranges: { start: number; end: number }[]) =>
     JSON.stringify(ranges.map(({ start, end }) => ledger.lines.slice(start - 1, end)));
   const exact = <T extends { start: number; end: number }>(found: T[], lines: string[]) =>
@@ -2556,10 +2556,29 @@ function batchFramesRefusal(
 type GatedCandidate = {
   newLines: string[];
   content: string;
+  parsed: ReturnType<typeof parseLedger>;
+  errors: Diagnostic[];
   /** The report, plus any note the gate added (existing W273 left unchanged). */
   report?: string;
   introducedWarnings: Diagnostic[];
 };
+
+// A normalized write snapshot is owned by one Document, never carried over
+// to the next batch step through a spread of Loaded. A literal leading BOM
+// or residual CRLF in doc.text is meaningful: the reconstructed bytes still
+// have an encoding BOM / one more CR, so their parse need not be equal.
+const writeSourceParses = new WeakMap<Document, ReturnType<typeof parseLedger>>();
+function rememberWriteSource(doc: Document, parsed: ReturnType<typeof parseLedger>) {
+  if ((!doc.bom || !doc.text.startsWith("﻿")) && !doc.text.includes("\r\n")) writeSourceParses.set(doc, parsed);
+}
+function writeSource(doc: Document): ReturnType<typeof parseLedger> {
+  let parsed = writeSourceParses.get(doc);
+  if (!parsed) {
+    parsed = parseLedger(doc.text);
+    writeSourceParses.set(doc, parsed);
+  }
+  return parsed;
+}
 
 /**
  * Every check `commit` runs before it touches the disk, split out so a write
@@ -2578,11 +2597,11 @@ function gateCandidate(
   const content = joinDocument(newLines, loaded.doc);
   if (/\r(?!\n)/.test(content)) return err("issuemd: refusing to write a candidate containing a bare CR\n", 2);
   const parsed = parseLedger(content);
+  const source = writeSource(loaded.doc);
   // The marker guard (spec §15.6): a write that loses an evidence or section
   // marker leaves its frames unreachable while check stays green. Every verb
   // passes here; only an explicit allowance lets one through.
   if (loaded.doc.text.includes("<!-- issuemd:archived ")) {
-    const source = parseLedger(loaded.doc.text);
     const lost = lostArchiveMarkers(source, parsed, archivedMarkers?.intoFrames);
     const refused = unexcusedMarkers(lost, archivedMarkers?.allowDrop);
     if (refused.length > 0) return markerLossRefusal(file, refused, archivedMarkers?.hint, source);
@@ -2596,14 +2615,13 @@ function gateCandidate(
   // writes both frames is validated for both, not skipped (independent review
   // of #169).
   let candidateLines = newLines;
+  let candidateParsed = parsed;
   const batch = Array.isArray(appendedNote) || Array.isArray(appendedItems);
   if (!unchangedCandidate && batch) {
-    const refusal = batchFramesRefusal(loaded, newLines, toArray(appendedNote), toArray(appendedItems));
+    const refusal = batchFramesRefusal(loaded, newLines, source, parsed, toArray(appendedNote), toArray(appendedItems));
     if (refusal) return refusal;
   } else if (!unchangedCandidate && appendedItems && !Array.isArray(appendedItems)) {
-    const source = parseLedger(loaded.doc.text);
-    const parsedWith = parseLedger(joinDocument(newLines, loaded.doc));
-    const added = inventoryCriteriaItemsRecords(parsedWith).records.filter((record) => record.id === appendedItems.id);
+    const added = inventoryCriteriaItemsRecords(parsed).records.filter((record) => record.id === appendedItems.id);
     const withoutAdded = [...newLines];
     if (added.length === 1) withoutAdded.splice(added[0]!.start - 1, added[0]!.end - added[0]!.start + 1);
     const stripped = parseLedger(joinDocument(withoutAdded, loaded.doc));
@@ -2615,14 +2633,14 @@ function gateCandidate(
       return err("issuemd: refusing to write; criteria items history would change or its boundaries are ambiguous\n", 3);
     }
     candidateLines = withoutAdded;
+    candidateParsed = stripped;
   }
   if (!unchangedCandidate && (hasCloseNoteSignatures(loaded.lines) || hasCloseNoteSignatures(candidateLines))) {
-    const source = parseLedger(loaded.doc.text);
     if (batch) {
       // Proved above, frame by frame.
     } else if (appendedNote && !Array.isArray(appendedNote)) {
       const old = inventoryCloseNotes(source);
-      const next = inventoryCloseNotes(parseLedger(joinDocument(candidateLines, loaded.doc)));
+      const next = inventoryCloseNotes(candidateParsed);
       const added = next.notes.filter((note) => note.key === appendedNote.key);
       const frames = (ledger: ReturnType<typeof parseLedger>, notes: typeof old.notes) => notes.map((note) => ledger.lines.slice(note.start - 1, note.end));
       // The frame was inserted with one blank line before it and, at the top
@@ -2637,16 +2655,16 @@ function gateCandidate(
       const restored = [strip(1), strip(0)].find((candidate) => closeNotesPreserved(source, candidate)) ?? strip(1);
       if (added.length !== 1 || next.problems.length !== old.problems.length ||
           JSON.stringify(candidateLines.slice(added[0]!.start - 1, added[0]!.end)) !== JSON.stringify(appendedNote.lines) ||
-          JSON.stringify(frames(source, old.notes)) !== JSON.stringify(frames(parseLedger(joinDocument(candidateLines, loaded.doc)), next.notes.filter((note) => note.key !== appendedNote.key))) ||
+          JSON.stringify(frames(source, old.notes)) !== JSON.stringify(frames(candidateParsed, next.notes.filter((note) => note.key !== appendedNote.key))) ||
           !closeNotesPreserved(source, restored)) {
         return closeNoteRefusal(loaded.lines, candidateLines);
       }
-    } else if (!closeNotesPreserved(source, parseLedger(joinDocument(candidateLines, loaded.doc)), expunged, lostNotes)) {
+    } else if (!closeNotesPreserved(source, candidateParsed, expunged, lostNotes)) {
       return closeNoteRefusal(loaded.lines, candidateLines);
     }
     // Damaged history the write proved untouched is named, not passed silently
     // (dogfood #202 criterion 6).
-    const kept = inventoryCloseNotes(parseLedger(joinDocument(newLines, loaded.doc))).problems;
+    const kept = inventoryCloseNotes(parsed).problems;
     if (kept.length > 0) {
       const at = kept.slice(0, 3).map((problem) => `L${problem.line}`).join(", ") + (kept.length > 3 ? `, … ${kept.length - 3} more` : "");
       const line = `note: existing W273 left unchanged (${at}); fix it by hand or see 'issuemd check FILE'\n`;
@@ -2681,7 +2699,7 @@ function gateCandidate(
   // baseline is the same ledger re-checked before the change, counted like
   // errors so one pre-existing copy buys exactly one identical candidate copy.
   const warnBudget = new Map<string, number>();
-  for (const diagnostic of checkParsedLedger(parseLedger(loaded.doc.text), file).warnings) {
+  for (const diagnostic of checkParsedLedger(source, file).warnings) {
     const key = diagnosticKey(diagnostic);
     warnBudget.set(key, (warnBudget.get(key) ?? 0) + 1);
   }
@@ -2728,7 +2746,7 @@ function gateCandidate(
   }
   const candidateRefusal = validateCandidate?.(parsed);
   if (candidateRefusal) return candidateRefusal;
-  return { newLines, content, report, introducedWarnings };
+  return { newLines, content, parsed, errors: after, report, introducedWarnings };
 }
 
 /** A preview's receipt is marked as one (#253); the real write keeps the plain receipt. */
@@ -3274,6 +3292,7 @@ function openLedger(
   const loaded = loadWritable(file, expected);
   if ("code" in loaded) return loaded;
   const ledger = parseLedger(joinDocument(loaded.lines, loaded.doc));
+  rememberWriteSource(loaded.doc, ledger);
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   // Baseline diagnostics must be the checker's full set, not just the parser's:
@@ -4737,8 +4756,9 @@ function closeBatch(rest: string[], v: Values): CliResult {
     steps.push({ idText, plan });
     const text = gated.newLines.join("\n") + (loaded.doc.finalNewline && gated.newLines.length > 0 ? "\n" : "");
     current = { ...loaded, lines: gated.newLines, doc: { ...loaded.doc, text } };
-    currentLedger = parseLedger(joinDocument(gated.newLines, loaded.doc));
-    currentErrors = checkParsedLedger(currentLedger, file).errors;
+    currentLedger = gated.parsed;
+    rememberWriteSource(current.doc, currentLedger);
+    currentErrors = gated.errors;
   }
   const meta = { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] as Diagnostic[], ids };
   if (refused.length > 0) {

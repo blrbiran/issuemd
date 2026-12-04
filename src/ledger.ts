@@ -1,4 +1,5 @@
 import { bodyVisibility, fencedLines, scanFences, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS, rawHtmlBlockEnd } from "./scan.js";
+import { noteParseLedger } from "./io.js";
 import { buildSections, type Section } from "./sections.js";
 import { idText, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
@@ -544,6 +545,7 @@ function readRows(
 
 /** Parse the canonical layout into source-referenced sections and table rows. */
 export function parseLedger(src: string) {
+  noteParseLedger();
   const finalNewline = src.endsWith("\n");
   const lines = src.replace(/^﻿/, "").split(/\r?\n/);
   if (lines.at(-1) === "") lines.pop();
