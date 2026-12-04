@@ -25,7 +25,7 @@
 
 ## 第四十八轮（2026-12-05）
 
-**范围**：[设计增量与独立审阅裁定](../superpowers/specs/2026-12-05-round48-command-slices-design.md) / [实施计划](../superpowers/plans/2026-12-05-round48-command-slices.md)。#286 继续开放；无 `.idx`、无归档格式变化、不发包，不写测试者台账。本轮经 owner 授权在完成后推送 `origin main`。
+**范围**：[设计增量与独立审阅裁定](../superpowers/specs/2026-12-05-round48-command-slices-design.md) / [实施计划](../superpowers/plans/2026-12-05-round48-command-slices.md)。#286 继续开放；无 `.idx`、无归档格式变化、不发包，不写测试者台账。本轮经 owner 授权在完成后推送 `origin main`；已快进合入本地 `main`，但推送时本机到 github.com:443 的 TLS 握手持续失败（`SSL_ERROR_SYSCALL`，解析到 198.18.x.x，疑似本地代理/网络拦截），多次重试未成功。**本地领先 origin/main 13 个提交，需 owner 在网络恢复后手动 `git push origin main`**；不强推。
 
 - **流式 check（#292）**：`withArchiveFacts` 在 `withArchiveManifest` 上折叠每帧 claims、解码字节数（`Buffer.byteLength(payload.join("\n"))` 基准，非法 UTF-8 下不等于原始偏移差）与 section heading；载荷经同一 fd 按需读取，每帧每回调一个数组实例。`checkParsedLedger` 新增内部 `archiveSource` 选项，close-note 富化、framed citations、evidence 可达性与 W277/W278/W279/W288 全部经它消费；`checkLedger`/`ArchiveRead` 公开形状不变（声明文件与导出面逐字一致）。不可用归档（foreign/坏头）仍从 manifest 报 W277。独立审阅的 8 条裁定已折入 spec §10。
 - **流式 find**：`findLedgerTextOf` 逐帧加载、搜索、丢弃归档载荷；台账命中顺序与 Unicode 列号不变。5 MB 密集夹具输出逐字一致（11,239,355 B）。分块 bin 输出与背压未做，TTFB 仍≈总耗时。
