@@ -33,4 +33,4 @@
 - [x] 用真实帧变体测试隐藏 / 错尾标记 / 重号 / unrelated W273 / lost 同 key 均不走新路径；用 CRLF Buffer 重跑阳性用例。
 - [x] 实现最小边界判定，保留 `appendixBlankLines`/删除的判断；同步三个文案位置。
 - [x] `TZ=UTC bun test src/round42-blank-lines.test.ts src/close-notes.test.ts`、`npm run typecheck`；在全轮终审前跑完整 `TZ=UTC npm test`。按路径提交并独立 task review。
-- [ ] 全轮 build 后对真实台账只读验证原 38 连空预演可用；不要应用。
+- [x] 全轮 build 后对真实台账只读验证原 38 连空预演可用；未应用，SHA 前后相同。

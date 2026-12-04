@@ -76,5 +76,5 @@
 ### 收尾
 
 - [x] 核对 D3→T1、D1→T2、D2→T3/T4 的每条验收与任务台账后，独立终审覆盖本分支全部改动与约定偏离，并复核所依赖的第四十二轮接口。
-- [ ] `TZ=UTC npm test`、`npm run typecheck`、`npm run build`。三份真实台账只读取 SHA、诊断、W288 计数与 compaction 输出，前后比对。
-- [ ] 更新 handoff 的新轮次、验证记录、测试者复测清单和仍待 owner 事项。以 git 查询说明基线，避免写死 HEAD。
+- [x] `TZ=UTC npm test`、`npm run typecheck`、`npm run build`。三份真实台账只读取 SHA、诊断、W288 计数与 compaction 输出，前后比对（本机缺归档，因此 W288 计数不可观测；用有归档夹具验证）。
+- [x] 更新 handoff 的新轮次、验证记录、测试者复测清单和仍待 owner 事项。以 git 查询说明基线，避免写死 HEAD。
