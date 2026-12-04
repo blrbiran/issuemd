@@ -51,7 +51,7 @@ import { operationDigest } from "./preview-operation.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, evidenceSwaps, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, reuseEvidenceRuns, reuseSectionRun, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointerSwaps, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { appendixBlankLines, collapseBlankRuns, removeAppendixBlock } from "./blank-lines.js";
-import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
+import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, structuralView, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, claimedFrameIdentities, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { archivedCitations, findLedgerText, findLedgerTextOf, findScope, missingProseReferences, referenceBounds, referenceCeiling, reservedProseReferences, type SearchMatch } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -4490,7 +4490,7 @@ function planOpenClose(input: {
   if (archive) {
     // Locate 附录 *after* the body removal: it may sit before 正文, in which
     // case inserting first would shift the block we then delete.
-    const afterRemoval = parseLedger(joinDocument(lines, loaded.doc));
+    const afterRemoval = structuralView(lines, loaded.doc.finalNewline);
     const archiveIndex = discoverArchives(afterRemoval);
     const hiddenAppendix = hiddenAppendixGuard(ledger, afterRemoval);
     if (hiddenAppendix) return hiddenAppendix;
@@ -4526,11 +4526,11 @@ function planOpenClose(input: {
   // 索引, in which case the insertion shifts the row. Using the stale line
   // number would delete the wrong line (and the gate would refuse with a
   // confusing E102/E104 pointing at the user's ledger).
-  const afterArchive = parseLedger(lines.join("\n"));
+  const afterArchive = structuralView(lines, loaded.doc.finalNewline);
   const rowNow = findRow(afterArchive, idText);
   if (!rowNow) return err(`issuemd close: #${idText} disappeared from the index during the edit\n`, 2);
   lines = removeLines(lines, rowNow.row.line, 1);
-  const closedAt = tableRange(parseLedger(lines.join("\n")), "closed");
+  const closedAt = tableRange(structuralView(lines, loaded.doc.finalNewline), "closed");
   if (!closedAt) return err("issuemd close: the 已关闭 table is missing\n", 3);
   lines = insertLines(lines, closedAt.end + 1, [
     formatRow([idText, status, found.row.priority, found.row.summary, criteria]),
@@ -4538,6 +4538,7 @@ function planOpenClose(input: {
 
   let noteKey: string | undefined;
   let noteFrame: string[] | undefined;
+  let noteCandidate: { content: string; parsed: ReturnType<typeof parseLedger>; lines: string[] } | undefined;
   let itemsFrame: string[] | undefined;
   let plan: string | undefined;
   // Items the body carried before this close; >1 means the cell alone cannot
@@ -4585,7 +4586,7 @@ function planOpenClose(input: {
     const date = closeDate;
     noteKey = note ? `${idText}.${sequence}` : undefined;
     noteFrame = note ? serializeCloseNote(idText, date, sequence, note.lines, supersedes) : undefined;
-    const beforeNote = parseLedger(joinDocument(lines, loaded.doc));
+    const beforeNote = structuralView(lines, loaded.doc.finalNewline);
     const index = discoverArchives(beforeNote);
     const appendixProblem = hiddenAppendixGuard(ledger, beforeNote) ??
       duplicateAppendixRefusal("close", index.appendices.length > 1 ? discoverArchives(ledger).appendices : [], 3) ??
@@ -4603,6 +4604,7 @@ function planOpenClose(input: {
     const finalLines = terminate(lines, loaded.doc, loaded.lines, preserveTrailingBlanks);
     const candidateText = joinDocument(finalLines, loaded.doc);
     const candidate = parseLedger(candidateText);
+    noteCandidate = { content: candidateText, parsed: candidate, lines: finalLines };
     if (archivePayloadSnapshot(ledger, keepBody ? idText : undefined) !== archivePayloadSnapshot(candidate, keepBody ? idText : undefined) ||
         archiveFramingSnapshot(ledger, keepBody ? idText : undefined) !== archiveFramingSnapshot(candidate, keepBody ? idText : undefined)) {
       return err("issuemd close: existing archive payload or framing would change\n", 3);
@@ -4621,9 +4623,9 @@ function planOpenClose(input: {
   try {
     if (backup) {
       frame = { kind: "body", key: idText, date: closeDate, payload: backup.payload };
-      lines = setArchivedPointer(lines, parseLedger(lines.join("\n")), idText, payloadSha(backup.payload).slice(0, 16));
+      lines = setArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, payloadSha(backup.payload).slice(0, 16));
     } else {
-      lines = removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText);
+      lines = removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText);
     }
   } catch (error) {
     return err(`issuemd close: cannot update the archive pointer in 附录: ${(error as Error).message}\n`, 3);
@@ -4663,7 +4665,12 @@ function planOpenClose(input: {
   // with the body moved out they are free again. Closing deletes the body
   // anyway, so this is a note, not a refusal (spec §6).
   const candidateParse = backup ? (() => {
-    const content = joinDocument(lines, loaded.doc);
+    // The gate terminates the candidate the same way. When the pointer
+    // rewrite changed nothing, the note path's parse is the gate's parse;
+    // otherwise parse the terminated candidate once and hand it to the gate.
+    const finalLines = terminate(lines, loaded.doc, loaded.lines, preserveTrailingBlanks);
+    const content = joinDocument(finalLines, loaded.doc);
+    if (noteCandidate && noteCandidate.content === content) return { content, parsed: noteCandidate.parsed };
     return { content, parsed: parseLedger(content) };
   })() : undefined;
   const freed = candidateParse ? freedIdsNote(ledger, candidateParse.parsed, archiveForReservations(file).archive) : "";

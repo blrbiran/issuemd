@@ -1795,3 +1795,31 @@ export function maxIssueId(rows: { open: LedgerRow[]; closed: LedgerRow[] }, unr
   }
   return max;
 }
+
+/**
+ * A structural-only view of candidate lines: sections and visibility from one
+ * heading scan, no table parsing. The write planner uses it to locate 附录,
+ * pointers and rows after a local edit without re-parsing the whole ledger;
+ * the final candidate still passes the full parser and the write gate.
+ * Table-dependent fields are empty, so this view must never feed `check`.
+ */
+export function structuralView(lines: string[], finalNewline: boolean) {
+  const visible = new Set<number>();
+  const sections = buildSections(scan(lines.join("\n"), (line) => visible.add(line)), lines.length);
+  const blocks = pipeBlocks(lines, visible);
+  const h2s = sections.filter((section) => section.level === 2);
+  const errors: Diagnostic[] = [];
+  const warnings: Diagnostic[] = [];
+  const unreadable: UnreadableRow[] = [];
+  const rows: Record<TableKind, LedgerRow[]> = { open: [], closed: [] };
+  for (const [kind, title] of [["open", "索引"], ["closed", "已关闭"]] as const) {
+    const section = h2s.find((candidate) => candidate.title === title);
+    if (!section) continue;
+    const tables = blocks.filter((block) => block.line > section.line_start && block.line <= section.line_end);
+    rows[kind] = tables.flatMap((table) => readRows(table, kind, errors, warnings, unreadable));
+  }
+  return {
+    lines, finalNewline, visible, sections, rows, unreadable,
+    cited: [] as UnreadableRow[], blocks, errors, warnings,
+  };
+}

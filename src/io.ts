@@ -129,7 +129,10 @@ export function __setTestHook(hook: TestHook | undefined): void {
  */
 let parseLedgerCount = 0;
 export function noteParseLedger(): void {
-  if (process.env.ISSUEMD_TEST_HOOKS === "1") parseLedgerCount++;
+  if (process.env.ISSUEMD_TEST_HOOKS === "1") {
+    parseLedgerCount++;
+    testHook?.("parse-ledger");
+  }
 }
 export function __testParseCounts(): { parseLedger: number } {
   return { parseLedger: parseLedgerCount };
