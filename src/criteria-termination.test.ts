@@ -30,7 +30,7 @@ test("prose followed by a different list kind ends the block", async () => {
   const path = await ledger("**验收判据**\n\n1. A\n\n当前状态：A 已达标。\n\n- B\n");
   expect((await view(path)).criteria).toBe("1. A");
   expect(await hasW268(path)).toBe(false);
-  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(2);
 });
 
 test("prose followed by an unordered list after bullets ends the block", async () => {

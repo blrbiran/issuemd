@@ -26,7 +26,7 @@ test("the skip note also appears on --dry-run", async () => {
   await run(["body", path, "2", "--body-file", body("**现象**：见本台账 #21 的做法。\n\n**验收判据**：1. works\n")]);
   const preview = await run(["new", path, "--title", "next", "--body-file", body("**现象**：x\n\n**验收判据**：1. works\n"), "--dry-run"]);
   expect(preview.code).toBe(0);
-  expect(preview.stderr).toContain("skipped #21");
+  expect(preview.stderr).toContain("would skip #21");
 });
 
 test("a new issue without a skip keeps stderr free of the note", async () => {

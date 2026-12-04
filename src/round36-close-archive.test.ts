@@ -124,12 +124,13 @@ test("a hard-linked ledger: 3", async () => {
   expect(result.stderr).toContain("hard link");
 });
 
-test("--dry-run prints the ledger diff and the archive diff and writes neither", async () => {
+test("--dry-run prints the ledger diff and the archive summary and writes neither", async () => {
   const { path, archive } = fresh();
   const result = await run(["close", path, "2", "--dry-run"]);
   expect(result.code).toBe(0);
   expect(result.stdout).toContain("-### Issue 2: 侧栏宽度不可调");
-  expect(result.stdout).toContain("+++ b/x.archive.md");
+  expect(result.stdout).toContain("archive x.archive.md (new file): append 1 frame(s)");
+  expect(result.stdout).not.toContain("+++ b/x.archive.md");
   expect(result.stderr).toContain("#2 body would be backed up to x.archive.md"); // round 37: future tense
   expect(read(path)).toBe(canonical);
   expect(existsSync(archive)).toBe(false);

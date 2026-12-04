@@ -343,7 +343,7 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 | W265 | 前言里的 `issuemd:high-water` 标记重复/格式错误，或它高于当前表格最大编号与 expunged 号（可能有历史行被删；expunged 号视为仍在，第四十轮）；`new` 使用该高水位避免重新分配编号。另：某号在 expunged marker 里却仍有表行（`expunge` 写完目标后崩溃，或手改）时每号一条 W265，提示用同一 `--to` 重跑 `expunge` 完成（§7.8a）。 |
 | W266 | 存在多个 `## 附录`，`check` 每个标题各报一条，`--strict` 失败。归档写入、恢复和 `read FILE 附录` 都报 W266、列出所有候选行号并拒绝猜选。另报被遮住的附录标题：形如 `## 附录` 的行被 fence / 注释 / raw HTML 块遮住，且遮挡块没有在同一个可见单元（Issue 正文、kept-body payload、close-note 帧、判据条目记录帧、两个可见标题之间的区段）内开、闭（例如未闭合围栏吞掉了真正的附录标题）时报 `## 附录 at L<n> is hidden inside a fence/comment/HTML block; archive writes refuse until it is moved out or removed`；`close`、已关闭行 `--note`、`body --move-evidence` 对同一判定 exit 3/2 拒绝。有可见附录时，正文等单元内闭合围栏里引用的 `## 附录` 只是文字，不报不拒；台账没有任何可见 `## 附录` 时，分不清引用与被闭合块包住的真标题，被遮住的附录形行一律报、拒（文案追加 `and the ledger has no visible ## 附录`），以免写出第二个附录。 |
 | W267 | 台账前言的 `issuemd:limits` 格式无效或重复。使用默认值，`--strict` 失败。 |
-| W272 | 可见归档正文行数偏高：`archivedLines >= 500` 或 `archivedLines * 5 > 总行数`（即归档占全文 > 20%），二者任一成立。**advisory，不参与 `--strict`**。消息列出最大的 5 块（按行数）`#ID (N lines, B bytes)`，其余记为 `and K more`（第三十七轮，dogfood #193），并指向 `issuemd prune FILE ID --to-archive`（迁入归档文件，reopen 仍可恢复）、`issuemd prune FILE ID`（v2/v3 或可安全删除的 legacy 归档）或把长证据外移到链接文件。只统计可见归档；只有隐藏归档时 `archivedLines = 0`、不报。（dogfood #115） |
+| W272 | 可见归档正文行数偏高：`archivedLines >= 500` 或 `archivedLines * 5 > 总行数`。**advisory，不参与 `--strict`**。最多列 5 个最大块（按行数、再按字节数），每块含完整编号、大小、关闭表与归档行号（若有），其余显示 `and K more`。有合格单号归属时提示预演 `prune --to-archive`；合并行能够拆分时先提示预演 `split`，无法拆分或归属/边界不可靠时给原因，不推荐直接删除。只统计可见归档。 |
 | W273 | 关闭复核记录签名畸形、被围栏/注释/raw HTML 遮住、键重复，或与唯一附录的边界无法证明；`supersedes=` 指向不存在的 key、别的 id、同 id 的相同或更晚 key，或同一 key 被两帧取代（第四十轮，#264）；核心节 E120 早退时也会报告。`show --json` 的 `closeNotes` 只含可信记录，`closeNotesComplete:false` 表示历史不可判而非无历史。`--strict` 失败；可能改变歧义历史的写入会被拒绝。第三十五轮（dogfood #202）起保护区间收窄为「坏帧之前最近的完整边界（附录标题或某个完整备注/归档的末行）到 EOF」：写入可以在该边界之前插入一个块（新备注、criteria 记录），也可以在该区间末尾、尾随空行之前追加一个块（`--keep-body` 归档）；区间内任何字节、遮罩或 problem 的改动/移动/删除仍 exit 3。通过时回执多一行 `note: existing W273 left unchanged (Lx)`；拒绝时按**源文件**行号点名坏帧并给出手修指引。第三十六轮（dogfood #206）：开放项正文 code fence 内任何形似关闭复核记录的行（标题、marker 或 end marker）都是引用示例，可以写入；fence 外仍拒绝。 |
 | W274 | 已关闭行的判据被压平且没有条目记录（`；` 后接列表标记、可机械切分；每台账一条汇总），或已有记录但单元格指纹已变（记录过期，逐条），或已有记录与单元格的一种**未经证明的切分**一致（逐条，`record matches an unproven split of its cell`：旧版切分器把引号、代码或散文里的「`；` + 列表标记」切开了；核对记录与单元格，若单元格本是一条判据，用 `issuemd sync FILE --criteria-items --drop-record ID` 删除该记录（第三十七轮 B2；预览后 `--confirm --if-unchanged`）；第三十六轮，dogfood #211）。**advisory，不参与 `--strict`**。用 `issuemd sync FILE --criteria-items` **预览**拟记录的条目边界，再以 `--confirm --if-unchanged <预览快照>` 应用；该命令不接受无确认的写入，因为启发式切分只是候选。记录帧本身畸形报 E131（error）。判据已外移到归档文件的单元格（`close --criteria-to-archive`）不计入（第三十七轮）。兼容旧数据的启发式切分与记录一起，在记录功能发布两个版本后移除。 |
 | W275 | 同一条正文内非判据标签重复（第三十五轮，#155）：`Duplicate label **X** (L…, L…); show --label returns the first, --before/--move-evidence/--drop-block refuse — rename one`。**advisory，不参与 `--strict`**；`narrow` 仍拒绝会新增它的编辑。Q/A 对话豁免。第三十六轮（dogfood #216）起 W275 与 `--drop-block`、`--move-evidence`、`--before` 的拒绝写出改名办法；第四十轮起该办法是 `issuemd body FILE ID --relabel "NAME" --to "NEW" --occurrence N`（`show --label` 遇重复标签的 note 同），不再是 `show --body-only > b.md` 的往返。第三十七轮（#201/#216）：`--occurrence N`（从 1 起）选第 N 处，适用于 `show --label` 与 `body --before`/`--drop-block`/`--move-evidence`，重复拒绝文案点名它；选独立参数而不是 `LABEL#2` 后缀，因为标签文字本身可能以 `#12` 这类编号引用结尾。 |
@@ -358,6 +358,7 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 | W285 | **advisory**（第四十一轮 H1/I1–I4，#237）：开放项正文里最后一处非空的 `**关闭时判据**`（reopen 写下的、该项上次关闭时用的判据；围栏里的示例不算）与 canonical `**验收判据**` 条目不同。两边用同一规整函数比较：解单元格转义 → 去掉 reopen 给 hash 加的行内代码包裹 → 按换行与 `；` 切分 → 去列表标记与 `N.`/`N)` 序号 → 折叠空白、trim → 丢空项；规整后相同、或 `**关闭时判据**：` 为空都不报。文案：`L<n>: **关闭时判据** differs from **验收判据**; closing from the body would use 验收判据 — update 验收判据 (issuemd criteria FILE ID --criteria-file F), preview dropping the old line (issuemd body FILE ID --drop-block 关闭时判据 --dry-run), or close with reviewed --criteria TEXT`。从正文取判据的 `close` 遇到它 exit 2（§7.2），拒绝消息里的 `FILE ID` 换成按 shell 单引号转义的真实路径与 id（终审 Minor 4；`check` 的 W285 照旧写 `FILE ID`）。不复用 W264（W264 明文排除 `关闭时判据` 且以 `--keep-body` 为出口）；`narrow`、`body --before` 的「不得新增诊断」守卫不计 W285。汇总归 `other` 组。 |
 | W289 | **非 advisory，会使 `--strict` 失败**（第四十二轮，#283）：可见台账行及有有效指针的归档正文帧中 `issuemd-evidence-*` 锚点（`{#A}`、`id="A"`、`id='A'` 或 `id=A`）在所有同名定义行以外没有 `#A` 的字面提及时，`check` 在第一处定义（归档正文则在指针）报 `moved evidence #A has no link in the ledger`。只遮罩围栏和 HTML 注释中的定义，raw HTML 中的定义照计；不同锚点的公共前缀不算提及。`FILE.md#A` 仅在文件名等于台账自身文件名且前面不带路径时计入。围栏、注释、代码跨度和普通文字中的字面提及都计入。写入和预演回执不报 W289。只有定义在 `## 附录` 内、锚点恰为 `issuemd-evidence-N`（N 为数字），且该编号独占唯一的开放表行时，才给出 `issuemd body FILE N --append --body-file -`；其余情况可将定义移回原 issue 正文，或手工补写链接。 |
 | W280 | **只在写入时出现，`check` 永不报告**（同 W276：`check` 只看一份文件，看不到历史）。第三十八轮（#215）：`body --body-file` 整篇替换与 `body --from-manifest` 用同一个比较函数配对写前/写后的块（按标签 + 第几次出现；同标签先配文字相同的副本，再按顺序；重复标签剩下的一份可配给文字相同的新标签，或只加了编号（`复核记录` → `复核记录 2`）且内容对得上（内容相同，或原块第一行非空内容作为一行保留）的新标签，记为改名而不是删除；内容无关的 `复核记录 N` 算删除：报 W280 removed，manifest 照常要求 `allowRemove`），对每个**删除**、**清空**（标签留着、内容没了）或**缩水**（标签留着、非空行减少）的可见块，以及第一个标签前的散文 `(preamble)`，在 `--json` 的 `warnings` 放一条 `{code:"W280", id, line, message, label, occurrence?, change:"removed"\|"emptied"\|"shrunk", lines:{before, after}, bytes:{before, after}}`（`lines` 数非空行，**含标签行本身**：`**根因**：甲` 加四条列表项是 5，只剩标签行是 1，清空的块 `after` 为 1、删除的块为 0；`bytes` 去掉首尾空行；`occurrence` 只在写前该标签出现多次时给出；`line` 是该 issue 标题行）。不设门禁、缩水不需要 `allowRemove`（manifest 原有的删除/清空闸门不变）。只改写、非空行数不减不报。文本模式缩水另打一行 `warning: W280 #ID blocks shrank (non-empty lines): **根因** 5 → 1`（至多列 3 个）；删除/清空沿用 `removed non-empty block(s)`、`loses text in` 两行。 |
+| W290 | **非 advisory，会使 `--strict` 失败**（第四十四轮 #124/#155/#241）：判据列表之后，普通说明或短注意类标签后的可见候选列表并未进入 `criteriaItems`。候选不是归属断言。`check`、`show`、`list --with-body` 的 JSON 诊断带 `candidates: [{line, firstItemLine, reason}]`（台账绝对行号）。从正文取判据的单条和批量关闭退出 2，不写入；`--keep-body` 也不放行。审阅后修正文，或明确选择 `--status S --criteria TEXT` / `--no-criteria`。明确独立标签、带章复核块及文字示例不算候选。 |
 
 ### 6.3 `--verify-commits`（默认关）
 
@@ -443,6 +444,8 @@ error 28, warning 2。exit 3。
 
 ### 7.1 `new`
 
+第四十四轮：同名开放行拒绝时给只读 `show` 命令，JSON 补 `existingId` 或 `existingIds`，以及 `existingSummary`。仅在预演阶段对可指定的跳号提供重新预演建议；应用成功后仅说明分配结果，不建议重复创建，`skipped` 的既有结构与范围不变。
+
 ```bash
 issuemd new FILE --title "Web 侧栏宽度不可调" --status 未决 --priority P2 --dry-run
 issuemd new FILE --id 77 --title "…"        # 显式给号（撞号报错）
@@ -467,6 +470,8 @@ issuemd new FILE --id 77 --title "…"        # 显式给号（撞号报错）
 成功写入后 stdout 只有一行：分配到的编号（如 `16`、`393b`），调用方不必再 `list` 猜「最新一行」（多个写者时会猜错）。`--dry-run` 的 stdout 仍只有 diff。
 
 ### 7.2 `close`
+
+第四十四轮 #284：单条或批量关闭的正文备份预演，默认输出台账 diff 和新增归档帧摘要（行数、字节数和摘要）；`--json.diff` 与文本 stdout 同形状。若需要可用于核对完整归档新增载荷的组合 diff，预演时加 `--archive-patch`。两种展示的 `archive` JSON 形状、令牌、`nextCommand` 和真实写入内容均相同。`close --note` 的重复回执同时给 `duplicate: true` 与已有的 `noteKey`。
 
 ```bash
 issuemd close FILE 57 --criteria-from-body   # 正文有散文时先备份到 <stem>.archive.md 再删（§7.2a）

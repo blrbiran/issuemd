@@ -30,7 +30,7 @@ import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { expungedDestination } from "./expunge-to.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, testStage, writeBufferAtomically } from "./io.js";
-import { compareIds, idText, parseId, spanCovers, type IdSpan } from "./issue-id.js";
+import { compareIds, idText, parseId, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
 import {
   archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, bodyBlocks, expungedIds, inPlaceMarkers, isLedger, lostRecordLines, lostRecordOwner,
   mergeTargetOf, POINTER_LABEL_LINE, prunableArchive, setIdMarker, strayEvidenceMarkers, type LedgerRow, type parseLedger,
@@ -165,8 +165,7 @@ function deletionMask(ledger: Ledger, ranges: readonly Range[]): boolean[] {
   return drop;
 }
 
-/** The widest row `split` expands; `cmdSplit` refuses anything larger. */
-export const SPLIT_ID_LIMIT = 1000;
+export { SPLIT_ID_LIMIT } from "./issue-id.js";
 
 /**
  * Round 42 A2 (#276): a closed `并入 #N` row that STAYS must not lose its

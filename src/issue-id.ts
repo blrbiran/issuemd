@@ -1,4 +1,5 @@
 export type IdSpan = { start: number; end: number; suffix: string };
+export const SPLIT_ID_LIMIT = 1000;
 
 /** `span` (a row cell's id or range) covers the single id `id`. */
 export function spanCovers(span: IdSpan, id: IdSpan): boolean {

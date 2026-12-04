@@ -67,6 +67,7 @@ import {
   criteriaOccurrences,
   criteriaTextFromOccurrences,
   criteriaBoundaryHints,
+  criteriaCandidates,
   labelBlock,
   blockHasListItems,
   isCriteriaLabel,
@@ -165,7 +166,7 @@ export const COMMANDS = {
     "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto] (--dry-run | --if-unchanged S) [--json]\n" +
     "                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
     "                or: issuemd close FILE ID --notes-to-archive --keep-latest N (--dry-run | --if-unchanged S) [--json]",
-  options: ["status", "criteria", "criteria-file", "replace-archived-criteria", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "notes-to-archive", "keep-latest", "if-plan", "dry-run", "if-unchanged", "json"] },
+  options: ["status", "criteria", "criteria-file", "replace-archived-criteria", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "notes-to-archive", "keep-latest", "if-plan", "dry-run", "archive-patch", "if-unchanged", "json"] },
   reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
@@ -297,6 +298,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            close: on a closed id, correct the criteria cell only; \\| spells a literal pipe",
   "criteria-file": "--criteria-file <path|->  criteria/narrow: read a criteria block (list lines stay items)\n" +
     "                            Pass '-' to read from stdin; refuses empty input or a label/heading line",
+  "archive-patch": "--archive-patch           close: include the full archive diff instead of a frame summary in a body backup preview",
   "criteria-from-body":
     "--criteria-from-body      close: lift the **验收判据** block into the column (the default\n" +
     "                            when the body has one); refuses if it is missing or empty",
@@ -449,6 +451,8 @@ export type WriteMeta = {
   id?: string;
   /** Several ids changed by one write (priority/status batches, dogfood #198). */
   ids?: string[];
+  /** An open row that prevented a second new with an equivalent title. */
+  existing?: { ids: string[]; summary: string };
   /** Extra envelope fields a verb adds (section summary, dropped blocks). */
   extra?: Record<string, unknown>;
   /** What a refused close would have deleted (round 35 D1). */
@@ -597,6 +601,7 @@ const OPTIONS = {
   note: { type: "string" },
   "note-file": { type: "string" },
   supersedes: { type: "string", multiple: true },
+  "archive-patch": { type: "boolean" },
   "criteria-from-body": { type: "boolean" },
   "no-criteria": { type: "boolean" },
   "keep-body": { type: "boolean" },
@@ -671,6 +676,12 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
     if (result.meta?.id) body.id = result.meta.id;
     if (result.meta?.ids) body.ids = result.meta.ids;
     if (result.meta?.prose) body.prose = result.meta.prose;
+    if (result.meta?.existing) {
+      const { ids, summary } = result.meta.existing;
+      if (ids.length === 1 && parseId(ids[0]!)) body.existingId = ids[0];
+      else body.existingIds = ids;
+      body.existingSummary = summary;
+    }
     if (result.meta?.snapshot) body.snapshot = result.meta.snapshot;
     if (result.meta?.dryRun != null) body.dryRun = result.meta.dryRun;
     if (result.meta?.report) body.report = result.meta.report;
@@ -786,7 +797,7 @@ export type ApplyMode = { kind: "if-unchanged" } | { kind: "confirm" } | { kind:
 
 /** The flags that gate an apply: they are replaced, never carried over from the preview's argv. */
 const APPLY_GATE_VALUES = new Set(["--if-unchanged", "--if-plan", "--report"]);
-const APPLY_GATE_SWITCHES = new Set(["--dry-run", "--json", "--confirm"]);
+const APPLY_GATE_SWITCHES = new Set(["--dry-run", "--json", "--confirm", "--archive-patch"]);
 
 /**
  * A word that pastes back unchanged in sh, bash and zsh stays bare; anything
@@ -1417,7 +1428,7 @@ function cmdList(rest: string[], v: Values): CliResult {
     const kind = table === "all" ? tableOf(row) : table;
     return table === "all" ? { ...toListedIssue(row, kind), table: kind } : toListedIssue(row, kind);
   });
-  let cutNote = v["with-body"] ? criteriaCutNote(report.warnings, new Set(rows.flatMap((row) => row.ids.map(spanText)))) : "";
+  let cutNote = "";
   if (v.expand) {
     const expanded = expandIssues(issues);
     if (!expanded) return err("issuemd list: --expand would produce more than 100000 entries\n", 2);
@@ -1427,6 +1438,7 @@ function cmdList(rest: string[], v: Values): CliResult {
     const blocks = bodyBlocks(ledger);
     const index = indexWithBody(ledger, issues, blocks);
     issues = issues.map((issue) => compactWithBody(withBody(ledger, issue, index, archiveFile), extraFields));
+    cutNote = criteriaCutNote(report.warnings, new Set(issues.flatMap((issue) => issue.body ? [issue.body.id] : [])));
     // One note per pointer: --expand and multi-id rows reach the same pointer
     // from several entries (round 37 review).
     const noted = new Set<string>();
@@ -1519,15 +1531,18 @@ function structureNote(errors: Diagnostic[], known: Set<number> = new Set()): st
  * W281 is the same for a numbered item under the next label (round 39 #241).
  */
 function criteriaCutNote(warnings: Diagnostic[], ids: Set<string>): string {
-  return warnings.filter(({ code, id }) => (code === "W268" || code === "W281") && id != null && ids.has(id))
+  return warnings.filter(({ code, id }) => (code === "W268" || code === "W281" || code === "W290") && id != null && ids.has(id))
     .map(({ code, id, line, message }) => {
+      if (code === "W290") return `note: #${id} has possible criteria at L${line} outside 验收判据 (W290); review before closing — see 'issuemd check FILE'\n`;
       if (code === "W281") {
         return `note: #${id} criteria list continues at L${line} under another label (W281); that item is not criteria — see 'issuemd check FILE'\n`;
       }
       // Each W268 shape gets its own wording: only the bold-line ones have a
       // bold line to point at (round 38 review).
-      const after = message.includes("code fence after the criteria list") ? "the code fence there and what follows are not criteria"
-        : message.includes("prose between criteria") ? "that prose and any list or fence after it may not be criteria"
+      if (message.includes("code fence after the criteria list")) {
+        return `note: #${id} has a code fence after the criteria list at L${line} (W268); review whether the fenced text belongs in the criteria — see 'issuemd check FILE'\n`;
+      }
+      const after = message.includes("prose between criteria") ? "that prose and any list or fence after it may not be criteria"
         : "the list items after that bold line are not criteria";
       return `note: #${id} criteria end at L${line} (W268); ${after} — see 'issuemd check FILE'\n`;
     })
@@ -1535,11 +1550,12 @@ function criteriaCutNote(warnings: Diagnostic[], ids: Set<string>): string {
 }
 
 function diagnosticJson(diagnostic: Diagnostic): Record<string, unknown> {
-  const { code, line, id, message, expected, actual, lines } = diagnostic;
+  const { code, line, id, message, expected, actual, lines, candidates } = diagnostic;
   return {
     code, line, ...(id !== undefined ? { id } : {}), message,
     ...(expected !== undefined ? { expected, actual } : {}),
     ...(typeof lines === "number" ? { lines } : {}),
+    ...(candidates ? { candidates } : {}),
   };
 }
 
@@ -3025,7 +3041,7 @@ function archiveFrameSummary(prepared: PreparedArchive, frames: FrameInput[]): s
   const planned = plannedFrames(prepared, frames);
   const fresh = frames.filter((_, at) => planned[at]!.appended);
   if (fresh.length === 0) return "";
-  const lines = [`archive ${prepared.name}${prepared.current ? "" : " (new file)"}: append ${fresh.length} frame(s); payloads are the ledger diff's removed lines`];
+  const lines = [`archive ${prepared.name}${prepared.current ? "" : " (new file)"}: append ${fresh.length} frame(s); review the source text and frame hashes`];
   for (const frame of fresh) {
     const shown = planned[frames.indexOf(frame)]!;
     lines.push(`  ${archiveFrameHeading(frame.kind, frame.key, frame)} — ${shown.lines} lines, ${shown.bytes.toLocaleString("en-US")} bytes, sha256 ${shown.sha256.slice(0, 16)}`);
@@ -3752,12 +3768,14 @@ function cmdNew(rest: string[], v: Values): CliResult {
   // caller can treat it as filed (dogfood #34); closed rows never block.
   const twin = ledger.rows.open.find((row) => summaryKey(row.summary) === summaryKey(title));
   if (twin && !v["allow-duplicate-title"]) {
-    const ids = twin.ids.map(spanText).join(", ");
-    return err(
-      `issuemd new: open issue #${ids} already has this summary ('${twin.summary}'); nothing written. ` +
-        "If this is a retry, it is already filed. To file another one anyway, add --allow-duplicate-title\n",
-      2,
-    );
+    const ids = twin.ids.map(spanText);
+    const showId = `${twin.ids[0]!.start}${twin.ids[0]!.suffix}`;
+    return {
+      ...err(`issuemd new: open issue #${ids.join(", ")} already has this summary ('${twin.summary}'); nothing written. ` +
+        "Use --allow-duplicate-title only to create a separate issue.\n" +
+        `Inspect the existing issue: issuemd show ${shellQuote(file)} ${showId}\n`, 2),
+      meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], existing: { ids, summary: twin.summary } },
+    };
   }
 
   const records = highWaterRecords(ledger);
@@ -3965,7 +3983,21 @@ function cmdNew(rest: string[], v: Values): CliResult {
     const parts = skippedIds.filter(({ line, archived }) => line == null || archived).map(({ id, cited, archived }) =>
       cited ? `#${id} (reserved by a cited table${archived ? ` in archived ${archived.kind} frame ${archived.key}` : ""})` : archived ? `#${id} (reserved by a reference in archived ${archived.kind} frame ${archived.key})` : `#${id}`);
     if (parts.length > 0) warnings.push(`note: skipped ${parts.join(", ")}; filed #${idText}\n`);
-    for (const { id, line } of cites) warnings.push(`note: skipped #${id} (cited at L${line}); if #${id} is this new issue, use --id ${id}\n`);
+    for (const { id, line } of cites) {
+      const candidate = String(id);
+      if (!v["dry-run"]) {
+        warnings.push(`note: skipped #${id} (cited at L${line}); filed #${idText}\n`);
+      } else {
+        const sourceLine = proseReservations.get(candidate)?.line ?? line;
+        const blocked = noteReservations.has(candidate) || isExpunged(ledger, candidate) ||
+          findRow(ledger, candidate) || unreadableHolding(ledger, candidate) ||
+          unreadableHolding(ledger, candidate, ledger.cited) || framedHolding(candidate);
+        const action = blocked ? "; it also has another reservation" : bodyFile === "-"
+          ? `; if this is the intended id, pipe the same body bytes into a fresh preview with --id ${id}`
+          : `; if this is the intended id, re-run the preview: ${replayCommand(runArgv, new Set(["--if-unchanged"]), `--id ${id}`)}`;
+        warnings.push(`note: would skip #${id} (cited at L${sourceLine}) and file #${idText}${action}\n`);
+      }
+    }
     if (jumpsTooFar || jumpOverflow) warnings.push(`note: --id ${idText} jumps over too many ids for the skipped marker (at most ${MAX_JUMPED_IDS}); they are not recorded\n`);
     if (jumped.length > 0) warnings.push(`note: skipped ${formatIdRanges(jumped).replaceAll("-", "–").replaceAll(",", ", ").replace(/(^|, )/g, "$1#")} (jumped over by --id ${idText}); file one later with issuemd new FILE --id N\n`);
   }
@@ -4263,13 +4295,13 @@ function planOpenClose(input: {
   // body is deleted by close, so whatever it says has to land somewhere.
   // Several canonical blocks are numbered like the read view's `.criteria`, so
   // a --keep-body cell does not read `1. A；2. B；1. C` (round 41 A11).
-  const fromBody = criteriaViewText(criteriaOccurrences(bodyText, 0));
+  const bodyCriteria = criteriaOccurrences(bodyText, block ? block.line - 1 : 0);
+  const fromBody = criteriaViewText(bodyCriteria);
   const labelHint = block ? missingCriteriaHint(bodyText, block.line - 1, undefined, undefined, { file, id: idText }) : undefined;
   const hintText = labelHint ? `${labelHint.message}; ` : "";
-  const multipleCanonical = block && criteriaOccurrences(bodyText, block.line - 1)
-    .filter((occurrence) => occurrence.kind === "canonical" && occurrence.text.trim() !== "").length > 1;
+  const multipleCanonical = block && bodyCriteria.filter((occurrence) => occurrence.kind === "canonical" && occurrence.text.trim() !== "").length > 1;
   const criteriaRisks = baselineWarnings.filter((warning) => warning.id === idText &&
-    (warning.code === "W268" || warning.code === "W264" || warning.code === "W281" ||
+    (warning.code === "W268" || warning.code === "W264" || warning.code === "W281" || warning.code === "W290" ||
       (multipleCanonical && warning.code === "W206" && warning.message.startsWith("Duplicate body label: 验收判据;"))));
   // Round 41 H1/I1: the body's last **关闭时判据** (reopen's record of the
   // criteria it was closed with) differs from 验收判据, so a close that takes
@@ -4287,15 +4319,17 @@ function planOpenClose(input: {
   // A numbered criteria item under another label (W281, #241) is missing from
   // the promoted criteria whether or not the body is kept, so --keep-body
   // does not get past it; refused at the same place as W268.
-  const continuation = criteriaRisks.some(({ code }) => code === "W281");
+  const continuation = criteriaRisks.some(({ code }) => code === "W281" || code === "W290");
   if (block && criteriaRisks.length > 0 && (!keepBody || continuation) && cellCriteria == null && !v["no-criteria"]) {
     // With a W281 in the list the sentence below says --keep-body does not
     // help; the embedded W268 and W264 must not recommend it too (round 41
     // A12, final review Minor 3).
     const details = [...new Set(criteriaRisks.map(({ code, message }) =>
       `${code} ${continuation ? message.replace(/, or use --keep-body$/, "").replace(/, close with --keep-body,/, ",") : message}`))].join("; ");
+    const extracted = criteriaRisks.some(({ code }) => code === "W290")
+      ? `the closed cell would use only ${criteriaItemsFromOccurrences(bodyCriteria)?.length ?? 0} extracted item(s); ` : "";
     return err(
-      `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ` +
+      `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ${extracted}` +
         (continuation
           ? "fix the body first, or close with reviewed --status S --criteria TEXT or --no-criteria (--keep-body does not help: the cell would still miss the item)\n"
           : "review and merge with --status S --criteria TEXT, use --no-criteria intentionally, or preserve the body with --keep-body " +
@@ -4768,7 +4802,7 @@ function closeBatch(rest: string[], v: Values): CliResult {
       backedUp.map(({ idText, plan }) => `  #${idText}: ${plan.backup!.prose.lines} line(s), ${plan.backup!.prose.bytes} bytes ${plan.backup!.what}\n`).join("") +
       "Choose: --keep-body (archive the bodies in 附录; reopen restores them) or --drop-body (delete them; git history keeps them)\n",
   };
-  const published = commitWithArchive(file, loaded, errors, current.lines, !!v["dry-run"], frames, { ...options, archiveRefusal });
+  const published = commitWithArchive(file, loaded, errors, current.lines, !!v["dry-run"], frames, { ...options, archiveRefusal, archiveSummary: !v["archive-patch"] });
   const { result, archive: written, preview } = published;
   const shape = (name: string, created: boolean, list: PublishedFrame[]) => ({
     file: name, created, frames: list.map(({ key, sha256, lines, bytes, appended }) => ({ key, sha256, lines, bytes, appended })),
@@ -4939,7 +4973,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
         (supersedes == null || latest.supersedes === supersedes)) {
       const already = `note: already recorded as ${latest.key}\n`;
       return { code: 0, stdout: "(no changes)\n", stderr: already,
-        meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, ...(v["dry-run"] ? {} : { snapshotBefore: loaded.snapshot }), report: already, extra: { duplicate: true }, warnings: [] } };
+        meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, ...(v["dry-run"] ? {} : { snapshotBefore: loaded.snapshot }), report: already, extra: { duplicate: true, noteKey: latest.key }, warnings: [] } };
     }
     if (supersedes != null) {
       const refused = supersedesRefusal(idText, supersedes, own);
@@ -5088,7 +5122,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
   if ("code" in planned) return planned;
   const { lines, frame, backup, options: closeOptions, escapedNote, keepBody, overLimit: overLimitOf } = planned;
   if (backup && frame) {
-    const published = commitWithArchive(file, loaded, errors, lines, !!v["dry-run"], [frame], { ...closeOptions, archiveRefusal: backup.refusal });
+    const published = commitWithArchive(file, loaded, errors, lines, !!v["dry-run"], [frame], { ...closeOptions, archiveRefusal: backup.refusal, archiveSummary: !v["archive-patch"] });
     const { result: backedUp, archive: written, preview } = published;
     if (backedUp.code === 0 && preview && backedUp.meta) {
       const planned = preview.frames[0]!;
@@ -7091,15 +7125,25 @@ function cmdBody(rest: string[], v: Values): CliResult {
       if (v.before != null) {
         const wanted = labelName(v.before.trim().replace(/^\*+|\*+$/g, "").trim());
         const labels = [...bodyLabels(currentBody, 1, currentBody.length)];
+        const anchor = ({ label, line }: { label: string; line: number }) =>
+          !isSentenceLikeLabel(label) || !!visibleStamp(currentBody[line - 1] ?? "");
         const matches = labels.filter(({ label }) => label === wanted);
         if (matches.length === 0) {
-          const available = [...new Set(labels.map(({ label }) => label))];
+          const available = [...new Set(labels.filter(anchor).map(({ label }) => label))];
           const suggestion = suggestLabel(wanted, available);
           // One line per distinct label in body order: where it is, and which
           // copy to pick when it repeats (round 40 §9, #260).
           const detail = labelListingDetail(labels, block.line, available);
+          for (const name of available.filter(isSentenceLikeLabel)) {
+            const copies = labels.filter(({ label }) => label === name);
+            const choices = copies.flatMap((entry, index) => anchor(entry)
+              ? [`L${block.line + entry.line - 1}${copies.length > 1 ? `; --occurrence ${index + 1}` : ""}`] : []);
+            detail.set(name, ` (${choices.join(", ")})`);
+          }
+          const near = available.find((name) => suggestion.includes(`**${name}**`));
           const choices = labelMissChoices(suggestion, available, `issuemd show ${shellQuote(file)} ${idText} --json`, detail);
-          const hint = "--before LABEL inserts the new text just before that label";
+          const hint = "--before LABEL inserts the new text just before that label" +
+            (near && isSentenceLikeLabel(near) ? detail.get(near) : "");
           return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestion}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
         }
         if (occurrence != null && occurrence > matches.length) {
@@ -7112,7 +7156,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
         // Round 39 #155 (§12 item 1): an unstamped sentence bold is content,
         // not a label, in the read views; inserting before it would split a
         // block mid-prose. A stamped one is a review head and still anchors.
-        if (isSentenceLikeLabel(wanted) && !visibleStamp(currentBody[chosen.line - 1] ?? "")) {
+        if (!anchor(chosen)) {
           return err(`issuemd body: '${wanted}' is a sentence, not a label; --before needs a label\n` +
             `labels of #${idText} (the labels field): issuemd show ${shellQuote(file)} ${idText} --json\n`, 2);
         }
@@ -7134,7 +7178,10 @@ function cmdBody(rest: string[], v: Values): CliResult {
         const normalized = (occurrences: typeof beforeOccurrences) => occurrences.map(({ label, kind, lines }) => ({ label, kind, lines }));
         const sameCriteria = criteriaTextFromOccurrences(beforeOccurrences) === criteriaTextFromOccurrences(afterOccurrences) &&
           JSON.stringify(normalized(beforeOccurrences)) === JSON.stringify(normalized(afterOccurrences));
-        const hints = (body: string[]) => criteriaBoundaryHints(body).map(({ detail }) => detail).sort();
+        const hints = (body: string[]) => [
+          criteriaBoundaryHints(body).map(({ detail }) => detail).sort(),
+          criteriaCandidates(body).map(({ line, firstItemLine, reason }) => [reason, body[line - 1], body[firstItemLine - 1]]),
+        ];
         if (!sameCriteria || JSON.stringify(hints(currentBody)) !== JSON.stringify(hints(stampedBody))) {
           return err(`issuemd body: --before **${wanted}** would change or obscure criteria for #${idText}; choose another label\n`, 2);
         }

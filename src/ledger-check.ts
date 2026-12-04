@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { FRAME_KINDS, findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead, type Frame } from "./archive-file.js";
-import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
@@ -14,7 +14,7 @@ import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, closingCriteriaMismatch, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
+import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, closingCriteriaMismatch, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 import { appendixBlankRuns } from "./blank-lines.js";
 
@@ -247,7 +247,8 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
     const visibility = bodyVisibility(bodyLines, fenced);
     const sourceBlocks = labelBlocksIn(bodyLines, 2, bodyLines.length, fenced, visibility);
     const continuation = criteriaContinuation(bodyLines, line - 1, fenced, visibility, sourceBlocks);
-    for (const hint of criteriaBoundaryHints(bodyLines, line - 1, fenced, visibility, sourceBlocks)) {
+    const hints = criteriaBoundaryHints(bodyLines, line - 1, fenced, visibility, sourceBlocks);
+    for (const hint of hints) {
       // Numbered items after the prose: a label on the prose would move them
       // out of the criteria (#241), so suggest moving the prose instead.
       // A W281 on the same issue says the same thing about the items; do not
@@ -260,6 +261,12 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
         message: `L${hint.line}: ${hint.detail}. ${advice} or close with --status S and reviewed --criteria TEXT, or use --keep-body`,
       });
     }
+    const candidates = criteriaCandidates(bodyLines, line - 1).filter((candidate) =>
+      candidate.firstItemLine !== continuation?.line && !hints.some(({ line }) => line === candidate.line));
+    if (ids.open.has(span) && candidates.length > 0) warnings.push({
+      code: "W290", line: candidates[0]!.firstItemLine, id, candidates,
+      message: `#${id}: possible criteria at ${candidates.map(({ firstItemLine }) => `L${firstItemLine}`).join(", ")} are not included under **验收判据**; review the list and move intended criteria into that block`,
+    });
     if (continuation) warnings.push({
       code: "W281", line: continuation.line, id,
       message: `criteria list continues under **${continuation.label}** (L${continuation.line}: "${continuation.text}"); move the item into 验收判据 (renumbering it only hides it from the criteria)`,
@@ -434,13 +441,14 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
       // prune needs a closed *singleton* row; on a row that holds several ids
       // (a list or a `7–9` range) the default advice is a guaranteed failure,
       // so point at split first (dogfood #193).
-      const mergedRow = rows.closed.find((row) => (row.ids.length > 1 || row.ids.some((span) => span.start !== span.end)) &&
-        row.ids.some((span) => span.suffix === parseId(id)?.suffix && span.start <= parseId(id)!.start && parseId(id)!.start <= span.end));
+      const ownership = prunableArchive(ledger, id, true);
       const closedRow = single("closed", id);
       const at = closedRow ? ` (closed row L${closedRow.line})` : "";
-      warnings.push({ code: "W250", line, id, message: mergedRow
-        ? `Issue body kept in 附录; the closed row L${mergedRow.line} holds several ids — run 'issuemd split FILE ID' first, then 'issuemd prune FILE ID'`
-        : `Issue body kept in 附录 by close --keep-body${at}; remove with 'issuemd prune FILE ID' when reopen is no longer needed` });
+      warnings.push({ code: "W250", line, id, message: ownership.target?.needsSplit
+        ? `Issue body kept in 附录; the closed row L${ownership.target.closedRowLine} holds several ids — run 'issuemd split FILE ID' first, then 'issuemd prune FILE ID'`
+        : ownership.refusal
+          ? `Issue body kept in 附录${at}; cannot prune: ${ownership.refusal.reason}`
+          : `Issue body kept in 附录 by close --keep-body${at}; remove with 'issuemd prune FILE ID' when reopen is no longer needed` });
       const located = locateArchivePayload(ledger, archive.section, masks);
       if (located.refusal?.recognized) warnings.push({
         code: "W269", line: located.refusal.line, id,
@@ -465,14 +473,14 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
   // backticking hashes; the archived-body share cannot, so a ledger that keeps
   // growing is reported rather than only "0 errors". Advisory (never --strict).
   let archivedLines = 0;
-  const blocks: { id: string; lines: number; bytes: number }[] = [];
+  const blocks: { id: string; lines: number; bytes: number; archiveLine: number }[] = [];
   for (const { section, id } of archives) {
     const located = locateArchivePayload(ledger, section, masks);
     if (!located.range) continue;
     const count = located.range.end - located.range.start + 1;
     archivedLines += count;
     // Payload bytes as written (LF-joined plus each line's newline).
-    blocks.push({ id, lines: count, bytes: Buffer.byteLength(lines.slice(located.range.start - 1, located.range.end).join("\n"), "utf8") + count });
+    blocks.push({ id, archiveLine: section.line_start, lines: count, bytes: Buffer.byteLength(lines.slice(located.range.start - 1, located.range.end).join("\n"), "utf8") + count });
   }
   if (archivedLines > 0 && (archivedLines >= 500 || archivedLines * 5 > lines.length)) {
     const first = archives[0]?.section.line_start;
@@ -481,12 +489,26 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
     // left the reader to find them by hand.
     const top = 5;
     const largest = [...blocks].sort((left, right) => right.lines - left.lines || right.bytes - left.bytes);
-    const listed = largest.slice(0, top).map(({ id, lines: count, bytes }) => `#${id} (${count} lines, ${bytes} bytes)`).join(", ");
+    const unresolvedRefs = missingProseReferences(ledger);
+    const listed = largest.slice(0, top).map(({ id, lines: count, bytes, archiveLine }) => {
+      const plan = prunableArchive(ledger, id, true);
+      const owner = rowHolding(rows.closed, id);
+      const location = `${owner == null ? "no closed row" : `closed row L${owner.line}`}, archive L${archiveLine}`;
+      const overlap = plan.target?.needsSplit && owner && [...rows.closed, ...rows.open, ...ledger.unreadable].some((row) =>
+        row.line !== owner.line && row.ids?.some((left) => owner.ids.some((right) =>
+          left.suffix === right.suffix && left.start <= right.end && right.start <= left.end)));
+      const reservation = plan.target && unresolvedRefs.find(({ line }) => line >= plan.target.start && line <= plan.target.end);
+      const action = plan.refusal ? `cannot prune: ${plan.refusal.reason}`
+        : overlap ? "review the overlapping row ownership before splitting"
+        : plan.target.needsSplit ? `preview split first: issuemd split FILE ${id} --dry-run`
+        : reservation ? `review the forward reference #${reservation.id} at L${reservation.line} before moving`
+        : `preview move: issuemd prune FILE ${id} --to-archive --dry-run`;
+      return `#${id} (${count} lines, ${bytes} bytes; ${location}): ${action}`;
+    }).join("; ");
     const rest = largest.length > top ? ` and ${largest.length - top} more` : "";
     warnings.push({
       code: "W272", line: first ?? 1,
-      message: `Archived bodies hold ${detail}; largest: ${listed}${rest}. Move one out of the ledger with ` +
-        "'issuemd prune FILE ID --to-archive' (reopen still restores it), prune it with 'issuemd prune FILE ID', or move long evidence to a linked file",
+      message: `Archived bodies hold ${detail}; largest: ${listed}${rest}`,
     });
   }
 }

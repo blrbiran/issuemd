@@ -33,11 +33,50 @@ test("W272 lists the largest archived blocks with lines and bytes, and names --t
   const w272 = report.warnings.find((warning: { code: string }) => warning.code === "W272");
   expect(w272).toBeDefined();
   const message: string = w272.message;
-  expect(message).toMatch(/#2 \(\d+ lines, \d+ bytes\), #22 \(\d+ lines, \d+ bytes\), #4 /);
+  expect(message).toMatch(/#2 \(\d+ lines, \d+ bytes; .*#22 \(\d+ lines, \d+ bytes; .*#4 /);
   expect(message).toContain("and 1 more");
   expect(message).not.toContain("#21 (");
-  expect(message).toContain("issuemd prune FILE ID --to-archive");
+  expect(message).toContain("issuemd prune FILE 2 --to-archive --dry-run");
   const text = (await run(["check", f])).stdout;
   expect(text).toMatch(/artifacts [1-9]/);
   expect(text).not.toMatch(/other \d/);
+});
+
+test("W272 does not suggest moving an archive that holds a forward reference", async () => {
+  const path = fixture(canonical);
+  await archive(path, "2", 510);
+  const withRef = fixture(readFileSync(path, "utf8").replace("证据行 0", "见 #21。"));
+  const result = await run(["check", withRef, "--json"]);
+  const message: string = JSON.parse(result.stdout).warnings.find((w: { code: string }) => w.code === "W272").message;
+  expect(message).not.toContain("issuemd prune FILE 2 --to-archive");
+  expect(message).toContain("#21");
+});
+
+test("W272 does not suggest splitting a row with an overlapping member", async () => {
+  const path = fixture(canonical);
+  await archive(path, "2", 510);
+  const overlap = fixture(readFileSync(path, "utf8").replace(/^\| 2 \| 已修 \|/m, "| 2, 7–9 | 已修 |"));
+  const result = await run(["check", overlap, "--json"]);
+  const message: string = JSON.parse(result.stdout).warnings.find((w: { code: string }) => w.code === "W272").message;
+  expect(message).not.toContain("issuemd split FILE 2");
+  expect(message).toContain("overlap");
+});
+
+test.each([["2, 21", true], ["2, 21–1021", false]])("W272 gives a feasible next step for %s", async (ids, splittable) => {
+  const f = fixture(canonical);
+  await archive(f, "2", 510);
+  const merged = readFileSync(f, "utf8").replace(/^\| 2 \| 已修 \|/m, `| ${ids} | 已修 |`);
+  const path = fixture(merged);
+  const report = JSON.parse((await run(["check", path, "--json"])).stdout);
+  const message: string = report.warnings.find((w: { code: string }) => w.code === "W272").message;
+  expect(message).toMatch(/#2 .*closed row L\d+.*archive L\d+/);
+  expect(message).not.toContain("issuemd prune FILE 2 --to-archive");
+  if (splittable) {
+    expect(message).toContain("issuemd split FILE 2 --dry-run");
+    expect((await run(["split", path, "2"])).code).toBe(0);
+    expect((await run(["prune", path, "2", "--to-archive", "--dry-run"])).code).toBe(0);
+  } else {
+    expect(message).not.toContain("issuemd split FILE 2");
+    expect(message).toContain("1000");
+  }
 });

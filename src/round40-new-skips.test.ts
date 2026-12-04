@@ -74,7 +74,7 @@ test("a prose skip prints one note per id with the line check shows after the wr
   const after = read(path).split("\n");
   const line = after.findIndex((entry) => entry === "见 #21 的后续。") + 1;
   expect(line).toBeGreaterThan(text.split("\n").findIndex((entry) => entry === "见 #21 的后续。") + 1);
-  expect(result.stderr).toContain(`note: skipped #21 (cited at L${line}); if #21 is this new issue, use --id 21`);
+  expect(result.stderr).toContain(`note: skipped #21 (cited at L${line}); filed #22`);
   expect(result.stderr).not.toContain("reserved by a prose reference");
   expect(JSON.parse(json.stdout).skipped).toEqual([{ id: 21, cited: [{ line }] }]);
 });

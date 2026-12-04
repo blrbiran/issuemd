@@ -1,6 +1,6 @@
 import { bodyVisibility, fencedLines, scanFences, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS, rawHtmlBlockEnd } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
-import { idText, parseId, parseIds, spanCovers, type IdSpan } from "./issue-id.js";
+import { idText, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
 
 export const ARCHIVE_HEADING = /^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)（已关闭，正文保留）(?:[ \t]+#+)?[ \t]*$/;
@@ -70,6 +70,8 @@ export type Diagnostic = {
   cue?: string;
   message: string;
   id?: string;
+  /** W290: possible criteria outside the canonical block. */
+  candidates?: { line: number; firstItemLine: number; reason: "prose" | "short-label" }[];
   /** W282: every id missing from the tables (the message lists the first few). */
   missingIds?: number[];
   expected?: string;
@@ -1377,13 +1379,15 @@ export type ArchivePruneTarget = {
   /** The archive heading and envelope, reported back to the caller. */
   start: number;
   end: number;
-
+  closedRowLine: number;
+  needsSplit: boolean;
 };
 
-/** Locate one uniquely-owned, visible v2/v3 archive eligible for explicit pruning. */
+/** Locate one uniquely-owned, visible archive; diagnostics may inspect a splittable owner. */
 export function prunableArchive(
   ledger: ReturnType<typeof parseLedger>,
   id: string,
+  afterSplit = false,
 ): { target: ArchivePruneTarget; refusal?: undefined } | { refusal: ArchivePruneRefusal; target?: undefined } {
   const span = parseId(id);
   if (!span) return { refusal: { code: 2, reason: `${id} is not an issue id`, lines: [] } };
@@ -1420,12 +1424,16 @@ export function prunableArchive(
   }
   if (!owner.exact) {
     const row = ledger.rows.closed.find((candidate) => candidate.line === owner.line)!;
-    const shown = row.ids.map((candidate) =>
-      candidate.start === candidate.end ? `${candidate.start}${candidate.suffix}` : `${candidate.start}–${candidate.end}`).join(", ");
-    const how = row.ids.length > 1
-      ? `row at L${owner.line} holds several ids (${shown}); split it first with \`issuemd split FILE ${id}\``
-      : `id ${id} is inside the range ${shown}; prune needs a row of its own; split it first with \`issuemd split FILE ${id}\``;
-    return { refusal: { code: 2, reason: how, lines: [owner.line] } };
+    const total = row.ids.reduce((sum, entry) => sum + (entry.end - entry.start + 1), 0);
+    if (total > SPLIT_ID_LIMIT) return { refusal: { code: 2, reason: `closed row L${owner.line} exceeds the ${SPLIT_ID_LIMIT}-id split limit; review and split it by hand`, lines: [owner.line] } };
+    if (!afterSplit) {
+      const shown = row.ids.map((candidate) =>
+        candidate.start === candidate.end ? `${candidate.start}${candidate.suffix}` : `${candidate.start}–${candidate.end}`).join(", ");
+      const how = row.ids.length > 1
+        ? `row at L${owner.line} holds several ids (${shown}); split it first with \`issuemd split FILE ${id}\``
+        : `id ${id} is inside the range ${shown}; prune needs a row of its own; split it first with \`issuemd split FILE ${id}\``;
+      return { refusal: { code: 2, reason: how, lines: [owner.line] } };
+    }
   }
 
   const inventory = archiveInventory(ledger);
@@ -1485,7 +1493,7 @@ export function prunableArchive(
     }
   }
   return {
-    target: { section, start: section.line_start, end },
+    target: { section, start: section.line_start, end, closedRowLine: owner.line, needsSplit: !owner.exact },
   };
 }
 

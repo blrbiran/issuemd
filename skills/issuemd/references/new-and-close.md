@@ -10,16 +10,18 @@ issuemd new FILE --title "…" --priority P2 --body-file body.md --dry-run
 ID=$(issuemd new FILE --title "…" --priority P2 --body-file body.md)
 ```
 
-`new` prints only the id; use it. A summary an open issue already has exits `2`.
+`new` prints the id. An equivalent open title exits `2` and gives a `show` command. Override a skipped id before applying, not after creating the issue.
 
 **Close.** Plain `close` promotes the body's `**验收判据**` into the closed-table cell (`--criteria-from-body` is the default):
 
 ```bash
-issuemd close FILE "$ID" --dry-run        # ledger diff, archive diff, `snapshot: S`
+issuemd close FILE "$ID" --dry-run        # ledger diff, archive frame summary, next: …
 issuemd close FILE "$ID" --if-unchanged S # apply exactly that preview
 ```
 
 - A prose body is backed up to `<stem>.archive.md` beside the ledger first; `reopen` restores it. On `note: created <stem>.archive.md`, commit that file with the ledger.
+- Previews summarize archive frames; `--archive-patch` shows the full diff.
+- W290: review the list omitted from criteria before closing. `--keep-body` does not fix the closed row.
 - No criteria in the body: exit `2`. Pass `--status S --criteria TEXT` (e.g. `--status 决定不改`) or `--no-criteria` on purpose. Do not add `--drop-body` by reflex.
 - `--note` on an open issue closes it: add `--status S`. To only record a review, use `body --append`.
 - Several ids: `close FILE 3 5 7`, same steps, one write.

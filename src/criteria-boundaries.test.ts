@@ -76,11 +76,11 @@ test.each(["   **非目标**\n\n3. 仍属判据。", "**注意**\n\n3. 仍属判
   },
 );
 
-test("an ordered list restart after prose starts a new section", async () => {
+test("an ordered list restart after prose stays outside criteria but needs review before close", async () => {
   const path = await ledger(`${criteria}\n\n复核状态。\n\n1. 另一个新列表。`);
   expect(await warning(path, "W268")).toBeUndefined();
   expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).criteria).toBe("1. 判据一。；2. 判据二。");
-  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(2);
 });
 
 test.each(["**验收判据**：New", "**复核**\n\n**补充判据**：New", "散文\n\n**判定标准**\n\nNew"])(

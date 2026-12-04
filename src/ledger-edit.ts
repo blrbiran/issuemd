@@ -1245,6 +1245,78 @@ export function criteriaContinuation(
   return undefined;
 }
 
+function criteriaDiagnosticVisibility(lines: string[]) {
+  // Raw-text HTML treats fence/comment markers inside it as literal. Mask its
+  // contents before computing this diagnostic's fence and comment state.
+  const rawText = Array(lines.length).fill(false) as boolean[];
+  let unresolvedRawText = false;
+  for (let pass = 0; pass < 8; pass++) {
+    const currentFenced = scanFences(lines, true, rawText).fenced;
+    const currentLines = lines.map((line, index) => rawText[index] ? "" : line);
+    const currentVisibility = bodyVisibility(currentLines, currentFenced);
+    let rawTag: string | undefined;
+    let changed = false;
+    for (let index = 0; index < lines.length; index++) {
+      if (rawText[index]) continue;
+      const text = lines[index]!;
+      if (!rawTag && !currentFenced[index] && !currentVisibility.hidden[index]) {
+        const open = /^ {0,3}<(pre|script|style|textarea)(?=[\s/>])/iu.exec(text);
+        if (open) rawTag = open[1]!.toLowerCase();
+      }
+      if (!rawTag) continue;
+      rawText[index] = true;
+      changed = true;
+      if (new RegExp(`</${rawTag}\\s*>`, "iu").test(text)) rawTag = undefined;
+    }
+    unresolvedRawText = changed && pass === 7;
+    if (!changed) break;
+  }
+  const diagnosticLines = lines.map((line, index) => rawText[index] ? "" : line);
+  const diagnosticFenced = fencedLines(diagnosticLines, true);
+  const diagnosticVisibility = bodyVisibility(diagnosticLines, diagnosticFenced);
+  const html = htmlBlockLines(diagnosticLines, diagnosticFenced);
+  return { rawText, unresolvedRawText, diagnosticFenced, diagnosticVisibility, html };
+}
+
+export type CriteriaCandidate = { line: number; firstItemLine: number; reason: "prose" | "short-label" };
+
+/** Lists after an uncertain criteria boundary are candidates, not criteria. */
+export function criteriaCandidates(lines: string[], offset = 0): CriteriaCandidate[] {
+  const fenced = fencedLines(lines, true);
+  const visibility = bodyVisibility(lines, fenced);
+  const blocks = labelBlocksIn(lines, 1, lines.length, fenced, visibility);
+  if (!blocks.some((block) => block.label === "验收判据" && blockHasListItems(block))) return [];
+  const { rawText, diagnosticFenced, diagnosticVisibility, html } = criteriaDiagnosticVisibility(lines);
+  const candidates: CriteriaCandidate[] = [];
+  for (const block of blocks) {
+    if (block.label !== "验收判据" || !blockHasListItems(block)) continue;
+    let boundary: number | undefined;
+    let reason: CriteriaCandidate["reason"] = "prose";
+    for (let n = block.line + block.lines.length; n <= lines.length; n++) {
+      const i = n - 1;
+      if (rawText[i] || diagnosticFenced[i] || diagnosticVisibility.hidden[i] || html[i]) continue;
+      const text = diagnosticVisibility.text[i] ?? "";
+      if (!text.trim()) continue;
+      if (/^ {0,3}#{1,6}(?:\s|$)/.test(text) || LOST_RECORD.test(text) || visibleStamp(lines[i]!)) break;
+      const label = parseLabelLine(text, true);
+      if (label) {
+        if (boundary != null || !/^(?:注意|提醒|重要提示|警告)[:：]?$/u.test(label.label.trim())) break;
+        boundary = n;
+        reason = "short-label";
+        continue;
+      }
+      if (/^ {4,}|^\t/.test(text)) continue;
+      if (/^(?:-(?:[ \t]*-){2,}|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,})[ \t]*$/.test(text.trim())) continue;
+      if (listMarker(text)) {
+        if (boundary != null) candidates.push({ line: boundary + offset, firstItemLine: n + offset, reason });
+        break;
+      }
+      boundary ??= n;
+    }
+  }
+  return candidates;
+}
+
 export function criteriaBoundaryHints(
   lines: string[],
   offset = 0,
@@ -1318,35 +1390,7 @@ export function criteriaBoundaryHints(
       (LIST_ITEM.test(block.inline) || block.lines.slice(1).some((line) => LIST_ITEM.test(line))))) return hints;
   // A sentence-like boundary can precede a new list even when its marker or
   // numbering changes. Diagnose this without changing the read projection.
-  // Raw-text HTML treats fence/comment markers inside it as literal. Mask its
-  // contents before computing this diagnostic's fence and comment state.
-  const rawText = Array(lines.length).fill(false) as boolean[];
-  let unresolvedRawText = false;
-  for (let pass = 0; pass < 8; pass++) {
-    const currentFenced = scanFences(lines, true, rawText).fenced;
-    const currentLines = lines.map((line, index) => rawText[index] ? "" : line);
-    const currentVisibility = bodyVisibility(currentLines, currentFenced);
-    let rawTag: string | undefined;
-    let changed = false;
-    for (let index = 0; index < lines.length; index++) {
-      if (rawText[index]) continue;
-      const text = lines[index]!;
-      if (!rawTag && !currentFenced[index] && !currentVisibility.hidden[index]) {
-        const open = /^ {0,3}<(pre|script|style|textarea)(?=[\s/>])/iu.exec(text);
-        if (open) rawTag = open[1]!.toLowerCase();
-      }
-      if (!rawTag) continue;
-      rawText[index] = true;
-      changed = true;
-      if (new RegExp(`</${rawTag}\\s*>`, "iu").test(text)) rawTag = undefined;
-    }
-    unresolvedRawText = changed && pass === 7;
-    if (!changed) break;
-  }
-  const diagnosticLines = lines.map((line, index) => rawText[index] ? "" : line);
-  const diagnosticFenced = fencedLines(diagnosticLines, true);
-  const diagnosticVisibility = bodyVisibility(diagnosticLines, diagnosticFenced);
-  const html = htmlBlockLines(diagnosticLines, diagnosticFenced);
+  const { rawText, unresolvedRawText, diagnosticFenced, diagnosticVisibility, html } = criteriaDiagnosticVisibility(lines);
   for (const block of blocks) {
     if (block.label !== "验收判据") continue;
     const hasList = LIST_ITEM.test(block.inline) || block.lines.some((line, index) => {
