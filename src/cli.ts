@@ -44,7 +44,7 @@ import { captureJsonManifest, captureManifest, capturePlanManifestBytes, compact
 import { compareCompactIntent, decodeCompactIntent, encodeCompactIntent, intentDateCurrent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, type CompactIntentChange, type CompactIntentItem, type DecodedCompactIntent } from "./compact-intent.js";
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
+import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop, uniqueSectionHeading } from "./drop.js";
 import { expungedDestination, inventoryExpungeTo, setExpungeTo } from "./expunge-to.js";
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, resolveExpungeDestination, SPLIT_ID_LIMIT, targetTailDiff } from "./expunge.js";
 import { operationDigest } from "./preview-operation.js";
@@ -8619,6 +8619,10 @@ function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lines: str
     return { none: `section "${section.title}": nothing moved: the text after its pointer blocks is ${plan.identical}; delete the copy by hand, or leave it\n` };
   }
   if (!run) return { none: `section "${section.title}": nothing after its pointer blocks to move\n` };
+  if (snapshot && !plan.pointers.length && !uniqueSectionHeading(ledger, section) &&
+      snapshot.frames.some(frame => frame.kind === "section" && frame.key === run.key && frame.sha256 === run.sha256)) {
+    return { error: `section "${section.title}": cannot attribute the identical archive frame to one of the duplicate headings; distinguish their titles and preview again`, code: 3 };
+  }
   const label = run.k === 1 ? "外移记录" : `外移记录 ${run.k}`;
   const bytes = Buffer.byteLength(run.payload.join("\n"), "utf8");
   const report = `section "${section.title}": move L${run.from + 1}–L${run.to} (${run.payload.length} lines, ${thousands(bytes)} bytes) as **${label}**\n` +

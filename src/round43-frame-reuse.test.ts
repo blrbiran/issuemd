@@ -278,6 +278,47 @@ test("replacing a prepared archive with a symlink is a retryable conflict, not a
   expect(readFileSync(sentinel, "utf8")).toBe("untouched\n");
 });
 
+test("a reused-only publication refuses an inode swap during readback", async () => {
+  const old = plainRounds(3);
+  const f = fixture(ledgerWith(old), [evidence(old.slice(0, 2))]);
+  const archive = readFileSync(f.archive), ledger = readFileSync(f.path);
+  const command = ["compact", f.path, ...bodies];
+  const preview = await cli([...command, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook(stage => {
+    if (stage !== "archive-dir-fsynced") return;
+    writeFileSync(f.archive + ".same", archive);
+    renameSync(f.archive + ".same", f.archive);
+  });
+  const result = await cli([...command, "--if-plan", preview.report.plan]);
+  expect(result.code, result.stderr).toBe(4);
+  expect(readFileSync(f.path)).toEqual(ledger);
+  expect(readFileSync(f.archive)).toEqual(archive);
+});
+
+test("an exact archived frame does not prove which duplicate section it belongs to", async () => {
+  const section = "## 同名节\n\n完全相同的正文。\n\n";
+  const f = fixture(canonical.replace("## 附录\n", section.repeat(2) + "## 附录\n"));
+  const args = ["section", f.path, "同名节", "--occurrence", "1", "--to-archive"];
+  const pre = await cli([...args, "--dry-run"]);
+  expect(pre.code).toBe(0);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook(stage => {
+    if (stage !== "ledger-write") return;
+    writeFileSync(f.path + ".same", readFileSync(f.path));
+    renameSync(f.path + ".same", f.path);
+  });
+  expect((await cli([...args, "--if-unchanged", pre.report.ifUnchanged])).code).toBe(4);
+  __setTestHook(undefined);
+  const archive = readFileSync(f.archive), ledger = readFileSync(f.path);
+  const next = await cli(["section", f.path, "同名节", "--occurrence", "2", "--to-archive", "--dry-run"]);
+  expect(next.code, next.stderr).toBe(3);
+  expect(next.stderr).toContain("cannot attribute");
+  expect(readFileSync(f.path)).toEqual(ledger);
+  expect(readFileSync(f.archive)).toEqual(archive);
+});
+
 test("normal compact retains previous ledger and archive bytes", async () => {
   process.env.ISSUEMD_TEST_HOOKS = "1";
   process.env.ISSUEMD_TEST_DATE = date;

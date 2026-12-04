@@ -870,9 +870,10 @@ export function publishFrames(
   try {
     back = readBytesNoFollow(prepared.path);
   } catch (error) {
-    return readError(prepared.name, error);
+    return !next && sidecarReadChanged(error) ? changed : readError(prepared.name, error);
   }
-  if (!back) return verifyFailed("file missing");
+  if (!back) return next ? verifyFailed("file missing") : changed;
+  if (!next && !sameIdentity(prepared, back.stat)) return changed;
   const expected = next ?? prepared.current!.raw;
   if (!back.raw.equals(expected)) return verifyFailed("bytes differ");
   const parsed = parseArchive(back.raw);
