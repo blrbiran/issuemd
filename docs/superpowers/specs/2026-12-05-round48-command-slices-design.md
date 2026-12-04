@@ -149,3 +149,21 @@ export function factsFromMaterialized(read: ArchiveRead): ArchiveFacts;   // 兼
 | 8 | 全量验证、合入、推送 | typecheck/测试/parity/bench 全绿 |
 
 每阶段独立提交，可独立审阅。正常实施选择由执行方按本方案与数据决定；只有改变公开契约、引入持久事实源或放宽数据安全保证时才另行确认。
+
+## 10. 独立审阅后的裁定（本节优先于前文）
+
+对本设计与当前源码的独立审阅给出的边界。实现必须满足这些条款。
+
+1. **facts 保留完整 `sha256` 与 section `heading`。** `newestCriteria` 按完整 sha256 比较，指针匹配用 `sha256.startsWith(prefix)`；只留 16 位会丢短前缀歧义语义。`withArchiveManifest` 现在丢弃 heading，必须改为只对 `section` 帧保留，并把 `stat.size` 作为 `bytes` 暴露；不在 facts 模块重复 `archiveLocation`/owner 逻辑。
+2. **claims 是全局身份集合，不是每帧一个标签。** 一帧载荷可贡献多个标记；集合来自台账行、附录指针、close-note 指针与**所有**载荷行。`claimedFrameIdentities` 的定义只保留一处（`ledger-check` 继续导出，实现委托给 facts 模块的折叠函数），不复制规则。
+3. **两相计划必须覆盖全部载荷消费者。** 除 evidence/section/criteria/body/backup 外，还包括：
+   - `inventoryCloseNotes(parsed, readable)` → `readMovedNote` 读 `payload[0]/[1]` 判 W273 supersedes；
+   - `archivedCitations(archive)` 把 **evidence** 载荷解析成 pseudo-ledger 供 W271/W282。
+   漏掉任一项都会改变诊断。
+4. **每帧每回调只允许一个载荷数组实例。** `matchArchivePayloads` 的 `inLedger`/`inBackup` 按数组引用键控；同一帧调用两次 `load` 得到不同数组会让成员判定静默失效。facts/loader 必须缓存一份。
+5. **backup 懒化不得变成 backup 跳过。** W279 的 `inBackup` 针对**所有** body 帧载荷，不只是候选。只有当没有未认领的非 body/非 criteria 候选时才可完全跳过；否则仍需全部 body 载荷（可预筛后定向读）。
+6. **`probeArchive` 共用拒绝逻辑，不另写一套。** 必须与 `prepareArchive` 共享文件级判定与文案；`encodingOf`（整缓冲）与 `cursor.encodingFacts()`（流式）的等价性须有测试证明。压缩建议与 size 提示的「一次 probe」必须显式串接，不能靠两处各自调用。
+7. **W201 的递归 check 不得再开归档。** `checkBodyAdvice` 内的第二次 `checkParsedLedger` 不带 archive 选项；每条建议看自己的快照。
+8. **字节与顺序。** `byKind[k].bytes` 等于 `Buffer.byteLength(payload.join("\n"))`（含 LF 分隔），非法 UTF-8 下不等于原始偏移差；候选与帧顺序保持 manifest 顺序，去重与 `duplicates` 语义不变。
+
+必需测试（写入 plan）：同 key 两帧仅末 8 位 sha 不同、section heading 与标记位置不符、缺归档 + 四份大旁系、`archiveFile` 元数据逐字节、程序化 `checkLedger` 兼容路径、W201+压缩+size 同台账的打开次数。

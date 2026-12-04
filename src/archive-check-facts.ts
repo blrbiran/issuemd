@@ -93,6 +93,23 @@ export function foldClaims(ledger: ClaimLedger, payloadLines: Iterable<string>, 
 }
 
 /**
+ * The conservative claim set with the payload fold already done (a streaming
+ * producer folds markers as it scans, so it must not re-read payloads). The
+ * caller guarantees `payloadClaims` holds exactly the identities `foldClaims`
+ * would have folded from the payload lines.
+ */
+export function ledgerClaims(ledger: ClaimLedger, payloadClaims: Iterable<string>, hasCloseNoteFrame: boolean): Set<string> {
+  const named = new Set<string>(payloadClaims);
+  const asLedger = ledger as Parameters<typeof archivedPointers>[0];
+  for (const line of ledger.lines) foldClaimLine(line, named);
+  for (const { kind, id, sha16 } of archivedPointers(asLedger)) named.add(claimKey(kind, id, sha16));
+  if (hasCloseNoteFrame) {
+    for (const pointer of inventoryCloseNotes(asLedger).pointers) named.add(claimKey("close-note", pointer.key, pointer.sha16));
+  }
+  return named;
+}
+
+/**
  * The compatibility adapter: an already-parsed archive presented through the
  * same source interface. This keeps `checkLedger`'s public `ArchiveRead`
  * input and the write gate's in-memory checks on the existing path.

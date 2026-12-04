@@ -43,18 +43,20 @@
 **Files:** `src/archive-file.ts`, `src/archive-file-lines.ts`, `src/archive-check-facts.ts`, `src/ledger-read-use-cases.ts`, `src/cli.ts`, `src/archive-check-facts.test.ts`.
 
 - [ ] Test `withArchiveFacts` against `archiveFactsOf(parseArchive(bytes))` on 2,000 deterministic mutated archives; assert identical facts (frames, claims, bytes, problems, duplicates, tornTail, encoding) and that only needed payloads are loaded (`archive-frame-payload` stage count ≤ expected).
-- [ ] Extend `scanFrames` with an optional per-payload-line observer (claims, byte count, first-line hash) and retain `heading` only for `section` frames; keep `parseArchive` byte-identical (golden test).
-- [ ] Implement `withArchiveFacts(ledgerPath, consume)` on `withArchiveManifest`: phase 1 folds observations; `loadPayload(frame)` stays descriptor-scoped. Project claims, per-frame `bytes`, `heading?`, and membership booleans computed with the ledger line index and prefiltered body reads.
-- [ ] Rewire `inspectLedger`/`cmdCheck` to consume facts: `archiveFile`/`framesByKind` from accumulated byte counts; text/JSON byte parity against the baseline build on the canonical, CRLF+BOM, invalid-UTF-8, missing-archive, sibling-archive, and damaged fixtures.
+- [ ] Extend `scanFrames` with an optional per-payload-line observer (claims, byte count, first-line hash) and retain `heading` only for `section` frames; expose `bytes` from `stat.size`; keep `parseArchive` byte-identical (golden test).
+- [ ] Implement `withArchiveFacts(ledgerPath, consume)` on `withArchiveManifest`: phase 1 folds observations; `loadPayload(frame)` stays descriptor-scoped and caches **one payload array per frame per callback**. Project claims, per-frame `bytes`, `heading?`, and membership booleans computed with the ledger line index and prefiltered body reads.
+- [ ] Phase 2 must also load close-note payloads (`readMovedNote`, W273) and evidence payloads (`archivedCitations`, W271/W282); never skip them.
+- [ ] Rewire `inspectLedger`/`cmdCheck` to consume facts: `archiveFile`/`framesByKind` from accumulated byte counts (`Buffer.byteLength(payload.join("\n"))` basis); text/JSON byte parity against the baseline build on the canonical, CRLF+BOM, invalid-UTF-8, missing-archive, sibling-archive, and damaged fixtures.
+- [ ] Required adversarial cases: two criteria frames of one key differing only in the last 8 sha hex (newest wins); a section frame whose heading title ≠ marker location (W278 text); missing archive + four large siblings (opens ≤1, W278 roll-up identical); programmatic `checkLedger` with a materialized `ArchiveRead`.
 - [ ] `bun test src/archive-reader.test.ts src/archive-file.test.ts tests/ledger-check.test.ts`, full suite, `parity`.
 
 ### Task 3: Metadata-only probe and open-count budget
 
 **Files:** `src/archive-file.ts`, `src/cli.ts`, `src/archive-check-probe.test.ts` (new).
 
-- [ ] Test that `check` opens the primary archive no more than: 1 full scan + 1 shared probe (compaction/size) + 1 per W201 advice; instrument `openSync` on the archive path and assert the count on a fixture with an oversized open body.
-- [ ] Add `probeArchive(ledgerPath, { pointers, siblings })`: same file-level checks as `prepareArchive` (device, links, writability, torn tail, dangling pointers, encoding, owner) without retaining payloads; prove refusal strings and `archiveMissing` identical to `prepareArchive` on a fault matrix.
-- [ ] Share one probe between `compactionReport` and the size hint inside `cmdCheck`; leave each W201 path on its own fresh probe. `prepareArchive` write path unchanged.
+- [ ] Test that `check` opens the primary archive no more than: 1 full scan + 1 shared probe (compaction/size) + 1 per W201 advice; instrument `openSync` on the archive path and assert the count on a fixture with an oversized open body. Assert the recursive `checkParsedLedger` inside `checkBodyAdvice` opens no archive.
+- [ ] Add `probeArchive(ledgerPath, { pointers, siblings })` sharing `prepareArchive`'s file-level checks and refusal strings (device, links, writability, torn tail, dangling pointers, encoding, owner) without retaining payloads; prove streamed `encodingFacts()` equals buffered `encodingOf` on a fault matrix (BOM/CRLF/invalid UTF-8, torn tail, foreign, missing).
+- [ ] Thread one probe explicitly between `compactionReport` and the size hint inside `cmdCheck`; leave each W201 path on its own fresh probe. `prepareArchive` write path unchanged.
 - [ ] `bench` `100mb-archive-check` before/after; record open count and RSS in the handoff.
 
 ### Task 4: Streaming `find` output
