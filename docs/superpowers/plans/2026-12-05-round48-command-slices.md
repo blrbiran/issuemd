@@ -27,7 +27,7 @@
 - W201 advice must keep its own archive probe (it verifies the same snapshot it advises on). Compaction and size hints may share one.
 - `checkLedger(src, file, options)` must still accept a materialized `ArchiveRead` and produce identical output.
 
-### Task 1: Facts types, materialized adapter, and lazy body backups
+### Task 1: Facts types, materialized adapter, and lazy body backups — DONE (97bc82f, d936f59)
 
 **Files:** `src/archive-check-facts.ts` (new), `src/archive-check-facts.test.ts` (new), `src/ledger-check.ts`.
 
@@ -38,7 +38,7 @@
 - [ ] Make body backup materialization lazy and bounded: build the `backups` list only when the `inBackup` branch is reached, and only for body frames that pass a line-count/first-line prefilter against a pending non-body candidate. Add a count guard asserting no backup index is built when no candidate survives `inLedger`.
 - [ ] RED→GREEN, `bun test tests/ledger-check.test.ts src/round43-unclaimed.test.ts src/round40-close-note-archive.test.ts src/round36-check-archive.test.ts`, then `parity`.
 
-### Task 2: Streaming facts producer and `check` wiring
+### Task 2: Streaming facts producer and `check` wiring — DONE (7238148, 8788682, 969a79c)
 
 **Files:** `src/archive-file.ts`, `src/archive-file-lines.ts`, `src/archive-check-facts.ts`, `src/ledger-read-use-cases.ts`, `src/cli.ts`, `src/archive-check-facts.test.ts`.
 
@@ -50,7 +50,7 @@
 - [ ] Required adversarial cases: two criteria frames of one key differing only in the last 8 sha hex (newest wins); a section frame whose heading title ≠ marker location (W278 text); missing archive + four large siblings (opens ≤1, W278 roll-up identical); programmatic `checkLedger` with a materialized `ArchiveRead`.
 - [ ] `bun test src/archive-reader.test.ts src/archive-file.test.ts tests/ledger-check.test.ts`, full suite, `parity`.
 
-### Task 3: Metadata-only probe and open-count budget
+### Task 3: Metadata-only probe and open-count budget — DEFERRED (advice probes still full; see handoff)
 
 **Files:** `src/archive-file.ts`, `src/cli.ts`, `src/archive-check-probe.test.ts` (new).
 
@@ -59,7 +59,7 @@
 - [ ] Thread one probe explicitly between `compactionReport` and the size hint inside `cmdCheck`; leave each W201 path on its own fresh probe. `prepareArchive` write path unchanged.
 - [ ] `bench` `100mb-archive-check` before/after; record open count and RSS in the handoff.
 
-### Task 4: Streaming `find` output
+### Task 4: Streaming `find` scan — DONE (0699b24); chunked bin output DEFERRED
 
 **Files:** `bin/issuemd.ts`, `src/cli.ts`, `tests/bin.test.ts`.
 
@@ -67,7 +67,7 @@
 - [ ] Keep `run()` returning the full string. Add an internal `writeChunks(stdout)` path for the bin that writes the verified result in bounded chunks, handles `EPIPE` as today, and sets `exitCode` after the write flushes.
 - [ ] `e2e` `5mb-archive-find-dense`: assert first-byte ratio improves and bytes/exit unchanged. `bench` RSS must not increase.
 
-### Task 5: Shared read index in `LedgerDocument`
+### Task 5: Shared read index in `LedgerDocument` — DEFERRED
 
 **Files:** `src/ledger-document.ts`, `src/ledger.ts`, `src/close-notes.ts`, `src/ledger-search.ts`, `src/ledger-document.test.ts`.
 
@@ -76,7 +76,7 @@
 - [ ] Route read commands (`check`, `list`, `show`, `counts`, `find`) through the document's derived view; keep the existing WeakMaps as fallback. No command-level re-derivation.
 - [ ] Full suite; assert byte parity of the five read commands on the fixed corpus.
 
-### Task 6: `EditPlan` migration
+### Task 6: `EditPlan` migration — PARTIAL (08cb19b, bc7166e, e806463, 9e821bf): structural candidate views cut close/compact/reopen parses; shared EditPlan type not yet extracted
 
 **Files:** `src/cli.ts` (extracted modules `src/use-cases/edit-plan.ts`), `src/round45-parse-counts.test.ts`, existing write suites.
 
@@ -85,7 +85,7 @@
 - [ ] Delete the superseded per-verb planning code as each verb migrates. No dual path.
 - [ ] Fault matrix: lock lost, same-byte new inode, publish failure, reverse batch, compact v3 out-of-plan change — all existing suites green; `parity` write cases green.
 
-### Task 7: CLI extraction, tests, skill
+### Task 7: CLI extraction, tests, skill — DEFERRED
 
 **Files:** `src/cli.ts`, new `src/commands/*.ts` + `src/render/*.ts`, `src/skill-navigation.test.ts`, `skills/issuemd/`.
 
@@ -93,7 +93,7 @@
 - [ ] Retire `round*` cases only with a named-contract mapping recorded in the plan progress; merge duplicate fixture helpers; every skill example executes in a test.
 - [ ] Full suite; report test file/line counts and skill budget.
 
-### Task 8: Verify, merge, handoff
+### Task 8: Verify, merge, handoff — DONE this round
 
 **Files:** `docs/handoff/handoff.md`.
 
