@@ -1,0 +1,133 @@
+import type { ArchiveProblem, ParsedArchive } from "./archive-file.js";
+import { archivedPointers, parseArchivedMarker } from "./ledger.js";
+import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
+
+/**
+ * One archive frame as `check` needs it: identity and position only.
+ * Payloads are fetched on demand through `CheckFrameSource.load`, so a caller
+ * can stream a large archive without retaining frame bodies.
+ */
+export type FrameHeader = {
+  kind: string;
+  key: string;
+  sha256: string;
+  line: number;
+  end: number;
+  /** Only section frames keep their heading: W278 checks where a section moved from. */
+  heading?: string;
+};
+
+/** The parts of a parsed ledger the claim fold needs. */
+export type ClaimLedger = { lines: readonly string[] };
+
+/** The archive-derived inputs of `check`, without the payload arrays that dominate RSS. */
+export type CheckFrameSource = {
+  name?: string;
+  bytes?: number;
+  missing?: true;
+  problem?: string;
+  foreign?: true;
+  ledgerName?: string;
+  siblings?: readonly { name: string; parsed: unknown }[];
+  encoding?: ParsedArchive["encoding"];
+  finalNewline?: boolean;
+  problems: readonly ArchiveProblem[];
+  tornTail?: number;
+  duplicates: number;
+  frames: readonly FrameHeader[];
+  /**
+   * One frame's payload lines. For a streamed source this is only valid inside
+   * the producing callback; a materialized source keeps them for its lifetime.
+   */
+  load(frame: FrameHeader): readonly string[] | undefined;
+  /**
+   * The conservative claim set (W279/W288): markers on the ledger, its
+   * pointers and every payload line, folded once. A streamed source folds
+   * them during its scan; the materialized adapter folds them on first use.
+   */
+  claims(ledger: ClaimLedger): ReadonlySet<string>;
+};
+
+export type MaterializedArchiveRead = {
+  name?: string;
+  parsed?: ParsedArchive;
+  bytes?: number;
+  missing?: true;
+  problem?: string;
+  foreign?: true;
+  ledgerName?: string;
+  siblings?: readonly { name: string; parsed: unknown }[];
+};
+
+const identity = (frame: { kind: string; key: string; sha256: string }) =>
+  `${frame.kind}\0${frame.key}\0${frame.sha256}`;
+
+const claimKey = (kind: string, id: string, sha16: string) => `${kind}\0${id}\0${sha16}`;
+
+/**
+ * Fold the marker identities out of one payload line into `into`. Shared by
+ * the materialized adapter and the streaming producer so both agree exactly.
+ */
+export function foldClaimLine(line: string, into: Set<string>): void {
+  const marker = parseArchivedMarker(line);
+  if (marker) into.add(claimKey(marker.kind, marker.id, marker.sha16));
+  const pointer = parseCloseNotePointer(line);
+  if (pointer) into.add(claimKey("close-note", pointer.key, pointer.sha16));
+}
+
+/**
+ * The claim set `claimedFrameIdentities` builds (round 43): the ledger, its
+ * 附录 pointers, and — only when a close-note frame exists — its note
+ * pointers, then every payload line.
+ */
+export function foldClaims(ledger: ClaimLedger, payloadLines: Iterable<string>, hasCloseNoteFrame: boolean): Set<string> {
+  const named = new Set<string>();
+  const asLedger = ledger as Parameters<typeof archivedPointers>[0];
+  for (const line of ledger.lines) foldClaimLine(line, named);
+  for (const { kind, id, sha16 } of archivedPointers(asLedger)) named.add(claimKey(kind, id, sha16));
+  if (hasCloseNoteFrame) {
+    for (const pointer of inventoryCloseNotes(asLedger).pointers) named.add(claimKey("close-note", pointer.key, pointer.sha16));
+  }
+  for (const line of payloadLines) foldClaimLine(line, named);
+  return named;
+}
+
+/**
+ * The compatibility adapter: an already-parsed archive presented through the
+ * same source interface. This keeps `checkLedger`'s public `ArchiveRead`
+ * input and the write gate's in-memory checks on the existing path.
+ */
+export function materializedSource(read: MaterializedArchiveRead): CheckFrameSource {
+  const parsed = read.parsed;
+  const frames: FrameHeader[] = (parsed?.frames ?? []).map(({ kind, key, sha256, line, end, heading }) => ({
+    kind, key, sha256, line, end,
+    ...(kind === "section" && heading !== undefined ? { heading } : {}),
+  }));
+  const payloads = new Map<string, readonly string[]>();
+  for (const frame of parsed?.frames ?? []) payloads.set(identity(frame), frame.payload);
+  let claims: { ledger: ClaimLedger; value: Set<string> } | undefined;
+  return {
+    ...(read.name !== undefined ? { name: read.name } : {}),
+    ...(read.bytes !== undefined ? { bytes: read.bytes } : {}),
+    ...(read.missing ? { missing: true as const } : {}),
+    ...(read.problem !== undefined ? { problem: read.problem } : {}),
+    ...(read.foreign ? { foreign: true as const } : {}),
+    ...(read.ledgerName !== undefined ? { ledgerName: read.ledgerName } : {}),
+    ...(read.siblings !== undefined ? { siblings: read.siblings } : {}),
+    ...(parsed ? { encoding: parsed.encoding, finalNewline: parsed.finalNewline } : {}),
+    problems: parsed?.problems ?? [],
+    ...(parsed?.tornTail !== undefined ? { tornTail: parsed.tornTail } : {}),
+    duplicates: parsed?.duplicates ?? 0,
+    frames,
+    load: (frame) => payloads.get(identity(frame)),
+    claims: (ledger) => {
+      if (claims?.ledger === ledger) return claims.value;
+      const lines = (function* () {
+        for (const payload of payloads.values()) yield* payload;
+      })();
+      const value = foldClaims(ledger, lines, (parsed?.frames ?? []).some(({ kind }) => kind === "close-note"));
+      claims = { ledger, value };
+      return value;
+    },
+  };
+}

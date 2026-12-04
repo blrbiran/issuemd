@@ -5,6 +5,7 @@ import { basename, dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead, type Frame } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
+import { materializedSource, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
 import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
 import { hashSpans } from "./hash-scan.js";
@@ -860,9 +861,15 @@ function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveCheckRead | und
   const unclaimed: OrphanFrame[] | undefined = includeUnclaimed ? [] : undefined;
   const out: FrameDiagnostics = { orphanFrames: [], ...(unclaimed ? { unclaimedFrames: unclaimed } : {}) };
   if (!archive?.parsed || archive.problem) return out;
-  const { frames } = archive.parsed;
+  return frameDiagnostics(ledger, materializedSource(archive), out);
+}
+
+/** The same W279/W288 classification over a payload-free source. */
+function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDiagnostics): FrameDiagnostics {
+  const frames = source.frames;
+  const unclaimed = out.unclaimedFrames;
   if (frames.length === 0) return out;
-  const named = claimedFrameIdentities(ledger, frames);
+  const named = source.claims(ledger);
   let bodies: Map<string, ReturnType<typeof bodyBlocks>[number] | null> | undefined;
   const equalsOpenBody = (id: string, payload: readonly string[]) => {
     if (!bodies) {
@@ -880,27 +887,34 @@ function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveCheckRead | und
   const closedRow = (id: string) => rowHolding(ledger.rows.closed, id);
   // Expunge takes the pointers out on purpose and leaves frames as history.
   const expunged = expungedIds(ledger).ids;
-  const namedOrRetired = ({ kind, key, sha256 }: Frame): boolean => {
+  const namedOrRetired = ({ kind, key, sha256 }: FrameHeader): boolean => {
     if (named.has(`${kind}\0${key}\0${sha256.slice(0, 16)}`)) return true;
     // Body frames use equalsOpenBody below, not the retired-ID test.
     if (kind === "body" || kind === "section") return false;
     const id = kind === "close-note" ? key.split(".")[0]! : key;
     return /^\d+$/.test(id) && expunged.has(Number(id)) && !closedRow(id) && !openId(ledger, id);
   };
-  const known = ({ kind }: Frame) => FRAME_KINDS.some((supported) => supported === kind);
+  const known = ({ kind }: FrameHeader) => FRAME_KINDS.some((supported) => supported === kind);
   // Exclude claimed/retired frames before building any payload index. Keep
   // original order for the public orphan / unclaimed reports.
   const candidates = frames.filter((frame) => known(frame) && !namedOrRetired(frame));
+  const payloads = new Map<FrameHeader, readonly string[]>();
+  for (const frame of frames) {
+    const payload = source.load(frame);
+    if (payload !== undefined) payloads.set(frame, payload);
+  }
   const { inLedger, inBackup } = matchArchivePayloads(
-    candidates.filter(({ kind }) => kind !== "body" && kind !== "criteria").map(({ payload }) => payload),
-    ledger.lines, frames.filter(({ kind }) => kind === "body").map(({ payload }) => payload),
+    candidates.filter(({ kind }) => kind !== "body" && kind !== "criteria").map((frame) => payloads.get(frame)!),
+    ledger.lines, frames.filter(({ kind }) => kind === "body").map((frame) => payloads.get(frame)!),
   );
   // Only an id's newest criteria frame is eligible for W279.
   const newestCriteria = new Map<string, string>();
   for (const frame of frames) if (frame.kind === "criteria") newestCriteria.set(frame.key, frame.sha256);
-  for (const { kind, key, sha256, payload } of candidates) {
+  for (const frame of candidates) {
+    const { kind, key, sha256 } = frame;
     const sha16 = sha256.slice(0, 16);
     const info = { kind, key, sha16 };
+    const payload = payloads.get(frame)!;
     if (kind === "body") {
       // An open row is already required, so retired ids with no live row
       // skip this diagnostic even without scanning the closed table.
