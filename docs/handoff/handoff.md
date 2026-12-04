@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-04（第四十七轮：#286 归档定向读取和旁系提示、区段归属索引、写入诊断复用）。当前开发线版本仍为 `0.1.0`。
+更新于 2026-12-05（第四十八轮：#286 主归档 check/find 流式化、写路径结构化候选视图）。当前开发线版本仍为 `0.1.0`。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -19,7 +19,29 @@
 
 第四十五轮承接 #286：首批已完成写入解析复用、关闭复核清点的扫描优化与归档载荷精确批量匹配。后续处理原始读视图、完整编辑计划及大归档 I/O；其他 dogfooding 问题按 owner 要求等重构后再测、再修。
 
-第四十六轮继续 #286，已建立读快照和结构化检查入口，减少普通关闭重复解析及大归档预演的整份复制。第四十七轮交付无持久索引的定向归档读取及旁系提示，减少区段归属查找和简单写入诊断的重复工作。主归档 `check` 与密集 `find` 仍全量材料化，完整 `EditPlan`、`ParseIndex` 和 CLI 拆分仍未交付。非重构的 dogfooding 问题继续延期。
+第四十六轮继续 #286，已建立读快照和结构化检查入口，减少普通关闭重复解析及大归档预演的整份复制。第四十七轮交付无持久索引的定向归档读取及旁系提示，减少区段归属查找和简单写入诊断的重复工作。
+
+第四十八轮把主归档 `check` 与 `find` 的归档扫描改为流式：一次验证扫描折叠 claims 与解码字节数，载荷按需读取；`check` 的 W277/W278/W279/W288/W289/W273 全部经 `CheckFrameSource` 消费，materialized 兼容入口保留。写路径用 `structuralView`（一次标题扫描 + 表行，不做完整解析）定位附录/行/指针，close、compact、reopen 的中间候选不再整本重解析；最终候选仍过完整写闸门。100 MB `check` 峰值 RSS 降到约 296 MiB、端到端约 465 ms；68k 相似帧 `check` 从约 29 s 降到约 1.8 s。完整 `EditPlan` 类型提取、`ParseIndex`、CLI 适配器拆分、建议探测的元数据化、密集 `find` 的分块输出仍未交付。非重构的 dogfooding 问题继续延期；#277 独立可信基线仍待 owner 裁定（本轮明确留到下一轮）。
+
+## 第四十八轮（2026-12-05）
+
+**范围**：[设计增量与独立审阅裁定](../superpowers/specs/2026-12-05-round48-command-slices-design.md) / [实施计划](../superpowers/plans/2026-12-05-round48-command-slices.md)。#286 继续开放；无 `.idx`、无归档格式变化、不发包，不写测试者台账。本轮经 owner 授权在完成后推送 `origin main`。
+
+- **流式 check（#292）**：`withArchiveFacts` 在 `withArchiveManifest` 上折叠每帧 claims、解码字节数（`Buffer.byteLength(payload.join("\n"))` 基准，非法 UTF-8 下不等于原始偏移差）与 section heading；载荷经同一 fd 按需读取，每帧每回调一个数组实例。`checkParsedLedger` 新增内部 `archiveSource` 选项，close-note 富化、framed citations、evidence 可达性与 W277/W278/W279/W288 全部经它消费；`checkLedger`/`ArchiveRead` 公开形状不变（声明文件与导出面逐字一致）。不可用归档（foreign/坏头）仍从 manifest 报 W277。独立审阅的 8 条裁定已折入 spec §10。
+- **流式 find**：`findLedgerTextOf` 逐帧加载、搜索、丢弃归档载荷；台账命中顺序与 Unicode 列号不变。5 MB 密集夹具输出逐字一致（11,239,355 B）。分块 bin 输出与背压未做，TTFB 仍≈总耗时。
+- **写路径结构化候选（#294 部分）**：`structuralView(lines, finalNewline)` 与 `parseLedger` 的行 extent 完全一致（含末尾空行差异，round-22  reclaim 回归由此修复）。`planOpenClose`、`planEvidenceCandidate`、compact 中间台账、reopen 的移除/指针/索引/正文定位、closed-criteria 重写都改用它；note 路径的候选解析在指针重写无变化时复用为闸门候选。5k 夹具：`close --dry-run` **8 → 4** 次解析（`--no-criteria` 2 次），批量 **16 → 8**，compact **5 → 3**；status/rename/priority 保持 2。新增 `parse-ledger` 测试 stage 使计数可观测。
+- **可复跑测量**（Node 24.22.3、macOS arm64，基线为第四十五轮冻结构建，交替执行取中位数；`e2e` 与 `bench` 分开）：
+  - `100mb-archive-check`：e2e **847 → 494 ms**（另一次 5 轮 701 → 465），CPU **862 → 656 ms**，RSS **597,760 → 295,968 KiB**；输出 2,897 B 逐字一致。仍未达 400 ms / 256 MiB 探索目标，差距主要在建议探测仍整份打开归档。
+  - `100mb-archive-siblings`：wall **553 → 332 ms**，CPU **741 → 500 ms**，RSS **457,504 → 100,064 KiB**；输出 3,863 B。
+  - `100mb-archive-find`：wall **575 → 416 ms**，RSS **592,848 → 148,784 KiB**；输出 655 B。
+  - `100mb-archive-close-patch`：wall **1,285 → 1,042 ms**，RSS **1,333,616 → 743,504 KiB**；输出 2,128 B。
+  - `68k-similar-frame-check`：wall **29,367 → 1,792 ms**（约 16×），CPU **29,876 → 2,405 ms**；输出 6,872,026 B。RSS 略增（577,760 → 587,440 KiB），因为流式路径仍保留全部帧元数据与诊断。
+  - `5mb-archive-find-dense`：输出 11,239,355 B 逐字一致；RSS **225,040 → 211,040 KiB**；e2e 无确定提速（253 → 264 ms，噪声带内）。
+  - `5k-close-preview` e2e **373 → 322 ms**；`5k-check` 194 → 194 ms；`5k-list` 176 → 171 ms。
+  - 复跑：`ISSUEMD_PROBE_CASE=<场景> node scripts/refactor-probe.mjs BASE CANDIDATE e2e|bench|parity`。
+- **验证与集成**：`npm run typecheck`；`TZ=UTC npm test` **2,993 通过、0 失败**（237 文件）；基准脚本测试 5 通过；跨构建 `parity` **127 项**；500 个确定性损坏归档的流式/缓冲差分一致。三份本机台账只读 `check --json`：0 error、SHA 不变（dogfood / cafe / orca 存档副本）。离线 tarball 安装后 CLI 与根 ESM 导出通过；skill 导航与阅读预算测试通过。公开声明文件与导出面与基线逐字一致。
+- **未完成（下一轮）**：① 建议探测元数据化（`probeArchive`）并在 `cmdCheck` 内串接压缩/size 一次探测，W201 保留独立重读——这是 100 MB check 达到 400 ms/256 MiB 的主要剩余工作。② 密集 `find` 的分块输出与背压。③ `LedgerDocument` 的共享 `ParseIndex`（围栏/close-note/正文可见性一次派生）。④ 提取共享 `EditPlan` 类型并把 status/rename/priority/close/compact 的预演与应用统一到它；`cli.ts` 适配器拆分与运行时循环依赖（hash-scan → round-stamps → ledger-edit）消除。⑤ 测试按契约归并（每条退役有映射）。⑥ #277 独立可信基线需 owner 裁定，本轮不做。
+- **代码量**：运行时 27,789 → 28,315 行（+526，主要是 facts 模块与流式生产者）；`cli.ts` 10,551 → 10,600 行。本轮是性能切片，代码收敛尚未开始；测试 40,674 行不变。
 
 ## 第四十七轮（2026-12-04）
 
