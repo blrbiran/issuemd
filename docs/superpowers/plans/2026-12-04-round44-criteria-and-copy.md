@@ -62,5 +62,5 @@
 
 - [x] 设计独立 builder check；将八项裁定写入 spec §F。独立代码审阅后按问题逐项修复，未扩大 #277。
 - [x] 分支终审后全量：`TZ=UTC npm test` 2938 通过、0 失败（229 文件）；`npm run typecheck`、`npm run build` 通过。
-- [ ] 合入 `main` 后以构建产物复跑三本真账，确保 SHA 不变，并将计数写入 handoff。
-- [ ] 更新交接，不写死 HEAD。按本轮授权推送，核对远端和本地一致。
+- [x] 已合入 `main`，用构建产物复跑三本真账：SHA 不变，0 error / 0 W290。见 handoff 第四十四轮。
+- [x] 更新交接，不写死 HEAD。推送后的同步状态用 `git rev-list --left-right --count origin/main...main` 核对；一次性授权只适用于本轮。
