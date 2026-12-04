@@ -1805,7 +1805,16 @@ export function maxIssueId(rows: { open: LedgerRow[]; closed: LedgerRow[] }, unr
  */
 export function structuralView(lines: string[], finalNewline: boolean) {
   const visible = new Set<number>();
-  const sections = buildSections(scan(lines.join("\n"), (line) => visible.add(line)), lines.length);
+  // parseLedger splits the joined text and drops a trailing empty line, so a
+  // document without a final newline has one fewer line than the array when
+  // the array ends with a blank. Match that extent exactly.
+  const text = lines.join("\n") + (finalNewline ? "\n" : "");
+  const extent = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  if (extent.at(-1) === "") extent.pop();
+  // The inventory and every line-indexed consumer use `lines`; keep the same
+  // extent the full parser would have produced for this text.
+  lines = extent;
+  const sections = buildSections(scan(text, (line) => visible.add(line)), lines.length);
   const blocks = pipeBlocks(lines, visible);
   const h2s = sections.filter((section) => section.level === 2);
   const errors: Diagnostic[] = [];

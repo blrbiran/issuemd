@@ -5427,7 +5427,10 @@ function verifyRestoredPayload(
  * A user's own 附录, or one with any other line, stays.
  */
 function reclaimEmptyAutoAppendix(lines: string[]): string[] {
-  const appendices = discoverArchives(structuralView(lines, true)).appendices;
+  // The historical parse joined without a final newline, so the appendix
+  // extent stopped one line short and one trailing blank survived; keep that
+  // byte behavior while locating structure without a full parse.
+  const appendices = discoverArchives(structuralView(lines, false)).appendices;
   const appendix = appendices[0];
   if (appendices.length !== 1 || !appendix) return lines;
   const inside = lines.slice(appendix.line_start, appendix.line_end);
