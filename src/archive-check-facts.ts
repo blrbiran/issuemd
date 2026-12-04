@@ -35,6 +35,8 @@ export type CheckFrameSource = {
   tornTail?: number;
   duplicates: number;
   frames: readonly FrameHeader[];
+  /** Decoded payload bytes per frame identity (lines joined by LF), when known. */
+  bytesByIdentity?: ReadonlyMap<string, number>;
   /**
    * One frame's payload lines. For a streamed source this is only valid inside
    * the producing callback; a materialized source keeps them for its lifetime.
@@ -158,7 +160,7 @@ export function withArchiveFacts<T>(
   ledgerPath: string,
   ledger: ClaimLedger,
   consume: (source: CheckFrameSource) => T,
-): { name: string; value: T } | { name?: string; problem?: string; missing?: true; foreign?: true; ledgerName?: string; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string } {
+): { name: string; value: T; problem?: string; foreign?: true } | { name?: string; problem?: string; missing?: true; foreign?: true; ledgerName?: string; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string } {
   const payloadClaims = new Set<string>();
   const bytesByIdentity = new Map<string, number>();
   let hasCloseNote = false;
@@ -171,7 +173,7 @@ export function withArchiveFacts<T>(
       bytesByIdentity.set(`${frame.kind}\0${frame.key}\0${frame.sha256}`, bytes);
     },
   };
-  return withArchiveCheckManifest(ledgerPath, (manifest, loadPayload) => {
+  const read = withArchiveCheckManifest(ledgerPath, (manifest, loadPayload) => {
     const cache = new Map<string, readonly string[]>();
     const metaByIdentity = new Map<string, FrameMeta>();
     const frames: FrameHeader[] = manifest.frames.map((meta) => {
@@ -183,8 +185,8 @@ export function withArchiveFacts<T>(
       };
     });
     let claims: ReadonlySet<string> | undefined;
-    const source: CheckFrameSource & { bytesByIdentity: Map<string, number> } = {
-      name: undefined,
+    const source: CheckFrameSource = {
+      ...(manifest.name !== undefined ? { name: manifest.name } : {}),
       bytes: manifest.bytes,
       encoding: manifest.encoding,
       finalNewline: manifest.finalNewline,
@@ -207,6 +209,27 @@ export function withArchiveFacts<T>(
     };
     return consume(source);
   }, observe);
+  if (!("value" in read) && read.manifest) {
+    // An unusable archive (foreign header, damaged header) still reports its
+    // encoding, damage and torn tail as W277, exactly like the buffered path.
+    const manifest = read.manifest;
+    const source: CheckFrameSource = {
+      ...(read.name !== undefined ? { name: read.name } : {}),
+      bytes: manifest.bytes,
+      ...(read.problem !== undefined ? { problem: read.problem } : {}),
+      ...(read.foreign ? { foreign: true as const } : {}),
+      encoding: manifest.encoding,
+      finalNewline: manifest.finalNewline,
+      problems: manifest.problems,
+      ...(manifest.tornTail !== undefined ? { tornTail: manifest.tornTail } : {}),
+      duplicates: manifest.duplicates,
+      frames: manifest.frames.map(({ kind, key, sha256, line, end, heading }) => ({ kind, key, sha256, line, end, ...(heading !== undefined ? { heading } : {}) })),
+      load: () => undefined,
+      claims: () => new Set<string>(),
+    };
+    return { name: read.name ?? "", value: consume(source), problem: read.problem, ...(read.foreign ? { foreign: true as const } : {}) };
+  }
+  return read;
 }
 
 /** A close-note frame source over any check source: identity lookup plus payload. */

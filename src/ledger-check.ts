@@ -1255,8 +1255,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedC
     // also covers `supersedes` relations that involve them (round 40 §4 review:
     // a second correction of a moved note written while the archive was away).
     const ledgerOnly = inventoryCloseNotes(parsed);
-    const source = options.archiveSource ?? (options.archive?.parsed && !options.archive.problem ? materializedSource(options.archive) : undefined);
-    const readable = source && source.problem === undefined ? noteFrameSource(source) : undefined;
+    const readable = checkSource && checkSource.problem === undefined ? noteFrameSource(checkSource) : undefined;
     closeNotes = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
     for (const problem of closeNotes.problems) warnings.push({ code: "W273", ...problem });
     checkCloseNoteKeys(closeNotes, warnings);

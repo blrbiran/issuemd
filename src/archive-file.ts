@@ -265,7 +265,7 @@ export function serializeArchiveFrame({ kind, key, date, payload, label, title, 
 
 /** Raw byte ranges address the same fd that supplied this manifest. */
 export type FrameMeta = Omit<Frame, "payload" | "heading"> & { payloadStart: number; payloadEnd: number; heading?: string };
-export type ArchiveManifest = Omit<ParsedArchive, "frames"> & { frames: readonly FrameMeta[]; bytes: number };
+export type ArchiveManifest = Omit<ParsedArchive, "frames"> & { frames: readonly FrameMeta[]; bytes: number; name?: string };
 
 type ScannedFrame = FrameMeta & Pick<Frame, "heading">;
 type FrameRead = { frame: ScannedFrame; payload?: string[] } | { problem: string };
@@ -678,7 +678,7 @@ function archiveReadFailure(name: string, error: unknown) {
   return { name, problem: code === "ENOTREG" ? `'${name}' is not a regular file` : `cannot read '${name}': ${code ?? (error as Error).message}` };
 }
 
-type ManifestRead<T> = { name: string; value: T } | Pick<ArchiveRead, "name" | "problem" | "missing" | "foreign">;
+type ManifestRead<T> = { name: string; value: T } | (Pick<ArchiveRead, "name" | "problem" | "missing" | "foreign"> & { manifest?: ArchiveManifest });
 
 /** Read and verify the complete file, retaining only metadata and selected payloads. */
 export function withArchiveManifest<T>(
@@ -697,12 +697,13 @@ export function withArchiveManifest<T>(
         // W278 checks where a section moved from; other kinds carry no heading key.
         ...(heading !== undefined && frame.kind === "section" ? { heading } : {}),
       }), observe);
-      const manifest = { ...scan, ...cursor.encodingFacts(), bytes: stat.size };
+      const manifest: ArchiveManifest = { ...scan, ...cursor.encodingFacts(), bytes: stat.size };
       let ledgerName: string;
       try { ledgerName = entriesName(ledgerPath, ino) ?? basename(ledgerPath); }
       catch (error) { return { problem: `cannot read the archive file: ${(error as Error).message}` }; }
       const owner = archiveOwnerProblem(manifest, ledgerName, name);
-      if (owner) return { name, problem: owner, ...(manifest.ledger !== undefined ? { foreign: true } : {}) };
+      if (owner) return { name, problem: owner, ...(manifest.ledger !== undefined ? { foreign: true } : {}), manifest };
+      manifest.name = name;
       testStage("archive-manifest-read");
       let active = true;
       try {

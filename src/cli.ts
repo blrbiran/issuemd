@@ -132,6 +132,7 @@ import {
 import { unifiedDiff } from "./write.js";
 import { readLedgerDocument, snapshotOf, type LedgerDocument } from "./ledger-document.js";
 import { inspectLedger, issueReadDiagnostics } from "./ledger-read-use-cases.js";
+import { withArchiveFacts, type CheckFrameSource } from "./archive-check-facts.js";
 
 export { snapshotOf } from "./ledger-document.js";
 import { adopt, type Decision } from "./adopt.js";
@@ -1171,19 +1172,31 @@ function cmdCheck(rest: string[], v: Values): CliResult {
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
   try {
+    let archiveMeta: { name: string; bytes: number; frames: number; byKind: Record<string, { frames: number; bytes: number }>; duplicates?: number } | undefined;
     const { ledger, archive, siblings: siblingScan, report, notes } = inspectLedger(loaded, file, {
       strict: v.strict,
       readArchive: () => {
         try { return readArchiveForCheck(ledgerFilePath(file)); }
         catch (error) { return archiveReadThrew(error); }
       },
+      withSource: file === "-" ? undefined : (consume) => {
+        try {
+          return withArchiveFacts(ledgerFilePath(file), loaded.parsed(), (source) => {
+            archiveMeta = archiveMetaOf(source, archiveNameHint(file));
+            return consume(source);
+          });
+        } catch (error) {
+          const failure = archiveReadThrew(error);
+          return { problem: failure.problem };
+        }
+      },
       bodySizeAdvice: (ledger, raw, siblings) => checkBodyAdvice(file, ledger, raw, siblings),
       verifyCommits: v["verify-commits"],
     });
     const code = report.ok ? 0 : 3;
-    const archiveFile = archive?.parsed && archive.name
+    const archiveFile = archiveMeta ?? (archive?.parsed && archive.name
       ? { name: archive.name, bytes: archive.bytes ?? 0, frames: archive.parsed.frames.length, byKind: framesByKind(archive.parsed.frames), ...(archive.parsed.duplicates > 0 ? { duplicates: archive.parsed.duplicates } : {}) }
-      : undefined;
+      : undefined);
     if (v.json) {
       const size = { ...ledgerSize(ledger, loaded.src, loaded.raw), ...(archiveFile ? { archiveFile } : {}) };
       const compaction = compactionReport(ledger, file, siblingScan);
@@ -10549,3 +10562,14 @@ const COLUMN_HEADERS: Record<number, string> = {
 };
 
 const foldWhitespace = (text: string) => text.trim().replace(/\s+/g, " ");
+
+/** archiveFile metadata from a streamed source: decoded byte counts, not payloads. */
+function archiveMetaOf(source: CheckFrameSource, name: string): { name: string; bytes: number; frames: number; byKind: Record<string, { frames: number; bytes: number }>; duplicates?: number } {
+  const byKind: Record<string, { frames: number; bytes: number }> = {};
+  for (const frame of source.frames) {
+    const entry = byKind[frame.kind] ??= { frames: 0, bytes: 0 };
+    entry.frames++;
+    entry.bytes += source.bytesByIdentity?.get(`${frame.kind}\0${frame.key}\0${frame.sha256}`) ?? Buffer.byteLength((source.load(frame) ?? []).join("\n"));
+  }
+  return { name, bytes: source.bytes ?? 0, frames: source.frames.length, byKind, ...(source.duplicates > 0 ? { duplicates: source.duplicates } : {}) };
+}
