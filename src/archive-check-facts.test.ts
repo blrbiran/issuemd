@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as archive from "./archive-file.js";
-import { foldClaims, ledgerClaims, materializedSource, type FrameHeader } from "./archive-check-facts.js";
+import { foldClaims, ledgerClaims, materializedSource, withArchiveFacts, type FrameHeader } from "./archive-check-facts.js";
 import { parseLedger } from "./ledger.js";
 import { claimedFrameIdentities } from "./ledger-check.js";
 import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
@@ -81,4 +81,93 @@ test("manifest retains section headings and reports file bytes", () => {
     name: "x.archive.md",
     value: { bytes: bytes.length, headings: [expect.stringContaining("载荷"), undefined], kinds: ["section", "evidence"] },
   });
+});
+test("streamed facts match the materialized source on frames, claims and bytes", () => {
+  const ledger = parseLedger(canonicalLedger());
+  const bytes = Buffer.from(makeArchive(
+    ...evidence("2", ["原文😀", ""]),
+    ...body("3", ["正文", ""]),
+    ...archive.serializeArchiveFrame({ kind: "close-note", key: "2.1", date, payload: ["note"] }),
+    ...archive.serializeArchiveFrame({ kind: "section", key: "s-0123456789ab", title: "载荷", date, payload: ["x"] }),
+  ));
+  const ledgerPath = stored(bytes);
+  const parsed = archive.parseArchive(bytes);
+  const materialized = materializedSource({ name: "x.archive.md", parsed, bytes: bytes.length });
+  const read = withArchiveFacts(ledgerPath, ledger, (source) => ({
+    frames: source.frames.map(({ kind, key, sha256, line, end, heading }) => [kind, key, sha256, line, end, heading]),
+    claims: [...source.claims(ledger)].sort(),
+    bytes: source.bytes,
+    duplicates: source.duplicates,
+    problems: source.problems,
+    encoding: source.encoding,
+    payloads: source.frames.map((frame) => source.load(frame)),
+    twice: source.frames.map((frame) => source.load(frame) === source.load(frame)),
+  }));
+  expect("value" in read).toBe(true);
+  if (!("value" in read)) return;
+  const value = read.value;
+  expect(value.frames).toEqual(materialized.frames.map(({ kind, key, sha256, line, end, heading }) => [kind, key, sha256, line, end, heading]));
+  expect(value.claims).toEqual([...materialized.claims(ledger)].sort());
+  expect(value.bytes).toBe(bytes.length);
+  expect(value.duplicates).toBe(parsed.duplicates);
+  expect(value.problems).toEqual(parsed.problems);
+  expect(value.encoding).toBe(parsed.encoding);
+  expect(value.payloads).toEqual(materialized.frames.map((frame) => materialized.load(frame)));
+  expect(value.twice.every(Boolean)).toBe(true);
+});
+
+test("streamed facts report a missing archive with sibling identities", () => {
+  const ledgerPath = fixture();
+  const read = withArchiveFacts(ledgerPath, parseLedger(canonicalLedger()), () => "unreachable");
+  expect(read).toMatchObject({ name: "x.archive.md", missing: true, problem: "'x.archive.md' is missing" });
+});
+
+test("streamed and materialized facts agree on 500 deterministic damaged archives", () => {
+  let seed = 987654321;
+  const next = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 16) % n;
+  const alphabet = ["plain", "原文😀", "", "<!-- issuemd:archived kind=evidence key=2 sha256=0123456789abcdef -->", "<!-- issuemd:archived kind=close-note key=2.1 sha256=fedcba9876543210 -->", "~~~"];
+  const ledger = parseLedger(canonicalLedger());
+  for (let iteration = 0; iteration < 500; iteration++) {
+    const frames: string[][] = [];
+    const count = 1 + next(5);
+    for (let i = 0; i < count; i++) {
+      const payload = Array.from({ length: 1 + next(4) }, () => alphabet[next(alphabet.length)]!);
+      if (!payload.some((line) => line.trim() !== "")) payload[0] = "plain";
+      const kind = ["evidence", "body", "close-note", "section"][next(4)]!;
+      const key = kind === "section" ? "s-0123456789ab" : kind === "close-note" ? "2.1" : String(2 + next(3));
+      frames.push(archive.serializeArchiveFrame(
+        kind === "section" ? { kind, key, title: "载荷", date, payload }
+        : kind === "evidence" ? { kind, key, date, label: "复核", blocks: 1, payload }
+        : { kind: kind as "body" | "close-note", key, date, payload },
+      ));
+    }
+    let lines = [...archive.ARCHIVE_HEADER("x.md"), "", ...frames.flatMap((frame) => [...frame, ""])];
+    // Deterministic damage: drop a line, corrupt a payload line, or truncate.
+    const damage = next(4);
+    if (damage === 1 && lines.length > 6) lines.splice(4 + next(lines.length - 5), 1);
+    else if (damage === 2 && lines.length > 6) lines[4 + next(lines.length - 5)] = "changed";
+    else if (damage === 3) lines = lines.slice(0, 4 + next(lines.length - 4));
+    const bytes = Buffer.from(lines.join("\n"));
+    const ledgerPath = stored(bytes);
+    const parsed = archive.parseArchive(bytes);
+    const materialized = materializedSource({ name: "x.archive.md", parsed, bytes: bytes.length });
+    const read = withArchiveFacts(ledgerPath, ledger, (source) => ({
+      frames: source.frames.map(({ kind, key, sha256, line, end }) => [kind, key, sha256, line, end]),
+      claims: [...source.claims(ledger)].sort(),
+      problems: source.problems,
+      tornTail: source.tornTail,
+      duplicates: source.duplicates,
+      encoding: source.encoding,
+      finalNewline: source.finalNewline,
+    }));
+    expect("value" in read).toBe(true);
+    if (!("value" in read)) continue;
+    expect(read.value.frames).toEqual(materialized.frames.map(({ kind, key, sha256, line, end }) => [kind, key, sha256, line, end]));
+    expect(read.value.claims).toEqual([...materialized.claims(ledger)].sort());
+    expect(read.value.problems).toEqual(parsed.problems);
+    expect(read.value.tornTail).toBe(parsed.tornTail);
+    expect(read.value.duplicates).toBe(parsed.duplicates);
+    expect(read.value.encoding).toBe(parsed.encoding);
+    expect(read.value.finalNewline).toBe(parsed.finalNewline);
+  }
 });

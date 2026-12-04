@@ -272,8 +272,20 @@ type FrameRead = { frame: ScannedFrame; payload?: string[] } | { problem: string
 const truncated = "archive frame is truncated or its fence is missing";
 const brokenFence = "archive frame payload is empty or breaks its fence";
 
+/** Observations a streaming consumer folds while the scanner walks payload lines. */
+export type PayloadObserver = {
+  /**
+   * Called for every payload line of a frame that passes validation, before
+   * deduplication. Lines of a frame that fails validation are not observed:
+   * the buffered claim fold only ever sees validated frames' payloads.
+   */
+  line(frame: { kind: string; key: string; sha256: string; line: number }, text: string, index: number): void;
+  /** Called once per validated frame with its decoded byte count (lines joined by LF). */
+  frame?(frame: { kind: string; key: string; sha256: string; line: number }, bytes: number, lines: number): void;
+};
+
 /** The cursor has just consumed the heading. Always check frame boundaries first. */
-function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, collect: boolean): FrameRead {
+function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, collect: boolean, observe?: PayloadObserver): FrameRead {
   const marker = cursor.next();
   const meta = FRAME_MARKER.exec(marker?.text ?? "");
   if (!meta) return { problem: "archive frame heading without a valid frame marker" };
@@ -294,6 +306,8 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   let nonBlank = false;
   let breaksFence = false;
   let cr = heading.text.includes("\r") || marker!.text.includes("\r");
+  let bytes = 0;
+  const observed: string[] | undefined = observe ? [] : undefined;
   for (let i = 0; i < size; i++) {
     const item = cursor.next();
     if (!item) return { problem: truncated };
@@ -302,6 +316,10 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
     nonBlank ||= text.trim() !== "";
     breaksFence ||= tildeRun(text) >= fence.length;
     cr ||= text.includes("\r");
+    if (observe) {
+      bytes += Buffer.byteLength(text) + (i > 0 ? 1 : 0);
+      observed!.push(text);
+    }
     if (payload) payload.push(text);
     else {
       if (i > 0) hash!.update("\n");
@@ -321,11 +339,15 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   if ((payload ? payloadSha(payload) : hash!.digest("hex")) !== sha256) {
     return { problem: "archive frame sha256 does not match its payload (edited by hand?)" };
   }
+  if (observe) {
+    observed!.forEach((text, index) => observe.line({ kind, key, sha256, line }, text, index));
+    observe.frame?.({ kind, key, sha256, line }, bytes, size);
+  }
   return { frame: { kind, key, sha256, date, line, end: line + size + 4, heading: heading.text, payloadStart, payloadEnd }, payload };
 }
 
 /** Scan both storage views with the same grammar and ordered damage recovery. */
-function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T) {
+function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe?: PayloadObserver) {
   let ledger: string | undefined;
   let line = 1;
   const first = cursor.offset;
@@ -348,7 +370,7 @@ function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: 
       continue;
     }
     const nextStart = cursor.offset;
-    const read = readFrame(cursor, head, line, collect);
+    const read = readFrame(cursor, head, line, collect, observe);
     if ("problem" in read) {
       damage ??= { line, message: read.problem };
       // Failed metadata/payload can contain the real next heading. Start at
@@ -587,6 +609,32 @@ export function readArchiveForCheck(ledgerPath: string): ArchiveCheckRead {
   return readArchiveAndSiblings(ledgerPath, siblingIdentities);
 }
 
+/**
+ * The same check read through the streaming manifest: metadata and selected
+ * payloads only. `observe` folds per-payload-line facts during the scan; the
+ * missing-archive sibling hint and every refusal string match the buffered
+ * `readArchiveForCheck` exactly.
+ */
+export function withArchiveCheckManifest<T>(
+  ledgerPath: string,
+  consume: (manifest: ArchiveManifest, loadPayload: (frame: FrameMeta) => string[]) => T,
+  observe?: PayloadObserver,
+): ManifestRead<T> & { siblings?: SiblingIdentity[]; siblingsDir?: string; ledgerName?: string } {
+  const location = archiveLocation(ledgerPath);
+  if ("problem" in location) return { problem: location.problem };
+  const read = withArchiveManifest(ledgerPath, consume, observe);
+  if (read && "missing" in read && read.missing) {
+    const { dir, entries, name, ino } = location;
+    return {
+      ...read,
+      ledgerName: entries.find((entry) => entry.ino === ino)?.name ?? basename(ledgerPath),
+      siblings: siblingIdentities(dir, entries, name),
+      siblingsDir: dir,
+    };
+  }
+  return read;
+}
+
 function readArchiveAndSiblings<T extends SiblingIdentity>(
   ledgerPath: string,
   scanSiblings?: (dir: string, entries: readonly DirEntry[], own: string) => T[],
@@ -633,6 +681,7 @@ type ManifestRead<T> = { name: string; value: T } | Pick<ArchiveRead, "name" | "
 export function withArchiveManifest<T>(
   ledgerPath: string,
   consume: (manifest: ArchiveManifest, loadPayload: (frame: FrameMeta) => string[]) => T,
+  observe?: PayloadObserver,
 ): ManifestRead<T> {
   const location = archiveLocation(ledgerPath);
   if ("problem" in location) return { problem: location.problem };
@@ -644,7 +693,7 @@ export function withArchiveManifest<T>(
         ...frame,
         // W278 checks where a section moved from; other kinds carry no heading key.
         ...(heading !== undefined && frame.kind === "section" ? { heading } : {}),
-      }));
+      }), observe);
       const manifest = { ...scan, ...cursor.encodingFacts(), bytes: stat.size };
       let ledgerName: string;
       try { ledgerName = entriesName(ledgerPath, ino) ?? basename(ledgerPath); }

@@ -1,4 +1,4 @@
-import type { ArchiveProblem, ParsedArchive } from "./archive-file.js";
+import { withArchiveCheckManifest, type ArchiveProblem, type FrameMeta, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
 import { archivedPointers, parseArchivedMarker } from "./ledger.js";
 import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
 
@@ -147,4 +147,64 @@ export function materializedSource(read: MaterializedArchiveRead): CheckFrameSou
       return value;
     },
   };
+}
+/**
+ * A streamed source: the scan folds claims and byte counts; payloads are read
+ * on demand from the same descriptor, one array per frame per callback.
+ * `consume` runs inside the descriptor scope; the returned value must not
+ * retain the loader.
+ */
+export function withArchiveFacts<T>(
+  ledgerPath: string,
+  ledger: ClaimLedger,
+  consume: (source: CheckFrameSource) => T,
+): { name: string; value: T } | { name?: string; problem?: string; missing?: true; foreign?: true; ledgerName?: string; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string } {
+  const payloadClaims = new Set<string>();
+  const bytesByIdentity = new Map<string, number>();
+  let hasCloseNote = false;
+  const observe: PayloadObserver = {
+    line(frame, text) {
+      if (frame.kind === "close-note") hasCloseNote = true;
+      foldClaimLine(text, payloadClaims);
+    },
+    frame(frame, bytes) {
+      bytesByIdentity.set(`${frame.kind}\0${frame.key}\0${frame.sha256}`, bytes);
+    },
+  };
+  return withArchiveCheckManifest(ledgerPath, (manifest, loadPayload) => {
+    const cache = new Map<string, readonly string[]>();
+    const metaByIdentity = new Map<string, FrameMeta>();
+    const frames: FrameHeader[] = manifest.frames.map((meta) => {
+      const key = `${meta.kind}\0${meta.key}\0${meta.sha256}`;
+      metaByIdentity.set(key, meta);
+      return {
+        kind: meta.kind, key: meta.key, sha256: meta.sha256, line: meta.line, end: meta.end,
+        ...(meta.heading !== undefined ? { heading: meta.heading } : {}),
+      };
+    });
+    let claims: ReadonlySet<string> | undefined;
+    const source: CheckFrameSource & { bytesByIdentity: Map<string, number> } = {
+      name: undefined,
+      bytes: manifest.bytes,
+      encoding: manifest.encoding,
+      finalNewline: manifest.finalNewline,
+      problems: manifest.problems,
+      ...(manifest.tornTail !== undefined ? { tornTail: manifest.tornTail } : {}),
+      duplicates: manifest.duplicates,
+      frames,
+      bytesByIdentity,
+      load: (frame) => {
+        const key = identity(frame);
+        const cached = cache.get(key);
+        if (cached) return cached;
+        const meta = metaByIdentity.get(key);
+        if (!meta) return undefined;
+        const payload = loadPayload(meta);
+        cache.set(key, payload);
+        return payload;
+      },
+      claims: (target) => claims ??= ledgerClaims(target, payloadClaims, hasCloseNote),
+    };
+    return consume(source);
+  }, observe);
 }
