@@ -6682,7 +6682,7 @@ function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: st
   if (frames.length === 0) return { frames, candidate: lines, restored: [], report, items };
   const candidate = applyEvidencePlans(lines, plans);
   let restored = pointerPositions(plans, frameOf);
-  const parsed = parseLedger(candidate.join("\n"));
+  const parsed = structuralView(candidate, ledger.finalNewline);
   const found = new Set(inPlaceMarkers(parsed).filter(({ kind }) => kind === "evidence").map(({ line }) => line));
   if (restored.some(({ pointerLine }) => !found.has(pointerLine))) return fallbackOrRefuse("an evidence pointer would not be readable; nothing moved");
   if (snapshot) {
@@ -8943,7 +8943,7 @@ function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent 
   const opened = openLedger(file);
   if ("code" in opened) return opened;
   const { loaded, errors } = opened;
-  const asLedger = (lines: string[]) => parseLedger(joinDocument(lines, loaded.doc));
+  const asLedger = (lines: string[]) => structuralView(lines, loaded.doc.finalNewline);
   const date = intent?.date ?? planDate(v);
   const binding = {
     ledger: ledgerIdentity(loaded.path),
