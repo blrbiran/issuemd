@@ -25,7 +25,7 @@ function fixture(text: string, frames: readonly FrameInput[] = []) {
   return { dir, path, archive };
 }
 const anchor = "**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n";
-const numbered = (n: number) => `**第${n}轮复核（2026-11-${String(n).padStart(2, "0")}）**：复核内容 ${n}。`;
+const numbered = (n: number) => `**第${n}轮复核（${new Date(Date.UTC(2026, 10, n)).toISOString().slice(0, 10)}）**：复核内容 ${n}。`;
 const ledgerWith = (lines: readonly string[]) => canonical.replace(anchor, anchor + "\n" + lines.join("\n\n") + "\n");
 const plainRounds = (n: number) => Array.from({ length: n }, (_, at) => numbered(at + 1));
 const evidence = (lines: string[]): FrameInput => ({ kind: "evidence", key: "3", date, label: lines[0]!.split("**")[1]!, blocks: lines.length, payload: lines.join("\n\n").split("\n") });
@@ -66,23 +66,24 @@ async function interruptAfterPublish(path: string, args: string[]) {
 }
 
 test("compact reuses the published prefix after another review round and restores exact source", async () => {
-  const f = fixture(ledgerWith(plainRounds(3)));
+  const f = fixture(ledgerWith(plainRounds(40)));
   await interruptAfterPublish(f.path, bodies);
   const interrupted = archiveFrames(f.archive);
-  expect(interrupted.map(frame => frame.payload)).toEqual([evidence(plainRounds(2)).payload]);
+  expect(interrupted.map(frame => frame.payload)).toEqual([evidence(plainRounds(39)).payload]);
   expect((await cli(["check", f.path])).report.archive.unclaimedFrames).toHaveLength(1);
   const input = join(f.dir, "append.md");
-  writeFileSync(input, numbered(4) + "\n");
+  writeFileSync(input, numbered(41) + "\n");
+  process.env.ISSUEMD_TEST_DATE = "2026-12-20";
   expect((await run(["body", f.path, "3", "--append", "--body-file", input])).code).toBe(0);
   const original = readFileSync(f.path);
   const { result } = await apply(["compact", f.path, ...bodies]);
   expect(result.code, result.stderr).toBe(0);
   expect(archiveFrames(f.archive).map(frame => frame.payload)).toEqual([
-    interrupted[0]!.payload, [numbered(3)],
+    interrupted[0]!.payload, [numbered(40)],
   ]);
   expect(result.report.report).toContain(`reused unclaimed frame sha256 ${interrupted[0]!.sha256}`);
   expect((await cli(["check", f.path])).report.warnings).toEqual([]);
-  expect((await run(["show", f.path, "3", "--archived"])).stdout).toContain(numbered(3));
+  expect((await run(["show", f.path, "3", "--archived"])).stdout).toContain(numbered(40));
   expect((await apply(["body", f.path, "3", "--from-archive"], false)).result.code).toBe(0);
   expect(readFileSync(f.path)).toEqual(original);
 });

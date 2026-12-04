@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { lostRecordLine } from "./ledger.js";
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-r42-blank-lines-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -76,6 +77,24 @@ test("close-note-like boundaries with a damaged history do not authorize blank c
     expect(report.size.blankRunLines).toBe(0);
     expect((await run(["sync", path, "--blank-lines", "--dry-run"])).stdout).toBe("(no changes)\n");
     expect(readFileSync(path, "utf8")).toBe(malformed);
+  }
+});
+
+test("the seam exception excludes hidden, duplicate, and already-lost note keys", async () => {
+  const path = fixture();
+  for (const [id, note] of [["1", "one"], ["5", "two"]]) expect((await run(["close", path, id!, "--note", note!])).code).toBe(0);
+  const framed = readFileSync(path, "utf8");
+  const frame = framed.match(/### 关闭复核记录 #1[^\n]*\n[\s\S]*?<!-- issuemd:close-note:end -->/)?.[0];
+  expect(frame).toBeDefined();
+  const dirty = framed.replace(/<!-- issuemd:close-note:end -->\n\n(?=### 关闭复核记录)/, "<!-- issuemd:close-note:end -->" + "\n".repeat(39));
+  const lost = lostRecordLine("close-note", "1.1", "abcd".repeat(4), "archive.md", "2026-12-04");
+  for (const [reason, text] of [
+    ["duplicate", dirty + "\n" + frame + "\n"], ["lost", dirty + "\n" + lost + "\n"],
+    ["hidden", dirty.replace(/(?=### 关闭复核记录)/, "~~~~~~~md\n").replace(/(<!-- issuemd:close-note:end -->)(?![\s\S]*<!-- issuemd:close-note:end -->)/, "$1\n~~~~~~~")],
+  ] as const) {
+    writeFileSync(path, text);
+    expect((await checkJson(path)).size.blankRunLines, reason).toBe(0);
+    expect((await run(["sync", path, "--blank-lines", "--dry-run"])).stdout).toBe("(no changes)\n");
   }
 });
 
