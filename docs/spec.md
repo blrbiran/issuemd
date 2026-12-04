@@ -976,7 +976,7 @@ issuemd adopt old.md --dry-run --report decisions.md
 
 ## 11. Skill 设计
 
-目录：`skills/issuemd/`——`SKILL.md` 是核心（agent 每次整篇读入），`references/*.md` 是按任务点名的分册（第三十七轮，dogfood #224）。
+目录：`skills/issuemd/`——`SKILL.md` 是核心（agent 每次整篇读入），`references/*.md` 是按任务点名的分册（第三十七轮，dogfood #224）。`references/navigation.md` 从动词或精确诊断码跳到规则原文，不另抄用法；`src/skill-navigation.test.ts` 校验命令注册表、源码诊断码字面量和锚点（第四十六轮，#296）。
 
 触发：issue 台账 / 台账 / 状态总览 / 待处理 / 关一条 issue / 新增 issue / 核对台账 / `issuemd`。
 

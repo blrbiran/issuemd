@@ -10,6 +10,7 @@ To reduce the file, first inspect `check --json` → `size.sections` and back up
 
 In a big ledger the open bodies are usually most of the file. `check --json` reports `size.openBodies` with `bytes`, `share` and `largest` (up to five `{id, bytes}` entries, biggest first). It uses the same UTF-8 byte count as W201, excluding each issue heading. Text `check` adds a `size:` line when the ledger is at least 128 KiB and the reported share is at least 0.5. The biggest lever is closing finished issues: `close` moves their bodies to `<stem>.archive.md`. Moving older review rounds out (`body --to-archive`, below) comes second. When archive writes are blocked, the line says closing will not shrink the ledger and refers to the `compaction:` line above for the reason; with no `compaction:` line it gives the reason itself, once (for a missing archive file that reason already names `issuemd sync FILE --archive-lost --dry-run`, with the real file).
 
+<a id="compact"></a>
 ## Compaction workflow
 
 Moving history out of a large ledger into `<stem>.archive.md` keeps every byte: the ledger keeps a two-line pointer block where the text was, and the text can always be moved back. One reviewed preview, one write:
@@ -95,6 +96,7 @@ issuemd body FILE --all-open --to-archive --keep-latest 1 --dry-run --json | jq 
 - Other writes that would drop an evidence pointer are refused (exit `2`): `--move-evidence`/`--drop-block` on the pointer block (with `--occurrence N`, only the chosen copy counts), a `--body-file` rewrite without it (opt in with `--allow-archived-drop`, or `allowRemove: ["(archived)"]` in a manifest item), and `adopt`. Keeping the marker line but dropping the `**外移记录**` line above it counts as dropping it, and so does moving the pointer block into another issue's body. `close --drop-body` deletes it with a warning naming the orphaned frames (W279). `check` reports W278 for a marker whose `**外移记录**` line is gone: put the label line back right above the marker.
 - Merged open rows (`| 3, 4 |`, ranges) and closed ids are exit `2`; `split` or `reopen` first.
 
+<a id="prune"></a>
 ## prune
 
 - **`prune` removes one archived body, not the issue.** Preview with `--dry-run`, then repeat with `--confirm --if-unchanged SNAPSHOT`. Re-run the preview after each prune because each write changes the snapshot.
@@ -112,6 +114,7 @@ issuemd body FILE --all-open --to-archive --keep-latest 1 --dry-run --json | jq 
 
 Preview moving a unique evidence label out of an open issue with `issuemd body FILE ID --move-evidence LABEL --dry-run` (`LABEL`, `**LABEL**` and `LABEL：` are the same; a miss suggests the nearest label and lists the available ones). Apply the reviewed diff with `--if-unchanged SNAPSHOT`. The source stays in the same ledger under `## 附录`; the active body retains a link. This can clear W201 by shortening the active body, but it does **not** reduce the ledger's total size and may make it larger. `limits` changes only the warning thresholds; it also does not remove content.
 
+<a id="section"></a>
 ## Deleting a section or a block
 
 **Deleting a section or a block.** `section FILE "TITLE" --drop` deletes one custom H2 section (heading included); it requires a `--dry-run` preview and `--if-unchanged SNAPSHOT`.
@@ -122,6 +125,7 @@ Preview moving a unique evidence label out of an open issue with `issuemd body F
   - issuemd's own frames are refused: kept-body archives (use `prune`), close notes, criteria records and moved evidence.
   - A bare title with no H2 match but an H3 match in 附录 is exit `1`, and the error suggests `"### TITLE"`.
 - `body FILE ID --drop-block LABEL (--dry-run | --if-unchanged S)` deletes one visible, unique, non-criteria label block of an open body with the same protections, keeping the criteria read exactly as before. Preview first, then apply the printed command. After applying, run `issuemd check FILE --strict` to catch a moved-evidence anchor left without a reference (W289).
+<a id="read"></a>
 - To move a section to another file, export it with `issuemd read FILE "TITLE" > other.md`, check it, then drop it — cross-file moves in one command are not provided yet.
 
 ## Moving a section to the archive file
@@ -166,6 +170,7 @@ An id that was closed and reviewed many times collects `### 关闭复核记录 #
 - `compact --section 附录`, `section 附录 --to-archive` and a `"### 关闭复核记录 …"` title refuse a note frame and name these two verbs.
 - Older issuemd builds (before round 40) read the archive file silently, show only the notes still in 附录 (no W277: they accepted any frame kind), and allocate the next key correctly because the newest note stays in 附录. They never rewrite archive bytes or the pointer lines. From round 40 on, a frame kind this build does not know is W277 and is kept as is.
 
+<a id="compacting-in-one-commit"></a>
 ## Compacting in one commit
 
 `compact FILE [--criteria-manifest m.json] [--section TITLE …] [--bodies keep-latest=N [--keep LABEL …]] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN)` runs the four moves above as one reviewed plan and one write.
@@ -179,7 +184,7 @@ An id that was closed and reviewed many times collects `### 关闭复核记录 #
 
 ## Expunging closed rows
 
-When the closed table itself is what grew, `issuemd expunge FILE ID [ID…] --to PATH --dry-run` moves closed single-id rows, together with their pointers, close notes, criteria items record and kept body, into a plain Markdown file, and records the ids in the expunged marker so they are never reused. The archive file is not touched. See [writing.md](writing.md#expunge-closed-rows-out-of-the-ledger).
+When the closed table itself is what grew, `issuemd expunge FILE ID [ID…] --to PATH --dry-run` moves closed single-id rows, together with their pointers, close notes, criteria items record and kept body, into a plain Markdown file, and records the ids in the expunged marker so they are never reused. The archive file is not touched. See [writing.md](writing.md#expunge).
 
 ## The archive file
 

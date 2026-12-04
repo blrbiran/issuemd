@@ -2,6 +2,7 @@
 
 Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rules this file assumes. Archive-file details are in [compaction.md](compaction.md); snapshots and locks in [concurrency.md](concurrency.md).
 
+<a id="limits"></a>
 ## The write verbs
 
 The rule that matters: **never hand-edit a ledger.** A ledger has structure; use the command that changes all affected places at once, then prove it with `check`. That includes body prose: `issuemd body` replaces an open issue's body through the same gate.
@@ -57,7 +58,9 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
 
 ## new, body, criteria, narrow
 
+<a id="criteria"></a>
 - **`criteria` edits the acceptance criteria of a single open issue.** `--criteria` takes one nonempty Markdown line as body text; `\|` remains two literal characters in the body. For several criteria use `--criteria-file PATH|-` with a list (one item per line). Use `--dry-run` to review the exact replacement. If criteria ownership is unclear, review and replace the body with `body --body-file` instead.
+<a id="narrow"></a>
 - **`narrow` does the three semantic edits of a review round at once** — replace the criteria (`--criteria` or `--criteria-file`), move the issue to another open status (`--status`), and leave a `**复核记录（YYYY-MM-DD）**` note before the criteria (`--note` or `--note-file`). It refuses closed issues (use `close`), competing/ambiguous criteria, closed statuses, and notes that contain labels or headings. All three are one atomic write with `--dry-run`.
 - **Removed criteria items are always named (W276).** `criteria` and `narrow` never refuse narrowing, but report what went:
   - text mode prints `warning: removed N of M criteria items for #ID: …`;
@@ -71,6 +74,7 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - The gate judges the text as written, stamp included (round 41, #262): a stamped round such as `**现场**：补充。` followed by a bullet list is its own round, so it appends without W268. A hand-written (unstamped) `**结论**：数据已失真。` before a list still warns W268 and blocks `close`, and appending `**结论**：数据已失真。` (or a standalone `**现场**`) followed by an item that continues the criteria numbering (`3. 丙。`) is still refused.
   - **Which label gets the stamp (round 41, F4).** The stamp goes on the first label of the appended text that is not in the stop family; if the text starts with a stop-family label, that label is skipped, not stamped, and the stamp lands on the first later non-stop label. The stop family is the skeleton words (`现象`, `根因`, `期望`, `影响`, `诚实边界`), the criteria family (labels containing `判据`, `判定`, `验收`, `完成标准`, `现状`, `答案`, …), the decision words (labels starting with `结论`, `建议`, `修法`, `优先级`, `档位`, `范围`, or containing `裁定`/`口径`) and the pointer labels (`外置`, `外移`, `历史`, `历轮`, `更早`). `决定` is not in the stop family, so `**决定**：…` is stamped. So `**结论**：…` followed by `**现场**：…` stamps `现场`; to stamp the round yourself, lead with a non-stop label such as `**复核记录（YYYY-MM-DD）**：`.
   - `--dry-run` prints the same W281 note a real write does. A `--before` miss lists each label once, in body order, with its lines (`(L86, L88) — ×2, add --occurrence N`, `(criteria)`). `close --criteria-file` with several lines is refused after the ledger opens, so the copy depends on whether the body already holds criteria.
+<a id="body"></a>
 - **`body --append --before LABEL`** inserts a block before a unique visible label without touching the criteria. Give the incoming block its own label (`**复核记录（YYYY-MM-DD）**：…`); unlabeled text is wrapped in a dated `**复测记录（YYYY-MM-DD）**：` label (` 2`, ` 3` on a clash) when it goes in with `--before`, or at the end of the body right after the criteria block (at the end after any other block it simply continues that block), and a bold heading on the first line is folded into that label (never left as an empty parent).
   - A missing label with a near candidate prints at most three lines: `did you mean **X**?`, the `--before` hint and the `show FILE ID --json` pointer; with no near candidate it lists the available labels one per line; an ambiguous label is refused. An append that would make an existing label appear a second time is refused — that would leave the label unaddressable for every later `--before`; rename it, use a different label before the block, or replace the body. `Q`/`A` dialogue is exempt (it may repeat).
 - **`body --body-file` names what it drops.** A whole-body replacement reports, in both `--dry-run` and the real write:
@@ -121,6 +125,7 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - An empty `--criteria ""` is refused (an unset variable, usually); say `--no-criteria` if you mean it.
   - `close --criteria` accepts table-cell text: `\|` spells a literal pipe, while the separate `criteria --criteria` command writes body text literally. If `close` normalizes an escaped pipe or backslash sequence, stderr shows the stored value.
   - A criteria lifted from the body that a table cell cannot store — a backslash directly before `|`, as in a shell `echo a \| b` inside a fence — is refused (exit `2`) instead of being silently rewritten; close with `--status S --criteria TEXT`, or `--no-criteria` (the default backs the body up verbatim to `<stem>.archive.md`; `--keep-body` keeps it in 附录). `criteria`/`narrow` warn at write time when an item has such a `\|`.
+<a id="e106"></a>
   - Close also refuses if it would make any pre-existing error disappear, except the selected issue's own E102; repair E106 or other errors before closing.
 - **`close` backs a prose body up before deleting it.** If the body holds anything besides empty skeleton labels and the criteria being promoted — prose, fenced logs, comments — a close without `--keep-body`/`--drop-body` first appends the body as a frame to the archive file `<stem>.archive.md` beside the ledger (`issue-x.md` → `issue-x.archive.md`), then deletes it from 正文 and leaves one pointer comment at the top of `## 附录` (`<!-- issuemd:archived kind=body key=57 sha256=… -->`). `reopen` restores the body from that frame.
   - The receipt says `#57 body backed up to issue-x.archive.md (N lines, M bytes, sha256 1a2b3c4d); reopen restores it`. When this close created the file it adds `note: created issue-x.archive.md — commit it together with the ledger` — do that (see "The archive file" in [compaction.md](compaction.md)).
@@ -151,9 +156,11 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - Frames go to the archive file before the ledger is replaced: if the ledger write fails or the process dies in between, the frames stay (harmless); re-run the same batch (a fresh `--dry-run`, then its `--if-unchanged`) and every frame is reused (`appended:false`). An archive file that changed while closing exits `4`: retry the same command, never `--drop-body`.
   - Frames are dated the day of the apply: a preview before midnight applied after it dates them the next day.
 
+<a id="status"></a>
 ## status and reopen
 
 - **`status` refuses to cross the open/closed boundary** — that is a `close`/`reopen`, because crossing changes three places, not one. It also repairs a typo'd status word (`W220`) inside the same table.
+<a id="reopen"></a>
 - **`reopen`** puts the issue back as `未决` (or `--status 观察` / `部分解决`); the old open status is not recorded. Reopen of an already-open issue is a no-op unless explicit `--status` names a different open status.
   - With no kept-body archive, only `已修` restores the closed-table cell as `**验收判据**`; other closed statuses restore it as `**关闭理由**`.
   - If the cell is empty, reopen succeeds but stderr says to add acceptance criteria; W261 remains, so `--strict` fails until you add them.
@@ -171,11 +178,14 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
 - **`--body-file`** (for `new` and `body`) is the text that goes *under* `### Issue N: <title>` — never include the heading yourself. An `### Issue N:` heading anywhere in the file is refused (exit `2`, `contains an issue heading at input LN`). Minimal file: `printf '**现象**：…\n\n**验收判据**：…\n' > body.md`. To edit a paragraph, use `show FILE ID --body-only`, edit the text, then pass it to `issuemd body FILE ID --body-file -`. To add a retest note, pass just the new paragraph to `body --append --body-file PATH|-`.
 - **`body` and `new` take no inline text.** `--body` (and `--text`, `--body-text`, `--content`) or extra positional words exit `2` and name `--body-file -`, e.g. `printf '%s\n' 'text' | issuemd body FILE ID --append --body-file -`.
 - **A title starting with `-`** must be attached with `=`: `--title="--body-file 的语义"`; otherwise you get `Option '--title' argument is ambiguous`.
+<a id="priority"></a>
 - **Priorities are `P0`–`P3` or empty.** `new` refuses anything else; `check` warns `W221` about existing ones. `issuemd` stores the value and defines no tiers: it does not check whether a priority matches the issue's state. A team may adopt a mapping (a common one is `P0` data loss or security, `P1` the main path is blocked, `P2` usable with a workaround, `P3` experience or documentation), but that is a convention, not something the tool enforces.
+<a id="split"></a>
 - **`split` never invents a body.** Use `issuemd body FILE ID --body-file -` to add missing bodies. For more than three missing bodies, stderr shows the count, first and last id, and how many ids were omitted. Get the complete E102 list from `issuemd check FILE --json`. If splitting creates W212 duplicate-summary warnings, split succeeds but stderr names the affected IDs and recommends renaming one after splitting.
 - **A no-op write says so.** If the verb would leave the bytes identical, stdout is one line `(no changes)` and the exit code is 0 — the same words `--dry-run` uses. A real change keeps stdout empty (`new` prints only the id). On success, stderr includes `wrote FILE <operation> (snapshot S)`. Use the new snapshot for the next `--if-unchanged` write. An `adopt` that changes nothing prints `(no changes)` and then its report; a real conversion prints the report starting with `adopt: FILE`.
   - A no-op return still checks `--if-unchanged S-I`: a file identity or input digest mismatch exits `4` with E132 even when nothing would be written; a bare `S` behaves as before.
 - **`new` checks its own incoming references.** A *table* in the proposed body that cites the ID `new` would assign is refused (exit `2`, naming the cited row and its IDs). A prose mention of the issue's own new number (`见 #21` inside #21's body) is fine, with or without `--id`.
+<a id="rename"></a>
 - **`rename` reports changed title copies on stderr.** Both preview and a successful write show the old and new values for each affected summary or title.
 - **`new` prints the id it filed** — one line on stdout (`ID=$(issuemd new FILE --title "…")`). Use that; don't re-`list` to guess the newest row while others may be writing.
 - `new` refuses (exit `2`) a summary that an **open** issue already has (compared after NFKC/case/space folding) and names that issue — after a timed-out retry, that usually means your first call landed. `rename` and `reopen` refuse the same way when another open issue already has that summary. Add `--allow-duplicate-title` only when it really is a second issue; `check` then keeps reporting the pair as `W212`.
@@ -196,12 +206,14 @@ If `new --id N` is refused because a table in an archived evidence frame of an o
 | `narrow --note` | before the criteria, while narrowing them | `**复核记录（YYYY-MM-DD）**：` | headings and comments on any line; an inner label from line 2 on |
 | `close --note` | a counted, frozen frame in 附录 | none (stored verbatim) | nothing in the text; one line for `--note`, any for `--note-file` |
 
+<a id="expunge"></a>
 ## expunge: closed rows out of the ledger
 
 `issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S)` moves closed single-id rows, byte for byte, into a plain Markdown file and adds their ids to the preamble's `<!-- issuemd:expunged: … -->` marker (a high-water marker is written first if there is none). Expunged ids are never allocated again. The same write adds or updates a preamble `<!-- issuemd:expunged-to: 3,5-7 path="closed.md" -->` record with the target path relative to the ledger's directory. `show N`, `new --id N`, `reopen N`, and a second `expunge` name the recorded destination when refusing an expunged id. With `--json` the failure includes `expungedTo` when a destination is recorded. `check` reports a missing target as advisory W287. The target file is history for people, and git keeps the rest.
 
 - What the id still has in the ledger goes with it: its body/criteria pointer lines, its close-note frames and close-note pointer block, its criteria items record, its kept body in 附录, and evidence pointers outside any body. They land verbatim in the target under `## Attachments of #ID`, one fenced block per contiguous run (byte for byte except line endings: the target is LF-only). Frames in `<stem>.archive.md` stay there as history; `check` does not report them as W279 orphans once their id is expunged.
 - A new `PATH` starts with `# Expunged rows from <ledger>`, a blank line and the closed table's header; an existing one must have that same header in its first table. New rows join that table, new attachment sections go at the end. `--if-unchanged` binds the ledger only: the target is re-read and re-planned on every run, and a change under the lock exits 4.
+<a id="w210"></a>
 - Refused with exit 2: open rows, comma or range rows (run `split` first), suffixed ids, an id already expunged, a move that would leave a remaining closed `并入 #N` row without its target (`#91 is merged into #98; expunging #98 would leave it dangling (W210); add 91 to the ids, or keep 98` — list 91 too, or keep 98; a range, comma or suffixed source row is told to `split` it first, then expunge it with the target; a suffixed member or a row wider than split's 1000-id cap gets manual "split the source row into plain single ids by hand" advice instead), and a `--to` that is the ledger, any `*.archive.md`, or another ledger. Exit 3: a body still under 正文, a kept body whose bounds `prune` cannot prove, damaged close-note history (W273), a symlink, hard-linked or other-device `--to`, or a removal that would free another id's reservation.
 - A crash after the target was written leaves the rows and attachments there and the ledger unchanged; rerun the same command (fresh preview) and it finishes without writing them twice. `check` reports an id that is in the marker but still has a row as W265.
 

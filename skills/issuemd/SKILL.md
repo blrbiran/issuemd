@@ -6,17 +6,17 @@ description: |
 
 # issuemd — an issue ledger that cannot drift
 
-> **How to load this skill.** Read this file whole; open a `references/` file only when the task needs it.
+> **How to load this skill.** Read this file whole; open a `references/` file only when needed.
 
-`issuemd` keeps the status table, the body blocks and the criteria in agreement. It is a ledger tool only. The rule that matters: **never hand-edit a ledger**; use the verb that changes every affected place at once, then prove it with `check`.
+`issuemd` keeps the status table, the body blocks and the criteria in agreement. The rule that matters: **never hand-edit a ledger**; use the verb that changes every affected place at once, then prove it with `check`.
 
 ## When to use
 
-Any task that reads or changes a ledger (`## 索引` / `## 已关闭` / `## 正文`, a `| # | 状态 | … |` table, `### Issue N:` bodies): file, review, close, reopen, count, search, fix a failed `check`, shrink a ledger.
+Any task that reads or changes a ledger (`## 索引` / `## 已关闭` / `## 正文`, a `| # | 状态 | … |` table, `### Issue N:` bodies): file, review, close, reopen, count, search, fix a failed `check`.
 
 ## Check the tool first
 
-Run `command -v issuemd`. Missing: `npm install -g @blrbiran/issuemd` (Node.js 20+), or in an issuemd checkout `npm ci && npm run build && npm link` (or `node dist/bin/issuemd.js`). If neither works, fall back to `lilmd` + a manual consistency pass and say so once. A new ledger starts from the packaged `TEMPLATE.md`.
+Run `command -v issuemd`. Missing: `npm install -g @blrbiran/issuemd` (Node.js 20+), or in an issuemd checkout `npm ci && npm run build && npm link`. If neither works, fall back to `lilmd` + a manual consistency pass and say so once. A new ledger starts from the packaged `TEMPLATE.md`.
 
 ## Non-negotiable rules
 
@@ -49,14 +49,15 @@ Run `command -v issuemd`. Missing: `npm install -g @blrbiran/issuemd` (Node.js 2
 | Several agents / lock | `--if-unchanged S` · `issuemd unlock FILE --dry-run` | `references/concurrency.md` |
 | Format error / old ledger | `issuemd adopt OLD.md --dry-run --report d.md` | `references/format-and-adopt.md` |
 
-Exit codes: `0` ok · `1` no such issue / empty result · `2` usage or I/O error · `3` ledger validation failed · `4` file changed concurrently (retry). Options: `issuemd <command> --help`.
+Exit codes: `0` ok · `1` no such issue / empty result · `2` usage or I/O error · `3` ledger validation failed · `4` file changed concurrently (retry).
 
 ## Reference index
 
-- [references/reading.md](references/reading.md) — when you list, show, find, count, or parse `--json` fields.
+- [references/navigation.md](references/navigation.md) — one row per command and E/W code, with its rule link.
+- [references/reading.md](references/reading.md) — to list, show, find, count, or parse `--json` fields.
 - [references/new-and-close.md](references/new-and-close.md) — to file an issue and close it (`new --body-file`, plain `close`, the archive file).
 - [references/writing.md](references/writing.md) — before any other write, or a close with options (body, criteria, narrow, reopen, status, rename, priority, split, receipts).
 - [references/check-codes.md](references/check-codes.md) — when `check` reports an E/W code, `--strict` fails, or you run `sync`.
 - [references/compaction.md](references/compaction.md) — when a ledger is too large (W201); the compaction workflow (`compact`) and how to undo it; old review rounds, sections, closed criteria, close notes; prune, section --drop, the archive file.
 - [references/concurrency.md](references/concurrency.md) — when agents share a ledger, a write exits `4`, or a lock is held.
-- [references/format-and-adopt.md](references/format-and-adopt.md) — installing; on format errors (E1xx), hand-written cells or titles, or `adopt`.
+- [references/format-and-adopt.md](references/format-and-adopt.md) — installing; format errors (E1xx), hand-written cells or titles, `adopt`.

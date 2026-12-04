@@ -4,6 +4,7 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 
 ## Optimistic writes and snapshots
 
+<a id="e130"></a>
 Writes are optimistic: each command re-checks the file just before replacing it. If someone else wrote in between, it refuses with **exit `4`** (`E130 … changed after it was read`) and changes nothing. Then: re-read (`show` / `list`), decide again, retry the command. A read that races another writer's replace also exits `4` (`E130 … changed while it was being read`). Exit `4` is the only retryable code — `2` is your usage error, `3` is the ledger.
 
 A successful write (exit `0`) is never lost to another cooperating CLI writer using the same path and lock protocol: the final check-and-replace runs under a lock file `.FILE.issuemd-lock` beside the ledger, which records the holder's pid, host, start time and a token. A waiting writer removes an existing lock only when it is provably stale by the same checks `unlock --confirm` uses (see below); it then prints `note: reclaimed a stale lock left by pid N on HOST (started …)` and competes for a fresh lock as usual. A successful write whose lock cannot be released reports the committed snapshot and warns that the lock may remain; re-read before retrying. This guarantee excludes older CLI versions, non-cooperating editors, direct library writes and hard-link aliases.
@@ -13,6 +14,7 @@ Write the ledger through issuemd only; for a batch of replacements use `body --f
 - `--dry-run` shows the current state. To apply a preview, run the command on the last `next:` line (`nextCommand` in JSON). You can also pass the preview's `ifUnchanged` token directly to `--if-unchanged`. If the command read from stdin, pipe the same bytes again.
   - A preview's `S-I` token binds the ledger file, the operation and its target(s), and captured input bytes. The JSON `snapshot` is a content baseline for the ledger as the command leaves it. A bare `S` checks content only, not the reviewed operation or inputs. Applied writes also report the content hash they read in `snapshotBefore`. For a `(no changes)` apply, both hashes are equal. If an apply uses a bare `S` and reads inputs, it reports `inputs were not compared`.
   - `I` contains three 16-hex digests: real ledger path and parent identity; bytes read from `--body-file`, `--criteria-file`, `--note-file` or stdin; and the parsed operation (verb, target, and write options, including inline values). Flag order is immaterial. The same bytes in a different input file still match. `expunge` binds the resolved `--to` destination. An explicit preview token apply cannot also take `adopt --report` or an independent `--if-plan`.
+<a id="e132"></a>
   - Apply checks file identity, operation, input bytes, then ledger content. A changed operation or token from an older build exits `4` with `reason: "plan-changed"`; wrong file and input drift retain their own E132 reasons. Re-run `--dry-run` and review it again. A changed ledger snapshot exits `4` with E130. The token does not freeze today's date or independently updated archive and expunge target state; their own validation still applies.
   - The apply command uses `--confirm --if-unchanged S-I` for `prune` and `sync --criteria-items`. `close --note`, `compact`, `body --from-manifest`, and `close --criteria-manifest` use `--if-plan TOKEN`. Plan tokens also bind the ledger identity. A token previewed on a different ledger exits `4` and names the file to preview again. Tokens previewed before round 40 no longer match. A preview that reports `(no changes)` has no `next:` line and no `nextCommand`. An `--if-unchanged` preview shows its full token in `snapshot: S-I (no changes to apply)`.
   - `compact` normally emits a [v3 intent token](compaction.md#compacting-in-one-commit), which allows unrelated edits and accepts the preview date today or yesterday. Other plan verbs (and legacy or oversized compact plans) use `v2:DATE:HASH`, with no date expiry because it binds the full ledger snapshot. Both write the preview's date into new frames. An older `v1:HASH` still works on the preview's day. `--if-unchanged` writes use today's date.
@@ -48,6 +50,7 @@ issuemd unlock FILE --dry-run     # list each check; nothing removed
 issuemd unlock FILE --confirm     # remove the lock only if every check passes
 ```
 
+<a id="unlock"></a>
 `unlock` (also `--json`) removes the lock only when all of these hold:
 
 - it is a regular file;

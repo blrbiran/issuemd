@@ -2,6 +2,7 @@
 
 Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rules this file assumes.
 
+<a id="list"></a>
 ## Survey
 
 ```bash
@@ -45,6 +46,7 @@ An undeclared status that actually appears in the ledger is still filterable so 
 
 `issuemd FILE` is not a shortcut: it exits `2` with `unknown command`. Every command takes only its own options (`issuemd <command> --help`); a stray option is exit `2`, not silently ignored.
 
+<a id="show"></a>
 ## Read one issue
 
 ### Two ways to read one issue
@@ -101,10 +103,12 @@ Use `--body-only` when you need text ready for `--body-file`. For an open issue 
 
 A multi-id row may keep one body under any of its ids (a comma row under any listed id, a range row under any id it covers). `show` still finds it for the other ids, but says so: `body.id` is the issue the text belongs to, `body.inherited: true` marks a borrowed body, `criteriaFrom` names the owner, and text mode prints `note: the body shown belongs to #N`. `check` still reports E102 for an id with no body of its own.
 
+<a id="counts"></a>
 ## Counts, filters and versions
 
 - **`counts --markdown`** prints the same counts as one pasteable bullet (`- open N (…) · closed M`); `counts --json` also carries `byPriority: {open: {P0: n, …}, closed: {…}}` (each side sums to its table; "" is unset). `check --json` carries `references: {ceiling, tableMax, highWater}` — a bare `#N` counts as this ledger's reference (W271, reservation) only when `N ≤ ceiling`. `list` accepts repeated or comma-separated `--priority`/`--status` (a union); an unknown value is exit 2. **`--version`** prints the package version and the running build directory.
 
+<a id="find"></a>
 ## find
 
 `find` also searches close-note frames (`where:"close-note"`) and moved-evidence frames (`where:"evidence"`), reported under their owner id, and the frames in `<stem>.archive.md` (`where:"archive-file"`, with `kind`, `file`, and `line` counted in the archive file). With no hits it still exits `0` (an empty result, not an error); text output then prints `(no matches; scanned N rows, N bodies, N archives, N note/evidence frames, skipped N)` and `--json` carries `scope: {summaries, criteria, bodies, archives, archivesSkipped, frames, framesSkipped, archiveFrames, archiveFileSkipped, complete}` (the text line adds `N archive-file frames`). `complete:false` means an unreadable row, an unowned archive, a skipped frame or an unreadable archive file went unsearched — not that every line of the file was scanned (hand-written appendix prose, the preamble and the guide sections are out of `find`'s scope).

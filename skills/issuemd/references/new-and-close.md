@@ -2,6 +2,7 @@
 
 Part of the issuemd skill; [SKILL.md](../SKILL.md) rules apply. Anything else: [writing.md](writing.md).
 
+<a id="new"></a>
 **New.** Write the text *under* the heading (never `### Issue N:`), one label per block, criteria last:
 
 ```bash
@@ -12,6 +13,7 @@ ID=$(issuemd new FILE --title "…" --priority P2 --body-file body.md)
 
 `new` prints the id. An equivalent open title exits `2` and gives a `show` command. Override a skipped id before applying, not after creating the issue.
 
+<a id="close"></a>
 **Close.** Plain `close` promotes the body's `**验收判据**` into the closed-table cell (`--criteria-from-body` is the default):
 
 ```bash
