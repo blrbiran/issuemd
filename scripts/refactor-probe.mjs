@@ -1,21 +1,54 @@
 #!/usr/bin/env node
 // Rehearse refactors against two local builds, with original preview tokens.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const [baselineArg, candidateArg, mode = "parity"] = process.argv.slice(2);
-if (!baselineArg || !candidateArg || !["parity", "bench"].includes(mode)) {
-  console.error("usage: node scripts/refactor-probe.mjs BASELINE_BUILD CANDIDATE_BUILD [parity|bench]");
+if (!baselineArg || !candidateArg || !["parity", "bench", "e2e"].includes(mode)) {
+  console.error("usage: node scripts/refactor-probe.mjs BASELINE_BUILD CANDIDATE_BUILD [parity|bench|e2e]");
   process.exit(2);
+}
+const defaultCases = [
+  ["5k-check", ["check", "ledger.md", "--json"]],
+  ["5k-list", ["list", "ledger.md", "--with-body", "--json"]],
+  ["5k-close-preview", ["close", "ledger.md", "2", "--dry-run", "--json"]],
+  ["8k-frame-check", ["check", "ledger.md", "--json"]],
+];
+const archiveTarget = "Probe target";
+const archiveNeedle = "archive probe needle";
+const largePaddingFrames = 100;
+const cases = new Map([
+  ...defaultCases,
+  // Select the heavier workloads explicitly to keep the default suite short.
+  ["100mb-archive-check", ["check", "ledger.md", "--json"]],
+  ["100mb-archive-close-patch", ["close", "ledger.md", "2", "--dry-run", "--archive-patch", "--json"]],
+  ["100mb-archive-read", ["read", "ledger.md", archiveTarget, "--archived"]],
+  ["100mb-archive-find", ["find", "ledger.md", archiveNeedle, "--json"]],
+  ["68k-similar-frame-check", ["check", "ledger.md", "--json"]],
+]);
+const selection = process.env.ISSUEMD_PROBE_CASE;
+const roundsArg = process.env.ISSUEMD_PROBE_ROUNDS ?? "5";
+const rounds = Number(roundsArg);
+if (mode !== "parity") {
+  if (selection !== undefined && !cases.has(selection)) {
+    console.error(`ISSUEMD_PROBE_CASE must be one of: ${[...cases.keys()].join(", ")}`);
+    process.exit(2);
+  }
+  if (!/^[1-9]\d*$/.test(roundsArg) || !Number.isSafeInteger(rounds)) {
+    console.error("ISSUEMD_PROBE_ROUNDS must be a positive integer");
+    process.exit(2);
+  }
 }
 const builds = [baselineArg, candidateArg].map((arg) => resolve(arg));
 for (const dir of builds) assert.ok(existsSync(join(dir, "bin/issuemd.js")), `missing build: ${dir}`);
-const parent = join(root, ".superpowers", "sdd");
+const parent = mode !== "parity" && process.env.ISSUEMD_PROBE_SCRATCH
+  ? resolve(process.env.ISSUEMD_PROBE_SCRATCH)
+  : join(root, ".superpowers", "sdd");
 mkdirSync(parent, { recursive: true });
 const cwd = mkdtempSync(join(parent, "refactor-probe-"));
 const ledger = join(cwd, "ledger.md");
@@ -31,14 +64,57 @@ function reset(bytes, archived) {
   else if (existsSync(archive)) unlinkSync(archive);
   if (existsSync(destination)) unlinkSync(destination);
 }
+const timeoutMs = 60_000;
 function child(jsArgs, { encoding, input } = {}) {
-  const result = spawnSync(process.execPath, jsArgs, { cwd, env, encoding, input, maxBuffer: 32 * 1024 * 1024, timeout: 60_000 });
+  const result = spawnSync(process.execPath, jsArgs, { cwd, env, encoding, input, maxBuffer: 32 * 1024 * 1024, timeout: timeoutMs });
   if (result.error || result.signal) throw result.error ?? new Error(`probe killed by ${result.signal}`);
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 function cli(build, args, encoding, input) {
   return child([join(build, "bin/issuemd.js"), ...args], { encoding, input });
 }
+function measureCli(build, args) {
+  return new Promise((resolve, reject) => {
+    const begin = performance.now();
+    const cliProcess = spawn(process.execPath, [join(build, "bin/issuemd.js"), ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let firstStdoutMs = null;
+    let error;
+    cliProcess.on("error", (cause) => { error ??= cause; });
+    cliProcess.stdout.on("error", (cause) => { error ??= cause; });
+    cliProcess.stderr.on("error", (cause) => { error ??= cause; });
+    cliProcess.stdout.on("data", (chunk) => {
+      if (chunk.length === 0) return;
+      firstStdoutMs ??= performance.now() - begin;
+      stdoutBytes += chunk.length;
+    });
+    cliProcess.stderr.on("data", (chunk) => { stderrBytes += chunk.length; });
+    const timeout = setTimeout(() => {
+      error ??= new Error(`CLI timed out after ${timeoutMs} ms`);
+      cliProcess.kill("SIGKILL");
+    }, timeoutMs);
+    cliProcess.once("close", (status, signal) => {
+      const wallMs = performance.now() - begin;
+      clearTimeout(timeout);
+      if (error) reject(error);
+      else resolve({ wallMs, firstStdoutMs, stdoutBytes, stderrBytes, status, signal });
+    });
+  });
+}
+
+function measureInProcess(build, args) {
+  const code = `const { run } = await import(${JSON.stringify(pathToFileURL(join(build, "src/cli.js")).href)});
+    const result = await run(${JSON.stringify(args)});
+    const cpu = process.cpuUsage();
+    console.log(JSON.stringify({code: result.code, stdoutBytes: Buffer.byteLength(result.stdout), stderrBytes: Buffer.byteLength(result.stderr), cpuMs: (cpu.user + cpu.system) / 1000, maxRssKiB: process.resourceUsage().maxRSS}));`;
+  const begin = performance.now();
+  const measured = child(["--input-type=module", "-e", code], { encoding: "utf8" });
+  const wallMs = performance.now() - begin;
+  assert.equal(measured.status, 0, measured.stderr);
+  return { wallMs, ...JSON.parse(measured.stdout) };
+}
+
 const disk = () => [ledger, archive, destination].map((file) => existsSync(file) ? readFileSync(file) : null);
 
 if (mode === "parity") {
@@ -61,8 +137,8 @@ if (mode === "parity") {
   assert.deepEqual(packageExports[1], packageExports[0], "public runtime exports");
   assert.deepEqual(readFileSync(join(builds[1], "src/index.d.ts")), readFileSync(join(builds[0], "src/index.d.ts")), "declaration entry");
   let comparisons = 2;
-  function replay(args, source, afterPreview = source, tokenIsValid = () => true) {
-    reset(source);
+  function replay(args, source, afterPreview = source, tokenIsValid = () => true, archiveBytes) {
+    reset(source, archiveBytes);
     const preview = [...args, "--dry-run", "--json"];
     const plans = builds.map((dir) => cli(dir, preview, "utf8"));
     assert.deepEqual(plans[1], plans[0], preview.join(" "));
@@ -74,11 +150,11 @@ if (mode === "parity") {
       const token = data.plan ?? data.ifUnchanged;
       assert.ok(typeof token === "string" && tokenIsValid(token), preview.join(" "));
       const apply = [...args, data.plan ? "--if-plan" : "--if-unchanged", token, "--json"];
-      reset(afterPreview);
+      reset(afterPreview, archiveBytes);
       const before = cli(builds[0], apply);
       const expectedDisk = disk();
       assert.equal(before.status, 0, String(before.stderr));
-      reset(afterPreview);
+      reset(afterPreview, archiveBytes);
       assert.deepEqual(cli(builds[1], apply), before, apply.join(" "));
       assert.deepEqual(disk(), expectedDisk, `published bytes: ${args.join(" ")}`);
       comparisons++;
@@ -115,9 +191,11 @@ if (mode === "parity") {
     assert.deepEqual(cli(builds[1], args), cli(builds[0], args), `with archive: ${args.join(" ")}`);
     comparisons++;
   }
+  for (const archiveBytes of [undefined, archived.trimEnd(), archived, archived + "\n"]) {
+    replay(["close", "ledger.md", "2", "--archive-patch"], canonical, canonical, undefined, archiveBytes);
+  }
   console.log(JSON.stringify({ comparisons, scratch: cwd }));
 } else {
-  const { ARCHIVE_HEADER, serializeArchiveFrame } = await import(pathToFileURL(join(builds[0], "src/archive-file.js")));
   const template = readFileSync(join(root, "TEMPLATE.md"), "utf8");
   const n = 550;
   const rows = Array.from({ length: n }, (_, i) => `| ${i + 1} | 未决 | P2 | Issue ${i + 1} |`).join("\n");
@@ -125,35 +203,77 @@ if (mode === "parity") {
   const tableEnd = "|---|---|---|---|\n\n## 已关闭";
   assert.ok(template.includes(tableEnd));
   const source = template.replace(tableEnd, `|---|---|---|---|\n${rows}\n\n## 已关闭`).replace("## 附录", `${bodies}\n## 附录`);
-  const shared = "repeat payload";
-  const corpus = source + `\n## 载荷\n\n${`${shared}\n`.repeat(12_000)}`;
-  const frames = Array.from({ length: 8000 }, (_, i) => serializeArchiveFrame({ kind: "evidence", key: "1", date: "2026-12-04", label: "旧轮", blocks: 1, payload: [shared, `not present ${i}`] }).join("\n"));
-  const archived = `${ARCHIVE_HEADER("ledger.md").join("\n")}\n\n${frames.join("\n\n")}\n`;
-  const cases = [
-    ["5k-check", source, undefined, ["check", "ledger.md", "--json"]],
-    ["5k-list", source, undefined, ["list", "ledger.md", "--with-body", "--json"]],
-    ["5k-close-preview", source, undefined, ["close", "ledger.md", "2", "--dry-run", "--json"]],
-    ["8k-frame-check", corpus, archived, ["check", "ledger.md", "--json"]],
-  ];
-  for (const [name, body, frames, args] of cases) {
-    reset(body, frames);
+
+  async function prepare(name) {
+    if (name.startsWith("5k-")) {
+      reset(source);
+      return;
+    }
+    const { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame } = await import(pathToFileURL(join(builds[0], "src/archive-file.js")));
+    const date = env.ISSUEMD_TEST_DATE;
+    const shared = "repeat payload";
+    const large = name.startsWith("100mb-");
+    const targetPayload = [archiveNeedle];
+    const targetKey = `s-${payloadSha([`## ${archiveTarget}`, ...targetPayload]).slice(0, 12)}`;
+    const target = `\n## ${archiveTarget}\n\n**外移记录**：本节 1 行已外移到归档文件\n<!-- issuemd:archived kind=section key=${targetKey} sha256=${payloadSha(targetPayload).slice(0, 16)} -->\n`;
+    const corpus = source + `\n## 载荷\n\n${`${shared}\n`.repeat(12_000)}`;
+    reset(large ? source.replace("## 附录", `${target}\n## 附录`) : corpus);
+    const fd = openSync(archive, "wx");
+    try {
+      writeFileSync(fd, `${ARCHIVE_HEADER("ledger.md").join("\n")}\n`);
+      const append = (frame) => writeFileSync(fd, `\n${serializeArchiveFrame({ ...frame, date }).join("\n")}\n`);
+      if (large) {
+        // 100 frames × 1000 lines × 1000 bytes per line including LF,
+        // plus frame metadata and one small section at the end.
+        const padding = Array(1000).fill("x".repeat(999));
+        for (let i = 0; i < largePaddingFrames; i++) {
+          padding[0] = String(i).padStart(999, "x");
+          append({ kind: "body", key: String(i + 1000), payload: padding });
+        }
+        append({ kind: "section", key: targetKey, title: "Probe target", payload: targetPayload });
+      } else {
+        const count = name === "68k-similar-frame-check" ? 68_000 : 8_000;
+        for (let i = 0; i < count; i++) {
+          append({ kind: "evidence", key: "1", label: "旧轮", blocks: 1, payload: [shared, `not present ${i}`] });
+        }
+      }
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  const selected = selection === undefined ? defaultCases : [[selection, cases.get(selection)]];
+  for (const [name, args] of selected) {
+    await prepare(name);
     const results = [[], []];
-    // Alternate which build goes first so a background load change is less
-    // likely to favor one build. Run each child to exit before the next one.
-    for (let i = 0; i < 5; i++) {
+    // Alternate which build goes first, waiting for each child to close.
+    for (let i = 0; i < rounds; i++) {
       for (const index of i % 2 ? [1, 0] : [0, 1]) {
-        const build = builds[index];
-        const begin = performance.now();
-        const code = `const { run } = await import(${JSON.stringify(pathToFileURL(join(build, "src/cli.js")).href)});
-          const result = await run(${JSON.stringify(args)});
-          const cpu = process.cpuUsage();
-          console.log(JSON.stringify({code: result.code, stdoutBytes: Buffer.byteLength(result.stdout), cpuMs: (cpu.user + cpu.system) / 1000, maxRssKiB: process.resourceUsage().maxRSS}));`;
-        const measured = child(["--input-type=module", "-e", code], { encoding: "utf8" });
-        const wallMs = performance.now() - begin;
-        assert.equal(measured.status, 0, measured.stderr);
-        const metrics = JSON.parse(measured.stdout);
-        assert.equal(metrics.code, 0, `${name}: command exited ${metrics.code}`);
-        results[index].push({ wallMs, ...metrics });
+        const label = `${name} ${index === 0 ? "baseline" : "candidate"} round ${i + 1}`;
+        let metrics;
+        try {
+          metrics = mode === "e2e" ? await measureCli(builds[index], args) : measureInProcess(builds[index], args);
+        } catch (error) {
+          throw new Error(`${label}: ${error.message}`, { cause: error });
+        }
+        const status = mode === "e2e" ? metrics.status : metrics.code;
+        const failure = metrics.signal ? `killed by ${metrics.signal}`
+          : status !== 0 ? `exited ${status}`
+          : metrics.stdoutBytes === 0 ? "empty stdout" : null;
+        if (failure) throw new Error(`${label}: ${failure}; ${JSON.stringify(metrics)}`);
+        results[index].push(metrics);
+      }
+    }
+    if (name === "100mb-archive-find") {
+      // A skipped archive can still produce successful JSON. Check coverage
+      // separately after the timed rounds, leaving the timed pipes unbuffered.
+      for (const [index, build] of builds.entries()) {
+        const label = `${name} ${index === 0 ? "baseline" : "candidate"} archive validation`;
+        const result = cli(build, args, "utf8");
+        assert.equal(result.status, 0, `${label}: ${result.stderr}`);
+        const { scope, matches } = JSON.parse(result.stdout);
+        assert.equal(scope.archiveFrames, largePaddingFrames + 1, label);
+        assert.ok(matches.some((hit) => hit.file === "ledger.archive.md" && hit.text === archiveNeedle), `${label}: archived needle missing`);
       }
     }
     console.log(JSON.stringify({ name, baseline: results[0], candidate: results[1] }));
