@@ -1,25 +1,16 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "./cli.js";
+import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
 
 // Round 42 A2 (#276): `expunge` refuses a move that would leave a closed
 // `并入 #N` row pointing at an id no remaining open or closed row holds
 // (the same relation `check` reports as W210).
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round42-expunge-merge-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let seq = 0;
-const fixture = (text: string) => {
-  const dir = join(root, `${++seq}`);
-  mkdirSync(dir);
-  const path = join(dir, "x.md");
-  writeFileSync(path, text);
-  return path;
-};
+const { fixture } = round42Fixtures("round42-expunge-merge");
+const canonical = canonicalLedger();
 const ROW6 = "| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n";
 const MERGED = "| 91 | 并入 | | 重复的导出器 | 并入 #98 |\n| 98 | 已修 | | 旧导出器 | 已替换 |\n";
 const mergedLedger = (rows = MERGED) => canonical.replace(ROW6, ROW6 + rows);

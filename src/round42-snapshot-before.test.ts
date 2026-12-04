@@ -1,8 +1,8 @@
-import { afterAll, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run, snapshotOf } from "./cli.js";
+import { round42Fixtures } from "../tests/round42-fixtures.js";
 
 // Round 42 B4 (#268): an applied write's JSON says what it read and what it
 // left. `snapshot` is the content baseline as the command leaves it.
@@ -10,18 +10,9 @@ import { run, snapshotOf } from "./cli.js";
 // content the write read. `--dry-run` has no `snapshotBefore`; an applied
 // `(no changes)` has both equal. Text receipts gain no line.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-snapshot-before-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let seq = 0;
-function fixture(text = canonical): string {
-  const dir = join(root, `${++seq}`);
-  mkdirSync(dir);
-  const path = join(dir, "x.md");
-  writeFileSync(path, text);
-  return path;
-}
+const { root, fixture } = round42Fixtures("snapshot-before");
 const sha = (path: string) => snapshotOf(readFileSync(path));
+let seq = 0;
 const bodyFile = () => {
   const dir = join(root, `body-${++seq}`);
   mkdirSync(dir);

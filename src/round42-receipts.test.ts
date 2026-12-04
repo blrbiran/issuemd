@@ -1,26 +1,16 @@
-import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { run } from "./cli.js";
 import { lockPath } from "./lock.js";
+import { round42Fixtures } from "../tests/round42-fixtures.js";
 
 // Round 42 B6 (#253 criterion 2): `adopt` and `unlock` carry a `receipt` like
 // every other write verb — `preview: …` on --dry-run, the plain verb sentence
 // on apply. Their --json envelope is bespoke, so this pins the field directly.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-receipts-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const { fixture } = round42Fixtures("receipts");
 const cafe = readFileSync(new URL("../fixtures/cafe-shaped.md", import.meta.url), "utf8");
-let seq = 0;
-function fixture(text = canonical, name = "x.md"): string {
-  const dir = join(root, `${++seq}`);
-  mkdirSync(dir);
-  const path = join(dir, name);
-  writeFileSync(path, text);
-  return path;
-}
 
 test("adopt --dry-run --json receipt is a preview; an apply receipt is the plain verb", async () => {
   const path = fixture(cafe);

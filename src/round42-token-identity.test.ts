@@ -1,8 +1,8 @@
-import { afterAll, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { copyFileSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { inputDigest, run } from "./cli.js";
+import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
 
 // Round 42 B3 (#213): a preview token binds the file it was previewed on as
 // well as the inputs. `S-I2`: I2 is 32 hex, the first half a digest of the
@@ -10,17 +10,8 @@ import { inputDigest, run } from "./cli.js";
 // A same-content copy no longer accepts the original's preview; a bare S from
 // a read view still checks content only.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-token-identity-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text = canonical, name = "x.md"): string {
-  const dir = join(root, `${++sequence}`);
-  mkdirSync(dir);
-  const path = join(dir, name);
-  writeFileSync(path, text);
-  return path;
-}
+const { fixture } = round42Fixtures("token-identity");
+const canonical = canonicalLedger();
 const TOKEN = /^[0-9a-f]{16}-[0-9a-f]{48}$/;
 
 async function preview(argv: string[]): Promise<{ ifUnchanged: string; inputs?: string }> {
