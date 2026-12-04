@@ -1,4 +1,4 @@
-import { withArchiveCheckManifest, type ArchiveProblem, type FrameMeta, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
+import { indexFrameLookup, withArchiveCheckManifest, type ArchiveCheckRead, type ArchiveProblem, type FrameMeta, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
 import { archivedPointers, parseArchivedMarker } from "./ledger.js";
 import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
 
@@ -208,3 +208,33 @@ export function withArchiveFacts<T>(
     return consume(source);
   }, observe);
 }
+
+/** A close-note frame source over any check source: identity lookup plus payload. */
+export function noteFrameSource(source: CheckFrameSource): { find(kind: string, key: string, shaPrefix: string): { frame: { payload: readonly string[] } } | { missing: true } | { ambiguous: unknown[] } } {
+  const lookup = indexFrameLookup({ frames: source.frames });
+  return {
+    find(kind, key, shaPrefix) {
+      const found = lookup(kind, key, shaPrefix);
+      if (!("frame" in found)) return found;
+      const payload = source.load(found.frame);
+      return payload ? { frame: { payload } } : { missing: true };
+    },
+  };
+}
+
+/** Present a streamed source through the ArchiveCheckRead shape checkArchiveFile expects. */
+export function sourceAsCheckRead(source: CheckFrameSource): ArchiveCheckRead {
+  return {
+    ...(source.name !== undefined ? { name: source.name } : {}),
+    ...(source.bytes !== undefined ? { bytes: source.bytes } : {}),
+    ...(source.missing ? { missing: true as const } : {}),
+    ...(source.problem !== undefined ? { problem: source.problem } : {}),
+    ...(source.foreign ? { foreign: true as const } : {}),
+    ...(source.ledgerName !== undefined ? { ledgerName: source.ledgerName } : {}),
+    ...(source.siblings !== undefined ? { siblings: [...source.siblings] as ArchiveCheckRead["siblings"] } : {}),
+    // The parsed field is only read for its presence by legacy consumers; the
+    // source path never dereferences frames through it.
+    parsed: { frames: [], problems: [...source.problems], duplicates: source.duplicates, finalNewline: source.finalNewline ?? true, encoding: source.encoding ?? "ok", ...(source.tornTail !== undefined ? { tornTail: source.tornTail } : {}) },
+  };
+}
+

@@ -428,6 +428,25 @@ export function archivedCitations(archive?: ArchivedFrames): { ids: IdSpan[]; ar
   return found;
 }
 
+/**
+ * The same citations from a payload-free source: each evidence frame's lines
+ * are loaded once, parsed as the same pseudo-ledger, and dropped. The result
+ * is identical to `archivedCitations` over the materialized frames.
+ */
+export function archivedCitationsOf<F extends { kind: string; key: string }>(
+  frames: Iterable<F>,
+  load: (frame: F) => readonly string[] | undefined,
+): { ids: IdSpan[]; archived: { kind: string; key: string } }[] {
+  const found: { ids: IdSpan[]; archived: { kind: string; key: string } }[] = [];
+  for (const frame of frames) {
+    if (frame.kind !== "evidence") continue;
+    const payload = load(frame);
+    if (!payload) continue;
+    for (const row of framePseudo(frame.kind, payload).ledger.cited) if (row.ids?.length) found.push({ ids: row.ids, archived: { kind: frame.kind, key: frame.key } });
+  }
+  return found;
+}
+
 /** `alsoKnown`: ids held elsewhere, e.g. by tables in evidence frames (round 39 #248), so not "untracked". */
 export function missingProseReferences(ledger: Ledger, alsoKnown: readonly IdSpan[] = []): ProseReference[] {
   const known = new IdSet([

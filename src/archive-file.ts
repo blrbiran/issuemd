@@ -446,16 +446,19 @@ const frameKey = (kind: string, key: string) => `${kind}\0${key}`;
 
 // Use only for a sequence of lookups against one unchanged frame array, e.g.
 // validation of all pointers. Single lookups on mutable archives stay live.
-export function indexFrameLookup(archive: Pick<ParsedArchive, "frames">) {
-  let index: Map<string, Frame[]> | undefined;
-  return (kind: string, key: string, shaPrefix: string) => {
+/** A frame identity any lookup can match: materialized frames and manifest headers alike. */
+export type FrameIdentityLike = { kind: string; key: string; sha256: string };
+
+export function indexFrameLookup<T extends FrameIdentityLike>(archive: { frames: readonly T[] }) {
+  let index: Map<string, T[]> | undefined;
+  return (kind: string, key: string, shaPrefix: string): { frame: T } | { missing: true } | { ambiguous: T[] } => {
     index ??= indexFrames(archive.frames);
     return matchFrames(index.get(frameKey(kind, key)) ?? [], kind, key, shaPrefix);
   };
 }
 
-function indexFrames(frames: Frame[]): Map<string, Frame[]> {
-  const index = new Map<string, Frame[]>();
+function indexFrames<T extends FrameIdentityLike>(frames: readonly T[]): Map<string, T[]> {
+  const index = new Map<string, T[]>();
   for (const frame of frames) {
     const key = frameKey(frame.kind, frame.key);
     const group = index.get(key);
@@ -472,7 +475,7 @@ export function findFrame(archive: Pick<ParsedArchive, "frames">, kind: string, 
   return matchFrames(archive.frames, kind, key, shaPrefix);
 }
 
-function matchFrames(candidates: Frame[], kind: string, key: string, shaPrefix: string): FrameMatch {
+function matchFrames<T extends FrameIdentityLike>(candidates: readonly T[], kind: string, key: string, shaPrefix: string): { frame: T } | { missing: true } | { ambiguous: T[] } {
   const matches = candidates.filter((frame) => frame.kind === kind && frame.key === key && frame.sha256.startsWith(shaPrefix));
   if (matches.length === 0) return { missing: true };
   if (matches.length > 1) return { ambiguous: matches };

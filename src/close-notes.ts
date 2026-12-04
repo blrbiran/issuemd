@@ -95,7 +95,7 @@ export function serializeCloseNote(id: string, date: string, sequence: number, l
 
 // A canonical body fence and tail must be at the exact offsets claimed by the
 // count. Never search forward for a replacement closing fence or tail marker.
-function readFrame(lines: string[], line: number, count: number): { end: number; lines: string[] } | undefined {
+function readFrame(lines: readonly string[], line: number, count: number): { end: number; lines: string[] } | undefined {
   const fence = lines[line + 1] ?? "";
   if (!/^~{3,}$/.test(fence) || !Number.isSafeInteger(count) || count > lines.length - line - 4) return undefined;
   const close = line + 2 + count;
@@ -143,7 +143,12 @@ export type CloseNoteInventory = {
  */
 const noteInventories = new WeakMap<readonly string[], CloseNoteInventory>();
 
-export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?: Pick<ParsedArchive, "frames">): CloseNoteInventory {
+/** A frame source for moved notes: identity lookup plus on-demand payload. */
+export type NoteFrameSource = {
+  find(kind: string, key: string, shaPrefix: string): { frame: { payload: readonly string[] } } | { missing: true } | { ambiguous: unknown[] };
+};
+
+export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?: Pick<ParsedArchive, "frames"> | NoteFrameSource): CloseNoteInventory {
   if (archiveFile) return computeCloseNotes(ledger, archiveFile);
   const cached = noteInventories.get(ledger.lines);
   if (cached) return cached;
@@ -152,7 +157,11 @@ export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, arch
   return inventory;
 }
 
-function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?: Pick<ParsedArchive, "frames">): CloseNoteInventory {
+function noteSource(archiveFile: Pick<ParsedArchive, "frames"> | NoteFrameSource): NoteFrameSource {
+  return "find" in archiveFile ? archiveFile : { find: (kind, key, shaPrefix) => findFrame(archiveFile, kind, key, shaPrefix) };
+}
+
+function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?: Pick<ParsedArchive, "frames"> | NoteFrameSource): CloseNoteInventory {
   const { lines } = ledger;
   const { archives, appendices, masks } = archiveInventory(ledger);
   const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
@@ -328,7 +337,7 @@ function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?:
     for (const pointer of pointers) {
       if (duplicateKeys.has(pointer.key)) continue;
       // Like an evidence marker, a pointer without its label line is not read (W278).
-      const read = pointer.labelled ? readMovedNote(archiveFile, pointer) : { reason: "the pointer block has no **外移记录** label line" };
+      const read = pointer.labelled ? readMovedNote(noteSource(archiveFile), pointer) : { reason: "the pointer block has no **外移记录** label line" };
       if ("reason" in read) unreadable.push({ id: pointer.id, key: pointer.key, line: pointer.line, reason: read.reason });
       else archived.push(read.note);
     }
@@ -375,8 +384,8 @@ function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?:
  * original frame lines verbatim (heading, marker, fence, payload, fence, end
  * marker), so it parses exactly as it did in 附录.
  */
-function readMovedNote(archive: Pick<ParsedArchive, "frames">, pointer: CloseNotePointer): { note: CloseNote } | { reason: string } {
-  const found = findFrame(archive, "close-note", pointer.key, pointer.sha16);
+function readMovedNote(archive: NoteFrameSource, pointer: CloseNotePointer): { note: CloseNote } | { reason: string } {
+  const found = archive.find("close-note", pointer.key, pointer.sha16);
   if ("missing" in found) return { reason: `no close-note frame for ${pointer.key} with sha256 ${pointer.sha16}` };
   if ("ambiguous" in found) return { reason: `sha256 ${pointer.sha16} matches ${found.ambiguous.length} close-note frames for ${pointer.key}` };
   const payload = found.frame.payload;

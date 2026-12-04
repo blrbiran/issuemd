@@ -5,12 +5,12 @@ import { basename, dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead, type Frame } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
-import { materializedSource, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
+import { materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
 import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
-import { archivedCitations, missingProseReferences, type ProseReference } from "./ledger-search.js";
+import { archivedCitations, archivedCitationsOf, missingProseReferences, type ProseReference } from "./ledger-search.js";
 import { inventoryCloseNotes, parseCloseNotePointer, type CloseNoteInventory } from "./close-notes.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
@@ -52,7 +52,7 @@ type Options = {
   /** CLI check can verify whether this open body can move older rounds to its archive. */
   bodySizeAdvice?: (id: string) => string | undefined;
 };
-type ParsedCheckOptions = Omit<Options, "archive"> & { archive?: ArchiveCheckRead };
+type ParsedCheckOptions = Omit<Options, "archive"> & { archive?: ArchiveCheckRead; archiveSource?: CheckFrameSource };
 type RowId = { span: IdSpan; row: LedgerRow };
 const flatten = (rows: LedgerRow[]): RowId[] => rows.flatMap((row) => row.ids.map((span) => ({ span, row })));
 
@@ -706,8 +706,8 @@ function checkMovedCriteriaCells(ledger: Ledger) {
   }
 }
 
-function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveCheckRead) {
-  const missing = evidenceAnchorsWithoutMentions(ledger, evidenceReachableBodies(ledger, archive), file === "-" ? undefined : basename(file));
+function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveCheckRead, source?: CheckFrameSource) {
+  const missing = evidenceAnchorsWithoutMentions(ledger, evidenceReachableBodies(ledger, archive, source), file === "-" ? undefined : basename(file));
   if (missing.length === 0) return;
   const blocks = bodyBlocks(ledger);
   const { appendices } = archiveInventory(ledger);
@@ -737,13 +737,17 @@ function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveChe
 }
 
 /** Only body frames reachable through a live, unambiguous pointer supply evidence text. */
-function evidenceReachableBodies(ledger: Ledger, archive: ArchiveCheckRead | undefined): { lines: string[]; pointerLine: number }[] {
-  if (!archive?.parsed || archive.problem) return [];
-  const find = indexFrameLookup(archive.parsed);
+function evidenceReachableBodies(ledger: Ledger, archive: ArchiveCheckRead | undefined, source?: CheckFrameSource): { lines: string[]; pointerLine: number }[] {
+  const frames = source && source.problem === undefined ? source.frames : archive?.parsed && !archive.problem ? archive.parsed.frames : undefined;
+  if (!frames) return [];
+  const find = indexFrameLookup({ frames });
+  const load = source ? (frame: FrameHeader) => source.load(frame) : (frame: FrameHeader) => (frame as Frame).payload;
   return archivedPointers(ledger).flatMap(({ kind, id, sha16, line }) => {
     if (kind !== "body") return [];
     const found = find(kind, id, sha16);
-    return "frame" in found ? [{ lines: found.frame.payload, pointerLine: line }] : [];
+    if (!("frame" in found)) return [];
+    const payload = load(found.frame);
+    return payload ? [{ lines: [...payload], pointerLine: line }] : [];
   });
 }
 
@@ -857,14 +861,6 @@ export function claimedFrameIdentities(ledger: Ledger, frames: readonly Frame[])
 type FrameDiagnostics = { orphanFrames: OrphanFrame[]; unclaimedFrames?: OrphanFrame[] };
 
 /** W279 keeps its archived-body exemptions; W288 checks text on the live ledger only. */
-function archiveFrameDiagnostics(ledger: Ledger, archive: ArchiveCheckRead | undefined, includeUnclaimed: boolean): FrameDiagnostics {
-  const unclaimed: OrphanFrame[] | undefined = includeUnclaimed ? [] : undefined;
-  const out: FrameDiagnostics = { orphanFrames: [], ...(unclaimed ? { unclaimedFrames: unclaimed } : {}) };
-  if (!archive?.parsed || archive.problem) return out;
-  return frameDiagnostics(ledger, materializedSource(archive), out);
-}
-
-/** The same W279/W288 classification over a payload-free source. */
 function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDiagnostics): FrameDiagnostics {
   const frames = source.frames;
   const unclaimed = out.unclaimedFrames;
@@ -947,7 +943,7 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
  * advisory summary of frames nothing leads to. All are reported against the
  * ledger line they concern; archive-file lines are named in the message.
  */
-function checkArchiveFile(ledger: Ledger, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean): FrameDiagnostics {
+function checkArchiveFile(ledger: Ledger, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean, source?: CheckFrameSource): FrameDiagnostics {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
   const inPlace = inPlaceMarkers(ledger);
@@ -956,21 +952,22 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveCheckRead, notes: Clos
   const anchorLine = pointers[0]?.line ?? Math.min(...inPlace.map(({ line }) => line), ...notePointers.map(({ line }) => line), Infinity);
   const anchor = Number.isFinite(anchorLine) ? anchorLine : 1;
   const parsed = archive.parsed;
-  const find = parsed && !archive.problem ? indexFrameLookup(parsed) : undefined;
+  const facts = source ?? (parsed ? materializedSource(archive) : undefined);
+  const find = facts && !archive.problem ? indexFrameLookup({ frames: facts.frames }) : undefined;
   // A file that could not be read at all (no derivable name, e.g. a
   // hard-linked ledger; not a regular file) only matters to a pointer that
   // relies on it, so it is reported once per pointer as W278 below, never as
   // W277 on a ledger that does not use an archive file.
-  if (parsed) {
+  if (facts) {
     const w277 = (message: string) => warnings.push({ code: "W277", line: anchor, message });
     if (archive.problem) w277(archive.problem);
-    if (parsed.encoding !== "ok") {
-      const what = { bom: "starts with a BOM", crlf: "has CRLF line endings", "invalid-utf8": "is not valid UTF-8" }[parsed.encoding];
+    if (facts.encoding !== undefined && facts.encoding !== "ok") {
+      const what = { bom: "starts with a BOM", crlf: "has CRLF line endings", "invalid-utf8": "is not valid UTF-8" }[facts.encoding];
       w277(`${name} ${what}; archive files are LF-only UTF-8 without a BOM, and appends are refused until it is fixed`);
     }
-    for (const problem of parsed.problems) w277(`${name}:L${problem.line}: ${problem.message}`);
-    if (parsed.tornTail !== undefined) {
-      w277(`${name}:L${parsed.tornTail}: the tail from here is not a complete frame; delete or complete it by hand (appends are refused until then)`);
+    for (const problem of facts.problems) w277(`${name}:L${problem.line}: ${problem.message}`);
+    if (facts.tornTail !== undefined) {
+      w277(`${name}:L${facts.tornTail}: the tail from here is not a complete frame; delete or complete it by hand (appends are refused until then)`);
     }
   }
 
@@ -1058,7 +1055,9 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveCheckRead, notes: Clos
     else if (labelled && unreadableNoteReasons.has(line)) w278(`#${id}'s moved close note ${key} cannot be read: ${unreadableNoteReasons.get(line)}`);
   }
 
-  const diagnostics = archiveFrameDiagnostics(ledger, archive, includeUnclaimed);
+  const diagnostics = facts && !archive.problem
+    ? frameDiagnostics(ledger, facts, includeUnclaimed ? { orphanFrames: [], unclaimedFrames: [] } : { orphanFrames: [] })
+    : { orphanFrames: [], ...(includeUnclaimed ? { unclaimedFrames: [] } : {}) };
   const orphans = diagnostics.orphanFrames;
   if (orphans.length > 0) {
     const shown = orphans.slice(0, 8).map(({ kind, key, sha16 }) => `${kind} ${kind === "section" ? key : `#${key}`} ${sha16}`).join(", ") +
@@ -1192,6 +1191,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedC
     warnings: parsed.warnings.map((diagnostic) => ({ ...diagnostic })),
   };
   const { rows, errors, warnings } = ledger;
+  const checkSource = options.archiveSource ?? (options.archive?.parsed && !options.archive.problem ? materializedSource(options.archive) : undefined);
   const open = flatten(rows.open);
   const closed = flatten(rows.closed);
   const ids = {
@@ -1255,7 +1255,8 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedC
     // also covers `supersedes` relations that involve them (round 40 §4 review:
     // a second correction of a moved note written while the archive was away).
     const ledgerOnly = inventoryCloseNotes(parsed);
-    const readable = options.archive?.parsed && !options.archive.problem ? options.archive.parsed : undefined;
+    const source = options.archiveSource ?? (options.archive?.parsed && !options.archive.problem ? materializedSource(options.archive) : undefined);
+    const readable = source && source.problem === undefined ? noteFrameSource(source) : undefined;
     closeNotes = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
     for (const problem of closeNotes.problems) warnings.push({ code: "W273", ...problem });
     checkCloseNoteKeys(closeNotes, warnings);
@@ -1328,7 +1329,9 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedC
     checkGuide(ledger);
     // Round 39 #248: an id a moved round's table still holds is not untracked
     // (`new --id` refuses it), so W271 must not advise filing it.
-    const framed = archivedCitations(options.archive?.parsed).flatMap(({ ids }) => ids);
+    const framed = (checkSource
+      ? archivedCitationsOf(checkSource.frames, (frame) => checkSource.load(frame))
+      : archivedCitations(options.archive?.parsed)).flatMap(({ ids }) => ids);
     // Round 40 §11 S3: say why a number is taken. Expunged ids are not
     // reported; skipped ids and ids registered earlier (at or under the
     // allocation upper bound, no row) each get their own wording.
@@ -1433,8 +1436,10 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedC
     return { ids, path, exists };
   });
   checkArchiveMarkers(ledger);
-  checkEvidenceEntries(ledger, file, options.archive);
-  const archive = options.archive ? checkArchiveFile(ledger, options.archive, closeNotes, options.includeUnclaimedFrames === true) : undefined;
+  checkEvidenceEntries(ledger, file, options.archive, checkSource);
+  const archive = options.archive || options.archiveSource
+    ? checkArchiveFile(ledger, options.archive ?? sourceAsCheckRead(options.archiveSource!), closeNotes, options.includeUnclaimedFrames === true, checkSource)
+    : undefined;
   const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);
   errors.sort(compare);
   warnings.sort(compare);
