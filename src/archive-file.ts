@@ -264,8 +264,8 @@ export function serializeArchiveFrame({ kind, key, date, payload, label, title, 
 }
 
 /** Raw byte ranges address the same fd that supplied this manifest. */
-export type FrameMeta = Omit<Frame, "payload" | "heading"> & { payloadStart: number; payloadEnd: number };
-export type ArchiveManifest = Omit<ParsedArchive, "frames"> & { frames: readonly FrameMeta[] };
+export type FrameMeta = Omit<Frame, "payload" | "heading"> & { payloadStart: number; payloadEnd: number; heading?: string };
+export type ArchiveManifest = Omit<ParsedArchive, "frames"> & { frames: readonly FrameMeta[]; bytes: number };
 
 type ScannedFrame = FrameMeta & Pick<Frame, "heading">;
 type FrameRead = { frame: ScannedFrame; payload?: string[] } | { problem: string };
@@ -640,8 +640,12 @@ export function withArchiveManifest<T>(
   try {
     const result = withRegularFileNoFollow(join(dir, name), (fd, stat): ManifestRead<T> => {
       const cursor = new ArchiveFileLines(fd, stat.size);
-      const scan = scanFrames(cursor, false, ({ heading: _heading, ...frame }) => frame);
-      const manifest = { ...scan, ...cursor.encodingFacts() };
+      const scan = scanFrames(cursor, false, ({ heading, ...frame }) => ({
+        ...frame,
+        // W278 checks where a section moved from; other kinds carry no heading key.
+        ...(heading !== undefined && frame.kind === "section" ? { heading } : {}),
+      }));
+      const manifest = { ...scan, ...cursor.encodingFacts(), bytes: stat.size };
       let ledgerName: string;
       try { ledgerName = entriesName(ledgerPath, ino) ?? basename(ledgerPath); }
       catch (error) { return { problem: `cannot read the archive file: ${(error as Error).message}` }; }
