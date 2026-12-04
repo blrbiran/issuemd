@@ -606,3 +606,33 @@ export function findScope(ledger: Ledger, archive: { frames: number; skipped: bo
       !archive.skipped,
   };
 }
+
+/**
+ * The same search over a streamed archive: each frame's payload is loaded,
+ * searched and dropped in file order. Ledger hits are computed first and
+ * sorted exactly as `findLedgerText` does; archive hits follow in frame order.
+ */
+export function findLedgerTextOf(
+  ledger: Ledger,
+  pattern: string,
+  allPositions: boolean,
+  archive: { name: string; frames: Iterable<{ kind: string; key: string; line: number; heading?: string }> },
+  load: (frame: { kind: string; key: string; line: number; heading?: string }) => readonly string[] | undefined,
+): SearchMatch[] {
+  const hits = findLedgerText(ledger, pattern, allPositions, undefined);
+  const frames = [...archive.frames];
+  const expunged = frames.length ? expungedIds(ledger).ids : new Set<number>();
+  for (const frame of frames) {
+    const id = frame.kind === "close-note" ? frame.key.replace(/\.\d+$/, "") : frame.key;
+    const table: TableKind | "expunged" = /^\d+$/.test(id) && expunged.has(Number(id)) ? "expunged" : rowHolding(ledger.rows.open, id) ? "open" : "closed";
+    const owner = frame.kind === "section" ? { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key } : { id, table };
+    const payload = load(frame);
+    if (!payload) continue;
+    payload.forEach((text, index) => {
+      if (!text.includes(pattern)) return;
+      const columns = findColumns(text, pattern, text, undefined, allPositions);
+      if (columns.length) hits.push({ ...owner, line: frame.line + 3 + index, where: "archive-file", kind: frame.kind, file: archive.name, text, column: columns[0]!, columns });
+    });
+  }
+  return hits;
+}

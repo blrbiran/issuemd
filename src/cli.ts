@@ -53,7 +53,7 @@ import { appendixIntroEnd } from "./stray-appendix.js";
 import { appendixBlankLines, collapseBlankRuns, removeAppendixBlock } from "./blank-lines.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, claimedFrameIdentities, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
-import { archivedCitations, findLedgerText, findScope, missingProseReferences, referenceBounds, referenceCeiling, reservedProseReferences } from "./ledger-search.js";
+import { archivedCitations, findLedgerText, findLedgerTextOf, findScope, missingProseReferences, referenceBounds, referenceCeiling, reservedProseReferences, type SearchMatch } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
@@ -1308,11 +1308,26 @@ function cmdFind(rest: string[], v: Values): CliResult {
   // Bodies a default close backed up live in the archive file (#219). A file
   // that exists but cannot be used (unreadable, another ledger's) is skipped
   // and makes the scope incomplete; a missing one is simply not there.
-  const archive = file === "-" ? undefined : archiveForCheck(file, false);
-  const usable = archive?.parsed && archive.name && !archive.problem ? { name: archive.name, frames: archive.parsed.frames } : undefined;
-  const skipped = archive != null && !archive.missing && !usable && (archive.parsed != null || archive.name != null);
-  const matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, usable);
-  const scope = findScope(ledger, { frames: usable?.frames.length ?? 0, skipped });
+  let matches: SearchMatch[];
+  let scope: ReturnType<typeof findScope>;
+  if (file === "-") {
+    matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, undefined);
+    scope = findScope(ledger, { frames: 0, skipped: false });
+  } else {
+    const read = withArchiveManifest(ledgerFilePath(file), (manifest, loadPayload) => {
+      const usable = { name: manifest.name ?? archiveNameHint(file), frames: manifest.frames };
+      const hits = findLedgerTextOf(ledger, pattern, !!v.json || !!v.positions, usable, (frame) => loadPayload(manifest.frames.find((meta) => meta.line === frame.line && meta.kind === frame.kind && meta.key === frame.key)!));
+      return { hits, frames: manifest.frames.length };
+    });
+    if ("value" in read) {
+      matches = read.value.hits;
+      scope = findScope(ledger, { frames: read.value.frames, skipped: false });
+    } else {
+      const skipped = read.missing !== true && (read.name != null || read.problem != null);
+      matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, undefined);
+      scope = findScope(ledger, { frames: 0, skipped });
+    }
+  }
   const stdout = v.json
     ? JSON.stringify({ file, snapshot: loaded.textSnapshot(), diagnostics: { errors, warnings }, scope, matches }, null, 2) + "\n"
     : matches.length
