@@ -29,8 +29,8 @@
 
 **Interfaces:** 在 `appendixBlankRuns(ledger): BlankRun[]` 的现有安全 mask 条件内新增对相邻 parsed 内联帧的判定。仅在遇到形状匹配的非 prose run 时惰性取得一次 `inventoryCloseNotes(ledger)`；取 `.notes` 的 `start` / `end`（均一基、inclusive）集合，当前 run 的零基 `[start, end)` 需要左帧 `end = start`、右帧 `start = end + 1`；仅允许同附录内全帧，排除 `.problems` 非空及 `.lost` 同 key。
 
-- [ ] 写并运行 RED：用已关闭两条 issue 的 close-note 命令生成真实的相邻帧，将 1 空行扩展到 38。`check --json` 断言单条 W286、准确行数，`--strict` 不因其失败，预演 `38 → 1` 并返回令牌。应用后文件 Buffer 等于扩展前；按 key 比较两帧 payload，忽略行号偏移；复查 `blankRunLines=0`。
-- [ ] 用真实帧变体测试隐藏 / 错尾标记 / 重号 / unrelated W273 / lost 同 key 均不走新路径；用 CRLF Buffer 重跑阳性用例。
-- [ ] 实现最小边界判定，保留 `appendixBlankLines`/删除的判断；同步三个文案位置。
-- [ ] `TZ=UTC bun test src/round42-blank-lines.test.ts src/close-notes.test.ts`、`npm run typecheck`；在全轮终审前跑完整 `TZ=UTC npm test`。按路径提交并独立 task review。
+- [x] 写并运行 RED：用已关闭两条 issue 的 close-note 命令生成真实的相邻帧，将 1 空行扩展到 38。`check --json` 断言单条 W286、准确行数，`--strict` 不因其失败，预演 `38 → 1` 并返回令牌。应用后文件 Buffer 等于扩展前；按 key 比较两帧 payload，忽略行号偏移；复查 `blankRunLines=0`。
+- [x] 用真实帧变体测试隐藏 / 错尾标记 / 重号 / unrelated W273 / lost 同 key 均不走新路径；用 CRLF Buffer 重跑阳性用例。
+- [x] 实现最小边界判定，保留 `appendixBlankLines`/删除的判断；同步三个文案位置。
+- [x] `TZ=UTC bun test src/round42-blank-lines.test.ts src/close-notes.test.ts`、`npm run typecheck`；在全轮终审前跑完整 `TZ=UTC npm test`。按路径提交并独立 task review。
 - [ ] 全轮 build 后对真实台账只读验证原 38 连空预演可用；不要应用。
