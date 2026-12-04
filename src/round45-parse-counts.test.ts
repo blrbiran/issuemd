@@ -42,6 +42,18 @@ test.each(["status", "rename"])("%s checks distinct source and candidate parses 
   expect(readFileSync(path, "utf8")).toBe(canonical);
 });
 
+test.each(["\n", "\r\n"] as const)("close reuses serially identical source and final candidate work (%p)", async (eol) => {
+  if (process.platform === "win32") return; // Archive writes are unsupported there.
+  const path = join(dir, "close.md");
+  const source = "﻿" + canonical.replaceAll("\n", eol);
+  writeFileSync(path, source);
+  const { result, parses } = await measure(["close", path, "2", "--dry-run"]);
+  expect(result.code).toBe(0);
+  expect(result.stdout).toContain("archive close.archive.md (new file): append 1 frame(s)");
+  expect(parses).toBeLessThanOrEqual(8);
+  expect(readFileSync(path, "utf8")).toBe(source);
+});
+
 test("the counter ignores commands outside the test hook", async () => {
   const path = join(dir, "m.md");
   writeFileSync(path, canonical);

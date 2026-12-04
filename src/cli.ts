@@ -36,7 +36,7 @@ import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readBytesNoFollow, readRaw, testStage, writeAtomically, type Document } from "./io.js";
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archivedEvidence, expandEvidence } from "./archive-body.js";
-import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, parseArchive, plannedFrames, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveCopyFix, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, parseArchive, planArchiveAppend, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveCopyFix, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaProjectionChanges, describeLostPointer, hasLostBody, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
@@ -110,7 +110,6 @@ import {
   splitFilter,
   findLabel,
   findRow,
-  closeNoteScope,
   expandIssues,
   formatListedIssue,
   labelsIn,
@@ -131,6 +130,10 @@ import {
   SIZE_HINT_MIN_SHARE,
 } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
+import { readLedgerDocument, snapshotOf, type LedgerDocument } from "./ledger-document.js";
+import { inspectLedger, issueReadDiagnostics } from "./ledger-read-use-cases.js";
+
+export { snapshotOf } from "./ledger-document.js";
 import { adopt, type Decision } from "./adopt.js";
 import { youngDeadHolderWaitMs, describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
 
@@ -1064,14 +1067,12 @@ type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>["values"
  * Read `file` from disk or stdin. Returns a CliResult on failure so callers
  * can just forward it — no raw ENOENT stack traces reach the user.
  */
-function loadFile(file: string): { src: string; raw: Buffer } | CliResult {
+function loadFile(file: string): LedgerDocument | CliResult {
   try {
-    const raw = file === "-" ? readFileSync(0) : readFileSync(file);
-    const src = raw.toString("utf8");
+    const document = readLedgerDocument(file);
     // Stdin has no directory and no archive file (spec §1); only a named file is checked.
-    const archived = file === "-" ? undefined : archiveFileRefusal(file, src);
-    if (archived) return archived;
-    return { src, raw };
+    const archived = file === "-" ? undefined : archiveFileRefusal(file, document.src);
+    return archived ?? document;
   } catch (e) {
     const msg = (e as NodeJS.ErrnoException).code === "ENOENT"
       ? `issuemd: cannot open '${file}': not found\n`
@@ -1170,20 +1171,12 @@ function cmdCheck(rest: string[], v: Values): CliResult {
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
   try {
-    const ledger = parseLedger(loaded.src);
-    // The archive file beside a named ledger (stdin has none). Reading it
-    // never changes the exit code by itself; it only adds W277/W278.
-    const archive = file === "-" ? undefined : archiveForCheck(file);
-    // Siblings read for the #258 hint are reused by compaction's write probe.
-    const siblingScan = archive?.siblings && archive.siblingsDir ? { dir: archive.siblingsDir, archives: archive.siblings } : undefined;
-    const report = checkParsedLedger(ledger, file, {
+    const { ledger, archive, siblings: siblingScan, report, notes } = inspectLedger(loaded, file, {
       strict: v.strict,
-      bodySizeAdvice: file === "-" ? undefined : checkBodyAdvice(file, ledger, loaded.raw, siblingScan),
+      readArchive: () => archiveForCheck(file),
+      bodySizeAdvice: (ledger, raw, siblings) => checkBodyAdvice(file, ledger, raw, siblings),
       verifyCommits: v["verify-commits"],
-      ...(archive ? { archive, includeUnclaimedFrames: true } : {}),
-      expungeTargetDir: file === "-" ? undefined : dirname(realpathSync(file)),
     });
-    const notes = [...missingIdsNotes(ledger), ...(report.notes ?? [])];
     const code = report.ok ? 0 : 3;
     const archiveFile = archive?.parsed && archive.name
       ? { name: archive.name, bytes: archive.bytes ?? 0, frames: archive.parsed.frames.length, byKind: framesByKind(archive.parsed.frames), ...(archive.parsed.duplicates > 0 ? { duplicates: archive.parsed.duplicates } : {}) }
@@ -1193,7 +1186,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       const compaction = compactionReport(ledger, file, siblingScan);
       return {
         code,
-        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: snapshotOf(loaded.src), compaction, ...(notes.length ? { notes } : {}), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
+        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: loaded.textSnapshot(), compaction, ...(notes.length ? { notes } : {}), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
         stderr: "",
       };
     }
@@ -1292,7 +1285,7 @@ function cmdFind(rest: string[], v: Values): CliResult {
   }
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
-  const ledger = parseLedger(loaded.src);
+  const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const { errors, warnings } = checkParsedLedger(ledger, file);
@@ -1305,32 +1298,13 @@ function cmdFind(rest: string[], v: Values): CliResult {
   const matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, usable);
   const scope = findScope(ledger, { frames: usable?.frames.length ?? 0, skipped });
   const stdout = v.json
-    ? JSON.stringify({ file, snapshot: snapshotOf(loaded.src), diagnostics: { errors, warnings }, scope, matches }, null, 2) + "\n"
+    ? JSON.stringify({ file, snapshot: loaded.textSnapshot(), diagnostics: { errors, warnings }, scope, matches }, null, 2) + "\n"
     : matches.length
       ? matches.map(({ id, section, table, line, where, text, columns, file: inFile }) =>
         `${inFile ? `${inFile}:` : ""}L${line}\t${v.positions ? `C${columns.join(",")}\t` : ""}${id === null ? `「${section}」` : `#${id}`}\t${table ?? "-"}\t${where}\t${text}`).join("\n") + "\n"
       : `(no matches; scanned ${scope.summaries + scope.criteria} rows, ${scope.bodies} bodies, ${scope.archives} archives, ${scope.frames} note/evidence frames, ` +
         `${scope.archiveFrames} archive-file frames, skipped ${scope.archivesSkipped + scope.framesSkipped + (scope.archiveFileSkipped ? 1 : 0)})\n`;
   return { code: 0, stdout, stderr: structureNote(errors) };
-}
-
-function closeNoteArchiveForDiagnostics(
-  ledger: ReturnType<typeof parseLedger>,
-  readArchive: () => ArchiveRead | undefined,
-  selection?: string,
-): ArchiveRead | undefined {
-  if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))) return undefined;
-  if (selection != null) {
-    const found = findRow(ledger, selection);
-    if (!found) return undefined;
-    const scope = closeNoteScope(found);
-    const hasPointer = inventoryCloseNotes(ledger).pointers.some(({ id }) => {
-      const owner = parseId(id);
-      return owner != null && scope.some((span) => spanCovers(span, owner));
-    });
-    if (!hasPointer) return undefined;
-  }
-  return readArchive() ?? { problem: "the ledger was read from stdin, so its archive file cannot be located" };
 }
 
 function cmdList(rest: string[], v: Values): CliResult {
@@ -1346,7 +1320,7 @@ function cmdList(rest: string[], v: Values): CliResult {
   }
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
-  const ledger = parseLedger(loaded.src);
+  const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   if (v.fields != null && !v["with-body"]) return err("issuemd list: --fields applies to --json --with-body\n", 2);
@@ -1358,7 +1332,7 @@ function cmdList(rest: string[], v: Values): CliResult {
     return err("issuemd list: --with-body applies to --json output; add --json\n", 2);
   }
   const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
-  const report = checkParsedLedger(ledger, file, { archive: v["with-body"] ? closeNoteArchiveForDiagnostics(ledger, archiveFile.archive) : undefined });
+  const report = issueReadDiagnostics(ledger, file, v["with-body"] ? archiveFile.archive : undefined);
   if (v.all && v.closed) return err("issuemd list: --all lists both tables; drop --closed\n", 2);
 
   // A typo'd filter used to look exactly like an empty result (dogfood #33).
@@ -1421,7 +1395,7 @@ function cmdList(rest: string[], v: Values): CliResult {
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
     wrongPriority + undeclaredStatus + incomplete;
   if (v["ids-only"]) {
-    const body = { file, snapshot: snapshotOf(loaded.src), ids: rows.map(rowIds) };
+    const body = { file, snapshot: loaded.textSnapshot(), ids: rows.map(rowIds) };
     return { code: rows.length === 0 ? 1 : 0, stdout: JSON.stringify(body, null, 2) + "\n", stderr };
   }
   let issues = rows.map((row) => {
@@ -1465,7 +1439,7 @@ function cmdList(rest: string[], v: Values): CliResult {
     const body = JSON.stringify(
       {
         file,
-        snapshot: snapshotOf(loaded.src),
+        snapshot: loaded.textSnapshot(),
         table,
         rowCount: rows.length,
         issueCount: issues.reduce((sum, issue) => sum + issue.count, 0),
@@ -1581,13 +1555,13 @@ function cmdCounts(rest: string[], v: Values): CliResult {
   if (v.markdown && v.json) return err("issuemd counts: choose --markdown or --json\n", 2);
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
-  const ledger = parseLedger(loaded.src);
+  const ledger = loaded.parsed();
   const report = checkParsedLedger(ledger, file);
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
     unreadableNote(ledger);
-  if (v.json) return { code: 0, stdout: JSON.stringify({ file, snapshot: snapshotOf(loaded.src), counts: report.counts, ...citedRowsField(ledger), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n", stderr };
+  if (v.json) return { code: 0, stdout: JSON.stringify({ file, snapshot: loaded.textSnapshot(), counts: report.counts, ...citedRowsField(ledger), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n", stderr };
   const summary = summaryLine(report.counts, openStatusCounts(ledger.rows.open));
   // `summaryLine` separates the halves with several spaces; any run works.
   return { code: 0, stdout: (v.markdown ? `- ${summary.replace(/\s{2,}/, " · ")}` : summary) + "\n", stderr };
@@ -1615,11 +1589,11 @@ function cmdShow(rest: string[], v: Values): CliResult {
   }
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
-  const ledger = parseLedger(loaded.src);
+  const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
-  const report = checkParsedLedger(ledger, file, { archive: closeNoteArchiveForDiagnostics(ledger, archiveFile.archive, id) });
+  const report = issueReadDiagnostics(ledger, file, archiveFile.archive, id);
   const view = viewIssue(ledger, id, archiveFile);
   if (!view) {
     const bad = unreadableHolding(ledger, id);
@@ -1633,7 +1607,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
       const error = `issuemd show: #${id} was expunged${suffix}`;
       const gone = expungedRefusal(error, 1, path, notes);
       return v.json
-        ? { ...gone, stdout: JSON.stringify({ ok: false, code: 1, command: "show", id, error, snapshot: snapshotOf(loaded.src), expungedTo: path, ...(notes.length ? { notes } : {}) }) + "\n" }
+        ? { ...gone, stdout: JSON.stringify({ ok: false, code: 1, command: "show", id, error, snapshot: loaded.textSnapshot(), expungedTo: path, ...(notes.length ? { notes } : {}) }) + "\n" }
         : gone;
     }
     // Cited by a W225 table: not tracked, but say where the number is used.
@@ -1649,7 +1623,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const missNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line)));
     const withCited = citedNote && missing.code === 1 ? { ...missing, stderr: citedNote + missing.stderr } : missing;
     const result = missNote === "" ? withCited : { ...withCited, stderr: missNote + withCited.stderr };
-    return v.json ? { ...result, meta: { id, snapshot: snapshotOf(loaded.src) } } : result;
+    return v.json ? { ...result, meta: { id, snapshot: loaded.textSnapshot() } } : result;
   }
   // The same id may also sit in a row show cannot read (an old 待处理 table,
   // E124): this view is then only one of two conflicting records.
@@ -1777,7 +1751,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const labelMiss = (head: string, detail: string, extra: Record<string, unknown> = {}): CliResult => withNote(v.json
       ? {
         code: 1,
-        stdout: JSON.stringify({ ok: false, code: 1, command: "show", id: view.id, label: v.label, error: (head + detail).trimEnd(), ...extra, snapshot: snapshotOf(loaded.src) }) + "\n",
+        stdout: JSON.stringify({ ok: false, code: 1, command: "show", id: view.id, label: v.label, error: (head + detail).trimEnd(), ...extra, snapshot: loaded.textSnapshot() }) + "\n",
         stderr: head + detail,
       }
       : { code: 1, stdout: head, stderr: detail });
@@ -1789,7 +1763,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
       // One line equal to the cell, so `--label` minus the label line is
       // byte-identical to `.criteria` (spec §4 acceptance 2).
       const paragraphLines = [`**验收判据**：`, cell];
-      if (v.json) return withNote(ok(JSON.stringify({ ...withJsonBody(view), paragraph: cell, paragraphLines, snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
+      if (v.json) return withNote(ok(JSON.stringify({ ...withJsonBody(view), paragraph: cell, paragraphLines, snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
       return withNote(ok(paragraphLines.join("\n")));
     }
     const copyLines = [...bodyLabels(sourceLines, range.line, range.end)].filter(({ label }) => label === wantedLabel).map(({ line }) => line);
@@ -1828,7 +1802,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const sentenceNote = visibleStamp(sourceLines[found.line - 1] ?? "") ? "" : sentenceAnchorNote(wantedLabel, "--label");
     const archivedResult = (result: CliResult): CliResult =>
       archivedNote === "" && duplicateNote === "" && sentenceNote === "" ? result : { ...result, stderr: archivedNote + duplicateNote + sentenceNote + result.stderr };
-    if (v.json) return archivedResult(withNote(ok(JSON.stringify({ ...withJsonBody(view), paragraph: found.text, paragraphLines: found.lines, ...(copies.length > 1 ? { labelOccurrences: copies } : {}), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2))));
+    if (v.json) return archivedResult(withNote(ok(JSON.stringify({ ...withJsonBody(view), paragraph: found.text, paragraphLines: found.lines, ...(copies.length > 1 ? { labelOccurrences: copies } : {}), snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, null, 2))));
     return archivedResult(withNote(ok(found.lines.join("\n"))));
   }
 
@@ -1837,7 +1811,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const evidence = view.table === "open" && view.body && !view.body.inherited && loaded.src.includes("<!-- issuemd:archived kind=evidence ")
       ? archivedEvidence(ledger, file === "-" ? undefined : archiveForCheck(file), view.body.id)
       : [];
-    return withNote(ok(JSON.stringify({ ...withJsonBody(view), ...(evidence.length ? { archivedEvidence: evidence } : {}), snapshot: snapshotOf(loaded.src), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
+    return withNote(ok(JSON.stringify({ ...withJsonBody(view), ...(evidence.length ? { archivedEvidence: evidence } : {}), snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
   }
 
   const lines = [`#${view.id}  ${view.status}  ${view.priority || "-"}  ${view.summary}`];
@@ -1945,15 +1919,6 @@ function readArchivedSection(file: string, src: string, title: string, v: Values
  */
 type Loaded = { doc: Document; lines: string[]; path: string; links: number; snapshot: string };
 
-/**
- * A short content hash of the file's bytes (dogfood #18). Read views report
- * it, `--dry-run` prints it, and `--if-unchanged` refuses a write when the
- * file no longer has it — closing the gap between a reviewed preview and the
- * real run that E130 (which only guards one command's own read) cannot see.
- */
-export function snapshotOf(bytes: string | Buffer): string {
-  return createHash("sha256").update(bytes).digest("hex").slice(0, 16);
-}
 /** Bare S binds only content; the reviewed token adds identity, inputs and operation. */
 const IF_UNCHANGED = /^([0-9a-f]{16})(?:-([0-9a-f]{48}))?$/;
 const IF_UNCHANGED_LEGACY = /^([0-9a-f]{16})-(?:[0-9a-f]{16}|[0-9a-f]{32})$/;
@@ -2479,6 +2444,8 @@ type CommitOptions = {
     /** Optional observer for warnings computed with the candidate snapshot. */
     observeCheck?: (report: ReturnType<typeof checkLedger>, candidate: ReturnType<typeof parseLedger>) => void;
     validateCandidate?: (ledger: ReturnType<typeof parseLedger>) => CliResult | undefined;
+    /** Optional analysis of a candidate; reusable only for identical gated text. */
+    candidateParse?: ParsedText;
     /** Reopen may restore source body lines that were archived before EOF. */
     preserveTrailingBlanks?: boolean;
     /** A previewable change summary; printed on --dry-run and on the real write. */
@@ -2563,6 +2530,20 @@ type GatedCandidate = {
   introducedWarnings: Diagnostic[];
 };
 
+type ParsedText = { content: string; parsed: ReturnType<typeof parseLedger> };
+
+// The exact serialized view is not necessarily equivalent to doc.text (for
+// example, when removing the encoding BOM reveals a second literal BOM).
+const serializedSourceParses = new WeakMap<Document, ParsedText>();
+
+function serializedSource(doc: Document, content: string): ReturnType<typeof parseLedger> {
+  const previous = serializedSourceParses.get(doc);
+  if (previous?.content === content) return previous.parsed;
+  const parsed = parseLedger(content);
+  serializedSourceParses.set(doc, { content, parsed });
+  return parsed;
+}
+
 // A normalized write snapshot is owned by one Document, never carried over
 // to the next batch step through a spread of Loaded. A literal leading BOM
 // or residual CRLF in doc.text is meaningful: the reconstructed bytes still
@@ -2590,13 +2571,13 @@ function gateCandidate(
   loaded: Pick<Loaded, "doc" | "lines">,
   before: Diagnostic[],
   candidate: string[],
-  { tolerate, allowLost, observeCheck, validateCandidate, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes }: CommitOptions = {},
+  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes }: CommitOptions = {},
 ): GatedCandidate | CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   if (newLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
   const content = joinDocument(newLines, loaded.doc);
   if (/\r(?!\n)/.test(content)) return err("issuemd: refusing to write a candidate containing a bare CR\n", 2);
-  const parsed = parseLedger(content);
+  const parsed = candidateParse?.content === content ? candidateParse.parsed : parseLedger(content);
   const source = writeSource(loaded.doc);
   // The marker guard (spec §15.6): a write that loses an evidence or section
   // marker leaves its frames unreachable while check stays green. Every verb
@@ -2905,7 +2886,7 @@ function commitWithArchive(
   let prepared: ReturnType<typeof prepareArchive>;
   try {
     if (options.reuseSnapshot) testStage("archive-reuse-selected");
-    prepared = prepareArchiveForFrames(loaded.path, parseLedger(source), frames, undefined, options.reuseSnapshot);
+    prepared = prepareArchiveForFrames(loaded.path, serializedSource(loaded.doc, source), frames, undefined, options.reuseSnapshot);
   } catch (error) {
     return { result: writeFailure(file, error) };
   }
@@ -2913,23 +2894,23 @@ function commitWithArchive(
   const notes = prepared.notes.join("");
   const archiveSnapshot = `archive: ${prepared.name} ${prepared.sha === "absent" ? "absent" : `sha256 ${prepared.sha.slice(0, 16)}`}\n`;
   const unchangedLedger = newLines.length === loaded.lines.length && newLines.every((line, index) => line === loaded.lines[index]);
-  const fresh = archiveBytesAfter(prepared, frames) !== undefined;
+  const append = planArchiveAppend(prepared, frames);
 
   if (dryRun) {
     const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
     if (refusal) return { result: publishRefusal(file, loaded.snapshot, refusal) };
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
-    const tail = options.archiveSummary ? archiveFrameSummary(prepared, frames) : archiveTailDiff(prepared, frames);
+    const tail = options.archiveSummary ? archiveFrameSummary(prepared, frames, append.described) : archiveTailDiff(prepared, append);
     const shown = (diff + tail) || "(no changes)\n";
     return {
       result: {
         code: 0, stdout: shown, stderr: (report ?? "") + notes + archiveSnapshot + snapshotNote(loaded, options.apply),
         meta: { dryRun: true, snapshot: loaded.snapshot, diff: shown, receipt: previewReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings] },
       },
-      preview: { name: prepared.name, created: !prepared.current, frames: plannedFrames(prepared, frames) },
+      preview: { name: prepared.name, created: !prepared.current, frames: append.described },
     };
   }
-  if (unchangedLedger && !fresh) {
+  if (unchangedLedger && append.text === "") {
     return { result: { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, receipt, report, warnings: [] } } };
   }
   const readOnly = readOnlyRefusal(file, loaded);
@@ -3055,13 +3036,11 @@ export async function __commitWithArchiveForTest(
 }
 
 /** §5.5: the archive part of a preview — each new frame's heading and size, no payload. */
-function archiveFrameSummary(prepared: PreparedArchive, frames: FrameInput[]): string {
-  const planned = plannedFrames(prepared, frames);
-  const fresh = frames.filter((_, at) => planned[at]!.appended);
-  if (fresh.length === 0) return "";
-  const lines = [`archive ${prepared.name}${prepared.current ? "" : " (new file)"}: append ${fresh.length} frame(s); review the source text and frame hashes`];
-  for (const frame of fresh) {
-    const shown = planned[frames.indexOf(frame)]!;
+function archiveFrameSummary(prepared: PreparedArchive, frames: FrameInput[], planned: PublishedFrame[]): string {
+  const shownFrames = planned.flatMap((shown, at) => shown.appended ? [{ frame: frames[at]!, shown }] : []);
+  if (shownFrames.length === 0) return "";
+  const lines = [`archive ${prepared.name}${prepared.current ? "" : " (new file)"}: append ${shownFrames.length} frame(s); review the source text and frame hashes`];
+  for (const { frame, shown } of shownFrames) {
     lines.push(`  ${archiveFrameHeading(frame.kind, frame.key, frame)} — ${shown.lines} lines, ${shown.bytes.toLocaleString("en-US")} bytes, sha256 ${shown.sha256.slice(0, 16)}`);
   }
   return lines.join("\n") + "\n";
@@ -3291,7 +3270,7 @@ function openLedger(
 ): { loaded: Loaded; ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[]; warnings: Diagnostic[] } | CliResult {
   const loaded = loadWritable(file, expected);
   if ("code" in loaded) return loaded;
-  const ledger = parseLedger(joinDocument(loaded.lines, loaded.doc));
+  const ledger = serializedSource(loaded.doc, joinDocument(loaded.lines, loaded.doc));
   rememberWriteSource(loaded.doc, ledger);
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
@@ -3622,7 +3601,7 @@ function cmdLimitsForId(file: string, id: string, v: Values): CliResult {
   if (bad) return bad;
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
-  const ledger = parseLedger(loaded.src);
+  const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const found = findRow(ledger, id);
@@ -3635,7 +3614,7 @@ function cmdLimitsForId(file: string, id: string, v: Values): CliResult {
   const { bodyBytes: maxBytes, bodyLines: maxLines } = effectiveLimits(ledger);
   const limits = { bodyBytes: maxBytes, bodyLines: maxLines };
   const remaining = { bodyBytes: maxBytes - bodyBytes, bodyLines: maxLines - bodyLines };
-  if (v.json) return ok(JSON.stringify({ file, snapshot: snapshotOf(loaded.raw), id, bodyBytes, bodyLines, limits, remaining }, null, 2) + "\n");
+  if (v.json) return ok(JSON.stringify({ file, snapshot: loaded.byteSnapshot(), id, bodyBytes, bodyLines, limits, remaining }, null, 2) + "\n");
   return ok(`#${id} body: ${bodyBytes} bytes / limit ${maxBytes} (${remaining.bodyBytes} remaining), ` +
     `${bodyLines} lines / limit ${maxLines} (${remaining.bodyLines} remaining)\n`);
 }
@@ -4641,7 +4620,11 @@ function planOpenClose(input: {
   // Prose references (#N) in the body kept those ids reserved for `new`;
   // with the body moved out they are free again. Closing deletes the body
   // anyway, so this is a note, not a refusal (spec §6).
-  const freed = backup ? freedIdsNote(ledger, parseLedger(joinDocument(lines, loaded.doc)), archiveForReservations(file).archive) : "";
+  const candidateParse = backup ? (() => {
+    const content = joinDocument(lines, loaded.doc);
+    return { content, parsed: parseLedger(content) };
+  })() : undefined;
+  const freed = candidateParse ? freedIdsNote(ledger, candidateParse.parsed, archiveForReservations(file).archive) : "";
   const freedNote = freed ? `note: no longer reserved after the body moved out: ${freed}\n` : "";
   let overLimit: Diagnostic | undefined;
   const options: CommitOptions = {
@@ -4650,6 +4633,7 @@ function planOpenClose(input: {
     // preservation check; only an actual note needs the appended-frame proof.
     ...(noteKey && noteFrame ? { appendedNote: { key: noteKey, lines: noteFrame } } : {}),
     ...(itemsFrame ? { appendedItems: { id: idText, lines: itemsFrame } } : {}),
+    candidateParse,
     observeCheck(report) { overLimit = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
     allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id === idText,
     preserveTrailingBlanks,
@@ -4723,7 +4707,9 @@ function closeBatch(rest: string[], v: Values): CliResult {
   // §12 N1: an --if-unchanged apply dates its frames with today.
   const closeDate = localDate();
 
-  type Step = { idText: string; plan: OpenClosePlan };
+  type Step = { idText: string; plan: Pick<OpenClosePlan, "backup" | "frame" | "keptPayload" | "keepBody"> & {
+    options: Pick<CommitOptions, "appendedNote" | "appendedItems" | "report">;
+  } };
   const steps: Step[] = [];
   const refused: { idText: string; result: CliResult }[] = [];
   // Each step starts from the previous step's gated candidate, as the next
@@ -4753,7 +4739,9 @@ function closeBatch(rest: string[], v: Values): CliResult {
       archivedMarkers: { ...plan.options.archivedMarkers, intoFrames: [...(plan.options.archivedMarkers?.intoFrames ?? []), ...(plan.frame ? [plan.frame.payload] : [])] },
     });
     if ("code" in gated) { refuse(gated); continue; }
-    steps.push({ idText, plan });
+    // Keep the accumulated effects, not every intermediate ledger and parse.
+    const { backup, frame, keptPayload, keepBody, options: { appendedNote, appendedItems, report } } = plan;
+    steps.push({ idText, plan: { backup, frame, keptPayload, keepBody, options: { appendedNote, appendedItems, report } } });
     const text = gated.newLines.join("\n") + (loaded.doc.finalNewline && gated.newLines.length > 0 ? "\n" : "");
     current = { ...loaded, lines: gated.newLines, doc: { ...loaded.doc, text } };
     currentLedger = gated.parsed;

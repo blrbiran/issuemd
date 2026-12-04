@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
-import { FRAME_KINDS, findFrame, missingArchiveHint, sectionFrameTitle, type ArchiveRead, type Frame } from "./archive-file.js";
+import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, sectionFrameTitle, type ArchiveRead, type Frame } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
@@ -736,10 +736,10 @@ function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveRea
 /** Only body frames reachable through a live, unambiguous pointer supply evidence text. */
 function evidenceReachableBodies(ledger: Ledger, archive: ArchiveRead | undefined): { lines: string[]; pointerLine: number }[] {
   if (!archive?.parsed || archive.problem) return [];
-  const parsed = archive.parsed;
+  const find = indexFrameLookup(archive.parsed);
   return archivedPointers(ledger).flatMap(({ kind, id, sha16, line }) => {
     if (kind !== "body") return [];
-    const found = findFrame(parsed, kind, id, sha16);
+    const found = find(kind, id, sha16);
     return "frame" in found ? [{ lines: found.frame.payload, pointerLine: line }] : [];
   });
 }
@@ -940,6 +940,7 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes: CloseNote
   const anchorLine = pointers[0]?.line ?? Math.min(...inPlace.map(({ line }) => line), ...notePointers.map(({ line }) => line), Infinity);
   const anchor = Number.isFinite(anchorLine) ? anchorLine : 1;
   const parsed = archive.parsed;
+  const find = parsed && !archive.problem ? indexFrameLookup(parsed) : undefined;
   // A file that could not be read at all (no derivable name, e.g. a
   // hard-linked ledger; not a regular file) only matters to a pointer that
   // relies on it, so it is reported once per pointer as W278 below, never as
@@ -997,8 +998,8 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes: CloseNote
     if (kind === "body" && kept.has(id)) { w278(`#${id} has both a kept-body archive and an archive pointer; keep one`); continue; }
     const backup = kind === "body" ? "backed-up body" : `archived ${kind}`;
     if (archive.missing) { w278(`#${id}'s ${backup} is in ${missing}`, missingFlag); continue; }
-    if (!parsed || archive.problem) { w278(`#${id}'s ${backup} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
-    const frame = findFrame(parsed, kind, id, own[0]!.sha16);
+    if (!find) { w278(`#${id}'s ${backup} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    const frame = find(kind, id, own[0]!.sha16);
     if ("missing" in frame) w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} names no ${kind} frame with sha256 ${own[0]!.sha16} in ${name}; the backup is gone or was edited`);
     else if ("ambiguous" in frame) w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} sha256 ${own[0]!.sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`);
   }
@@ -1015,8 +1016,8 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes: CloseNote
     const where = inKeptBody ? " (in a kept body)" : "";
     const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", line, ...(kind === "section" ? {} : { id }), message, ...flag });
     if (archive.missing) { w278(`${who} marker${where} names a frame in ${missing}`, missingFlag); continue; }
-    if (!parsed || archive.problem) { w278(`${who} marker${where} cannot be resolved: ${archive.problem ?? `${name} is unreadable`}`); continue; }
-    const frame = findFrame(parsed, kind, id, sha16);
+    if (!find) { w278(`${who} marker${where} cannot be resolved: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    const frame = find(kind, id, sha16);
     if ("missing" in frame) w278(`${who} marker${where} names no ${kind} frame with sha256 ${sha16} in ${name}; the moved text is gone or was edited`);
     else if ("ambiguous" in frame) w278(`${who} marker${where} sha256 ${sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`);
     else if (kind === "section" && !inKeptBody && !misplaced.has(line)) {
@@ -1034,8 +1035,8 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveRead, notes: CloseNote
   for (const { id, key, sha16, line, labelled } of notePointers) {
     const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", id, line, message, ...flag });
     if (archive.missing) { w278(`#${id}'s moved close note ${key} is in ${missing}`, missingFlag); continue; }
-    if (!parsed || archive.problem) { w278(`#${id}'s moved close note ${key} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
-    const frame = findFrame(parsed, "close-note", key, sha16);
+    if (!find) { w278(`#${id}'s moved close note ${key} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    const frame = find("close-note", key, sha16);
     if ("missing" in frame) w278(`#${id}'s close-note pointer ${key} names no close-note frame with sha256 ${sha16} in ${name}; the moved note is gone or was edited`);
     else if ("ambiguous" in frame) w278(`#${id}'s close-note pointer ${key} sha256 ${sha16} matches ${frame.ambiguous.length} close-note frames in ${name}`);
     else if (labelled && unreadableNoteReasons.has(line)) w278(`#${id}'s moved close note ${key} cannot be read: ${unreadableNoteReasons.get(line)}`);

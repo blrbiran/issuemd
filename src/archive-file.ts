@@ -11,6 +11,7 @@
  * (spec §4). The CLI owns the lock and the ledger write.
  */
 
+import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import {
   accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, unlinkSync, writeSync,
@@ -298,11 +299,7 @@ function readFrame(lines: string[], at: number): { frame: Frame } | { problem: s
 }
 
 function encodingOf(raw: Buffer): ParsedArchive["encoding"] {
-  try {
-    new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw);
-  } catch {
-    return "invalid-utf8";
-  }
+  if (!isUtf8(raw)) return "invalid-utf8";
   if (raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf) return "bom";
   return raw.includes("\r\n") ? "crlf" : "ok";
 }
@@ -391,14 +388,38 @@ export function archiveOwnerProblem(archive: Pick<ParsedArchive, "ledger">, ledg
   return undefined;
 }
 
+const frameKey = (kind: string, key: string) => `${kind}\0${key}`;
+
+// Use only for a sequence of lookups against one unchanged frame array, e.g.
+// validation of all pointers. Single lookups on mutable archives stay live.
+export function indexFrameLookup(archive: Pick<ParsedArchive, "frames">) {
+  let index: Map<string, Frame[]> | undefined;
+  return (kind: string, key: string, shaPrefix: string) => {
+    index ??= indexFrames(archive.frames);
+    return matchFrames(index.get(frameKey(kind, key)) ?? [], kind, key, shaPrefix);
+  };
+}
+
+function indexFrames(frames: Frame[]): Map<string, Frame[]> {
+  const index = new Map<string, Frame[]>();
+  for (const frame of frames) {
+    const key = frameKey(frame.kind, frame.key);
+    const group = index.get(key);
+    if (group) group.push(frame);
+    else index.set(key, [frame]);
+  }
+  return index;
+}
+
+type FrameMatch = { frame: Frame } | { missing: true } | { ambiguous: Frame[] };
+
 /** The one frame a pointer names: kind, key and a sha256 prefix, after de-duplication. */
-export function findFrame(
-  archive: Pick<ParsedArchive, "frames">,
-  kind: string,
-  key: string,
-  shaPrefix: string,
-): { frame: Frame } | { missing: true } | { ambiguous: Frame[] } {
-  const matches = archive.frames.filter((frame) => frame.kind === kind && frame.key === key && frame.sha256.startsWith(shaPrefix));
+export function findFrame(archive: Pick<ParsedArchive, "frames">, kind: string, key: string, shaPrefix: string): FrameMatch {
+  return matchFrames(archive.frames, kind, key, shaPrefix);
+}
+
+function matchFrames(candidates: Frame[], kind: string, key: string, shaPrefix: string): FrameMatch {
+  const matches = candidates.filter((frame) => frame.kind === kind && frame.key === key && frame.sha256.startsWith(shaPrefix));
   if (matches.length === 0) return { missing: true };
   if (matches.length > 1) return { ambiguous: matches };
   return { frame: matches[0]! };
@@ -692,7 +713,8 @@ export function prepareArchive(
   // Every frame the ledger relies on must be here. A file that lacks one is
   // usually an older copy (a partial git checkout): appending to it would
   // bury the regression under new frames (review #4).
-  const dangling = pointers.filter(({ kind, id, sha16 }) => !("frame" in findFrame(parsed, kind, id, sha16)));
+  const find = indexFrameLookup(parsed);
+  const dangling = pointers.filter(({ kind, id, sha16 }) => !("frame" in find(kind, id, sha16)));
   if (dangling.length > 0) {
     const named8 = dangling.slice(0, 6).map(({ kind, id, sha16 }) => `${kind === "body" ? "" : `${kind} `}${kind === "section" ? id : `#${id}`} sha256 ${sha16}`).join(", ") + (dangling.length > 6 ? `, … ${dangling.length - 6} more` : "");
     return {
@@ -726,35 +748,41 @@ function planFrames(prepared: PreparedArchive, frames: readonly FrameInput[]) {
   return { fresh, described };
 }
 
-/** What a publish of `frames` would do, for a `--dry-run` receipt. */
-export function plannedFrames(prepared: PreparedArchive, frames: readonly FrameInput[]): PublishedFrame[] {
-  return planFrames(prepared, frames).described;
+type ArchiveAppend = { text: string; described: PublishedFrame[] };
+
+export function planArchiveAppend(prepared: PreparedArchive, frames: readonly FrameInput[]): ArchiveAppend {
+  const { fresh, described } = planFrames(prepared, frames);
+  if (fresh.length === 0) return { text: "", described };
+  const body = fresh.map((lines) => lines.join("\n")).join("\n\n") + "\n";
+  if (!prepared.current) return { text: `${ARCHIVE_HEADER(prepared.ledgerName).join("\n")}\n\n${body}`, described };
+  const old = prepared.current.raw;
+  const separator = old.length === 0 || (old.at(-1) === 10 && old.at(-2) === 10) ? "" : old.at(-1) === 10 ? "\n" : "\n\n";
+  return { text: separator + body, described };
 }
 
-/**
- * The archive bytes after appending `frames`: old bytes verbatim, then frames
- * with exactly one blank line before each (spec §4 step 4). Undefined when
- * every frame is already present.
- */
+function appendArchiveBytes(prepared: PreparedArchive, { text }: ArchiveAppend): Buffer | undefined {
+  if (text === "") return undefined;
+  const added = Buffer.from(text);
+  return prepared.current ? Buffer.concat([prepared.current.raw, added]) : added;
+}
+
+/** The archive bytes after appending frames, preserving the old prefix exactly. */
 export function archiveBytesAfter(prepared: PreparedArchive, frames: readonly FrameInput[]): Buffer | undefined {
-  const { fresh } = planFrames(prepared, frames);
-  if (fresh.length === 0) return undefined;
-  const body = fresh.map((lines) => lines.join("\n")).join("\n\n") + "\n";
-  if (!prepared.current) return Buffer.from(`${ARCHIVE_HEADER(prepared.ledgerName).join("\n")}\n\n${body}`);
-  const old = prepared.current.raw;
-  const text = old.toString("utf8");
-  const separator = text.endsWith("\n\n") || old.length === 0 ? "" : text.endsWith("\n") ? "\n" : "\n\n";
-  return Buffer.concat([old, Buffer.from(separator + body)]);
+  return appendArchiveBytes(prepared, planArchiveAppend(prepared, frames));
 }
 
 /** The archive part of a `--dry-run`: only the lines this write adds. */
-export function archiveTailDiff(prepared: PreparedArchive, frames: readonly FrameInput[]): string {
-  const next = archiveBytesAfter(prepared, frames);
-  if (!next) return "";
-  const old = prepared.current?.raw ?? Buffer.alloc(0);
-  const countLines = (data: Buffer) => data.length === 0 ? 0 : data.toString("utf8").split("\n").length - (data.at(-1) === 0x0a ? 1 : 0);
-  const added = next.subarray(old.length).toString("utf8").replace(/\n$/, "").split("\n");
-  const start = countLines(old);
+export function archiveTailDiff(prepared: PreparedArchive, { text }: ArchiveAppend): string {
+  if (text === "") return "";
+  const old = prepared.current?.raw;
+  let start = 0;
+  if (old?.length) {
+    for (let lf = old.indexOf(10); lf !== -1; lf = old.indexOf(10, lf + 1)) start++;
+    if (old.at(-1) !== 10) start++;
+  }
+  // Render the UTF-8 bytes that would actually be appended, including replacement
+  // characters for any unpaired surrogates in programmatically generated input.
+  const added = Buffer.from(text).toString("utf8").slice(0, -1).split("\n");
   return [
     prepared.current ? `--- a/${prepared.name}` : "--- /dev/null",
     `+++ b/${prepared.name}`,
@@ -838,8 +866,9 @@ export function publishFrames(
     fsyncDir(dirname(prepared.path));
   }
 
-  const { described } = planFrames(prepared, frames);
-  const next = archiveBytesAfter(prepared, frames);
+  const append = planArchiveAppend(prepared, frames);
+  const { described } = append;
+  const next = appendArchiveBytes(prepared, append);
   let sync: { durable: boolean; code?: string };
   if (!prepared.current) {
     const created = createArchive(prepared, next!, stillOwned);
@@ -878,8 +907,9 @@ export function publishFrames(
   if (!back.raw.equals(expected)) return verifyFailed("bytes differ");
   const parsed = parseArchive(back.raw);
   if (archiveOwnerProblem(parsed, prepared.ledgerName, prepared.name)) return verifyFailed("header");
+  const find = indexFrameLookup(parsed);
   for (const frame of described) {
-    if (!("frame" in findFrame(parsed, frame.kind, frame.key, frame.sha256))) return verifyFailed(`frame #${frame.key}`);
+    if (!("frame" in find(frame.kind, frame.key, frame.sha256))) return verifyFailed(`frame #${frame.key}`);
   }
   faultPoint("verified");
   return {

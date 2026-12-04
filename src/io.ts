@@ -38,7 +38,10 @@ export function readRaw(path: string): { raw: Buffer; stat: ExpectedStat } {
 }
 
 export function decodeDocument(raw: Buffer): Omit<Document, "stat"> {
-  let text = raw.toString("utf8");
+  return normalizeDocument(raw.toString("utf8"));
+}
+
+export function normalizeDocument(text: string): Omit<Document, "stat"> {
   const bom = text.charCodeAt(0) === 0xfeff;
   if (bom) text = text.slice(1);
   const eol = text.includes("\r\n") ? "\r\n" : "\n";

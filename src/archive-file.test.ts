@@ -4,8 +4,8 @@ import { lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  ARCHIVE_HEADER, archiveNameFor, archiveOwnerProblem, directoryEntries, findFrame, parseArchive,
-  payloadSha, serializeArchiveFrame, type DirEntry,
+  ARCHIVE_HEADER, archiveNameFor, archiveOwnerProblem, archiveTailDiff, directoryEntries, findFrame, indexFrameLookup, parseArchive,
+  payloadSha, planArchiveAppend, serializeArchiveFrame, type DirEntry, type FrameInput, type PreparedArchive,
 } from "./archive-file.js";
 
 // Round 36 T1: the archive file model — name derivation, header, frames and
@@ -147,6 +147,45 @@ test("findFrame matches by kind, key and sha prefix; reports missing and ambiguo
   expect(findFrame(parsed, "section", "1", shaA.slice(0, 16))).toEqual({ missing: true });
   const ambiguous = findFrame(parsed, "body", "1", "");
   expect("ambiguous" in ambiguous && ambiguous.ambiguous).toHaveLength(2);
+});
+
+test("findFrame observes edits to a mutable parsed frame array", () => {
+  const parsed = parseArchive(file(frame("1", ["first"]), frame("2", ["second"])));
+  expect("frame" in findFrame(parsed, "body", "1", "")).toBe(true);
+  parsed.frames.splice(0, 1);
+  expect(findFrame(parsed, "body", "1", "")).toEqual({ missing: true });
+});
+
+test("repeated pointer lookups do not walk unrelated frames, but return ambiguous matches in file order", () => {
+  const parsed = parseArchive(file(frame("1", ["first"]), frame("2", ["unrelated"]), frame("1", ["second"])));
+  let inspected = 0;
+  Object.defineProperty(parsed.frames[1]!, "kind", { get: () => { inspected++; return "body"; } });
+  const expected = { ambiguous: [parsed.frames[0]!, parsed.frames[2]!] };
+  const find = indexFrameLookup(parsed);
+  expect(find("body", "1", "")).toEqual(expected);
+  const firstQuery = inspected;
+  expect(find("body", "1", "")).toEqual(expected);
+  expect(inspected).toBe(firstQuery);
+  expect(findFrame({ frames: [parsed.frames[2]!, parsed.frames[0]!] }, "body", "1", "")).toEqual({ ambiguous: [...expected.ambiguous].reverse() });
+});
+
+test.each(["", "\n", "\n\n"])("tail preview does not decode existing history with ending %p", (ending) => {
+  const old = Buffer.from(file(frame("1", ["旧正文"])).toString().trimEnd() + ending);
+  const prepared: PreparedArchive = {
+    path: "issue-x.archive.md", name: "issue-x.archive.md", ledgerName: "issue-x.md", ledgerMode: 0o644,
+    sha: "existing", notes: [], current: { raw: old, parsed: parseArchive(old), dev: 1, ino: 1 },
+  };
+  old.toString = () => { throw new Error("old archive contents must not be materialized for the tail patch"); };
+  const incoming: FrameInput = { kind: "body", key: "2", date: "2026-12-01", payload: ["新正文"] };
+  const start = ending === "\n\n" ? 10 : 9;
+  const padding = ending === "\n\n" ? [] : ending === "\n" ? ["+"] : ["+", "+"];
+  const payloadHash = createHash("sha256").update("新正文").digest("hex");
+  expect(archiveTailDiff(prepared, planArchiveAppend(prepared, [incoming, incoming]))).toBe([
+    "--- a/issue-x.archive.md", "+++ b/issue-x.archive.md", `@@ -${start},0 +${start + 1},${6 + padding.length} @@`,
+    ...padding, "+### #2 关闭正文（issuemd 外置，勿手改）",
+    `+<!-- issuemd:archive:v1 kind=body key=2 sha256=${payloadHash} lines=1 date=2026-12-01 -->`,
+    "+~~~", "+新正文", "+~~~", "+<!-- issuemd:archive:end -->", "",
+  ].join("\n"));
 });
 
 // ---- header and ownership ------------------------------------------------
