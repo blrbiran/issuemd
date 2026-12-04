@@ -5147,7 +5147,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
     const record = inventoryCriteriaItemsRecords(ledger).records.find((candidate) => candidate.id === idText);
     let lines = [...loaded.lines];
     lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 4, criteria);
-    if (record) lines = removeAppendixBlock(parseLedger(joinDocument(lines, loaded.doc)), record.start, record.end);
+    if (record) lines = removeAppendixBlock(structuralView(lines, loaded.doc.finalNewline), record.start, record.end);
     // A moved cell (round 37 §6.3, round 40 §5): the new text replaces the
     // short summary, so the criteria pointer goes and the frame becomes an
     // orphan W279 reports. That is never silent: it needs
@@ -5164,7 +5164,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
         2,
       );
     }
-    if (moved) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText, "criteria"));
+    if (moved) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, "criteria"));
     return commit(file, loaded, errors, lines, !!v["dry-run"], {
       report: `updated #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria!) +
         (record ? `removed the stale criteria items record at L${record.start}; item boundaries are now unknown\n` : "") +
@@ -5406,7 +5406,7 @@ function verifyRestoredPayload(
   what: string,
 ): CliResult | undefined {
   const candidateLines = terminate(lines, loaded.doc, loaded.lines, restoreAtEof);
-  const candidateLedger = parseLedger(joinDocument(candidateLines, loaded.doc));
+  const candidateLedger = structuralView(candidateLines, loaded.doc.finalNewline);
   const restoredBlock = bodyBlocks(candidateLedger).find((candidate) =>
     `${candidate.id.start}${candidate.id.suffix}` === idText);
   const actual = restoredBlock
@@ -5427,7 +5427,7 @@ function verifyRestoredPayload(
  * A user's own 附录, or one with any other line, stays.
  */
 function reclaimEmptyAutoAppendix(lines: string[]): string[] {
-  const appendices = discoverArchives(parseLedger(lines.join("\n"))).appendices;
+  const appendices = discoverArchives(structuralView(lines, true)).appendices;
   const appendix = appendices[0];
   if (appendices.length !== 1 || !appendix) return lines;
   const inside = lines.slice(appendix.line_start, appendix.line_end);
@@ -5866,20 +5866,20 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   let lines = loaded.lines;
   for (const removal of removals) {
     lines = removal.managed
-      ? removeAppendixBlock(parseLedger(joinDocument(lines, loaded.doc)), removal.line, removal.end)
+      ? removeAppendixBlock(structuralView(lines, loaded.doc.finalNewline), removal.line, removal.end)
       : removeLines(lines, removal.line, removal.end - removal.line + 1);
   }
   // A kept body and its items record can share a generated 附录, and a
   // dropped body leaves the record alone in one; the span check above sees
   // only the archive, so reclaim an emptied auto 附录 whenever a record went.
   if (itemsRecord) lines = reclaimEmptyAutoAppendix(lines);
-  if (pointer) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText));
+  if (pointer) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText));
   // The criteria marker goes with the closed row; its frame stays (§6.3).
   if (archivedPointers(ledger).some((marker) => marker.kind === "criteria" && marker.id === idText)) {
-    lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, parseLedger(lines.join("\n")), idText, "criteria"));
+    lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, "criteria"));
   }
 
-  const fresh = parseLedger(lines.join("\n"));
+  const fresh = structuralView(lines, loaded.doc.finalNewline);
   const index = tableRange(fresh, "open");
   if (!index) return err("issuemd reopen: the 索引 table is missing\n", 3);
   const insertAt = (() => {
@@ -5895,7 +5895,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
 
   // Coordinates for the body block are taken after the index edit landed,
   // so they already reflect the one-line shift it caused.
-  const reopened = parseLedger(joinDocument(lines, loaded.doc));
+  const reopened = structuralView(lines, loaded.doc.finalNewline);
   const bodySection = reopened.sections.find(
     (section) => section.level === 2 && section.title === "正文",
   );
