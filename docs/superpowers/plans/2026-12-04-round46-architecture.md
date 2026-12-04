@@ -28,40 +28,47 @@
 
 **Files:** `scripts/refactor-probe.mjs`, `scripts/refactor-probe.test.mjs`.
 
-- [ ] Add a test for `BASE CANDIDATE e2e` with small mock executables (standalone Node CLI output, no repository internals), fixture `ISSUEMD_PROBE_CASE=5k-check`, one `ISSUEMD_PROBE_ROUNDS=1`. Require one valid measurement per arm; stdout/stderr lengths must reflect bytes drained; both streams and exit codes are checked. Verify the existing script rejects the new mode.
-- [ ] Add `e2e` runner to the existing case generator, launching the actual `bin/issuemd.js`. Measure elapsed from launch to `close`, first stdout byte (null for no stdout), byte counts and process status; drain chunks without retaining them. Report CPU/RSS from the separate existing in-process probe, not from the parent. Keep the original parity interface and fixed test clock. Add targeted/broad 100 MB archive arms and a many-similar-frame arm selectable individually.
-- [ ] `node --test scripts/refactor-probe.test.mjs` and run parity and a sequential baseline/candidate sample; record environment and exact arms. Stage only reviewed paths.
+- [x] Add a test for `BASE CANDIDATE e2e` with small mock executables (standalone Node CLI output, no repository internals), fixture `ISSUEMD_PROBE_CASE=5k-check`, one `ISSUEMD_PROBE_ROUNDS=1`. Require one valid measurement per arm; stdout/stderr lengths must reflect bytes drained; both streams and exit codes are checked. Verify the existing script rejects the new mode.
+- [x] Add `e2e` runner to the existing case generator, launching the actual `bin/issuemd.js`. Measure elapsed from launch to `close`, first stdout byte (null for no stdout), byte counts and process status; drain chunks without retaining them. Report CPU/RSS from the separate existing in-process probe, not from the parent. Keep the original parity interface and fixed test clock. Add targeted/broad 100 MB archive arms and a many-similar-frame arm selectable individually.
+- [x] `node --test scripts/refactor-probe.test.mjs` and run parity and a sequential baseline/candidate sample; record environment and exact arms. Stage only reviewed paths.
 
 ### Task 2: Shared read snapshot and diagnostics (#288–#290)
 
 **Files:** `src/ledger-document.ts`, `src/cli.ts`, `src/ledger-document.test.ts`.
 
-- [ ] Test `ledgerDocument(raw)` has exact `raw`, original decoded `src`, writer-normalized `writeText`, and returns the same parsed ledger on repeated `parsed()` queries. Use BOM+CRLF and invalid UTF-8 and ensure diagnostics/snapshot behavior does not interchange these views.
-- [ ] Implement an internal factory using the current parser and captured bytes. No second parser, no eager archive decode, no changed package exports. Migrate `check`, `list`, `show`, `find`, `counts` to consume it; then move shared read assessments as structured functions when there is no circular dependency. Keep existing archive-aware diagnostics arguments and early refusal sequence.
-- [ ] Test stdin, legacy/ambiguous table, missing archive, BOM/CRLF, and public types/parity against the unmodified builds.
+- [x] Test `ledgerDocument(raw)` has exact `raw`, original decoded `src`, writer-normalized `writeText`, and returns the same parsed ledger on repeated `parsed()` queries. Use BOM+CRLF and invalid UTF-8 and ensure diagnostics/snapshot behavior does not interchange these views.
+- [x] Implement an internal factory using the current parser and captured bytes. No second parser, no eager archive decode, no changed package exports. Migrate `check`, `list`, `show`, `find`, `counts` to consume it; then move shared read assessments as structured functions when there is no circular dependency. Keep existing archive-aware diagnostics arguments and early refusal sequence.
+- [x] Test stdin, legacy/ambiguous table, missing archive, BOM/CRLF, and public types/parity against the unmodified builds.
 
 ### Task 3: Archive frame lookup and append preview (#291/#292)
 
 **Files:** `src/archive-file.ts`, `src/archive-file.test.ts`, `src/cli.ts`.
 
-- [ ] Add tests for many unrelated keys, ordered ambiguity, duplicate planned frames, patch byte equivalence for LF/no-LF, and no complete archive buffer materialization in preview. Assert that synthetic `{frames}` inputs remain legal and do not inherit indexes from another snapshot.
-- [ ] Build a lazy identity/prefix lookup for internally parsed snapshots, leaving synthetic callers exact and ordered. Use the same serialized fresh-frame append plan for CLI summary, complete tail patch and publish byte construction. Count existing LF bytes without materializing decoded lines; preserve old final-newline/separator rules. Do not reduce live publication checks for this task.
-- [ ] `bun test src/archive-file.test.ts src/archive-commit.test.ts src/archive-publish.test.ts src/round40-close-batch.test.ts`; parity and staged performance samples including `--archive-patch`.
+- [x] Add tests for unrelated keys, ordered ambiguity, duplicate planned frames, patch byte equivalence for LF/no-LF, and no complete archive buffer materialization in preview. Assert that synthetic `{frames}` inputs remain legal and do not inherit indexes from another snapshot.
+- [x] Build a local, lazily initialized identity/prefix lookup for stable validation input, leaving synthetic callers exact and ordered. Use the same serialized fresh-frame append plan for CLI summary, complete tail patch and publish byte construction. Count existing LF bytes without materializing decoded lines; preserve old final-newline/separator rules. Do not reduce live publication checks for this task.
+- [x] `bun test src/archive-file.test.ts src/archive-commit.test.ts src/archive-publish.test.ts src/round40-close-batch.test.ts`; parity and staged performance samples including `--archive-patch`.
 
 ### Task 4: Remove provably redundant write work (#294)
 
 **Files:** `src/cli.ts`, `src/round45-parse-counts.test.ts` (or a new write-plan case in the same suite).
 
-- [ ] Compare parse sites on normal, `--keep-body`, `--drop-body`, and batch preview. Test each optimization with a count guard plus final candidate/disk parity. Start with the redundant `parseLedger(source)` in `commitWithArchive`: expect one less full parse on canonical `close` compared to the 10-parse pre-change sample.
-- [ ] Use the existing `writeSource(loaded.doc)` only when its representation matches the parse otherwise requested; later, share candidate analysis only where contents, phases and order match. Do not drop close-note/criteria-history proofs simply to reach a target count. No new cross-snapshot memoization.
-- [ ] Test same-byte swaps, archive publication failure, and reverse batching with existing suites and replay actual tokens in both directions.
+- [x] Compare parse sites on normal, `--keep-body`, `--drop-body`, and batch preview. Test each optimization with a count guard plus final candidate/disk parity. Start with the redundant `parseLedger(source)` in `commitWithArchive`: expect one less full parse on canonical `close` compared to the 10-parse pre-change sample.
+- [x] Reuse the original serialized source parse only when exact content matches; share candidate analysis only where contents, phases and order match. Do not drop close-note/criteria-history proofs simply to reach a target count. No new cross-snapshot memoization.
+- [x] Test same-byte swaps, archive publication failure, and reverse batching with existing suites and replay actual tokens in both directions.
 
 ### Task 5: Test/skill consolidation and release gates (#295/#296)
 
 **Files:** `skills/issuemd/`, representative `src/*.test.ts`, `tests/`, `docs/handoff/handoff.md`.
 
-- [ ] Progressively migrate repeated scenarios to named contracts and shared fixture helpers; retain distinct historical failures. Verify executable examples against the command registry and use the complete preview token in examples.
-- [ ] Run the full suite and a fresh build, verification against an independently built baseline, an isolated package-install smoke, and independent final code review. Recheck all rollout decisions and update handoff with measured values, not an embedded current HEAD. Only push when the round is complete and explicitly authorized.
+- [ ] Broader retirement of duplicate cases and executable checks for every documented example/option remain follow-up. This slice shared the scratch fixture across four contract suites and added mechanical registry/anchor checks.
+- [x] Run the full suite and a fresh build, verification against an independently built baseline, an isolated package-install smoke, and independent final code review. Recheck all rollout decisions and update handoff with measured values, not an embedded current HEAD. Only push when the round is complete and explicitly authorized.
+
+## Execution notes
+
+- Benchmark runner, read document/diagnostics, frame lookup/append preview and exact close parse reuse landed as separate, testable slices. `writeDocument()` is the normalized-view accessor; source and candidate parses are reused only on exact serialized text equality. The no-token `close` decision order and archive publication stages stay intact.
+- Ruling: use a function-local frame lookup on stable validation inputs, not a cache attached to `ParsedArchive` — independent review reproduced stale results after callers updated the existing mutable frame array. Direct lookups remain live; repeated validation lookups use a scoped index, so some distinct validation phases may each build it.
+- Scope not claimed: full CLI use-case/renderer migration, shared Markdown scans across all contexts, complete `EditPlan`, end-to-end sibling/streaming archive memory, all example/option checks, and multi-platform/parallel performance. An initial sibling metadata-only experiment was removed rather than change the shape of `ArchiveRead` accepted by the public `checkLedger` options.
+- Four suites share the same isolated fixture helper; no unique assertions or tests retired. Skill checks validate the reference links, registered commands, and source code literals; not every example is executed by the new test.
 
 ## Remaining high-risk slice
 
