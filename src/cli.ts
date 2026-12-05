@@ -549,7 +549,7 @@ function currentSnapshot(file: string | undefined): string | null {
 }
 
 function retry(message: string, reason: RetryReason, detail: RetryDetail = {}): CliResult {
-  const snapshot = detail.snapshot === undefined ? currentSnapshot(runInputs.file) : detail.snapshot;
+  const snapshot = detail.snapshot === undefined ? currentSnapshot(ctx().inputs.file) : detail.snapshot;
   return { code: 4, stdout: "", stderr: message, meta: { retry: { ...detail, reason, snapshot } } };
 }
 
@@ -910,9 +910,16 @@ export async function runForBin(argv: string[]): Promise<BinResult> {
 }
 
 function runCommand(argv: string[], streamOutput: boolean): BinResult {
+  // Each call gets its own context: a nested `run` (a test hook, or a
+  // programmatic caller from inside a command) cannot overwrite this one's
+  // gate, input reads, preview token or replay argv.
+  return inRunContext(() => runCommandInContext(argv, streamOutput));
+}
+
+function runCommandInContext(argv: string[], streamOutput: boolean): BinResult {
   const rawArgv = argv;
   argv = mergeListFilters(argv);
-  runArgv = argv;
+  ctx().argv = argv;
   let parsed;
   try {
     parsed = parseArgs({
@@ -994,13 +1001,12 @@ function runCommand(argv: string[], streamOutput: boolean): BinResult {
   const expungeDestination = head === "expunge" && typeof values.to === "string" ? resolveExpungeDestination(values.to) : undefined;
   const destination = expungeDestination && !("refusal" in expungeDestination) ? expungeDestination : undefined;
   const canonicalTo = destination && expungeOperationDestination(destination.path, destination.dirStat);
-  runInputs = { reads: [], gate, file: positionals[1], destination: canonicalTo,
+  // `ctx()` is this call's own fresh context; nested calls get their own.
+  ctx().inputs = { reads: [], gate, file: positionals[1], destination: canonicalTo,
     operation: isWrite ? operationDigest(head, positionals.slice(2), canonicalTo === undefined ? values : { ...values, to: canonicalTo }) : undefined,
     rejectOperation: gate?.operation && (values["if-plan"] != null || (head === "adopt" && !values["dry-run"] && values.report != null))
       ? "use a single preview gate and do not add a report to an apply command" : undefined,
   };
-  runPreview = undefined;
-  runPreviewToken = undefined;
 
   const dispatch = (): BinResult => {
   switch (head) {
@@ -2009,17 +2015,53 @@ export function inputDigest(parts: { flag: string; bytes: Buffer }[]): string {
  */
 type InputFlag = "body-file" | "criteria-file" | "note-file";
 type InputRead = { flag: string; spec: string; bytes: Buffer };
-let runInputs: { reads: InputRead[]; gate?: ParsedIfUnchanged; file?: string; operation?: string; destination?: string;
-  rejectOperation?: string; target?: { file: string; path: string } } = { reads: [] };
+
+/**
+ * Everything one `run` knows about itself: the inputs it read (and the I it
+ * must match), the preview it rendered, and its argv for replay hints.
+ *
+ * A run stores this in a module-level stack instead of one shared record
+ * (round 53, #286). `run` is synchronous from parse to result, so a plain
+ * module record is normally safe — but a synchronous re-entrant call, such
+ * as a test hook that calls `run` from inside a parse stage, would overwrite
+ * the outer run's gate and token. Pushing a fresh context per run and
+ * popping it on the way out keeps every nested call's state private.
+ */
+type RunContext = {
+  inputs: { reads: InputRead[]; gate?: ParsedIfUnchanged; file?: string; operation?: string; destination?: string;
+    rejectOperation?: string; target?: { file: string; path: string } };
+  preview: ApplyMode | undefined;
+  previewToken: string | undefined;
+  argv: string[];
+};
+
+const runContexts: RunContext[] = [];
+/** The active run's state. Only called while a run is on the stack. */
+function ctx(): RunContext {
+  return runContexts[runContexts.length - 1]!;
+}
+function freshRunContext(): RunContext {
+  return { inputs: { reads: [] }, preview: undefined, previewToken: undefined, argv: [] };
+}
+/** Run `fn` with its own context so nested calls cannot see each other's state. */
+function inRunContext<T>(fn: (run: RunContext) => T): T {
+  const context = freshRunContext();
+  runContexts.push(context);
+  try {
+    return fn(context);
+  } finally {
+    runContexts.pop();
+  }
+}
 
 /** Reuse the byte stream captured for the gate, including when the input was stdin. */
 function readInputBytes(flag: InputFlag, spec: string, verb: string): Buffer | CliResult {
   const option = `--${flag}`;
-  const captured = runInputs.reads.find((entry) => entry.flag === option && entry.spec === spec);
+  const captured = ctx().inputs.reads.find((entry) => entry.flag === option && entry.spec === spec);
   if (captured) return captured.bytes;
   try {
     const bytes = readFileSync(spec === "-" ? 0 : spec);
-    runInputs.reads.push({ flag: option, spec, bytes });
+    ctx().inputs.reads.push({ flag: option, spec, bytes });
     return bytes;
   } catch (error) {
     if (flag === "note-file" && verb === "close") return err("issuemd close: cannot read --note-file as UTF-8\n", 2);
@@ -2033,17 +2075,17 @@ function readInputBytes(flag: InputFlag, spec: string, verb: string): Buffer | C
  * bytes give the same I however the flags are ordered on the command line.
  */
 function orderedInputs(): InputRead[] {
-  return [...runInputs.reads].sort((a, b) => (a.flag < b.flag ? -1 : a.flag > b.flag ? 1 : 0));
+  return [...ctx().inputs.reads].sort((a, b) => (a.flag < b.flag ? -1 : a.flag > b.flag ? 1 : 0));
 }
 
 /** The input digest for this run, or undefined when it read no inputs. */
 function currentInputs(): string | undefined {
-  return runInputs.reads.length === 0 ? undefined : inputDigest(orderedInputs());
+  return ctx().inputs.reads.length === 0 ? undefined : inputDigest(orderedInputs());
 }
 
 /** S-I binds the file, its inputs, and the operation in separate segments. */
 function ifUnchangedToken(snapshot: string, file: string, inputs: string | undefined): string {
-  const operation = runInputs.operation ?? operationDigest("internal", [], {});
+  const operation = ctx().inputs.operation ?? operationDigest("internal", [], {});
   return `${snapshot}-${ledgerIdentityDigest(file)}${inputs ?? inputDigest([])}${operation}`;
 }
 
@@ -2053,7 +2095,7 @@ function applyToken(loaded: Loaded): string {
 }
 
 function previewIdentityRefusal(file: string, path: string): CliResult | undefined {
-  const gate = runInputs.gate;
+  const gate = ctx().inputs.gate;
   if (gate?.legacy) {
     return retry("issuemd: E132 this preview came from an older build; re-run --dry-run\n", "plan-changed");
   }
@@ -2064,16 +2106,16 @@ function previewIdentityRefusal(file: string, path: string): CliResult | undefin
 }
 
 function operationRefusal(): CliResult | undefined {
-  const gate = runInputs.gate;
+  const gate = ctx().inputs.gate;
   if (gate?.operation == null) return;
-  if (runInputs.rejectOperation) return retry(`issuemd: E132 ${runInputs.rejectOperation}; re-run --dry-run\n`, "plan-changed");
-  if (gate.operation !== runInputs.operation) {
+  if (ctx().inputs.rejectOperation) return retry(`issuemd: E132 ${ctx().inputs.rejectOperation}; re-run --dry-run\n`, "plan-changed");
+  if (gate.operation !== ctx().inputs.operation) {
     return retry("issuemd: E132 operation or target changed since the preview; re-run --dry-run\n", "plan-changed");
   }
 }
 
 function inputDigestRefusal(): CliResult | undefined {
-  const gate = runInputs.gate;
+  const gate = ctx().inputs.gate;
   if (gate?.inputs == null) return undefined;
   const actual = currentInputs() ?? inputDigest([]);
   if (actual === gate.inputs) return undefined;
@@ -2093,7 +2135,7 @@ function inputsRefusal(file: string, path: string): CliResult | undefined {
 
 /** Capture every input in reader order before validating any of their contents. */
 function checkPreviewInputs(file: string, verb: string, v: Values, ...flags: InputFlag[]): CliResult | undefined {
-  const gate = runInputs.gate;
+  const gate = ctx().inputs.gate;
   if (file === "-" || (gate?.identity == null && !gate?.legacy)) return undefined;
   const mismatch = previewIdentityRefusal(file, file) ?? operationRefusal();
   if (mismatch) return mismatch;
@@ -2109,19 +2151,19 @@ function checkPreviewInputs(file: string, verb: string, v: Values, ...flags: Inp
 function withInputSnapshot(result: CliResult): CliResult {
   if (result.code !== 0) return result;
   const inputs = currentInputs();
-  const target = runInputs.target;
+  const target = ctx().inputs.target;
   if (result.meta?.dryRun) {
     // Close with --note-file also accepts --if-unchanged, while its text and
     // nextCommand recommend --if-plan. Other plan modes have no input digest.
     const snapshot = result.meta.snapshot;
-    const token = runPreviewToken ?? (target && inputs != null && snapshot != null ? ifUnchangedToken(snapshot, target.path, inputs) : undefined);
+    const token = ctx().previewToken ?? (target && inputs != null && snapshot != null ? ifUnchangedToken(snapshot, target.path, inputs) : undefined);
     return token == null ? result : { ...result, meta: { ...result.meta, inputs, ifUnchanged: token } };
   }
   if (target && result.stdout.startsWith("(no changes)")) {
     const refusal = inputsRefusal(target.file, target.path);
     if (refusal) return refusal;
   }
-  const gate = runInputs.gate;
+  const gate = ctx().inputs.gate;
   if (inputs == null || gate == null || gate.identity != null || gate.legacy) return result;
   const note = `note: --if-unchanged ${gate.ledger} checks the ledger only; inputs were not compared (use S-I from the preview)\n`;
   return { ...result, stderr: result.stderr + note };
@@ -2129,20 +2171,15 @@ function withInputSnapshot(result: CliResult): CliResult {
 
 /**
  * How this run's preview is applied, as the last `snapshotNote` named it.
- * `run` resets it and renders `nextCommand` from it (#242); like `runInputs`,
- * one record per synchronous run.
+ * Each run renders `nextCommand` from its own context (#242).
  */
-let runPreview: ApplyMode | undefined;
-let runPreviewToken: string | undefined;
-/** This run's argv, for refusals that print the command that would work (#265). */
-let runArgv: string[] = [];
 
 function snapshotNote(loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" }): string {
-  runPreview = apply;
+  ctx().preview = apply;
   // A plan-gated verb (compact, close --note, close --criteria-manifest) applies with --if-plan, not --if-unchanged.
   if (apply.kind === "if-plan") return `snapshot: ${loaded.snapshot} (apply exactly this preview: add --if-plan ${apply.token})\n`;
   const token = ifUnchangedToken(loaded.snapshot, loaded.path, currentInputs());
-  runPreviewToken = token;
+  ctx().previewToken = token;
   const gate = apply.kind === "confirm" ? `--confirm --if-unchanged ${token}` : `--if-unchanged ${token}`;
   return `snapshot: ${loaded.snapshot} (apply this reviewed operation: add ${gate})\n`;
 }
@@ -2166,7 +2203,7 @@ function withNextCommand(argv: string[], result: CliResult): CliResult {
     return meta.ifUnchanged == null ? result : { ...result, stderr: result.stderr + line + "\n" };
   }
   if (result.code !== 0 || !meta?.dryRun || meta.snapshot == null) return result;
-  const apply: ApplyMode = runPreview ?? (meta.plan ? { kind: "if-plan", token: meta.plan } : { kind: "if-unchanged" });
+  const apply: ApplyMode = ctx().preview ?? (meta.plan ? { kind: "if-plan", token: meta.plan } : { kind: "if-unchanged" });
   const nextCommand = nextCommandFor(argv, apply, meta.ifUnchanged ?? meta.snapshot);
   const end = argv.indexOf("--");
   const options = end < 0 ? argv : argv.slice(0, end);
@@ -2202,7 +2239,7 @@ function loadWritable(file: string, expected?: string): Loaded | CliResult {
   if (file === "-") return err("issuemd: write commands do not support stdin ('-')\n", 2);
   try {
     const path = ledgerFilePath(file);
-    runInputs.target = { file, path };
+    ctx().inputs.target = { file, path };
     const links = statSync(path).nlink;
     // Validation, parsing and the snapshot come from one stable byte read.
     const { raw, stat } = readRaw(path);
@@ -3075,15 +3112,15 @@ export async function __commitWithArchiveForTest(
   dryRun: boolean,
   options: CommitWithArchiveOptions = {},
 ): Promise<{ result: CliResult; archive?: PublishedArchive }> {
-  // A fresh run, as `run` starts one: no input reads or S-I left over from
-  // an earlier call in the same process (round 39 Task 3 review).
-  runInputs = { reads: [], file };
-  runPreview = undefined;
-  runPreviewToken = undefined;
-  const opened = openLedger(file);
-  if ("code" in opened) return { result: opened };
-  const { candidate, frames } = build(opened.ledger, opened.loaded.lines);
-  return commitWithArchive(file, opened.loaded, opened.errors, candidate, dryRun, frames, options);
+  // A fresh context, as `run` starts one: no input reads or S-I left over
+  // from an earlier call in the same process (round 39 Task 3 review).
+  return inRunContext(async () => {
+    ctx().inputs = { reads: [], file };
+    const opened = openLedger(file);
+    if ("code" in opened) return { result: opened };
+    const { candidate, frames } = build(opened.ledger, opened.loaded.lines);
+    return commitWithArchive(file, opened.loaded, opened.errors, candidate, dryRun, frames, options);
+  });
 }
 
 /** §5.5: the archive part of a preview — each new frame's heading and size, no payload. */
@@ -4043,7 +4080,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
           unreadableHolding(ledger, candidate, ledger.cited) || framedHolding(candidate);
         const action = blocked ? "; it also has another reservation" : bodyFile === "-"
           ? `; if this is the intended id, pipe the same body bytes into a fresh preview with --id ${id}`
-          : `; if this is the intended id, re-run the preview: ${replayCommand(runArgv, new Set(["--if-unchanged"]), `--id ${id}`)}`;
+          : `; if this is the intended id, re-run the preview: ${replayCommand(ctx().argv, new Set(["--if-unchanged"]), `--id ${id}`)}`;
         warnings.push(`note: would skip #${id} (cited at L${sourceLine}) and file #${idText}${action}\n`);
       }
     }
@@ -4751,7 +4788,7 @@ function closeBatch(rest: string[], v: Values): CliResult {
     if (first != null) {
       return err(
         `issuemd close: #${first} is open; --note on an open issue closes it, so name the closed status explicitly.\n` +
-          `  to close it:            ${replayCommand(runArgv, new Set(["--if-plan"]), ungated ? "--status 已修 --dry-run" : "--status 已修")}\n` +
+          `  to close it:            ${replayCommand(ctx().argv, new Set(["--if-plan"]), ungated ? "--status 已修 --dry-run" : "--status 已修")}\n` +
           `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${localDate()}）**：…`)} | ` +
           `issuemd body ${shellWord(file)} ${shellWord(first)} --append --body-file -\n`,
         2,
@@ -5097,7 +5134,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
   if (found.table !== "closed" && note && v.status == null) {
     return openNoteRefusal = err(
       `issuemd close: #${idText} is open; --note on an open issue closes it, so name the closed status explicitly.\n` +
-        `  to close it:            ${replayCommand(runArgv, new Set(["--if-plan"]), "--status 已修")}\n` +
+        `  to close it:            ${replayCommand(ctx().argv, new Set(["--if-plan"]), "--status 已修")}\n` +
         `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${localDate()}）**：…`)} | ` +
         `issuemd body ${shellWord(file)} ${shellWord(idText)} --append --body-file -\n`,
       2,
@@ -7823,7 +7860,7 @@ function bodyRelabel(rest: string[], v: Values): CliResult {
 function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   if (!v["dry-run"] && v["if-unchanged"] == null) {
     return err("issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT\n" +
-      `${replayCommand(runArgv, new Set(), "--dry-run")}\n`, 2);
+      `${replayCommand(ctx().argv, new Set(), "--dry-run")}\n`, 2);
   }
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
@@ -9949,7 +9986,7 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
     return writeFailure(to, error);
   }
   if ("refusal" in prepared) return err(`${verb}: ${prepared.refusal}; nothing written\n`, prepared.code);
-  if ((dry || runInputs.gate?.operation != null) && expungeOperationDestination(prepared.path, prepared.parent) !== runInputs.destination) {
+  if ((dry || ctx().inputs.gate?.operation != null) && expungeOperationDestination(prepared.path, prepared.parent) !== ctx().inputs.destination) {
     return retry(`${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
   }
   const destination = { ids: plan.ids.map(Number), path: prepared.recordedPath };
