@@ -10,6 +10,8 @@
 
 **Spec:** [独立审阅后的首批设计](../specs/2026-12-05-issuemd-286-cell-edit-plan-design.md)。
 
+**Status:** 第五十轮已迁移。删除单条 `cmdStatus`、`cmdPriority` 和独立的批量 `cmdCellBatch`，收敛到一个处理器。`rename` 只从计划获得有序替换及旧标题；候选、锁和回执仍由既有执行器处理。正常批量完整检查 3 → 2；双 BOM 等表示不等价的边界保留回退。此切片 `cli.ts` −89 行、运行时总量 −33 行。全量 3,016 通过、父提交和历史两份基线各 171 项 parity。下一刀为 `close` 单条与批量的规划/提交分界。
+
 ## Global Constraints
 
 - 公开导出、声明、CLI 输出字节、退出码和落盘字节不变。无 `.idx`、无归档格式变更、不写测试者台账。
@@ -30,10 +32,10 @@
 
 **Interfaces:** `Loaded` 从 `cli.ts` 原样迁到 `edit-plan.ts`；`EditSource = { loaded: Loaded; ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[]; warnings: Diagnostic[] }`；`LineEdit = { line: number; text: string }`，`EditPlan = {source: EditSource; edits: readonly LineEdit[]}`；`materializeEdits(plan: EditPlan): string[]`。内部 `commitEditPlan(file, plan, dryRun, options)` 将基线检查结果传给 `commit`。
 
-- [ ] 先补 `range→exact` 和 `exact→range` 的无范围/范围重叠夹具；再为较大 `status` / `priority` 批量实命令断言 `parse-ledger` 两次、`check-parsed-ledger` 两次且行索引一次、候选内容和所有更新实际生效；旧批量重复检查应 RED。
-- [ ] 补纯计划测试：源含两个待改行，按计划得到新数组，原稿逐字不变；添加无变化和只生成预演时-零写入对照。补批量全跳过、混合、拒绝并按输入顺序报错。
-- [ ] 实现 `materializeEdits` 及 `commitEditPlan`。把原 `gateCandidate` 结果改名 `GatedCandidate`。合并 `cmdStatus`、`cmdPriority`、`cmdCellBatch` 为 `cmdCell`，值与 per-ID 拒绝仍由 CLI 映射；行更新及 `baselineWarnings` 通过计划。保留单条即使语义相等仍走原 `replaceCell` 序列化。批量全跳过仍过闸门。
-- [ ] 两基线 parity 扩充单／批量 `status`、`priority`、LF/BOM+LF/BOM+CRLF 与全跳过。独立构建验证后记录并提交。
+- [x] 先补 `range→exact` 和 `exact→range` 的无范围/范围重叠夹具；再为较大 `status` / `priority` 批量实命令断言 `parse-ledger` 两次、`check-parsed-ledger` 两次且行索引一次、候选内容和所有更新实际生效；旧批量重复检查应 RED。
+- [x] 补纯计划测试：源含两个待改行，按计划得到新数组，原稿逐字不变；添加无变化和只生成预演时-零写入对照。补批量全跳过、混合、拒绝并按输入顺序报错。
+- [x] 实现 `materializeEdits` 及 `commitEditPlan`。把原 `gateCandidate` 结果改名 `GatedCandidate`。合并 `cmdStatus`、`cmdPriority`、`cmdCellBatch` 为 `cmdCell`，值与 per-ID 拒绝仍由 CLI 映射；行更新及 `baselineWarnings` 通过计划。保留单条即使语义相等仍走原 `replaceCell` 序列化。批量全跳过仍过闸门。
+- [x] 两基线 parity 扩充单／批量 `status`、`priority`、LF/BOM+LF/BOM+CRLF 与全跳过。独立构建验证后记录并提交。
 
 ### Task 2: 迁移 rename
 
@@ -41,6 +43,6 @@
 
 **Interfaces:** Task 1 的 `EditPlan`，`renameEdits(source: EditSource, row: FoundRow, id: string, next: string): {edits: LineEdit[]; changes: {copy: string; old: string}[]}`。写候选只通过 `commitEditPlan`。
 
-- [ ] 先加表格摘要已匹配但正文或管理中保留归档标题漂移的夹具、预演/真写 stderr 顺序和 W205、BOM/换行和零写入断言；纯 planner 测试 RED。
-- [ ] 迁移生成替换行和旧标题的领域逻辑。保持数据源和遍历顺序，渲染仍在 `cli.ts` 成功结果之后附加；原标题解析、重复保护、警告、退出码原样。
-- [ ] 跑范围和标题故障矩阵、typecheck、全量、双基线 parity 与逐字声明检查，命令测试的真实落盘证据。独立审阅后提交；记录删掉的 handler、检查和行数。
+- [x] 先加表格摘要已匹配但正文或管理中保留归档标题漂移的夹具、预演/真写 stderr 顺序和 W205、BOM/换行和零写入断言；纯 planner 测试 RED。
+- [x] 迁移生成替换行和旧标题的领域逻辑。保持数据源和遍历顺序，渲染仍在 `cli.ts` 成功结果之后附加；原标题解析、重复保护、警告、退出码原样。
+- [x] 跑范围和标题故障矩阵、typecheck、全量、双基线 parity 与逐字声明检查，命令测试的真实落盘证据。独立审阅后提交；记录删掉的 handler、检查和行数。
