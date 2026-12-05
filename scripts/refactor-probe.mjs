@@ -158,7 +158,9 @@ if (mode === "parity") {
     ["priority", "ledger.md", "2", "P0"],
     ["status", "ledger.md", "4", "3", "2", "观察"], ["priority", "ledger.md", "4", "2", "P0"],
     ["close", "ledger.md", "2"], ["close", "ledger.md", "3", "2", "--note", "已验证", "--status", "已修"],
-    ["close", "ledger.md", "2", "--keep-body"], ["expunge", "ledger.md", "1", "--to", "rows.md"],
+    ["close", "ledger.md", "2", "--keep-body"], ["close", "ledger.md", "2", "--drop-body"],
+    ["close", "ledger.md", "2", "--note", "已验证", "--status", "已修"],
+    ["reopen", "ledger.md", "1"], ["expunge", "ledger.md", "1", "--to", "rows.md"],
   ];
   const malformed = Buffer.concat([Buffer.from(canonical), Buffer.from([0xc0, 0xaf, 10])]);
   const packageExports = [];

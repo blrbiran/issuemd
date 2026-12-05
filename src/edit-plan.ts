@@ -1,8 +1,35 @@
-import type { Document } from "./io.js";
-import { archiveInventory, bodyBlocks, type Diagnostic, type parseLedger } from "./ledger.js";
+import { joinDocument, type Document } from "./io.js";
+import { archiveInventory, bodyBlocks, parseLedger, type Diagnostic } from "./ledger.js";
 import { ARCHIVE_HEADING, archiveHeading, replaceCell, unescapeCell } from "./ledger-edit.js";
 import { idText } from "./issue-id.js";
 import type { FoundRow } from "./ledger-read.js";
+
+/**
+ * A document with no final newline must not end in a newline after a write.
+ * An appended block usually ends in a blank line, and `join("\n")` would turn
+ * that blank into a trailing newline — so drop trailing blank lines whenever
+ * the source had none.
+ *
+ * Internal: this is document normalization, not part of the package's public
+ * library surface, so it stays out of `io.d.ts`.
+ */
+export function terminate(
+  lines: string[],
+  doc: Document,
+  original: string[] = [],
+  preserveTrailingBlanks = false,
+): string[] {
+  let end = lines.length;
+  while (end > 0 && lines[end - 1] === "") end--;
+  if (!doc.finalNewline) return end === lines.length ? lines : lines.slice(0, end);
+  if (preserveTrailingBlanks) return lines;
+  // A write never adds blank lines at the end of the file: removing the last
+  // body of 正文 used to leave its separating blank line dangling at EOF.
+  let kept = 0;
+  while (kept < original.length && original[original.length - 1 - kept] === "") kept++;
+  const allowed = Math.min(lines.length - end, kept);
+  return end + allowed === lines.length ? lines : lines.slice(0, end + allowed);
+}
 
 /** One writable read, including the exact source format and filesystem check. */
 export type Loaded = { doc: Document; lines: string[]; path: string; links: number; snapshot: string };
@@ -16,12 +43,33 @@ export type EditSource = {
 
 export type LineEdit = { line: number; text: string };
 
-/** Replacements against the original rows of one write attempt. */
-export type EditPlan = { source: EditSource; edits: readonly LineEdit[] };
+/** One source plus replacements or the already materialized candidate. */
+export type EditPlan = { source: EditSource } & ({ edits: readonly LineEdit[] } | { candidate: string[] });
 
-export function materializeEdits({ source, edits }: EditPlan): string[] {
-  const candidate = source.loaded.lines.slice();
-  for (const { line, text } of edits) candidate[line - 1] = text;
+/** A serialized candidate and the parse of exactly those bytes. */
+type ParsedText = { content: string; parsed: ReturnType<typeof parseLedger> };
+
+/**
+ * The single terminal view of a write attempt: terminate the candidate the way
+ * the gate and the commit do, serialize it, and parse it once. `reusable` is a
+ * parse already made for the same bytes (the note path makes one to compare
+ * archive snapshots); its parse is taken only on an exact content match.
+ */
+export function finalizeCandidate(
+  loaded: Pick<Loaded, "doc" | "lines">,
+  lines: string[],
+  preserveTrailingBlanks = false,
+  reusable?: ParsedText,
+): ParsedText {
+  const finalLines = terminate(lines, loaded.doc, loaded.lines, preserveTrailingBlanks);
+  const content = joinDocument(finalLines, loaded.doc);
+  return reusable?.content === content ? reusable : { content, parsed: parseLedger(content) };
+}
+
+export function materializeEdits(plan: EditPlan): string[] {
+  if ("candidate" in plan) return plan.candidate;
+  const candidate = plan.source.loaded.lines.slice();
+  for (const { line, text } of plan.edits) candidate[line - 1] = text;
   return candidate;
 }
 

@@ -133,7 +133,7 @@ import {
 import { unifiedDiff } from "./write.js";
 import { readLedgerDocument, snapshotOf, type LedgerDocument } from "./ledger-document.js";
 import { createParseIndex } from "./parse-index.js";
-import { materializeEdits, renameEdits, type EditPlan, type EditSource, type LineEdit, type Loaded } from "./edit-plan.js";
+import { finalizeCandidate, materializeEdits, renameEdits, terminate, type EditPlan, type EditSource, type LineEdit, type Loaded } from "./edit-plan.js";
 import { inspectLedger, issueReadDiagnostics } from "./ledger-read-use-cases.js";
 import { withArchiveFacts, type CheckFrameSource } from "./archive-check-facts.js";
 
@@ -2258,30 +2258,6 @@ export function openFailure(file: string, e: unknown): CliResult {
   return err(`issuemd: cannot open '${file}': ${message}\n`, 2);
 }
 
-/**
- * A document with no final newline must not end in a newline after a write.
- * An appended block usually ends in a blank line, and `join("\n")` would turn
- * that blank into a trailing newline — so drop trailing blank lines whenever
- * the source had none.
- */
-function terminate(
-  lines: string[],
-  doc: Document,
-  original: string[] = [],
-  preserveTrailingBlanks = false,
-): string[] {
-  let end = lines.length;
-  while (end > 0 && lines[end - 1] === "") end--;
-  if (!doc.finalNewline) return end === lines.length ? lines : lines.slice(0, end);
-  if (preserveTrailingBlanks) return lines;
-  // A write never adds blank lines at the end of the file: removing the last
-  // body of 正文 used to leave its separating blank line dangling at EOF.
-  let kept = 0;
-  while (kept < original.length && original[original.length - 1 - kept] === "") kept++;
-  const allowed = Math.min(lines.length - end, kept);
-  return end + allowed === lines.length ? lines : lines.slice(0, end + allowed);
-}
-
 /** `code|id|message` — the identity used to decide whether a diagnostic is new. */
 const diagnosticKey = (d: Diagnostic) => `${d.code}|${d.id ?? ""}|${d.message}`;
 
@@ -2580,6 +2556,7 @@ type GatedCandidate = {
   content: string;
   parsed: ReturnType<typeof parseLedger>;
   errors: Diagnostic[];
+  warnings: Diagnostic[];
   /** The report, plus any note the gate added (existing W273 left unchanged). */
   report?: string;
   introducedWarnings: Diagnostic[];
@@ -2688,11 +2665,10 @@ function gateCandidate(
         if (added.length === 1) out.splice(added[0]!.start - 2, appendedNote.lines.length + 1 + after);
         return parseLedger(joinDocument(out, loaded.doc));
       };
-      const restored = [strip(1), strip(0)].find((candidate) => closeNotesPreserved(source, candidate)) ?? strip(1);
       if (added.length !== 1 || next.problems.length !== old.problems.length ||
           JSON.stringify(candidateLines.slice(added[0]!.start - 1, added[0]!.end)) !== JSON.stringify(appendedNote.lines) ||
           JSON.stringify(frames(source, old.notes)) !== JSON.stringify(frames(candidateParsed, next.notes.filter((note) => note.key !== appendedNote.key))) ||
-          !closeNotesPreserved(source, restored)) {
+          !(closeNotesPreserved(source, strip(1)) || closeNotesPreserved(source, strip(0)))) {
         return closeNoteRefusal(loaded.lines, candidateLines);
       }
     } else if (!closeNotesPreserved(source, candidateParsed, expunged, lostNotes)) {
@@ -2783,7 +2759,7 @@ function gateCandidate(
   }
   const candidateRefusal = validateCandidate?.(parsed);
   if (candidateRefusal) return candidateRefusal;
-  return { unchanged: unchangedCandidate, newLines, content, parsed, errors: after, report, introducedWarnings };
+  return { unchanged: unchangedCandidate, newLines, content, parsed, errors: after, warnings: checked.warnings, report, introducedWarnings };
 }
 
 /** A preview's receipt is marked as one (#253); the real write keeps the plain receipt. */
@@ -2791,10 +2767,21 @@ function previewReceipt(receipt: string | undefined): string | undefined {
   return receipt ? `preview: ${receipt}` : receipt;
 }
 
+function editBaseline(source: EditSource) {
+  return { parsed: source.ledger, warnings: source.warnings };
+}
+
 function commitEditPlan(file: string, plan: EditPlan, dryRun: boolean, options: CommitOptions = {}): CliResult {
-  const { loaded, ledger, errors, warnings } = plan.source;
+  const { loaded, errors } = plan.source;
   return commit(file, loaded, errors, materializeEdits(plan), dryRun, {
-    ...options, baselineWarnings: { parsed: ledger, warnings },
+    ...options, baselineWarnings: editBaseline(plan.source),
+  });
+}
+
+function commitArchiveEditPlan(file: string, plan: EditPlan & { frames: FrameInput[] }, dryRun: boolean, options: CommitWithArchiveOptions) {
+  const { loaded, errors } = plan.source;
+  return commitWithArchive(file, loaded, errors, materializeEdits(plan), dryRun, plan.frames, {
+    ...options, baselineWarnings: editBaseline(plan.source),
   });
 }
 
@@ -4560,7 +4547,7 @@ function planOpenClose(input: {
 
   let noteKey: string | undefined;
   let noteFrame: string[] | undefined;
-  let noteCandidate: { content: string; parsed: ReturnType<typeof parseLedger>; lines: string[] } | undefined;
+  let noteCandidate: ParsedText | undefined;
   let itemsFrame: string[] | undefined;
   let plan: string | undefined;
   // Items the body carried before this close; >1 means the cell alone cannot
@@ -4623,10 +4610,8 @@ function planOpenClose(input: {
       if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
       lines = [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
     }
-    const finalLines = terminate(lines, loaded.doc, loaded.lines, preserveTrailingBlanks);
-    const candidateText = joinDocument(finalLines, loaded.doc);
-    const candidate = parseLedger(candidateText);
-    noteCandidate = { content: candidateText, parsed: candidate, lines: finalLines };
+    noteCandidate = finalizeCandidate(loaded, lines, preserveTrailingBlanks);
+    const { content: candidateText, parsed: candidate } = noteCandidate;
     if (archivePayloadSnapshot(ledger, keepBody ? idText : undefined) !== archivePayloadSnapshot(candidate, keepBody ? idText : undefined) ||
         archiveFramingSnapshot(ledger, keepBody ? idText : undefined) !== archiveFramingSnapshot(candidate, keepBody ? idText : undefined)) {
       return err("issuemd close: existing archive payload or framing would change\n", 3);
@@ -4653,8 +4638,18 @@ function planOpenClose(input: {
     return err(`issuemd close: cannot update the archive pointer in 附录: ${(error as Error).message}\n`, 3);
   }
 
+  // Reuse the plan's parse at the gate when the bytes match. An unadorned
+  // close needs no parse before the gate; keep that path lazy.
+  const final = backup || archive || noteCandidate
+    ? finalizeCandidate(loaded, lines, preserveTrailingBlanks, noteCandidate)
+    : undefined;
+
   if (archive && archivedPayloadLines) {
-    const candidate = parseLedger(joinDocument(lines, loaded.doc));
+    // The v3 proof has always judged the post-pointer, *unterminated* text.
+    // Keep that preimage exactly; reuse the attempt's parse only when the
+    // terminated bytes are identical, otherwise parse the preimage as before.
+    const preimage = joinDocument(lines, loaded.doc);
+    const candidate = final?.content === preimage ? final.parsed : parseLedger(preimage);
     const invalid = validateSerializedArchive(candidate, idText, archivedPayloadLines);
     if (invalid) return err(`issuemd close: refusing to write v3 archive for #${idText}: ${invalid}\n`, 3);
   }
@@ -4685,17 +4680,9 @@ function planOpenClose(input: {
       (v["drop-body"] ? "\n" : "; use --keep-body to keep the body in 附录\n");
   // Prose references (#N) in the body kept those ids reserved for `new`;
   // with the body moved out they are free again. Closing deletes the body
-  // anyway, so this is a note, not a refusal (spec §6).
-  const candidateParse = backup ? (() => {
-    // The gate terminates the candidate the same way. When the pointer
-    // rewrite changed nothing, the note path's parse is the gate's parse;
-    // otherwise parse the terminated candidate once and hand it to the gate.
-    const finalLines = terminate(lines, loaded.doc, loaded.lines, preserveTrailingBlanks);
-    const content = joinDocument(finalLines, loaded.doc);
-    if (noteCandidate && noteCandidate.content === content) return { content, parsed: noteCandidate.parsed };
-    return { content, parsed: parseLedger(content) };
-  })() : undefined;
-  const freed = candidateParse ? freedIdsNote(ledger, candidateParse.parsed, archiveForReservations(file).archive) : "";
+  // anyway, so this is a note, not a refusal (spec §6). Only a body backup
+  // frees ids: a kept body stays in this ledger and keeps them reserved.
+  const freed = backup && final ? freedIdsNote(ledger, final.parsed, archiveForReservations(file).archive) : "";
   const freedNote = freed ? `note: no longer reserved after the body moved out: ${freed}\n` : "";
   let overLimit: Diagnostic | undefined;
   const options: CommitOptions = {
@@ -4704,7 +4691,7 @@ function planOpenClose(input: {
     // preservation check; only an actual note needs the appended-frame proof.
     ...(noteKey && noteFrame ? { appendedNote: { key: noteKey, lines: noteFrame } } : {}),
     ...(itemsFrame ? { appendedItems: { id: idText, lines: itemsFrame } } : {}),
-    candidateParse,
+    candidateParse: final,
     observeCheck(report) { overLimit = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
     allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id === idText,
     preserveTrailingBlanks,
@@ -4754,7 +4741,7 @@ function closeBatch(rest: string[], v: Values): CliResult {
   if (note && "code" in note) return note;
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
+  const { loaded, ledger, warnings: baselineWarnings } = opened;
   // §3/§12 R11: --note on open issues closes them, so the status is named;
   // the refusal names the first open id and replays the whole batch. It comes
   // before the gate check (fix wave) so one retry fixes both: with no gate the
@@ -4785,12 +4772,12 @@ function closeBatch(rest: string[], v: Values): CliResult {
   const refused: { idText: string; result: CliResult }[] = [];
   // Each step starts from the previous step's gated candidate, as the next
   // single-id close would start from the file the previous one wrote.
-  let current: Loaded = loaded;
-  let currentLedger = ledger;
-  let currentErrors = errors;
+  let current = opened;
+  /** The last step's gated bytes and parse: the final commit's candidate. */
+  let finalParse: ParsedText | undefined;
   for (const idText of ids) {
     const refuse = (result: CliResult) => { refused.push({ idText, result }); };
-    const found = findRow(currentLedger, idText);
+    const found = findRow(current.ledger, idText);
     if (!found) { refuse(missingIssue("close", idText)); continue; }
     const shape = perIdRefusal("close", idText, found);
     if (shape) { refuse(shape); continue; }
@@ -4799,14 +4786,15 @@ function closeBatch(rest: string[], v: Values): CliResult {
       continue;
     }
     const plan = planOpenClose({
-      file, v, idText, found, ledger: currentLedger, loaded: current, baselineWarnings,
+      file, v, idText, found, ledger: current.ledger, loaded: current.loaded, baselineWarnings,
       note: note ?? undefined, cellCriteria: undefined, closeDate, supersedes: undefined, withPlan: false,
     });
     if ("code" in plan) { refuse(plan); continue; }
     // §12 R5: this id's frames are proved on its own step by the same gate a
     // single-id close passes (padding, history, markers, new errors).
-    const gated = gateCandidate(file, current, currentErrors, plan.lines, {
+    const gated = gateCandidate(file, current.loaded, current.errors, plan.lines, {
       ...plan.options,
+      baselineWarnings: editBaseline(current),
       archivedMarkers: { ...plan.options.archivedMarkers, intoFrames: [...(plan.options.archivedMarkers?.intoFrames ?? []), ...(plan.frame ? [plan.frame.payload] : [])] },
     });
     if ("code" in gated) { refuse(gated); continue; }
@@ -4814,10 +4802,10 @@ function closeBatch(rest: string[], v: Values): CliResult {
     const { backup, frame, keptPayload, keepBody, options: { appendedNote, appendedItems, report } } = plan;
     steps.push({ idText, plan: { backup, frame, keptPayload, keepBody, options: { appendedNote, appendedItems, report } } });
     const text = gated.newLines.join("\n") + (loaded.doc.finalNewline && gated.newLines.length > 0 ? "\n" : "");
-    current = { ...loaded, lines: gated.newLines, doc: { ...loaded.doc, text } };
-    currentLedger = gated.parsed;
-    rememberWriteSource(current.doc, currentLedger);
-    currentErrors = gated.errors;
+    const next = { ...loaded, lines: gated.newLines, doc: { ...loaded.doc, text } };
+    rememberWriteSource(next.doc, gated.parsed);
+    current = { loaded: next, ledger: gated.parsed, errors: gated.errors, warnings: gated.warnings };
+    finalParse = gated;
   }
   const meta = { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] as Diagnostic[], ids };
   if (refused.length > 0) {
@@ -4854,7 +4842,9 @@ function closeBatch(rest: string[], v: Values): CliResult {
       return undefined;
     },
     // Every step already applied its own trailing-blank rule (R4), so the
-    // final candidate is taken as is.
+    // final candidate is taken as is. The last step parsed exactly these
+    // bytes; the gate still runs, only its parse is reused.
+    candidateParse: finalParse,
     preserveTrailingBlanks: true,
     receipt: `${ids.map((id) => `#${id}`).join(", ")} closed as ${status}`,
     extra: { closed: ids, ...(keys.length > 0 ? { notes: keys } : {}) },
@@ -4866,7 +4856,7 @@ function closeBatch(rest: string[], v: Values): CliResult {
   const withIds = (result: CliResult): CliResult => ({ ...result, meta: { ...(result.meta ?? meta), ids } });
   // §12 R7: no backup frame, no archive file: a plain commit.
   if (frames.length === 0) {
-    const result = commit(file, loaded, errors, current.lines, !!v["dry-run"], options);
+    const result = commitEditPlan(file, { source: opened, candidate: current.loaded.lines }, !!v["dry-run"], options);
     return withIds(result.code === 0 && kept.length > 0 ? { ...result, stderr: result.stderr + keptNotes() } : result);
   }
   const backedUp = steps.filter(({ plan }) => plan.backup);
@@ -4881,7 +4871,7 @@ function closeBatch(rest: string[], v: Values): CliResult {
       backedUp.map(({ idText, plan }) => `  #${idText}: ${plan.backup!.prose.lines} line(s), ${plan.backup!.prose.bytes} bytes ${plan.backup!.what}\n`).join("") +
       "Choose: --keep-body (archive the bodies in 附录; reopen restores them) or --drop-body (delete them; git history keeps them)\n",
   };
-  const published = commitWithArchive(file, loaded, errors, current.lines, !!v["dry-run"], frames, { ...options, archiveRefusal, archiveSummary: !v["archive-patch"] });
+  const published = commitArchiveEditPlan(file, { source: opened, candidate: current.loaded.lines, frames }, !!v["dry-run"], { ...options, archiveRefusal, archiveSummary: !v["archive-patch"] });
   const { result, archive: written, preview } = published;
   const shape = (name: string, created: boolean, list: PublishedFrame[]) => ({
     file: name, created, frames: list.map(({ key, sha256, lines, bytes, appended }) => ({ key, sha256, lines, bytes, appended })),
@@ -5201,7 +5191,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
   if ("code" in planned) return planned;
   const { lines, frame, backup, options: closeOptions, escapedNote, keepBody, overLimit: overLimitOf } = planned;
   if (backup && frame) {
-    const published = commitWithArchive(file, loaded, errors, lines, !!v["dry-run"], [frame], { ...closeOptions, archiveRefusal: backup.refusal, archiveSummary: !v["archive-patch"] });
+    const published = commitArchiveEditPlan(file, { source: opened, candidate: lines, frames: [frame] }, !!v["dry-run"], { ...closeOptions, archiveRefusal: backup.refusal, archiveSummary: !v["archive-patch"] });
     const { result: backedUp, archive: written, preview } = published;
     if (backedUp.code === 0 && preview && backedUp.meta) {
       const planned = preview.frames[0]!;
@@ -5231,7 +5221,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
       },
     };
   }
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], closeOptions);
+  const result = commitEditPlan(file, { source: opened, candidate: lines }, !!v["dry-run"], closeOptions);
   if (keepBody && result.code === 0) {
     const overLimit = overLimitOf();
     const hint = overLimit ? `W201: #${idText} ${overLimit.message}\n` : "";
@@ -5685,7 +5675,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   }
   const opened = openLedger(file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger } = opened;
 
   const found = findRow(ledger, idText);
   if (!found && isExpunged(ledger, idText)) {
@@ -5707,9 +5697,8 @@ function cmdReopen(rest: string[], v: Values): CliResult {
         ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(loaded), meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } }
         : { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, warnings: [] } };
     }
-    const lines = [...loaded.lines];
-    lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 1, wanted);
-    return commit(file, loaded, errors, lines, !!v["dry-run"], { receipt: `#${idText} status ${found.row.status} → ${wanted}` });
+    const edit = { line: found.row.line, text: replaceCell(loaded.lines[found.row.line - 1]!, 1, wanted) };
+    return commitEditPlan(file, { source: opened, edits: [edit] }, !!v["dry-run"], { receipt: `#${idText} status ${found.row.status} → ${wanted}` });
   }
   // Closed rows may carry summaries that cannot be a body heading (older
   // ledgers); reopening needs one, so name the fix instead of failing the gate.
@@ -5995,7 +5984,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     }
   }
 
-  const committed = commit(file, loaded, errors, lines, !!v["dry-run"], {
+  const committed = commitEditPlan(file, { source: opened, candidate: lines }, !!v["dry-run"], {
     preserveTrailingBlanks: restoreAtEof,
     receipt: `#${idText} reopened as ${reopenStatus}`,
     ...(criteriaPromoted ? { extra: { criteriaPromoted } } : {}),
@@ -8887,7 +8876,7 @@ function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent 
   }
   const opened = openLedger(file);
   if ("code" in opened) return opened;
-  const { loaded, errors } = opened;
+  const { loaded } = opened;
   const asLedger = (lines: string[]) => structuralView(lines, loaded.doc.finalNewline);
   const date = intent?.date ?? planDate(v);
   const binding = {
@@ -9085,7 +9074,7 @@ function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent 
   // Only ids that move: criteria items, and evidence items with at least one run (skipped/unordered ids stay out).
   const ids = jsonItems.filter((item) => item.kind === "criteria" || item.kind === "close-note" || (item.kind === "evidence" && (item.runs as unknown[]).length > 0))
     .map((item) => `#${item.id}`);
-  const { result, archive: written, preview } = commitWithArchive(file, loaded, errors, lines, dry, frames, {
+  const { result, archive: written, preview } = commitArchiveEditPlan(file, { source: opened, candidate: lines, frames }, dry, {
     report: shown + already + reservations.warning + (dry ? `plan: ${token}\n` : ""),
     ...(snapshot ? { reuseSnapshot: snapshot.prepared } : {}),
     receipt: `compact: ${frames.length} frame(s) moved to ${archiveName}${ids.length ? ` (${receiptIds([...new Set(ids)], !!v.json)})` : ""}`,
