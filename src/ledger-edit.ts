@@ -12,7 +12,7 @@ import type { LedgerRow, TableKind } from "./ledger.js";
 import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, htmlBlockLines, APPENDIX_AUTO, archiveInventory, archivedPointers, LOST_RECORD, type parseLedger } from "./ledger.js";
 import { compareIds, idText, parseId } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
-import { stripSeqStamp, visibleStamp } from "./round-stamps.js";
+import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 import { hashSpans } from "./hash-scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { bodyVisibility, type BodyVisibility, endsInFence, inlineCodeRanges, fencedLines, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "./scan.js";

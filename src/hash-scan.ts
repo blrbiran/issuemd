@@ -1,4 +1,4 @@
-import { inCommentSpan } from "./round-stamps.js";
+import { inCommentSpan } from "./markdown-comments.js";
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 
 export type HashSpan = { hash: string; start: number; end: number };
