@@ -20,6 +20,7 @@ import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility,
 import { scanFences } from "./scan.js";
 import { testStage } from "./io.js";
 import { appendixBlankRuns } from "./blank-lines.js";
+import type { ReadBodyScan } from "./parse-index.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
 export { STATUS_CLASSES };
@@ -186,7 +187,7 @@ function checkBodySize(
     message: `${subject} exceeds limits: ${over.join(", ")}${next ? `; ${next}` : ""}` });
 }
 
-function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: Options["bodySizeAdvice"]) {
+function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: Options["bodySizeAdvice"], scanBody?: ReadBodyScan) {
   const { lines, visible, errors, warnings } = ledger;
   const { body, bodies } = checkHeadings(ledger);
   const markdownMasks = archiveInventory(ledger).masks;
@@ -216,14 +217,16 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
     if (row && foldWhitespace(row.summary) !== foldWhitespace(unescapeCell(title))) {
       errors.push({ code: "E106", line, id, message: "Body title and index summary differ", expected: row.summary, actual: title });
     }
-    const bodyLines = lines.slice(line - 1, end);
+    const local = scanBody?.(line, end);
+    const bodyLines = local?.lines ?? lines.slice(line - 1, end);
+    const rawFences = local?.fences ?? scanFences(bodyLines, true);
     const ignored = ignoredFenceLines(lines, markdownMasks, line, bodyLines.length);
-    const unclosedFence = scanFences(bodyLines, true, ignored).unclosed;
+    const unclosedFence = (ignored.includes(true) ? scanFences(bodyLines, true, ignored) : rawFences).unclosed;
     if (unclosedFence) warnings.push({
       code: "W270", line: line + unclosedFence.line - 1, id,
       message: "Unclosed fenced code block; close it before modifying this issue section (close --keep-body and reopen refuse while the fence is unclosed)",
     });
-    const fenced = fencedLines(bodyLines, true);
+    const fenced = rawFences.fenced;
     const labelLines = new Map<string, number[]>();
     for (const { label: name, line: current } of bodyLabels(bodyLines, 2, bodyLines.length, fenced)) {
       // Bold Q/A dialogue is readable through show --label but is not a field
@@ -1194,6 +1197,11 @@ export function missingIdsNotes(parsed: Ledger): string[] {
 
 /** Validate the same parsed snapshot a read command uses for its view. */
 export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedCheckOptions = {}) {
+  return checkLedgerWithIndex(parsed, file, options);
+}
+
+/** @internal */
+export function checkLedgerWithIndex(parsed: Ledger, file: string, options: ParsedCheckOptions, scanBody?: ReadBodyScan) {
   testStage("check-parsed-ledger");
   const ledger = {
     ...parsed,
@@ -1331,7 +1339,7 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedC
         errors.push({ code: "E104", line: row.line, id: idText({ ...span, start: overlap }), message: "ID appears in both tables" });
       }
     }
-    checkBodies(ledger, open, ids, limits, options.bodySizeAdvice);
+    checkBodies(ledger, open, ids, limits, options.bodySizeAdvice, scanBody);
     checkRows(ledger, ids);
     checkDuplicateSummaries(ledger);
     checkAppendix(ledger, limits);

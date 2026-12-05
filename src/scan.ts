@@ -24,6 +24,8 @@
  *   That's the conservative choice — prefer under-counting to over-counting.
  */
 
+import { testStage } from "./io.js";
+
 export const HTML_BLOCK_TAGS = new Set([
   "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center", "col", "colgroup",
   "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form",
@@ -223,9 +225,21 @@ export function matchHeading(line: string, lineNo: number): Heading | null {
  */
 export type FenceScan = { fenced: boolean[]; unclosed?: { line: number } };
 
+const leadingFence = /^[ \t]*(?:```|~~~)/;
+
+/** @internal */
+export function mayContainFence(lines: readonly string[]): boolean {
+  return lines.some((line) => leadingFence.test(line));
+}
+
 /** Scan fence masks and retain the opener of a fence left open at the range end. */
 export function scanFences(lines: string[], inBody = false, ignored: boolean[] = []): FenceScan {
+  testStage("fence-scan-request");
   const fenced = new Array<boolean>(lines.length).fill(false);
+  // With fresh fence state, neither list indentation nor a mask can open a
+  // fence if every line lacks a delimiter.
+  if (!mayContainFence(lines)) return { fenced };
+  testStage("scan-fences");
   let fence: { char: string; len: number; margin: number; line: number } | undefined;
   let listMargin = 0;
   for (let index = 0; index < lines.length; index++) {
@@ -263,6 +277,7 @@ export function fencedLines(lines: string[], inBody = false): boolean[] {
 
 /** True when the last line leaves a code fence open in the given context. */
 export function endsInFence(lines: string[], inBody = false): boolean {
+  testStage("ends-in-fence");
   return scanFences(lines, inBody).unclosed !== undefined;
 }
 

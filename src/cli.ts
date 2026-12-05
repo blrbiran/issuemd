@@ -29,7 +29,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import { fileURLToPath } from "node:url";
 
-import { inlineCodeRanges, scan } from "./scan.js";
+import { inlineCodeRanges, mayContainFence, scan } from "./scan.js";
 import { inCommentSpan, MAX_STAMP_SEQ, maxStampSeq, reconcileStamps, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, visibleStamp, type StampCounts } from "./round-stamps.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
@@ -125,6 +125,7 @@ import {
   withJsonBody,
   withBody,
   indexWithBody,
+  listedBodyScans,
   bodyContentLines,
   criteriaViewText,
   SIZE_HINT_MIN_BYTES,
@@ -1375,8 +1376,6 @@ function cmdList(rest: string[], v: Values): CliResult {
   if (v["with-body"] && !v.json) {
     return err("issuemd list: --with-body applies to --json output; add --json\n", 2);
   }
-  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
-  const report = issueReadDiagnostics(ledger, file, v["with-body"] ? archiveFile.archive : undefined);
   if (v.all && v.closed) return err("issuemd list: --all lists both tables; drop --closed\n", 2);
 
   // A typo'd filter used to look exactly like an empty result (dogfood #33).
@@ -1415,7 +1414,8 @@ function cmdList(rest: string[], v: Values): CliResult {
     return err(`issuemd list: --status '${statuses.join(",")}' spans the open and closed tables; add --all to list both\n`, 2);
   }
   const table: TableKind | "all" = v.all ? "all" : v.closed || onlyClosed ? "closed" : "open";
-  const tableOf = (row: LedgerRow): TableKind => ledger.rows.closed.includes(row) ? "closed" : "open";
+  const closedRows = table === "all" ? new Set(ledger.rows.closed) : undefined;
+  const tableOf = (row: LedgerRow): TableKind => closedRows?.has(row) ? "closed" : "open";
   const rows = table === "all"
     ? [...filterRows(ledger.rows.open, { status: statuses, priority: priorities }),
       ...filterRows(ledger.rows.closed, { status: statuses, priority: priorities })]
@@ -1435,27 +1435,30 @@ function cmdList(rest: string[], v: Values): CliResult {
   const undeclaredStatus = undeclared.length
     ? `warning W220: status '${undeclared.join("', '")}' is undeclared; this filter matches the existing row as written\n`
     : "";
-  const incomplete = unreadableNote(ledger);
-  const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
-    wrongPriority + undeclaredStatus + incomplete;
-  if (v["ids-only"]) {
-    const body = { file, snapshot: loaded.textSnapshot(), ids: rows.map(rowIds) };
-    return { code: rows.length === 0 ? 1 : 0, stdout: JSON.stringify(body, null, 2) + "\n", stderr };
-  }
-  let issues = rows.map((row) => {
+  let issues = v["ids-only"] ? [] : rows.map((row) => {
     const kind = table === "all" ? tableOf(row) : table;
     return table === "all" ? { ...toListedIssue(row, kind), table: kind } : toListedIssue(row, kind);
   });
-  let cutNote = "";
   if (v.expand) {
     const expanded = expandIssues(issues);
     if (!expanded) return err("issuemd list: --expand would produce more than 100000 entries\n", 2);
     issues = expanded;
   }
-  if (v["with-body"]) {
-    const blocks = bodyBlocks(ledger);
-    const index = indexWithBody(ledger, issues, blocks);
-    issues = issues.map((issue) => compactWithBody(withBody(ledger, issue, index, archiveFile), extraFields));
+  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
+  const bodyIndex = v["with-body"] ? loaded.index() : undefined;
+  const index = bodyIndex && indexWithBody(ledger, issues, [...bodyIndex.bodyBlocks()]);
+  const sharedBodyIndex = bodyIndex && mayContainFence(ledger.lines) ? bodyIndex : undefined;
+  const scanBody = sharedBodyIndex && index && listedBodyScans(issues, index, sharedBodyIndex);
+  const report = issueReadDiagnostics(loaded, file, bodyIndex ? archiveFile.archive : undefined, undefined, scanBody);
+  const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
+    wrongPriority + undeclaredStatus + unreadableNote(ledger);
+  if (v["ids-only"]) {
+    const body = { file, snapshot: loaded.textSnapshot(), ids: rows.map(rowIds) };
+    return { code: rows.length === 0 ? 1 : 0, stdout: JSON.stringify(body, null, 2) + "\n", stderr };
+  }
+  let cutNote = "";
+  if (bodyIndex && index) {
+    issues = issues.map((issue) => compactWithBody(withBody(ledger, issue, index, archiveFile, sharedBodyIndex), extraFields));
     cutNote = criteriaCutNote(report.warnings, new Set(issues.flatMap((issue) => issue.body ? [issue.body.id] : [])));
     // One note per pointer: --expand and multi-id rows reach the same pointer
     // from several entries (round 37 review).
@@ -1600,7 +1603,7 @@ function cmdCounts(rest: string[], v: Values): CliResult {
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
   const ledger = loaded.parsed();
-  const report = checkParsedLedger(ledger, file);
+  const report = issueReadDiagnostics(loaded, file);
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
@@ -1637,8 +1640,12 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
-  const report = issueReadDiagnostics(ledger, file, archiveFile.archive, id);
-  const view = viewIssue(ledger, id, archiveFile);
+  const index = loaded.index();
+  const found = index.findRow(id);
+  const block = found && index.bodyFor(found);
+  const scanBody = block && index.scansFor([block]);
+  const report = issueReadDiagnostics(loaded, file, archiveFile.archive, id, scanBody);
+  const view = viewIssue(ledger, id, archiveFile, index);
   if (!view) {
     const bad = unreadableHolding(ledger, id);
     if (bad) {
@@ -1903,7 +1910,7 @@ function cmdRead(rest: string[], v: Values): CliResult {
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
   const { src } = loaded;
-  if (v.archived) return readArchivedSection(file, src, title, v);
+  if (v.archived) return readArchivedSection(file, loaded, title, v);
   const sections = buildSections(scan(src), countLines(src));
   const h2s = sections.filter((section) => section.level === 2);
   const matches = h2s.filter((section) => section.title === title);
@@ -1927,12 +1934,12 @@ function cmdRead(rest: string[], v: Values): CliResult {
  * each frame's payload in marker order, one blank line between frames. stderr
  * names the frame each part comes from.
  */
-function readArchivedSection(file: string, src: string, title: string, v: Values): CliResult {
+function readArchivedSection(file: string, document: LedgerDocument, title: string, v: Values): CliResult {
   const verb = "issuemd read --archived";
   if (file === "-") return err(`${verb}: the archive file sits next to the ledger; pass the ledger path, not stdin\n`, 2);
   const occurrence = parseOccurrence(v, "read");
   if (typeof occurrence === "object") return occurrence;
-  const ledger = parseLedger(src);
+  const ledger = document.parsed();
   const located = locateSection(ledger, title, occurrence, "read");
   if ("error" in located) {
     const more = located.candidates?.length ? `\nsections: ${located.candidates.map((name) => `'${name}'`).join(", ")}` : "";

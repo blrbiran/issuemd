@@ -645,13 +645,18 @@ export function parseLedger(src: string) {
 
 export type HighWaterRecord = { line: number; value?: number };
 
+function preambleLines({ lines, sections }: { lines: string[]; sections: Section[] }): string[] {
+  const firstH2 = sections.find((section) => section.level === 2);
+  return firstH2 ? lines.slice(0, firstH2.line_start - 1) : lines;
+}
+
 /** Read the optional allocation high-water mark from the document preamble. */
 export function highWaterRecords(ledger: { lines: string[]; sections: Section[] }): HighWaterRecord[] {
-  const firstH2 = ledger.sections.find((section) => section.level === 2)?.line_start ?? ledger.lines.length + 1;
-  const fenced = fencedLines(ledger.lines, true);
+  const lines = preambleLines(ledger);
+  const fenced = fencedLines(lines, true);
   const records: HighWaterRecord[] = [];
-  for (let index = 0; index < firstH2 - 1; index++) {
-    const line = ledger.lines[index]!;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]!;
     if (fenced[index] || !/^ {0,3}<!-- issuemd:high-water:/.test(line)) continue;
     const match = /^ {0,3}<!-- issuemd:high-water: ([1-9]\d*) -->[ \t]*$/.exec(line);
     const value = match ? Number(match[1]) : undefined;
@@ -706,13 +711,13 @@ export type IdMarkerSet = { ids: Set<number>; problems: { line: number; message:
  * first H2, never inside a fence.
  */
 export function idMarkerRecords(ledger: { lines: string[]; sections: Section[] }, kind: IdMarkerKind): IdMarkerRecord[] {
-  const firstH2 = ledger.sections.find((section) => section.level === 2)?.line_start ?? ledger.lines.length + 1;
-  const fenced = fencedLines(ledger.lines, true);
+  const lines = preambleLines(ledger);
+  const fenced = fencedLines(lines, true);
   const prefix = new RegExp(`^ {0,3}<!-- issuemd:${kind}:`);
   const full = new RegExp(`^ {0,3}<!-- issuemd:${kind}: (\\S+) -->[ \\t]*$`);
   const records: IdMarkerRecord[] = [];
-  for (let index = 0; index < firstH2 - 1; index++) {
-    const line = ledger.lines[index]!;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]!;
     if (fenced[index] || !prefix.test(line)) continue;
     const match = full.exec(line);
     const ids = match ? parseIdRanges(match[1]!) : undefined;
@@ -1630,13 +1635,13 @@ export type EffectiveLimits = { bodyBytes: number; bodyLines: number; source: "l
  * rule the high-water mark follows.
  */
 export function limitsRecords(ledger: { lines: string[]; sections: Section[] }): LimitsRecord[] {
-  const firstH2 = ledger.sections.find((section) => section.level === 2)?.line_start ?? ledger.lines.length + 1;
-  const fenced = fencedLines(ledger.lines, true);
-  const rawHtml = htmlBlockLines(ledger.lines, fenced);
+  const lines = preambleLines(ledger);
+  const fenced = fencedLines(lines, true);
+  const rawHtml = htmlBlockLines(lines, fenced);
   const records: LimitsRecord[] = [];
   let commentEnd: RegExp | undefined;
-  for (let index = 0; index < firstH2 - 1; index++) {
-    const line = ledger.lines[index]!;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]!;
     if (commentEnd) {
       if (commentEnd.test(line)) commentEnd = undefined;
       continue;

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { normalizeDocument } from "./io.js";
 import { parseLedger } from "./ledger.js";
+import { createParseIndex, type ParseIndex } from "./parse-index.js";
 
 /** Short content hash. Callers choose bytes or decoded text by contract. */
 export function snapshotOf(source: string | Buffer): string {
@@ -12,10 +13,13 @@ export function snapshotOf(source: string | Buffer): string {
 export function ledgerDocument(raw: Buffer) {
   const src = raw.toString("utf8");
   let parsed: ReturnType<typeof parseLedger> | undefined;
+  let index: ParseIndex | undefined;
+  const parse = () => parsed ??= parseLedger(src);
   return {
     raw,
     src,
-    parsed: () => parsed ??= parseLedger(src),
+    parsed: parse,
+    index: () => index ??= createParseIndex(parse),
     writeDocument: () => normalizeDocument(src),
     textSnapshot: () => snapshotOf(src),
     byteSnapshot: () => snapshotOf(raw),

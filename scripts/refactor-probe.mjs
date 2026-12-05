@@ -24,6 +24,8 @@ const archiveNeedle = "archive probe needle";
 const largePaddingFrames = 100;
 const cases = new Map([
   ...defaultCases,
+  ["5k-show", ["show", "ledger.md", "550", "--json"]],
+  ["small-show", ["show", "ledger.md", "2", "--json"]],
   // Select the heavier workloads explicitly to keep the default suite short.
   ["100mb-archive-check", ["check", "ledger.md", "--json"]],
   ["100mb-archive-check-advice", ["check", "ledger.md"]],
@@ -125,7 +127,8 @@ if (mode === "parity") {
     ["check", "ledger.md", "--json"], ["check", "ledger.md", "--strict"], ["check", "-", "--json"],
     ["list", "ledger.md", "--all", "--with-body", "--json"], ["show", "ledger.md", "2", "--json"],
     ["show", "ledger.md", "999", "--json"], ["limits", "ledger.md", "--id", "2", "--json"],
-    ["find", "ledger.md", "侧栏", "--json"],
+    ["find", "ledger.md", "侧栏", "--json"], ["counts", "ledger.md", "--json"],
+    ["read", "ledger.md", "正文"], ["read", "-", "正文"],
   ];
   const writeCases = [
     ["status", "ledger.md", "2", "观察"], ["rename", "ledger.md", "2", "新标题"],
@@ -231,6 +234,10 @@ if (mode === "parity") {
   const source = template.replace(tableEnd, `|---|---|---|---|\n${rows}\n\n## 已关闭`).replace("## 附录", `${bodies}\n## 附录`);
 
   async function prepare(name) {
+    if (name === "small-show") {
+      reset(canonical);
+      return;
+    }
     if (name.startsWith("5k-")) {
       reset(source);
       return;

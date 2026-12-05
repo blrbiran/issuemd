@@ -19,6 +19,7 @@ import { blankRunLines } from "./blank-lines.js";
 import type { ArchiveBodyResolver, ArchiveFileBody } from "./archive-body.js";
 import { archivedCriteriaPointers, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { closedCriteriaItems, closedCriteriaSource, type ClosedCriteriaSource } from "./criteria-source.js";
+import type { ParseIndex } from "./parse-index.js";
 
 export type ListedIssue = {
   /** The id cell as written: `7`, `20, 24, 29`, `7–20`. */
@@ -568,6 +569,19 @@ export function toListedIssue(row: LedgerRow, table: TableKind): ListedIssue {
   return issue;
 }
 
+/** @internal */
+export function listedBodyScans(issues: readonly ListedIssue[], index: WithBodyIndex, parseIndex: ParseIndex) {
+  const selected = new Set<BodyBlock>();
+  for (const issue of issues) {
+    if (issue.criteria != null || !issue.ids[0]) continue;
+    const row = index.rowsById.get(issue.ids[0]);
+    if (row?.table !== "open") continue;
+    const body = indexedBody(index, row);
+    if (body) selected.add(body);
+  }
+  return parseIndex.scansFor(selected);
+}
+
 /**
  * `list --json --with-body`: attach the body facts `show --json` exposes, from
  * one parse of the file. Without it a batch analysis of 60 open issues meant
@@ -575,13 +589,17 @@ export function toListedIssue(row: LedgerRow, table: TableKind): ListedIssue {
  * Resolution matches `viewIssue`: the row's first addressable id, then any
  * body the row owns; `bodyFrom` says when it is a sibling's.
  */
+export function withBody(ledger: ReturnType<typeof parseLedger>, issue: ListedIssue, index?: WithBodyIndex, archiveFile?: ArchiveBodyResolver): ListedIssue;
+/** @internal */
+export function withBody(ledger: ReturnType<typeof parseLedger>, issue: ListedIssue, index: WithBodyIndex, archiveFile: ArchiveBodyResolver | undefined, parseIndex: ParseIndex | undefined): ListedIssue;
 export function withBody(
   ledger: ReturnType<typeof parseLedger>,
   issue: ListedIssue,
   index = indexWithBody(ledger),
   archiveFile?: ArchiveBodyResolver,
+  parseIndex?: ParseIndex,
 ): ListedIssue {
-  index.closeNotesFor ??= closeNoteReader(ledger, archiveFile);
+  index.closeNotesFor ??= closeNoteReader(ledger, archiveFile, parseIndex);
   const spans = parseIds(issue.id);
   if (spans) issue = { ...issue, ...index.closeNotesFor(spans, issue.criteria == null ? "open" : "closed") };
   if (issue.criteria != null) {
@@ -626,8 +644,9 @@ export function withBody(
   // logarithmic instead of scanning all rows and blocks for every issue.
   const block = indexedBody(index, row);
   if (!block) return issue;
-  const bodyLines = ledger.lines.slice(block.line - 1, block.end);
-  const fenced = fencedLines(bodyLines, true);
+  const local = parseIndex?.localBody(block.line, block.end);
+  const bodyLines = local?.lines ?? ledger.lines.slice(block.line - 1, block.end);
+  const fenced = local?.fences.fenced ?? fencedLines(bodyLines, true);
   const visibility = bodyVisibility(bodyLines, fenced);
   const sourceBlocks = labelBlocksIn(bodyLines, 1, bodyLines.length, fenced, visibility);
   const { labels, labelBlocks, sentenceLabels, blocks: keptBlocks } = labelViews(bodyLines, sourceBlocks, visibility);
@@ -942,8 +961,11 @@ function indexCloseNotes(inventory: CloseNoteInventory) {
   };
 }
 
-function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: ArchiveBodyResolver) {
-  const inventory = inventoryCloseNotes(ledger);
+function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: ArchiveBodyResolver): (scope: readonly IdSpan[], table: TableKind) => CloseNotesView;
+/** @internal */
+function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile: ArchiveBodyResolver | undefined, index: ParseIndex | undefined): (scope: readonly IdSpan[], table: TableKind) => CloseNotesView;
+function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: ArchiveBodyResolver, index?: ParseIndex) {
+  const inventory = index ? index.closeNotes() : inventoryCloseNotes(ledger);
   const ledgerNotes = indexCloseNotes(inventory);
   const pointerIds = noteOwnerIds(inventory.pointers);
   let archiveNotes: typeof ledgerNotes | undefined;
@@ -1038,29 +1060,29 @@ export type IssueView = CloseNotesView & {
   criteriaBlocks?: { line: number; label: string; kind: "canonical" | "supplement"; lines: string[] }[];
 };
 
+/** @internal */
+export function bodyForIssue(ledger: ReturnType<typeof parseLedger>, found: FoundRow, blocks: readonly BodyBlock[] = bodyBlocks(ledger)) {
+  const exact = blocks.find((candidate) => idText(candidate.id) === found.id);
+  // An interior or sibling ID can supply the body of a range or comma row.
+  return exact ?? blocks.find((candidate) =>
+    found.row.ids.some((span) => covers(span, candidate.id)) && mayBorrow(ledger, found.row.line, candidate));
+}
+
 /** The full view `show` renders: table row plus the body block when one exists. */
+export function viewIssue(ledger: ReturnType<typeof parseLedger>, id: string, archiveFile?: ArchiveBodyResolver): IssueView | undefined;
+/** @internal */
+export function viewIssue(ledger: ReturnType<typeof parseLedger>, id: string, archiveFile: ArchiveBodyResolver | undefined, index: ParseIndex): IssueView | undefined;
 export function viewIssue(
   ledger: ReturnType<typeof parseLedger>,
   id: string,
   archiveFile?: ArchiveBodyResolver,
+  index: ParseIndex | undefined = undefined,
 ): IssueView | undefined {
-  const found = findRow(ledger, id);
+  const found = index ? index.findRow(id) : findRow(ledger, id);
   if (!found) return undefined;
   const criteriaItemsRecords = inventoryCriteriaItemsRecords(ledger).records;
-  // A body block is identified by its full id (`2` and `2a` are distinct
-  // issues). Prefer an exact match, then fall back to the row's other ids:
-  // `| 4, 24 |` keeps one body under 4, and `show 24` should still find it —
-  // but the view then says whose body it is instead of silently borrowing it.
-  const blocks = bodyBlocks(ledger);
-  const key = (span: IdSpan) => `${span.start}${span.suffix}`;
-  const exact = blocks.find((candidate) => key(candidate.id) === found.id);
-  // A range row (`5–7`) may keep its body under an interior id, exactly like
-  // `withBody` reads it; a comma row under any of its ids. Without `covers`,
-  // `show 5`/`show 7` said "(无正文块)" while `show 6` and `list --with-body`
-  // found it (round 14 black-box finding).
-  const block = exact ?? blocks.find((candidate) =>
-    found.row.ids.some((span) => covers(span, candidate.id)) && mayBorrow(ledger, found.row.line, candidate));
-  const owner = block ? key(block.id) : undefined;
+  const block = index ? index.bodyFor(found) : bodyForIssue(ledger, found);
+  const owner = block ? idText(block.id) : undefined;
   const kept = found.table === "closed" && !block
     ? archivedBodyForRow(ledger, found.row, found.id)
     : undefined;
@@ -1069,7 +1091,7 @@ export function viewIssue(
   const externalBody = external && !("problem" in external) ? external : undefined;
   const archived = kept ?? (externalBody ? archiveFileBodyView(externalBody) : undefined);
   const view: IssueView = {
-    ...closeNoteReader(ledger, archiveFile)(closeNoteScope(found), found.table),
+    ...closeNoteReader(ledger, archiveFile, index)(closeNoteScope(found), found.table),
     id: found.id,
     table: found.table,
     status: found.row.status,
@@ -1104,8 +1126,9 @@ export function viewIssue(
     if (owner && owner !== found.id) view.body!.inherited = true;
     // Work on the body's own slice: `fencedLines` and the label scan then cost
     // O(body), not O(file) per label (review 13 performance finding).
-    const bodyLines = externalBody ? externalBody.payload : ledger.lines.slice(displayedBody.line - 1, displayedBody.end);
-    const fenced = fencedLines(bodyLines, true);
+    const local = block ? index?.localBody(block.line, block.end) : undefined;
+    const bodyLines = externalBody ? externalBody.payload : local?.lines ?? ledger.lines.slice(displayedBody.line - 1, displayedBody.end);
+    const fenced = local?.fences.fenced ?? fencedLines(bodyLines, true);
     const visibility = bodyVisibility(bodyLines, fenced);
     const sourceBlocks = labelBlocksIn(bodyLines, 1, bodyLines.length, fenced, visibility);
     const { labels, labelBlocks, sentenceLabels, blocks: keptBlocks } = labelViews(bodyLines, sourceBlocks, visibility);

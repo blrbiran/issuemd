@@ -2,10 +2,10 @@ import { dirname } from "node:path";
 import { realpathSync } from "node:fs";
 import type { ArchiveCheckRead, ArchiveRead, SiblingScan } from "./archive-file.js";
 import type { CheckFrameSource } from "./archive-check-facts.js";
-import { inventoryCloseNotes } from "./close-notes.js";
-import { checkParsedLedger, missingIdsNotes } from "./ledger-check.js";
+import { checkLedgerWithIndex, checkParsedLedger, missingIdsNotes } from "./ledger-check.js";
 import type { LedgerDocument } from "./ledger-document.js";
-import { closeNoteScope, findRow } from "./ledger-read.js";
+import { closeNoteScope } from "./ledger-read.js";
+import type { ReadBodyScan } from "./parse-index.js";
 import { parseId, spanCovers } from "./issue-id.js";
 
 type Ledger = ReturnType<LedgerDocument["parsed"]>;
@@ -73,14 +73,15 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
 }
 
 function closeNoteArchiveForDiagnostics(
-  ledger: Ledger, readArchive: () => ArchiveRead | undefined, selection?: string,
+  document: LedgerDocument, readArchive: () => ArchiveRead | undefined, selection?: string,
 ): ArchiveRead | undefined {
-  if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))) return undefined;
+  if (!document.parsed().lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))) return undefined;
   if (selection != null) {
-    const found = findRow(ledger, selection);
+    const index = document.index();
+    const found = index.findRow(selection);
     if (!found) return undefined;
     const scope = closeNoteScope(found);
-    const hasPointer = inventoryCloseNotes(ledger).pointers.some(({ id }) => {
+    const hasPointer = index.closeNotes().pointers.some(({ id }) => {
       const owner = parseId(id);
       return owner != null && scope.some((span) => spanCovers(span, owner));
     });
@@ -89,6 +90,9 @@ function closeNoteArchiveForDiagnostics(
   return readArchive() ?? { problem: "the ledger was read from stdin, so its archive file cannot be located" };
 }
 
-export function issueReadDiagnostics(ledger: Ledger, file: string, readArchive?: () => ArchiveRead | undefined, selection?: string): CheckReport {
-  return checkParsedLedger(ledger, file, { archive: readArchive && closeNoteArchiveForDiagnostics(ledger, readArchive, selection) });
+export function issueReadDiagnostics(
+  document: LedgerDocument, file: string, readArchive?: () => ArchiveRead | undefined, selection?: string, scanBody?: ReadBodyScan,
+): CheckReport {
+  const archive = readArchive && closeNoteArchiveForDiagnostics(document, readArchive, selection);
+  return checkLedgerWithIndex(document.parsed(), file, { archive }, scanBody);
 }

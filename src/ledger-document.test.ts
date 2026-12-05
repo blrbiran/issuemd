@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
+import { __setTestHook } from "./io.js";
 import { ledgerDocument, snapshotOf } from "./ledger-document.js";
-import { sectionOwners } from "./ledger.js";
+import { bodyBlocks, sectionOwners } from "./ledger.js";
+import { findRow } from "./ledger-read.js";
+import { scanFences } from "./scan.js";
 import { canonicalLedger } from "../tests/round42-fixtures.js";
 
 // Invalid UTF-8 has the same decoded text as a real U+FFFD, but a different
@@ -16,13 +19,100 @@ test("ledger read and write views retain their distinct representations", () => 
   expect(doc.textSnapshot()).not.toBe(doc.byteSnapshot());
 });
 
-test("read consumers share the parse of a captured document, not another document's parse", () => {
-  const raw = Buffer.from("# ledger\n## 怎么用\n## 索引\n## 已关闭\n## 正文\n## 附录\n");
-  const first = ledgerDocument(raw);
-  const second = ledgerDocument(raw);
-  expect(first.parsed().lines[0]).toBe("# ledger");
-  expect(first.parsed()).toBe(first.parsed());
-  expect(first.parsed()).not.toBe(second.parsed());
+test("document indexes defer parsing and share body facts only within a snapshot", () => {
+  const prior = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  const stages: string[] = [];
+  __setTestHook((stage) => stages.push(stage));
+  try {
+    const source = canonicalLedger();
+    const first = ledgerDocument(Buffer.from(source));
+    const second = ledgerDocument(Buffer.from(source.replace("### Issue 2: 侧栏宽度不可调", "### Issue 2: 新标题")));
+    expect(stages).toEqual([]);
+    expect(typeof first.index).toBe("function");
+    const index = first.index();
+    expect(first.index()).toBe(index);
+    expect(stages).toEqual([]);
+    const blocks = index.bodyBlocks();
+    expect(index.bodyBlocks()).toBe(blocks);
+    expect(blocks[0]?.title).toBe("侧栏宽度不可调");
+    const parsed = first.parsed();
+    expect(first.parsed()).toBe(parsed);
+    expect(parsed.lines[0]).toBe("# Demo Issue 台账");
+    expect(stages.filter((stage) => stage === "parse-ledger")).toHaveLength(1);
+    expect(ledgerDocument(first.raw).parsed()).not.toBe(parsed);
+    expect(second.index().bodyBlocks()[0]?.title).toBe("新标题");
+  } finally {
+    __setTestHook(undefined);
+    if (prior === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = prior;
+  }
+});
+
+test("indexed row lookups preserve table and span order on overlapping input", () => {
+  const source = canonicalLedger().replace(
+    "| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |",
+    "| 7–9007199254740991 | 撤回 | | 第一段 | 旧记录 |\n" +
+    "| 8 | 已修 | | 迟来的精确行 | 旧记录 |\n" +
+    "| 9–10 | 撤回 | | 重叠段 | 旧记录 |",
+  );
+  const doc = ledgerDocument(Buffer.from(source));
+  expect(typeof doc.index).toBe("function");
+  const index = doc.index();
+  for (const id of ["7–9007199254740991", "8", "008", "9–10", "10", "9007199254740991", "2", "2a", "0002", "n/a"]) {
+    expect(index.findRow(id)).toEqual(findRow(doc.parsed(), id));
+  }
+  expect(index.findRow("8")?.row.summary).toBe("第一段");
+  expect(index.findRow("008")?.id).toBe("8");
+  expect(index.findRow("9–10")?.row.summary).toBe("重叠段");
+});
+
+test("indexed rows find disjoint ranges by numeric coverage without expanding them", () => {
+  const source = canonicalLedger().replace(
+    "| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |",
+    "| 31 | 已修 | | 先到的精确行 | 旧记录 |\n" +
+    "| 30–9007199254740991 | 撤回 | | 大区间 | 旧记录 |\n" +
+    "| 7–20 | 撤回 | | 小区间 | 旧记录 |\n" +
+    "| 8 | 已修 | | 迟来的精确行 | 旧记录 |\n" +
+    "| 25a | 已修 | | 后缀 | 旧记录 |",
+  );
+  const doc = ledgerDocument(Buffer.from(source));
+  expect(typeof doc.index).toBe("function");
+  const index = doc.index();
+  for (const id of ["2", "8", "007", "7–20", "20", "21", "25a", "25", "30", "31", "9007199254740991"]) {
+    expect(index.findRow(id)).toEqual(findRow(doc.parsed(), id));
+  }
+  expect(index.findRow("8")?.row.summary).toBe("小区间");
+  expect(index.findRow("31")?.row.summary).toBe("先到的精确行");
+  expect(index.findRow("9007199254740991")?.row.summary).toBe("大区间");
+  expect(index.findRow("25a")?.row.summary).toBe("后缀");
+});
+
+test("indexed body boundaries keep the heading scanner's visibility rules across encodings", () => {
+  const source = canonicalLedger().replace("### Issue 3: 导出 CSV 丢空行", [
+    "<!--", "### Issue 88: comment", "-->",
+    "```", "### Issue 89: fenced", "```", "    ### Issue 90: indented",
+    "### Issue 3: 导出 CSV 丢空行",
+  ].join("\n")) + "\n```\n### Issue 91: unclosed fence\n";
+  // The same range can inherit a document fence or start a fresh local scan.
+  expect(scanFences(["```", "text"], false).fenced[1]).toBe(true);
+  expect(scanFences(["text"], true).fenced[0]).toBe(false);
+  for (const prefix of ["", "﻿", "﻿﻿"]) {
+    const doc = ledgerDocument(Buffer.from(prefix + source.replaceAll("\n", "\r\n")));
+    expect(typeof doc.index).toBe("function");
+    expect(doc.index().bodyBlocks()).toEqual(bodyBlocks(doc.parsed()));
+    expect(doc.index().bodyBlocks().map(({ id }) => id.start)).toEqual([2, 88, 3, 4]);
+  }
+});
+
+test("body-local scans are reused for exactly the original requested extent", () => {
+  const index = ledgerDocument(Buffer.from("**标签**\n```\n**假标签**\n```\n")).index();
+  expect(typeof index.localBody).toBe("function");
+  const body = index.localBody(1, 4);
+  expect(index.localBody(1, 4)).toBe(body);
+  expect(body.fences.fenced).toEqual([false, true, true, true]);
+  expect(index.localBody(2, 3).fences.unclosed?.line).toBe(1);
+  expect(index.localBody(3, 3).fences.fenced).toEqual([false]);
 });
 
 test("section ownership does not walk all preceding headings per lookup", () => {
