@@ -15,6 +15,11 @@ import { joinDocument, type Document } from "./io.js";
 import { archivedPointers, inPlaceMarkers, parseLedger } from "./ledger.js";
 import { claimedFrameIdentities } from "./ledger-check.js";
 
+/**
+ * Every pointer and marker that relies on the archive file, in the shape
+ * `prepareArchive` takes: 附录 body/criteria pointers, in-place markers (kept
+ * bodies included) and moved close notes (keyed `ID.N`).
+ */
 export function reliedPointers(ledger: ReturnType<typeof parseLedger>): { kind: string; id: string; sha16: string }[] {
   const notePointers = ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))
     ? inventoryCloseNotes(ledger).pointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 }))

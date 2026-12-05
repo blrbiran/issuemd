@@ -22,7 +22,7 @@ BOM+CRLF with no final newline, zero-length sides, duplicate lines, hunks near m
 
 **Files:** `src/write.ts`, existing `src/write.test.ts`.
 
-- [ ] Run a deterministic generated one-million-line replacement under a 64 MiB Node heap against the prior build. Record the resource failure and verify the intended absolute hunk offsets in the fixture.
-- [ ] Return `{ ops: Op[], start: number }` from `editScript`. Use three as both retention and hunk context. Set the two absolute counters to `start`, retain existing inner alignment, and leave the original file lengths available for boundary handling.
-- [ ] Verify the large fixture succeeds and has identical patch bytes compared with the unbounded prior build. Compare repeated-line cases, BOM/CRLF/EOF and both fallback boundaries. Run write, patch application, dual parity, declarations and full suite. Report focused wall time and peak RSS separately from full CLI timing.
-- [ ] Obtain independent code review and commit the production change, design and plan.
+- [x] Run a deterministic generated one-million-line replacement under a 64 MiB Node heap against the prior build. Record the resource failure and verify the intended absolute hunk offsets in the fixture.
+- [x] Return `{ ops: Op[], start: number }` from `editScript`. Use three as both retention and hunk context. Set the two absolute counters to `start`, retain existing inner alignment, and leave the original file lengths available for boundary handling.
+- [x] Verify the large fixture succeeds and has identical patch bytes compared with the unbounded prior build. Compare repeated-line cases, BOM/CRLF/EOF and both fallback boundaries. Run write, patch application, dual parity, declarations and full suite. Report focused wall time and peak RSS separately from full CLI timing.
+- [x] Obtain independent code review and commit the production change, design and plan.

@@ -22,8 +22,8 @@ Visible and masked pipes use the parser. Unavailable payloads produce no citatio
 
 **Files:** `src/ledger-search.ts`, `src/archive-reservations.test.ts`.
 
-- [ ] Add the workload regression on `archivedCitationsOf` with fresh payloads, asserting one load per evidence frame, ordered citations and two parses for two payloads with pipes. Check that the offline reservation projection still finds pipe-free prose and that loader exceptions propagate.
-- [ ] Run `bun test src/archive-reservations.test.ts` and confirm the additional pseudo-ledger parse makes it fail.
-- [ ] Add the ASCII pipe check after `load(frame)` in `archivedCitationsOf`, keeping its signature and parser fallback.
-- [ ] Run the focused test and `src/round39-table-reservations.test.ts`, then do independent review, byte parity and five alternating samples separately in `e2e` and `bench` for both archive sizes.
-- [ ] Review the diff, then commit only the named files and the review-backed design and plan.
+- [x] Add the workload regression on `archivedCitationsOf` with fresh payloads, asserting one load per evidence frame, ordered citations and two parses for two payloads with pipes. Check that the offline reservation projection still finds pipe-free prose and that loader exceptions propagate.
+- [x] Run `bun test src/archive-reservations.test.ts` and confirm the additional pseudo-ledger parse makes it fail.
+- [x] Add the ASCII pipe check after `load(frame)` in `archivedCitationsOf`, keeping its signature and parser fallback.
+- [x] Run the focused test and `src/round39-table-reservations.test.ts`, then do independent review, byte parity and five alternating samples separately in `e2e` and `bench` for both archive sizes.
+- [x] Review the diff, then commit only the named files and the review-backed design and plan.

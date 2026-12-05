@@ -22,7 +22,7 @@ Duplicate headings and ambiguous frame reuse keep their fallbacks. Candidate BOM
 
 **Files:** `src/archive-edit-plans.ts`, `src/cli.ts`, `tests/runtime-dependencies.test.ts`.
 
-- [ ] Add the new module to the existing emitted-bin graph contract and confirm RED in the prior build.
-- [ ] Move `planCriteriaBatch(ledger, doc, items, date, quotedFile, readArchive)`, `planSectionCandidate`, `reuseSnapshot` with its helpers, and `compactConservation` with `CompactStep`. Use `Document` for serialization, pass a fresh memoizing loader for each criteria batch when no snapshot was selected, and remove `CompactStep.after`.
-- [ ] Check emitted graph, compact v3 faults, reuse and criteria-manifest tests. Run declaration and dual baseline gates, independent review, and final full suite.
-- [ ] Review and commit only files from this slice.
+- [x] Add the new module to the existing emitted-bin graph contract and confirm RED in the prior build.
+- [x] Move `planCriteriaBatch(ledger, doc, items, date, quotedFile, readArchive)`, `planSectionCandidate`, `reuseSnapshot` with its helpers, and `compactConservation` with `CompactStep`. Use `Document` for serialization, pass a fresh memoizing loader for each criteria batch when no snapshot was selected, and remove `CompactStep.after`.
+- [x] Check emitted graph, compact v3 faults, reuse and criteria-manifest tests. Run declaration and dual baseline gates, independent review, and final full suite.
+- [x] Review and commit only files from this slice.

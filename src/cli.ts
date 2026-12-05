@@ -6046,11 +6046,6 @@ function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger
   }
 }
 
-/**
- * Every pointer and marker that relies on the archive file, in the shape
- * `prepareArchive` takes: 附录 body/criteria pointers, in-place markers (kept
- * bodies included) and moved close notes (keyed `ID.N`).
- */
 type EvidenceCandidate = {
   frames: FrameInput[];
   candidate: string[];

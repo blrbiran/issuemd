@@ -22,6 +22,6 @@ Exercise full-token re-entry in both wrappers, stdin capture, lock cleanup befor
 
 **Files:** `src/cli.ts`, `src/run-context.test.ts`.
 
-- [ ] Compare full preview results and ledger bytes with and without a nested read in `run` and `runForBin`. Show the complete operation token differs at the pre-context baseline.
-- [ ] Replace stack setup and lookup with a local `RunContext`. Thread it through context-dependent commands and helper callbacks. Keep `retryResult(message, reason, snapshot, detail?)` pure, `retry(context, message, reason, detail?)` responsible for the original CLI file fallback, and use the pure builder for already sampled snapshots within standalone exported or shared helpers.
-- [ ] Run the re-entry test, retry, compact, archive commit and preview suites. Compare CLI and package declarations and dual baseline parity after an isolated build. Independently review the migration, then commit named files.
+- [x] Compare full preview results and ledger bytes with and without a nested read in `run` and `runForBin`. Show the complete operation token differs at the pre-context baseline.
+- [x] Replace stack setup and lookup with a local `RunContext`. Thread it through context-dependent commands and helper callbacks. Keep `retryResult(message, detail)` pure, `retry(context, message, reason, detail?)` responsible for the original CLI file fallback, and use the pure builder for already sampled snapshots within standalone exported or shared helpers.
+- [x] Run the re-entry test, retry, compact, archive commit and preview suites. Compare CLI and package declarations and dual baseline parity after an isolated build. Independently review the migration, then commit named files.

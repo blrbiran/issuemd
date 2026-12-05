@@ -22,7 +22,7 @@ Keep criteria lookup before body ambiguity. Keep foreign archive refusal with `-
 
 **Files:** Create `src/reopen-workflow.ts`; modify `src/cli.ts`, `src/ledger.ts`, `src/ledger-edit.ts`, `tests/runtime-dependencies.test.ts`.
 
-- [ ] Add a production graph check for the bin entry and the reopened workflow leaf, with no reverse CLI import. Run it first against the old build to establish the missing boundary. Use existing reopen tests for behavior.
-- [ ] Implement `planReopen(input: ReopenInput): ReopenPlan | ReopenRefusal`. Input names are `source`, `found`, `file`, `quotedFile`, `idText`, `reopenStatus`, `skeleton`, and lazy `readCriteriaArchive`. Read body frames via the existing validated `readArchivedFrame` with `source.loaded.path`. Return passthrough refusal details or the original `EditPlan` with layout and receipt facts.
-- [ ] Move shared helpers under `@internal` so no public declaration changes. Keep the CLI's existing `REOPEN_HISTORY_LABEL` export via re-export. Run reopen/restore tests, build, both parity oracles and declarations; independently review the cut before integration.
-- [ ] Review diff and commit the named files.
+- [x] Add a production graph check for the bin entry and the reopened workflow leaf, with no reverse CLI import. Run it first against the old build to establish the missing boundary. Use existing reopen tests for behavior.
+- [x] Implement `planReopen(input: ReopenInput): ReopenPlan | ReopenRefusal`. Input names are `source`, `found`, `file`, `quotedFile`, `idText`, `reopenStatus`, `skeleton`, and lazy `readCriteriaArchive`. Read body frames via the existing validated `readArchivedFrame` with `source.loaded.path`. Return passthrough refusal details or the original `EditPlan` with layout and receipt facts.
+- [x] Move shared helpers under `@internal` so no public declaration changes. Keep the CLI's existing `REOPEN_HISTORY_LABEL` export and declaration. Run reopen/restore tests, build, both parity oracles and declarations; independently review the cut before integration.
+- [x] Review diff and commit the named files.
