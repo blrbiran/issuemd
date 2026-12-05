@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { linkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as archive from "./archive-file.js";
 import { foldClaims, ledgerClaims, materializedSource, withArchiveFacts, type FrameHeader } from "./archive-check-facts.js";
+import { __setTestHook } from "./io.js";
 import { parseLedger } from "./ledger.js";
-import { claimedFrameIdentities } from "./ledger-check.js";
+import { checkParsedLedger, claimedFrameIdentities } from "./ledger-check.js";
 import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
 
 const { fixture } = round42Fixtures("check-facts");
@@ -18,6 +19,20 @@ function stored(bytes: Buffer | string) {
   writeFileSync(join(ledger, "..", "x.archive.md"), bytes);
   return ledger;
 }
+
+test("check need not read detached body payloads back after verifying their frames", () => {
+  const ledger = parseLedger(canonicalLedger());
+  const ledgerPath = stored(makeArchive(...body("1000", ["older text"]), ...body("1001", ["other text"])));
+  const read = withArchiveFacts(ledgerPath, ledger, (source) => {
+    const loaded: string[] = [];
+    const report = checkParsedLedger(ledger, ledgerPath, {
+      archiveSource: { ...source, load(frame) { loaded.push(frame.key); return source.load(frame); } },
+      includeUnclaimedFrames: true,
+    });
+    return { loaded, unclaimed: report.archive?.unclaimedFrames ?? [], orphan: report.archive?.orphanFrames ?? [] };
+  });
+  expect(read).toEqual({ name: "x.archive.md", value: { loaded: [], unclaimed: [], orphan: [] } });
+});
 
 /** The materialized source must reproduce the claim set claimedFrameIdentities builds. */
 test("materialized claims equal the existing claim fold", () => {
@@ -114,6 +129,50 @@ test("streamed facts match the materialized source on frames, claims and bytes",
   expect(value.encoding).toBe(parsed.encoding);
   expect(value.payloads).toEqual(materialized.frames.map((frame) => materialized.load(frame)));
   expect(value.twice.every(Boolean)).toBe(true);
+});
+
+test("metadata append probes and buffered preparation agree on refusal and recovery inputs", () => {
+  const payload = ["本文😀"];
+  const frame = body("1", payload);
+  const healthy = makeArchive(...frame, "");
+  const cases = [
+    ["healthy", healthy, "", []],
+    ["missing", undefined, "file is missing", [{ kind: "body", id: "1", sha16: archive.payloadSha(payload).slice(0, 16) }]],
+    ["duplicate", makeArchive(...frame, "", ...frame, ""), "", [{ kind: "body", id: "1", sha16: archive.payloadSha(payload).slice(0, 16) }]],
+    ["dangling", healthy, "does not hold", [{ kind: "body", id: "1", sha16: "deadbeefdeadbeef" }]],
+    ["wrong owner", healthy.replace("ledger=x.md", "ledger=y.md"), "records ledger 'y.md'", []],
+    ["torn", makeArchive(...frame.slice(0, -1)), "not a complete frame", []],
+    ["bom before crlf", "﻿" + healthy.replaceAll("\n", "\r\n"), "has a BOM", []],
+    ["crlf", healthy.replaceAll("\n", "\r\n"), "has CRLF line endings", []],
+    ["invalid before bom", Buffer.concat([Buffer.from("﻿" + healthy), Buffer.from([0xff])]), "has invalid UTF-8", []],
+  ] as const;
+  for (const [name, bytes, problem, pointers] of cases) {
+    const path = bytes === undefined ? fixture() : stored(bytes);
+    const prepared = archive.prepareArchive(path, { pointers });
+    const probe = archive.probeArchive(path, { pointers });
+    expect(probe, name).toEqual("refusal" in prepared ? prepared : undefined);
+    if (problem) expect(probe?.refusal, name).toContain(problem);
+    else expect(probe, name).toBeUndefined();
+  }
+});
+
+test("a shared archive is refused before the probe decodes payloads", () => {
+  if (process.platform === "win32") return;
+  const path = stored(makeArchive(...body("1", ["text"]), ""));
+  const archivePath = join(path, "..", "x.archive.md");
+  linkSync(archivePath, join(path, "..", "ordinary-twin.md"));
+  const before = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  let decoded = 0;
+  __setTestHook((stage) => { if (stage === "archive-frame-payload") decoded++; });
+  try {
+    expect(archive.probeArchive(path)?.refusal).toContain("will not append to a shared file");
+    expect(decoded).toBe(0);
+  } finally {
+    __setTestHook(undefined);
+    if (before === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = before;
+  }
 });
 
 test("streamed facts report a missing archive with sibling identities", () => {

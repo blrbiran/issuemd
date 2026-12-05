@@ -36,7 +36,7 @@ import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readBytesNoFollow, readRaw, testStage, writeAtomically, type Document } from "./io.js";
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archivedEvidence, expandEvidence } from "./archive-body.js";
-import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, parseArchive, planArchiveAppend, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchiveForCheck, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveCopyFix, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, publishFrames, withArchiveManifest, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, parseArchive, planArchiveAppend, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchiveForCheck, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveCopyFix, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, probeArchive, publishFrames, withArchiveManifest, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaProjectionChanges, describeLostPointer, hasLostBody, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
@@ -53,6 +53,7 @@ import { appendixIntroEnd } from "./stray-appendix.js";
 import { appendixBlankLines, collapseBlankRuns, removeAppendixBlock } from "./blank-lines.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, structuralView, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, claimedFrameIdentities, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
+import { findOutputChunks, renderFindOutput } from "./find-output.js";
 import { archivedCitations, findLedgerText, findLedgerTextOf, findScope, missingProseReferences, referenceBounds, referenceCeiling, reservedProseReferences, type SearchMatch } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
@@ -895,7 +896,18 @@ function findDashPatternHint(argv: string[], error: Error): string | undefined {
     "Try 'issuemd --help'.\n";
 }
 
+type BinResult = CliResult & { stdoutChunks?: Iterable<string> };
+
 export async function run(argv: string[]): Promise<CliResult> {
+  return runCommand(argv, false);
+}
+
+/** The bin can stream results without changing the materialized run() API. */
+export async function runForBin(argv: string[]): Promise<BinResult> {
+  return runCommand(argv, true);
+}
+
+function runCommand(argv: string[], streamOutput: boolean): BinResult {
   const rawArgv = argv;
   argv = mergeListFilters(argv);
   runArgv = argv;
@@ -988,12 +1000,12 @@ export async function run(argv: string[]): Promise<CliResult> {
   runPreview = undefined;
   runPreviewToken = undefined;
 
-  const dispatch = (): CliResult => {
+  const dispatch = (): BinResult => {
   switch (head) {
     case "check":
       return cmdCheck(positionals.slice(1), values);
     case "find":
-      return cmdFind(positionals.slice(1), values);
+      return cmdFind(positionals.slice(1), values, streamOutput);
     case "list":
       return cmdList(positionals.slice(1), values);
     case "show":
@@ -1194,12 +1206,15 @@ function cmdCheck(rest: string[], v: Values): CliResult {
       verifyCommits: v["verify-commits"],
     });
     const code = report.ok ? 0 : 3;
+    // Cache the completed probe, including a successful (undefined) result.
+    let archiveProbe: { blocked: ReturnType<typeof archiveWriteBlocked> } | undefined;
+    const probe = () => (archiveProbe ??= { blocked: archiveWriteBlocked(file, ledger, siblingScan) }).blocked;
     const archiveFile = archiveMeta ?? (archive?.parsed && archive.name
       ? { name: archive.name, bytes: archive.bytes ?? 0, frames: archive.parsed.frames.length, byKind: framesByKind(archive.parsed.frames), ...(archive.parsed.duplicates > 0 ? { duplicates: archive.parsed.duplicates } : {}) }
       : undefined);
     if (v.json) {
       const size = { ...ledgerSize(ledger, loaded.src, loaded.raw), ...(archiveFile ? { archiveFile } : {}) };
-      const compaction = compactionReport(ledger, file, siblingScan);
+      const compaction = compactionReport(ledger, file, probe);
       return {
         code,
         stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: loaded.textSnapshot(), compaction, ...(notes.length ? { notes } : {}), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
@@ -1261,7 +1276,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     );
     for (const note of notes) lines.push(`note: ${note}`);
     // Round 38 §4.4: at most one advisory line, never a warning.
-    const compaction = compactionReport(ledger, file, siblingScan);
+    const compaction = compactionReport(ledger, file, probe);
     if (compaction.candidates.length > 0) {
       const held = `compaction: ${compaction.candidates.length} issue(s) hold ${(compaction.bytes / 1024).toFixed(1)} KiB of older rounds`;
       lines.push(compaction.blocked
@@ -1271,7 +1286,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
     }
     // Round 41 B2: a big ledger mostly made of open bodies says where the bytes are.
     if (size.bytes >= SIZE_HINT_MIN_BYTES && size.openBodies.share >= SIZE_HINT_MIN_SHARE) {
-      const blocked = file === "-" ? undefined : archiveWriteBlocked(file, ledger, siblingScan);
+      const blocked = file === "-" ? undefined : probe();
       const head = `size: open bodies hold ${(size.openBodies.bytes / 1024).toFixed(1)} KiB (${Math.round(size.openBodies.share * 100)}%); largest ${size.openBodies.largest.map(({ id, bytes }) => `#${id} ${(bytes / 1024).toFixed(1)} KiB`).join(", ")}`;
       if (blocked && compaction.candidates.length > 0 && compaction.blocked) {
         // Final review Minor 2: the compaction line already gave the reason and the way out.
@@ -1294,7 +1309,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
   }
 }
 
-function cmdFind(rest: string[], v: Values): CliResult {
+function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
   const [file, pattern] = rest;
   if (!file || !pattern || /[\r\n]/.test(pattern) || rest.length !== 2) {
     return err(`usage: ${COMMANDS.find.usage}\nProvide a non-empty single-line literal pattern. For a leading dash, put -- before the pattern.\n`, 2);
@@ -1316,7 +1331,7 @@ function cmdFind(rest: string[], v: Values): CliResult {
   } else {
     const read = withArchiveManifest(ledgerFilePath(file), (manifest, loadPayload) => {
       const usable = { name: manifest.name ?? archiveNameHint(file), frames: manifest.frames };
-      const hits = findLedgerTextOf(ledger, pattern, !!v.json || !!v.positions, usable, (frame) => loadPayload(manifest.frames.find((meta) => meta.line === frame.line && meta.kind === frame.kind && meta.key === frame.key)!));
+      const hits = findLedgerTextOf(ledger, pattern, !!v.json || !!v.positions, usable, loadPayload);
       return { hits, frames: manifest.frames.length };
     });
     if ("value" in read) {
@@ -1328,14 +1343,12 @@ function cmdFind(rest: string[], v: Values): CliResult {
       scope = findScope(ledger, { frames: 0, skipped });
     }
   }
-  const stdout = v.json
-    ? JSON.stringify({ file, snapshot: loaded.textSnapshot(), diagnostics: { errors, warnings }, scope, matches }, null, 2) + "\n"
-    : matches.length
-      ? matches.map(({ id, section, table, line, where, text, columns, file: inFile }) =>
-        `${inFile ? `${inFile}:` : ""}L${line}\t${v.positions ? `C${columns.join(",")}\t` : ""}${id === null ? `「${section}」` : `#${id}`}\t${table ?? "-"}\t${where}\t${text}`).join("\n") + "\n"
-      : `(no matches; scanned ${scope.summaries + scope.criteria} rows, ${scope.bodies} bodies, ${scope.archives} archives, ${scope.frames} note/evidence frames, ` +
-        `${scope.archiveFrames} archive-file frames, skipped ${scope.archivesSkipped + scope.framesSkipped + (scope.archiveFileSkipped ? 1 : 0)})\n`;
-  return { code: 0, stdout, stderr: structureNote(errors) };
+  const output = { file, snapshot: loaded.textSnapshot(), diagnostics: { errors, warnings }, scope, matches };
+  const stderr = structureNote(errors);
+  const chunks = streamOutput ? findOutputChunks(output, !!v.json, !!v.positions) : undefined;
+  return chunks
+    ? { code: 0, stdout: "", stderr, stdoutChunks: chunks }
+    : { code: 0, stdout: renderFindOutput(output, !!v.json, !!v.positions), stderr };
 }
 
 function cmdList(rest: string[], v: Values): CliResult {
@@ -2884,15 +2897,18 @@ function gateArchiveCandidate(file: string, loaded: Pick<Loaded, "doc" | "lines"
   });
 }
 
-function prepareArchiveForFrames(path: string, ledger: ReturnType<typeof parseLedger>, frames: FrameInput[], siblings?: SiblingScan, selected?: PreparedArchive) {
+function archivePointersAfterPublishing(ledger: ReturnType<typeof parseLedger>, frames: FrameInput[]) {
   // A body or criteria pointer can be replaced in the same write. For
   // evidence, sections and close notes, only the exact publishing hash can
   // be excused: an older archive copy may lack earlier frames of that key.
   const publishes = (pointer: { kind: string; id: string; sha16: string }) => frames.some((frame) =>
     frame.kind === pointer.kind && frame.key === pointer.id &&
     (pointer.kind !== "evidence" && pointer.kind !== "section" && pointer.kind !== "close-note" || payloadSha(frame.payload).startsWith(pointer.sha16)));
-  const pointers = reliedPointers(ledger).filter((pointer) => !publishes(pointer));
-  return prepareArchive(path, { pointers, siblings, selected });
+  return reliedPointers(ledger).filter((pointer) => !publishes(pointer));
+}
+
+function prepareArchiveForFrames(path: string, ledger: ReturnType<typeof parseLedger>, frames: FrameInput[], siblings?: SiblingScan, selected?: PreparedArchive) {
+  return prepareArchive(path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings, selected });
 }
 
 /**
@@ -6548,7 +6564,7 @@ function freeingPlans(ledger: ReturnType<typeof parseLedger>, file: string, plan
  * spec §8 R10; never a warning). A ledger the planner refuses, or one too
  * broken to plan, reports no candidates.
  */
-function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, siblings?: SiblingScan) {
+function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, probe: () => ReturnType<typeof archiveWriteBlocked>) {
   const report: {
     keepLatest: number; candidates: { id: string; blocks: number; bytes: number; order?: string }[];
     unordered: { id: string; reason: string }[]; skipped: { id: string; reason: string; ids: string[] }[]; bytes: number; blocked?: string;
@@ -6576,7 +6592,7 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
     report.bytes += bytes;
   }
   if (report.candidates.length > 0 && file !== "-") {
-    const blocked = archiveWriteBlocked(file, ledger, siblings);
+    const blocked = probe();
     if (blocked) report.blocked = blocked.reason;
   }
   return report;
@@ -6591,8 +6607,8 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
 function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger>, siblings?: SiblingScan): { reason: string; archiveMissing: boolean } | undefined {
   if (!archiveWritesSupported()) return { reason: "archive file writes are not supported on this platform", archiveMissing: false };
   try {
-    const prepared = prepareArchive(file, { pointers: reliedPointers(ledger), ...(siblings ? { siblings } : {}) });
-    return "refusal" in prepared ? { reason: prepared.refusal, archiveMissing: prepared.archiveMissing === true } : undefined;
+    const refused = probeArchive(file, { pointers: reliedPointers(ledger), siblings });
+    return refused && { reason: refused.refusal, archiveMissing: refused.archiveMissing === true };
   } catch (error) {
     return { reason: (error as Error).message, archiveMissing: false };
   }
@@ -6759,7 +6775,7 @@ function archiveBodyAdvice(
     const { candidate, frames, restored } = evidence;
     const gated = gateArchiveCandidate(file, loaded, errors, candidate, frames);
     if ("code" in gated || conservationProblem(loaded.lines, gated.newLines, restored)) return;
-    if ("refusal" in prepareArchiveForFrames(loaded.path, ledger, frames, siblings)) return;
+    if (probeArchive(loaded.path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings })) return;
     return `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run`;
   } catch {
     // An advisory must not turn a read or a successful write into a refusal.

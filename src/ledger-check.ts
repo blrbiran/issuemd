@@ -867,7 +867,7 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
   if (frames.length === 0) return out;
   const named = source.claims(ledger);
   let bodies: Map<string, ReturnType<typeof bodyBlocks>[number] | null> | undefined;
-  const equalsOpenBody = (id: string, payload: readonly string[]) => {
+  const equalsOpenBody = (frame: FrameHeader) => {
     if (!bodies) {
       bodies = new Map();
       for (const body of bodyBlocks(ledger)) {
@@ -875,10 +875,12 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
         bodies.set(key, bodies.has(key) ? null : body);
       }
     }
-    const body = bodies.get(id);
+    const body = bodies.get(frame.key);
+    if (!body || !openId(ledger, frame.key)) return false;
+    const payload = source.load(frame, "transient");
     // Default close archives exactly the lines after the issue heading.
-    return !!body && body.end - body.line === payload.length &&
-      payload.every((line, at) => ledger.lines[body.line + at] === line) && openId(ledger, id);
+    return !!payload && body.end - body.line === payload.length &&
+      payload.every((line, at) => ledger.lines[body.line + at] === line);
   };
   const closedRow = (id: string) => rowHolding(ledger.rows.closed, id);
   // Expunge takes the pointers out on purpose and leaves frames as history.
@@ -895,14 +897,21 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
   // original order for the public orphan / unclaimed reports.
   const candidates = frames.filter((frame) => known(frame) && !namedOrRetired(frame));
   const payloads = new Map<FrameHeader, readonly string[]>();
-  for (const frame of frames) {
+  for (const frame of candidates) {
+    if (frame.kind === "body" || frame.kind === "criteria") continue;
     const payload = source.load(frame);
     if (payload !== undefined) payloads.set(frame, payload);
   }
-  const { inLedger, inBackup } = matchArchivePayloads(
-    candidates.filter(({ kind }) => kind !== "body" && kind !== "criteria").map((frame) => payloads.get(frame)!),
-    ledger.lines, frames.filter(({ kind }) => kind === "body").map((frame) => payloads.get(frame)!),
-  );
+  // A backup can exempt any unclaimed non-body payload. Only read backups
+  // if some payload still needs checking, and release each before the next.
+  function* backups() {
+    for (const frame of frames) {
+      if (frame.kind !== "body") continue;
+      const payload = source.load(frame, "transient");
+      if (payload !== undefined) yield payload;
+    }
+  }
+  const { inLedger, inBackup } = matchArchivePayloads([...payloads.values()], ledger.lines, backups());
   // Only an id's newest criteria frame is eligible for W279.
   const newestCriteria = new Map<string, string>();
   for (const frame of frames) if (frame.kind === "criteria") newestCriteria.set(frame.key, frame.sha256);
@@ -910,11 +919,8 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
     const { kind, key, sha256 } = frame;
     const sha16 = sha256.slice(0, 16);
     const info = { kind, key, sha16 };
-    const payload = payloads.get(frame)!;
     if (kind === "body") {
-      // An open row is already required, so retired ids with no live row
-      // skip this diagnostic even without scanning the closed table.
-      if (unclaimed && equalsOpenBody(key, payload)) unclaimed.push(info);
+      if (unclaimed && equalsOpenBody(frame)) unclaimed.push(info);
       continue;
     }
     if (kind === "criteria") {
@@ -923,14 +929,18 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
       const row = closedRow(key);
       const cell = row?.criteria ?? "";
       if (row && !cell.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) {
-        const archived = criteriaFramePayload(payload, key);
+        const archived = criteriaFramePayload(source.load(frame, "transient")!, key);
         const record = criteriaItemsRecordFor(inventoryCriteriaItemsRecords(ledger), key, cell);
         if (sameCriteriaItems(criteriaItemsOf(archived.cell, archived.record), criteriaItemsOf(cell, record?.items))) continue;
       }
-    } else if (inLedger.has(payload)) {
-      unclaimed?.push(info);
-      continue;
-    } else if (inBackup.has(payload)) continue;
+    } else {
+      const payload = payloads.get(frame)!;
+      if (inLedger.has(payload)) {
+        unclaimed?.push(info);
+        continue;
+      }
+      if (inBackup.has(payload)) continue;
+    }
     out.orphanFrames.push(info);
   }
   return out;

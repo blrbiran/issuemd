@@ -1,5 +1,5 @@
 import { sectionFrameTitle } from "./archive-file.js";
-import { IdSet, idText, parseId, rowHolding, type IdSpan } from "./issue-id.js";
+import { IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { allocatedMax, archiveInventory, expungedIds, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
@@ -538,25 +538,44 @@ export function findLedgerText(ledger: Ledger, pattern: string, allPositions = t
     }
   }
   hits.sort((a, b) => a.line - b.line);
-  // Archive-file hits come after the ledger's: their line numbers belong to
-  // another file, so interleaving by line would mean nothing.
-  const expunged = archive?.frames.length ? expungedIds(ledger).ids : new Set<number>();
-  for (const frame of archive?.frames ?? []) {
-    // A moved close note (round 40 §4) is keyed `ID.N`; it belongs to ID.
-    const id = frame.kind === "close-note" ? frame.key.replace(/\.\d+$/, "") : frame.key;
-    // Round 41 G2: a moved round of an expunged number is neither open nor closed.
-    const table: TableKind | "expunged" = /^\d+$/.test(id) && expunged.has(Number(id)) ? "expunged" : rowHolding(ledger.rows.open, id) ? "open" : "closed";
-    // A section frame belongs to no issue: its key is a content hash, so the
-    // hit names the section's title instead (round 37 §7, review Q4).
-    const owner = frame.kind === "section" ? { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key } : { id, table };
-    frame.payload.forEach((text, index) => {
+  if (archive?.frames.length) appendArchiveHits(hits, ledger, pattern, allPositions, archive, (frame) => frame.payload);
+  return hits;
+}
+
+type SearchFrame = { kind: string; key: string; line: number; heading?: string };
+
+function appendArchiveHits<F extends SearchFrame>(
+  hits: SearchMatch[], ledger: Ledger, pattern: string, allPositions: boolean,
+  archive: { name: string; frames: Iterable<F> }, load: (frame: F) => readonly string[] | undefined,
+): void {
+  // Archive lines belong to another file: preserve frame order after ledger hits.
+  let expunged: ReturnType<typeof expungedIds>["ids"] | undefined;
+  let open: IdSet | undefined;
+  for (const frame of archive.frames) {
+    const payload = load(frame);
+    if (!payload) continue;
+    let owner: Pick<SearchMatch, "id" | "section" | "table"> | undefined;
+    payload.forEach((text, index) => {
       if (!text.includes(pattern)) return;
       const columns = findColumns(text, pattern, text, undefined, allPositions);
+      if (!columns.length) return;
+      if (!owner) {
+        if (frame.kind === "section") {
+          owner = { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key };
+        } else {
+          // Archive close-note keys carry their owning issue as a prefix.
+          const id = frame.kind === "close-note" ? frame.key.replace(/\.\d+$/, "") : frame.key;
+          const parsed = parseId(id);
+          expunged ??= expungedIds(ledger).ids;
+          open ??= new IdSet(ledger.rows.open.flatMap((row) => row.ids));
+          const table = /^\d+$/.test(id) && expunged.has(Number(id)) ? "expunged" : parsed && open.has(parsed) ? "open" : "closed";
+          owner = { id, table };
+        }
+      }
       // Heading, marker and opening fence precede the payload.
-      if (columns.length) hits.push({ ...owner, line: frame.line + 3 + index, where: "archive-file", kind: frame.kind, file: archive!.name, text, column: columns[0]!, columns });
+      hits.push({ ...owner, line: frame.line + 3 + index, where: "archive-file", kind: frame.kind, file: archive.name, text, column: columns[0]!, columns });
     });
   }
-  return hits;
 }
 
 export type FindScope = {
@@ -612,27 +631,14 @@ export function findScope(ledger: Ledger, archive: { frames: number; skipped: bo
  * searched and dropped in file order. Ledger hits are computed first and
  * sorted exactly as `findLedgerText` does; archive hits follow in frame order.
  */
-export function findLedgerTextOf(
+export function findLedgerTextOf<F extends SearchFrame>(
   ledger: Ledger,
   pattern: string,
   allPositions: boolean,
-  archive: { name: string; frames: Iterable<{ kind: string; key: string; line: number; heading?: string }> },
-  load: (frame: { kind: string; key: string; line: number; heading?: string }) => readonly string[] | undefined,
+  archive: { name: string; frames: Iterable<F> },
+  load: (frame: F) => readonly string[] | undefined,
 ): SearchMatch[] {
-  const hits = findLedgerText(ledger, pattern, allPositions, undefined);
-  const frames = [...archive.frames];
-  const expunged = frames.length ? expungedIds(ledger).ids : new Set<number>();
-  for (const frame of frames) {
-    const id = frame.kind === "close-note" ? frame.key.replace(/\.\d+$/, "") : frame.key;
-    const table: TableKind | "expunged" = /^\d+$/.test(id) && expunged.has(Number(id)) ? "expunged" : rowHolding(ledger.rows.open, id) ? "open" : "closed";
-    const owner = frame.kind === "section" ? { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key } : { id, table };
-    const payload = load(frame);
-    if (!payload) continue;
-    payload.forEach((text, index) => {
-      if (!text.includes(pattern)) return;
-      const columns = findColumns(text, pattern, text, undefined, allPositions);
-      if (columns.length) hits.push({ ...owner, line: frame.line + 3 + index, where: "archive-file", kind: frame.kind, file: archive.name, text, column: columns[0]!, columns });
-    });
-  }
+  const hits = findLedgerText(ledger, pattern, allPositions);
+  appendArchiveHits(hits, ledger, pattern, allPositions, archive, load);
   return hits;
 }

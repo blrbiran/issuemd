@@ -41,7 +41,7 @@ export type CheckFrameSource = {
    * One frame's payload lines. For a streamed source this is only valid inside
    * the producing callback; a materialized source keeps them for its lifetime.
    */
-  load(frame: FrameHeader): readonly string[] | undefined;
+  load(frame: FrameHeader, retention?: "transient"): readonly string[] | undefined;
   /**
    * The conservative claim set (W279/W288): markers on the ledger, its
    * pointers and every payload line, folded once. A streamed source folds
@@ -195,14 +195,14 @@ export function withArchiveFacts<T>(
       duplicates: manifest.duplicates,
       frames,
       bytesByIdentity,
-      load: (frame) => {
+      load: (frame, retention) => {
         const key = identity(frame);
         const cached = cache.get(key);
         if (cached) return cached;
         const meta = metaByIdentity.get(key);
         if (!meta) return undefined;
         const payload = loadPayload(meta);
-        cache.set(key, payload);
+        if (retention !== "transient") cache.set(key, payload);
         return payload;
       },
       claims: (target) => claims ??= ledgerClaims(target, payloadClaims, hasCloseNote),

@@ -26,6 +26,7 @@ const cases = new Map([
   ...defaultCases,
   // Select the heavier workloads explicitly to keep the default suite short.
   ["100mb-archive-check", ["check", "ledger.md", "--json"]],
+  ["100mb-archive-check-advice", ["check", "ledger.md"]],
   ["100mb-archive-siblings", ["check", "ledger.md", "--json"]],
   ["100mb-archive-close-patch", ["close", "ledger.md", "2", "--dry-run", "--archive-patch", "--json"]],
   ["100mb-archive-read", ["read", "ledger.md", archiveTarget, "--archived"]],
@@ -243,7 +244,12 @@ if (mode === "parity") {
     const targetKey = `s-${payloadSha([`## ${archiveTarget}`, ...targetPayload]).slice(0, 12)}`;
     const target = `\n## ${archiveTarget}\n\n**外移记录**：本节 1 行已外移到归档文件\n<!-- issuemd:archived kind=section key=${targetKey} sha256=${payloadSha(targetPayload).slice(0, 16)} -->\n`;
     const corpus = source + `\n## 载荷\n\n${`${shared}\n`.repeat(12_000)}`;
-    reset(large ? source.replace("## 附录", `${target}\n## 附录`) : corpus);
+    const advice = name === "100mb-archive-check-advice";
+    const older = advice ? Array.from({ length: 1600 }, (_, i) => `old item ${i} ${"x".repeat(92)}`).join("\n") : "";
+    const active = advice ? source.replace("\n### Issue 3:",
+      `**复测记录（2026-11-01）** <!-- issuemd:seq 1 ${date} -->\n${older}\n\n` +
+      `**复测记录（2026-11-02）** <!-- issuemd:seq 2 ${date} -->\nRecent record.\n\n### Issue 3:`) : source;
+    reset(large ? active.replace("## 附录", `${target}\n## 附录`) : corpus);
     if (name === "100mb-archive-siblings") {
       const padding = Array(1000).fill("x".repeat(999));
       for (let sibling = 0; sibling < 4; sibling++) {
@@ -321,12 +327,22 @@ if (mode === "parity") {
         assert.ok(report.warnings.some(({ code, message }) => code === "W278" && /previous-0\.archive\.md.*… 1 more.*each hold every frame/.test(message)), "sibling archive hints were not verified");
       }
     }
+    if (name === "100mb-archive-check-advice") {
+      const [reference, candidate] = builds.map((build) => cli(build, args, "utf8"));
+      assert.equal(reference.status, 0, reference.stderr);
+      assert.match(reference.stdout, /; move older rounds out with: issuemd body 'ledger\.md' 2 /);
+      assert.match(reference.stdout, /^compaction: 1 issue\(s\)/m);
+      assert.match(reference.stdout, /^size: open bodies hold /m);
+      assert.deepEqual(candidate, reference, "active archive advice changed");
+    }
     if (name === "5mb-archive-find-dense" || name === "100mb-archive-find") {
       // A skipped archive can still produce successful JSON. Check coverage
-      // separately after the timed rounds, leaving the timed pipes unbuffered.
+      // and byte parity separately, leaving the timed pipes unbuffered.
+      const reference = cli(builds[0], args, "utf8");
       for (const [index, build] of builds.entries()) {
         const label = `${name} ${index === 0 ? "baseline" : "candidate"} archive validation`;
-        const result = cli(build, args, "utf8");
+        const result = index === 0 ? reference : cli(build, args, "utf8");
+        assert.deepEqual(result, reference, `${label}: output differs`);
         assert.equal(result.status, 0, `${label}: ${result.stderr}`);
         const { scope, matches } = JSON.parse(result.stdout);
         if (name === "5mb-archive-find-dense") {

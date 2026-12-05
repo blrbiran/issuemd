@@ -74,7 +74,7 @@ export function verbatimPayloadIn(text: readonly string[]): (payload: readonly s
 
 /** Multiple repeated scans warrant one shared index, bounded by distinct prefixes. */
 export function matchArchivePayloads(
-  payloads: readonly (readonly string[])[], ledger: readonly string[], backups: readonly (readonly string[])[],
+  payloads: readonly (readonly string[])[], ledger: readonly string[], backups: Iterable<readonly string[]>,
 ): { inLedger: Set<readonly string[]>; inBackup: Set<readonly string[]> } {
   const inLedger = new Set<readonly string[]>();
   const inBackup = new Set<readonly string[]>();
@@ -87,14 +87,14 @@ export function matchArchivePayloads(
       inLedger.add(payload);
       return false;
     });
-    for (const backup of backups) {
-      if (pending.length === 0) break;
+    if (pending.length > 0) for (const backup of backups) {
       const matches = verbatimPayloadIn(backup);
       pending = pending.filter((payload) => {
         if (!matches(payload)) return true;
         inBackup.add(payload);
         return false;
       });
+      if (pending.length === 0) break;
     }
     return { inLedger, inBackup };
   }

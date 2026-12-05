@@ -14,7 +14,7 @@
 import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, unlinkSync, writeSync,
+  accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, unlinkSync, writeSync, type Stats,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ArchiveFileLines, readArchiveBytes, unstableArchiveRead, type ArchiveCursor, type ArchiveLine } from "./archive-file-lines.js";
@@ -818,86 +818,130 @@ export function prepareArchive(
   ledgerPath: string,
   { pointers = [], siblings, selected }: { pointers?: readonly PointerLike[]; siblings?: SiblingScan; selected?: PreparedArchive } = {},
 ): PreparedArchive | ArchiveRefusal {
-  const dir = dirname(ledgerPath);
-  const ledger = lstatSync(ledgerPath);
-  if (ledger.nlink !== 1) {
-    return { refusal: `'${basename(ledgerPath)}' has ${ledger.nlink - 1} other hard link(s); one ledger lock would not cover every writer of its archive file`, code: 3 };
-  }
-  const entries = directoryEntries(dir);
-  const named = archiveNameFor(basename(ledgerPath), entries, ledger.ino);
-  if ("refusal" in named) return named;
-  const ledgerName = entries.find((entry) => entry.ino === ledger.ino)!.name;
-  const path = join(dir, named.name);
-  const changed = { refusal: `'${named.name}' changed after frame selection; nothing written. Re-run --dry-run`, code: 4 as const };
+  const location = archiveWriteLocation(ledgerPath);
+  if ("refusal" in location) return location;
+  const { name, path, ledgerName, ledger } = location;
+  const changed = { refusal: `'${name}' changed after frame selection; nothing written. Re-run --dry-run`, code: 4 as const };
   if (selected && path !== selected.path) return changed;
-  const base = { name: named.name, path, ledgerName, ledgerMode: ledger.mode & 0o7777, notes: [] as string[] };
+  const base = { name, path, ledgerName, ledgerMode: ledger.mode & 0o7777, notes: [] as string[] };
 
   let read: ReturnType<typeof readBytesNoFollow>;
   try {
     read = readBytesNoFollow(path);
   } catch (error) {
-    return selected ? changed : readError(named.name, error);
+    return selected ? changed : readError(name, error);
   }
   if (selected && (read ? !selected.current || !sameIdentity(selected, read.stat) || !selected.current.raw.equals(read.raw) : selected.sha !== "absent")) return changed;
-  if (!read) {
-    if (pointers.length > 0) {
-      const scanned = siblings?.dir === dir ? siblings.archives : siblingIdentities(dir, entries, named.name);
-      const hint = missingArchiveHint(ledgerName, named.name, scanned, pointers);
-      return {
-        refusal: `the ledger points to ${pointers.length} frame(s) in '${named.name}', but that file is missing; ${hint}; then retry. issuemd will not create a new one`,
-        code: 3, archiveMissing: true, archiveName: named.name, siblings: scanned,
-      };
-    }
-    return { ...base, sha: "absent" };
-  }
+  if (!read) return missingArchiveRefusal(location, pointers, siblings) ?? { ...base, sha: "absent" };
   const { raw, stat } = read;
-  if (stat.dev !== ledger.dev) return { refusal: `'${named.name}' is on another device than the ledger`, code: 3 };
+  const file = archiveWriteFileChecks(location, stat);
+  if ("refusal" in file) return file;
+  const parsed = parseArchive(raw);
+  const refused = archiveWriteContentRefusal(location, parsed, pointers);
+  if (refused) return refused;
+  if (parsed.problems.length > 0) {
+    const at = parsed.problems.slice(0, 3).map(({ line }) => `L${line}`).join(", ") + (parsed.problems.length > 3 ? `, … ${parsed.problems.length - 3} more` : "");
+    base.notes.push(`note: existing W277 left unchanged (${at}) in '${name}'\n`);
+  }
+  return { ...base, sha: sha256Hex(raw), current: { raw, parsed, dev: stat.dev, ino: stat.ino }, ...file };
+}
+
+function archiveWriteLocation(ledgerPath: string) {
+  const dir = dirname(ledgerPath);
+  const ledger = lstatSync(ledgerPath);
+  if (ledger.nlink !== 1) {
+    return { refusal: `'${basename(ledgerPath)}' has ${ledger.nlink - 1} other hard link(s); one ledger lock would not cover every writer of its archive file`, code: 3 as const };
+  }
+  const entries = directoryEntries(dir);
+  const named = archiveNameFor(basename(ledgerPath), entries, ledger.ino);
+  if ("refusal" in named) return named;
+  const ledgerName = entries.find((entry) => entry.ino === ledger.ino)!.name;
+  return { name: named.name, path: join(dir, named.name), ledgerName, dir, ledger, entries };
+}
+
+type ArchiveWriteLocation = Exclude<ReturnType<typeof archiveWriteLocation>, { refusal: string }>;
+
+function missingArchiveRefusal({ dir, entries, name, ledgerName }: ArchiveWriteLocation, pointers: readonly PointerLike[], siblings?: SiblingScan): ArchiveRefusal | undefined {
+  if (!pointers.length) return undefined;
+  const scanned = siblings?.dir === dir ? siblings.archives : siblingIdentities(dir, entries, name);
+  const hint = missingArchiveHint(ledgerName, name, scanned, pointers);
+  return {
+    refusal: `the ledger points to ${pointers.length} frame(s) in '${name}', but that file is missing; ${hint}; then retry. issuemd will not create a new one`,
+    code: 3, archiveMissing: true, archiveName: name, siblings: scanned,
+  };
+}
+
+function archiveWriteFileChecks({ name, path, ledger, dir, entries }: ArchiveWriteLocation, stat: Stats): { recoverTmp?: string } | ArchiveRefusal {
+  if (stat.dev !== ledger.dev) return { refusal: `'${name}' is on another device than the ledger`, code: 3 };
   let recoverTmp: string | undefined;
   if (stat.nlink === 2) {
     // A crash after link() and before unlink(tmp) leaves exactly this shape.
-    const twins = entries.filter((entry) => entry.ino === stat.ino && entry.name !== named.name);
+    const twins = entries.filter((entry) => entry.ino === stat.ino && entry.name !== name);
     if (twins.length === 1 && ISSUEMD_TMP.test(twins[0]!.name)) recoverTmp = join(dir, twins[0]!.name);
   }
   if (stat.nlink !== 1 && !recoverTmp) {
-    return { refusal: `'${named.name}' has ${stat.nlink - 1} other hard link(s); issuemd will not append to a shared file`, code: 3 };
+    return { refusal: `'${name}' has ${stat.nlink - 1} other hard link(s); issuemd will not append to a shared file`, code: 3 };
   }
   try {
     accessSync(path, constants.W_OK);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? "EACCES";
-    return { refusal: `cannot write '${named.name}': ${code}: the file is read-only or write permission was denied; nothing written; ${exits}`, code: 2 };
+    return { refusal: `cannot write '${name}': ${code}: the file is read-only or write permission was denied; nothing written; ${exits}`, code: 2 };
   }
-  const parsed = parseArchive(raw);
+  return recoverTmp ? { recoverTmp } : {};
+}
+
+function archiveWriteContentRefusal(
+  { name, ledgerName }: ArchiveWriteLocation,
+  parsed: Pick<ParsedArchive, "encoding" | "ledger" | "tornTail"> & { frames: readonly FrameIdentityLike[] },
+  pointers: readonly PointerLike[],
+): ArchiveRefusal | undefined {
   if (parsed.encoding !== "ok") {
     const what = { bom: "a BOM", crlf: "CRLF line endings", "invalid-utf8": "invalid UTF-8" }[parsed.encoding];
-    return { refusal: `'${named.name}' has ${what}; archive files are LF-only UTF-8 without a BOM. Fix it by hand before appending (W277)`, code: 3 };
+    return { refusal: `'${name}' has ${what}; archive files are LF-only UTF-8 without a BOM. Fix it by hand before appending (W277)`, code: 3 };
   }
-  const owner = archiveOwnerProblem(parsed, ledgerName, named.name);
+  const owner = archiveOwnerProblem(parsed, ledgerName, name);
   if (owner) return { refusal: owner, code: 3 };
   if (parsed.tornTail !== undefined) {
     return {
-      refusal: `'${named.name}': the tail from L${parsed.tornTail} is not a complete frame; delete or complete it by hand and retry (W277). issuemd never truncates it`,
+      refusal: `'${name}': the tail from L${parsed.tornTail} is not a complete frame; delete or complete it by hand and retry (W277). issuemd never truncates it`,
       code: 3,
     };
   }
-  // Every frame the ledger relies on must be here. A file that lacks one is
-  // usually an older copy (a partial git checkout): appending to it would
-  // bury the regression under new frames (review #4).
+  // Every frame the ledger relies on must be here. Appending to an older copy
+  // would bury the regression under new frames.
   const find = indexFrameLookup(parsed);
   const dangling = pointers.filter(({ kind, id, sha16 }) => !("frame" in find(kind, id, sha16)));
   if (dangling.length > 0) {
     const named8 = dangling.slice(0, 6).map(({ kind, id, sha16 }) => `${kind === "body" ? "" : `${kind} `}${kind === "section" ? id : `#${id}`} sha256 ${sha16}`).join(", ") + (dangling.length > 6 ? `, … ${dangling.length - 6} more` : "");
     return {
-      refusal: `the ledger points to frames that '${named.name}' does not hold (${named8}); it may be an older copy (for example after a git checkout). ` +
+      refusal: `the ledger points to frames that '${name}' does not hold (${named8}); it may be an older copy (for example after a git checkout). ` +
         "Restore the matching archive file and retry (W278); issuemd will not append to it",
       code: 3,
     };
   }
-  if (parsed.problems.length > 0) {
-    const at = parsed.problems.slice(0, 3).map(({ line }) => `L${line}`).join(", ") + (parsed.problems.length > 3 ? `, … ${parsed.problems.length - 3} more` : "");
-    base.notes.push(`note: existing W277 left unchanged (${at}) in '${named.name}'\n`);
+  return undefined;
+}
+
+/** Advisory write applicability only. A successful probe is not a prepared write. */
+export function probeArchive(ledgerPath: string, { pointers = [], siblings }: { pointers?: readonly PointerLike[]; siblings?: SiblingScan } = {}): ArchiveRefusal | undefined {
+  const location = archiveWriteLocation(ledgerPath);
+  if ("refusal" in location) return location;
+  const { name, path } = location;
+  let read;
+  try {
+    read = withRegularFileNoFollow(path, (fd, stat) => {
+      const file = archiveWriteFileChecks(location, stat);
+      if ("refusal" in file) return file;
+      const cursor = new ArchiveFileLines(fd, stat.size);
+      const scan = scanFrames(cursor, false, ({ kind, key, sha256 }) => ({ kind, key, sha256 }));
+      return { parsed: { ...scan, ...cursor.encodingFacts() } };
+    });
+  } catch (error) {
+    return readError(name, error);
   }
-  return { ...base, sha: sha256Hex(raw), current: { raw, parsed, dev: stat.dev, ino: stat.ino }, ...(recoverTmp ? { recoverTmp } : {}) };
+  if (!read) return missingArchiveRefusal(location, pointers, siblings);
+  return "refusal" in read ? read : archiveWriteContentRefusal(location, read.parsed, pointers);
 }
 
 /** The frames not already present, serialized, with what each one is. */
