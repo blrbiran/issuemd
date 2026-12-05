@@ -268,6 +268,28 @@ if (mode === "parity") {
     assert.deepEqual(cli(builds[1], args, "utf8"), prior, "active W201 with reservation fixture");
     comparisons++;
   }
+  const moveEvidence = ["body", "ledger.md", "2", "--to-archive", "--keep-latest", "1"];
+  const ownedHistory = content("ledger.md", reservationFrame);
+  replay(moveEvidence, adviceText, adviceText, undefined, ownedHistory);
+  reset(adviceText, ownedHistory);
+  const reviewed = cli(builds[0], [...moveEvidence, "--dry-run", "--json"], "utf8");
+  assert.equal(reviewed.status, 0, reviewed.stderr);
+  const { ifUnchanged } = JSON.parse(reviewed.stdout);
+  assert.ok(ifUnchanged);
+  for (const archiveBytes of [content("another.md", reservationFrame),
+    `bad header\n\n${reservationFrame.join("\n")}\n`, content("ledger.md", [...reservationFrame, "", "### torn"])]) {
+    for (const gate of [["--dry-run"], ["--if-unchanged", ifUnchanged]]) {
+      reset(adviceText, archiveBytes);
+      const before = disk();
+      const args = [...moveEvidence, ...gate, "--json"];
+      const prior = cli(builds[0], args, "utf8");
+      assert.equal(prior.status, 3, "invalid archive must refuse the move");
+      assert.deepEqual(disk(), before, "baseline refusal must write nothing");
+      assert.deepEqual(cli(builds[1], args, "utf8"), prior, "body archive refusal");
+      assert.deepEqual(disk(), before, "candidate refusal must write nothing");
+      comparisons++;
+    }
+  }
   replay(["body", "ledger.md", "2", "--drop-block", "现象"], canonical);
   replay(["section", "ledger.md", "Probe section", "--drop"], canonical + "\n\n## Probe section\n\nStand-alone notes.\n");
   const archived = [ARCHIVE_HEADER("ledger.md"), ...frames.map(serializeArchiveFrame)].map((lines) => lines.join("\n")).join("\n\n") + "\n";

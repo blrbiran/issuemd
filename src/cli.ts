@@ -4052,7 +4052,7 @@ function openCloseServices(context: RunContext, file: string) {
     archiveNameHint,
     quoteFile: shellQuote,
     readArchive: readArchiveOrProblem,
-    freedNote: (before: ReturnType<typeof parseLedger>, after: ReturnType<typeof parseLedger>) => freedIdsNote(before, after, () => advisoryReservations(file).facts),
+    freedNote: (before: ReturnType<typeof parseLedger>, after: ReturnType<typeof parseLedger>) => freedIdsNote(before, after, () => moveReservations(file).facts),
     stalePlan: (tokenMismatch?: true) => retry(context,
       `issuemd close: --if-plan no longer matches the candidate${tokenMismatch ? ` ${planBound(file)}` : ""}\n`, "plan-changed"),
   };
@@ -5155,7 +5155,7 @@ function materializedReservations(file: string) {
   return { facts: archiveReservationFactsOf(archive?.frames ?? [], (frame) => frame.payload), warning };
 }
 
-function advisoryReservations(file: string): ReturnType<typeof materializedReservations> {
+function moveReservations(file: string): ReturnType<typeof materializedReservations> {
   const facts = readArchiveReservationFacts(file);
   return facts ? { facts, warning: "" } : materializedReservations(file);
 }
@@ -5163,12 +5163,11 @@ function advisoryReservations(file: string): ReturnType<typeof materializedReser
 /** Prove the proposed move preserves its source text and reserved IDs. */
 function validateEvidenceMove(
   file: string, loaded: Pick<Loaded, "doc" | "lines">, ledger: ReturnType<typeof parseLedger>, evidence: EvidenceCandidate,
-  readReservations = materializedReservations,
 ) {
   const { candidate, restored, frames } = evidence;
   const early = conservationProblem(loaded.lines, candidate, restored);
   if (early) return err(`issuemd body --to-archive: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
-  const { facts, warning } = readReservations(file);
+  const { facts, warning } = moveReservations(file);
   const after = parseLedger(joinDocument(candidate, loaded.doc));
   const appended = archiveReservationFactsOf(frames, (frame) => frame.payload);
   const freed = freedIdsWithArchiveFacts(ledger, after, facts, appended);
@@ -5213,7 +5212,7 @@ function archiveBodyAdvice(
     if (!source) return;
     const { loaded, errors } = source;
     const evidence = planEvidenceCandidate(ledger, loaded.lines, [plan], [], localDate());
-    if ("error" in evidence || "code" in validateEvidenceMove(file, loaded, ledger, evidence, advisoryReservations)) return;
+    if ("error" in evidence || "code" in validateEvidenceMove(file, loaded, ledger, evidence)) return;
     const { candidate, frames, restored } = evidence;
     const gated = gateArchiveCandidate(file, loaded, errors, candidate, frames);
     if ("code" in gated || conservationProblem(loaded.lines, gated.newLines, restored)) return;

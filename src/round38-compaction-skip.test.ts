@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "./archive-file.js";
 
 // Round 38 rehearsal finding: in `--all-open` / `compact --bodies`, an id
 // whose older rounds hold the only reference to a reserved id is skipped and
@@ -80,6 +81,16 @@ test("the single-id form still refuses with exit 3", async () => {
   const result = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
   expect(result.code).toBe(3);
   expect(result.stderr).toMatch(/would free ids they reserve by reference \(#485 at L\d+\)/);
+  expect(readFileSync(path)).toEqual(before);
+
+  // The history can independently retain that reservation. Exercise the new
+  // projection through the write guard, not just by observing a scan hook.
+  const frame = serializeArchiveFrame({ kind: "evidence", key: "1", date: "2026-12-02", label: "历史", blocks: 1,
+    payload: ["本台账：", "见 #485。"] });
+  writeFileSync(join(path, "..", "ledger.archive.md"), [...ARCHIVE_HEADER("ledger.md"), "", ...frame, ""].join("\n"), { flag: "wx" });
+  const allowed = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
+  expect(allowed.code).toBe(0);
+  expect(allowed.stdout).toContain("-一轮 #485");
   expect(readFileSync(path)).toEqual(before);
 });
 

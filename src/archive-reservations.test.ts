@@ -105,6 +105,37 @@ test("advice reads an independent archive snapshot and refuses to fabricate fact
   expect(readArchiveReservationFacts(path)).toBeUndefined();
 });
 
+test("body archives rounds with projected reservations and preserves the preview on fallback", async () => {
+  const path = fixture(canonicalLedger().replace("\n### Issue 3:",
+    "\n**第一轮复核（2026-11-01）**：Old evidence.\n\n**第二轮复核（2026-11-10）**：Keep this.\n\n### Issue 3:"), "ledger.md");
+  writeFileSync(join(dirname(path), "ledger.archive.md"), [
+    ...ARCHIVE_HEADER("ledger.md"), "", ...serializeArchiveFrame(evidence), "",
+  ].join("\n"), { flag: "wx" });
+  const args = ["body", path, "2", "--to-archive", "--keep-latest", "1", "--dry-run"];
+  const prior = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  let projections = 0;
+  let fail = false;
+  __setTestHook((stage) => {
+    if (stage !== "archive-manifest-read") return;
+    projections++;
+    if (fail) throw new Error("cannot read reservation manifest");
+  });
+  try {
+    const preview = await run(args);
+    expect(preview.code).toBe(0);
+    expect(preview.stdout).toContain("-**第一轮复核（2026-11-01）**：Old evidence.");
+    expect(projections).toBe(1);
+    fail = true;
+    expect(await run(args)).toEqual(preview);
+    expect(projections).toBe(2);
+  } finally {
+    __setTestHook(undefined);
+    if (prior === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = prior;
+  }
+});
+
 test("close skips the advisory scan when local reservations cannot be freed", async () => {
   const path = fixture(canonicalLedger(), "ledger.md");
   writeFileSync(join(dirname(path), "ledger.archive.md"), [
