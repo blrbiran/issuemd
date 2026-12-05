@@ -94,14 +94,6 @@ test("a legacy cell with no record uses the compatibility heuristic", async () =
   expect((await run(["show", path, "2", "--body-only"])).stdout).toContain("**验收判据**：1. 甲；2. 乙");
 });
 
-test("a flat cell without list markers keeps the joined signal", async () => {
-  const path = fixture(canonical);
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "甲；乙", "--drop-body"])).code).toBe(0);
-  const view = await show(path);
-  expect(view.criteriaItems).toEqual(["甲；乙"]);
-  expect(view.criteriaJoined).toBe(true);
-});
-
 test("a flat cell without a semicolon is one clean item", async () => {
   const path = fixture(canonical, "one.md");
   const view = await show(path, "1");

@@ -375,6 +375,7 @@ export type BodyVisibility = { hidden: boolean[]; text: string[] };
 export function bodyVisibility(lines: string[], fenced: boolean[]): BodyVisibility {
   const hidden = Array(lines.length).fill(false) as boolean[];
   const text = [...lines];
+  if (!lines.some((line) => line?.includes("<!--"))) return { hidden, text };
   const multilineCode = multilineInlineCodeRanges(lines, fenced);
   let inComment = false;
   for (let index = 0; index < lines.length; index++) {

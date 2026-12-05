@@ -16,7 +16,7 @@ import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, closingCriteriaMismatch, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
+import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, closingCriteriaMismatch, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaDiagnosticView, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 import { testStage } from "./io.js";
 import { appendixBlankRuns } from "./blank-lines.js";
@@ -227,8 +227,9 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
       message: "Unclosed fenced code block; close it before modifying this issue section (close --keep-body and reopen refuse while the fence is unclosed)",
     });
     const fenced = rawFences.fenced;
+    const visibility = bodyVisibility(bodyLines, fenced);
     const labelLines = new Map<string, number[]>();
-    for (const { label: name, line: current } of bodyLabels(bodyLines, 2, bodyLines.length, fenced)) {
+    for (const { label: name, line: current } of bodyLabels(bodyLines, 2, bodyLines.length, fenced, visibility)) {
       // Bold Q/A dialogue is readable through show --label but is not a field
       // schema; repeated turns are not duplicate ledger labels.
       if (name === "Q" || name === "A") continue;
@@ -251,10 +252,10 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
           : { code: "W275", line: line + current - 1, id, message: `Duplicate label **${name}** (${locations}); show --label returns the first, --before/--move-evidence/--drop-block refuse unless given --occurrence N, or rename one with issuemd body FILE ${id} --relabel "${name}" --to "NEW" --occurrence N` });
       }
     }
-    const visibility = bodyVisibility(bodyLines, fenced);
     const sourceBlocks = labelBlocksIn(bodyLines, 2, bodyLines.length, fenced, visibility);
     const continuation = criteriaContinuation(bodyLines, line - 1, fenced, visibility, sourceBlocks);
-    const hints = criteriaBoundaryHints(bodyLines, line - 1, fenced, visibility, sourceBlocks);
+    const diagnosticView = criteriaDiagnosticView(bodyLines);
+    const hints = criteriaBoundaryHints(bodyLines, line - 1, fenced, visibility, sourceBlocks, diagnosticView);
     for (const hint of hints) {
       // Numbered items after the prose: a label on the prose would move them
       // out of the criteria (#241), so suggest moving the prose instead.
@@ -268,7 +269,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
         message: `L${hint.line}: ${hint.detail}. ${advice} or close with --status S and reviewed --criteria TEXT, or use --keep-body`,
       });
     }
-    const candidates = criteriaCandidates(bodyLines, line - 1).filter((candidate) =>
+    const candidates = criteriaCandidates(bodyLines, line - 1, fenced, visibility, diagnosticView).filter((candidate) =>
       candidate.firstItemLine !== continuation?.line && !hints.some(({ line }) => line === candidate.line));
     if (ids.open.has(span) && candidates.length > 0) warnings.push({
       code: "W290", line: candidates[0]!.firstItemLine, id, candidates,

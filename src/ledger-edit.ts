@@ -1273,13 +1273,25 @@ function criteriaDiagnosticVisibility(lines: string[]) {
 
 export type CriteriaCandidate = { line: number; firstItemLine: number; reason: "prose" | "short-label" };
 
+type CriteriaDiagnosticView = () => ReturnType<typeof criteriaDiagnosticVisibility>;
+
+/** @internal One raw-text-aware diagnostic projection for one stable body. */
+export function criteriaDiagnosticView(lines: string[]): CriteriaDiagnosticView {
+  let cached: ReturnType<CriteriaDiagnosticView> | undefined;
+  return () => cached ??= criteriaDiagnosticVisibility(lines);
+}
+
 /** Lists after an uncertain criteria boundary are candidates, not criteria. */
-export function criteriaCandidates(lines: string[], offset = 0): CriteriaCandidate[] {
-  const fenced = fencedLines(lines, true);
-  const visibility = bodyVisibility(lines, fenced);
+export function criteriaCandidates(lines: string[], offset?: number): CriteriaCandidate[];
+/** @internal */
+export function criteriaCandidates(lines: string[], offset: number, fenced: boolean[], visibility: BodyVisibility, diagnosticView: CriteriaDiagnosticView): CriteriaCandidate[];
+export function criteriaCandidates(
+  lines: string[], offset = 0, fenced = fencedLines(lines, true),
+  visibility = bodyVisibility(lines, fenced), diagnosticView?: CriteriaDiagnosticView,
+): CriteriaCandidate[] {
   const blocks = labelBlocksIn(lines, 1, lines.length, fenced, visibility);
   if (!blocks.some((block) => block.label === "验收判据" && blockHasListItems(block))) return [];
-  const { rawText, diagnosticFenced, diagnosticVisibility, html } = criteriaDiagnosticVisibility(lines);
+  const { rawText, diagnosticFenced, diagnosticVisibility, html } = diagnosticView?.() ?? criteriaDiagnosticVisibility(lines);
   const candidates: CriteriaCandidate[] = [];
   for (const block of blocks) {
     if (block.label !== "验收判据" || !blockHasListItems(block)) continue;
@@ -1311,11 +1323,19 @@ export function criteriaCandidates(lines: string[], offset = 0): CriteriaCandida
 }
 
 export function criteriaBoundaryHints(
+  lines: string[], offset?: number, fenced?: boolean[], visibility?: BodyVisibility, blocks?: LabelBlock[],
+): { line: number; detail: string; numbered?: true }[];
+/** @internal */
+export function criteriaBoundaryHints(
+  lines: string[], offset: number, fenced: boolean[], visibility: BodyVisibility, blocks: LabelBlock[], diagnosticView: CriteriaDiagnosticView,
+): { line: number; detail: string; numbered?: true }[];
+export function criteriaBoundaryHints(
   lines: string[],
   offset = 0,
   fenced = fencedLines(lines, true),
   visibility = bodyVisibility(lines, fenced),
   blocks = labelBlocksIn(lines, 1, lines.length, fenced, visibility),
+  diagnosticView?: CriteriaDiagnosticView,
 ): { line: number; detail: string; numbered?: true }[] {
   const hints: { line: number; detail: string; numbered?: true }[] = [];
   for (const block of blocks) {
@@ -1383,7 +1403,7 @@ export function criteriaBoundaryHints(
       (LIST_ITEM.test(block.inline) || block.lines.slice(1).some((line) => LIST_ITEM.test(line))))) return hints;
   // A sentence-like boundary can precede a new list even when its marker or
   // numbering changes. Diagnose this without changing the read projection.
-  const { rawText, unresolvedRawText, diagnosticFenced, diagnosticVisibility, html } = criteriaDiagnosticVisibility(lines);
+  const { rawText, unresolvedRawText, diagnosticFenced, diagnosticVisibility, html } = diagnosticView?.() ?? criteriaDiagnosticVisibility(lines);
   for (const block of blocks) {
     if (block.label !== "验收判据") continue;
     const hasList = LIST_ITEM.test(block.inline) || block.lines.some((line, index) => {

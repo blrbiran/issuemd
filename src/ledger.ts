@@ -261,11 +261,10 @@ function dataRows(rows: string[][], header: string[] | undefined): { cells: stri
 type CommentScan = { hidden: Set<number>; unclosed: Map<number, number>; unclosedOpeners: number[] };
 
 /** Comments may hide example tables within one structural scope. */
-function commentSpans(lines: string[], visible: Set<number>, boundaries: Map<number, boolean>): CommentScan {
+function commentSpans(lines: string[], visible: Set<number>, boundaries: Map<number, boolean>, fenced: boolean[]): CommentScan {
   const hidden = new Set<number>();
   const unclosed = new Map<number, number>();
   const unclosedOpeners: number[] = [];
-  const fenced = fencedLines(lines, true);
   let opener: number | undefined;
   let inArchive = false;
   const endScope = (line: number) => {
@@ -350,8 +349,9 @@ function strayRows(
   lines: string[],
   visible: Set<number>,
   boundaries: Map<number, boolean>,
+  fenced: boolean[],
 ) {
-  const comments = commentSpans(lines, visible, boundaries);
+  const comments = commentSpans(lines, visible, boundaries, fenced);
   for (const line of comments.unclosedOpeners) {
     warnings.push({ code: "W262", line, message: "Unclosed HTML comment; following free-form issue tables remain reserved" });
   }
@@ -639,7 +639,7 @@ export function parseLedger(src: string) {
       commentBoundaries.set(section.line_start, true);
     }
   }
-  strayRows(blocks, h2s, errors, warnings, unreadable, cited, lines, visible, commentBoundaries);
+  strayRows(blocks, h2s, errors, warnings, unreadable, cited, lines, visible, commentBoundaries, masks.fenced);
   return { lines, finalNewline, visible, sections, rows, unreadable, cited, blocks, errors, warnings };
 }
 
@@ -849,9 +849,10 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMas
   return { rawHtml, comments, commentOpeners };
 }
 
-export function archiveMasks(lines: string[], fenced: boolean[] = fencedLines(lines, true)): ArchiveMasks {
+export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks {
   const cached = archiveMaskCache.get(lines);
   if (cached) return cached;
+  fenced ??= fencedLines(lines, true);
   const masks = { fenced, ...markdownBlockMasks(lines, fenced) };
   archiveMaskCache.set(lines, masks);
   return masks;
