@@ -58,15 +58,6 @@ test("backslash-pipe refusal: --no-criteria alone keeps the body verbatim in the
   expect(result.stderr).toContain("x.archive.md");
 });
 
-test("close --dry-run says the body would be backed up", async () => {
-  const path = fresh();
-  const result = await run(["close", path, "2", "--criteria-from-body", "--dry-run"]);
-  expect(result.code).toBe(0);
-  expect(result.stderr).toContain("#2 body would be backed up to x.archive.md");
-  expect(result.stderr).toContain("reopen would restore it");
-  expect(result.stderr).not.toContain("body backed up to");
-});
-
 test("the dead-lock hint is one copy-pasteable command with proper quoting", () => {
   const hint = describeLock({ path: "/d/it's.md.lock", kind: "file", pid: 99999, host: "h", ageMs: 120_000, liveness: "dead" }, "/d/it's.md");
   expect(hint).toContain("issuemd unlock '/d/it'\\''s.md' --dry-run");

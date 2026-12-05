@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "no
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { describeLock, readLock } from "./lock.js";
+import { currentPidNamespace, describeLock, readLock } from "./lock.js";
 
 // Round 41 A4 (#222): a dead holder's young lock says when it is reclaimed, not "remove by hand";
 // lock ages are never negative. A7: a manifest that never existed is a usage error (exit 2).
@@ -13,11 +13,13 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 let seq = 0;
 const dead = 999_999;
+const pidns = currentPidNamespace();
+const namespaceRecord = pidns ? `pidns=${pidns}\n` : "";
 function ledgerWithLock(started: string, mtimeSecondsAgo?: number): { path: string; lock: string } {
   const path = join(dir, `${++seq}.md`);
   writeFileSync(path, template);
   const lock = join(dir, `.${seq}.md.issuemd-lock`);
-  writeFileSync(lock, `${dead}\nhost=${hostname()}\nstarted=${started}\ntoken=aa\n`);
+  writeFileSync(lock, `${dead}\nhost=${hostname()}\n${namespaceRecord}started=${started}\ntoken=aa\n`);
   if (mtimeSecondsAgo != null) {
     const when = (Date.now() - mtimeSecondsAgo * 1000) / 1000;
     utimesSync(lock, when, when);

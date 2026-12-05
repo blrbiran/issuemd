@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { currentPidNamespace } from "./lock.js";
 
 // Dogfood #222: a leftover lock says who held it, and `unlock` clears it only
 // when it is provably stale. Since round 38 a waiting write reclaims such a
@@ -15,11 +16,13 @@ let seq = 0;
 const ledger = () => { const p = join(dir, `${++seq}.md`); writeFileSync(p, template); return p; };
 const lockOf = (path: string) => join(dir, `.${path.split("/").at(-1)}.issuemd-lock`);
 const dead = 999_999;
+const pidns = currentPidNamespace();
+const namespaceRecord = pidns ? `pidns=${pidns}\n` : "";
 
 test("a timeout names the holder and says the pid is gone", async () => {
   const path = ledger();
   // Young: an old one is reclaimed by the write itself since round 38 (#222).
-  writeFileSync(lockOf(path), `${dead}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=aa\n`);
+  writeFileSync(lockOf(path), `${dead}\nhost=${hostname()}\n${namespaceRecord}started=${new Date().toISOString()}\ntoken=aa\n`);
   const result = await run(["new", path, "--title", "t"]);
   expect(result.code).toBe(4);
   expect(result.stderr).toContain(`pid ${dead} on ${hostname()}`);

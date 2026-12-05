@@ -131,7 +131,9 @@ test("--dry-run prints the ledger diff and the archive summary and writes neithe
   expect(result.stdout).toContain("-### Issue 2: 侧栏宽度不可调");
   expect(result.stdout).toContain("archive x.archive.md (new file): append 1 frame(s)");
   expect(result.stdout).not.toContain("+++ b/x.archive.md");
-  expect(result.stderr).toContain("#2 body would be backed up to x.archive.md"); // round 37: future tense
+  expect(result.stderr).toContain("#2 body would be backed up to x.archive.md");
+  expect(result.stderr).toContain("reopen would restore it");
+  expect(result.stderr).not.toContain("body backed up to");
   expect(read(path)).toBe(canonical);
   expect(existsSync(archive)).toBe(false);
 });

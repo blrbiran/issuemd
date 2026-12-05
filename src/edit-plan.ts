@@ -32,7 +32,15 @@ export function terminate(
 }
 
 /** One writable read, including the exact source format and filesystem check. */
-export type Loaded = { doc: Document; lines: string[]; path: string; links: number; snapshot: string };
+export type Loaded = {
+  doc: Document;
+  lines: string[];
+  path: string;
+  links: number;
+  snapshot: string;
+  /** When available, the parse of exactly the serialized source bytes. */
+  serialized?: ParsedText;
+};
 
 export type EditSource = {
   loaded: Loaded;

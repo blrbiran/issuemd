@@ -4,7 +4,9 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { __setTestHook, fsyncDir, readBytesNoFollow, writeBufferAtomically } from "./io.js";
+import { __setTestHook, fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, withRegularFileNoFollow, writeBufferAtomically } from "./io.js";
+
+import { writeBufferSegmentsAtomically } from "./sidecar-write.js";
 
 // Round 36 T0: the byte-level primitives the archive file is written with.
 // The archive must keep its bytes exactly (no decode/re-encode), refuse
@@ -34,6 +36,15 @@ test("writes the exact bytes, including invalid UTF-8 and CR", () => {
   expect(result).toEqual({ ok: true, durable: true });
   expect(readFileSync(path).equals(data)).toBe(true);
   expect(leftovers(dir)).toEqual([]);
+});
+
+test("writes ordered segments with an empty segment and a split UTF-8 code point", () => {
+  const path = join(freshDir(), "a.md");
+  writeFileSync(path, "old\n");
+  const segments = [Buffer.from([0xe4]), Buffer.alloc(0), Buffer.from([0xb8, 0xad, 0x0a])];
+  expect(writeBufferSegmentsAtomically({ read: withRegularFileNoFollow, sidecarReadChanged, fsyncFile, fsyncDir, testStage },
+    path, segments, sha("old\n"), 0o644, "buffer-renamed")).toEqual({ ok: true, durable: true });
+  expect(readFileSync(path, "utf8")).toBe("中\n");
 });
 
 test("an existing file keeps its mode; a new file takes the given mode", () => {

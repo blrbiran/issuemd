@@ -17,8 +17,9 @@ import {
   accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, unlinkSync, writeSync, type Stats,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { digestFile, matchesFile, writeBufferSegmentsAtomically } from "./sidecar-write.js";
 import { ArchiveFileLines, readArchiveBytes, unstableArchiveRead, type ArchiveCursor, type ArchiveLine } from "./archive-file-lines.js";
-import { fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, withRegularFileNoFollow, writeBufferAtomically } from "./io.js";
+import { fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, withRegularFileNoFollow } from "./io.js";
 import { idText, parseId } from "./issue-id.js";
 
 // ---- names -------------------------------------------------------------
@@ -1048,6 +1049,18 @@ function createArchive(prepared: PreparedArchive, data: Buffer, stillOwned?: () 
   return fsyncDir(dirname(prepared.path));
 }
 
+/** Scan the proved bytes. Retain the indexed fence precheck on damaged history. */
+function scanPublishedBytes(prefix: Buffer, suffix: Buffer, damaged: boolean) {
+  if (damaged) return parseArchive(suffix.length ? Buffer.concat([prefix, suffix]) : prefix);
+  const cursor = new ArchiveFileLines((start, length) => {
+    const end = start + length;
+    if (end <= prefix.length) return prefix.subarray(start, end);
+    if (start >= prefix.length) return suffix.subarray(start - prefix.length, end - prefix.length);
+    return Buffer.concat([prefix.subarray(start), suffix.subarray(0, end - prefix.length)], length);
+  }, prefix.length + suffix.length);
+  return scanFrames(cursor, false, ({ kind, key, sha256 }) => ({ kind, key, sha256 }));
+}
+
 /**
  * Publish frames into the archive file. Runs under the ledger lock, after the
  * caller re-checked the ledger bytes (spec §4 steps 3–5):
@@ -1065,13 +1078,13 @@ export function publishFrames(
   stillOwned?: () => boolean,
 ): PublishedArchive | ArchiveRefusal | { lockLost: true } {
   const changed = { refusal: `'${prepared.name}' changed after it was read; nothing written. Re-read and retry`, code: 4 as const };
-  let now: ReturnType<typeof readBytesNoFollow>;
+  let now: ReturnType<typeof digestFile> | undefined;
   try {
-    now = readBytesNoFollow(prepared.path);
+    now = withRegularFileNoFollow(prepared.path, digestFile);
   } catch (error) {
     return prepared.current && sidecarReadChanged(error) ? changed : readError(prepared.name, error);
   }
-  if (now ? sha256Hex(now.raw) !== prepared.sha || !sameIdentity(prepared, now.stat) : prepared.sha !== "absent") return changed;
+  if (now ? now.sha !== prepared.sha || !sameIdentity(prepared, now.stat) : prepared.sha !== "absent") return changed;
 
   if (prepared.recoverTmp) {
     const twin = lstatSync(prepared.recoverTmp, { throwIfNoEntry: false });
@@ -1082,14 +1095,17 @@ export function publishFrames(
 
   const append = planArchiveAppend(prepared, frames);
   const { described } = append;
-  const next = appendArchiveBytes(prepared, append);
+  const prefix = prepared.current?.raw ?? Buffer.alloc(0);
+  const suffix = Buffer.from(append.text);
+  const hasAppend = suffix.length !== 0;
   let sync: { durable: boolean; code?: string };
   if (!prepared.current) {
-    const created = createArchive(prepared, next!, stillOwned);
+    const created = createArchive(prepared, suffix, stillOwned);
     if ("refusal" in created || "lockLost" in created) return created;
     sync = created;
-  } else if (next) {
-    const written = writeBufferAtomically(prepared.path, next, prepared.sha, prepared.ledgerMode, "archive-renamed", stillOwned, prepared.current);
+  } else if (hasAppend) {
+    const written = writeBufferSegmentsAtomically({ read: withRegularFileNoFollow, sidecarReadChanged, fsyncFile, fsyncDir, testStage },
+      prepared.path, [prefix, suffix], prepared.sha, prepared.ledgerMode, "archive-renamed", stillOwned, prepared.current);
     if (!written.ok && "lockLost" in written) return written;
     if (!written.ok) return changed;
     sync = written;
@@ -1109,17 +1125,16 @@ export function publishFrames(
   // Read back through a new fd (B3): old bytes are a prefix, the header is
   // ours, and every frame parses to exactly one copy with its sha.
   const verifyFailed = (why: string): ArchiveRefusal => ({ refusal: `'${prepared.name}' did not read back as written (${why}); the ledger was not changed`, code: 3 });
-  let back: ReturnType<typeof readBytesNoFollow>;
+  let back: { equal: boolean; stat: Stats } | undefined;
   try {
-    back = readBytesNoFollow(prepared.path);
+    back = withRegularFileNoFollow(prepared.path, (fd, stat) => ({ equal: matchesFile(fd, stat.size, prefix, suffix), stat }));
   } catch (error) {
-    return !next && sidecarReadChanged(error) ? changed : readError(prepared.name, error);
+    return !hasAppend && sidecarReadChanged(error) ? changed : readError(prepared.name, error);
   }
-  if (!back) return next ? verifyFailed("file missing") : changed;
-  if (!next && !sameIdentity(prepared, back.stat)) return changed;
-  const expected = next ?? prepared.current!.raw;
-  if (!back.raw.equals(expected)) return verifyFailed("bytes differ");
-  const parsed = parseArchive(back.raw);
+  if (!back) return hasAppend ? verifyFailed("file missing") : changed;
+  if (!hasAppend && !sameIdentity(prepared, back.stat)) return changed;
+  if (!back.equal) return verifyFailed("bytes differ");
+  const parsed = scanPublishedBytes(prefix, suffix, (prepared.current?.parsed.problems.length ?? 0) > 0);
   if (archiveOwnerProblem(parsed, prepared.ledgerName, prepared.name)) return verifyFailed("header");
   const find = indexFrameLookup(parsed);
   for (const frame of described) {

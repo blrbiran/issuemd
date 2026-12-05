@@ -39,7 +39,7 @@ export class ArchiveFileLines implements ArchiveCursor {
   private readonly decoder = new TextDecoder("utf-8", { fatal: true });
   private readonly bom: boolean;
 
-  constructor(private readonly fd: number, private readonly size: number) {
+  constructor(private readonly source: number | ((start: number, length: number) => Buffer), private readonly size: number) {
     if (size) this.fill();
     this.bom = this.chunk[0] === 0xef && this.chunk[1] === 0xbb && this.chunk[2] === 0xbf;
     if (this.bom) this.offset = 3;
@@ -49,7 +49,9 @@ export class ArchiveFileLines implements ArchiveCursor {
     // Align the read so rewinding within one clean or damaged block does not
     // repeatedly fetch the same prefix (and no refill skips physical bytes).
     this.base = Math.floor(this.offset / CHUNK_BYTES) * CHUNK_BYTES;
-    this.chunk = readArchiveBytes(this.fd, this.base, Math.min(CHUNK_BYTES, this.size - this.base));
+    const length = Math.min(CHUNK_BYTES, this.size - this.base);
+    this.chunk = typeof this.source === "number"
+      ? readArchiveBytes(this.source, this.base, length) : this.source(this.base, length);
     if (this.base + this.chunk.length <= this.furthest) return;
     // Observe raw encoding only on the first traversal of each chunk. The
     // decoder carries an incomplete code point across chunk boundaries.

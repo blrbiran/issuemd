@@ -3,6 +3,7 @@ import { renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ARCHIVE_HEADER, serializeArchiveFrame, type FrameInput } from "./archive-file.js";
 import { readArchiveReservationFacts } from "./archive-reservations.js";
+import { run } from "./cli.js";
 import { freedIds, freedIdsWithArchiveFacts } from "./drop.js";
 import { parseLedger } from "./ledger.js";
 import { archivedCitations, archivedCitationsOf, archiveReservationFactsOf } from "./ledger-search.js";
@@ -102,4 +103,52 @@ test("advice reads an independent archive snapshot and refuses to fabricate fact
   expect(readArchiveReservationFacts(path)).toBeUndefined();
   writeFileSync(sidecar, "bad header\n");
   expect(readArchiveReservationFacts(path)).toBeUndefined();
+});
+
+test("close skips the advisory scan when local reservations cannot be freed", async () => {
+  const path = fixture(canonicalLedger(), "ledger.md");
+  writeFileSync(join(dirname(path), "ledger.archive.md"), [
+    ...ARCHIVE_HEADER("ledger.md"), "", ...serializeArchiveFrame(evidence), "",
+  ].join("\n"), { flag: "wx" });
+  const prior = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  let scans = 0;
+  __setTestHook((stage) => { if (stage === "archive-manifest-read") scans++; });
+  try {
+    const preview = await run(["close", path, "2", "--dry-run"]);
+    expect(preview.code).toBe(0);
+    expect(preview.stderr).toContain("archive: ledger.archive.md sha256 ");
+    expect(preview.stderr).not.toContain("no longer reserved");
+    expect(scans).toBe(0);
+  } finally {
+    __setTestHook(undefined);
+    if (prior === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = prior;
+  }
+});
+
+test("close projects reservation facts and preserves the same note when the stream fails", async () => {
+  const path = fixture(canonicalLedger().replace("**现象**：侧栏固定 240px，无法拖拽。", "**现象**：见本台账 #92 和 #93 的结果。"), "ledger.md");
+  writeFileSync(join(dirname(path), "ledger.archive.md"), [
+    ...ARCHIVE_HEADER("ledger.md"), "", ...serializeArchiveFrame(evidence), "",
+  ].join("\n"), { flag: "wx" });
+  const args = ["close", path, "2", "--dry-run"];
+  const prior = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  let scans = 0;
+  __setTestHook((stage) => { if (stage === "archive-manifest-read") scans++; });
+  try {
+    const streamed = await run(args);
+    expect(streamed.code).toBe(0);
+    expect(streamed.stderr).toContain("note: no longer reserved after the body moved out: #93 was at L56\n");
+    expect(scans).toBe(1);
+    __setTestHook((stage) => {
+      if (stage === "archive-manifest-read") throw new Error("cannot read manifest");
+    });
+    expect(await run(args)).toEqual(streamed);
+  } finally {
+    __setTestHook(undefined);
+    if (prior === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = prior;
+  }
 });

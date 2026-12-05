@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { constants, linkSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { constants, existsSync, linkSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { captureManifest, manifestPlanToken } from "./body-manifest.js";
@@ -98,18 +98,19 @@ test("rejects symlinks, FIFOs and hard-link aliases without modifying inputs", (
   }
 });
 
-test("rejects two case spellings of one body on this file system", () => {
+test("case variants are aliases only when the filesystem resolves them to one input", () => {
   if (!supported) return;
   const f = inputs();
   const spelled = join(root, `Case-Body-${++sequence}.md`);
+  const variant = join(root, `case-body-${sequence}.md`);
   writeFileSync(spelled, "**验收判据**：可用。\n");
-  writeFileSync(f.manifest, JSON.stringify({version: 1, items: [{id: "2", file: spelled}, {id: "1", file: `case-body-${sequence}.md`}]}));
-  if (realpathSync(spelled) !== realpathSync(join(root, `case-body-${sequence}.md`))) {
-    // A case-sensitive file system has two different files: skip this case.
-    expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
-    return;
+  writeFileSync(f.manifest, JSON.stringify({version: 1, items: [{id: "2", file: spelled}, {id: "1", file: variant}]}));
+  if (existsSync(variant)) {
+    expect(() => captureManifest(f.manifest, f.ledger)).toThrow("aliases another input or ledger");
+  } else {
+    writeFileSync(variant, "**验收判据**：第二项。\n", { flag: "wx" });
+    expect(captureManifest(f.manifest, f.ledger).items.map(({ path }) => path)).toEqual([realpathSync(spelled), realpathSync(variant)]);
   }
-  expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
 });
 
 test("rejects lossy surrogate paths and non-JSON plan values", () => {

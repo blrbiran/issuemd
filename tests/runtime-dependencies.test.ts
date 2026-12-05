@@ -26,7 +26,7 @@ function inspectGraph(entry: string) {
 test("the emitted bin reaches the write planners without runtime dependency cycles", () => {
   const { cycle, visited } = inspectGraph(built("bin/issuemd.js"));
   expect(cycle).toBeUndefined();
-  for (const name of ["hash-scan.js", "round-stamps.js", "ledger-edit.js", "reopen-workflow.js", "archive-edit-plans.js"]) {
+  for (const name of ["hash-scan.js", "round-stamps.js", "ledger-edit.js", "reopen-workflow.js", "archive-edit-plans.js", "close-workflow.js", "compact-workflow.js"]) {
     expect(visited.has(built(`src/${name}`)), `${name} is reachable from the bin`).toBe(true);
   }
 });

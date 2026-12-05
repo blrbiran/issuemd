@@ -68,6 +68,33 @@ test("append: old bytes are a prefix and exactly one blank line separates frames
   expect(after).toBe(text(body("1", ["a"]), body("2", ["b"])));
 });
 
+test("append verifies bytes across the old EOF without a final LF", () => {
+  const first = body("1", ["界".repeat(90_000)]);
+  const second = body("2", ["下一帧"]);
+  const old = text(first).trimEnd();
+  const { archivePath, ledger } = setup(old);
+  expect(publishFrames(prepared(ledger), [second])).toMatchObject({ created: false, appended: true });
+  expect(readFileSync(archivePath, "utf8")).toBe(text(first, second));
+});
+
+for (const change of ["same size", "shorter"] as const) {
+  test(`readback rejects ${change} published bytes before the ledger can change`, () => {
+    const { archivePath, ledger } = setup(text(body("1", ["a"])));
+    const prep = prepared(ledger);
+    process.env.ISSUEMD_TEST_HOOKS = "1";
+    __setTestHook((stage) => {
+      if (stage !== "archive-dir-fsynced") return;
+      const raw = readFileSync(archivePath);
+      if (change === "same size") raw[1] = raw[1]! ^ 1;
+      writeFileSync(archivePath, change === "shorter" ? raw.subarray(0, -1) : raw);
+    });
+    expect(publishFrames(prep, [body("2", ["b"])])).toEqual({
+      refusal: "'x.archive.md' did not read back as written (bytes differ); the ledger was not changed", code: 3,
+    });
+    expect(readFileSync(ledger, "utf8")).toBe("# ledger\n");
+  });
+}
+
 test("reuse: an existing frame is not written again, but the file and the directory are fsynced", () => {
   const old = text(body("1", ["a"]));
   const { archivePath, ledger } = setup(old);
@@ -155,6 +182,22 @@ test("a torn tail refuses with 3; a malformed frame in the middle allows the app
   const after = readFileSync(archivePath, "utf8");
   expect(after.startsWith(middle)).toBe(true);
   expect(parseArchive(Buffer.from(after)).frames.map(({ key }) => key)).toEqual(["1", "3", "4"]);
+});
+
+test("readback rejects misplaced historical frame tails before scanning their payloads", () => {
+  const bad = serializeArchiveFrame(body("1", ["wrong"]));
+  bad[1] = bad[1]!.replace("lines=1", "lines=100");
+  const valid = body("2", Array(200).fill("valid history"));
+  const old = [ARCHIVE_HEADER("x.md"), ...Array.from({ length: 20 }, () => bad), serializeArchiveFrame(valid)]
+    .map((block) => block.join("\n")).join("\n\n") + "\n";
+  const { ledger } = setup(old);
+  const prep = prepared(ledger);
+  expect(prep.notes.join("")).toContain("existing W277 left unchanged");
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  let payloads = 0;
+  __setTestHook((stage) => { if (stage === "archive-frame-payload") payloads++; });
+  expect(publishFrames(prep, [body("3", ["fresh"])])).toMatchObject({ appended: true });
+  expect(payloads).toBe(2);
 });
 
 test("a read-only archive file is refused with 2", () => {

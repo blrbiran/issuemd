@@ -192,12 +192,20 @@ export function freedIds(before: Ledger, after: Ledger, archive?: ArchivedFrames
   return renderFreed(freedEntries(before, after, archive, archiveAfter), false);
 }
 
-/**
- * The same list for a note after the text has already gone (close's body
- * backup): `#2 was at L12`, and no rename hint, since nothing is refused.
- */
-export function freedIdsNote(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive): string {
-  return renderFreed(freedEntries(before, after, archive, archiveAfter), true);
+/** Close compares both snapshots to the same history, and only prints lost IDs. */
+export function freedIdsNote(before: Ledger, after: Ledger, readArchive: () => ArchiveReservationFacts): string {
+  const original = allocation(before, []);
+  const candidate = allocation(after, []);
+  if (original.max === candidate.max && [...original.reserved.keys()].every((key) => candidate.reserved.has(key))) {
+    // Archive citations and note owners are independent of the ledger. Prose
+    // depends on the ceiling (max + 1) and whether a row covers the ID.
+    const rowSpans = (ledger: Ledger) => new Set([...ledger.rows.open, ...ledger.rows.closed]
+      .flatMap((row) => row.ids.map(({ start, end, suffix }) => `${start}:${end}:${suffix}`)));
+    const left = rowSpans(before), right = rowSpans(after);
+    if (left.size === right.size && [...left].every((span) => right.has(span))) return "";
+  }
+  const history = [readArchive()];
+  return renderFreed(freedEntriesOf(before, after, history, history), true);
 }
 
 function renderFreed(entries: { id: string; source?: Reservation }[], gone: boolean): string {

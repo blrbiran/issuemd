@@ -1,9 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync,
-  readFileSync, renameSync, unlinkSync, writeFileSync, writeSync, type Stats,
+  readFileSync, renameSync, unlinkSync, writeFileSync, type Stats,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { writeBufferSegmentsAtomically } from "./sidecar-write.js";
 
 export type ExpectedStat = Pick<Stats, "dev" | "ino" | "size" | "mtimeMs" | "ctimeMs">;
 
@@ -219,8 +220,6 @@ export function fsyncDir(dir: string): { durable: boolean; code?: string } {
   }
 }
 
-const sha256Hex = (data: Buffer) => createHash("sha256").update(data).digest("hex");
-
 /** A previously regular sidecar changed during a no-follow read. */
 export const sidecarReadChanged = (error: unknown): boolean =>
   (error as NodeJS.ErrnoException).code === "ENOTREG" || (error as Error).message === "E130 file changed while being read";
@@ -248,45 +247,6 @@ export function writeBufferAtomically(
   /** A derived destination may also depend on a stable parent. */
   destinationStable?: () => boolean,
 ): { ok: true; durable: boolean; code?: string } | { ok: false; stale: true } | { ok: false; lockLost: true } {
-  const shaNow = () => {
-    let current: ReturnType<typeof readBytesNoFollow>;
-    try { current = readBytesNoFollow(path); }
-    catch (error) {
-      if (expectedIdentity && sidecarReadChanged(error)) {
-        return { current: undefined, sha: "changed" };
-      }
-      throw error;
-    }
-    return { current, sha: current ? sha256Hex(current.raw) : "absent" };
-  };
-  const matches = (at: ReturnType<typeof shaNow>) => at.sha === expectedSha && (!expectedIdentity ||
-    (at.current?.stat.dev === expectedIdentity.dev && at.current?.stat.ino === expectedIdentity.ino));
-  if (destinationStable && !destinationStable()) return { ok: false, stale: true };
-  const before = shaNow();
-  if (!matches(before)) return { ok: false, stale: true };
-
-  const temp = join(dirname(path), `.issuemd-${randomUUID()}.tmp`);
-  const fd = openSync(temp, "wx", 0o600);
-  let renamed = false;
-  try {
-    try {
-      let written = 0;
-      while (written < data.length) written += writeSync(fd, data, written, data.length - written);
-      // An existing archive keeps its own mode; a new one takes the ledger's (S4).
-      fchmodSync(fd, before.current ? before.current.stat.mode & 0o7777 : mode);
-      fsyncFile(fd);
-    } finally {
-      closeSync(fd);
-    }
-    testStage("buffer-before-rename");
-    if (!matches(shaNow())) return { ok: false, stale: true };
-    if (stillOwned && !stillOwned()) return { ok: false, lockLost: true };
-    if (destinationStable && !destinationStable()) return { ok: false, stale: true };
-    renameSync(temp, path);
-    renamed = true;
-    testStage(renamedStage);
-    return { ok: true, ...fsyncDir(dirname(path)) };
-  } finally {
-    if (!renamed && (!destinationStable || destinationStable())) unlinkSync(temp);
-  }
+  return writeBufferSegmentsAtomically({ read: withRegularFileNoFollow, sidecarReadChanged, fsyncFile, fsyncDir, testStage },
+    path, [data], expectedSha, mode, renamedStage, stillOwned, expectedIdentity, destinationStable);
 }
