@@ -36,7 +36,7 @@ import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readBytesNoFollow, readRaw, testStage, writeAtomically, type Document } from "./io.js";
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archivedEvidence, expandEvidence } from "./archive-body.js";
-import { archiveFrameHeading, archiveHeaderLedger, parseArchive, planArchiveAppend, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchiveForCheck, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveCopyFix, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, probeArchive, publishFrames, withArchiveManifest, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveFrameHeading, archiveHeaderLedger, planArchiveAppend, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchiveForCheck, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type PreparedPublication, type SiblingScan, archiveCopyFix, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, prepareArchiveForPublish, probeArchive, publishFrames, withArchiveManifest, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaProjectionChanges, describeLostPointer, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
@@ -45,19 +45,21 @@ import { compareCompactIntent, encodeCompactIntent, intentDateCurrent, MAX_COMPA
 import { planCompactCandidate, runCompactAttempts, sectionSelector } from "./compact-workflow.js";
 import { archivedCriteriaPointers, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { freedIdList, freedIds, freedIdsNote, freedIdsWithArchiveFacts, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
-import { readArchiveReservationFacts } from "./archive-reservations.js";
+import { freedIdList, freedIds, freedIdsNote, freedIdsWithArchiveFacts, locateSection, planBlockDrop, planSectionDrop } from "./drop.js";
+import { archiveForReservations, readArchiveReservationFacts } from "./archive-reservations.js";
+import { clip, shellQuote } from "./cli-text.js";
+import { evidenceBatch, FREED_REASON, orderLine, planAllOpenEvidence, planEvidenceCandidate, unorderedPair, type EvidenceCandidate } from "./evidence-workflow.js";
 import { expungedDestination, inventoryExpungeTo, setExpungeTo } from "./expunge-to.js";
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, resolveExpungeDestination, SPLIT_ID_LIMIT, targetTailDiff } from "./expunge.js";
 import { operationDigest } from "./preview-operation.js";
-import { applyEvidencePlans, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, evidenceSwaps, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionRestore, reuseEvidenceRuns, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionPointerSwaps, sectionPointers, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
+import { classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, sectionPointerSwaps, sectionPointers, type EvidencePlan, type EvidenceSelect } from "./compaction.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { collapseBlankRuns, removeAppendixBlock } from "./blank-lines.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, structuralView, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveNote, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findOutputChunks, renderFindOutput } from "./find-output.js";
 import { archiveReservationFactsOf, archivedCitations, findLedgerText, findLedgerTextOf, findScope, missingProseReferences, referenceBounds, reservedProseReferences, type SearchMatch } from "./ledger-search.js";
-import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
+import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
   bodySkeleton,
@@ -131,15 +133,14 @@ import {
 import { unifiedDiff } from "./write.js";
 import { readLedgerDocument, snapshotOf, type LedgerDocument } from "./ledger-document.js";
 import { createParseIndex } from "./parse-index.js";
-import { materializeEdits, renameEdits, terminate, type EditPlan, type EditSource, type LineEdit, type Loaded } from "./edit-plan.js";
+import { bindWriteSource, materializeEdits, renameEdits, terminate, type EditPlan, type EditSource, type LineEdit, type Loaded } from "./edit-plan.js";
 import { inspectLedger, issueReadDiagnostics } from "./ledger-read-use-cases.js";
 import { withArchiveFacts, type CheckFrameSource } from "./archive-check-facts.js";
 
 import { criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertNoteFrames, noteHistory, noteSequence, planCloseBatch, planOpenClose, shortenNote, supersedesRefusal } from "./close-workflow.js";
 import { planReopen, REOPEN_HISTORY_LABEL as reopenHistoryLabel } from "./reopen-workflow.js";
 import {
-  planCriteriaBatch, planSectionCandidate, reliedPointers, reuseAfter,
-  reuseReport, reuseSnapshot, uniqueArchiveClaims, type ReuseSnapshot,
+  planCriteriaBatch, planSectionCandidate, reliedPointers, reuseSnapshot,
 } from "./archive-edit-plans.js";
 export { snapshotOf } from "./ledger-document.js";
 import { adopt, type Decision } from "./adopt.js";
@@ -803,9 +804,6 @@ function archiveNameHint(file: string): string {
     return "<stem>.archive.md";
   }
 }
-
-/** Shell-state safety: wrap an argument in single quotes so it pastes back as one word. */
-const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 /** How a reviewed preview is applied (#242). */
 export type ApplyMode = { kind: "if-unchanged" } | { kind: "confirm" } | { kind: "if-plan"; token: string };
@@ -2574,23 +2572,6 @@ type GatedCandidate = {
 
 type ParsedText = { content: string; parsed: ReturnType<typeof parseLedger> };
 
-// A normalized write snapshot is owned by one Document, never carried over
-// to the next batch step through a spread of Loaded. A literal leading BOM
-// or residual CRLF in doc.text is meaningful: the reconstructed bytes still
-// have an encoding BOM / one more CR, so their parse need not be equal.
-const writeSourceParses = new WeakMap<Document, ReturnType<typeof parseLedger>>();
-function rememberWriteSource(doc: Document, parsed: ReturnType<typeof parseLedger>) {
-  if ((!doc.bom || !doc.text.startsWith("﻿")) && !doc.text.includes("\r\n")) writeSourceParses.set(doc, parsed);
-}
-function writeSource(doc: Document): ReturnType<typeof parseLedger> {
-  let parsed = writeSourceParses.get(doc);
-  if (!parsed) {
-    parsed = parseLedger(doc.text);
-    writeSourceParses.set(doc, parsed);
-  }
-  return parsed;
-}
-
 /**
  * Every check `commit` runs before it touches the disk, split out so a write
  * that also publishes archive frames (round 36) passes the exact same gate.
@@ -2598,7 +2579,7 @@ function writeSource(doc: Document): ReturnType<typeof parseLedger> {
  */
 function gateCandidate(
   file: string,
-  loaded: Pick<Loaded, "doc" | "lines">,
+  loaded: Pick<Loaded, "doc" | "lines" | "normalized">,
   before: Diagnostic[],
   candidate: string[],
   { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes }: CommitOptions = {},
@@ -2608,7 +2589,7 @@ function gateCandidate(
   const content = joinDocument(newLines, loaded.doc);
   if (/\r(?!\n)/.test(content)) return err("issuemd: refusing to write a candidate containing a bare CR\n", 2);
   const parsed = candidateParse?.content === content ? candidateParse.parsed : parseLedger(content);
-  const source = writeSource(loaded.doc);
+  const source = loaded.normalized?.content === loaded.doc.text ? loaded.normalized.parsed : parseLedger(loaded.doc.text);
   // The marker guard (spec §15.6): a write that loses an evidence or section
   // marker leaves its frames unreachable while check stays green. Every verb
   // passes here; only an explicit allowance lets one through.
@@ -2861,13 +2842,12 @@ type CommitWithArchiveOptions = CommitOptions & {
   archiveRefusal?: (reason: string, code: number) => ArchiveRefusalText;
   /**
    * Last check before anything is published (round 37 spec §9): runs under the
-   * lock once the ledger bytes are proven unchanged, with those ledger lines,
-   * the archive as read (re-proven by `publishFrames`) and the final candidate
-   * lines. A returned string is the reason to refuse: exit 3, nothing written;
+   * lock once the ledger bytes are proven unchanged, with those ledger lines
+   * and the final candidate lines. A returned string is the reason to refuse: exit 3, nothing written;
    * `{ stale }` says an input changed since the preview: exit 4.
    * `--dry-run` runs it too, so a preview never promises a write it refuses.
    */
-  beforePublish?: (lockedLines: string[], lockedArchive: ParsedArchive | undefined, finalLines: string[]) => string | StalePlan | undefined;
+  beforePublish?: (lockedLines: string[], finalLines: string[]) => string | StalePlan | undefined;
   /** Prove the final gated bytes without extending the duration of the lock. */
   beforeLock?: (finalLines: string[]) => string | undefined;
   /** For a compact v3 attempt, detect an inode-only change before publishing. */
@@ -2882,7 +2862,7 @@ type CommitWithArchiveOptions = CommitOptions & {
   reuseSnapshot?: PreparedArchive;
 };
 
-function gateArchiveCandidate(file: string, loaded: Pick<Loaded, "doc" | "lines">, before: Diagnostic[], candidate: string[], frames: FrameInput[], options: CommitOptions = {}) {
+function gateArchiveCandidate(file: string, loaded: Pick<Loaded, "doc" | "lines" | "normalized">, before: Diagnostic[], candidate: string[], frames: FrameInput[], options: CommitOptions = {}) {
   return gateCandidate(file, loaded, before, candidate, {
     ...options,
     archivedMarkers: { ...options.archivedMarkers, intoFrames: [...(options.archivedMarkers?.intoFrames ?? []), ...frames.map((frame) => frame.payload)] },
@@ -2900,7 +2880,7 @@ function archivePointersAfterPublishing(ledger: ReturnType<typeof parseLedger>, 
 }
 
 function prepareArchiveForFrames(path: string, ledger: ReturnType<typeof parseLedger>, frames: FrameInput[], siblings?: SiblingScan, selected?: PreparedArchive) {
-  return prepareArchive(path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings, selected });
+  return prepareArchiveForPublish(path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings, selected });
 }
 
 /**
@@ -2934,7 +2914,7 @@ function commitWithArchive(
   if (problem) return { result: publishRefusal(file, loaded.snapshot, problem) };
   const { receipt, writeWarnings = [] } = options;
   const source = joinDocument(loaded.lines, loaded.doc);
-  let prepared: ReturnType<typeof prepareArchive>;
+  let prepared: ReturnType<typeof prepareArchiveForPublish>;
   try {
     if (options.reuseSnapshot) testStage("archive-reuse-selected");
     const parsed = loaded.serialized?.content === source ? loaded.serialized.parsed : parseLedger(source);
@@ -2949,7 +2929,7 @@ function commitWithArchive(
   const append = planArchiveAppend(prepared, frames);
 
   if (dryRun) {
-    const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
+    const refusal = options.beforePublish?.(loaded.lines, newLines);
     if (refusal) return { result: publishRefusal(file, loaded.snapshot, refusal) };
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
     const tail = options.archiveSummary ? archiveFrameSummary(prepared, frames, append.described) : archiveTailDiff(prepared, append);
@@ -2981,7 +2961,7 @@ function commitWithArchive(
       const changed = lockedLedgerChange(context, file, loaded.path, sourceSha, options.allowPrePublishReplan ? loaded.doc.stat : undefined);
       if (changed) return options.allowPrePublishReplan ? { refusal: () => ({ ...changed.refusal(), prePublishLedgerRace: true as const }) } : changed;
       // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
-      const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
+      const refusal = options.beforePublish?.(loaded.lines, newLines);
       if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
       if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
       const published = publishFrames(prepared, frames, ownsLock);
@@ -3084,7 +3064,7 @@ export async function __commitWithArchiveForTest(
 }
 
 /** §5.5: the archive part of a preview — each new frame's heading and size, no payload. */
-function archiveFrameSummary(prepared: PreparedArchive, frames: FrameInput[], planned: PublishedFrame[]): string {
+function archiveFrameSummary(prepared: PreparedPublication, frames: FrameInput[], planned: PublishedFrame[]): string {
   const shownFrames = planned.flatMap((shown, at) => shown.appended ? [{ frame: frames[at]!, shown }] : []);
   if (shownFrames.length === 0) return "";
   const lines = [`archive ${prepared.name}${prepared.current ? "" : " (new file)"}: append ${shownFrames.length} frame(s); review the source text and frame hashes`];
@@ -3294,25 +3274,6 @@ function hardLinkNote(file: string, loaded: Loaded): string {
  * archive is normal; one that exists but cannot be used warns and allocates
  * anyway (conservative, like W271), counting whatever frames did parse.
  */
-function archiveForReservations(file: string, ledger?: ReturnType<typeof parseLedger>): { archive?: ParsedArchive; warning: string } {
-  let read: ArchiveRead;
-  try {
-    read = readArchiveFor(file);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    return { warning: `warning: the archive file next to '${file}' could not be read${code ? ` (${code})` : ""}; ids cited only inside it are not reserved\n` };
-  }
-  // A missing archive is normal, unless the ledger points into one (`new`
-  // passes `ledger`): then the ids it reserves are unknown, as when unreadable.
-  const markers = read.missing && read.name && ledger ? archivedPointers(ledger).length + inPlaceMarkers(ledger).length + inventoryCloseNotes(ledger).pointers.length : 0;
-  const warning = read.problem && !read.missing && read.name
-    ? `warning: archive file ${read.name} is not usable (${read.problem}); ids cited only inside it are not reserved\n`
-    : markers > 0
-      ? `warning: archive file ${read.name} is missing but the ledger has ${markers} archive marker(s) pointing into it; ids cited only inside it are not reserved\n`
-      : "";
-  return { ...(read.parsed ? { archive: read.parsed } : {}), warning };
-}
-
 /** Ledger view plus the exact bytes it came from, for write verbs. */
 function openLedger(
   context: RunContext,
@@ -3323,14 +3284,13 @@ function openLedger(
   if ("code" in loaded) return loaded;
   const content = joinDocument(loaded.lines, loaded.doc);
   const ledger = parseLedger(content);
-  rememberWriteSource(loaded.doc, ledger);
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   // Baseline diagnostics must be the checker's full set, not just the parser's:
   // the write gate only refuses *new* errors, so a pre-existing E112 in the
   // input must not look new after the edit.
   const { errors, warnings } = checkParsedLedger(ledger, file);
-  return { loaded: { ...loaded, serialized: { content, parsed: ledger } }, ledger, errors, warnings };
+  return { loaded: bindWriteSource(loaded, { content, parsed: ledger }), ledger, errors, warnings };
 }
 
 // ---- write commands ---------------------------------------------------
@@ -4164,7 +4124,6 @@ function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
     gate: (source, lines, options) => gateCandidate(file, source.loaded, source.errors, lines, {
       ...options, baselineWarnings: editBaseline(source),
     }),
-    remember: rememberWriteSource,
   });
   const meta = { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] as Diagnostic[], ids };
   if (refused.length > 0) {
@@ -5076,9 +5035,6 @@ function extraArguments(verb: "body" | "new", extra: string[]): CliResult {
 
 /** `**根因**`, `根因：` and `根因` name one label, as for --move-evidence. */
 const labelArgument = (raw: string) => labelName(raw.trim().replace(/^\*+|\*+$/g, "").trim());
-const thousands = (value: number) => value.toLocaleString("en-US");
-const orderText = (order: RoundOrder) => [order.round != null ? `round ${order.round}` : undefined, order.date].filter(Boolean).join(", ");
-
 function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResult {
   const toArchive = !!v["to-archive"];
   const fromArchive = !!v["from-archive"];
@@ -5138,232 +5094,6 @@ function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResu
  * message: a pair for each direction when the evidence conflicts (round 38
  * §4.3 rule 2d), else a pair that cannot be compared (spec §15.4).
  */
-function unorderedPair(plan: EvidencePlan): string {
-  // Only the blocks the ranking had to order (round 38 rule 4): kept
-  // may-be-newer blocks and stamped rounds play no part in the failure.
-  const blocks = [...(plan.unorderedBlocks ?? [])].sort((a, b) => a.from - b.from);
-  const shown = (block: RoundBlock) => `**${block.label}** (L${block.line}, ${orderText(block.order) || "no date or round number"})`;
-  const pairs: { forward?: string; reverse?: string; apart?: string } = {};
-  for (let a = 0; a < blocks.length; a++) {
-    for (let b = a + 1; b < blocks.length; b++) {
-      const [x, y] = [blocks[a]!, blocks[b]!];
-      if (!comparable(x.order, y.order)) pairs.apart ??= `${shown(x)} and ${shown(y)} cannot be compared`;
-      else if (compareRoundOrder(x.order, y.order) < 0) pairs.forward ??= `${shown(x)} before ${shown(y)}`;
-      else if (compareRoundOrder(x.order, y.order) > 0) pairs.reverse ??= `${shown(x)} before ${shown(y)}`;
-    }
-  }
-  if (pairs.forward && pairs.reverse) return `${pairs.forward} is in document order but ${pairs.reverse} is reversed`;
-  return pairs.apart ?? "its round blocks cannot be ordered";
-}
-
-/** Round 38 §4.3: the dry-run's `order:` value for a plan. */
-function orderLine(plan: EvidencePlan): string {
-  switch (plan.order) {
-    case "inferred-forward": return "inferred (document order)";
-    case "inferred-reverse": return "inferred (reverse document order)";
-    case "unordered": return `unordered (${plan.orderReason ?? "no evidence"})`;
-    default: return plan.order ?? "";
-  }
-}
-
-/** Spec §5.5: one id's preview lines (moves with excerpts, keeps, skips, total). */
-function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan): string[] {
-  const { id } = plan;
-  const { blocks, stops, unorderedHeads } = roundBlocks(ledger, id);
-  // Round 39 §4.5: with no round block, only review heads that carry no order, there is nothing "parsed".
-  const orderShown = blocks.length === 0 && unorderedHeads.length > 0 ? "unordered review heads" : orderLine(plan);
-  const out: string[] = plan.order ? [`#${id} order: ${orderShown}`] : [];
-  for (const run of plan.runs) {
-    for (const block of run.blocks) {
-      const text = ledger.lines.slice(block.from, block.to);
-      const bytes = Buffer.byteLength(text.join("\n"));
-      const order = orderText(block.order);
-      out.push(`#${id} move L${block.from + 1}-L${block.to} (${text.length} lines, ${thousands(bytes)} bytes) **${block.label}**${order ? ` [${order}]` : ""}`);
-      // First non-blank prose: the text after the label, else the next non-blank line.
-      let at = 0;
-      let excerpt = text[0]!.replace(/^\s*\*\*.*?\*\*\s*[：:]?\s*/u, "").trim();
-      if (excerpt === "") {
-        at = text.findIndex((line, index) => index > 0 && line.trim() !== "");
-        excerpt = at > 0 ? text[at]!.trim() : "";
-      }
-      if (excerpt !== "") out.push(`     | ${clip(excerpt, 120)}`);
-      const more = at < 0 ? 0 : text.length - at - 1;
-      const tail = [
-        more > 0 ? `… ${more} more lines` : "",
-        block.riding.length > 0 ? `riding labels: ${block.riding.map((label) => `**${label}**`).join(", ")}` : "",
-      ].filter(Boolean).join("; ");
-      if (tail) out.push(`     | ${tail}`);
-    }
-  }
-  const usedBlocks = new Set<RoundBlock>();
-  const usedStops = new Set<number>();
-  const where = (label: string, reason: string) => {
-    const single = reason === "stop label" ? stops : reason === REVIEW_HEAD_WITHOUT_ORDER ? unorderedHeads : undefined;
-    if (single) {
-      const found = single.find((candidate) => candidate.label === label && !usedStops.has(candidate.line));
-      if (found) {
-        usedStops.add(found.line);
-        return `L${found.line}`;
-      }
-    }
-    const found = blocks.find((candidate) => candidate.label === label && !usedBlocks.has(candidate));
-    if (!found) return "";
-    usedBlocks.add(found);
-    return found.to - found.from > 1 ? `L${found.from + 1}-L${found.to}` : `L${found.from + 1}`;
-  };
-  for (const { label, reason } of plan.kept) out.push(`#${id} keep ${where(label, reason)} **${label}** [${reason}]`);
-  for (const { label, reason } of plan.skipped) out.push(`#${id} skip ${where(label, reason)} **${label}** [${reason}]`);
-  const moving = plan.runs.reduce((count, run) => count + run.blocks.length, 0);
-  const bytes = plan.runs.reduce((sum, run) => sum + Buffer.byteLength(run.payload.join("\n")), 0);
-  out.push(`#${id} total: move ${moving} blocks in ${plan.runs.length} runs, ${thousands(bytes)} bytes; keep ${plan.kept.length}; skip ${plan.skipped.length}`);
-  return out;
-}
-
-/** Spec §5.5 `--json` item: runs with each block's full text. */
-function evidenceItem(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan) {
-  return {
-    id: plan.id,
-    runs: plan.runs.map((run: PlannedRun) => ({
-      from: run.from + 1, to: run.to, lines: run.payload.length, bytes: Buffer.byteLength(run.payload.join("\n")), sha256: run.sha256,
-      blocks: run.blocks.map((block) => ({ label: block.label, order: block.order, riding: block.riding, lines: ledger.lines.slice(block.from, block.to) })),
-    })),
-    kept: plan.kept,
-    skipped: plan.skipped,
-    ...(plan.order ? { order: plan.order } : {}),
-    ...(plan.orderReason ? { orderReason: plan.orderReason } : {}),
-    ...(plan.unordered ? { unordered: true } : {}),
-    ...(plan.freed ? { skip: { reason: FREED_REASON, ids: plan.freed } } : {}),
-  };
-}
-
-/** Aggregate the same items the JSON receipt exposes. */
-function evidenceBatch(items: ReturnType<typeof evidenceItem>[]) {
-  const totals = { ids: [] as string[], runs: 0, bytes: 0, skipped: 0 };
-  let kept = 0;
-  for (const item of items) {
-    if (item.runs.length > 0) {
-      totals.ids.push(item.id);
-      totals.runs += item.runs.length;
-      for (const run of item.runs) totals.bytes += run.bytes;
-    } else if (!item.unordered && !item.skip && item.skipped.length === 0) {
-      kept++;
-    }
-    totals.skipped += item.skipped.length + Number(!!(item.unordered || item.skip));
-  }
-  const ids = totals.ids.length > 0 ? totals.ids.map((id) => `#${id}`).join(", ") : "no ids";
-  const line = `batch: move ${thousands(totals.bytes)} bytes in ${totals.runs} runs from ${ids}; kept ${kept} ids unchanged; skipped ${totals.skipped}\n`;
-  return { totals, line };
-}
-
-/** The `--json` reason for an id skipped because its move would free reserved ids. */
-const FREED_REASON = "would free referenced ids";
-
-/** 1-based marker line of each run's pointer block in the applied candidate, with the payload it replaced. */
-function pointerPositions(plans: EvidencePlan[], frames: Map<PlannedRun, FrameInput>): { pointerLine: number; payload: string[] }[] {
-  let shift = 0;
-  return plans.flatMap((plan) => plan.runs).sort((a, b) => a.from - b.from).map((run) => {
-    const pointerLine = run.from + shift + run.pointer.length;
-    shift += run.pointer.length - (run.to - run.from);
-    return { pointerLine, payload: frames.get(run)!.payload };
-  });
-}
-
-/**
- * `--keep-latest N` over every open issue (shared by `body --all-open`,
- * `compact --bodies` and `check`'s compaction report): merged rows, unordered
- * ids and ids whose move would free reserved ids (round 37 §15.2) are skipped
- * and named in `notes`; an unordered or freeing id's plan stays in `plans`,
- * with no runs, for its `--json` item. The freed-id check is incremental, in
- * plan order, so the accepted runs together never free an id. `pending`:
- * frames an earlier part of the same run (compact) will publish.
- */
-function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: string, keepLatest: number, keep: string[], pending: FrameInput[] = [], selected?: ReadonlySet<string>):
-  { plans: EvidencePlan[]; notes: string[] } | { error: string; code: number } {
-  const plans: EvidencePlan[] = [];
-  const notes: string[] = [];
-  const bodies = bodyBlocks(ledger);
-  for (const row of ledger.rows.open) {
-    const single = row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
-    if (!single) {
-      if (selected) continue;
-      // Only a row with rounds to move has anything to skip (parked item 3).
-      const hasRounds = bodies
-        .filter((body) => row.ids.some((span) => spanCovers(span, body.id)))
-        .some((body) => roundBlocks(ledger, `${body.id.start}${body.id.suffix}`).blocks.length > 0);
-      if (hasRounds) notes.push(`#${row.ids.map(spanText).join(", ")} skip: the ids share open row L${row.line}; split it first (issuemd split ${shellQuote(file)} ID)`);
-      continue;
-    }
-    const id = spanText(row.ids[0]!);
-    if (selected && !selected.has(id)) continue;
-    if (!bodies.some((body) => `${body.id.start}${body.id.suffix}` === id)) continue;
-    // Only --keep needs the heads; without it, planEvidenceMove's own scan is enough.
-    const heads = new Set(keep.length > 0 ? roundBlocks(ledger, id).blocks.map((block) => block.label) : []);
-    for (const label of keep.filter((label) => !heads.has(label))) notes.push(`#${id} note: --keep **${label}** is not a round head here; ignored`);
-    const planned = planEvidenceMove(ledger, id, { keepLatest, keep: keep.filter((label) => heads.has(label)) });
-    if ("error" in planned) return planned;
-    if (planned.unordered) {
-      notes.push(`#${id} order: ${orderLine(planned)}`);
-      notes.push(`#${id} skip: unordered — ${unorderedPair(planned)}; move its rounds by name: issuemd body ${file} ${id} --to-archive --block LABEL`);
-      plans.push(planned);
-      continue;
-    }
-    if (planned.runs.length > 0 || planned.skipped.length > 0 || planned.kept.some(({ reason }) => reason !== "stop label")) plans.push(planned);
-  }
-  for (const [index, freed] of freeingPlans(ledger, file, plans, pending)) {
-    const plan = plans[index]!;
-    notes.push(`#${plan.id} skip: moving its older rounds would free ids they reserve by reference (${freed.join(", ")}); ` +
-      `they stay in place (issuemd body ${shellQuote(file)} ${plan.id} --to-archive --block LABEL moves the others by name)`);
-    plans[index] = { ...plan, runs: [], freed };
-  }
-  return { plans, notes };
-}
-
-/**
- * Which plans (by index) would free reserved ids (round 37 §15.2), with the
- * ids, such that the rest together free none. The common case (nothing is
- * freed) is proved without parsing the candidate when every run stands alone
- * (movesFreeNothing, round 38 §4.4); else one whole-batch check; otherwise the plans whose moved text
- * mentions a freed id are re-checked one by one, in order, on top of the
- * others (all of them, if the others alone still free an id).
- */
-function freeingPlans(ledger: ReturnType<typeof parseLedger>, file: string, plans: EvidencePlan[], pending: FrameInput[]): Map<number, string[]> {
-  const result = new Map<number, string[]>();
-  const moving = plans.flatMap((plan, index) => plan.runs.length > 0 ? [index] : []);
-  if (moving.length === 0) return result;
-  // The common case, proved without parsing the candidate (§4.4 speed).
-  if (movesFreeNothing(ledger, moving.flatMap((index) => plans[index]!.runs.map((run) => ({ ...run, key: plans[index]!.id }))))) return result;
-  const base = { frames: [...(archiveForReservations(file).archive?.frames ?? []), ...pending] };
-  const state = (indexes: number[]) => ({
-    ledger: parseLedger(applyEvidencePlans(ledger.lines, indexes.map((index) => plans[index]!)).join("\n")),
-    archive: { frames: [...base.frames, ...indexes.flatMap((index) => plans[index]!.runs.map((run) => ({ kind: "evidence", key: plans[index]!.id, payload: run.payload })))] },
-  });
-  const all = state(moving);
-  const freedAll = freedIdList(ledger, all.ledger, base, all.archive);
-  if (freedAll.length === 0) return result;
-  const numbers = freedAll.map((entry) => /^#(\S+)$/.exec(entry)?.[1]);
-  const mentions = (index: number) => numbers.some((number) => number === undefined ||
-    plans[index]!.runs.some((run) => run.payload.some((line) => line.includes(number))));
-  let suspects = moving.filter(mentions);
-  let accepted = moving.filter((index) => !suspects.includes(index));
-  let current = state(accepted);
-  if (freedIdList(ledger, current.ledger, base, current.archive).length > 0) {
-    suspects = moving;
-    accepted = [];
-    current = { ledger, archive: base };
-  }
-  for (const index of suspects) {
-    const next = state([...accepted, index]);
-    const freed = freedIdList(current.ledger, next.ledger, current.archive, next.archive);
-    if (freed.length > 0) {
-      result.set(index, freed);
-      continue;
-    }
-    accepted.push(index);
-    current = next;
-  }
-  return result;
-}
-
 /**
  * Round 38 §4.4: what `body FILE --all-open --to-archive --keep-latest 1
  * --dry-run` would move, from the same planner, for `check` (CLI path only,
@@ -5418,68 +5148,6 @@ function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger
   } catch (error) {
     return { reason: (error as Error).message, archiveMissing: false };
   }
-}
-
-type EvidenceCandidate = {
-  frames: FrameInput[];
-  candidate: string[];
-  restored: { pointerLine: number; payload: string[] }[];
-  report?: string;
-  items: ReturnType<typeof evidenceItem>[];
-  reused?: string[];
-};
-
-/**
- * Evidence plans applied to `lines` (shared by `body --to-archive` and
- * `compact`): one frame per run, the candidate, where each pointer block
- * lands (for the conservation proof), the preview and the `--json` items.
- */
-function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: string[], plans: EvidencePlan[], notes: string[], date: string, snapshot?: ReuseSnapshot, allowSplit = true):
-  EvidenceCandidate | { error: string; code: number } {
-  const logical = plans;
-  const fallbackOrRefuse = (problem: string) => allowSplit && plans !== logical
-    ? planEvidenceCandidate(ledger, lines, logical, notes, date, snapshot, false)
-    : { error: problem, code: 3 as const };
-  if (snapshot && allowSplit) plans = reuseEvidenceRuns(ledger, plans, snapshot.frames, snapshot.claimed);
-  const frameOf = new Map<PlannedRun, FrameInput>();
-  for (const plan of plans) {
-    for (const run of plan.runs) {
-      const frame: FrameInput = { kind: "evidence", key: plan.id, date, payload: run.payload, label: run.blocks[0]!.label, blocks: run.blocks.length };
-      try {
-        serializeArchiveFrame(frame);
-      } catch (error) {
-        return fallbackOrRefuse(`#${plan.id} **${frame.label}** cannot become an archive frame: ${(error as Error).message}`);
-      }
-      frameOf.set(run, frame);
-    }
-  }
-  const preview = [...plans.flatMap((plan) => plan.unordered || plan.freed ? [] : evidencePreview(ledger, plan)), ...notes];
-  const frames = [...frameOf.values()];
-  const items = plans.map((plan) => evidenceItem(ledger, plan));
-  const reused = [...frameOf.keys()].filter(run => run.reused).map(run => run.sha256);
-  const report = (preview.length > 0 ? preview.join("\n") + "\n" : "") + reuseReport(reused) || undefined;
-  if (frames.length === 0) return { frames, candidate: lines, restored: [], report, items };
-  const candidate = applyEvidencePlans(lines, plans);
-  let restored = pointerPositions(plans, frameOf);
-  const parsed = structuralView(candidate, ledger.finalNewline);
-  const found = new Set(inPlaceMarkers(parsed).filter(({ kind }) => kind === "evidence").map(({ line }) => line));
-  if (restored.some(({ pointerLine }) => !found.has(pointerLine))) return fallbackOrRefuse("an evidence pointer would not be readable; nothing moved");
-  if (snapshot) {
-    const afterFrames = reuseAfter(snapshot, frames);
-    const wanted = new Set(restored.map(({ pointerLine }) => pointerLine));
-    const readBack: typeof restored = [];
-    for (const plan of plans) {
-      if (!plan.runs.length) continue;
-      const swaps = evidenceSwaps(parsed, plan.id, afterFrames, "compact");
-      if ("error" in swaps) return fallbackOrRefuse(swaps.error);
-      for (const swap of swaps.swaps) if (wanted.has(swap.marker + 1)) readBack.push({ pointerLine: swap.marker + 1, payload: swap.frame.payload });
-    }
-    if (readBack.length !== wanted.size || !uniqueArchiveClaims(parsed) || conservationProblem(lines, candidate, readBack)) {
-      return fallbackOrRefuse("the proposed evidence pointers do not restore the original bytes");
-    }
-    restored = readBack;
-  }
-  return { frames, candidate, restored, report, items, ...(reused.length ? { reused } : {}) };
 }
 
 function materializedReservations(file: string) {
@@ -5668,7 +5336,7 @@ function bodyToArchive(context: RunContext, file: string, idText: string | undef
     report: (report ?? "") + reservations.warning,
     receipt: `${ids}: ${frames.length} evidence run(s) moved to ${archiveName}`,
     archiveRefusal: (reason) => ({ stderr: `issuemd body: ${reason}; nothing written\n` }),
-    beforePublish: (lockedLines, _archive, finalLines) => {
+    beforePublish: (lockedLines, finalLines) => {
       const problem = conservationProblem(lockedLines, finalLines, restored);
       return problem ? `conservation check failed: ${problem}` : undefined;
     },
@@ -5758,7 +5426,7 @@ function commitCloseNoteMoves(
     report: report + reservations.warning,
     receipt: `${ids}: ${frames.length} close note frame(s) moved to ${archiveName}`,
     archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
-    beforePublish: (lockedLines, _archive, finalLines) => {
+    beforePublish: (lockedLines, finalLines) => {
       const problem = closeNoteMoveProblem(lockedLines, finalLines, frames);
       return problem ? `conservation check failed: ${problem}` : undefined;
     },
@@ -7526,7 +7194,7 @@ function sectionArchive(context: RunContext, file: string, title: string, v: Val
     report: report + reservations.warning,
     receipt: `section "${section.title}": ${run.payload.length} lines moved to ${archiveName}`,
     archiveRefusal: (reason) => ({ stderr: `issuemd section: ${reason}; nothing written\n` }),
-    beforePublish: (lockedLines, _archive, finalLines) => {
+    beforePublish: (lockedLines, finalLines) => {
       const problem = conservation(lockedLines, finalLines);
       return problem ? `conservation check failed: ${problem}` : undefined;
     },
@@ -7631,7 +7299,7 @@ function compactAttempt(context: RunContext, rest: string[], v: Values, intent: 
   const candidate = planCompactCandidate({
     opened, file, quotedFile: shellQuote(file), intent, date, dry, sections, keepLatest, keep, noteKeep, items,
     services: { quoteTitle: shellQuoteTitle, onceArchive, unserialisableCriteria, criteriaMoveLines,
-      criteriaMoveItems, planAllOpenEvidence, planEvidenceCandidate, closeNoteMoveLines },
+      criteriaMoveItems, closeNoteMoveLines },
   });
   const { logical, lines, frames, report, jsonItems, unchanged, snapshot, archiveSnapshot, archiveName, prove } = candidate;
   refusals.push(...candidate.refusals);
@@ -8369,11 +8037,6 @@ function syncDropCriteriaRecord(
 }
 
 /** Quote a one-line cell verbatim (no JSON escaping), clipped for a message. */
-function clip(text: string, max = 100): string {
-  const chars = [...text];
-  return chars.length > max ? `${chars.slice(0, max).join("")}…` : text;
-}
-
 /** Items in `before` that `after` no longer has, by normalized text (order-free). */
 function multisetDifference(before: string[], after: string[]): string[] {
   const remaining = new Map<string, { text: string; count: number }>();
@@ -8763,7 +8426,7 @@ function syncArchiveLost(
   if (!v["dry-run"] && v["if-unchanged"] == null) {
     return err("issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n", 2);
   }
-  let prepared: ReturnType<typeof prepareArchive>;
+  let prepared: ReturnType<typeof prepareArchiveForPublish>;
   try {
     prepared = prepareArchive(loaded.path, { pointers: relied });
   } catch (error) {

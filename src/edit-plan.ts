@@ -40,6 +40,8 @@ export type Loaded = {
   snapshot: string;
   /** When available, the parse of exactly the serialized source bytes. */
   serialized?: ParsedText;
+  /** Parse of the normalized text, usable only when its text still matches the document. */
+  normalized?: ParsedText;
 };
 
 export type EditSource = {
@@ -56,6 +58,16 @@ export type EditPlan = { source: EditSource } & ({ edits: readonly LineEdit[] } 
 
 /** A serialized candidate and the parse of exactly those bytes. */
 type ParsedText = { content: string; parsed: ReturnType<typeof parseLedger> };
+
+export function bindWriteSource(loaded: Loaded, serialized: ParsedText): Loaded {
+  const { text, bom } = loaded.doc;
+  // A literal BOM or residual CRLF can parse differently after restoring
+  // the document's encoding BOM or line endings.
+  const normalized = (!bom || !text.startsWith("﻿")) && !text.includes("\r\n")
+    ? { content: text, parsed: serialized.parsed }
+    : undefined;
+  return { ...loaded, serialized, normalized };
+}
 
 /**
  * The single terminal view of a write attempt: terminate the candidate the way

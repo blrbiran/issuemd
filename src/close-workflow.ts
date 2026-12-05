@@ -3,7 +3,7 @@ import { ledgerIdentity, parsePlanToken, planTokenFor } from "./body-manifest.js
 import type { ApplyMode, CliResult, MarkerAllowance } from "./cli.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "./criteria-items-record.js";
-import { finalizeCandidate, type EditSource, type Loaded } from "./edit-plan.js";
+import { bindWriteSource, finalizeCandidate, type EditSource, type Loaded } from "./edit-plan.js";
 import { joinDocument } from "./io.js";
 import {
   APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, bodyBlocks,
@@ -662,9 +662,8 @@ export function planCloseBatch(input: {
   gate: (source: EditSource, lines: string[], options: OpenCloseOptions) => (ParsedText & {
     newLines: string[]; errors: Diagnostic[]; warnings: Diagnostic[];
   }) | CliResult;
-  remember: (doc: Loaded["doc"], ledger: Ledger) => void;
 }) {
-  const { opened, ids, file, v, note, closeDate, services, find, gate, remember } = input;
+  const { opened, ids, file, v, note, closeDate, services, find, gate } = input;
   const { loaded, warnings: baselineWarnings } = opened;
   const steps: BatchStep[] = [];
   const refused: { idText: string; result: CliResult }[] = [];
@@ -697,8 +696,7 @@ export function planCloseBatch(input: {
     const { backup, frame, keptPayload, keepBody, options: { appendedNote, appendedItems, report } } = plan;
     steps.push({ idText, plan: { backup, frame, keptPayload, keepBody, options: { appendedNote, appendedItems, report } } });
     const text = gated.newLines.join("\n") + (loaded.doc.finalNewline && gated.newLines.length > 0 ? "\n" : "");
-    const next = { ...loaded, lines: gated.newLines, doc: { ...loaded.doc, text }, serialized: gated };
-    remember(next.doc, gated.parsed);
+    const next = bindWriteSource({ ...loaded, lines: gated.newLines, doc: { ...loaded.doc, text } }, gated);
     current = { loaded: next, ledger: gated.parsed, errors: gated.errors, warnings: gated.warnings };
     finalParse = gated;
   }

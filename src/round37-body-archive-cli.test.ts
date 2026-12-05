@@ -273,9 +273,8 @@ test("beforePublish runs under the lock; a returned string is exit 3 and nothing
     candidate: lines.map((line) => line === "**第三轮复核（2026-11-20）**：已修一半。" ? "**第三轮复核（2026-11-20）**：已修。" : line),
     frames: [{ kind: "evidence", key: "2", date: "2026-12-02", payload: ["x"], label: "l", blocks: 1 }],
   }), false, {
-    beforePublish: (lockedLines, lockedArchive) => {
+    beforePublish: (lockedLines) => {
       seen = lockedLines;
-      expect(lockedArchive).toBeUndefined();
       return "conservation failed (test)";
     },
   });

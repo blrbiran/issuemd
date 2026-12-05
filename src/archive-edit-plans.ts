@@ -1,5 +1,5 @@
 import {
-  archiveBytesAfter, parseArchive, prepareArchive, serializeArchiveFrame,
+  framesAfterAppend, prepareArchive, serializeArchiveFrame,
   type ArchiveRead, type FrameInput, type ParsedArchive, type PreparedArchive,
 } from "./archive-file.js";
 import type { CriteriaManifestItem } from "./body-manifest.js";
@@ -43,8 +43,7 @@ export function reuseSnapshot(path: string, ledger: ReturnType<typeof parseLedge
 }
 
 export function reuseAfter(snapshot: ReuseSnapshot, frames: FrameInput[]): ParsedArchive["frames"] {
-  const next = archiveBytesAfter(snapshot.prepared, frames);
-  return next ? parseArchive(next).frames : snapshot.frames;
+  return framesAfterAppend(snapshot.prepared, frames);
 }
 
 export function uniqueArchiveClaims(ledger: ReturnType<typeof parseLedger>): boolean {

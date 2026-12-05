@@ -405,6 +405,11 @@ function encodingOf(raw: Buffer): ParsedArchive["encoding"] {
 
 /** Buffered compatibility API; no byte offsets leak to existing consumers. */
 export function parseArchive(raw: Buffer): ParsedArchive {
+  return scanBufferedArchive(raw, ({ payloadStart: _start, payloadEnd: _end, ...frame }, payload): Frame =>
+    ({ ...frame, payload: payload! }));
+}
+
+function scanBufferedArchive<T>(raw: Buffer, project: (frame: ScannedFrame, payload: string[] | undefined) => T) {
   const encoding = encodingOf(raw);
   let text = raw.toString("utf8");
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
@@ -424,8 +429,9 @@ export function parseArchive(raw: Buffer): ParsedArchive {
       return { text: lines[start]!, start, end: this.offset };
     },
   };
-  const scanned = scanFrames(cursor, true, ({ payloadStart: _start, payloadEnd: _end, ...frame }, payload): Frame =>
-    ({ ...frame, payload: payload! }));
+  // The scanner validates each payload with one joined hash. A projection
+  // that retains only the identity releases those lines after this frame.
+  const scanned = scanFrames(cursor, true, project);
   return { ...scanned, finalNewline, encoding };
 }
 
@@ -766,6 +772,14 @@ export type PreparedArchive = {
   notes: string[];
 };
 
+type PublicationArchive = Omit<ParsedArchive, "frames"> & { frames: FrameIdentityLike[] };
+type PreparedProjection<T extends PublicationArchive> = Omit<PreparedArchive, "current"> & {
+  current?: Omit<NonNullable<PreparedArchive["current"]>, "parsed"> & { parsed: T };
+};
+
+/** @internal */
+export type PreparedPublication = PreparedProjection<PublicationArchive>;
+
 export type PublishedFrame = { kind: string; key: string; sha256: string; lines: number; bytes: number; appended: boolean };
 export type PublishedArchive = {
   name: string;
@@ -817,8 +831,22 @@ function readError(name: string, error: unknown): ArchiveRefusal {
  */
 export function prepareArchive(
   ledgerPath: string,
-  { pointers = [], siblings, selected }: { pointers?: readonly PointerLike[]; siblings?: SiblingScan; selected?: PreparedArchive } = {},
+  { pointers, siblings, selected }: { pointers?: readonly PointerLike[]; siblings?: SiblingScan; selected?: PreparedArchive } = {},
 ): PreparedArchive | ArchiveRefusal {
+  return prepareArchiveWith(ledgerPath, parseArchive, { pointers, siblings, selected });
+}
+
+/** @internal Retain only identities when the rest of the write needs no historical payloads. */
+export function prepareArchiveForPublish(ledgerPath: string, options?: Parameters<typeof prepareArchive>[1]): PreparedPublication | ArchiveRefusal {
+  return prepareArchiveWith(ledgerPath, (raw) => scanBufferedArchive(raw, ({ kind, key, sha256 }) => ({ kind, key, sha256 })), options, true);
+}
+
+function prepareArchiveWith<T extends PublicationArchive>(
+  ledgerPath: string,
+  scan: (raw: Buffer) => T,
+  { pointers = [], siblings, selected }: { pointers?: readonly PointerLike[]; siblings?: SiblingScan; selected?: PreparedProjection<T> } = {},
+  reuseSelected = false,
+): PreparedProjection<T> | ArchiveRefusal {
   const location = archiveWriteLocation(ledgerPath);
   if ("refusal" in location) return location;
   const { name, path, ledgerName, ledger } = location;
@@ -834,17 +862,21 @@ export function prepareArchive(
   }
   if (selected && (read ? !selected.current || !sameIdentity(selected, read.stat) || !selected.current.raw.equals(read.raw) : selected.sha !== "absent")) return changed;
   if (!read) return missingArchiveRefusal(location, pointers, siblings) ?? { ...base, sha: "absent" };
-  const { raw, stat } = read;
+  const { stat } = read;
   const file = archiveWriteFileChecks(location, stat);
   if ("refusal" in file) return file;
-  const parsed = parseArchive(raw);
+  // A publication can retain the selection snapshot once the fresh read has
+  // proved identical bytes. The compatibility preparation still returns a fresh parse.
+  const previous = reuseSelected && selected?.current ? selected : undefined;
+  const raw = previous?.current?.raw ?? read.raw;
+  const parsed = previous?.current?.parsed ?? scan(raw);
   const refused = archiveWriteContentRefusal(location, parsed, pointers);
   if (refused) return refused;
   if (parsed.problems.length > 0) {
     const at = parsed.problems.slice(0, 3).map(({ line }) => `L${line}`).join(", ") + (parsed.problems.length > 3 ? `, … ${parsed.problems.length - 3} more` : "");
     base.notes.push(`note: existing W277 left unchanged (${at}) in '${name}'\n`);
   }
-  return { ...base, sha: sha256Hex(raw), current: { raw, parsed, dev: stat.dev, ino: stat.ino }, ...file };
+  return { ...base, sha: previous?.sha ?? sha256Hex(raw), current: { raw, parsed, dev: stat.dev, ino: stat.ino }, ...file };
 }
 
 function archiveWriteLocation(ledgerPath: string) {
@@ -946,7 +978,7 @@ export function probeArchive(ledgerPath: string, { pointers = [], siblings }: { 
 }
 
 /** The frames not already present, serialized, with what each one is. */
-function planFrames(prepared: PreparedArchive, frames: readonly FrameInput[]) {
+function planFrames(prepared: PreparedPublication, frames: readonly FrameInput[]) {
   const present = new Set((prepared.current?.parsed.frames ?? []).map((frame) => `${frame.kind}\0${frame.key}\0${frame.sha256}`));
   const fresh: string[][] = [];
   const described: PublishedFrame[] = [];
@@ -965,7 +997,10 @@ function planFrames(prepared: PreparedArchive, frames: readonly FrameInput[]) {
 
 type ArchiveAppend = { text: string; described: PublishedFrame[] };
 
-export function planArchiveAppend(prepared: PreparedArchive, frames: readonly FrameInput[]): ArchiveAppend {
+export function planArchiveAppend(prepared: PreparedArchive, frames: readonly FrameInput[]): ArchiveAppend;
+/** @internal */
+export function planArchiveAppend(prepared: PreparedPublication, frames: readonly FrameInput[]): ArchiveAppend;
+export function planArchiveAppend(prepared: PreparedPublication, frames: readonly FrameInput[]): ArchiveAppend {
   const { fresh, described } = planFrames(prepared, frames);
   if (fresh.length === 0) return { text: "", described };
   const body = fresh.map((lines) => lines.join("\n")).join("\n\n") + "\n";
@@ -975,26 +1010,49 @@ export function planArchiveAppend(prepared: PreparedArchive, frames: readonly Fr
   return { text: separator + body, described };
 }
 
-function appendArchiveBytes(prepared: PreparedArchive, { text }: ArchiveAppend): Buffer | undefined {
-  if (text === "") return undefined;
-  const added = Buffer.from(text);
-  return prepared.current ? Buffer.concat([prepared.current.raw, added]) : added;
+function archiveLineCount(raw: Buffer): number {
+  let lines = 0;
+  for (let lf = raw.indexOf(10); lf !== -1; lf = raw.indexOf(10, lf + 1)) lines++;
+  return lines + Number(raw.length > 0 && raw.at(-1) !== 10);
 }
 
 /** The archive bytes after appending frames, preserving the old prefix exactly. */
 export function archiveBytesAfter(prepared: PreparedArchive, frames: readonly FrameInput[]): Buffer | undefined {
-  return appendArchiveBytes(prepared, planArchiveAppend(prepared, frames));
+  const { text } = planArchiveAppend(prepared, frames);
+  return text === "" ? undefined : appendArchiveBytes(prepared.current?.raw, Buffer.from(text));
+}
+
+function appendArchiveBytes(prefix: Buffer | undefined, suffix: Buffer): Buffer {
+  return prefix ? Buffer.concat([prefix, suffix]) : suffix;
+}
+
+/** @internal Prove the virtual append using the validated prefix and the actual encoded tail. */
+export function framesAfterAppend(prepared: PreparedArchive, frames: readonly FrameInput[]): Frame[] {
+  const { text } = planArchiveAppend(prepared, frames);
+  const current = prepared.current;
+  if (text === "") return current?.parsed.frames ?? [];
+  const suffix = Buffer.from(text);
+  if (!current) return parseArchive(suffix).frames;
+  const { raw, parsed } = current;
+  // A failed historical candidate may reach into the appended bytes. Keep
+  // indexed recovery over the combined input for those archives.
+  if (parsed.problems.length || parsed.tornTail !== undefined) {
+    return parseArchive(appendArchiveBytes(raw, suffix)).frames;
+  }
+  const offset = archiveLineCount(raw);
+  // When the prefix has no final LF, the first separator terminates its last line.
+  const tail = raw.length > 0 && raw.at(-1) !== 10 ? suffix.subarray(1) : suffix;
+  const fresh = parseArchive(tail).frames.map(frame => ({ ...frame, line: frame.line + offset, end: frame.end + offset }));
+  return [...parsed.frames, ...fresh];
 }
 
 /** The archive part of a `--dry-run`: only the lines this write adds. */
-export function archiveTailDiff(prepared: PreparedArchive, { text }: ArchiveAppend): string {
+export function archiveTailDiff(prepared: PreparedArchive, { text }: ArchiveAppend): string;
+/** @internal */
+export function archiveTailDiff(prepared: PreparedPublication, { text }: ArchiveAppend): string;
+export function archiveTailDiff(prepared: PreparedPublication, { text }: ArchiveAppend): string {
   if (text === "") return "";
-  const old = prepared.current?.raw;
-  let start = 0;
-  if (old?.length) {
-    for (let lf = old.indexOf(10); lf !== -1; lf = old.indexOf(10, lf + 1)) start++;
-    if (old.at(-1) !== 10) start++;
-  }
+  const start = prepared.current ? archiveLineCount(prepared.current.raw) : 0;
   // Render the UTF-8 bytes that would actually be appended, including replacement
   // characters for any unpaired surrogates in programmatically generated input.
   const added = Buffer.from(text).toString("utf8").slice(0, -1).split("\n");
@@ -1006,12 +1064,12 @@ export function archiveTailDiff(prepared: PreparedArchive, { text }: ArchiveAppe
   ].join("\n") + "\n";
 }
 
-function sameIdentity(prepared: PreparedArchive, stat: { dev: number; ino: number }): boolean {
+function sameIdentity(prepared: PreparedPublication, stat: { dev: number; ino: number }): boolean {
   return prepared.current !== undefined && stat.dev === prepared.current.dev && stat.ino === prepared.current.ino;
 }
 
 /** Create the archive file without ever overwriting one (S3): tmp → fsync → link → unlink. */
-function createArchive(prepared: PreparedArchive, data: Buffer, stillOwned?: () => boolean): ArchiveRefusal | { lockLost: true } | { durable: boolean; code?: string } {
+function createArchive(prepared: PreparedPublication, data: Buffer, stillOwned?: () => boolean): ArchiveRefusal | { lockLost: true } | { durable: boolean; code?: string } {
   const temp = join(dirname(prepared.path), `.issuemd-${randomUUID()}.tmp`);
   const fd = openSync(temp, "wx", 0o600);
   let linked = false;
@@ -1075,6 +1133,13 @@ export function publishFrames(
   prepared: PreparedArchive,
   frames: readonly FrameInput[],
   /** Round 38: the writer still holds its ledger lock, checked right before the link or rename. */
+  stillOwned?: () => boolean,
+): PublishedArchive | ArchiveRefusal | { lockLost: true };
+/** @internal */
+export function publishFrames(prepared: PreparedPublication, frames: readonly FrameInput[], stillOwned?: () => boolean): PublishedArchive | ArchiveRefusal | { lockLost: true };
+export function publishFrames(
+  prepared: PreparedPublication,
+  frames: readonly FrameInput[],
   stillOwned?: () => boolean,
 ): PublishedArchive | ArchiveRefusal | { lockLost: true } {
   const changed = { refusal: `'${prepared.name}' changed after it was read; nothing written. Re-read and retry`, code: 4 as const };

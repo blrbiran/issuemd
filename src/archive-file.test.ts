@@ -1,4 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
+import { reuseAfter } from "./archive-edit-plans.js";
+import { __setTestHook } from "./io.js";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -186,6 +188,54 @@ test.each(["", "\n", "\n\n"])("tail preview does not decode existing history wit
     `+<!-- issuemd:archive:v1 kind=body key=2 sha256=${payloadHash} lines=1 date=2026-12-01 -->`,
     "+~~~", "+新正文", "+~~~", "+<!-- issuemd:archive:end -->", "",
   ].join("\n"));
+});
+
+test.each(["", "\n", "\n\n"])("reuse proof scans only new frames after an archive ending with %p", (ending) => {
+  const raw = Buffer.from(file(frame("1", ["旧正文"]), frame("1", ["旧正文"])).toString().trimEnd() + ending);
+  const parsed = parseArchive(raw);
+  const prepared: PreparedArchive = {
+    path: "issue-x.archive.md", name: "issue-x.archive.md", ledgerName: "issue-x.md", ledgerMode: 0o644,
+    sha: "existing", notes: [], current: { raw, parsed, dev: 1, ino: 1 },
+  };
+  const snapshot = { prepared, frames: parsed.frames, claimed: new Set<string>() };
+  const old: FrameInput = { kind: "body", key: "1", date: "2026-12-02", payload: ["旧正文"] };
+  const incoming: FrameInput = { kind: "body", key: "1", date: "2026-12-01", payload: ["新正文\ud800"] };
+  const frames = [old, incoming, incoming];
+  const expected = parseArchive(Buffer.concat([raw, Buffer.from(planArchiveAppend(prepared, frames).text)])).frames;
+  const previous = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  let scans = 0;
+  __setTestHook((stage) => { if (stage === "archive-frame-payload") scans++; });
+  try {
+    expect(reuseAfter(snapshot, [old])).toEqual(parsed.frames);
+    expect(reuseAfter(snapshot, frames)).toEqual(expected);
+    expect(scans).toBe(1);
+  } finally {
+    __setTestHook(undefined);
+    if (previous === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = previous;
+  }
+});
+
+test("reuse proof recovers a damaged old frame that becomes valid across the appended tail", () => {
+  const end = "<!-- issuemd:archive:end -->";
+  const incoming: FrameInput = { kind: "body", key: "3", date: "2026-12-01", payload: [end, "~~~"] };
+  const inner = ["old part", "", ...frame("1", ["intact"])];
+  // The incoming opener closes #2 and the first incoming payload line ends #2.
+  // Before that append, damage recovery finds #1 inside the incomplete #2.
+  const outer = frame("2", [...inner, "", ...serializeArchiveFrame(incoming).slice(0, 2)]);
+  const raw = file([...outer.slice(0, 3), ...inner]);
+  const parsed = parseArchive(raw);
+  expect(parsed.frames.map(({ key }) => key)).toEqual(["1"]);
+  expect(parsed.problems).toHaveLength(1);
+  expect(parsed.tornTail).toBeUndefined();
+  const prepared: PreparedArchive = {
+    path: "issue-x.archive.md", name: "issue-x.archive.md", ledgerName: "issue-x.md", ledgerMode: 0o644,
+    sha: "existing", notes: [], current: { raw, parsed, dev: 1, ino: 1 },
+  };
+  const expected = parseArchive(Buffer.concat([raw, Buffer.from(planArchiveAppend(prepared, [incoming]).text)])).frames;
+  expect(expected.map(({ key }) => key)).toEqual(["2"]);
+  expect(reuseAfter({ prepared, frames: parsed.frames, claimed: new Set() }, [incoming])).toEqual(expected);
 });
 
 // ---- header and ownership ------------------------------------------------

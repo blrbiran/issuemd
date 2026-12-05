@@ -6,7 +6,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  ARCHIVE_HEADER, parseArchive, payloadSha, prepareArchive, publishFrames, serializeArchiveFrame,
+  ARCHIVE_HEADER, parseArchive, payloadSha, prepareArchive, prepareArchiveForPublish, publishFrames, serializeArchiveFrame,
   type ArchiveRefusal, type FrameInput, type PreparedArchive,
 } from "./archive-file.js";
 import { __setTestHook } from "./io.js";
@@ -162,6 +162,32 @@ test("archive bytes that changed after prepare: 4, nothing written", () => {
   const absent = prepared(fresh.ledger);
   writeFileSync(fresh.archivePath, text(body("1", ["a"])));
   expect(refusal(publishFrames(absent, [body("2", ["b"])])).code).toBe(4);
+});
+
+test("selected preparation reuses exact parsed bytes while checking newly relied-on frames", () => {
+  const { ledger } = setup(text(body("1", ["a"])));
+  const selected = prepared(ledger);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  let scans = 0;
+  __setTestHook((stage) => { if (stage === "archive-frame-payload") scans++; });
+  expect(prepareArchiveForPublish(ledger, { selected })).toEqual(selected);
+  const result = prepareArchiveForPublish(ledger, { selected, pointers: [{ kind: "body", id: "2", sha16: "a".repeat(16) }] });
+  expect(result).toMatchObject({ code: 3, refusal: expect.stringContaining("#2") });
+  expect(scans).toBe(0);
+});
+
+test("publication preparation retains frame identities and the full reader's diagnostics", () => {
+  const old = text(body("1", ["old"]), body("2", ["intact"])).replace("\nold\n", "\nchanged\n");
+  const { ledger } = setup(old);
+  const full = prepared(ledger);
+  const summary = prepareArchiveForPublish(ledger);
+  expect(summary).not.toHaveProperty("refusal");
+  if ("refusal" in summary || !summary.current) throw new Error("expected an existing archive");
+  expect(summary.notes).toEqual(full.notes);
+  expect(summary.current.parsed.problems).toEqual(full.current!.parsed.problems);
+  expect(summary.current.parsed.frames).toEqual([{ kind: "body", key: "2", sha256: payloadSha(["intact"]) }]);
+  const options = { pointers: [{ kind: "body", id: "1", sha16: payloadSha(["old"]).slice(0, 16) }] };
+  expect(prepareArchiveForPublish(ledger, options)).toEqual(prepareArchive(ledger, options));
 });
 
 test("a torn tail refuses with 3; a malformed frame in the middle allows the append with a note", () => {

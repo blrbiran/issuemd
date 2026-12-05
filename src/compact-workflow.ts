@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { archiveNameOf, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
 import { compactConservation, planCriteriaBatch, planSectionCandidate, reuseSnapshot, type CompactStep, type ReuseSnapshot } from "./archive-edit-plans.js";
 import type { CriteriaManifestItem } from "./body-manifest.js";
+import { planAllOpenEvidence, planEvidenceCandidate } from "./evidence-workflow.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { decodeCompactIntent, type CompactIntentItem, type DecodedCompactIntent } from "./compact-intent.js";
-import { closeNoteMoveProblem, conservationProblem, planCloseNoteArchive, type CloseNoteMove, type EvidencePlan } from "./compaction.js";
+import { closeNoteMoveProblem, conservationProblem, planCloseNoteArchive, type CloseNoteMove } from "./compaction.js";
 import { archivedCriteriaPointers, type PlannedCriteriaMove } from "./criteria-source.js";
 import type { EditSource } from "./edit-plan.js";
 import { inPlaceMarkers, structuralView, type parseLedger } from "./ledger.js";
@@ -47,11 +48,6 @@ export function planCompactCandidate(input: {
     unserialisableCriteria: (moves: PlannedCriteriaMove[]) => string | undefined;
     criteriaMoveLines: (moves: PlannedCriteriaMove[], path: string) => string[];
     criteriaMoveItems: (moves: PlannedCriteriaMove[]) => Record<string, unknown>[];
-    planAllOpenEvidence: (ledger: Ledger, file: string, keepLatest: number, keep: string[], pending: FrameInput[], selected?: ReadonlySet<string>) =>
-      { plans: EvidencePlan[]; notes: string[] } | { error: string; code: number };
-    planEvidenceCandidate: (ledger: Ledger, lines: string[], plans: EvidencePlan[], notes: string[], date: string, snapshot?: ReuseSnapshot) =>
-      { frames: FrameInput[]; candidate: string[]; restored: { pointerLine: number; payload: string[] }[]; report?: string; items: Record<string, unknown>[] } |
-      { error: string; code: number };
     closeNoteMoveLines: (moves: readonly CloseNoteMove[], archiveName: string, dry: boolean) => string[];
   };
 }) {
@@ -137,7 +133,7 @@ export function planCompactCandidate(input: {
 
   // 3. bodies (body --all-open --to-archive --keep-latest N)
   if (keepLatest !== undefined) {
-    const all = services.planAllOpenEvidence(ledger, file, keepLatest, keep, frames, evidenceTargets);
+    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, frames, evidenceTargets);
     if ("error" in all) refusals.push({ line: all.error, code: all.code });
     else {
       const markers = inPlaceMarkers(ledger);
@@ -147,7 +143,7 @@ export function planCompactCandidate(input: {
           .map(({ id, sha16 }) => ({ key: id, sha16 }));
         for (const run of plan.runs) logical.push({ kind: "evidence", selector: plan.id, labels: run.blocks.map(block => block.label), sha256: run.sha256, pointers });
       }
-      const evidence = services.planEvidenceCandidate(ledger, lines, all.plans, all.notes, date, snapshot);
+      const evidence = planEvidenceCandidate(ledger, lines, all.plans, all.notes, date, snapshot);
       if ("error" in evidence) refusals.push({ line: evidence.error, code: evidence.code });
       else {
         const problem = evidence.frames.length > 0 ? conservationProblem(lines, evidence.candidate, evidence.restored) : undefined;
