@@ -1,51 +1,77 @@
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const script = join(root, "scripts/work-count.mjs");
-// Same build `npm test` compiles into; ISSUEMD_BUILD_DIR overrides it.
-const build = join(root, process.env.ISSUEMD_BUILD_DIR ?? ".dist-test");
-const template = readFileSync(join(root, "fixtures/canonical-clean.md"), "utf8");
+const build = resolve(root, process.env.ISSUEMD_BUILD_DIR ?? ".dist-test");
+const template = readFileSync(join(root, "fixtures/canonical-clean.md"));
 
-function count(dir, args) {
-  const result = spawnSync(process.execPath, [script, build, dir, "--", ...args], { encoding: "utf8" });
-  if (result.status !== 0) throw new Error(result.stderr || `exit ${result.status}`);
-  return JSON.parse(result.stdout);
+function count(dir, args, { input, from = build } = {}) {
+  const report = spawnSync(process.execPath, [script, from, dir, "--", ...args], { encoding: "utf8", input, timeout: 15_000 });
+  assert.ifError(report.error);
+  assert.equal(report.status, 0, report.stderr);
+  return JSON.parse(report.stdout);
 }
 
-function work() {
-  const dir = mkdtempSync(join(tmpdir(), "work-count-test-"));
-  process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, "ledger.md"), template);
+function work(t) {
+  const dir = mkdtempSync(join(tmpdir(), "issuemd-work-count-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(join(dir, "ledger.md"), template, { flag: "wx" });
   return dir;
 }
 
-test("one check opens the ledger once and reads it once", () => {
-  const ledger = count(work(), ["check", "ledger.md", "--json"]).files["ledger.md"];
-  if (ledger.opens !== 1) throw new Error(`expected one open, got ${ledger.opens}`);
-  if (ledger.readBytes !== Buffer.byteLength(template)) throw new Error(`expected ${Buffer.byteLength(template)} bytes, got ${ledger.readBytes}`);
+test("check counts each file once and keys subdirectory files by relative path", (t) => {
+  const dir = work(t);
+  const child = join(dir, "nested");
+  mkdirSync(child);
+  writeFileSync(join(child, "ledger.md"), template, { flag: "wx" });
+  // A valid empty archive has no payload for check to reread.
+  writeFileSync(join(child, "ledger.archive.md"), "# ledger.md 归档\n<!-- issuemd:archive-file:v1 ledger=ledger.md -->\n", { flag: "wx" });
+  const report = count(dir, ["check", "nested/ledger.md", "--json"]);
+  assert.equal(report.code, 0);
+  assert.deepEqual(Object.keys(report.files).sort(), ["nested/ledger.archive.md", "nested/ledger.md"]);
+  assert.deepEqual(report.files["nested/ledger.md"], { opens: 1, readCalls: 1, readBytes: statSync(join(child, "ledger.md")).size, writeCalls: 0, writeBytes: 0 });
+  const archive = report.files["nested/ledger.archive.md"];
+  assert.equal(archive.opens, 1);
+  assert.equal(archive.readBytes, statSync(join(child, "ledger.archive.md")).size);
 });
 
-test("a readFileSync is counted once, not again as the readSync underneath", () => {
-  // loadFile uses readFileSync; if the counter also charged the underlying
-  // read, this file (read exactly once) would report two calls.
-  const ledger = count(work(), ["show", "ledger.md", "2", "--json"]).files["ledger.md"];
-  if (ledger.readCalls !== 1) throw new Error(`expected one read call, got ${ledger.readCalls}`);
-  if (ledger.readBytes !== Buffer.byteLength(template)) throw new Error(`expected one file's bytes, got ${ledger.readBytes}`);
+test("check receives original stdin without misattributing it to a fixture", (t) => {
+  const report = count(work(t), ["check", "-", "--json"], { input: template });
+  assert.equal(report.code, 0);
+  assert.ok(report.stdoutBytes > 0);
+  assert.deepEqual(report.files, {});
 });
 
-test("the counter ignores the build's own module loads", () => {
-  for (const name of Object.keys(count(work(), ["check", "ledger.md", "--json"]).files)) {
-    if (!name.endsWith(".md") && !name.endsWith(".tmp")) throw new Error(`module load counted as work: ${name}`);
-  }
+test("a valid report can describe a nonzero CLI result", (t) => {
+  const report = count(work(t), ["show", "ledger.md", "999", "--json"]);
+  assert.equal(report.code, 1);
+  assert.ok(report.stderrBytes > 0);
 });
 
-test("a failing command still reports its counter and its failure", () => {
-  const report = count(work(), ["show", "ledger.md", "999", "--json"]);
-  if (report.code === 0) throw new Error("expected a non-zero exit for a missing issue");
-  if (report.stderrBytes === 0) throw new Error("expected failure text on stderr");
+test("delegating fd writes and native path writes are each counted once", (t) => {
+  const dir = work(t);
+  const from = join(dir, "build");
+  mkdirSync(join(from, "src"), { recursive: true });
+  writeFileSync(join(from, "package.json"), '{"type":"module"}', { flag: "wx" });
+  writeFileSync(join(from, "src/io.js"), "export function __setTestHook() {}", { flag: "wx" });
+  writeFileSync(join(from, "src/cli.js"), `
+    import { openSync, writeFileSync, closeSync } from 'node:fs';
+    export function run() {
+      const fd = openSync('fd.tmp', 'wx');
+      try { writeFileSync(fd, Buffer.from('abc')); } finally { closeSync(fd); }
+      writeFileSync('path.tmp', '你好', { flag: 'wx' });
+      return { code: 0, stdout: '', stderr: '' };
+    }
+  `, { flag: "wx" });
+  const report = count(dirname(from), ["mock"], { from });
+  assert.deepEqual(report.files, {
+    "fd.tmp": { opens: 1, readCalls: 0, readBytes: 0, writeCalls: 1, writeBytes: 3 },
+    "path.tmp": { opens: 1, readCalls: 0, readBytes: 0, writeCalls: 1, writeBytes: 6 },
+  });
 });

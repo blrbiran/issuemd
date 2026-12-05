@@ -4,10 +4,10 @@
 //
 //   node scripts/work-count.mjs BUILD_DIR WORKDIR -- <issuemd args...>
 //
-// The command runs in-process against BUILD_DIR/src/cli.js with fs patched,
-// so a printout says exactly how many times a command opened the ledger or
-// its archive and how many bytes it moved. Underlying open/read calls are
-// counted once: readFileSync is not also counted as the readSync it performs.
+// Use generated fixtures only: the command really runs and may write them.
+// Reports logical synchronous Node operations, excluding module loading;
+// readFileSync/writeFileSync are not double-counted as their inner transfers.
+// A successful measurement exits 0; the measured CLI's status is in `code`.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -26,11 +26,12 @@ if (!existsSync(join(build, "src/cli.js"))) {
   process.exit(2);
 }
 const child = join(dirname(fileURLToPath(import.meta.url)), "work-count-child.mjs");
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("ISSUEMD_TEST_")));
+Object.assign(env, { TZ: "UTC", ISSUEMD_TEST_HOOKS: "1", ISSUEMD_TEST_DATE: process.env.ISSUEMD_TEST_DATE ?? "2026-12-04" });
 const result = spawnSync(process.execPath, [child, build, resolve(workArg), ...args], {
-  encoding: "utf8",
-  maxBuffer: 64 * 1024 * 1024,
-  env: { ...process.env, TZ: process.env.TZ ?? "UTC", ISSUEMD_TEST_HOOKS: "1", ISSUEMD_TEST_DATE: process.env.ISSUEMD_TEST_DATE ?? "2026-12-04" },
+  encoding: "utf8", stdio: ["inherit", "pipe", "pipe"], timeout: 60_000, env,
 });
 if (result.stdout) process.stdout.write(result.stdout);
 if (result.stderr) process.stderr.write(result.stderr);
-process.exit(result.status ?? 1);
+if (result.error || result.signal) console.error(`work-count: ${result.error?.message ?? `terminated by ${result.signal}`}`);
+process.exitCode = result.status ?? 1;

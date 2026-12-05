@@ -1,103 +1,98 @@
-// Child half of scripts/work-count.mjs: patches fs, runs one command, prints
-// JSON work counters. Not a test; imported only that script.
-//
-// Counters are per file name for the files a command can own: the ledger,
-// its archive and the temp twins it publishes. Node's own module loads pass
-// URLs and are ignored. A readFileSync is counted once (as the readFile it
-// is), not again as the underlying readSync it performs.
+// One command in a fresh process. Count successful synchronous Node file
+// operations during run(), not module loads, disk traffic or OS syscalls.
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { basename, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const [buildArg, workArg, ...args] = process.argv.slice(2);
-const build = resolve(buildArg);
-const work = resolve(workArg);
+const [build, work, ...args] = process.argv.slice(2);
+process.chdir(work);
+const physicalWork = process.cwd();
+const fds = new Map();
+const files = new Map();
+let running = false;
+let insideWholeFile = false;
 
-// Count only the work directory's own files. Node's loader passes URLs
-// ("file:///…/ledger.js"); those must never be mistaken for work files.
-const counted = (path) => typeof path === "string" && !path.startsWith("file:") &&
-  (path.startsWith(work) || (!path.includes("/") && /\.(md|tmp)$/.test(path)));
-const fdPath = new Map();
-const files = {};
-const entry = (path) => {
-  if (!counted(path)) return undefined;
-  return (files[basename(path)] ??= { opens: 0, readCalls: 0, readBytes: 0, writeCalls: 0, writeBytes: 0 });
-};
-const original = {
-  open: fs.openSync, close: fs.closeSync, read: fs.readSync, readFile: fs.readFileSync,
-  write: fs.writeSync, writeFile: fs.writeFileSync,
-};
-fs.openSync = function (path, ...rest) {
-  const fd = original.open.call(fs, path, ...rest);
-  if (typeof path === "string") fdPath.set(fd, path);
-  const at = entry(path);
-  if (at) at.opens++;
+function keyOf(path) {
+  if (typeof path === "number") return fds.get(path);
+  if (path instanceof URL && path.protocol === "file:") path = fileURLToPath(path);
+  if (typeof path !== "string") return;
+  const absolute = resolve(physicalWork, path);
+  for (const root of [physicalWork, work]) {
+    const key = relative(root, absolute);
+    if (key && key !== ".." && !key.startsWith(`..${sep}`) && !isAbsolute(key)) return key.split(sep).join("/");
+  }
+}
+function count(key) {
+  if (key === undefined) return;
+  let item = files.get(key);
+  if (!item) files.set(key, item = { opens: 0, readCalls: 0, readBytes: 0, writeCalls: 0, writeBytes: 0 });
+  return item;
+}
+
+const { openSync, closeSync, readSync, writeSync, readFileSync, writeFileSync } = fs;
+fs.openSync = (path, ...rest) => {
+  const fd = openSync(path, ...rest);
+  if (running && !insideWholeFile) {
+    const key = keyOf(path);
+    const item = count(key);
+    if (item) {
+      fds.set(fd, key);
+      item.opens++;
+    }
+  }
   return fd;
 };
-fs.closeSync = function (fd) {
-  fdPath.delete(fd);
-  return original.close.call(fs, fd);
+fs.closeSync = (fd) => {
+  try { return closeSync(fd); }
+  finally { fds.delete(fd); }
 };
-// readFileSync is itself a read in the ledger's terms; the readSync calls it
-// makes underneath must not be counted a second time.
-let insideFile = 0;
-fs.readSync = function (fd, ...rest) {
-  const count = original.read.call(fs, fd, ...rest);
-  if (insideFile > 0) return count;
-  const at = entry(fdPath.get(fd));
-  if (at) {
-    at.readCalls++;
-    at.readBytes += count;
-  }
-  return count;
-};
-fs.readFileSync = function (path, ...rest) {
-  let result;
-  insideFile++;
-  try {
-    result = original.readFile.call(fs, path, ...rest);
-  } finally {
-    insideFile--;
-  }
-  const at = entry(typeof path === "number" ? fdPath.get(path) : path);
-  if (at) {
-    at.readCalls++;
-    at.readBytes += Buffer.isBuffer(result) ? result.length : Buffer.byteLength(String(result));
-  }
-  return result;
-};
-fs.writeSync = function (fd, ...rest) {
-  const count = original.write.call(fs, fd, ...rest);
-  const at = entry(fdPath.get(fd));
-  if (at) {
-    at.writeCalls++;
-    at.writeBytes += count;
-  }
-  return count;
-};
-fs.writeFileSync = function (path, data, ...rest) {
-  original.writeFile.call(fs, path, data, ...rest);
-  const at = entry(typeof path === "number" ? fdPath.get(path) : path);
-  if (at) {
-    at.writeCalls++;
-    at.writeBytes += Buffer.isBuffer(data) ? data.length : Buffer.byteLength(String(data));
-  }
-};
+for (const [method, direction, original] of [["readSync", "read", readSync], ["writeSync", "write", writeSync]]) {
+  fs[method] = (fd, ...rest) => {
+    const bytes = original(fd, ...rest);
+    const item = running && !insideWholeFile && count(fds.get(fd));
+    if (item) {
+      item[`${direction}Calls`]++;
+      item[`${direction}Bytes`] += bytes;
+    }
+    return bytes;
+  };
+}
+function wholeFile(original, direction, length) {
+  return (path, ...rest) => {
+    if (!running || insideWholeFile) return original(path, ...rest);
+    insideWholeFile = true;
+    try {
+      const result = original(path, ...rest);
+      const item = count(keyOf(path));
+      if (item) {
+        if (typeof path !== "number") item.opens++;
+        item[`${direction}Calls`]++;
+        item[`${direction}Bytes`] += length(result, rest);
+      }
+      return result;
+    } finally { insideWholeFile = false; }
+  };
+}
+const byteLength = (data, options) => typeof data === "string"
+  ? Buffer.byteLength(data, (typeof options === "string" ? options : options?.encoding) ?? "utf8")
+  : data.byteLength;
+fs.readFileSync = wholeFile(readFileSync, "read", (result, [options]) => byteLength(result, options));
+fs.writeFileSync = wholeFile(writeFileSync, "write", (_, [data, options]) => byteLength(data, options));
 syncBuiltinESMExports();
 
-const io = await import(pathToFileURL(`${build}/src/io.js`));
-const stages = {};
-io.__setTestHook((stage) => { stages[stage] = (stages[stage] ?? 0) + 1; });
-const cli = await import(pathToFileURL(`${build}/src/cli.js`));
-process.chdir(work);
-const result = await cli.run(args);
+const { __setTestHook } = await import(pathToFileURL(join(build, "src/io.js")));
+const { run } = await import(pathToFileURL(join(build, "src/cli.js")));
+const stages = new Map();
+__setTestHook((stage) => { if (running) stages.set(stage, (stages.get(stage) ?? 0) + 1); });
+running = true;
+const result = await run(args);
+running = false;
 console.log(JSON.stringify({
-  command: args.join(" "),
   code: result.code,
-  stages,
-  files,
+  stages: Object.fromEntries(stages),
+  files: Object.fromEntries(files),
   stdoutBytes: Buffer.byteLength(result.stdout),
   stderrBytes: Buffer.byteLength(result.stderr),
-  stderr: result.code === 0 ? undefined : result.stderr.slice(0, 400),
+  ...(result.code === 0 ? {} : { stderr: result.stderr.slice(0, 400) }),
 }));
