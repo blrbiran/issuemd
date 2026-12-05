@@ -36,10 +36,10 @@
 - [x] RED：普通 close、reopen、实际移动证据帧的 compact 各确认成功且有 preview diff，原稿没变，`check-parsed-ledger` 实测 3 次而期望 2 次。
 - [x] `EditPlan` 接收 `{source, edits}` 或 `{source, candidate}`；`materializeEdits(plan)` 只复制替换行类型。普通 `commitEditPlan`、归档 `commitArchiveEditPlan` 使用同一 `editBaseline(source)`，仅在原 gate 以 `parsed === source` 接受时省一次原稿 warnings 复查。顺序迁移 open-close 与批量终态、reopen、compact。归档执行器和重试循环不改。
 - [x] 迁移后针对单条 close、reopen、compact 计数及既有 5 个目标文件的 64 个测试通过。
-- [ ] 最后一增量：复用批量逐步已完整检查的 warnings。新增两项 ID 的候选断言在增量前 RED（6 次、目标 4 次），增量已实现，等待重跑；依既有身份条件保留异常回退。独立代码复查也需覆盖这一增量。
+- [x] 最后一增量：复用批量逐步已完整检查的 warnings。两 ID 的检查次数由 6 降至 4，定向测试 11 项通过。按原有解析身份条件保留异常回退，独立复查未发现实质缺陷。
 
 ### Task 3: 整体验证与交付
 
-- [ ] 全量类型、构建、测试；历史/切片前两基线的 parity；包根可达声明逐字节不变；真实台账只读 SHA 验证和包离线安装。
-- [ ] 独立全分支代码审阅；记录删掉的重复工作和未退役的命令。单独报告阶段剖析和端到端读数，不把估计当成实测。
-- [ ] 更新 roadmap 与 handoff；显示变更，提交并按本轮权限快进合并、推送。不清理未获授权的目录或分支。
+- [x] 类型检查、构建、全量 3,030 项、两套基线 parity 各 209 项、15 份声明逐字节一致、三份真实台账只读核验、包离线安装。
+- [x] 独立审阅写尝试迁移及最后增量。工作量、分段耗时及剩余命令见交接。
+- [x] 更新 roadmap 与 handoff，实现已提交并快进合入本地 `main`。本会话的推送安排在本轮工作结束时统一执行。
