@@ -548,9 +548,13 @@ function currentSnapshot(file: string | undefined): string | null {
   }
 }
 
-function retry(message: string, reason: RetryReason, detail: RetryDetail = {}): CliResult {
-  const snapshot = detail.snapshot === undefined ? currentSnapshot(ctx().inputs.file) : detail.snapshot;
-  return { code: 4, stdout: "", stderr: message, meta: { retry: { ...detail, reason, snapshot } } };
+function retry(context: RunContext, message: string, reason: RetryReason, detail: RetryDetail = {}): CliResult {
+  const snapshot = detail.snapshot === undefined ? currentSnapshot(context.file) : detail.snapshot;
+  return retryResult(message, { ...detail, reason, snapshot });
+}
+
+function retryResult(message: string, detail: RetryDetail & { reason: RetryReason; snapshot: string | null }): CliResult {
+  return { code: 4, stdout: "", stderr: message, meta: { retry: detail } };
 }
 
 function withRetrySnapshot(result: CliResult): CliResult {
@@ -910,16 +914,8 @@ export async function runForBin(argv: string[]): Promise<BinResult> {
 }
 
 function runCommand(argv: string[], streamOutput: boolean): BinResult {
-  // Each call gets its own context: a nested `run` (a test hook, or a
-  // programmatic caller from inside a command) cannot overwrite this one's
-  // gate, input reads, preview token or replay argv.
-  return inRunContext(() => runCommandInContext(argv, streamOutput));
-}
-
-function runCommandInContext(argv: string[], streamOutput: boolean): BinResult {
   const rawArgv = argv;
   argv = mergeListFilters(argv);
-  ctx().argv = argv;
   let parsed;
   try {
     parsed = parseArgs({
@@ -1001,8 +997,8 @@ function runCommandInContext(argv: string[], streamOutput: boolean): BinResult {
   const expungeDestination = head === "expunge" && typeof values.to === "string" ? resolveExpungeDestination(values.to) : undefined;
   const destination = expungeDestination && !("refusal" in expungeDestination) ? expungeDestination : undefined;
   const canonicalTo = destination && expungeOperationDestination(destination.path, destination.dirStat);
-  // `ctx()` is this call's own fresh context; nested calls get their own.
-  ctx().inputs = { reads: [], gate, file: positionals[1], destination: canonicalTo,
+  const context: RunContext = {
+    argv, reads: [], gate, file: positionals[1], destination: canonicalTo,
     operation: isWrite ? operationDigest(head, positionals.slice(2), canonicalTo === undefined ? values : { ...values, to: canonicalTo }) : undefined,
     rejectOperation: gate?.operation && (values["if-plan"] != null || (head === "adopt" && !values["dry-run"] && values.report != null))
       ? "use a single preview gate and do not add a report to an apply command" : undefined,
@@ -1021,42 +1017,42 @@ function runCommandInContext(argv: string[], streamOutput: boolean): BinResult {
     case "counts":
       return cmdCounts(positionals.slice(1), values);
     case "limits":
-      return cmdLimits(positionals.slice(1), values);
+      return cmdLimits(context, positionals.slice(1), values);
     case "read":
       return cmdRead(positionals.slice(1), values);
     case "new":
-      return cmdNew(positionals.slice(1), values);
+      return cmdNew(context, positionals.slice(1), values);
     case "close":
-      return cmdClose(positionals.slice(1), values);
+      return cmdClose(context, positionals.slice(1), values);
     case "reopen":
-      return cmdReopen(positionals.slice(1), values);
+      return cmdReopen(context, positionals.slice(1), values);
     case "status":
     case "priority":
-      return cmdCell(head, positionals.slice(1), values);
+      return cmdCell(context, head, positionals.slice(1), values);
     case "rename":
-      return cmdRename(positionals.slice(1), values);
+      return cmdRename(context, positionals.slice(1), values);
     case "body":
-      return cmdBody(positionals.slice(1), values);
+      return cmdBody(context, positionals.slice(1), values);
     case "criteria":
-      return cmdCriteria(positionals.slice(1), values);
+      return cmdCriteria(context, positionals.slice(1), values);
     case "narrow":
-      return cmdNarrow(positionals.slice(1), values);
+      return cmdNarrow(context, positionals.slice(1), values);
     case "split":
-      return cmdSplit(positionals.slice(1), values);
+      return cmdSplit(context, positionals.slice(1), values);
     case "prune":
-      return cmdPrune(positionals.slice(1), values);
+      return cmdPrune(context, positionals.slice(1), values);
     case "expunge":
-      return cmdExpunge(positionals.slice(1), values);
+      return cmdExpunge(context, positionals.slice(1), values);
     case "section":
-      return cmdSection(positionals.slice(1), values);
+      return cmdSection(context, positionals.slice(1), values);
     case "sync":
-      return cmdSync(positionals.slice(1), values);
+      return cmdSync(context, positionals.slice(1), values);
     case "compact":
-      return cmdCompact(positionals.slice(1), values);
+      return cmdCompact(context, positionals.slice(1), values);
     case "adopt":
-      return cmdAdopt(positionals.slice(1), values);
+      return cmdAdopt(context, positionals.slice(1), values);
     case "unlock":
-      return cmdUnlock(positionals.slice(1), values);
+      return cmdUnlock(context, positionals.slice(1), values);
     default:
       return err(
         `issuemd: unknown command '${head}'. Try 'issuemd list FILE' or 'issuemd --help'\n`,
@@ -1064,10 +1060,10 @@ function runCommandInContext(argv: string[], streamOutput: boolean): BinResult {
       );
   }
   };
-  const dispatched = withInputSnapshot(dispatch());
+  const dispatched = withInputSnapshot(context, dispatch());
   const batchLine = dispatched.meta?.batchLine;
   const reported = batchLine ? { ...dispatched, stderr: dispatched.stderr + batchLine } : dispatched;
-  const result = isWrite ? withNextCommand(argv, reported) : reported;
+  const result = isWrite ? withNextCommand(context, reported) : reported;
   if (!values.json) return withRetrySnapshot(result);
   if (!isWrite) return acceptsJson(head) ? jsonReadFailure(head, result) : result;
   // Every per-id write names its id in the envelope, even when the verb did
@@ -2007,61 +2003,31 @@ export function inputDigest(parts: { flag: string; bytes: Buffer }[]): string {
   return hash.digest("hex").slice(0, 16);
 }
 
-/**
- * The external inputs (`--body-file`, `--criteria-file`, `--note-file`,
- * files or stdin) one `run` read, and the I it was asked to match. `run` is
- * synchronous from parsing to its result, so one module-level record per run
- * cannot interleave with another.
- */
 type InputFlag = "body-file" | "criteria-file" | "note-file";
 type InputRead = { flag: string; spec: string; bytes: Buffer };
 
-/**
- * Everything one `run` knows about itself: the inputs it read (and the I it
- * must match), the preview it rendered, and its argv for replay hints.
- *
- * A run stores this in a module-level stack instead of one shared record
- * (round 53, #286). `run` is synchronous from parse to result, so a plain
- * module record is normally safe — but a synchronous re-entrant call, such
- * as a test hook that calls `run` from inside a parse stage, would overwrite
- * the outer run's gate and token. Pushing a fresh context per run and
- * popping it on the way out keeps every nested call's state private.
- */
+/** State owned by one CLI invocation, including any of its write attempts. */
 type RunContext = {
-  inputs: { reads: InputRead[]; gate?: ParsedIfUnchanged; file?: string; operation?: string; destination?: string;
-    rejectOperation?: string; target?: { file: string; path: string } };
-  preview: ApplyMode | undefined;
-  previewToken: string | undefined;
-  argv: string[];
+  readonly argv: string[];
+  readonly reads: InputRead[];
+  readonly gate?: ParsedIfUnchanged;
+  readonly file?: string;
+  readonly operation?: string;
+  readonly destination?: string;
+  readonly rejectOperation?: string;
+  target?: { file: string; path: string };
+  preview?: ApplyMode;
+  previewToken?: string;
 };
 
-const runContexts: RunContext[] = [];
-/** The active run's state. Only called while a run is on the stack. */
-function ctx(): RunContext {
-  return runContexts[runContexts.length - 1]!;
-}
-function freshRunContext(): RunContext {
-  return { inputs: { reads: [] }, preview: undefined, previewToken: undefined, argv: [] };
-}
-/** Run `fn` with its own context so nested calls cannot see each other's state. */
-function inRunContext<T>(fn: (run: RunContext) => T): T {
-  const context = freshRunContext();
-  runContexts.push(context);
-  try {
-    return fn(context);
-  } finally {
-    runContexts.pop();
-  }
-}
-
 /** Reuse the byte stream captured for the gate, including when the input was stdin. */
-function readInputBytes(flag: InputFlag, spec: string, verb: string): Buffer | CliResult {
+function readInputBytes(context: RunContext, flag: InputFlag, spec: string, verb: string): Buffer | CliResult {
   const option = `--${flag}`;
-  const captured = ctx().inputs.reads.find((entry) => entry.flag === option && entry.spec === spec);
+  const captured = context.reads.find((entry) => entry.flag === option && entry.spec === spec);
   if (captured) return captured.bytes;
   try {
     const bytes = readFileSync(spec === "-" ? 0 : spec);
-    ctx().inputs.reads.push({ flag: option, spec, bytes });
+    context.reads.push({ flag: option, spec, bytes });
     return bytes;
   } catch (error) {
     if (flag === "note-file" && verb === "close") return err("issuemd close: cannot read --note-file as UTF-8\n", 2);
@@ -2074,54 +2040,55 @@ function readInputBytes(flag: InputFlag, spec: string, verb: string): Buffer | C
  * The inputs sorted by flag name (stable for a repeated flag), so the same
  * bytes give the same I however the flags are ordered on the command line.
  */
-function orderedInputs(): InputRead[] {
-  return [...ctx().inputs.reads].sort((a, b) => (a.flag < b.flag ? -1 : a.flag > b.flag ? 1 : 0));
+function orderedInputs(context: RunContext): InputRead[] {
+  return [...context.reads].sort((a, b) => (a.flag < b.flag ? -1 : a.flag > b.flag ? 1 : 0));
 }
 
 /** The input digest for this run, or undefined when it read no inputs. */
-function currentInputs(): string | undefined {
-  return ctx().inputs.reads.length === 0 ? undefined : inputDigest(orderedInputs());
+function currentInputs(context: RunContext): string | undefined {
+  return context.reads.length === 0 ? undefined : inputDigest(orderedInputs(context));
 }
 
 /** S-I binds the file, its inputs, and the operation in separate segments. */
-function ifUnchangedToken(snapshot: string, file: string, inputs: string | undefined): string {
-  const operation = ctx().inputs.operation ?? operationDigest("internal", [], {});
+function ifUnchangedToken(context: RunContext, snapshot: string, file: string, inputs: string | undefined): string {
+  const operation = context.operation ?? operationDigest("internal", [], {});
   return `${snapshot}-${ledgerIdentityDigest(file)}${inputs ?? inputDigest([])}${operation}`;
 }
 
 /** Reconstruct the S-I token a preview of this ledger and these inputs would print. */
-function applyToken(loaded: Loaded): string {
-  return ifUnchangedToken(loaded.snapshot, loaded.path, currentInputs());
+function applyToken(context: RunContext, loaded: Loaded): string {
+  return ifUnchangedToken(context, loaded.snapshot, loaded.path, currentInputs(context));
 }
 
-function previewIdentityRefusal(file: string, path: string): CliResult | undefined {
-  const gate = ctx().inputs.gate;
+function previewIdentityRefusal(context: RunContext, file: string, path: string): CliResult | undefined {
+  const gate = context.gate;
   if (gate?.legacy) {
-    return retry("issuemd: E132 this preview came from an older build; re-run --dry-run\n", "plan-changed");
+    return retry(context, "issuemd: E132 this preview came from an older build; re-run --dry-run\n", "plan-changed");
   }
   if (gate?.identity != null && ledgerIdentityDigest(path) !== gate.identity) {
-    return retry(`issuemd: E132 this preview was made for another file (${file}); re-run with --dry-run\n`, "wrong-file");
+    return retry(context, `issuemd: E132 this preview was made for another file (${file}); re-run with --dry-run\n`, "wrong-file");
   }
   return undefined;
 }
 
-function operationRefusal(): CliResult | undefined {
-  const gate = ctx().inputs.gate;
+function operationRefusal(context: RunContext): CliResult | undefined {
+  const gate = context.gate;
   if (gate?.operation == null) return;
-  if (ctx().inputs.rejectOperation) return retry(`issuemd: E132 ${ctx().inputs.rejectOperation}; re-run --dry-run\n`, "plan-changed");
-  if (gate.operation !== ctx().inputs.operation) {
-    return retry("issuemd: E132 operation or target changed since the preview; re-run --dry-run\n", "plan-changed");
+  if (context.rejectOperation) return retry(context, `issuemd: E132 ${context.rejectOperation}; re-run --dry-run\n`, "plan-changed");
+  if (gate.operation !== context.operation) {
+    return retry(context, "issuemd: E132 operation or target changed since the preview; re-run --dry-run\n", "plan-changed");
   }
 }
 
-function inputDigestRefusal(): CliResult | undefined {
-  const gate = ctx().inputs.gate;
+function inputDigestRefusal(context: RunContext): CliResult | undefined {
+  const gate = context.gate;
   if (gate?.inputs == null) return undefined;
-  const actual = currentInputs() ?? inputDigest([]);
+  const actual = currentInputs(context) ?? inputDigest([]);
   if (actual === gate.inputs) return undefined;
-  const read = orderedInputs().map(({ flag, spec }) => ({ flag, path: spec }));
+  const read = orderedInputs(context).map(({ flag, spec }) => ({ flag, path: spec }));
   const named = read.map(({ flag, path }) => `${flag} ${path}`).join(", ") || "no input files were read";
   return retry(
+    context,
     `issuemd: E132 inputs changed since the preview (${named}) (expected ${gate.inputs}, now ${actual}); re-run with --dry-run\n`,
     "inputs-changed",
     { inputs: { expected: gate.inputs, actual, read } },
@@ -2129,41 +2096,41 @@ function inputDigestRefusal(): CliResult | undefined {
 }
 
 /** Check the non-content parts of a preview token before comparing the snapshot. */
-function inputsRefusal(file: string, path: string): CliResult | undefined {
-  return previewIdentityRefusal(file, path) ?? operationRefusal() ?? inputDigestRefusal();
+function inputsRefusal(context: RunContext, file: string, path: string): CliResult | undefined {
+  return previewIdentityRefusal(context, file, path) ?? operationRefusal(context) ?? inputDigestRefusal(context);
 }
 
 /** Capture every input in reader order before validating any of their contents. */
-function checkPreviewInputs(file: string, verb: string, v: Values, ...flags: InputFlag[]): CliResult | undefined {
-  const gate = ctx().inputs.gate;
+function checkPreviewInputs(context: RunContext, file: string, verb: string, v: Values, ...flags: InputFlag[]): CliResult | undefined {
+  const gate = context.gate;
   if (file === "-" || (gate?.identity == null && !gate?.legacy)) return undefined;
-  const mismatch = previewIdentityRefusal(file, file) ?? operationRefusal();
+  const mismatch = previewIdentityRefusal(context, file, file) ?? operationRefusal(context);
   if (mismatch) return mismatch;
   for (const flag of flags) {
     const spec = v[flag];
     if (spec == null) continue;
-    const read = readInputBytes(flag, spec, verb);
+    const read = readInputBytes(context, flag, spec, verb);
     if (!Buffer.isBuffer(read)) return read;
   }
-  return inputDigestRefusal();
+  return inputDigestRefusal(context);
 }
 
-function withInputSnapshot(result: CliResult): CliResult {
+function withInputSnapshot(context: RunContext, result: CliResult): CliResult {
   if (result.code !== 0) return result;
-  const inputs = currentInputs();
-  const target = ctx().inputs.target;
+  const inputs = currentInputs(context);
+  const target = context.target;
   if (result.meta?.dryRun) {
     // Close with --note-file also accepts --if-unchanged, while its text and
     // nextCommand recommend --if-plan. Other plan modes have no input digest.
     const snapshot = result.meta.snapshot;
-    const token = ctx().previewToken ?? (target && inputs != null && snapshot != null ? ifUnchangedToken(snapshot, target.path, inputs) : undefined);
+    const token = context.previewToken ?? (target && inputs != null && snapshot != null ? ifUnchangedToken(context, snapshot, target.path, inputs) : undefined);
     return token == null ? result : { ...result, meta: { ...result.meta, inputs, ifUnchanged: token } };
   }
   if (target && result.stdout.startsWith("(no changes)")) {
-    const refusal = inputsRefusal(target.file, target.path);
+    const refusal = inputsRefusal(context, target.file, target.path);
     if (refusal) return refusal;
   }
-  const gate = ctx().inputs.gate;
+  const gate = context.gate;
   if (inputs == null || gate == null || gate.identity != null || gate.legacy) return result;
   const note = `note: --if-unchanged ${gate.ledger} checks the ledger only; inputs were not compared (use S-I from the preview)\n`;
   return { ...result, stderr: result.stderr + note };
@@ -2174,12 +2141,12 @@ function withInputSnapshot(result: CliResult): CliResult {
  * Each run renders `nextCommand` from its own context (#242).
  */
 
-function snapshotNote(loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" }): string {
-  ctx().preview = apply;
+function snapshotNote(context: RunContext, loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" }): string {
+  context.preview = apply;
   // A plan-gated verb (compact, close --note, close --criteria-manifest) applies with --if-plan, not --if-unchanged.
   if (apply.kind === "if-plan") return `snapshot: ${loaded.snapshot} (apply exactly this preview: add --if-plan ${apply.token})\n`;
-  const token = ifUnchangedToken(loaded.snapshot, loaded.path, currentInputs());
-  ctx().previewToken = token;
+  const token = ifUnchangedToken(context, loaded.snapshot, loaded.path, currentInputs(context));
+  context.previewToken = token;
   const gate = apply.kind === "confirm" ? `--confirm --if-unchanged ${token}` : `--if-unchanged ${token}`;
   return `snapshot: ${loaded.snapshot} (apply this reviewed operation: add ${gate})\n`;
 }
@@ -2190,7 +2157,7 @@ function snapshotNote(loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" 
  * `next: <command>` after the batch summary, if any. A command that reads stdin needs the
  * same bytes piped again; the input digest in `S-I` checks them.
  */
-function withNextCommand(argv: string[], result: CliResult): CliResult {
+function withNextCommand(context: RunContext, result: CliResult): CliResult {
   const meta = result.meta;
   // A preview whose apply would print "(no changes)" has nothing to apply:
   // the snapshot line says so instead of asking to apply it (round 41 A13).
@@ -2203,7 +2170,8 @@ function withNextCommand(argv: string[], result: CliResult): CliResult {
     return meta.ifUnchanged == null ? result : { ...result, stderr: result.stderr + line + "\n" };
   }
   if (result.code !== 0 || !meta?.dryRun || meta.snapshot == null) return result;
-  const apply: ApplyMode = ctx().preview ?? (meta.plan ? { kind: "if-plan", token: meta.plan } : { kind: "if-unchanged" });
+  const argv = context.argv;
+  const apply: ApplyMode = context.preview ?? (meta.plan ? { kind: "if-plan", token: meta.plan } : { kind: "if-unchanged" });
   const nextCommand = nextCommandFor(argv, apply, meta.ifUnchanged ?? meta.snapshot);
   const end = argv.indexOf("--");
   const options = end < 0 ? argv : argv.slice(0, end);
@@ -2235,11 +2203,11 @@ function writeBlockReason(raw: Buffer): "utf8" | "eol" | undefined {
   return undefined;
 }
 
-function loadWritable(file: string, expected?: string): Loaded | CliResult {
+function loadWritable(context: RunContext, file: string, expected?: string): Loaded | CliResult {
   if (file === "-") return err("issuemd: write commands do not support stdin ('-')\n", 2);
   try {
     const path = ledgerFilePath(file);
-    ctx().inputs.target = { file, path };
+    context.target = { file, path };
     const links = statSync(path).nlink;
     // Validation, parsing and the snapshot come from one stable byte read.
     const { raw, stat } = readRaw(path);
@@ -2267,10 +2235,11 @@ function loadWritable(file: string, expected?: string): Loaded | CliResult {
       ? []
       : (doc.finalNewline ? doc.text.slice(0, -1) : doc.text).split("\n");
     const snapshot = snapshotOf(joinDocument(lines, doc));
-    const refusal = expected == null ? undefined : inputsRefusal(file, path);
+    const refusal = expected == null ? undefined : inputsRefusal(context, file, path);
     if (refusal) return refusal;
     if (expected != null && expected !== snapshot) {
       return retry(
+        context,
         `issuemd: E130 '${file}' changed since snapshot ${expected} (now ${snapshot}); ` +
           "re-read or re-run the dry-run, review again, then retry\n",
         "ledger-changed",
@@ -2290,7 +2259,7 @@ function loadWritable(file: string, expected?: string): Loaded | CliResult {
 export function openFailure(file: string, e: unknown): CliResult {
   const message = (e as Error).message;
   if (message.startsWith("E130")) {
-    return retry(`issuemd: E130 '${file}' changed while it was being read; re-read and retry\n`, "ledger-changed", { snapshot: currentSnapshot(file) });
+    return retryResult(`issuemd: E130 '${file}' changed while it was being read; re-read and retry\n`, { snapshot: currentSnapshot(file), reason: "ledger-changed" });
   }
   return err(`issuemd: cannot open '${file}': ${message}\n`, 2);
 }
@@ -2808,21 +2777,22 @@ function editBaseline(source: EditSource) {
   return { parsed: source.ledger, warnings: source.warnings };
 }
 
-function commitEditPlan(file: string, plan: EditPlan, dryRun: boolean, options: CommitOptions = {}): CliResult {
+function commitEditPlan(context: RunContext, file: string, plan: EditPlan, dryRun: boolean, options: CommitOptions = {}): CliResult {
   const { loaded, errors } = plan.source;
-  return commit(file, loaded, errors, materializeEdits(plan), dryRun, {
+  return commit(context, file, loaded, errors, materializeEdits(plan), dryRun, {
     ...options, baselineWarnings: editBaseline(plan.source),
   });
 }
 
-function commitArchiveEditPlan(file: string, plan: EditPlan & { frames: FrameInput[] }, dryRun: boolean, options: CommitWithArchiveOptions) {
+function commitArchiveEditPlan(context: RunContext, file: string, plan: EditPlan & { frames: FrameInput[] }, dryRun: boolean, options: CommitWithArchiveOptions) {
   const { loaded, errors } = plan.source;
-  return commitWithArchive(file, loaded, errors, materializeEdits(plan), dryRun, plan.frames, {
+  return commitWithArchive(context, file, loaded, errors, materializeEdits(plan), dryRun, plan.frames, {
     ...options, baselineWarnings: editBaseline(plan.source),
   });
 }
 
 function commit(
+  context: RunContext,
   file: string,
   loaded: Loaded,
   before: Diagnostic[],
@@ -2830,7 +2800,7 @@ function commit(
   dryRun: boolean,
   options: CommitOptions = {},
 ): CliResult {
-  const changedInputs = inputsRefusal(file, loaded.path);
+  const changedInputs = inputsRefusal(context, file, loaded.path);
   if (changedInputs) return changedInputs;
   const gated = gateCandidate(file, loaded, before, candidate, options);
   if ("code" in gated) return gated;
@@ -2840,7 +2810,7 @@ function commit(
   if (dryRun) {
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
     return {
-      code: 0, stdout: diff || "(no changes)\n", stderr: (report ?? "") + snapshotNote(loaded, options.apply),
+      code: 0, stdout: diff || "(no changes)\n", stderr: (report ?? "") + snapshotNote(context, loaded, options.apply),
       meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt: previewReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
     };
   }
@@ -2858,11 +2828,11 @@ function commit(
   if (readOnly) return readOnly;
   let releaseWarning = "";
   try {
-    const written = lockedWrite(loaded.path, content, loaded.doc.stat);
+    const written = lockedWrite(context, loaded.path, content, loaded.doc.stat);
     if ("locked" in written) return written.locked;
     releaseWarning = written.durabilityNote + written.releaseWarning;
     if (!written.result.ok) {
-      return retry(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
+      return retry(context, `issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
     }
   } catch (error) {
     return writeFailure(file, error);
@@ -2881,17 +2851,17 @@ type ArchiveRefusalText = Pick<CliResult, "stderr" | "meta">;
 /** Render the refusal after lock cleanup so a retry snapshot never extends the write lock. */
 type LockedRefusal = { refusal: () => CliResult };
 
-function lockedLedgerChange(file: string, path: string, sourceSha: string, expected?: Document["stat"]): LockedRefusal | undefined {
+function lockedLedgerChange(context: RunContext, file: string, path: string, sourceSha: string, expected?: Document["stat"]): LockedRefusal | undefined {
   let raw: Buffer, stat: Document["stat"];
   try {
     ({ raw, stat } = readRaw(path));
   } catch (error) {
     if (!(error instanceof Error) || error.message !== "E130 file changed while being read") throw error;
-    return { refusal: () => retry(`issuemd: cannot write '${file}': ${error.message}\nRe-read and retry\n`, "ledger-changed") };
+    return { refusal: () => retry(context, `issuemd: cannot write '${file}': ${error.message}\nRe-read and retry\n`, "ledger-changed") };
   }
   if ((!expected || (stat.ino === expected.ino && stat.dev === expected.dev && stat.mtimeMs === expected.mtimeMs && stat.ctimeMs === expected.ctimeMs)) &&
       createHash("sha256").update(raw).digest("hex") === sourceSha) return undefined;
-  return { refusal: () => retry(`issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, "ledger-changed") };
+  return { refusal: () => retry(context, `issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, "ledger-changed") };
 }
 
 type CommitWithArchiveOptions = CommitOptions & {
@@ -2949,6 +2919,7 @@ function prepareArchiveForFrames(path: string, ledger: ReturnType<typeof parseLe
  * next run of the same command finds and reuses.
  */
 function commitWithArchive(
+  context: RunContext,
   file: string,
   loaded: Loaded,
   before: Diagnostic[],
@@ -2959,7 +2930,7 @@ function commitWithArchive(
 ): { result: CliResult; archive?: PublishedArchive; preview?: { name: string; created: boolean; frames: PublishedFrame[] } } {
   const refuse = (reason: string, code: number) => publicationRefusal(file, loaded.snapshot, code,
     options.archiveRefusal?.(reason, code) ?? { stderr: `issuemd: ${reason}\n` });
-  const changedInputs = inputsRefusal(file, loaded.path);
+  const changedInputs = inputsRefusal(context, file, loaded.path);
   if (changedInputs) return { result: changedInputs };
   if (!archiveWritesSupported()) {
     return { result: refuse("archive file writes are not supported on this platform; use --keep-body or --drop-body", 2) };
@@ -2992,7 +2963,7 @@ function commitWithArchive(
     const shown = (diff + tail) || "(no changes)\n";
     return {
       result: {
-        code: 0, stdout: shown, stderr: (report ?? "") + notes + archiveSnapshot + snapshotNote(loaded, options.apply),
+        code: 0, stdout: shown, stderr: (report ?? "") + notes + archiveSnapshot + snapshotNote(context, loaded, options.apply),
         meta: { dryRun: true, snapshot: loaded.snapshot, diff: shown, receipt: previewReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings] },
       },
       preview: { name: prepared.name, created: !prepared.current, frames: append.described },
@@ -3010,18 +2981,18 @@ function commitWithArchive(
   // point must not claim "nothing written" (review #7).
   let landed: PublishedArchive | undefined;
   try {
-    locked = withLedgerLock(loaded.path, (ownsLock) => {
+    locked = withLedgerLock(context, loaded.path, (ownsLock) => {
       testStage("ledger-locked");
       // Bytes, not stat (B4): equal bytes prove the gate above judged exactly
       // what is on disk now, so it need not run again under the lock.
-      const changed = lockedLedgerChange(file, loaded.path, sourceSha, options.allowPrePublishReplan ? loaded.doc.stat : undefined);
+      const changed = lockedLedgerChange(context, file, loaded.path, sourceSha, options.allowPrePublishReplan ? loaded.doc.stat : undefined);
       if (changed) return options.allowPrePublishReplan ? { refusal: () => ({ ...changed.refusal(), prePublishLedgerRace: true as const }) } : changed;
       // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
       const refusal = options.beforePublish?.(loaded.lines, prepared.current?.parsed, newLines);
       if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
-      if (!ownsLock()) return { refusal: () => lockLost(file, "nothing written") };
+      if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
       const published = publishFrames(prepared, frames, ownsLock);
-      if ("lockLost" in published) return { refusal: () => lockLost(file, "nothing written") };
+      if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
       if ("refusal" in published) return { refusal: () => refuse(published.refusal, published.code) };
       landed = published;
       if (unchangedLedger) return { archive: published, ledgerNote: "" };
@@ -3029,11 +3000,11 @@ function commitWithArchive(
       const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
       if (!written.ok && "lockLost" in written) {
         const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;
-        return { refusal: () => lockLost(file, `the ledger was not changed; ${frameState}`) };
+        return { refusal: () => lockLost(context, file, `the ledger was not changed; ${frameState}`) };
       }
       if (!written.ok) {
         const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;
-        return { refusal: () => retry(`issuemd: E130 '${file}' changed after it was read; ${frameState}. Re-read and retry\n`, "ledger-changed") };
+        return { refusal: () => retry(context, `issuemd: E130 '${file}' changed after it was read; ${frameState}. Re-read and retry\n`, "ledger-changed") };
       }
       faultPoint("ledger-renamed");
       return { archive: published, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
@@ -3082,7 +3053,7 @@ function createdNote(written: PublishedArchive | undefined): string {
 /** Report a ledger change when the snapshot confirms it, or retain the known cause. */
 function publicationRetry(file: string, before: string, message: string, reason: RetryReason = "plan-changed"): CliResult {
   const snapshot = currentSnapshot(file);
-  return retry(message, snapshot !== null && snapshot !== before ? "ledger-changed" : reason, { snapshot });
+  return retryResult(message, { snapshot, reason: snapshot !== null && snapshot !== before ? "ledger-changed" : reason });
 }
 
 function publicationRefusal(file: string, before: string, code: number, { stderr, meta }: ArchiveRefusalText): CliResult {
@@ -3112,15 +3083,11 @@ export async function __commitWithArchiveForTest(
   dryRun: boolean,
   options: CommitWithArchiveOptions = {},
 ): Promise<{ result: CliResult; archive?: PublishedArchive }> {
-  // A fresh context, as `run` starts one: no input reads or S-I left over
-  // from an earlier call in the same process (round 39 Task 3 review).
-  return inRunContext(async () => {
-    ctx().inputs = { reads: [], file };
-    const opened = openLedger(file);
-    if ("code" in opened) return { result: opened };
-    const { candidate, frames } = build(opened.ledger, opened.loaded.lines);
-    return commitWithArchive(file, opened.loaded, opened.errors, candidate, dryRun, frames, options);
-  });
+  const context: RunContext = { argv: [], reads: [], file };
+  const opened = openLedger(context, file);
+  if ("code" in opened) return { result: opened };
+  const { candidate, frames } = build(opened.ledger, opened.loaded.lines);
+  return commitWithArchive(context, file, opened.loaded, opened.errors, candidate, dryRun, frames, options);
 }
 
 /** §5.5: the archive part of a preview — each new frame's heading and size, no payload. */
@@ -3142,8 +3109,8 @@ function writeReceipt(file: string, description: string, content: string): strin
 const LOCK_WAIT_MS = 2000;
 
 /** Exit 4 when a writer finds its own lock gone or replaced right before committing. */
-function lockLost(file: string, what: string): CliResult {
-  return retry(`issuemd: the write lost its lock on '${file}' (removed or replaced by another process); ${what}. Re-read and retry\n`, "lock-lost");
+function lockLost(context: RunContext, file: string, what: string): CliResult {
+  return retry(context, `issuemd: the write lost its lock on '${file}' (removed or replaced by another process); ${what}. Re-read and retry\n`, "lock-lost");
 }
 
 /**
@@ -3161,7 +3128,7 @@ function lockLost(file: string, what: string): CliResult {
  * apart from what runs inside it so a write that touches two files (the
  * ledger and its archive file, round 36) runs both under one lock.
  */
-function withLedgerLock<T>(path: string, fn: (ownsLock: () => boolean) => T): { value: T; releaseWarning: string } | { locked: CliResult } {
+function withLedgerLock<T>(context: RunContext, path: string, fn: (ownsLock: () => boolean) => T): { value: T; releaseWarning: string } | { locked: CliResult } {
   const lock = lockPath(path);
   const mine = lockContent();
   const deadline = performance.now() + LOCK_WAIT_MS;
@@ -3183,6 +3150,7 @@ function withLedgerLock<T>(path: string, fn: (ownsLock: () => boolean) => T): { 
     try { if (holder) holder += describeSentinel(path); } catch { /* keep the lock line */ }
     return {
       locked: retry(
+        context,
         (reclaimed ?? "") +
         `issuemd: another issuemd write is in progress (lock '${lock}'); nothing written. Retry` +
           (holder ? `.\n${holder}` : "; before manually clearing a leftover lock, stop all writers and confirm its owner exited\n"),
@@ -3277,17 +3245,18 @@ function durabilityNote(sync: { durable: boolean; code?: string }): string {
 
 /** The single-file write: atomic replace plus directory fsync, under the ledger lock. */
 function lockedWrite(
+  context: RunContext,
   path: string,
   content: string,
   expected: Document["stat"],
 ): { result: ReturnType<typeof writeAtomically>; releaseWarning: string; durabilityNote: string } | { locked: CliResult } {
-  const locked = withLedgerLock(path, (ownsLock) => {
+  const locked = withLedgerLock(context, path, (ownsLock) => {
     const result = writeAtomically(path, content, expected, ownsLock);
     return { result, note: result.ok ? durabilityNote(syncDirectoryAfterWrite(path)) : "" };
   });
   if ("locked" in locked) return locked;
   if (!locked.value.result.ok && "lockLost" in locked.value.result) {
-    const refusal = lockLost(path, "nothing written");
+    const refusal = lockLost(context, path, "nothing written");
     return { locked: { ...refusal, stderr: refusal.stderr + locked.releaseWarning } };
   }
   return { result: locked.value.result, releaseWarning: locked.releaseWarning, durabilityNote: locked.value.note };
@@ -3353,10 +3322,11 @@ function archiveForReservations(file: string, ledger?: ReturnType<typeof parseLe
 
 /** Ledger view plus the exact bytes it came from, for write verbs. */
 function openLedger(
+  context: RunContext,
   file: string,
   expected?: string,
 ): EditSource | CliResult {
-  const loaded = loadWritable(file, expected);
+  const loaded = loadWritable(context, file, expected);
   if ("code" in loaded) return loaded;
   const ledger = serializedSource(loaded.doc, joinDocument(loaded.lines, loaded.doc));
   rememberWriteSource(loaded.doc, ledger);
@@ -3472,8 +3442,8 @@ function titleEndsWithHash(title: string): string | null {
  * `--body-file PATH|-` wins over the default skeleton; a bare `-` is stdin.
  * `narrow --note-file` reads through here too, so `flag` names the input.
  */
-function readBodyFile(spec: string, verb = "new", flag: InputFlag = "body-file"): { lines: string[] } | CliResult {
-  const bytes = readInputBytes(flag, spec, verb);
+function readBodyFile(context: RunContext, spec: string, verb = "new", flag: InputFlag = "body-file"): { lines: string[] } | CliResult {
+  const bytes = readInputBytes(context, flag, spec, verb);
   return Buffer.isBuffer(bytes) ? normaliseBody(bytes.toString("utf8"), verb) : bytes;
 }
 
@@ -3543,8 +3513,8 @@ function normaliseBody(raw: string, verb: string, where = "--body-file"): { line
  * (`criteria`, `narrow`) accepts a list, one item per line (dogfood #168).
  * A table cell cannot hold a newline, so `close` re-checks the line count.
  */
-function readCriteriaFile(spec: string, verb: string): { lines: string[] } | CliResult {
-  const bytes = readInputBytes("criteria-file", spec, verb);
+function readCriteriaFile(context: RunContext, spec: string, verb: string): { lines: string[] } | CliResult {
+  const bytes = readInputBytes(context, "criteria-file", spec, verb);
   if (!Buffer.isBuffer(bytes)) return bytes;
   let raw = bytes.toString("utf8");
   if (raw.charCodeAt(0) === 0xfeff) raw = raw.slice(1);
@@ -3592,13 +3562,13 @@ function criteriaBlockProblem(lines: string[]): string | undefined {
 }
 
 /** Resolve one criteria input for a body-write verb (`criteria`, `narrow`). */
-function criteriaInput(v: Values, verb: "criteria" | "narrow"): { lines: string[]; note?: string } | CliResult {
+function criteriaInput(context: RunContext, v: Values, verb: "criteria" | "narrow"): { lines: string[]; note?: string } | CliResult {
   if (v.criteria != null && v["criteria-file"] != null) {
     return err(`issuemd ${verb}: choose --criteria or --criteria-file\n`, 2);
   }
   let lines: string[];
   if (v["criteria-file"] != null) {
-    const read = readCriteriaFile(v["criteria-file"], verb);
+    const read = readCriteriaFile(context, v["criteria-file"], verb);
     if ("code" in read) return read;
     lines = read.lines;
   } else if (v.criteria != null) {
@@ -3708,7 +3678,7 @@ function cmdLimitsForId(file: string, id: string, v: Values): CliResult {
 }
 
 /** Read one body's budget, or set or clear the ledger limits in the preamble. */
-function cmdLimits(rest: string[], v: Values): CliResult {
+function cmdLimits(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0];
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.limits.usage}\n`, 2);
@@ -3729,7 +3699,7 @@ function cmdLimits(rest: string[], v: Values): CliResult {
     return Number(raw);
   };
   const values: { bodyBytes: number; bodyLines: number } = { ...DEFAULT_LIMITS };
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const unsafe = limitsRecords(ledger).filter(({ unsafeToRewrite }) => unsafeToRewrite);
@@ -3755,7 +3725,7 @@ function cmdLimits(rest: string[], v: Values): CliResult {
   if (values.bodyBytes !== current.bodyBytes) change.push(`body-bytes ${current.bodyBytes} → ${values.bodyBytes}`);
   if (values.bodyLines !== current.bodyLines) change.push(`body-lines ${current.bodyLines} → ${values.bodyLines}`);
   const receipt = v.clear ? "limits cleared" : `limits ${change.join(", ") || "marker updated"}`;
-  return commit(file, loaded, errors, lines, !!v["dry-run"], { receipt });
+  return commit(context, file, loaded, errors, lines, !!v["dry-run"], { receipt });
 }
 
 /**
@@ -3817,7 +3787,7 @@ function criteriaAliasWriteHint(file: string, lines: string[], id: string): stri
     "close with --keep-body, or pass reviewed --criteria TEXT\n";
 }
 
-function cmdNew(rest: string[], v: Values): CliResult {
+function cmdNew(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0];
   if (rest.length > 1) return extraArguments("new", rest.slice(1));
   if (file == null || rest.length !== 1) {
@@ -3843,9 +3813,9 @@ function cmdNew(rest: string[], v: Values): CliResult {
   }
 
   const bodyFile = v["body-file"];
-  const inputRefusal = checkPreviewInputs(file, "new", v, "body-file");
+  const inputRefusal = checkPreviewInputs(context, file, "new", v, "body-file");
   if (inputRefusal) return inputRefusal;
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
 
@@ -3991,7 +3961,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
   let body: string[];
   let stampCounts: StampCounts | undefined;
   if (bodyFile != null) {
-    const read = readBodyFile(bodyFile);
+    const read = readBodyFile(context, bodyFile);
     if ("code" in read) return read;
     // An initial body is not a review round and has no stamps to keep: a
     // copied stamp is foreign and goes, as in a create-by-replace (§8 R7).
@@ -4033,7 +4003,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
   lines = writeHighWaterMark(lines, markerChanged ? parseLedger(lines.join("\n")) : ledger, Math.max(max, span.start));
 
   let budgetCandidate: { ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] } | undefined;
-  const committed = commit(file, loaded, errors, lines, !!v["dry-run"], {
+  const committed = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} new`,
     observeCheck(report, candidate) {
       if (bodyFile != null && report.warnings.some(({ code, id }) => code === "W201" && id === idText)) budgetCandidate = { ledger: candidate, errors: report.errors };
@@ -4080,7 +4050,7 @@ function cmdNew(rest: string[], v: Values): CliResult {
           unreadableHolding(ledger, candidate, ledger.cited) || framedHolding(candidate);
         const action = blocked ? "; it also has another reservation" : bodyFile === "-"
           ? `; if this is the intended id, pipe the same body bytes into a fresh preview with --id ${id}`
-          : `; if this is the intended id, re-run the preview: ${replayCommand(ctx().argv, new Set(["--if-unchanged"]), `--id ${id}`)}`;
+          : `; if this is the intended id, re-run the preview: ${replayCommand(context.argv, new Set(["--if-unchanged"]), `--id ${id}`)}`;
         warnings.push(`note: would skip #${id} (cited at L${sourceLine}) and file #${idText}${action}\n`);
       }
     }
@@ -4239,7 +4209,7 @@ function noteHistory(loaded: Loaded, ledger: ReturnType<typeof parseLedger>, inv
 /** The sequence part of a close-note key (`2` in `14.2`). */
 const noteSequence = (key: string) => Number(key.split(".").at(-1)) || 0;
 
-function closeNoteInput(v: Values): { lines: string[]; digest: string } | CliResult | undefined {
+function closeNoteInput(context: RunContext, v: Values): { lines: string[]; digest: string } | CliResult | undefined {
   if (v.note != null && v["note-file"] != null) return err("issuemd close: choose --note or --note-file\n", 2);
   if (v.note == null && v["note-file"] == null) return undefined;
   let text: string;
@@ -4247,7 +4217,7 @@ function closeNoteInput(v: Values): { lines: string[]; digest: string } | CliRes
     text = v.note;
     if (/[\r\n]/.test(text) || Array.from(text).some((char) => char.codePointAt(0) === 0x2028 || char.codePointAt(0) === 0x2029)) return err("issuemd close: --note must be one line\n", 2);
   } else {
-    const raw = readInputBytes("note-file", v["note-file"]!, "close");
+    const raw = readInputBytes(context, "note-file", v["note-file"]!, "close");
     if (!Buffer.isBuffer(raw)) return raw;
     if (raw.length > 16 * 1024 + 3) return err("issuemd close: note exceeds 16 KiB\n", 2);
     try {
@@ -4319,7 +4289,7 @@ type OpenClosePlan = {
  * the document the candidate starts from (`loaded.lines`), `ledger` its parse.
  * `withPlan` computes the --if-plan token for a note (single id only).
  */
-function planOpenClose(input: {
+function planOpenClose(context: RunContext, input: {
   file: string;
   v: Values;
   idText: string;
@@ -4433,7 +4403,7 @@ function planOpenClose(input: {
     criteria = "";
   } else if (v["criteria-from-body"]) {
     if (fromBody == null) {
-      if (v["if-plan"]) return retry("issuemd close: --if-plan no longer matches the candidate\n", "plan-changed");
+      if (v["if-plan"]) return retry(context, "issuemd close: --if-plan no longer matches the candidate\n", "plan-changed");
       return err(
         `issuemd close: #${idText} has no non-empty **验收判据** in its body; ` +
           (bareText || hintText || (fencedCriteriaLabel(bodyText) ? "a label line inside a code fence is an example and does not count; " : "")) +
@@ -4453,7 +4423,7 @@ function planOpenClose(input: {
       2,
     );
   } else {
-    if (v["if-plan"]) return retry("issuemd close: --if-plan no longer matches the candidate\n", "plan-changed");
+    if (v["if-plan"]) return retry(context, "issuemd close: --if-plan no longer matches the candidate\n", "plan-changed");
     return err(
       `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **验收判据** in the body). ` +
         (bareText || (labelHint ? `${labelHint.message}. ` : "")) +
@@ -4655,7 +4625,7 @@ function planOpenClose(input: {
     }
     if (note && withPlan) {
       plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, ...(supersedes != null ? { supersedes } : {}), candidate: candidateText }, date, givenPlan(v));
-      if (v["if-plan"] != null && v["if-plan"] !== plan) return retry(`issuemd close: --if-plan no longer matches the candidate ${planBound(file)}\n`, "plan-changed");
+      if (v["if-plan"] != null && v["if-plan"] !== plan) return retry(context, `issuemd close: --if-plan no longer matches the candidate ${planBound(file)}\n`, "plan-changed");
     }
   }
 
@@ -4753,7 +4723,7 @@ function planOpenClose(input: {
  * listed and skipped so the rest are still judged; any refusal writes
  * nothing. The apply needs the preview's `--if-unchanged S[-I]`.
  */
-function closeBatch(rest: string[], v: Values): CliResult {
+function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0]!;
   const ids = rest.slice(1);
   const several = ids.join(" ");
@@ -4772,11 +4742,11 @@ function closeBatch(rest: string[], v: Values): CliResult {
   const status = v.status ?? "已修";
   if (statusCategory(status) !== "closed") return err(`issuemd close: '${status}' is not a closed status\n`, 2);
   const ungated = !v["dry-run"] && v["if-unchanged"] == null;
-  const inputRefusal = checkPreviewInputs(file, "close", v, "note-file");
+  const inputRefusal = checkPreviewInputs(context, file, "close", v, "note-file");
   if (inputRefusal) return inputRefusal;
-  const note = closeNoteInput(v);
+  const note = closeNoteInput(context, v);
   if (note && "code" in note) return note;
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, warnings: baselineWarnings } = opened;
   // §3/§12 R11: --note on open issues closes them, so the status is named;
@@ -4788,7 +4758,7 @@ function closeBatch(rest: string[], v: Values): CliResult {
     if (first != null) {
       return err(
         `issuemd close: #${first} is open; --note on an open issue closes it, so name the closed status explicitly.\n` +
-          `  to close it:            ${replayCommand(ctx().argv, new Set(["--if-plan"]), ungated ? "--status 已修 --dry-run" : "--status 已修")}\n` +
+          `  to close it:            ${replayCommand(context.argv, new Set(["--if-plan"]), ungated ? "--status 已修 --dry-run" : "--status 已修")}\n` +
           `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${localDate()}）**：…`)} | ` +
           `issuemd body ${shellWord(file)} ${shellWord(first)} --append --body-file -\n`,
         2,
@@ -4822,7 +4792,7 @@ function closeBatch(rest: string[], v: Values): CliResult {
       refuse(err(`issuemd close: #${idText} is already closed; several ids close open issues only (a note on a closed issue: 'issuemd close FILE ${idText} --note …')\n`, 2));
       continue;
     }
-    const plan = planOpenClose({
+    const plan = planOpenClose(context, {
       file, v, idText, found, ledger: current.ledger, loaded: current.loaded, baselineWarnings,
       note: note ?? undefined, cellCriteria: undefined, closeDate, supersedes: undefined, withPlan: false,
     });
@@ -4893,7 +4863,7 @@ function closeBatch(rest: string[], v: Values): CliResult {
   const withIds = (result: CliResult): CliResult => ({ ...result, meta: { ...(result.meta ?? meta), ids } });
   // §12 R7: no backup frame, no archive file: a plain commit.
   if (frames.length === 0) {
-    const result = commitEditPlan(file, { source: opened, candidate: current.loaded.lines }, !!v["dry-run"], options);
+    const result = commitEditPlan(context, file, { source: opened, candidate: current.loaded.lines }, !!v["dry-run"], options);
     return withIds(result.code === 0 && kept.length > 0 ? { ...result, stderr: result.stderr + keptNotes() } : result);
   }
   const backedUp = steps.filter(({ plan }) => plan.backup);
@@ -4908,7 +4878,7 @@ function closeBatch(rest: string[], v: Values): CliResult {
       backedUp.map(({ idText, plan }) => `  #${idText}: ${plan.backup!.prose.lines} line(s), ${plan.backup!.prose.bytes} bytes ${plan.backup!.what}\n`).join("") +
       "Choose: --keep-body (archive the bodies in 附录; reopen restores them) or --drop-body (delete them; git history keeps them)\n",
   };
-  const published = commitArchiveEditPlan(file, { source: opened, candidate: current.loaded.lines, frames }, !!v["dry-run"], { ...options, archiveRefusal, archiveSummary: !v["archive-patch"] });
+  const published = commitArchiveEditPlan(context, file, { source: opened, candidate: current.loaded.lines, frames }, !!v["dry-run"], { ...options, archiveRefusal, archiveSummary: !v["archive-patch"] });
   const { result, archive: written, preview } = published;
   const shape = (name: string, created: boolean, list: PublishedFrame[]) => ({
     file: name, created, frames: list.map(({ key, sha256, lines, bytes, appended }) => ({ key, sha256, lines, bytes, appended })),
@@ -4925,8 +4895,8 @@ function closeBatch(rest: string[], v: Values): CliResult {
   });
 }
 
-function cmdClose(rest: string[], v: Values): CliResult {
-  const result = closeCommand(rest, v);
+function cmdClose(context: RunContext, rest: string[], v: Values): CliResult {
+  const result = closeCommand(context, rest, v);
   // Several ids (round 40 §12 R6): the envelope names them all in `ids`, on
   // every refusal too, never the first one as `id`.
   if (rest.length <= 2) return result;
@@ -4934,12 +4904,12 @@ function cmdClose(rest: string[], v: Values): CliResult {
   return { ...result, meta: { ...meta, ids: rest.slice(1) } };
 }
 
-function closeCommand(rest: string[], v: Values): CliResult {
+function closeCommand(context: RunContext, rest: string[], v: Values): CliResult {
   // Round 40 §5 (#249): the flag only qualifies a closed id's --criteria rewrite.
   if (v["replace-archived-criteria"] && v.criteria == null && v["criteria-file"] == null) {
     return err("issuemd close: --replace-archived-criteria qualifies --criteria or --criteria-file on a closed id; pass one of them\n", 2);
   }
-  if (v["notes-to-archive"]) return closeNotesToArchive(rest, v);
+  if (v["notes-to-archive"]) return closeNotesToArchive(context, rest, v);
   if (v["keep-latest"] != null) return err("issuemd close: --keep-latest applies to --notes-to-archive\n", 2);
   if ((v.supersedes?.length ?? 0) > 1) return err("issuemd close: --supersedes takes one key\n", 2);
   const supersedes = v.supersedes?.[0];
@@ -4963,9 +4933,9 @@ function closeCommand(rest: string[], v: Values): CliResult {
       }
     }
   }
-  if (v["criteria-to-archive"] || v["criteria-manifest"] != null) return closeCriteriaArchive(rest, v);
+  if (v["criteria-to-archive"] || v["criteria-manifest"] != null) return closeCriteriaArchive(context, rest, v);
   if (v.summary != null) return err("issuemd close: --summary applies to --criteria-to-archive\n", 2);
-  if (rest.length > 2) return closeBatch(rest, v);
+  if (rest.length > 2) return closeBatch(context, rest, v);
   const file = rest[0];
   const idText = rest[1];
   if (file == null || idText == null || rest.length !== 2) {
@@ -4979,9 +4949,9 @@ function closeCommand(rest: string[], v: Values): CliResult {
   // archive frame): the v2 token's preview date when applying one.
   const closeDate = planDate(v);
   if (v["keep-body"] && v["drop-body"]) return err("issuemd close: choose --keep-body (archive the body) or --drop-body (delete it), not both\n", 2);
-  const inputRefusal = checkPreviewInputs(file, "close", v, "note-file", "criteria-file");
+  const inputRefusal = checkPreviewInputs(context, file, "close", v, "note-file", "criteria-file");
   if (inputRefusal) return inputRefusal;
-  const note = closeNoteInput(v);
+  const note = closeNoteInput(context, v);
   if (note && "code" in note) return note;
   if (v.criteria != null && v["criteria-file"] != null) {
     return err("issuemd close: choose --criteria or --criteria-file\n", 2);
@@ -5007,7 +4977,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
   let cellCriteria: string | undefined = v.criteria ?? undefined;
   let criteriaFile: { lines: string[] } | undefined;
   if (v["criteria-file"] != null) {
-    const read = readCriteriaFile(v["criteria-file"], "close");
+    const read = readCriteriaFile(context, v["criteria-file"], "close");
     if ("code" in read) return read;
     criteriaFile = read;
     if (read.lines.length === 1) cellCriteria = read.lines[0]!;
@@ -5016,7 +4986,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
   if (criteriaFlags > 1) {
     return err("issuemd close: choose one of --criteria, --criteria-file, --criteria-from-body, --no-criteria\n", 2);
   }
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   if (criteriaFile && criteriaFile.lines.length !== 1) {
@@ -5037,7 +5007,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
   let openNoteRefusal: CliResult | undefined;
   const execute = (): CliResult => {
   const found = findRow(ledger, idText);
-  if (!found) return v["if-plan"] ? retry("issuemd close: --if-plan no longer matches the ledger\n", "plan-changed") : missingIssue("close", idText);
+  if (!found) return v["if-plan"] ? retry(context, "issuemd close: --if-plan no longer matches the ledger\n", "plan-changed") : missingIssue("close", idText);
   // Same row, same diagnosis for every per-id verb: check the row shape
   // before "already closed", or a multi-id closed row reads as a state error.
   const refused = perIdRefusal("close", idText, found);
@@ -5118,9 +5088,9 @@ function closeCommand(rest: string[], v: Values): CliResult {
     const plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, mode: "closed-note", digest: note!.digest, date, key, ...(supersedes != null ? { supersedes } : {}),
       noteSource: v.note != null ? "note" : "note-file", candidate: createHash("sha256").update(candidateText, "utf8").digest("hex") }, date, givenPlan(v));
     if (v["if-plan"] != null && v["if-plan"] !== plan) {
-      return retry(`issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText} ${planBound(file)}\n`, "plan-changed");
+      return retry(context, `issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText} ${planBound(file)}\n`, "plan-changed");
     }
-    return commit(file, loaded, errors, lines, !!v["dry-run"], {
+    return commit(context, file, loaded, errors, lines, !!v["dry-run"], {
       report: `note: ${key}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}`,
       appendedNote: { key, lines: frame },
       receipt: `#${idText} note ${key}`,
@@ -5134,7 +5104,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
   if (found.table !== "closed" && note && v.status == null) {
     return openNoteRefusal = err(
       `issuemd close: #${idText} is open; --note on an open issue closes it, so name the closed status explicitly.\n` +
-        `  to close it:            ${replayCommand(ctx().argv, new Set(["--if-plan"]), "--status 已修")}\n` +
+        `  to close it:            ${replayCommand(context.argv, new Set(["--if-plan"]), "--status 已修")}\n` +
         `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${localDate()}）**：…`)} | ` +
         `issuemd body ${shellWord(file)} ${shellWord(idText)} --append --body-file -\n`,
       2,
@@ -5176,7 +5146,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
       // Keep the lossy-input notice on the retry too: a caller that only sees
       // this output must still learn the pipe was escaped (review #9).
       const note = requested == null ? "" : criteriaPipeNote(requested, cellCriteria!);
-      const result = commit(file, loaded, errors, loaded.lines, !!v["dry-run"]);
+      const result = commit(context, file, loaded, errors, loaded.lines, !!v["dry-run"]);
       return note === "" ? result : { ...result, stderr: note + result.stderr };
     }
     if (cellCriteria == null) return err(`issuemd close: #${idText} is already closed\n`, 2);
@@ -5187,7 +5157,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
     if (unescapeCell(escapeCell(criteria)) !== criteria) {
       return err("issuemd close: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it\n", 2);
     }
-    if (criteria === found.row.criteria) return commit(file, loaded, errors, loaded.lines, !!v["dry-run"]);
+    if (criteria === found.row.criteria) return commit(context, file, loaded, errors, loaded.lines, !!v["dry-run"]);
     // A correction invalidates the item record it used to match. Deleting it
     // here makes the invalidation permanent: without this, writing A -> B -> A
     // makes the fingerprint match again and revives boundaries the correction
@@ -5214,7 +5184,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
       );
     }
     if (moved) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, "criteria"));
-    return commit(file, loaded, errors, lines, !!v["dry-run"], {
+    return commit(context, file, loaded, errors, lines, !!v["dry-run"], {
       report: `updated #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria!) +
         (record ? `removed the stale criteria items record at L${record.start}; item boundaries are now unknown\n` : "") +
         (pointer ? `note: #${idText} criteria were archived; the new cell replaces the short summary, the archived frame ${pointer.sha16} stays and is now an orphan (W279)\n` : ""),
@@ -5224,11 +5194,11 @@ function closeCommand(rest: string[], v: Values): CliResult {
   if (v["replace-archived-criteria"]) {
     return err(`issuemd close: --replace-archived-criteria applies to an already closed id; #${idText} is open\n`, 2);
   }
-  const planned = planOpenClose({ file, v, idText, found, ledger, loaded, baselineWarnings, note, cellCriteria, closeDate, supersedes, withPlan: true });
+  const planned = planOpenClose(context, { file, v, idText, found, ledger, loaded, baselineWarnings, note, cellCriteria, closeDate, supersedes, withPlan: true });
   if ("code" in planned) return planned;
   const { lines, frame, backup, options: closeOptions, escapedNote, keepBody, overLimit: overLimitOf } = planned;
   if (backup && frame) {
-    const published = commitArchiveEditPlan(file, { source: opened, candidate: lines, frames: [frame] }, !!v["dry-run"], { ...closeOptions, archiveRefusal: backup.refusal, archiveSummary: !v["archive-patch"] });
+    const published = commitArchiveEditPlan(context, file, { source: opened, candidate: lines, frames: [frame] }, !!v["dry-run"], { ...closeOptions, archiveRefusal: backup.refusal, archiveSummary: !v["archive-patch"] });
     const { result: backedUp, archive: written, preview } = published;
     if (backedUp.code === 0 && preview && backedUp.meta) {
       const planned = preview.frames[0]!;
@@ -5258,7 +5228,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
       },
     };
   }
-  const result = commitEditPlan(file, { source: opened, candidate: lines }, !!v["dry-run"], closeOptions);
+  const result = commitEditPlan(context, file, { source: opened, candidate: lines }, !!v["dry-run"], closeOptions);
   if (keepBody && result.code === 0) {
     const overLimit = overLimitOf();
     const hint = overLimit ? `W201: #${idText} ${overLimit.message}\n` : "";
@@ -5282,7 +5252,7 @@ function closeCommand(rest: string[], v: Values): CliResult {
   const lead = "issuemd close: --if-plan no longer matches a safe candidate\n";
   const message = result.stderr.startsWith(lead) || / --if-plan no longer matches/.test(result.stderr) ? result.stderr : lead + result.stderr;
   const detail = result.meta?.retry;
-  return retry(message, detail?.reason ?? "plan-changed", detail);
+  return retry(context, message, detail?.reason ?? "plan-changed", detail);
 }
 
 /**
@@ -5496,7 +5466,7 @@ function reclaimEmptyAutoAppendix(lines: string[]): string[] {
  * their criteria-items record) into `kind=criteria` frames. The status, the
  * body pointer and every other row stay as they are.
  */
-function closeCriteriaArchive(rest: string[], v: Values): CliResult {
+function closeCriteriaArchive(context: RunContext, rest: string[], v: Values): CliResult {
   const manifest = v["criteria-manifest"];
   const verb = manifest != null ? "issuemd close --criteria-manifest" : "issuemd close --criteria-to-archive";
   if (manifest != null && v["criteria-to-archive"]) return err("issuemd close: --criteria-to-archive moves one id; --criteria-manifest moves a batch. Choose one\n", 2);
@@ -5515,7 +5485,7 @@ function closeCriteriaArchive(rest: string[], v: Values): CliResult {
     const plan = v["if-plan"];
     if (dry === (plan != null)) return err(`${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n`, 2);
     if (plan != null && !parsePlanToken(plan)) return err(`${verb}: --if-plan expects a token from the preview (v2:DATE:HASH, or v1:HASH)\n`, 2);
-    return closeCriteriaManifest(file, manifest, plan, v);
+    return closeCriteriaManifest(context, file, manifest, plan, v);
   }
   if (file == null || rest.length !== 2) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
   if (v["if-plan"] != null) return err(`${verb}: one id is gated by --if-unchanged SNAPSHOT; --if-plan applies to --criteria-manifest\n`, 2);
@@ -5524,18 +5494,18 @@ function closeCriteriaArchive(rest: string[], v: Values): CliResult {
   }
   const idText = rest[1]!;
   const summary = v.summary == null || v.summary === "auto" ? null : v.summary;
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const planned = planCriteriaMove(opened.ledger, idText, summary, localDate(), shellQuote(file), onceArchive(opened.loaded.path));
   if ("error" in planned) return err(`${verb}: ${planned.error}; nothing written\n`, planned.code);
   if ("unchanged" in planned) {
     const note = `note: #${idText}'s criteria are already in the archive file\n`;
-    return { code: 0, stdout: "(no changes)\n", stderr: note + (dry ? snapshotNote(opened.loaded) : ""), meta: { dryRun: dry, snapshot: opened.loaded.snapshot, ...(dry ? {} : { snapshotBefore: opened.loaded.snapshot }), warnings: [] } };
+    return { code: 0, stdout: "(no changes)\n", stderr: note + (dry ? snapshotNote(context, opened.loaded) : ""), meta: { dryRun: dry, snapshot: opened.loaded.snapshot, ...(dry ? {} : { snapshotBefore: opened.loaded.snapshot }), warnings: [] } };
   }
-  return commitCriteriaMoves(file, opened, [planned], planned.candidate, dry, verb);
+  return commitCriteriaMoves(context, file, opened, [planned], planned.candidate, dry, verb);
 }
 
-function closeCriteriaManifest(file: string, manifestPath: string, plan: string | undefined, v: Values): CliResult {
+function closeCriteriaManifest(context: RunContext, file: string, manifestPath: string, plan: string | undefined, v: Values): CliResult {
   const verb = "issuemd close --criteria-manifest";
   const dry = !!v["dry-run"];
   let captured: CapturedJson;
@@ -5546,9 +5516,9 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
   } catch (error) {
     const message = `${verb}: ${(error as Error).message}; nothing written\n`;
     const reason = manifestRetryReason(error);
-    return reason ? retry(message, reason) : err(message, 2);
+    return reason ? retry(context, message, reason) : err(message, 2);
   }
-  const opened = openLedger(file);
+  const opened = openLedger(context, file);
   if ("code" in opened) return opened;
   const { loaded } = opened;
   const date = planDate(v);
@@ -5570,11 +5540,11 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
   }, date, givenPlan(v));
   const already = criteriaAlreadyNote(unchanged);
   if (plan != null && plan !== token) {
-    return retry(`${verb}: the ledger or the manifest changed since the preview ${planBound(file)}\n`, "plan-changed");
+    return retry(context, `${verb}: the ledger or the manifest changed since the preview ${planBound(file)}\n`, "plan-changed");
   }
   if (moves.length === 0) {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, ...(dry ? {} : { snapshotBefore: loaded.snapshot }), diff: "(no changes)", plan: token, warnings: [] };
-    return { code: 0, stdout: "(no changes)\n", stderr: already + (dry ? snapshotNote(loaded, { kind: "if-plan", token }) : ""), meta };
+    return { code: 0, stdout: "(no changes)\n", stderr: already + (dry ? snapshotNote(context, loaded, { kind: "if-plan", token }) : ""), meta };
   }
   // Under the lock the ledger bytes are re-proven by commitWithArchive; the
   // manifest is re-captured here, so an edit after the preview is exit 4.
@@ -5589,7 +5559,7 @@ function closeCriteriaManifest(file: string, manifestPath: string, plan: string 
       return { stale: `${verb}: the manifest can no longer be read (${(error as Error).message}); re-run --dry-run and retry`, reason: manifestRetryReason(error) };
     }
   };
-  return commitCriteriaMoves(file, opened, moves, candidate, dry, verb, { plan: token, already, recheck });
+  return commitCriteriaMoves(context, file, opened, moves, candidate, dry, verb, { plan: token, already, recheck });
 }
 
 const manifestHash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -5665,6 +5635,7 @@ function unserialisableCriteria(moves: PlannedCriteriaMove[]): string | undefine
 
 /** The shared write of `--criteria-to-archive` and `--criteria-manifest`: one commit, one frame per id. */
 function commitCriteriaMoves(
+  context: RunContext,
   file: string,
   opened: { loaded: Loaded; ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] },
   moves: PlannedCriteriaMove[],
@@ -5680,7 +5651,7 @@ function commitCriteriaMoves(
   const lines = criteriaMoveLines(moves, loaded.path);
   const report = `${lines.join("\n")}\n${batch?.already ?? ""}${dry && batch ? `plan: ${batch.plan}\n` : ""}`;
   const ids = moves.map((move) => `#${move.frame.key}`).join(", ");
-  const { result, archive: written, preview } = commitWithArchive(file, loaded, errors, candidate, dry, frames, {
+  const { result, archive: written, preview } = commitWithArchive(context, file, loaded, errors, candidate, dry, frames, {
     report,
     receipt: `${ids}: criteria moved to ${archiveNameOf(loaded.path) ?? "the archive file"}`,
     archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
@@ -5700,7 +5671,7 @@ function commitCriteriaMoves(
   };
 }
 
-function cmdReopen(rest: string[], v: Values): CliResult {
+function cmdReopen(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];
   if (file == null || idText == null || rest.length !== 2) {
@@ -5710,7 +5681,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   if (statusCategory(reopenStatus) !== "open") {
     return err(`issuemd reopen: --status expects an open status (未决 / 部分解决 / 观察), got '${reopenStatus}'\n`, 2);
   }
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger } = opened;
 
@@ -5731,11 +5702,11 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     const wanted = v.status;
     if (wanted == null || wanted === found.row.status) {
       return v["dry-run"]
-        ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(loaded), meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } }
+        ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(context, loaded), meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } }
         : { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, warnings: [] } };
     }
     const edit = { line: found.row.line, text: replaceCell(loaded.lines[found.row.line - 1]!, 1, wanted) };
-    return commitEditPlan(file, { source: opened, edits: [edit] }, !!v["dry-run"], { receipt: `#${idText} status ${found.row.status} → ${wanted}` });
+    return commitEditPlan(context, file, { source: opened, edits: [edit] }, !!v["dry-run"], { receipt: `#${idText} status ${found.row.status} → ${wanted}` });
   }
   // Closed rows may carry summaries that cannot be a body heading (older
   // ledgers); reopening needs one, so name the fix instead of failing the gate.
@@ -6021,7 +5992,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
     }
   }
 
-  const committed = commitEditPlan(file, { source: opened, candidate: lines }, !!v["dry-run"], {
+  const committed = commitEditPlan(context, file, { source: opened, candidate: lines }, !!v["dry-run"], {
     preserveTrailingBlanks: restoreAtEof,
     receipt: `#${idText} reopened as ${reopenStatus}`,
     ...(criteriaPromoted ? { extra: { criteriaPromoted } } : {}),
@@ -6053,7 +6024,7 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   };
 }
 
-function cmdRename(rest: string[], v: Values): CliResult {
+function cmdRename(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];
   const title = rest[2];
@@ -6067,7 +6038,7 @@ function cmdRename(rest: string[], v: Values): CliResult {
   if (next === "") return err("issuemd rename: title must not be empty\n", 2);
   const badTitle = titleProblem(next);
   if (badTitle) return err(`issuemd rename: ${badTitle}\n`, 2);
-  const source = openLedger(file, v["if-unchanged"]);
+  const source = openLedger(context, file, v["if-unchanged"]);
   if ("code" in source) return source;
   const { ledger } = source;
 
@@ -6095,7 +6066,7 @@ function cmdRename(rest: string[], v: Values): CliResult {
   }
 
   const { edits, changes } = renameEdits(source, found, idText, next);
-  const result = commitEditPlan(file, { source, edits }, !!v["dry-run"], { receipt: `#${idText} renamed` });
+  const result = commitEditPlan(context, file, { source, edits }, !!v["dry-run"], { receipt: `#${idText} renamed` });
   if (result.code !== 0) return result;
   const titles = changes.map(({ copy, old }) => `updated #${idText} ${copy}: ${JSON.stringify(old)} → ${JSON.stringify(next)}\n`).join("");
   const pipe = next.includes("|") ? "W205: the new title contains a pipe; it was escaped in the table cell\n" : "";
@@ -6237,7 +6208,7 @@ const labelArgument = (raw: string) => labelName(raw.trim().replace(/^\*+|\*+$/g
 const thousands = (value: number) => value.toLocaleString("en-US");
 const orderText = (order: RoundOrder) => [order.round != null ? `round ${order.round}` : undefined, order.date].filter(Boolean).join(", ");
 
-function cmdBodyArchive(rest: string[], v: Values): CliResult {
+function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResult {
   const toArchive = !!v["to-archive"];
   const fromArchive = !!v["from-archive"];
   if (toArchive && fromArchive) return err("issuemd body: --to-archive and --from-archive are mutually exclusive\n", 2);
@@ -6263,7 +6234,7 @@ function cmdBodyArchive(rest: string[], v: Values): CliResult {
       return err("issuemd body: --from-archive restores every evidence pointer block of one issue; it takes no --all-open, --keep-latest, --keep, --block or --occurrence\n", 2);
     }
     if (rest.length !== 2) return err(`usage: ${COMMANDS.body.usage}\n`, 2);
-    return bodyFromArchive(file, rest[1]!, v);
+    return bodyFromArchive(context, file, rest[1]!, v);
   }
 
   const keep = (v.keep ?? []).map(labelArgument);
@@ -6288,7 +6259,7 @@ function cmdBodyArchive(rest: string[], v: Values): CliResult {
   } else {
     select = { block, ...(occurrence != null ? { occurrence } : {}) };
   }
-  return bodyToArchive(file, allOpen ? undefined : rest[1]!, select, v);
+  return bodyToArchive(context, file, allOpen ? undefined : rest[1]!, select, v);
 }
 
 /**
@@ -6820,10 +6791,10 @@ function reviewHeadsNote(plans: EvidencePlan[], file: string): string {
   }).join("");
 }
 
-function bodyToArchive(file: string, idText: string | undefined, select: EvidenceSelect, v: Values): CliResult {
+function bodyToArchive(context: RunContext, file: string, idText: string | undefined, select: EvidenceSelect, v: Values): CliResult {
   const verb = "issuemd body --to-archive";
   const dry = !!v["dry-run"];
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const plans: EvidencePlan[] = [];
@@ -6859,7 +6830,7 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
   const extra = { items, ...(batch ? { batch: batch.totals } : {}) };
   if (frames.length === 0) {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, ...(dry ? {} : { snapshotBefore: loaded.snapshot }), report, warnings: [], extra, batchLine };
-    return { code: 0, stdout: "(no changes)\n", stderr: (report ?? "") + reviewHeadsNote(plans, file) + (dry ? snapshotNote(loaded) : ""), meta };
+    return { code: 0, stdout: "(no changes)\n", stderr: (report ?? "") + reviewHeadsNote(plans, file) + (dry ? snapshotNote(context, loaded) : ""), meta };
   }
 
   const reservations = validateEvidenceMove(file, loaded, ledger, evidence);
@@ -6867,7 +6838,7 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
 
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
   const ids = receiptIds(plans.filter((plan) => plan.runs.length > 0).map((plan) => `#${plan.id}`), !!v.json);
-  const { result, archive: written, preview: planned } = commitWithArchive(file, loaded, errors, candidate, dry, frames, {
+  const { result, archive: written, preview: planned } = commitWithArchive(context, file, loaded, errors, candidate, dry, frames, {
     ...(snapshot ? { reuseSnapshot: snapshot.prepared } : {}),
     report: (report ?? "") + reservations.warning,
     receipt: `${ids}: ${frames.length} evidence run(s) moved to ${archiveName}`,
@@ -6896,7 +6867,7 @@ function bodyToArchive(file: string, idText: string | undefined, select: Evidenc
  * newest N move verbatim into `<stem>.archive.md`; one pointer block stays in
  * 附录 and `show` reads them back. N is required (spec §9 item 4).
  */
-function closeNotesToArchive(rest: string[], v: Values): CliResult {
+function closeNotesToArchive(context: RunContext, rest: string[], v: Values): CliResult {
   const verb = "issuemd close --notes-to-archive";
   const mixed = ([
     "status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file",
@@ -6915,14 +6886,14 @@ function closeNotesToArchive(rest: string[], v: Values): CliResult {
   const bad = badIdText("close", idArg);
   if (bad) return bad;
   const dry = !!v["dry-run"];
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const found = findRow(ledger, idArg);
   if (!found) return missingIssue("close", idArg);
   const plan = planCloseNoteArchive(ledger, [found.id], keepLatest, localDate(), verb);
   if ("error" in plan) return err(`${plan.error}; nothing written\n`, plan.code);
-  return commitCloseNoteMoves(file, loaded, errors, ledger, plan, dry, verb, v);
+  return commitCloseNoteMoves(context, file, loaded, errors, ledger, plan, dry, verb, v);
 }
 
 /** `--keep-latest N` / `keep-latest=N` for close-note moves: required, a whole number, N ≥ 1. */
@@ -6940,6 +6911,7 @@ function closeNoteMoveLines(moves: readonly CloseNoteMove[], archiveName: string
 }
 
 function commitCloseNoteMoves(
+  context: RunContext,
   file: string, loaded: Loaded, errors: Diagnostic[], ledger: ReturnType<typeof parseLedger>,
   plan: { candidate: string[]; frames: FrameInput[]; moves: CloseNoteMove[] }, dry: boolean, verb: string, v: Values,
 ): CliResult {
@@ -6947,7 +6919,7 @@ function commitCloseNoteMoves(
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
   if (frames.length === 0) {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, ...(dry ? {} : { snapshotBefore: loaded.snapshot }), warnings: [], extra: { moved: [] } };
-    return { code: 0, stdout: "(no changes)\n", stderr: dry ? snapshotNote(loaded) : "", meta };
+    return { code: 0, stdout: "(no changes)\n", stderr: dry ? snapshotNote(context, loaded) : "", meta };
   }
   const early = closeNoteMoveProblem(loaded.lines, candidate, frames);
   if (early) return err(`${verb}: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
@@ -6957,7 +6929,7 @@ function commitCloseNoteMoves(
   if (freed) return err(`${verb}: this move would free ids the notes reserve (${freed}); nothing written\n`, 3);
   const report = closeNoteMoveLines(moves, archiveName, dry).join("\n") + "\n";
   const ids = receiptIds(moves.map(({ id }) => `#${id}`), !!v.json);
-  const { result, archive: written, preview } = commitWithArchive(file, loaded, errors, candidate, dry, frames, {
+  const { result, archive: written, preview } = commitWithArchive(context, file, loaded, errors, candidate, dry, frames, {
     report: report + reservations.warning,
     receipt: `${ids}: ${frames.length} close note frame(s) moved to ${archiveName}`,
     archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
@@ -6978,10 +6950,10 @@ function commitCloseNoteMoves(
   };
 }
 
-function bodyFromArchive(file: string, idText: string, v: Values): CliResult {
+function bodyFromArchive(context: RunContext, file: string, idText: string, v: Values): CliResult {
   const verb = "issuemd body --from-archive";
   const dry = !!v["dry-run"];
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const found = findRow(ledger, idText);
@@ -6993,7 +6965,7 @@ function bodyFromArchive(file: string, idText: string, v: Values): CliResult {
   const pointers = inPlaceMarkers(ledger).filter((marker) => marker.kind === "evidence" && marker.id === idText && !marker.inKeptBody);
   if (pointers.length === 0) {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, ...(dry ? {} : { snapshotBefore: loaded.snapshot }), warnings: [] };
-    return { code: 0, stdout: "(no changes)\n", stderr: dry ? snapshotNote(loaded) : "", meta };
+    return { code: 0, stdout: "(no changes)\n", stderr: dry ? snapshotNote(context, loaded) : "", meta };
   }
   const read = readArchiveOrProblem(loaded.path);
   if (!read.parsed || read.problem) {
@@ -7001,7 +6973,7 @@ function bodyFromArchive(file: string, idText: string, v: Values): CliResult {
   }
   const restored = planEvidenceRestore(ledger, idText, read.parsed.frames);
   if ("error" in restored) return err(`${restored.error}; nothing restored\n`, restored.code);
-  return commit(file, loaded, errors, restored.lines, dry, {
+  return commit(context, file, loaded, errors, restored.lines, dry, {
     report: `#${idText} restore ${pointers.length} evidence pointer block(s) from ${read.name} (the frames stay there)\n`,
     receipt: `#${idText} evidence restored from ${read.name}`,
     // The restored pointers go; their frames stay and now match ledger text.
@@ -7009,12 +6981,12 @@ function bodyFromArchive(file: string, idText: string, v: Values): CliResult {
   });
 }
 
-function cmdBody(rest: string[], v: Values): CliResult {
+function cmdBody(context: RunContext, rest: string[], v: Values): CliResult {
   if (v["to-archive"] || v["from-archive"] || v["all-open"] || v["keep-latest"] != null || v.keep != null || v.block != null) {
-    return cmdBodyArchive(rest, v);
+    return cmdBodyArchive(context, rest, v);
   }
-  if (v["from-manifest"] != null) return cmdBodyFromManifest(rest, v);
-  if (v.relabel != null || v.to != null) return bodyRelabel(rest, v);
+  if (v["from-manifest"] != null) return cmdBodyFromManifest(context, rest, v);
+  if (v.relabel != null || v.to != null) return bodyRelabel(context, rest, v);
   if (rest.length > 2) return extraArguments("body", rest.slice(2));
   const file = rest[0];
   const idText = rest[1];
@@ -7029,7 +7001,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
       return err("issuemd body: --drop-block is its own mode; do not combine it with --body-file, --append, --move-evidence, --drop-criteria or --allow-archived-drop\n", 2);
     }
     if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.body.usage}\n`, 2);
-    return bodyDropBlock(file, idText, v);
+    return bodyDropBlock(context, file, idText, v);
   }
   // `body FILE ID --append` lacks only its input: name it, as `criteria`
   // and `narrow` do, instead of the five-form usage (#255).
@@ -7047,17 +7019,17 @@ function cmdBody(rest: string[], v: Values): CliResult {
   if (v["allow-archived-drop"] && (v.append || moving)) {
     return err("issuemd body: --allow-archived-drop only applies to a body replacement (--body-file without --append)\n", 2);
   }
-  const inputRefusal = checkPreviewInputs(file, "body", v, "body-file");
+  const inputRefusal = checkPreviewInputs(context, file, "body", v, "body-file");
   if (inputRefusal) return inputRefusal;
   let incoming: string[] = [];
   let originalIncoming: string[] = [];
   if (!moving) {
-    const read = readBodyFile(v["body-file"]!, "body");
+    const read = readBodyFile(context, v["body-file"]!, "body");
     if ("code" in read) return read;
     originalIncoming = read.lines;
     incoming = trimBlank(read.lines);
   }
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const found = findRow(ledger, idText);
@@ -7087,7 +7059,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
     }
     const hadW201 = checkParsedLedger(ledger, file).warnings.some(({ code, id }) => code === "W201" && id === idText);
     let remaining: Diagnostic | undefined;
-    const result = commit(file, loaded, errors, built.move.lines, !!v["dry-run"], {
+    const result = commit(context, file, loaded, errors, built.move.lines, !!v["dry-run"], {
       receipt: `#${idText} evidence moved to ${built.move.anchor}`,
       observeCheck(report) { remaining = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
       validateCandidate(candidate) {
@@ -7122,7 +7094,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   let stampCounts: StampCounts | undefined;
   let relabeled: { from: string; to: string } | undefined;
   if (incoming.length === 0) {
-    return commit(file, loaded, errors, lines, !!v["dry-run"]);
+    return commit(context, file, loaded, errors, lines, !!v["dry-run"]);
   }
   if (block) {
     if (v.append) {
@@ -7287,7 +7259,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
       stampCounts = reconciled;
       // A body-only round trip should preserve the ledger's original spacing.
       if (current.length === incoming.length && current.every((line, index) => line === incoming[index])) {
-        return withStampCounts(commit(file, loaded, errors, lines, !!v["dry-run"]), stampCounts);
+        return withStampCounts(commit(context, file, loaded, errors, lines, !!v["dry-run"]), stampCounts);
       }
       // A whole-body rewrite is the only way to edit prose, and it can drop
       // criteria without any structural error: W261 is advisory and does not
@@ -7364,7 +7336,7 @@ function cmdBody(rest: string[], v: Values): CliResult {
   const bytes = Buffer.byteLength(incoming.join("\n"));
   const receipt = v.append ? `#${idText} body appended, ${bytes} bytes` : `#${idText} body replaced, ${bytes} bytes`;
   let budgetCandidate: { ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] } | undefined;
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
     receipt,
     writeWarnings: bodyWarnings,
     archivedMarkers: { allowDrop: !!v["allow-archived-drop"], warn: "--allow-archived-drop" },
@@ -7774,7 +7746,7 @@ function labelListingDetail(labels: { label: string; line: number }[], blockLine
  * `body FILE ID --relabel OLD --to NEW [--occurrence K]` (round 40 §8, #216):
  * rename one label line; every other byte of the ledger is unchanged.
  */
-function bodyRelabel(rest: string[], v: Values): CliResult {
+function bodyRelabel(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];
   if (v.relabel == null || v.to == null) return err("issuemd body: --relabel OLD and --to NEW go together\n", 2);
@@ -7797,7 +7769,7 @@ function bodyRelabel(rest: string[], v: Values): CliResult {
   if (labelName(next) !== next) {
     return err(`issuemd body --relabel: --to '${next}' ends with a colon; give the name only, the line keeps its own colon\n`, 2);
   }
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const found = findRow(ledger, idText);
@@ -7851,18 +7823,18 @@ function bodyRelabel(rest: string[], v: Values): CliResult {
   if (JSON.stringify([...bodyLabels(after, 1, after.length)]) !== JSON.stringify(expected)) {
     return err(`issuemd body --relabel: **${next}** would not read back as a label on ${at(chosen.line)}; nothing written\n`, 2);
   }
-  return commit(file, loaded, errors, candidate, !!v["dry-run"], {
+  return commit(context, file, loaded, errors, candidate, !!v["dry-run"], {
     receipt: `#${idText} ${at(chosen.line)} relabeled **${wanted}** → **${next}**`,
   });
 }
 
 /** `body FILE ID --drop-block LABEL` (round 35, dogfood #196). */
-function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
+function bodyDropBlock(context: RunContext, file: string, idText: string, v: Values): CliResult {
   if (!v["dry-run"] && v["if-unchanged"] == null) {
     return err("issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT\n" +
-      `${replayCommand(ctx().argv, new Set(), "--dry-run")}\n`, 2);
+      `${replayCommand(context.argv, new Set(), "--dry-run")}\n`, 2);
   }
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const found = findRow(ledger, idText);
@@ -7884,7 +7856,7 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
   const label = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
   const kept = plan.removed.filter((line) => line.trim() !== "");
   const bytes = Buffer.byteLength(kept.join("\n"), "utf8");
-  const result = commit(file, loaded, errors, plan.lines, !!v["dry-run"], {
+  const result = commit(context, file, loaded, errors, plan.lines, !!v["dry-run"], {
     receipt: `dropped **${label}** (${kept.length} lines, ${bytes} bytes) from #${idText}`,
   });
   if (!result.meta) return result;
@@ -7901,7 +7873,7 @@ function bodyDropBlock(file: string, idText: string, v: Values): CliResult {
  * binds the exact bytes that were reviewed. Any failure leaves the file
  * byte-identical.
  */
-function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
+function cmdBodyFromManifest(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0];
   const manifest = v["from-manifest"]!;
   if (file == null || rest.length !== 1) {
@@ -7931,7 +7903,7 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   } catch (error) {
     const message = `issuemd body --from-manifest: ${(error as Error).message}\n`;
     const reason = manifestRetryReason(error);
-    return reason ? retry(message, reason) : err(message, 2);
+    return reason ? retry(context, message, reason) : err(message, 2);
   }
   const blocked = writeBlockReason(captured.ledger.bytes);
   // writeBlockReason only treats a bare CR as a line-ending problem when close
@@ -8170,12 +8142,12 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   // The plan binds the exact inputs; a mismatch means something changed after
   // review, so refuse with exit 4 (retryable), never write half a batch.
   if (token !== plan) {
-    return retry(`issuemd body --from-manifest: the ledger, manifest or a body changed since the preview ${planBound(file)}\n`, "plan-changed");
+    return retry(context, `issuemd body --from-manifest: the ledger, manifest or a body changed since the preview ${planBound(file)}\n`, "plan-changed");
   }
   if (targets.length === 0) {
     return withStampCounts({ code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, warnings: [], ...unchangedExtra } }, totalStamps);
   }
-  const result = commit(file, loaded, errors, candidate, false, {
+  const result = commit(context, file, loaded, errors, candidate, false, {
     receipt: `body --from-manifest (${targets.length} bodies)`, writeWarnings: batchWarnings, archivedMarkers: { allowDrop: archivedAllowed },
   });
   if (result.code !== 0) return result;
@@ -8183,18 +8155,18 @@ function cmdBodyFromManifest(rest: string[], v: Values): CliResult {
   return withStampCounts({ ...tagged, stderr: result.stderr + (report ? `${report}\n` : "") }, totalStamps);
 }
 
-function cmdCriteria(rest: string[], v: Values): CliResult {
+function cmdCriteria(context: RunContext, rest: string[], v: Values): CliResult {
   const [file, idText] = rest;
   if (file != null && idText != null && rest.length === 2) {
-    const inputRefusal = checkPreviewInputs(file, "criteria", v, "criteria-file");
+    const inputRefusal = checkPreviewInputs(context, file, "criteria", v, "criteria-file");
     if (inputRefusal) return inputRefusal;
   }
-  const input = criteriaInput(v, "criteria");
+  const input = criteriaInput(context, v, "criteria");
   if ("code" in input) return input;
   if (file == null || idText == null || rest.length !== 2) {
     return err(`usage: ${COMMANDS.criteria.usage}\n`, 2);
   }
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const found = findRow(ledger, idText);
@@ -8217,7 +8189,7 @@ function cmdCriteria(rest: string[], v: Values): CliResult {
   const loss = criteriaLoss(loaded.lines.slice(block.line - 1, block.end), edit.body);
   const lossReport = withBackslashPipeNote(idText, loss.after, criteriaLossReport(idText, block.line, loss));
   const report = (input.note ?? "") + (lossReport.report ?? "");
-  return commit(file, loaded, errors, lines, !!v["dry-run"], {
+  return commit(context, file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} acceptance criteria updated`,
     preserveTrailingBlanks: true,
     ...lossReport,
@@ -8366,22 +8338,22 @@ const REVIEW_FAMILY_LABEL = /^((?:复核|复测|复跑)记录（\d{4}-\d{2}-\d{2
  * move it to another open status, and leave a dated review note before the
  * criteria block (dogfood #140).
  */
-function cmdNarrow(rest: string[], v: Values): CliResult {
+function cmdNarrow(context: RunContext, rest: string[], v: Values): CliResult {
   const [file, idText] = rest;
   if (file == null || idText == null || rest.length !== 2) {
     return err(`usage: ${COMMANDS.narrow.usage}\n`, 2);
   }
   if (v.note != null && v["note-file"] != null) return err("issuemd narrow: choose --note or --note-file\n", 2);
-  const inputRefusal = checkPreviewInputs(file, "narrow", v, "criteria-file", "note-file");
+  const inputRefusal = checkPreviewInputs(context, file, "narrow", v, "criteria-file", "note-file");
   if (inputRefusal) return inputRefusal;
-  const input = criteriaInput(v, "narrow");
+  const input = criteriaInput(context, v, "narrow");
   if ("code" in input) return input;
   let noteLines: string[] = [];
   if (v.note != null) {
     if (/[\r\n]/.test(v.note)) return err("issuemd narrow: --note must be one line; use --note-file for more\n", 2);
     if (v.note.trim() !== "") noteLines = [v.note.trim()];
   } else if (v["note-file"] != null) {
-    const read = readBodyFile(v["note-file"], "narrow", "note-file");
+    const read = readBodyFile(context, v["note-file"], "narrow", "note-file");
     if ("code" in read) return read;
     noteLines = trimBlank(read.lines);
   }
@@ -8406,7 +8378,7 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
   if (firstNoteLabel && isCriteriaLabel(firstNoteLabel.label)) {
     return err(`issuemd narrow: --note may not open with the criteria label **${firstNoteLabel.label}**; use a review label such as **复核记录**\n`, 2);
   }
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const found = findRow(ledger, idText);
@@ -8481,7 +8453,7 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
     changes.push(`status ${found.row.status} → ${v.status}`);
   }
 
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} narrowed`,
     report: `${input.note ?? ""}${changes.join("\n")}\n${lossReport.report ?? ""}`,
     writeWarnings: lossReport.writeWarnings,
@@ -8543,7 +8515,7 @@ function compactWithBody(listed: ListedIssue, fields: Set<string>): ListedIssue 
  * A waiting writer reclaims a lock that passes these same checks by itself
  * (round 38 #222, `reclaimStaleLock`); `unlock` remains for the rest.
  */
-function cmdUnlock(rest: string[], v: Values): CliResult {
+function cmdUnlock(context: RunContext, rest: string[], v: Values): CliResult {
   const [file] = rest;
   if (file == null || rest.length !== 1 || !!v["dry-run"] === !!v.confirm) return err(`usage: ${COMMANDS.unlock.usage}\n`, 2);
   // A mistyped FILE must not read as "nothing to unlock".
@@ -8573,7 +8545,7 @@ function cmdUnlock(rest: string[], v: Values): CliResult {
     }
     : undefined;
   const retryUnlock = (message: string) => {
-    const refusal = retry(message, "lock-lost");
+    const refusal = retry(context, message, "lock-lost");
     return envelope(refusal.code, false, refusal.meta?.retry) ?? refusal;
   };
   if (info.kind === "missing") return envelope(0, false) ?? ok("(no changes)\n");
@@ -8625,16 +8597,16 @@ function unlockReceipt(file: string, present: boolean, dryRun: boolean): string 
  * in place. `--to-archive` / `--from-archive` (round 37 §6.1) move its content
  * into <stem>.archive.md behind a pointer block and back (`sectionArchive`).
  */
-function cmdSection(rest: string[], v: Values): CliResult {
+function cmdSection(context: RunContext, rest: string[], v: Values): CliResult {
   const [file, title] = rest;
   const modes = (["drop", "to-archive", "from-archive"] as const).filter((mode) => !!v[mode]);
   if (modes.length > 1) return err(`issuemd section: ${modes.map((mode) => `--${mode}`).join(", ")} are mutually exclusive\n`, 2);
   if (file == null || title == null || rest.length !== 2 || modes.length === 0) return err(`usage: ${COMMANDS.section.usage}\n`, 2);
-  if (v["to-archive"] || v["from-archive"]) return sectionArchive(file, title, v);
+  if (v["to-archive"] || v["from-archive"]) return sectionArchive(context, file, title, v);
   if (!v["dry-run"] && v["if-unchanged"] == null) {
     return err("issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT\n", 2);
   }
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const occurrence = parseOccurrence(v, "section");
@@ -8657,7 +8629,7 @@ function cmdSection(rest: string[], v: Values): CliResult {
     .map(({ at }) => `L${at}`);
   const report = `section "${wanted}": L${plan.from}–L${plan.to - 1}, ${plan.removed.length} lines, ${bytes} bytes\n` +
     (references.length ? `note: ${references.join(", ")} refer to "${wanted}"; W203 will report them as guide references to a missing heading after the drop (edit them by hand)\n` : "");
-  const result = commit(file, loaded, errors, plan.lines, !!v["dry-run"], {
+  const result = commit(context, file, loaded, errors, plan.lines, !!v["dry-run"], {
     report,
     receipt: `dropped section "${wanted}" (${plan.removed.length} lines, ${bytes} bytes)`,
   });
@@ -8742,7 +8714,7 @@ function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lines: str
     sourcePointers: plan.pointers.map(({ key, sha16 }) => ({ key, sha16 })) };
 }
 
-function sectionArchive(file: string, title: string, v: Values): CliResult {
+function sectionArchive(context: RunContext, file: string, title: string, v: Values): CliResult {
   const mode = v["to-archive"] ? "--to-archive" : "--from-archive";
   const verb = `issuemd section ${mode}`;
   if (!v["dry-run"] && v["if-unchanged"] == null) {
@@ -8751,7 +8723,7 @@ function sectionArchive(file: string, title: string, v: Values): CliResult {
   const occurrence = parseOccurrence(v, "section");
   if (typeof occurrence === "object") return occurrence;
   const dry = !!v["dry-run"];
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const refusal = (plan: { error: string; code: number; candidates?: string[] }) => {
@@ -8760,7 +8732,7 @@ function sectionArchive(file: string, title: string, v: Values): CliResult {
     return err(`${message}; nothing written${more}\n`, plan.code);
   };
   const noChanges = (report = "") => ({
-    code: 0, stdout: "(no changes)\n", stderr: report + (dry ? snapshotNote(loaded) : ""),
+    code: 0, stdout: "(no changes)\n", stderr: report + (dry ? snapshotNote(context, loaded) : ""),
     meta: { dryRun: dry, snapshot: loaded.snapshot, ...(dry ? {} : { snapshotBefore: loaded.snapshot }), report: report || undefined, warnings: [] },
   });
 
@@ -8776,7 +8748,7 @@ function sectionArchive(file: string, title: string, v: Values): CliResult {
     const restored = planSectionRestore(ledger, title, occurrence, archive.parsed.frames);
     if ("error" in restored) return refusal(restored);
     const own = new Set(pointers.map((pointer) => pointer.marker + 1));
-    const result = commit(file, loaded, errors, restored.lines, dry, {
+    const result = commit(context, file, loaded, errors, restored.lines, dry, {
       report: `section "${located.title}": restore ${restored.restored} pointer block(s) from ${archive.name} (the frames stay there)\n`,
       receipt: `section "${located.title}" restored from ${archive.name}`,
       // The restored pointers go; their frames stay and now match ledger text.
@@ -8800,7 +8772,7 @@ function sectionArchive(file: string, title: string, v: Values): CliResult {
   if (freed) return err(`${verb}: moving this section out would free ids it reserves by reference (${freed}); nothing written\n`, 3);
 
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
-  const { result, archive: written, preview: planned } = commitWithArchive(file, loaded, errors, candidate, dry, frames, {
+  const { result, archive: written, preview: planned } = commitWithArchive(context, file, loaded, errors, candidate, dry, frames, {
     ...(snapshot ? { reuseSnapshot: snapshot.prepared } : {}),
     report: report + reservations.warning,
     receipt: `section "${section.title}": ${run.payload.length} lines moved to ${archiveName}`,
@@ -8840,10 +8812,10 @@ type CompactStep =
  * in-memory ledger (each part re-plans on what the previous part produced),
  * previewed together and written by one commitWithArchive.
  */
-function cmdCompact(rest: string[], v: Values): CliResult {
+function cmdCompact(context: RunContext, rest: string[], v: Values): CliResult {
   const token = v["if-plan"];
   const intent = token?.startsWith("v3:") ? decodeCompactIntent(token) : undefined;
-  const first = () => compactAttempt(rest, v, intent);
+  const first = () => compactAttempt(context, rest, v, intent);
   let result = first();
   for (let attempt = 1; intent && result.prePublishLedgerRace && attempt < 3; attempt++) result = first();
   return result;
@@ -8855,13 +8827,13 @@ const sectionSelector = (title: string) => {
   return `${prefix?.[1] ?? "##"} ${text.slice(prefix?.[0].length ?? 0).trim()}`;
 };
 
-function changedCompactPlan(changed: CompactIntentChange[]): CliResult {
+function changedCompactPlan(context: RunContext, changed: CompactIntentChange[]): CliResult {
   const summary = changed.slice(0, 5).map(({ id, label, why }) => `${id.startsWith("#") ? id : `#${id}`} ${label}: ${why}`).join("; ");
   const more = changed.length > 5 ? `; ${changed.length - 5} more` : "";
-  return retry(`issuemd compact: the reviewed move changed (${summary}${more}); re-run --dry-run\n`, "plan-changed", { changed });
+  return retry(context, `issuemd compact: the reviewed move changed (${summary}${more}); re-run --dry-run\n`, "plan-changed", { changed });
 }
 
-function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent | undefined): CliResult {
+function compactAttempt(context: RunContext, rest: string[], v: Values, intent: DecodedCompactIntent | undefined): CliResult {
   const verb = "issuemd compact";
   const file = rest[0];
   if (file == null || rest.length !== 1) return err(`usage: ${COMMANDS.compact.usage}\n`, 2);
@@ -8870,7 +8842,7 @@ function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent 
   if (v["if-unchanged"] != null) return err(`${verb}: --if-unchanged does not apply here; the --if-plan token from --dry-run binds the ledger, the options and the manifest\n`, 2);
   if (dry === (plan != null)) return err(`${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n`, 2);
   if (plan != null && !intent && !parsePlanToken(plan)) return err(`${verb}: --if-plan expects a v3, v2 or v1 token from the preview\n`, 2);
-  if (intent && !intentDateCurrent(intent.date, localDate())) return retry(`${verb}: the preview date is outside the accepted window; re-run --dry-run\n`, "plan-changed");
+  if (intent && !intentDateCurrent(intent.date, localDate())) return retry(context, `${verb}: the preview date is outside the accepted window; re-run --dry-run\n`, "plan-changed");
   let keepLatest: number | undefined;
   if (v.bodies != null) {
     const match = /^keep-latest=(\d{1,6})$/.exec(v.bodies);
@@ -8907,11 +8879,11 @@ function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent 
     } catch (error) {
       const line = `--criteria-manifest: ${(error as Error).message}`;
       const reason = manifestRetryReason(error);
-      if (reason) return retry(`${verb}: nothing written:\n  ${line}\n`, reason);
+      if (reason) return retry(context, `${verb}: nothing written:\n  ${line}\n`, reason);
       refusals.push({ line, code: 2 });
     }
   }
-  const opened = openLedger(file);
+  const opened = openLedger(context, file);
   if ("code" in opened) return opened;
   const { loaded } = opened;
   const asLedger = (lines: string[]) => structuralView(lines, loaded.doc.finalNewline);
@@ -8922,7 +8894,7 @@ function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent 
     manifest: captured ? digestOf(captured.manifest) : undefined,
   };
   if (intent && !verifyCompactIntent(intent, binding)) {
-    return retry(`${verb}: the file, options or manifest differ from the preview ${planBound(file)}\n`, "plan-changed");
+    return retry(context, `${verb}: the file, options or manifest differ from the preview ${planBound(file)}\n`, "plan-changed");
   }
   const selected = (kind: CompactIntentItem["kind"]) => intent && new Set(intent.items.filter(item => item.kind === kind).map(item => item.selector));
   const sectionTargets = selected("section"), evidenceTargets = selected("evidence"), criteriaTargets = selected("criteria"), notesTargets = selected("close-note");
@@ -9054,7 +9026,7 @@ function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent 
 
   if (intent) {
     const changed = compareCompactIntent(intent.items, logical);
-    if (changed.length) return changedCompactPlan(changed);
+    if (changed.length) return changedCompactPlan(context, changed);
   }
   if (refusals.length > 0) {
     // Any structural refusal (exit 3) wins; everything else is input (exit 2).
@@ -9063,7 +9035,7 @@ function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent 
   }
   const legacy = compactPlanToken(loaded.snapshot, options, binding.manifest, binding.ledger, date, givenPlan(v));
   if (plan != null && !intent && plan !== legacy) {
-    return retry(`${verb}: the ledger, the options or the manifest changed since the preview ${planBound(file)}\n`, "plan-changed");
+    return retry(context, `${verb}: the ledger, the options or the manifest changed since the preview ${planBound(file)}\n`, "plan-changed");
   }
   const encoded = dry ? encodeCompactIntent(date, { snapshot: loaded.snapshot, items: logical }, binding) : undefined;
   const oversized = encoded !== undefined && encoded.length > MAX_COMPACT_INTENT_TOKEN;
@@ -9073,7 +9045,7 @@ function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent 
   const shown = report.length > 0 ? report.join("\n") + "\n" : "";
   if (frames.length === 0) {
     const meta = { dryRun: dry, snapshot: loaded.snapshot, ...(dry ? {} : { snapshotBefore: loaded.snapshot }), report: shown || undefined, plan: token, warnings: [], extra: { items: jsonItems } };
-    return { code: 0, stdout: "(no changes)\n", stderr: shown + already + (dry ? snapshotNote(loaded, { kind: "if-plan", token }) : ""), meta };
+    return { code: 0, stdout: "(no changes)\n", stderr: shown + already + (dry ? snapshotNote(context, loaded, { kind: "if-plan", token }) : ""), meta };
   }
 
   // Ids cited only in the moved text stay reserved by the new frames (spec §15.2).
@@ -9111,7 +9083,7 @@ function compactAttempt(rest: string[], v: Values, intent: DecodedCompactIntent 
   // Only ids that move: criteria items, and evidence items with at least one run (skipped/unordered ids stay out).
   const ids = jsonItems.filter((item) => item.kind === "criteria" || item.kind === "close-note" || (item.kind === "evidence" && (item.runs as unknown[]).length > 0))
     .map((item) => `#${item.id}`);
-  const { result, archive: written, preview } = commitArchiveEditPlan(file, { source: opened, candidate: lines, frames }, dry, {
+  const { result, archive: written, preview } = commitArchiveEditPlan(context, file, { source: opened, candidate: lines, frames }, dry, {
     report: shown + already + reservations.warning + (dry ? `plan: ${token}\n` : ""),
     ...(snapshot ? { reuseSnapshot: snapshot.prepared } : {}),
     receipt: `compact: ${frames.length} frame(s) moved to ${archiveName}${ids.length ? ` (${receiptIds([...new Set(ids)], !!v.json)})` : ""}`,
@@ -9175,7 +9147,7 @@ function compactConservation(
  * every id changes or none does (dogfood #198). Each id gets the same checks as
  * the single-id verb; ids already at the value are skipped and named.
  */
-function cmdCell(verb: "priority" | "status", rest: string[], v: Values): CliResult {
+function cmdCell(context: RunContext, verb: "priority" | "status", rest: string[], v: Values): CliResult {
   const file = rest[0];
   const next = rest.at(-1);
   if (file == null || next == null || rest.length < 3) return err(`usage: ${COMMANDS[verb].usage}\n`, 2);
@@ -9188,7 +9160,7 @@ function cmdCell(verb: "priority" | "status", rest: string[], v: Values): CliRes
     return err(`issuemd priority: expected one of ${PRIORITIES.filter(Boolean).join(", ")} or "", got '${next}'${hint}\n`, 2);
   }
   if (verb === "status" && !to) return err(`issuemd status: unknown status '${next}'${batch ? " (the last argument is the value)" : ""}\n`, 2);
-  const source = openLedger(file, v["if-unchanged"]);
+  const source = openLedger(context, file, v["if-unchanged"]);
   if ("code" in source) return source;
   const { loaded, ledger } = source;
   const index = batch ? createParseIndex(() => ledger) : undefined;
@@ -9224,7 +9196,7 @@ function cmdCell(verb: "priority" | "status", rest: string[], v: Values): CliRes
       meta: { dryRun: !!v["dry-run"], snapshot: "", warnings: [], ids },
     };
   }
-  const result = commitEditPlan(file, { source, edits }, !!v["dry-run"], {
+  const result = commitEditPlan(context, file, { source, edits }, !!v["dry-run"], {
     ...(skipped.length ? { report: `${skipped.join("; ")}\n` } : {}),
     receipt: receipts.join(", "),
   });
@@ -9236,10 +9208,10 @@ function cmdCell(verb: "priority" | "status", rest: string[], v: Values): CliRes
  * copying every field, so the per-id verbs can act on each (dogfood #44).
  * Open ids that end up without a body get the label skeleton.
  */
-function cmdSplit(rest: string[], v: Values): CliResult {
+function cmdSplit(context: RunContext, rest: string[], v: Values): CliResult {
   const [file, idText] = rest;
   if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.split.usage}\n`, 2);
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const found = findRow(ledger, idText);
@@ -9279,7 +9251,7 @@ function cmdSplit(rest: string[], v: Values): CliResult {
   const addedW212: Diagnostic[] = [];
   // The ids this row covers are the only E102s split may multiply: they were
   // already reported (once, for the first missing one) before the split.
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} split into ${rowIds.size} rows`,
     tolerate: (diagnostic) => diagnostic.code === "E102" && diagnostic.id != null && rowIds.has(diagnostic.id),
     observeCheck: (report) => {
@@ -9313,12 +9285,12 @@ function cmdSplit(rest: string[], v: Values): CliResult {
   return { ...result, stderr: result.stderr + duplicateNote + note };
 }
 
-function cmdAdopt(rest: string[], v: Values): CliResult {
+function cmdAdopt(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0];
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.adopt.usage}\n`, 2);
   }
-  const loaded = loadWritable(file, v["if-unchanged"]);
+  const loaded = loadWritable(context, file, v["if-unchanged"]);
   if ("code" in loaded) return loaded;
   const sourceLedger = parseLedger(loaded.doc.text);
   const sourceNotes = inventoryCloseNotes(sourceLedger);
@@ -9414,7 +9386,7 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
     if (failed) return failed;
     const diff = unifiedDiff(loaded.lines, result.lines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
     return {
-      code: 0, stdout: (diff || "(no changes)\n") + "\n" + report, stderr: snapshotNote(loaded),
+      code: 0, stdout: (diff || "(no changes)\n") + "\n" + report, stderr: snapshotNote(context, loaded),
       meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt: previewReceipt("adopted ledger"), report, warnings: [] },
     };
   }
@@ -9422,15 +9394,15 @@ function cmdAdopt(rest: string[], v: Values): CliResult {
     result.lines.every((line, index) => line === loaded.lines[index]);
   let releaseWarning = "";
   if (!unchanged) {
-    const changedInputs = inputsRefusal(file, loaded.path);
+    const changedInputs = inputsRefusal(context, file, loaded.path);
     if (changedInputs) return changedInputs;
     const readOnly = readOnlyRefusal(file, loaded);
     if (readOnly) return readOnly;
     try {
-      const written = lockedWrite(loaded.path, target, loaded.doc.stat);
+      const written = lockedWrite(context, loaded.path, target, loaded.doc.stat);
       if ("locked" in written) return written.locked;
       releaseWarning = written.durabilityNote + written.releaseWarning;
-      if (!written.result.ok) return retry(`issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
+      if (!written.result.ok) return retry(context, `issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
     } catch (error) {
       return writeFailure(file, error);
     }
@@ -9517,6 +9489,7 @@ function renderAdoptReport(file: string, changes: string[], decisions: Decision[
 }
 
 function syncFixHashes(
+  context: RunContext,
   file: string,
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
@@ -9609,7 +9582,7 @@ function syncFixHashes(
     lines[lineNo - 1] = text;
   }
   let remaining = 0;
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
     ...(edits.length ? { receipt: "sync --fix-hashes" } : {}),
     observeCheck(report) {
       remaining = report.warnings.filter(({ code }) => code === "W202").length;
@@ -9637,6 +9610,7 @@ function syncFixHashes(
  * Rows that already have a record are left alone (reopen reclaimed them).
  */
 function syncCriteriaItems(
+  context: RunContext,
   file: string,
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
@@ -9649,7 +9623,7 @@ function syncCriteriaItems(
   // snapshot; applying needs --confirm --if-unchanged, so the operator has
   // seen and accepted these exact boundaries.
   const inventory = inventoryCriteriaItemsRecords(ledger);
-  if (v["drop-record"] != null) return syncDropCriteriaRecord(file, loaded, ledger, errors, inventory, v["drop-record"], v);
+  if (v["drop-record"] != null) return syncDropCriteriaRecord(context, file, loaded, ledger, errors, inventory, v["drop-record"], v);
   // A record the pre-#211 splitter wrote is fingerprint-valid, so nothing
   // here would replace it. Name it in the preview, and refuse --confirm while
   // it exists: applying other boundaries would look like "the ledger's items
@@ -9696,7 +9670,7 @@ function syncCriteriaItems(
     const previewing = !!v["dry-run"] || !v.confirm;
     return {
       code: 0, stdout: "(no changes)\n",
-      stderr: notes.map((line) => `issuemd sync --criteria-items: ${line}\n`).join("") + (previewing ? snapshotNote(loaded, { kind: "confirm" }) : ""),
+      stderr: notes.map((line) => `issuemd sync --criteria-items: ${line}\n`).join("") + (previewing ? snapshotNote(context, loaded, { kind: "confirm" }) : ""),
       meta: { dryRun: previewing, snapshot: loaded.snapshot, ...(previewing ? {} : { snapshotBefore: loaded.snapshot }), warnings: [] },
     };
   }
@@ -9715,7 +9689,7 @@ function syncCriteriaItems(
   // Without --confirm this is a preview, exactly like --dry-run (#212/#233).
   const previewOnly = !!v["dry-run"] || !v.confirm;
   if (!previewOnly && v["if-unchanged"] !== loaded.snapshot) {
-    return err(`issuemd sync --criteria-items: --confirm needs --if-unchanged ${applyToken(loaded)} (the previewed state's S-I token)\n`, 2);
+    return err(`issuemd sync --criteria-items: --confirm needs --if-unchanged ${applyToken(context, loaded)} (the previewed state's S-I token)\n`, 2);
   }
   if (!previewOnly && wrong.length > 0) {
     return err(`issuemd sync --criteria-items: refusing --confirm while a wrong-split record exists; nothing written:\n${wrong.map((line) => `  ${line}`).join("\n")}\n`, 2);
@@ -9742,7 +9716,7 @@ function syncCriteriaItems(
     if (endsInFence(lines, true)) return err("issuemd sync --criteria-items: ledger ends inside an unclosed fence\n", 3);
     lines = [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
   }
-  const result = commit(file, loaded, errors, lines, previewOnly, {
+  const result = commit(context, file, loaded, errors, lines, previewOnly, {
     report: preview,
     receipt: `recorded criteria items for ${candidates.length} closed row(s)`,
     apply: { kind: "confirm" },
@@ -9764,6 +9738,7 @@ function syncCriteriaItems(
  * --confirm --if-unchanged S-I from the preview.
  */
 function syncDropCriteriaRecord(
+  context: RunContext,
   file: string,
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
@@ -9784,7 +9759,7 @@ function syncDropCriteriaRecord(
   if (!record && v.confirm && v["if-unchanged"] === loaded.snapshot) {
     return {
       ...ok("(no changes)\n"),
-      stderr: previewOnly ? snapshotNote(loaded, { kind: "confirm" }) : "",
+      stderr: previewOnly ? snapshotNote(context, loaded, { kind: "confirm" }) : "",
       meta: { dryRun: previewOnly, snapshot: loaded.snapshot, ...(previewOnly ? {} : { snapshotBefore: loaded.snapshot }), warnings: [], id: idText },
     };
   }
@@ -9799,10 +9774,10 @@ function syncDropCriteriaRecord(
       : `after: no closed row #${idText} uses this record`,
   ].join("\n") + "\n";
   if (!previewOnly && v["if-unchanged"] !== loaded.snapshot) {
-    return err(`issuemd sync --criteria-items --drop-record: --confirm needs --if-unchanged ${applyToken(loaded)} (the previewed state's S-I token)\n`, 2);
+    return err(`issuemd sync --criteria-items --drop-record: --confirm needs --if-unchanged ${applyToken(context, loaded)} (the previewed state's S-I token)\n`, 2);
   }
   const lines = removeAppendixBlock(ledger, record.start, record.end);
-  const result = commit(file, loaded, errors, lines, previewOnly, {
+  const result = commit(context, file, loaded, errors, lines, previewOnly, {
     report: preview,
     receipt: `#${idText} criteria items record dropped`,
     apply: { kind: "confirm" },
@@ -9850,7 +9825,7 @@ const errorIdentity = (diagnostics: Diagnostic[]) => diagnostics
   .join("\n");
 
 /** Delete one explicitly confirmed kept-body archive; the closed row stays. */
-function cmdPrune(rest: string[], v: Values): CliResult {
+function cmdPrune(context: RunContext, rest: string[], v: Values): CliResult {
   const [file, idText] = rest;
   if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.prune.usage}\n`, 2);
   const dry = !!v["dry-run"];
@@ -9862,7 +9837,7 @@ function cmdPrune(rest: string[], v: Values): CliResult {
   if (!confirm && v["if-unchanged"] != null) {
     return err("issuemd prune: --if-unchanged belongs with --confirm\n", 2);
   }
-  const opened = openLedger(file, confirm ? v["if-unchanged"] : undefined);
+  const opened = openLedger(context, file, confirm ? v["if-unchanged"] : undefined);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const toArchive = !!v["to-archive"];
@@ -9878,7 +9853,7 @@ function cmdPrune(rest: string[], v: Values): CliResult {
         return err(`issuemd prune: #${idText}'s kept body is in ${frame.name ?? "the archive file"}; frames there are never pruned (v1)\n`, 2);
       }
       if ("problem" in frame) return err(`issuemd prune: #${idText}'s pointer leads nowhere: ${frame.problem} (W278); nothing written\n`, 3);
-      return dry ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(loaded, { kind: "confirm" }), meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } } : { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, warnings: [] } };
+      return dry ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(context, loaded, { kind: "confirm" }), meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } } : { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, warnings: [] } };
     }
     const locations = found.refusal.lines.map((line) => `L${line}`).join(", ");
     const where = locations ? ` (${locations})` : "";
@@ -9897,7 +9872,7 @@ function cmdPrune(rest: string[], v: Values): CliResult {
     return err("issuemd prune: refusing to write; another archive's payload or framing would change\n", 3);
   }
   if (!toArchive) {
-    return commit(file, loaded, errors, candidateLines, dry, {
+    return commit(context, file, loaded, errors, candidateLines, dry, {
       report: `pruned #${idText} archive at L${start}-L${end}\n`,
       receipt: `#${idText} archive pruned`,
       apply: { kind: "confirm" },
@@ -9928,7 +9903,7 @@ function cmdPrune(rest: string[], v: Values): CliResult {
     return err(`issuemd prune: moving #${idText}'s kept body out would free ids it reserves by reference (${freed}); nothing written\n`, 3);
   }
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
-  const { result, archive: written } = commitWithArchive(file, loaded, errors, moved, dry, [frame], {
+  const { result, archive: written } = commitWithArchive(context, file, loaded, errors, moved, dry, [frame], {
     report: `moved #${idText} kept body (L${start}-L${end}, ${payload.length} lines) to ${archiveName}\n`,
     receipt: `#${idText} kept body moved to ${archiveName}`,
     apply: { kind: "confirm" },
@@ -9961,7 +9936,7 @@ function expungeOperationDestination(path: string, parent: { dev: number; ino: n
   return JSON.stringify([path, parent.dev, parent.ino]);
 }
 
-function cmdExpunge(rest: string[], v: Values): CliResult {
+function cmdExpunge(context: RunContext, rest: string[], v: Values): CliResult {
   const verb = "issuemd expunge";
   const [file, ...ids] = rest;
   if (file == null || ids.length === 0) return err(`usage: ${COMMANDS.expunge.usage}\n`, 2);
@@ -9971,7 +9946,7 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   if (!dry && v["if-unchanged"] == null) {
     return err(`${verb} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`, 2);
   }
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
   const plan = planExpunge(ledger, file, ids);
@@ -9986,8 +9961,8 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
     return writeFailure(to, error);
   }
   if ("refusal" in prepared) return err(`${verb}: ${prepared.refusal}; nothing written\n`, prepared.code);
-  if ((dry || ctx().inputs.gate?.operation != null) && expungeOperationDestination(prepared.path, prepared.parent) !== ctx().inputs.destination) {
-    return retry(`${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
+  if ((dry || context.gate?.operation != null) && expungeOperationDestination(prepared.path, prepared.parent) !== context.destination) {
+    return retry(context, `${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
   }
   const destination = { ids: plan.ids.map(Number), path: prepared.recordedPath };
   const destinations = inventoryExpungeTo(parseLedger(joinDocument(plan.lines, loaded.doc)));
@@ -10023,11 +9998,11 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   if (dry) {
     const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "﻿" : "") + targetTailDiff(prepared);
     return {
-      code: 0, stdout: diff, stderr: (gated.report ?? "") + snapshotNote(loaded),
+      code: 0, stdout: diff, stderr: (gated.report ?? "") + snapshotNote(context, loaded),
       meta: { dryRun: true, snapshot: loaded.snapshot, diff, receipt: previewReceipt(receipt), report: gated.report, warnings: introducedWarnings, ids: plan.ids, extra },
     };
   }
-  const changedInputs = inputsRefusal(file, loaded.path);
+  const changedInputs = inputsRefusal(context, file, loaded.path);
   if (changedInputs) return changedInputs;
   const readOnly = readOnlyRefusal(file, loaded);
   if (readOnly) return readOnly;
@@ -10037,21 +10012,21 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   let landed = false;
   let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { targetNote: string; ledgerNote: string }>>;
   try {
-    locked = withLedgerLock(loaded.path, (ownsLock) => {
+    locked = withLedgerLock(context, loaded.path, (ownsLock) => {
       testStage("expunge-locked");
-      const changed = lockedLedgerChange(file, loaded.path, sourceSha);
+      const changed = lockedLedgerChange(context, file, loaded.path, sourceSha);
       if (changed) return changed;
-      if (!ownsLock()) return { refusal: () => lockLost(file, "nothing written") };
+      if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
       const published = publishExpungeTarget(target, ownsLock);
-      if ("lockLost" in published) return { refusal: () => lockLost(file, "nothing written") };
+      if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
       if ("refusal" in published) return { refusal: () => publicationRefusal(file, loaded.snapshot, published.code, { stderr: `${verb}: ${published.refusal}\n` }) };
       landed = true;
       const targetNote = published.durable ? "" : `note: ${to} written; durability not confirmed (directory fsync: ${published.code ?? "unknown"})\n`;
       testStage("ledger-write");
       const kept = `the rows are in '${to}' (harmless; a rerun finds them and does not append them again)`;
       const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
-      if (!written.ok && "lockLost" in written) return { refusal: () => lockLost(file, `the ledger was not changed; ${kept}`) };
-      if (!written.ok) return { refusal: () => retry(`issuemd: E130 '${file}' changed after it was read; the ledger was not changed; ${kept}. Re-read and retry\n`, "ledger-changed") };
+      if (!written.ok && "lockLost" in written) return { refusal: () => lockLost(context, file, `the ledger was not changed; ${kept}`) };
+      if (!written.ok) return { refusal: () => retry(context, `issuemd: E130 '${file}' changed after it was read; the ledger was not changed; ${kept}. Re-read and retry\n`, "ledger-changed") };
       return { targetNote, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
     });
   } catch (error) {
@@ -10075,7 +10050,7 @@ function cmdExpunge(rest: string[], v: Values): CliResult {
   };
 }
 
-function cmdSync(rest: string[], v: Values): CliResult {
+function cmdSync(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0];
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.sync.usage}\n`, 2);
@@ -10107,14 +10082,14 @@ function cmdSync(rest: string[], v: Values): CliResult {
     return err(`issuemd sync: --prefer expects body or table, got '${prefer}'\n`, 2);
   }
 
-  const opened = openLedger(file, v["if-unchanged"]);
+  const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
   const { loaded, ledger, errors } = opened;
-  if (v["fix-hashes"]) return syncFixHashes(file, loaded, ledger, errors, opened.warnings, v);
-  if (v["criteria-items"]) return syncCriteriaItems(file, loaded, ledger, errors, v);
-  if (v.expunged) return syncExpunged(file, loaded, ledger, errors, v);
-  if (v["archive-lost"]) return syncArchiveLost(file, loaded, ledger, errors, v);
-  if (v["blank-lines"]) return syncBlankLines(file, loaded, ledger, errors, v);
+  if (v["fix-hashes"]) return syncFixHashes(context, file, loaded, ledger, errors, opened.warnings, v);
+  if (v["criteria-items"]) return syncCriteriaItems(context, file, loaded, ledger, errors, v);
+  if (v.expunged) return syncExpunged(context, file, loaded, ledger, errors, v);
+  if (v["archive-lost"]) return syncArchiveLost(context, file, loaded, ledger, errors, v);
+  if (v["blank-lines"]) return syncBlankLines(context, file, loaded, ledger, errors, v);
   let lines = loaded.lines;
 
   if (v.guide) {
@@ -10140,7 +10115,7 @@ function cmdSync(rest: string[], v: Values): CliResult {
       lines = rewriteBlock(lines, block.begin, block.end, block.content, range);
     }
     let remaining: Diagnostic[] = [];
-    const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+    const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
       receipt: "sync --guide",
       observeCheck(report) { remaining = report.warnings.filter(({ code }) => code === "W203"); },
     });
@@ -10151,12 +10126,12 @@ function cmdSync(rest: string[], v: Values): CliResult {
 
   if (v["fix-tables"]) {
     lines = fixTables(lines, ledger);
-    return commit(file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --fix-tables" });
+    return commit(context, file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --fix-tables" });
   }
 
-  if (v["criteria-labels"]) return syncCriteriaLabels(file, loaded, ledger, errors, v);
-  if (v["merge-nearby"]) return syncMergeNearby(file, loaded, ledger, errors, v);
-  return syncTitles(file, loaded, ledger, errors, prefer, v);
+  if (v["criteria-labels"]) return syncCriteriaLabels(context, file, loaded, ledger, errors, v);
+  if (v["merge-nearby"]) return syncMergeNearby(context, file, loaded, ledger, errors, v);
+  return syncTitles(context, file, loaded, ledger, errors, prefer, v);
 }
 
 /**
@@ -10165,6 +10140,7 @@ function cmdSync(rest: string[], v: Values): CliResult {
  * marker, so existing gaps are recorded once. Nothing missing: `(no changes)`.
  */
 function syncExpunged(
+  context: RunContext,
   file: string,
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
@@ -10180,14 +10156,14 @@ function syncExpunged(
   const missing = [...new Set([...(report.warnings.find(({ code }) => code === "W282")?.missingIds ?? []), ...removed])].sort((a, b) => a - b);
   const notes = missingIdsNotes(ledger).map((note) => `note: ${note}\n`).join("");
   if (missing.length === 0) {
-    const result = commit(file, loaded, errors, loaded.lines, !!v["dry-run"], { receipt: "sync --expunged" });
+    const result = commit(context, file, loaded, errors, loaded.lines, !!v["dry-run"], { receipt: "sync --expunged" });
     return notes && result.stdout === "(no changes)\n" ? { ...result, stdout: notes + result.stdout } : result;
   }
   if (!v["dry-run"] && v["if-unchanged"] == null) {
     return err("issuemd sync --expunged needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n", 2);
   }
   const lines = setIdMarker(loaded.lines, ledger, "expunged", [...expungedIds(ledger).ids, ...missing]);
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --expunged" });
+  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --expunged" });
   return v["dry-run"] && result.code === 0
     ? { ...result, stderr: result.stderr + "note: if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good\n" }
     : result;
@@ -10201,6 +10177,7 @@ function syncExpunged(
  * pointer: `(no changes)`.
  */
 function syncArchiveLost(
+  context: RunContext,
   file: string,
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
@@ -10208,7 +10185,7 @@ function syncArchiveLost(
   v: Values,
 ): CliResult {
   const relied = reliedPointers(ledger);
-  if (relied.length === 0) return commit(file, loaded, errors, loaded.lines, !!v["dry-run"], { receipt: "sync --archive-lost" });
+  if (relied.length === 0) return commit(context, file, loaded, errors, loaded.lines, !!v["dry-run"], { receipt: "sync --archive-lost" });
   if (!v["dry-run"] && v["if-unchanged"] == null) {
     return err("issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n", 2);
   }
@@ -10245,7 +10222,7 @@ function syncArchiveLost(
   const leftLines = plan.left.map((entry) => `left: ${entry.reason}: L${entry.line} ${describeLostPointer(entry)}\n`).join("");
   const extra = { lost: plan.lost, left: plan.left };
   if (plan.lost.length === 0) {
-    const result = commit(file, loaded, errors, loaded.lines, dryRun, { receipt: "sync --archive-lost", ...(leftLines ? { report: leftLines } : {}), extra });
+    const result = commit(context, file, loaded, errors, loaded.lines, dryRun, { receipt: "sync --archive-lost", ...(leftLines ? { report: leftLines } : {}), extra });
     // Round 41 J1: only kept bodies hold what is left; reopening one is the way on.
     const kept = plan.left.length > 0 && plan.left.every(({ keptId }) => keptId !== undefined) ? plan.left[0]!.keptId! : undefined;
     if (result.code !== 0 || kept === undefined) return result;
@@ -10256,7 +10233,7 @@ function syncArchiveLost(
   const report = (dryRun ? `preview: ${receipt}\n` : "") +
     plan.lost.map((entry) => `${describeLostPointer(entry)} → recorded as lost\n`).join("") + leftLines +
     `note: irreversible — if ${name} is found later, put it back with git instead of reusing it; its frames would be orphans (W279)\n`;
-  return commit(file, loaded, errors, plan.lines, dryRun, {
+  return commit(context, file, loaded, errors, plan.lines, dryRun, {
     receipt, report, extra,
     archivedMarkers: { allowDrop: plan.allowDrop },
     lostNotes: plan.lostNotes,
@@ -10270,6 +10247,7 @@ function syncArchiveLost(
  * adds a blank line and never touches an excluded region.
  */
 function syncBlankLines(
+  context: RunContext,
   file: string,
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
@@ -10282,15 +10260,16 @@ function syncBlankLines(
   }
   const { lines, changed } = collapseBlankRuns(ledger);
   if (changed.length === 0) {
-    return commit(file, loaded, errors, loaded.lines, dryRun, { receipt: "sync --blank-lines" });
+    return commit(context, file, loaded, errors, loaded.lines, dryRun, { receipt: "sync --blank-lines" });
   }
   const perRun = changed.map((run) => `L${run.start}–L${run.end}: ${run.lines} → 1`).join("\n");
   const report = `${dryRun ? "preview: " : ""}collapse ${changed.length} blank run(s) in ## 附录 to 1 line each\n${perRun}\n`;
   const extra = { blankRuns: changed };
-  return commit(file, loaded, errors, lines, dryRun, { receipt: `sync --blank-lines: collapsed ${changed.length} run(s)`, report, extra });
+  return commit(context, file, loaded, errors, lines, dryRun, { receipt: `sync --blank-lines: collapsed ${changed.length} run(s)`, report, extra });
 }
 
 function syncMergeNearby(
+  context: RunContext,
   file: string,
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
@@ -10317,7 +10296,7 @@ function syncMergeNearby(
   }
   const skippedNote = skipped.length ? `issuemd sync --merge-nearby: skipped ${skipped.join("; ")}\n` : "";
   if (edits.length === 0) {
-    const result = commit(file, loaded, errors, loaded.lines, !!v["dry-run"]);
+    const result = commit(context, file, loaded, errors, loaded.lines, !!v["dry-run"]);
     return skippedNote ? { ...result, stderr: result.stderr + skippedNote } : result;
   }
 
@@ -10342,7 +10321,7 @@ function syncMergeNearby(
       receipts.push(`#${id} L${block.line + line - 1}: ${verb} **${label}**`);
     }
   }
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
     receipt: "sync --merge-nearby",
     report: `${receipts.join("\n")}\n`,
   });
@@ -10350,6 +10329,7 @@ function syncMergeNearby(
 }
 
 function syncCriteriaLabels(
+  context: RunContext,
   file: string,
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
@@ -10392,12 +10372,12 @@ function syncCriteriaLabels(
   }
   const skippedNote = skipped.length ? `issuemd sync --criteria-labels: skipped ${skipped.join("; ")}\n` : "";
   if (changes.length === 0) {
-    const result = commit(file, loaded, errors, loaded.lines, !!v["dry-run"]);
+    const result = commit(context, file, loaded, errors, loaded.lines, !!v["dry-run"]);
     return skippedNote ? { ...result, stderr: result.stderr + skippedNote } : result;
   }
   let lines = [...loaded.lines];
   for (const change of changes.sort((a, b) => b.line - a.line)) lines[change.line - 1] = change.newLine;
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --criteria-labels" });
+  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --criteria-labels" });
   if (result.code !== 0) return result;
   const receipt = changes.map(({ id, line, oldLabel }) =>
     `updated #${id} criteria label at L${line}: ${JSON.stringify(oldLabel)} → "验收判据"`).join("\n");
@@ -10405,6 +10385,7 @@ function syncCriteriaLabels(
 }
 
 function syncTitles(
+  context: RunContext,
   file: string,
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
@@ -10457,7 +10438,7 @@ function syncTitles(
   if (changes.length === 0) {
     // Same contract as every other dry-run: say "(no changes)", give the snapshot.
     return v["dry-run"]
-      ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(loaded) + notes, meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } }
+      ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(context, loaded) + notes, meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } }
       : { code: 0, stdout: "(no changes)\n", stderr: notes, meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, warnings: [] } };
   }
 
@@ -10511,7 +10492,7 @@ function syncTitles(
     }
   }
 
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --titles" });
+  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --titles" });
   if (result.code !== 0) return notes ? { ...result, stderr: result.stderr + notes } : result;
   const changesNote = changes.map((change) => prefer === "body"
     ? `updated #${change.id} summary: ${JSON.stringify(change.oldSummary)} → ${JSON.stringify(change.title)}`
