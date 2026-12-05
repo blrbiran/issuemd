@@ -1,0 +1,72 @@
+import { expect, test } from "bun:test";
+import { renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { ARCHIVE_HEADER, serializeArchiveFrame, type FrameInput } from "./archive-file.js";
+import { readArchiveReservationFacts } from "./archive-reservations.js";
+import { freedIds, freedIdsWithArchiveFacts } from "./drop.js";
+import { parseLedger } from "./ledger.js";
+import { archiveReservationFactsOf } from "./ledger-search.js";
+import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
+
+const { fixture } = round42Fixtures("reservations");
+const date = "2026-12-05";
+const evidence: FrameInput = { kind: "evidence", key: "2", date, label: "复核", blocks: 1, payload: [
+  "本台账后续记录如下", "见 #92 的结果。", "", "| # | 结果 |", "|---|---|", "| 84 | 保留 |",
+] };
+const section: FrameInput = { kind: "section", key: "s-0123456789ab", date, title: "历史", payload: ["## 历史", "", "见 #31。"] };
+const frames: FrameInput[] = [
+  evidence, { kind: "body", key: "2", date, payload: ["见本台账 #44"] },
+  { kind: "close-note", key: "83.1", date, payload: ["见本台账 #45"] }, section,
+];
+const project = (input: FrameInput[]) => archiveReservationFactsOf(input, (frame) => frame.payload);
+
+test("one load by frame projects ordered evidence rows and prose, not body or note payloads", () => {
+  const loaded: string[] = [];
+  const facts = archiveReservationFactsOf(frames, (frame) => {
+    loaded.push(frame.kind);
+    return frame.payload;
+  });
+  expect(loaded).toEqual(["evidence", "section"]);
+  expect(facts.cited).toEqual([{ ids: [{ start: 84, end: 84, suffix: "" }], archived: { kind: "evidence", key: "2" } }]);
+  expect(facts.notes).toEqual([{ kind: "close-note", key: "83.1" }]);
+  expect(facts.prose.map(({ id, local, archived }) => ({ id, local, archived }))).toEqual([
+    { id: "92", local: true, archived: { kind: "evidence", key: "2" } },
+    { id: "31", local: undefined, archived: { kind: "section", key: "s-0123456789ab" } },
+  ]);
+});
+
+test("archive proof compares ceiling on each side of a move and appends candidate frame facts", () => {
+  const text = canonicalLedger();
+  const before = parseLedger(text.replace("\n## 怎么用", "\n<!-- issuemd:high-water: 40 -->\n\n## 怎么用"));
+  const after = parseLedger(text);
+  const history = project(frames);
+  expect(freedIdsWithArchiveFacts(before, after, history)).toBe("#31 in archived section frame s-0123456789ab, the highest id 40");
+  expect(freedIds(before, after, { frames })).toBe(freedIdsWithArchiveFacts(before, after, history));
+
+  const inBody = parseLedger(text.replace("**现象**：侧栏固定 240px，无法拖拽。", "**现象**：见本台账 #92 的结果。"));
+  expect(freedIdsWithArchiveFacts(inBody, after, project([]))).toBe("#92 at L56");
+  expect(freedIdsWithArchiveFacts(inBody, after, project([]), project([evidence]))).toBe("");
+});
+
+test("advice reads an independent archive snapshot and refuses to fabricate facts on bad ownership", () => {
+  const path = fixture(canonicalLedger(), "ledger.md");
+  const sidecar = join(dirname(path), "ledger.archive.md");
+  const store = (name: string, frames: FrameInput[]) => {
+    const next = sidecar + ".next";
+    writeFileSync(next, [
+      ...ARCHIVE_HEADER(name), "", ...frames.flatMap((frame) => [...serializeArchiveFrame(frame), ""]),
+    ].join("\n"), { flag: "wx" });
+    renameSync(next, sidecar);
+  };
+  expect(readArchiveReservationFacts(path)).toEqual(project([]));
+  store("ledger.md", [evidence]);
+  const first = readArchiveReservationFacts(path);
+  expect(first).toEqual(project([evidence]));
+  store("ledger.md", [section]);
+  expect(readArchiveReservationFacts(path)).toEqual(project([section]));
+  expect(first?.prose[0]?.id).toBe("92");
+  store("different.md", [evidence]);
+  expect(readArchiveReservationFacts(path)).toBeUndefined();
+  writeFileSync(sidecar, "bad header\n");
+  expect(readArchiveReservationFacts(path)).toBeUndefined();
+});

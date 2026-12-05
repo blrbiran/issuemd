@@ -4,6 +4,8 @@ import { join } from "node:path";
 import * as archive from "./archive-file.js";
 import { foldClaims, ledgerClaims, materializedSource, withArchiveFacts, type FrameHeader } from "./archive-check-facts.js";
 import { __setTestHook } from "./io.js";
+import { readArchiveReservationFacts } from "./archive-reservations.js";
+import { archiveReservationFactsOf } from "./ledger-search.js";
 import { parseLedger } from "./ledger.js";
 import { checkParsedLedger, claimedFrameIdentities } from "./ledger-check.js";
 import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
@@ -181,10 +183,10 @@ test("streamed facts report a missing archive with sibling identities", () => {
   expect(read).toMatchObject({ name: "x.archive.md", missing: true, problem: "'x.archive.md' is missing" });
 });
 
-test("streamed and materialized facts agree on 500 deterministic damaged archives", () => {
+test("streamed and materialized check and reservation facts agree on 500 damaged archives", () => {
   let seed = 987654321;
   const next = (n: number) => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 16) % n;
-  const alphabet = ["plain", "原文😀", "", "<!-- issuemd:archived kind=evidence key=2 sha256=0123456789abcdef -->", "<!-- issuemd:archived kind=close-note key=2.1 sha256=fedcba9876543210 -->", "~~~"];
+  const alphabet = ["plain", "原文😀", "", "<!-- issuemd:archived kind=evidence key=2 sha256=0123456789abcdef -->", "<!-- issuemd:archived kind=close-note key=2.1 sha256=fedcba9876543210 -->", "~~~", "见本台账 #93。", "也见 #19。"];
   const ledger = parseLedger(canonicalLedger());
   for (let iteration = 0; iteration < 500; iteration++) {
     const frames: string[][] = [];
@@ -228,5 +230,14 @@ test("streamed and materialized facts agree on 500 deterministic damaged archive
     expect(read.value.duplicates).toBe(parsed.duplicates);
     expect(read.value.encoding).toBe(parsed.encoding);
     expect(read.value.finalNewline).toBe(parsed.finalNewline);
+    let expected: ReturnType<typeof archiveReservationFactsOf> | undefined;
+    try {
+      expected = archiveReservationFactsOf(parsed.frames, (frame) => frame.payload);
+    } catch (error) {
+      // A legacy pseudo-ledger can reject a payload with a trailing blank
+      // line. Decline the optimized proof rather than treating it as empty.
+      if (!(error instanceof TypeError)) throw error;
+    }
+    expect(readArchiveReservationFacts(ledgerPath)).toEqual(expected);
   }
 });

@@ -140,7 +140,8 @@ child.on("close", code => {
 }, 6_000);
 
 test("find finishes without error when the pipe closes during backpressure", async () => {
-  const child = spawn(process.execPath, [bin, ...query, "--json"], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+  // The installed bin runs on Node; Bun's socket write can instead throw ENOTCONN.
+  const child = spawn("node", [bin, ...query, "--json"], { cwd, stdio: ["ignore", "pipe", "pipe"] });
   const completion = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
     child.once("error", reject);
     child.once("close", (code, signal) => resolve({ code, signal }));
@@ -149,7 +150,9 @@ test("find finishes without error when the pipe closes during backpressure", asy
   child.stderr.on("data", (chunk: Buffer) => errors.push(chunk));
   let sawOutput = false;
   child.stdout.once("data", () => { sawOutput = true; child.stdout.destroy(); });
-  expect(await completion).toEqual({ code: 0, signal: null });
+  const exit = await completion;
+  const stderr = Buffer.concat(errors).toString();
+  expect(exit, stderr).toEqual({ code: 0, signal: null });
   expect(sawOutput).toBe(true);
-  expect(Buffer.concat(errors).toString()).toBe("");
+  expect(stderr).toBe("");
 });

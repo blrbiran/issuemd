@@ -44,7 +44,8 @@ import { captureJsonManifest, captureManifest, capturePlanManifestBytes, compact
 import { compareCompactIntent, decodeCompactIntent, encodeCompactIntent, intentDateCurrent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, type CompactIntentChange, type CompactIntentItem, type DecodedCompactIntent } from "./compact-intent.js";
 import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { freedIdList, freedIds, freedIdsNote, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop, uniqueSectionHeading } from "./drop.js";
+import { freedIdList, freedIds, freedIdsNote, freedIdsWithArchiveFacts, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop, uniqueSectionHeading } from "./drop.js";
+import { readArchiveReservationFacts } from "./archive-reservations.js";
 import { expungedDestination, inventoryExpungeTo, setExpungeTo } from "./expunge-to.js";
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, resolveExpungeDestination, SPLIT_ID_LIMIT, targetTailDiff } from "./expunge.js";
 import { operationDigest } from "./preview-operation.js";
@@ -54,7 +55,7 @@ import { appendixBlankLines, collapseBlankRuns, removeAppendixBlock } from "./bl
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, structuralView, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, claimedFrameIdentities, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findOutputChunks, renderFindOutput } from "./find-output.js";
-import { archivedCitations, findLedgerText, findLedgerTextOf, findScope, missingProseReferences, referenceBounds, referenceCeiling, reservedProseReferences, type SearchMatch } from "./ledger-search.js";
+import { archiveReservationFactsOf, archivedCitations, findLedgerText, findLedgerTextOf, findScope, missingProseReferences, referenceBounds, reservedProseReferences, type SearchMatch } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
@@ -6659,16 +6660,30 @@ function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: st
   return { frames, candidate, restored, report, items, ...(reused.length ? { reused } : {}) };
 }
 
+function materializedReservations(file: string) {
+  const { archive, warning } = archiveForReservations(file);
+  return { facts: archiveReservationFactsOf(archive?.frames ?? [], (frame) => frame.payload), warning };
+}
+
+function advisoryReservations(file: string): ReturnType<typeof materializedReservations> {
+  const facts = readArchiveReservationFacts(file);
+  return facts ? { facts, warning: "" } : materializedReservations(file);
+}
+
 /** Prove the proposed move preserves its source text and reserved IDs. */
-function validateEvidenceMove(file: string, loaded: Pick<Loaded, "doc" | "lines">, ledger: ReturnType<typeof parseLedger>, evidence: EvidenceCandidate) {
+function validateEvidenceMove(
+  file: string, loaded: Pick<Loaded, "doc" | "lines">, ledger: ReturnType<typeof parseLedger>, evidence: EvidenceCandidate,
+  readReservations = materializedReservations,
+) {
   const { candidate, restored, frames } = evidence;
   const early = conservationProblem(loaded.lines, candidate, restored);
   if (early) return err(`issuemd body --to-archive: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
-  const reservations = archiveForReservations(file);
-  const archiveAfter = { frames: [...(reservations.archive?.frames ?? []), ...frames] };
-  const freed = freedIds(ledger, parseLedger(joinDocument(candidate, loaded.doc)), reservations.archive, archiveAfter);
+  const { facts, warning } = readReservations(file);
+  const after = parseLedger(joinDocument(candidate, loaded.doc));
+  const appended = archiveReservationFactsOf(frames, (frame) => frame.payload);
+  const freed = freedIdsWithArchiveFacts(ledger, after, facts, appended);
   if (freed) return err(`issuemd body --to-archive: moving these rounds out would free ids they reserve by reference (${freed}); nothing written\n`, 3);
-  return reservations;
+  return { warning };
 }
 
 type ArchiveAdviceSource = { loaded: Pick<Loaded, "doc" | "lines" | "path">; errors: Diagnostic[] };
@@ -6708,7 +6723,7 @@ function archiveBodyAdvice(
     if (!source) return;
     const { loaded, errors } = source;
     const evidence = planEvidenceCandidate(ledger, loaded.lines, [plan], [], localDate());
-    if ("error" in evidence || "code" in validateEvidenceMove(file, loaded, ledger, evidence)) return;
+    if ("error" in evidence || "code" in validateEvidenceMove(file, loaded, ledger, evidence, advisoryReservations)) return;
     const { candidate, frames, restored } = evidence;
     const gated = gateArchiveCandidate(file, loaded, errors, candidate, frames);
     if ("code" in gated || conservationProblem(loaded.lines, gated.newLines, restored)) return;

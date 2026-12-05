@@ -3,14 +3,14 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const [baselineArg, candidateArg, mode = "parity"] = process.argv.slice(2);
-if (!baselineArg || !candidateArg || !["parity", "bench", "e2e"].includes(mode)) {
-  console.error("usage: node scripts/refactor-probe.mjs BASELINE_BUILD CANDIDATE_BUILD [parity|bench|e2e]");
+if (!baselineArg || !candidateArg || !["parity", "bench", "e2e", "declarations"].includes(mode)) {
+  console.error("usage: node scripts/refactor-probe.mjs BASELINE_BUILD CANDIDATE_BUILD [parity|bench|e2e|declarations]");
   process.exit(2);
 }
 const defaultCases = [
@@ -40,7 +40,7 @@ const cases = new Map([
 const selection = process.env.ISSUEMD_PROBE_CASE;
 const roundsArg = process.env.ISSUEMD_PROBE_ROUNDS ?? "5";
 const rounds = Number(roundsArg);
-if (mode !== "parity") {
+if (mode === "bench" || mode === "e2e") {
   if (selection !== undefined && !cases.has(selection)) {
     console.error(`ISSUEMD_PROBE_CASE must be one of: ${[...cases.keys()].join(", ")}`);
     process.exit(2);
@@ -51,6 +51,28 @@ if (mode !== "parity") {
   }
 }
 const builds = [baselineArg, candidateArg].map((arg) => resolve(arg));
+if (mode === "declarations") {
+  // This stricter gate uses the pre-slice build, not the historical behavior oracle.
+  const { default: ts } = await import("typescript");
+  const pending = ["src/index.d.ts"];
+  const seen = new Set();
+  while (pending.length) {
+    const file = pending.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const [base, candidate] = builds.map((build) => readFileSync(join(build, file)));
+    assert.ok(base.equals(candidate), `declaration changed: ${file}`);
+    const { importedFiles, referencedFiles } = ts.preProcessFile(base.toString("utf8"), true);
+    for (const { fileName } of [...importedFiles, ...referencedFiles]) {
+      if (!fileName.startsWith(".")) continue;
+      const target = join(dirname(file), fileName.replace(/\.js$/, ".d.ts"));
+      assert.ok(!target.startsWith(".."), `declaration leaves build: ${file} → ${fileName}`);
+      pending.push(target);
+    }
+  }
+  await new Promise((done) => process.stdout.write(JSON.stringify({ declarations: seen.size }) + "\n", done));
+  process.exit(0);
+}
 for (const dir of builds) assert.ok(existsSync(join(dir, "bin/issuemd.js")), `missing build: ${dir}`);
 const parent = mode !== "parity" && process.env.ISSUEMD_PROBE_SCRATCH
   ? resolve(process.env.ISSUEMD_PROBE_SCRATCH)
@@ -230,6 +252,22 @@ if (mode === "parity") {
     { kind: "body", key: "9", date, payload: ["split"] },
     ...Array.from({ length: 32 }, (_, i) => evidence(["shared", `missing ${i}`])),
   ];
+  const adviceText = canonical.replace("\n### Issue 3:",
+    `**复测记录（2026-11-01）** <!-- issuemd:seq 1 ${date} -->\n${"older content\n".repeat(1600)}\n` +
+    `**复测记录（2026-11-02）** <!-- issuemd:seq 2 ${date} -->\nRecent record.\n\n### Issue 3:`);
+  const reservationFrame = serializeArchiveFrame(evidence(["本台账后续记录如下", "见 #92。"]));
+  for (const archiveBytes of [undefined, content("ledger.md", reservationFrame), content("another.md", reservationFrame),
+    content("ledger.md", [...reservationFrame, "", ...damaged]), `bad header\n\n${reservationFrame.join("\n")}\n`]) {
+    reset(adviceText, archiveBytes);
+    const args = ["check", "ledger.md"];
+    const prior = cli(builds[0], args, "utf8");
+    assert.equal(prior.status, 0, prior.stderr);
+    assert.match(prior.stdout, /W201/);
+    assert.deepEqual(cli(builds[1], args, "utf8"), prior, "active W201 with reservation fixture");
+    comparisons++;
+  }
+  replay(["body", "ledger.md", "2", "--drop-block", "现象"], canonical);
+  replay(["section", "ledger.md", "Probe section", "--drop"], canonical + "\n\n## Probe section\n\nStand-alone notes.\n");
   const archived = [ARCHIVE_HEADER("ledger.md"), ...frames.map(serializeArchiveFrame)].map((lines) => lines.join("\n")).join("\n\n") + "\n";
   reset(`${canonical}\n## 标记\n\nshared\nlive\n`, archived);
   for (const args of readCases) {
@@ -310,6 +348,7 @@ if (mode === "parity") {
           append({ kind: "body", key: String(i + 1000), payload: padding });
         }
         append({ kind: "section", key: targetKey, title: "Probe target", payload: targetPayload });
+        if (advice) append({ kind: "evidence", key: "2", label: "归档参考", blocks: 1, payload: ["本台账后续记录如下", "见 #922。"] });
       } else {
         const count = name === "68k-similar-frame-check" ? 68_000 : 8_000;
         for (let i = 0; i < count; i++) {

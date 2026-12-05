@@ -14,7 +14,7 @@ import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
 import { findRow, spanText } from "./ledger-read.js";
-import { archivedCitations, proseScan, referenceCeiling, reservedProseReferences, type ArchivedFrames } from "./ledger-search.js";
+import { archiveReservationFactsOf, proseScan, referenceCeiling, reservedProseReferences, reservesProseAt, type ArchivedFrames, type ArchiveReservationFacts, type ProseReference } from "./ledger-search.js";
 import { hasCloseNoteSignatures } from "./close-note-protection.js";
 import { isEscapedMarkdownChar } from "./scan.js";
 import { parseId } from "./issue-id.js";
@@ -30,23 +30,30 @@ const H1_H2 = /^ {0,3}(#{1,2})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
 type Reservation = { line?: number; table?: string; frame?: { kind: string; key: string } };
 
 /** The ids `new` would refuse or step over, minus the ones already filed. */
-function allocation(ledger: Ledger, archive?: ArchivedFrames): { max: number; reserved: Map<string, Reservation> } {
+function allocation(ledger: Ledger, archives: readonly ArchiveReservationFacts[]): { max: number; reserved: Map<string, Reservation> } {
   const reserved = new Map<string, Reservation>();
   const add = (key: string, source: Reservation) => { if (!reserved.has(key)) reserved.set(key, source); };
   for (const row of ledger.cited) for (const span of row.ids ?? []) add(`cited:${spanText(span)}`, { line: row.line, table: row.reason });
-  // Round 39 #248: a moved round's numbered table reserves as it did in the body.
-  for (const { ids, archived } of archivedCitations(archive)) for (const span of ids) add(`cited:${spanText(span)}`, { frame: archived });
+  // Moved evidence tables and close notes continue to hold their respective IDs.
+  for (const { cited } of archives) {
+    for (const { ids, archived } of cited) for (const span of ids) add(`cited:${spanText(span)}`, { frame: archived });
+  }
   for (const id of inventoryCloseNotes(ledger).reservedIds) add(`note:${id}`, {});
-  // Round 40 §11 S2: a moved close note still reserves its id from the archive file.
-  for (const { kind, key } of archive?.frames ?? []) if (kind === "close-note") add(`note:${key.split(".")[0]}`, { frame: { kind, key } });
-  for (const reference of reservedProseReferences(ledger, archive)) {
+  for (const { notes } of archives) {
+    for (const frame of notes) add(`note:${frame.key.split(".")[0]}`, { frame });
+  }
+  const ceiling = referenceCeiling(ledger);
+  const addProse = (reference: ProseReference) => {
     if (!findRow(ledger, reference.id)) add(`#${reference.id}`, reference.archived ? { frame: reference.archived } : { line: reference.line });
+  };
+  for (const reference of reservedProseReferences(ledger, undefined, ceiling)) addProse(reference);
+  for (const { prose } of archives) {
+    for (const reference of prose) if (reservesProseAt(reference, ceiling)) addProse(reference);
   }
   return { max: allocatedMax(ledger), reserved };
 }
 
-/** Reserved ids the candidate would free, each with where `before` reserved it. */
-function freedEntries(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive): { id: string; source?: Reservation }[] {
+function freedEntriesOf(before: Ledger, after: Ledger, archive: readonly ArchiveReservationFacts[], archiveAfter: readonly ArchiveReservationFacts[]): { id: string; source?: Reservation }[] {
   const left = allocation(before, archive);
   const right = allocation(after, archiveAfter);
   const freed = new Map<string, Reservation>();
@@ -57,6 +64,18 @@ function freedEntries(before: Ledger, after: Ledger, archive?: ArchivedFrames, a
   const entries: { id: string; source?: Reservation }[] = [...freed].map(([id, source]) => ({ id, source }));
   if (right.max < left.max) entries.push({ id: `the highest id ${left.max}` });
   return entries;
+}
+
+function freedEntries(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive) {
+  const facts = (input: ArchivedFrames | undefined) => input
+    ? [archiveReservationFactsOf(input.frames, (frame) => frame.payload)] : [];
+  const original = facts(archive);
+  return freedEntriesOf(before, after, original, archiveAfter === archive ? original : facts(archiveAfter));
+}
+
+/** @internal Compare a move against the verified original archive and its pending append. */
+export function freedIdsWithArchiveFacts(before: Ledger, after: Ledger, original: ArchiveReservationFacts, appended?: ArchiveReservationFacts): string {
+  return renderFreed(freedEntriesOf(before, after, [original], appended ? [original, appended] : [original]), false);
 }
 
 /** Reserved ids the candidate would free, one entry each (`#485`, `the highest id N`). */

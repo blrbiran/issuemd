@@ -363,13 +363,16 @@ export function reservedProseReferences(
   archive?: ArchivedFrames,
   ceiling = referenceCeiling(ledger),
 ): ProseReference[] {
-  const reserves = (reference: ProseReference) => {
-    if (reference.external) return false;
-    if (reference.local) return true;
-    const parsed = parseId(reference.id);
-    return parsed != null && parsed.start <= ceiling;
-  };
+  const reserves = (reference: ProseReference) => reservesProseAt(reference, ceiling);
   return [...proseReferences(ledger).filter(reserves), ...archivedReferences(archive).filter(reserves)];
+}
+
+/** @internal */
+export function reservesProseAt(reference: ProseReference, ceiling: number): boolean {
+  if (reference.external) return false;
+  if (reference.local) return true;
+  const parsed = parseId(reference.id);
+  return parsed != null && parsed.start <= ceiling;
 }
 
 /** Archive frames whose prose still reserves ids once it has left the ledger (round 37 §15.2). */
@@ -397,19 +400,32 @@ function framePseudo(kind: string, payload: readonly string[]): { ledger: Ledger
   return pseudo;
 }
 
-/**
- * `#N` references inside moved evidence/section/criteria payloads, read with
- * the ledger's own prose rules. Body frames are excluded (the closed-body
- * rule). `line` is 0: these lines are not in the ledger; `archived` names the frame.
- */
+/** @internal */
+type ArchiveIdentity = { kind: string; key: string };
+/** @internal */
+type ArchivedCitation = { ids: IdSpan[]; archived: ArchiveIdentity };
+
+function hasArchivedProse(kind: string): boolean {
+  return kind === "evidence" || kind === "section" || kind === "criteria";
+}
+
+function collectArchivedProse(found: ProseReference[], { kind, key }: ArchiveIdentity, payload: readonly string[]) {
+  const { ledger, first } = framePseudo(kind, payload);
+  for (const reference of proseReferences(ledger, [{ start: first, end: first + payload.length - 1, where: "archive" }])) {
+    found.push({ ...reference, line: 0, archived: { kind, key } });
+  }
+}
+
+function collectArchivedCitations(found: ArchivedCitation[], { kind, key }: ArchiveIdentity, payload: readonly string[]) {
+  for (const row of framePseudo(kind, payload).ledger.cited) {
+    if (row.ids?.length) found.push({ ids: row.ids, archived: { kind, key } });
+  }
+}
+
 function archivedReferences(archive?: ArchivedFrames): ProseReference[] {
   const found: ProseReference[] = [];
-  for (const { kind, key, payload } of archive?.frames ?? []) {
-    if (kind !== "evidence" && kind !== "section" && kind !== "criteria") continue;
-    const { ledger: pseudo, first } = framePseudo(kind, payload);
-    for (const reference of proseReferences(pseudo, [{ start: first, end: first + payload.length - 1, where: "archive" }])) {
-      found.push({ ...reference, line: 0, archived: { kind, key } });
-    }
+  for (const frame of archive?.frames ?? []) {
+    if (hasArchivedProse(frame.kind)) collectArchivedProse(found, frame, frame.payload);
   }
   return found;
 }
@@ -420,12 +436,7 @@ function archivedReferences(archive?: ArchivedFrames): ProseReference[] {
  * rows do (no ceiling). Closed-body frames still reserve nothing.
  */
 export function archivedCitations(archive?: ArchivedFrames): { ids: IdSpan[]; archived: { kind: string; key: string } }[] {
-  const found: { ids: IdSpan[]; archived: { kind: string; key: string } }[] = [];
-  for (const { kind, key, payload } of archive?.frames ?? []) {
-    if (kind !== "evidence") continue;
-    for (const row of framePseudo(kind, payload).ledger.cited) if (row.ids?.length) found.push({ ids: row.ids, archived: { kind, key } });
-  }
-  return found;
+  return archivedCitationsOf(archive?.frames ?? [], (frame) => frame.payload);
 }
 
 /**
@@ -442,9 +453,32 @@ export function archivedCitationsOf<F extends { kind: string; key: string }>(
     if (frame.kind !== "evidence") continue;
     const payload = load(frame);
     if (!payload) continue;
-    for (const row of framePseudo(frame.kind, payload).ledger.cited) if (row.ids?.length) found.push({ ids: row.ids, archived: { kind: frame.kind, key: frame.key } });
+    collectArchivedCitations(found, frame, payload);
   }
   return found;
+}
+
+/** @internal */
+export type ArchiveReservationFacts = {
+  cited: ArchivedCitation[];
+  notes: ArchiveIdentity[];
+  prose: ProseReference[];
+};
+
+/** @internal Ordered facts for a reservation proof, without holding any frame payload. */
+export function archiveReservationFactsOf<F extends ArchiveIdentity>(
+  frames: Iterable<F>, load: (frame: F) => readonly string[],
+): ArchiveReservationFacts {
+  const facts: ArchiveReservationFacts = { cited: [], notes: [], prose: [] };
+  for (const frame of frames) {
+    const { kind, key } = frame;
+    if (kind === "close-note") facts.notes.push({ kind, key });
+    if (!hasArchivedProse(kind)) continue;
+    const payload = load(frame);
+    if (kind === "evidence") collectArchivedCitations(facts.cited, frame, payload);
+    collectArchivedProse(facts.prose, frame, payload);
+  }
+  return facts;
 }
 
 /** `alsoKnown`: ids held elsewhere, e.g. by tables in evidence frames (round 39 #248), so not "untracked". */

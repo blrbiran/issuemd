@@ -51,7 +51,7 @@ test("check coalesces compaction and size probes but independently verifies W201
   expect(result.stdout).toContain("; move older rounds out with: issuemd body 'ledger.md' 2");
   expect(result.stdout).toContain("\ncompaction: 1 issue(s)");
   expect(result.stdout).toContain("\nsize: open bodies hold ");
-  expect(JSON.parse(result.stderr)).toEqual({ opens: 4, fullReads: 1 });
+  expect(JSON.parse(result.stderr)).toEqual({ opens: 4, fullReads: 0 });
   expect(readFileSync(join(directory, "ledger.md"), "utf8")).toBe(ledger);
   expect(readFileSync(join(directory, "ledger.archive.md"), "utf8")).toBe(archive);
 });
