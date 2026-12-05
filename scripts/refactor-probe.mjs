@@ -25,6 +25,7 @@ const largePaddingFrames = 100;
 const cases = new Map([
   ...defaultCases,
   ["5k-show", ["show", "ledger.md", "550", "--json"]],
+  ["5k-priority-batch", ["priority", "ledger.md", ...Array.from({ length: 550 }, (_, i) => String(550 - i)), "P0", "--dry-run", "--json"]],
   ["small-show", ["show", "ledger.md", "2", "--json"]],
   // Select the heavier workloads explicitly to keep the default suite short.
   ["100mb-archive-check", ["check", "ledger.md", "--json"]],
@@ -131,8 +132,9 @@ if (mode === "parity") {
     ["read", "ledger.md", "正文"], ["read", "-", "正文"],
   ];
   const writeCases = [
-    ["status", "ledger.md", "2", "观察"], ["rename", "ledger.md", "2", "新标题"],
+    ["status", "ledger.md", "2", "观察"], ["rename", "ledger.md", "2", "新标题 | 对照"],
     ["priority", "ledger.md", "2", "P0"],
+    ["status", "ledger.md", "4", "3", "2", "观察"], ["priority", "ledger.md", "4", "2", "P0"],
     ["close", "ledger.md", "2"], ["close", "ledger.md", "3", "2", "--note", "已验证", "--status", "已修"],
     ["close", "ledger.md", "2", "--keep-body"], ["expunge", "ledger.md", "1", "--to", "rows.md"],
   ];
@@ -176,6 +178,21 @@ if (mode === "parity") {
     }
     if (source === malformed) continue;
     for (const args of writeCases) replay(args, source);
+  }
+  // Preserve reference behavior when all rows already hold the target value,
+  // or when the first failed ID and a range error must both be reported.
+  reset(canonical.replaceAll("| P1 |", "| P0 |").replaceAll("| P2 |", "| P0 |"));
+  for (const options of [[], ["--json"], ["--dry-run"], ["--dry-run", "--json"]]) {
+    const args = ["priority", "ledger.md", "2", "3", "P0", ...options];
+    assert.deepEqual(cli(builds[1], args), cli(builds[0], args), "skipped cell batch");
+    comparisons++;
+  }
+  reset(canonical);
+  for (const verb of ["status", "priority"]) {
+    const args = [verb, "ledger.md", "801", "8", verb === "status" ? "观察" : "P0", "--json"];
+    assert.deepEqual(cli(builds[1], args), cli(builds[0], args), "refused cell batch");
+    comparisons++;
+    replay([verb, "ledger.md", "2", "3", verb === "status" ? "观察" : "P0"], `﻿${canonical}`);
   }
   const anchor = "**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n";
   assert.ok(canonical.includes(anchor));
@@ -325,6 +342,14 @@ if (mode === "parity") {
         if (failure) throw new Error(`${label}: ${failure}; ${JSON.stringify(metrics)}`);
         results[index].push(metrics);
       }
+    }
+    if (name === "5k-priority-batch") {
+      const [reference, candidate] = builds.map((build) => cli(build, args, "utf8"));
+      assert.equal(reference.status, 0, reference.stderr);
+      const preview = JSON.parse(reference.stdout);
+      assert.equal(preview.ids.length, 550);
+      assert.equal((preview.diff.match(/^\+\| \d+ \| 未决 \| P0 \|/gm) ?? []).length, 550);
+      assert.deepEqual(candidate, reference, "550-row batch preview changed");
     }
     if (name === "100mb-archive-siblings") {
       for (const build of builds) {

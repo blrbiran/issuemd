@@ -85,9 +85,7 @@ import {
   unescapeCell,
   formatRow,
   guideBlockLines,
-  archiveHeading,
   serializeKeptBodyV3,
-  ARCHIVE_HEADING,
   insertBlock,
   insertLines,
   labelName,
@@ -133,6 +131,8 @@ import {
 } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
 import { readLedgerDocument, snapshotOf, type LedgerDocument } from "./ledger-document.js";
+import { createParseIndex } from "./parse-index.js";
+import { materializeEdits, renameEdits, type EditPlan, type EditSource, type LineEdit, type Loaded } from "./edit-plan.js";
 import { inspectLedger, issueReadDiagnostics } from "./ledger-read-use-cases.js";
 import { withArchiveFacts, type CheckFrameSource } from "./archive-check-facts.js";
 
@@ -1024,7 +1024,8 @@ function runCommand(argv: string[], streamOutput: boolean): BinResult {
     case "reopen":
       return cmdReopen(positionals.slice(1), values);
     case "status":
-      return cmdStatus(positionals.slice(1), values);
+    case "priority":
+      return cmdCell(head, positionals.slice(1), values);
     case "rename":
       return cmdRename(positionals.slice(1), values);
     case "body":
@@ -1033,8 +1034,6 @@ function runCommand(argv: string[], streamOutput: boolean): BinResult {
       return cmdCriteria(positionals.slice(1), values);
     case "narrow":
       return cmdNarrow(positionals.slice(1), values);
-    case "priority":
-      return cmdPriority(positionals.slice(1), values);
     case "split":
       return cmdSplit(positionals.slice(1), values);
     case "prune":
@@ -1970,14 +1969,6 @@ function readArchivedSection(file: string, document: LedgerDocument, title: stri
 
 // ---- shared write plumbing --------------------------------------------
 
-/**
- * `path` is where the bytes really live: a symlinked ledger is read and
- * written through to its target, so the link itself survives the atomic
- * rename (dogfood #19). `links` > 1 means other hard links exist; they keep
- * the old inode after a rename, which callers are warned about.
- */
-type Loaded = { doc: Document; lines: string[]; path: string; links: number; snapshot: string };
-
 /** Bare S binds only content; the reviewed token adds identity, inputs and operation. */
 const IF_UNCHANGED = /^([0-9a-f]{16})(?:-([0-9a-f]{48}))?$/;
 const IF_UNCHANGED_LEGACY = /^([0-9a-f]{16})-(?:[0-9a-f]{16}|[0-9a-f]{32})$/;
@@ -2582,7 +2573,7 @@ function batchFramesRefusal(
 }
 
 /** Validated output consumed by both the preview and application paths. */
-type EditPlan = {
+type GatedCandidate = {
   unchanged: boolean;
   newLines: string[];
   content: string;
@@ -2635,7 +2626,7 @@ function gateCandidate(
   before: Diagnostic[],
   candidate: string[],
   { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes }: CommitOptions = {},
-): EditPlan | CliResult {
+): GatedCandidate | CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   if (newLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
   const content = joinDocument(newLines, loaded.doc);
@@ -2797,6 +2788,13 @@ function gateCandidate(
 /** A preview's receipt is marked as one (#253); the real write keeps the plain receipt. */
 function previewReceipt(receipt: string | undefined): string | undefined {
   return receipt ? `preview: ${receipt}` : receipt;
+}
+
+function commitEditPlan(file: string, plan: EditPlan, dryRun: boolean, options: CommitOptions = {}): CliResult {
+  const { loaded, ledger, errors, warnings } = plan.source;
+  return commit(file, loaded, errors, materializeEdits(plan), dryRun, {
+    ...options, baselineWarnings: { parsed: ledger, warnings },
+  });
 }
 
 function commit(
@@ -3332,7 +3330,7 @@ function archiveForReservations(file: string, ledger?: ReturnType<typeof parseLe
 function openLedger(
   file: string,
   expected?: string,
-): { loaded: Loaded; ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[]; warnings: Diagnostic[] } | CliResult {
+): EditSource | CliResult {
   const loaded = loadWritable(file, expected);
   if ("code" in loaded) return loaded;
   const ledger = serializedSource(loaded.doc, joinDocument(loaded.lines, loaded.doc));
@@ -6028,45 +6026,6 @@ function cmdReopen(rest: string[], v: Values): CliResult {
   };
 }
 
-function cmdStatus(rest: string[], v: Values): CliResult {
-  if (rest.length > 3) return cmdCellBatch("status", rest, v);
-  const file = rest[0];
-  const idText = rest[1];
-  const next = rest[2];
-  if (file == null || idText == null || next == null || rest.length !== 3) {
-    return err(`usage: ${COMMANDS.status.usage}\n`, 2);
-  }
-  if (!statusCategory(next)) return err(`issuemd status: unknown status '${next}'\n`, 2);
-  const opened = openLedger(file, v["if-unchanged"]);
-  if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings } = opened;
-
-  const found = findRow(ledger, idText);
-  if (!found) return missingIssue("status", idText);
-  const refused = perIdRefusal("status", idText, found);
-  if (refused) return refused;
-  // `status` is also the repair verb for a typo'd word: an undeclared status
-  // has no category, so fall back to the table the row actually lives in.
-  const from = statusCategory(found.row.status);
-  const to = statusCategory(next)!;
-  const current = from ?? found.table;
-  if (current !== to) {
-    const verb = to === "closed" ? "issuemd close" : "issuemd reopen";
-    return err(
-      `issuemd status: #${idText} is ${found.row.status} (${current}); ` +
-        `${next} is ${to} — use '${verb}'\n`,
-      2,
-    );
-  }
-
-  const lines = [...loaded.lines];
-  lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 1, next);
-  return commit(file, loaded, errors, lines, !!v["dry-run"], {
-    baselineWarnings: { parsed: ledger, warnings },
-    receipt: `#${idText} status ${found.row.status} → ${next}`,
-  });
-}
-
 function cmdRename(rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];
@@ -6081,9 +6040,9 @@ function cmdRename(rest: string[], v: Values): CliResult {
   if (next === "") return err("issuemd rename: title must not be empty\n", 2);
   const badTitle = titleProblem(next);
   if (badTitle) return err(`issuemd rename: ${badTitle}\n`, 2);
-  const opened = openLedger(file, v["if-unchanged"]);
-  if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings } = opened;
+  const source = openLedger(file, v["if-unchanged"]);
+  if ("code" in source) return source;
+  const { ledger } = source;
 
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("rename", idText);
@@ -6108,41 +6067,12 @@ function cmdRename(rest: string[], v: Values): CliResult {
     }
   }
 
-  const lines = [...loaded.lines];
-  const changes: string[] = [];
-  const reportTitle = (copy: string, old: string) =>
-    changes.push(`updated #${idText} ${copy}: ${JSON.stringify(old)} → ${JSON.stringify(next)}\n`);
-  if (!sameSummary) {
-    lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 3, next);
-    reportTitle("table summary", found.row.summary);
-  }
-  const block = bodyBlocks(ledger).find(
-    (candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText,
-  );
-  if (block && unescapeCell(block.title) !== next) {
-    lines[block.line - 1] = `### Issue ${idText}: ${next}`;
-    reportTitle("body title", unescapeCell(block.title));
-  }
-  // A kept-body archive heading is a third copy of the summary; keep it in
-  // step, or it silently disagrees with the table forever (dogfood #40).
-  // Only archives inside a canonical 附录 section are managed; multiple
-  // appendix sections form one logical archive area.
-  const archiveIndex = discoverArchives(ledger);
-  for (const { section, id } of archiveIndex.archives) {
-    if (id !== idText) continue;
-    const index = section.line_start - 1;
-    const match = ARCHIVE_HEADING.exec(lines[index]!);
-    if (match && unescapeCell(match[2]!) !== next) {
-      lines[index] = archiveHeading(idText, next);
-      reportTitle("archive title", unescapeCell(match[2]!));
-    }
-  }
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], { baselineWarnings: { parsed: ledger, warnings }, receipt: `#${idText} renamed` });
+  const { edits, changes } = renameEdits(source, found, idText, next);
+  const result = commitEditPlan(file, { source, edits }, !!v["dry-run"], { receipt: `#${idText} renamed` });
   if (result.code !== 0) return result;
-  if (next.includes("|")) {
-    changes.push("W205: the new title contains a pipe; it was escaped in the table cell\n");
-  }
-  return { ...result, stderr: result.stderr + changes.join("") };
+  const titles = changes.map(({ copy, old }) => `updated #${idText} ${copy}: ${JSON.stringify(old)} → ${JSON.stringify(next)}\n`).join("");
+  const pipe = next.includes("|") ? "W205: the new title contains a pipe; it was escaped in the table cell\n" : "";
+  return { ...result, stderr: result.stderr + titles + pipe };
 }
 
 /** Last nonblank body line, or the heading line for an empty body. */
@@ -8543,32 +8473,6 @@ function cmdNarrow(rest: string[], v: Values): CliResult {
   return result.code === 0 && stampNote ? { ...result, stderr: result.stderr + stampNote } : result;
 }
 
-/** Change one row's priority; the only row field that had no verb (dogfood #30). */
-function cmdPriority(rest: string[], v: Values): CliResult {
-  if (rest.length > 3) return cmdCellBatch("priority", rest, v);
-  const [file, idText, next] = rest;
-  if (file == null || idText == null || next == null || rest.length !== 3) {
-    return err(`usage: ${COMMANDS.priority.usage}\n`, 2);
-  }
-  if (!PRIORITIES.includes(next)) {
-    const hint = parseId(next) ? " (the last argument is the value)" : "";
-    return err(`issuemd priority: expected one of ${PRIORITIES.filter(Boolean).join(", ")} or "", got '${next}'${hint}\n`, 2);
-  }
-  const opened = openLedger(file, v["if-unchanged"]);
-  if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings } = opened;
-  const found = findRow(ledger, idText);
-  if (!found) return missingIssue("priority", idText);
-  const refused = perIdRefusal("priority", idText, found);
-  if (refused) return refused;
-  const lines = [...loaded.lines];
-  lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 2, next);
-  return commit(file, loaded, errors, lines, !!v["dry-run"], {
-    baselineWarnings: { parsed: ledger, warnings },
-    receipt: `#${idText} priority ${found.row.priority || "(none)"} → ${next || "(none)"}`,
-  });
-}
-
 /**
  * `list --json --with-body` returns what a batch reader needs: body.content
  * (ready for `body --body-file -`) and criteriaItems. The other show --json
@@ -9230,53 +9134,60 @@ function compactConservation(
  * every id changes or none does (dogfood #198). Each id gets the same checks as
  * the single-id verb; ids already at the value are skipped and named.
  */
-function cmdCellBatch(verb: "priority" | "status", rest: string[], v: Values): CliResult {
-  const file = rest[0]!;
+function cmdCell(verb: "priority" | "status", rest: string[], v: Values): CliResult {
+  const file = rest[0];
+  const next = rest.at(-1);
+  if (file == null || next == null || rest.length < 3) return err(`usage: ${COMMANDS[verb].usage}\n`, 2);
   const ids = rest.slice(1, -1);
-  const next = rest.at(-1)!;
-  if (new Set(ids).size !== ids.length) return err(`issuemd ${verb}: an id is repeated in ${ids.join(" ")}\n`, 2);
+  const batch = ids.length > 1;
+  if (batch && new Set(ids).size !== ids.length) return err(`issuemd ${verb}: an id is repeated in ${ids.join(" ")}\n`, 2);
+  const to = verb === "status" ? statusCategory(next) : undefined;
   if (verb === "priority" && !PRIORITIES.includes(next)) {
-    return err(`issuemd priority: expected one of ${PRIORITIES.filter(Boolean).join(", ")} or "", got '${next}' (the last argument is the value)\n`, 2);
+    const hint = batch || parseId(next) ? " (the last argument is the value)" : "";
+    return err(`issuemd priority: expected one of ${PRIORITIES.filter(Boolean).join(", ")} or "", got '${next}'${hint}\n`, 2);
   }
-  if (verb === "status" && !statusCategory(next)) return err(`issuemd status: unknown status '${next}' (the last argument is the value)\n`, 2);
-  const opened = openLedger(file, v["if-unchanged"]);
-  if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  if (verb === "status" && !to) return err(`issuemd status: unknown status '${next}'${batch ? " (the last argument is the value)" : ""}\n`, 2);
+  const source = openLedger(file, v["if-unchanged"]);
+  if ("code" in source) return source;
+  const { loaded, ledger } = source;
+  const index = batch ? createParseIndex(() => ledger) : undefined;
   const problems: CliResult[] = [];
-  const changes: { idText: string; line: number; from: string }[] = [];
+  const edits: LineEdit[] = [];
+  const receipts: string[] = [];
   const skipped: string[] = [];
-  for (const idText of ids) {
-    const found = findRow(ledger, idText);
-    if (!found) { problems.push(missingIssue(verb, idText)); continue; }
-    const refused = perIdRefusal(verb, idText, found);
+  const describe = (value: string) => verb === "priority" ? value || "(none)" : value;
+  for (const id of ids) {
+    const found = index ? index.findRow(id) : findRow(ledger, id);
+    if (!found) { problems.push(missingIssue(verb, id)); continue; }
+    const refused = perIdRefusal(verb, id, found);
     if (refused) { problems.push(refused); continue; }
-    if (verb === "status") {
+    if (to) {
+      // For a misspelled status, repair within the table the row lives in.
       const current = statusCategory(found.row.status) ?? found.table;
-      const to = statusCategory(next)!;
       if (current !== to) {
-        problems.push(err(`issuemd status: #${idText} is ${found.row.status} (${current}); ${next} is ${to} — use '${to === "closed" ? "issuemd close" : "issuemd reopen"}'\n`, 2));
+        problems.push(err(`issuemd status: #${id} is ${found.row.status} (${current}); ${next} is ${to} — use '${to === "closed" ? "issuemd close" : "issuemd reopen"}'\n`, 2));
         continue;
       }
     }
-    const from = verb === "priority" ? found.row.priority : found.row.status;
-    if (from === next) { skipped.push(`#${idText} already ${next || "(none)"}`); continue; }
-    changes.push({ idText, line: found.row.line, from });
+    const from = found.row[verb];
+    if (batch && from === next) { skipped.push(`#${id} already ${describe(next)}`); continue; }
+    const line = found.row.line;
+    edits.push({ line, text: replaceCell(loaded.lines[line - 1]!, verb === "priority" ? 2 : 1, next) });
+    receipts.push(`#${id} ${verb} ${describe(from)} → ${describe(next)}`);
   }
   if (problems.length > 0) {
+    if (!batch) return problems[0]!;
     const code = problems.some((problem) => problem.code === 2) ? 2 : 1;
     return {
       code, stdout: "", stderr: problems.map((problem) => problem.stderr).join("") + `issuemd ${verb}: nothing written (${problems.length} of ${ids.length} id(s) refused)\n`,
       meta: { dryRun: !!v["dry-run"], snapshot: "", warnings: [], ids },
     };
   }
-  const lines = [...loaded.lines];
-  for (const change of changes) lines[change.line - 1] = replaceCell(lines[change.line - 1]!, verb === "priority" ? 2 : 1, next);
-  const describe = (value: string) => verb === "priority" ? value || "(none)" : value;
-  const result = commit(file, loaded, errors, lines, !!v["dry-run"], {
+  const result = commitEditPlan(file, { source, edits }, !!v["dry-run"], {
     ...(skipped.length ? { report: `${skipped.join("; ")}\n` } : {}),
-    receipt: changes.map((change) => `#${change.idText} ${verb} ${describe(change.from)} → ${describe(next)}`).join(", "),
+    receipt: receipts.join(", "),
   });
-  return result.meta ? { ...result, meta: { ...result.meta, ids } } : result;
+  return batch && result.meta ? { ...result, meta: { ...result.meta, ids } } : result;
 }
 
 /**

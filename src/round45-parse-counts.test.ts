@@ -46,6 +46,26 @@ test.each([["status", "观察"], ["rename", "新标题"], ["priority", "P0"]] as
   } finally { __setTestHook(undefined); }
 });
 
+test.each([["status", "观察"], ["priority", "P0"]] as const)("%s batch applies every edit with one indexed original and one candidate check", async (verb, value) => {
+  const path = join(dir, `${verb}-batch.md`);
+  const rows = Array.from({ length: 60 }, (_, index) => `| ${index + 100} | 未决 | P2 | 主题 ${index} |`).join("\n");
+  const source = canonical.replace("\n\n## 已关闭", `\n${rows}\n\n## 已关闭`);
+  writeFileSync(path, source);
+  const ids = Array.from({ length: 60 }, (_, index) => String(index + 100)).reverse();
+  const stages: string[] = [];
+  __setTestHook((stage) => stages.push(stage));
+  try {
+    const { result, parses } = await measure([verb, path, ...ids, value, "--json"]);
+    expect(result.code).toBe(0);
+    const out = readFileSync(path, "utf8");
+    expect(out).toBe(source.replace(rows, verb === "status" ? rows.replaceAll("| 未决 |", "| 观察 |") : rows.replaceAll("| P2 |", "| P0 |")));
+    expect(JSON.parse(result.stdout).ids).toEqual(ids);
+    expect(parses).toBe(2);
+    expect(stages.filter((stage) => stage === "check-parsed-ledger")).toHaveLength(2);
+    expect(stages.filter((stage) => stage === "index-ledger-rows")).toHaveLength(1);
+  } finally { __setTestHook(undefined); }
+});
+
 test.each(["\n", "\r\n"] as const)("close reuses serially identical source and final candidate work (%p)", async (eol) => {
   if (process.platform === "win32") return; // Archive writes are unsupported there.
   const path = join(dir, "close.md");

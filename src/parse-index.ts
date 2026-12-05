@@ -9,6 +9,7 @@ type RowLookup = (id: string) => FoundRow | undefined;
 type Entry = Pick<FoundRow, "row" | "table" | "span"> & { order: number };
 
 function indexRows(ledger: Ledger): RowLookup {
+  testStage("index-ledger-rows");
   const exact = new Map<string, Entry>();
   const ranges: Entry[] = [];
   const orderedLookup: RowLookup = (id) => findRow(ledger, id);
