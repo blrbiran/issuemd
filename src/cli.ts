@@ -36,7 +36,7 @@ import { matchProgressCue } from "./progress-matcher.js";
 import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readBytesNoFollow, readRaw, testStage, writeAtomically, type Document } from "./io.js";
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archivedEvidence, expandEvidence } from "./archive-body.js";
-import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, parseArchive, planArchiveAppend, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchiveForCheck, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveCopyFix, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, probeArchive, publishFrames, withArchiveManifest, type FrameInput, type PublishedArchive } from "./archive-file.js";
+import { archiveFrameHeading, archiveHeaderLedger, parseArchive, planArchiveAppend, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchiveForCheck, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveCopyFix, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, probeArchive, publishFrames, withArchiveManifest, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaProjectionChanges, describeLostPointer, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
@@ -44,16 +44,16 @@ import { captureJsonManifest, captureManifest, capturePlanManifestBytes, compact
 import { compareCompactIntent, decodeCompactIntent, encodeCompactIntent, intentDateCurrent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, type CompactIntentChange, type CompactIntentItem, type DecodedCompactIntent } from "./compact-intent.js";
 import { archivedCriteriaPointers, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { freedIdList, freedIds, freedIdsNote, freedIdsWithArchiveFacts, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop, uniqueSectionHeading } from "./drop.js";
+import { freedIdList, freedIds, freedIdsNote, freedIdsWithArchiveFacts, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop } from "./drop.js";
 import { readArchiveReservationFacts } from "./archive-reservations.js";
 import { expungedDestination, inventoryExpungeTo, setExpungeTo } from "./expunge-to.js";
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, resolveExpungeDestination, SPLIT_ID_LIMIT, targetTailDiff } from "./expunge.js";
 import { operationDigest } from "./preview-operation.js";
-import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, evidenceSwaps, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, reuseEvidenceRuns, reuseSectionRun, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointerSwaps, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
+import { applyEvidencePlans, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, evidenceSwaps, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionRestore, reuseEvidenceRuns, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionPointerSwaps, sectionPointers, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { collapseBlankRuns, removeAppendixBlock } from "./blank-lines.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, structuralView, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveNote, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
-import { checkLedger, checkParsedLedger, claimedFrameIdentities, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
+import { checkLedger, checkParsedLedger, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findOutputChunks, renderFindOutput } from "./find-output.js";
 import { archiveReservationFactsOf, archivedCitations, findLedgerText, findLedgerTextOf, findScope, missingProseReferences, referenceBounds, reservedProseReferences, type SearchMatch } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, criteriaItemsRecordFor, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -140,6 +140,10 @@ import { inspectLedger, issueReadDiagnostics } from "./ledger-read-use-cases.js"
 import { withArchiveFacts, type CheckFrameSource } from "./archive-check-facts.js";
 
 import { planReopen, REOPEN_HISTORY_LABEL as reopenHistoryLabel } from "./reopen-workflow.js";
+import {
+  compactConservation, planCriteriaBatch, planSectionCandidate, reliedPointers, reuseAfter,
+  reuseReport, reuseSnapshot, uniqueArchiveClaims, type CompactStep, type ReuseSnapshot,
+} from "./archive-edit-plans.js";
 export { snapshotOf } from "./ledger-document.js";
 import { adopt, type Decision } from "./adopt.js";
 import { youngDeadHolderWaitMs, describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
@@ -5301,7 +5305,7 @@ function closeCriteriaManifest(context: RunContext, file: string, manifestPath: 
   if ("code" in opened) return opened;
   const { loaded } = opened;
   const date = planDate(v);
-  const batch = planCriteriaBatch(opened.ledger, loaded, items, date, file);
+  const batch = planCriteriaBatch(opened.ledger, loaded.doc, items, date, shellQuote(file), onceArchive(loaded.path));
   const { moves, refusals, unchanged } = batch;
   const candidate = batch.candidate ?? loaded.lines;
   if (refusals.length > 0) {
@@ -5346,38 +5350,6 @@ const manifestHash = (bytes: Buffer) => createHash("sha256").update(bytes).diges
 /** The clause every `--if-plan` mismatch ends its first line with (round 40 §4, dogfood #259). */
 const planBound = (file: string) =>
   `(a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ${shellWord(file)})`;
-
-/**
- * The manifest items applied in order on one in-memory ledger (shared by
- * `close --criteria-manifest` and `compact`). Every refused item is listed;
- * ids already moved are `unchanged`. `candidate` is the last move's lines.
- */
-function planCriteriaBatch(ledger: ReturnType<typeof parseLedger>, loaded: Loaded, items: CriteriaManifestItem[], date: string, file: string, archiveSnapshot?: ArchiveRead) {
-  const moves: PlannedCriteriaMove[] = [];
-  const refusals: { line: string; code: number }[] = [];
-  const unchanged: string[] = [];
-  // Each move plans on the previous move's candidate, so its record lines are
-  // in that intermediate text. Report the lines of the ledger the user is
-  // reviewing instead (#236).
-  const original = inventoryCriteriaItemsRecords(ledger).records;
-  const archive = archiveSnapshot ? () => archiveSnapshot : onceArchive(loaded.path);
-  for (const item of items) {
-    let planned = planCriteriaMove(ledger, item.id, item.summary, date, shellQuote(file), archive);
-    if ("error" in planned) {
-      refusals.push({ line: planned.error, code: planned.code });
-      continue;
-    }
-    if ("unchanged" in planned) {
-      unchanged.push(item.id);
-      continue;
-    }
-    const at = planned.record && original.find((record) => record.id === item.id);
-    if (at) planned = { ...planned, record: { start: at.start, end: at.end } };
-    moves.push(planned);
-    ledger = parseLedger(joinDocument(planned.candidate, loaded.doc));
-  }
-  return { moves, refusals, unchanged, ledger, candidate: moves.at(-1)?.candidate };
-}
 
 const criteriaAlreadyNote = (unchanged: string[]) =>
   unchanged.length > 0 ? `note: already in the archive file: ${unchanged.map((id) => `#${id}`).join(", ")}\n` : "";
@@ -6079,47 +6051,6 @@ function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger
  * `prepareArchive` takes: 附录 body/criteria pointers, in-place markers (kept
  * bodies included) and moved close notes (keyed `ID.N`).
  */
-function reliedPointers(ledger: ReturnType<typeof parseLedger>): { kind: string; id: string; sha16: string }[] {
-  const notePointers = ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))
-    ? inventoryCloseNotes(ledger).pointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 }))
-    : [];
-  return [...archivedPointers(ledger), ...inPlaceMarkers(ledger), ...notePointers];
-}
-
-type ReuseSnapshot = { prepared: PreparedArchive; frames: ParsedArchive["frames"]; claimed: Set<string> };
-
-function reuseSnapshot(path: string, ledger: ReturnType<typeof parseLedger>, includeAll = false): ReuseSnapshot | undefined {
-  try {
-    // The final prepare still validates all relied-on pointers. Only use this
-    // early snapshot for choosing possible reuse and proving the split.
-    const prepared = prepareArchive(path);
-    if ("refusal" in prepared) return;
-    const frames = prepared.current?.parsed.frames ?? [];
-    if (!includeAll && !frames.some(({ kind }) => kind === "evidence" || kind === "section")) return;
-    return { prepared, frames, claimed: claimedFrameIdentities(ledger, frames) };
-  } catch { /* the final prepare reports the original archive failure */ }
-  return undefined;
-}
-
-function reuseAfter(snapshot: ReuseSnapshot, frames: FrameInput[]): ParsedArchive["frames"] {
-  const next = archiveBytesAfter(snapshot.prepared, frames);
-  return next ? parseArchive(next).frames : snapshot.frames;
-}
-
-function uniqueArchiveClaims(ledger: ReturnType<typeof parseLedger>): boolean {
-  const seen = new Set<string>();
-  for (const { kind, id, sha16 } of reliedPointers(ledger)) {
-    const key = `${kind}\0${id}\0${sha16}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-  }
-  return true;
-}
-
-function reuseReport(shas: readonly string[]): string {
-  return shas.map(sha => `reused unclaimed frame sha256 ${sha}\n`).join("");
-}
-
 type EvidenceCandidate = {
   frames: FrameInput[];
   candidate: string[];
@@ -8163,82 +8094,6 @@ function cmdSection(context: RunContext, rest: string[], v: Values): CliResult {
 
 // ---- section --to-archive / --from-archive (round 37 spec §4.2, §6.1, §15.7) ----
 
-type SectionCandidateResult =
-  | { error: string; code: number; candidates?: string[]; none?: undefined }
-  | { none: string }
-  | {
-    none?: undefined;
-    section: Extract<ReturnType<typeof planSectionMove>, { section: unknown }>["section"];
-    run: NonNullable<Extract<ReturnType<typeof planSectionMove>, { section: unknown }>["run"]>;
-    frames: FrameInput[];
-    candidate: string[];
-    restoredAt: { pointerLine: number; payload: string[] }[];
-    report: string;
-    item: { level: number; [key: string]: unknown };
-    sourcePointers: { key: string; sha16: string }[];
-    reused: string[];
-  };
-
-/**
- * One section move on `lines` (shared by `section --to-archive` and
- * `compact`): the frame, the candidate, where its pointer block lands (for
- * the conservation proof), the preview text and the `--json` item. `none`
- * says there is nothing after the section's pointer blocks to move.
- */
-function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lines: string[], title: string, occurrence: number | undefined, date: string, snapshot?: ReuseSnapshot, allowSplit = true): SectionCandidateResult {
-  const plan = planSectionMove(ledger, title, occurrence);
-  if ("error" in plan) return plan;
-  const { section, run, refs } = plan;
-  if (plan.identical) {
-    return { none: `section "${section.title}": nothing moved: the text after its pointer blocks is ${plan.identical}; delete the copy by hand, or leave it\n` };
-  }
-  if (!run) return { none: `section "${section.title}": nothing after its pointer blocks to move\n` };
-  if (snapshot && !plan.pointers.length && !uniqueSectionHeading(ledger, section) &&
-      snapshot.frames.some(frame => frame.kind === "section" && frame.key === run.key && frame.sha256 === run.sha256)) {
-    return { error: `section "${section.title}": cannot attribute the identical archive frame to one of the duplicate headings; distinguish their titles and preview again`, code: 3 };
-  }
-  const label = run.k === 1 ? "外移记录" : `外移记录 ${run.k}`;
-  const bytes = Buffer.byteLength(run.payload.join("\n"), "utf8");
-  const report = `section "${section.title}": move L${run.from + 1}–L${run.to} (${run.payload.length} lines, ${thousands(bytes)} bytes) as **${label}**\n` +
-    (refs.issues.length ? `issue references in it: ${refs.issues.map((id) => `#${id}`).join(", ")}\n` : "") +
-    (refs.guide.length ? `guide references: ${refs.guide.map((line) => `L${line}`).join(", ")} (the heading stays, so they still resolve)\n` : "");
-  const runs = snapshot && allowSplit ? reuseSectionRun(ledger, plan, snapshot.frames, snapshot.claimed) : [run];
-  const frames: FrameInput[] = runs.map(({ key, payload }) => ({ kind: "section", key, date, payload, title: section.title }));
-  try {
-    frames.forEach(serializeArchiveFrame);
-  } catch (error) {
-    return { error: `section "${section.title}" (L${section.from}) cannot become an archive frame: ${(error as Error).message}`, code: 2 as const };
-  }
-  let candidate = lines;
-  for (const part of [...runs].reverse()) candidate = applySectionRun(candidate, part);
-  let shift = 0;
-  let restoredAt = runs.map(part => {
-    const pointerLine = part.from + part.pointer.length + shift;
-    shift += part.pointer.length - part.payload.length;
-    return { pointerLine, payload: part.payload };
-  });
-  const reused = runs.filter(part => part.reused).map(part => part.sha256);
-  const parsed = parseLedger(candidate.join("\n"));
-  const fallbackOrRefuse = () => reused.length
-    ? planSectionCandidate(ledger, lines, title, occurrence, date, snapshot, false)
-    : { error: `section "${section.title}" cannot name unique, readable archive frames`, code: 3 as const };
-  if (!uniqueArchiveClaims(parsed)) return fallbackOrRefuse();
-  if (snapshot) {
-    const next = reuseAfter(snapshot, frames);
-    const swaps = sectionSwaps(parsed, `${"#".repeat(section.level)} ${section.title}`, occurrence, next, "section --to-archive");
-    const selected = new Set(restoredAt.map(({ pointerLine }) => pointerLine));
-    if ("error" in swaps) return fallbackOrRefuse();
-    const proven = swaps.swaps.filter(swap => selected.has(swap.marker + 1))
-      .map(swap => ({ pointerLine: swap.marker + 1, payload: swap.frame.payload }));
-    if (proven.length !== selected.size || conservationProblem(lines, candidate, proven, "section")) return fallbackOrRefuse();
-    restoredAt = proven;
-  }
-  const item = { title: section.title, level: section.level, key: runs[0]!.key, from: run.from + 1, to: run.to, lines: run.payload.length, bytes, sha256: run.sha256, k: run.k, refs,
-    ...(reused.length ? { runs: runs.map(({ from, to, sha256, reused }) => ({ from: from + 1, to, sha256, reused: !!reused })) } : {}) };
-  return { section, run, frames, candidate, restoredAt, report: report + reuseReport(reused), item, reused,
-    sourcePointers: plan.pointers.map(({ key, sha16 }) => ({ key, sha16 })) };
-}
-
 function sectionArchive(context: RunContext, file: string, title: string, v: Values): CliResult {
   const mode = v["to-archive"] ? "--to-archive" : "--from-archive";
   const verb = `issuemd section ${mode}`;
@@ -8323,12 +8178,6 @@ function sectionArchive(context: RunContext, file: string, title: string, v: Val
 }
 
 // ---- compact (round 37 spec §10) ----
-
-/** One part of a compaction, kept for the whole-run proof under the lock. */
-type CompactStep =
-  | { kind: "criteria"; before: string[]; after: string[] }
-  | { kind: "section" | "evidence"; before: string[]; after: string[]; restored: { pointerLine: number; payload: string[] }[] }
-  | { kind: "close-note"; before: string[]; after: string[]; frames: FrameInput[] };
 
 /**
  * `compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …]
@@ -8431,6 +8280,7 @@ function compactAttempt(context: RunContext, rest: string[], v: Values, intent: 
   let lines = loaded.lines;
   const snapshot = reuseSnapshot(loaded.path, ledger, true);
   const archiveSnapshot: ArchiveRead | undefined = snapshot && { parsed: snapshot.prepared.current?.parsed, ...(snapshot.prepared.current ? {} : { missing: true }) };
+  const criteriaArchiveReader = () => archiveSnapshot ? () => archiveSnapshot : onceArchive(loaded.path);
   const steps: CompactStep[] = [];
   const frames: FrameInput[] = [];
   const report: string[] = [];
@@ -8439,7 +8289,7 @@ function compactAttempt(context: RunContext, rest: string[], v: Values, intent: 
   // 1. criteria
   let unchanged: string[] = [];
   if (items.length > 0) {
-    const batch = planCriteriaBatch(ledger, loaded, items, date, file, archiveSnapshot);
+    const batch = planCriteriaBatch(ledger, loaded.doc, items, date, shellQuote(file), criteriaArchiveReader());
     unchanged = batch.unchanged;
     refusals.push(...batch.refusals);
     const unserialisable = unserialisableCriteria(batch.moves);
@@ -8453,7 +8303,7 @@ function compactAttempt(context: RunContext, rest: string[], v: Values, intent: 
       })));
     }
     if (batch.refusals.length === 0 && !unserialisable && batch.candidate) {
-      steps.push({ kind: "criteria", before: lines, after: batch.candidate });
+      steps.push({ kind: "criteria", before: lines });
       frames.push(...batch.moves.map((move) => move.frame));
       report.push(...criteriaMoveLines(batch.moves, loaded.path));
       jsonItems.push(...criteriaMoveItems(batch.moves).map((item) => ({ kind: "criteria", ...item })));
@@ -8486,7 +8336,7 @@ function compactAttempt(context: RunContext, rest: string[], v: Values, intent: 
       refusals.push({ line: `section "${title}": conservation check failed: ${problem}`, code: 3 });
       continue;
     }
-    steps.push({ kind: "section", before: lines, after: move.candidate, restored: move.restoredAt });
+    steps.push({ kind: "section", before: lines, restored: move.restoredAt });
     frames.push(...move.frames);
     logical.push({ kind: "section", selector: sectionSelector(title), labels: [], sha256: move.run.sha256, pointers: move.sourcePointers });
     report.push(move.report.trimEnd());
@@ -8516,7 +8366,7 @@ function compactAttempt(context: RunContext, rest: string[], v: Values, intent: 
           if (evidence.report) report.push(evidence.report.trimEnd());
           jsonItems.push(...evidence.items.map((item) => ({ kind: "evidence", ...item })));
           if (evidence.frames.length > 0) {
-            steps.push({ kind: "evidence", before: lines, after: evidence.candidate, restored: evidence.restored });
+            steps.push({ kind: "evidence", before: lines, restored: evidence.restored });
             frames.push(...evidence.frames);
             lines = evidence.candidate;
           }
@@ -8540,7 +8390,7 @@ function compactAttempt(context: RunContext, rest: string[], v: Values, intent: 
           logical.push({ kind: "close-note", selector: frame.key, labels: [], sha256: payloadSha(frame.payload),
             pointers: inventory.pointers.filter(({ id }) => id === owner).map(({ key, sha16 }) => ({ key, sha16 })) });
         }
-        steps.push({ kind: "close-note", before: lines, after: notes.candidate, frames: notes.frames });
+        steps.push({ kind: "close-note", before: lines, frames: notes.frames });
         frames.push(...notes.frames);
         report.push(...closeNoteMoveLines(notes.moves, archiveName, dry));
         jsonItems.push(...notes.moves.map((move) => ({ kind: "close-note", ...move })));
@@ -8582,7 +8432,7 @@ function compactAttempt(context: RunContext, rest: string[], v: Values, intent: 
   // Do the inverse proof outside the lock. Under it, recheck only the
   // identity and stable raw bytes captured by the successful plan attempt.
   const proof = (first: string[], final: string[]) => compactConservation(steps, first, final, (target) => {
-    const batch = planCriteriaBatch(asLedger(target), loaded, items, date, file, archiveSnapshot);
+    const batch = planCriteriaBatch(asLedger(target), loaded.doc, items, date, shellQuote(file), criteriaArchiveReader());
     return batch.refusals.length === 0 ? batch.candidate : undefined;
   });
   const beforePublish = () => {
@@ -8631,39 +8481,6 @@ function compactAttempt(context: RunContext, rest: string[], v: Values, intent: 
     stderr: result.stderr + created,
     meta: { ...result.meta, plan: token, extra: { ...result.meta.extra, items: jsonItems, ...(archive ? { archive } : {}) } },
   };
-}
-
-/**
- * The whole-run proof (round 37 §10): undo the parts in reverse order — each
- * pointer block put back by position, the criteria part re-planned from its
- * input — and require every intermediate ledger, and finally the original,
- * byte for byte.
- */
-function compactConservation(
-  steps: CompactStep[],
-  original: string[],
-  final: string[],
-  criteriaFrom: (lines: string[]) => string[] | undefined,
-): string | undefined {
-  let current = final;
-  for (let at = steps.length - 1; at >= 0; at--) {
-    const step = steps[at]!;
-    const target = at === 0 ? original : step.before;
-    if (step.kind === "criteria") {
-      const replanned = criteriaFrom(target);
-      if (!replanned || replanned.length !== current.length || replanned.some((line, index) => line !== current[index])) {
-        return "conservation check failed: the criteria part no longer reproduces from the ledger";
-      }
-    } else if (step.kind === "close-note") {
-      const problem = closeNoteMoveProblem(target, current, step.frames);
-      if (problem) return `conservation check failed (close notes): ${problem}`;
-    } else {
-      const problem = conservationProblem(target, current, step.restored, step.kind);
-      if (problem) return `conservation check failed (${step.kind}): ${problem}`;
-    }
-    current = target;
-  }
-  return undefined;
 }
 
 /**
