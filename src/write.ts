@@ -11,21 +11,23 @@
  */
 
 type Op = { kind: " " | "-" | "+"; text: string };
+const CONTEXT = 3;
 
-/**
- * Shortest edit script between two line arrays (Myers, O((N+M)·D)). Common
- * prefix and suffix are trimmed first, so a ledger write with a handful of
- * changed lines costs almost nothing even on a multi-thousand-line file.
- */
-function editScript(old: string[], next: string[]): Op[] {
+/** Myers over the changed middle, with only the common lines a hunk can use. */
+function editScript(old: string[], next: string[]): { start: number; ops: Op[] } {
   let head = 0;
   while (head < old.length && head < next.length && old[head] === next[head]) head++;
+  if (head === old.length && head === next.length) return { start: 0, ops: [] };
   let tail = 0;
   while (
     tail < old.length - head && tail < next.length - head &&
     old[old.length - 1 - tail] === next[next.length - 1 - tail]
   ) tail++;
-  const a = old.slice(head, old.length - tail);
+  const start = Math.max(0, head - CONTEXT);
+  const before = old.slice(start, head).map((text): Op => ({ kind: " ", text }));
+  const end = old.length - tail;
+  const after = old.slice(end, end + CONTEXT).map((text): Op => ({ kind: " ", text }));
+  const a = old.slice(head, end);
   const b = next.slice(head, next.length - tail);
 
   const n = a.length;
@@ -38,7 +40,7 @@ function editScript(old: string[], next: string[]): Op[] {
   const offset = max + 1;
   const v = new Int32Array(2 * max + 3);
   const trace: Int32Array[] = [];
-  let found = n === 0 && m === 0;
+  let found = false;
   for (let d = 0; d <= Math.min(max, MAX_D) && !found; d++) {
     trace.push(v.slice(offset - d - 1, offset + d + 2));
     for (let k = -d; k <= d; k += 2) {
@@ -58,12 +60,12 @@ function editScript(old: string[], next: string[]): Op[] {
     }
   }
   if (!found) {
-    return [
-      ...old.slice(0, head).map((text): Op => ({ kind: " ", text })),
+    return { start, ops: [
+      ...before,
       ...a.map((text): Op => ({ kind: "-", text })),
       ...b.map((text): Op => ({ kind: "+", text })),
-      ...old.slice(old.length - tail).map((text): Op => ({ kind: " ", text })),
-    ];
+      ...after,
+    ] };
   }
 
   // Walk the trace backwards to recover the script. trace[d] holds V for
@@ -93,11 +95,7 @@ function editScript(old: string[], next: string[]): Op[] {
   }
   middle.reverse();
 
-  return [
-    ...old.slice(0, head).map((text): Op => ({ kind: " ", text })),
-    ...middle,
-    ...old.slice(old.length - tail).map((text): Op => ({ kind: " ", text })),
-  ];
+  return { start, ops: [...before, ...middle, ...after] };
 }
 
 /**
@@ -116,15 +114,14 @@ export function unifiedDiff(
   /** The file's BOM (U+FEFF) when it has one: it belongs to the first line. */
   bom = "",
 ): string {
-  const CONTEXT = 3;
-  const ops = editScript(old, next);
-  if (ops.every((op) => op.kind === " ")) return "";
+  const { start: omitted, ops } = editScript(old, next);
+  if (ops.length === 0) return "";
 
-  // Line numbers (0-based) of each op on both sides.
+  // Absolute line numbers (0-based), including the omitted common prefix.
   const oldAt: number[] = [];
   const newAt: number[] = [];
-  let o = 0;
-  let nn = 0;
+  let o = omitted;
+  let nn = omitted;
   for (const op of ops) {
     oldAt.push(o);
     newAt.push(nn);

@@ -19,15 +19,14 @@ describe("unifiedDiff", () => {
     expect(diff).toContain("@@");
   });
 
-  test("includes context lines around changes", () => {
-    const old = ["1", "2", "3", "4", "5", "6", "7", "8"];
-    const next = ["1", "2", "3", "X", "5", "6", "7", "8"];
-    const diff = unifiedDiff(old, next, "f.md");
-    // Context before and after the change
-    expect(diff).toContain(" 3");
-    expect(diff).toContain(" 5");
-    expect(diff).toContain("-4");
-    expect(diff).toContain("+X");
+  test("keeps three context lines and absolute hunk coordinates", () => {
+    const old = Array.from({ length: 15 }, (_, index) => String(index + 1));
+    const next = old.slice();
+    next[7] = "X";
+    expect(unifiedDiff(old, next, "f.md")).toBe([
+      "--- a/f.md", "+++ b/f.md", "@@ -5,7 +5,7 @@",
+      " 5", " 6", " 7", "-8", "+X", " 9", " 10", " 11", "",
+    ].join("\n"));
   });
 
   test("handles insertions (new lines added)", () => {
