@@ -452,7 +452,8 @@ export function archivedCitationsOf<F extends { kind: string; key: string }>(
   for (const frame of frames) {
     if (frame.kind !== "evidence") continue;
     const payload = load(frame);
-    if (!payload) continue;
+    // Every cited row belongs to a pipe block, and EVIDENCE_PREFIX has no pipes.
+    if (!payload?.some((line) => line.includes("|"))) continue;
     collectArchivedCitations(found, frame, payload);
   }
   return found;

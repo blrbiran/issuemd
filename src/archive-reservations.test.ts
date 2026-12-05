@@ -5,7 +5,8 @@ import { ARCHIVE_HEADER, serializeArchiveFrame, type FrameInput } from "./archiv
 import { readArchiveReservationFacts } from "./archive-reservations.js";
 import { freedIds, freedIdsWithArchiveFacts } from "./drop.js";
 import { parseLedger } from "./ledger.js";
-import { archiveReservationFactsOf } from "./ledger-search.js";
+import { archivedCitations, archivedCitationsOf, archiveReservationFactsOf } from "./ledger-search.js";
+import { __setTestHook } from "./io.js";
 import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
 
 const { fixture } = round42Fixtures("reservations");
@@ -33,6 +34,38 @@ test("one load by frame projects ordered evidence rows and prose, not body or no
     { id: "92", local: true, archived: { kind: "evidence", key: "2" } },
     { id: "31", local: undefined, archived: { kind: "section", key: "s-0123456789ab" } },
   ]);
+});
+
+test("citation-only reads skip parsing evidence without pipes and preserve visible table IDs", () => {
+  const pipeFree = { kind: "evidence", key: "1", payload: ["本台账后续记录如下", "见 #92 的结果。"] };
+  const visible = { kind: "evidence", key: "2", payload: [...evidence.payload] };
+  const hidden = { kind: "evidence", key: "3", payload: ["```md", ...evidence.payload, "```"] };
+  const unavailable = { kind: "evidence", key: "4", payload: undefined };
+  const body = { kind: "body", key: "5", payload: [...evidence.payload] };
+  const expected = [{ ids: [{ start: 84, end: 84, suffix: "" }], archived: { kind: "evidence", key: "2" } }];
+  const loaded: string[] = [];
+  let parses = 0;
+  const prior = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook((stage) => { if (stage === "parse-ledger") parses++; });
+  try {
+    expect(archivedCitationsOf([pipeFree, visible, hidden, unavailable, body], (frame) => {
+      loaded.push(frame.key);
+      return frame.payload;
+    })).toEqual(expected);
+    expect(loaded).toEqual(["1", "2", "3", "4"]);
+    expect(parses).toBe(2);
+
+    parses = 0;
+    expect(archivedCitations({ frames: [pipeFree, visible, hidden, body].map((frame) => ({ ...frame, payload: [...frame.payload] })) })).toEqual(expected);
+    expect(parses).toBe(2);
+  } finally {
+    __setTestHook(undefined);
+    if (prior === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = prior;
+  }
+  expect(archiveReservationFactsOf([pipeFree], (frame) => frame.payload).prose.map(({ id }) => id)).toEqual(["92"]);
+  expect(() => archivedCitationsOf([pipeFree], () => { throw new Error("archive changed"); })).toThrow("archive changed");
 });
 
 test("archive proof compares ceiling on each side of a move and appends candidate frame facts", () => {
