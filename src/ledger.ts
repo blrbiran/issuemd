@@ -1838,3 +1838,15 @@ export function structuralView(lines: string[], finalNewline: boolean) {
     cited: [] as UnreadableRow[], blocks, errors, warnings,
   };
 }
+
+/** @internal */
+export function hiddenArchiveNote(inventory: ArchiveInventory, id: string, ledger: ReturnType<typeof parseLedger>): string | undefined {
+  const visible = inventory.archives.filter((archive) => archive.id === id);
+  const malformed = visible
+    .map(({ section }) => locateArchivePayload(ledger, section, inventory.masks).refusal)
+    .find((refusal) => refusal?.recognized);
+  if (malformed) return `#${id}: ${malformed.reason} (L${malformed.line})`;
+  if (visible.length > 0) return undefined;
+  const refusal = hiddenArchiveRefusal(inventory, id);
+  if (refusal) return `#${id}: ${refusal.reason} (${refusal.lines.map((line) => `L${line}`).join(", ")})`;
+}

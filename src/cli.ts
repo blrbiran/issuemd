@@ -29,7 +29,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import { fileURLToPath } from "node:url";
 
-import { inlineCodeRanges, mayContainFence, scan } from "./scan.js";
+import { mayContainFence, scan } from "./scan.js";
 import { inCommentSpan, MAX_STAMP_SEQ, maxStampSeq, reconcileStamps, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, visibleStamp, type StampCounts } from "./round-stamps.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
@@ -39,10 +39,10 @@ import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archi
 import { archiveBytesAfter, archiveFrameHeading, archiveHeaderLedger, parseArchive, planArchiveAppend, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchiveForCheck, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type ParsedArchive, type SiblingScan, archiveCopyFix, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, probeArchive, publishFrames, withArchiveManifest, type FrameInput, type PublishedArchive } from "./archive-file.js";
 import { parseId, parseIds, compareIds, IdSet, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
-import { criteriaProjectionChanges, describeLostPointer, hasLostBody, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
+import { criteriaProjectionChanges, describeLostPointer, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
 import { captureJsonManifest, captureManifest, capturePlanManifestBytes, compactPlanToken, criteriaManifestItems, ledgerIdentity, ledgerIdentityDigest, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
 import { compareCompactIntent, decodeCompactIntent, encodeCompactIntent, intentDateCurrent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, type CompactIntentChange, type CompactIntentItem, type DecodedCompactIntent } from "./compact-intent.js";
-import { archivedCriteriaPointers, closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
+import { archivedCriteriaPointers, closedCriteriaSource, planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { freedIdList, freedIds, freedIdsNote, freedIdsWithArchiveFacts, locateSection, movesFreeNothing, planBlockDrop, planSectionDrop, uniqueSectionHeading } from "./drop.js";
 import { readArchiveReservationFacts } from "./archive-reservations.js";
@@ -51,8 +51,8 @@ import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishE
 import { operationDigest } from "./preview-operation.js";
 import { applyEvidencePlans, applySectionRun, classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, comparable, compareRoundOrder, conservationProblem, evidenceSwaps, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionMove, planSectionRestore, reuseEvidenceRuns, reuseSectionRun, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, sectionArgument, sectionPointerSwaps, sectionPointers, sectionSwaps, type EvidencePlan, type EvidenceSelect, type PlannedRun, type RoundBlock, type RoundOrder } from "./compaction.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
-import { appendixBlankLines, collapseBlankRuns, removeAppendixBlock } from "./blank-lines.js";
-import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, structuralView, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveRefusal, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
+import { collapseBlankRuns, removeAppendixBlock } from "./blank-lines.js";
+import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, structuralView, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveNote, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, claimedFrameIdentities, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findOutputChunks, renderFindOutput } from "./find-output.js";
 import { archiveReservationFactsOf, archivedCitations, findLedgerText, findLedgerTextOf, findScope, missingProseReferences, referenceBounds, reservedProseReferences, type SearchMatch } from "./ledger-search.js";
@@ -103,7 +103,9 @@ import {
   tableRange,
   closingCriteriaMismatch,
   closingCriteriaAdvice,
-  normalizedCriteriaItems,
+  bodyInsertAt,
+  duplicateAppendixProblem,
+  reclaimEmptyAutoAppendix,
 } from "./ledger-edit.js";
 import {
   filterRows,
@@ -137,6 +139,7 @@ import { finalizeCandidate, materializeEdits, renameEdits, terminate, type EditP
 import { inspectLedger, issueReadDiagnostics } from "./ledger-read-use-cases.js";
 import { withArchiveFacts, type CheckFrameSource } from "./archive-check-facts.js";
 
+import { planReopen, REOPEN_HISTORY_LABEL as reopenHistoryLabel } from "./reopen-workflow.js";
 export { snapshotOf } from "./ledger-document.js";
 import { adopt, type Decision } from "./adopt.js";
 import { youngDeadHolderWaitMs, describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "./lock.js";
@@ -3341,23 +3344,6 @@ function openLedger(
 
 // ---- write commands ---------------------------------------------------
 
-/**
- * Where a new body block for `id` belongs: before the first body whose id is
- * larger, else just past the last body. Bodies must stay strictly ascending
- * (E105), so appending blindly would fail for an explicitly low `--id`.
- */
-function bodyInsertAt(
-  ledger: ReturnType<typeof parseLedger>,
-  id: IdSpan,
-  bodySectionEnd: number,
-): number {
-  const blocks = [...bodyBlocks(ledger)].sort((a, b) => compareIds(a.id, b.id));
-  const later = blocks.find((block) => compareIds(block.id, id) > 0);
-  if (later) return later.line;
-  const last = blocks.at(-1);
-  return last ? last.end + 1 : bodySectionEnd + 1;
-}
-
 /** The line a body write for `found` touches last: its insertion point minus one when it has no block yet. */
 function bodyInsertLine(ledger: ReturnType<typeof parseLedger>, found: NonNullable<ReturnType<typeof findRow>>): number {
   const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
@@ -3383,17 +3369,6 @@ function perIdRefusal(verb: string, idText: string, found: NonNullable<ReturnTyp
   const ids = found.row.ids.map(spanText).join(", ");
   const what = found.row.ids.length > 1 ? `shares a row with other ids (${ids})` : `is inside the range ${ids}`;
   return err(`issuemd ${verb}: #${idText} ${what}; split the row first: issuemd split FILE ${idText}\n`, 2);
-}
-
-function hiddenArchiveNote(inventory: ReturnType<typeof discoverArchives>, id: string, ledger: ReturnType<typeof parseLedger>): string | undefined {
-  const visible = inventory.archives.filter((archive) => archive.id === id);
-  const malformed = visible
-    .map(({ section }) => locateArchivePayload(ledger, section, inventory.masks).refusal)
-    .find((refusal) => refusal?.recognized);
-  if (malformed) return `#${id}: ${malformed.reason} (L${malformed.line})`;
-  if (visible.length > 0) return undefined;
-  const refusal = hiddenArchiveRefusal(inventory, id);
-  if (refusal) return `#${id}: ${refusal.reason} (${refusal.lines.map((line) => `L${line}`).join(", ")})`;
 }
 
 /** Rows in `status`'s category, used by close/reopen/status decisions. */
@@ -4128,9 +4103,8 @@ function insertNoteFrames(lines: string[], ledger: ReturnType<typeof parseLedger
 }
 
 function duplicateAppendixRefusal(verb: string, appendices: { line_start: number }[], code = 2): CliResult | undefined {
-  if (appendices.length <= 1) return;
-  const locations = appendices.map(({ line_start }) => `L${line_start}`).join(", ");
-  return err(`issuemd ${verb}: W266 multiple ## 附录 sections (${locations}); resolve the duplicate headings before writing archives\n`, code);
+  const problem = duplicateAppendixProblem(appendices);
+  return problem === undefined ? undefined : err(`issuemd ${verb}: ${problem}\n`, code);
 }
 
 /**
@@ -5256,207 +5230,12 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
 }
 
 /**
- * Wrap commit-hash-shaped tokens in inline code. Candidates come from
- * `hashSpans`, W202's own rule (a digit is required, UUIDs are skipped), so
- * evidence wraps exactly what the checker would flag (round 39 #27).
- */
-function inlineCodeCommitHashes(text: string): string {
-  const ranges = inlineCodeRanges(text);
-  let result = text;
-  for (const { hash, start: index } of hashSpans(text).reverse()) {
-    if (ranges.some(([start, end]) => index > start && index < end)) continue;
-    let start = index;
-    while (start > 0 && text[start - 1] === "`") start--;
-    let end = index + hash.length;
-    while (end < text.length && text[end] === "`") end++;
-    const content = text.slice(start, end);
-    const ticksInside = [...content.matchAll(/`+/g)].reduce((max, run) => Math.max(max, run[0].length), 0);
-    const delimiter = "`".repeat(ticksInside + 1);
-    const replacement = `${delimiter} ${content} ${delimiter}`;
-    result = result.slice(0, start) + replacement + result.slice(end);
-  }
-  return result;
-}
-
-/**
- * The body lines reopen puts under `### Issue N:` from an archived payload.
- * A table-only close criterion stays history separate from the payload: it
- * is appended as `**关闭时判据**` unless the payload already states it. The
- * line is derived at reopen time, never part of an archived payload; so when
- * the payload already holds a one-line `**关闭时判据**` (an earlier reopen
- * wrote it), the last one is updated in place instead of adding a second
- * (round 41 I3). `replaced` is the payload index of that line.
- */
-function restoreArchivedBody(criteria: string, payload: string[], criterionEvidence: string): { lines: string[]; replaced?: number } {
-  const restored = [...payload];
-  const archivedCriteria = extractCriteria(restored);
-  if (criteria === "") return { lines: restored };
-  const history = labelBlocksIn(restored).filter(({ label }) => label === "关闭时判据").at(-1);
-  const wanted = JSON.stringify(normalizedCriteriaItems(criteria));
-  if (history) {
-    if (JSON.stringify(normalizedCriteriaItems([history.inline, ...history.lines.slice(1)].join("\n"))) === wanted) return { lines: restored };
-    // Only the one-line form is rewritten; a hand-written block with more
-    // lines stays, and the new line goes after it (the last one counts).
-    if (history.lines.slice(1).every((line) => line.trim() === "")) {
-      const at = history.line - 1;
-      if (/^\*\*关闭时判据\*\*[:：]/.test(restored[at]!)) {
-        restored[at] = `**关闭时判据**：${criterionEvidence}`;
-        return { lines: restored, replaced: at };
-      }
-    }
-  } else if (archivedCriteria === criteria) {
-    return { lines: restored };
-  }
-  // Insert before the payload's trailing blank lines, so the line keeps one
-  // blank before it and the next heading keeps its separator (a push after
-  // the trailing blank left a double blank above and none below).
-  let end = restored.length;
-  while (end > 0 && restored[end - 1]!.trim() === "") end--;
-  restored.splice(end, 0, "", `**关闭时判据**：${criterionEvidence}`);
-  return { lines: restored };
-}
-
-/**
  * The label reopen gives a restored body's old criteria once the table's
  * criteria replace them (round 39 §12-2, #237). It must not read as a
  * criteria label or alias, a review/round head, or a sentence label: it holds
  * history, so `close --criteria-from-body` and `criteriaItems` skip it.
  */
-export const REOPEN_HISTORY_LABEL = "重开前的验收条件";
-
-const LEADING_BOLD_LABEL = /^( {0,3})\*\*([^*]+?)([:：]?)\*\*/;
-/** Trailing `（…）` / `(…)` qualifiers of a label name, kept when it is renamed. */
-const LABEL_QUALIFIERS = /(?:[ \t]*[（(][^（）()]*[）)])+$/u;
-
-/**
- * Rewrite the bold label span of one body line. The parser reads labels from
- * the rendered text (HTML comments removed), so the span is found there and
- * then located in the raw line outside any comment: `<!-- n -->**验收判据**`
- * renames the label, not the comment. Undefined when it cannot be located.
- */
-function rewriteLabelSpan(
-  raw: string,
-  visible: string,
-  rewrite: (name: string, colon: string) => string,
-): string | undefined {
-  const match = LEADING_BOLD_LABEL.exec(visible);
-  if (!match) return undefined;
-  const span = match[0].slice(match[1]!.length);
-  const opens = raw.indexOf("<!--");
-  const closes = raw.indexOf("-->");
-  // The line continues a comment opened earlier when the rendered text lost
-  // a prefix that ends in `-->` before any `<!--` of its own.
-  let inComment = visible !== raw && closes >= 0 && (opens < 0 || closes < opens);
-  for (let at = 0; at < raw.length;) {
-    if (inComment) {
-      const end = raw.indexOf("-->", at);
-      if (end < 0) return undefined;
-      inComment = false;
-      at = end + 3;
-    } else if (raw.startsWith("<!--", at)) {
-      inComment = true;
-      at += 4;
-    } else if (raw.startsWith(span, at)) {
-      return raw.slice(0, at) + rewrite(match[2]!, match[3]!) + raw.slice(at + span.length);
-    } else {
-      at++;
-    }
-  }
-  return undefined;
-}
-
-/**
- * Round 39 §4.2/§12-2 (#237): a restored body whose criteria differ from the
- * closed row's items gets a canonical `**验收判据**` with those items, and
- * every criteria block it had (canonical and alias) becomes one history block
- * at the first one's place: the first label is renamed (its qualifier kept),
- * later labels lose their bold (they are content of the history block now),
- * and every content line stays byte for byte. Undefined when the body has no
- * criteria block, or when the result does not read back as exactly one
- * criteria block holding `items` (the caller then keeps round 38's restore).
- */
-function promoteTableCriteria(restored: string[], items: string[]): string[] | undefined {
-  const fenced = fencedLines(restored, true);
-  const visibility = bodyVisibility(restored, fenced);
-  const blocks = labelBlocksIn(restored, 1, restored.length, fenced, visibility).filter(({ label }) => isCriteriaLabel(label));
-  const first = blocks[0];
-  if (!first || items.length === 0) return undefined;
-  const lines = [...restored];
-  const renamed = rewriteLabelSpan(restored[first.line - 1]!, visibility.text[first.line - 1]!, (name, colon) =>
-    `**${REOPEN_HISTORY_LABEL}${LABEL_QUALIFIERS.exec(name.trim())?.[0] ?? ""}${colon}**`);
-  if (renamed === undefined) return undefined;
-  const history = [renamed, ...first.lines.slice(1)];
-  for (const block of blocks.slice(1)) {
-    const plain = rewriteLabelSpan(restored[block.line - 1]!, visibility.text[block.line - 1]!, (name, colon) => name + colon);
-    if (plain === undefined) return undefined;
-    // A bare `追加判据` above a list reads as a forgotten label; keep a colon.
-    history.push("", /[:：]/.test(plain) ? plain : `${plain}：`, ...block.lines.slice(1));
-  }
-  for (const block of blocks.slice(1).reverse()) {
-    const at = block.line - 1;
-    lines.splice(at, block.lines.length);
-    // Leave one blank where the block was, not two.
-    if (at > 0 && lines[at - 1]!.trim() === "" && (at >= lines.length || lines[at]!.trim() === "")) lines.splice(at - 1, 1);
-  }
-  // Items go in verbatim (no hash wrapping): §4.2 requires criteriaItems to
-  // read the same before and after reopen, or the next close drifts the cell.
-  const canonical = items.length > 1
-    ? ["**验收判据**：", ...items.map((item, index) => `${index + 1}. ${item}`)]
-    : [`**验收判据**：${items[0]!}`];
-  lines.splice(first.line - 1, first.lines.length, ...canonical, "", ...history);
-  // Post-condition: the parser must see one criteria block with these items.
-  const after = labelBlocksIn(lines).filter(({ label }) => isCriteriaLabel(label));
-  const readBack = criteriaItemsFromOccurrences(criteriaOccurrences(lines)) ?? [];
-  if (after.length !== 1 || after[0]!.label !== "验收判据" || JSON.stringify(readBack) !== JSON.stringify(items)) return undefined;
-  return lines;
-}
-
-/**
- * Prove a reopen candidate puts `payload` back line for line right under the
- * issue heading, and leaves every other kept-body archive as it was.
- */
-function verifyRestoredPayload(
-  loaded: Loaded,
-  ledger: ReturnType<typeof parseLedger>,
-  lines: string[],
-  restoreAtEof: boolean,
-  idText: string,
-  payload: string[],
-  what: string,
-): CliResult | undefined {
-  const candidateLines = terminate(lines, loaded.doc, loaded.lines, restoreAtEof);
-  const candidateLedger = structuralView(candidateLines, loaded.doc.finalNewline);
-  const restoredBlock = bodyBlocks(candidateLedger).find((candidate) =>
-    `${candidate.id.start}${candidate.id.suffix}` === idText);
-  const actual = restoredBlock
-    ? candidateLedger.lines.slice(restoredBlock.line, restoredBlock.line + payload.length)
-    : [];
-  if (!restoredBlock || actual.length !== payload.length || actual.some((line, index) => line !== payload[index])) {
-    return err(`issuemd reopen: refusing to write; restored ${what} for #${idText} would change line records\n`, 3);
-  }
-  if (archivePayloadSnapshot(candidateLedger, idText) !== archivePayloadSnapshot(ledger, idText)) {
-    return err(`issuemd reopen: refusing to write; reopening #${idText} would hide or alter another archive\n`, 3);
-  }
-  return undefined;
-}
-
-/**
- * Drop a 附录 that issuemd created (it holds APPENDIX_AUTO) once nothing but
- * that marker and blank lines is left in it, with the blank line before it.
- * A user's own 附录, or one with any other line, stays.
- */
-function reclaimEmptyAutoAppendix(lines: string[]): string[] {
-  // The historical parse joined without a final newline, so the appendix
-  // extent stopped one line short and one trailing blank survived; keep that
-  // byte behavior while locating structure without a full parse.
-  const appendices = discoverArchives(structuralView(lines, false)).appendices;
-  const appendix = appendices[0];
-  if (appendices.length !== 1 || !appendix) return lines;
-  const inside = lines.slice(appendix.line_start, appendix.line_end);
-  if (!inside.includes(APPENDIX_AUTO) || !inside.every((line) => line === APPENDIX_AUTO || line.trim() === "")) return lines;
-  const start = lines[appendix.line_start - 2] === "" ? appendix.line_start - 1 : appendix.line_start;
-  return removeLines(lines, start, appendix.line_end - start + 1);
-}
+export const REOPEN_HISTORY_LABEL = reopenHistoryLabel;
 
 // ---- close --criteria-to-archive / --criteria-manifest (round 37 spec §6.2, §6.3) ----
 
@@ -5731,269 +5510,15 @@ function cmdReopen(context: RunContext, rest: string[], v: Values): CliResult {
     }
   }
 
-  // "" is a legal priority (most open rows in real ledgers have none).
-  const priority = found.row.priority;
-  // One source for closed criteria (round 37 §6.3): a moved cell reopens with
-  // its original text and record, read from the criteria frame.
-  const criteriaSource = closedCriteriaSource(ledger, () => archiveForCheck(loaded.path), idText, found.row.criteria);
-  if (criteriaSource.unavailable) {
-    return err(`issuemd reopen: #${idText}'s criteria were moved to the archive file but cannot be read: ${criteriaSource.unavailable}. ` +
-      "Restore the archive file (for example from git) and retry; reopening now would replace the criteria with the short summary. " +
-      `If the frame is lost for good, rewrite the cell first: issuemd close ${shellQuote(file)} ${idText} --criteria "TEXT" --replace-archived-criteria, then reopen ` +
-      "(--skeleton does not cover criteria; it only replaces a lost body)\n", 3);
-  }
-  if (criteriaSource.lost) {
-    // Round 41 E3: the summary is all that is left; it must not become the criteria.
-    return err(`issuemd reopen: #${idText}'s criteria were lost with the archive file (the cell ends with ${CRITERIA_LOST_SUFFIX}); ` +
-      `the summary is not the criteria. Write them first: issuemd close ${shellQuote(file)} ${idText} --criteria "TEXT", then reopen\n`, 2);
-  }
-  const closedCell = criteriaSource.cell;
-  const criteria = closedCell.trim();
-  const criterionEvidence = inlineCodeCommitHashes(criteria);
-  // `close --keep-body` archived the body in 附录 precisely so it could be
-  // recovered. Restore it instead of leaving an empty skeleton and a W250
-  // heading that claims the (now open) issue still has a kept body.
-  const archiveIndex = discoverArchives(ledger);
-  const appendices = archiveIndex.appendices;
-  const ambiguity = duplicateAppendixRefusal("reopen", appendices);
-  if (ambiguity) return ambiguity;
-  const archivedCandidates = archiveIndex.archives.filter(({ id }) => id === idText);
-  if (archivedCandidates.length > 1) {
-    const locations = archivedCandidates.map(({ section }) => `L${section.line_start}`).join(", ");
-    return err(
-      `issuemd reopen: multiple archives for #${idText} in 附录 (${locations}); merge or remove duplicates first\n`,
-      3,
-    );
-  }
-  const archived = archivedCandidates[0]?.section;
-  if (!archived) {
-    const hidden = hiddenArchiveNote(archiveIndex, idText, ledger);
-    if (hidden) return err(`issuemd reopen: ${hidden}\n`, 3);
-  }
-  // Round 36 spec §7: a body backed up to the archive file is named by one
-  // pointer in 附录. A kept body and a pointer together only come from hand
-  // edits or an older client; neither is preferred silently.
-  // Only the body pointer restores the body; a criteria pointer beside it is
-  // a different kind, not a duplicate (round 37 spec §4.0).
-  const pointers = archivedPointers(ledger).filter((pointer) => pointer.kind === "body" && pointer.id === idText);
-  if (archived && pointers.length > 0) {
-    return err(
-      `issuemd reopen: #${idText} has both a kept-body archive in 附录 (L${archived.line_start}) and an archive pointer ` +
-        `(L${pointers[0]!.line}); remove the one that is stale by hand, then retry\n`,
-      3,
-    );
-  }
-  if (pointers.length > 1) {
-    return err(`issuemd reopen: #${idText} has ${pointers.length} archive pointers (${pointers.map(({ line }) => `L${line}`).join(", ")}); keep one by hand, then retry\n`, 3);
-  }
-  const pointer = pointers[0];
-  let framePayload: string[] | undefined;
-  let skeletonReason: string | undefined;
-  if (pointer) {
-    const frame = readArchivedFrame(loaded.path, "body", idText, pointer.sha16);
-    if ("problem" in frame && frame.foreign) {
-      // The archive file is there; only its header names another ledger
-      // (a rename). A skeleton would throw away a body that is one edit away.
-      return err(`issuemd reopen: #${idText}'s backed-up body is in ${frame.name ? `'${frame.name}'` : "the archive file"}, but ${frame.problem}\n`, 3);
-    }
-    if ("problem" in frame) {
-      if (!v.skeleton) {
-        return err(
-          `issuemd reopen: #${idText}'s body was backed up${frame.name ? ` to '${frame.name}'` : ""} but cannot be restored: ${frame.problem}. ` +
-            `Restore the file (for example from git) and retry, or reopen with a skeleton body: issuemd reopen ${file} ${idText} --skeleton\n`,
-          3,
-        );
-      }
-      skeletonReason = frame.problem;
-    } else if (v.skeleton) {
-      return err(`issuemd reopen: #${idText}'s backed-up body is available in '${frame.name}'; --skeleton would discard it. Reopen without --skeleton\n`, 2);
-    } else {
-      framePayload = frame.frame.payload;
-    }
-  } else if (v.skeleton && (archived || !hasLostBody(ledger, idText))) {
-    // Round 41 E3: a body recorded as lost by sync --archive-lost reopens as a skeleton either way.
-    return err(`issuemd reopen: --skeleton applies only when #${idText}'s archive pointer names a frame that cannot be read; #${idText} has no archive pointer\n`, 2);
-  }
-  // The archive spans heading → end marker. Archives written before the
-  // marker existed fall back to the H3's extent, minus trailing blank lines
-  // (those separate it from whatever follows and must stay).
-  let archiveSpan: { start: number; end: number } | undefined;
-  let restored: string[] | undefined;
-  let archivedPayloadLines: string[] | undefined;
-  if (archived) {
-    const located = locateArchivePayload(ledger, archived, archiveIndex.masks);
-    if (!located.range) {
-      const reason = located.refusal?.reason ?? "the payload boundary is invalid";
-      return err(`issuemd reopen: archive for #${idText} cannot be restored: ${reason}; repair it first\n`, 3);
-    }
-    const range = located.range;
-    if (range.version === "v2" || range.version === "v3") {
-      restored = loaded.lines.slice(range.start - 1, range.end);
-      archivedPayloadLines = [...restored];
-    } else {
-      const overlapping = archiveIndex.hiddenArchives.filter(({ line }) => line >= range.start && line <= range.framingEnd);
-      if (overlapping.length > 0) {
-        const locations = overlapping.map(({ id, line }) => `#${id} at L${line}`).join(", ");
-        return err(`issuemd reopen: legacy archive for #${idText} overlaps a hidden kept-body archive (${locations}). Review the boundaries before retrying\n`, 3);
-      }
-      // Legacy keeps its original H3 and provenance note as restored body text.
-      restored = loaded.lines.slice(archived.line_start, range.end);
-    }
-    const rebuilt = restoreArchivedBody(criteria, restored, criterionEvidence);
-    if (rebuilt.replaced != null && archivedPayloadLines) archivedPayloadLines[rebuilt.replaced] = rebuilt.lines[rebuilt.replaced]!;
-    restored = rebuilt.lines;
-    const leadingBlank = loaded.lines[archived.line_start - 2] === "" && appendixBlankLines(ledger)[archived.line_start - 2];
-    archiveSpan = { start: leadingBlank ? archived.line_start - 1 : archived.line_start, end: range.framingEnd };
-  } else if (framePayload) {
-    const rebuilt = restoreArchivedBody(criteria, framePayload, criterionEvidence);
-    restored = rebuilt.lines;
-    archivedPayloadLines = [...framePayload];
-    // The in-place update of the derived **关闭时判据** line is the one
-    // change to the payload; the restore check expects it (round 41 I3).
-    if (rebuilt.replaced != null) archivedPayloadLines[rebuilt.replaced] = rebuilt.lines[rebuilt.replaced]!;
-  }
+  const plan = planReopen({
+    source: opened, found, file, quotedFile: shellQuote(file), idText, reopenStatus,
+    skeleton: v.skeleton === true, readCriteriaArchive: () => archiveForCheck(loaded.path),
+  });
+  if ("code" in plan) return err(plan.message, plan.code);
+  const { edit, criteriaPromoted, skeletonReason, bodyLines, restored } = plan;
 
-  // Reclaim only the exact generated section, and only if every remaining
-  // line is empty or the provenance marker. User comments also count as data.
-  const appendix = appendices[0];
-  if (archiveSpan && appendix && loaded.lines[appendix.line_start] === APPENDIX_AUTO) {
-    const remaining = loaded.lines.slice(appendix.line_start + 1, appendix.line_end)
-      .filter((_, index) => {
-        const line = appendix.line_start + 2 + index;
-        return line < archiveSpan!.start || line > archiveSpan!.end;
-      });
-    if (remaining.every((line) => line === "")) {
-      const start = loaded.lines[appendix.line_start - 2] === "" ? appendix.line_start - 1 : appendix.line_start;
-      archiveSpan = { start, end: archiveSpan.end };
-    }
-  }
-
-  // Remove the later block first so the earlier coordinates stay valid.
-  // The criteria-items record (and any close note) describes the closed row;
-  // reopening replaces that row with a body that carries the items again, so
-  // the record is reclaimed with it instead of being left stale.
-  // Remove only the exact generated frame: heading through end marker, plus
-  // one trailing blank the writer emitted. Anything before or after belongs to
-  // the user and stays (independent review of #169).
-  const recordInv = inventoryCriteriaItemsRecords(ledger);
-  if (recordInv.problems.some((problem) => problem.id === idText)) {
-    return err(`issuemd reopen: criteria items history for #${idText} is ambiguous or malformed; repair it before reopening\n`, 3);
-  }
-  const itemsRecord = recordInv.records.find((record) => record.id === idText);
-  const removals = [
-    { line: found.row.line, end: found.row.line, managed: false },
-    ...(archiveSpan ? [{ line: archiveSpan.start, end: archiveSpan.end, managed: false }] : []),
-    ...(itemsRecord ? [{ line: itemsRecord.start, end: itemsRecord.end, managed: true }] : []),
-  ].sort((a, b) => b.line - a.line);
-  let lines = loaded.lines;
-  for (const removal of removals) {
-    lines = removal.managed
-      ? removeAppendixBlock(structuralView(lines, loaded.doc.finalNewline), removal.line, removal.end)
-      : removeLines(lines, removal.line, removal.end - removal.line + 1);
-  }
-  // A kept body and its items record can share a generated 附录, and a
-  // dropped body leaves the record alone in one; the span check above sees
-  // only the archive, so reclaim an emptied auto 附录 whenever a record went.
-  if (itemsRecord) lines = reclaimEmptyAutoAppendix(lines);
-  if (pointer) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText));
-  // The criteria marker goes with the closed row; its frame stays (§6.3).
-  if (archivedPointers(ledger).some((marker) => marker.kind === "criteria" && marker.id === idText)) {
-    lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, "criteria"));
-  }
-
-  const fresh = structuralView(lines, loaded.doc.finalNewline);
-  const index = tableRange(fresh, "open");
-  if (!index) return err("issuemd reopen: the 索引 table is missing\n", 3);
-  const insertAt = (() => {
-    for (const row of fresh.rows.open) {
-      // Full ids: `2` sorts before `2a`.
-      if (compareIds(row.ids[0]!, found.span) > 0) return row.line;
-    }
-    return index.end + 1;
-  })();
-  lines = insertLines(lines, insertAt, [
-    formatRow([spanText(found.span), reopenStatus, priority, found.row.summary]),
-  ]);
-
-  // Coordinates for the body block are taken after the index edit landed,
-  // so they already reflect the one-line shift it caused.
-  const reopened = structuralView(lines, loaded.doc.finalNewline);
-  const bodySection = reopened.sections.find(
-    (section) => section.level === 2 && section.title === "正文",
-  );
-  if (!bodySection) return err("issuemd reopen: the 正文 section is missing\n", 3);
-  const hasRestoredBody = (archived != null || framePayload != null) && restored != null;
-  const bodyBlocksAfterReopen = bodyBlocks(reopened);
-  const hasLaterBody = bodyBlocksAfterReopen.some((block) => compareIds(block.id, found.span) > 0);
-  const lastBodyBlock = bodyBlocksAfterReopen.at(-1);
-  const appendToEnd = hasRestoredBody && bodySection.line_end === lines.length && !hasLaterBody &&
-    (!lastBodyBlock || lastBodyBlock.end === bodySection.line_end);
-  const bodyAt = appendToEnd ? lines.length + 1 : bodyInsertAt(reopened, found.span, bodySection.line_end);
-  let bodyLines: string[];
-  if (hasRestoredBody) {
-    bodyLines = [`### Issue ${spanText(found.span)}: ${found.row.summary}`, ...restored!];
-  } else {
-    bodyLines = bodySkeleton(spanText(found.span), found.row.summary);
-    // The record written at close time is authoritative: it was produced from
-    // the body items, not guessed from the flattened cell (dogfood #169).
-    // Cells with no record (closed before the record shipped, or corrected
-    // through `close --criteria`) fall back to the marker heuristic until the
-    // compatibility path is removed.
-    // Only the record proves boundaries. Without one, the compatibility
-    // heuristic may *report* a split in the read view, but rebuilding a list
-    // from it would write a guess into the body as fact (independent review of
-    // #169); the cell is restored verbatim instead.
-    // Items go in verbatim (no hash wrapping): §4.2 requires criteriaItems to
-    // read the same before and after reopen, or the next close drifts the cell.
-    const items = criteriaSource.record ?? [];
-    const label = found.row.status === "已修" ? "验收判据" : "关闭理由";
-    const criteriaAt = bodyLines.findIndex((line) => /^\*\*验收判据\*\*/.test(line));
-    if (criteriaAt >= 0 && closedCell.trim() !== "") {
-      bodyLines.splice(criteriaAt, 1, ...(items.length > 1
-        ? [`**${label}**：`, ...items.map((item, index) => `${index + 1}. ${item}`)]
-        : [`**${label}**：${closedCell}`]));
-    }
-  }
-  const restoreAtEof = appendToEnd;
-  const beforeBody = lines[bodyAt - 2];
-  const restoredBlock = hasRestoredBody && beforeBody !== undefined && beforeBody.trim() !== ""
-    ? ["", ...bodyLines]
-    : bodyLines;
-  lines = hasRestoredBody
-    ? insertLines(lines, bodyAt, restoredBlock)
-    : insertBlock(lines, bodyAt, bodyLines);
-
-  if (archivedPayloadLines) {
-    const refusal = verifyRestoredPayload(loaded, ledger, lines, restoreAtEof, idText, archivedPayloadLines, framePayload ? "archive frame" : "v2/v3 payload");
-    if (refusal) return refusal;
-  }
-
-  // Round 39 §12-2 (#237): only after the payload is proven restored, rewrite
-  // the candidate when the table's criteria differ from the body's. "Table
-  // items" are what closed-row `show --json` reports as criteriaItems (one
-  // helper, `closedCriteriaItems`); a later default close would otherwise put
-  // the old body criteria back into the table with no warning.
-  let criteriaPromoted: { from: string[]; to: string[] } | undefined;
-  // Only a cell that holds criteria is promoted: the skeleton path's rule
-  // (已修 → 验收判据, any other closed status → 关闭理由) decides, so a
-  // closure reason never becomes acceptance criteria.
-  if (hasRestoredBody && criteria !== "" && found.row.status === "已修") {
-    const occurrences = criteriaOccurrences(restored!);
-    const bodyItems = criteriaItemsFromOccurrences(occurrences) ?? [];
-    const tableItems = closedCriteriaItems(criteriaSource, occurrences).criteriaItems ?? [];
-    const promoted = JSON.stringify(tableItems) === JSON.stringify(bodyItems)
-      ? undefined
-      : promoteTableCriteria(restored!, tableItems);
-    if (promoted) {
-      const headingAt = bodyAt - 1 + (restoredBlock.length - bodyLines.length);
-      lines = [...lines.slice(0, headingAt + 1), ...promoted, ...lines.slice(headingAt + 1 + restored!.length)];
-      bodyLines = [bodyLines[0]!, ...promoted];
-      criteriaPromoted = { from: bodyItems, to: tableItems };
-    }
-  }
-
-  const committed = commitEditPlan(context, file, { source: opened, candidate: lines }, !!v["dry-run"], {
-    preserveTrailingBlanks: restoreAtEof,
+  const committed = commitEditPlan(context, file, edit, !!v["dry-run"], {
+    preserveTrailingBlanks: plan.preserveTrailingBlanks,
     receipt: `#${idText} reopened as ${reopenStatus}`,
     ...(criteriaPromoted ? { extra: { criteriaPromoted } } : {}),
   });
@@ -6009,7 +5534,7 @@ function cmdReopen(context: RunContext, rest: string[], v: Values): CliResult {
   const skeletonNote = skeletonReason !== undefined
     ? `note: #${idText} was reopened with a skeleton body because its backed-up body cannot be restored (${skeletonReason}); ` +
       `the archive pointer was removed and the archive file left as it is\n`
-    : archived == null && framePayload == null
+    : !restored
     ? `note: #${idText} had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; ` +
       `its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. ` +
       `Recover it from git (git log -p -- ${file}). A default close backs a prose body up to ${archiveNameHint(file)} so reopen can restore it; ` +

@@ -9,8 +9,8 @@
  */
 
 import type { LedgerRow, TableKind } from "./ledger.js";
-import { KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, htmlBlockLines, APPENDIX_AUTO, archiveInventory, archivedPointers, LOST_RECORD, type parseLedger } from "./ledger.js";
-import { compareIds, idText, parseId } from "./issue-id.js";
+import { bodyBlocks, structuralView, KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, htmlBlockLines, APPENDIX_AUTO, archiveInventory, archivedPointers, LOST_RECORD, type parseLedger } from "./ledger.js";
+import { compareIds, idText, parseId, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
 import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 import { hashSpans } from "./hash-scan.js";
@@ -1868,4 +1868,48 @@ export function relabelLine(line: string, from: string, to: string): string | un
   const parts = /^(\s*)(.*?)(\s*[:：]?\s*)$/s.exec(inner);
   if (!parts || parts[2] !== from) return undefined;
   return `${head[1]}${parts[1]}${to}${parts[3]}**${rest}${tail}`;
+}
+
+/**
+ * Where a new body block for `id` belongs: before the first body whose id is
+ * larger, else just past the last body. Bodies must stay strictly ascending
+ * (E105), so appending blindly would fail for an explicitly low `--id`.
+ * @internal
+ */
+export function bodyInsertAt(
+  ledger: ReturnType<typeof parseLedger>,
+  id: IdSpan,
+  bodySectionEnd: number,
+): number {
+  const blocks = [...bodyBlocks(ledger)].sort((a, b) => compareIds(a.id, b.id));
+  const later = blocks.find((block) => compareIds(block.id, id) > 0);
+  if (later) return later.line;
+  const last = blocks.at(-1);
+  return last ? last.end + 1 : bodySectionEnd + 1;
+}
+
+/**
+ * Drop a 附录 that issuemd created (it holds APPENDIX_AUTO) once nothing but
+ * that marker and blank lines is left in it, with the blank line before it.
+ * A user's own 附录, or one with any other line, stays.
+ * @internal
+ */
+export function reclaimEmptyAutoAppendix(lines: string[]): string[] {
+  // The historical parse joined without a final newline, so the appendix
+  // extent stopped one line short and one trailing blank survived; keep that
+  // byte behavior while locating structure without a full parse.
+  const appendices = archiveInventory(structuralView(lines, false)).appendices;
+  const appendix = appendices[0];
+  if (appendices.length !== 1 || !appendix) return lines;
+  const inside = lines.slice(appendix.line_start, appendix.line_end);
+  if (!inside.includes(APPENDIX_AUTO) || !inside.every((line) => line === APPENDIX_AUTO || line.trim() === "")) return lines;
+  const start = lines[appendix.line_start - 2] === "" ? appendix.line_start - 1 : appendix.line_start;
+  return removeLines(lines, start, appendix.line_end - start + 1);
+}
+
+/** @internal */
+export function duplicateAppendixProblem(appendices: readonly { line_start: number }[]): string | undefined {
+  if (appendices.length <= 1) return undefined;
+  const locations = appendices.map(({ line_start }) => `L${line_start}`).join(", ");
+  return `W266 multiple ## 附录 sections (${locations}); resolve the duplicate headings before writing archives`;
 }

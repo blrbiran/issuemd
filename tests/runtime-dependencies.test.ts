@@ -5,10 +5,10 @@ import ts from "typescript";
 import { built } from "./built.js";
 
 // Examine emitted ESM, so type-only edges do not count as runtime cycles.
-function cycleFrom(entry: string): string[] | undefined {
+function inspectGraph(entry: string) {
   const visited = new Set<string>();
   function walk(file: string, parents: string[]): string[] | undefined {
-    if (file === entry && parents.length) return [...parents, file].map(path => basename(path));
+    if (parents.includes(file)) return [...parents, file].map(path => basename(path));
     if (visited.has(file)) return undefined;
     visited.add(file);
     const mod = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.ESNext, false, ts.ScriptKind.JS);
@@ -20,13 +20,13 @@ function cycleFrom(entry: string): string[] | undefined {
       if (cycle) return cycle;
     }
   }
-  return walk(entry, []);
+  return { cycle: walk(entry, []), visited };
 }
 
-test("emitted stamp, reference and ledger editing modules do not import back into themselves", () => {
-  const roots = ["hash-scan.js", "round-stamps.js", "ledger-edit.js"].map(name => built(`src/${name}`));
-  expect(roots.flatMap(root => {
-    const cycle = cycleFrom(root);
-    return cycle ? [cycle.join(" -> ")] : [];
-  })).toEqual([]);
+test("the emitted bin reaches the reopen workflow without runtime dependency cycles", () => {
+  const { cycle, visited } = inspectGraph(built("bin/issuemd.js"));
+  expect(cycle).toBeUndefined();
+  for (const name of ["hash-scan.js", "round-stamps.js", "ledger-edit.js", "reopen-workflow.js"]) {
+    expect(visited.has(built(`src/${name}`)), `${name} is reachable from the bin`).toBe(true);
+  }
 });
