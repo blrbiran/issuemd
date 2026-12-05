@@ -56,7 +56,7 @@ async function apply(path: string, args: string[]) {
   return run(["body", path, ...args, "--if-unchanged", snapshot(preview.stderr)]);
 }
 
-test("dry-run prints moves with excerpts", async () => {
+test("dry-run reports excerpts and frame headers without repeating the archived payload", async () => {
   const f = fresh(with2());
   const result = await moveDry(f.path);
   expect(result.code).toBe(0);
@@ -70,6 +70,13 @@ test("dry-run prints moves with excerpts", async () => {
   expect(result.stderr).toMatch(/#2 keep L\d+(-L\d+)? \*\*结论\*\* \[stop label\]/);
   expect(result.stderr).toMatch(/#2 total: move 2 blocks in 2 runs, [\d,]+ bytes; keep \d+; skip 0/);
   expect(read(f.path)).toBe(with2());
+  expect(result.stdout).toContain("-**第一轮复核（2026-11-01）**：仍可复现，见 #3。");
+  expect(result.stdout).toContain("+**外移记录**：");
+  expect(result.stdout).not.toContain("+**第一轮复核");
+  expect(result.stdout).not.toContain("+- 步骤 a");
+  expect(result.stdout).toContain("### #2 外移的旧轮次：第一轮复核（2026-11-01）（1 块；issuemd 外置，勿手改）");
+  expect(result.stdout).toMatch(/x\.archive\.md/);
+  expect(result.stdout).toMatch(/6 lines, [\d,]+ bytes/);
 
   const json = JSON.parse((await moveDry(f.path, "--json")).stdout);
   expect(json.ok).toBe(true);
@@ -92,19 +99,6 @@ test("dry-run prints moves with excerpts", async () => {
   expect(json.archive.frames).toHaveLength(2);
   expect(json.archive.frames[0].kind).toBe("evidence");
   expect(Array.isArray(json.warnings)).toBe(true);
-});
-
-test("the archive part of a dry-run shows frame headers and bytes, not the payload", async () => {
-  const f = fresh(with2());
-  const result = await moveDry(f.path);
-  expect(result.code).toBe(0);
-  expect(result.stdout).toContain("-**第一轮复核（2026-11-01）**：仍可复现，见 #3。");
-  expect(result.stdout).toContain("+**外移记录**：");
-  expect(result.stdout).not.toContain("+**第一轮复核");
-  expect(result.stdout).not.toContain("+- 步骤 a");
-  expect(result.stdout).toContain("### #2 外移的旧轮次：第一轮复核（2026-11-01）（1 块；issuemd 外置，勿手改）");
-  expect(result.stdout).toMatch(/x\.archive\.md/);
-  expect(result.stdout).toMatch(/6 lines, [\d,]+ bytes/);
 });
 
 test("apply then from-archive is byte-identical", async () => {
