@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-05（第五十一轮：#286 写尝试迁移与密集 `find` 分段剖析）。当前开发线版本仍为 `0.1.0`。
+更新于 2026-12-05（第五十二轮：#286 正文诊断复用与等价 Markdown 扫描）。当前开发线版本仍为 `0.1.0`。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -28,6 +28,17 @@
 第五十轮交付 `ParseIndex` 读消费者、`status` / `priority` / `rename` 的替换行 `EditPlan`、W201 的独立流式预留号证明；测清密集 `find` 的验证、渲染和管道成本。复杂写计划、完整 CLI 拆分和大范围测试收敛仍待实施，#286 保持开放。
 
 第五十一轮迁移开放项 `close` 单条/批量、`reopen` 和 `compact` 的写尝试，并对密集 `find` 分段。验证与 Git 集成状态见本节。CLI 拆分、旧缓存退役、搜索和大归档优化、契约测试收敛与跨平台发行仍待处理；#286 保持开放。
+
+## 第五十二轮（2026-12-05）
+
+**范围**：先完成上轮终验并本地快进整合，再交付两项独立审阅设计：[等价 Markdown 扫描](../superpowers/specs/2026-12-05-issuemd-286-scan-work-design.md)和[正文判据诊断共享](../superpowers/specs/2026-12-05-issuemd-286-body-context-design.md)。无 `.idx`、无格式变化、不发包、不写测试者台账。#286 保持开放；远端状态用文首 Git 命令实时检查。
+
+- **扫描和诊断**：整册解析和 `archiveInventory` 的围栏请求 3→1；已有归档掩码先命中缓存再求默认值。无 `<!--` 的正文跳过注释扫描，保留独立文本拷贝和全假掩码。`checkBodies` 在同一正文复用原始可见性，W268/W290 共用按需的 HTML 感知诊断视图；W270 的 ignored mask、起点 1/2 及块内视图保持独立。553 正文夹具只计 `checkParsedLedger`，围栏**请求** 7,210→5,557，约少 23%，不是完整状态机运行数。15 份包根可达声明逐字节一致。
+- **测试减量**：退役 `criteria-roundtrip.test.ts` 的 `a flat cell without list markers keeps the joined signal`，原封不动的功能覆盖在 `criteria-items.test.ts` 的 `a flat closed cell reports joined items`。在隔离副本把 `criteriaJoined` 翻为 `false`，两者都在同一断言失败。保留独有历史格式和故障用例。本轮生产代码净增 23 行（复用边界，非净减量），`cli.ts` 未拆；另用 5 个测试覆盖扫描、局部注释和缓存契约。
+- **终验**：类型检查、构建、全量 **3,034 通过／0 失败**（244 文件）、基准脚本测试 6 项、父版本与历史 parity 各 209 项、声明 15 份、离线安装 bin／23 个根 ESM 导出／TypeScript 消费、三份台账只读 0 error，前后 SHA 与同基线诊断字节一致；W278 仍是 137 / 66 / 73，本机缺归档，不算现场归档验收。独立终审无 Critical/Important；待补无判据正文的专门惰性预算（当前早退保留）。
+- **测量**：Node 24.22.3、macOS arm64、暖输入，双构建顺序交替。`5mb-archive-find-dense` 的 25,000 命中及 stdout/stderr 逐字相同（stdout 11,239,355 B）。五对 e2e 的 TTFB 338.2→250.0 ms、墙钟 435.7→366.5 ms；七对复验 TTFB 290.4→244.3 ms、墙钟 366.7→384.9 ms。两组首字节更早，不宣称总耗时稳定提升。进程内 CPU 412.1→370.7 ms、RSS 210,736→211,040 KiB。5k `check` CPU 325.4→272.0 ms、RSS 91,008→89,968 KiB。5k 与 100 MB `check` 的墙钟初测变慢、复测反转；无稳定结论。小 `show` 五对 e2e 107.7→114.3 ms，未证明无回退。原始样本位于 `.superpowers/sdd/round52-benchmark-ExmdK2/`；缺失可用 `ISSUEMD_PROBE_CASE` 和现有脚本重建。没有本轮 p95 或跨平台性能承诺。
+- **下一刀**：独立审阅通过测试钩子复现了同步重入可污染外层 `limits --dry-run` 的操作令牌；把四个 CLI 全局字段换成一个全局并不能修。先写重入 RED，再显式传递一次调用的状态，并以 `close`/`reopen`/`compact` 为首批真实工作流拆分；其余写动词和关闭项专门子模式尚未迁移。旧 `ParseIndex` 缓存等最后调用方退出才删。密集 `find` 归档约 19 ms 回读/复验仍保留，直接移除会失去归档变化检测；归档密集 `check` 的 8,000 次 evidence `framePseudo` 是独立算法候选。另继续量写放大、局部 diff、冷启动，不承诺通用 100×。
+- **平台／owner**：Linux/Windows 发行与故障矩阵尚未执行；本机 Docker 守护进程未连接，也无已验证的 Windows 运行器。Windows 保持现有能力边界，不冒称支持归档写。#277 独立可信基线待 owner 裁定；其他产品问题等 #286 后复测。
 
 ## 第五十一轮（2026-12-05）
 
