@@ -936,21 +936,25 @@ function prepareArchiveWith<T extends PublicationArchive>(
   if (selected && path !== selected.path) return changed;
   const base = { name, path, ledgerName, ledgerMode: ledger.mode & 0o7777, notes: [] as string[] };
 
-  let read: ReturnType<typeof readBytesNoFollow>;
+  const previous = reuseSelected && selected?.current ? selected : undefined;
+  const witness = previous?.current?.raw;
+  let read: ({ raw: Buffer; stat: Stats; equal?: boolean }) | undefined;
   try {
-    read = readBytesNoFollow(path);
+    read = witness === undefined ? readBytesNoFollow(path) : withRegularFileNoFollow(path, (fd, stat) => {
+      const equal = matchesFile(fd, stat.size, witness, Buffer.alloc(0));
+      testStage("archive-selected-byte-compare");
+      return { raw: witness, stat, equal };
+    });
   } catch (error) {
     return selected ? changed : readError(name, error);
   }
-  if (selected && (read ? !selected.current || !sameIdentity(selected, read.stat) || !selected.current.raw.equals(read.raw) : selected.sha !== "absent")) return changed;
+  if (selected && (read ? !selected.current || !sameIdentity(selected, read.stat) || !(read.equal ?? selected.current.raw.equals(read.raw)) : selected.sha !== "absent")) return changed;
   if (!read) return missingArchiveRefusal(location, pointers, siblings) ?? { ...base, sha: "absent" };
-  const { stat } = read;
+  const { stat, raw } = read;
   const file = archiveWriteFileChecks(location, stat);
   if ("refusal" in file) return file;
-  // A publication can retain the selection snapshot once the fresh read has
-  // proved identical bytes. The compatibility preparation still returns a fresh parse.
-  const previous = reuseSelected && selected?.current ? selected : undefined;
-  const raw = previous?.current?.raw ?? read.raw;
+  // Reuse the selection's parse after the fresh fd proved identical bytes.
+  // The compatibility path still returns a fresh buffered parse.
   const parsed = previous?.current?.parsed ?? scan(raw);
   const refused = archiveWriteContentRefusal(location, parsed, pointers);
   if (refused) return refused;

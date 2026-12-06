@@ -168,12 +168,28 @@ test("selected preparation reuses exact parsed bytes while checking newly relied
   const { ledger } = setup(text(body("1", ["a"])));
   const selected = prepared(ledger);
   process.env.ISSUEMD_TEST_HOOKS = "1";
-  let scans = 0;
-  __setTestHook((stage) => { if (stage === "archive-frame-payload") scans++; });
-  expect(prepareArchiveForPublish(ledger, { selected })).toEqual(selected);
-  const result = prepareArchiveForPublish(ledger, { selected, pointers: [{ kind: "body", id: "2", sha16: "a".repeat(16) }] });
-  expect(result).toMatchObject({ code: 3, refusal: expect.stringContaining("#2") });
-  expect(scans).toBe(0);
+  const stages: string[] = [];
+  __setTestHook((stage) => stages.push(stage));
+  const result = prepareArchiveForPublish(ledger, { selected });
+  expect(result).toEqual(selected);
+  if ("refusal" in result) throw new Error(result.refusal);
+  expect(result.current?.raw).toBe(selected.current?.raw);
+  expect(stages).toEqual(["archive-selected-byte-compare"]);
+  expect(prepareArchiveForPublish(ledger, { selected, pointers: [{ kind: "body", id: "2", sha16: "a".repeat(16) }] }))
+    .toMatchObject({ code: 3, refusal: expect.stringContaining("#2") });
+  expect(stages).toEqual(["archive-selected-byte-compare", "archive-selected-byte-compare"]);
+});
+
+test.each(["shorter", "same size", "missing"] as const)("selected preparation refuses a %s witness before pointer checks", change => {
+  const raw = text(body("1", ["first"]));
+  const { ledger, archivePath } = setup(change === "missing" ? undefined : raw);
+  const selected = prepared(ledger);
+  if (change === "missing") expect(prepareArchiveForPublish(ledger, { selected })).toEqual(selected);
+  writeFileSync(archivePath, change === "shorter" ? raw.slice(0, -10) : raw.replace("first", "other"));
+  const pointers = [{ kind: "body", id: "2", sha16: "a".repeat(16) }];
+  expect(prepareArchiveForPublish(ledger, { selected, pointers })).toEqual({
+    code: 4, refusal: "'x.archive.md' changed after frame selection; nothing written. Re-run --dry-run",
+  });
 });
 
 test("publication preparation retains frame identities and the full reader's diagnostics", () => {
