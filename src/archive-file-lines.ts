@@ -1,7 +1,6 @@
 import { readSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { isUtf8 } from "node:buffer";
-import { TextDecoder } from "node:util";
 
 const LF = 10;
 const CR = 13;
@@ -43,7 +42,10 @@ export class ArchiveFileLines implements ArchiveCursor {
   private last = -1;
   private crlf = false;
   private invalid = false;
-  private readonly decoder = new TextDecoder("utf-8", { fatal: true });
+  /** Bytes held back at a chunk boundary that may end an incomplete code point. */
+  private carry = 0;
+  /** Bytes of a code point split across the last boundary. */
+  private previousTail: Buffer | undefined;
   private readonly bom: boolean;
   /** Active payload digest: raw line bytes joined by LF, matching `payloadSha`. */
   private digest: ReturnType<typeof createHash> | undefined;
@@ -80,15 +82,11 @@ export class ArchiveFileLines implements ArchiveCursor {
     this.chunk = typeof this.source === "number"
       ? readArchiveBytes(this.source, this.base, length) : this.source(this.base, length);
     if (this.base + this.chunk.length <= this.furthest) return;
-    // Observe raw encoding only on the first traversal of each chunk. The
-    // decoder carries an incomplete code point across chunk boundaries.
+    // Observe raw encoding only on the first traversal of each chunk.
     this.crlf ||= (this.last === CR && this.chunk[0] === LF) || this.chunk.includes("\r\n");
     this.last = this.chunk[this.chunk.length - 1]!;
     this.furthest = this.base + this.chunk.length;
-    if (!this.invalid) {
-      try { this.decoder.decode(this.chunk, { stream: true }); }
-      catch { this.invalid = true; }
-    }
+    if (!this.invalid) this.observeUtf8();
   }
 
   countedEnd(count: number): "truncated" | undefined {
@@ -135,11 +133,35 @@ export class ArchiveFileLines implements ArchiveCursor {
   }
 
   encodingFacts(): { encoding: ArchiveEncoding; finalNewline: boolean } {
-    if (!this.invalid) {
-      try { this.decoder.decode(); }
-      catch { this.invalid = true; }
-    }
+    if (!this.invalid && this.carry > 0) this.invalid = true;
     const encoding = this.invalid ? "invalid-utf8" : this.bom ? "bom" : this.crlf ? "crlf" : "ok";
     return { encoding, finalNewline: this.last === LF };
+  }
+
+  /**
+   * Validate this chunk's UTF-8 the way a streaming fatal decoder would, but
+   * without turning it into strings: only an incomplete trailing sequence is
+   * carried, and it is validated with its continuation next time.
+   */
+  private observeUtf8(): void {
+    const chunk = this.chunk;
+    if (chunk.length === 0) return;
+    const merged = this.previousTail ? Buffer.concat([this.previousTail, chunk]) : chunk;
+    // Count trailing continuation bytes; the byte before them may be the lead
+    // of a sequence the boundary cut in half.
+    let continuations = 0;
+    while (continuations < 3 && continuations < merged.length) {
+      const byte = merged[merged.length - 1 - continuations]!;
+      if (byte < 0x80 || byte > 0xbf) break;
+      continuations++;
+    }
+    const leadAt = merged.length - continuations - 1;
+    const lead = leadAt >= 0 ? merged[leadAt]! : 0;
+    const needed = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc2 ? 2 : 0;
+    const hold = needed > continuations + 1 ? continuations + 1 : 0;
+    const end = merged.length - hold;
+    if (!isUtf8(merged.subarray(0, end))) { this.invalid = true; return; }
+    this.previousTail = hold > 0 ? merged.subarray(end) : undefined;
+    this.carry = hold;
   }
 }
