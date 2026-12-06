@@ -843,6 +843,13 @@ export type OrphanFrame = { kind: string; key: string; sha16: string };
 
 /** Conservative shared claim set: a marker in backed-up text can still be live. */
 export function claimedFrameIdentities(ledger: Ledger, frames: readonly Frame[]): Set<string> {
+  return claimedFrameIdentitiesFrom(ledger, frames, (function* () {
+    for (const frame of frames) yield* frame.payload;
+  })());
+}
+
+/** @internal Same claim scope, with the accepted archive marker lines supplied separately. */
+export function claimedFrameIdentitiesFrom(ledger: Ledger, frames: readonly Pick<Frame, "kind">[], payloadLines: Iterable<string>): Set<string> {
   const named = new Set<string>();
   const note = (text: string) => {
     if (!text.startsWith("<!-- issuemd:archived ")) return;
@@ -854,7 +861,7 @@ export function claimedFrameIdentities(ledger: Ledger, frames: readonly Frame[])
   if (frames.some(({ kind }) => kind === "close-note")) {
     for (const pointer of inventoryCloseNotes(ledger).pointers) named.add(`close-note\0${pointer.key}\0${pointer.sha16}`);
   }
-  for (const frame of frames) for (const line of frame.payload) {
+  for (const line of payloadLines) {
     note(line);
     const pointer = parseCloseNotePointer(line);
     if (pointer) named.add(`close-note\0${pointer.key}\0${pointer.sha16}`);

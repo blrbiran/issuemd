@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { reuseAfter, reuseSnapshot } from "./archive-edit-plans.js";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type Frame, type FrameInput } from "./archive-file.js";
 import { planEvidenceMove, reuseEvidenceRuns } from "./compaction.js";
 import { parseLedger } from "./ledger.js";
@@ -64,6 +65,43 @@ async function interruptAfterPublish(path: string, args: string[]) {
     expect(conflict.report.reason).toBe("ledger-changed");
   } finally { __setTestHook(undefined); }
 }
+
+test("reuse selection claims accepted payload markers without retaining unrelated history", () => {
+  const candidate = evidence(plainRounds(1));
+  const prefix = payloadSha(candidate.payload).slice(0, 16);
+  const marker = `<!-- issuemd:archived kind=evidence key=3 sha256=${prefix} -->`;
+  const section: FrameInput = { kind: "section", key: "s-0123456789ab", title: "First", date, payload: ["界".repeat(90_000), ""] };
+  const f = fixture(canonical, [
+    { kind: "body", key: "1000", date, payload: [marker] }, candidate, section, { ...section, title: "Duplicate" },
+    { ...section, title: "Separate key", key: "s-0123456789ac" },
+  ]);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  const stages: string[] = [];
+  __setTestHook(stage => stages.push(stage));
+  const snapshot = reuseSnapshot(f.path, parseLedger(canonical), true)!;
+  expect(snapshot.claimed).toEqual(new Set([`evidence\0${candidate.key}\0${prefix}`]));
+  expect(snapshot.frames.map(frame => [frame.key, frame.heading])).toEqual([
+    ["1000", expect.stringContaining("#1000")], ["3", expect.stringContaining("#3")],
+    [section.key, expect.stringContaining("First")], ["s-0123456789ac", expect.stringContaining("Separate key")],
+  ]);
+  expect(stages).not.toContain("archive-buffered-scan");
+  expect(stages).not.toContain("archive-selection-payload");
+  const frames = reuseAfter(snapshot, [{ kind: "body", key: "1001", date, payload: ["added"] }]);
+  const selected = frames.find(frame => frame.key === section.key)!;
+  expect(selected.payload).toEqual(section.payload);
+  expect(selected.payload).toBe(snapshot.frames[2]!.payload);
+  expect(stages.filter(stage => stage === "archive-selection-payload")).toHaveLength(1);
+});
+
+test("indexed selection recovery excludes the failed frame from claim folding", () => {
+  const candidate = evidence(plainRounds(1));
+  const marker = `<!-- issuemd:archived kind=evidence key=3 sha256=${payloadSha(candidate.payload).slice(0, 16)} -->`;
+  const f = fixture(canonical, [{ kind: "body", key: "1000", date, payload: [marker, "corrupt me"] }, candidate]);
+  writeFileSync(f.archive, readFileSync(f.archive, "utf8").replace("corrupt me", "invalid frame"));
+  const snapshot = reuseSnapshot(f.path, parseLedger(canonical), true)!;
+  expect(snapshot.frames.map(frame => frame.key)).toEqual(["3"]);
+  expect(snapshot.claimed.size).toBe(0);
+});
 
 test("compact reuses the published prefix after another review round and restores exact source", async () => {
   const f = fixture(ledgerWith(plainRounds(40)));

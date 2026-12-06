@@ -1,5 +1,5 @@
 import {
-  framesAfterAppend, prepareArchive, serializeArchiveFrame,
+  framesAfterAppend, prepareArchiveForSelection, serializeArchiveFrame,
   type ArchiveRead, type FrameInput, type ParsedArchive, type PreparedArchive,
 } from "./archive-file.js";
 import type { CriteriaManifestItem } from "./body-manifest.js";
@@ -13,7 +13,7 @@ import { planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js
 import { uniqueSectionHeading } from "./drop.js";
 import { joinDocument, type Document } from "./io.js";
 import { archivedPointers, inPlaceMarkers, parseLedger } from "./ledger.js";
-import { claimedFrameIdentities } from "./ledger-check.js";
+import { claimedFrameIdentities, claimedFrameIdentitiesFrom } from "./ledger-check.js";
 
 /**
  * Every pointer and marker that relies on the archive file, in the shape
@@ -33,11 +33,13 @@ export function reuseSnapshot(path: string, ledger: ReturnType<typeof parseLedge
   try {
     // The final prepare still validates all relied-on pointers. Only use this
     // early snapshot for choosing possible reuse and proving the split.
-    const prepared = prepareArchive(path);
-    if ("refusal" in prepared) return;
+    const selection = prepareArchiveForSelection(path);
+    if ("refusal" in selection) return;
+    const { prepared, claimLines } = selection;
     const frames = prepared.current?.parsed.frames ?? [];
     if (!includeAll && !frames.some(({ kind }) => kind === "evidence" || kind === "section")) return;
-    return { prepared, frames, claimed: claimedFrameIdentities(ledger, frames) };
+    const claimed = claimLines ? claimedFrameIdentitiesFrom(ledger, frames, claimLines) : claimedFrameIdentities(ledger, frames);
+    return { prepared, frames, claimed };
   } catch { /* the final prepare reports the original archive failure */ }
   return undefined;
 }

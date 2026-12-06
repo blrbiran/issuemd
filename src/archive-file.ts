@@ -880,18 +880,47 @@ function publicationCursor(raw: Buffer): ArchiveCursor {
   };
 }
 
-function scanPublicationArchive(raw: Buffer): PublicationArchive {
+function scanCleanArchive<T>(raw: Buffer, project: (frame: ScannedFrame) => T) {
   const encoding = encodingOf(raw);
-  if (encoding === "ok") {
-    const scanned = scanFramesWith(publicationCursor(raw), false, frameIdentityOf, undefined, true);
-    if (scanned) return { ...scanned, finalNewline: raw.at(-1) === 10, encoding };
-  }
-  return scanBufferedArchive(raw, frameIdentityOf);
+  if (encoding !== "ok") return undefined;
+  const scanned = scanFramesWith(publicationCursor(raw), false, project, undefined, true);
+  return scanned && { ...scanned, finalNewline: raw.at(-1) === 10, encoding };
+}
+
+const archiveClaimPrefix = Buffer.from("<!-- issuemd:archived ");
+
+/** @internal A selection owns exact bytes and decodes only the payloads its planners use. */
+export function prepareArchiveForSelection(ledgerPath: string): { prepared: PreparedArchive; claimLines?: string[] } | ArchiveRefusal {
+  let claimLines: string[] | undefined;
+  const prepared = prepareArchiveWith(ledgerPath, (raw): ParsedArchive => {
+    const markers: string[] = [];
+    const scanned = scanCleanArchive(raw, ({ payloadStart, payloadEnd, ...frame }): Frame => {
+      const bytes = raw.subarray(payloadStart, payloadEnd);
+      for (let at = bytes.indexOf(archiveClaimPrefix); at !== -1; at = bytes.indexOf(archiveClaimPrefix, at + archiveClaimPrefix.length)) {
+        if (at !== 0 && bytes[at - 1] !== 10) continue;
+        const lf = bytes.indexOf(10, at);
+        markers.push(bytes.toString("utf8", at, lf < 0 ? bytes.length : lf));
+      }
+      let payload: string[] | undefined;
+      return { ...frame, get payload() {
+        if (payload === undefined) {
+          testStage("archive-selection-payload");
+          if (sha256Hex(bytes) !== frame.sha256) throw unstableArchiveRead();
+          payload = bytes.toString("utf8").split("\n");
+        }
+        return payload;
+      } };
+    });
+    if (!scanned) return parseArchive(raw);
+    claimLines = markers;
+    return scanned;
+  });
+  return "refusal" in prepared ? prepared : { prepared, claimLines };
 }
 
 /** @internal Retain only identities when the rest of the write needs no historical payloads. */
 export function prepareArchiveForPublish(ledgerPath: string, options?: Parameters<typeof prepareArchive>[1]): PreparedPublication | ArchiveRefusal {
-  return prepareArchiveWith(ledgerPath, scanPublicationArchive, options, true);
+  return prepareArchiveWith(ledgerPath, (raw) => scanCleanArchive(raw, frameIdentityOf) ?? scanBufferedArchive(raw, frameIdentityOf), options, true);
 }
 
 function prepareArchiveWith<T extends PublicationArchive>(
