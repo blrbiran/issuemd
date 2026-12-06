@@ -1,8 +1,11 @@
 import { readSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { isUtf8 } from "node:buffer";
 import { TextDecoder } from "node:util";
 
 const LF = 10;
 const CR = 13;
+const NL = Buffer.from([LF]);
 const CHUNK_BYTES = 256 * 1024;
 
 export type ArchiveEncoding = "ok" | "bom" | "crlf" | "invalid-utf8";
@@ -40,6 +43,26 @@ export class ArchiveFileLines implements ArchiveCursor {
   private invalid = false;
   private readonly decoder = new TextDecoder("utf-8", { fatal: true });
   private readonly bom: boolean;
+  /** Active payload digest: raw line bytes joined by LF, matching `payloadSha`. */
+  private digest: ReturnType<typeof createHash> | undefined;
+  private digestFirst = true;
+
+  /**
+   * Start hashing the next `next()` results as one frame's payload. Any
+   * abandoned window is discarded, so a frame recovered after a mid-payload
+   * failure never leaks bytes into the following digest.
+   */
+  beginPayloadDigest(): void {
+    this.digest = createHash("sha256");
+    this.digestFirst = true;
+  }
+
+  /** End the payload window and return its hex sha256. */
+  endPayloadDigest(): string {
+    const digest = this.digest;
+    this.digest = undefined;
+    return digest === undefined ? "" : digest.digest("hex");
+  }
 
   constructor(private readonly source: number | ((start: number, length: number) => Buffer), private readonly size: number) {
     if (size) this.fill();
@@ -86,7 +109,15 @@ export class ArchiveFileLines implements ArchiveCursor {
         if (lf !== -1) this.offset++;
         if (parts) parts.push(part);
         const bytes = parts ? Buffer.concat(parts, end - start) : part;
-        return { start, end, text: bytes.toString("utf8") };
+        const text = bytes.toString("utf8");
+        if (this.digest) {
+          if (!this.digestFirst) this.digest.update(NL);
+          // Whole-line bytes through UTF-8 validation encode back to themselves;
+          // invalid bytes re-encode from the decoded text exactly like payloadSha.
+          this.digest.update(isUtf8(bytes) ? bytes : Buffer.from(text, "utf8"));
+          this.digestFirst = false;
+        }
+        return { start, end, text };
       }
       (parts ??= []).push(part);
     }

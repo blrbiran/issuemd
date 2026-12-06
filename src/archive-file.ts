@@ -303,7 +303,11 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   const payloadStart = cursor.offset;
   let payloadEnd = payloadStart;
   const payload = collect ? [] as string[] : undefined;
-  const hash = collect || cursor.digestPayload ? undefined : createHash("sha256");
+  // The fd cursor can hash each line's raw bytes instead of re-encoding the
+  // decoded string; its window is opened here and closed before the fence.
+  const byteCursor = !collect && cursor instanceof ArchiveFileLines ? cursor : undefined;
+  const hash = collect || cursor.digestPayload || byteCursor ? undefined : createHash("sha256");
+  if (byteCursor) byteCursor.beginPayloadDigest();
   let nonBlank = false;
   let breaksFence = false;
   let cr = heading.text.includes("\r") || marker!.text.includes("\r");
@@ -311,7 +315,7 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   const observed: string[] | undefined = observe ? [] : undefined;
   for (let i = 0; i < size; i++) {
     const item = cursor.next();
-    if (!item) return { problem: truncated };
+    if (!item) { byteCursor?.endPayloadDigest(); return { problem: truncated }; }
     const text = item.text;
     payloadEnd = item.end;
     nonBlank ||= text.trim() !== "";
@@ -327,6 +331,7 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
       hash.update(text, "utf8");
     }
   }
+  const digested = byteCursor?.endPayloadDigest();
   const close = cursor.next();
   const end = cursor.next();
   if (!close || !end) return { problem: truncated };
@@ -337,7 +342,7 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   if (!nonBlank || breaksFence) return { problem: brokenFence };
   if (cr) return { problem: "archive frame contains a CR (archive files are LF only)" };
   if (!validDate(date)) return { problem: "archive frame date is invalid" };
-  if ((payload ? payloadSha(payload) : hash ? hash.digest("hex") : cursor.digestPayload!(payloadStart, payloadEnd)) !== sha256) {
+  if ((payload ? payloadSha(payload) : hash ? hash.digest("hex") : digested ?? cursor.digestPayload!(payloadStart, payloadEnd)) !== sha256) {
     return { problem: "archive frame sha256 does not match its payload (edited by hand?)" };
   }
   if (observe) {
