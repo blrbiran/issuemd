@@ -25,7 +25,7 @@ function importsOf(text: string): string[] {
   return [...text.matchAll(/from "\.\/([a-z0-9/-]+)\.js"/g)].map((match) => match[1]!);
 }
 
-const LEAF_MODULES = ["cli-help.ts", "cli-format.ts", "document-index.ts"];
+const LEAF_MODULES = ["cli-help.ts", "cli-format.ts", "cli-result.ts", "document-index.ts"];
 
 test("the extracted CLI modules are leaves: no import of cli.ts, no file writes", () => {
   for (const name of LEAF_MODULES) {
@@ -43,9 +43,9 @@ test("cli.ts only shrinks (lower the ceiling in the commit that moves code out)"
   // here matches `wc -l`.
   const text = read("cli.ts");
   const lines = text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length;
-  // 8,482 after the diagnostic-renderer extraction. No slice has had to raise
+  // 8,406 after the result-envelope extraction (8,482 after the renderers). No slice has had to raise
   // this; if one must, say why in the commit message and raise it here.
-  const CEILING = 8_482;
+  const CEILING = 8_406;
   expect({ lines, overCeiling: lines > CEILING }).toEqual({ lines, overCeiling: false });
 });
 
@@ -59,12 +59,12 @@ test("cli.ts does not re-implement the extracted helpers", () => {
 test("every src module still parses to a non-empty emitted file after the split", () => {
   // Guards against a half-moved module that compiles but exports nothing.
   const emitted = readdirSync(new URL("../.dist-test/src/", import.meta.url).pathname);
-  for (const name of ["cli-help.js", "cli-format.js", "document-index.js"]) {
+  for (const name of ["cli-help.js", "cli-format.js", "cli-result.js", "document-index.js"]) {
     expect({ name, built: emitted.includes(name) }).toEqual({ name, built: true });
   }
   // The extraction must not leave a module that only re-exports: each one has
   // code of its own.
-  for (const name of ["cli-help.js", "cli-format.js", "document-index.js"]) {
+  for (const name of ["cli-help.js", "cli-format.js", "cli-result.js", "document-index.js"]) {
     const text = readFileSync(new URL(`../.dist-test/src/${name}`, import.meta.url), "utf8");
     expect({ name, substantive: text.split("\n").length }).toMatchObject({ name, substantive: expect.any(Number) });
   }
