@@ -17,6 +17,8 @@ export type ArchiveCursor = {
   countedEnd?(count: number, fence: string, endMarker: string): "truncated" | "misplaced" | undefined;
   /** Only for a byte cursor over known valid UTF-8. */
   digestPayload?(start: number, end: number): string;
+  /** Raw bytes of the next line, when the cursor can supply them without decoding. */
+  nextBytes?(): { bytes: Buffer; start: number; end: number } | undefined;
 };
 
 export const unstableArchiveRead = () => new Error("E130 file changed while being read");
@@ -95,6 +97,15 @@ export class ArchiveFileLines implements ArchiveCursor {
   }
 
   next(): ArchiveLine | undefined {
+    const raw = this.nextBytes();
+    return raw === undefined ? undefined : { start: raw.start, end: raw.end, text: raw.bytes.toString("utf8") };
+  }
+
+  /**
+   * The next line's raw bytes. A caller that only needs byte facts (a fence
+   * run, a blank line, a marker prefix) never pays for UTF-8 decoding.
+   */
+  nextBytes(): { bytes: Buffer; start: number; end: number } | undefined {
     const start = this.offset;
     if (start >= this.size) return undefined;
     let parts: Buffer[] | undefined;
@@ -109,15 +120,14 @@ export class ArchiveFileLines implements ArchiveCursor {
         if (lf !== -1) this.offset++;
         if (parts) parts.push(part);
         const bytes = parts ? Buffer.concat(parts, end - start) : part;
-        const text = bytes.toString("utf8");
         if (this.digest) {
           if (!this.digestFirst) this.digest.update(NL);
           // Whole-line bytes through UTF-8 validation encode back to themselves;
           // invalid bytes re-encode from the decoded text exactly like payloadSha.
-          this.digest.update(isUtf8(bytes) ? bytes : Buffer.from(text, "utf8"));
+          this.digest.update(isUtf8(bytes) ? bytes : Buffer.from(bytes.toString("utf8"), "utf8"));
           this.digestFirst = false;
         }
-        return { start, end, text };
+        return { bytes, start, end };
       }
       (parts ??= []).push(part);
     }

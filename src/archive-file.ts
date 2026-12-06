@@ -196,6 +196,15 @@ function tildeRun(line: string): number {
   return /^ {0,3}(~{3,})/.exec(line)?.[1]?.length ?? 0;
 }
 
+/** `tildeRun` on the bytes of one LF-terminated line (0-3 spaces then a tilde run). */
+function byteTildeRun(raw: Buffer): number {
+  let at = 0;
+  while (at < raw.length && at < 4 && raw[at] === 0x20) at++;
+  let run = 0;
+  while (at + run < raw.length && raw[at + run] === 0x7e) run++;
+  return run >= 3 ? run : 0;
+}
+
 const canonicalKey = (key: string) => {
   const parsed = parseId(key);
   return parsed !== undefined && idText(parsed) === key;
@@ -305,17 +314,36 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   const payload = collect ? [] as string[] : undefined;
   // The fd cursor can hash each line's raw bytes instead of re-encoding the
   // decoded string; its window is opened here and closed before the fence.
-  const byteCursor = !collect && cursor instanceof ArchiveFileLines ? cursor : undefined;
+  const byteCursor = !collect && cursor.nextBytes !== undefined
+    ? (cursor as { nextBytes(): { bytes: Buffer; start: number; end: number } | undefined; beginPayloadDigest?(): void; endPayloadDigest?(): string })
+    : undefined;
   const hash = collect || cursor.digestPayload || byteCursor ? undefined : createHash("sha256");
-  if (byteCursor) byteCursor.beginPayloadDigest();
+  if (byteCursor?.beginPayloadDigest) byteCursor.beginPayloadDigest();
   let nonBlank = false;
   let breaksFence = false;
   let cr = heading.text.includes("\r") || marker!.text.includes("\r");
   let bytes = 0;
   const observed: string[] | undefined = observe ? [] : undefined;
   for (let i = 0; i < size; i++) {
+    if (byteCursor) {
+      // A publication scan keeps only byte facts: no per-line string is built
+      // unless an observer needs one.
+      const item = byteCursor.nextBytes();
+      if (!item) { byteCursor.endPayloadDigest?.(); return { problem: truncated }; }
+      payloadEnd = item.end;
+      const raw = item.bytes;
+      nonBlank ||= raw.some((byte) => byte !== 0x20 && byte !== 0x09 && byte !== 0x0d);
+      breaksFence ||= byteTildeRun(raw) >= fence.length;
+      cr ||= raw.includes(0x0d);
+      if (observe) {
+        const text = raw.toString("utf8");
+        bytes += Buffer.byteLength(text) + (i > 0 ? 1 : 0);
+        observed!.push(text);
+      }
+      continue;
+    }
     const item = cursor.next();
-    if (!item) { byteCursor?.endPayloadDigest(); return { problem: truncated }; }
+    if (!item) return { problem: truncated };
     const text = item.text;
     payloadEnd = item.end;
     nonBlank ||= text.trim() !== "";
@@ -331,7 +359,7 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
       hash.update(text, "utf8");
     }
   }
-  const digested = byteCursor?.endPayloadDigest();
+  const digested = byteCursor?.endPayloadDigest?.();
   const close = cursor.next();
   const end = cursor.next();
   if (!close || !end) return { problem: truncated };
@@ -873,12 +901,16 @@ function publicationCursor(raw: Buffer): ArchiveCursor {
           raw.toString("utf8", close + 1, end < 0 ? raw.length : end) !== endMarker) return "misplaced";
     },
     next() {
+      const line = this.nextBytes!();
+      return line === undefined ? undefined : { text: line.bytes.toString("utf8"), start: line.start, end: line.end };
+    },
+    nextBytes() {
       const start = this.offset;
       if (start >= raw.length) return undefined;
       const lfAt = lf(start);
       const end = lfAt < 0 ? raw.length : lfAt;
       this.offset = lfAt < 0 ? end : end + 1;
-      return { text: raw.toString("utf8", start, end), start, end };
+      return { bytes: raw.subarray(start, end), start, end };
     },
     // Valid UTF-8 sliced at complete lines is exactly the re-encoded payload.
     digestPayload: (start, end) => sha256Hex(raw.subarray(start, end)),
