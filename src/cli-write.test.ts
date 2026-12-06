@@ -679,7 +679,7 @@ describe("second review round", () => {
     expect(after).toContain("| 21a | 未决 | P2 | 正文说二十一甲 |");
   });
 
-  test("close --keep-body works when 附录 precedes 正文", async () => {
+  test("close --keep-body works when 附录 precedes 正文 and the body stays in place", async () => {
     const path = ledger();
     const source = text(path);
     const bodyAt = source.indexOf("## 正文");

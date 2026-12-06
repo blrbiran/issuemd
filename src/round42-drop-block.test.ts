@@ -64,7 +64,7 @@ test("stale snapshot refuses", async () => {
   expect(readFileSync(path, "utf8")).toBe(edited);
 });
 
-test("a bare snapshot from a read view still applies", async () => {
+test("a show snapshot gates drop-block from that read view", async () => {
   const path = fixture();
   const shown = await run(["show", path, "1", "--json"]);
   expect(shown.code).toBe(0);
