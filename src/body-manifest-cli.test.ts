@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { __setTestHook } from "./io.js";
 
 // #159/#161: rewriting N bodies meant N `body` calls, N snapshots and N full
 // parses; the second write invalidated the first snapshot, so `--if-unchanged`
@@ -36,8 +37,20 @@ test("dry-run then if-plan applies the reviewed batch", async () => {
   expect(preview.code).toBe(0);
   const plan = JSON.parse(preview.stdout);
   expect(plan.plan).toMatch(/^v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
-  const applied = await run(["body", path, "--from-manifest", m, "--if-plan", plan.plan, "--json"]);
-  expect(applied.code).toBe(0);
+  const saved = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  const stages: string[] = [];
+  __setTestHook(stage => stages.push(stage));
+  try {
+    const applied = await run(["body", path, "--from-manifest", m, "--if-plan", plan.plan, "--json"]);
+    expect(applied.code).toBe(0);
+    expect(stages.filter(stage => stage === "parse-ledger")).toHaveLength(2);
+    expect(stages.filter(stage => stage === "check-parsed-ledger")).toHaveLength(2);
+  } finally {
+    __setTestHook(undefined);
+    if (saved === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = saved;
+  }
   expect((await run(["show", path, "2", "--body-only"])).stdout).toContain("侧栏改成可拖拽");
   expect((await run(["show", path, "4", "--body-only"])).stdout).toContain("滚动 60fps");
 });

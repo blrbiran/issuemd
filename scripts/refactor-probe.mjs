@@ -291,6 +291,18 @@ if (mode === "parity") {
     }
   }
   replay(["body", "ledger.md", "2", "--drop-block", "现象"], canonical);
+  const replacement = "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n";
+  writeFileSync(join(cwd, "replacement.md"), replacement, { flag: "wx" });
+  writeFileSync(join(cwd, "append.md"), "**补充说明**：增加可独立核验的事实。\n", { flag: "wx" });
+  writeFileSync(join(cwd, "body-plan.json"), JSON.stringify({ version: 1, items: [{
+    id: "2", file: "replacement.md", allowRemove: ["根因", "期望"],
+  }] }), { flag: "wx" });
+  for (const source of [canonical, `﻿${canonical.replaceAll("\n", "\r\n")}`, `﻿﻿${canonical}`]) {
+    replay(["body", "ledger.md", "2", "--body-file", "replacement.md"], source);
+    replay(["body", "ledger.md", "2", "--body-file", "append.md", "--append", "--before", "验收判据"], source);
+    replay(["body", "ledger.md", "2", "--relabel", "根因", "--to", "原因"], source);
+    replay(["body", "ledger.md", "--from-manifest", "body-plan.json"], source);
+  }
   replay(["section", "ledger.md", "Probe section", "--drop"], canonical + "\n\n## Probe section\n\nStand-alone notes.\n");
   const archived = [ARCHIVE_HEADER("ledger.md"), ...frames.map(serializeArchiveFrame)].map((lines) => lines.join("\n")).join("\n\n") + "\n";
   reset(`${canonical}\n## 标记\n\nshared\nlive\n`, archived);

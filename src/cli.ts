@@ -5447,7 +5447,7 @@ function bodyFromArchive(context: RunContext, file: string, idText: string, v: V
   const dry = !!v["dry-run"];
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger } = opened;
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("body", idText);
   if (found.table === "closed") {
@@ -5465,7 +5465,7 @@ function bodyFromArchive(context: RunContext, file: string, idText: string, v: V
   }
   const restored = planEvidenceRestore(ledger, idText, read.parsed.frames);
   if ("error" in restored) return err(`${restored.error}; nothing restored\n`, restored.code);
-  return commit(context, file, loaded, errors, restored.lines, dry, {
+  return commitEditPlan(context, file, { source: opened, candidate: restored.lines }, dry, {
     report: `#${idText} restore ${pointers.length} evidence pointer block(s) from ${read.name} (the frames stay there)\n`,
     receipt: `#${idText} evidence restored from ${read.name}`,
     // The restored pointers go; their frames stay and now match ledger text.
@@ -5523,7 +5523,7 @@ function cmdBody(context: RunContext, rest: string[], v: Values): CliResult {
   }
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, warnings } = opened;
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("body", idText);
   const refused = perIdRefusal("body", idText, found);
@@ -5549,9 +5549,9 @@ function cmdBody(context: RunContext, rest: string[], v: Values): CliResult {
         : "";
       return err(`issuemd body --move-evidence: ${built.error}${miss}\n`, built.code);
     }
-    const hadW201 = checkParsedLedger(ledger, file).warnings.some(({ code, id }) => code === "W201" && id === idText);
+    const hadW201 = warnings.some(({ code, id }) => code === "W201" && id === idText);
     let remaining: Diagnostic | undefined;
-    const result = commit(context, file, loaded, errors, built.move.lines, !!v["dry-run"], {
+    const result = commitEditPlan(context, file, { source: opened, candidate: built.move.lines }, !!v["dry-run"], {
       receipt: `#${idText} evidence moved to ${built.move.anchor}`,
       observeCheck(report) { remaining = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
       validateCandidate(candidate) {
@@ -5569,7 +5569,7 @@ function cmdBody(context: RunContext, rest: string[], v: Values): CliResult {
   // A hand-written unclosed fence at or before the write hides every heading
   // after it: the body "ends" at EOF, so text lands after `## 附录`, and a
   // hidden `### Issue N:` gets a second one (dogfood #228). Refuse like close.
-  const openFence = unclosedFenceBefore(checkParsedLedger(ledger, file).warnings, block ? block.end : bodyInsertLine(ledger, found));
+  const openFence = unclosedFenceBefore(warnings, block ? block.end : bodyInsertLine(ledger, found));
   if (openFence) {
     return err(`issuemd body: an unclosed code fence opens at ${openFence}; everything after it reads as code, so #${idText}'s body ` +
       "cannot be located safely; close the fence first; nothing written\n", 3);
@@ -5586,7 +5586,7 @@ function cmdBody(context: RunContext, rest: string[], v: Values): CliResult {
   let stampCounts: StampCounts | undefined;
   let relabeled: { from: string; to: string } | undefined;
   if (incoming.length === 0) {
-    return commit(context, file, loaded, errors, lines, !!v["dry-run"]);
+    return commitEditPlan(context, file, { source: opened, candidate: lines }, !!v["dry-run"]);
   }
   if (block) {
     if (v.append) {
@@ -5751,7 +5751,7 @@ function cmdBody(context: RunContext, rest: string[], v: Values): CliResult {
       stampCounts = reconciled;
       // A body-only round trip should preserve the ledger's original spacing.
       if (current.length === incoming.length && current.every((line, index) => line === incoming[index])) {
-        return withStampCounts(commit(context, file, loaded, errors, lines, !!v["dry-run"]), stampCounts);
+        return withStampCounts(commitEditPlan(context, file, { source: opened, candidate: lines }, !!v["dry-run"]), stampCounts);
       }
       // A whole-body rewrite is the only way to edit prose, and it can drop
       // criteria without any structural error: W261 is advisory and does not
@@ -5828,7 +5828,7 @@ function cmdBody(context: RunContext, rest: string[], v: Values): CliResult {
   const bytes = Buffer.byteLength(incoming.join("\n"));
   const receipt = v.append ? `#${idText} body appended, ${bytes} bytes` : `#${idText} body replaced, ${bytes} bytes`;
   let budgetCandidate: { ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] } | undefined;
-  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
+  const result = commitEditPlan(context, file, { source: opened, candidate: lines }, !!v["dry-run"], {
     receipt,
     writeWarnings: bodyWarnings,
     archivedMarkers: { allowDrop: !!v["allow-archived-drop"], warn: "--allow-archived-drop" },
@@ -6263,7 +6263,7 @@ function bodyRelabel(context: RunContext, rest: string[], v: Values): CliResult 
   }
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger } = opened;
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("body", idText);
   const refused = perIdRefusal("body", idText, found);
@@ -6308,14 +6308,14 @@ function bodyRelabel(context: RunContext, rest: string[], v: Values): CliResult 
   if (changed === undefined) {
     return err(`issuemd body --relabel: ${at(chosen.line)} is not a line this verb can rename; use issuemd body ${shellQuote(file)} ${idText} --body-file PATH\n`, 3);
   }
-  const candidate = [...lines.slice(0, index), changed, ...lines.slice(index + 1)];
   // The renamed line must read back as exactly this one label with the new name.
-  const after = candidate.slice(block.line - 1, block.end);
+  const after = currentBody.slice();
+  after[chosen.line - 1] = changed;
   const expected = labels.map(({ label, line }) => (line === chosen.line ? { label: next, line } : { label, line }));
   if (JSON.stringify([...bodyLabels(after, 1, after.length)]) !== JSON.stringify(expected)) {
     return err(`issuemd body --relabel: **${next}** would not read back as a label on ${at(chosen.line)}; nothing written\n`, 2);
   }
-  return commit(context, file, loaded, errors, candidate, !!v["dry-run"], {
+  return commitEditPlan(context, file, { source: opened, edits: [{ line: index + 1, text: changed }] }, !!v["dry-run"], {
     receipt: `#${idText} ${at(chosen.line)} relabeled **${wanted}** → **${next}**`,
   });
 }
@@ -6328,7 +6328,7 @@ function bodyDropBlock(context: RunContext, file: string, idText: string, v: Val
   }
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { ledger } = opened;
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("body", idText);
   const refused = perIdRefusal("body", idText, found);
@@ -6348,7 +6348,7 @@ function bodyDropBlock(context: RunContext, file: string, idText: string, v: Val
   const label = labelName(v["drop-block"]!.trim().replace(/^\*+|\*+$/g, "").trim());
   const kept = plan.removed.filter((line) => line.trim() !== "");
   const bytes = Buffer.byteLength(kept.join("\n"), "utf8");
-  const result = commit(context, file, loaded, errors, plan.lines, !!v["dry-run"], {
+  const result = commitEditPlan(context, file, { source: opened, candidate: plan.lines }, !!v["dry-run"], {
     receipt: `dropped **${label}** (${kept.length} lines, ${bytes} bytes) from #${idText}`,
   });
   if (!result.meta) return result;
@@ -6405,11 +6405,12 @@ function cmdBodyFromManifest(context: RunContext, rest: string[], v: Values): Cl
   }
   const doc: Document = { ...decodeDocument(captured.ledger.bytes), stat: captured.ledger.stat };
   const lines = doc.text === "" ? [] : (doc.finalNewline ? doc.text.slice(0, -1) : doc.text).split("\n");
-  const loaded: Loaded = { doc, lines, path: captured.ledger.path, links: 1, snapshot: snapshotOf(joinDocument(lines, doc)) };
-  const ledger = parseLedger(joinDocument(lines, doc));
+  const source = joinDocument(lines, doc);
+  const ledger = parseLedger(source);
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const { errors, warnings: checked } = checkParsedLedger(ledger, file);
+  const loaded = bindWriteSource({ doc, lines, path: captured.ledger.path, links: 1, snapshot: snapshotOf(source) }, { content: source, parsed: ledger });
 
   // Resolve each manifest item to one open, uniquely-owned body block.
   const blocks = bodyBlocks(ledger);
@@ -6534,7 +6535,8 @@ function cmdBodyFromManifest(context: RunContext, rest: string[], v: Values): Cl
     // before the next heading included).
     candidate = insertBlock(removeLines(candidate, block.line, block.end - block.line + 1), block.line, [heading, "", ...incoming]);
   }
-  const candidateDoc = parseLedger(joinDocument(candidate, doc));
+  const candidateContent = joinDocument(candidate, doc);
+  const candidateDoc = parseLedger(candidateContent);
   // The marker guard (spec §15.6), per item: a dropped evidence pointer needs
   // that item's allowRemove: ["(archived)"]. Checked here as well as in the
   // gate because --dry-run never reaches the gate.
@@ -6639,7 +6641,8 @@ function cmdBodyFromManifest(context: RunContext, rest: string[], v: Values): Cl
   if (targets.length === 0) {
     return withStampCounts({ code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, warnings: [], ...unchangedExtra } }, totalStamps);
   }
-  const result = commit(context, file, loaded, errors, candidate, false, {
+  const result = commitEditPlan(context, file, { source: { loaded, ledger, errors, warnings: checked }, candidate }, false, {
+    candidateParse: { content: candidateContent, parsed: candidateDoc },
     receipt: `body --from-manifest (${targets.length} bodies)`, writeWarnings: batchWarnings, archivedMarkers: { allowDrop: archivedAllowed },
   });
   if (result.code !== 0) return result;
