@@ -151,6 +151,21 @@ export function materializedSource(read: MaterializedArchiveRead): CheckFrameSou
   };
 }
 /**
+ * Sources built here walk the file once and verify each frame's payload
+ * against its sha; a materialized caller-supplied `ParsedArchive` gives no
+ * such guarantee, so only these may be proven by hash.
+ */
+const streamingSources = new WeakSet<object>();
+/** @internal */
+export function isStreamingSource(source: CheckFrameSource): boolean {
+  return streamingSources.has(source);
+}
+function streamingSource(source: CheckFrameSource): CheckFrameSource {
+  streamingSources.add(source);
+  return source;
+}
+
+/**
  * A streamed source: the scan folds claims and byte counts; payloads are read
  * on demand from the same descriptor, one array per frame per callback.
  * `consume` runs inside the descriptor scope; the returned value must not
@@ -185,7 +200,7 @@ export function withArchiveFacts<T>(
       };
     });
     let claims: ReadonlySet<string> | undefined;
-    const source: CheckFrameSource = {
+    const source: CheckFrameSource = streamingSource({
       ...(manifest.name !== undefined ? { name: manifest.name } : {}),
       bytes: manifest.bytes,
       encoding: manifest.encoding,
@@ -206,7 +221,7 @@ export function withArchiveFacts<T>(
         return payload;
       },
       claims: (target) => claims ??= ledgerClaims(target, payloadClaims, hasCloseNote),
-    };
+    });
     return consume(source);
   }, observe);
   if (!("value" in read) && read.manifest) {

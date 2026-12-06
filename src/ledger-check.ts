@@ -3,9 +3,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
-import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead, type Frame } from "./archive-file.js";
+import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead, type Frame } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
-import { materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
+import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
 import { archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
 import { hashSpans } from "./hash-scan.js";
@@ -878,6 +878,8 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
   if (frames.length === 0) return out;
   const named = source.claims(ledger);
   let bodies: Map<string, ReturnType<typeof bodyBlocks>[number] | null> | undefined;
+  const bodyHashes = new Map<string, string>();
+  const streaming = isStreamingSource(source);
   const equalsOpenBody = (frame: FrameHeader) => {
     if (!bodies) {
       bodies = new Map();
@@ -888,10 +890,23 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
     }
     const body = bodies.get(frame.key);
     if (!body || !openId(ledger, frame.key)) return false;
-    const payload = source.load(frame, "transient");
     // Default close archives exactly the lines after the issue heading.
-    return !!payload && body.end - body.line === payload.length &&
-      payload.every((line, at) => ledger.lines[body.line + at] === line);
+    if (body.end - body.line !== frame.end - frame.line - 4) return false;
+    if (!streaming) {
+      // A caller-supplied ParsedArchive may hold payload text that no longer
+      // matches its sha, and programmatic text can contain lone surrogates.
+      // Compare the actual lines, as before.
+      const payload = source.load(frame, "transient");
+      return !!payload && payload.every((line, at) => ledger.lines[body.line + at] === line);
+    }
+    // The streamed scan verified this frame's payload against its sha; the
+    // ledger lines are decoded from disk, so equal hashes mean equal lines.
+    let sha = bodyHashes.get(frame.key);
+    if (sha === undefined) {
+      sha = payloadSha(ledger.lines.slice(body.line, body.end));
+      bodyHashes.set(frame.key, sha);
+    }
+    return sha === frame.sha256;
   };
   const closedRow = (id: string) => rowHolding(ledger.rows.closed, id);
   // Expunge takes the pointers out on purpose and leaves frames as history.
