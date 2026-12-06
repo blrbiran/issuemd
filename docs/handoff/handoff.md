@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-06（第五十七轮：#286 总方案、归档写准备与选帧、正文写入计划）。当前开发线版本仍为 `0.1.0`。
+更新于 2026-12-06（第五十八轮：#286 读路径单遍证明、写闸门基线复用、归档扫描免逐行解码）。当前开发线版本仍为 `0.1.0`。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -34,6 +34,17 @@
 第五十四轮将开放项 `close` 单条与批量规划接到同一个工作流模块，抽出 `compact` 尝试及逆序证明，去掉序列化原稿的 WeakMap。常规大归档关闭在证明无 ID 解除保留时省去提示读取，写入复核和新 fd 实际回读采用分块。#286 继续开放。
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
+
+## 第五十八轮（2026-12-06）
+
+- **决策。** #286 保持开放。本轮只做读路径与两处写路径冗余，**没有**改归档/台账格式、公开声明闭包、锁内复核、fsync、新 fd 回读、归档先发布顺序或任何用户可见字节。两份文档落地：[读路径单遍设计](../superpowers/specs/2026-12-06-issuemd-286-read-path-single-pass-design.md)（独立审阅后并入全部裁定）与[实施计划](../superpowers/plans/2026-12-06-issuemd-286-read-path-single-pass.md)。
+- **S1 W288 免二次回读。** `frameDiagnostics.equalsOpenBody` 对流式源改用「行数相等 + 台账行区间摘要 == 帧 sha」，**仅限流式源**：材料化公开 API（`checkLedger(src, file, { archive })`）仍逐行比较真实载荷文本，因为调用方给的 `ParsedArchive` 可能被就地改写，程序构造的字符串也可能含孤立代理项（`"\ud800"` 编码为 U+FFFD，文本不等而摘要相等）。判定用 `archive-check-facts.ts` 的 `@internal isStreamingSource`。新增 `src/ledger-check-materialized.test.ts` 三条差分腿固定该边界。
+- **S2 按字节区间哈希。** `ArchiveFileLines` 增加 `begin/endPayloadDigest`；`next()` 在摘要活动时并入原始行字节（`isUtf8` 通过则用字节，否则按解码文本重新编码，与旧逐行字符串哈希逐字节相同），行间补 LF。摘要窗口严格起于载荷首行、止于关闭围栏**之前**，否则围栏与 end marker 会混入。另加 `nextBytes()`：发布扫描只需空白/围栏/CR 事实，不再逐行 `toString`。`buffer.isUtf8` 在 Node 与 Bun 都有，`Buffer.isUtf8` 不存在（已实测）。
+- **S3 `find` 单遍。** 验证扫描的 `observe.line` 直接产出命中：非 section 帧当场解析 owner（expunged/open/closed），section 帧只暂存到 `consume` 再按 `manifest.frames` 的 heading 补标题；输出顺序仍是台账命中在前、归档帧文件顺序。删除了第二次 `loadPayload` 回读。**回应了第五十六轮对单趟 `find` 的否决**：独立的写后观察仍在（`withRegularFileNoFollow` 消费后再 `fstat`，任何扫描后写入 → E130 → 台账-only 回退 + `skipped`），并新增 `src/find-single-pass.test.ts` 的扫描后改写归档用例固定它。
+- **实测（macOS arm64／Node 24.22.3，暖缓存，七轮交替取中位）。** 夹具 B（500 条开放项 + 354 个与开放 id 同号的 body 帧 + 105 MB 归档）`check --json` 1,342 → 835 ms、归档读 210.0 → 105.0 MB。夹具 A（100 个 key≥1000 的 body 帧）`check` 331 → 321 ms、读量不变（W288 不触发），`find` 366 → 281 ms、读 200.0 → 100.0 MB。夹具 C（25,000 命中，真实归档）`find` 读 9.66 → 4.83 MB，墙钟 237 → 240 ms（命中集与 JSON 序列化支配）。`close 5 --dry-run --json`（默认备份）570 → 450 ms。夹具 A 的 `check` 已无单一热点：`hash.update` 自约 456 ms 降到约 34 ms，余下是模块加载、fd 读、账本检查与各诊断。**不**声称 100× 或跨平台 p95。
+- **写路径。** `openLedger` 已算出完整基线警告，`commit` 闸门此前不接、会重查同源。改为把它传给闸门（`criteria` 预览检查 3 → 2、`narrow` 5 → 4），`narrow` 的基线重查改为复用同一份。`close --drop-body` 不碰归档是既有优化，不是本轮成果。余下写命令仍在 `commit` 中重查同源，尚未全部接入。
+- **测试与减量。** 全量 **3,066 通过／0 失败**，248 个文件（较上轮 +3 文件：`archive-file-lines`、`ledger-check-materialized`、`find-single-pass`）。与冻结的切片前构建 `254` 项差分全等；包根可达声明逐字一致（本轮多次因新 helper 泄漏到 `.d.ts` 而回归，最终都以 `@internal` 收口）。`narrow` 与 `criteria` 的检查计数下降由现有 `round45/51` 计数契约保留原断言。三份真实台账 `check --json` 逐字相同、SHA 不变。未发 npm 包、未改 CI；Windows 仍未跑。运行时代码本轮为净增（字节路径与内部 helper），**不**声称代码减半。
+- **下一刀。** ① 写路径：其余 `commit` 调用点接基线警告（`// commitFrom` 已就位但未逐站启用），随后再谈「一次尝试」统一。② 归档读回验与重发布对 prefix/suffix 的整段复制与哈希仍是候选（可改为段内分段哈希），未做；需先证明写入顺序与错误优先级不变。③ 分段存储与 `.idx` 仍按总方案只做有完备覆盖证明的实验。④ #277 独立可信基线仍待 owner 裁定。Windows 验收、测试按契约归并、`cli.ts` 分层仍未动。
 
 ## 第五十七轮（2026-12-06）
 
