@@ -1,6 +1,6 @@
 # issuemd #286 文档索引与 CLI 分层（第五十九轮）
 
-状态：待独立审阅。承接[生产架构总方案](2026-12-06-issuemd-286-production-architecture-design.md)（下称「总方案」）的第一条路径与[读路径单遍设计](2026-12-06-issuemd-286-read-path-single-pass-design.md)（第五十八轮，#286 仍开放）。
+状态：已独立审阅（REJECT，14 条 finding）；本文已并入全部 BLOCKER/IMPORTANT 修正，S0–S3 的落地结果见文末。承接[生产架构总方案](2026-12-06-issuemd-286-production-architecture-design.md)（下称「总方案」）的第一条路径与[读路径单遍设计](2026-12-06-issuemd-286-read-path-single-pass-design.md)（第五十八轮，#286 仍开放）。
 
 ## 本轮实测起点（2026-12-06，macOS arm64 / Node 24.22.3，`main` 干净）
 
@@ -177,3 +177,19 @@ node scripts/work-count.mjs .dist-<slice> <fixture> -- check ledger.md --json
 ## 时间盒与交付
 
 按 S0 → S1 → S2 → S3 →（S4 → S5）顺序。每切片完成即提交并更新交接；若 S0 的 RED 或 S1 的差分未达，停在该处并在交接中写明缺口与复跑命令，不合并半成品。
+
+## 实施结果（2026-12-07，第五十九轮）
+
+独立审阅的 14 条 finding 全部处置：3 条 BLOCKER（S0 门禁标定、S0 的 RED 预期描述、S1 不应复用 `indexRows`）已在设计里改正；3 条 S3 BLOCKER（`Values`/`OPTIONS`/`BinResult` 的私有类型、读命令 import `COMMANDS`、helper 闭包）改为「叶子先行 + 共享层先行」的实施顺序；其余 IMPORTANT/MINOR 逐条并入（行索引键在 `rows.open`、`roundBlocks` 不做记忆化、`drop.ts` 保留首个匹配、合并行分支单列并加测试、绝对上限放到 ≥2× 参考值、growth-gate 参数从 argv 读）。
+
+| 切片 | 结果 |
+|---|---|
+| S0 增长门禁 | `tests/growth.test.ts`（1k/2k/4k/8k，log-log 斜率 < 1.5）：未改源码时实测 **2.14 失败**（RED 取证）；S1 后通过，单跑 5/5 稳定。`scripts/growth-gate.mjs`：真实 bin 四档 + `--baseline` 逐档比较（> 1.5× 回退即失败），final vs baseline 四命令 PASS。 |
+| S1 文档索引 | `src/document-index.ts`（137 行，全 `@internal`）。`check` 8.8k 3,378 → ~600 ms、17.6k 13,550 → ~1,100 ms、35.2k 77,036 → ~2,150 ms；`body --all-open` 8.8k 3,467 → 630 ms。1,000 行 run 的 CPU 斜率 2.14 → ≈1.0。 |
+| S2 去重 | 24 处身份键模板与 22 处正文线性查找改走 `idText` / `bodyBlocksFor` / `bodyIdsOf`；逐处保原语义，文案与顺序不变。 |
+| S3 CLI 分层 | 按「叶子先行」落地 `cli-help.ts`(327)、`cli-format.ts`(117)、`cli-result.ts`(104)、`marker-guard.ts`(185)，`cli.ts` 8,858 → 8,245。`tests/layering.test.ts` 钉住叶子性与行数棘轮。**事务引擎与尝试上下文未搬**：闭包带回 `run`/`nextCommandFor`/`openFailure`，需先抽 `cli-shared.ts`，见交接。 |
+| S5 测试减重 | 13 个测试的同形三行 fixture 合成 `src/test-fixture.ts`；保留各自目录隔离与计数器。未退役任何 `round*` 用例。 |
+
+验收：typecheck 通过；全量 3,077 通过 / 0 失败（250 文件）；parity 254/254；declarations 15/15；三份真实台账 `check --json` 与基线逐字相同、SHA 不变；大归档 95.4 MB 命令耗时与基线一致。
+
+**已知未索引项**：`planAllOpenEvidence` 对合并行（`row.ids.length > 1`）仍有 O(bodies) 扫描；规范台账全是单 id 行，休眠，已加测试钉住单 id 行不进入该分支。

@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-06（第五十八轮：#286 读路径单遍证明、写闸门基线复用、归档扫描免逐行解码）。当前开发线版本仍为 `0.1.0`。
+更新于 2026-12-07（第五十九轮：`check` 二次项消除、文档索引、CLI 叶子模块拆分）。当前开发线版本仍为 `0.1.0`。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -34,6 +34,35 @@
 第五十四轮将开放项 `close` 单条与批量规划接到同一个工作流模块，抽出 `compact` 尝试及逆序证明，去掉序列化原稿的 WeakMap。常规大归档关闭在证明无 ID 解除保留时省去提示读取，写入复核和新 fd 实际回读采用分块。#286 继续开放。
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
+
+## 第五十九轮（2026-12-07）
+
+- **决策。** #286 保持开放。本轮 owner 明确要 B（文档索引）与 C（CLI 分层）一起推进、尽量做完、每阶段一笔 commit、最后合并并**临时授权本轮结束后 push 到 origin/main**。本轮未改归档/台账格式、公开声明闭包、锁内复核、fsync、新 fd 回读或归档先发布顺序；用户可见字节经 `parity` 254 项与三份真实台账 `check --json` 逐字核对。设计与审阅：[文档索引与 CLI 分层设计](../superpowers/specs/2026-12-06-issuemd-286-document-index-and-cli-layers-design.md)（已按独立审阅的全部 BLOCKER/IMPORTANT 修正并落地，见下）。
+- **本轮最重要发现：`check` 是二次复杂度，根因在 CLI 而非解析器。** 基线上 550/2,200/8,800/17,600/35,200 条开放项的 `check --json` 为 75 ms / 446 ms / 3,378 ms / 13,550 ms / 77,036 ms（N 翻倍约 4 倍）。CPU profile（8.8k）里 `openBody` 24.5%、其下 `covers` 4.4%、`bodyBlocks().filter` 11.0%、`roundBlocks` 11.0%。根因是 `compactionReport → planAllOpenEvidence` 对**每个开放项**执行 `ledger.rows.open.find(...)`（O(N)）、`bodyBlocks(ledger).filter(...)`（O(N)，且 `bodyBlocks` 每次 `slice()` 复制整表）与 `bodies.some(...)`，三处叠加 O(N²)。`checkLedger`/`parseLedger` 本身一直是线性的——所以只测 `checkLedger` 的基准看不见它；必须走 `run()`。
+- **反向教训（写给下一轮）。** 只把 `openBody` 返回值 memoize、不加索引时实测 3,528 → 3,828 ms，**零收益**：二次项来自每个 id 各自线性扫全表，缓存单点结果没用。任何「看起来更省」的改动必须先在同一夹具上量。
+- **S1 索引（`src/document-index.ts`，全部 `@internal`）。** 两张表按各自实际读取的数组做生命周期键：`rows.open` → 精确 id 表 + 按 suffix 的范围二分（范围互相重叠时整表回退逐行 `find`，形状不变）；`sections` → `idText → BodyBlock[]`（与 `bodyBlockCache` 同键）。**不复用 `indexRows`**（它跨开放+关闭两表且有「范围行遮蔽精确行」规则，会把 `"#id is not an open issue"` 变成正文条数拒绝）；`rowCovering` 只收开放行数组、与原 `find` 逐条等价。未做 `roundBlocks` 记忆化（依赖 `lines`+`sections` 两数组，实测零收益，风险大于收益）。
+
+  | 命令 / N | 基线 | 本轮 | 倍率 |
+  |---|---|---|---|
+  | `check` / 8,800 | 3,378 ms | **594–618 ms** | ~5.5× |
+  | `check` / 17,600 | 13,550–15,232 ms | **1,071–1,142 ms** | ~13× |
+  | `check` / 35,200 | 76,046–77,036 ms | **2,106–2,186 ms** | ~36× |
+  | `body --all-open --to-archive` / 8,800 | 3,467 ms | **630 ms** | ~5.5× |
+
+  大归档（95.4 MB 夹具）：`check` 447 ms / `find` 349 ms / `close --dry-run` 452 ms，与基线一致（本轮收益在台账规模，不在归档 I/O）。550 项小台账：`check` 173 → 148 ms（主要是模块与索引建表成本，不是算法项）。
+- **增长门禁（两个层次）。** ① `tests/growth.test.ts`：1k/2k/4k/8k 进程内 CPU 采样，对 log-log 斜率断言 < 1.5（线性 ≈ 1.0，二次 ≈ 2.0）。**在未改源码的构建上实测斜率 2.14 并失败**（RED 已取证），S1 后通过；单独跑 5 次稳定。② `scripts/growth-gate.mjs`：真实 bin，500/2k/8.8k/17.6k 四档，`--baseline BUILD` 时逐档比较，任一档回退 > 1.5× 即失败，并打印 node/平台/样本。**读法**：相邻档是 4×/4.4×/2×，不能用固定比值判真假，只能比基线或看绝对上限。本轮 final 对 baseline 四命令全 PASS。
+- **S2 去重。** 24 处手写 `${id.start}${id.suffix}` 与 22 处 `bodyBlocks(...).find/filter` 改走 `idText` 与 `bodyBlocksFor`/`bodyIdsOf`。**逐处保原语义**：`[0]` 即原 `.find`；两处 `new Map(blockList.map(...))` 保留「重复键后者胜」；`drop.ts` 仍是首个匹配、不用 0/多判定。任何拒绝文案、诊断、顺序未变。
+- **S3 CLI 分层（叶子模块，逐笔 commit）。** 依赖闭包实测：读命令与写命令共享约 290 个 helper（闭包经 `run`→`COMMANDS`→全部 `cmd*` 连成一体），所以「一次性把读命令搬出」必须先有共享层。本轮按「叶子先行」落地：
+  - `src/cli-help.ts`（327 行）：`COMMANDS`、`OPTION_HELP`、`HELP`、`COMMAND_OPTION_HELP`、`commandHelp`、`EXIT_CODES`、`READ_COMMANDS`、`WRITE_COMMANDS`、`acceptsJson`；`cli.ts` 再导出 `COMMANDS`，`--help` 与 `close --help` md5 与基线逐字相同。
+  - `src/cli-format.ts`（117 行）：`formatDiagnostics`、`diagnosticJson`、`diagnosticsField`、`citedRowsField`、`framesByKind`、`structureNote`、`criteriaCutNote`、`unreadableNote`、`unreadableHolding`、`receiptIds`。
+  - `src/cli-result.ts`（104 行）：`WriteMeta`/`Retry*`/`ResultMeta`/`CliResult` 与 `ok`/`noMatch`/`missingIssue`/`badIdText`/`err`；`cli.ts` 再导出 `CliResult`、`WriteMeta`。
+  - `src/marker-guard.ts`（185 行）：§15.6 标记守卫全部（`lostArchiveMarkers`、`markerLossProblem`、`markerLossRefusal`、`orphanWarning`、`archivedDropExits`、`describeMarker`、`shellQuoteTitle` 等）；`cli.ts` 再导出 `lostArchiveMarkers`、`markerLossProblem`、`LostMarker`、`MarkerAllowance`，`close-workflow.ts` 的 import 不变。
+  - `tests/layering.test.ts`：叶子模块不得 import `cli.ts`、不得写文件；`cli.ts` 行数棘轮（只降不升，当前上限 8,245）；`cli.ts` 不得重新长回已搬出的 helper；每个叶子模块必须真的导出搬走的东西（不靠 `.dist-test` 是否存在，避免单文件跑测试时的假失败）。
+  - `cli.ts` **8,858 → 8,245 行**（−613）。运行时总量 29,730 → 29,730 行（`src` 非测试 59 文件 29,730 + `bin` 54，拆分是搬动不是删除）。
+- **S5 测试减重（第一批）。** 13 个 CLI 测试里同形的三行 `fixture(text)` 合成 `src/test-fixture.ts` 的 `makeFixture(dir, name, text)`；各测试保留自己的 `mkdtempSync` 目录与 `afterAll` 清理、各自的计数器（生成的路径名不变）。`layering.test.ts` 断言该 helper 不进入包根声明闭包。测试源码 42,196 → 42,386 行（净增来自两个新门禁测试文件 +6 用例）。**未**退役任何 `round*` 用例——没有替代断言就不删。
+- **验收。** `npm run typecheck` 通过；全量 **3,077 通过 / 0 失败**（250 文件，基线 3,070/248）；`refactor-probe parity` 254 项逐字相同；`declarations` 15 份逐字一致；三份真实台账 `check --json` 输出与基线逐字相同、SHA 前后不变（140 / 66 / 80 warnings，0 errors）。growth-gate final vs baseline 四命令全 PASS。**注意**：`tests/growth.test.ts` 在全量并发跑时偶尔会因共享 CPU 抖动而失败（单独跑 5/5 稳定）。如果下一次全量偶发 1 个 `growth` 失败，重跑即可确认；若连续失败，说明真有回退，再看斜率本身。
+- **未完成（明确留给下一轮）。** ① 事务引擎（`CommitOptions`…`openLedger`，约 835 行）与尝试上下文（`RunContext`/令牌/`gateCandidate`，约 1,000 行）仍未搬：闭包会带回 `run`、`nextCommandFor`、`openFailure`、`unusableLedger` 等回边，搬到一半会形成循环；正确做法是先抽 `cli-shared.ts`（I/O、锁、错误映射）再搬引擎，不是硬切。② 读命令 adapter 真正搬出 `cli.ts` 也依赖同一层。③ 合并行（`row.ids.length > 1`）在 `planAllOpenEvidence` 里仍有一条 O(bodies) 扫描；规范台账全是单 id 行，休眠，已加测试钉住「单 id 行不进入该分支」。④ `.idx`、分段存储维持否决；Windows 仍未跑；#277 待 owner。
+- **本轮提交。** 7 笔：`perf(issuemd)` 索引 + 增长门禁；`refactor(issuemd)` 身份键/正文查找；`refactor` 诊断渲染器；`test` layering 棘轮；`test` 共享 fixture + `.gitignore`；`refactor` 结果信封；`refactor` 标记守卫。全部为 Fast-forward 的 `main` 提交。
 
 ## 第五十八轮（2026-12-06）
 
@@ -1051,6 +1080,8 @@ C（已关闭历史清理与守恒）：
 - 「用户裁定」可能没想透：遇到冲突先摆事实、给推荐，让用户重新决定（第八轮就据此重开了 #18、#34、#21）。
 
 ## 等待用户决策 / 动作
+
+55. **第五十九轮（本轮结束时 owner 在休息）。** ① 本轮 owner 临时授权「全部做完后 push 到 origin main」；若下一位接手时发现未推送，按该授权执行一次 `git push origin main` 即可，授权仅覆盖本轮这 7 笔。② 下一刀的建议：先抽 `cli-shared.ts`（`loadFile`/`loadWritable`/`withLedgerLock`/`openLedger`/`writeFailure`/`retry` 等无回边的 I/O 与错误映射），再把 `gateCandidate`+`CommitOptions` 与尝试上下文搬进 `src/transaction.ts`，最后才搬读命令 adapter；每一步仍按 parity 254 + declarations 15 + 全量测试验收。③ `tests/growth.test.ts` 的斜率门禁在并发满载时可能偶发失败，README 式的处置写在第五十九轮条目里；若 owner 认为它不该进常规 `npm test`，可移入 `scripts/growth-gate.mjs` 由 CI/人工调用。④ Windows 验收、#277 独立可信基线、`.idx` 仍维持既有裁定。
 
 54. **第五十四轮**：Windows 的现有 CLI／安装能力仍待有运行器时验证。归档写仍按现有平台能力限定。#277 仍待独立可信基线裁定，与 #286 分开。下一轮继续收敛写命令接缝与归档写准备，其他 dogfooding 项等重构后再测。远端状态用文首命令查看，本轮临时推送授权仅覆盖本轮。
 
