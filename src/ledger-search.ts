@@ -498,7 +498,8 @@ export function missingProseReferences(ledger: Ledger, alsoKnown: readonly IdSpa
 }
 
 /** Non-overlapping matches mapped to 1-based Unicode code-point columns. */
-function findColumns(text: string, pattern: string, source: string, offsets?: number[], all = true): number[] {
+/** @internal */
+export function findColumns(text: string, pattern: string, source: string, offsets?: number[], all = true): number[] {
   if (pattern === "") return [];
   const columns: number[] = [];
   let search = 0;
@@ -578,48 +579,35 @@ export function findLedgerText(ledger: Ledger, pattern: string, allPositions = t
 }
 
 type SearchFrame = { kind: string; key: string; line: number; heading?: string };
-type ManifestSearchFrame = { kind: string; key: string; sha256: string; line: number; heading?: string };
 
-/** @internal One payload line a streaming scan found the pattern in, before ownership is resolved. */
-export type StagedArchiveHit = { kind: string; key: string; sha256: string; line: number; index: number; text: string };
+/** @internal The owner side of a not-yet-numbered archive hit. */
+export type ArchiveHitOwner = Pick<SearchMatch, "id" | "section" | "table">;
 
 /**
- * `find`'s archive side, driven by the payload observer of the verification
- * scan instead of a second read. `frames` is the de-duplicated manifest,
- * `staged` the matching payload lines in scan order.
+ * The owner of one frame, or undefined for a section frame whose title is not
+ * known yet. `find` resolves owners during the scan, so a dense fixture holds
+ * hits rather than a second copy of their payload lines.
  * @internal
  */
-export function stagedArchiveHits(
-  hits: SearchMatch[], ledger: Ledger, pattern: string, allPositions: boolean,
-  frames: readonly ManifestSearchFrame[], staged: readonly StagedArchiveHit[], name: string,
-): void {
-  if (staged.length === 0) return;
-  const index = new Map<string, ManifestSearchFrame>();
-  for (const frame of frames) index.set(`${frame.kind}\0${frame.key}\0${frame.sha256}`, frame);
+
+/** @internal The section frame's owner, once its heading is known. */
+export function sectionHitOwner(heading: string | undefined, key: string): ArchiveHitOwner {
+  return { id: null, section: sectionFrameTitle(heading) ?? key };
+}
+
+/** @internal Owners for one `find` call; the expunged set and open ids are built once. */
+export function ownerResolver(ledger: Ledger): (frame: { kind: string; key: string }) => ArchiveHitOwner {
   let expunged: ReturnType<typeof expungedIds>["ids"] | undefined;
   let open: IdSet | undefined;
-  // The observer already emits frames in file order and their lines in
-  // payload order, so no re-sort is needed (10M-hit fixtures make it costly).
-  for (const hit of staged) {
-    const frame = index.get(`${hit.kind}\0${hit.key}\0${hit.sha256}`);
-    if (!frame) continue;
-    const columns = findColumns(hit.text, pattern, hit.text, undefined, allPositions);
-    if (!columns.length) continue;
-    let owner: Pick<SearchMatch, "id" | "section" | "table">;
-    if (frame.kind === "section") {
-      owner = { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key };
-    } else {
-      // Archive close-note keys carry their owning issue as a prefix.
-      const id = frame.kind === "close-note" ? frame.key.replace(/\.\d+$/, "") : frame.key;
-      const parsed = parseId(id);
-      expunged ??= expungedIds(ledger).ids;
-      open ??= new IdSet(ledger.rows.open.flatMap((row) => row.ids));
-      const table = /^\d+$/.test(id) && expunged.has(Number(id)) ? "expunged" : parsed && open.has(parsed) ? "open" : "closed";
-      owner = { id, table };
-    }
-    // Heading, marker and opening fence precede the payload.
-    hits.push({ ...owner, line: frame.line + 3 + hit.index, where: "archive-file", kind: frame.kind, file: name, text: hit.text, column: columns[0]!, columns });
-  }
+  return (frame) => {
+    // Archive close-note keys carry their owning issue as a prefix.
+    const id = frame.kind === "close-note" ? frame.key.replace(/\.\d+$/, "") : frame.key;
+    const parsed = parseId(id);
+    expunged ??= expungedIds(ledger).ids;
+    open ??= new IdSet(ledger.rows.open.flatMap((row) => row.ids));
+    const table = /^\d+$/.test(id) && expunged.has(Number(id)) ? "expunged" : parsed && open.has(parsed) ? "open" : "closed";
+    return { id, table };
+  };
 }
 
 function appendArchiveHits<F extends SearchFrame>(
