@@ -583,13 +583,6 @@ type SearchFrame = { kind: string; key: string; line: number; heading?: string }
 /** @internal The owner side of a not-yet-numbered archive hit. */
 export type ArchiveHitOwner = Pick<SearchMatch, "id" | "section" | "table">;
 
-/**
- * The owner of one frame, or undefined for a section frame whose title is not
- * known yet. `find` resolves owners during the scan, so a dense fixture holds
- * hits rather than a second copy of their payload lines.
- * @internal
- */
-
 /** @internal The section frame's owner, once its heading is known. */
 export function sectionHitOwner(heading: string | undefined, key: string): ArchiveHitOwner {
   return { id: null, section: sectionFrameTitle(heading) ?? key };
