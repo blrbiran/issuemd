@@ -578,6 +578,49 @@ export function findLedgerText(ledger: Ledger, pattern: string, allPositions = t
 }
 
 type SearchFrame = { kind: string; key: string; line: number; heading?: string };
+type ManifestSearchFrame = { kind: string; key: string; sha256: string; line: number; heading?: string };
+
+/** @internal One payload line a streaming scan found the pattern in, before ownership is resolved. */
+export type StagedArchiveHit = { kind: string; key: string; sha256: string; line: number; index: number; text: string };
+
+/**
+ * `find`'s archive side, driven by the payload observer of the verification
+ * scan instead of a second read. `frames` is the de-duplicated manifest,
+ * `staged` the matching payload lines in scan order.
+ * @internal
+ */
+export function stagedArchiveHits(
+  hits: SearchMatch[], ledger: Ledger, pattern: string, allPositions: boolean,
+  frames: readonly ManifestSearchFrame[], staged: readonly StagedArchiveHit[], name: string,
+): void {
+  if (staged.length === 0) return;
+  const index = new Map<string, ManifestSearchFrame>();
+  for (const frame of frames) index.set(`${frame.kind}\0${frame.key}\0${frame.sha256}`, frame);
+  let expunged: ReturnType<typeof expungedIds>["ids"] | undefined;
+  let open: IdSet | undefined;
+  // Frames are visited once, in frame order; their lines in payload order.
+  const rows = [...staged].sort((a, b) => a.line - b.line || a.index - b.index);
+  for (const hit of rows) {
+    const frame = index.get(`${hit.kind}\0${hit.key}\0${hit.sha256}`);
+    if (!frame) continue;
+    const columns = findColumns(hit.text, pattern, hit.text, undefined, allPositions);
+    if (!columns.length) continue;
+    let owner: Pick<SearchMatch, "id" | "section" | "table">;
+    if (frame.kind === "section") {
+      owner = { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key };
+    } else {
+      // Archive close-note keys carry their owning issue as a prefix.
+      const id = frame.kind === "close-note" ? frame.key.replace(/\.\d+$/, "") : frame.key;
+      const parsed = parseId(id);
+      expunged ??= expungedIds(ledger).ids;
+      open ??= new IdSet(ledger.rows.open.flatMap((row) => row.ids));
+      const table = /^\d+$/.test(id) && expunged.has(Number(id)) ? "expunged" : parsed && open.has(parsed) ? "open" : "closed";
+      owner = { id, table };
+    }
+    // Heading, marker and opening fence precede the payload.
+    hits.push({ ...owner, line: frame.line + 3 + hit.index, where: "archive-file", kind: frame.kind, file: name, text: hit.text, column: columns[0]!, columns });
+  }
+}
 
 function appendArchiveHits<F extends SearchFrame>(
   hits: SearchMatch[], ledger: Ledger, pattern: string, allPositions: boolean,

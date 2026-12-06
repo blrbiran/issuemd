@@ -58,7 +58,7 @@ import { collapseBlankRuns, removeAppendixBlock } from "./blank-lines.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, structuralView, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveNote, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
 import { checkLedger, checkParsedLedger, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
 import { findOutputChunks, renderFindOutput } from "./find-output.js";
-import { archiveReservationFactsOf, archivedCitations, findLedgerText, findLedgerTextOf, findScope, missingProseReferences, referenceBounds, reservedProseReferences, type SearchMatch } from "./ledger-search.js";
+import { archiveReservationFactsOf, archivedCitations, findLedgerText, findScope, missingProseReferences, referenceBounds, reservedProseReferences, stagedArchiveHits, type SearchMatch, type StagedArchiveHit } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "./move-evidence.js";
 import {
@@ -1334,10 +1334,23 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
     matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, undefined);
     scope = findScope(ledger, { frames: 0, skipped: false });
   } else {
-    const read = withArchiveManifest(ledgerFilePath(file), (manifest, loadPayload) => {
-      const usable = { name: manifest.name ?? archiveNameHint(file), frames: manifest.frames };
-      const hits = findLedgerTextOf(ledger, pattern, !!v.json || !!v.positions, usable, loadPayload);
+    // One pass: the verification scan reports every validated payload line, and
+    // `find` stages the matching ones instead of re-reading the payloads.
+    const seen = new Set<string>();
+    const staged: StagedArchiveHit[] = [];
+    const read = withArchiveManifest(ledgerFilePath(file), (manifest) => {
+      const hits = findLedgerText(ledger, pattern, !!v.json || !!v.positions);
+      stagedArchiveHits(hits, ledger, pattern, !!v.json || !!v.positions,
+        manifest.frames, staged, manifest.name ?? archiveNameHint(file));
       return { hits, frames: manifest.frames.length };
+    }, {
+      line(frame, text, index) {
+        const identity = `${frame.kind}\0${frame.key}\0${frame.sha256}`;
+        // The manifest keeps only a frame's first occurrence; mirror that.
+        if (seen.has(identity)) return;
+        if (text.includes(pattern)) staged.push({ kind: frame.kind, key: frame.key, sha256: frame.sha256, line: frame.line, index, text });
+      },
+      frame(frame) { seen.add(`${frame.kind}\0${frame.key}\0${frame.sha256}`); },
     });
     if ("value" in read) {
       matches = read.value.hits;
