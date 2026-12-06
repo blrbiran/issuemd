@@ -12,6 +12,8 @@ export type ArchiveCursor = {
   next(): ArchiveLine | undefined;
   /** Optional cheap rejection before walking a candidate's payload. */
   countedEnd?(count: number, fence: string, endMarker: string): "truncated" | "misplaced" | undefined;
+  /** Only for a byte cursor over known valid UTF-8. */
+  digestPayload?(start: number, end: number): string;
 };
 
 export const unstableArchiveRead = () => new Error("E130 file changed while being read");

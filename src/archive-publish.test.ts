@@ -6,7 +6,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  ARCHIVE_HEADER, parseArchive, payloadSha, prepareArchive, prepareArchiveForPublish, publishFrames, serializeArchiveFrame,
+  ARCHIVE_HEADER, archiveTailDiff, parseArchive, payloadSha, planArchiveAppend, prepareArchive, prepareArchiveForPublish, publishFrames, serializeArchiveFrame,
   type ArchiveRefusal, type FrameInput, type PreparedArchive,
 } from "./archive-file.js";
 import { __setTestHook } from "./io.js";
@@ -188,6 +188,73 @@ test("publication preparation retains frame identities and the full reader's dia
   expect(summary.current.parsed.frames).toEqual([{ kind: "body", key: "2", sha256: payloadSha(["intact"]) }]);
   const options = { pointers: [{ kind: "body", id: "1", sha16: payloadSha(["old"]).slice(0, 16) }] };
   expect(prepareArchiveForPublish(ledger, options)).toEqual(prepareArchive(ledger, options));
+});
+
+test.each([false, true])("publication prepares healthy bytes without a full decode (LF=%p)", (lf) => {
+  const first = body("1", ["界".repeat(90_000), ""]);
+  const future = serializeArchiveFrame(body("2", ["future"]));
+  future[1] = future[1]!.replace("kind=body", "kind=future");
+  const raw = Buffer.from(text(first, first).trimEnd() + "\n\n" + future.join("\n") + (lf ? "\n" : ""));
+  const { ledger, archivePath } = setup(raw);
+  const full = prepared(ledger);
+  const next = [body("3", ["fresh"])];
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  const stages: string[] = [];
+  __setTestHook((stage) => stages.push(stage));
+  const summary = prepareArchiveForPublish(ledger);
+  if ("refusal" in summary) throw new Error(summary.refusal);
+  expect(summary.current?.raw).toEqual(raw);
+  expect(summary.sha).toBe(full.sha);
+  expect(summary.notes).toEqual(full.notes);
+  expect(summary.current?.parsed).toEqual({ ...full.current!.parsed, frames: [
+    { kind: "body", key: "1", sha256: payloadSha(first.payload) },
+    { kind: "future", key: "2", sha256: payloadSha(["future"]) },
+  ] });
+  expect(summary.current?.parsed.finalNewline).toBe(lf);
+  expect(summary.current?.parsed.duplicates).toBe(1);
+  expect(stages.filter((stage) => stage === "archive-frame-payload")).toHaveLength(3);
+  expect(stages).not.toContain("archive-buffered-scan");
+  expect(archiveTailDiff(summary, planArchiveAppend(summary, next))).toBe(archiveTailDiff(full, planArchiveAppend(full, next)));
+  expect(publishFrames(summary, next)).toMatchObject({ appended: true });
+  expect(readFileSync(archivePath)).toEqual(Buffer.from(raw.toString().trimEnd() + "\n\n" + serializeArchiveFrame(next[0]!).join("\n") + "\n"));
+});
+
+test("ordinary preparation uses one indexed recovery for repeated malformed counts", () => {
+  const wrong = serializeArchiveFrame(body("1", ["wrong"]));
+  wrong[1] = wrong[1]!.replace("lines=1", "lines=100");
+  const valid = body("2", Array(200).fill("valid history"));
+  const raw = [ARCHIVE_HEADER("x.md"), ...Array.from({ length: 20 }, () => wrong), serializeArchiveFrame(valid)]
+    .map((block) => block.join("\n")).join("\n\n") + "\n";
+  const { ledger } = setup(raw);
+  const torn = setup(raw + "\n### unfinished\n").ledger;
+  const expectedTorn = prepareArchive(torn);
+  const full = prepared(ledger);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  const stages: string[] = [];
+  __setTestHook((stage) => stages.push(stage));
+  const result = prepareArchiveForPublish(ledger);
+  expect(result).toMatchObject({ notes: full.notes, current: { parsed: {
+    problems: full.current?.parsed.problems,
+    frames: [{ kind: "body", key: "2", sha256: payloadSha(valid.payload) }],
+  } } });
+  expect(stages).toContain("archive-buffered-scan");
+  expect(stages.filter((stage) => stage === "archive-frame-payload")).toHaveLength(1);
+  expect(prepareArchiveForPublish(torn)).toEqual(expectedTorn);
+});
+
+test("unselected publication and buffered preparation agree on encoding and dangling pointers", () => {
+  const first = body("1", ["sample"]);
+  const good = text(first);
+  const changed = text(first, body("1", ["another"])).replace("\nsample\n", "\nsample\r\n");
+  const pointers = [{ kind: "body", id: "1", sha16: "" }];
+  for (const bytes of ["", Buffer.concat([Buffer.from("﻿" + good.replaceAll("\n", "\r\n")), Buffer.from([0xff])]),
+    "﻿" + good.replaceAll("\n", "\r\n"), good.replaceAll("\n", "\r\n"), changed,
+    good.replace("sample", "sam\rple"), text(first, body("1", ["another"]))]) {
+    const { ledger } = setup(bytes);
+    const expected = prepareArchive(ledger, { pointers });
+    expect(expected).toHaveProperty("refusal");
+    expect(prepareArchiveForPublish(ledger, { pointers })).toEqual(expected);
+  }
 });
 
 test("a torn tail refuses with 3; a malformed frame in the middle allows the append with a note", () => {

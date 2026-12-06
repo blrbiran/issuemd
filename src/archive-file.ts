@@ -303,7 +303,7 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   const payloadStart = cursor.offset;
   let payloadEnd = payloadStart;
   const payload = collect ? [] as string[] : undefined;
-  const hash = collect ? undefined : createHash("sha256");
+  const hash = collect || cursor.digestPayload ? undefined : createHash("sha256");
   let nonBlank = false;
   let breaksFence = false;
   let cr = heading.text.includes("\r") || marker!.text.includes("\r");
@@ -322,9 +322,9 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
       observed!.push(text);
     }
     if (payload) payload.push(text);
-    else {
-      if (i > 0) hash!.update("\n");
-      hash!.update(text, "utf8");
+    else if (hash) {
+      if (i > 0) hash.update("\n");
+      hash.update(text, "utf8");
     }
   }
   const close = cursor.next();
@@ -337,7 +337,7 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   if (!nonBlank || breaksFence) return { problem: brokenFence };
   if (cr) return { problem: "archive frame contains a CR (archive files are LF only)" };
   if (!validDate(date)) return { problem: "archive frame date is invalid" };
-  if ((payload ? payloadSha(payload) : hash!.digest("hex")) !== sha256) {
+  if ((payload ? payloadSha(payload) : hash ? hash.digest("hex") : cursor.digestPayload!(payloadStart, payloadEnd)) !== sha256) {
     return { problem: "archive frame sha256 does not match its payload (edited by hand?)" };
   }
   if (observe) {
@@ -347,8 +347,15 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   return { frame: { kind, key, sha256, date, line, end: line + size + 4, heading: heading.text, payloadStart, payloadEnd }, payload };
 }
 
+type FrameScan<T> = { ledger?: string; frames: T[]; problems: ArchiveProblem[]; tornTail?: number; duplicates: number };
+
 /** Scan both storage views with the same grammar and ordered damage recovery. */
-function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe?: PayloadObserver) {
+function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe?: PayloadObserver): FrameScan<T> {
+  return scanFramesWith(cursor, collect, project, observe, false)!;
+}
+
+/** `failFast` stops at the first damaged frame so a byte scan can hand the whole file to indexed recovery. */
+function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe: PayloadObserver | undefined, failFast: boolean): FrameScan<T> | undefined {
   let ledger: string | undefined;
   let line = 1;
   const first = cursor.offset;
@@ -373,6 +380,7 @@ function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: 
     const nextStart = cursor.offset;
     const read = readFrame(cursor, head, line, collect, observe);
     if ("problem" in read) {
+      if (failFast) return undefined;
       damage ??= { line, message: read.problem };
       // Failed metadata/payload can contain the real next heading. Start at
       // the line *after* the failed heading, never at that heading again.
@@ -410,6 +418,7 @@ export function parseArchive(raw: Buffer): ParsedArchive {
 }
 
 function scanBufferedArchive<T>(raw: Buffer, project: (frame: ScannedFrame, payload: string[] | undefined) => T) {
+  testStage("archive-buffered-scan");
   const encoding = encodingOf(raw);
   let text = raw.toString("utf8");
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
@@ -836,9 +845,53 @@ export function prepareArchive(
   return prepareArchiveWith(ledgerPath, parseArchive, { pointers, siblings, selected });
 }
 
+const frameIdentityOf = ({ kind, key, sha256 }: FrameIdentityLike): FrameIdentityLike => ({ kind, key, sha256 });
+
+/** Line-at-a-time over an immutable, already validated UTF-8 witness. */
+function publicationCursor(raw: Buffer): ArchiveCursor {
+  const lf = (from: number) => raw.indexOf(10, from);
+  return {
+    offset: 0,
+    countedEnd(count, fence, endMarker) {
+      if (count >= raw.length - this.offset) return "truncated";
+      let at = this.offset;
+      for (let i = 0; i < count; i++) {
+        const end = lf(at);
+        if (end < 0) return "truncated";
+        at = end + 1;
+      }
+      const close = lf(at);
+      if (close < 0 || close + 1 === raw.length) return "truncated";
+      const end = lf(close + 1);
+      if (close - at !== fence.length || raw.toString("utf8", at, close) !== fence ||
+          (end < 0 ? raw.length : end) - close - 1 !== endMarker.length ||
+          raw.toString("utf8", close + 1, end < 0 ? raw.length : end) !== endMarker) return "misplaced";
+    },
+    next() {
+      const start = this.offset;
+      if (start >= raw.length) return undefined;
+      const lfAt = lf(start);
+      const end = lfAt < 0 ? raw.length : lfAt;
+      this.offset = lfAt < 0 ? end : end + 1;
+      return { text: raw.toString("utf8", start, end), start, end };
+    },
+    // Valid UTF-8 sliced at complete lines is exactly the re-encoded payload.
+    digestPayload: (start, end) => sha256Hex(raw.subarray(start, end)),
+  };
+}
+
+function scanPublicationArchive(raw: Buffer): PublicationArchive {
+  const encoding = encodingOf(raw);
+  if (encoding === "ok") {
+    const scanned = scanFramesWith(publicationCursor(raw), false, frameIdentityOf, undefined, true);
+    if (scanned) return { ...scanned, finalNewline: raw.at(-1) === 10, encoding };
+  }
+  return scanBufferedArchive(raw, frameIdentityOf);
+}
+
 /** @internal Retain only identities when the rest of the write needs no historical payloads. */
 export function prepareArchiveForPublish(ledgerPath: string, options?: Parameters<typeof prepareArchive>[1]): PreparedPublication | ArchiveRefusal {
-  return prepareArchiveWith(ledgerPath, (raw) => scanBufferedArchive(raw, ({ kind, key, sha256 }) => ({ kind, key, sha256 })), options, true);
+  return prepareArchiveWith(ledgerPath, scanPublicationArchive, options, true);
 }
 
 function prepareArchiveWith<T extends PublicationArchive>(
