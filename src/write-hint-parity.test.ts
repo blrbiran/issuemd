@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { makeFixture } from "./test-fixture.js";
 
 // #178: a write verb printed "W261/W264 … nearby criteria labels" for a block
 // that `check` (the single adjudicator) considered already covered. The two
@@ -13,9 +14,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 let sequence = 0;
 function fixture(text: string): string {
-  const path = join(dir, `${++sequence}.md`);
-  writeFileSync(path, text);
-  return path;
+  return makeFixture(dir, `${++sequence}.md`, text);
 }
 
 type Diag = { code: string; id?: string; line: number };

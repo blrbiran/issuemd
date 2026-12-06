@@ -3,12 +3,9 @@
 .codegraph/
 node_modules/
 dist/
+# Isolated builds from scripts/build.mjs --out (tests use .dist-test).
+.dist-*/
 
 issuemd_dogfooding
 
-.dist-staging/
-.dist-retired-*/
-.dist-test/
-.dist-test-staging/
-.dist-test-retired-*/
 .cafe

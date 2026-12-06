@@ -69,3 +69,11 @@ test("every src module still parses to a non-empty emitted file after the split"
     expect({ name, substantive: text.split("\n").length }).toMatchObject({ name, substantive: expect.any(Number) });
   }
 });
+
+test("the shared fixture helper stays out of the package-root declarations", () => {
+  // `test-fixture.ts` lives under src/ because tests import it with a relative
+  // path, but no public entry may reach it: the declarations probe follows
+  // src/index.d.ts and must not list it.
+  const index = read("index.ts");
+  expect({ reaches: index.includes("test-fixture") }).toEqual({ reaches: false });
+});
