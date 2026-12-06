@@ -7,7 +7,8 @@ import { closeNotesPreserved } from "./close-note-protection.js";
 import { locateSection, managedProblem, uniqueSectionHeading, type SectionRange } from "./drop.js";
 import { idText, parseId, spanCovers } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
-import { archiveInventory, bodyBlocks, inPlaceMarkers, parseLedger, POINTER_LABEL_LINE, sectionOwners } from "./ledger.js";
+import { archiveInventory, inPlaceMarkers, parseLedger, POINTER_LABEL_LINE, sectionOwners } from "./ledger.js";
+import { bodyBlocksFor, rowCovering } from "./document-index.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
@@ -240,7 +241,7 @@ function managedReason(lines: string[]): string | undefined {
  * head belong to no block.
  */
 export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[]; stops: { label: string; line: number }[]; unorderedHeads: { label: string; line: number }[] } {
-  const matches = bodyBlocks(ledger).filter((block) => `${block.id.start}${block.id.suffix}` === id);
+  const matches = bodyBlocksFor(ledger, id);
   if (matches.length !== 1) return { blocks: [], stops: [], unorderedHeads: [] };
   const body = matches[0]!;
   // Body lines after the `### Issue` heading; source index k = ledger index body.line + k.
@@ -545,12 +546,12 @@ function openBody(ledger: Ledger, id: string, verb: string): OpenBody | PlanErro
   const parsed = parseId(id);
   if (!parsed || idText(parsed) !== id) return { error: `${verb}: invalid issue id ${JSON.stringify(id)}`, code: 2 };
   const covers = (span: { start: number; end: number; suffix: string }) => spanCovers(span, parsed);
-  const row = ledger.rows.open.find((candidate) => candidate.ids.some(covers));
+  const row = rowCovering(ledger.rows.open, id);
   if (!row) return { error: `${verb}: #${id} is not an open issue`, code: 2 };
   if (row.ids.length > 1 || row.ids.some((span) => covers(span) && span.start !== span.end)) {
     return { error: `${verb}: #${id} shares open row L${row.line} with other ids; split the row first: issuemd split FILE ${id}`, code: 2 };
   }
-  const bodies = bodyBlocks(ledger).filter((block) => idText(block.id) === id);
+  const bodies = bodyBlocksFor(ledger, id);
   if (bodies.length === 0) return { error: `${verb}: #${id} has no body`, code: 2 };
   if (bodies.length > 1) {
     return { error: `${verb}: #${id} has ${bodies.length} bodies (L${bodies.map((body) => body.line).join(", L")}); split first: issuemd split FILE ${id}`, code: 2 };

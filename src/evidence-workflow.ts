@@ -8,7 +8,7 @@ import {
   type RoundBlock, type RoundOrder,
 } from "./compaction.js";
 import { freedIdList, movesFreeNothing } from "./drop.js";
-import { spanCovers } from "./issue-id.js";
+import { idText, spanCovers } from "./issue-id.js";
 import { bodyBlocks, inPlaceMarkers, parseLedger, structuralView } from "./ledger.js";
 import { spanText } from "./ledger-read.js";
 
@@ -159,6 +159,7 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
   const plans: EvidencePlan[] = [];
   const notes: string[] = [];
   const bodies = bodyBlocks(ledger);
+  const bodyIds = new Set(bodies.map((body) => idText(body.id)));
   for (const row of ledger.rows.open) {
     const single = row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
     if (!single) {
@@ -172,7 +173,7 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
     }
     const id = spanText(row.ids[0]!);
     if (selected && !selected.has(id)) continue;
-    if (!bodies.some((body) => `${body.id.start}${body.id.suffix}` === id)) continue;
+    if (!bodyIds.has(id)) continue;
     // Only --keep needs the heads; without it, planEvidenceMove's own scan is enough.
     const heads = new Set(keep.length > 0 ? roundBlocks(ledger, id).blocks.map((block) => block.label) : []);
     for (const label of keep.filter((label) => !heads.has(label))) notes.push(`#${id} note: --keep **${label}** is not a round head here; ignored`);
