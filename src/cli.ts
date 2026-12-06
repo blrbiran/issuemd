@@ -2787,6 +2787,11 @@ function editBaseline(source: EditSource) {
   return { parsed: source.ledger, warnings: source.warnings };
 }
 
+/** `commit` with the caller's already-computed baseline warnings. */
+function commitWithBaseline(context: RunContext, file: string, loaded: Loaded, errors: Diagnostic[], baseline: NonNullable<CommitOptions["baselineWarnings"]>, candidate: string[], dryRun: boolean, options: CommitOptions = {}): CliResult {
+  return commit(context, file, loaded, errors, candidate, dryRun, { ...options, baselineWarnings: baseline });
+}
+
 /** `commit` for a command that already holds its opened source: reuse its baseline warnings. */
 function commitFrom(context: RunContext, file: string, opened: EditSource, candidate: string[], dryRun: boolean, options: CommitOptions = {}): CliResult {
   return commit(context, file, opened.loaded, opened.errors, candidate, dryRun, { ...options, baselineWarnings: editBaseline(opened) });
@@ -3693,7 +3698,7 @@ function cmdLimits(context: RunContext, rest: string[], v: Values): CliResult {
   if (values.bodyBytes !== current.bodyBytes) change.push(`body-bytes ${current.bodyBytes} → ${values.bodyBytes}`);
   if (values.bodyLines !== current.bodyLines) change.push(`body-lines ${current.bodyLines} → ${values.bodyLines}`);
   const receipt = v.clear ? "limits cleared" : `limits ${change.join(", ") || "marker updated"}`;
-  return commit(context, file, loaded, errors, lines, !!v["dry-run"], { receipt, baselineWarnings: { parsed: ledger, warnings: baselineWarnings } });
+  return commitWithBaseline(context, file, loaded, errors, { parsed: ledger, warnings: baselineWarnings }, lines, !!v["dry-run"], { receipt });
 }
 
 /**
@@ -3973,6 +3978,7 @@ function cmdNew(context: RunContext, rest: string[], v: Values): CliResult {
   let budgetCandidate: { ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] } | undefined;
   const committed = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} new`,
+    baselineWarnings: { parsed: ledger, warnings: baselineWarnings },
     observeCheck(report, candidate) {
       if (bodyFile != null && report.warnings.some(({ code, id }) => code === "W201" && id === idText)) budgetCandidate = { ledger: candidate, errors: report.errors };
     },
@@ -4443,7 +4449,7 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
     if (v["if-plan"] != null && v["if-plan"] !== plan) {
       return retry(context, `issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText} ${planBound(file)}\n`, "plan-changed");
     }
-    return commit(context, file, loaded, errors, lines, !!v["dry-run"], {
+    return commitFrom(context, file, opened, lines, !!v["dry-run"], {
       report: `note: ${key}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}`,
       appendedNote: { key, lines: frame },
       receipt: `#${idText} note ${key}`,
@@ -4499,7 +4505,7 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
       // Keep the lossy-input notice on the retry too: a caller that only sees
       // this output must still learn the pipe was escaped (review #9).
       const note = requested == null ? "" : criteriaPipeNote(requested, cellCriteria!);
-      const result = commit(context, file, loaded, errors, loaded.lines, !!v["dry-run"]);
+      const result = commitFrom(context, file, opened, loaded.lines, !!v["dry-run"]);
       return note === "" ? result : { ...result, stderr: note + result.stderr };
     }
     if (cellCriteria == null) return err(`issuemd close: #${idText} is already closed\n`, 2);
@@ -4510,7 +4516,7 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
     if (unescapeCell(escapeCell(criteria)) !== criteria) {
       return err("issuemd close: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it\n", 2);
     }
-    if (criteria === found.row.criteria) return commit(context, file, loaded, errors, loaded.lines, !!v["dry-run"]);
+    if (criteria === found.row.criteria) return commitFrom(context, file, opened, loaded.lines, !!v["dry-run"]);
     // A correction invalidates the item record it used to match. Deleting it
     // here makes the invalidation permanent: without this, writing A -> B -> A
     // makes the fingerprint match again and revives boundaries the correction
@@ -4538,6 +4544,7 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
     }
     if (moved) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, "criteria"));
     return commit(context, file, loaded, errors, lines, !!v["dry-run"], {
+      baselineWarnings: { parsed: ledger, warnings: baselineWarnings },
       report: `updated #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria!) +
         (record ? `removed the stale criteria items record at L${record.start}; item boundaries are now unknown\n` : "") +
         (pointer ? `note: #${idText} criteria were archived; the new cell replaces the short summary, the archived frame ${pointer.sha16} stays and is now an orphan (W279)\n` : ""),
@@ -6726,7 +6733,7 @@ function cmdCriteria(context: RunContext, rest: string[], v: Values): CliResult 
   const loss = criteriaLoss(loaded.lines.slice(block.line - 1, block.end), edit.body);
   const lossReport = withBackslashPipeNote(idText, loss.after, criteriaLossReport(idText, block.line, loss));
   const report = (input.note ?? "") + (lossReport.report ?? "");
-  return commit(context, file, loaded, errors, lines, !!v["dry-run"], {
+  return commitFrom(context, file, opened, lines, !!v["dry-run"], {
     receipt: `#${idText} acceptance criteria updated`,
     preserveTrailingBlanks: true,
     baselineWarnings: { parsed: ledger, warnings: baselineWarnings },
@@ -6991,7 +6998,7 @@ function cmdNarrow(context: RunContext, rest: string[], v: Values): CliResult {
     changes.push(`status ${found.row.status} → ${v.status}`);
   }
 
-  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
+  const result = commitFrom(context, file, opened, lines, !!v["dry-run"], {
     receipt: `#${idText} narrowed`,
     report: `${input.note ?? ""}${changes.join("\n")}\n${lossReport.report ?? ""}`,
     writeWarnings: lossReport.writeWarnings,
@@ -7168,7 +7175,7 @@ function cmdSection(context: RunContext, rest: string[], v: Values): CliResult {
     .map(({ at }) => `L${at}`);
   const report = `section "${wanted}": L${plan.from}–L${plan.to - 1}, ${plan.removed.length} lines, ${bytes} bytes\n` +
     (references.length ? `note: ${references.join(", ")} refer to "${wanted}"; W203 will report them as guide references to a missing heading after the drop (edit them by hand)\n` : "");
-  const result = commit(context, file, loaded, errors, plan.lines, !!v["dry-run"], {
+  const result = commitFrom(context, file, opened, plan.lines, !!v["dry-run"], {
     report,
     receipt: `dropped section "${wanted}" (${plan.removed.length} lines, ${bytes} bytes)`,
   });
@@ -7212,6 +7219,7 @@ function sectionArchive(context: RunContext, file: string, title: string, v: Val
     if ("error" in restored) return refusal(restored);
     const own = new Set(pointers.map((pointer) => pointer.marker + 1));
     const result = commit(context, file, loaded, errors, restored.lines, dry, {
+      baselineWarnings: { parsed: ledger, warnings: baselineWarnings },
       report: `section "${located.title}": restore ${restored.restored} pointer block(s) from ${archive.name} (the frames stay there)\n`,
       receipt: `section "${located.title}" restored from ${archive.name}`,
       // The restored pointers go; their frames stay and now match ledger text.
@@ -7539,7 +7547,7 @@ function cmdSplit(context: RunContext, rest: string[], v: Values): CliResult {
   const addedW212: Diagnostic[] = [];
   // The ids this row covers are the only E102s split may multiply: they were
   // already reported (once, for the first missing one) before the split.
-  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
+  const result = commitFrom(context, file, opened, lines, !!v["dry-run"], {
     receipt: `#${idText} split into ${rowIds.size} rows`,
     tolerate: (diagnostic) => diagnostic.code === "E102" && diagnostic.id != null && rowIds.has(diagnostic.id),
     observeCheck: (report) => {
@@ -7871,6 +7879,7 @@ function syncFixHashes(
   }
   let remaining = 0;
   const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
+    baselineWarnings: { parsed: ledger, warnings },
     ...(edits.length ? { receipt: "sync --fix-hashes" } : {}),
     observeCheck(report) {
       remaining = report.warnings.filter(({ code }) => code === "W202").length;
@@ -7903,6 +7912,7 @@ function syncCriteriaItems(
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
   errors: Diagnostic[],
+  baseline: NonNullable<CommitOptions["baselineWarnings"]>,
   v: Values,
 ): CliResult {
   // Heuristic splits describe what the cell *could* have been, not what it
@@ -7911,7 +7921,7 @@ function syncCriteriaItems(
   // snapshot; applying needs --confirm --if-unchanged, so the operator has
   // seen and accepted these exact boundaries.
   const inventory = inventoryCriteriaItemsRecords(ledger);
-  if (v["drop-record"] != null) return syncDropCriteriaRecord(context, file, loaded, ledger, errors, inventory, v["drop-record"], v);
+  if (v["drop-record"] != null) return syncDropCriteriaRecord(context, file, loaded, ledger, errors, baseline, inventory, v["drop-record"], v);
   // A record the pre-#211 splitter wrote is fingerprint-valid, so nothing
   // here would replace it. Name it in the preview, and refuse --confirm while
   // it exists: applying other boundaries would look like "the ledger's items
@@ -8005,6 +8015,7 @@ function syncCriteriaItems(
     lines = [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
   }
   const result = commit(context, file, loaded, errors, lines, previewOnly, {
+    baselineWarnings: baseline,
     report: preview,
     receipt: `recorded criteria items for ${candidates.length} closed row(s)`,
     apply: { kind: "confirm" },
@@ -8031,6 +8042,7 @@ function syncDropCriteriaRecord(
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
   errors: Diagnostic[],
+  baseline: NonNullable<CommitOptions["baselineWarnings"]>,
   inventory: ReturnType<typeof inventoryCriteriaItemsRecords>,
   idText: string,
   v: Values,
@@ -8065,7 +8077,7 @@ function syncDropCriteriaRecord(
     return err(`issuemd sync --criteria-items --drop-record: --confirm needs --if-unchanged ${applyToken(context, loaded)} (the previewed state's S-I token)\n`, 2);
   }
   const lines = removeAppendixBlock(ledger, record.start, record.end);
-  const result = commit(context, file, loaded, errors, lines, previewOnly, {
+  const result = commitWithBaseline(context, file, loaded, errors, baseline, lines, previewOnly, {
     report: preview,
     receipt: `#${idText} criteria items record dropped`,
     apply: { kind: "confirm" },
@@ -8155,7 +8167,7 @@ function cmdPrune(context: RunContext, rest: string[], v: Values): CliResult {
     return err("issuemd prune: refusing to write; another archive's payload or framing would change\n", 3);
   }
   if (!toArchive) {
-    return commit(context, file, loaded, errors, candidateLines, dry, {
+    return commitFrom(context, file, opened, candidateLines, dry, {
       report: `pruned #${idText} archive at L${start}-L${end}\n`,
       receipt: `#${idText} archive pruned`,
       apply: { kind: "confirm" },
@@ -8369,10 +8381,11 @@ function cmdSync(context: RunContext, rest: string[], v: Values): CliResult {
   if ("code" in opened) return opened;
   const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   if (v["fix-hashes"]) return syncFixHashes(context, file, loaded, ledger, errors, opened.warnings, v);
-  if (v["criteria-items"]) return syncCriteriaItems(context, file, loaded, ledger, errors, v);
-  if (v.expunged) return syncExpunged(context, file, loaded, ledger, errors, v);
-  if (v["archive-lost"]) return syncArchiveLost(context, file, loaded, ledger, errors, v);
-  if (v["blank-lines"]) return syncBlankLines(context, file, loaded, ledger, errors, v);
+  const baseline = { parsed: ledger, warnings: baselineWarnings };
+  if (v["criteria-items"]) return syncCriteriaItems(context, file, loaded, ledger, errors, baseline, v);
+  if (v.expunged) return syncExpunged(context, file, loaded, ledger, errors, baseline, v);
+  if (v["archive-lost"]) return syncArchiveLost(context, file, loaded, ledger, errors, baseline, v);
+  if (v["blank-lines"]) return syncBlankLines(context, file, loaded, ledger, errors, baseline, v);
   let lines = loaded.lines;
 
   if (v.guide) {
@@ -8398,7 +8411,7 @@ function cmdSync(context: RunContext, rest: string[], v: Values): CliResult {
       lines = rewriteBlock(lines, block.begin, block.end, block.content, range);
     }
     let remaining: Diagnostic[] = [];
-    const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
+    const result = commitFrom(context, file, opened, lines, !!v["dry-run"], {
       receipt: "sync --guide",
       observeCheck(report) { remaining = report.warnings.filter(({ code }) => code === "W203"); },
     });
@@ -8409,12 +8422,12 @@ function cmdSync(context: RunContext, rest: string[], v: Values): CliResult {
 
   if (v["fix-tables"]) {
     lines = fixTables(lines, ledger);
-    return commit(context, file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --fix-tables" });
+    return commitFrom(context, file, opened, lines, !!v["dry-run"], { receipt: "sync --fix-tables" });
   }
 
-  if (v["criteria-labels"]) return syncCriteriaLabels(context, file, loaded, ledger, errors, v);
-  if (v["merge-nearby"]) return syncMergeNearby(context, file, loaded, ledger, errors, v);
-  return syncTitles(context, file, loaded, ledger, errors, prefer, v);
+  if (v["criteria-labels"]) return syncCriteriaLabels(context, file, loaded, ledger, errors, baseline, v);
+  if (v["merge-nearby"]) return syncMergeNearby(context, file, loaded, ledger, errors, baseline, v);
+  return syncTitles(context, file, loaded, ledger, errors, baseline, prefer, v);
 }
 
 /**
@@ -8428,6 +8441,7 @@ function syncExpunged(
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
   errors: Diagnostic[],
+  baseline: NonNullable<CommitOptions["baselineWarnings"]>,
   v: Values,
 ): CliResult {
   const archive = archiveForCheck(file);
@@ -8439,14 +8453,14 @@ function syncExpunged(
   const missing = [...new Set([...(report.warnings.find(({ code }) => code === "W282")?.missingIds ?? []), ...removed])].sort((a, b) => a - b);
   const notes = missingIdsNotes(ledger).map((note) => `note: ${note}\n`).join("");
   if (missing.length === 0) {
-    const result = commit(context, file, loaded, errors, loaded.lines, !!v["dry-run"], { receipt: "sync --expunged" });
+    const result = commitWithBaseline(context, file, loaded, errors, baseline, loaded.lines, !!v["dry-run"], { receipt: "sync --expunged" });
     return notes && result.stdout === "(no changes)\n" ? { ...result, stdout: notes + result.stdout } : result;
   }
   if (!v["dry-run"] && v["if-unchanged"] == null) {
     return err("issuemd sync --expunged needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n", 2);
   }
   const lines = setIdMarker(loaded.lines, ledger, "expunged", [...expungedIds(ledger).ids, ...missing]);
-  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --expunged" });
+  const result = commitWithBaseline(context, file, loaded, errors, baseline, lines, !!v["dry-run"], { receipt: "sync --expunged" });
   return v["dry-run"] && result.code === 0
     ? { ...result, stderr: result.stderr + "note: if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good\n" }
     : result;
@@ -8465,10 +8479,11 @@ function syncArchiveLost(
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
   errors: Diagnostic[],
+  baseline: NonNullable<CommitOptions["baselineWarnings"]>,
   v: Values,
 ): CliResult {
   const relied = reliedPointers(ledger);
-  if (relied.length === 0) return commit(context, file, loaded, errors, loaded.lines, !!v["dry-run"], { receipt: "sync --archive-lost" });
+  if (relied.length === 0) return commitWithBaseline(context, file, loaded, errors, baseline, loaded.lines, !!v["dry-run"], { receipt: "sync --archive-lost" });
   if (!v["dry-run"] && v["if-unchanged"] == null) {
     return err("issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n", 2);
   }
@@ -8505,7 +8520,7 @@ function syncArchiveLost(
   const leftLines = plan.left.map((entry) => `left: ${entry.reason}: L${entry.line} ${describeLostPointer(entry)}\n`).join("");
   const extra = { lost: plan.lost, left: plan.left };
   if (plan.lost.length === 0) {
-    const result = commit(context, file, loaded, errors, loaded.lines, dryRun, { receipt: "sync --archive-lost", ...(leftLines ? { report: leftLines } : {}), extra });
+    const result = commitWithBaseline(context, file, loaded, errors, baseline, loaded.lines, dryRun, { receipt: "sync --archive-lost", ...(leftLines ? { report: leftLines } : {}), extra });
     // Round 41 J1: only kept bodies hold what is left; reopening one is the way on.
     const kept = plan.left.length > 0 && plan.left.every(({ keptId }) => keptId !== undefined) ? plan.left[0]!.keptId! : undefined;
     if (result.code !== 0 || kept === undefined) return result;
@@ -8516,7 +8531,7 @@ function syncArchiveLost(
   const report = (dryRun ? `preview: ${receipt}\n` : "") +
     plan.lost.map((entry) => `${describeLostPointer(entry)} → recorded as lost\n`).join("") + leftLines +
     `note: irreversible — if ${name} is found later, put it back with git instead of reusing it; its frames would be orphans (W279)\n`;
-  return commit(context, file, loaded, errors, plan.lines, dryRun, {
+  return commitWithBaseline(context, file, loaded, errors, baseline, plan.lines, dryRun, {
     receipt, report, extra,
     archivedMarkers: { allowDrop: plan.allowDrop },
     lostNotes: plan.lostNotes,
@@ -8535,6 +8550,7 @@ function syncBlankLines(
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
   errors: Diagnostic[],
+  baseline: NonNullable<CommitOptions["baselineWarnings"]>,
   v: Values,
 ): CliResult {
   const dryRun = !!v["dry-run"];
@@ -8543,12 +8559,12 @@ function syncBlankLines(
   }
   const { lines, changed } = collapseBlankRuns(ledger);
   if (changed.length === 0) {
-    return commit(context, file, loaded, errors, loaded.lines, dryRun, { receipt: "sync --blank-lines" });
+    return commitWithBaseline(context, file, loaded, errors, baseline, loaded.lines, dryRun, { receipt: "sync --blank-lines" });
   }
   const perRun = changed.map((run) => `L${run.start}–L${run.end}: ${run.lines} → 1`).join("\n");
   const report = `${dryRun ? "preview: " : ""}collapse ${changed.length} blank run(s) in ## 附录 to 1 line each\n${perRun}\n`;
   const extra = { blankRuns: changed };
-  return commit(context, file, loaded, errors, lines, dryRun, { receipt: `sync --blank-lines: collapsed ${changed.length} run(s)`, report, extra });
+  return commitWithBaseline(context, file, loaded, errors, baseline, lines, dryRun, { receipt: `sync --blank-lines: collapsed ${changed.length} run(s)`, report, extra });
 }
 
 function syncMergeNearby(
@@ -8557,6 +8573,7 @@ function syncMergeNearby(
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
   errors: Diagnostic[],
+  baseline: NonNullable<CommitOptions["baselineWarnings"]>,
   v: Values,
 ): CliResult {
   const blocks = bodyBlocks(ledger);
@@ -8579,7 +8596,7 @@ function syncMergeNearby(
   }
   const skippedNote = skipped.length ? `issuemd sync --merge-nearby: skipped ${skipped.join("; ")}\n` : "";
   if (edits.length === 0) {
-    const result = commit(context, file, loaded, errors, loaded.lines, !!v["dry-run"]);
+    const result = commitWithBaseline(context, file, loaded, errors, baseline, loaded.lines, !!v["dry-run"]);
     return skippedNote ? { ...result, stderr: result.stderr + skippedNote } : result;
   }
 
@@ -8604,7 +8621,7 @@ function syncMergeNearby(
       receipts.push(`#${id} L${block.line + line - 1}: ${verb} **${label}**`);
     }
   }
-  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], {
+  const result = commitWithBaseline(context, file, loaded, errors, baseline, lines, !!v["dry-run"], {
     receipt: "sync --merge-nearby",
     report: `${receipts.join("\n")}\n`,
   });
@@ -8617,6 +8634,7 @@ function syncCriteriaLabels(
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
   errors: Diagnostic[],
+  baseline: NonNullable<CommitOptions["baselineWarnings"]>,
   v: Values,
 ): CliResult {
   const bodies = new Map(bodyBlocks(ledger).map((block) => [`${block.id.start}${block.id.suffix}`, block]));
@@ -8655,12 +8673,12 @@ function syncCriteriaLabels(
   }
   const skippedNote = skipped.length ? `issuemd sync --criteria-labels: skipped ${skipped.join("; ")}\n` : "";
   if (changes.length === 0) {
-    const result = commit(context, file, loaded, errors, loaded.lines, !!v["dry-run"]);
+    const result = commitWithBaseline(context, file, loaded, errors, baseline, loaded.lines, !!v["dry-run"]);
     return skippedNote ? { ...result, stderr: result.stderr + skippedNote } : result;
   }
   let lines = [...loaded.lines];
   for (const change of changes.sort((a, b) => b.line - a.line)) lines[change.line - 1] = change.newLine;
-  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --criteria-labels" });
+  const result = commitWithBaseline(context, file, loaded, errors, baseline, lines, !!v["dry-run"], { receipt: "sync --criteria-labels" });
   if (result.code !== 0) return result;
   const receipt = changes.map(({ id, line, oldLabel }) =>
     `updated #${id} criteria label at L${line}: ${JSON.stringify(oldLabel)} → "验收判据"`).join("\n");
@@ -8673,6 +8691,7 @@ function syncTitles(
   loaded: Loaded,
   ledger: ReturnType<typeof parseLedger>,
   errors: Diagnostic[],
+  baseline: NonNullable<CommitOptions["baselineWarnings"]>,
   prefer: "body" | "table",
   v: Values,
 ): CliResult {
@@ -8775,7 +8794,7 @@ function syncTitles(
     }
   }
 
-  const result = commit(context, file, loaded, errors, lines, !!v["dry-run"], { receipt: "sync --titles" });
+  const result = commitWithBaseline(context, file, loaded, errors, baseline, lines, !!v["dry-run"], { receipt: "sync --titles" });
   if (result.code !== 0) return notes ? { ...result, stderr: result.stderr + notes } : result;
   const changesNote = changes.map((change) => prefer === "body"
     ? `updated #${change.id} summary: ${JSON.stringify(change.oldSummary)} → ${JSON.stringify(change.title)}`
