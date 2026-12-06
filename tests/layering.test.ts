@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -56,17 +56,21 @@ test("cli.ts does not re-implement the extracted helpers", () => {
   }
 });
 
-test("every src module still parses to a non-empty emitted file after the split", () => {
-  // Guards against a half-moved module that compiles but exports nothing.
-  const emitted = readdirSync(new URL("../.dist-test/src/", import.meta.url).pathname);
-  for (const name of ["cli-help.js", "cli-format.js", "cli-result.js", "marker-guard.js", "document-index.js"]) {
-    expect({ name, built: emitted.includes(name) }).toEqual({ name, built: true });
-  }
-  // The extraction must not leave a module that only re-exports: each one has
-  // code of its own.
-  for (const name of ["cli-help.js", "cli-format.js", "cli-result.js", "marker-guard.js", "document-index.js"]) {
-    const text = readFileSync(new URL(`../.dist-test/src/${name}`, import.meta.url), "utf8");
-    expect({ name, substantive: text.split("\n").length }).toMatchObject({ name, substantive: expect.any(Number) });
+test("each extracted module exports the code it moved, not a re-export shell", () => {
+  // Source-level on purpose: `.dist-test` is a build artifact and may be stale
+  // when a single test file is run outside `npm test`.
+  const expected: Record<string, string[]> = {
+    "cli-help.ts": ["export const COMMANDS", "export function acceptsJson", "export function commandHelp", "export const HELP"],
+    "cli-format.ts": ["export function formatDiagnostics", "export function diagnosticsField", "export function receiptIds"],
+    "cli-result.ts": ["export type CliResult", "export function ok", "export function err"],
+    "marker-guard.ts": ["export function lostArchiveMarkers", "export function markerLossProblem"],
+    "document-index.ts": ["export function rowCovering", "export function bodyBlocksFor"],
+  };
+  for (const [name, needles] of Object.entries(expected)) {
+    const text = read(name);
+    for (const needle of needles) {
+      expect({ name, needle, present: text.includes(needle) }).toEqual({ name, needle, present: true });
+    }
   }
 });
 
