@@ -2763,6 +2763,11 @@ function editBaseline(source: EditSource) {
   return { parsed: source.ledger, warnings: source.warnings };
 }
 
+/** `commit` for a command that already holds its opened source: reuse its baseline warnings. */
+function commitFrom(context: RunContext, file: string, opened: EditSource, candidate: string[], dryRun: boolean, options: CommitOptions = {}): CliResult {
+  return commit(context, file, opened.loaded, opened.errors, candidate, dryRun, { ...options, baselineWarnings: editBaseline(opened) });
+}
+
 function commitEditPlan(context: RunContext, file: string, plan: EditPlan, dryRun: boolean, options: CommitOptions = {}): CliResult {
   const { loaded, errors } = plan.source;
   return commit(context, file, loaded, errors, materializeEdits(plan), dryRun, {
@@ -3640,7 +3645,7 @@ function cmdLimits(context: RunContext, rest: string[], v: Values): CliResult {
   const values: { bodyBytes: number; bodyLines: number } = { ...DEFAULT_LIMITS };
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   const unsafe = limitsRecords(ledger).filter(({ unsafeToRewrite }) => unsafeToRewrite);
   if (unsafe.length > 0) {
     const locations = unsafe.map(({ line }) => `L${line}`).join(", ");
@@ -3664,7 +3669,7 @@ function cmdLimits(context: RunContext, rest: string[], v: Values): CliResult {
   if (values.bodyBytes !== current.bodyBytes) change.push(`body-bytes ${current.bodyBytes} → ${values.bodyBytes}`);
   if (values.bodyLines !== current.bodyLines) change.push(`body-lines ${current.bodyLines} → ${values.bodyLines}`);
   const receipt = v.clear ? "limits cleared" : `limits ${change.join(", ") || "marker updated"}`;
-  return commit(context, file, loaded, errors, lines, !!v["dry-run"], { receipt });
+  return commit(context, file, loaded, errors, lines, !!v["dry-run"], { receipt, baselineWarnings: { parsed: ledger, warnings: baselineWarnings } });
 }
 
 /**
@@ -3756,7 +3761,7 @@ function cmdNew(context: RunContext, rest: string[], v: Values): CliResult {
   if (inputRefusal) return inputRefusal;
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
 
   // A retried `new` (the first call landed, its reply was lost) is the usual
   // way a ledger grows a duplicate. Refuse and name the existing issue so the
@@ -5301,7 +5306,7 @@ function bodyToArchive(context: RunContext, file: string, idText: string | undef
   const dry = !!v["dry-run"];
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   const plans: EvidencePlan[] = [];
   const notes: string[] = [];
   if (idText !== undefined) {
@@ -5393,7 +5398,7 @@ function closeNotesToArchive(context: RunContext, rest: string[], v: Values): Cl
   const dry = !!v["dry-run"];
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   const found = findRow(ledger, idArg);
   if (!found) return missingIssue("close", idArg);
   const plan = planCloseNoteArchive(ledger, [found.id], keepLatest, localDate(), verb);
@@ -6676,7 +6681,7 @@ function cmdCriteria(context: RunContext, rest: string[], v: Values): CliResult 
   }
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("criteria", idText);
   const refused = perIdRefusal("criteria", idText, found);
@@ -6700,6 +6705,7 @@ function cmdCriteria(context: RunContext, rest: string[], v: Values): CliResult 
   return commit(context, file, loaded, errors, lines, !!v["dry-run"], {
     receipt: `#${idText} acceptance criteria updated`,
     preserveTrailingBlanks: true,
+    baselineWarnings: { parsed: ledger, warnings: baselineWarnings },
     ...lossReport,
     ...(report ? { report } : {}),
   });
@@ -6888,7 +6894,7 @@ function cmdNarrow(context: RunContext, rest: string[], v: Values): CliResult {
   }
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("narrow", idText);
   const refused = perIdRefusal("narrow", idText, found);
@@ -6977,14 +6983,15 @@ function cmdNarrow(context: RunContext, rest: string[], v: Values): CliResult {
       if (JSON.stringify(normalize(landed)) !== JSON.stringify(normalize(expected))) {
         return err(`issuemd narrow: the edit did not land as the criteria items given; nothing written\n`, 3);
       }
-      const baseline = checkParsedLedger(ledger, file);
       const after = checkParsedLedger(candidate, file);
       // Compare counts per code: a second W264 beside a pre-existing one is
       // still new damage even though the code was already present.
       const keys = ["W268", "W264", "W206", "W261", "W275"];
-      const count = (report: typeof baseline, code: string) =>
-        report.warnings.filter((warning) => warning.id === idText && warning.code === code).length;
-      const introduced = keys.filter((code) => count(after, code) > count(baseline, code));
+      // The baseline is the checker's own report from openLedger, so comparing
+      // per-code counts needs no second check of the source.
+      const count = (warnings: readonly Diagnostic[], code: string) =>
+        warnings.filter((warning) => warning.id === idText && warning.code === code).length;
+      const introduced = keys.filter((code) => count(after.warnings, code) > count(baselineWarnings, code));
       if (introduced.length > 0) {
         return err(`issuemd narrow: refusing to write; the edit introduces ${introduced.join(", ")} for #${idText}\n`, 2);
       }
@@ -7116,7 +7123,7 @@ function cmdSection(context: RunContext, rest: string[], v: Values): CliResult {
   }
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   const occurrence = parseOccurrence(v, "section");
   if (typeof occurrence === "object") return occurrence;
   const plan = planSectionDrop(ledger, title, occurrence, archiveForReservations(file).archive);
@@ -7157,7 +7164,7 @@ function sectionArchive(context: RunContext, file: string, title: string, v: Val
   const dry = !!v["dry-run"];
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   const refusal = (plan: { error: string; code: number; candidates?: string[] }) => {
     const more = plan.candidates?.length ? `\nsections: ${plan.candidates.map((name) => `'${name}'`).join(", ")}` : "";
     const message = plan.error.startsWith("issuemd ") ? plan.error : `${verb}: ${plan.error}`;
@@ -7470,7 +7477,7 @@ function cmdSplit(context: RunContext, rest: string[], v: Values): CliResult {
   if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.split.usage}\n`, 2);
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("split", idText);
   if (!found.inRange && found.row.ids.length === 1) {
@@ -8091,7 +8098,7 @@ function cmdPrune(context: RunContext, rest: string[], v: Values): CliResult {
   }
   const opened = openLedger(context, file, confirm ? v["if-unchanged"] : undefined);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   const toArchive = !!v["to-archive"];
   const found = prunableArchive(ledger, idText);
   if (found.refusal) {
@@ -8200,7 +8207,7 @@ function cmdExpunge(context: RunContext, rest: string[], v: Values): CliResult {
   }
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   const plan = planExpunge(ledger, file, ids);
   if ("error" in plan) {
     return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } :
@@ -8336,7 +8343,7 @@ function cmdSync(context: RunContext, rest: string[], v: Values): CliResult {
 
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
+  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   if (v["fix-hashes"]) return syncFixHashes(context, file, loaded, ledger, errors, opened.warnings, v);
   if (v["criteria-items"]) return syncCriteriaItems(context, file, loaded, ledger, errors, v);
   if (v.expunged) return syncExpunged(context, file, loaded, ledger, errors, v);
