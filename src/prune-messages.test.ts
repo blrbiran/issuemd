@@ -1,19 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { run } from "./cli.js";
+import { round42Fixtures } from "../tests/round42-fixtures.js";
 
 // #193: W250 says "run 'issuemd prune FILE ID'" on every kept-body heading,
 // but prune only accepts a closed *singleton* row. On a ledger whose closed
 // rows hold several ids, every W250 was a dead end, and prune's refusal named
 // a table line without saying the row needs splitting.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-prune-messages-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let seq = 0;
-const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
+const { fixture } = round42Fixtures("prune-messages", "flat");
 
 /** Close #2 with a kept body, then merge its closed row with #5's. */
 async function mergedArchive(): Promise<string> {

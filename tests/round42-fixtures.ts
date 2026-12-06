@@ -13,16 +13,16 @@ export function canonicalLedger(): string {
   return (canonical ??= readFileSync(CANONICAL_URL, "utf8"));
 }
 
-export function round42Fixtures(label: string) {
+export function round42Fixtures(label: string, layout: "directory" | "flat" = "directory") {
   const root = mkdtempSync(join(tmpdir(), `issuemd-${label}-`));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
   let sequence = 0;
   return {
     root,
     fixture(text = canonicalLedger(), name = "x.md"): string {
-      const dir = join(root, `${++sequence}`);
-      mkdirSync(dir);
-      const path = join(dir, name);
+      const dir = layout === "flat" ? root : join(root, `${++sequence}`);
+      if (layout === "directory") mkdirSync(dir);
+      const path = join(dir, layout === "flat" ? `${++sequence}.md` : name);
       writeFileSync(path, text);
       return path;
     },

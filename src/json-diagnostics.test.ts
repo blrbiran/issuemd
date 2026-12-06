@@ -1,18 +1,12 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
 import { run } from "./cli.js";
+import { round42Fixtures } from "../tests/round42-fixtures.js";
 
 // #189: check --json used to flatten errors/warnings at the top level while
 // every other read view nested them under `diagnostics`. A shared script that
 // reads `diagnostics.errors` got `undefined` from check only.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-json-diagnostics-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let seq = 0;
-const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
+const { fixture } = round42Fixtures("json-diagnostics", "flat");
 
 test("check --json carries diagnostics in the same shape as other read views", async () => {
   const path = fixture();

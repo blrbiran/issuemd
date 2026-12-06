@@ -1,14 +1,8 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
 import { run } from "./cli.js";
-
-const dir = mkdtempSync(join(tmpdir(), "issuemd-find-scope-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let seq = 0;
-const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
+import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
+const { fixture } = round42Fixtures("find-scope", "flat");
+const canonical = canonicalLedger();
 
 test("find --json reports what it scanned", async () => {
   const path = fixture();
