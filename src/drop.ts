@@ -7,6 +7,7 @@
  * See docs/superpowers/specs/2026-12-01-round35-compaction-batch-design.md.
  */
 import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
+import { bodyBlocksFor } from "./document-index.js";
 import { hasNonStampMarker } from "./round-stamps.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { allocatedMax, archiveInventory, archiveMasks, bodyBlocks, CORE_SECTIONS, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
@@ -502,7 +503,7 @@ export function planSectionDrop(ledger: Ledger, title: string, occurrence?: numb
 }
 
 export function planBlockDrop(ledger: Ledger, idText: string, requested: string, occurrence?: number, archive?: ArchivedFrames): DropPlan | DropRefusal {
-  const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
+  const block = bodyBlocksFor(ledger, idText)[0];
   if (!block) return { code: 1, error: `#${idText} has no body block` };
   const payload = ledger.lines.slice(block.line, block.end);
   const fenced = fencedLines(payload, true);
@@ -534,7 +535,7 @@ export function planBlockDrop(ledger: Ledger, idText: string, requested: string,
   const plan = finish(ledger, from, to, archive);
   if ("error" in plan) return plan;
   const after = parseLedger(plan.lines.join("\n"));
-  const afterBlock = bodyBlocks(after).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
+  const afterBlock = bodyBlocksFor(after, idText)[0];
   const afterPayload = afterBlock ? after.lines.slice(afterBlock.line, afterBlock.end) : [];
   const hints = (body: string[]) => criteriaBoundaryHints(body).map(({ detail }) => detail).sort().join("\n");
   if (extractCriteria(payload) !== extractCriteria(afterPayload) || hints(payload) !== hints(afterPayload)) {

@@ -1,4 +1,5 @@
 import { readArchivedFrame, type ArchiveRead } from "./archive-file.js";
+import { bodyBlocksFor } from "./document-index.js";
 import { hasLostBody } from "./archive-lost.js";
 import { appendixBlankLines, removeAppendixBlock } from "./blank-lines.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
@@ -213,8 +214,7 @@ function verifyRestoredPayload(
 ): ReopenRefusal | undefined {
   const candidateLines = terminate(lines, loaded.doc, loaded.lines, restoreAtEof);
   const candidateLedger = structuralView(candidateLines, loaded.doc.finalNewline);
-  const restoredBlock = bodyBlocks(candidateLedger).find((candidate) =>
-    `${candidate.id.start}${candidate.id.suffix}` === idText);
+  const restoredBlock = bodyBlocksFor(candidateLedger, idText)[0];
   const actual = restoredBlock
     ? candidateLedger.lines.slice(restoredBlock.line, restoredBlock.line + payload.length)
     : [];

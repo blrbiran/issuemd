@@ -1,4 +1,5 @@
 import { archiveInventory, bodyBlocks, hiddenAppendixHeadings, hiddenAppendixReason, parseLedger } from "./ledger.js";
+import { bodyBlocksFor } from "./document-index.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaOccurrences, endsInFence, fencedLines, insertBlock, insertLines, isCriteriaLabel, labelBlock, removeLines } from "./ledger-edit.js";
 import { proseReferences } from "./ledger-search.js";
@@ -20,7 +21,7 @@ export type MoveEvidenceResult = { move: Move } | { error: string; code: 2 | 3 }
 const fail = (error: string, code: 2 | 3 = 2): MoveEvidenceResult => ({ error, code });
 
 function bodyFor(ledger: Ledger, id: string) {
-  return bodyBlocks(ledger).filter((block) => `${block.id.start}${block.id.suffix}` === id);
+  return bodyBlocksFor(ledger, id);
 }
 
 function bodyText(ledger: Ledger, id: string): string[] | undefined {

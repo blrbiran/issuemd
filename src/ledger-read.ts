@@ -140,7 +140,7 @@ function covers(span: IdSpan, id: IdSpan): boolean {
  * ledger; round 14 review).
  */
 function mayBorrow(ledger: ReturnType<typeof parseLedger>, rowLine: number, candidate: BodyBlock): boolean {
-  const wanted = `${candidate.id.start}${candidate.id.suffix}`;
+  const wanted = idText(candidate.id);
   return ![...ledger.rows.open, ...ledger.rows.closed].some((row) =>
     row.line !== rowLine && row.ids.some((span) => spanText(span) === wanted));
 }
@@ -404,7 +404,7 @@ export function indexWithBody(
   const exactBodiesById = new Map<string, BodyBlock>();
   const bodiesBySuffix = new Map<string, BodyBlock[]>();
   for (const block of blocks) {
-    const key = `${block.id.start}${block.id.suffix}`;
+    const key = idText(block.id);
     if (!exactBodiesById.has(key)) exactBodiesById.set(key, block);
     const sameSuffix = bodiesBySuffix.get(block.id.suffix) ?? [];
     sameSuffix.push(block);
@@ -651,7 +651,7 @@ export function withBody(
   const sourceBlocks = labelBlocksIn(bodyLines, 1, bodyLines.length, fenced, visibility);
   const { labels, labelBlocks, sentenceLabels, blocks: keptBlocks } = labelViews(bodyLines, sourceBlocks, visibility);
   const occurrences = criteriaOccurrencesFromLabelBlocks(sourceBlocks, block.line - 1);
-  const owner = `${block.id.start}${block.id.suffix}`;
+  const owner = idText(block.id);
   const out: ListedIssue = {
     ...issue,
     labels,

@@ -167,7 +167,7 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
       // Only a row with rounds to move has anything to skip (parked item 3).
       const hasRounds = bodies
         .filter((body) => row.ids.some((span) => spanCovers(span, body.id)))
-        .some((body) => roundBlocks(ledger, `${body.id.start}${body.id.suffix}`).blocks.length > 0);
+        .some((body) => roundBlocks(ledger, idText(body.id)).blocks.length > 0);
       if (hasRounds) notes.push(`#${row.ids.map(spanText).join(", ")} skip: the ids share open row L${row.line}; split it first (issuemd split ${shellQuote(file)} ID)`);
       continue;
     }

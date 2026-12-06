@@ -620,7 +620,7 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
   const closedIds = new IdSet(ledger.rows.closed.flatMap((row) => row.ids));
   const bodyOwners: { start: number; end: number; id: string }[] = [];
   for (const block of bodyBlocks(ledger)) {
-    const id = `${block.id.start}${block.id.suffix}`;
+    const id = idText(block.id);
     if (!openIds.has(block.id) || closedIds.has(block.id)) continue;
     bodyOwners.push({ start: block.line, end: block.end, id });
   }

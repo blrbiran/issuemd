@@ -221,7 +221,7 @@ function criteriaProjections(ledger: Ledger): Map<string, string> {
   }
   const map = new Map<string, string>();
   for (const block of bodyBlocks(ledger)) {
-    const id = `${block.id.start}${block.id.suffix}`;
+    const id = idText(block.id);
     if (rows(ledger, id, "open").length === 0 || map.has(id)) continue;
     const body = ledger.lines.slice(block.line, block.end);
     map.set(id, JSON.stringify({

@@ -1,4 +1,5 @@
 import { joinDocument, type Document } from "./io.js";
+import { bodyBlocksFor } from "./document-index.js";
 import { archiveInventory, bodyBlocks, parseLedger, type Diagnostic } from "./ledger.js";
 import { ARCHIVE_HEADING, archiveHeading, replaceCell, unescapeCell } from "./ledger-edit.js";
 import { idText } from "./issue-id.js";
@@ -104,7 +105,7 @@ export function renameEdits({ loaded, ledger }: EditSource, found: FoundRow, id:
     const { line } = found.row;
     add(line, replaceCell(loaded.lines[line - 1]!, 3, next), "table summary", found.row.summary);
   }
-  const block = bodyBlocks(ledger).find((candidate) => idText(candidate.id) === id);
+  const block = bodyBlocksFor(ledger, id)[0];
   if (block) {
     const old = unescapeCell(block.title);
     if (old !== next) add(block.line, `### Issue ${id}: ${next}`, "body title", old);

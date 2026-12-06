@@ -20,6 +20,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { bodyBlocksFor, bodyIdsOf } from "./document-index.js";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import {
   accessSync, closeSync, constants as fsConstants, existsSync, lstatSync, openSync, readFileSync, realpathSync, statSync,
@@ -37,7 +38,7 @@ import { buildSections, countLines } from "./sections.js";
 import { decodeDocument, fsyncDir, joinDocument, readBytesNoFollow, readRaw, testStage, writeAtomically, type Document } from "./io.js";
 import { archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, archivedEvidence, expandEvidence } from "./archive-body.js";
 import { archiveFrameHeading, archiveHeaderLedger, planArchiveAppend, type PreparedArchive, type PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchiveForCheck, readArchivedFrame, serializeArchiveFrame, type ArchiveRead, type PreparedPublication, type SiblingScan, archiveCopyFix, archiveHolders, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchive, prepareArchiveForPublish, probeArchive, publishFrames, withArchiveManifest, type FrameInput, type PublishedArchive } from "./archive-file.js";
-import { parseId, parseIds, compareIds, IdSet, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
+import { parseId, parseIds, compareIds, IdSet, rowHolding, spanCovers, type IdSpan, idText } from "./issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaProjectionChanges, describeLostPointer, lostRecordsFor, planArchiveLost } from "./archive-lost.js";
 import { captureJsonManifest, captureManifest, capturePlanManifestBytes, compactPlanToken, criteriaManifestItems, ledgerIdentity, ledgerIdentityDigest, ManifestError, manifestPlanToken, parsePlanToken, planTokenFor, type CapturedJson, type ParsedPlanToken, type CriteriaManifestItem } from "./body-manifest.js";
@@ -137,6 +138,14 @@ import { bindWriteSource, materializeEdits, renameEdits, terminate, type EditPla
 import { inspectLedger, issueReadDiagnostics } from "./ledger-read-use-cases.js";
 import { withArchiveFacts, type CheckFrameSource } from "./archive-check-facts.js";
 
+import {
+  acceptsJson, COMMANDS, COMMAND_OPTION_HELP, commandHelp, EXIT_CODES, HELP,
+  OPTION_HELP, READ_COMMANDS, WRITE_COMMANDS,
+} from "./cli-help.js";
+
+// The command table stays reachable from the CLI entry: `cli.d.ts` is not in
+// the package-root declaration closure, but tools and tests import it here.
+export { COMMANDS } from "./cli-help.js";
 import { criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertNoteFrames, noteHistory, noteSequence, planCloseBatch, planOpenClose, shortenNote, supersedesRefusal } from "./close-workflow.js";
 import { planReopen, REOPEN_HISTORY_LABEL as reopenHistoryLabel } from "./reopen-workflow.js";
 import {
@@ -150,314 +159,21 @@ import { youngDeadHolderWaitMs, describeLock, describeSentinel, lockContent, loc
 const MAX_JUMPED_IDS = 100_000;
 
 /** Exit codes, shared by the global and per-command help. */
-const EXIT_CODES =
-  "Exit codes: 0 ok, 1 no such issue / empty result, 2 usage or I/O error, 3 ledger validation error,\n" +
-  "            4 ledger content changed (E130), or the preview token, file or inputs no longer match (E132)\n" +
-  "              — re-read or re-run the dry-run, and retry.";
 
 /**
  * Every command, its usage line and the options it accepts. `run` refuses any
  * other option (exit 2) instead of silently ignoring it (dogfood #13/#14):
  * `list --title x` or `new --json` used to "work" and do nothing.
  */
-export const COMMANDS = {
-  check: { usage: "issuemd check   FILE [--json] [--strict] [--verify-commits]", options: ["json", "strict", "verify-commits"] },
-  list: { usage: "issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--with-body [--fields LIST|all]]]", options: ["status", "priority", "closed", "all", "expand", "json", "ids-only", "with-body", "fields"] },
-  show: { usage: "issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]", options: ["json", "label", "occurrence", "archived", "body-only"] },
-  counts: { usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
-  find: { usage: "issuemd find    FILE PATTERN [--json] [--positions]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions"] },
-  limits: {
-    usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]\n" +
-      "                or: issuemd limits FILE --id ID [--json]",
-    options: ["id", "body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"],
-  },
-  read: { usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\"|\"### TITLE\" --archived [--occurrence N]", options: ["archived", "occurrence"] },
-  new: { usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  close: { usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]\n" +
-    "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] (--dry-run | --if-unchanged S[-I]) [--json]\n" +
-    "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto] (--dry-run | --if-unchanged S) [--json]\n" +
-    "                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
-    "                or: issuemd close FILE ID --notes-to-archive --keep-latest N (--dry-run | --if-unchanged S) [--json]",
-  options: ["status", "criteria", "criteria-file", "replace-archived-criteria", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "notes-to-archive", "keep-latest", "if-plan", "dry-run", "archive-patch", "if-unchanged", "json"] },
-  reopen: { usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
-  status: { usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
-  rename: { usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  body: { usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--json]\n" +
-    "                or: issuemd body FILE ID --drop-block LABEL [--occurrence N] (--dry-run | --if-unchanged S) [--json]\n" +
-    "                or: issuemd body FILE ID --relabel \"OLD\" --to \"NEW\" [--occurrence K] (--dry-run | --if-unchanged S) [--json]\n" +
-    "                or: issuemd body FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
-    "                or: issuemd body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged S) [--json]\n" +
-    "                or: issuemd body FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-unchanged S) [--json]\n" +
-    "                or: issuemd body FILE ID --from-archive (--dry-run | --if-unchanged S) [--json]",
-  options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "relabel", "to", "occurrence", "drop-criteria", "allow-archived-drop", "to-archive", "from-archive", "all-open", "keep-latest", "keep", "block", "dry-run", "if-unchanged", "if-plan", "json"] },
-  criteria: { usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]", options: ["criteria", "criteria-file", "dry-run", "if-unchanged", "json"] },
-  narrow: { usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
-  priority: { usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
-  split: { usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
-  prune: { usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
-  expunge: { usage: "issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S) [--json] (records ledger-relative PATH)", options: ["to", "dry-run", "if-unchanged", "json"] },
-  sync: { usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged (--dry-run | --if-unchanged S)] [--json]", options: ["guide", "fix-tables", "expunged", "archive-lost", "blank-lines", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
-  section: { usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
-  compact: {
-    usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]",
-    options: ["bodies", "keep", "section", "criteria-manifest", "close-notes", "dry-run", "if-plan", "json"],
-  },
-  adopt: { usage: "issuemd adopt   FILE [--dry-run] [--report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
-  unlock: { usage: "issuemd unlock  FILE (--dry-run | --confirm) [--legacy] [--json]", options: ["dry-run", "confirm", "legacy", "json"] },
-} as const satisfies Record<string, { usage: string; options: readonly string[] }>;
 type Command = keyof typeof COMMANDS;
 
-function acceptsJson(command: string): boolean {
-  if (!Object.hasOwn(COMMANDS, command)) return false;
-  const options: readonly string[] = COMMANDS[command as Command].options;
-  return options.includes("json");
-}
 
-const statusesOf = (kind: "open" | "closed") => Object.entries(STATUS_CLASSES).filter(([, k]) => k === kind).map(([status]) => status);
 
 /** Option help, one entry per flag; continuation lines start with spaces. */
-const OPTION_HELP: Record<string, string> = {
-  json: "--json                    machine-readable JSON: read views, and a one-line receipt envelope for write commands",
-  positions: "--positions               find: include source column numbers in text output",
-  version: "--version                 print the installed package version and the running build directory",
-  // Built from the one advisory set so help cannot drift from check (dogfood #207).
-  strict: `--strict                  check: fail on warnings except the advisory set (${[...STRICT_EXEMPT_WARNINGS].sort().join(", ")})`,
-  "verify-commits": "--verify-commits          check: verify commit references in the ledger directory (W240)",
-  // Built from the one status table so the open set cannot drift (#232).
-  status:
-    "--status <S>              list: filter by status (closed statuses alone read the closed table; mixed open+closed needs --all); new/reopen/narrow: any open status; close: a closed status\n" +
-    `                            open: ${statusesOf("open").join(" / ")} (new/reopen default 未决, narrow keeps the current one)\n` +
-    `                            closed: ${statusesOf("closed").join(" / ")} (default 已修)`,
-  priority:
-    "--priority <P>            list: filter; new/priority: P0–P3 or \"\" (default P2). issuemd stores the value\n" +
-    "                            and defines no tiers; a P1 that no longer matches the issue is yours to change",
-  "body-bytes": "--body-bytes <N>          limits: W201 byte limit for one issue body (UTF-8; default 20480)",
-  "body-lines": "--body-lines <N>          limits: W201 line limit for one issue body (default 300)",
-  clear: "--clear                   limits: remove the marker and use the defaults",
-  closed: "--closed                  list: show the closed table instead of the index",
-  all: "--all                     list: both tables from one parse (open first, then closed; --json table:\"all\", each issue has table); a closed-category --status alone reads the closed table",
-  markdown: "--markdown                counts: print one Markdown bullet with the same counts",
-  expand: "--expand                  list: one entry per id (a `20, 24` or `7–20` row becomes several)",
-  "ids-only": "--ids-only                list --json: return file, snapshot and row ids (excludes --with-body, --fields and --expand)",
-  "with-body":
-    "--with-body               list --json: add each issue's body.content and criteriaItems from one parse\n" +
-    "                            (instead of one `show --json` call per issue)",
-  fields:
-    "--fields <list>           list --json --with-body: also include labels, labelBlocks, criteriaBlocks,\n" +
-    "                            preamble and/or bodyText (comma-separated), or 'all' for every show --json view",
-  label: "--label <NAME>            show: print only the **NAME** block",
-  archived:
-    "--archived                show --label: read the archived body of a closed issue instead\n" +
-    "                            of its table criteria (the table cell is authoritative by default);\n" +
-    "                            show FILE ID --archived: the body with moved evidence expanded in place;\n" +
-    "                            read FILE \"TITLE\" --archived: the moved content of a section, frame by frame in marker order",
-  "body-only": "--body-only               show: print only this issue’s body, ready for --body-file",
-  before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
-  note: "--note <TEXT>             close/narrow: one-line review note; close on an open issue needs --status",
-  "note-file": "--note-file <path|->      close/narrow: read the review note from a file or stdin",
-  supersedes: "--supersedes <KEY>        close: the note corrects this earlier note of the same id (ID.N); the old\n" +
-    "                            frame stays, show marks it superseded. One id, one key, needs --note/--note-file",
-  "criteria-to-archive": "--criteria-to-archive     close: move a closed row's criteria cell (and its criteria items record) into\n" +
-    "                            <stem>.archive.md; the cell becomes a short summary ending in （全文已外移） and a\n" +
-    "                            kind=criteria pointer joins 附录. criteriaItems, show --archived and reopen keep\n" +
-    "                            reading the original. Closed single-id rows only; needs --dry-run or --if-unchanged",
-  "replace-archived-criteria": "--replace-archived-criteria\n" +
-    "                            close --criteria/--criteria-file on a closed id whose criteria moved to <stem>.archive.md:\n" +
-    "                            write the new cell and drop the criteria pointer (the frame stays; check reports it as\n" +
-    "                            W279 until the text is restored or moved again). Without it such a rewrite exits 2;\n" +
-    "                            show FILE ID --archived reads the archived text, reopen puts it back into the body",
-  summary: "--summary <TEXT|auto>     close --criteria-to-archive: the short cell text (one line; '|' is escaped);\n" +
-    "                            auto (the default) writes 「N 条判据」; a summary longer than the cell warns",
-  "criteria-manifest": "--criteria-manifest <path> close: move several closed criteria cells in one commit; the manifest is\n" +
-    "                            [{\"id\": \"191\", \"summary\": \"TEXT\" | null}] (null = auto), or {\"version\": 1, \"items\": [...]};\n" +
-    "                            any bad item writes nothing; preview with --dry-run, apply with --if-plan;\n" +
-    "                            compact: the criteria part of a compaction",
-  "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan or --criteria-manifest preview; body --from-manifest,\n" +
-    "                            compact: apply the reviewed intent (v3; unaffected by unrelated edits).\n" +
-    "                            Requires the same inputs and ledger file. Compact v3 accepts today or yesterday;\n" +
-    "                            changed selections exit 4. Intents over 16 KiB fall back to a v2 whole-file token.\n" +
-    "                            Other plans and legacy compact v2:DATE:HASH bind the whole snapshot and write\n" +
-    "                            frames with the preview date; v1:HASH still works on the same day",
-  title: "--title <T>               new: summary/body title (starts with '-'? write --title=\"-…\")",
-  id: "--id <ID>                 limits: read one open body's budget; new: set the issue id explicitly\n" +
-    "                            new records jumped ids in the skipped marker (still fileable with --id).\n" +
-    "                            new --json: skipped: [{id, cited: [{line}]}] lists the\n" +
-    "                            ids this write records as skipped (cited: [] for a jumped id)",
-  "allow-duplicate-title":
-    "--allow-duplicate-title   write it even though another open issue has the same summary",
-  "body-file": "--body-file <path|->      new/body: use bold labels inside the body; no #, ##, or leading ### Issue heading\n" +
-    "                            Pass '-' to read from stdin. W201 is advisory; the write still applies",
-  "from-manifest":
-    "--from-manifest <path>    body: replace several bodies from {\"version\":1,\"items\":[{id,file}]} in one\n" +
-    "                            commit; preview with --dry-run, apply with --if-plan <token> from the preview;\n" +
-    "                            an item drops **外移记录** pointer blocks only with \"allowRemove\": [\"(archived)\"]",
-  append: "--append                  body: add text at the end of the existing issue body",
-  "drop-criteria":
-    "--drop-criteria           body --body-file: allow the replacement to delete every criteria item (without it\n" +
-    "                            that exits 2; to keep them, include the original **验收判据** block in the new body;\n" +
-    "                            losing some items is written and named as W276; --append never needs it)",
-  "allow-archived-drop":
-    "--allow-archived-drop     body --body-file: allow the replacement to delete **外移记录** pointer blocks (their frames in\n" +
-    "                            <stem>.archive.md become orphans; without it such a rewrite exits 2; --from-archive first keeps the text)",
-  "move-evidence": "--move-evidence <LABEL>   body: move one visible evidence block into 附录 and link it from the body",
-  "drop-block": "--drop-block <LABEL>      body: delete one visible non-criteria label block from an open body\n" +
-    "                            preview with --dry-run, apply with --if-unchanged",
-  drop: "--drop                    section: delete a custom H2 section, or with \"### TITLE\" one H3 subsection inside ## 附录\n" +
-    "                            (not frames issuemd manages); preview with --dry-run, apply with --if-unchanged",
-  criteria: "--criteria <TEXT>         criteria/narrow/close: one Markdown line, no newline\n" +
-    "                            use --criteria-file when the criteria are a list (one item per line)\n" +
-    "                            close: table-cell text; on an open id, requires --status; a prose body is backed up to <stem>.archive.md unless --keep-body/--drop-body\n" +
-    "                            close: on a closed id, correct the criteria cell only; \\| spells a literal pipe",
-  "criteria-file": "--criteria-file <path|->  criteria/narrow: read a criteria block (list lines stay items)\n" +
-    "                            Pass '-' to read from stdin; refuses empty input or a label/heading line",
-  "archive-patch": "--archive-patch           close: include the full archive diff instead of a frame summary in a body backup preview",
-  "criteria-from-body":
-    "--criteria-from-body      close: lift the **验收判据** block into the column (the default\n" +
-    "                            when the body has one); refuses if it is missing or empty",
-  "no-criteria": "--no-criteria             close: leave the criteria cell empty and delete the body (unless kept)",
-  "keep-body": "--keep-body               close: keep the body in 附录 instead of backing it up to <stem>.archive.md (W250;\n" +
-    "                            reopen restores it; prune --to-archive moves it out later)",
-  "to-archive": "--to-archive              prune: move the kept body from 附录 into <stem>.archive.md (a frame + a pointer;\n" +
-    "                            reopen still restores it) instead of deleting it\n" +
-    "                            body: move old review-round blocks of an open body into <stem>.archive.md (one frame\n" +
-    "                            and one **外移记录** pointer block per run); needs --dry-run or --if-unchanged\n" +
-    "                            section: move a custom H2 (with its H3/H4) or a 附录 \"### TITLE\" into <stem>.archive.md;\n" +
-    "                            the heading stays, followed by one **外移记录** pointer block; a later run moves only\n" +
-    "                            what follows the last pointer block (**外移记录 k**)",
-  to: "--to <PATH>               expunge: the plain Markdown file the closed rows move to (created with\n" +
-    "                            '# Expunged rows from <ledger>' and the closed table's header, else rows join its table;\n" +
-    "                            not the ledger, not *.archive.md, not another ledger). Each id's pointers, close notes,\n" +
-    "                            criteria items record and kept body follow under '## Attachments of #ID' (verbatim, fenced);\n" +
-    "                            archive-file frames stay. The ledger records the ids in its expunged marker and the\n" +
-    "                            destination in an issuemd:expunged-to preamble record, relative to the ledger's directory.\n" +
-    "                            body --relabel: the new name of the label line (no '**', one line)",
-  "from-archive": "--from-archive            body: put every evidence pointer block of an open body back from <stem>.archive.md\n" +
-    "                            (the frames stay there); needs --dry-run or --if-unchanged\n" +
-    "                            section: put every pointer block of the section back in place",
-  "all-open": "--all-open                body --to-archive: every open issue, with --keep-latest N and no ID; ids whose rounds\n" +
-    "                            cannot be ordered are skipped and named",
-  "keep-latest": "--keep-latest <N>         body --to-archive: keep the newest N review rounds (by date, then round number); N ≥ 1\n" +
-    "                            close --notes-to-archive: keep the newest N close notes of the id in 附录; N ≥ 1, required",
-  "notes-to-archive": "--notes-to-archive        close: move the id's older close-note frames into <stem>.archive.md (verbatim; one\n" +
-    "                            **外移记录** pointer block per id; show still reads them); needs --keep-latest N and\n" +
-    "                            --dry-run or --if-unchanged",
-  "close-notes": "--close-notes keep-latest=N\n" +
-    "                            compact: run close --notes-to-archive --keep-latest N for every id (N ≥ 1, required)\n" +
-    "                            as the last part",
-  keep: "--keep <LABEL>            body --to-archive --keep-latest, compact --bodies: also keep this round head (repeatable; not counted in N)",
-  bodies: "--bodies keep-latest=N    compact: run body --all-open --to-archive --keep-latest N (N ≥ 1) as the last part",
-  section: "--section <TITLE>         compact: move this section's text out, as section --to-archive (repeatable; in order)",
-  block: "--block <LABEL>           body --to-archive: move exactly this block (repeatable; --occurrence needs a single --block)",
-  skeleton: "--skeleton                reopen: rebuild a skeleton body when the archive-file frame the pointer names is\n" +
-    "                            missing or unreadable (the pointer is removed; the archive file is left as it is),\n" +
-    "                            or when sync --archive-lost recorded the body as lost (a skeleton either way)",
-  "drop-body": "--drop-body               close: delete a body that holds prose with no backup and no pointer (git history keeps it);\n" +
-    "                            a no-op when nothing would be deleted. Without either flag, close backs a prose body\n" +
-    "                            up to <stem>.archive.md first (commit that file with the ledger)",
-  guide: "--guide                   sync: rewrite the controlled guide and status blocks",
-  "fix-tables": "--fix-tables              sync: add missing table separator rows",
-  titles: "--titles                  sync: align body headings with index summaries",
-  "criteria-labels": "--criteria-labels         sync: rename one unambiguous nearby criteria label per issue",
-  "merge-nearby":
-    "--merge-nearby            sync: fold nearby criteria blocks into **验收判据** (pointer/duplicate\n" +
-    "                            blocks are removed, new items appended; prose blocks are refused)",
-  "criteria-items":
-    "--criteria-items          sync: preview the item boundaries a flattened closed cell would be\n" +
-    "                            recorded with. Apply with --confirm --if-unchanged S-I from the preview.",
-  "drop-record":
-    "--drop-record <ID>        sync --criteria-items: remove ID's criteria items record (e.g. a wrong split\n" +
-    "                            W274 names). Preview first, then apply with --confirm --if-unchanged S-I.",
-  force: "--force                   sync --criteria-labels: rename even when the block has no list items",
-  expunged:
-    "--expunged                sync: record every id W282 reports as missing in the expunged marker\n" +
-    "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
-    "                            token (S-I), or run its nextCommand.",
-  "archive-lost":
-    "--archive-lost            sync: when <stem>.archive.md is missing for good, turn every pointer into it into a\n" +
-    "                            visible '> 外移内容已丢失：…' line (lost criteria cells end in （全文已丢失）); irreversible.\n" +
-    "                            Refused when the file exists or a sibling *.archive.md holds the frames (copy that).\n" +
-    "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
-    "                            token (S-I), or run its nextCommand.",
-  "blank-lines":
-    "--blank-lines             sync: collapse W286 blank runs in ## 附录 to one (plain prose or complete close-note frames);\n" +
-    "                            skips protected Markdown and managed content, and never adds a blank.\n" +
-    "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
-    "                            token (S-I), or run its nextCommand.",
-  "fix-hashes": "--fix-hashes              sync: wrap W202 literal hashes in safe body/appendix prose spans",
-  "require-complete": "--require-complete        sync --fix-hashes: refuse if any W202 warning would remain",
-  confirm: "--confirm                 prune: delete the reviewed archive; sync --criteria-items: apply the preview\n" +
-    "                            (both apply with --if-unchanged and the preview's S-I token).\n" +
-    "                            unlock: remove a leftover lock after every check passes",
-  relabel: "--relabel <OLD>           body: rename one label line to --to NEW (colon, trailing text and round stamp kept;\n" +
-    "                            refuses a name already in use and criteria <-> plain; --occurrence K picks the copy)",
-  occurrence: "--occurrence <N>          show --label, body --before/--drop-block/--move-evidence/--block/--relabel: pick the Nth copy\n" +
-    "                            (1-based) of a label that occurs more than once; section/read --archived: the Nth heading with that title",
-  legacy: "--legacy                  unlock: remove a pid-only lock from an older issuemd when its pid is not\n" +
-    "                            running on this host and its mtime is at least 10 min old (it records no host)",
-  prefer: "--prefer <body|table>     sync --titles: which side wins (default body)",
-  "move-progress": "--move-progress           sync --titles: move progress text into the body",
-  "drop-progress": "--drop-progress           sync --titles: discard progress text",
-  report: "--report <path>           adopt: write the decision list to a new file (or over an earlier report)",
-  "dry-run": "--dry-run                 write: print a unified diff, don't modify the file; stderr gives its snapshot",
-  "if-unchanged":
-    "--if-unchanged <S|S-I>    write: apply a preview with its ifUnchanged token (S-I) or run its nextCommand.\n" +
-    "                            S-I binds the file, operation, target and inputs. A mismatch or an older token\n" +
-    "                            exits 4 (E132). Re-run --dry-run.\n" +
-    "                            snapshot is the file as the command leaves it, a content baseline.\n" +
-    "                            A bare S from snapshot checks ledger content only (E130).\n" +
-    "                            snapshotBefore (applied writes, --json) is what the write read.",
-};
 
-const READ_COMMANDS: Command[] = ["check", "list", "show", "find", "counts", "read"];
-const BUILD_DIR = dirname(fileURLToPath(import.meta.url));
-const VERSION = (() => {
-  for (const path of [resolve(BUILD_DIR, "../package.json"), resolve(BUILD_DIR, "../../package.json")]) {
-    try {
-      const pkg = JSON.parse(readFileSync(path, "utf8")) as { name?: string; version?: string };
-      if (pkg.name === "@blrbiran/issuemd" && pkg.version) return pkg.version;
-    } catch {
-      // Try the package root relative to the other supported runtime layout.
-    }
-  }
-  return "unknown";
-})();
-const HELP = [
-  "issuemd — read and maintain a single-file Markdown issue ledger",
-  "",
-  "Usage:",
-  ...READ_COMMANDS.map((name) => `  ${COMMANDS[name].usage}`),
-  "  issuemd --version",
-  "",
-  "  [write — atomic, keeps BOM/line endings/mode; --dry-run prints a diff]:",
-  ...(Object.keys(COMMANDS) as Command[]).filter((name) => !READ_COMMANDS.includes(name))
-    .map((name) => `  ${COMMANDS[name].usage}`),
-  "",
-  "  issuemd <command> --help   that command's usage and options",
-  "",
-  "Options:",
-  ...Object.values(OPTION_HELP).map((text) => `  ${text}`),
-  "",
-  EXIT_CODES,
-  "",
-].join("\n");
 
 /** Option lines that read differently in one command's own --help. */
-const COMMAND_OPTION_HELP: Partial<Record<Command, Partial<Record<keyof typeof OPTION_HELP, string>>>> = {
-  close: {
-    note: "--note <TEXT>             close: a review note; on an open issue it closes it (requires --status), on a closed issue it appends a note",
-  },
-};
 
-function commandHelp(name: Command): string {
-  const { usage, options } = COMMANDS[name];
-  // Advertise the new list mode here while preserving the usage printed on errors.
-  const helpUsage = name === "list" ? usage.replace("[--with-body", "[--ids-only | --with-body") : usage;
-  const lines = [`usage: ${helpUsage}`, ""];
-  const own = COMMAND_OPTION_HELP[name] ?? {};
-  if (options.length > 0) lines.push("Options:", ...options.map((option) => `  ${own[option as keyof typeof OPTION_HELP] ?? OPTION_HELP[option as keyof typeof OPTION_HELP]}`), "");
-  lines.push(EXIT_CODES, "");
-  return lines.join("\n");
-}
 
 export type WriteMeta = {
   id?: string;
@@ -569,6 +285,19 @@ function withRetrySnapshot(result: CliResult): CliResult {
   return { ...result, stderr: `${result.stderr}${separator}snapshot: ${detail.snapshot} (current; re-run the preview)\n` };
 }
 
+const BUILD_DIR = dirname(fileURLToPath(import.meta.url));
+const VERSION = (() => {
+  for (const path of [resolve(BUILD_DIR, "../package.json"), resolve(BUILD_DIR, "../../package.json")]) {
+    try {
+      const pkg = JSON.parse(readFileSync(path, "utf8")) as { name?: string; version?: string };
+      if (pkg.name === "@blrbiran/issuemd" && pkg.version) return pkg.version;
+    } catch {
+      // Try the package root relative to the other supported runtime layout.
+    }
+  }
+  return "unknown";
+})();
+
 const OPTIONS = {
   json: { type: "boolean" },
   positions: { type: "boolean" },
@@ -665,10 +394,6 @@ const OPTIONS = {
 } satisfies NonNullable<ParseArgsConfig["options"]>;
 
 /** Commands that change the ledger; the only ones that accept `--json` receipts. */
-const WRITE_COMMANDS = new Set<string>([
-  "new", "close", "reopen", "status", "rename", "body", "criteria", "narrow",
-  "priority", "split", "prune", "expunge", "sync", "adopt", "limits", "section", "compact",
-]);
 /** Write commands whose second positional (after FILE) is one issue id. */
 const PER_ID_WRITES = new Set<string>(["close", "reopen", "status", "rename", "body", "criteria", "narrow", "priority", "split", "prune"]);
 
@@ -3636,7 +3361,7 @@ function cmdLimitsForId(file: string, id: string, v: Values): CliResult {
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const found = findRow(ledger, id);
-  const block = found?.table === "open" ? bodyBlocks(ledger).find((entry) => spanText(entry.id) === id) : undefined;
+  const block = found?.table === "open" ? bodyBlocksFor(ledger, id)[0] : undefined;
   if (!block) {
     const reason = found ? `#${id} has no open body` : `no such issue: ${id}`;
     return { ...err(`issuemd limits: ${reason}\n`, 3), meta: { id } };
@@ -3712,7 +3437,7 @@ function introducedDuplicateNote(warnings: Diagnostic[] | undefined, id: string)
 
 function criteriaAliasWriteHint(file: string, lines: string[], id: string): string {
   const candidate = parseLedger(lines.join("\n"));
-  const block = bodyBlocks(candidate).find((entry) => `${entry.id.start}${entry.id.suffix}` === id);
+  const block = bodyBlocksFor(candidate, id)[0];
   if (!block) return "";
   const bodyLines = candidate.lines.slice(block.line - 1, block.end);
   // A generated body that forgot the bold markers is the most common way to
@@ -4349,7 +4074,7 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
   if ("code" in opened) return opened;
   const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
   if (criteriaFile && criteriaFile.lines.length !== 1) {
-    const owned = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
+    const owned = bodyBlocksFor(ledger, idText)[0];
     const hasBodyCriteria = !!owned &&
       criteriaTextFromOccurrences(criteriaOccurrences(ledger.lines.slice(owned.line - 1, owned.end))) != null;
     return err(
@@ -5286,7 +5011,7 @@ function withBodyBudget(
 ): CliResult {
   if (result.code !== 0 || !budget || !result.meta) return result;
   const { ledger: candidate, errors } = budget;
-  const block = bodyBlocks(candidate).find((entry) => spanText(entry.id) === id);
+  const block = bodyBlocksFor(candidate, id)[0];
   if (!block) return result;
   const after = measureBody(candidate.lines, block.line, block.end);
   const { bodyBytes, bodyLines } = effectiveLimits(candidate);
@@ -5591,7 +5316,7 @@ function cmdBody(context: RunContext, rest: string[], v: Values): CliResult {
     if (pointer) return pointer;
     const built = buildMoveEvidence(ledger, idText, requested, occurrence);
     if ("error" in built) {
-      const owned = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
+      const owned = bodyBlocksFor(ledger, idText)[0];
       const available = owned ? [...new Set(visibleBlocks(trimBlank(ledger.lines.slice(owned.line, owned.end))).map((block) => block.label))] : [];
       const miss = built.error.startsWith("no visible ") && available.length > 0
         ? `${suggestLabel(requested, available)}\n${labelMissChoices(suggestLabel(requested, available), available, `issuemd show ${shellQuote(file)} ${idText} --json`)}`
@@ -5614,7 +5339,7 @@ function cmdBody(context: RunContext, rest: string[], v: Values): CliResult {
     const state = remaining ? `W201 remains active for #${idText}: ${remaining.message}\n` : hadW201 ? `W201 cleared for #${idText}\n` : "";
     return { ...result, stderr: `${result.stderr}${state}` };
   }
-  const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
+  const block = bodyBlocksFor(ledger, idText)[0];
   // A hand-written unclosed fence at or before the write hides every heading
   // after it: the body "ends" at EOF, so text lands after `## 附录`, and a
   // hidden `### Issue N:` gets a second one (dogfood #228). Refuse like close.
@@ -5731,7 +5456,7 @@ function cmdBody(context: RunContext, rest: string[], v: Values): CliResult {
         const at = block.line - 1 + chosen.line;
         const candidate = insertBlock(lines, at, addition);
         const candidateLedger = parseLedger(candidate.join("\n"));
-        const candidateBlock = bodyBlocks(candidateLedger).find((entry) => `${entry.id.start}${entry.id.suffix}` === idText);
+        const candidateBlock = bodyBlocksFor(candidateLedger, idText)[0];
         if (!candidateBlock) return err("issuemd body: could not locate the body after inserting\n", 3);
         const candidateBody = candidate.slice(candidateBlock.line - 1, candidateBlock.end);
         const duplicate = appendedDuplicate(currentBody, candidateBody, idText, block.line - 1);
@@ -6253,7 +5978,7 @@ function pointerBlockRefusal(ledger: ReturnType<typeof parseLedger>, file: strin
   if (!isPointerLabel(label)) return undefined;
   let chosen: number | undefined;
   if (occurrence !== undefined) {
-    const body = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
+    const body = bodyBlocksFor(ledger, idText)[0];
     if (!body) return undefined;
     const payload = ledger.lines.slice(body.line, body.end);
     const fenced = fencedLines(payload, true);
@@ -6320,7 +6045,7 @@ function bodyRelabel(context: RunContext, rest: string[], v: Values): CliResult 
   if (found.table === "closed") {
     return err(`issuemd body --relabel: #${idText} is closed; a closed issue has no body. Reopen it first: issuemd reopen ${file} ${idText}\n`, 2);
   }
-  const block = bodyBlocks(ledger).find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText);
+  const block = bodyBlocksFor(ledger, idText)[0];
   if (!block) return err(`issuemd body --relabel: #${idText} has no body block\n`, 2);
   const pointer = pointerBlockRefusal(ledger, file, idText, wanted, "--relabel", occurrence);
   if (pointer) return pointer;
@@ -6720,7 +6445,7 @@ function cmdCriteria(context: RunContext, rest: string[], v: Values): CliResult 
   if (found.table === "closed") {
     return err(`issuemd criteria: #${idText} is closed; use 'issuemd close FILE ID --criteria TEXT' to correct its table cell\n`, 2);
   }
-  const bodies = bodyBlocks(ledger).filter(({ id }) => spanText(id) === idText);
+  const bodies = bodyBlocksFor(ledger, idText);
   const owners = [...ledger.rows.open, ...ledger.rows.closed].filter(({ ids }) => ids.some((span) =>
     span.suffix === found.span.suffix && span.start <= found.span.start && found.span.start <= span.end));
   if (bodies.length !== 1 || owners.length !== 1 || unreadableHolding(ledger, idText)) {
@@ -6780,7 +6505,7 @@ function localDate(): string {
 export function nextStampSeq(ledger: ReturnType<typeof parseLedger>, id: string, file: string): { seq: number } | { skip: string } {
   const lines = ledger.lines;
   let max = 0;
-  for (const block of bodyBlocks(ledger).filter((candidate) => spanText(candidate.id) === id)) {
+  for (const block of bodyBlocksFor(ledger, id)) {
     max = Math.max(max, maxStampSeq(lines.slice(block.line - 1, block.end)));
   }
   const appendices = discoverArchives(ledger).appendices;
@@ -6936,7 +6661,7 @@ function cmdNarrow(context: RunContext, rest: string[], v: Values): CliResult {
   if (v.status != null && statusCategory(v.status) !== "open") {
     return err("issuemd narrow: --status must be an open status; use close for a closed status\n", 2);
   }
-  const bodies = bodyBlocks(ledger).filter(({ id }) => spanText(id) === idText);
+  const bodies = bodyBlocksFor(ledger, idText);
   const owners = [...ledger.rows.open, ...ledger.rows.closed].filter(({ ids }) => ids.some((span) =>
     span.suffix === found.span.suffix && span.start <= found.span.start && found.span.start <= span.end));
   if (bodies.length !== 1 || owners.length !== 1 || unreadableHolding(ledger, idText)) {
@@ -6950,7 +6675,7 @@ function cmdNarrow(context: RunContext, rest: string[], v: Values): CliResult {
   const loss = criteriaLoss(loaded.lines.slice(block.line - 1, block.end), edit.body);
   const lossReport = withBackslashPipeNote(idText, loss.after, criteriaLossReport(idText, block.line, loss));
   const editedLedger = parseLedger(lines.join("\n"));
-  const editedBlock = bodyBlocks(editedLedger).find(({ id }) => spanText(id) === idText);
+  const editedBlock = bodyBlocksFor(editedLedger, idText)[0];
   const editedBody = editedBlock ? lines.slice(editedBlock.line - 1, editedBlock.end) : [];
   const criteriaLine = editedBlock
     ? [...bodyLabels(editedBody, 1, editedBody.length)].find(({ label }) => label === "验收判据")?.line
@@ -6960,7 +6685,7 @@ function cmdNarrow(context: RunContext, rest: string[], v: Values): CliResult {
   let stampNote = "";
   if (noteLines.length > 0) {
     const intermediate = parseLedger(lines.join("\n"));
-    const bodyBlock = bodyBlocks(intermediate).find(({ id }) => spanText(id) === idText);
+    const bodyBlock = bodyBlocksFor(intermediate, idText)[0];
     if (!bodyBlock) return err("issuemd narrow: could not locate the body after the criteria edit\n", 3);
     const bodyLines = lines.slice(bodyBlock.line - 1, bodyBlock.end);
     const labels = [...bodyLabels(bodyLines, 1, bodyLines.length)];
@@ -7531,7 +7256,7 @@ function cmdSplit(context: RunContext, rest: string[], v: Values): CliResult {
   // That turned the row's E102 ("index ID has no body") into silence or a
   // W212 duplicate: one legal write made `check` less honest (dogfood #64).
   // Bodies stay as they are; ids without one keep their E102 and are named.
-  const bodyIds = new Set(bodyBlocks(ledger).map((block) => `${block.id.start}${block.id.suffix}`));
+  const bodyIds = bodyIdsOf(ledger);
   let lines = removeLines(loaded.lines, row.line, 1);
   lines = insertLines(lines, row.line, spans.map((span) => formatRow(cells(spanText(span)))));
   const missing = table === "open"
@@ -8582,7 +8307,7 @@ function syncMergeNearby(
   for (const row of ledger.rows.open) {
     if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
     const id = spanText(row.ids[0]!);
-    const block = blocks.find((candidate) => `${candidate.id.start}${candidate.id.suffix}` === id);
+    const block = bodyBlocksFor(ledger, id)[0];
     if (!block) continue;
     const bodyLines = loaded.lines.slice(block.line - 1, block.end);
     const merged = mergeNearbyCriteria(bodyLines, block.line - 1);
@@ -8614,7 +8339,7 @@ function syncMergeNearby(
     }
     if (edit.canonical) body.splice(edit.canonical.line - 1, edit.canonical.count, ...edit.canonical.lines);
     lines = [...lines.slice(0, block.line - 1), ...body, ...lines.slice(block.end)];
-    const id = `${block.id.start}${block.id.suffix}`;
+    const id = idText(block.id);
     for (const { line, label, reason } of edit.removals) {
       const verb = reason === "merged" ? "merged" : reason === "pointer" ? "dropped pointer" : "dropped duplicate";
       // Report the absolute ledger line, like every other verb.
@@ -8637,7 +8362,9 @@ function syncCriteriaLabels(
   baseline: NonNullable<CommitOptions["baselineWarnings"]>,
   v: Values,
 ): CliResult {
-  const bodies = new Map(bodyBlocks(ledger).map((block) => [`${block.id.start}${block.id.suffix}`, block]));
+  // `new Map` from duplicate keys keeps the last one; the old code built this
+  // map from the full block list, so keep that exact choice for repeated ids.
+  const bodies = new Map([...bodyIdsOf(ledger)].map(([id, list]) => [id, list.at(-1)!] as const));
   const changes: { id: string; line: number; oldLabel: string; newLine: string }[] = [];
   const skipped: string[] = [];
   for (const row of ledger.rows.open) {
@@ -8698,7 +8425,7 @@ function syncTitles(
   // Keyed by the full id: `21` and `21a` are different issues and must not
   // resolve to the same body block.
   const blocks = bodyBlocks(ledger);
-  const byId = new Map(blocks.map((block) => [`${block.id.start}${block.id.suffix}`, block]));
+  const byId = new Map([...bodyIdsOf(ledger)].map(([id, list]) => [id, list.at(-1)!] as const));
   const index = tableRange(ledger, "open");
   if (!index) return err("issuemd sync: the 索引 table is missing\n", 3);
 

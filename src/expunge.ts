@@ -1,4 +1,5 @@
 import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
+import { bodyBlocksFor } from "./document-index.js";
 /**
  * Round 40 C (spec §3.1, §3.2, §11 B1/B2/S1/S5; dogfood #246): `expunge`
  * moves closed single-id table rows out of the ledger into a plain Markdown
@@ -218,7 +219,7 @@ function danglingMergeRefusal(ledger: Ledger, removed: readonly { line: number }
 /** One id's attachment line ranges, or why it cannot be expunged (spec §11 S1 as ruled for Task 2). */
 function attachmentRanges(ledger: Ledger, notes: ReturnType<typeof inventoryCloseNotes>, id: string): { ranges: Range[] } | { refusal: string } {
   const at = (lines: number[]) => lines.map((line) => `L${line}`).join(", ");
-  const body = bodyBlocks(ledger).filter((block) => spanText(block.id) === id);
+  const body = bodyBlocksFor(ledger, id);
   if (body.length > 0) {
     return { refusal: `still has a body under ## 正文 (${at(body.map(({ line }) => line))}); a closed issue's body belongs in 附录 or the archive file — repair it by hand first` };
   }

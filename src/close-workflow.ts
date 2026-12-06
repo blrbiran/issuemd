@@ -1,4 +1,5 @@
 import { archiveNameOf, archiveWritesSupported, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
+import { bodyBlocksFor } from "./document-index.js";
 import { ledgerIdentity, parsePlanToken, planTokenFor } from "./body-manifest.js";
 import type { ApplyMode, CliResult, MarkerAllowance } from "./cli.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
@@ -254,9 +255,7 @@ export function planOpenClose(input: {
   }
 
   // Match the full id: `2` and `2a` are distinct issues with distinct bodies.
-  const block = bodyBlocks(ledger).find(
-    (candidate) => `${candidate.id.start}${candidate.id.suffix}` === idText,
-  );
+  const block = bodyBlocksFor(ledger, idText)[0];
   const bodyText = block ? ledger.lines.slice(block.line - 1, block.end) : [];
   const keepBody = !!v["keep-body"] && block != null;
   const h2Sections = ledger.sections.filter((section) => section.level === 2);
