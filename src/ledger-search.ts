@@ -598,9 +598,9 @@ export function stagedArchiveHits(
   for (const frame of frames) index.set(`${frame.kind}\0${frame.key}\0${frame.sha256}`, frame);
   let expunged: ReturnType<typeof expungedIds>["ids"] | undefined;
   let open: IdSet | undefined;
-  // Frames are visited once, in frame order; their lines in payload order.
-  const rows = [...staged].sort((a, b) => a.line - b.line || a.index - b.index);
-  for (const hit of rows) {
+  // The observer already emits frames in file order and their lines in
+  // payload order, so no re-sort is needed (10M-hit fixtures make it costly).
+  for (const hit of staged) {
     const frame = index.get(`${hit.kind}\0${hit.key}\0${hit.sha256}`);
     if (!frame) continue;
     const columns = findColumns(hit.text, pattern, hit.text, undefined, allPositions);
