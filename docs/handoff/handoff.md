@@ -37,7 +37,7 @@
 
 ## 第六十二轮（2026-12-07）
 
-- **决策。** #286 保持开放。owner 本轮要求：把 S62–S64 尽量做完，每阶段一笔 commit，完成后本地合 main 并临时授权 push 一次；遇到必须等人的事情就跳过、记在交接里；spec 先派独立子代理审阅。本轮共 9 笔提交，全部在本地 `main` 上直线推进，未 rebase、无冲突。
+- **决策。** #286 保持开放。owner 本轮要求：把 S62–S64 尽量做完，每阶段一笔 commit，完成后本地合 main 并临时授权 push 一次；遇到必须等人的事情就跳过、记在交接里；spec 先派独立子代理审阅。本轮 11 笔提交全部直线落在 `main` 上，未 rebase、无冲突。
 - **测量先行（本轮起点）。** 运行时 66 文件 / 30,667 行；测试 255 文件 / 42,867 行 / 2,670 用例，其中 `round*` 145 文件 / 26,476 行（62%）；`src/cli.ts` 8,228 行。
 - **S62-1 投影缓存单一计数所有者（`src/ledger-facts.ts`）。** 13 个 `WeakMap` 投影（`blank-lines`、`body-scope`×2、`close-notes`、`document-index`×2、`ledger-search`×2、`ledger`×4、`scan`）在 miss 分支调用 `noteProjection(name)`；`PROJECTIONS` 记录每个缓存所属文件。**没有把缓存物理搬进同一模块**——独立审阅指出 `ledger.ts ⇄ ledger-facts.ts` 会形成运行时环，`tests/runtime-dependencies.test.ts` 会拒绝。计数只在 `ISSUEMD_TEST_HOOKS=1` 时累积；新增门禁 `src/round45-parse-counts.test.ts` 断言一次 `check` 每个共享投影执行 **1 次**（`ISSUEMD_TEST_HOOKS=1 bun test src/round45-parse-counts.test.ts`）。
 - **S62-2 W201 建议改注入。** `cmdCheck(rest, values, advice)` 接收建议工厂；`ledger-read-use-cases.inspectLedger` 不再知道 `checkBodyAdvice`。`check --archive-probe` 的 opens/fullReads 计数不变。
@@ -49,9 +49,9 @@
 - **S65（测试契约化）本轮只做了诊断。** 145 个 `round*` 文件里：无重复标题（2,588 个标题全不同）、无逐字相同的测试体、无 0.25 以上相似度的文件对。57 个文件各自带了形状不同的本地 fixture 辅助（`fixture` 有六种签名）。**结论：没有可直接删除的重复用例**；「测试减半」只能通过归并同名契约（行为相同的多份断言等价改写）实现，不是删除。这项工作需要逐条映射与反向验证，留待 S65 专轮。
 - **验收。** `npm run typecheck` 通过；全量 `TZ=UTC npm test` **3,115 通过 / 0 失败**（258 文件，起点 3,100）；`parity` 254/254；`declarations` 15/15；`growth-gate` 四档 PASS；两份真实台账 `check --json` 与冻结基线逐字相同、SHA 不变、无 `.idx`；额外对 `fixtures/{cafe-shaped,orca-shaped,canonical-clean}.md` 做了同样核对。
 - **性能（同机交替 5 轮中位，对照同源构建的 r61 HEAD）。** `check` 571→583 ms、`show` 214→221 ms、`list` 216→210 ms、`close --dry-run` 310→316 ms、`body --all-open --to-archive` 479→488 ms——全部在 ±3% 噪声内。**本轮是结构收益，不是速度收益；如实记录，不宣称 100×。**
-- **规模变化。** `cli.ts` 8,228 → 7,125 行（−1,103）；新增 `commands/read.ts` 979、`cli-shared.ts` 264→384、`ledger-facts.ts` 69、`structural-view.test.ts` 与 `read-commands.test.ts`。运行时总量净减约 30 行（搬动带来的 import 净增抵消了删除）。
+- **规模变化。** `cli.ts` 8,228 → 7,125 行（−1,103）；新增 `commands/read.ts` 979、`cli-shared.ts` 264→384、`ledger-facts.ts` 69、`structural-view.test.ts` 与 `read-commands.test.ts`。运行时总量 30,667 → 30,882 行（+215）：`cli.ts` 净减 1,103，其余是新模块的 import、说明与门禁胶水。**本轮不是净减量轮次**；真正的删量要等 S65/S66。
 - **下一步建议。** ①S64 续：先把 `parseIfUnchanged`/`inputDigest`/`openFailure` 的实现搬到 `cli-commit.ts`、`cli.ts` 留转发，再搬 20 个写动词到 `commands/write.ts`，最后按命令动态 import；退出条件 `cli.ts ≤3,000`、`--version ≤60 ms`。②S65 专轮：按六类契约归并 `round*`，每条退役用例记录旧用例、替代用例与反向验证。③S66：`adopt.ts`（1,477 行）降级为子命令/脚本，`archivedCitationsOf` 与 moved-criteria 的物化读改为帧源。
-- **等 owner。** 本轮提交已推送到 `origin/main`（10 笔，快进，无冲突）；Windows 验收、#277 独立可信基线、`.idx` 在真实大任务上的默认值取舍仍待 owner。
+- **等 owner。** 本轮提交已推送到 `origin/main`（11 笔，快进，无冲突）；Windows 验收、#277 独立可信基线、`.idx` 在真实大任务上的默认值取舍仍待 owner。
 
 ## 第六十一轮（2026-12-07）
 
