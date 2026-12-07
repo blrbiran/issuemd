@@ -51,13 +51,15 @@ type Options = {
   includeUnclaimedFrames?: boolean;
   /** Directory of a named ledger for `check` to probe expunge targets. */
   expungeTargetDir?: string;
+  /** CLI check can verify whether this open body can move older rounds to its archive. */
+  bodySizeAdvice?: (id: string) => string | undefined;
   /**
-   * CLI check can verify whether this open body can move older rounds to its
-   * archive. Resolved after the whole report is final (round 61), so the
-   * callback may reuse this run's errors/warnings instead of re-checking the
-   * source ledger and building it twice more.
+   * The deferred variant used by the CLI (round 61): resolved after the whole
+   * report is final, so it may reuse this run's errors/warnings instead of
+   * re-checking the source ledger. Stripped from the published declarations.
+   * @internal
    */
-  bodySizeAdvice?: (id: string, baseline: AdviceBaseline) => string | undefined;
+  bodySizeAdviceWithBaseline?: (id: string, baseline: AdviceBaseline) => string | undefined;
 };
 /** @internal */
 export type AdviceBaseline = { errors: Diagnostic[]; warnings: Diagnostic[] };
@@ -197,7 +199,7 @@ function checkBodySize(
   if (pending && id != null) pending.push({ id, warning });
 }
 
-function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: Options["bodySizeAdvice"], scanBody?: ReadBodyScan): { id: string; warning: Diagnostic }[] {
+function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: boolean, scanBody?: ReadBodyScan): { id: string; warning: Diagnostic }[] {
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   const { lines, visible, errors, warnings } = ledger;
   const { body, bodies } = checkHeadings(ledger);
@@ -1375,7 +1377,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
         errors.push({ code: "E104", line: row.line, id: idText({ ...span, start: overlap }), message: "ID appears in both tables" });
       }
     }
-    pendingAdvice.push(...checkBodies(ledger, open, ids, limits, options.bodySizeAdvice, scanBody));
+    pendingAdvice.push(...checkBodies(ledger, open, ids, limits, options.bodySizeAdvice != null || options.bodySizeAdviceWithBaseline != null, scanBody));
     checkRows(ledger, ids);
     checkDuplicateSummaries(ledger);
     checkAppendix(ledger, limits);
@@ -1497,9 +1499,11 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   // checkParsedLedger on the same source and then built and checked a whole
   // candidate ledger from inside checkBodies; the advice only needs the
   // baseline and the gate's own candidate proof.
-  if (options.bodySizeAdvice) {
+  const deferredAdvice = options.bodySizeAdviceWithBaseline;
+  const plainAdvice = options.bodySizeAdvice;
+  if (deferredAdvice || plainAdvice) {
     for (const { id, warning } of pendingAdvice) {
-      const advice = options.bodySizeAdvice(id, { errors, warnings });
+      const advice = deferredAdvice ? deferredAdvice(id, { errors, warnings }) : plainAdvice!(id);
       if (advice) warning.message += `; ${advice}`;
     }
   }

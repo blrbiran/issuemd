@@ -819,7 +819,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
           return { problem: failure.problem };
         }
       },
-      bodySizeAdvice: (ledger, raw, siblings) => checkBodyAdvice(file, ledger, raw, siblings),
+      bodySizeAdviceWithBaseline: (ledger, raw, siblings) => checkBodyAdvice(file, ledger, raw, siblings),
       verifyCommits: v["verify-commits"],
     });
     const code = report.ok ? 0 : 3;

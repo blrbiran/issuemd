@@ -18,7 +18,9 @@ type CheckInput = Pick<CheckOptions, "strict" | "verifyCommits"> & {
   readArchive: () => ArchiveCheckRead | undefined;
   /** Streamed facts for the CLI check path; when present it replaces readArchive. */
   withSource?: <T>(consume: (source: CheckFrameSource) => T) => { name: string; value: T; problem?: string; foreign?: true } | { name?: string; problem?: string; missing?: true; foreign?: true; ledgerName?: string; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string };
-  bodySizeAdvice: (ledger: Ledger, raw: Buffer, siblings?: SiblingScan) => CheckOptions["bodySizeAdvice"];
+  bodySizeAdvice?: (ledger: Ledger, raw: Buffer, siblings?: SiblingScan) => CheckOptions["bodySizeAdvice"];
+  /** @internal The deferred variant; see `Options.bodySizeAdviceWithBaseline`. */
+  bodySizeAdviceWithBaseline?: (ledger: Ledger, raw: Buffer, siblings?: SiblingScan) => CheckOptions["bodySizeAdviceWithBaseline"];
 };
 
 export function inspectLedger(document: LedgerDocument, file: string, input: CheckInput): LedgerInspection {
@@ -26,7 +28,8 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
   if (file !== "-" && input.withSource) {
     const read = input.withSource((source) => checkParsedLedger(ledger, file, {
       strict: input.strict,
-      bodySizeAdvice: input.bodySizeAdvice(ledger, document.raw, undefined),
+      bodySizeAdvice: input.bodySizeAdvice?.(ledger, document.raw, undefined),
+      bodySizeAdviceWithBaseline: input.bodySizeAdviceWithBaseline?.(ledger, document.raw, undefined),
       verifyCommits: input.verifyCommits,
       archiveSource: source,
       includeUnclaimedFrames: true,
@@ -53,7 +56,8 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
     const siblings = archive.siblings && archive.siblingsDir ? { dir: archive.siblingsDir, archives: archive.siblings } : undefined;
     const report = checkParsedLedger(ledger, file, {
       strict: input.strict,
-      bodySizeAdvice: input.bodySizeAdvice(ledger, document.raw, siblings),
+      bodySizeAdvice: input.bodySizeAdvice?.(ledger, document.raw, siblings),
+      bodySizeAdviceWithBaseline: input.bodySizeAdviceWithBaseline?.(ledger, document.raw, siblings),
       verifyCommits: input.verifyCommits,
       archive,
       includeUnclaimedFrames: true,
@@ -65,7 +69,8 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
   const siblings = archive?.siblings && archive.siblingsDir ? { dir: archive.siblingsDir, archives: archive.siblings } : undefined;
   const report = checkParsedLedger(ledger, file, {
     strict: input.strict,
-    bodySizeAdvice: file === "-" ? undefined : input.bodySizeAdvice(ledger, document.raw, siblings),
+    bodySizeAdvice: file === "-" ? undefined : input.bodySizeAdvice?.(ledger, document.raw, siblings),
+    bodySizeAdviceWithBaseline: file === "-" ? undefined : input.bodySizeAdviceWithBaseline?.(ledger, document.raw, siblings),
     verifyCommits: input.verifyCommits,
     ...(archive ? { archive, includeUnclaimedFrames: true } : {}),
     expungeTargetDir: file === "-" ? undefined : dirname(realpathSync(file)),
