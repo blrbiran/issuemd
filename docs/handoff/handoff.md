@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-07（第六十轮：正文事实单一所有者、`<archive>.idx` 稀疏读、`cli-shared` 分层）。当前开发线版本仍为 `0.1.0`。
+更新于 2026-12-07（第六十一轮：读路径走索引、W201 建议不再跑写路径、正文诊断视图收敛）。当前开发线版本仍为 `0.1.0`。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -34,6 +34,19 @@
 第五十四轮将开放项 `close` 单条与批量规划接到同一个工作流模块，抽出 `compact` 尝试及逆序证明，去掉序列化原稿的 WeakMap。常规大归档关闭在证明无 ID 解除保留时省去提示读取，写入复核和新 fd 实际回读采用分块。#286 继续开放。
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
+
+## 第六十一轮（2026-12-07）
+
+- **决策。** #286 保持开放。owner 本轮要求：优先做 #286 总方案；spec 先派独立子代理审阅，再写 plan 并实现；每阶段一笔 commit；完成后本地合入 main 并临时授权 push 一次；不等待人工裁定。
+- **本轮定位（测量先行）。** 真实台账（555 KB / 5,280 行）`check --json` bin 墙钟 0.54–0.55 s；其中 W201 建议路径约 330 ms（禁用建议后 0.28–0.30 s）。真实生产形态的 100 MB 归档（已归档正文 + 一条已归档复核记录）的 `show --json` 仍整读 100,025,560 B、1.03–1.21 s——第六十轮的稀疏读只覆盖「台账没有任何 close-note 指针」的窄形态。8.8k 合成台账 `check` 仍有 52,829 次 fence 请求。
+- **S61-1 归档读走索引（最大真实收益）。** `<archive>.idx` 增加 section 帧 `heading`；新增 `archive-index-source.ts`（`@internal`）把索引呈现为 `CheckFrameSource`：结构/身份/编码/归档名/section heading 全部校验，逐帧重验帧头与 payload sha，任何不确定抛 `IndexFallback` 回退全扫。`issueReadDiagnostics` 与 close-note 展示路径（`ArchiveBodyResolver` 的 `noteSource`，注册表放在 `close-notes` 叶模块以避免运行时环）共用同一索引源。**100 MB 归档 + 已归档复核记录：`show --json` 归档逻辑读 100,025,560 → 1,798 B（idx 21→44 KB），bin 墙钟 1.03–1.21 → 0.65–0.73 s，stdout/stderr/exit 与基线逐字相同；`list --with-body --json` 同样逐字相同。** 损坏 JSON、缺字段、payload 越界、篡改 heading、陈旧索引、同字节换 inode 均有回退测试。
+- **S61-2 W201 建议不再跑写路径。** `checkBodies` 只登记待建议正文；报告定稿后（含 E133 之后、排序之前）用最终 `errors/warnings` 作为基线调用建议；闸门复用已解析的源台账与基线 warnings。555 KB 台账 `check` **0.54–0.55 → 0.41–0.42 s**；三份真实台账 `check --json` 逐字相同；`tests/check-archive-probe.test.ts` 的归档 opens/fullReads 计数不变。
+- **S61-3 正文事实单一所有者收尾。** `criteriaDiagnosticView` 委托 `body-scope.diagnosticVisibilityOf`，删除 `ledger-edit` 的第二份 8 轮实现（含未用 import，−70 行）；删除无引用的 `rangeMemo`（−40 行）；`labelBlockAt` 对第 0 列标签复用 body fence 切片（缩进标签保留本地扫描，避免嵌套列表 listMargin 漂移）。8.8k `check` 的 fence 请求 **52,829 → 44,029**；墙钟在交替噪声内（基线 0.63–0.74 s，候选 0.61–0.73 s）。
+- **声明与兼容。** `ledger-check.d.ts` 在包根闭包内，公开 `bodySizeAdvice` 签名保持不变；CLI 用 `@internal` 的 `bodySizeAdviceWithBaseline`（`stripInternal` 剥离）。`declarations` 15/15、`parity` 254/254、`cli.d.ts` 逐字门禁通过。全量 `TZ=UTC npm test` **3,100 pass / 0 fail**（round17 CPU 基准在并发满载时会抖，单跑 16/16 通过）。
+- **独立审阅（1 个子代理）的处置。** BLOCKER：①`viewIssue`/`withBody` 仍会为 close-note 物化整份归档——已补 `NoteFrameSource` 稀疏路径；②W279 短路的充分条件必须包含 criteria（最终收紧为「所有非 body 帧已命名」）。IMPORTANT：索引 header/嵌套形状校验、payload 越界、section heading 字节校验、非 `ok` 编码回退、归档名/属主校验、`IndexFallback` 纯函数重跑、E133 之后解析建议、`labelBlockAt` listMargin 护栏——均已落实；`testStage` 常量提升会破坏运行期测试钩子，已放弃；`roundBlocks` 记忆化无收益，已放弃；evidence 帧仍会被 `archivedCitationsOf` 读取、已外移判据与 open 正文 evidence 仍走物化归档，列入残留。
+- **本轮未做（有意）。** `LedgerFacts` 收编 14 个 WeakMap、`cli.ts` 按命令迁移、写路径 `EditPlan`、`round*` 测试契约化、启动按需、42 个死导出复审——路线与退出条件见第六十一轮设计「整体路线」。
+- **下一步建议。** ①S62：`LedgerFacts` + `commands/read.ts`，把读命令的整册投影与模块边界一次收敛；②S63：写路径 `EditPlan`（close dry-run 的 4 次 parse → 2）；③S65：测试契约化。残留在 evidence 密集归档的 `archivedCitationsOf` 与 moved-criteria/open-evidence 的物化读，可随 `ArchiveRead` 消费点迁移一并解决。
+- **等 owner。** Windows 验收、#277 独立可信基线、`.idx` 默认值在真实大任务上的最终取舍（本轮证明 close-note 形态也能稀疏读，但 evidence 密集形态仍有全读）；#277 与 #286 独立。
 
 ## 第六十轮（2026-12-07）
 
