@@ -21,39 +21,6 @@ async function bodyLedger(name: string, text: string): Promise<string> {
   return ledger;
 }
 
-test("sync --fix-hashes skips a hash in a bare URL", async () => {
-  const ledger = await bodyLedger("bare-url", "**现象**：see https://example.test/d0adbee\n\n**验收判据**：works\n");
-  const before = readFileSync(ledger, "utf8");
-
-  const result = await run(["sync", ledger, "--fix-hashes"]);
-
-  expect(result.code).toBe(0);
-  expect(readFileSync(ledger, "utf8")).toBe(before);
-  expect(result.stderr).toContain("URL");
-});
-
-test("sync --fix-hashes skips hashes in balanced-parenthesis link destinations", async () => {
-  const ledger = await bodyLedger("balanced-link", "**现象**：see [link](https://example.test/a_(b)d0adbee)\n\n**验收判据**：works\n");
-  const before = readFileSync(ledger, "utf8");
-
-  const result = await run(["sync", ledger, "--fix-hashes"]);
-
-  expect(result.code).toBe(0);
-  expect(readFileSync(ledger, "utf8")).toBe(before);
-  expect(result.stderr).toContain("Markdown link destination");
-});
-
-test("sync --fix-hashes skips prose inside a raw HTML block", async () => {
-  const ledger = await bodyLedger("raw-html", "**现象**：before\n\n<div>\nd0adbee\n</div>\n\n**验收判据**：works\n");
-  const before = readFileSync(ledger, "utf8");
-
-  const result = await run(["sync", ledger, "--fix-hashes"]);
-
-  expect(result.code).toBe(0);
-  expect(readFileSync(ledger, "utf8")).toBe(before);
-  expect(result.stderr).toContain("raw HTML block");
-});
-
 test("an inline-code HTML comment opener does not hide a valid archive end marker", async () => {
   const ledger = await bodyLedger("inline-comment-token", "**现象**：literal `<!--` token\n\nd0adbee\n\n**验收判据**：works\n");
   expect((await run(["close", ledger, "2", "--keep-body"])).code).toBe(0);
@@ -120,39 +87,6 @@ test("HTML tags inside a closed comment do not hide a following limits marker", 
   expect(report.limits.bodyBytes).toBe(123);
 });
 
-test("sync --fix-hashes skips angle-bracket link destinations with titles", async () => {
-  const ledger = await bodyLedger("angle-link-title", "**现象**：see [link](<../d0adbee> \"title\")\n\n**验收判据**：works\n");
-  const before = readFileSync(ledger, "utf8");
-
-  const result = await run(["sync", ledger, "--fix-hashes"]);
-
-  expect(result.code).toBe(0);
-  expect(readFileSync(ledger, "utf8")).toBe(before);
-  expect(result.stderr).toContain("Markdown link destination");
-});
-
-test("sync --fix-hashes skips GFM www autolinks", async () => {
-  const ledger = await bodyLedger("www-autolink", "**现象**：see www.example.test/d0adbee\n\n**验收判据**：works\n");
-  const before = readFileSync(ledger, "utf8");
-
-  const result = await run(["sync", ledger, "--fix-hashes"]);
-
-  expect(result.code).toBe(0);
-  expect(readFileSync(ledger, "utf8")).toBe(before);
-  expect(result.stderr).toContain("URL");
-});
-
-test("sync --fix-hashes skips hashes inside quoted HTML attributes", async () => {
-  const ledger = await bodyLedger("quoted-html-attribute", "**现象**：see <span title=\"a > d0adbee\">done</span>\n\n**验收判据**：works\n");
-  const before = readFileSync(ledger, "utf8");
-
-  const result = await run(["sync", ledger, "--fix-hashes"]);
-
-  expect(result.code).toBe(0);
-  expect(readFileSync(ledger, "utf8")).toBe(before);
-  expect(result.stderr).toContain("raw HTML tag or attribute");
-});
-
 test("sync --fix-hashes preserves multiline inline-code spans", async () => {
   const ledger = await bodyLedger("multiline-code-span", "**现象**：Example `before\nd0adbee\nafter` remains code\n\n**验收判据**：works\n");
   const before = readFileSync(ledger, "utf8");
@@ -211,26 +145,30 @@ test("a literal end marker inside raw HTML cannot terminate a v2 archive", async
   expect(pruned.code).toBe(2);
 });
 
-test("sync --fix-hashes skips escaped angle brackets inside link destinations", async () => {
-  const ledger = await bodyLedger("escaped-angle-link", "**现象**：see [link](<a\\>b/d0adbee> \"title\")\n\n**验收判据**：works\n");
+test.each([
+  ["a hash in a bare URL", "bare-url", "**现象**：see https://example.test/d0adbee\n\n**验收判据**：works\n", "URL"],
+  ["hashes in balanced-parenthesis link destinations", "balanced-link", "**现象**：see [link](https://example.test/a_(b)d0adbee)\n\n**验收判据**：works\n", "Markdown link destination"],
+  ["prose inside a raw HTML block", "raw-html", "**现象**：before\n\n<div>\nd0adbee\n</div>\n\n**验收判据**：works\n", "raw HTML block"],
+  ["angle-bracket link destinations with titles", "angle-link-title", "**现象**：see [link](<../d0adbee> \"title\")\n\n**验收判据**：works\n", "Markdown link destination"],
+  ["GFM www autolinks", "www-autolink", "**现象**：see www.example.test/d0adbee\n\n**验收判据**：works\n", "URL"],
+  ["hashes inside quoted HTML attributes", "quoted-html-attribute", "**现象**：see <span title=\"a > d0adbee\">done</span>\n\n**验收判据**：works\n", "raw HTML tag or attribute"],
+  ["escaped angle brackets inside link destinations", "escaped-angle-link", "**现象**：see [link](<a\\>b/d0adbee> \"title\")\n\n**验收判据**：works\n", "Markdown link destination"],
+  ["link destinations that continue on later lines", "multiline-link", "**现象**：see [link](\n../d0adbee\n\"title\")\n\n**验收判据**：works\n", "Markdown link destination"],
+  ["GFM email autolinks", "email-autolink", "**现象**：contact d0adbee@example.test\n\n**验收判据**：works\n", "email autolink"],
+  ["a hash escaped by a preceding backslash", "escaped-hash", "**现象**：C:\\build\\d0adbee\\out\n\n**验收判据**：works\n", "escaped"],
+] as const)("sync --fix-hashes skips %s", async (what, name, body, reason) => {
+  const ledger = await bodyLedger(name, body);
   const before = readFileSync(ledger, "utf8");
 
   const result = await run(["sync", ledger, "--fix-hashes"]);
 
   expect(result.code).toBe(0);
   expect(readFileSync(ledger, "utf8")).toBe(before);
-  expect(result.stderr).toContain("Markdown link destination");
-});
-
-test("sync --fix-hashes skips link destinations that continue on later lines", async () => {
-  const ledger = await bodyLedger("multiline-link", "**现象**：see [link](\n../d0adbee\n\"title\")\n\n**验收判据**：works\n");
-  const before = readFileSync(ledger, "utf8");
-
-  const result = await run(["sync", ledger, "--fix-hashes"]);
-
-  expect(result.code).toBe(0);
-  expect(readFileSync(ledger, "utf8")).toBe(before);
-  expect(result.stderr).toContain("Markdown link destination");
+  // Name the skipped line, not just the reason: the fixture's own path can
+  // contain the same word (the escaped-hash ledger is named after it).
+  const skipLine = result.stderr.split("\n").find((line) => line.startsWith("skipped W202"));
+  expect(skipLine, `${what}: no skipped W202 line`).toBeDefined();
+  expect(skipLine).toContain(reason);
 });
 
 test("sync --fix-hashes skips multiline quoted HTML attributes", async () => {
@@ -347,17 +285,6 @@ test("sync --fix-hashes leaves Markdown link titles intact", async () => {
 
   expect(result.code).toBe(0);
   expect(readFileSync(ledger, "utf8")).toBe(before);
-});
-
-test("sync --fix-hashes skips GFM email autolinks", async () => {
-  const ledger = await bodyLedger("email-autolink", "**现象**：contact d0adbee@example.test\n\n**验收判据**：works\n");
-  const before = readFileSync(ledger, "utf8");
-
-  const result = await run(["sync", ledger, "--fix-hashes"]);
-
-  expect(result.code).toBe(0);
-  expect(readFileSync(ledger, "utf8")).toBe(before);
-  expect(result.stderr).toContain("email autolink");
 });
 
 test("a closing backtick preceded by a backslash remains a valid code-span delimiter", async () => {
@@ -826,17 +753,6 @@ test("sync --fix-hashes skips an unindented reference title on the next line", a
 
   expect(result.code).toBe(0);
   expect(readFileSync(ledger, "utf8")).toBe(before);
-});
-
-test("sync --fix-hashes skips a hash escaped by a preceding backslash", async () => {
-  const ledger = await bodyLedger("escaped-hash", "**现象**：C:\\build\\d0adbee\\out\n\n**验收判据**：works\n");
-  const before = readFileSync(ledger, "utf8");
-
-  const result = await run(["sync", ledger, "--fix-hashes"]);
-
-  expect(result.code).toBe(0);
-  expect(readFileSync(ledger, "utf8")).toBe(before);
-  expect(result.stderr).toContain("escaped");
 });
 
 test("multiline code spans continue across an ordered list marker 2", async () => {

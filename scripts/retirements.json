@@ -1,1 +1,20 @@
-[]
+[
+  {
+    "old": "review-regression > sync --fix-hashes skips a hash escaped by a preceding backslash",
+    "new": "src/review-regression.test.ts > sync --fix-hashes skips %s",
+    "mutation": {
+      "file": "src/hash-scan.ts",
+      "find": "if (span.start > 0 && line[span.start - 1] === \"\\\\\") return \"escaped by a preceding backslash\";",
+      "replace": "if (false) return \"escaped by a preceding backslash\";"
+    }
+  },
+  {
+    "old": "review-regression > sync --fix-hashes skips hashes in balanced-parenthesis link destinations",
+    "new": "src/review-regression.test.ts > sync --fix-hashes skips %s",
+    "mutation": {
+      "file": "src/hash-scan.ts",
+      "find": "  if ((ranges.links.get(lineIndex) ?? []).some(([start, end]) => span.start >= start && span.end <= end)) {\n    return \"Markdown link destination\";",
+      "replace": "  if (false) {\n    return \"Markdown link destination\";"
+    }
+  }
+]
