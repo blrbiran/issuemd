@@ -57,9 +57,9 @@ test("cli.ts only shrinks (lower the ceiling in the commit that moves code out)"
   // here matches `wc -l`.
   const text = read("cli.ts");
   const lines = text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length;
-  // 8,228 after round 61; round 62 moved the option table and 15 helpers to
-  // cli-shared.ts (8,000).
-  const CEILING = 8_000;
+  // 8,228 after round 61; round 62 moved the option table, 15 helpers
+  // (cli-shared.ts) and the six read verbs (commands/read.ts): 7,117.
+  const CEILING = 7_117;
   expect({ lines, overCeiling: lines > CEILING }).toEqual({ lines, overCeiling: false });
 });
 
