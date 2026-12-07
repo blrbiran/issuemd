@@ -16,7 +16,8 @@ import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, bodyVisibility, closingCriteriaMismatch, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaDiagnosticView, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, labelBlocksIn, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
+import { ARCHIVE_HEADING, markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, criteriaDiagnosticView, labelBlocksIn, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
+import { fencesOf, visibilityOf } from "./body-scope.js";
 import { scanFences } from "./scan.js";
 import { testStage } from "./io.js";
 import { appendixBlankRuns } from "./blank-lines.js";
@@ -219,7 +220,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
     }
     const local = scanBody?.(line, end);
     const bodyLines = local?.lines ?? lines.slice(line - 1, end);
-    const rawFences = local?.fences ?? scanFences(bodyLines, true);
+    const rawFences = local?.fences ?? fencesOf(bodyLines);
     const ignored = ignoredFenceLines(lines, markdownMasks, line, bodyLines.length);
     const unclosedFence = (ignored.includes(true) ? scanFences(bodyLines, true, ignored) : rawFences).unclosed;
     if (unclosedFence) warnings.push({
@@ -227,7 +228,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
       message: "Unclosed fenced code block; close it before modifying this issue section (close --keep-body and reopen refuse while the fence is unclosed)",
     });
     const fenced = rawFences.fenced;
-    const visibility = bodyVisibility(bodyLines, fenced);
+    const visibility = visibilityOf(bodyLines, fenced);
     const labelLines = new Map<string, number[]>();
     for (const { label: name, line: current } of bodyLabels(bodyLines, 2, bodyLines.length, fenced, visibility)) {
       // Bold Q/A dialogue is readable through show --label but is not a field
@@ -244,7 +245,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
       // criteria?); any other repeat only affects addressing (#155, W275).
       const criteria = name === "验收判据" || isCriteriaLabel(name);
       // Round 41 H3b: say how many items the merged read view holds.
-      const itemCount = criteria ? criteriaItemsFromOccurrences(criteriaOccurrences(bodyLines, 0, fenced))?.length : undefined;
+      const itemCount = criteria ? criteriaItemsFromOccurrences(criteriaOccurrences(bodyLines, 0, fenced, visibility))?.length : undefined;
       const merged = itemCount ? `; read as one list of ${itemCount} items` : "";
       for (const current of positions.slice(1)) {
         warnings.push(criteria
@@ -269,7 +270,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
         message: `L${hint.line}: ${hint.detail}. ${advice} or close with --status S and reviewed --criteria TEXT, or use --keep-body`,
       });
     }
-    const candidates = criteriaCandidates(bodyLines, line - 1, fenced, visibility, diagnosticView).filter((candidate) =>
+    const candidates = criteriaCandidates(bodyLines, line - 1, fenced, visibility, diagnosticView, sourceBlocks).filter((candidate) =>
       candidate.firstItemLine !== continuation?.line && !hints.some(({ line }) => line === candidate.line));
     if (ids.open.has(span) && candidates.length > 0) warnings.push({
       code: "W290", line: candidates[0]!.firstItemLine, id, candidates,

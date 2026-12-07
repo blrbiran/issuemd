@@ -233,8 +233,19 @@ export function mayContainFence(lines: readonly string[]): boolean {
 }
 
 /** Scan fence masks and retain the opener of a fence left open at the range end. */
+let fenceLinesScanned = 0;
+/** @internal Test-only: lines visited by `scanFences` since the last reset. */
+export function __testFenceLines(): number {
+  return fenceLinesScanned;
+}
+/** @internal */
+export function __resetTestFenceLines(): void {
+  fenceLinesScanned = 0;
+}
+
 export function scanFences(lines: string[], inBody = false, ignored: boolean[] = []): FenceScan {
   testStage("fence-scan-request");
+  if (process.env.ISSUEMD_TEST_HOOKS === "1") fenceLinesScanned += lines.length;
   const fenced = new Array<boolean>(lines.length).fill(false);
   // With fresh fence state, neither list indentation nor a mask can open a
   // fence if every line lacks a delimiter.
@@ -271,8 +282,18 @@ export function scanFences(lines: string[], inBody = false, ignored: boolean[] =
   return { fenced, ...(fence ? { unclosed: { line: fence.line } } : {}) };
 }
 
+const fencedCache = new WeakMap<readonly string[], FenceScan>();
 export function fencedLines(lines: string[], inBody = false): boolean[] {
-  return scanFences(lines, inBody).fenced;
+  // One shared `inBody` derivation per array: every body-analysis helper asks
+  // for `fencedLines(body, true)` on the same slice (round 60). Any other mode
+  // or ignored mask still scans fresh.
+  if (!inBody) return scanFences(lines, inBody).fenced;
+  let scan = fencedCache.get(lines);
+  if (!scan) {
+    scan = scanFences(lines, inBody);
+    fencedCache.set(lines, scan);
+  }
+  return scan.fenced;
 }
 
 /** True when the last line leaves a code fence open in the given context. */

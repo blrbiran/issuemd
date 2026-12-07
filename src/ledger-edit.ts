@@ -1284,12 +1284,12 @@ export function criteriaDiagnosticView(lines: string[]): CriteriaDiagnosticView 
 /** Lists after an uncertain criteria boundary are candidates, not criteria. */
 export function criteriaCandidates(lines: string[], offset?: number): CriteriaCandidate[];
 /** @internal */
-export function criteriaCandidates(lines: string[], offset: number, fenced: boolean[], visibility: BodyVisibility, diagnosticView: CriteriaDiagnosticView): CriteriaCandidate[];
+export function criteriaCandidates(lines: string[], offset: number, fenced: boolean[], visibility: BodyVisibility, diagnosticView: CriteriaDiagnosticView, blocks?: LabelBlock[]): CriteriaCandidate[];
 export function criteriaCandidates(
   lines: string[], offset = 0, fenced = fencedLines(lines, true),
-  visibility = bodyVisibility(lines, fenced), diagnosticView?: CriteriaDiagnosticView,
+  visibility = bodyVisibility(lines, fenced), diagnosticView?: CriteriaDiagnosticView, blocks?: LabelBlock[],
 ): CriteriaCandidate[] {
-  const blocks = labelBlocksIn(lines, 1, lines.length, fenced, visibility);
+  blocks ??= labelBlocksIn(lines, 1, lines.length, fenced, visibility);
   if (!blocks.some((block) => block.label === "验收判据" && blockHasListItems(block))) return [];
   const { rawText, diagnosticFenced, diagnosticVisibility, html } = diagnosticView?.() ?? criteriaDiagnosticVisibility(lines);
   const candidates: CriteriaCandidate[] = [];
