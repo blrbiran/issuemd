@@ -37,7 +37,7 @@
 
 ## 第六十一轮（2026-12-07）
 
-- **决策。** #286 保持开放。owner 本轮要求：优先做 #286 总方案；spec 先派独立子代理审阅，再写 plan 并实现；每阶段一笔 commit；完成后本地合入 main 并临时授权 push 一次；不等待人工裁定。
+- **决策。** #286 保持开放。owner 本轮要求：优先做 #286 总方案；spec 先派独立子代理审阅，再写 plan 并实现；每阶段一笔 commit；完成后本地合入 main 并临时授权 push 一次；不等待人工裁定。**push 未完成**：harness 的自动分类器把 `origin/main`（`blrbiran/issuemd`）判为公开仓库并要求 owner 显式点名，拒绝了 `git push origin main`；本地 `main` 比 origin 多 10 笔，等待 owner 执行或授权。
 - **本轮定位（测量先行）。** 真实台账（555 KB / 5,280 行）`check --json` bin 墙钟 0.54–0.55 s；其中 W201 建议路径约 330 ms（禁用建议后 0.28–0.30 s）。真实生产形态的 100 MB 归档（已归档正文 + 一条已归档复核记录）的 `show --json` 仍整读 100,025,560 B、1.03–1.21 s——第六十轮的稀疏读只覆盖「台账没有任何 close-note 指针」的窄形态。8.8k 合成台账 `check` 仍有 52,829 次 fence 请求。
 - **S61-1 归档读走索引（最大真实收益）。** `<archive>.idx` 增加 section 帧 `heading`；新增 `archive-index-source.ts`（`@internal`）把索引呈现为 `CheckFrameSource`：结构/身份/编码/归档名/section heading 全部校验，逐帧重验帧头与 payload sha，任何不确定抛 `IndexFallback` 回退全扫。`issueReadDiagnostics` 与 close-note 展示路径（`ArchiveBodyResolver` 的 `noteSource`，注册表放在 `close-notes` 叶模块以避免运行时环）共用同一索引源。**100 MB 归档 + 已归档复核记录：`show --json` 归档逻辑读 100,025,560 → 1,798 B（idx 21→44 KB），bin 墙钟 1.03–1.21 → 0.65–0.73 s，stdout/stderr/exit 与基线逐字相同；`list --with-body --json` 同样逐字相同。** 损坏 JSON、缺字段、payload 越界、篡改 heading、陈旧索引、同字节换 inode 均有回退测试。
 - **S61-2 W201 建议不再跑写路径。** `checkBodies` 只登记待建议正文；报告定稿后（含 E133 之后、排序之前）用最终 `errors/warnings` 作为基线调用建议；闸门复用已解析的源台账与基线 warnings。555 KB 台账 `check` **0.54–0.55 → 0.41–0.42 s**；三份真实台账 `check --json` 逐字相同；`tests/check-archive-probe.test.ts` 的归档 opens/fullReads 计数不变。
