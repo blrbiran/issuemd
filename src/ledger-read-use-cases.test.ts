@@ -74,12 +74,13 @@ test("list and show share the selected fenced body without retaining unselected 
     expect(counts.scans).toBeLessThanOrEqual(15);
     const shown = await measure(["show", path, "2", "--json"]);
     expect(shown.indexed).toBe(1);
-    // Rendering scans one isolated label payload in addition to the shared body mask.
-    expect(shown.scans).toBe(counts.scans + 1);
+    // Round 61: the criteria diagnostic view is memoized on the body lines in
+    // body-scope, so rendering reuses checkBodies' pass instead of rescanning.
+    expect(shown.scans).toBe(counts.scans);
     expect(shown.output.labels).not.toHaveProperty("假标签");
     const listed = await measure(["list", path, "--with-body", "--json", "--status", "未决"]);
     expect(listed.indexed).toBe(1);
-    expect(listed.scans).toBe(counts.scans + 1);
+    expect(listed.scans).toBe(counts.scans);
     expect(listed.output.issues.map(({ id }: { id: string }) => id)).toEqual(["2"]);
     const closed = await measure(["list", path, "--with-body", "--closed", "--json"]);
     expect(closed.indexed).toBe(0);
