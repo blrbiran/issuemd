@@ -45,6 +45,8 @@ export type ArchiveIndexFrame = {
   line: number;
   /** 1-based archive-file line of the end marker. */
   end: number;
+  /** Section frames only: the heading the section was moved from (W278). */
+  heading?: string;
   /** Byte offset of the frame heading. */
   offset: number;
   /** Byte offset of the first payload line. */
@@ -82,6 +84,8 @@ export type IndexSource = {
     sha256: string;
     line: number;
     end: number;
+    /** Section frames only: the heading the section was moved from (W278). */
+    heading?: string;
     offset: number;
     payloadOffset: number;
     payloadBytes: number;
@@ -163,6 +167,7 @@ function validIndex(value: unknown): value is ArchiveIndex {
     if (typeof frame !== "object" || frame === null) return false;
     const f = frame as ArchiveIndexFrame;
     if (typeof f.kind !== "string" || typeof f.key !== "string" || typeof f.sha256 !== "string") return false;
+    if (f.heading !== undefined && typeof f.heading !== "string") return false;
     if (!/^[0-9a-f]{64}$/.test(f.sha256)) return false;
     for (const n of [f.line, f.end, f.offset, f.payloadOffset, f.payloadBytes, f.lines]) {
       if (!Number.isSafeInteger(n) || n < 0) return false;

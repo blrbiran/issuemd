@@ -1287,7 +1287,10 @@ function scanPublishedBytes(prefix: Buffer, suffix: Buffer, damaged: boolean) {
     return Buffer.concat([prefix.subarray(start), suffix.subarray(0, end - prefix.length)], length);
   }, prefix.length + suffix.length);
   const offsets: number[] = [];
-  const scan = scanFrames(cursor, false, ({ kind, key, sha256, line, end, payloadStart, payloadEnd }) => ({ kind, key, sha256, line, end, payloadStart, payloadEnd }), undefined, offsets);
+  const scan = scanFrames(cursor, false, ({ heading, kind, key, sha256, line, end, payloadStart, payloadEnd }) => ({
+    kind, key, sha256, line, end, payloadStart, payloadEnd,
+    ...(kind === "section" && heading !== undefined ? { heading } : {}),
+  }), undefined, offsets);
   return { ...scan, ...cursor.encodingFacts(), bytes: prefix.length + suffix.length, offsets };
 }
 

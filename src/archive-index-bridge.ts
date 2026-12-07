@@ -42,6 +42,7 @@ export function indexFrames(manifest: ManifestFacts, offsets: readonly number[])
       sha256: frame.sha256,
       line: frame.line,
       end: frame.end,
+      ...(frame.kind === "section" && "heading" in frame && typeof frame.heading === "string" ? { heading: frame.heading } : {}),
       offset: offsets[at] ?? 0,
       payloadOffset: start ?? 0,
       payloadBytes: start !== undefined && end !== undefined ? end - start : 0,

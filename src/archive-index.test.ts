@@ -12,6 +12,7 @@ import {
   writeArchiveIndex,
   type IndexSource,
 } from "./archive-index.js";
+import { indexFrames } from "./archive-index-bridge.js";
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-archive-index-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -78,6 +79,18 @@ test("an index round-trips and reads one frame byte-for-byte", () => {
   expect(indexMatches(index!, path)).toBe(true);
   const read = readIndexedFrame(path, index!.frames[1]!);
   expect("payload" in read ? read.payload : read).toEqual(["second frame", "with two lines"]);
+});
+
+test("a section frame's heading survives into the index rows", () => {
+  const rows = indexFrames({
+    name: "x.archive.md",
+    encoding: "ok",
+    finalNewline: true,
+    frames: [{ kind: "section", key: "s-0123456789ab", sha256: sha("a"), line: 4, end: 9, heading: "## 旧章节" }],
+    problems: [],
+    duplicates: 0,
+  }, [0]);
+  expect(rows[0]?.heading).toBe("## 旧章节");
 });
 
 test("a changed archive invalidates the index instead of answering from it", () => {
