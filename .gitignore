@@ -9,3 +9,8 @@ dist/
 issuemd_dogfooding
 
 .cafe
+
+# Round 60: <archive>.idx is a deletable cache written beside an archive file.
+# A repository that keeps ledgers in git should not track it (it is rebuilt
+# from the archive on the next publishing write).
+*.archive.md.idx
