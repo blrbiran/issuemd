@@ -605,7 +605,7 @@ function runCommand(argv: string[], streamOutput: boolean): BinResult {
   const dispatch = (): BinResult => {
   switch (head) {
     case "check":
-      return cmdCheck(positionals.slice(1), values);
+      return cmdCheck(positionals.slice(1), values, checkBodyAdvice);
     case "find":
       return cmdFind(positionals.slice(1), values, streamOutput);
     case "list":
@@ -793,7 +793,10 @@ function noteSourceFor(readSource: () => CheckFrameSource | undefined): () => Re
 
 
 
-function cmdCheck(rest: string[], v: Values): CliResult {
+/** The W201 advice factory: built by the write path, injected so this verb never imports it. */
+type BodySizeAdviceFactory = (file: string, ledger: ReturnType<typeof parseLedger>, raw: Buffer, siblings?: SiblingScan) => (id: string, baseline: AdviceBaseline) => string | undefined;
+
+function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): CliResult {
   const file = rest[0];
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.check.usage}\n`, 2);
@@ -819,7 +822,7 @@ function cmdCheck(rest: string[], v: Values): CliResult {
           return { problem: failure.problem };
         }
       },
-      bodySizeAdviceWithBaseline: (ledger, raw, siblings) => checkBodyAdvice(file, ledger, raw, siblings),
+      bodySizeAdviceWithBaseline: (ledger, raw, siblings) => advice(file, ledger, raw, siblings),
       verifyCommits: v["verify-commits"],
     });
     const code = report.ok ? 0 : 3;
