@@ -51,9 +51,16 @@ type Options = {
   includeUnclaimedFrames?: boolean;
   /** Directory of a named ledger for `check` to probe expunge targets. */
   expungeTargetDir?: string;
-  /** CLI check can verify whether this open body can move older rounds to its archive. */
-  bodySizeAdvice?: (id: string) => string | undefined;
+  /**
+   * CLI check can verify whether this open body can move older rounds to its
+   * archive. Resolved after the whole report is final (round 61), so the
+   * callback may reuse this run's errors/warnings instead of re-checking the
+   * source ledger and building it twice more.
+   */
+  bodySizeAdvice?: (id: string, baseline: AdviceBaseline) => string | undefined;
 };
+/** @internal */
+export type AdviceBaseline = { errors: Diagnostic[]; warnings: Diagnostic[] };
 type ParsedCheckOptions = Omit<Options, "archive"> & { archive?: ArchiveCheckRead; archiveSource?: CheckFrameSource };
 type RowId = { span: IdSpan; row: LedgerRow };
 const flatten = (rows: LedgerRow[]): RowId[] => rows.flatMap((row) => row.ids.map((span) => ({ span, row })));
@@ -174,7 +181,7 @@ function checkBodySize(
   diagnosticLine = line,
   subject = "Issue body",
   finalNewline = false,
-  advice?: () => string | undefined,
+  pending?: { id: string; warning: Diagnostic }[],
 ): void {
   const { bodyBytes: byteCount, bodyLines: lineCount } = measureBody(lines, line, end, finalNewline);
   if (lineCount <= limits.bodyLines && byteCount <= limits.bodyBytes) return;
@@ -183,12 +190,15 @@ function checkBodySize(
     over.push(`${byteCount} UTF-8 bytes (limit ${limits.bodyBytes})`);
   }
   if (lineCount > limits.bodyLines) over.push(`${lineCount} lines (limit ${limits.bodyLines})`);
-  const next = advice?.();
-  warnings.push({ code: "W201", line: diagnosticLine, ...(id != null ? { id } : {}),
-    message: `${subject} exceeds limits: ${over.join(", ")}${next ? `; ${next}` : ""}` });
+  const warning: Diagnostic = { code: "W201", line: diagnosticLine, ...(id != null ? { id } : {}),
+    message: `${subject} exceeds limits: ${over.join(", ")}` };
+  warnings.push(warning);
+  // The advice is resolved by checkLedgerWithIndex once every check has run.
+  if (pending && id != null) pending.push({ id, warning });
 }
 
-function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: Options["bodySizeAdvice"], scanBody?: ReadBodyScan) {
+function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: Options["bodySizeAdvice"], scanBody?: ReadBodyScan): { id: string; warning: Diagnostic }[] {
+  const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   const { lines, visible, errors, warnings } = ledger;
   const { body, bodies } = checkHeadings(ledger);
   const markdownMasks = archiveInventory(ledger).masks;
@@ -280,7 +290,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
       code: "W281", line: continuation.line, id,
       message: `criteria list continues under **${continuation.label}** (L${continuation.line}: "${continuation.text}"); move the item into 验收判据 (renumbering it only hides it from the criteria)`,
     });
-    checkBodySize(lines, line, end, limits, id, warnings, line, "Issue body", false, advice && (() => advice(id)));
+    checkBodySize(lines, line, end, limits, id, warnings, line, "Issue body", false, advice ? pendingAdvice : undefined);
     // An open issue whose body has no non-empty 验收判据 can never be closed
     // (`close --criteria-from-body` refuses it), so a bare `new` skeleton or a
     // deleted criteria block leaves an open item that is not verifiable at
@@ -344,6 +354,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
       errors.push({ code: "E102", line: row.line, id: idText({ ...span, start: missing }), message: "Index ID has no body" });
     }
   }
+  return pendingAdvice;
 }
 
 const foldWhitespace = (text: string) => text.trim().replace(/\s+/g, " ");
@@ -1352,6 +1363,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     });
   }
 
+  const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   if (!errors.some(({ code }) => code === "E120")) {
     const limits = effectiveLimits(ledger);
     checkStatusBlock(ledger);
@@ -1363,7 +1375,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
         errors.push({ code: "E104", line: row.line, id: idText({ ...span, start: overlap }), message: "ID appears in both tables" });
       }
     }
-    checkBodies(ledger, open, ids, limits, options.bodySizeAdvice, scanBody);
+    pendingAdvice.push(...checkBodies(ledger, open, ids, limits, options.bodySizeAdvice, scanBody));
     checkRows(ledger, ids);
     checkDuplicateSummaries(ledger);
     checkAppendix(ledger, limits);
@@ -1481,6 +1493,16 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   const archive = options.archive || options.archiveSource
     ? checkArchiveFile(ledger, options.archive ?? sourceAsCheckRead(options.archiveSource!), closeNotes, options.includeUnclaimedFrames === true, checkSource)
     : undefined;
+  // Round 61: resolve W201 advice once the report is final. The old path reran
+  // checkParsedLedger on the same source and then built and checked a whole
+  // candidate ledger from inside checkBodies; the advice only needs the
+  // baseline and the gate's own candidate proof.
+  if (options.bodySizeAdvice) {
+    for (const { id, warning } of pendingAdvice) {
+      const advice = options.bodySizeAdvice(id, { errors, warnings });
+      if (advice) warning.message += `; ${advice}`;
+    }
+  }
   const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);
   errors.sort(compare);
   warnings.sort(compare);

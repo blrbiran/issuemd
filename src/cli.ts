@@ -61,7 +61,7 @@ import { classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, type CloseNo
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { collapseBlankRuns, removeAppendixBlock } from "./blank-lines.js";
 import { APPENDIX_AUTO, archivedPointers, hasPointerLabel, inPlaceMarkers, parseArchivedMarker, structuralView, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, hiddenArchiveNote, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, sectionOwners, CORE_SECTIONS, isTableSection, MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind } from "./ledger.js";
-import { checkLedger, checkParsedLedger, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey } from "./ledger-check.js";
+import { checkLedger, checkParsedLedger, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS, summaryKey, type AdviceBaseline } from "./ledger-check.js";
 import { findOutputChunks, renderFindOutput } from "./find-output.js";
 import { archiveReservationFactsOf, archivedCitations, findColumns, findLedgerText, findScope, missingProseReferences, ownerResolver, referenceBounds, reservedProseReferences, sectionHitOwner, type SearchMatch } from "./ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, type CriteriaItemsRecord } from "./criteria-items-record.js";
@@ -4555,14 +4555,18 @@ function validateEvidenceMove(
   return { warning };
 }
 
-type ArchiveAdviceSource = { loaded: Pick<Loaded, "doc" | "lines" | "path">; errors: Diagnostic[] };
+type ArchiveAdviceSource = {
+  loaded: Pick<Loaded, "doc" | "lines" | "path" | "normalized">;
+  errors: Diagnostic[];
+  warnings?: Diagnostic[];
+};
 
 /** Bound full-ledger proofs by the number of W201s shown in text and by ledger size. */
 function checkBodyAdvice(file: string, ledger: ReturnType<typeof parseLedger>, raw: Buffer, siblings?: SiblingScan) {
   const byteBudget = 3 * 1024 * 1024;
   let remaining = Math.min(3, Math.floor(byteBudget / Math.max(1, raw.length)));
   let source: ArchiveAdviceSource | undefined;
-  return (id: string): string => {
+  return (id: string, baseline: AdviceBaseline): string => {
     if (remaining <= 0) return trimmedBodyAdvice(file, id);
     remaining--;
     return archiveBodyAdvice(file, id, ledger, () => {
@@ -4572,16 +4576,19 @@ function checkBodyAdvice(file: string, ledger: ReturnType<typeof parseLedger>, r
       const stat = statSync(path);
       if (!stat.isFile()) return;
       const doc = { ...decodeDocument(raw), stat };
-      const loaded = { doc, path, lines: ledger.lines };
-      source = { loaded, errors: checkParsedLedger(ledger, file).errors };
+      // Round 61: the report is final, so its errors/warnings are the same
+      // ones the old path recomputed; reuse them and let the gate reuse the
+      // parsed source instead of parsing it a second time.
+      const loaded = { doc, path, lines: ledger.lines, normalized: { content: doc.text, parsed: ledger } };
+      source = { loaded, errors: baseline.errors, warnings: baseline.warnings };
       return source;
-    }, siblings) ?? trimmedBodyAdvice(file, id);
+    }, siblings, baseline) ?? trimmedBodyAdvice(file, id);
   };
 }
 
 function archiveBodyAdvice(
   file: string, id: string, ledger: ReturnType<typeof parseLedger>,
-  loadSource: () => ArchiveAdviceSource | undefined, siblings?: SiblingScan,
+  loadSource: () => ArchiveAdviceSource | undefined, siblings?: SiblingScan, baseline?: AdviceBaseline,
 ): string | undefined {
   if (!archiveWritesSupported()) return;
   try {
@@ -4594,7 +4601,9 @@ function archiveBodyAdvice(
     const evidence = planEvidenceCandidate(ledger, loaded.lines, [plan], [], localDate());
     if ("error" in evidence || "code" in validateEvidenceMove(file, loaded, ledger, evidence)) return;
     const { candidate, frames, restored } = evidence;
-    const gated = gateArchiveCandidate(file, loaded, errors, candidate, frames);
+    const gated = gateArchiveCandidate(file, loaded, errors, candidate, frames, baseline
+      ? { baselineWarnings: { parsed: ledger, warnings: baseline.warnings } }
+      : {});
     if ("code" in gated || conservationProblem(loaded.lines, gated.newLines, restored)) return;
     if (probeArchive(loaded.path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings })) return;
     return `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run`;
