@@ -141,7 +141,7 @@ export function resetProjectionStats(): void;
 | 读命令拆分 | `cli.ts` ≤5,500 | `commands/read.ts` 979 行，`cli.ts` 8,228 → 7,125（分三笔：helpers 8,000、读动词 7,117、按需加载 7,125） |
 | 共享层 | 55 个声明搬 `cli-shared.ts` | 搬了 15 个辅助 + `OPTIONS` + `Values`（`RunContext` 没有搬：它引用 `ApplyMode`/`ParsedIfUnchanged`，搬动会破坏叶子规则或 `cli.d.ts` 字节） |
 | W201 建议去写路径 | 抽只读查询 | 改为**注入工厂**：`cmdCheck(..., advice)`，`ledger-read-use-cases` 不再知道 `checkBodyAdvice` |
-| 死导出 | 删 8 个 | 删了 5 个（`findLedgerTextOf`、`archiveBytesAfter`、`expungeRecords`、`ascendingRows`、`indexNameFor`）；`__testFenceLines`/`__resetTestFenceLines` 是测试钩子、`criteriaSupplementHint` 有内部调用，保留 |
+| 死导出 | 删 8 个 | 删了 2 个（`expungeRecords`、`indexNameFor`）。`findLedgerTextOf`/`archiveBytesAfter`/`ascendingRows` 在包根声明闭包内，删除会改变 `.d.ts`，已恢复；`__testFenceLines`/`__resetTestFenceLines` 是测试钩子、`criteriaSupplementHint` 有内部调用，保留 |
 | `--version` | ≤60 ms | **不变**（71 ms 中位数，与冻结基线 71.4 ms 相同）。读模块按需加载已见效（`--version`/`--help` 不再加载它，有门禁钉住），但主导成本是 `cli.ts` 静态依赖的领域模块，需 S64 的写路径拆分 |
 | 写路径按需加载（S64） | 写动词搬出 + 动态 import | **未达成**：`cli.d.ts` 逐字门禁要求 `parseIfUnchanged`/`inputDigest`/`openFailure` 等公开签名留在 `cli.ts`，而它们经调用链可达整个写闭包（6,989 行）。可行方案是先给这三个函数在 `cli.ts` 留声明、实现搬走，再搬写动词；本轮时间不够，退回 S64 |
 
