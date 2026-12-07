@@ -383,12 +383,12 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
 type FrameScan<T> = { ledger?: string; frames: T[]; problems: ArchiveProblem[]; tornTail?: number; duplicates: number };
 
 /** Scan both storage views with the same grammar and ordered damage recovery. */
-function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe?: PayloadObserver): FrameScan<T> {
-  return scanFramesWith(cursor, collect, project, observe, false)!;
+function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe?: PayloadObserver, headingOffsets?: number[]): FrameScan<T> {
+  return scanFramesWith(cursor, collect, project, observe, false, headingOffsets)!;
 }
 
 /** `failFast` stops at the first damaged frame so a byte scan can hand the whole file to indexed recovery. */
-function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe: PayloadObserver | undefined, failFast: boolean): FrameScan<T> | undefined {
+function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe: PayloadObserver | undefined, failFast: boolean, headingOffsets?: number[]): FrameScan<T> | undefined {
   let ledger: string | undefined;
   let line = 1;
   const first = cursor.offset;
@@ -404,7 +404,12 @@ function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (me
   const seen = new Set<string>();
   let duplicates = 0;
   let damage: ArchiveProblem | undefined;
-  for (let head = cursor.next(); head; head = cursor.next()) {
+  let headingStart = 0;
+  const nextHeading = () => {
+    headingStart = cursor.offset;
+    return cursor.next();
+  };
+  for (let head: ArchiveLine | undefined; (head = nextHeading()); ) {
     if (!head.text.startsWith("### ")) {
       if (head.text.trim() !== "") damage ??= { line, message: "unexpected text between archive frames" };
       line++;
@@ -432,6 +437,7 @@ function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (me
     else {
       seen.add(identity);
       frames.push(project(frame, payload));
+      headingOffsets?.push(headingStart);
     }
     line = frame.end + 1;
   }
@@ -735,23 +741,38 @@ export function withArchiveManifest<T>(
   consume: (manifest: ArchiveManifest, loadPayload: (frame: FrameMeta) => string[]) => T,
   observe?: PayloadObserver,
 ): ManifestRead<T> {
+  return withArchiveManifestOffsets(ledgerPath, consume, observe).read;
+}
+
+/**
+ * @internal The `withArchiveManifest` scan, also reporting each retained
+ * frame's heading byte offset (same order as `manifest.frames`). A publish
+ * turns these into `<archive>.idx` rows; nothing else needs them.
+ */
+export function withArchiveManifestOffsets<T>(
+  ledgerPath: string,
+  consume: (manifest: ArchiveManifest, loadPayload: (frame: FrameMeta) => string[]) => T,
+  observe?: PayloadObserver,
+): { read: ManifestRead<T>; offsets: number[] } {
+  const missing = (problem: string): { read: { problem: string }; offsets: number[] } => ({ read: { problem }, offsets: [] });
   const location = archiveLocation(ledgerPath);
-  if ("problem" in location) return { problem: location.problem };
+  if ("problem" in location) return missing(location.problem ?? "the archive file cannot be located");
   const { name, dir, ino } = location;
   try {
-    const result = withRegularFileNoFollow(join(dir, name), (fd, stat): ManifestRead<T> => {
+    const result = withRegularFileNoFollow(join(dir, name), (fd, stat): { read: ManifestRead<T>; headingOffsets: number[] } => {
       const cursor = new ArchiveFileLines(fd, stat.size);
+      const headingOffsets: number[] = [];
       const scan = scanFrames(cursor, false, ({ heading, ...frame }) => ({
         ...frame,
         // W278 checks where a section moved from; other kinds carry no heading key.
         ...(heading !== undefined && frame.kind === "section" ? { heading } : {}),
-      }), observe);
+      }), observe, headingOffsets);
       const manifest: ArchiveManifest = { ...scan, ...cursor.encodingFacts(), bytes: stat.size };
       let ledgerName: string;
       try { ledgerName = entriesName(ledgerPath, ino) ?? basename(ledgerPath); }
-      catch (error) { return { problem: `cannot read the archive file: ${(error as Error).message}` }; }
+      catch (error) { return { read: { problem: `cannot read the archive file: ${(error as Error).message}` }, headingOffsets }; }
       const owner = archiveOwnerProblem(manifest, ledgerName, name);
-      if (owner) return { name, problem: owner, ...(manifest.ledger !== undefined ? { foreign: true } : {}), manifest };
+      if (owner) return { read: { name, problem: owner, ...(manifest.ledger !== undefined ? { foreign: true } : {}), manifest }, headingOffsets };
       manifest.name = name;
       testStage("archive-manifest-read");
       let active = true;
@@ -762,14 +783,16 @@ export function withArchiveManifest<T>(
           if (payloadSha(payload) !== frame.sha256) throw unstableArchiveRead();
           return payload;
         });
-        return { name, value };
+        return { read: { name, value } as ManifestRead<T>, headingOffsets };
       } finally {
         active = false;
       }
     });
-    return result ?? { name, missing: true, problem: `'${name}' is missing` };
+    return result
+      ? { read: result.read, offsets: result.headingOffsets }
+      : { read: { name, missing: true, problem: `'${name}' is missing` }, offsets: [] };
   } catch (error) {
-    return archiveReadFailure(name, error);
+    return { read: archiveReadFailure(name, error), offsets: [] };
   }
 }
 
