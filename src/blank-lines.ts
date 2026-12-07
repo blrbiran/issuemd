@@ -1,4 +1,5 @@
 import { archiveInventory, KEPT_BODY_VERSION_V3, locateArchivePayload, type parseLedger } from "./ledger.js";
+import { noteProjection } from "./ledger-facts.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
@@ -47,6 +48,7 @@ const runsByLedger = new WeakMap<Ledger["lines"], BlankRun[]>();
 export function appendixBlankRuns(ledger: Ledger): BlankRun[] {
   const cached = runsByLedger.get(ledger.lines);
   if (cached) return cached;
+  noteProjection("blankRuns");
   const { lines } = ledger;
   const { appendices } = archiveInventory(ledger);
   const blanks = appendixBlankLines(ledger);

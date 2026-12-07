@@ -5,6 +5,7 @@ import { inventoryCloseNotes } from "./close-notes.js";
 import { allocatedMax, archiveInventory, expungedIds, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason } from "./hash-scan.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
+import { noteProjection } from "./ledger-facts.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type SourceRange = { start: number; end: number; id?: string; table?: TableKind; where: "body" | "archive" | "evidence" | "close-note" };
@@ -255,6 +256,7 @@ const proseScans = new WeakMap<readonly string[], ProseScan>();
 export function proseScan(ledger: Ledger): ProseScan {
   let scan = proseScans.get(ledger.lines);
   if (!scan) {
+    noteProjection("proseScan");
     scan = scanProse(ledger, sourceRanges(ledger));
     proseScans.set(ledger.lines, scan);
   }
@@ -392,6 +394,7 @@ function framePseudo(kind: string, payload: readonly string[]): { ledger: Ledger
   const evidence = kind === "evidence";
   let pseudo = framePseudos.get(payload);
   if (pseudo?.evidence !== evidence) {
+    noteProjection("framePseudo");
     pseudo = evidence
       ? { evidence, ledger: parseLedger([...EVIDENCE_PREFIX, ...payload].join("\n")), first: EVIDENCE_PREFIX.length + 1 }
       : { evidence, ledger: parseLedger(payload.join("\n")), first: 1 };

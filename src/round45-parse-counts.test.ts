@@ -85,3 +85,30 @@ test("the counter ignores commands outside the test hook", async () => {
   expect(result.code).toBe(0);
   expect(parses).toBe(0);
 });
+// Round 62: one `check` derives each shared projection at most once, and the
+// W201 advice no longer recomputes the source parse (the baseline the report
+// already had is reused). Both are structural: a second execution of the same
+// projection for one snapshot is the regression this pins.
+import { bodyBlocks, archiveInventory, parseLedger } from "./ledger.js";
+import { inventoryCloseNotes } from "./close-notes.js";
+import { proseScan } from "./ledger-search.js";
+import { appendixBlankRuns } from "./blank-lines.js";
+import { projectionStats, resetProjectionStats, countingProjections } from "./ledger-facts.js";
+
+test("one check executes each shared projection once (round 62)", async () => {
+  const path = join(dir, "projections.md");
+  writeFileSync(path, canonical);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  try {
+    resetProjectionStats();
+    const result = await run(["check", path, "--json"]);
+    expect(result.code).toBe(0);
+    if (!countingProjections) return;
+    const stats = projectionStats();
+    for (const name of ["archiveInventory", "bodyBlockList", "closeNoteInventory", "proseScan", "blankRuns"]) {
+      expect({ name, count: stats[name] }).toEqual({ name, count: 1 });
+    }
+  } finally {
+    delete process.env.ISSUEMD_TEST_HOOKS;
+  }
+});

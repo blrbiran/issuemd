@@ -3,6 +3,7 @@ import { noteParseLedger } from "./io.js";
 import { buildSections, type Section } from "./sections.js";
 import { idText, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
+import { noteProjection } from "./ledger-facts.js";
 
 export const ARCHIVE_HEADING = /^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)（已关闭，正文保留）(?:[ \t]+#+)?[ \t]*$/;
 
@@ -852,6 +853,7 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMas
 export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks {
   const cached = archiveMaskCache.get(lines);
   if (cached) return cached;
+  noteProjection("archiveMasks");
   fenced ??= fencedLines(lines, true);
   const masks = { fenced, ...markdownBlockMasks(lines, fenced) };
   archiveMaskCache.set(lines, masks);
@@ -970,6 +972,7 @@ export function hasPointerLabel(lines: readonly string[], line: number): boolean
 export function inPlaceMarkers(ledger: ReturnType<typeof parseLedger>): (ArchivedPointer & { inKeptBody: boolean; keptId?: string })[] {
   const cached = inPlaceCache.get(ledger.lines);
   if (cached) return cached;
+  noteProjection("inPlace");
   const markers = computeInPlaceMarkers(ledger);
   inPlaceCache.set(ledger.lines, markers);
   return markers;
@@ -1080,6 +1083,7 @@ const inventories = new WeakMap<readonly string[], ArchiveInventory>();
 export function archiveInventory(ledger: ReturnType<typeof parseLedger>): ArchiveInventory {
   const cached = inventories.get(ledger.lines);
   if (cached) return cached;
+  noteProjection("archiveInventory");
   const inventory = computeArchiveInventory(ledger);
   inventories.set(ledger.lines, inventory);
   return inventory;
@@ -1765,6 +1769,7 @@ const bodyBlockCache = new WeakMap<readonly Section[], BodyBlock[]>();
 export function bodyBlocks(ledger: ReturnType<typeof parseLedger>): BodyBlock[] {
   let blocks = bodyBlockCache.get(ledger.sections);
   if (!blocks) {
+    noteProjection("bodyBlockList");
     blocks = computeBodyBlocks(ledger);
     bodyBlockCache.set(ledger.sections, blocks);
   }

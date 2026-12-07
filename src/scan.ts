@@ -25,6 +25,7 @@
  */
 
 import { testStage } from "./io.js";
+import { noteProjection } from "./ledger-facts.js";
 
 export const HTML_BLOCK_TAGS = new Set([
   "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center", "col", "colgroup",
@@ -290,6 +291,7 @@ export function fencedLines(lines: string[], inBody = false): boolean[] {
   if (!inBody) return scanFences(lines, inBody).fenced;
   let scan = fencedCache.get(lines);
   if (!scan) {
+    noteProjection("fencedLines");
     scan = scanFences(lines, inBody);
     fencedCache.set(lines, scan);
   }

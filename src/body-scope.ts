@@ -21,6 +21,7 @@
 
 import { scanFences, bodyVisibility, type FenceScan, type BodyVisibility } from "./scan.js";
 import { htmlBlockLines } from "./ledger.js";
+import { noteProjection } from "./ledger-facts.js";
 
 type Lines = readonly string[];
 
@@ -32,6 +33,7 @@ const fences = new WeakMap<Lines, FenceEntry>();
 export function fencesOf(lines: string[]): FenceScan {
   let entry = fences.get(lines);
   if (!entry) {
+    noteProjection("fences");
     entry = { scan: scanFences(lines, true) };
     fences.set(lines, entry);
   }
@@ -57,6 +59,7 @@ const diagnosticViews = new WeakMap<Lines, DiagnosticEntry>();
 export function diagnosticVisibilityOf(lines: string[]): DiagnosticEntry {
   let view = diagnosticViews.get(lines);
   if (!view) {
+    noteProjection("diagnosticView");
     view = computeDiagnosticVisibility(lines);
     diagnosticViews.set(lines, view);
   }

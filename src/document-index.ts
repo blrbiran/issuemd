@@ -18,6 +18,7 @@
  */
 import { bodyBlocks, type BodyBlock, type LedgerRow, type parseLedger } from "./ledger.js";
 import { idText, parseId, spanCovers, type IdSpan } from "./issue-id.js";
+import { noteProjection } from "./ledger-facts.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -38,6 +39,7 @@ const rowIndexes = new WeakMap<readonly LedgerRow[], RowIndex | null>();
  */
 function indexFor(rows: readonly LedgerRow[]): RowIndex | null {
   if (rowIndexes.has(rows)) return rowIndexes.get(rows)!;
+  noteProjection("rowIndex");
   const exact = new Map<string, RowMatch>();
   const bySuffix = new Map<string, { span: IdSpan; order: number }[]>();
   for (const [order, row] of rows.entries()) {
@@ -110,6 +112,7 @@ function bodyMap(ledger: Ledger): Map<string, BodyBlock[]> {
   const key = ledger.sections as readonly unknown[];
   const cached = bodyIndexes.get(key);
   if (cached) return cached;
+  noteProjection("bodyMap");
   const map = new Map<string, BodyBlock[]>();
   for (const block of bodyBlocks(ledger)) {
     const name = idText(block.id);
