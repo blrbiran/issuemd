@@ -9,13 +9,14 @@
  */
 
 import type { LedgerRow, TableKind } from "./ledger.js";
-import { bodyBlocks, structuralView, KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, htmlBlockLines, APPENDIX_AUTO, archiveInventory, archivedPointers, LOST_RECORD, type parseLedger } from "./ledger.js";
+import { bodyBlocks, structuralView, KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, APPENDIX_AUTO, archiveInventory, archivedPointers, LOST_RECORD, type parseLedger } from "./ledger.js";
 import { compareIds, idText, parseId, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
 import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 import { hashSpans } from "./hash-scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
-import { bodyVisibility, type BodyVisibility, endsInFence, inlineCodeRanges, fencedLines, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "./scan.js";
+import { bodyVisibility, type BodyVisibility, endsInFence, fencedLines } from "./scan.js";
+import { diagnosticVisibilityOf, type DiagnosticEntry } from "./body-scope.js";
 export { endsInFence, fencedLines } from "./scan.js";
 
 // ---- cells -------------------------------------------------------------
@@ -794,7 +795,13 @@ function labelBlockAt(
   if (first) current.push(first);
   // Inside the block, fences may be indented by a list item; they are still
   // examples when extended.
-  const ownFenced = fencedLines(own, true);
+  // A column-0 label proves the body scan's list margin is 0 at the block
+  // start, so its fenced slice equals a fresh block scan. An indented label
+  // keeps the local scan: the enclosing list's content column changes which
+  // indented delimiters open a fence.
+  const ownFenced = /^[^\s]/.test(visibility.text[line - 1]!)
+    ? fenced.slice(line - 1, stop - 1)
+    : fencedLines(own, true);
   for (let index = 1; index < own.length; index++) {
     const raw = own[index]!;
     if (visibility.hidden[line + index - 1]) continue;
@@ -1238,47 +1245,13 @@ export function criteriaContinuation(
   return undefined;
 }
 
-function criteriaDiagnosticVisibility(lines: string[]) {
-  // Raw-text HTML treats fence/comment markers inside it as literal. Mask its
-  // contents before computing this diagnostic's fence and comment state.
-  const rawText = Array(lines.length).fill(false) as boolean[];
-  let unresolvedRawText = false;
-  for (let pass = 0; pass < 8; pass++) {
-    const currentFenced = scanFences(lines, true, rawText).fenced;
-    const currentLines = lines.map((line, index) => rawText[index] ? "" : line);
-    const currentVisibility = bodyVisibility(currentLines, currentFenced);
-    let rawTag: string | undefined;
-    let changed = false;
-    for (let index = 0; index < lines.length; index++) {
-      if (rawText[index]) continue;
-      const text = lines[index]!;
-      if (!rawTag && !currentFenced[index] && !currentVisibility.hidden[index]) {
-        const open = /^ {0,3}<(pre|script|style|textarea)(?=[\s/>])/iu.exec(text);
-        if (open) rawTag = open[1]!.toLowerCase();
-      }
-      if (!rawTag) continue;
-      rawText[index] = true;
-      changed = true;
-      if (new RegExp(`</${rawTag}\\s*>`, "iu").test(text)) rawTag = undefined;
-    }
-    unresolvedRawText = changed && pass === 7;
-    if (!changed) break;
-  }
-  const diagnosticLines = lines.map((line, index) => rawText[index] ? "" : line);
-  const diagnosticFenced = fencedLines(diagnosticLines, true);
-  const diagnosticVisibility = bodyVisibility(diagnosticLines, diagnosticFenced);
-  const html = htmlBlockLines(diagnosticLines, diagnosticFenced);
-  return { rawText, unresolvedRawText, diagnosticFenced, diagnosticVisibility, html };
-}
-
 export type CriteriaCandidate = { line: number; firstItemLine: number; reason: "prose" | "short-label" };
 
-type CriteriaDiagnosticView = () => ReturnType<typeof criteriaDiagnosticVisibility>;
+type CriteriaDiagnosticView = () => DiagnosticEntry;
 
 /** @internal One raw-text-aware diagnostic projection for one stable body. */
 export function criteriaDiagnosticView(lines: string[]): CriteriaDiagnosticView {
-  let cached: ReturnType<CriteriaDiagnosticView> | undefined;
-  return () => cached ??= criteriaDiagnosticVisibility(lines);
+  return () => diagnosticVisibilityOf(lines);
 }
 
 /** Lists after an uncertain criteria boundary are candidates, not criteria. */
@@ -1291,7 +1264,7 @@ export function criteriaCandidates(
 ): CriteriaCandidate[] {
   blocks ??= labelBlocksIn(lines, 1, lines.length, fenced, visibility);
   if (!blocks.some((block) => block.label === "验收判据" && blockHasListItems(block))) return [];
-  const { rawText, diagnosticFenced, diagnosticVisibility, html } = diagnosticView?.() ?? criteriaDiagnosticVisibility(lines);
+  const { rawText, diagnosticFenced, diagnosticVisibility, html } = diagnosticView?.() ?? diagnosticVisibilityOf(lines);
   const candidates: CriteriaCandidate[] = [];
   for (const block of blocks) {
     if (block.label !== "验收判据" || !blockHasListItems(block)) continue;
@@ -1403,7 +1376,7 @@ export function criteriaBoundaryHints(
       (LIST_ITEM.test(block.inline) || block.lines.slice(1).some((line) => LIST_ITEM.test(line))))) return hints;
   // A sentence-like boundary can precede a new list even when its marker or
   // numbering changes. Diagnose this without changing the read projection.
-  const { rawText, unresolvedRawText, diagnosticFenced, diagnosticVisibility, html } = diagnosticView?.() ?? criteriaDiagnosticVisibility(lines);
+  const { rawText, unresolvedRawText, diagnosticFenced, diagnosticVisibility, html } = diagnosticView?.() ?? diagnosticVisibilityOf(lines);
   for (const block of blocks) {
     if (block.label !== "验收判据") continue;
     const hasList = LIST_ITEM.test(block.inline) || block.lines.some((line, index) => {

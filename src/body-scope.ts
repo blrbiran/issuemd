@@ -45,7 +45,7 @@ export function visibilityOf(lines: string[], fenced: boolean[]): BodyVisibility
   return entry.visibility ??= bodyVisibility(lines, fenced);
 }
 
-type DiagnosticEntry = { rawText: boolean[]; unresolvedRawText: boolean; diagnosticFenced: boolean[]; diagnosticVisibility: BodyVisibility; html: boolean[] };
+export type DiagnosticEntry = { rawText: boolean[]; unresolvedRawText: boolean; diagnosticFenced: boolean[]; diagnosticVisibility: BodyVisibility; html: boolean[] };
 const diagnosticViews = new WeakMap<Lines, DiagnosticEntry>();
 
 /**
@@ -94,31 +94,3 @@ function computeDiagnosticVisibility(lines: string[]): DiagnosticEntry {
   return { rawText, unresolvedRawText, diagnosticFenced, diagnosticVisibility, html };
 }
 
-type RangeEntry<T> = Map<string, { fenced: boolean[]; visibility: BodyVisibility; value: T }>;
-const ranges = new WeakMap<Lines, RangeEntry<unknown>>();
-
-/**
- * Memoize one range-scoped derivation of `lines`. The value is served only
- * when the same `fenced` and `visibility` arrays come back, so a caller with
- * a different mask never sees another caller's answer.
- */
-export function rangeMemo<T>(
-  lines: readonly string[],
-  start: number,
-  end: number,
-  fenced: boolean[],
-  visibility: BodyVisibility,
-  compute: () => T,
-): T {
-  const key = `${start}:${end}`;
-  let cache = ranges.get(lines) as RangeEntry<T> | undefined;
-  if (!cache) {
-    cache = new Map();
-    ranges.set(lines, cache as RangeEntry<unknown>);
-  }
-  const hit = cache.get(key);
-  if (hit && hit.fenced === fenced && hit.visibility === visibility) return hit.value;
-  const value = compute();
-  cache.set(key, { fenced, visibility, value });
-  return value;
-}

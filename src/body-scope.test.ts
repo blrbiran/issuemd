@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { __setTestHook } from "./io.js";
 import { run } from "./cli.js";
+import { diagnosticVisibilityOf } from "./body-scope.js";
+import { criteriaDiagnosticView } from "./ledger-edit.js";
 
 /**
  * One body is analysed by a dozen passes, each re-deriving the same fence
@@ -44,6 +46,11 @@ function canonicalWithBodies(n: number): string {
     .replace(tableEnd, `|---|---|---|---|\n${rows.join("\n")}\n\n## 已关闭`)
     .replace("## 附录", `${bodies.join("\n")}\n## 附录`);
 }
+
+test("the criteria diagnostic view is the body-scope projection", () => {
+  const lines = ["**验收判据**", "1. 甲", "<pre>", "**现象**：x", "</pre>"];
+  expect(criteriaDiagnosticView(lines)()).toEqual(diagnosticVisibilityOf(lines));
+});
 
 test("check derives each body's fence state through one shared pass, not once per analysis", async () => {
   const ledger = join(dir, "ledger.md");
