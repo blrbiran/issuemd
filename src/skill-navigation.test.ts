@@ -33,10 +33,15 @@ const anchorLinks = (text: string): { file: string; anchor: string }[] =>
 /** Every E/W code literal mentioned in non-test source, including comments. */
 const sourceCodes = (): string[] => {
   const codes = new Set<string>();
-  for (const name of readdirSync(srcDir)) {
-    if (!name.endsWith(".ts") || name.endsWith(".test.ts")) continue;
-    for (const match of readFileSync(new URL(name, srcDir), "utf8").matchAll(/\b([EW]\d{3})\b/g)) codes.add(match[1]!);
-  }
+  // Commands live in subdirectories (round 67: src/commands/), so walk.
+  const walk = (dir: URL) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) { walk(new URL(`${entry.name}/`, dir)); continue; }
+      if (!entry.name.endsWith(".ts") || entry.name.endsWith(".test.ts")) continue;
+      for (const match of readFileSync(new URL(entry.name, dir), "utf8").matchAll(/\b([EW]\d{3})\b/g)) codes.add(match[1]!);
+    }
+  };
+  walk(srcDir);
   return [...codes].sort();
 };
 
