@@ -1,0 +1,78 @@
+import { afterAll, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { run } from "./cli.js";
+import { indexPath } from "./archive-index.js";
+
+/**
+ * Round 60: a publishing write leaves `<archive>.idx` behind, a later
+ * `show <archived id>` reads one frame through it, and every stale or absent
+ * index falls back to the full scan with identical output.
+ */
+const dir = mkdtempSync(join(tmpdir(), "issuemd-index-cli-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+
+/** A ledger with #2's body already archived, plus enough filler to matter. */
+async function archived(name: string): Promise<{ file: string; archive: string }> {
+  const file = join(dir, name);
+  writeFileSync(file, canonical);
+  const close = await run(["close", file, "2", "--criteria-from-body", "--json"]);
+  expect(close.code).toBe(0);
+  const archive = join(dir, name.replace(/\.md$/, ".archive.md"));
+  expect(existsSync(archive)).toBe(true);
+  return { file, archive };
+}
+
+function showBody(result: { code: number; stdout: string; stderr: string }): string {
+  expect(result.code).toBe(0);
+  return JSON.parse(result.stdout).body.text as string;
+}
+
+test("a publishing close writes an index, and show reads the same bytes through it", async () => {
+  const { file, archive } = await archived("indexed.md");
+  expect(existsSync(indexPath(archive))).toBe(true);
+  const sparse = await run(["show", file, "2", "--json"]);
+  // Same bytes the buffered read produced when the close was made.
+  expect(showBody(sparse)).toContain("侧栏固定");
+  expect(sparse.stderr).toContain("body read from");
+});
+
+test("a stale index (archive replaced at a new inode) still answers identically", async () => {
+  const { file, archive } = await archived("stale.md");
+  const before = await run(["show", file, "2", "--json"]);
+  // Same bytes, new inode: the index identity must reject it.
+  const copy = join(dir, "stale-replacement.md");
+  writeFileSync(copy, readFileSync(archive, "utf8"));
+  renameSync(copy, archive);
+  const after = await run(["show", file, "2", "--json"]);
+  expect(after).toEqual(before);
+});
+
+test("a corrupted index is ignored, not trusted", async () => {
+  const { file, archive } = await archived("corrupt.md");
+  const before = await run(["show", file, "2", "--json"]);
+  writeFileSync(indexPath(archive), "{ this is not the index");
+  const after = await run(["show", file, "2", "--json"]);
+  expect(after).toEqual(before);
+});
+
+test("a ledger marker turns the index off: no file is written, output unchanged", async () => {
+  const file = join(dir, "disabled.md");
+  writeFileSync(file, canonical.replace("## 状态口径", "<!-- issuemd:config archive-index=off -->\n\n## 状态口径"));
+  const close = await run(["close", file, "2", "--criteria-from-body", "--json"]);
+  expect(close.code).toBe(0);
+  const archive = join(dir, "disabled.archive.md");
+  expect(existsSync(archive)).toBe(true);
+  expect(existsSync(indexPath(archive))).toBe(false);
+  expect(showBody(await run(["show", file, "2", "--json"]))).toContain("侧栏固定");
+});
+
+test("a read-only check never creates the index", async () => {
+  const file = join(dir, "readonly.md");
+  writeFileSync(file, canonical);
+  expect((await run(["check", file, "--json"])).code).toBe(0);
+  expect(existsSync(indexPath(join(dir, "readonly.archive.md")))).toBe(false);
+});

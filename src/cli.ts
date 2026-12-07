@@ -21,9 +21,12 @@
 
 import { createHash } from "node:crypto";
 import { bodyBlocksFor, bodyIdsOf } from "./document-index.js";
+import { readIndexedBodyFrame } from "./archive-index-bridge.js";
+import { archiveIndexEnabled } from "./archive-index-config.js";
+import { resetArchiveIndexWrite, setArchiveIndexWrite } from "./archive-file.js";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import {
-  accessSync, closeSync, constants as fsConstants, existsSync, lstatSync, openSync, readFileSync, realpathSync, statSync,
+  accessSync, closeSync, constants as fsConstants, existsSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync,
   unlinkSync, writeFileSync, writeSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -723,7 +726,17 @@ function runCommand(argv: string[], streamOutput: boolean): BinResult {
       );
   }
   };
-  const dispatched = withInputSnapshot(context, dispatch());
+  // Round 60: the archive index is on unless the ledger or the environment
+  // turns it off. Only a publishing write can create it, so this flag is read
+  // once per command here and consulted under the publish path.
+  try { setArchiveIndexWrite(archiveIndexEnabled(readLedgerIndexMarker(context.file), process.env)); }
+  catch { resetArchiveIndexWrite(); }
+  let dispatched: BinResult;
+  try {
+    dispatched = withInputSnapshot(context, dispatch());
+  } finally {
+    resetArchiveIndexWrite();
+  }
   const batchLine = dispatched.meta?.batchLine;
   const reported = batchLine ? { ...dispatched, stderr: dispatched.stderr + batchLine } : dispatched;
   const result = isWrite ? withNextCommand(context, reported) : reported;
@@ -823,6 +836,42 @@ function readArchiveOrProblem(path: string): ArchiveRead {
   }
 }
 const archiveReadThrew = (error: unknown): ArchiveRead => ({ problem: `cannot read the archive file: ${(error as Error).message}` });
+/**
+ * The ledger's archive-index switch. Only the preamble can carry the marker,
+ * and the preamble is small, so read the head of the file instead of paying
+ * for a whole-document read just to find one comment line.
+ */
+function readLedgerIndexMarker(file: string | undefined): readonly string[] {
+  if (file === undefined || file === "-") return [];
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+    const scratch = Buffer.allocUnsafe(64 * 1024);
+    const read = readSync(fd, scratch, 0, scratch.length, 0);
+    return scratch.subarray(0, Math.max(read, 0)).toString("utf8").split("\n").slice(0, 200);
+  } catch {
+    return [];
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/**
+ * A sparse body reader for one command: consults `<archive>.idx` before the
+ * buffered archive read. Undefined for stdin, a disabled index, an underivable
+ * archive name, or any stale/unverifiable frame — every one of which leaves
+ * the buffered path in charge.
+ */
+function indexedBodyReader(file: string, lines: readonly string[]) {
+  if (file === "-" || !archiveIndexEnabled(lines)) return undefined;
+  const ledgerPath = ledgerFilePath(file);
+  const archiveName = archiveNameOf(ledgerPath);
+  if (archiveName === undefined) return undefined;
+  const archivePath = join(dirname(ledgerPath), archiveName);
+  return (id: string, sha16: string) => readIndexedBodyFrame(archivePath, archiveName, id, sha16);
+}
+
+
 
 function cmdCheck(rest: string[], v: Values): CliResult {
   const file = rest[0];
@@ -1240,7 +1289,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
-  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
+  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file), indexedBodyReader(file, ledger.lines));
   const index = loaded.index();
   const found = index.findRow(id);
   const block = found && index.bodyFor(found);

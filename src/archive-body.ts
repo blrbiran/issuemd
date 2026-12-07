@@ -39,9 +39,18 @@ export type ArchiveBodyResolver = {
 
 const covers = spanCovers;
 
+/**
+ * Round 60: when given, `readIndexed` may answer a body pointer without the
+ * full-file read. It is asked only after the pointer's sha prefix is known and
+ * returns `undefined` for every stale or unverifiable case, which leaves the
+ * buffered read in charge.
+ */
+export type IndexedBodyRead = (id: string, sha16: string) => { payload: string[]; archiveFile: string; frameLine: number; payloadLine: number; sha256: string } | undefined;
+
 export function archiveBodyResolver(
   ledger: ReturnType<typeof parseLedger>,
   readArchive: () => ArchiveRead | undefined,
+  readIndexed?: IndexedBodyRead,
 ): ArchiveBodyResolver {
   let pointers: Map<string, ArchivedPointer[]> | undefined;
   let archive: { read: ArchiveRead | undefined } | undefined;
@@ -51,12 +60,19 @@ export function archiveBodyResolver(
     if (own.length > 1) {
       return { id, pointerLine, problem: `#${id} has ${own.length} archive pointers (${own.map(({ line }) => `L${line}`).join(", ")}); see W278` };
     }
+    const sha16 = own[0]!.sha16;
+    const sparse = readIndexed?.(id, sha16);
+    if (sparse) {
+      return {
+        id, payload: sparse.payload, archiveFile: sparse.archiveFile,
+        frameLine: sparse.frameLine, payloadLine: sparse.payloadLine, sha256: sparse.sha256, pointerLine,
+      };
+    }
     archive ??= { read: readArchive() };
     const read = archive.read;
     if (!read) return { id, pointerLine, problem: "the ledger was read from stdin, so its archive file cannot be located" };
     const named = read.name ? { archiveFile: read.name } : {};
     if (!read.parsed || read.problem) return { id, ...named, pointerLine, problem: read.problem ?? "the archive file is unreadable" };
-    const sha16 = own[0]!.sha16;
     const found = findFrame(read.parsed, "body", id, sha16);
     if ("missing" in found) {
       return { id, ...named, pointerLine, problem: `no body frame for #${id} with sha256 ${sha16} in '${read.name}' (the backup is gone or was edited by hand)` };

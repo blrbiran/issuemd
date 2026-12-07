@@ -20,6 +20,8 @@ import { basename, dirname, join } from "node:path";
 import { digestFile, matchesFile, writeBufferSegmentsAtomically } from "./sidecar-write.js";
 import { ArchiveFileLines, readArchiveBytes, unstableArchiveRead, type ArchiveCursor, type ArchiveLine } from "./archive-file-lines.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, withRegularFileNoFollow } from "./io.js";
+import { writeIndexFromManifest, type ManifestFacts } from "./archive-index-bridge.js";
+import { envAllowsArchiveIndex } from "./archive-index-config.js";
 import { idText, parseId } from "./issue-id.js";
 
 // ---- names -------------------------------------------------------------
@@ -874,6 +876,28 @@ export function faultPoint(stage: string): void {
 
 const exits = "use --keep-body or --drop-body";
 
+/**
+ * Whether this process may write `<archive>.idx` (round 60). Set per command
+ * from the ledger marker and the environment; publishing is the only writer,
+ * so a read-only command never creates the file.
+ * @internal
+ */
+let indexWrite = true;
+let indexWriteSet = false;
+/** @internal */
+export function setArchiveIndexWrite(enabled: boolean): void {
+  indexWrite = enabled;
+  indexWriteSet = true;
+}
+/** @internal */
+export function resetArchiveIndexWrite(): void {
+  indexWrite = true;
+  indexWriteSet = false;
+}
+function indexWritesEnabled(): boolean {
+  return indexWriteSet ? indexWrite : envAllowsArchiveIndex();
+}
+
 function readError(name: string, error: unknown): ArchiveRefusal {
   const code = (error as NodeJS.ErrnoException).code;
   if (code === "ENOTREG") {
@@ -1255,14 +1279,16 @@ function createArchive(prepared: PreparedPublication, data: Buffer, stillOwned?:
 
 /** Scan the proved bytes. Retain the indexed fence precheck on damaged history. */
 function scanPublishedBytes(prefix: Buffer, suffix: Buffer, damaged: boolean) {
-  if (damaged) return parseArchive(suffix.length ? Buffer.concat([prefix, suffix]) : prefix);
+  if (damaged) return { ...parseArchive(suffix.length ? Buffer.concat([prefix, suffix]) : prefix), offsets: [] as number[] };
   const cursor = new ArchiveFileLines((start, length) => {
     const end = start + length;
     if (end <= prefix.length) return prefix.subarray(start, end);
     if (start >= prefix.length) return suffix.subarray(start - prefix.length, end - prefix.length);
     return Buffer.concat([prefix.subarray(start), suffix.subarray(0, end - prefix.length)], length);
   }, prefix.length + suffix.length);
-  return scanFrames(cursor, false, ({ kind, key, sha256 }) => ({ kind, key, sha256 }));
+  const offsets: number[] = [];
+  const scan = scanFrames(cursor, false, ({ kind, key, sha256, line, end, payloadStart, payloadEnd }) => ({ kind, key, sha256, line, end, payloadStart, payloadEnd }), undefined, offsets);
+  return { ...scan, ...cursor.encodingFacts(), bytes: prefix.length + suffix.length, offsets };
 }
 
 /**
@@ -1345,13 +1371,23 @@ export function publishFrames(
   if (!back) return hasAppend ? verifyFailed("file missing") : changed;
   if (!hasAppend && !sameIdentity(prepared, back.stat)) return changed;
   if (!back.equal) return verifyFailed("bytes differ");
-  const parsed = scanPublishedBytes(prefix, suffix, (prepared.current?.parsed.problems.length ?? 0) > 0);
+  const scanned = scanPublishedBytes(prefix, suffix, (prepared.current?.parsed.problems.length ?? 0) > 0);
+  const { offsets, ...parsed } = scanned;
   if (archiveOwnerProblem(parsed, prepared.ledgerName, prepared.name)) return verifyFailed("header");
-  const find = indexFrameLookup(parsed);
+  // The published scan keeps only identities; `indexFrameLookup` needs that much.
+  const find = indexFrameLookup({ frames: parsed.frames as FrameIdentityLike[] });
   for (const frame of described) {
     if (!("frame" in find(frame.kind, frame.key, frame.sha256))) return verifyFailed(`frame #${frame.key}`);
   }
   faultPoint("verified");
+  // Round 60: the freshly verified scan is the only source of `<archive>.idx`.
+  // A failed index write is a slower read next time, never a wrong one.
+  if (indexWritesEnabled() && offsets.length === parsed.frames.length) {
+    try {
+      const stat = lstatSync(prepared.path);
+      writeIndexFromManifest(prepared.path, { name: prepared.name, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs }, parsed as ManifestFacts & typeof parsed, offsets);
+    } catch { /* best effort */ }
+  }
   return {
     name: prepared.name,
     appended: described.some((frame) => frame.appended),
