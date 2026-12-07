@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-07（第六十二轮：投影缓存计数所有者、读命令拆出 `commands/read.ts`、close 少一次完整解析、读模块按需加载）。当前开发线版本仍为 `0.1.0`。
+更新于 2026-12-08（第六十七轮：写引擎与写动词搬出 `cli.ts`、`cli.ts` 降到 369 行、按需加载写模块、`api-probe` 取代 `cli.d.ts` 逐字门禁、测试退役注册表）。当前开发线版本仍为 `0.1.0`。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -34,6 +34,24 @@
 第五十四轮将开放项 `close` 单条与批量规划接到同一个工作流模块，抽出 `compact` 尝试及逆序证明，去掉序列化原稿的 WeakMap。常规大归档关闭在证明无 ID 解除保留时省去提示读取，写入复核和新 fd 实际回读采用分块。#286 继续开放。
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
+
+## 第六十七轮（2026-12-08）
+
+- **决策。** #286 保持开放。owner 本轮裁定两件事：①退役 `cli.d.ts` 逐字门禁，改成「导出名 + 种类 + 解析后签名」的门禁；②**否决** batch/常驻服务前端——agent 对单命令延迟不敏感，而跨请求复用解析必须在每请求证明文件未变，换来「基于陈旧事实写入」这一唯一不可接受的错误面。否决理由连同测量已写入本轮设计的「否决记录」，后续轮次不必重新论证。
+- **设计。** [第六十七轮设计](../superpowers/specs/2026-12-08-issuemd-286-engine-consolidation-design.md)，已经 1 个独立子代理审阅（其 6 条 BLOCKER 全部落实：别名声明的形状比对、`retry` 会造成回边、`RunContext` 类型边被叶子门禁拦截、`gateCandidate` 的 `terminate()` 等价条件、`runtime-dependencies` 需识别动态 import、`S67-5` 需机器可判定）。
+- **S67-1 门禁换代。** 新 `scripts/api-probe.mjs`：包根 15 份声明仍逐字比对；`cli.d.ts` 比「导出名集合 + 种类 + 解析后签名」，并**追加非导出别名声明的文本**（跟随 re-export、递归 `CommitWithArchiveOptions = CommitOptions & {…}`）。RED 取证：删掉 `CommitOptions.preserveTrailingBlanks` 后 `__commitWithArchiveForTest` 失败，干净构建 41/41。依据：`cli.d.ts` 不在 `src/index.d.ts` 递归得出的 15 份可达声明闭包内，逐字冻结实际是在冻结「实现放哪」，正是第六十二轮 S64 退回的原因。
+- **S67-2 写引擎搬出（`src/cli-commit.ts`，972 行）。** 候选闸门、锁与归档发布编排、拒绝文案搬出。`src/cli-token.ts`（80 行）放 `parseIfUnchanged`/`inputDigest`/`openFailure`；新增 `retryPreview(context, …)`，让引擎不需要回边到 `cli.ts`。
+- **S67-2b 预览层（`src/cli-preview.ts`，294 行）。** `ApplyMode`、`RunContext`、预览令牌/摘要、`nextCommandFor`、拒绝时回放命令的提示。**必须单独成层**：`cli.ts` 每次派发都要它们，放进引擎会让 `--version` 加载提交路径。
+- **S67-3 写动词（`src/commands/write.ts`，5,033 行）。** `new/close/reopen/status/priority/rename/body/criteria/narrow/split/prune/expunge/section/sync/compact/adopt/unlock` 全部搬出，`cli.ts` 只保留 argv 解析、派发、退出码与信封。**`cli.ts` 7,125 → 369 行**；layering 棘轮 7,125 → 400。
+- **S67-3b 按需加载。** `commands/write.js` 只经 `import()` 到达；测试接缝 `__commitWithArchiveForTest` 移到 `cli-test-seam.ts` 内部 `await import()`（否则 cli.ts 的 re-export 会把引擎拽回 `--version`）。三个被 cli.ts re-export 的值各自找到叶子：`REOPEN_HISTORY_LABEL` → `labels.ts`、`nextStampSeq` → `stamp-advice.ts`、`resolveExpungeDestination` → `expunge-destination.ts`。静态模块 **67 → 52**；`reopen-workflow`/`adopt`/`expunge`/`compact-workflow`/`close-workflow` 全部移出 `--version` 图。`--version` **77 → 62–66 ms**（node 自身 36 ms）。
+- **S67-4 W201 候选解析复用。** `validateEvidenceMove` 已为证明预留号解析过候选；把它作为 `candidateParse` 交给 `gateCandidate`（后者只在 `candidateParse.content === content` 时复用，`terminate()` 改字节仍会重解析）。真实 606 KB 台账 `parseLedger` 32 → 30；进程内 `check` 677 → 320–340 ms。
+- **S67-5 测试契约化（第一批 + 机器判定）。** 10 份同形的 `sync --fix-hashes` 用例并成一张 `test.each` 表（`review-regression.test.ts` 859 → 775 行），并把断言收紧：现在要求 `skipped W202` 行里出现原因——旧的宽松断言在「转义规则被改坏」时仍会通过，因为夹具自身文件名里就有 `escaped`。新增 `scripts/retirement-probe.mjs` + `scripts/retirements.json`：每条退役必须登记「替代用例 + 一个变异」，脚本复制工作树、施加变异、要求替代用例失败；`--self-test` 证明 harness 能分辨。本轮注册 2 条，验证 2/2。
+- **门禁扩张。** `tests/runtime-dependencies.test.ts` 现在也走动态 `import()` 边（否则懒加载的模块会从环检查里消失），并新增「`commands/read.js` 的静态图不得到达 `commands/write.js`」。`tests/layering.test.ts` 学习新模块、要求它们真的导出搬走的东西。`src/skill-navigation.test.ts` 的码字扫描改为递归（W211 现在在 `src/commands/`）。
+- **验收。** `npm run typecheck` 通过；全量 `TZ=UTC npm test` **3,116 通过 / 0 失败**（258 文件）；`api-probe` 41/41；`declarations` 15/15；`parity` **254/254**；`growth-gate` 四命令对 round-60 基线全 PASS；真实台账（606 KB）`check --json` 输出 md5 与 SHA 不变、0 error、无 `.idx`。
+- **性能（同机 7 轮配对，本机负载 100+，只报比值）。** `--version` 0.88×、`check` 0.84×、`list` 1.07×、`show` 0.96×（对照本轮起点 `main`）。`check` 的收益全部来自候选解析复用；`list`/`show` 未变，符合预期。**不宣称 100×**——按字节/按项的 100× 已在第六十/六十一轮（稀疏归档读 100 MB → 1,798 B、68k 帧比对 18.3 s → 14.5 ms）交付。
+- **规模。** 运行时 77 文件 / 30,650 行（轮次起点 67 / 30,882：7.8k 行搬动 + 6 个新叶子，净减 232 行）；测试 258 文件 / 43,129 行；`cli.ts` 369、`cli-commit.ts` 972、`cli-preview.ts` 294、`cli-token.ts` 80、`commands/write.ts` 5,033、`commands/read.ts` 982。
+- **下一步建议。** ①`round*` 里 14 份同形 `fixture(text)` 的批量归并，每批都走 retirement 注册表（这是唯一能把 26.5k 行 `round*` 降下来的机器路径）；②`adopt.ts`（1,477 行）降级为子命令/脚本；③`check` 里 `roundBlocks`/`planAllOpenEvidence` 的共享（本轮 profile 显示 51 ms）；④`show` 的 220 ms 里约 100 ms 是台账诊断，可考虑按需。
+- **等 owner。** Linux/Windows 验收、#277 独立可信基线、`.idx` 在真实大任务上的默认值取舍、`.idx` 的 1.07× `list` 波动是否要复测。
 
 ## 第六十二轮（2026-12-07）
 
