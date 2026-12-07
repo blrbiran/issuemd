@@ -232,7 +232,6 @@ export function mayContainFence(lines: readonly string[]): boolean {
   return lines.some((line) => leadingFence.test(line));
 }
 
-/** Scan fence masks and retain the opener of a fence left open at the range end. */
 let fenceLinesScanned = 0;
 /** @internal Test-only: lines visited by `scanFences` since the last reset. */
 export function __testFenceLines(): number {
@@ -243,6 +242,7 @@ export function __resetTestFenceLines(): void {
   fenceLinesScanned = 0;
 }
 
+/** Scan fence masks and retain the opener of a fence left open at the range end. */
 export function scanFences(lines: string[], inBody = false, ignored: boolean[] = []): FenceScan {
   testStage("fence-scan-request");
   if (process.env.ISSUEMD_TEST_HOOKS === "1") fenceLinesScanned += lines.length;
