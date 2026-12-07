@@ -119,7 +119,10 @@ export function writeArchiveIndex(archivePath: string, source: IndexSource): boo
     duplicates: source.duplicates,
   };
   const path = indexPath(archivePath);
-  const temp = `${path}.${process.pid}.tmp`;
+  // A fixed temp name (not `.issuemd-*.tmp`, which the archive crash sweeps
+  // count as a publish twin): a SIGKILL can leave it behind, and the next
+  // publish overwrites it, so it can never accumulate or be mistaken for one.
+  const temp = `${path}.tmp`;
   try {
     writeFileSync(temp, JSON.stringify(index), { mode: 0o644 });
     renameSync(temp, path);

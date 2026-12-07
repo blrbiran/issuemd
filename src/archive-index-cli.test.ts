@@ -76,3 +76,19 @@ test("a read-only check never creates the index", async () => {
   expect((await run(["check", file, "--json"])).code).toBe(0);
   expect(existsSync(indexPath(join(dir, "readonly.archive.md")))).toBe(false);
 });
+test("the index marker is honoured wherever it sits, not only in a preamble prefix", async () => {
+  const file = join(dir, "late-marker.md");
+  writeFileSync(file, canonical);
+  // Publish once with the index on, then move the marker past any prefix a
+  // partial read could have covered.
+  expect((await run(["close", file, "2", "--criteria-from-body", "--json"])).code).toBe(0);
+  const archive = join(dir, "late-marker.archive.md");
+  expect(existsSync(indexPath(archive))).toBe(true);
+  rmSync(indexPath(archive));
+  const filler = Array.from({ length: 400 }, (_, i) => `<!-- filler ${i} -->`).join("\n");
+  const text = readFileSync(file, "utf8");
+  writeFileSync(file, "<!-- issuemd:config archive-index=off -->\n" + filler + "\n" + text.replace("<!-- issuemd:config archive-index=off -->\n", ""));
+  expect((await run(["reopen", file, "2", "--json"])).code).toBe(0);
+  expect((await run(["close", file, "2", "--criteria-from-body", "--json"])).code).toBe(0);
+  expect(existsSync(indexPath(archive))).toBe(false);
+});

@@ -660,7 +660,9 @@ function runCommand(argv: string[], streamOutput: boolean): BinResult {
   // Round 60: the archive index is on unless the ledger or the environment
   // turns it off. Only a publishing write can create it, so this flag is read
   // once per command here and consulted under the publish path.
-  setArchiveIndexWrite(ledgerConfigMarker(context.file).archiveIndex);
+  // The publish path re-decides from the ledger's parsed lines (commitWithArchive);
+  // this default only covers work that runs before the ledger is read.
+  setArchiveIndexWrite(true);
   let dispatched: BinResult;
   try {
     dispatched = withInputSnapshot(context, dispatch());
@@ -742,23 +744,6 @@ function readArchiveOrProblem(path: string): ArchiveRead {
   }
 }
 const archiveReadThrew = (error: unknown): ArchiveRead => ({ problem: `cannot read the archive file: ${(error as Error).message}` });
-/**
- * Whether the ledger's own marker allows the archive index. Only the preamble
- * can carry it, and the preamble is small, so read the head of a *regular*
- * file; anything else (FIFO, device, unreadable, stdin) answers "allowed" and
- * lets the command itself report the real problem.
- */
-function ledgerConfigMarker(file: string | undefined): { archiveIndex: boolean } {
-  if (file === undefined || file === "-") return { archiveIndex: archiveIndexEnabled([], process.env) };
-  try {
-    if (!statSync(file).isFile()) return { archiveIndex: true };
-    const text = readFileSync(file, "utf8").slice(0, 64 * 1024);
-    return { archiveIndex: archiveIndexEnabled(text.split("\n"), process.env) };
-  } catch {
-    return { archiveIndex: true };
-  }
-}
-
 /**
  * A sparse body reader for one command: consults `<archive>.idx` before the
  * buffered archive read. Undefined for stdin, a disabled index, an underivable
@@ -2340,6 +2325,8 @@ function commitWithArchive(
   if (readOnly) return { result: readOnly };
 
   const sourceSha = createHash("sha256").update(source, "utf8").digest("hex");
+  // The ledger's own marker is authoritative, wherever it sits in the file.
+  setArchiveIndexWrite(archiveIndexEnabled(loaded.lines));
   let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { archive: PublishedArchive; ledgerNote: string }>>;
   // Set once the frames are on disk: a ledger write that throws after that
   // point must not claim "nothing written" (review #7).

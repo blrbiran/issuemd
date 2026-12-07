@@ -88,6 +88,17 @@ test("each extracted module exports the code it moved, not a re-export shell", (
   }
 });
 
+test("cli.d.ts stays byte-identical to the round-60 baseline", () => {
+  // The `declarations` probe starts at src/index.d.ts and never reaches
+  // cli.d.ts, so this file needs its own gate: moving an exported helper out
+  // of cli.ts must keep a re-export, not change the emitted declaration.
+  const baseline = new URL("../.superpowers/sdd/round60-baseline/build/src/cli.d.ts", import.meta.url);
+  const current = new URL(`../${process.env.ISSUEMD_BUILD_DIR ?? ".dist-test"}/src/cli.d.ts`, import.meta.url);
+  const { existsSync } = require("node:fs") as typeof import("node:fs");
+  if (!existsSync(baseline) || !existsSync(current)) return; // no frozen build (fresh clone / CI)
+  expect(readFileSync(current)).toEqual(readFileSync(baseline));
+});
+
 test("the shared fixture helper stays out of the package-root declarations", () => {
   // `test-fixture.ts` lives under src/ because tests import it with a relative
   // path, but no public entry may reach it: the declarations probe follows
