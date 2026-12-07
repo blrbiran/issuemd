@@ -102,3 +102,23 @@ bin ──▶ cli.ts（argv → 结果 → stdout/stderr/exit；按动词动态 
 | #294 写路径单次解析 | 不变；S67-2 为下一轮统一 `Attempt` 铺路 |
 | #295 测试减半 | S67-5 第一批（流程 + ≥20 条归并） |
 | #296 skill 自包含 | 不动 |
+
+## 实际结果（2026-12-08 收尾，现查 `git log` 取 HEAD）
+
+| 项 | 计划 | 实际 |
+|---|---|---|
+| api-probe | 名字/种类/签名 | 追加**非导出别名声明的文本**比对（跟随 re-export，递归 `CommitWithArchiveOptions = CommitOptions & {…}`）。RED：删掉 `CommitOptions.preserveTrailingBlanks` 后 `__commitWithArchiveForTest` FAIL；干净构建 41/41 |
+| 写引擎拆分 | `cli-token.ts` + `cli-commit.ts` | 另加 `cli-preview.ts`（`RunContext`/`ApplyMode`/预览令牌与 nextCommand 提示）——cli.ts 每次派发都要它们，放进引擎会让 `--version` 加载提交路径 |
+| 写动词 | `commands/write.ts` | 5,033 行；`cli.ts` 7,125 → **369 行**（棘轮 7,125 → 400） |
+| 按需加载 | `--version` ≤70 ms | **77 → 62–66 ms**（paired 7 轮；node 自身 36 ms）。静态模块 67 → 52；`reopen-workflow`/`adopt`/`expunge`/`compact-workflow`/`close-workflow` 全部移出 `--version` 图 |
+| 测试接缝 | 留在 cli.ts | 移到 `cli-test-seam.ts`，内部 `await import()` 引擎；cli.ts 只 re-export |
+| W201 候选解析共享 | 少 1 次 parse | `parseLedger` 32 → 30；真实台账 `check --json` 进程内 677 → 320–340 ms（本机负载 100+，跨构建比值 0.78×；bin 墙钟同向） |
+| 测试契约化 | ≥20 条归并 / −1,000 行 | **10 条归并 / −88 行**，并新增 `scripts/retirement-probe.mjs` + 注册表（2 行已验证，每条由"替代用例 + 变异后必须失败"机器判定）。没凑数：剩余候选（`round*` 的 14 个 `fixture(text)` 同形 helper）在下一轮 |
+
+**性能口径（本机 macOS arm64 / Node 24.22.3，7 轮配对，负载 100+ 时的比值）**：`--version` 0.88×、`check` 0.84×、`list` 1.07×、`show` 0.96×。`check` 的收益全部来自 W201 候选解析复用；`list`/`show` 未变，符合预期（它们本来就不跑建议）。**不宣称 100×**；本轮是引擎收敛与启动边界。
+
+**验收**：typecheck 通过；全量 `TZ=UTC npm test` **3,116 通过 / 0 失败**（258 文件）；`api-probe` 41/41；`declarations` 15/15；`parity` 254/254；`growth-gate` 四命令对 round-60 基线全 PASS；真实台账（606 KB）`check --json` 输出 md5 不变、SHA 不变、0 error、无 `.idx`。
+
+**未做（明确留给下一轮）**：`round*` 里 14 份同形 `fixture(text)` 的批量归并（每条都要走 retirement 注册表）；`adopt.ts`（1,477 行）降级；`roundBlocks`/`planAllOpenEvidence` 在 `check` 里的 51 ms 共享；`show` 的启动成本（220 ms 中约 100 ms 是台账诊断）。
+
+**否决记录（供后续轮次引用，不必重新论证）**：batch/常驻服务入口。理由：agent 对单命令延迟不敏感（20 条命令合计约 4–5 秒）；跨请求复用解析要求每请求证明文件未变（本项目已把同尺寸改写、同字节换 inode 当对抗场景），换来"基于陈旧事实写入"这一唯一不可接受的错误面；且引入需要被人监督的常驻进程。100× 只在按字节/按项的场景定义（稀疏归档读、帧比对），已在第六十/六十一轮交付。
