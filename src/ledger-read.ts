@@ -13,7 +13,7 @@ import { scanSizeHeadings } from "./size-scan.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, isCriteriaLabel, isSentenceLikeLabel, joinClauses } from "./ledger-edit.js";
 import { visibleStamp } from "./round-stamps.js";
 import { STATUS_CLASSES } from "./statuses.js";
-import { inventoryCloseNotes, type CloseNote, type CloseNoteInventory } from "./close-notes.js";
+import { inventoryCloseNotes, noteSourceOf, type CloseNote, type CloseNoteInventory } from "./close-notes.js";
 import { IndexFallback } from "./archive-index-source.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { blankRunLines } from "./blank-lines.js";
@@ -987,7 +987,7 @@ function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: A
     if (movedOut && !archiveNotes) {
       // Round 61: an index-backed note source reads only the pointed frames;
       // any verification failure falls through to the buffered archive read.
-      const sparse = archiveFile?.noteSource();
+      const sparse = noteSourceOf(archiveFile);
       if (sparse) {
         try {
           archiveNotes = indexCloseNotes(inventoryCloseNotes(ledger, sparse));

@@ -148,6 +148,24 @@ export type NoteFrameSource = {
   find(kind: string, key: string, shaPrefix: string): { frame: { payload: readonly string[] } } | { missing: true } | { ambiguous: unknown[] };
 };
 
+/**
+ * The index-backed close-note source attached to a resolver (round 61). Kept
+ * in this leaf module so `ledger-read` can ask for it without importing
+ * `archive-body` (which would close a runtime dependency cycle through
+ * compaction and drop). @internal
+ */
+const noteSources = new WeakMap<object, () => NoteFrameSource | undefined>();
+
+/** @internal */
+export function attachNoteSource(resolver: object, source: () => NoteFrameSource | undefined): void {
+  noteSources.set(resolver, source);
+}
+
+/** @internal */
+export function noteSourceOf(resolver: object | undefined): NoteFrameSource | undefined {
+  return resolver ? noteSources.get(resolver)?.() : undefined;
+}
+
 export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?: Pick<ParsedArchive, "frames"> | NoteFrameSource): CloseNoteInventory {
   if (archiveFile) return computeCloseNotes(ledger, archiveFile);
   const cached = noteInventories.get(ledger.lines);

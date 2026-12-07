@@ -11,7 +11,7 @@
 
 import { findFrame, type ArchiveRead } from "./archive-file.js";
 import { applyEvidenceSwaps, evidenceSwaps } from "./compaction.js";
-import type { NoteFrameSource } from "./close-notes.js";
+import { attachNoteSource, type NoteFrameSource } from "./close-notes.js";
 import { parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { archivedPointers, inPlaceMarkers, type ArchivedPointer, type parseLedger } from "./ledger.js";
 
@@ -36,13 +36,9 @@ export type ArchiveBodyResolver = {
   resolved(id: string): ArchiveFileLookup | undefined;
   /** The archive file as read for this command (read once, on first use); undefined for stdin. */
   archive(): ArchiveRead | undefined;
-  /**
-   * A verified, index-backed source for moved close notes (round 61), or
-   * undefined when there is no index to trust. The caller falls back to
-   * `archive()` on any failure.
-   */
-  noteSource(): NoteFrameSource | undefined;
 };
+
+
 
 const covers = spanCovers;
 
@@ -105,7 +101,7 @@ export function archiveBodyResolver(
       payloadLine: frame.line + 3, sha256: frame.sha256, pointerLine,
     };
   };
-  return {
+  const resolver: ArchiveBodyResolver = {
     forRow(rowIds, requestedId) {
       if (!pointers) {
         pointers = new Map();
@@ -136,8 +132,9 @@ export function archiveBodyResolver(
       archive ??= { read: readArchive() };
       return archive.read;
     },
-    noteSource: () => readNoteSource?.(),
   };
+  if (readNoteSource) attachNoteSource(resolver, readNoteSource);
+  return resolver;
 }
 
 /** Stderr note naming where a read view's body came from. */
