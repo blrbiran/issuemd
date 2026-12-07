@@ -20,11 +20,21 @@
  */
 
 import { parseIfUnchanged } from "./cli-token.js";
-import { checkBodyAdvice, cmdAdopt, cmdBody, cmdCell, cmdClose, cmdCompact, cmdCriteria, cmdExpunge, cmdLimits, cmdNarrow, cmdNew, cmdPrune, cmdRename, cmdReopen, cmdSection, cmdSplit, cmdSync, cmdUnlock, expungeOperationDestination } from "./commands/write.js";
-export { type ApplyMode, nextCommandFor, __commitWithArchiveForTest } from "./cli-commit.js";
-export { renameCopyHint, nextStampSeq, REOPEN_HISTORY_LABEL } from "./commands/write.js";
+export { type ApplyMode, nextCommandFor } from "./cli-preview.js";
+export { __commitWithArchiveForTest } from "./cli-test-seam.js";
+
+/** Write verbs load only when a write runs (round 67), like the read module. */
+const writeModule = (() => {
+  let module: Promise<typeof import("./commands/write.js")> | undefined;
+  return () => (module ??= import("./commands/write.js"));
+})();
+
+export { renameCopyHint } from "./cli-shared.js";
+export { nextStampSeq } from "./stamp-advice.js";
+export { REOPEN_HISTORY_LABEL } from "./labels.js";
 export { parseIfUnchanged, inputDigest, openFailure } from "./cli-token.js";
-import { RunContext, withInputSnapshot, withNextCommand, __commitWithArchiveForTest, findDashPatternHint } from "./cli-commit.js";
+import { type RunContext, withInputSnapshot, withNextCommand } from "./cli-preview.js";
+import { findDashPatternHint } from "./cli-preview.js";
 
 import { jsonReadFailure, knownOptionFor, mergeListFilters, OPTIONS, PER_ID_WRITES } from "./cli-shared.js";
 
@@ -38,7 +48,7 @@ import { fileURLToPath } from "node:url";
 
 import { parseId } from "./issue-id.js";
 
-import { resolveExpungeDestination } from "./expunge.js";
+import { resolveExpungeDestination } from "./expunge-destination.js";
 import { operationDigest } from "./preview-operation.js";
 
 
@@ -266,7 +276,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   if (gate) values["if-unchanged"] = gate.ledger;
   const expungeDestination = head === "expunge" && typeof values.to === "string" ? resolveExpungeDestination(values.to) : undefined;
   const destination = expungeDestination && !("refusal" in expungeDestination) ? expungeDestination : undefined;
-  const canonicalTo = destination && expungeOperationDestination(destination.path, destination.dirStat);
+  const canonicalTo = destination && (await writeModule()).expungeOperationDestination(destination.path, destination.dirStat);
   const context: RunContext = {
     argv, reads: [], gate, file: positionals[1], destination: canonicalTo,
     operation: isWrite ? operationDigest(head, positionals.slice(2), canonicalTo === undefined ? values : { ...values, to: canonicalTo }) : undefined,
@@ -277,7 +287,8 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   const dispatch = async (): Promise<BinResult> => {
   switch (head) {
     case "check":
-      return (await readModule()).readCommands.check(positionals.slice(1), values, checkBodyAdvice);
+      return (await readModule()).readCommands.check(positionals.slice(1), values, (await writeModule()).checkBodyAdvice)
+;
     case "find":
       return (await readModule()).readCommands.find(positionals.slice(1), values, streamOutput);
     case "list":
@@ -287,42 +298,42 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
     case "counts":
       return (await readModule()).readCommands.counts(positionals.slice(1), values);
     case "limits":
-      return cmdLimits(context, positionals.slice(1), values);
+      return (await writeModule()).cmdLimits(context, positionals.slice(1), values);
     case "read":
       return (await readModule()).readCommands.read(positionals.slice(1), values);
     case "new":
-      return cmdNew(context, positionals.slice(1), values);
+      return (await writeModule()).cmdNew(context, positionals.slice(1), values);
     case "close":
-      return cmdClose(context, positionals.slice(1), values);
+      return (await writeModule()).cmdClose(context, positionals.slice(1), values);
     case "reopen":
-      return cmdReopen(context, positionals.slice(1), values);
+      return (await writeModule()).cmdReopen(context, positionals.slice(1), values);
     case "status":
     case "priority":
-      return cmdCell(context, head, positionals.slice(1), values);
+      return (await writeModule()).cmdCell(context, head, positionals.slice(1), values);
     case "rename":
-      return cmdRename(context, positionals.slice(1), values);
+      return (await writeModule()).cmdRename(context, positionals.slice(1), values);
     case "body":
-      return cmdBody(context, positionals.slice(1), values);
+      return (await writeModule()).cmdBody(context, positionals.slice(1), values);
     case "criteria":
-      return cmdCriteria(context, positionals.slice(1), values);
+      return (await writeModule()).cmdCriteria(context, positionals.slice(1), values);
     case "narrow":
-      return cmdNarrow(context, positionals.slice(1), values);
+      return (await writeModule()).cmdNarrow(context, positionals.slice(1), values);
     case "split":
-      return cmdSplit(context, positionals.slice(1), values);
+      return (await writeModule()).cmdSplit(context, positionals.slice(1), values);
     case "prune":
-      return cmdPrune(context, positionals.slice(1), values);
+      return (await writeModule()).cmdPrune(context, positionals.slice(1), values);
     case "expunge":
-      return cmdExpunge(context, positionals.slice(1), values);
+      return (await writeModule()).cmdExpunge(context, positionals.slice(1), values);
     case "section":
-      return cmdSection(context, positionals.slice(1), values);
+      return (await writeModule()).cmdSection(context, positionals.slice(1), values);
     case "sync":
-      return cmdSync(context, positionals.slice(1), values);
+      return (await writeModule()).cmdSync(context, positionals.slice(1), values);
     case "compact":
-      return cmdCompact(context, positionals.slice(1), values);
+      return (await writeModule()).cmdCompact(context, positionals.slice(1), values);
     case "adopt":
-      return cmdAdopt(context, positionals.slice(1), values);
+      return (await writeModule()).cmdAdopt(context, positionals.slice(1), values);
     case "unlock":
-      return cmdUnlock(context, positionals.slice(1), values);
+      return (await writeModule()).cmdUnlock(context, positionals.slice(1), values);
     default:
       return err(
         `issuemd: unknown command '${head}'. Try 'issuemd list FILE' or 'issuemd --help'\n`,

@@ -1,5 +1,7 @@
 import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
 import { bodyBlocksFor } from "./document-index.js";
+import { resolveExpungeDestination } from "./expunge-destination.js";
+export { resolveExpungeDestination };
 /**
  * Round 40 C (spec §3.1, §3.2, §11 B1/B2/S1/S5; dogfood #246): `expunge`
  * moves closed single-id table rows out of the ledger into a plain Markdown
@@ -341,20 +343,6 @@ export type PreparedTarget = {
 const sha256Hex = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
 /** Resolve the destination independently of whether its final file exists. */
-export function resolveExpungeDestination(target: string): { path: string; dir: string; dirStat: { dev: number; ino: number } } | { refusal: string; code: 2 } {
-  const requested = resolve(target);
-  const requestedDir = dirname(requested);
-  let dir: string;
-  let dirStat: ReturnType<typeof statSync>;
-  try {
-    dir = realpathSync(requestedDir);
-    dirStat = statSync(dir);
-  } catch {
-    return { refusal: `--to '${target}': the directory '${requestedDir}' does not exist`, code: 2 as const };
-  }
-  if (!dirStat.isDirectory()) return { refusal: `--to '${target}': '${requestedDir}' is not a directory`, code: 2 as const };
-  return { path: join(dir, basename(requested)), dir, dirStat };
-}
 
 /**
  * Everything a target write can check before the lock (spec §11 B1): the path

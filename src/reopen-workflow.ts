@@ -110,7 +110,8 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
  * criteria label or alias, a review/round head, or a sentence label: it holds
  * history, so `close --criteria-from-body` and `criteriaItems` skip it.
  */
-export const REOPEN_HISTORY_LABEL = "重开前的验收条件";
+export { REOPEN_HISTORY_LABEL } from "./labels.js";
+import { REOPEN_HISTORY_LABEL } from "./labels.js";
 
 const LEADING_BOLD_LABEL = /^( {0,3})\*\*([^*]+?)([:：]?)\*\*/;
 /** Trailing `（…）` / `(…)` qualifiers of a label name, kept when it is renamed. */

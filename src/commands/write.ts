@@ -1,19 +1,22 @@
 import { createHash } from "node:crypto";
+import { nextStampSeq } from "../stamp-advice.js";
 
 /** The skipped marker holds at most this many ids (E133); `new --id N` records a jump only within it. */
 const MAX_JUMPED_IDS = 100_000;
 import { retryPreview } from "../cli-token.js";
-import { RunContext, InputFlag, readInputBytes, applyToken, inputsRefusal, checkPreviewInputs, snapshotNote, writeBlockReason, loadWritable, diagnosticKey, CommitOptions, toArray, gateCandidate, previewReceipt, editBaseline, commitWithBaseline, commitFrom, commitEditPlan, commitArchiveEditPlan, commit, ArchiveRefusalText, LockedRefusal, lockedLedgerChange, gateArchiveCandidate, archivePointersAfterPublishing, commitWithArchive, createdNote, publicationRefusal, StalePlan, manifestRetryReason, writeReceipt, lockLost, withLedgerLock, syncDirectoryAfterWrite, durabilityNote, lockedWrite, readOnlyRefusal, writeFailure, hardLinkNote, openLedger, shellWord, replayCommand } from "../cli-commit.js";
+import { writeBlockReason, loadWritable, diagnosticKey, CommitOptions, toArray, gateCandidate, previewReceipt, editBaseline, commitWithBaseline, commitFrom, commitEditPlan, commitArchiveEditPlan, commit, ArchiveRefusalText, LockedRefusal, lockedLedgerChange, gateArchiveCandidate, archivePointersAfterPublishing, commitWithArchive, createdNote, publicationRefusal, StalePlan, manifestRetryReason, writeReceipt, lockLost, withLedgerLock, syncDirectoryAfterWrite, durabilityNote, lockedWrite, readOnlyRefusal, writeFailure, hardLinkNote, openLedger } from "../cli-commit.js";
+import { type RunContext, InputFlag, readInputBytes, applyToken, inputsRefusal, checkPreviewInputs, snapshotNote } from "../cli-preview.js";
+import { shellWord, replayCommand } from "../cli-preview.js";
 import { bodyBlocksFor, bodyIdsOf } from "../document-index.js";
-import { archiveForCheck, archiveNameHint, bodyContentEnd, expungedRefusal, isExpunged, labelKey, ledgerFilePath, loadFile, onceArchive, parseOccurrence, readArchiveOrProblem, renameCopyHint as renameCopyHintShared, statusCategory, suggestLabel, trimBlank, unusableLedger, Values } from "../cli-shared.js";
+import { archiveForCheck, archiveNameHint, bodyContentEnd, expungedRefusal, isExpunged, labelKey, ledgerFilePath, loadFile, onceArchive, parseOccurrence, readArchiveOrProblem, renameCopyHint, statusCategory, suggestLabel, trimBlank, unusableLedger, Values } from "../cli-shared.js";
 import { existsSync, lstatSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { TextDecoder } from "node:util";
-import { inCommentSpan, MAX_STAMP_SEQ, maxStampSeq, reconcileStamps, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, visibleStamp, StampCounts } from "../round-stamps.js";
+import { inCommentSpan, MAX_STAMP_SEQ, reconcileStamps, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, visibleStamp, StampCounts } from "../round-stamps.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "../hash-scan.js";
 import { matchProgressCue } from "../progress-matcher.js";
 import { decodeDocument, joinDocument, testStage, writeAtomically, Document } from "../io.js";
-import { PublishedFrame, archiveNameOf, payloadSha, readArchiveFor, readArchivedFrame, serializeArchiveFrame, SiblingScan, archiveCopyFix, archiveHolders, archiveWritesSupported, prepareArchive, prepareArchiveForPublish, probeArchive, FrameInput } from "../archive-file.js";
+import { PublishedFrame, archiveNameOf, payloadSha, readArchivedFrame, serializeArchiveFrame, SiblingScan, archiveCopyFix, archiveHolders, archiveWritesSupported, prepareArchive, prepareArchiveForPublish, probeArchive, FrameInput } from "../archive-file.js";
 import { parseId, compareIds, IdSet, rowHolding, spanCovers, IdSpan, idText } from "../issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, CloseNote } from "../close-notes.js";
 import { criteriaProjectionChanges, describeLostPointer, planArchiveLost } from "../archive-lost.js";
@@ -1240,8 +1243,6 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
   return retryPreview(context, message, detail?.reason ?? "plan-changed", detail);
 }
 
-export const REOPEN_HISTORY_LABEL = reopenHistoryLabel;
-
 function closeCriteriaArchive(context: RunContext, rest: string[], v: Values): CliResult {
   const manifest = v["criteria-manifest"];
   const verb = manifest != null ? "issuemd close --criteria-manifest" : "issuemd close --criteria-to-archive";
@@ -1485,7 +1486,7 @@ export function cmdReopen(context: RunContext, rest: string[], v: Values): CliRe
   if (committed.code !== 0) return committed;
   const promotedNote = criteriaPromoted
     ? `note: #${idText} criteria in the table differ from the body; the table's ${criteriaPromoted.to.length} item${criteriaPromoted.to.length === 1 ? "" : "s"} ` +
-      `${v["dry-run"] ? "would become" : "are now"} 验收判据, the old block is kept as **${REOPEN_HISTORY_LABEL}**\n`
+      `${v["dry-run"] ? "would become" : "are now"} 验收判据, the old block is kept as **${reopenHistoryLabel}**\n`
     : "";
   const result = promotedNote ? { ...committed, stderr: committed.stderr + promotedNote } : committed;
   // With no kept-body archive the reopened body is a skeleton rebuilt from the
@@ -2374,10 +2375,6 @@ function withStampCounts(result: CliResult, counts: StampCounts | undefined): Cl
   };
 }
 
-export function renameCopyHint(file: string, id: string, name = "NAME"): string {
-  return renameCopyHintShared(file, id, name);
-}
-
 function occurrenceHint(count: number): string {
   return `pick one copy with --occurrence N (1–${count}), or `;
 }
@@ -3122,40 +3119,6 @@ function localDate(): string {
   const now = new Date();
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
-export function nextStampSeq(ledger: ReturnType<typeof parseLedger>, id: string, file: string): { seq: number } | { skip: string } {
-  const lines = ledger.lines;
-  let max = 0;
-  for (const block of bodyBlocksFor(ledger, id)) {
-    max = Math.max(max, maxStampSeq(lines.slice(block.line - 1, block.end)));
-  }
-  const appendices = discoverArchives(ledger).appendices;
-  const inAppendix = (line: number) => appendices.some(({ line_start, line_end }) => line > line_start && line <= line_end);
-  for (const section of ledger.sections) {
-    if (section.level !== 3 || section.title !== `Evidence from Issue #${id}` || !inAppendix(section.line_start)) continue;
-    const own = lines.slice(section.line_start, section.line_end);
-    const open = own.findIndex((line) => /^(?:~{3,}|`{3,})[ \t]*$/u.test(line));
-    if (open < 0) continue;
-    const fence = own[open]!.trim();
-    const close = own.findIndex((line, at) => at > open && line.trim() === fence);
-    max = Math.max(max, maxStampSeq(own.slice(open + 1, close < 0 ? own.length : close)));
-  }
-  const pointed = archivedPointers(ledger).some((marker) => marker.kind === "body" && marker.id === id) ||
-    inPlaceMarkers(ledger).some((marker) => marker.kind === "evidence" && marker.id === id && !marker.inKeptBody);
-  if (!pointed) return { seq: max + 1 };
-  const archive = readArchiveFor(file);
-  if (archive.missing) return { seq: max + 1 };
-  const name = archive.name ? `'${archive.name}'` : "the archive file";
-  if (archive.problem || !archive.parsed) return { skip: `${name}: ${archive.problem ?? "unreadable"}` };
-  if (archive.parsed.problems.length > 0 || archive.parsed.tornTail != null) {
-    const first = archive.parsed.problems[0];
-    return { skip: `${name} does not parse${first ? ` (L${first.line}: ${first.message})` : archive.parsed.tornTail != null ? ` (incomplete tail at L${archive.parsed.tornTail})` : ""}` };
-  }
-  for (const frame of archive.parsed.frames) {
-    if (frame.key === id && (frame.kind === "body" || frame.kind === "evidence")) max = Math.max(max, maxStampSeq(frame.payload));
-  }
-  return { seq: max + 1 };
 }
 
 function stampWrittenRound(
