@@ -46,14 +46,16 @@ function canonicalWithBodies(n: number): string {
 }
 
 test("check derives each body's fence state through one shared pass, not once per analysis", async () => {
-  writeFileSync(join(dir, "ledger.md"), canonicalWithBodies(BODIES));
-  process.chdir(dir);
+  const ledger = join(dir, "ledger.md");
+  writeFileSync(ledger, canonicalWithBodies(BODIES));
+  // An absolute path, never `process.chdir`: bun interleaves test files in one
+  // process, so a cwd change here would corrupt every other file's paths.
   let fences = 0;
   __setTestHook((stage) => {
     if (stage === "fence-scan-request") fences++;
   });
   try {
-    const result = await run(["check", "ledger.md", "--json"]);
+    const result = await run(["check", ledger, "--json"]);
     expect(result.code).toBe(0);
   } finally {
     __setTestHook(undefined);

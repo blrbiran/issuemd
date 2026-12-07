@@ -83,8 +83,11 @@ test("list and show share the selected fenced body without retaining unselected 
     expect(listed.output.issues.map(({ id }: { id: string }) => id)).toEqual(["2"]);
     const closed = await measure(["list", path, "--with-body", "--closed", "--json"]);
     expect(closed.indexed).toBe(0);
-    // Closed-only listing still inspects the separate kept-archive view once.
-    expect(closed.scans).toBe(counts.scans + 1);
+    // Closed-only listing still inspects the separate kept-archive view; it may
+    // reuse the body mask the earlier passes already derived (round 60), so the
+    // bound is an upper limit rather than an exact count.
+    expect(closed.scans).toBeLessThanOrEqual(counts.scans + 1);
+    expect(closed.scans).toBeGreaterThan(0);
   } finally {
     __setTestHook(undefined);
     if (prior === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
