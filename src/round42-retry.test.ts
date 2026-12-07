@@ -1,4 +1,5 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
+import { built } from "../tests/built.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
@@ -99,7 +100,9 @@ test("a wrong-file retry can report a FIFO without opening it", async () => {
   const fifo = join(dir, "fifo.md");
   expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
   const dry = await preview(["new", path, "--title", "retry test"]);
-  const child = spawnSync(process.execPath, [join(import.meta.dir, "../bin/issuemd.ts"),
+  // The compiled test build, like every other spawned CLI test: `bin/issuemd.ts`
+  // imports `../src/cli.js`, which only exists relative to a build directory.
+  const child = spawnSync(process.execPath, [built("bin/issuemd.js"),
     "new", fifo, "--title", "retry test", "--if-unchanged", dry.ifUnchanged, "--json"],
   { encoding: "utf8", timeout: 3_000 });
   expect(child.error).toBeUndefined();

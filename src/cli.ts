@@ -22,6 +22,7 @@
 import { createHash } from "node:crypto";
 import { bodyBlocksFor, bodyIdsOf } from "./document-index.js";
 import { readIndexedBodyFrame } from "./archive-index-bridge.js";
+import { archiveFileRefusal, archiveNameHint, jsonReadFailure, knownOptionFor, mergeListFilters, PER_ID_WRITES, trimBlank, unusableLedger } from "./cli-shared.js";
 import { archiveIndexEnabled } from "./archive-index-config.js";
 import { resetArchiveIndexWrite, setArchiveIndexWrite } from "./archive-file.js";
 import { parseArgs, type ParseArgsConfig } from "node:util";
@@ -334,16 +335,6 @@ const OPTIONS = {
 
 /** Commands that change the ledger; the only ones that accept `--json` receipts. */
 /** Write commands whose second positional (after FILE) is one issue id. */
-const PER_ID_WRITES = new Set<string>(["close", "reopen", "status", "rename", "body", "criteria", "narrow", "priority", "split", "prune"]);
-
-function jsonReadFailure(command: string, result: CliResult): CliResult {
-  const { code, stderr, meta } = result;
-  if (code === 0 || result.stdout !== "") return result;
-  // `show` id misses already include the requested id and ledger snapshot.
-  const body = { ok: false, code, command, id: meta?.id, error: stderr.trimEnd(), snapshot: meta?.snapshot };
-  return { code, stdout: JSON.stringify(body) + "\n", stderr };
-}
-
 /**
  * One JSON object per write, so a script can read `snapshot`, `warnings` and
  * the failure code without scraping stderr (dogfood #164). Text mode never
@@ -412,63 +403,6 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
   if (printed === "(no changes)") body.noChanges = true;
   return { code: 0, stdout: JSON.stringify(body) + "\n", stderr: "" };
 }
-
-/**
- * `list` is the only verb where a filter names a set (dogfood #200). Node's
- * parseArgs keeps only the last value of a repeated option, so
- * `--priority P0 --priority P1` silently dropped P0. Fold repeats and commas
- * into one comma string before parsing; every other command keeps the
- * last-value rule.
- */
-function mergeListFilters(argv: string[]): string[] {
-  if (argv[0] !== "list") return argv;
-  const out: string[] = [];
-  const seen = new Map<string, { index: number; values: string[] }>();
-  for (let index = 0; index < argv.length; index++) {
-    const token = argv[index]!;
-    let consumed = false;
-    for (const name of ["--priority", "--status"] as const) {
-      if (token === name && index + 1 < argv.length) {
-        const entry = seen.get(name);
-        if (entry) {
-          entry.values.push(argv[index + 1]!);
-          out[entry.index] = `${name}=${entry.values.join(",")}`;
-        } else {
-          seen.set(name, { index: out.push(`${name}=${argv[index + 1]}`) - 1, values: [argv[index + 1]!] });
-        }
-        index++;
-        consumed = true;
-        break;
-      }
-      if (token.startsWith(`${name}=`)) {
-        const value = token.slice(name.length + 1);
-        const entry = seen.get(name);
-        if (entry) {
-          entry.values.push(value);
-          out[entry.index] = `${name}=${entry.values.join(",")}`;
-        } else {
-          seen.set(name, { index: out.push(token) - 1, values: [value] });
-        }
-        consumed = true;
-        break;
-      }
-    }
-    // A lone `--priority` (no value) falls through so parseArgs still reports
-    // the missing argument; everything not merged passes through untouched.
-    if (!consumed) out.push(token);
-  }
-  return out;
-}
-
-/** The archive file a default close would write for `file`, for hints. */
-function archiveNameHint(file: string): string {
-  try {
-    return archiveNameOf(lstatSync(file).isSymbolicLink() ? realpathSync(file) : file) ?? "<stem>.archive.md";
-  } catch {
-    return "<stem>.archive.md";
-  }
-}
-
 /** How a reviewed preview is applied (#242). */
 export type ApplyMode = { kind: "if-unchanged" } | { kind: "confirm" } | { kind: "if-plan"; token: string };
 
@@ -539,7 +473,7 @@ function replayCommand(argv: string[], drop: ReadonlySet<string>, extra: string)
  * an unknown option and its suggested snippet cannot be run (dogfood #197).
  * Recover the pattern and the FILE from argv and print the working command.
  */
-function findDashPatternHint(argv: string[], error: Error): string | undefined {
+function findDashPatternHint(argv: string[], error: Error, known: (arg: string) => boolean): string | undefined {
   if (argv[0] !== "find") return undefined;
   if ((error as NodeJS.ErrnoException).code !== "ERR_PARSE_ARGS_UNKNOWN_OPTION") return undefined;
   // Node reports `-f`; Bun's parseArgs reports `f`. Either way the raw argv
@@ -551,9 +485,6 @@ function findDashPatternHint(argv: string[], error: Error): string | undefined {
   if (!file) return undefined;
   // Node splits `-file` into short options and reports only `-f` (dogfood
   // #208); the pattern is the raw argv word that no known option explains.
-  const known = (arg: string) => arg.startsWith("--")
-    ? Object.hasOwn(OPTIONS, arg.slice(2).split("=")[0]!)
-    : arg.length === 2 && Object.values(OPTIONS).some((option) => "short" in option && option.short === arg[1]);
   const raw = argv.slice(1).filter((arg) => arg.startsWith("-") && arg !== "--" && arg !== "-" && !known(arg));
   if (raw.length !== 1) {
     return `issuemd: Unknown option '${reported}'.\n` +
@@ -604,7 +535,7 @@ function runCommand(argv: string[], streamOutput: boolean): BinResult {
     const word = positionals[0] ?? rawArgv[optionEnd + 1];
     // Keep the copyable `find` hint and the `body`/`new` input hint when
     // formatting the same parse failure for JSON callers (#197, #226).
-    const dash = findDashPatternHint(argv, error);
+    const dash = findDashPatternHint(argv, error, knownOptionFor(OPTIONS));
     const inline = /Unknown option '(--(?:body|body-text|text|content))'/.exec(error.message)?.[1];
     const hint = /ambiguous/.test(error.message)
       ? "A value that starts with '-' must be attached with '=', e.g. --title=\"--body-file is confusing\".\n"
@@ -729,8 +660,7 @@ function runCommand(argv: string[], streamOutput: boolean): BinResult {
   // Round 60: the archive index is on unless the ledger or the environment
   // turns it off. Only a publishing write can create it, so this flag is read
   // once per command here and consulted under the publish path.
-  try { setArchiveIndexWrite(archiveIndexEnabled(readLedgerIndexMarker(context.file), process.env)); }
-  catch { resetArchiveIndexWrite(); }
+  setArchiveIndexWrite(ledgerConfigMarker(context.file).archiveIndex);
   let dispatched: BinResult;
   try {
     dispatched = withInputSnapshot(context, dispatch());
@@ -761,6 +691,10 @@ type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>["values"
  */
 function loadFile(file: string): LedgerDocument | CliResult {
   try {
+    // A FIFO or device would block `readFileSync` forever (round 60: the
+    // preview-token path is reached before the regular-file check a write
+    // already had). A named input must be a regular file.
+    if (file !== "-" && !statSync(file).isFile()) return err(`issuemd: cannot open '${file}': expected a regular file\n`, 2);
     const document = readLedgerDocument(file);
     // Stdin has no directory and no archive file (spec §1); only a named file is checked.
     const archived = file === "-" ? undefined : archiveFileRefusal(file, document.src);
@@ -772,34 +706,6 @@ function loadFile(file: string): LedgerDocument | CliResult {
     return err(msg, 2);
   }
 }
-
-/**
- * An archive file passed where a ledger belongs (round 36 spec §1). Parsing it
- * as a ledger would report a pile of missing sections, and a write would try
- * to turn it into one; name the ledger instead.
- */
-function archiveFileRefusal(file: string, text: string): CliResult | undefined {
-  const ledger = archiveHeaderLedger(text);
-  if (ledger === undefined) return undefined;
-  return err(`issuemd: '${file}' is the archive file of '${join(dirname(file), ledger)}'; pass the ledger\n`, 2);
-}
-
-/** `parseLedger` returns diagnostics instead of throwing; views need them up front. */
-function unusableLedger(ledger: ReturnType<typeof parseLedger>): CliResult | null {
-  const missing = ledger.errors.filter(({ code }) => code === "E120");
-  if (missing.length === 0) return null;
-  return err(missing.map(({ code, message }) => `${code}: ${message}`).join("\n") + "\n", 3);
-}
-
-/** Drop leading and trailing blank lines; internal ones are content. */
-function trimBlank(lines: string[]): string[] {
-  let start = 0;
-  let end = lines.length;
-  while (start < end && lines[start]!.trim() === "") start++;
-  while (end > start && lines[end - 1]!.trim() === "") end--;
-  return lines.slice(start, end);
-}
-
 // ---- read commands -----------------------------------------------------
 
 /**
@@ -837,22 +743,19 @@ function readArchiveOrProblem(path: string): ArchiveRead {
 }
 const archiveReadThrew = (error: unknown): ArchiveRead => ({ problem: `cannot read the archive file: ${(error as Error).message}` });
 /**
- * The ledger's archive-index switch. Only the preamble can carry the marker,
- * and the preamble is small, so read the head of the file instead of paying
- * for a whole-document read just to find one comment line.
+ * Whether the ledger's own marker allows the archive index. Only the preamble
+ * can carry it, and the preamble is small, so read the head of a *regular*
+ * file; anything else (FIFO, device, unreadable, stdin) answers "allowed" and
+ * lets the command itself report the real problem.
  */
-function readLedgerIndexMarker(file: string | undefined): readonly string[] {
-  if (file === undefined || file === "-") return [];
-  let fd: number | undefined;
+function ledgerConfigMarker(file: string | undefined): { archiveIndex: boolean } {
+  if (file === undefined || file === "-") return { archiveIndex: archiveIndexEnabled([], process.env) };
   try {
-    fd = openSync(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
-    const scratch = Buffer.allocUnsafe(64 * 1024);
-    const read = readSync(fd, scratch, 0, scratch.length, 0);
-    return scratch.subarray(0, Math.max(read, 0)).toString("utf8").split("\n").slice(0, 200);
+    if (!statSync(file).isFile()) return { archiveIndex: true };
+    const text = readFileSync(file, "utf8").slice(0, 64 * 1024);
+    return { archiveIndex: archiveIndexEnabled(text.split("\n"), process.env) };
   } catch {
-    return [];
-  } finally {
-    if (fd !== undefined) closeSync(fd);
+    return { archiveIndex: true };
   }
 }
 
@@ -1856,6 +1759,7 @@ function loadWritable(context: RunContext, file: string, expected?: string): Loa
   try {
     const path = ledgerFilePath(file);
     context.target = { file, path };
+    if (!statSync(path).isFile()) return err(`issuemd: cannot open '${file}': expected a regular file\n`, 2);
     const links = statSync(path).nlink;
     // Validation, parsing and the snapshot come from one stable byte read.
     const { raw, stat } = readRaw(path);

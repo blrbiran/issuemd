@@ -40,13 +40,23 @@ export type ArchiveBodyResolver = {
 const covers = spanCovers;
 
 /**
- * Round 60: when given, `readIndexed` may answer a body pointer without the
- * full-file read. It is asked only after the pointer's sha prefix is known and
- * returns `undefined` for every stale or unverifiable case, which leaves the
- * buffered read in charge.
+ * @internal Round 60: when given, `readIndexed` may answer a body pointer
+ * without the full-file read. It is asked only after the pointer's sha prefix
+ * is known and returns `undefined` for every stale or unverifiable case, which
+ * leaves the buffered read in charge.
  */
 export type IndexedBodyRead = (id: string, sha16: string) => { payload: string[]; archiveFile: string; frameLine: number; payloadLine: number; sha256: string } | undefined;
 
+export function archiveBodyResolver(
+  ledger: ReturnType<typeof parseLedger>,
+  readArchive: () => ArchiveRead | undefined,
+): ArchiveBodyResolver;
+/** @internal */
+export function archiveBodyResolver(
+  ledger: ReturnType<typeof parseLedger>,
+  readArchive: () => ArchiveRead | undefined,
+  readIndexed: IndexedBodyRead | undefined,
+): ArchiveBodyResolver;
 export function archiveBodyResolver(
   ledger: ReturnType<typeof parseLedger>,
   readArchive: () => ArchiveRead | undefined,
