@@ -2,6 +2,7 @@ import { dirname } from "node:path";
 import { realpathSync } from "node:fs";
 import type { ArchiveCheckRead, ArchiveRead, SiblingScan } from "./archive-file.js";
 import type { CheckFrameSource } from "./archive-check-facts.js";
+import { IndexFallback } from "./archive-index-source.js";
 import { checkLedgerWithIndex, checkParsedLedger, missingIdsNotes } from "./ledger-check.js";
 import type { LedgerDocument } from "./ledger-document.js";
 import { closeNoteScope } from "./ledger-read.js";
@@ -72,27 +73,41 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
   return { ledger, archive, siblings, report, notes: [...missingIdsNotes(ledger), ...(report.notes ?? [])] };
 }
 
-function closeNoteArchiveForDiagnostics(
-  document: LedgerDocument, readArchive: () => ArchiveRead | undefined, selection?: string,
-): ArchiveRead | undefined {
-  if (!document.parsed().lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))) return undefined;
-  if (selection != null) {
-    const index = document.index();
-    const found = index.findRow(selection);
-    if (!found) return undefined;
-    const scope = closeNoteScope(found);
-    const hasPointer = index.closeNotes().pointers.some(({ id }) => {
-      const owner = parseId(id);
-      return owner != null && scope.some((span) => spanCovers(span, owner));
-    });
-    if (!hasPointer) return undefined;
-  }
-  return readArchive() ?? { problem: "the ledger was read from stdin, so its archive file cannot be located" };
+function needsArchivedNoteDiagnostics(document: LedgerDocument, selection?: string): boolean {
+  if (!document.parsed().lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))) return false;
+  if (selection == null) return true;
+  const index = document.index();
+  const found = index.findRow(selection);
+  if (!found) return false;
+  const scope = closeNoteScope(found);
+  return index.closeNotes().pointers.some(({ id }) => {
+    const owner = parseId(id);
+    return owner != null && scope.some((span) => spanCovers(span, owner));
+  });
 }
 
 export function issueReadDiagnostics(
-  document: LedgerDocument, file: string, readArchive?: () => ArchiveRead | undefined, selection?: string, scanBody?: ReadBodyScan,
+  document: LedgerDocument,
+  file: string,
+  readArchive?: () => ArchiveRead | undefined,
+  selection?: string,
+  scanBody?: ReadBodyScan,
+  readSource?: () => CheckFrameSource | undefined,
 ): CheckReport {
-  const archive = readArchive && closeNoteArchiveForDiagnostics(document, readArchive, selection);
+  if (!needsArchivedNoteDiagnostics(document, selection)) {
+    return checkLedgerWithIndex(document.parsed(), file, {}, scanBody);
+  }
+  // Round 61: try the verified index source first; any doubt reruns the whole
+  // diagnostic on the buffered read, which is the pre-round-61 behavior.
+  if (readSource) {
+    try {
+      const source = readSource();
+      if (source) return checkLedgerWithIndex(document.parsed(), file, { archiveSource: source }, scanBody);
+    } catch (error) {
+      if (!(error instanceof IndexFallback)) throw error;
+    }
+  }
+  if (!readArchive) return checkLedgerWithIndex(document.parsed(), file, {}, scanBody);
+  const archive = readArchive() ?? { problem: "the ledger was read from stdin, so its archive file cannot be located" };
   return checkLedgerWithIndex(document.parsed(), file, { archive }, scanBody);
 }

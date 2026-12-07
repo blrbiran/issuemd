@@ -22,6 +22,7 @@
 import { createHash } from "node:crypto";
 import { bodyBlocksFor, bodyIdsOf } from "./document-index.js";
 import { readIndexedBodyFrame } from "./archive-index-bridge.js";
+import { indexedCheckSource } from "./archive-index-source.js";
 import { archiveFileRefusal, archiveNameHint, jsonReadFailure, knownOptionFor, mergeListFilters, PER_ID_WRITES, trimBlank, unusableLedger } from "./cli-shared.js";
 import { archiveIndexEnabled } from "./archive-index-config.js";
 import { resetArchiveIndexWrite, setArchiveIndexWrite } from "./archive-file.js";
@@ -140,7 +141,7 @@ import { readLedgerDocument, snapshotOf, type LedgerDocument } from "./ledger-do
 import { createParseIndex } from "./parse-index.js";
 import { bindWriteSource, materializeEdits, renameEdits, terminate, type EditPlan, type EditSource, type LineEdit, type Loaded } from "./edit-plan.js";
 import { inspectLedger, issueReadDiagnostics } from "./ledger-read-use-cases.js";
-import { withArchiveFacts, type CheckFrameSource } from "./archive-check-facts.js";
+import { noteFrameSource, withArchiveFacts, type CheckFrameSource } from "./archive-check-facts.js";
 
 import {
   acceptsJson, COMMANDS, COMMAND_OPTION_HELP, commandHelp, EXIT_CODES, HELP,
@@ -759,6 +760,37 @@ function indexedBodyReader(file: string, lines: readonly string[]) {
   return (id: string, sha16: string) => readIndexedBodyFrame(archivePath, archiveName, id, sha16);
 }
 
+/**
+ * One lazily built index-backed source per command (round 61). Read
+ * diagnostics and the close-note display path share it, so the index is read
+ * once and every verification failure falls back to the buffered archive read.
+ */
+function indexedReadSource(file: string, lines: readonly string[]): () => CheckFrameSource | undefined {
+  let read = false;
+  let source: CheckFrameSource | undefined;
+  return () => {
+    if (!read) {
+      read = true;
+      if (file !== "-" && archiveIndexEnabled(lines)) {
+        const ledgerPath = ledgerFilePath(file);
+        const archiveName = archiveNameOf(ledgerPath);
+        if (archiveName !== undefined) {
+          source = indexedCheckSource(join(dirname(ledgerPath), archiveName), basename(ledgerPath));
+        }
+      }
+    }
+    return source;
+  };
+}
+
+/** A close-note lookup over the shared index source; `undefined` takes the buffered read. */
+function noteSourceFor(readSource: () => CheckFrameSource | undefined): () => ReturnType<typeof noteFrameSource> | undefined {
+  return () => {
+    const source = readSource();
+    return source ? noteFrameSource(source) : undefined;
+  };
+}
+
 
 
 function cmdCheck(rest: string[], v: Values): CliResult {
@@ -1065,12 +1097,13 @@ function cmdList(rest: string[], v: Values): CliResult {
     if (!expanded) return err("issuemd list: --expand would produce more than 100000 entries\n", 2);
     issues = expanded;
   }
-  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
+  const readSource = indexedReadSource(file, ledger.lines);
+  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file), indexedBodyReader(file, ledger.lines), noteSourceFor(readSource));
   const bodyIndex = v["with-body"] ? loaded.index() : undefined;
   const index = bodyIndex && indexWithBody(ledger, issues, [...bodyIndex.bodyBlocks()]);
   const sharedBodyIndex = bodyIndex && mayContainFence(ledger.lines) ? bodyIndex : undefined;
   const scanBody = sharedBodyIndex && index && listedBodyScans(issues, index, sharedBodyIndex);
-  const report = issueReadDiagnostics(loaded, file, bodyIndex ? archiveFile.archive : undefined, undefined, scanBody);
+  const report = issueReadDiagnostics(loaded, file, bodyIndex ? archiveFile.archive : undefined, undefined, scanBody, bodyIndex ? readSource : undefined);
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
     wrongPriority + undeclaredStatus + unreadableNote(ledger);
   if (v["ids-only"]) {
@@ -1177,12 +1210,13 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
-  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file), indexedBodyReader(file, ledger.lines));
+  const readSource = indexedReadSource(file, ledger.lines);
+  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file), indexedBodyReader(file, ledger.lines), noteSourceFor(readSource));
   const index = loaded.index();
   const found = index.findRow(id);
   const block = found && index.bodyFor(found);
   const scanBody = block && index.scansFor([block]);
-  const report = issueReadDiagnostics(loaded, file, archiveFile.archive, id, scanBody);
+  const report = issueReadDiagnostics(loaded, file, archiveFile.archive, id, scanBody, readSource);
   const view = viewIssue(ledger, id, archiveFile, index);
   if (!view) {
     const bad = unreadableHolding(ledger, id);

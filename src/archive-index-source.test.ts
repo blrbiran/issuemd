@@ -85,3 +85,12 @@ test("an index with a section frame but no recorded heading is not trusted", () 
   writeFileSync(indexPath(archivePath), JSON.stringify(index));
   expect(indexedCheckSource(archivePath, ledgerName)).toBeUndefined();
 });
+
+test("a tampered section heading is verified against the archive bytes", () => {
+  const { source, archivePath, ledgerName } = publish([frame("section", "s-0123456789ab", ["正文"], { title: "旧章节" })]);
+  expect(source).toBeDefined();
+  const index = JSON.parse(readFileSync(indexPath(archivePath), "utf8"));
+  index.frames[0].heading = "### ## 另一个章节（issuemd 外置，勿手改）";
+  writeFileSync(indexPath(archivePath), JSON.stringify(index));
+  expect(indexedCheckSource(archivePath, ledgerName)).toBeUndefined();
+});

@@ -162,7 +162,18 @@ function validIndex(value: unknown): value is ArchiveIndex {
   if (typeof archive.name !== "string" || typeof archive.size !== "number" ||
       typeof archive.dev !== "number" || typeof archive.ino !== "number" ||
       typeof archive.mtimeMs !== "number") return false;
+  const header = index.header;
+  if (!header || typeof header !== "object") return false;
+  if (typeof header.encoding !== "string" || typeof header.finalNewline !== "boolean") return false;
+  if (header.ledger !== undefined && typeof header.ledger !== "string") return false;
+  if (index.duplicates !== undefined && (!Number.isSafeInteger(index.duplicates) || index.duplicates < 0)) return false;
+  if (index.tornTail !== undefined && (!Number.isSafeInteger(index.tornTail) || index.tornTail < 1)) return false;
   if (!Array.isArray(index.frames) || !Array.isArray(index.problems)) return false;
+  for (const problem of index.problems) {
+    if (typeof problem !== "object" || problem === null) return false;
+    const p = problem as { line?: unknown; message?: unknown };
+    if (!Number.isSafeInteger(p.line) || typeof p.message !== "string") return false;
+  }
   for (const frame of index.frames) {
     if (typeof frame !== "object" || frame === null) return false;
     const f = frame as ArchiveIndexFrame;
@@ -173,6 +184,9 @@ function validIndex(value: unknown): value is ArchiveIndex {
       if (!Number.isSafeInteger(n) || n < 0) return false;
     }
     if (f.payloadOffset < f.offset) return false;
+    // The frame's own arithmetic must hold: heading, marker, fence, `lines`
+    // payload lines, fence and end marker.
+    if (f.end - f.line - 4 !== f.lines) return false;
   }
   return true;
 }
@@ -213,17 +227,14 @@ export function readIndexedFrame(archivePath: string, frame: ArchiveIndexFrame):
   try {
     const stat = statSync(archivePath);
     if (!stat.isFile()) return { stale: true };
+    // A tampered/corrupted index must never drive a huge allocation or a read
+    // past EOF; the frame window has to fit in the file it describes.
+    if (!frameFits(frame, stat.size)) return { stale: true };
     // The frame heading is followed by the marker line; its own length is not
     // recorded, so read a window that stops at the first payload line.
     const header = readRange(fd, frame.offset, Math.max(frame.payloadOffset - frame.offset, 0));
     if (header === undefined) return { stale: true };
-    const lines = header.toString("utf8").split("\n");
-    const marker = /^<!-- issuemd:archive:v1 kind=([a-z][a-z0-9-]*) key=(\S+) sha256=([0-9a-f]{64}) lines=([1-9]\d*) date=\d{4}-\d{2}-\d{2} -->$/.exec(lines[1] ?? "");
-    if (!marker) return { stale: true };
-    if (marker[1] !== frame.kind || marker[2] !== frame.key || marker[3] !== frame.sha256 ||
-        Number(marker[4]) !== frame.lines) {
-      return { stale: true };
-    }
+    if (!headerMatches(header, frame)) return { stale: true };
     const payloadBytes = frame.payloadBytes;
     if (payloadBytes === 0) return { frame, payload: [] };
     const payload = readRange(fd, frame.payloadOffset, payloadBytes);
@@ -238,6 +249,46 @@ export function readIndexedFrame(archivePath: string, frame: ArchiveIndexFrame):
   } finally {
     closeSync(fd);
   }
+}
+
+/**
+ * Verify one frame's heading and marker without reading its payload. Section
+ * frames are consumed by W278 for their heading before any `load`, so the
+ * index source checks those headings once at construction.
+ * @internal
+ */
+export function readIndexedFrameHeader(archivePath: string, frame: ArchiveIndexFrame): boolean {
+  let fd: number;
+  try {
+    fd = openSync(archivePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  } catch {
+    return false;
+  }
+  try {
+    const stat = statSync(archivePath);
+    if (!stat.isFile() || !frameFits(frame, stat.size)) return false;
+    const header = readRange(fd, frame.offset, Math.max(frame.payloadOffset - frame.offset, 0));
+    return header !== undefined && headerMatches(header, frame);
+  } catch {
+    return false;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function frameFits(frame: ArchiveIndexFrame, size: number): boolean {
+  return frame.offset <= size && frame.payloadOffset <= size && frame.payloadBytes <= size - frame.payloadOffset;
+}
+
+function headerMatches(header: Buffer, frame: ArchiveIndexFrame): boolean {
+  const lines = header.toString("utf8").split("\n");
+  // A section frame's heading is user-visible through W278; compare it to the
+  // bytes the index was built from before anyone trusts it.
+  if (frame.heading !== undefined && lines[0] !== frame.heading) return false;
+  const marker = /^<!-- issuemd:archive:v1 kind=([a-z][a-z0-9-]*) key=(\S+) sha256=([0-9a-f]{64}) lines=([1-9]\d*) date=\d{4}-\d{2}-\d{2} -->$/.exec(lines[1] ?? "");
+  if (!marker) return false;
+  return marker[1] === frame.kind && marker[2] === frame.key && marker[3] === frame.sha256 &&
+    Number(marker[4]) === frame.lines;
 }
 
 function readRange(fd: number, start: number, length: number): Buffer | undefined {

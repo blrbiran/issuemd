@@ -17,17 +17,16 @@
  * @internal
  */
 
+import { basename } from "node:path";
 import type { CheckFrameSource, FrameHeader } from "./archive-check-facts.js";
 import { ledgerClaims } from "./archive-check-facts.js";
-import { indexMatches, readArchiveIndex, readIndexedFrame, type ArchiveIndexFrame } from "./archive-index.js";
+import { indexMatches, readArchiveIndex, readIndexedFrame, readIndexedFrameHeader, type ArchiveIndexFrame } from "./archive-index.js";
 
 /** The index cannot prove this answer; rerun on the verified scan. */
 export class IndexFallback extends Error {}
 
 const identity = (frame: { kind: string; key: string; sha256: string }) => `${frame.kind}\0${frame.key}\0${frame.sha256}`;
 const claimIdentity = (frame: { kind: string; key: string; sha256: string }) => `${frame.kind}\0${frame.key}\0${frame.sha256.slice(0, 16)}`;
-
-const ENCODINGS = new Set(["ok", "bom", "crlf", "invalid-utf8"]);
 
 /**
  * A verified-scan-backed source, or `undefined` when the index is absent,
@@ -37,12 +36,20 @@ const ENCODINGS = new Set(["ok", "bom", "crlf", "invalid-utf8"]);
 export function indexedCheckSource(archivePath: string, expectedLedgerName?: string): CheckFrameSource | undefined {
   const index = readArchiveIndex(archivePath);
   if (!index || index.problems.length > 0 || index.tornTail !== undefined) return undefined;
-  if (!ENCODINGS.has(index.header.encoding)) return undefined;
+  // A non-canonical archive still has a valid scan, but its W277 wording is
+  // easier to keep byte-identical by leaving it to the materialized read.
+  if (index.header.encoding !== "ok") return undefined;
+  if (index.archive.name !== basename(archivePath)) return undefined;
   if (expectedLedgerName !== undefined && index.header.ledger !== undefined && index.header.ledger !== expectedLedgerName) return undefined;
   // A section pointer's W278 needs the heading it was moved from; an older
   // index does not have it, and guessing would change that warning.
   if (index.frames.some((frame) => frame.kind === "section" && frame.heading === undefined)) return undefined;
   if (!indexMatches(index, archivePath)) return undefined;
+  // W278 reads a section frame's heading without loading its payload, so the
+  // heading bytes are verified once here rather than at first use.
+  for (const frame of index.frames) {
+    if (frame.kind === "section" && !readIndexedFrameHeader(archivePath, frame)) return undefined;
+  }
   const frames: FrameHeader[] = index.frames.map(({ kind, key, sha256, line, end, heading }) => ({
     kind, key, sha256, line, end,
     ...(kind === "section" && heading !== undefined ? { heading } : {}),
