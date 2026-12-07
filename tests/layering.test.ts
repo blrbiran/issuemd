@@ -31,7 +31,7 @@ function importsOf(text: string): string[] {
  * the publish path calls its writer. The allowlist below pins the exact APIs
  * and the exact targets so it cannot grow into a general writer.
  */
-const LEAF_MODULES = ["cli-help.ts", "cli-format.ts", "cli-result.ts", "marker-guard.ts", "document-index.ts", "cli-shared.ts", "body-scope.ts", "archive-index.ts", "archive-index-bridge.ts", "archive-index-config.ts"];
+const LEAF_MODULES = ["cli-help.ts", "cli-format.ts", "cli-result.ts", "marker-guard.ts", "document-index.ts", "cli-shared.ts", "body-scope.ts", "archive-index.ts", "archive-index-bridge.ts", "archive-index-config.ts", "archive-index-source.ts"];
 const WRITE_ALLOWLIST: Record<string, RegExp> = {
   "archive-index.ts": /^(?:writeFileSync|renameSync|rmSync)$/m,
 };
@@ -79,6 +79,7 @@ test("each extracted module exports the code it moved, not a re-export shell", (
     "cli-shared.ts": ["export function jsonReadFailure", "export function mergeListFilters"],
     "body-scope.ts": ["export function fencesOf", "export function visibilityOf"],
     "archive-index.ts": ["export function writeArchiveIndex", "export function readIndexedFrame"],
+    "archive-index-source.ts": ["export class IndexFallback", "export function indexedCheckSource"],
   };
   for (const [name, needles] of Object.entries(expected)) {
     const text = read(name);
