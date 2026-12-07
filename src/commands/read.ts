@@ -14,6 +14,9 @@
  * @internal
  */
 
+// A test can prove this module did not load for `--version`/`--help` without
+// changing any normal output (the marker is opt-in and goes to stderr).
+if (process.env.ISSUEMD_TEST_TRACE_IMPORTS === "1") process.stderr.write("commands/read\n");
 import { accessSync, constants as fsConstants } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { archiveIndexEnabled } from "../archive-index-config.js";

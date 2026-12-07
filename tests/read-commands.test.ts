@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { built } from "./built.js";
@@ -63,4 +64,22 @@ test("every read verb is dispatched from the read module", async () => {
   // `limits` is a dual verb (read without `--id`, a write with it) and stays
   // beside the commit engine until S63.
   expect(Object.keys(readCommands)).toEqual(["check", "find", "list", "show", "counts", "read"]);
+});
+test("--version and --help do not load the read command module", () => {
+  for (const args of [["--version"], ["--help"]]) {
+    const result = spawnSync(process.execPath, [built("bin/issuemd.js"), ...args], {
+      encoding: "utf8",
+      env: { ...process.env, ISSUEMD_TEST_TRACE_IMPORTS: "1" },
+    });
+    expect({ args: args.join(" "), status: result.status }).toEqual({ args: args.join(" "), status: 0 });
+    expect({ args: args.join(" "), loaded: result.stderr.includes("commands/read") })
+      .toEqual({ args: args.join(" "), loaded: false });
+  }
+  // A read verb does load it, so the probe itself is not vacuous.
+  const listed = spawnSync(process.execPath, [built("bin/issuemd.js"), "list", "fixtures/canonical-clean.md", "--json"], {
+    encoding: "utf8",
+    env: { ...process.env, ISSUEMD_TEST_TRACE_IMPORTS: "1" },
+  });
+  expect(listed.status).toBe(0);
+  expect(listed.stderr).toContain("commands/read");
 });
