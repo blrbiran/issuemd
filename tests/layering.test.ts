@@ -54,9 +54,10 @@ test("cli.ts only shrinks (lower the ceiling in the commit that moves code out)"
   // here matches `wc -l`.
   const text = read("cli.ts");
   const lines = text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length;
-  // 8,245 after the marker-guard extraction (8,406 after the result envelope). No slice has had to raise
-  // this; if one must, say why in the commit message and raise it here.
-  const CEILING = 8_198;
+  // 8,228 after round 61 added the index-backed read wiring (indexedReadSource,
+  // noteSourceFor, two call sites). No implementation moved out in that round,
+  // so this is the one raise; the CLI split must lower it again.
+  const CEILING = 8_228;
   expect({ lines, overCeiling: lines > CEILING }).toEqual({ lines, overCeiling: false });
 });
 
