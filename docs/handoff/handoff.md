@@ -51,7 +51,7 @@
 - **性能（同机交替 5 轮中位，对照同源构建的 r61 HEAD）。** `check` 571→583 ms、`show` 214→221 ms、`list` 216→210 ms、`close --dry-run` 310→316 ms、`body --all-open --to-archive` 479→488 ms——全部在 ±3% 噪声内。**本轮是结构收益，不是速度收益；如实记录，不宣称 100×。**
 - **规模变化。** `cli.ts` 8,228 → 7,125 行（−1,103）；新增 `commands/read.ts` 979、`cli-shared.ts` 264→384、`ledger-facts.ts` 69、`structural-view.test.ts` 与 `read-commands.test.ts`。运行时总量净减约 30 行（搬动带来的 import 净增抵消了删除）。
 - **下一步建议。** ①S64 续：先把 `parseIfUnchanged`/`inputDigest`/`openFailure` 的实现搬到 `cli-commit.ts`、`cli.ts` 留转发，再搬 20 个写动词到 `commands/write.ts`，最后按命令动态 import；退出条件 `cli.ts ≤3,000`、`--version ≤60 ms`。②S65 专轮：按六类契约归并 `round*`，每条退役用例记录旧用例、替代用例与反向验证。③S66：`adopt.ts`（1,477 行）降级为子命令/脚本，`archivedCitationsOf` 与 moved-criteria 的物化读改为帧源。
-- **等 owner。** `origin/main` 在本轮结束时会由本轮提交推送（owner 已临时授权）；Windows 验收、#277 独立可信基线、`.idx` 在真实大任务上的默认值取舍仍待 owner。
+- **等 owner。** 本轮提交已推送到 `origin/main`（10 笔，快进，无冲突）；Windows 验收、#277 独立可信基线、`.idx` 在真实大任务上的默认值取舍仍待 owner。
 
 ## 第六十一轮（2026-12-07）
 
