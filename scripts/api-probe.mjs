@@ -99,30 +99,38 @@ function resolveSymbol(checker, symbol) {
  * each, resolved through the alias, so the shape is part of the surface.
  */
 function hiddenTypes(checker, symbol, exported) {
+  // A signature prints the *alias name*, not its shape, so a moved or reshaped
+  // non-exported options type would slip through a signature-only comparison.
+  // Collect the declaration text of every non-exported alias/interface/class
+  // the signature reaches; moving one to another file keeps the same text.
   const seen = new Map();
-  const record = (alias) => {
-    const name = alias.name;
-    if (exported.has(name) || seen.has(name)) return;
-    seen.set(name, checker.typeToString(checker.getDeclaredTypeOfSymbol(alias), undefined, ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.InTypeAlias));
-  };
   const visitType = (type, depth) => {
-    if (!type || depth > 6) return;
-    // A union nests its members; each one carries its own alias symbol.
+    if (!type || depth > 3) return;
     for (const part of type.types ?? [type]) {
-      if (part.aliasSymbol) record(part.aliasSymbol);
-      if (part.symbol?.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias | ts.SymbolFlags.Class) && part.symbol.name !== "__type") record(part.symbol);
-    }
-    if (type.getProperties) {
-      for (const property of type.getProperties().slice(0, 200)) {
-        const declaration = property.valueDeclaration ?? property.declarations?.[0];
-        if (declaration) visitType(checker.getTypeOfSymbolAtLocation(property, declaration), depth + 1);
+      for (let candidate of [part.aliasSymbol, part.symbol]) {
+        if (!candidate || exported.has(candidate.name)) continue;
+        // A re-exported type has only an import declaration; follow it to the
+        // module that declares the shape so a change there is still seen.
+        if (candidate.flags & ts.SymbolFlags.Alias) candidate = checker.getAliasedSymbol(candidate);
+        if (!candidate || exported.has(candidate.name)) continue;
+        const declaration = candidate.declarations?.find((node) =>
+          ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node) || ts.isClassDeclaration(node));
+        if (!declaration || seen.has(candidate.name)) continue;
+        seen.set(candidate.name, declaration.getText().replace(/^export\s+/, "").replace(/\s+/g, " ").trim());
+        // `CommitWithArchiveOptions = CommitOptions & {…}` only names the base
+        // alias; recurse so a field dropped from CommitOptions is still seen.
+        visitType(checker.getDeclaredTypeOfSymbol(candidate), depth + 1);
       }
+    }
+    for (const property of (type.getProperties?.() ?? []).slice(0, 60)) {
+      const declaration = property.valueDeclaration ?? property.declarations?.[0];
+      if (declaration) visitType(checker.getTypeOfSymbolAtLocation(property, declaration), depth + 1);
     }
   };
   for (const signature of signaturesOf(checker, symbol)) {
     for (const parameter of signature.getParameters()) {
-      const parameterDeclaration = parameter.valueDeclaration ?? parameter.declarations?.[0];
-      if (parameterDeclaration) visitType(checker.getTypeOfSymbolAtLocation(parameter, parameterDeclaration), 0);
+      const declaration = parameter.valueDeclaration ?? parameter.declarations?.[0];
+      if (declaration) visitType(checker.getTypeOfSymbolAtLocation(parameter, declaration), 0);
     }
     visitType(signature.getReturnType(), 0);
   }
