@@ -146,7 +146,6 @@ import { readLedgerDocument, snapshotOf, type LedgerDocument } from "./ledger-do
 import { createParseIndex } from "./parse-index.js";
 import { bindWriteSource, materializeEdits, renameEdits, terminate, type EditPlan, type EditSource, type LineEdit, type Loaded } from "./edit-plan.js";
 import { inspectLedger, issueReadDiagnostics } from "./ledger-read-use-cases.js";
-import { readCommands } from "./commands/read.js";
 import { noteFrameSource, withArchiveFacts, type CheckFrameSource } from "./archive-check-facts.js";
 
 import {
@@ -413,6 +412,14 @@ function findDashPatternHint(argv: string[], error: Error, known: (arg: string) 
 
 type BinResult = CliResult & { stdoutChunks?: Iterable<string> };
 
+/** The read verbs load only when a read command runs, so `--version` never pays for them. */
+let readCommandsModule: Promise<typeof import("./commands/read.js")> | undefined;
+function readModule(): Promise<typeof import("./commands/read.js")> {
+  return readCommandsModule ??= import("./commands/read.js");
+}
+
+
+
 export async function run(argv: string[]): Promise<CliResult> {
   return runCommand(argv, false);
 }
@@ -422,7 +429,8 @@ export async function runForBin(argv: string[]): Promise<BinResult> {
   return runCommand(argv, true);
 }
 
-function runCommand(argv: string[], streamOutput: boolean): BinResult {
+/** Run one command. Async so the read module loads only when a read verb runs. */
+async function runCommand(argv: string[], streamOutput: boolean): Promise<BinResult> {
   const rawArgv = argv;
   argv = mergeListFilters(argv);
   let parsed;
@@ -513,23 +521,22 @@ function runCommand(argv: string[], streamOutput: boolean): BinResult {
       ? "use a single preview gate and do not add a report to an apply command" : undefined,
   };
 
-  const dispatch = (): BinResult => {
-  const read = readCommands;
+  const dispatch = async (): Promise<BinResult> => {
   switch (head) {
     case "check":
-      return read.check(positionals.slice(1), values, checkBodyAdvice);
+      return (await readModule()).readCommands.check(positionals.slice(1), values, checkBodyAdvice);
     case "find":
-      return read.find(positionals.slice(1), values, streamOutput);
+      return (await readModule()).readCommands.find(positionals.slice(1), values, streamOutput);
     case "list":
-      return read.list(positionals.slice(1), values);
+      return (await readModule()).readCommands.list(positionals.slice(1), values);
     case "show":
-      return read.show(positionals.slice(1), values);
+      return (await readModule()).readCommands.show(positionals.slice(1), values);
     case "counts":
-      return read.counts(positionals.slice(1), values);
+      return (await readModule()).readCommands.counts(positionals.slice(1), values);
     case "limits":
       return cmdLimits(context, positionals.slice(1), values);
     case "read":
-      return read.read(positionals.slice(1), values);
+      return (await readModule()).readCommands.read(positionals.slice(1), values);
     case "new":
       return cmdNew(context, positionals.slice(1), values);
     case "close":
@@ -578,7 +585,7 @@ function runCommand(argv: string[], streamOutput: boolean): BinResult {
   setArchiveIndexWrite(true);
   let dispatched: BinResult;
   try {
-    dispatched = withInputSnapshot(context, dispatch());
+    dispatched = withInputSnapshot(context, await dispatch());
   } finally {
     resetArchiveIndexWrite();
   }
