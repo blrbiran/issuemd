@@ -27,27 +27,28 @@ async function measure(args: string[], source = canonical) {
   }
 }
 
-test.skipIf(process.platform === "win32")("close with a body backup parses the original, the pre-pointer and the post-pointer candidates", async () => {
+test.skipIf(process.platform === "win32")("close with a body backup parses the source and the final candidate only", async () => {
   const path = join(dir, "backup.md");
   const { result, parses } = await measure(["close", path, "2", "--dry-run"]);
   expect(result.code).toBe(0);
-  // Original, the note/items frame candidate (pre-pointer), the terminated
-  // post-pointer candidate, and the criteria-items frame proof.
-  expect(parses).toBe(4);
+  // Round 63: the note/items candidate's archive and criteria proofs run on a
+  // structural view of the same bytes, so only the source and the final
+  // candidate are full parses.
+  expect(parses).toBe(2);
 });
 
 test("close --keep-body shares one candidate parse between the archive proof and the gate", async () => {
   const path = join(dir, "keep.md");
   const { result, parses } = await measure(["close", path, "2", "--dry-run", "--keep-body"]);
   expect(result.code).toBe(0);
-  expect(parses).toBe(3);
+  expect(parses).toBe(2);
 });
 
 test("close --drop-body shares the candidate parse with the gate", async () => {
   const path = join(dir, "drop.md");
   const { result, parses } = await measure(["close", path, "2", "--dry-run", "--drop-body"]);
   expect(result.code).toBe(0);
-  expect(parses).toBe(3);
+  expect(parses).toBe(2);
 });
 
 test.skipIf(process.platform === "win32")("close with a note proves the first valid padding only", async () => {
@@ -55,9 +56,9 @@ test.skipIf(process.platform === "win32")("close with a note proves the first va
   const { result, parses } = await measure(["close", path, "2", "--dry-run", "--status", "已修", "--note", "done"]);
   expect(result.code).toBe(0);
   expect(result.stderr).toContain("note:");
-  // Original, the note candidate, the terminated post-pointer candidate, the
-  // criteria-items frame proof and one padding strip (the second is lazy).
-  expect(parses).toBe(5);
+  // Round 63: source + final candidate; the note candidate and the padding
+  // strip prove the same bytes structurally instead of parsing them.
+  expect(parses).toBe(2);
 });
 
 test("a four-id batch hands its last candidate to the final commit", async () => {

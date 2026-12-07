@@ -4,7 +4,7 @@ import { ledgerIdentity, parsePlanToken, planTokenFor } from "./body-manifest.js
 import type { ApplyMode, CliResult, MarkerAllowance } from "./cli.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "./criteria-items-record.js";
-import { bindWriteSource, finalizeCandidate, type EditSource, type Loaded } from "./edit-plan.js";
+import { bindWriteSource, finalizeCandidate, terminate, type EditSource, type Loaded } from "./edit-plan.js";
 import { joinDocument } from "./io.js";
 import {
   APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, bodyBlocks,
@@ -485,7 +485,8 @@ export function planOpenClose(input: {
 
   let noteKey: string | undefined;
   let noteFrame: string[] | undefined;
-  let noteCandidate: ParsedText | undefined;
+  // Only its bytes are needed here; the single finalize below owns the parse.
+  let noteCandidate: { content: string } | undefined;
   let itemsFrame: string[] | undefined;
   let plan: string | undefined;
   // Items the body carried before this close; >1 means the cell alone cannot
@@ -548,12 +549,17 @@ export function planOpenClose(input: {
       if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
       lines = [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
     }
-    noteCandidate = finalizeCandidate(loaded, lines, preserveTrailingBlanks);
-    const { content: candidateText, parsed: candidate } = noteCandidate;
-    if (archivePayloadSnapshot(ledger, keepBody ? idText : undefined) !== archivePayloadSnapshot(candidate, keepBody ? idText : undefined) ||
-        archiveFramingSnapshot(ledger, keepBody ? idText : undefined) !== archiveFramingSnapshot(candidate, keepBody ? idText : undefined)) {
+    // This proof only needs the archive inventory: a structural scan of the
+    // same bytes answers it without the full parse (round 63). The final
+    // candidate is finalized once, below, and the gate reuses that parse.
+    const noteLines = terminate(lines, loaded.doc, loaded.lines, preserveTrailingBlanks);
+    const candidateText = joinDocument(noteLines, loaded.doc);
+    const candidateView = structuralView(noteLines, loaded.doc.finalNewline);
+    if (archivePayloadSnapshot(ledger, keepBody ? idText : undefined) !== archivePayloadSnapshot(candidateView, keepBody ? idText : undefined) ||
+        archiveFramingSnapshot(ledger, keepBody ? idText : undefined) !== archiveFramingSnapshot(candidateView, keepBody ? idText : undefined)) {
       return err("issuemd close: existing archive payload or framing would change\n", 3);
     }
+    noteCandidate = { content: candidateText };
     if (note && withPlan) {
       plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, ...(supersedes != null ? { supersedes } : {}), candidate: candidateText }, date, v["if-plan"] == null ? undefined : parsePlanToken(v["if-plan"]));
       if (v["if-plan"] != null && v["if-plan"] !== plan) return stalePlan(true);
@@ -579,7 +585,7 @@ export function planOpenClose(input: {
   // Reuse the plan's parse at the gate when the bytes match. An unadorned
   // close needs no parse before the gate; keep that path lazy.
   const final = backup || archive || noteCandidate
-    ? finalizeCandidate(loaded, lines, preserveTrailingBlanks, noteCandidate)
+    ? finalizeCandidate(loaded, lines, preserveTrailingBlanks)
     : undefined;
 
   if (archive && archivedPayloadLines) {

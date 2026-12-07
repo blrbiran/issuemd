@@ -1077,7 +1077,8 @@ function gateCandidate(
     const added = inventoryCriteriaItemsRecords(parsed).records.filter((record) => record.id === appendedItems.id);
     const withoutAdded = [...newLines];
     if (added.length === 1) withoutAdded.splice(added[0]!.start - 1, added[0]!.end - added[0]!.start + 1);
-    const stripped = parseLedger(joinDocument(withoutAdded, loaded.doc));
+    // Structural scan proves the remainder; the inventory reads lines only (round 63).
+    const stripped = structuralView(withoutAdded, loaded.doc.finalNewline);
     const frames = (ledger: ReturnType<typeof parseLedger>) => inventoryCriteriaItemsRecords(ledger).records
       .map((record) => ledger.lines.slice(record.start - 1, record.end).join("\n"));
     if (added.length !== 1 ||
@@ -1103,7 +1104,7 @@ function gateCandidate(
       const strip = (after: number) => {
         const out = [...candidateLines];
         if (added.length === 1) out.splice(added[0]!.start - 2, appendedNote.lines.length + 1 + after);
-        return parseLedger(joinDocument(out, loaded.doc));
+        return structuralView(out, loaded.doc.finalNewline);
       };
       if (added.length !== 1 || next.problems.length !== old.problems.length ||
           JSON.stringify(candidateLines.slice(added[0]!.start - 1, added[0]!.end)) !== JSON.stringify(appendedNote.lines) ||
