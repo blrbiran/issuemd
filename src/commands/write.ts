@@ -1688,11 +1688,15 @@ function validateEvidenceMove(
   const early = conservationProblem(loaded.lines, candidate, restored);
   if (early) return err(`issuemd body --to-archive: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
   const { facts, warning } = moveReservations(file);
-  const after = parseLedger(joinDocument(candidate, loaded.doc));
+  const content = joinDocument(candidate, loaded.doc);
+  const after = parseLedger(content);
   const appended = archiveReservationFactsOf(frames, (frame) => frame.payload);
   const freed = freedIdsWithArchiveFacts(ledger, after, facts, appended);
   if (freed) return err(`issuemd body --to-archive: moving these rounds out would free ids they reserve by reference (${freed}); nothing written\n`, 3);
-  return { warning };
+  // The gate re-parses the same candidate text on the W201 path; hand it this
+  // parse. gateCandidate keeps its own eq-check (candidateParse.content ===
+  // content), so if terminate() changes the bytes it still re-parses.
+  return { warning, parsedCandidate: { content, parsed: after } };
 }
 
 type ArchiveAdviceSource = {
@@ -1738,11 +1742,15 @@ function archiveBodyAdvice(
     if (!source) return;
     const { loaded, errors } = source;
     const evidence = planEvidenceCandidate(ledger, loaded.lines, [plan], [], localDate());
-    if ("error" in evidence || "code" in validateEvidenceMove(file, loaded, ledger, evidence)) return;
+    if ("error" in evidence) return;
+    const validated = validateEvidenceMove(file, loaded, ledger, evidence);
+    if ("code" in validated) return;
     const { candidate, frames, restored } = evidence;
-    const gated = gateArchiveCandidate(file, loaded, errors, candidate, frames, baseline
-      ? { baselineWarnings: { parsed: ledger, warnings: baseline.warnings } }
-      : {});
+    const parsedCandidate = validated.parsedCandidate;
+    const gated = gateArchiveCandidate(file, loaded, errors, candidate, frames, {
+      ...(baseline ? { baselineWarnings: { parsed: ledger, warnings: baseline.warnings } } : {}),
+      ...(parsedCandidate ? { candidateParse: parsedCandidate } : {}),
+    });
     if ("code" in gated || conservationProblem(loaded.lines, gated.newLines, restored)) return;
     if (probeArchive(loaded.path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings })) return;
     return `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run`;
