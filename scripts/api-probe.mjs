@@ -78,6 +78,64 @@ function kindOf(symbol) {
   return `flags:${symbol.flags}`;
 }
 
+/** Resolve a re-export to what it names, so moving a body behind a re-export reads the same. */
+function resolveSymbol(checker, symbol) {
+  let current = symbol;
+  for (let depth = 0; depth < 8 && current.flags & ts.SymbolFlags.Alias; depth++) {
+    try {
+      current = checker.getAliasedSymbol(current);
+    } catch {
+      break;
+    }
+  }
+  return current;
+}
+
+/**
+ * The types an exported signature names but the module does not export
+ * (`ParsedIfUnchanged`, `CommitOptions`, `StalePlan`, …). A signature string
+ * prints the *alias name*, not its shape, so a move that silently changes one
+ * of these would pass a signature-only comparison. Return `name: shape` for
+ * each, resolved through the alias, so the shape is part of the surface.
+ */
+function hiddenTypes(checker, symbol, exported) {
+  const seen = new Map();
+  const record = (alias) => {
+    const name = alias.name;
+    if (exported.has(name) || seen.has(name)) return;
+    seen.set(name, checker.typeToString(checker.getDeclaredTypeOfSymbol(alias), undefined, ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.InTypeAlias));
+  };
+  const visitType = (type, depth) => {
+    if (!type || depth > 6) return;
+    // A union nests its members; each one carries its own alias symbol.
+    for (const part of type.types ?? [type]) {
+      if (part.aliasSymbol) record(part.aliasSymbol);
+      if (part.symbol?.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias | ts.SymbolFlags.Class) && part.symbol.name !== "__type") record(part.symbol);
+    }
+    if (type.getProperties) {
+      for (const property of type.getProperties().slice(0, 200)) {
+        const declaration = property.valueDeclaration ?? property.declarations?.[0];
+        if (declaration) visitType(checker.getTypeOfSymbolAtLocation(property, declaration), depth + 1);
+      }
+    }
+  };
+  for (const signature of signaturesOf(checker, symbol)) {
+    for (const parameter of signature.getParameters()) {
+      const parameterDeclaration = parameter.valueDeclaration ?? parameter.declarations?.[0];
+      if (parameterDeclaration) visitType(checker.getTypeOfSymbolAtLocation(parameter, parameterDeclaration), 0);
+    }
+    visitType(signature.getReturnType(), 0);
+  }
+  return [...seen.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+function signaturesOf(checker, symbol) {
+  const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0];
+  if (!declaration) return [];
+  const type = checker.getTypeOfSymbolAtLocation(symbol, declaration);
+  return checker.getSignaturesOfType(type, ts.SignatureKind.Call);
+}
+
 /** One build's exported surface for one declaration file. */
 function surface(program, file) {
   const checker = program.getTypeChecker();
@@ -85,20 +143,17 @@ function surface(program, file) {
   if (!source) return undefined;
   const moduleSymbol = checker.getSymbolAtLocation(source);
   if (!moduleSymbol) return undefined;
+  const exported = new Set(checker.getExportsOfModule(moduleSymbol).map((symbol) => symbol.name));
   const entries = new Map();
   for (const symbol of checker.getExportsOfModule(moduleSymbol)) {
-    const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0];
-    const kind = kindOf(symbol);
+    const target = resolveSymbol(checker, symbol);
+    const declaration = target.valueDeclaration ?? target.declarations?.[0];
+    const kind = kindOf(target);
     let signature;
     try {
-      if (symbol.flags & ts.SymbolFlags.Alias) {
-        // A re-export: report what it resolves to, so moving a body behind a
-        // re-export keeps the same surface.
-        const target = checker.getAliasedSymbol(symbol);
-        signature = describe(checker, target, target.valueDeclaration ?? target.declarations?.[0]);
-      } else {
-        signature = describe(checker, symbol, declaration);
-      }
+      signature = describe(checker, target, declaration);
+      const hidden = hiddenTypes(checker, target, exported);
+      if (hidden.length) signature += ` | ${hidden.map(([name, shape]) => `${name}=${shape}`).join(" ")}`;
     } catch (error) {
       signature = `error:${(error instanceof Error ? error.message : String(error))}`;
     }
