@@ -31,7 +31,10 @@ function importsOf(text: string): string[] {
  * the publish path calls its writer. The allowlist below pins the exact APIs
  * and the exact targets so it cannot grow into a general writer.
  */
-const LEAF_MODULES = ["cli-help.ts", "cli-format.ts", "cli-result.ts", "marker-guard.ts", "document-index.ts", "cli-shared.ts", "body-scope.ts", "archive-index.ts", "archive-index-bridge.ts", "archive-index-config.ts", "archive-index-source.ts"];
+const LEAF_MODULES = ["cli-help.ts", "cli-format.ts", "cli-result.ts", "marker-guard.ts", "document-index.ts", "cli-shared.ts", "body-scope.ts", "archive-index.ts", "archive-index-bridge.ts", "archive-index-config.ts", "archive-index-source.ts", "ledger-facts.ts"];
+// `commands/read.ts` is gated by tests/read-commands.test.ts on the emitted JS:
+// it lives one directory down, so `importsOf` (which only reads "./…") is blind
+// to it, and the real requirement there is a resolved import graph, not a name.
 const WRITE_ALLOWLIST: Record<string, RegExp> = {
   "archive-index.ts": /^(?:writeFileSync|renameSync|rmSync)$/m,
 };
@@ -54,10 +57,9 @@ test("cli.ts only shrinks (lower the ceiling in the commit that moves code out)"
   // here matches `wc -l`.
   const text = read("cli.ts");
   const lines = text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length;
-  // 8,228 after round 61 added the index-backed read wiring (indexedReadSource,
-  // noteSourceFor, two call sites). No implementation moved out in that round,
-  // so this is the one raise; the CLI split must lower it again.
-  const CEILING = 8_228;
+  // 8,228 after round 61; round 62 moved the option table and 15 helpers to
+  // cli-shared.ts (8,000).
+  const CEILING = 8_000;
   expect({ lines, overCeiling: lines > CEILING }).toEqual({ lines, overCeiling: false });
 });
 
@@ -77,7 +79,8 @@ test("each extracted module exports the code it moved, not a re-export shell", (
     "cli-result.ts": ["export type CliResult", "export function ok", "export function err"],
     "marker-guard.ts": ["export function lostArchiveMarkers", "export function markerLossProblem"],
     "document-index.ts": ["export function rowCovering", "export function bodyBlocksFor"],
-    "cli-shared.ts": ["export function jsonReadFailure", "export function mergeListFilters"],
+    "cli-shared.ts": ["export function jsonReadFailure", "export function mergeListFilters", "export const OPTIONS", "export function loadFile", "export type Values", "export function statusCategory"],
+    "ledger-facts.ts": ["export const PROJECTIONS", "export function noteProjection", "export function projectionStats"],
     "body-scope.ts": ["export function fencesOf", "export function visibilityOf"],
     "archive-index.ts": ["export function writeArchiveIndex", "export function readIndexedFrame"],
     "archive-index-source.ts": ["export class IndexFallback", "export function indexedCheckSource"],

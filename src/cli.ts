@@ -23,7 +23,12 @@ import { createHash } from "node:crypto";
 import { bodyBlocksFor, bodyIdsOf } from "./document-index.js";
 import { readIndexedBodyFrame } from "./archive-index-bridge.js";
 import { indexedCheckSource } from "./archive-index-source.js";
-import { archiveFileRefusal, archiveNameHint, jsonReadFailure, knownOptionFor, mergeListFilters, PER_ID_WRITES, trimBlank, unusableLedger } from "./cli-shared.js";
+import {
+  archiveFileRefusal, archiveForCheck, archiveNameHint, archiveReadThrew, bodyContentEnd, editDistance, expungedRefusal,
+  isExpunged, jsonReadFailure, knownOptionFor, labelKey, ledgerFilePath, loadFile, mergeListFilters, onceArchive,
+  OPTIONS, parseOccurrence, PER_ID_WRITES, readArchiveOrProblem, renameCopyHint as renameCopyHintShared, statusCategory,
+  suggestLabel, trimBlank, unusableLedger, type Values,
+} from "./cli-shared.js";
 import { archiveIndexEnabled } from "./archive-index-config.js";
 import { resetArchiveIndexWrite, setArchiveIndexWrite } from "./archive-file.js";
 import { parseArgs, type ParseArgsConfig } from "node:util";
@@ -141,6 +146,7 @@ import { readLedgerDocument, snapshotOf, type LedgerDocument } from "./ledger-do
 import { createParseIndex } from "./parse-index.js";
 import { bindWriteSource, materializeEdits, renameEdits, terminate, type EditPlan, type EditSource, type LineEdit, type Loaded } from "./edit-plan.js";
 import { inspectLedger, issueReadDiagnostics } from "./ledger-read-use-cases.js";
+import { readCommands } from "./commands/read.js";
 import { noteFrameSource, withArchiveFacts, type CheckFrameSource } from "./archive-check-facts.js";
 
 import {
@@ -238,101 +244,6 @@ const VERSION = (() => {
   }
   return "unknown";
 })();
-
-const OPTIONS = {
-  json: { type: "boolean" },
-  positions: { type: "boolean" },
-  "help": { type: "boolean", short: "h" },
-  version: { type: "boolean" },
-  strict: { type: "boolean" },
-  "verify-commits": { type: "boolean" },
-  markdown: { type: "boolean" },
-  // limits
-  "body-bytes": { type: "string" },
-  "body-lines": { type: "string" },
-  clear: { type: "boolean" },
-  confirm: { type: "boolean" },
-  legacy: { type: "boolean" },
-  // list
-  status: { type: "string" },
-  priority: { type: "string" },
-  closed: { type: "boolean" },
-  all: { type: "boolean" },
-  // show
-  label: { type: "string" },
-  occurrence: { type: "string" },
-  archived: { type: "boolean" },
-  "body-only": { type: "boolean" },
-  // shared write options
-  "dry-run": { type: "boolean" },
-  "if-unchanged": { type: "string" },
-  "if-plan": { type: "string" },
-  // new
-  title: { type: "string" },
-  id: { type: "string" },
-  "allow-duplicate-title": { type: "boolean" },
-  "body-file": { type: "string" },
-  "from-manifest": { type: "string" },
-  "drop-criteria": { type: "boolean" },
-  "allow-archived-drop": { type: "boolean" },
-  append: { type: "boolean" },
-  before: { type: "string" },
-  "move-evidence": { type: "string" },
-  "drop-block": { type: "string" },
-  relabel: { type: "string" },
-  drop: { type: "boolean" },
-  // close
-  criteria: { type: "string" },
-  "criteria-file": { type: "string" },
-  note: { type: "string" },
-  "note-file": { type: "string" },
-  supersedes: { type: "string", multiple: true },
-  "archive-patch": { type: "boolean" },
-  "criteria-from-body": { type: "boolean" },
-  "no-criteria": { type: "boolean" },
-  "keep-body": { type: "boolean" },
-  "drop-body": { type: "boolean" },
-  skeleton: { type: "boolean" },
-  "to-archive": { type: "boolean" },
-  to: { type: "string" },
-  "criteria-to-archive": { type: "boolean" },
-  "replace-archived-criteria": { type: "boolean" },
-  summary: { type: "string" },
-  "criteria-manifest": { type: "string" },
-  "from-archive": { type: "boolean" },
-  "all-open": { type: "boolean" },
-  "keep-latest": { type: "string" },
-  "notes-to-archive": { type: "boolean" },
-  "close-notes": { type: "string" },
-  bodies: { type: "string" },
-  section: { type: "string", multiple: true },
-  keep: { type: "string", multiple: true },
-  block: { type: "string", multiple: true },
-  // sync
-  guide: { type: "boolean" },
-  "fix-tables": { type: "boolean" },
-  titles: { type: "boolean" },
-  "criteria-labels": { type: "boolean" },
-  "merge-nearby": { type: "boolean" },
-  "criteria-items": { type: "boolean" },
-  "drop-record": { type: "string" },
-  force: { type: "boolean" },
-  "fix-hashes": { type: "boolean" },
-  expunged: { type: "boolean" },
-  "archive-lost": { type: "boolean" },
-  "blank-lines": { type: "boolean" },
-  "require-complete": { type: "boolean" },
-  prefer: { type: "string" },
-  "move-progress": { type: "boolean" },
-  "drop-progress": { type: "boolean" },
-  // adopt
-  report: { type: "string" },
-  // list
-  expand: { type: "boolean" },
-  "ids-only": { type: "boolean" },
-  "with-body": { type: "boolean" },
-  fields: { type: "string" },
-} satisfies NonNullable<ParseArgsConfig["options"]>;
 
 /** Commands that change the ledger; the only ones that accept `--json` receipts. */
 /** Write commands whose second positional (after FILE) is one issue id. */
@@ -603,21 +514,22 @@ function runCommand(argv: string[], streamOutput: boolean): BinResult {
   };
 
   const dispatch = (): BinResult => {
+  const read = readCommands;
   switch (head) {
     case "check":
-      return cmdCheck(positionals.slice(1), values, checkBodyAdvice);
+      return read.check(positionals.slice(1), values, checkBodyAdvice);
     case "find":
-      return cmdFind(positionals.slice(1), values, streamOutput);
+      return read.find(positionals.slice(1), values, streamOutput);
     case "list":
-      return cmdList(positionals.slice(1), values);
+      return read.list(positionals.slice(1), values);
     case "show":
-      return cmdShow(positionals.slice(1), values);
+      return read.show(positionals.slice(1), values);
     case "counts":
-      return cmdCounts(positionals.slice(1), values);
+      return read.counts(positionals.slice(1), values);
     case "limits":
       return cmdLimits(context, positionals.slice(1), values);
     case "read":
-      return cmdRead(positionals.slice(1), values);
+      return read.read(positionals.slice(1), values);
     case "new":
       return cmdNew(context, positionals.slice(1), values);
     case "close":
@@ -684,864 +596,10 @@ function runCommand(argv: string[], streamOutput: boolean): BinResult {
   return jsonWriteResult(head, tagged);
 }
 
-type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>["values"];
-
-// ---- shared helpers ----------------------------------------------------
-
-/**
- * Read `file` from disk or stdin. Returns a CliResult on failure so callers
- * can just forward it — no raw ENOENT stack traces reach the user.
- */
-function loadFile(file: string): LedgerDocument | CliResult {
-  try {
-    // A FIFO or device would block `readFileSync` forever (round 60: the
-    // preview-token path is reached before the regular-file check a write
-    // already had). A named input must be a regular file.
-    if (file !== "-" && !statSync(file).isFile()) return err(`issuemd: cannot open '${file}': expected a regular file\n`, 2);
-    const document = readLedgerDocument(file);
-    // Stdin has no directory and no archive file (spec §1); only a named file is checked.
-    const archived = file === "-" ? undefined : archiveFileRefusal(file, document.src);
-    return archived ?? document;
-  } catch (e) {
-    const msg = (e as NodeJS.ErrnoException).code === "ENOENT"
-      ? `issuemd: cannot open '${file}': not found\n`
-      : `issuemd: cannot open '${file}': ${(e as Error).message}\n`;
-    return err(msg, 2);
-  }
-}
-// ---- read commands -----------------------------------------------------
-
-/**
- * The archive file for `check`, resolved like a write resolves the ledger (a
- * symlinked ledger's archive sits beside its target). Absent and pointer-free
- * is the common case and reports nothing.
- */
-/** `archiveForCheck`, read at most once (a batch plans many ids on one archive). */
-function onceArchive(file: string): () => ArchiveRead | undefined {
-  let read: { value: ArchiveRead | undefined } | undefined;
-  return () => (read ??= { value: archiveForCheck(file) }).value;
-}
-
-function ledgerFilePath(file: string): string {
-  return lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
-}
-
-function archiveForCheck(file: string, siblings = true): ArchiveRead | undefined {
-  try {
-    const path = ledgerFilePath(file);
-    // Siblings are read only when the archive is missing (#258 hint).
-    return readArchiveFor(path, { siblings });
-  } catch (error) {
-    return archiveReadThrew(error);
-  }
-}
-
-/** `readArchiveFor` that reports a throw (an unlistable directory, say) as a problem instead (parked item 5). */
-function readArchiveOrProblem(path: string): ArchiveRead {
-  try {
-    return readArchiveFor(path);
-  } catch (error) {
-    return archiveReadThrew(error);
-  }
-}
-const archiveReadThrew = (error: unknown): ArchiveRead => ({ problem: `cannot read the archive file: ${(error as Error).message}` });
-/**
- * A sparse body reader for one command: consults `<archive>.idx` before the
- * buffered archive read. Undefined for stdin, a disabled index, an underivable
- * archive name, or any stale/unverifiable frame — every one of which leaves
- * the buffered path in charge.
- */
-function indexedBodyReader(file: string, lines: readonly string[]) {
-  if (file === "-" || !archiveIndexEnabled(lines)) return undefined;
-  const ledgerPath = ledgerFilePath(file);
-  const archiveName = archiveNameOf(ledgerPath);
-  if (archiveName === undefined) return undefined;
-  const archivePath = join(dirname(ledgerPath), archiveName);
-  return (id: string, sha16: string) => readIndexedBodyFrame(archivePath, archiveName, id, sha16);
-}
-
-/**
- * One lazily built index-backed source per command (round 61). Read
- * diagnostics and the close-note display path share it, so the index is read
- * once and every verification failure falls back to the buffered archive read.
- */
-function indexedReadSource(file: string, lines: readonly string[]): () => CheckFrameSource | undefined {
-  let read = false;
-  let source: CheckFrameSource | undefined;
-  return () => {
-    if (!read) {
-      read = true;
-      if (file !== "-" && archiveIndexEnabled(lines)) {
-        const ledgerPath = ledgerFilePath(file);
-        const archiveName = archiveNameOf(ledgerPath);
-        if (archiveName !== undefined) {
-          source = indexedCheckSource(join(dirname(ledgerPath), archiveName), basename(ledgerPath));
-        }
-      }
-    }
-    return source;
-  };
-}
-
-/** A close-note lookup over the shared index source; `undefined` takes the buffered read. */
-function noteSourceFor(readSource: () => CheckFrameSource | undefined): () => ReturnType<typeof noteFrameSource> | undefined {
-  return () => {
-    const source = readSource();
-    return source ? noteFrameSource(source) : undefined;
-  };
-}
-
 
 
 /** The W201 advice factory: built by the write path, injected so this verb never imports it. */
 type BodySizeAdviceFactory = (file: string, ledger: ReturnType<typeof parseLedger>, raw: Buffer, siblings?: SiblingScan) => (id: string, baseline: AdviceBaseline) => string | undefined;
-
-function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): CliResult {
-  const file = rest[0];
-  if (file == null || rest.length !== 1) {
-    return err(`usage: ${COMMANDS.check.usage}\n`, 2);
-  }
-  const loaded = loadFile(file);
-  if ("code" in loaded) return loaded;
-  try {
-    let archiveMeta: { name: string; bytes: number; frames: number; byKind: Record<string, { frames: number; bytes: number }>; duplicates?: number } | undefined;
-    const { ledger, archive, siblings: siblingScan, report, notes } = inspectLedger(loaded, file, {
-      strict: v.strict,
-      readArchive: () => {
-        try { return readArchiveForCheck(ledgerFilePath(file)); }
-        catch (error) { return archiveReadThrew(error); }
-      },
-      withSource: file === "-" ? undefined : (consume) => {
-        try {
-          return withArchiveFacts(ledgerFilePath(file), loaded.parsed(), (source) => {
-            archiveMeta = archiveMetaOf(source, archiveNameHint(file));
-            return consume(source);
-          });
-        } catch (error) {
-          const failure = archiveReadThrew(error);
-          return { problem: failure.problem };
-        }
-      },
-      bodySizeAdviceWithBaseline: (ledger, raw, siblings) => advice(file, ledger, raw, siblings),
-      verifyCommits: v["verify-commits"],
-    });
-    const code = report.ok ? 0 : 3;
-    // Cache the completed probe, including a successful (undefined) result.
-    let archiveProbe: { blocked: ReturnType<typeof archiveWriteBlocked> } | undefined;
-    const probe = () => (archiveProbe ??= { blocked: archiveWriteBlocked(file, ledger, siblingScan) }).blocked;
-    const archiveFile = archiveMeta ?? (archive?.parsed && archive.name
-      ? { name: archive.name, bytes: archive.bytes ?? 0, frames: archive.parsed.frames.length, byKind: framesByKind(archive.parsed.frames), ...(archive.parsed.duplicates > 0 ? { duplicates: archive.parsed.duplicates } : {}) }
-      : undefined);
-    if (v.json) {
-      const size = { ...ledgerSize(ledger, loaded.src, loaded.raw), ...(archiveFile ? { archiveFile } : {}) };
-      const compaction = compactionReport(ledger, file, probe);
-      return {
-        code,
-        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: loaded.textSnapshot(), compaction, ...(notes.length ? { notes } : {}), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
-        stderr: "",
-      };
-    }
-    const lines = [`file: ${file}`, summaryLine(report.counts, openStatusCounts(ledger.rows.open))];
-    for (const [severity, diagnostics] of [["error", report.errors], ["warning", report.warnings]] as const) {
-      const groups = new Map<string, Diagnostic[]>();
-      for (const diagnostic of diagnostics) {
-        const group = groups.get(diagnostic.code) ?? [];
-        group.push(diagnostic);
-        groups.set(diagnostic.code, group);
-      }
-      for (const [groupCode, all] of groups) {
-        lines.push(`${severity} ${groupCode} x${all.length}`);
-        // A missing archive file makes every pointer into it a W278 with the
-        // same advice: one line here, every entry in --json (#258).
-        const rolled = groupCode === "W278" && archive?.name ? all.filter((diagnostic) => diagnostic[MISSING_ARCHIVE_ADVICE] !== undefined) : [];
-        if (rolled.length > 0) {
-          const advice = rolled[0]![MISSING_ARCHIVE_ADVICE]!;
-          lines.push(`  L${Math.min(...rolled.map(({ line }) => line))}: ${rolled.length} archive pointer(s)/marker(s) lead into ${archive!.name}, which is missing; ${advice}`);
-        }
-        const group = rolled.length > 0 ? all.filter((diagnostic) => !rolled.includes(diagnostic)) : all;
-        const displayed = groupCode === "W202" ? group : group.slice(0, 3);
-        for (const { line, column, id, message, expected, actual } of displayed) {
-          const details = expected === undefined
-            ? ""
-            : ` (expected ${JSON.stringify(expected)}, found ${JSON.stringify(actual)})`;
-          lines.push(`  L${line}${column == null ? "" : `:${column}`}${id ? ` #${id}` : ""}: ${message}${details}`);
-        }
-        if (groupCode !== "W202" && group.length > 3) lines.push(`  … (${group.length - 3} more, use --json for all)`);
-      }
-    }
-    const size = ledgerSize(ledger, loaded.src);
-    const archived = (size.archivedBlocks > 0 ? ` · archived ${size.archivedLines} in ${size.archivedBlocks} block(s)` : "") +
-      (size.strayAppendixBytes > 0 ? ` · stray 附录 text ${size.strayAppendixBytes} bytes` : "");
-    const warningGroups = [
-      ["format", report.warnings.filter(({ code }) => code === "W202").length],
-      // W272 (archive volume) is an artifact count like W250, not "other" (dogfood #193).
-      ["artifacts", report.warnings.filter(({ code }) => code === "W201" || code === "W250" || code === "W272").length],
-      // `strict` counts the warnings that fail --strict; `other` is advisory
-      // only, so the summary says what actually blocks (dogfood #115).
-      ["strict", report.warnings.filter(({ code }) => !STRICT_EXEMPT_WARNINGS.has(code)).length],
-      ["other", report.warnings.filter(({ code }) => STRICT_EXEMPT_WARNINGS.has(code) && code !== "W202" && code !== "W201" && code !== "W250" && code !== "W272").length],
-    ].filter(([, count]) => Number(count) > 0).map(([name, count]) => `${String(name)} ${Number(count)}`).join(", ");
-    if (v.strict && report.errors.length === 0 && !report.ok) {
-      const blocking = new Map<string, number>();
-      for (const { code: blocker } of report.warnings) {
-        if (!STRICT_EXEMPT_WARNINGS.has(blocker)) blocking.set(blocker, (blocking.get(blocker) ?? 0) + 1);
-      }
-      lines.push(`--strict fails on: ${[...blocking].map(([name, count]) => `${name} x${count}`).join(", ")} (advisory warnings do not count)`);
-    }
-    if (archiveFile?.duplicates) {
-      lines.push(`note: ${archiveFile.name} has ${archiveFile.duplicates} duplicate frame(s) (identical copies, e.g. from a git merge); each counts once`);
-    }
-    lines.push(
-      `${report.errors.length} errors, ${report.warnings.length} warnings${warningGroups ? ` · ${warningGroups}` : ""} · ${(size.bytes / 1024).toFixed(1)} KiB / ${size.lines} lines · body ${size.bodyLines}${archived}`,
-    );
-    for (const note of notes) lines.push(`note: ${note}`);
-    // Round 38 §4.4: at most one advisory line, never a warning.
-    const compaction = compactionReport(ledger, file, probe);
-    if (compaction.candidates.length > 0) {
-      const held = `compaction: ${compaction.candidates.length} issue(s) hold ${(compaction.bytes / 1024).toFixed(1)} KiB of older rounds`;
-      lines.push(compaction.blocked
-        ? `${held}, but archive writes are blocked: ${compaction.blocked}`
-        // Stdin has no file to move rounds into: no command to suggest.
-        : file === "-" ? held : `${held} — issuemd body ${shellQuote(file)} --all-open --to-archive --keep-latest 1 --dry-run`);
-    }
-    // Round 41 B2: a big ledger mostly made of open bodies says where the bytes are.
-    if (size.bytes >= SIZE_HINT_MIN_BYTES && size.openBodies.share >= SIZE_HINT_MIN_SHARE) {
-      const blocked = file === "-" ? undefined : probe();
-      const head = `size: open bodies hold ${(size.openBodies.bytes / 1024).toFixed(1)} KiB (${Math.round(size.openBodies.share * 100)}%); largest ${size.openBodies.largest.map(({ id, bytes }) => `#${id} ${(bytes / 1024).toFixed(1)} KiB`).join(", ")}`;
-      if (blocked && compaction.candidates.length > 0 && compaction.blocked) {
-        // Final review Minor 2: the compaction line already gave the reason and the way out.
-        lines.push(`${head}; archive writes are blocked (see the compaction line above), so closing issues will not shrink it`);
-      } else if (blocked) {
-        // A missing archive's reason already says restore / --archive-lost (or
-        // reopen a kept body) once; give it the real file instead of repeating it.
-        const reason = blocked.archiveMissing
-          ? blocked.reason.replace(/issuemd (sync|reopen) FILE /gu, (_, verb: string) => `issuemd ${verb} ${shellQuote(file)} `)
-          : blocked.reason;
-        lines.push(`${head}; archive writes are blocked (${reason}), so closing issues will not shrink it`);
-      } else {
-        const name = archiveNameHint(file);
-        lines.push(`${head}; closing a finished issue moves its body to ${name}${file === "-" ? "" : ` (issuemd close ${shellQuote(file)} ID --dry-run)`}`);
-      }
-    }
-    return { code, stdout: lines.join("\n") + "\n", stderr: "" };
-  } catch (error) {
-    return err(`issuemd check: ${(error as Error).message}\n`, 2);
-  }
-}
-
-function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
-  const [file, pattern] = rest;
-  if (!file || !pattern || /[\r\n]/.test(pattern) || rest.length !== 2) {
-    return err(`usage: ${COMMANDS.find.usage}\nProvide a non-empty single-line literal pattern. For a leading dash, put -- before the pattern.\n`, 2);
-  }
-  const loaded = loadFile(file);
-  if ("code" in loaded) return loaded;
-  const ledger = loaded.parsed();
-  const unusable = unusableLedger(ledger);
-  if (unusable) return unusable;
-  const { errors, warnings } = checkParsedLedger(ledger, file);
-  // Bodies a default close backed up live in the archive file (#219). A file
-  // that exists but cannot be used (unreadable, another ledger's) is skipped
-  // and makes the scope incomplete; a missing one is simply not there.
-  let matches: SearchMatch[];
-  let scope: ReturnType<typeof findScope>;
-  if (file === "-") {
-    matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, undefined);
-    scope = findScope(ledger, { frames: 0, skipped: false });
-  } else {
-    // One pass: ledger hits come first, then the verification scan reports every
-    // validated payload line and `find` appends the matching archive hits from
-    // it instead of re-reading payloads. Non-section frames resolve their owner
-    // during the scan; section frames have no heading until the manifest exists.
-    const resolve = ownerResolver(ledger);
-    const allPositions = !!v.json || !!v.positions;
-    matches = findLedgerText(ledger, pattern, allPositions);
-    const archiveFrom = matches.length;
-    const seen = new Set<string>();
-    const late: ({ key: string; sha256: string; line: number; index: number; text: string; columns: number[] } | { hit: SearchMatch })[] = [];
-    const read = withArchiveManifest(ledgerFilePath(file), (manifest) => {
-      const name = manifest.name ?? archiveNameHint(file);
-      const headings = new Map<string, string | undefined>();
-      for (const frame of manifest.frames) headings.set(`${frame.kind}\0${frame.key}\0${frame.sha256}`, frame.heading);
-      // Section hits kept their file order in `late`; rebuild the archive tail so
-      // frame order still decides output order, resolving each section title.
-      const tail = matches.splice(archiveFrom);
-      for (const entry of late) {
-        if ("hit" in entry) { tail.push(entry.hit); continue; }
-        tail.push({ ...sectionHitOwner(headings.get(`section\0${entry.key}\0${entry.sha256}`), entry.key),
-          line: entry.line + 3 + entry.index, where: "archive-file", kind: "section", file: name,
-          text: entry.text, column: entry.columns[0]!, columns: entry.columns });
-      }
-      for (const hit of tail) hit.file = name;
-      matches.push(...tail);
-      return { frames: manifest.frames.length };
-    }, {
-      line(frame, text, index) {
-        if (!text.includes(pattern)) return;
-        const identity = `${frame.kind}\0${frame.key}\0${frame.sha256}`;
-        // The manifest keeps only a frame's first occurrence; mirror that.
-        if (seen.has(identity)) return;
-        const columns = findColumns(text, pattern, text, undefined, allPositions);
-        if (!columns.length) return;
-        if (frame.kind === "section") {
-          late.push({ key: frame.key, sha256: frame.sha256, line: frame.line, index, text, columns });
-          return;
-        }
-        late.push({ hit: { ...resolve(frame), line: frame.line + 3 + index, where: "archive-file", kind: frame.kind, file: "",
-          text, column: columns[0]!, columns } });
-      },
-      frame(frame) { seen.add(`${frame.kind}\0${frame.key}\0${frame.sha256}`); },
-    });
-    if ("value" in read) {
-      scope = findScope(ledger, { frames: read.value.frames, skipped: false });
-    } else {
-      const skipped = read.missing !== true && (read.name != null || read.problem != null);
-      matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, undefined);
-      scope = findScope(ledger, { frames: 0, skipped });
-    }
-  }
-  const output = { file, snapshot: loaded.textSnapshot(), diagnostics: { errors, warnings }, scope, matches };
-  const stderr = structureNote(errors);
-  const chunks = streamOutput ? findOutputChunks(output, !!v.json, !!v.positions) : undefined;
-  return chunks
-    ? { code: 0, stdout: "", stderr, stdoutChunks: chunks }
-    : { code: 0, stdout: renderFindOutput(output, !!v.json, !!v.positions), stderr };
-}
-
-function cmdList(rest: string[], v: Values): CliResult {
-  const file = rest[0];
-  if (file == null || rest.length !== 1) {
-    return err(`usage: ${COMMANDS.list.usage}\n`, 2);
-  }
-  if (v["ids-only"]) {
-    if (!v.json) return err("issuemd list: --ids-only requires --json\n", 2);
-    if (v["with-body"] || v.fields != null || v.expand) {
-      return err("issuemd list: --ids-only cannot be combined with --with-body, --fields or --expand\n", 2);
-    }
-  }
-  const loaded = loadFile(file);
-  if ("code" in loaded) return loaded;
-  const ledger = loaded.parsed();
-  const unusable = unusableLedger(ledger);
-  if (unusable) return unusable;
-  if (v.fields != null && !v["with-body"]) return err("issuemd list: --fields applies to --json --with-body\n", 2);
-  const extraFields = v.fields == null ? new Set<string>() : new Set(v.fields.split(",").map((field) => field.trim()).filter(Boolean));
-  const knownFields = ["labels", "labelBlocks", "criteriaBlocks", "preamble", "bodyText", "all"];
-  const unknownField = [...extraFields].find((field) => !knownFields.includes(field));
-  if (unknownField) return err(`issuemd list: unknown --fields entry '${unknownField}'; choose from ${knownFields.join(", ")}\n`, 2);
-  if (v["with-body"] && !v.json) {
-    return err("issuemd list: --with-body applies to --json output; add --json\n", 2);
-  }
-  if (v.all && v.closed) return err("issuemd list: --all lists both tables; drop --closed\n", 2);
-
-  // A typo'd filter used to look exactly like an empty result (dogfood #33).
-  // A word that really occurs in the ledger is always allowed: that is how
-  // rows with an undeclared status (W220) are found. Multiple values (repeat
-  // or comma, dogfood #200) are a union: every value must be valid on its own.
-  const everyRow = [...ledger.rows.open, ...ledger.rows.closed];
-  // `P2,` is a typo, not "P2 or unset"; only a bare "" keeps its old meaning.
-  for (const [name, value] of [["status", v.status], ["priority", v.priority]] as const) {
-    if (value != null && value.includes(",") && value.split(",").some((item) => item.trim() === "")) {
-      return err(`issuemd list: empty value in --${name} list '${value}'${name === "priority" ? "; unset priority is queried on its own with --priority \"\"" : ""}\n`, 2);
-    }
-  }
-  const statuses = splitFilter(v.status);
-  // `--priority ""` alone is the unset bucket (it used to be ignored and list
-  // every row).
-  const priorities = v.priority === "" ? [""] : splitFilter(v.priority);
-  for (const status of statuses) {
-    if (!statusCategory(status) && !everyRow.some((row) => row.status === status)) {
-      return err(`issuemd list: unknown status '${status}'; statuses: ${Object.keys(STATUS_CLASSES).join(" / ")}\n`, 2);
-    }
-  }
-  for (const priority of priorities) {
-    if (!PRIORITIES.includes(priority) && !everyRow.some((row) => row.priority === priority)) {
-      return err(`issuemd list: unknown priority '${priority}'; priorities: ${PRIORITIES.filter(Boolean).join(" / ")}\n`, 2);
-    }
-  }
-  const declaredKinds = [...new Set(statuses.map((status) => statusCategory(status)).filter((kind) => kind != null))];
-  // Round 40 #263: a closed-category --status reads the closed table by itself;
-  // a mix of open and closed ones (or one undeclared word beside a closed one)
-  // cannot pick a table, so it asks for --all. An explicit --closed keeps the
-  // old union behaviour for a mix.
-  const onlyClosed = declaredKinds.length === 1 && declaredKinds[0] === "closed" &&
-    statuses.every((status) => statusCategory(status) === "closed");
-  if (!v.all && !v.closed && statuses.length > 1 && !onlyClosed && declaredKinds.includes("closed")) {
-    return err(`issuemd list: --status '${statuses.join(",")}' spans the open and closed tables; add --all to list both\n`, 2);
-  }
-  const table: TableKind | "all" = v.all ? "all" : v.closed || onlyClosed ? "closed" : "open";
-  const closedRows = table === "all" ? new Set(ledger.rows.closed) : undefined;
-  const tableOf = (row: LedgerRow): TableKind => closedRows?.has(row) ? "closed" : "open";
-  const rows = table === "all"
-    ? [...filterRows(ledger.rows.open, { status: statuses, priority: priorities }),
-      ...filterRows(ledger.rows.closed, { status: statuses, priority: priorities })]
-    : filterRows(ledger.rows[table], { status: statuses, priority: priorities });
-  // An explicit --closed with only open-category statuses is a refusal, not
-  // "no matches": exit 2 (R9), so --json gets an error envelope.
-  if (table === "closed" && v.closed && statuses.length > 0 && declaredKinds.length > 0 && !declaredKinds.includes("closed")) {
-    return err(`issuemd list: '${statuses.join(",")}' is ${declaredKinds.join("/")}; drop --closed to list it\n`, 2);
-  }
-  const otherTable = table === "open" ? "closed" : "open";
-  const wrongPriority = table !== "all" && priorities.length > 0 &&
-      !ledger.rows[table].some((row) => priorities.includes(row.priority)) &&
-      ledger.rows[otherTable].some((row) => priorities.includes(row.priority))
-    ? `'${priorities.join(",")}' only occurs in the ${otherTable} table; ${table === "open" ? "add --closed" : v.closed ? "drop --closed" : "add --all"} to list it\n`
-    : "";
-  const undeclared = statuses.filter((status) => statusCategory(status) == null && everyRow.some((row) => row.status === status));
-  const undeclaredStatus = undeclared.length
-    ? `warning W220: status '${undeclared.join("', '")}' is undeclared; this filter matches the existing row as written\n`
-    : "";
-  let issues = v["ids-only"] ? [] : rows.map((row) => {
-    const kind = table === "all" ? tableOf(row) : table;
-    return table === "all" ? { ...toListedIssue(row, kind), table: kind } : toListedIssue(row, kind);
-  });
-  if (v.expand) {
-    const expanded = expandIssues(issues);
-    if (!expanded) return err("issuemd list: --expand would produce more than 100000 entries\n", 2);
-    issues = expanded;
-  }
-  const readSource = indexedReadSource(file, ledger.lines);
-  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file), indexedBodyReader(file, ledger.lines), noteSourceFor(readSource));
-  const bodyIndex = v["with-body"] ? loaded.index() : undefined;
-  const index = bodyIndex && indexWithBody(ledger, issues, [...bodyIndex.bodyBlocks()]);
-  const sharedBodyIndex = bodyIndex && mayContainFence(ledger.lines) ? bodyIndex : undefined;
-  const scanBody = sharedBodyIndex && index && listedBodyScans(issues, index, sharedBodyIndex);
-  const report = issueReadDiagnostics(loaded, file, bodyIndex ? archiveFile.archive : undefined, undefined, scanBody, bodyIndex ? readSource : undefined);
-  const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
-    wrongPriority + undeclaredStatus + unreadableNote(ledger);
-  if (v["ids-only"]) {
-    const body = { file, snapshot: loaded.textSnapshot(), ids: rows.map(rowIds) };
-    return { code: rows.length === 0 ? 1 : 0, stdout: JSON.stringify(body, null, 2) + "\n", stderr };
-  }
-  let cutNote = "";
-  if (bodyIndex && index) {
-    issues = issues.map((issue) => compactWithBody(withBody(ledger, issue, index, archiveFile, sharedBodyIndex), extraFields));
-    cutNote = criteriaCutNote(report.warnings, new Set(issues.flatMap((issue) => issue.body ? [issue.body.id] : [])));
-    // One note per pointer: --expand and multi-id rows reach the same pointer
-    // from several entries (round 37 review).
-    const noted = new Set<string>();
-    for (const issue of issues) {
-      const problem = issue.bodyUnavailable && archiveFile.resolved(issue.bodyUnavailable.id);
-      if (!problem || !("problem" in problem) || noted.has(problem.id)) continue;
-      noted.add(problem.id);
-      cutNote += archiveFileProblemNote(problem, file);
-    }
-    // Round 37 §6.3: a moved criteria cell whose frame cannot be read.
-    const unavailable = new Set<string>();
-    for (const issue of issues) {
-      if (!issue.criteriaUnavailable || unavailable.has(issue.id)) continue;
-      unavailable.add(issue.id);
-      cutNote += `warning: #${issue.id}'s criteria were moved to the archive file but cannot be read: ${issue.criteriaUnavailable}; ` +
-        `criteriaItems is empty (see W278 in: issuemd check ${shellQuote(file)})\n`;
-    }
-  }
-  if (v.json) {
-    const unreadableRows = ledger.unreadable
-      .filter((row) => table === "all" || row.table === table || row.table === "stray")
-      .map(({ line, reason, ids }) => ({ line, reason, ...(ids ? { ids: ids.map(spanText) } : {}) }));
-    // IDs reserved by external tables are exposed separately from unreadable rows.
-    const body = JSON.stringify(
-      {
-        file,
-        snapshot: loaded.textSnapshot(),
-        table,
-        rowCount: rows.length,
-        issueCount: issues.reduce((sum, issue) => sum + issue.count, 0),
-        issues,
-        ...(unreadableRows.length ? { unreadableRows } : {}),
-        ...citedRowsField(ledger),
-        ...diagnosticsField(report.errors, report.warnings),
-      },
-      null,
-      2,
-    );
-    return { code: rows.length === 0 ? 1 : 0, stdout: body + "\n", stderr: stderr + cutNote };
-  }
-  if (rows.length === 0) return { code: 1, stdout: "(no issues)\n", stderr: stderr + cutNote };
-  const text = (list: ListedIssue[]) => list.map(formatListedIssue).join("\n") + "\n";
-  // --all: `## 索引` + the open section, one blank line, `## 已关闭` + the
-  // closed section. An empty table prints neither its header nor its rows;
-  // stray rows keep their place without a header (round 41 G6).
-  const stdout = table === "all"
-    ? [["## 索引\n", issues.filter((issue) => issue.table === "open")] as const,
-       ["## 已关闭\n", issues.filter((issue) => issue.table === "closed")] as const]
-      .filter(([, section]) => section.length > 0).map(([header, section]) => header + text(section)).join("\n")
-    : text(issues);
-  return { code: 0, stdout, stderr: stderr + cutNote };
-}
-
-function cmdCounts(rest: string[], v: Values): CliResult {
-  const file = rest[0];
-  if (file == null || rest.length !== 1) return err(`usage: ${COMMANDS.counts.usage}\n`, 2);
-  if (v.markdown && v.json) return err("issuemd counts: choose --markdown or --json\n", 2);
-  const loaded = loadFile(file);
-  if ("code" in loaded) return loaded;
-  const ledger = loaded.parsed();
-  const report = issueReadDiagnostics(loaded, file);
-  const unusable = unusableLedger(ledger);
-  if (unusable) return unusable;
-  const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
-    unreadableNote(ledger);
-  if (v.json) return { code: 0, stdout: JSON.stringify({ file, snapshot: loaded.textSnapshot(), counts: report.counts, ...citedRowsField(ledger), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n", stderr };
-  const summary = summaryLine(report.counts, openStatusCounts(ledger.rows.open));
-  // `summaryLine` separates the halves with several spaces; any run works.
-  return { code: 0, stdout: (v.markdown ? `- ${summary.replace(/\s{2,}/, " · ")}` : summary) + "\n", stderr };
-}
-
-function cmdShow(rest: string[], v: Values): CliResult {
-  const file = rest[0];
-  const id = rest[1];
-  if (file == null || id == null || rest.length !== 2) {
-    return err(`usage: ${COMMANDS.show.usage}\n`, 2);
-  }
-  if (v["body-only"] && (v.json || v.label != null)) {
-    return err("issuemd show: cannot combine --body-only with --json or --label\n", 2);
-  }
-  if (v.archived && v["body-only"]) return err("issuemd show: cannot combine --body-only with --archived\n", 2);
-  const occurrence = parseOccurrence(v, "show");
-  if (typeof occurrence === "object") return occurrence;
-  if (occurrence != null && v.label == null) return err("issuemd show: --occurrence needs --label NAME\n", 2);
-  // Round 37 §7: without --label, --archived prints the body with every
-  // moved-evidence pointer expanded in place (open) or the backed-up body
-  // (closed). JSON names the frames instead: show --json → archivedEvidence.
-  const archivedBody = v.archived === true && v.label == null;
-  if (archivedBody && v.json) {
-    return err("issuemd show: --archived without --label prints the body as text; show --json lists moved evidence in archivedEvidence\n", 2);
-  }
-  const loaded = loadFile(file);
-  if ("code" in loaded) return loaded;
-  const ledger = loaded.parsed();
-  const unusable = unusableLedger(ledger);
-  if (unusable) return unusable;
-  const readSource = indexedReadSource(file, ledger.lines);
-  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file), indexedBodyReader(file, ledger.lines), noteSourceFor(readSource));
-  const index = loaded.index();
-  const found = index.findRow(id);
-  const block = found && index.bodyFor(found);
-  const scanBody = block && index.scansFor([block]);
-  const report = issueReadDiagnostics(loaded, file, archiveFile.archive, id, scanBody, readSource);
-  const view = viewIssue(ledger, id, archiveFile, index);
-  if (!view) {
-    const bad = unreadableHolding(ledger, id);
-    if (bad) {
-      return err(`issuemd show: #${id} is in an unreadable table row (L${bad.line}: ${bad.reason}); fix it, then re-run\n`, 3);
-    }
-    // Round 40: an expunged id left the tables on purpose; say so instead of
-    // "no such issue" (spec §3.2).
-    if (isExpunged(ledger, id)) {
-      const { path, suffix, notes } = expungedDestination(ledger, Number(id));
-      const error = `issuemd show: #${id} was expunged${suffix}`;
-      const gone = expungedRefusal(error, 1, path, notes);
-      return v.json
-        ? { ...gone, stdout: JSON.stringify({ ok: false, code: 1, command: "show", id, error, snapshot: loaded.textSnapshot(), expungedTo: path, ...(notes.length ? { notes } : {}) }) + "\n" }
-        : gone;
-    }
-    // Cited by a W225 table: not tracked, but say where the number is used.
-    const cited = unreadableHolding(ledger, id, ledger.cited);
-    // Round 39 #248: or by a table in a moved round (an evidence frame).
-    const wanted = cited ? undefined : parseId(id);
-    const framed = wanted ? archivedCitations(archiveForReservations(file).archive).find(({ ids }) => ids.some((span) => spanCovers(span, wanted))) : undefined;
-    const citedNote = cited ? `issuemd show: #${id} is not tracked, but is cited at L${cited.line} (${cited.reason})\n`
-      : framed ? `issuemd show: #${id} is not tracked, but is cited by a table in archived ${framed.archived.kind} frame ${framed.archived.key}\n` : "";
-    const missing = badIdText("show", id) ??
-      (v.json || v["body-only"] ? missingIssue("show", id) : noMatch(`(no such issue: ${id})\n`));
-    // A miss on a ledger whose check fails is worth a note too (review 13).
-    const missNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line)));
-    const withCited = citedNote && missing.code === 1 ? { ...missing, stderr: citedNote + missing.stderr } : missing;
-    const result = missNote === "" ? withCited : { ...withCited, stderr: missNote + withCited.stderr };
-    return v.json ? { ...result, meta: { id, snapshot: loaded.textSnapshot() } } : result;
-  }
-  // The same id may also sit in a row show cannot read (an old 待处理 table,
-  // E124): this view is then only one of two conflicting records.
-  const twin = unreadableHolding(ledger, id);
-  const twinNote = twin
-    ? `warning: #${id} also appears in an unreadable table row (L${twin.line}: ${twin.reason}); ` +
-      "this view may be out of date (run 'issuemd check')\n"
-    : "";
-  // A multi-id row may keep one body under a sibling id; say whose it is
-  // instead of presenting it as this issue's own (dogfood #69).
-  const inheritedNote = view.body?.inherited
-    ? `note: the body shown belongs to #${view.body.id} (same row; #${view.id} has no body block of its own)\n`
-    : "";
-  // Round 37 A1: a body read from the archive file says so; a pointer that
-  // leads nowhere is named, never reported as "no body".
-  const externalId = view.body?.source === "archive-file" ? view.body.id : view.bodyUnavailable?.id;
-  const external = externalId === undefined ? undefined : archiveFile.resolved(externalId);
-  const externalBody = external && !("problem" in external) ? external : undefined;
-  // A kept body wins over a pointer for the same id (reopen refuses the pair
-  // with exit 3); say so instead of hiding the pointer.
-  const strayPointers = view.body?.archived && view.body.source !== "archive-file"
-    ? archivedPointers(ledger).filter((pointer) => pointer.kind === "body" && pointer.id === view.body!.id)
-    : [];
-  const externalNote = (!external ? "" : "problem" in external ? archiveFileProblemNote(external, file) : archiveFileBodyNote(external, view.id)) +
-    (strayPointers.length
-      ? `note: showing #${view.body!.id}'s kept body in 附录; #${view.body!.id} also has an archive pointer (L${strayPointers.map(({ line }) => line).join(", L")}), ` +
-        "which 'issuemd check' reports as W278 — remove the stale one by hand\n"
-      : "");
-  // Round 37 §6.3: a moved criteria cell whose frame cannot be read leaves
-  // criteriaItems empty; say why instead of letting [] look like "no criteria".
-  const criteriaNote = view.criteriaUnavailable
-    ? `warning: #${view.id}'s criteria were moved to the archive file but cannot be read: ${view.criteriaUnavailable}; ` +
-      `criteriaItems is empty (see W278 in: issuemd check ${shellQuote(file)})\n`
-    : "";
-  // Round 41 E3: what sync --archive-lost recorded as lost for this id, verbatim.
-  const lostNote = lostRecordsFor(ledger, view.id).map(({ line, text }) => `note: L${line} ${text}\n`).join("");
-  const baseNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) + inheritedNote +
-    criteriaCutNote(report.warnings, new Set([view.id])) + externalNote + criteriaNote + lostNote;
-  const withNote = (result: CliResult): CliResult =>
-    baseNote === "" && twinNote === "" ? result : { ...result, stderr: baseNote + twinNote + result.stderr };
-
-  // Label scans address lines by number. An archive-file payload is scanned
-  // as its own array (1-based); `lineOffset` turns those numbers into
-  // archive-file lines for every L-number reported.
-  const sourceLines = externalBody ? externalBody.payload : ledger.lines;
-  const lineOffset = externalBody ? externalBody.payloadLine - 1 : 0;
-
-  // `show --archived` on a closed id (§7): the body frame plus the original
-  // criteria of a moved cell, as one `**判据（外移原文）**` line after the body.
-  const movedCriteria = archivedBody && view.table === "closed" && (view.criteriaArchived || view.criteriaUnavailable)
-    ? closedCriteriaSource(ledger, () => archiveFile.archive(), view.id, view.criteria ?? "")
-    : undefined;
-  if (movedCriteria?.unavailable) {
-    return withNote(err(`issuemd show: #${id}'s original criteria cannot be printed (see the warning above)\n`, 3));
-  }
-  const criteriaTail = movedCriteria?.archived ? [`**判据（外移原文）**：${movedCriteria.cell}`] : [];
-  const criteriaFrameNote = movedCriteria?.archived
-    ? `note: #${view.id} criteria read from ${movedCriteria.archived.file} (frame L${movedCriteria.archived.frameLine}, sha256 ${movedCriteria.archived.sha256.slice(0, 16)})\n`
-    : "";
-  const withCriteria = (result: CliResult): CliResult => criteriaFrameNote === "" ? result : { ...result, stderr: result.stderr + criteriaFrameNote };
-  if (criteriaTail.length > 0 && (!view.body || view.body.inherited || !view.body.archived) && !view.bodyUnavailable) {
-    // No body of its own: the original criteria are the whole archived view.
-    const eol = loaded.src.includes("\r\n") ? "\r\n" : "\n";
-    return withCriteria(withNote({ ...ok(criteriaTail.join(eol) + eol), rawStdout: true }));
-  }
-  if (v["body-only"] || archivedBody) {
-    if (view.bodyUnavailable) {
-      return withNote(err(`issuemd show: #${id}'s backed-up body cannot be printed (see the warning above)\n`));
-    }
-    if (view.table === "closed" && (!view.body?.archived || view.body.id !== view.id)) {
-      const hidden = hiddenArchiveNote(discoverArchives(ledger), view.id, ledger);
-      if (hidden) return withNote(err(`issuemd show: ${hidden}\n`));
-    }
-    if (!view.body || view.body.inherited || (view.table === "closed" && !view.body.archived)) {
-      return withNote(err(`issuemd show: #${id} has no body of its own\n`));
-    }
-    const eol = loaded.src.includes("\r\n") ? "\r\n" : "\n";
-    // `--archived` on an open body reads the bytes `body --from-archive` would
-    // restore; every pointer block lies inside this body, so its end moves by
-    // the length difference alone.
-    let openLines = ledger.lines;
-    let evidenceNote = "";
-    if (archivedBody && !view.body.archived) {
-      const archive = file === "-" ? undefined : archiveForCheck(file);
-      const expanded = expandEvidence(ledger, archive, view.body.id);
-      if ("problem" in expanded) {
-        return withNote(err(`issuemd show: ${expanded.problem}; see W278 in: issuemd check ${shellQuote(file)}\n`, 3));
-      }
-      openLines = expanded.lines;
-      evidenceNote = expanded.sources.map(({ pointerLine, frameLine }) => `note: L${pointerLine} expanded from ${archive!.name} frame L${frameLine}\n`).join("");
-    }
-    const openEnd = view.body.end + openLines.length - ledger.lines.length;
-    // One read-view rule for both states (dogfood #144): trim leading/trailing
-    // blank lines, then exactly one trailing EOL. The archived branch no longer
-    // prints the raw payload, which keeps framing blanks reopen depends on.
-    const slice = view.body.archived
-      ? sourceLines.slice(view.body.line - 1 - lineOffset, view.body.end - lineOffset)
-      : openLines.slice(view.body.line, bodyContentEnd(openLines, view.body.line, openEnd));
-    const body = bodyContentLines(slice);
-    const withEvidence = (result: CliResult): CliResult => evidenceNote === "" ? result : { ...result, stderr: result.stderr + evidenceNote };
-    const shown = criteriaTail.length > 0 ? [...body, ...(body.length > 0 ? [""] : []), ...criteriaTail] : body;
-    if (shown.length === 0) return withEvidence(withNote(ok("")));
-    return withCriteria(withEvidence(withNote({ ...ok(shown.join(eol) + eol), rawStdout: true })));
-  }
-
-  if (v.label != null) {
-    const range = view.body
-      ? { line: view.body.line - lineOffset, end: view.body.end - lineOffset }
-      : { line: view.line, end: view.line };
-    // `--before` accepts `**LABEL**`, but `--label` used to hand the raw text
-    // to findLabel, so the starred form the docs teach failed here (dogfood
-    // #194). Normalize both to the same bare name.
-    const wantedLabel = labelName(v.label.trim().replace(/^\*+|\*+$/g, "").trim());
-    // A closed issue has two criteria views: the table cell (authoritative,
-    // `show --json .criteria`) and the archived pre-close body. `--label
-    // 验收判据` used to read only the archive and silently disagree with
-    // `show` (dogfood #157); read the table by default, the archive on
-    // explicit --archived, and say so for every other archived label.
-    const closedCriteriaLabel = view.table === "closed" && ["验收判据", "判据"].includes(wantedLabel);
-    const archivedNote = view.table === "closed" && !closedCriteriaLabel || (closedCriteriaLabel && v.archived)
-      ? `note: reading the archived body of #${view.id} (closed); the table criteria is authoritative\n`
-      : "";
-    // A --json label failure carries the same envelope a failed write does,
-    // so a script reads candidates instead of scraping stderr (dogfood #192).
-    const labelMiss = (head: string, detail: string, extra: Record<string, unknown> = {}): CliResult => withNote(v.json
-      ? {
-        code: 1,
-        stdout: JSON.stringify({ ok: false, code: 1, command: "show", id: view.id, label: v.label, error: (head + detail).trimEnd(), ...extra, snapshot: loaded.textSnapshot() }) + "\n",
-        stderr: head + detail,
-      }
-      : { code: 1, stdout: head, stderr: detail });
-    if (closedCriteriaLabel && !v.archived) {
-      const cell = view.criteria ?? "";
-      if (cell.trim() === "") {
-        return labelMiss(`(no label: ${v.label})\n`, `closed row #${view.id} records no criteria\n`, { candidates: [] });
-      }
-      // One line equal to the cell, so `--label` minus the label line is
-      // byte-identical to `.criteria` (spec §4 acceptance 2).
-      const paragraphLines = [`**验收判据**：`, cell];
-      if (v.json) return withNote(ok(JSON.stringify({ ...withJsonBody(view), paragraph: cell, paragraphLines, snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
-      return withNote(ok(paragraphLines.join("\n")));
-    }
-    const copyLines = [...bodyLabels(sourceLines, range.line, range.end)].filter(({ label }) => label === wantedLabel).map(({ line }) => line);
-    const copies = copyLines.map((line) => line + lineOffset);
-    if (occurrence != null && occurrence > Math.max(copies.length, 1)) {
-      return withNote(err(`issuemd show: **${wantedLabel}** occurs ${copies.length} time${copies.length === 1 ? "" : "s"} in #${view.id}${copies.length ? ` (L${copies.join(", L")})` : ""}; --occurrence ${occurrence} is out of range\n`, 2));
-    }
-    const found = findLabel(sourceLines, occurrence != null && copyLines.length > 0 ? copyLines[occurrence - 1]! : range.line, range.end, wantedLabel);
-    if (!found) {
-      const known = labelsIn(sourceLines, range.line, range.end);
-      // One label per line, each ready to copy (dogfood #192): names with a
-      // comma or parenthesis were cut in half by a `, `-joined list.
-      // Same near-miss rule as `body --before` (a prefix or edit distance ≤ 2);
-      // with a suggestion only point at the full list (round 38 #199).
-      const suggestion = /\*\*(.+)\*\*\?$/.exec(suggestLabel(wantedLabel, known))?.[1];
-      const knownNote = !known.length ? ""
-        : suggestion ? `all ${known.length} labels (the labels field): issuemd show ${shellQuote(file)} ${view.id} --json\n`
-        : `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n`;
-      const suggestNote = suggestion ? `did you mean **${suggestion}**?\n` : "";
-      return labelMiss(`(no label: ${v.label})\n`, suggestNote + knownNote, { candidates: known, ...(suggestion ? { suggestion } : {}) });
-    }
-    if (found.text === "") {
-      // An empty label is not a successful read: `close --criteria-from-body`
-      // would promote it as an empty cell.
-      const why = `label ${v.label} in #${view.id} exists but is empty (L${found.line + lineOffset})\n`;
-      return labelMiss(`(empty label: ${v.label})\n`, why, { line: found.line + lineOffset });
-    }
-    // A repeated label is ambiguous; say which copy this is instead of
-    // silently returning the first (dogfood #216).
-    const duplicateNote = copies.length > 1
-      ? occurrence != null
-        ? `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing occurrence ${occurrence} (L${found.line + lineOffset})\n`
-        : `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing the first (L${found.line + lineOffset}). Pick another with --occurrence N, or ${renameCopyHint(file, view.id, wantedLabel)}\n`
-      : "";
-    // A stamped sentence label is a review head, not a sentence (round 39 #155).
-    const sentenceNote = visibleStamp(sourceLines[found.line - 1] ?? "") ? "" : sentenceAnchorNote(wantedLabel, "--label");
-    const archivedResult = (result: CliResult): CliResult =>
-      archivedNote === "" && duplicateNote === "" && sentenceNote === "" ? result : { ...result, stderr: archivedNote + duplicateNote + sentenceNote + result.stderr };
-    if (v.json) return archivedResult(withNote(ok(JSON.stringify({ ...withJsonBody(view), paragraph: found.text, paragraphLines: found.lines, ...(copies.length > 1 ? { labelOccurrences: copies } : {}), snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, null, 2))));
-    return archivedResult(withNote(ok(found.lines.join("\n"))));
-  }
-
-  if (v.json) {
-    // Moved evidence of an open body (§7): where each frame is, never its text.
-    const evidence = view.table === "open" && view.body && !view.body.inherited && loaded.src.includes("<!-- issuemd:archived kind=evidence ")
-      ? archivedEvidence(ledger, file === "-" ? undefined : archiveForCheck(file), view.body.id)
-      : [];
-    return withNote(ok(JSON.stringify({ ...withJsonBody(view), ...(evidence.length ? { archivedEvidence: evidence } : {}), snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
-  }
-
-  const lines = [`#${view.id}  ${view.status}  ${view.priority || "-"}  ${view.summary}`];
-  lines.push(view.body?.source === "archive-file"
-    ? `L${view.line}-${view.end}; body ${view.body.archiveFile} L${view.body.line}-${view.body.end}`
-    : `L${view.body?.line ?? view.line}-${view.body?.end ?? view.end}`);
-  if (view.body?.inherited) lines.push(`正文属于 #${view.body.id}（同一行；本号没有自己的正文块）`);
-  if (view.criteria) lines.push(`判据: ${view.criteria}`);
-  // The close note explains why the row is closed; put it before the body so a
-  // long archived payload cannot push it off-screen (dogfood #194).
-  for (const note of view.closeNotes) {
-    const marks = `${note.beforeReopen ? "，重开前" : ""}${note.supersedes ? `，取代 ${note.supersedes}` : ""}${note.supersededBy ? `，已被 ${note.supersededBy} 取代` : ""}`;
-    lines.push("", `关闭复核记录 ${note.key}（${note.date}，L${note.line}${marks}）`, note.text);
-  }
-  if (!view.closeNotesComplete) lines.push("", "关闭复核记录不完整；请运行 check");
-  lines.push("");
-  if (view.body) {
-    lines.push(view.body.text);
-  } else if (view.bodyUnavailable) {
-    const { archiveFile: where } = view.bodyUnavailable;
-    lines.push(file === "-"
-      ? "(已关闭，正文已备份到外置归档文件；台账从 stdin 读取，无法定位它，改传台账路径)"
-      : where
-      ? `(已关闭，正文备份在 ${where}，但无法读取；见 stderr 与 issuemd check 的 W277/W278)`
-      : "(已关闭，正文已备份到外置归档文件，但无法定位它；见 stderr 与 issuemd check 的 W278)");
-  } else if (view.table === "closed") {
-    lines.push("(已关闭，无保留正文)");
-  } else {
-    lines.push("(无正文块)");
-  }
-  return withNote(ok(lines.join("\n")));
-}
-
-/**
- * Read one top-level section by its exact H2 title. No selectors: the ledger
- * only ever needs "give me `## 附录`" or "give me this named section".
- */
-function cmdRead(rest: string[], v: Values): CliResult {
-  const file = rest[0];
-  const title = rest[1];
-  if (file == null || title == null || rest.length !== 2) {
-    return err(`usage: ${COMMANDS.read.usage}\n`, 2);
-  }
-  if (v.occurrence != null && !v.archived) return err("issuemd read: --occurrence applies to --archived\n", 2);
-  const loaded = loadFile(file);
-  if ("code" in loaded) return loaded;
-  const { src } = loaded;
-  if (v.archived) return readArchivedSection(file, loaded, title, v);
-  const sections = buildSections(scan(src), countLines(src));
-  const h2s = sections.filter((section) => section.level === 2);
-  const matches = h2s.filter((section) => section.title === title);
-  const candidates = h2s.map(({ line_start, title: name }) => `  L${line_start}  ## ${name}`).join("\n");
-  if (matches.length === 0) {
-    return err(`issuemd read: no H2 heading '${title}' in '${file}'\n${candidates}\n`, 2);
-  }
-  if (matches.length > 1) {
-    const listed = matches.map(({ line_start }) => `  L${line_start}  ## ${title}`).join("\n");
-    const code = title === "附录" ? "W266 " : "";
-    return err(`issuemd read: ${code}'${title}' matches ${matches.length} headings; nothing printed\n${listed}\n`, 2);
-  }
-  const section = matches[0]!;
-  const lines = src.replace(/^﻿/, "").split(/\r?\n/);
-  if (lines.at(-1) === "") lines.pop();
-  return ok(lines.slice(section.line_start - 1, section.line_end).join("\n"));
-}
-
-/**
- * `read FILE "TITLE" --archived` (round 37 §6.1): the section's moved content,
- * each frame's payload in marker order, one blank line between frames. stderr
- * names the frame each part comes from.
- */
-function readArchivedSection(file: string, document: LedgerDocument, title: string, v: Values): CliResult {
-  const verb = "issuemd read --archived";
-  if (file === "-") return err(`${verb}: the archive file sits next to the ledger; pass the ledger path, not stdin\n`, 2);
-  const occurrence = parseOccurrence(v, "read");
-  if (typeof occurrence === "object") return occurrence;
-  const ledger = document.parsed();
-  const located = locateSection(ledger, title, occurrence, "read");
-  if ("error" in located) {
-    const more = located.candidates?.length ? `\nsections: ${located.candidates.map((name) => `'${name}'`).join(", ")}` : "";
-    return err(`${verb}: ${located.error}${more}\n`, located.code === 1 ? 2 : located.code);
-  }
-  const pointers = sectionPointers(ledger, located);
-  if (pointers.length === 0) return err(`${verb}: section "${located.title}" (L${located.from}) has no **外移记录** pointer block; read it without --archived\n`, 1);
-  try {
-    const archive = withArchiveManifest(ledgerFilePath(file), (manifest, loadPayload) => {
-      const found = sectionPointerSwaps(pointers, manifest.frames, verb);
-      if ("error" in found) return found;
-      return { parts: found.swaps.map((swap) => ({ swap, payload: loadPayload(swap.frame) })) };
-    });
-    if ("value" in archive) {
-      if ("error" in archive.value) return err(`${archive.value.error}\n`, archive.value.code);
-      const { parts } = archive.value;
-      const notes = parts.map(({ swap, payload }) => `${archive.name}:L${swap.frame.line} section ${swap.frame.key} sha256 ${swap.sha16} (pointer L${swap.marker + 1}, ${payload.length} lines)`);
-      return { code: 0, stdout: parts.map(({ payload }) => payload.join("\n")).join("\n\n") + "\n", stderr: notes.join("\n") + "\n" };
-    }
-    if (archive.missing) {
-      return err(`${verb}: section "${located.title}" has ${pointers.length} pointer block(s) but the archive file ${archive.name ? `'${archive.name}' ` : ""}is missing; restore it (for example from git) (see 'issuemd check' W278)\n`, 3);
-    }
-    return err(`${verb}: ${archive.problem ?? "the archive file cannot be read"} (see 'issuemd check' W278)\n`, 3);
-  } catch (error) {
-    return err(`${verb}: ${archiveReadThrew(error).problem} (see 'issuemd check' W278)\n`, 3);
-  }
-}
 
 // ---- shared write plumbing --------------------------------------------
 
@@ -2650,6 +1708,16 @@ function lockedWrite(
   return { result: locked.value.result, releaseWarning: locked.releaseWarning, durabilityNote: locked.value.note };
 }
 
+/** Honor read-only files even when the parent directory permits replacement. */
+function readOnlyRefusal(file: string, loaded: Loaded): CliResult | undefined {
+  try {
+    accessSync(loaded.path, fsConstants.W_OK);
+    return undefined;
+  } catch (error) {
+    return writeFailure(file, error, "file");
+  }
+}
+
 function writeFailure(file: string, error: unknown, target: "file" | "directory" = "directory"): CliResult {
   const { code, message } = error as NodeJS.ErrnoException;
   let reason: string;
@@ -2665,16 +1733,6 @@ function writeFailure(file: string, error: unknown, target: "file" | "directory"
     default: return err(`issuemd: cannot write '${file}': ${message}\n`, 2);
   }
   return err(`issuemd: cannot write '${file}': ${code}: ${reason} (${message}); nothing written\n`, 2);
-}
-
-/** Honor read-only files even when the parent directory permits replacement. */
-function readOnlyRefusal(file: string, loaded: Loaded): CliResult | undefined {
-  try {
-    accessSync(loaded.path, fsConstants.W_OK);
-    return undefined;
-  } catch (error) {
-    return writeFailure(file, error, "file");
-  }
 }
 
 /** The atomic rename gives the ledger a new inode; other hard links keep the old one. */
@@ -2735,13 +1793,6 @@ function perIdRefusal(verb: string, idText: string, found: NonNullable<ReturnTyp
   const ids = found.row.ids.map(spanText).join(", ");
   const what = found.row.ids.length > 1 ? `shares a row with other ids (${ids})` : `is inside the range ${ids}`;
   return err(`issuemd ${verb}: #${idText} ${what}; split the row first: issuemd split FILE ${idText}\n`, 2);
-}
-
-/** Rows in `status`'s category, used by close/reopen/status decisions. */
-function statusCategory(status: string): "open" | "closed" | undefined {
-  return Object.hasOwn(STATUS_CLASSES, status)
-    ? STATUS_CLASSES[status as keyof typeof STATUS_CLASSES]
-    : undefined;
 }
 
 /**
@@ -2947,16 +1998,6 @@ function parseLabelLineSafe(line: string): boolean {
   // it under a criteria label: a colon-less `**X**（…）` there is content
   // (round 39 §12 item 6), not a split.
   return [...bodyLabels(["**验收判据**：", line], 1, 2)].some((found) => found.line === 2);
-}
-
-/** A plain numeric id named by the expunged marker (suffixed ids are never expunged). */
-function isExpunged(ledger: ReturnType<typeof parseLedger>, id: string): boolean {
-  return /^[1-9]\d*$/.test(id) && expungedIds(ledger).ids.has(Number(id));
-}
-
-/** A failure can carry the decoded destination alongside its human-readable message. */
-function expungedRefusal(message: string, code: number, expungedTo?: string, notes: string[] = []): CliResult {
-  return { ...err(`${message}\n${notes.map((note) => `note: ${note}\n`).join("")}`, code), ...(expungedTo === undefined ? {} : { expungedTo }) };
 }
 
 function writeHighWaterMark(lines: string[], ledger: ReturnType<typeof parseLedger>, value: number): string[] {
@@ -4320,49 +3361,6 @@ function cmdRename(context: RunContext, rest: string[], v: Values): CliResult {
   return { ...result, stderr: result.stderr + titles + pipe };
 }
 
-/** Last nonblank body line, or the heading line for an empty body. */
-function bodyContentEnd(lines: string[], heading: number, end: number): number {
-  while (end > heading && lines[end - 1]!.trim() === "") end--;
-  return end;
-}
-
-/** Replace or append text under an open issue's heading (dogfood #16/#24/#97). */
-/** Normalise a label for near-match comparison: NFKC, no spaces, lower case. */
-const labelKey = (value: string) => labelName(value).normalize("NFKC").replace(/\s+/gu, "").toLowerCase();
-
-/** Levenshtein distance, bounded: callers only care about 0/1/2. */
-function editDistance(a: string, b: string): number {
-  if (Math.abs(a.length - b.length) > 2) return 3;
-  let prev = Array.from({ length: b.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) {
-      next[j] = Math.min(prev[j]! + 1, next[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
-    }
-    prev = next;
-  }
-  return prev[b.length]!;
-}
-
-/**
- * The closest existing label to a misspelled one, or "" when nothing is close
- * (dogfood #199: `**验收标准**` got "no visible label" with no hint).
- */
-function suggestLabel(wanted: string, available: string[]): string {
-  const key = labelKey(wanted);
-  // A suggestion hides the candidate list (round 38 #199), so it must be a
-  // real near miss: two edits on a two-character name (缘由 → 现象) is not.
-  const limit = Math.min(2, Math.max(1, Math.floor([...key].length / 2)));
-  let best: { label: string; score: number } | undefined;
-  for (const label of available) {
-    const other = labelKey(label);
-    if (other === key) continue;
-    const score = other.includes(key) || key.includes(other) ? 1 : editDistance(key, other);
-    if (score <= limit && (!best || score < best.score)) best = { label, score };
-  }
-  return best && best.score <= 2 ? `; did you mean **${best.label}**?` : "";
-}
-
 /**
  * The non-empty visible label blocks of a body, each with its raw lines. A
  * whole-body rewrite compares these to name what it added or removed
@@ -4504,67 +3502,6 @@ function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResu
     select = { block, ...(occurrence != null ? { occurrence } : {}) };
   }
   return bodyToArchive(context, file, allOpen ? undefined : rest[1]!, select, v);
-}
-
-/**
- * Why the unstamped round blocks of `id` cannot be ordered, described for a
- * message: a pair for each direction when the evidence conflicts (round 38
- * §4.3 rule 2d), else a pair that cannot be compared (spec §15.4).
- */
-/**
- * Round 38 §4.4: what `body FILE --all-open --to-archive --keep-latest 1
- * --dry-run` would move, from the same planner, for `check` (CLI path only,
- * spec §8 R10; never a warning). A ledger the planner refuses, or one too
- * broken to plan, reports no candidates.
- */
-function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, probe: () => ReturnType<typeof archiveWriteBlocked>) {
-  const report: {
-    keepLatest: number; candidates: { id: string; blocks: number; bytes: number; order?: string }[];
-    unordered: { id: string; reason: string }[]; skipped: { id: string; reason: string; ids: string[] }[]; bytes: number; blocked?: string;
-  } = { keepLatest: 1, candidates: [], unordered: [], skipped: [], bytes: 0 };
-  if (unusableLedger(ledger)) return report;
-  const all = planAllOpenEvidence(ledger, file, 1, []);
-  if ("error" in all) return report;
-  for (const plan of all.plans) {
-    if (plan.unordered) {
-      report.unordered.push({ id: plan.id, reason: plan.orderReason ?? "no evidence" });
-      continue;
-    }
-    // Round 39 §4.5: review heads no ranking can place stay put; name the id.
-    if (plan.skipped.some(({ reason }) => reason === REVIEW_HEAD_WITHOUT_ORDER)) {
-      report.unordered.push({ id: plan.id, reason: REVIEW_HEAD_WITHOUT_ORDER });
-    }
-    if (plan.freed) {
-      report.skipped.push({ id: plan.id, reason: FREED_REASON, ids: plan.freed });
-      continue;
-    }
-    if (plan.runs.length === 0) continue;
-    const bytes = plan.runs.reduce((sum, run) => sum + Buffer.byteLength(run.payload.join("\n")), 0);
-    const blocks = plan.runs.reduce((sum, run) => sum + run.blocks.length, 0);
-    report.candidates.push({ id: plan.id, blocks, bytes, ...(plan.order ? { order: plan.order } : {}) });
-    report.bytes += bytes;
-  }
-  if (report.candidates.length > 0 && file !== "-") {
-    const blocked = probe();
-    if (blocked) report.blocked = blocked.reason;
-  }
-  return report;
-}
-
-/**
- * Why an archive write next to `file` would be refused before any planning
- * (the file-level checks commitWithArchive runs: platform, hard links, a
- * missing archive the ledger points into, a damaged or foreign archive), or
- * undefined. Read-only.
- */
-function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger>, siblings?: SiblingScan): { reason: string; archiveMissing: boolean } | undefined {
-  if (!archiveWritesSupported()) return { reason: "archive file writes are not supported on this platform", archiveMissing: false };
-  try {
-    const refused = probeArchive(file, { pointers: reliedPointers(ledger), siblings });
-    return refused && { reason: refused.refusal, archiveMissing: refused.archiveMissing === true };
-  } catch (error) {
-    return { reason: (error as Error).message, archiveMissing: false };
-  }
 }
 
 function materializedReservations(file: string) {
@@ -5295,30 +4232,12 @@ function withStampCounts(result: CliResult, counts: StampCounts | undefined): Cl
  * verb renames a label, so name the round trip instead of "rename one".
  */
 export function renameCopyHint(file: string, id: string, name = "NAME"): string {
-  return `rename one with issuemd body ${shellQuote(file)} ${id} --relabel "${name}" --to "NEW" --occurrence N`;
+  return renameCopyHintShared(file, id, name);
 }
 
 /** The duplicate-label exit that needs no rewrite (#201/#216, round 37). */
 function occurrenceHint(count: number): string {
   return `pick one copy with --occurrence N (1–${count}), or `;
-}
-
-/**
- * `--occurrence N` (round 37, #201/#216): a separate flag rather than a
- * `LABEL#2` suffix, because label text may itself end in `#12` (an issue
- * reference), and a flag never changes how an existing label string parses.
- */
-function parseOccurrence(v: Values, verb: string): number | undefined | CliResult {
-  if (v.occurrence == null) return undefined;
-  if (!/^[1-9]\d{0,5}$/.test(v.occurrence)) return err(`issuemd ${verb}: --occurrence expects a positive integer, got '${v.occurrence}'\n`, 2);
-  return Number(v.occurrence);
-}
-
-/** stderr note for an anchor whose label key reads as a sentence (round 37 B4). */
-function sentenceAnchorNote(label: string, flag: string): string {
-  return isSentenceLikeLabel(label)
-    ? `note: **${label}** is a sentence, not a label (sentenceLabels); ${flag} still anchors on it\n`
-    : "";
 }
 
 /** Text a block carries besides its own label line. */
@@ -6401,28 +5320,6 @@ function cmdNarrow(context: RunContext, rest: string[], v: Values): CliResult {
     },
   });
   return result.code === 0 && stampNote ? { ...result, stderr: result.stderr + stampNote } : result;
-}
-
-/**
- * `list --json --with-body` returns what a batch reader needs: body.content
- * (ready for `body --body-file -`) and criteriaItems. The other show --json
- * views repeat the same Markdown up to four times (dogfood #223: 3.6–4× the
- * ledger), so they are opt-in with --fields.
- */
-function compactWithBody(listed: ListedIssue, fields: Set<string>): ListedIssue {
-  const issue = withJsonBody(listed);
-  if (fields.has("all")) return issue;
-  const out = { ...issue } as ListedIssue & Record<string, unknown>;
-  if (!fields.has("labels")) delete out.labels;
-  if (!fields.has("labelBlocks")) delete out.labelBlocks;
-  if (!fields.has("labels") && !fields.has("labelBlocks")) delete out.sentenceLabels;
-  if (!fields.has("criteriaBlocks")) delete out.criteriaBlocks;
-  if (!fields.has("preamble")) { delete out.preamble; delete out.preambleLines; }
-  if (out.body && !fields.has("bodyText")) {
-    const { text: _text, ...rest } = out.body as { text?: string } & Record<string, unknown>;
-    out.body = rest as ListedIssue["body"];
-  }
-  return out;
 }
 
 /**
@@ -8218,14 +7115,3 @@ const COLUMN_HEADERS: Record<number, string> = {
 };
 
 const foldWhitespace = (text: string) => text.trim().replace(/\s+/g, " ");
-
-/** archiveFile metadata from a streamed source: decoded byte counts, not payloads. */
-function archiveMetaOf(source: CheckFrameSource, name: string): { name: string; bytes: number; frames: number; byKind: Record<string, { frames: number; bytes: number }>; duplicates?: number } {
-  const byKind: Record<string, { frames: number; bytes: number }> = {};
-  for (const frame of source.frames) {
-    const entry = byKind[frame.kind] ??= { frames: 0, bytes: 0 };
-    entry.frames++;
-    entry.bytes += source.bytesByIdentity?.get(`${frame.kind}\0${frame.key}\0${frame.sha256}`) ?? Buffer.byteLength((source.load(frame) ?? []).join("\n"));
-  }
-  return { name, bytes: source.bytes ?? 0, frames: source.frames.length, byKind, ...(source.duplicates > 0 ? { duplicates: source.duplicates } : {}) };
-}

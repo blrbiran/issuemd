@@ -5,18 +5,23 @@
  * refusals.
  *
  * They live here so `cli.ts` keeps only dispatch, command flow and the write
- * transaction (round 60, #288).
+ * transaction (round 60, #288). Round 62 added the option table and the
+ * helpers the read commands and the write verbs share: opening a ledger, the
+ * archive path it implies, label near-matches, and the expunged-issue refusal.
  *
  * @internal
  */
 
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { ParseArgsConfig } from "node:util";
-import { archiveHeaderLedger, archiveNameOf } from "./archive-file.js";
+import { parseArgs, type ParseArgsConfig } from "node:util";
+import { archiveHeaderLedger, archiveNameOf, readArchiveFor, type ArchiveRead } from "./archive-file.js";
 import { err, type CliResult } from "./cli-result.js";
 import { shellQuote } from "./cli-text.js";
-import type { parseLedger } from "./ledger.js";
+import { expungedIds, type parseLedger } from "./ledger.js";
+import { labelName } from "./ledger-edit.js";
+import { readLedgerDocument, type LedgerDocument } from "./ledger-document.js";
+import { STATUS_CLASSES } from "./statuses.js";
 
 /** Write commands whose second positional (after FILE) is one issue id. */
 export const PER_ID_WRITES = new Set<string>(["close", "reopen", "status", "rename", "body", "criteria", "narrow", "priority", "split", "prune"]);
@@ -138,4 +143,242 @@ export function trimBlank(lines: string[]): string[] {
   while (start < end && lines[start]!.trim() === "") start++;
   while (end > start && lines[end - 1]!.trim() === "") end--;
   return lines.slice(start, end);
+}
+
+export const OPTIONS = {
+  json: { type: "boolean" },
+  positions: { type: "boolean" },
+  "help": { type: "boolean", short: "h" },
+  version: { type: "boolean" },
+  strict: { type: "boolean" },
+  "verify-commits": { type: "boolean" },
+  markdown: { type: "boolean" },
+  // limits
+  "body-bytes": { type: "string" },
+  "body-lines": { type: "string" },
+  clear: { type: "boolean" },
+  confirm: { type: "boolean" },
+  legacy: { type: "boolean" },
+  // list
+  status: { type: "string" },
+  priority: { type: "string" },
+  closed: { type: "boolean" },
+  all: { type: "boolean" },
+  // show
+  label: { type: "string" },
+  occurrence: { type: "string" },
+  archived: { type: "boolean" },
+  "body-only": { type: "boolean" },
+  // shared write options
+  "dry-run": { type: "boolean" },
+  "if-unchanged": { type: "string" },
+  "if-plan": { type: "string" },
+  // new
+  title: { type: "string" },
+  id: { type: "string" },
+  "allow-duplicate-title": { type: "boolean" },
+  "body-file": { type: "string" },
+  "from-manifest": { type: "string" },
+  "drop-criteria": { type: "boolean" },
+  "allow-archived-drop": { type: "boolean" },
+  append: { type: "boolean" },
+  before: { type: "string" },
+  "move-evidence": { type: "string" },
+  "drop-block": { type: "string" },
+  relabel: { type: "string" },
+  drop: { type: "boolean" },
+  // close
+  criteria: { type: "string" },
+  "criteria-file": { type: "string" },
+  note: { type: "string" },
+  "note-file": { type: "string" },
+  supersedes: { type: "string", multiple: true },
+  "archive-patch": { type: "boolean" },
+  "criteria-from-body": { type: "boolean" },
+  "no-criteria": { type: "boolean" },
+  "keep-body": { type: "boolean" },
+  "drop-body": { type: "boolean" },
+  skeleton: { type: "boolean" },
+  "to-archive": { type: "boolean" },
+  to: { type: "string" },
+  "criteria-to-archive": { type: "boolean" },
+  "replace-archived-criteria": { type: "boolean" },
+  summary: { type: "string" },
+  "criteria-manifest": { type: "string" },
+  "from-archive": { type: "boolean" },
+  "all-open": { type: "boolean" },
+  "keep-latest": { type: "string" },
+  "notes-to-archive": { type: "boolean" },
+  "close-notes": { type: "string" },
+  bodies: { type: "string" },
+  section: { type: "string", multiple: true },
+  keep: { type: "string", multiple: true },
+  block: { type: "string", multiple: true },
+  // sync
+  guide: { type: "boolean" },
+  "fix-tables": { type: "boolean" },
+  titles: { type: "boolean" },
+  "criteria-labels": { type: "boolean" },
+  "merge-nearby": { type: "boolean" },
+  "criteria-items": { type: "boolean" },
+  "drop-record": { type: "string" },
+  force: { type: "boolean" },
+  "fix-hashes": { type: "boolean" },
+  expunged: { type: "boolean" },
+  "archive-lost": { type: "boolean" },
+  "blank-lines": { type: "boolean" },
+  "require-complete": { type: "boolean" },
+  prefer: { type: "string" },
+  "move-progress": { type: "boolean" },
+  "drop-progress": { type: "boolean" },
+  // adopt
+  report: { type: "string" },
+  // list
+  expand: { type: "boolean" },
+  "ids-only": { type: "boolean" },
+  "with-body": { type: "boolean" },
+  fields: { type: "string" },
+} satisfies NonNullable<ParseArgsConfig["options"]>;
+
+export type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS }>>["values"];
+
+// ---- shared helpers ----------------------------------------------------
+
+/**
+ * Read `file` from disk or stdin. Returns a CliResult on failure so callers
+ * can just forward it — no raw ENOENT stack traces reach the user.
+ */
+export function loadFile(file: string): LedgerDocument | CliResult {
+  try {
+    // A FIFO or device would block `readFileSync` forever (round 60: the
+    // preview-token path is reached before the regular-file check a write
+    // already had). A named input must be a regular file.
+    if (file !== "-" && !statSync(file).isFile()) return err(`issuemd: cannot open '${file}': expected a regular file\n`, 2);
+    const document = readLedgerDocument(file);
+    // Stdin has no directory and no archive file (spec §1); only a named file is checked.
+    const archived = file === "-" ? undefined : archiveFileRefusal(file, document.src);
+    return archived ?? document;
+  } catch (e) {
+    const msg = (e as NodeJS.ErrnoException).code === "ENOENT"
+      ? `issuemd: cannot open '${file}': not found\n`
+      : `issuemd: cannot open '${file}': ${(e as Error).message}\n`;
+    return err(msg, 2);
+  }
+}
+
+// ---- read commands -----------------------------------------------------
+
+/**
+ * The archive file for `check`, resolved like a write resolves the ledger (a
+ * symlinked ledger's archive sits beside its target). Absent and pointer-free
+ * is the common case and reports nothing.
+ */
+/** `archiveForCheck`, read at most once (a batch plans many ids on one archive). */
+export function onceArchive(file: string): () => ArchiveRead | undefined {
+  let read: { value: ArchiveRead | undefined } | undefined;
+  return () => (read ??= { value: archiveForCheck(file) }).value;
+}
+
+export function ledgerFilePath(file: string): string {
+  return lstatSync(file).isSymbolicLink() ? realpathSync(file) : file;
+}
+
+export function archiveForCheck(file: string, siblings = true): ArchiveRead | undefined {
+  try {
+    const path = ledgerFilePath(file);
+    // Siblings are read only when the archive is missing (#258 hint).
+    return readArchiveFor(path, { siblings });
+  } catch (error) {
+    return archiveReadThrew(error);
+  }
+}
+
+/** `readArchiveFor` that reports a throw (an unlistable directory, say) as a problem instead (parked item 5). */
+export function readArchiveOrProblem(path: string): ArchiveRead {
+  try {
+    return readArchiveFor(path);
+  } catch (error) {
+    return archiveReadThrew(error);
+  }
+}
+
+export const archiveReadThrew = (error: unknown): ArchiveRead => ({ problem: `cannot read the archive file: ${(error as Error).message}` });
+
+/** Rows in `status`'s category, used by close/reopen/status decisions. */
+export function statusCategory(status: string): "open" | "closed" | undefined {
+  return Object.hasOwn(STATUS_CLASSES, status)
+    ? STATUS_CLASSES[status as keyof typeof STATUS_CLASSES]
+    : undefined;
+}
+
+/** A plain numeric id named by the expunged marker (suffixed ids are never expunged). */
+export function isExpunged(ledger: ReturnType<typeof parseLedger>, id: string): boolean {
+  return /^[1-9]\d*$/.test(id) && expungedIds(ledger).ids.has(Number(id));
+}
+
+/** A failure can carry the decoded destination alongside its human-readable message. */
+export function expungedRefusal(message: string, code: number, expungedTo?: string, notes: string[] = []): CliResult {
+  return { ...err(`${message}\n${notes.map((note) => `note: ${note}\n`).join("")}`, code), ...(expungedTo === undefined ? {} : { expungedTo }) };
+}
+
+/** Last nonblank body line, or the heading line for an empty body. */
+export function bodyContentEnd(lines: string[], heading: number, end: number): number {
+  while (end > heading && lines[end - 1]!.trim() === "") end--;
+  return end;
+}
+
+/** Replace or append text under an open issue's heading (dogfood #16/#24/#97). */
+/** Normalise a label for near-match comparison: NFKC, no spaces, lower case. */
+export const labelKey = (value: string) => labelName(value).normalize("NFKC").replace(/\s+/gu, "").toLowerCase();
+
+/** Levenshtein distance, bounded: callers only care about 0/1/2. */
+export function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let prev = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(prev[j]! + 1, next[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = next;
+  }
+  return prev[b.length]!;
+}
+
+/**
+ * The closest existing label to a misspelled one, or "" when nothing is close
+ * (dogfood #199: `**验收标准**` got "no visible label" with no hint).
+ */
+export function suggestLabel(wanted: string, available: string[]): string {
+  const key = labelKey(wanted);
+  // A suggestion hides the candidate list (round 38 #199), so it must be a
+  // real near miss: two edits on a two-character name (缘由 → 现象) is not.
+  const limit = Math.min(2, Math.max(1, Math.floor([...key].length / 2)));
+  let best: { label: string; score: number } | undefined;
+  for (const label of available) {
+    const other = labelKey(label);
+    if (other === key) continue;
+    const score = other.includes(key) || key.includes(other) ? 1 : editDistance(key, other);
+    if (score <= limit && (!best || score < best.score)) best = { label, score };
+  }
+  return best && best.score <= 2 ? `; did you mean **${best.label}**?` : "";
+}
+
+/**
+ * The one executable way to make a repeated label unique (dogfood #216): no
+ * verb renames a label, so name the round trip instead of "rename one".
+ */
+export function renameCopyHint(file: string, id: string, name = "NAME"): string {
+  return `rename one with issuemd body ${shellQuote(file)} ${id} --relabel "${name}" --to "NEW" --occurrence N`;
+}
+
+/**
+ * `--occurrence N` (round 37, #201/#216): a separate flag rather than a
+ * `LABEL#2` suffix, because label text may itself end in `#12` (an issue
+ * reference), and a flag never changes how an existing label string parses.
+ */
+export function parseOccurrence(v: Values, verb: string): number | undefined | CliResult {
+  if (v.occurrence == null) return undefined;
+  if (!/^[1-9]\d{0,5}$/.test(v.occurrence)) return err(`issuemd ${verb}: --occurrence expects a positive integer, got '${v.occurrence}'\n`, 2);
+  return Number(v.occurrence);
 }
