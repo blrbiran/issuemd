@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-07（第五十九轮：`check` 二次项消除、文档索引、CLI 叶子模块拆分）。当前开发线版本仍为 `0.1.0`。
+更新于 2026-12-07（第六十轮：正文事实单一所有者、`<archive>.idx` 稀疏读、`cli-shared` 分层）。当前开发线版本仍为 `0.1.0`。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -34,6 +34,20 @@
 第五十四轮将开放项 `close` 单条与批量规划接到同一个工作流模块，抽出 `compact` 尝试及逆序证明，去掉序列化原稿的 WeakMap。常规大归档关闭在证明无 ID 解除保留时省去提示读取，写入复核和新 fd 实际回读采用分块。#286 继续开放。
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
+
+## 第六十轮（2026-12-07）
+
+- **决策。** #286 保持开放。owner 本轮裁定：`<archive>.idx` 从「维持否决」改为**默认开启、可配置关闭、可重建**（其后可再按大文件实测调整默认值），并临时授权本轮完成后 push 到 origin/main。设计、独立审阅与结果：[第六十轮设计](../superpowers/specs/2026-12-07-issuemd-286-round60-architecture-design.md)。
+- **本轮定位。** 先现测 `main`（8.8k 台账 / 79,250 行）：`check` 588 ms、`list` 520 ms（其中 82% 是 `issueReadDiagnostics → checkLedgerWithIndex`）、`close --dry-run` 1,371 ms；小台账 `--version` 71 ms（裸 node 36 ms，模块加载约 35 ms）。二次项已在第五十九轮消除，本轮不再有二次项可修。
+- **S1 正文事实单一所有者（`src/body-scope.ts`）。** `check` 对每个正文做十余次分析，各自重算 fence/visibility/raw-text 诊断视图：重正文夹具实测 **25.1 → 14.1 次 fence 请求 / 正文**。缓存键是 `(lines 数组身份, start, end, fenced 身份, visibility 身份)`——审阅 BLOCKER 指出只按 `(lines,start,end)` 会让显式 `fenced` + 默认 `visibility` 的调用方与其他调用方互相污染，已按此键实现。**墙钟不变**（588→约 615 ms，在噪声内），该成本不是主项；这是结构收益，不是速度收益，如实记录。门禁 `src/body-scope.test.ts` 在基线构建上失败（25.1）、现在通过（<18）。
+- **S5 稀疏读 `<archive>.idx`（本轮最大收益，也是唯一真实 100× 量级）。** `src/archive-index.ts`（JSON 索引）、`archive-index-bridge.ts`（从已验证扫描写索引 / 稀疏读一帧）、`archive-index-config.ts`（开关）。发布路径用**同一次已验证的 `scanFrames`** 写索引；`show` 一条已归档正文只 pread 该帧头部+载荷并重验 sha256。**95.4 MB / 101 帧夹具：`show` 0.43 s → 0.11 s，峰值 RSS 410 MB → 108 MB，逻辑读 100,023,969 → 1,000,204 字节。** 缺失/陈旧（新 inode）/损坏 JSON/篡改载荷哈希全部回退全扫且输出逐字不变。`check`/`find`/只读命令**从不写索引**（真实台账目录验收：0 个 `.idx`）。
+- **索引的适用条件（重要，别过度宣称）。** `show` 只有在台账无 close-note 指针、该行无外移判据、公开正文无 evidence 标记、且未用 `--archived` 展开时才走稀疏读；命中任一条件回退全量缓冲读。验收夹具就是满足这些条件的那条已归档正文。
+- **配置。** `<!-- issuemd:config archive-index=off -->`（从**解析后的 `loaded.lines`** 判定，不截断前 64 KiB；已加「标记放在 400 行之后仍生效」的回归用例）或 `ISSUEMD_ARCHIVE_INDEX=off`。索引写失败的代价只是下次全扫，不改变任何输出。
+- **S3 CLI 分层第一刀。** 新增 `src/cli-shared.ts`（`jsonReadFailure`、`mergeListFilters`、`archiveNameHint`、`findDashPatternHint`、`knownOptionFor`、`archiveFileRefusal`、`unusableLedger`、`trimBlank`、`PER_ID_WRITES`）。`cli.ts` **8,294 → 8,198 行**。`tests/layering.test.ts` 学习新叶子模块、只允许 `archive-index.ts` 的三个写 API，并**独立守住 `cli.d.ts` 逐字不变**（声明探针从 `index.d.ts` 出发，到不了 `cli.d.ts`——审阅指出这条门禁之前并不存在）。
+- **顺带修的缺陷。** `loadFile`/`loadWritable` 对一个 FIFO/设备会永久阻塞（`round42-retry` 的 FIFO 用例在整轮里超时）；现在读路径先 `statSync().isFile()` 拒绝，错误文案为 `cannot open '…': expected a regular file`。
+- **未做（明确留给下一轮）。** ① S2 文档级投影——审阅指出 `check` 路径没有 `ParseIndex`，且 `inventoryCloseNotes(archive)`（会写回 `supersedesInvalid`）、范围参数化的 `proseReferences`、需要 `(lines,src,raw)` 的 `size` 都不能按 lines 折叠；正确 owner 是 `ledger.lines` 键的模块 store，只收编可缓存项。② S4 提交引擎搬迁——闭包含 `retry`→`currentSnapshot`、`openFailure`（公开导出，搬走会让 `cli.d.ts` 变），需先枚举完整闭包再加「commands/write 不得 import cli.js」的门禁。③ S6 启动按需——`dispatch` 要改成 `Promise<BinResult>`，`finally` 要 `await`，且 `--version`/`--help` 才约 71 ms，收益上限约 16 ms。④ S7 测试归并——审阅指出 round13–25 的 helper 并不同形（`one` 是 TEMPLATE 变换、`fixture` 有四种签名、round22 的 `fixture` 是 URL 常量），需先订正清单。⑤ Windows、#277 仍待 owner。
+- **验收。** typecheck 通过；全量 **3,089 通过 / 1 失败**，唯一失败是 `round17` 的 CPU 比值基准（并发满载抖动；单独跑 3/3 通过，与第五十九轮 growth 噪声同类）；`parity` 254/254；`declarations` 15/15；三份真实台账 `check --json` 逐字相同、SHA 不变（140 / 66 / 80 warnings，0 errors）；growth-gate candidate vs round-60 基线四命令全 PASS。运行时净增（新模块），`cli.ts` 净减约 96 行。
+- **本轮提交（8 笔，`main` 上的直线提交）。** `perf` 正文事实缓存 + 门禁；`test` 门禁与 cwd 隔离；`fix` `scan.d.ts` 注释；`feat` 索引格式与扫描偏移；`feat` 稀疏读；`chore` 忽略 `.idx`；`refactor` cli-shared；`fix` 标记取自解析行 + `cli.d.ts` 门禁；`docs` 设计与结果。**现查** `git log --oneline` 取实际提交，不要依赖写死的数字。
 
 ## 第五十九轮（2026-12-07）
 
@@ -1081,6 +1095,8 @@ C（已关闭历史清理与守恒）：
 - 「用户裁定」可能没想透：遇到冲突先摆事实、给推荐，让用户重新决定（第八轮就据此重开了 #18、#34、#21）。
 
 ## 等待用户决策 / 动作
+
+56. **第六十轮（本轮结束时 owner 在休息）。** ① 本轮 owner 临时授权「全部做完后 push 到 origin main」；若发现未推送，按该授权执行一次 `git push origin main`，授权仅覆盖本轮这几笔。② `.archive.idx` 已按 owner 裁定默认开启；owner 说过默认值可在之后**大文件实测**后再改（更倾向 B 还是 C），当前实现默认写、可用台账标记或 `ISSUEMD_ARCHIVE_INDEX=off` 关闭。③ 下一轮优先项：S4 提交引擎搬迁（先枚举闭包含 `retry`/`currentSnapshot`，加「commands/* 不得 import cli.js」门禁）与 S2 文档级投影（owner 改为 `ledger.lines` 键的模块 store）。④ 需要在真实大任务上验证索引的实际收益：生产台账通常有 close-note 指针，会使 `show` 回退全扫；若多数工作负载无法走稀疏读，应重新评估默认值。⑤ Windows 验收、#277 独立可信基线仍待 owner。**不要**把 `.idx` 提交进 git（已加 `.gitignore`）。
 
 55. **第五十九轮（本轮结束时 owner 在休息）。** ① 本轮 owner 临时授权「全部做完后 push 到 origin main」；若下一位接手时发现未推送，按该授权执行一次 `git push origin main` 即可，授权仅覆盖本轮这 7 笔。② 下一刀的建议：先抽 `cli-shared.ts`（`loadFile`/`loadWritable`/`withLedgerLock`/`openLedger`/`writeFailure`/`retry` 等无回边的 I/O 与错误映射），再把 `gateCandidate`+`CommitOptions` 与尝试上下文搬进 `src/transaction.ts`，最后才搬读命令 adapter；每一步仍按 parity 254 + declarations 15 + 全量测试验收。③ `tests/growth.test.ts` 的斜率门禁在并发满载时可能偶发失败，README 式的处置写在第五十九轮条目里；若 owner 认为它不该进常规 `npm test`，可移入 `scripts/growth-gate.mjs` 由 CI/人工调用。④ Windows 验收、#277 独立可信基线、`.idx` 仍维持既有裁定。
 
