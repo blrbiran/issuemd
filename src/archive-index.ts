@@ -304,9 +304,6 @@ function readRange(fd: number, start: number, length: number): Buffer | undefine
 }
 
 /** `foo.md.archive.md` → the index's own name, for messages and tests. */
-export function indexNameFor(archiveName: string): string {
-  return `${archiveName}.idx`;
-}
 
 /** Remove an index (a rebuild or a cleanup); never an error when absent. */
 export function removeArchiveIndex(archivePath: string): void {

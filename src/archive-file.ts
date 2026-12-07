@@ -1186,11 +1186,6 @@ function archiveLineCount(raw: Buffer): number {
   return lines + Number(raw.length > 0 && raw.at(-1) !== 10);
 }
 
-/** The archive bytes after appending frames, preserving the old prefix exactly. */
-export function archiveBytesAfter(prepared: PreparedArchive, frames: readonly FrameInput[]): Buffer | undefined {
-  const { text } = planArchiveAppend(prepared, frames);
-  return text === "" ? undefined : appendArchiveBytes(prepared.current?.raw, Buffer.from(text));
-}
 
 function appendArchiveBytes(prefix: Buffer | undefined, suffix: Buffer): Buffer {
   return prefix ? Buffer.concat([prefix, suffix]) : suffix;

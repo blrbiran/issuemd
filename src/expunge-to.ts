@@ -118,9 +118,6 @@ export function inventoryExpungeTo(ledger: Ledger): ExpungeToInventory {
   return { records, notes, insertion };
 }
 
-export function expungeRecords(ledger: Ledger): ExpungeRecord[] {
-  return inventoryExpungeTo(ledger).records.map(({ ids, path }) => ({ ids, path }));
-}
 
 export function expungedDestination(ledger: Ledger, id: number): { path?: string; suffix: string; notes: string[] } {
   const { records, notes } = inventoryExpungeTo(ledger);

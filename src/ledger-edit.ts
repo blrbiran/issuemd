@@ -185,9 +185,6 @@ export function tableRange(
 }
 
 /** `true` when every data row in the table is ascending by first id. */
-export function ascendingRows(rows: LedgerRow[]): boolean {
-  return rows.every((row, index) => index === 0 || rows[index - 1]!.ids[0]!.start < row.ids[0]!.start);
-}
 
 // ---- bodies ------------------------------------------------------------
 
