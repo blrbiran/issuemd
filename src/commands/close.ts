@@ -6,33 +6,31 @@
  */
 import { createHash } from "node:crypto";
 import { retryPreview } from "../cli-token.js";
-import { commitArchiveEditPlan, commitWithArchive, executeWrite } from "../write/executor.js";
+import { commitArchiveEditPlan, executeWrite } from "../write/executor.js";
 import type { ApplyPolicy } from "../write/types.js";
 import { planClose } from "../write/planners/close-open.js";
 import { planCloseBatchWrite, type CloseBatchInput } from "../write/planners/close-batch.js";
 import { planSection } from "../write/planners/section.js";
-import { createdNote, StalePlan, manifestRetryReason, openLedger } from "../cli-commit.js";
+import {
+  criteriaAlreadyNote, criteriaManifestTokenOf, criteriaMoveItems, criteriaMoveLines, manifestHash, planCloseCriteriaManifest, planCloseCriteriaToArchive,
+  unserialisableCriteria,
+} from "../write/planners/close-criteria.js";
+import { closeNoteMoveLines, planCloseNotesToArchive } from "../write/planners/close-notes.js";
+import { createdNote, manifestRetryReason, openLedger } from "../cli-commit.js";
 import { type RunContext, readInputBytes, checkPreviewInputs, snapshotNote } from "../cli-preview.js";
 import { archiveNameHint, onceArchive, parseOccurrence, statusCategory, Values } from "../cli-shared.js";
 import { TextDecoder } from "node:util";
-import { joinDocument } from "../io.js";
-import { archiveNameOf, payloadSha, serializeArchiveFrame, FrameInput } from "../archive-file.js";
-import { captureJsonManifest, capturePlanManifestBytes, compactPlanToken, criteriaManifestItems, ledgerIdentity, manifestPlanToken, parsePlanToken, planTokenFor, CapturedJson, CriteriaManifestItem } from "../body-manifest.js";
+import { captureJsonManifest, capturePlanManifestBytes, compactPlanToken, criteriaManifestItems, ledgerIdentity, manifestPlanToken, parsePlanToken, CapturedJson, CriteriaManifestItem } from "../body-manifest.js";
 import { compareCompactIntent, encodeCompactIntent, intentDateCurrent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, CompactIntentChange, DecodedCompactIntent } from "../compact-intent.js";
 import { planCompactCandidate, runCompactAttempts, sectionSelector } from "../compact-workflow.js";
-import { planCriteriaMove, PlannedCriteriaMove } from "../criteria-source.js";
 import { freedIds } from "../drop.js";
 import { archiveForReservations } from "../archive-reservations.js";
-import { shellQuote, shortenNote } from "../cli-text.js";
-import { closeNoteMoveProblem, planCloseNoteArchive, CloseNoteMove } from "../compaction.js";
-import { structuralView, parseLedger, Diagnostic } from "../ledger.js";
-import { findRow } from "../ledger-read.js";
-import { terminate, Loaded } from "../edit-plan.js";
+import { shellQuote } from "../cli-text.js";
+import { structuralView } from "../ledger.js";
 import { COMMANDS } from "../cli-help.js";
 import { receiptIds } from "../cli-format.js";
-import { badIdText, err, missingIssue, CliResult } from "../cli-result.js";
+import { badIdText, err, CliResult } from "../cli-result.js";
 import { shellQuoteTitle } from "../marker-guard.js";
-import { planCriteriaBatch } from "../archive-edit-plans.js";
 import { localDate } from "../local-date.js";
 import { readCriteriaFile, planBound, labelArgument, givenPlan, planDate } from "./write-shared.js";
 
@@ -221,153 +219,31 @@ export function closeCriteriaArchive(context: RunContext, rest: string[], v: Val
     if (file == null || rest.length !== 1) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
     if (v.summary != null) return err(`${verb}: each item carries its own "summary"; --summary applies to --criteria-to-archive\n`, 2);
     if (v["if-unchanged"] != null) return err(`${verb}: --if-unchanged does not apply here; the --if-plan token from --dry-run binds the ledger and the manifest\n`, 2);
+    // Round 73: planned by write/planners/close-criteria.ts. The executor
+    // opens the ledger with the manifest, computes, compares and prints the
+    // plan token, and puts it on every result.
     const plan = v["if-plan"];
-    if (dry === (plan != null)) return err(`${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n`, 2);
-    if (plan != null && !parsePlanToken(plan)) return err(`${verb}: --if-plan expects a token from the preview (v2:DATE:HASH, or v1:HASH)\n`, 2);
-    return closeCriteriaManifest(context, file, manifest, plan, v);
+    const input = plan != null && !parsePlanToken(plan)
+      ? err(`${verb}: --if-plan expects a token from the preview (v2:DATE:HASH, or v1:HASH)\n`, 2)
+      : { manifest };
+    return executeWrite(context, file, dry, {
+      guard: { kind: "dry-run-xor-if-plan", message: `${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n` },
+      sourceGate: false,
+      open: { manifest, verb, kind: "criteria" },
+      planToken: {
+        compute: (snap, candidate) => criteriaManifestTokenOf(snap, manifest, plan, candidate),
+        ...(plan != null ? { given: plan } : {}),
+        stale: `${verb}: the ledger or the manifest changed since the preview ${planBound(file)}\n`,
+        gatesApply: true,
+      },
+    }, planCloseCriteriaManifest, input);
   }
   if (file == null || rest.length !== 2) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
   if (v["if-plan"] != null) return err(`${verb}: one id is gated by --if-unchanged SNAPSHOT; --if-plan applies to --criteria-manifest\n`, 2);
-  if (!dry && v["if-unchanged"] == null) {
-    return err(`${verb}: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`, 2);
-  }
-  const idText = rest[1]!;
+  // Round 73: planned by write/planners/close-criteria.ts through the executor.
+  const message = `${verb}: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`;
   const summary = v.summary == null || v.summary === "auto" ? null : v.summary;
-  const opened = openLedger(context, file, v["if-unchanged"]);
-  if ("code" in opened) return opened;
-  const planned = planCriteriaMove(opened.ledger, idText, summary, localDate(), shellQuote(file), onceArchive(opened.loaded.path));
-  if ("error" in planned) return err(`${verb}: ${planned.error}; nothing written\n`, planned.code);
-  if ("unchanged" in planned) {
-    const note = `note: #${idText}'s criteria are already in the archive file\n`;
-    return { code: 0, stdout: "(no changes)\n", stderr: note + (dry ? snapshotNote(context, opened.loaded) : ""), meta: { dryRun: dry, snapshot: opened.loaded.snapshot, ...(dry ? {} : { snapshotBefore: opened.loaded.snapshot }), warnings: [] } };
-  }
-  return commitCriteriaMoves(context, file, opened, [planned], planned.candidate, dry, verb);
-}
-
-export function closeCriteriaManifest(context: RunContext, file: string, manifestPath: string, plan: string | undefined, v: Values): CliResult {
-  const verb = "issuemd close --criteria-manifest";
-  const dry = !!v["dry-run"];
-  let captured: CapturedJson;
-  let items: CriteriaManifestItem[];
-  try {
-    captured = captureJsonManifest(manifestPath, file);
-    items = criteriaManifestItems(captured.parsed);
-  } catch (error) {
-    const message = `${verb}: ${(error as Error).message}; nothing written\n`;
-    const reason = manifestRetryReason(error);
-    return reason ? retryPreview(context, message, reason) : err(message, 2);
-  }
-  const opened = openLedger(context, file);
-  if ("code" in opened) return opened;
-  const { loaded } = opened;
-  const date = planDate(v);
-  const batch = planCriteriaBatch(opened.ledger, loaded.doc, items, date, shellQuote(file), onceArchive(loaded.path));
-  const { moves, refusals, unchanged } = batch;
-  const candidate = batch.candidate ?? loaded.lines;
-  if (refusals.length > 0) {
-    const code = refusals.some((refusal) => refusal.code === 2) ? 2 : 3;
-    return err(`${verb}: nothing written:\n${refusals.map(({ line }) => `  ${line}`).join("\n")}\n`, code);
-  }
-  const token = planTokenFor({
-    version: 1,
-    mode: "criteria-manifest",
-    snapshot: loaded.snapshot,
-    ledger: ledgerIdentity(file),
-    manifest: { path: captured.manifest.path, parent: captured.manifest.parentIdentity, hash: manifestHash(captured.manifest.bytes) },
-    items,
-    candidate: createHash("sha256").update(joinDocument(terminate(candidate, loaded.doc, loaded.lines), loaded.doc), "utf8").digest("hex"),
-  }, date, givenPlan(v));
-  const already = criteriaAlreadyNote(unchanged);
-  if (plan != null && plan !== token) {
-    return retryPreview(context, `${verb}: the ledger or the manifest changed since the preview ${planBound(file)}\n`, "plan-changed");
-  }
-  if (moves.length === 0) {
-    const meta = { dryRun: dry, snapshot: loaded.snapshot, ...(dry ? {} : { snapshotBefore: loaded.snapshot }), diff: "(no changes)", plan: token, warnings: [] };
-    return { code: 0, stdout: "(no changes)\n", stderr: already + (dry ? snapshotNote(context, loaded, { kind: "if-plan", token }) : ""), meta };
-  }
-  // Under the lock the ledger bytes are re-proven by commitWithArchive; the
-  // manifest is re-captured here, so an edit after the preview is exit 4.
-  const recheck = () => {
-    try {
-      const again = captureJsonManifest(manifestPath, file);
-      return manifestHash(again.manifest.bytes) === manifestHash(captured.manifest.bytes) && again.manifest.path === captured.manifest.path &&
-        again.manifest.parentIdentity === captured.manifest.parentIdentity
-        ? undefined
-        : { stale: `${verb}: the manifest changed since the preview; re-run --dry-run and retry` };
-    } catch (error) {
-      return { stale: `${verb}: the manifest can no longer be read (${(error as Error).message}); re-run --dry-run and retry`, reason: manifestRetryReason(error) };
-    }
-  };
-  return commitCriteriaMoves(context, file, opened, moves, candidate, dry, verb, { plan: token, already, recheck });
-}
-
-export const manifestHash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-
-export const criteriaAlreadyNote = (unchanged: string[]) =>
-  unchanged.length > 0 ? `note: already in the archive file: ${unchanged.map((id) => `#${id}`).join(", ")}\n` : "";
-
-export function criteriaMoveLines(moves: PlannedCriteriaMove[], path: string): string[] {
-  return moves.flatMap((move) => [
-    `#${move.frame.key} criteria → ${archiveNameOf(path) ?? "the archive file"}: cell ${shortenNote(move.summary)} (was ${[...move.original].length} characters` +
-      `${move.record ? `; the criteria items record at L${move.record.start}-L${move.record.end} moves with it` : ""})` +
-      (move.claimed ? `; reuses archived frame ${move.claimed} (same items; its pointer was lost), no new frame; the cell's bytes are replaced by the archived frame's (item-equal) text` : ""),
-    ...move.warnings.map((warning) => `warning: ${warning}`),
-  ]);
-}
-
-export const criteriaMoveItems = (moves: PlannedCriteriaMove[]) => moves.map((move) => ({
-  id: move.frame.key, summary: move.summary, original: move.original, record: move.record != null,
-  ...(move.claimed ? { claimed: move.claimed } : {}),
-  ...(move.record ? { recordLines: [move.record.start, move.record.end] } : {}),
-  sha256: payloadSha(move.frame.payload), ...(move.warnings.length ? { warnings: move.warnings } : {}),
-}));
-
-export function unserialisableCriteria(moves: PlannedCriteriaMove[]): string | undefined {
-  for (const move of moves) {
-    try {
-      serializeArchiveFrame(move.frame);
-    } catch (error) {
-      return `#${move.frame.key} cannot become an archive frame: ${(error as Error).message}`;
-    }
-  }
-  return undefined;
-}
-
-export function commitCriteriaMoves(
-  context: RunContext,
-  file: string,
-  opened: { loaded: Loaded; ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] },
-  moves: PlannedCriteriaMove[],
-  candidate: string[],
-  dry: boolean,
-  verb: string,
-  batch?: { plan: string; already: string; recheck: () => StalePlan | undefined },
-): CliResult {
-  const { loaded, errors } = opened;
-  const frames = moves.map((move) => move.frame);
-  const unserialisable = unserialisableCriteria(moves);
-  if (unserialisable) return err(`${verb}: ${unserialisable}; nothing written\n`, 3);
-  const lines = criteriaMoveLines(moves, loaded.path);
-  const report = `${lines.join("\n")}\n${batch?.already ?? ""}${dry && batch ? `plan: ${batch.plan}\n` : ""}`;
-  const ids = moves.map((move) => `#${move.frame.key}`).join(", ");
-  const { result, archive: written, preview } = commitWithArchive(context, file, loaded, errors, candidate, dry, frames, {
-    report,
-    receipt: `${ids}: criteria moved to ${archiveNameOf(loaded.path) ?? "the archive file"}`,
-    archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
-    archiveSummary: true,
-    ...(batch ? { beforePublish: () => batch.recheck(), apply: { kind: "if-plan", token: batch.plan } as const } : {}),
-  });
-  if (result.code !== 0 || !result.meta) return result;
-  const archive = written
-    ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
-    : preview ? { file: preview.name, created: preview.created, frames: preview.frames } : undefined;
-  const items = criteriaMoveItems(moves);
-  const created = createdNote(written);
-  return {
-    ...result,
-    stderr: result.stderr + created,
-    meta: { ...result.meta, ...(batch ? { plan: batch.plan } : {}), extra: { ...result.meta.extra, items, ...(archive ? { archive } : {}) } },
-  };
+  return executeWrite(context, file, dry, { guard: { kind: "preview-required", message: () => message } }, planCloseCriteriaToArchive, { idText: rest[1]!, summary });
 }
 
 export function closeNotesToArchive(context: RunContext, rest: string[], v: Values): CliResult {
@@ -383,20 +259,11 @@ export function closeNotesToArchive(context: RunContext, rest: string[], v: Valu
   if (file == null || idArg == null) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
   const keepLatest = closeNotesKeepLatest(v["keep-latest"], `${verb}: needs --keep-latest N`);
   if (typeof keepLatest !== "number") return keepLatest;
-  if (!v["dry-run"] && v["if-unchanged"] == null) {
-    return err(`${verb} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`, 2);
-  }
-  const bad = badIdText("close", idArg);
-  if (bad) return bad;
-  const dry = !!v["dry-run"];
-  const opened = openLedger(context, file, v["if-unchanged"]);
-  if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
-  const found = findRow(ledger, idArg);
-  if (!found) return missingIssue("close", idArg);
-  const plan = planCloseNoteArchive(ledger, [found.id], keepLatest, localDate(), verb);
-  if ("error" in plan) return err(`${plan.error}; nothing written\n`, plan.code);
-  return commitCloseNoteMoves(context, file, loaded, errors, ledger, plan, dry, verb, v);
+  // Round 73: planned by write/planners/close-notes.ts through the executor;
+  // a bad id ranks after the preview guard, as before.
+  const message = `${verb} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`;
+  const input = badIdText("close", idArg) ?? { idText: idArg, keepLatest, json: !!v.json };
+  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "preview-required", message: () => message } }, planCloseNotesToArchive, input);
 }
 
 export function closeNotesKeepLatest(value: string | undefined, missing: string): number | CliResult {
@@ -405,50 +272,6 @@ export function closeNotesKeepLatest(value: string | undefined, missing: string)
   const keepLatest = Number(value);
   if (keepLatest < 1) return err("issuemd: keep-latest 0 would move every close note; N must be at least 1, so the newest note stays in 附录\n", 2);
   return keepLatest;
-}
-
-export function closeNoteMoveLines(moves: readonly CloseNoteMove[], archiveName: string, dry: boolean): string[] {
-  return moves.map(({ id, keys, kept }) => `#${id} close note${keys.length === 1 ? "" : "s"} ${keys.join(", ")} ${dry ? "would move" : "moved"} to ${archiveName} (kept in 附录: ${kept.join(", ")})`);
-}
-
-export function commitCloseNoteMoves(
-  context: RunContext,
-  file: string, loaded: Loaded, errors: Diagnostic[], ledger: ReturnType<typeof parseLedger>,
-  plan: { candidate: string[]; frames: FrameInput[]; moves: CloseNoteMove[] }, dry: boolean, verb: string, v: Values,
-): CliResult {
-  const { candidate, frames, moves } = plan;
-  const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
-  if (frames.length === 0) {
-    const meta = { dryRun: dry, snapshot: loaded.snapshot, ...(dry ? {} : { snapshotBefore: loaded.snapshot }), warnings: [], extra: { moved: [] } };
-    return { code: 0, stdout: "(no changes)\n", stderr: dry ? snapshotNote(context, loaded) : "", meta };
-  }
-  const early = closeNoteMoveProblem(loaded.lines, candidate, frames);
-  if (early) return err(`${verb}: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
-  const reservations = archiveForReservations(file);
-  const archiveAfter = { frames: [...(reservations.archive?.frames ?? []), ...frames] };
-  const freed = freedIds(ledger, parseLedger(joinDocument(candidate, loaded.doc)), reservations.archive, archiveAfter);
-  if (freed) return err(`${verb}: this move would free ids the notes reserve (${freed}); nothing written\n`, 3);
-  const report = closeNoteMoveLines(moves, archiveName, dry).join("\n") + "\n";
-  const ids = receiptIds(moves.map(({ id }) => `#${id}`), !!v.json);
-  const { result, archive: written, preview } = commitWithArchive(context, file, loaded, errors, candidate, dry, frames, {
-    report: report + reservations.warning,
-    receipt: `${ids}: ${frames.length} close note frame(s) moved to ${archiveName}`,
-    archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
-    beforePublish: (lockedLines, finalLines) => {
-      const problem = closeNoteMoveProblem(lockedLines, finalLines, frames);
-      return problem ? `conservation check failed: ${problem}` : undefined;
-    },
-    archiveSummary: true,
-  });
-  if (result.code !== 0 || !result.meta) return result;
-  const archive = written
-    ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
-    : preview ? { file: preview.name, created: preview.created, frames: preview.frames } : undefined;
-  return {
-    ...result,
-    stderr: result.stderr + createdNote(written),
-    meta: { ...result.meta, extra: { ...result.meta.extra, moved: moves, ...(archive ? { archive } : {}) } },
-  };
 }
 
 export function cmdSection(context: RunContext, rest: string[], v: Values): CliResult {

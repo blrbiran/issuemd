@@ -48,9 +48,11 @@ export type ApplyPolicy = {
    * the preview; a planner whose token binds something else returns it as
    * `WritePlan.token` instead. Either way the executor refuses an apply whose
    * `given` token differs (exit 4, "plan-changed"); with no `given` token
-   * nothing is compared. A v2 `given` token's date is `snap.dates().given`.
+   * nothing is compared, and a `given` token with no token to compare it
+   * with is a misconfiguration (thrown). A v2 `given` token's date is
+   * `snap.dates().given`.
    */
-  planToken?: { compute?: (snap: WriteSnapshot, candidate: readonly string[]) => string; given?: string; stale?: string };
+  planToken?: PlanTokenPolicy;
   /**
    * `close --if-plan` (spec §13 I8): with a `given` token, every result after
    * the open that exits 2 or 3 (a planner refusal, a gate refusal) becomes a
@@ -61,11 +63,33 @@ export type ApplyPolicy = {
   /** `false`: no `--if-unchanged` source gate (manifest, compact, criteria-manifest). */
   sourceGate?: false;
   /**
-   * How the ledger is opened; default `openLedger`. `manifest`: captured
-   * together with the manifest and its item files (`body --from-manifest`),
-   * refusals worded for `verb`.
+   * How the ledger is opened; default `openLedger`. With a manifest, the
+   * manifest is captured first and its refusals are worded for `verb`:
+   * `body`, the ledger is captured with it and its item files (`body
+   * --from-manifest`); `criteria`, its `{id, summary}` items are validated,
+   * then the ledger is opened as usual (`close --criteria-manifest`).
    */
-  open?: { manifest: string; verb: string };
+  open?: { manifest: string; verb: string; kind: "body" | "criteria" };
+};
+
+/**
+ * Where the plan token comes from: computed by the policy (`compute`, with
+ * the `stale` wording a mismatch is refused with), or made by the planner
+ * (`WritePlan.token`, which carries its own wording).
+ */
+export type PlanTokenPolicy = (
+  | { compute: (snap: WriteSnapshot, candidate: readonly string[]) => string; stale: string }
+  | { compute?: never; stale?: never }
+) & {
+  /** The `--if-plan` token an apply was given. */
+  given?: string;
+  /**
+   * The token is how this verb applies (`close --criteria-manifest`): a gated
+   * preview's report ends with `plan: TOKEN` and its snapshot line (an
+   * unchanged preview's too) says `--if-plan TOKEN`; every successful result,
+   * apply and no-op included, carries `meta.plan` (before a `finish`'s `extra`).
+   */
+  gatesApply?: true;
 };
 
 /** A file other than the ledger and its archive that the write produces (spec §13 B3/I10). */

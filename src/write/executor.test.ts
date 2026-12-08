@@ -7,6 +7,8 @@ import { __setTestHook } from "../io.js";
 import type { CliResult } from "../cli-result.js";
 import type { RunContext } from "../cli-preview.js";
 import { executeWrite } from "./executor.js";
+import { openWriteSnapshot } from "./snapshot.js";
+import type { ApplyPolicy } from "./types.js";
 import { archiveWrites, tempDir } from "../../tests/kit.js";
 
 // Round 73 Task 7 (spec §6, §13 I8): status, priority and rename run through
@@ -325,6 +327,19 @@ const OWN_CASES: [string, string, (path: string) => string[], Setup?, boolean?][
   ["close --keep-body --note with a stale token and a failing v3 proof", "appendix-comment.md", (path) => ["close", path, "2", "--keep-body", "--status", "已修", "--note", "x", "--if-plan", `v1:${"0".repeat(64)}`]],
   ["close --keep-body --note with a failing v3 proof", "appendix-comment.md", (path) => ["close", path, "2", "--keep-body", "--status", "已修", "--note", "x"]],
   ["close batch of three (body backups)", "canonical-clean.md", (path) => ["close", path, "2", "3", "4", "--status", "已修"], undefined, true],
+  // Task 10c: close --criteria-to-archive and --notes-to-archive publish frames.
+  ["close --criteria-to-archive", "canonical-clean.md", (path) => ["close", path, "1", "--criteria-to-archive"], undefined, true],
+  ["close --criteria-to-archive --summary", "crlf-bom.md", (path) => ["close", path, "5", "--criteria-to-archive", "--summary", "产品裁决"], undefined, true],
+  ["close --criteria-to-archive already moved (no changes)", "canonical-clean.md", (path) => ["close", path, "1", "--criteria-to-archive"],
+    async (runner, path) => applied(runner, ["close", path, "1", "--criteria-to-archive"])],
+  ["close --criteria-to-archive of an open id (refusal)", "canonical-clean.md", (path) => ["close", path, "2", "--criteria-to-archive"]],
+  ["close --criteria-to-archive of a missing id (refusal)", "canonical-clean.md", (path) => ["close", path, "99", "--criteria-to-archive"]],
+  ["close --criteria-to-archive with a too-long --summary (refusal)", "canonical-clean.md", (path) => ["close", path, "5", "--criteria-to-archive", "--summary", "这是一段比原来的判据单元格还要长得多的摘要文字"]],
+  ["close --notes-to-archive", "canonical-clean.md", (path) => ["close", path, "1", "--notes-to-archive", "--keep-latest", "1"],
+    async (runner, path) => { await noted("1", "复核一")(runner, path); await noted("1", "复核二")(runner, path); }, true],
+  ["close --notes-to-archive with nothing to move (no changes)", "canonical-clean.md", (path) => ["close", path, "1", "--notes-to-archive", "--keep-latest", "5"], noted("1", "复核一")],
+  ["close --notes-to-archive of a missing id (refusal)", "canonical-clean.md", (path) => ["close", path, "99", "--notes-to-archive", "--keep-latest", "1"]],
+  ["close --notes-to-archive with a bad id (refusal after the guard)", "canonical-clean.md", (path) => ["close", path, "x1", "--notes-to-archive", "--keep-latest", "1"]],
 ];
 for (const [label, name, argv, setup, writesFrames] of OWN_CASES) {
   // A setup or a case that archives needs archive writes (round 70: not on win32).
@@ -527,4 +542,148 @@ test("close --if-plan wraps a 2/3 refusal as a retryable 4 with its lead line, a
   expect(preview.code).toBe(0);
   expect(preview.meta?.plan).toBe("v1:mine");
   expect(Buffer.compare(readFileSync(path), fixture("canonical-clean.md"))).toBe(0);
+});
+
+// Task 10b review → 10c: the plan token's bytes are the base build's. A token
+// one build previews applies with the other on the same copy.
+for (const [label, argv, setup] of CLOSE_PLANS) {
+  test.skipIf(!hasBase || !archiveWrites)(`close --if-plan: ${label} applies a base-build token`, async () => {
+    const base = await loadBase();
+    const copy = fresh("canonical-clean.md");
+    if (setup) await setup(base, copy.path);
+    const at = argv(copy.path);
+    const planned = planOf((await base([...at, "--dry-run"])).stderr);
+    expect(planned).toBeDefined();
+    const out = await run([...at, "--if-plan", planned!]);
+    expect({ code: out.code, stderr: out.code === 0 ? "" : out.stderr }).toEqual({ code: 0, stderr: "" });
+  });
+}
+
+// Task 10c: close --criteria-manifest. Like body --from-manifest, the token
+// binds the ledger's identity: previews run on one shared copy with both
+// builds; each build then previews and applies on its own copy.
+type CriteriaItem = { id: string; summary: string | null };
+/** Move #1's criteria to the archive with --criteria-to-archive (base build). */
+const criteriaMoved = (id: string): Setup => async (runner, path) => applied(runner, ["close", path, id, "--criteria-to-archive"]);
+const CRITERIA_MANIFESTS: [string, unknown, Setup?][] = [
+  ["two closed ids", [{ id: "1", summary: null }, { id: "5", summary: "产品裁决" }] satisfies CriteriaItem[]],
+  ["the version envelope", { version: 1, items: [{ id: "5", summary: null }] }],
+  ["an open id and a missing id (refusal)", [{ id: "2", summary: null }, { id: "99", summary: null }] satisfies CriteriaItem[]],
+  ["an id already moved (no changes)", [{ id: "1", summary: null }] satisfies CriteriaItem[], criteriaMoved("1")],
+  ["one to move, one already moved", [{ id: "1", summary: null }, { id: "5", summary: null }] satisfies CriteriaItem[], criteriaMoved("1")],
+  ["a malformed manifest (refusal)", { items: [] }],
+];
+for (const name of FIXTURES) {
+  for (const [label, manifest, setup] of CRITERIA_MANIFESTS) {
+    test.skipIf(!hasBase || !archiveWrites)(`close --criteria-manifest: ${label} (${name}) matches the round-73 base build`, async () => {
+      const base = await loadBase();
+      const shared = fresh(name);
+      if (setup) await setup(base, shared.path);
+      const m = beside(shared.path, "m.json", JSON.stringify(manifest));
+      const argv = ["close", shared.path, "--criteria-manifest", m];
+      const previews = async (runner: Run) => [
+        await runner([...argv, "--dry-run"]),
+        await runner([...argv, "--dry-run", "--json"]),
+        // Refusals before the open: no flag, both flags, a malformed token, --if-unchanged, --summary.
+        await runner(argv),
+        await runner([...argv, "--dry-run", "--if-plan", "v1:x"]),
+        await runner([...argv, "--if-plan", "v1:x"]),
+        await runner([...argv, "--dry-run", "--if-unchanged", "x"]),
+        await runner([...argv, "--dry-run", "--summary", "x"]),
+        // A well-formed token that is not this plan's.
+        await runner([...argv, "--if-plan", `v1:${"0".repeat(64)}`]),
+      ];
+      const expected = await previews(base);
+      expect(await previews(run)).toEqual(expected);
+      // An unchanged plan prints no plan: line; its token is the --json preview's `plan`.
+      const planFrom = (text: CliResult, json: CliResult) => planOf(text.stderr) ?? (JSON.parse(json.stdout) as { plan?: string }).plan;
+      // The token one build previews applies with the other (its bytes are unchanged).
+      const crossed = planFrom(expected[0]!, expected[1]!);
+      if (!crossed) return;
+      const apply = async (runner: Run, json: boolean) => {
+        const copy = fresh(name);
+        if (setup) await setup(base, copy.path);
+        const mc = beside(copy.path, "m.json", JSON.stringify(manifest));
+        const at = ["close", copy.path, "--criteria-manifest", mc];
+        const planned = planFrom(await runner([...at, "--dry-run"]), await runner([...at, "--dry-run", "--json"]))!;
+        expect(planned).toBeDefined();
+        const out = await runner([...at, "--if-plan", planned, ...(json ? ["--json"] : [])]);
+        // Replaying the token after it landed is a stale plan (exit 4), or the same no-op.
+        const replay = await runner([...at, "--if-plan", planned]);
+        return [normalize(out, copy.dir, copy.path), normalize(replay, copy.dir, copy.path), readFileSync(copy.path, "utf8"), archiveText(copy.path)];
+      };
+      for (const json of [false, true]) expect(await apply(run, json)).toEqual(await apply(base, json));
+      const pinned = await run([...argv, "--if-plan", crossed]);
+      expect({ code: pinned.code, stderr: pinned.code === 0 ? "" : pinned.stderr }).toEqual({ code: 0, stderr: "" });
+    });
+  }
+}
+
+// The manifest is captured again under the lock (snap.recapture()): an edit
+// or a removal after the preview is refused as before.
+const BASE_IO = new URL("../../.superpowers/sdd/round73-base/build/src/io.js", import.meta.url);
+for (const [label, change] of [
+  ["edited", (m: string) => writeFileSync(m, JSON.stringify([{ id: "1", summary: "改了" }]))],
+  ["removed", (m: string) => rmSync(m)],
+] as const) {
+  test.skipIf(!hasBase || !archiveWrites)(`close --criteria-manifest: a manifest ${label} under the lock is refused like the base build`, async () => {
+    const base = await loadBase();
+    const baseHook = ((await import(BASE_IO.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
+    const session = async (runner: Run, setHook: typeof __setTestHook) => {
+      const copy = fresh("canonical-clean.md");
+      const m = beside(copy.path, "m.json", JSON.stringify([{ id: "1", summary: null }]));
+      const at = ["close", copy.path, "--criteria-manifest", m];
+      const planned = planOf((await runner([...at, "--dry-run"])).stderr);
+      expect(planned).toBeDefined();
+      process.env.ISSUEMD_TEST_HOOKS = "1";
+      setHook((stage) => { if (stage === "ledger-locked") change(m); });
+      try {
+        const out = await runner([...at, "--if-plan", planned!]);
+        return [normalize(out, copy.dir, copy.path), readFileSync(copy.path, "utf8"), archiveText(copy.path)];
+      } finally {
+        setHook(undefined);
+        delete process.env.ISSUEMD_TEST_HOOKS;
+      }
+    };
+    const expected = await session(base, baseHook);
+    expect((expected[0] as CliResult).code).toBe(4);
+    expect(await session(run, __setTestHook)).toEqual(expected);
+  });
+}
+
+test("an apply with a given token but nothing to compare it with is a misconfiguration", () => {
+  const { path } = fresh("canonical-clean.md");
+  const context: RunContext = { argv: [], reads: [], file: path };
+  const planner = () => ({ change: { edits: [] }, gate: {} });
+  expect(() => executeWrite(context, path, false, { guard: { kind: "none" }, planToken: { given: "v1:x" } }, planner, {}))
+    .toThrow("a given plan token needs a token to compare");
+  // A preview with no token, and an apply with no given token, are fine.
+  expect(executeWrite(context, path, true, { guard: { kind: "none" }, planToken: {} }, planner, {}).code).toBe(0);
+  expect(Buffer.compare(readFileSync(path), fixture("canonical-clean.md"))).toBe(0);
+});
+
+test("a computed plan token comes with its stale wording (checked statically)", () => {
+  const compute = () => "t";
+  // @ts-expect-error compute without stale
+  const missing: ApplyPolicy["planToken"] = { compute };
+  // @ts-expect-error stale without compute
+  const orphan: ApplyPolicy["planToken"] = { stale: "x\n" };
+  const paired: ApplyPolicy["planToken"] = { compute, stale: "x\n" };
+  expect([missing, orphan, paired].length).toBe(3);
+});
+
+test("snap.recapture() reads the manifest again, as the open captured it", () => {
+  const { path } = fresh("canonical-clean.md");
+  const m = beside(path, "m.json", JSON.stringify([{ id: "1", summary: null }]));
+  const context: RunContext = { argv: [], reads: [], file: path };
+  const snap = openWriteSnapshot(context, path, true, { manifest: { path: m, verb: "issuemd x", kind: "criteria" } });
+  if ("code" in snap) throw new Error(snap.stderr);
+  const opened = snap.input(m, { criteriaManifest: true });
+  expect(opened.items).toEqual([{ id: "1", summary: null }]);
+  expect(snap.recapture().manifest().bytes.equals(opened.manifest.bytes)).toBe(true);
+  writeFileSync(m, "[]");
+  expect(snap.recapture().manifest().bytes.toString()).toBe("[]");
+  rmSync(m);
+  expect(() => snap.recapture().manifest()).toThrow();
+  expect(snap.recapture().identityKey()).toEqual(snap.identityKey());
 });

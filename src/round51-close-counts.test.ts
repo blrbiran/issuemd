@@ -141,3 +141,31 @@ for (const [verb, source, task, budget] of TO_ARCHIVE) test.skipIf(!archiveWrite
     expect({ parses, checks }).toEqual({ parses: budget, checks: 2 });
   } finally { __setTestHook(undefined); }
 });
+
+// Round 73 Task 10c: the close archive moves run through the executor's frame
+// branch, so the gate reuses the opened source's warnings (3 checks before).
+const CLOSE_MOVES: [string, (path: string) => string[], number][] = [
+  ["--criteria-to-archive", (path) => ["close", path, "1", "--criteria-to-archive"], 3],
+  ["--criteria-manifest", (path) => {
+    writeFileSync(`${path}.json`, JSON.stringify([{ id: "1", summary: null }, { id: "5", summary: null }]));
+    return ["close", path, "--criteria-manifest", `${path}.json`];
+  }, 6],
+  ["--notes-to-archive", (path) => ["close", path, "1", "--notes-to-archive", "--keep-latest", "1"], 7],
+];
+for (const [mode, argv, budget] of CLOSE_MOVES) test.skipIf(!archiveWrites)(`close ${mode} previews with one source and one final candidate check`, async () => {
+  const path = join(dir, `close${mode}.md`);
+  writeFileSync(path, canonical);
+  if (mode === "--notes-to-archive") {
+    for (const note of ["复核一", "复核二"]) expect((await run(["close", path, "1", "--note", note])).code).toBe(0);
+  }
+  const source = readFileSync(path, "utf8");
+  let checks = 0;
+  __setTestHook((stage) => { if (stage === "check-parsed-ledger") checks++; });
+  try {
+    const { result, parses } = await measure([...argv(path), "--dry-run"], source);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("append ");
+    expect(readFileSync(path, "utf8")).toBe(source);
+    expect({ parses, checks }).toEqual({ parses: budget, checks: 2 });
+  } finally { __setTestHook(undefined); }
+});

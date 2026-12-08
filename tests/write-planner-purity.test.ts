@@ -16,7 +16,9 @@ const src = new URL("../src/", import.meta.url).pathname;
 const plannerDir = join(src, "write", "planners");
 // Task 10a: reopen-workflow.ts reads the archive only through thunks the reopen planner passes.
 // Task 10b: close-workflow.ts (planOpenClose, planCloseBatch) reads only through its services.
-const EXTRA: string[] = ["reopen-workflow.ts", "close-workflow.ts"];
+// Task 10c: criteria-source.ts (planCriteriaMove) reads the archive only through the thunk the planner passes;
+// compaction.ts (planCloseNoteArchive, closeNoteMoveProblem) and drop.ts (freedIds) do no IO.
+const EXTRA: string[] = ["reopen-workflow.ts", "close-workflow.ts", "criteria-source.ts", "compaction.ts", "drop.ts"];
 
 function walk(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -30,7 +32,7 @@ function walk(dir: string): string[] {
 const FORBIDDEN_MODULES = /^(?:node:)?(?:fs(?:\/promises)?|process|child_process)$|(?:^|\/)(?:io|lock|archive-file|archive-index)\.js$/;
 /** The pure exports of a forbidden module a planner may import by value (I7 forbids only the IO). */
 const PURE_EXPORTS: [RegExp, Set<string>][] = [
-  [/(?:^|\/)archive-file\.js$/, new Set(["serializeArchiveFrame", "payloadSha", "archiveNameOf"])],
+  [/(?:^|\/)archive-file\.js$/, new Set(["serializeArchiveFrame", "payloadSha", "archiveNameOf", "findFrame", "sectionFrameTitle"])],
   [/(?:^|\/)io\.js$/, new Set(["joinDocument"])],
 ];
 /**
@@ -105,6 +107,7 @@ test("the write planners exist", () => {
     "write/planners/body/to-archive.ts", "write/planners/body/from-manifest.ts",
     "write/planners/reopen.ts", "write/planners/section.ts",
     "write/planners/close-open.ts", "write/planners/close-closed.ts", "write/planners/close-batch.ts",
+    "write/planners/close-criteria.ts", "write/planners/close-notes.ts",
   ]));
 });
 

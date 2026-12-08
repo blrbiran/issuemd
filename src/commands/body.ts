@@ -206,7 +206,7 @@ export function cmdBodyFromManifest(context: RunContext, rest: string[], v: Valu
   return executeWrite(context, file, dry, {
     guard: { kind: "dry-run-xor-if-plan", message: "issuemd body --from-manifest: choose exactly one of --dry-run or --if-plan TOKEN\n" },
     sourceGate: false,
-    open: { manifest, verb: "issuemd body --from-manifest" },
+    open: { manifest, verb: "issuemd body --from-manifest", kind: "body" },
     planToken: {
       compute: (snap, candidate) => manifestPlanTokenOf(snap, manifest, plan, candidate),
       ...(plan != null ? { given: plan } : {}),

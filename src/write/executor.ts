@@ -7,10 +7,13 @@
  * gate unless `sourceGate: false`; with the manifest when `open` says so) →
  * the planner → its early result as is, or its refusal → the plan token
  * (the planner's own, or computed over the final candidate; an apply with
- * another token is refused) → an unchanged plan's no-op, or an ungated
+ * another token is refused, and a given token with nothing to compare is a
+ * thrown misconfiguration) → an unchanged plan's no-op, or an ungated
  * preview → the commit branch → `finish` → `meta.plan` on a preview that
- * printed a planner-made token. With `wrapIfPlanFailure`, every result from
- * the planner on (its `done` result excepted) goes through that wrapper.
+ * printed a planner-made token. A token that `gatesApply` is printed, named
+ * by the snapshot line and put on every successful result before `finish`.
+ * With `wrapIfPlanFailure`, every result from the planner on (its `done`
+ * result excepted) goes through that wrapper.
  *
  * Two commit branches stay distinct (I8): the no-frame branch (the old
  * `commit` body, moved verbatim: `lockedWrite` and its wording), and the
@@ -60,7 +63,7 @@ export function executeWrite<I extends PlannerInput>(context: RunContext, file: 
   const given = policy.planToken?.given != null ? parsePlanToken(policy.planToken.given) : undefined;
   const snap = openWriteSnapshot(context, file, dryRun, {
     ...(policy.sourceGate === false ? {} : { ifUnchanged: context.gate?.ledger }),
-    ...(policy.open ? { manifest: { path: policy.open.manifest, verb: policy.open.verb } } : {}),
+    ...(policy.open ? { manifest: { path: policy.open.manifest, verb: policy.open.verb, kind: policy.open.kind } } : {}),
     ...(given?.version === 2 ? { givenDate: given.date } : {}),
   });
   if ("code" in snap) return snap;
@@ -74,23 +77,33 @@ export function executeWrite<I extends PlannerInput>(context: RunContext, file: 
     wrap(plan.finish ? plan.finish(result, published) : result);
   const { loaded, errors } = snap.source;
   const candidate = "unchanged" in plan.change ? loaded.lines : materializeEdits({ source: snap.source, ...plan.change });
-  const compute = policy.planToken?.compute;
-  const token = plan.token ? plan.token.value : compute?.(snap, candidate);
-  const stale = plan.token ? plan.token.stale : policy.planToken?.stale;
+  const tokens = policy.planToken;
+  const token = plan.token ? plan.token.value : tokens?.compute?.(snap, candidate);
+  const stale = plan.token ? plan.token.stale : tokens?.stale;
   // The plan binds the exact inputs; a mismatch means something changed
   // after review: exit 4 (retryable), never a partial write.
-  if (token != null && !dryRun && policy.planToken?.given != null && token !== policy.planToken.given) {
-    if (stale == null) throw new Error("a plan token needs its stale wording");
-    return finish(retryPreview(context, stale, "plan-changed"));
+  if (!dryRun && tokens?.given != null) {
+    if (token == null) throw new Error("a given plan token needs a token to compare (WritePlan.token or planToken.compute)");
+    if (token !== tokens.given) return finish(retryPreview(context, stale!, "plan-changed"));
   }
+  const gatesApply = tokens?.gatesApply ? token : undefined;
+  if (tokens?.gatesApply && gatesApply == null) throw new Error("a plan token that gates the apply needs a token");
+  const apply = gatesApply != null ? { kind: "if-plan" as const, token: gatesApply } : policy.apply;
   if ("unchanged" in plan.change) {
-    return finish(noChanges({ ...plan.change.unchanged, ...(dryRun && token != null ? { plan: token } : {}) }, context, loaded, policy.apply));
+    const shownPlan = gatesApply ?? (dryRun ? token : undefined);
+    return finish(noChanges({ ...plan.change.unchanged, ...(shownPlan != null ? { plan: shownPlan } : {}) }, context, loaded, apply));
   }
   if (dryRun && plan.ungatedPreview) {
     if (token == null) throw new Error("an ungated preview needs a plan token");
     return finish(ungatedPreview(file, loaded, candidate, token, plan.ungatedPreview));
   }
-  const options = { ...plan.gate, baselineWarnings: editBaseline(snap.source), ...(policy.apply ? { apply: policy.apply } : {}) };
+  const report = gatesApply != null && dryRun ? { report: `${plan.gate.report ?? ""}plan: ${gatesApply}\n` } : {};
+  const options = { ...plan.gate, ...report, baselineWarnings: editBaseline(snap.source), ...(apply ? { apply } : {}) };
+  // A token that gates the apply rides on every successful result, before
+  // `finish` adds its `extra`.
+  const planned = (result: CliResult): CliResult => gatesApply != null && result.code === 0 && result.meta
+    ? { ...result, meta: { ...result.meta, plan: gatesApply } }
+    : result;
   // A planner-made token is printed in the planner's report, so a successful
   // gated preview carries it; `meta.plan` goes last, after `finish` (spec §6.5).
   const shown = (result: CliResult): CliResult => dryRun && plan.token && result.code === 0 && result.meta
@@ -98,9 +111,9 @@ export function executeWrite<I extends PlannerInput>(context: RunContext, file: 
     : result;
   if (plan.frames) {
     const { result, archive, preview } = commitWithFrames(context, file, loaded, errors, candidate, dryRun, plan.frames, options);
-    return shown(finish(result, { ...(archive ? { archive } : {}), ...(preview ? { preview } : {}) }));
+    return shown(finish(planned(result), { ...(archive ? { archive } : {}), ...(preview ? { preview } : {}) }));
   }
-  return shown(finish(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, options)));
+  return shown(finish(planned(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, options))));
 }
 
 /**
