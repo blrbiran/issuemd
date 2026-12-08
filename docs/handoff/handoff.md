@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-08（第六十九轮：W201 建议四处逐字等价的减负——归档探针前置、子集探针先于候选规划、`movesFreeNothing` 先证、候选只算 error；真实台账 `check` 0.58×；`.idx` 开/关复测；第六十八轮：写动词按族拆分、`check` 不加载写动词、扫描线性化、测试 kit、#277 ADR 0007）。当前开发线版本仍为 `0.1.0`。
+更新于 2026-12-08（第七十轮：退役探针修正为真正构建并按名单跑替代用例；Windows 归档写契约枚举——`ISSUEMD_TEST_PLATFORM=win32` 模拟、422 条按需跳过、拒绝契约用例、CI 加模拟步骤与非阻塞 windows job、`.gitattributes` 强制 LF；按契约语义退役 22 条测试；第六十九轮：W201 建议减负，真实台账 `check` 0.58×）。当前开发线版本仍为 `0.1.0`。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -34,6 +34,17 @@
 第五十四轮将开放项 `close` 单条与批量规划接到同一个工作流模块，抽出 `compact` 尝试及逆序证明，去掉序列化原稿的 WeakMap。常规大归档关闭在证明无 ID 解除保留时省去提示读取，写入复核和新 fd 实际回读采用分块。#286 继续开放。
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
+
+## 第七十轮（2026-12-08）
+
+- **决策。** #286 保持开放。owner 第六十九轮末批准的两项本轮直接开做：测试按契约语义归并、Windows 先列契约再进矩阵。owner 要求不被任何事卡住、需判断的留到最后文字提交。本轮**未**授权 push。
+- **设计与审阅。** [第七十轮设计](../superpowers/specs/2026-12-08-issuemd-286-round70-design.md)（记录式：两项都已获批，先实现再派独立子代理审查整个 diff）。审查结论 APPROVE，0 CRITICAL/HIGH；LOW 项已逐条核对（`reopen` 无正文路径仍由 `reopen-empty.test.ts` 钉住；`ifUnchanged` 形状仍由 `round40-close-batch`/`round36-small` 断言）。
+- **S70-1 退役探针是空验证（已修）。** `retirement-probe` 的 scratch 拷贝没有 `.dist-test`，spawn CLI 的替代用例在 scratch 里**无论变异与否都失败**，第六十七轮以来的 CLI 类退役都被空验证。现在：每个 scratch 树都编译（变异编译失败算问题）；先在未变异构建里跑对照组；替代用例按名字单跑（`-t`，允许 describe 前缀与 `%s`）；`find` 必须恰好一次、替换不解释 `$&`；`--self-test` 同时证明空变异不算抓到；新增 `--only TEXT`。
+- **S70-2 Windows 契约枚举。** `archiveWritesSupported()` 默认参数改为 `hostPlatform()`：`ISSUEMD_TEST_PLATFORM=win32` 在任何 OS 上按 Windows 作答（只能收回归档写，所以不挂在 `ISSUEMD_TEST_HOOKS` 下——后者会被测试中途清掉，挂在其下时模拟悄悄只剩 69 条失败）。用 `ISSUEMD_TEST_FORCE_GATES=1` 强制开门在该模式跑全量，失败者即「契约需要归档写」：声明为 `test.skipIf(!archiveWrites)`（`tests/kit.ts`），参数表按行设条件；门生效后 0 失败、跳过集合 = 失败集合（例外：`round37-marker-guard` 全部从真实外移开始；新增的「别处写的归档可读」）。**该拒绝的**由 `src/archive-unsupported.test.ts` 在两种模式下钉住：默认 close、`body --to-archive`、`compact` exit 2 不写；`--keep-body/--drop-body` 照常；W201 不建议做不到的外移；别处写的归档可 `show --archived`/`check`/`reopen --dry-run`。**该跳过的**以 `grep -rn "skipIf(!archiveWrites" src tests` 为准（分族见设计 S70-2）。CI：Linux job 追加「归档写不支持」全量一步；新增 `windows-latest` job，首次变绿前 `continue-on-error: true`；`.gitattributes` 加 `* text=auto eol=lf`（Windows runner 的 autocrlf 否则会改夹具字节；只有 `fixtures/crlf-bom.md` 保持 CRLF）。**真实 Windows 还没跑过**（需要 push）。
+- **S70-3 按契约语义退役 22 条。** 三个只读子代理分段找「另一用例已钉住同一可观察契约」的用例并给出变异；只收整条覆盖或补一条断言即成超集的。16 条原样覆盖、6 条补断言（`new`/`rename` 的 W205 并入转义用例；W281 不含 `or renumber it`；重放关闭记录的 `noteKey`；W274 的 `unproven split`；`show` 缺号的 exit 1 与首个 error 码）。`scripts/retirements.json` 24 行，`retirement-probe` 24/24（修正后的探针）。未采纳的候选（输入形状不同或需第二个用例支撑）：round36-lock 两条 vs round38-reclaim、round36-lock-fsync vs round42-retry、round36-review vs round36-small #212、round35-labels W275 help、round25 prune legacy vs prune-legacy、round13 #63 vs json-diagnostics、round17 rename drift vs edit-plan、cli-write keep-body reopen 标题、round40-refusal-copy vs round41-append-stamped、round40-list-all `--all --closed`、round41-preview-verbs vs round39-preview-envelope/round42-receipts、ledger-verbs split 拒绝 vs cli-write multi-id、dogfood keep-body 无判据——下一轮可按同法补断言后退役。
+- **S70-4 顺带修。** `drop.ts` 的模块级 `parseLedger("")` 计入首个加载它的命令的解析预算，`round51-close-counts` 单独运行时 3 ≠ 2；改为首次使用时解析。另：逐文件单独运行全部 262 个测试文件，只有 `tests/find-output.test.ts` 在 4 路并行负载下失败过一次，单独重跑通过（负载敏感）。
+- **验收（HEAD）。** typecheck；全量 `TZ=UTC npm test` **3,120 通过 / 0 失败**（262 文件）；`ISSUEMD_TEST_PLATFORM=win32` 全量 **2,663 通过 / 457 跳过 / 0 失败**；`test-inventory` 对本轮起点 3,140 → 3,118，0 丢失；`retirement-probe` self-test + 24/24；`api-probe` 15 声明 0 失败；`parity` 254；`growth-gate` 四命令 PASS；`real-ledger-probe` 三份真实台账 + 健康归档 scratch 副本 **68/68 逐字相同**、SHA 不变（`f48b1692`/`648c0e0f`/`ea43564b`）、无新增 `.idx`。本轮未改任何命令的输出，未做性能宣称。
+- **下一步建议。** ① push 后看 windows job：修真实 Windows 差异（路径分隔、chmod/符号链接、`body-manifest` 的 O_NOFOLLOW），变绿后去掉 `continue-on-error`。② 按上面未采纳清单继续补断言退役（每条仍走注册表 + 修正后的探针）。③ #286 性能余项见第六十九轮「下一步建议」。
 
 ## 第六十九轮（2026-12-08）
 
@@ -1173,6 +1184,8 @@ C（已关闭历史清理与守恒）：
 - 「用户裁定」可能没想透：遇到冲突先摆事实、给推荐，让用户重新决定（第八轮就据此重开了 #18、#34、#21）。
 
 ## 等待用户决策 / 动作
+
+59. **第七十轮。** ① push：本轮 4 笔提交（探针修正、Windows 契约枚举与 CI、22 条退役、`drop.ts`）只合入本地 `main`，未推送——推送后 CI 才会第一次在真实 Windows 上跑。② Windows job 首次变绿前为非阻塞（`continue-on-error: true`）；建议由接手者在变绿后去掉，不需 owner 再裁定。③ `ISSUEMD_TEST_PLATFORM=win32` 是写在运行时里的测试开关，只能收回归档写（误设时只会拒绝归档写，不会多写），不需要 `ISSUEMD_TEST_HOOKS`。
 
 58. **第六十九轮（owner 已在选项框裁定）。** ① push：owner 同意推送本轮提交到 `origin main`（仅本轮）。② `.idx`：**维持默认开启**（复测见第六十九轮 S69-4），此项关闭。③ 测试减量：**批准按契约语义归并的专轮**——每条退役在 `scripts/retirements.json` 登记替代用例 + 变异，由 `retirement-probe` 判定；下一轮可直接开做。④ 跨平台：**Linux 现在、Windows 下一步**——本轮加了 `.github/workflows/ci.yml`（ubuntu-latest、Node 24、bun 1.3.14、typecheck + `TZ=UTC npm test`）；Windows 要先列出归档写入不支持时该跳过/该拒绝的契约，再加进矩阵。⑤ 首次 Linux CI 已在 GitHub 上通过（3m11s，全量含基准）；随后把 `actions/checkout`/`setup-node` 升到 v5（v4 运行在已弃用的 Node 20 上），这一笔只在本地，**未推送**（第二次 push 被自动模式拦下，等 owner 手动 `git push origin main`）。
 
