@@ -226,7 +226,7 @@ test.skipIf(!archiveWrites)("two closes of different ids overlap: {0,4} or {0,0}
   // before it gets the lock and must see the bytes change under it.
   const hold = { ISSUEMD_TEST_HOLD: "ledger-locked:700" };
   const results = await Promise.all([cliAsync(dir, ["close", "x.md", "2"], hold), cliAsync(dir, ["close", "x.md", "3"], hold)]);
-  const codes = results.map(({ status }) => status).sort();
+  const codes = results.map(({ status }) => status ?? -1).sort();
   expect([[0, 0], [0, 4]]).toContainEqual(codes);
   for (const [index, result] of results.entries()) {
     if (result.status === 4) expect(cli(dir, ["close", "x.md", index === 0 ? "2" : "3"]).status).toBe(0);
@@ -243,7 +243,7 @@ test.skipIf(!archiveWrites)("two closes of the same id: one lands, the other end
   const dir = workspace();
   const hold = { ISSUEMD_TEST_HOLD: "ledger-locked:700" };
   const results = await Promise.all([cliAsync(dir, ["close", "x.md", "2"], hold), cliAsync(dir, ["close", "x.md", "2"], hold)]);
-  const codes = results.map(({ status }) => status).sort();
+  const codes = results.map(({ status }) => status ?? -1).sort();
   expect([[0, 0], [0, 4]]).toContainEqual(codes);
   const retry = cli(dir, ["close", "x.md", "2"]);
   expect({ code: retry.status, stdout: retry.stdout }).toEqual({ code: 0, stdout: "(no changes)\n" });

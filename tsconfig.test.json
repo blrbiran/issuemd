@@ -1,0 +1,14 @@
+{
+  // Round 71: the test files are type-checked too (`npm run typecheck`), with
+  // noUnusedLocals. They were never compiled, so dead helpers and assertions
+  // on fields that do not exist went unnoticed (round40-relabel checked a
+  // stamp its fixture never had). Not built: noEmit.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node", "bun"],
+    "skipLibCheck": true
+  },
+  "include": ["bin/**/*.ts", "src/**/*.ts", "tests/**/*.ts"],
+  "exclude": []
+}

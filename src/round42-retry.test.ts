@@ -179,10 +179,10 @@ for (const verb of ["close", "expunge"] as const) test.skipIf(!archiveWrites && 
   const open = fs.openSync;
   const events: string[] = [];
   let lost = false;
-  const readSpy = spyOn(fs, "readFileSync").mockImplementation((file, options) => {
+  const readSpy = spyOn(fs, "readFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, options?: Parameters<typeof fs.readFileSync>[1]) => {
     if (lost && file === lock) events.push("lock check");
     return read(file, options);
-  });
+  }) as typeof fs.readFileSync);
   const openSpy = spyOn(fs, "openSync").mockImplementation((file, flags, mode) => {
     if (lost && file === ledger) events.push("snapshot read");
     return open(file, flags, mode);
@@ -278,14 +278,14 @@ test.each(captureCases)("%s manifest capture reports %s", async (verb, reason) =
   const { ino, dev } = fs.statSync(changed);
   const fstat = fs.fstatSync;
   let stats = 0;
-  const stub = spyOn(fs, "fstatSync").mockImplementation((fd, options) => {
-    const stat = fstat(fd, options);
+  const stub = spyOn(fs, "fstatSync").mockImplementation(((fd: number, options?: fs.StatSyncOptions) => {
+    const stat = fstat(fd, options as never) as fs.Stats;
     if (stat.ino === ino && stat.dev === dev && ++stats === 2) {
       fs.appendFileSync(changed, "\n");
-      return fstat(fd, options);
+      return fstat(fd, options as never);
     }
     return stat;
-  });
+  }) as typeof fs.fstatSync);
   const args = [verb, path, verb === "body" ? "--from-manifest" : "--criteria-manifest", manifest, "--dry-run"];
   const failure = `input changed while being read: ${changed}`;
   const message = verb === "compact" ? "issuemd compact: nothing written:" : verb === "body"

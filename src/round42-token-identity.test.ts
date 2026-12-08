@@ -72,7 +72,8 @@ test("changed input after preview exits 4 naming expected and actual digests", a
   const dry = await preview(["body", path, "2", "--body-file", body]);
   // The token's middle segment is the input digest.
   const expected = dry.ifUnchanged.slice(33, 49);
-  expect(expected).toBe(dry.inputs);
+  expect(dry.inputs).toBeDefined();
+  expect(expected).toBe(dry.inputs!);
   writeFileSync(body, "**现象**：改过。\n\n**验收判据**：乙。\n");
   const before = readFileSync(path, "utf8");
   const applied = await run(["body", path, "2", "--body-file", body, "--if-unchanged", dry.ifUnchanged]);

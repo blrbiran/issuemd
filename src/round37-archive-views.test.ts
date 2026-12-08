@@ -51,7 +51,7 @@ async function apply(path: string, args: string[]) {
 const moveOld = (path: string) => apply(path, ["2", "--to-archive", "--keep-latest", "1"]);
 const markerLines = (text: string, kind = "evidence") =>
   text.split("\n").flatMap((line, index) => line.startsWith(`<!-- issuemd:archived kind=${kind} `) ? [index + 1] : []);
-const codes = (warnings: { code: string }[], code: string) => warnings.filter((warning) => warning.code === code);
+const codes = (warnings: { code: string; message: string; line: number }[], code: string) => warnings.filter((warning) => warning.code === code);
 const checkJson = async (path: string, ...extra: string[]) => JSON.parse((await run(["check", path, "--json", ...extra])).stdout);
 const checkStdin = (text: string, ...extra: string[]) =>
   spawnSync("node", [built("bin/issuemd.js"), "check", "-", ...extra], { input: text, encoding: "utf8" });

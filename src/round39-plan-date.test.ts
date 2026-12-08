@@ -42,7 +42,7 @@ test("planToken / parsePlanToken: v2 carries a real calendar date; v1 parses wit
     `v2:${"0".repeat(64)}`, `v3:2026-12-01:${"0".repeat(64)}`, `v1:2026-12-01:${"0".repeat(64)}`, `v2:2026-12-01:${"0".repeat(63)}`]) {
     expect(parsePlanToken(bad)).toBeUndefined();
   }
-  expect(parsePlanToken(`v2:2028-02-29:${"0".repeat(64)}`)?.date).toBe("2028-02-29");
+  expect(parsePlanToken(`v2:2028-02-29:${"0".repeat(64)}`)).toMatchObject({ version: 2, date: "2028-02-29" });
 });
 
 test.skipIf(!archiveWrites)("close --note token from 12-01 applies on 12-02 (open issue): note, items record and archive frame keep 12-01", async () => {
