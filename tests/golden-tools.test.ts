@@ -3,8 +3,8 @@
 // attribute a call to the wrong test or retire too much code.
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { caseId, chooseTokenMode, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, settleRecord, staleToken } from "../scripts/golden-lib.mjs";
@@ -241,6 +241,9 @@ describe("harvestId", () => {
     const unchanged = (token: string) => run("/tmp/AAAAAA", "1111111111111111", token, "issued").id;
     expect(unchanged("9982ff0f21b60ba4-1111111111111111e3b0c44298fc1c14")).toBe(unchanged("9982ff0f21b60ba4-1111111111111111e3b0c44298fc1c99"));
     expect(unchanged("9982ff0f21b60ba4-1111111111111111")).not.toBe(unchanged("9982ff0f21b60ba4-1111111111111111e3b0c44298fc1c14"));
+    // A token for another file (its identity is none of the case's ledgers) is another case.
+    expect(unchanged("9982ff0f21b60ba4-2222222222222222e3b0c44298fc1c14")).not.toBe(unchanged("9982ff0f21b60ba4-1111111111111111e3b0c44298fc1c14"));
+    expect(unchanged("9982ff0f21b60ba4-2222222222222222e3b0c44298fc1c14")).toBe(unchanged("9982ff0f21b60ba4-3333333333333333e3b0c44298fc1c99"));
   });
 
   test("a case with nothing to mask keeps its plain caseId", () => {
@@ -464,7 +467,9 @@ describe("session replay", () => {
     expect(faithfulTo(consumer.item, result)).toBe(true);
   });
 
-  test.skipIf(!archiveWrites)("a test that edits the ledger after its preview replays unfaithfully (the rerun preview sees the new state)", async () => {
+  // Task 4 review I1: rerun on changed inputs, the preview would print a fresh
+  // token and the replay would check less than the test's stale token did.
+  test.skipIf(!archiveWrites)("a test that edits the ledger after its preview binds to nothing: its --if-plan stays unretirable", async () => {
     const cases = await session(async (call, d, f) => {
       const preview = await call(["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--dry-run"]);
       const token = /plan: (\S+)/.exec(preview.stderr)![1]!;
@@ -472,34 +477,105 @@ describe("session replay", () => {
       expect((await call(["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--if-plan", token])).code).not.toBe(0);
     });
     const consumer = cases[1]!;
-    expect(consumer.item.tokenFrom).toBeDefined();
-    const result = await replayed(consumer);
-    expect(result.code).toBe(0);
-    expect(faithfulTo(consumer.item, result)).toBe(false);
+    expect(consumer.item.tokenFrom).toBeUndefined();
+    expect(staleToken(consumer.item)).toBe(true);
   });
 
-  // Controller ruling on Task 4: a refusal the test saw after editing its
-  // ledger stays pinned, replayed the round-72 way.
-  test("a stale-after-preview refusal is recorded unbound, and faithful", async () => {
-    const cases = await session(async (call, _d, f) => {
-      const preview = await call(["status", f, "2", "观察", "--dry-run", "--json"]);
-      writeFileSync(f, readFileSync(f, "utf8").replace("侧栏固定 240px", "侧栏固定 260px"));
-      expect((await call(["status", f, "2", "观察", "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged])).code).toBe(4);
+  test("an input edited after the preview whose apply is refused either way (another file) binds to nothing", async () => {
+    const cases = await session(async (call, d, f) => {
+      const body = join(d, "b.md");
+      const copy = join(d, "copy.md");
+      writeFileSync(body, "**现象**：甲。\n\n**验收判据**：乙。\n");
+      copyFileSync(f, copy);
+      const preview = await call(["new", f, "--title", "新条目", "--body-file", body, "--dry-run", "--json"]);
+      writeFileSync(body, "**现象**：改过。\n\n**验收判据**：乙。\n");
+      const refused = await call(["new", copy, "--title", "新条目", "--body-file", body, "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
+      expect(refused.code).toBe(4);
+      expect(refused.stderr).toContain("another file");
     });
     const consumer = cases[1]!;
-    expect(consumer.item.tokenFrom).toBeDefined();
+    expect(consumer.item.tokenFrom).toBeUndefined();
+    expect(staleToken(consumer.item)).toBe(true);
+    // The round-72 replay still pins the refusal.
+    expect(faithfulTo(consumer.item, await replayed(consumer))).toBe(true);
+  });
+
+  test("the literal token wins: an unbound replay that is faithful and rebindable is chosen over the bound one", async () => {
+    const cases = await session(async (call, _d, f) => {
+      const preview = await call(["status", f, "2", "观察", "--dry-run", "--json"]);
+      await call(["status", f, "2", "观察", "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
+    });
+    const consumer = cases[1]!;
+    const tried: string[] = [];
     const { mode, replays } = await chooseTokenMode(consumer.item, async (tokenMode: string) => {
+      tried.push(tokenMode);
       const item = { ...consumer, item: { ...consumer.item, tokenMode } };
       return [await replayed(item), await replayed(item)];
     });
     expect(mode).toBe("unbound");
-    expect(replays[0].code).toBe(4);
+    expect(tried).toEqual(["unbound"]);
     expect(faithfulTo(consumer.item, replays[0])).toBe(true);
     expect(staleToken({ ...consumer.item, tokenMode: "unbound" })).toBe(false);
-    // An unbound --if-plan stays unretirable (spec §13 I2).
+    // An unbound --if-plan stays unretirable (spec §13 I2), so a faithful bound replay is preferred to it.
     expect(staleToken({ ...consumer.item, argv: ["close", "$CASE/d0/x.md", "2", "--if-plan", v2], tokenMode: "unbound" })).toBe(true);
-    // Bound, the rerun preview sees the edit and the apply succeeds: not what the test saw.
-    expect(faithfulTo(consumer.item, await replayed(consumer))).toBe(false);
+  });
+
+  test.skipIf(!archiveWrites)("an --if-plan apply whose bound replay is faithful records bound", async () => {
+    const cases = await session(async (call, d, f) => {
+      const preview = await call(["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--dry-run"]);
+      await call(["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--if-plan", /plan: (\S+)/.exec(preview.stderr)![1]!]);
+    });
+    const consumer = cases[1]!;
+    const { mode } = await chooseTokenMode(consumer.item, async (tokenMode: string) => {
+      const item = { ...consumer, item: { ...consumer.item, tokenMode } };
+      return [await replayed(item), await replayed(item)];
+    });
+    expect(mode).toBe("bound");
+  });
+
+  // Task 4 review MINOR 1: no rerun outside the sandbox.
+  test("a preview path the templating leaves absolute drops the binding", () => {
+    const entry = {
+      argv: ["status", "/tmp/AAAAAA/x.md", "2", "观察", "--if-unchanged", si], cwd: "/tmp/AAAAAA", dirs: ["/tmp/AAAAAA"],
+      files: { "/tmp/AAAAAA/x.md": Buffer.from("# x\n").toString("base64") }, identities: {}, env: {},
+      tokenFrom: { flag: "--if-unchanged", producer: { argv: ["status", "/tmp/AAAAAA/x.md", "2", "观察", "--dry-run"], cwd: "/tmp/AAAAAA", named: ["/tmp/AAAAAA/x.md"] } },
+    };
+    expect(normalizeEntry(entry, {}).tokenFrom.producer.argv).toEqual(["status", "$CASE/d0/x.md", "2", "观察", "--dry-run"]);
+    const gone = { ...entry, tokenFrom: { ...entry.tokenFrom, producer: { ...entry.tokenFrom.producer, argv: ["status", "/tmp/AAAAAA/x.md", "2", "--report", "/tmp/GONE/r.md", "--dry-run"] } } };
+    expect(normalizeEntry(gone, {}).tokenFrom).toBeUndefined();
+    expect(normalizeEntry({ ...gone, tokenFrom: { ...gone.tokenFrom, producer: { ...gone.tokenFrom.producer, argv: ["status", "/tmp/AAAAAA/x.md", "--report=/tmp/GONE/r.md", "--dry-run"] } } }, {}).tokenFrom).toBeUndefined();
+  });
+
+  // Task 4 review MINOR 3: an archive and an index the preview leaves (the
+  // close path) are gone when the apply runs.
+  test.skipIf(!archiveWrites)("a preview's archive and .idx are removed before the apply runs", async () => {
+    const cases = await session(async (call, d, f) => {
+      const preview = await call(["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--dry-run"]);
+      await call(["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--if-plan", /plan: (\S+)/.exec(preview.stderr)![1]!]);
+    });
+    const consumer = cases[1]! as { item: Record<string, any>; blobs: Record<string, string> };
+    let seen: string[] = [];
+    const leaky = async (argv: string[]) => {
+      const ledger = argv[1]!;
+      if (argv.includes("--dry-run")) {
+        const result = await run(argv);
+        writeFileSync(ledger.replace(/\.md$/, ".archive.md"), "left by the preview\n");
+        writeFileSync(ledger.replace(/\.md$/, ".archive.md.idx"), "index\n");
+        return result;
+      }
+      seen = readdirSync(dirname(ledger)).sort();
+      return run(argv);
+    };
+    const hook = (globalThis as Record<symbol, unknown>)[HOOK];
+    delete (globalThis as Record<symbol, unknown>)[HOOK];
+    try {
+      const result = await createReplay({ run: leaky, ledgerIdentityDigest, buildDir: "/nonexistent" })(consumer.item, consumer.blobs);
+      expect(result.code).toBe(0);
+      expect(seen).toEqual(Object.keys(consumer.item.files).map((rel) => rel.slice(rel.indexOf("/") + 1)).sort());
+      expect(seen.some((name) => name.includes("archive"))).toBe(false);
+    } finally {
+      if (hook) (globalThis as Record<symbol, unknown>)[HOOK] = hook;
+    }
   });
 
   test("a producer that prints no token is a producer-failed result, never a skip", async () => {

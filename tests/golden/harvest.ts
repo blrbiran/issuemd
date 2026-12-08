@@ -44,7 +44,7 @@ const printed = new Set<string>();
  * preview printed (scripts/golden-normalize.mjs extractToken, which the
  * replay uses on the rerun preview).
  */
-type Call = { argv: string[]; cwd: string; named: string[]; dirs: string[]; env: string; file: string | undefined; outputs: string[]; producer: boolean };
+type Call = { argv: string[]; cwd: string; named: string[]; dirs: string[]; env: string; file: string | undefined; outputs: string[]; producer: boolean; state: string };
 const calls: Call[] = [];
 
 /** Forget the tokens printed and the calls made so far (a new test starts). */
@@ -59,12 +59,40 @@ const testFile = (stack: string | undefined) => {
   return outer?.slice(0, outer.lastIndexOf(":"));
 };
 
+/**
+ * The inputs a preview read, as content digests: the files it names and the
+ * archives in its directories (Task 4 review I1). A token apply binds to the
+ * preview only when they are what they were when the preview ran: rerun on
+ * changed inputs, the preview would print a fresh token, and the replay
+ * would check a weaker property than the test's stale token did.
+ */
+function stateOf(named: readonly string[], dirs: readonly string[]): string {
+  const digest = (path: string) => {
+    try {
+      const info = lstatSync(path);
+      return info.isFile() ? sha(readFileSync(path)) : info.isDirectory() ? "dir" : "other";
+    } catch {
+      return "absent";
+    }
+  };
+  const state: [string, string][] = named.map((path) => [path, digest(path)]);
+  for (const dir of dirs) {
+    try {
+      for (const name of readdirSync(dir).sort()) if (name.endsWith(".archive.md")) state.push([join(dir, name), digest(join(dir, name))]);
+    } catch {
+      state.push([dir, "absent"]);
+    }
+  }
+  return JSON.stringify(state.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+}
+
 /** The preview a token apply reruns first, or undefined. */
 function producerOf(argv: readonly string[], stack: string | undefined): { flag: string; call: Call } | undefined {
   const at = applyToken(argv) as { flag: string; value: string } | undefined;
   if (!at) return undefined;
   const call = [...calls].reverse().find((candidate) => candidate.outputs.some((text) => text.includes(at.value)));
   if (!call?.producer || call.cwd !== process.cwd() || call.env !== keptEnv() || call.file !== testFile(stack)) return undefined;
+  if (stateOf(call.named, call.dirs) !== call.state) return undefined;
   return extractToken(call.outputs, at.flag, at.value) === at.value ? { flag: at.flag, call } : undefined;
 }
 const TOKEN_FLAGS = ["--if-plan", "--if-unchanged"];
@@ -268,6 +296,7 @@ export function harvestStart(argv: readonly string[], stack: string | undefined)
   if (!dir) return () => undefined;
   let entry: object;
   let named: string[] = [];
+  let state = "";
   try {
     const from = producerOf(argv, stack);
     let recorded = record([...argv], stack, from);
@@ -276,6 +305,8 @@ export function harvestStart(argv: readonly string[], stack: string | undefined)
     if (from && "skip" in recorded[0]) recorded = record([...argv], stack);
     entry = recorded[0];
     named = recorded[1] ?? [];
+    // The preview's inputs before it runs (stateOf).
+    if (!("skip" in entry) && argv.includes("--dry-run")) state = stateOf(named, (entry as Entry).dirs);
   } catch (error) {
     entry = { skip: `error:${(error as Error).message.slice(0, 80)}` };
   }
@@ -285,7 +316,7 @@ export function harvestStart(argv: readonly string[], stack: string | undefined)
       const kept = "skip" in entry ? undefined : entry as Entry;
       calls.push({
         argv: [...argv], cwd: (kept?.cwd as string | undefined) ?? process.cwd(), named, dirs: kept?.dirs ?? [], env: keptEnv(), file: testFile(stack), outputs,
-        producer: !!kept && argv.includes("--dry-run") && !hasToken(argv),
+        producer: !!kept && argv.includes("--dry-run") && !hasToken(argv), state,
       });
     } catch {
       // Best effort, like the rest of the harvest.

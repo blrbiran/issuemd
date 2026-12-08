@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { maskFileKeys, maskRandom, TOKEN_SHAPES } from "./golden-normalize.mjs";
 
 /** The second date a case without a pinned date is replayed with. */
@@ -94,8 +94,14 @@ function maskToken(value, origin) {
   // `--if-unchanged S-I`: the content hash S stays; the identity segment I
   // also hashes paths the harvest did not capture (the archive, a --to).
   // Its length stays: tests cut it short on purpose.
+  // An identity segment that is none of the case's ledgers (a token for
+  // another file) is told apart from one that is: the two replay differently
+  // (Task 4 review: two calls of one test otherwise shared an id).
   const unchanged = TOKEN_SHAPES.unchanged.exec(value);
-  if (unchanged) return `${unchanged[1]}-<TOKEN:${origin}:${unchanged[2].replace(/<ID:[^>]*>/g, "0".repeat(16)).length}>`;
+  if (unchanged) {
+    const elsewhere = /^[0-9a-f]{16}/.test(unchanged[2]) ? ":elsewhere" : "";
+    return `${unchanged[1]}-<TOKEN:${origin}:${unchanged[2].replace(/<ID:[^>]*>/g, "0".repeat(16)).length}${elsewhere}>`;
+  }
   return value;
 }
 
@@ -170,18 +176,25 @@ export function settleRecord(item, first, second, retired) {
 
 /**
  * The replay mode of a token apply with `tokenFrom` (controller ruling on
- * Task 4): `bound` (rerun the preview, apply its token) when that is
- * deterministic and faithful; else `unbound` (the round-72 replay: identity
- * digests rewritten only) when that is; else `bound`, unfaithful. A test that
- * edits its ledger after the preview keeps its refusal pinned this way.
+ * Task 4, review I1). `unbound` is the round-72 replay (identity digests
+ * rewritten only): it applies the test's literal token. `bound` reruns the
+ * preview and applies the token it prints. In order:
+ *  1. `unbound` when it is deterministic and faithful and its token is one
+ *     the replay can rebind (not staleToken): the literal token wins;
+ *  2. else `bound` when that is deterministic and faithful;
+ *  3. else `unbound` when that is (kept for verify; staleToken still blocks
+ *     retirement, spec §13 I2);
+ *  4. else `bound`, unfaithful.
  * `pair(mode)` replays the case twice in `mode`. Returns the mode and its
- * two replays.
+ * two replays. A case without `tokenFrom` is replayed once, as it is.
  */
 export async function chooseTokenMode(item, pair) {
   const ok = ([first, second]) => same(first, second) && faithfulTo(item, first);
-  const bound = await pair("bound");
-  if (!item.tokenFrom || ok(bound)) return { mode: "bound", replays: bound };
+  if (!item.tokenFrom) return { mode: "bound", replays: await pair("bound") };
   const unbound = await pair("unbound");
+  if (ok(unbound) && !staleToken({ ...item, tokenMode: "unbound" })) return { mode: "unbound", replays: unbound };
+  const bound = await pair("bound");
+  if (ok(bound)) return { mode: "bound", replays: bound };
   return ok(unbound) ? { mode: "unbound", replays: unbound } : { mode: "bound", replays: bound };
 }
 
@@ -318,7 +331,14 @@ export function normalizeEntry(entry, blobs) {
       const rel = template(path)?.slice("$CASE/".length);
       if (rel && rel in files) producerFiles[rel] = files[rel];
     }
-    tokenFrom = { flag: entry.tokenFrom.flag, producer: { argv: templateArgv(entry.tokenFrom.producer.argv, entry.tokenFrom.producer.cwd ?? entry.cwd), files: producerFiles } };
+    const producerArgv = templateArgv(entry.tokenFrom.producer.argv, entry.tokenFrom.producer.cwd ?? entry.cwd);
+    // A path the templating left absolute (its directory is gone) would
+    // make the rerun preview read or write outside the sandbox: no binding.
+    const outside = producerArgv.some((token) => {
+      const value = token.startsWith("--") && token.includes("=") ? token.slice(token.indexOf("=") + 1) : token;
+      return isAbsolute(value);
+    });
+    if (!outside) tokenFrom = { flag: entry.tokenFrom.flag, producer: { argv: producerArgv, files: producerFiles } };
   }
   return { argv, dirs: dirs.length, files, identities, env: entry.env, ...(entry.idxDropped ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}) };
 }
