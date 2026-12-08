@@ -312,12 +312,22 @@ export function isEscapedMarkdownChar(text: string, at: number): boolean {
 
 /** Same-line Markdown code spans delimited by equal backtick runs. */
 export function inlineCodeRanges(text: string): [number, number][] {
-  const ticks = [...text.matchAll(/`+/g)];
   const ranges: [number, number][] = [];
+  if (!text.includes("`")) return ranges;
+  const ticks = [...text.matchAll(/`+/g)];
+  // next[i]: the first later run of the same length (the closer an opener at
+  // i would take), built in one backward pass: O(t), not O(t²) (round 68).
+  const next: number[] = Array(ticks.length).fill(-1);
+  const lastOfLength = new Map<number, number>();
+  for (let index = ticks.length - 1; index >= 0; index--) {
+    const length = ticks[index]![0].length;
+    next[index] = lastOfLength.get(length) ?? -1;
+    lastOfLength.set(length, index);
+  }
   for (let at = 0; at < ticks.length; at++) {
     const opening = ticks[at]!;
     if (isEscapedMarkdownChar(text, opening.index!)) continue;
-    const closingAt = ticks.findIndex((candidate, index) => index > at && candidate[0].length === opening[0].length);
+    const closingAt = next[at]!;
     if (closingAt < 0) continue;
     const closing = ticks[closingAt]!;
     ranges.push([opening.index!, closing.index! + closing[0].length]);
@@ -352,6 +362,9 @@ export function inlineCodeSpanEnds(lines: string[], fenced: boolean[]): Map<numb
   };
   for (let line = 0; line < lines.length; line++) {
     const text = lines[line]!;
+    // With nothing pending, a line without a backtick can only flush an empty
+    // paragraph: a no-op, so skip its three block tests (round 68).
+    if (paragraph.length === 0 && !text.includes("`")) continue;
     const heading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(text);
     const thematicBreak = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(text);
     const listItem = /^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(text);
@@ -376,8 +389,11 @@ export function multilineInlineCodeRanges(lines: string[], fenced: boolean[]): M
     ranges.set(line, current);
   };
   let through: CodeSpanEnd | undefined;
-  for (const [line, text] of lines.entries()) {
-    if (!candidates.has(line) || (through && line < through.line)) continue;
+  // Only an opening line can start a span: visit those, in line order, instead
+  // of every line of the document (round 68).
+  for (const line of [...candidates.keys()].sort((a, b) => a - b)) {
+    const text = lines[line]!;
+    if (through && line < through.line) continue;
     for (const tick of text.matchAll(/`+/g)) {
       const start = tick.index!;
       if (through && (line < through.line || (line === through.line && start < through.end))) continue;

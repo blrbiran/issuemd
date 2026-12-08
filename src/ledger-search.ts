@@ -335,7 +335,9 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
   const references = candidates.filter(({ id, line, start, end }) => {
     const index = line - 1;
     const source = searchable[index]!;
-    if (source[start] !== "#" || inlineCodeRanges(lines[index]!).some(([from, to]) => start >= from && end <= to)) return false;
+    // `searchable` already blanks this line's inline code, so a hash inside a
+    // code span fails the "#" test (round 68 removed the second scan).
+    if (source[start] !== "#") return false;
     const span = { hash: id, start, end };
     return !hashRepairContextSkipReason(source, index, span, context) && !hashRepairSkipReason(source, span);
   }).sort((a, b) => a.line - b.line || a.start - b.start);

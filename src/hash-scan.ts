@@ -308,7 +308,9 @@ export function htmlTagRanges(lines: string[], open?: Set<number>): Map<number, 
       }
     }
     for (; at < text.length; at++) {
-      if (text[at] !== "<" || !/[A-Za-z/]/.test(text[at + 1] ?? "")) continue;
+      at = text.indexOf("<", at);
+      if (at < 0) break;
+      if (!/[A-Za-z/]/.test(text[at + 1] ?? "")) continue;
       let end = at + 1;
       quote = "";
       for (; end < text.length; end++) {
@@ -369,7 +371,9 @@ function markdownLinkDestinations(line: string): { start: number; end: number }[
 function htmlTagSpans(line: string): { start: number; end: number }[] {
   const spans: { start: number; end: number }[] = [];
   for (let at = 0; at < line.length; at++) {
-    if (line[at] !== "<" || !/[A-Za-z/]/.test(line[at + 1] ?? "")) continue;
+    at = line.indexOf("<", at);
+    if (at < 0) break;
+    if (!/[A-Za-z/]/.test(line[at + 1] ?? "")) continue;
     let quote = "";
     let end = at + 1;
     for (; end < line.length; end++) {
