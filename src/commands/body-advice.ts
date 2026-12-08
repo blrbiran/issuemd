@@ -7,6 +7,7 @@
  * @internal
  */
 import { writeBlockReason, adviceGate, archivePointersAfterPublishing } from "../cli-commit.js";
+import { reliedPointers } from "../archive-edit-plans.js";
 import { ledgerFilePath } from "../cli-shared.js";
 import { statSync } from "node:fs";
 import { decodeDocument, joinDocument } from "../io.js";
@@ -92,14 +93,24 @@ export function archiveBodyAdvice(
     const source = loadSource();
     if (!source) return;
     const { loaded, errors } = source;
-    const evidence = planEvidenceCandidate(ledger, loaded.lines, [plan], [], localDate());
-    if ("error" in evidence) return;
-    const { candidate, frames, restored } = evidence;
     // Round 69: the cheapest refusal first. Every step below either refuses
     // (no advice) or throws (caught: no advice), and none has an observable
     // side effect, so the order does not change the answer; a blocked archive
-    // no longer costs a candidate parse and a whole-candidate check.
-    if (probeArchive(loaded.path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings })) return;
+    // no longer costs a candidate, its parse or a whole-candidate check.
+    //
+    // The probe's pointers are the relied-on pointers its frames do not
+    // publish, and every frame of this move is keyed plan.id. So pointers of
+    // other ids stay whatever the frames are; the probe refuses for a subset
+    // only if it refuses for the whole set (more pointers only add missing or
+    // dangling ones), so probing those first is exact. With no pointer of
+    // this id, they are the whole set and the probe is not repeated.
+    const relied = reliedPointers(ledger);
+    const others = relied.filter((pointer) => pointer.id !== plan.id);
+    if (probeArchive(loaded.path, { pointers: others, siblings })) return;
+    const evidence = planEvidenceCandidate(ledger, loaded.lines, [plan], [], localDate());
+    if ("error" in evidence) return;
+    const { candidate, frames, restored } = evidence;
+    if (others.length < relied.length && probeArchive(loaded.path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings })) return;
     // Round 69: when every moved run stands alone, movesFreeNothing proves
     // the move frees no reserved id without parsing the candidate (round 38
     // §4.4, as compact and the compaction report already do); only the
