@@ -11,7 +11,7 @@ import type { LineEdit } from "../../edit-plan.js";
 import { replaceCell } from "../../ledger-edit.js";
 import { findRow } from "../../ledger-read.js";
 import { createParseIndex } from "../../parse-index.js";
-import { perIdRefusal } from "../../commands/write-shared.js";
+import { perIdRefusal } from "../refusals.js";
 import type { Planner } from "../types.js";
 
 export type CellInput = {
@@ -20,11 +20,9 @@ export type CellInput = {
   next: string;
   /** The status category of `next`; undefined for priority. */
   to: "open" | "closed" | undefined;
-  /** For the batch refusal's meta. */
-  dryRun: boolean;
 };
 
-export const planCell: Planner<CellInput> = (snap, { verb, ids, next, to, dryRun }) => {
+export const planCell: Planner<CellInput> = (snap, { verb, ids, next, to }) => {
   const { loaded, ledger } = snap.source;
   const batch = ids.length > 1;
   const index = batch ? createParseIndex(() => ledger) : undefined;
@@ -57,7 +55,7 @@ export const planCell: Planner<CellInput> = (snap, { verb, ids, next, to, dryRun
     const code = problems.some((problem) => problem.code === 2) ? 2 : 1;
     return {
       code, stdout: "", stderr: problems.map((problem) => problem.stderr).join("") + `issuemd ${verb}: nothing written (${problems.length} of ${ids.length} id(s) refused)\n`,
-      meta: { dryRun, snapshot: "", warnings: [], ids },
+      meta: { dryRun: snap.dryRun, snapshot: "", warnings: [], ids },
     };
   }
   return {

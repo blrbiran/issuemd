@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { run } from "../cli.js";
 import { ledgerIdentityDigest } from "../body-manifest.js";
 import { __setTestHook } from "../io.js";
@@ -23,7 +23,18 @@ let baseRun: Run | undefined;
 const loadBase = async (): Promise<Run> => baseRun ??= ((await import(BASE.href)) as { run: Run }).run;
 
 const FIXTURES = ["canonical-clean.md", "crlf-bom.md"];
-const fixture = (name: string) => readFileSync(new URL(`../../fixtures/${name}`, import.meta.url));
+const fileFixture = (name: string) => readFileSync(new URL(`../../fixtures/${name}`, import.meta.url));
+/** Derived ledgers: canonical-clean with #2 sharing its row with #21, which has no body. */
+const DERIVED: Record<string, () => Buffer> = {
+  "shared-row.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("| 2 | 未决 | P1 | 侧栏宽度不可调 |", "| 2, 21 | 未决 | P1 | 侧栏宽度不可调 |")),
+};
+const fixture = (name: string) => DERIVED[name]?.() ?? fileFixture(name);
+/** Write an input file next to the ledger and return its path. */
+const beside = (path: string, name: string, text: string) => {
+  const input = join(dirname(path), name);
+  writeFileSync(input, text);
+  return input;
+};
 
 function fresh(name: string) {
   const dir = join(root, `${++seq}`);
@@ -82,7 +93,32 @@ const CASES: [string, (path: string) => string[]][] = [
   ["rename onto an open twin", (path) => ["rename", path, "2", "导出 CSV 丢空行"]],
   ["rename a closed row", (path) => ["rename", path, "1", "登录页不再闪烁"]],
   ["rename a missing id", (path) => ["rename", path, "99", "无"]],
+  // Task 8: new, split, limits, criteria, narrow.
+  ["new (stdout is the id)", (path) => ["new", path, "--title", "新问题"]],
+  ["new with a body file and an --id jump", (path) => ["new", path, "--title", "新问题 | 管道", "--id", "25", "--body-file", beside(path, "body.md", "**现象**：x\n**验收判据**：y\n")]],
+  ["new with an over-limit body", (path) => ["new", path, "--title", "大正文", "--body-file", beside(path, "big.md", "**现象**：" + "长".repeat(8000) + "\n**验收判据**：y\n")]],
+  ["new onto an open twin", (path) => ["new", path, "--title", "导出 CSV 丢空行"]],
+  ["new with a reused --id", (path) => ["new", path, "--title", "旧号", "--id", "1"]],
+  ["split a closed range", (path) => ["split", path, "9"]],
+  ["split an id with its own row", (path) => ["split", path, "2"]],
+  ["limits set", (path) => ["limits", path, "--body-bytes", "4000", "--body-lines", "80"]],
+  ["limits clear", (path) => ["limits", path, "--clear"]],
+  ["criteria", (path) => ["criteria", path, "2", "--criteria", "重启后保持；拖拽流畅"]],
+  ["criteria dropping items", (path) => ["criteria", path, "3", "--criteria-file", beside(path, "c.md", "1. 一\n2. 二\n")]],
+  ["criteria on a closed id", (path) => ["criteria", path, "1", "--criteria", "x"]],
+  ["narrow with a note and a status", (path) => ["narrow", path, "2", "--criteria", "只看重启", "--note", "复核：范围收窄", "--status", "观察"]],
+  ["narrow with an authored label", (path) => ["narrow", path, "4", "--criteria", "1000 行即可", "--note", "**复核记录**：缩小"]],
 ];
+
+/** Cases that need a ledger of their own. */
+const OWN_CASES: [string, string, (path: string) => string[]][] = [
+  ["split a shared open row (W212, missing body)", "shared-row.md", (path) => ["split", path, "21"]],
+];
+for (const [label, name, argv] of OWN_CASES) {
+  test.skipIf(!hasBase)(`${label} (${name}) matches the round-73 base build`, async () => {
+    await sameAsBase(name, argv);
+  });
+}
 
 for (const name of FIXTURES) {
   for (const [label, argv] of CASES) {
@@ -133,5 +169,5 @@ test("the executor returns a planner's early result and refusal untouched, and c
   expect(seen).toEqual([path]);
   expect(result.stdout).toBe("(no changes)\n");
   expect(result.stderr.endsWith("finished\n")).toBe(true);
-  expect(readFileSync(path)).toEqual(fixture("canonical-clean.md"));
+  expect(readFileSync(path, "utf8")).toBe(fixture("canonical-clean.md").toString("utf8"));
 });

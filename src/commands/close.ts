@@ -39,7 +39,8 @@ import { criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insert
 import { planCriteriaBatch, planSectionCandidate, reuseSnapshot } from "../archive-edit-plans.js";
 import { localDate } from "../local-date.js";
 import { moveReservations } from "./body-advice.js";
-import { perIdRefusal, readCriteriaFile, planBound, labelArgument, givenPlan, planDate } from "./write-shared.js";
+import { perIdRefusal } from "../write/refusals.js";
+import { readCriteriaFile, planBound, labelArgument, givenPlan, planDate } from "./write-shared.js";
 
 export function closeNoteInput(context: RunContext, v: Values): { lines: string[]; digest: string } | CliResult | undefined {
   if (v.note != null && v["note-file"] != null) return err("issuemd close: choose --note or --note-file\n", 2);

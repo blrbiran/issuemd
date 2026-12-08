@@ -37,8 +37,9 @@ import { err, missingIssue, CliResult } from "../cli-result.js";
 import { ARCHIVED_REMOVE, lostArchiveMarkers, markerLossRefusal, orphanWarning, unexcusedMarkers, LostMarker } from "../marker-guard.js";
 import { reuseSnapshot } from "../archive-edit-plans.js";
 import { localDate } from "../local-date.js";
-import { validateEvidenceMove } from "./body-advice.js";
-import { perIdRefusal, readBodyFile, normaliseBody, introducedDuplicateNote, criteriaAliasWriteHint, planBound, extraArguments, labelArgument, withBodyBudget, withStampCounts, criteriaLoss, criteriaChangedLine, criteriaChangedJson, shownItems, criteriaLossLine, criteriaLossDiagnostic, givenPlan, planDate, stampWrittenRound, unusedReviewLabel } from "./write-shared.js";
+import { archiveBodyAdvice, validateEvidenceMove } from "./body-advice.js";
+import { perIdRefusal } from "../write/refusals.js";
+import { readBodyFile, normaliseBody, introducedDuplicateNote, criteriaAliasWriteHint, planBound, extraArguments, labelArgument, withBodyBudget, withStampCounts, criteriaLoss, criteriaChangedLine, criteriaChangedJson, shownItems, criteriaLossLine, criteriaLossDiagnostic, givenPlan, planDate, stampWrittenRound, unusedReviewLabel } from "./write-shared.js";
 
 export function bodyInsertLine(ledger: ReturnType<typeof parseLedger>, found: NonNullable<ReturnType<typeof findRow>>): number {
   const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
@@ -646,7 +647,7 @@ export function cmdBody(context: RunContext, rest: string[], v: Values): CliResu
     ? { ...result, meta: { ...result.meta, id: idText, ...(Object.keys(extra).length > 0 ? { extra } : {}) } }
     : result;
   const withNotes = notes ? { ...tagged, stderr: tagged.stderr + notes } : tagged;
-  return withStampCounts(withBodyBudget(withNotes, file, loaded, idText, budgetCandidate), stampCounts);
+  return withStampCounts(withBodyBudget(withNotes, file, loaded, idText, budgetCandidate, (candidate, load) => archiveBodyAdvice(file, idText, candidate, load)), stampCounts);
 }
 
 export function occurrenceHint(count: number): string {

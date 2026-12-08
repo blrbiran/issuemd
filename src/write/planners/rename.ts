@@ -8,7 +8,7 @@ import { err, missingIssue, type CliResult } from "../../cli-result.js";
 import { renameEdits } from "../../edit-plan.js";
 import { summaryKey } from "../../ledger-check.js";
 import { findRow, spanText } from "../../ledger-read.js";
-import { perIdRefusal } from "../../commands/write-shared.js";
+import { perIdRefusal } from "../refusals.js";
 import type { Planner } from "../types.js";
 
 export type RenameInput = {

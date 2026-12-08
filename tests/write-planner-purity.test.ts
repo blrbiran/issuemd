@@ -4,11 +4,13 @@ import { join, relative } from "node:path";
 
 /**
  * Round 73 (spec §6.3, §13 I7): a write planner reads only through its
- * WriteSnapshot. It may not import the file system, the ledger IO module,
- * the lock or the archive readers, and may not read the environment or the
- * clock; the executor owns all of that. Transitive reads through
- * parseLedger/checkLedger are allowed (I7). Modules a task migrates into a
- * planner's direct imports are added to EXTRA below in that task.
+ * WriteSnapshot. It may not import the file system, the process, the ledger
+ * IO module, the lock or the archive readers, may not call the IO functions
+ * I7 names, and may not read the environment or the clock; the executor owns
+ * all of that. Transitive reads through parseLedger/checkLedger are allowed
+ * (I7). Type-only imports are allowed from any module, and archive-file.js
+ * may lend its pure helpers (ARCHIVE_FILE_PURE). Modules a task migrates into
+ * a planner's direct imports are added to EXTRA below in that task.
  */
 const src = new URL("../src/", import.meta.url).pathname;
 const plannerDir = join(src, "write", "planners");
@@ -23,33 +25,111 @@ function walk(dir: string): string[] {
   });
 }
 
-const FORBIDDEN_MODULES = /^(?:node:)?fs(?:\/promises)?$|(?:^|\/)(?:io|lock|archive-file|archive-index)\.js$/;
-const FORBIDDEN_TEXT = [/process\.env/, /new Date\b/, /Date\.now\b/];
+const FORBIDDEN_MODULES = /^(?:node:)?(?:fs(?:\/promises)?|process|child_process)$|(?:^|\/)(?:io|lock|archive-file|archive-index)\.js$/;
+const ARCHIVE_FILE = /(?:^|\/)archive-file\.js$/;
+/** The pure exports of archive-file.js a planner may import by value. */
+const ARCHIVE_FILE_PURE = new Set(["serializeArchiveFrame", "payloadSha", "archiveNameOf"]);
+/** IO functions spec §13 I7 names; a planner reaches them through its snapshot. */
+const FORBIDDEN_CALLS = [
+  "archiveForCheck", "readArchiveOrProblem", "onceArchive", "archiveForReservations", "readArchiveReservationFacts",
+  "noteHistory", "readArchivedFrame", "prepareArchive", "prepareArchiveForPublish", "ledgerIdentity",
+  "ledgerIdentityDigest", "localDate",
+];
+const FORBIDDEN_TEXT: [RegExp, string][] = [
+  [/\bprocess\s*(?:\?\.|\.|\[)/, "process"],
+  [/\bnew\s+Date\b/, "new Date"],
+  [/\bDate\s*\(/, "Date()"],
+  [/\bDate\s*\.\s*now\b/, "Date.now"],
+  [/\brequire\s*\(/, "require()"],
+];
+
+const STATIC_IMPORT = /(?:^|[;\n}])\s*(import|export)\s+(type\s+)?([^;'"]*?)\s*from\s*(["'])([^"']+)\4/g;
+const SIDE_EFFECT_IMPORT = /(?:^|[;\n])\s*import\s*(["'])([^"']+)\1/g;
+const DYNAMIC_IMPORT = /\bimport\s*\(\s*(["'`])([^"'`]+)\1/g;
+
+/** Every way the text breaks the rule, one line each. */
+export function purityProblems(text: string): string[] {
+  const problems: string[] = [];
+  for (const match of text.matchAll(STATIC_IMPORT)) {
+    const [, , typeOnly, bindings, , spec] = match as unknown as [string, string, string | undefined, string, string, string];
+    if (typeOnly || !FORBIDDEN_MODULES.test(spec)) continue;
+    if (ARCHIVE_FILE.test(spec)) {
+      const named = /^\{([\s\S]*)\}$/.exec(bindings.trim());
+      if (named) {
+        const values = named[1]!.split(",").map((part) => part.trim()).filter(Boolean)
+          .filter((part) => !/^type\s/.test(part)).map((part) => part.split(/\s+as\s+/)[0]!.trim());
+        const impure = values.filter((name) => !ARCHIVE_FILE_PURE.has(name));
+        if (impure.length > 0) problems.push(`imports ${impure.join(", ")} from ${spec}`);
+        continue;
+      }
+    }
+    problems.push(`imports ${spec}`);
+  }
+  for (const match of text.matchAll(SIDE_EFFECT_IMPORT)) if (FORBIDDEN_MODULES.test(match[2]!)) problems.push(`imports ${match[2]}`);
+  for (const match of text.matchAll(DYNAMIC_IMPORT)) if (FORBIDDEN_MODULES.test(match[2]!)) problems.push(`imports ${match[2]}`);
+  for (const name of FORBIDDEN_CALLS) if (new RegExp(`\\b${name}\\b`).test(text)) problems.push(`names ${name}`);
+  for (const [pattern, what] of FORBIDDEN_TEXT) if (pattern.test(text)) problems.push(`uses ${what}`);
+  return problems;
+}
 
 test("the write planners exist", () => {
-  expect(walk(plannerDir).map((path) => relative(src, path)).sort()).toEqual(expect.arrayContaining(["write/planners/cell.ts", "write/planners/rename.ts"]));
+  expect(walk(plannerDir).map((path) => relative(src, path)).sort()).toEqual(expect.arrayContaining([
+    "write/planners/cell.ts", "write/planners/rename.ts",
+    "write/planners/new.ts", "write/planners/split.ts", "write/planners/limits.ts",
+    "write/planners/criteria.ts", "write/planners/narrow.ts",
+  ]));
 });
 
 test("write planners do no IO of their own", () => {
   const files = [...walk(plannerDir), ...EXTRA.map((name) => join(src, name))];
-  const problems = files.flatMap((path) => {
-    const text = readFileSync(path, "utf8");
-    const specifiers = [...text.matchAll(/(?:from|import)\s*\(?\s*"([^"]+)"/g)].map((match) => match[1]!);
-    return [
-      ...specifiers.filter((spec) => FORBIDDEN_MODULES.test(spec)).map((spec) => `${relative(src, path)} imports ${spec}`),
-      ...FORBIDDEN_TEXT.filter((pattern) => pattern.test(text)).map((pattern) => `${relative(src, path)} uses ${pattern.source}`),
-    ];
-  });
+  const problems = files.flatMap((path) => purityProblems(readFileSync(path, "utf8")).map((problem) => `${relative(src, path)} ${problem}`));
   expect(problems).toEqual([]);
 });
 
 test("the purity scan catches what it forbids", () => {
-  expect(FORBIDDEN_MODULES.test("node:fs")).toBe(true);
-  expect(FORBIDDEN_MODULES.test("fs")).toBe(true);
-  expect(FORBIDDEN_MODULES.test("../../io.js")).toBe(true);
-  expect(FORBIDDEN_MODULES.test("../../lock.js")).toBe(true);
-  expect(FORBIDDEN_MODULES.test("../../archive-file.js")).toBe(true);
-  expect(FORBIDDEN_MODULES.test("../../archive-index.js")).toBe(true);
-  expect(FORBIDDEN_MODULES.test("../../archive-index-config.js")).toBe(false);
-  expect(FORBIDDEN_MODULES.test("../../edit-plan.js")).toBe(false);
+  const caught = (text: string) => purityProblems(text).length > 0;
+  // Modules, in every import form and both quote styles.
+  for (const spec of ["node:fs", "fs", "fs/promises", "node:fs/promises", "node:process", "process", "node:child_process", "../../io.js", "../../lock.js", "../../archive-index.js"]) {
+    expect(caught(`import { x } from "${spec}";`), spec).toBe(true);
+    expect(caught(`import { x } from '${spec}';`), spec).toBe(true);
+    expect(caught(`import * as x from "${spec}";`), spec).toBe(true);
+    expect(caught(`import x from "${spec}";`), spec).toBe(true);
+    expect(caught(`import "${spec}";`), spec).toBe(true);
+    expect(caught(`const x = await import('${spec}');`), spec).toBe(true);
+    expect(caught(`export { x } from "${spec}";`), spec).toBe(true);
+    expect(caught(`import type { X } from "${spec}";`), spec).toBe(false);
+  }
+  expect(caught(`import {\n  readFileSync,\n} from "node:fs";`)).toBe(true);
+  expect(caught(`const fs = require("node:fs");`)).toBe(true);
+  expect(caught(`const fs = require('fs');`)).toBe(true);
+  // archive-file.js: types and the pure allowlist only.
+  expect(caught(`import { payloadSha, serializeArchiveFrame, archiveNameOf } from "../../archive-file.js";`)).toBe(false);
+  expect(caught(`import { payloadSha, type ParsedArchive } from "../../archive-file.js";`)).toBe(false);
+  expect(caught(`import type { ParsedArchive } from '../../archive-file.js';`)).toBe(false);
+  expect(caught(`import { payloadSha, readArchiveFor } from "../../archive-file.js";`)).toBe(true);
+  expect(caught(`import { readArchiveFor as pure } from '../../archive-file.js';`)).toBe(true);
+  expect(caught(`import * as archive from "../../archive-file.js";`)).toBe(true);
+  // Modules that only share a name prefix are not forbidden.
+  expect(caught(`import { x } from "../../archive-index-config.js";`)).toBe(false);
+  expect(caught(`import { x } from "../../edit-plan.js";`)).toBe(false);
+  expect(caught(`import { x } from "../../fs-helpers.js";`)).toBe(false);
+  // I7's named IO functions, wherever they are imported from.
+  for (const name of FORBIDDEN_CALLS) {
+    expect(caught(`import { ${name} } from "../../anything.js";`), name).toBe(true);
+    expect(caught(`const y = ${name}(file);`), name).toBe(true);
+  }
+  expect(caught(`const y = ledgerIdentityDigestish;`)).toBe(false);
+  expect(caught(`const y = snap.identity();`)).toBe(false);
+  // The environment, the process and the clock.
+  expect(caught(`process.env.X`)).toBe(true);
+  expect(caught(`process["env"].X`)).toBe(true);
+  expect(caught(`process['env']`)).toBe(true);
+  expect(caught(`process?.env`)).toBe(true);
+  expect(caught(`process.cwd()`)).toBe(true);
+  expect(caught(`new Date()`)).toBe(true);
+  expect(caught(`new Date`)).toBe(true);
+  expect(caught(`const d = Date();`)).toBe(true);
+  expect(caught(`Date.now()`)).toBe(true);
+  expect(caught(`const d = snap.dates().today;`)).toBe(false);
+  expect(caught(`const { processed } = x; const toDate = 1;`)).toBe(false);
 });

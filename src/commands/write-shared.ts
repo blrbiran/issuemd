@@ -15,19 +15,11 @@ import { classifyLabel } from "../compaction.js";
 import { effectiveLimits, parseLedger, Diagnostic } from "../ledger.js";
 import { measureBody } from "../ledger-check.js";
 import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, labelBlocksIn, labelName, endsInFence, fencedLines } from "../ledger-edit.js";
-import { findRow, spanText } from "../ledger-read.js";
 import { Loaded } from "../edit-plan.js";
 import { err, CliResult } from "../cli-result.js";
 import { shortenNote } from "../cli-text.js";
 import { localDate } from "../local-date.js";
-import { archiveBodyAdvice, trimmedBodyAdvice } from "./body-advice.js";
-
-export function perIdRefusal(verb: string, idText: string, found: NonNullable<ReturnType<typeof findRow>>): CliResult | null {
-  if (!found.inRange && found.row.ids.length === 1) return null;
-  const ids = found.row.ids.map(spanText).join(", ");
-  const what = found.row.ids.length > 1 ? `shares a row with other ids (${ids})` : `is inside the range ${ids}`;
-  return err(`issuemd ${verb}: #${idText} ${what}; split the row first: issuemd split FILE ${idText}\n`, 2);
-}
+import { trimmedBodyAdvice, type ArchiveAdviceSource } from "./body-advice.js";
 
 export function readBodyFile(context: RunContext, spec: string, verb = "new", flag: InputFlag = "body-file"): { lines: string[] } | CliResult {
   const bytes = readInputBytes(context, flag, spec, verb);
@@ -161,9 +153,14 @@ export function extraArguments(verb: "body" | "new", extra: string[]): CliResult
 
 export const labelArgument = (raw: string) => labelName(raw.trim().replace(/^\*+|\*+$/g, "").trim());
 
+/** Whether `body --to-archive` would take an oversized body (archiveBodyAdvice, or a planner's snapshot). */
+export type BodyAdvisor = (candidate: ReturnType<typeof parseLedger>, loadSource: () => ArchiveAdviceSource | undefined) => string | undefined;
+
+/** Add W201 and the over-limit JSON to a result; the archive is consulted only through `advise`. */
 export function withBodyBudget(
   result: CliResult, file: string, before: Loaded, id: string,
   budget: { ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] } | undefined,
+  advise: BodyAdvisor,
 ): CliResult {
   if (result.code !== 0 || !budget || !result.meta) return result;
   const { ledger: candidate, errors } = budget;
@@ -177,7 +174,7 @@ export function withBodyBudget(
   if (over.bodyBytes > 0) dimensions.push(`after ${after.bodyBytes} bytes / limit ${bodyBytes}, over by ${over.bodyBytes}`);
   if (over.bodyLines > 0) dimensions.push(`after ${after.bodyLines} lines / limit ${bodyLines}, over by ${over.bodyLines}`);
   if (dimensions.length === 0) return result;
-  const advice = archiveBodyAdvice(file, id, candidate, () => {
+  const advice = advise(candidate, () => {
     const lines = candidate.lines;
     const text = lines.join("\n") + (candidate.finalNewline ? "\n" : "");
     const doc = { ...before.doc, text, finalNewline: candidate.finalNewline };
@@ -298,6 +295,7 @@ export function stampWrittenRound(
   body: { from: number; to: number },
   written: { from: number; to: number },
   next: () => { seq: number } | { skip: string },
+  today: () => string = localDate,
 ): { lines: string[]; note?: string; stripped: number } {
   const cleaned = stripVisibleStamps(candidate.slice(body.from, body.to), written.from - body.from, written.to - body.from);
   const stripped = cleaned.stripped;
@@ -323,7 +321,7 @@ export function stampWrittenRound(
   if (targets.length === 0) return { lines: unstamped, stripped };
   const seq = next();
   if ("skip" in seq) return { lines: unstamped, note: seq.skip, stripped };
-  const date = localDate();
+  const date = today();
   const lines = [...unstamped];
   let note: string | undefined;
   for (const at of targets) {

@@ -28,9 +28,10 @@ export function executeWrite<I>(context: RunContext, file: string, dryRun: boole
   const guarded = guardRefusal(policy.guard);
   if (guarded) return guarded;
   if (policy.planToken || policy.wrapIfPlanFailure) throw new Error("plan tokens are not implemented until Task 9");
-  // cli.ts has already validated the token and kept its ledger part as the
-  // verb's `--if-unchanged` value; the full token is checked on open.
-  const snap = openWriteSnapshot(context, file, policy.sourceGate === false ? undefined : context.gate?.ledger);
+  // `--if-unchanged` comes from context.gate, which cli.ts sets after
+  // validating the token (it keeps the ledger part, and the full token is
+  // checked on open); commands must not pass or rely on v["if-unchanged"].
+  const snap = openWriteSnapshot(context, file, policy.sourceGate === false ? undefined : context.gate?.ledger, dryRun);
   if ("code" in snap) return snap;
   const plan = planner(snap, input);
   if ("done" in plan) return plan.done;
