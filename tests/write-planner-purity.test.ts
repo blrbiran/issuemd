@@ -9,7 +9,7 @@ import { join, relative } from "node:path";
  * I7 names, and may not read the environment or the clock; the executor owns
  * all of that. Transitive reads through parseLedger/checkLedger are allowed
  * (I7). Type-only imports are allowed from any module, and archive-file.js
- * may lend its pure helpers (ARCHIVE_FILE_PURE). Modules a task migrates into
+ * and io.js may lend their pure helpers (PURE_EXPORTS). Modules a task migrates into
  * a planner's direct imports are added to EXTRA below in that task.
  */
 const src = new URL("../src/", import.meta.url).pathname;
@@ -26,9 +26,11 @@ function walk(dir: string): string[] {
 }
 
 const FORBIDDEN_MODULES = /^(?:node:)?(?:fs(?:\/promises)?|process|child_process)$|(?:^|\/)(?:io|lock|archive-file|archive-index)\.js$/;
-const ARCHIVE_FILE = /(?:^|\/)archive-file\.js$/;
-/** The pure exports of archive-file.js a planner may import by value. */
-const ARCHIVE_FILE_PURE = new Set(["serializeArchiveFrame", "payloadSha", "archiveNameOf"]);
+/** The pure exports of a forbidden module a planner may import by value (I7 forbids only the IO). */
+const PURE_EXPORTS: [RegExp, Set<string>][] = [
+  [/(?:^|\/)archive-file\.js$/, new Set(["serializeArchiveFrame", "payloadSha", "archiveNameOf"])],
+  [/(?:^|\/)io\.js$/, new Set(["joinDocument"])],
+];
 /**
  * IO functions a planner reaches only through its snapshot: those spec §13 I7
  * names, plus every IO function the snapshot wraps (the I7 list is not
@@ -43,8 +45,14 @@ const FORBIDDEN_CALLS = [
   // wrapped by src/write/snapshot.ts, or the readers those wrappers sit on
   "openLedger", "openWriteSnapshot", "readInputBytes", "readBodyFile", "readCriteriaFile", "nextStampSeq",
   "archiveBodyAdvice", "readArchiveFor", "loadFile",
+  // Task 9b: body --to-archive and --from-manifest
+  "reuseSnapshot", "prepareArchiveForSelection", "moveReservations", "materializedReservations",
+  "captureManifest", "captureJsonManifest",
 ];
-const freeIdentifier = (name: string) => new RegExp(`(?<![.\\w$])${name}(?![\\w$])`);
+const freeIdentifier = (name: string) => new RegExp(`(?<![.\\w$])${name}(?![\\w$])`, "g");
+/** `{ reuseSnapshot: x }` names an option, not the function: a key after `{` or `,` followed by `:`. */
+const isObjectKey = (text: string, at: number, name: string) =>
+  /[{,]\s*$/.test(text.slice(Math.max(0, at - 200), at)) && /^\s*:/.test(text.slice(at + name.length));
 const FORBIDDEN_TEXT: [RegExp, string][] = [
   [/\bprocess\s*(?:\?\.|\.|\[)/, "process"],
   [/\bnew\s+Date\b/, "new Date"],
@@ -63,12 +71,13 @@ export function purityProblems(text: string): string[] {
   for (const match of text.matchAll(STATIC_IMPORT)) {
     const [, , typeOnly, bindings, , spec] = match as unknown as [string, string, string | undefined, string, string, string];
     if (typeOnly || !FORBIDDEN_MODULES.test(spec)) continue;
-    if (ARCHIVE_FILE.test(spec)) {
+    const pure = PURE_EXPORTS.find(([module]) => module.test(spec))?.[1];
+    if (pure) {
       const named = /^\{([\s\S]*)\}$/.exec(bindings.trim());
       if (named) {
         const values = named[1]!.split(",").map((part) => part.trim()).filter(Boolean)
           .filter((part) => !/^type\s/.test(part)).map((part) => part.split(/\s+as\s+/)[0]!.trim());
-        const impure = values.filter((name) => !ARCHIVE_FILE_PURE.has(name));
+        const impure = values.filter((name) => !pure.has(name));
         if (impure.length > 0) problems.push(`imports ${impure.join(", ")} from ${spec}`);
         continue;
       }
@@ -77,7 +86,9 @@ export function purityProblems(text: string): string[] {
   }
   for (const match of text.matchAll(SIDE_EFFECT_IMPORT)) if (FORBIDDEN_MODULES.test(match[2]!)) problems.push(`imports ${match[2]}`);
   for (const match of text.matchAll(DYNAMIC_IMPORT)) if (FORBIDDEN_MODULES.test(match[2]!)) problems.push(`imports ${match[2]}`);
-  for (const name of FORBIDDEN_CALLS) if (freeIdentifier(name).test(text)) problems.push(`names ${name}`);
+  for (const name of FORBIDDEN_CALLS) {
+    if ([...text.matchAll(freeIdentifier(name))].some((match) => !isObjectKey(text, match.index!, name))) problems.push(`names ${name}`);
+  }
   for (const [pattern, what] of FORBIDDEN_TEXT) if (pattern.test(text)) problems.push(`uses ${what}`);
   return problems;
 }
@@ -89,6 +100,7 @@ test("the write planners exist", () => {
     "write/planners/criteria.ts", "write/planners/narrow.ts",
     "write/planners/body/replace.ts", "write/planners/body/move-evidence.ts", "write/planners/body/relabel.ts",
     "write/planners/body/drop-block.ts", "write/planners/body/from-archive.ts",
+    "write/planners/body/to-archive.ts", "write/planners/body/from-manifest.ts",
   ]));
 });
 
@@ -121,6 +133,15 @@ test("the purity scan catches what it forbids", () => {
   expect(caught(`import { payloadSha, readArchiveFor } from "../../archive-file.js";`)).toBe(true);
   expect(caught(`import { readArchiveFor as pure } from '../../archive-file.js';`)).toBe(true);
   expect(caught(`import * as archive from "../../archive-file.js";`)).toBe(true);
+  // io.js: joinDocument only.
+  expect(caught(`import { joinDocument } from "../../io.js";`)).toBe(false);
+  expect(caught(`import { joinDocument, readRaw } from "../../io.js";`)).toBe(true);
+  expect(caught(`import { testStage } from '../../io.js';`)).toBe(true);
+  // An option key that shares a forbidden name is not a call.
+  expect(caught(`const o = { reuseSnapshot: snapshot.prepared };`)).toBe(false);
+  expect(caught(`const o = { a, reuseSnapshot: x };`)).toBe(false);
+  expect(caught(`const o = { reuseSnapshot: reuseSnapshot(path, ledger) };`)).toBe(true);
+  expect(caught(`const o = x ? reuseSnapshot : y;`)).toBe(true);
   // Modules that only share a name prefix are not forbidden.
   expect(caught(`import { x } from "../../archive-index-config.js";`)).toBe(false);
   expect(caught(`import { x } from "../../edit-plan.js";`)).toBe(false);

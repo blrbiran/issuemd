@@ -136,6 +136,9 @@ export function evidenceBatch(items: ReturnType<typeof evidenceItem>[]) {
 /** The `--json` reason for an id skipped because its move would free reserved ids. */
 export const FREED_REASON = "would free referenced ids";
 
+/** The archive's frames, for the freed-id check. */
+type ArchivedFrames = () => NonNullable<ReturnType<typeof archiveForReservations>["archive"]>["frames"];
+
 /** 1-based marker line of each run's pointer block in the applied candidate, with the payload it replaced. */
 function pointerPositions(plans: EvidencePlan[], frames: Map<PlannedRun, FrameInput>): { pointerLine: number; payload: string[] }[] {
   let shift = 0;
@@ -153,9 +156,12 @@ function pointerPositions(plans: EvidencePlan[], frames: Map<PlannedRun, FrameIn
  * and named in `notes`; an unordered or freeing id's plan stays in `plans`,
  * with no runs, for its `--json` item. The freed-id check is incremental, in
  * plan order, so the accepted runs together never free an id. `pending`:
- * frames an earlier part of the same run (compact) will publish.
+ * frames an earlier part of the same run (compact) will publish. `archived`
+ * reads the archive's frames for that check, only when it needs them (a
+ * write planner passes its snapshot's reader).
  */
-export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: string, keepLatest: number, keep: string[], pending: FrameInput[] = [], selected?: ReadonlySet<string>):
+export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: string, keepLatest: number, keep: string[], pending: FrameInput[] = [], selected?: ReadonlySet<string>,
+  archived: ArchivedFrames = () => archiveForReservations(file).archive?.frames ?? []):
   { plans: EvidencePlan[]; notes: string[] } | { error: string; code: number } {
   const plans: EvidencePlan[] = [];
   const notes: string[] = [];
@@ -188,7 +194,7 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
     }
     if (planned.runs.length > 0 || planned.skipped.length > 0 || planned.kept.some(({ reason }) => reason !== "stop label")) plans.push(planned);
   }
-  for (const [index, freed] of freeingPlans(ledger, file, plans, pending)) {
+  for (const [index, freed] of freeingPlans(ledger, file, plans, pending, archived)) {
     const plan = plans[index]!;
     notes.push(`#${plan.id} skip: moving its older rounds would free ids they reserve by reference (${freed.join(", ")}); ` +
       `they stay in place (issuemd body ${shellQuote(file)} ${plan.id} --to-archive --block LABEL moves the others by name)`);
@@ -205,13 +211,13 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
  * mentions a freed id are re-checked one by one, in order, on top of the
  * others (all of them, if the others alone still free an id).
  */
-function freeingPlans(ledger: ReturnType<typeof parseLedger>, file: string, plans: EvidencePlan[], pending: FrameInput[]): Map<number, string[]> {
+function freeingPlans(ledger: ReturnType<typeof parseLedger>, file: string, plans: EvidencePlan[], pending: FrameInput[], archived: ArchivedFrames): Map<number, string[]> {
   const result = new Map<number, string[]>();
   const moving = plans.flatMap((plan, index) => plan.runs.length > 0 ? [index] : []);
   if (moving.length === 0) return result;
   // The common case, proved without parsing the candidate (§4.4 speed).
   if (movesFreeNothing(ledger, moving.flatMap((index) => plans[index]!.runs.map((run) => ({ ...run, key: plans[index]!.id }))))) return result;
-  const base = { frames: [...(archiveForReservations(file).archive?.frames ?? []), ...pending] };
+  const base = { frames: [...archived(), ...pending] };
   const state = (indexes: number[]) => ({
     ledger: parseLedger(applyEvidencePlans(ledger.lines, indexes.map((index) => plans[index]!)).join("\n")),
     archive: { frames: [...base.frames, ...indexes.flatMap((index) => plans[index]!.runs.map((run) => ({ kind: "evidence", key: plans[index]!.id, payload: run.payload })))] },

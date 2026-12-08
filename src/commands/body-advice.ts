@@ -34,13 +34,15 @@ export function moveReservations(file: string): ReturnType<typeof materializedRe
   return facts ? { facts, warning: "" } : materializedReservations(file);
 }
 
+/** `reservations` reads the archive's reservation facts, after the conservation proof (`moveReservations`, or a snapshot's reader). */
 export function validateEvidenceMove(
-  file: string, loaded: Pick<Loaded, "doc" | "lines">, ledger: ReturnType<typeof parseLedger>, evidence: EvidenceCandidate,
+  loaded: Pick<Loaded, "doc" | "lines">, ledger: ReturnType<typeof parseLedger>, evidence: EvidenceCandidate,
+  reservations: () => ReturnType<typeof moveReservations>,
 ) {
   const { candidate, restored, frames } = evidence;
   const early = conservationProblem(loaded.lines, candidate, restored);
   if (early) return err(`issuemd body --to-archive: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
-  const { facts, warning } = moveReservations(file);
+  const { facts, warning } = reservations();
   const content = joinDocument(candidate, loaded.doc);
   const after = parseLedger(content);
   const appended = archiveReservationFactsOf(frames, (frame) => frame.payload);
@@ -120,7 +122,7 @@ export function archiveBodyAdvice(
     if (movesFreeNothing(ledger, plan.runs.map((run) => ({ ...run, key: plan.id })))) {
       if (conservationProblem(loaded.lines, candidate, restored)) return;
     } else {
-      const validated = validateEvidenceMove(file, loaded, ledger, evidence);
+      const validated = validateEvidenceMove(loaded, ledger, evidence, () => moveReservations(file));
       if ("code" in validated) return;
       parsedCandidate = validated.parsedCandidate;
     }

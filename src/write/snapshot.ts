@@ -1,25 +1,32 @@
 /**
  * The planner's only way to read (round 73, spec §6.1, §13 I7): the opened
- * ledger plus lazy capabilities. Opening is exactly `openLedger` — same reads,
- * same parse and check count — so the executor adds no pass of its own.
+ * ledger plus lazy capabilities. Opening is exactly `openLedger`, or for
+ * `body --from-manifest` the manifest capture that read the ledger before —
+ * same reads, same parse and check count — so the executor adds no pass of
+ * its own.
  *
  * Capabilities no migrated planner needs yet throw; the task that migrates
  * their first user implements them (no speculative readers).
  *
  * @internal
  */
-import { openLedger } from "../cli-commit.js";
+import { manifestRetryReason, openLedger, writeBlockReason } from "../cli-commit.js";
 import { readInputBytes, type InputFlag, type RunContext } from "../cli-preview.js";
-import type { CliResult } from "../cli-result.js";
-import type { EditSource } from "../edit-plan.js";
+import { err, type CliResult } from "../cli-result.js";
+import { retryPreview } from "../cli-token.js";
+import { bindWriteSource, type EditSource } from "../edit-plan.js";
 import type { ArchiveRead, ParsedArchive } from "../archive-file.js";
-import type { parseLedger } from "../ledger.js";
-import { ledgerIdentityDigest } from "../body-manifest.js";
+import { decodeDocument, joinDocument, type Document } from "../io.js";
+import { parseLedger } from "../ledger.js";
+import { checkParsedLedger } from "../ledger-check.js";
+import { snapshotOf } from "../ledger-document.js";
+import { captureManifest, ledgerIdentity, ledgerIdentityDigest } from "../body-manifest.js";
 import { archiveForReservations } from "../archive-reservations.js";
+import { reuseSnapshot, type ReuseSnapshot } from "../archive-edit-plans.js";
 import { nextStampSeq } from "../stamp-advice.js";
-import { archiveBodyAdvice, type ArchiveAdviceSource } from "../commands/body-advice.js";
+import { archiveBodyAdvice, moveReservations, type ArchiveAdviceSource } from "../commands/body-advice.js";
 import { localDate } from "../local-date.js";
-import { readArchiveOrProblem } from "../cli-shared.js";
+import { readArchiveOrProblem, unusableLedger } from "../cli-shared.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -36,9 +43,16 @@ export interface ArchiveView {
   nextStampSeq(ledger: Ledger, id: string): { seq: number } | { skip: string };
   /** W201 advice: whether `body --to-archive --keep-latest 1` would take this body. */
   bodyAdvice(id: string, candidate: Ledger, loadSource: () => ArchiveAdviceSource | undefined): string | undefined;
+  /** The archive as read early, for choosing frames to reuse; undefined when there is none to reuse (`body --to-archive`). */
+  reuseSnapshot(ledger: Ledger): ReuseSnapshot | undefined;
+  /** The ids the archive reserves, as facts, for a move that must not free one (`body --to-archive`). */
+  moveReservations(): ReturnType<typeof moveReservations>;
 }
-/** How an input file is read: the flag that names it and the verb that reports problems. Task 9 adds tokenized inputs. */
+/** How an input file is read: the flag that names it and the verb that reports problems. */
 export interface InputPolicy { flag: InputFlag; verb: string }
+/** The manifest the ledger was opened with (`ApplyPolicy.open`): captured once, with the ledger and the item files. */
+export interface ManifestInput { manifest: true }
+export type CapturedManifest = ReturnType<typeof captureManifest>;
 /** An input file's bytes, or the refusal for a path that cannot be read. */
 export type InputFile = Buffer | CliResult;
 /** A non-token probe of a path (Task 12). */
@@ -54,9 +68,13 @@ export interface WriteSnapshot {
   readonly dryRun: boolean;
   archive(): ArchiveView;
   input(path: string, how: InputPolicy): InputFile;
+  input(path: string, how: ManifestInput): CapturedManifest;
   peek(path: string): PeekResult;
   /** The ledger identity digest bound into preview tokens. */
   identity(): string;
+  /** The ledger identity plan tokens bind: its real path and its directory's `<dev>:<ino>`. */
+  identityKey(): { real: string; parent: string };
+  /** Today, and the date of the given plan token (a v2 `--if-plan`), which an apply writes instead. */
   dates(): { today: string; given?: string };
   recapture(): Recaptured;
 }
@@ -65,27 +83,82 @@ const notYet = (task: string) => (): never => {
   throw new Error(`not implemented until ${task}`);
 };
 
-export function openWriteSnapshot(context: RunContext, file: string, ifUnchanged: string | undefined, dryRun: boolean): WriteSnapshot | CliResult {
-  const source = openLedger(context, file, ifUnchanged);
+/** How executeWrite opens the snapshot. */
+export type OpenHow = {
+  /** The `--if-unchanged` source gate's snapshot. */
+  ifUnchanged?: string;
+  /** Open the ledger together with this manifest (`ApplyPolicy.open`). */
+  manifest?: { path: string; verb: string };
+  /** The given plan token's date (v2). */
+  givenDate?: string;
+};
+
+export function openWriteSnapshot(context: RunContext, file: string, dryRun: boolean, how: OpenHow = {}): WriteSnapshot | CliResult {
+  const opened = how.manifest ? openWithManifest(context, file, how.manifest.path, how.manifest.verb) : { source: openLedger(context, file, how.ifUnchanged) };
+  if ("code" in opened) return opened;
+  const { source, captured } = opened as { source: EditSource | CliResult; captured?: CapturedManifest };
   if ("code" in source) return source;
   let identity: string | undefined;
+  let identityKey: { real: string; parent: string } | undefined;
   let today: string | undefined;
   const archive: ArchiveView = {
     reservations: (ledger) => archiveForReservations(file, ledger),
     readOrProblem: () => readArchiveOrProblem(source.loaded.path),
     nextStampSeq: (ledger, id) => nextStampSeq(ledger, id, file),
     bodyAdvice: (id, candidate, loadSource) => archiveBodyAdvice(file, id, candidate, loadSource),
+    reuseSnapshot: (ledger) => reuseSnapshot(source.loaded.path, ledger),
+    moveReservations: () => moveReservations(file),
   };
+  function input(path: string, policy: InputPolicy): InputFile;
+  function input(path: string, policy: ManifestInput): CapturedManifest;
+  function input(path: string, policy: InputPolicy | ManifestInput): InputFile | CapturedManifest {
+    if (!("manifest" in policy)) return readInputBytes(context, policy.flag, path, policy.verb);
+    if (!captured || path !== how.manifest?.path) throw new Error(`the snapshot was not opened with the manifest '${path}'`);
+    return captured;
+  }
   return {
     context,
     file,
     source,
     dryRun,
     archive: () => archive,
-    input: (path, { flag, verb }) => readInputBytes(context, flag, path, verb),
+    input,
     peek: notYet("Task 12"),
     identity: () => identity ??= ledgerIdentityDigest(file),
-    dates: () => ({ today: today ??= localDate() }),
+    identityKey: () => identityKey ??= ledgerIdentity(captured ? captured.ledger.path : file),
+    dates: () => ({ today: today ??= localDate(), ...(how.givenDate != null ? { given: how.givenDate } : {}) }),
     recapture: notYet("Task 10"),
   };
+}
+
+/**
+ * `body --from-manifest`'s open (moved from commands/body.ts): the ledger is
+ * captured with the manifest and its items, one stable read each, so the plan
+ * token binds exactly the bytes that were planned. Same parse and check count
+ * as `openLedger`; no `--if-unchanged` gate (the token binds the ledger).
+ */
+function openWithManifest(context: RunContext, file: string, manifest: string, verb: string): { source: EditSource; captured: CapturedManifest } | CliResult {
+  let captured: CapturedManifest;
+  try {
+    captured = captureManifest(manifest, file);
+  } catch (error) {
+    const message = `${verb}: ${(error as Error).message}\n`;
+    const reason = manifestRetryReason(error);
+    return reason ? retryPreview(context, message, reason) : err(message, 2);
+  }
+  const blocked = writeBlockReason(captured.ledger.bytes);
+  // writeBlockReason only treats a bare CR as a line-ending problem when close
+  // notes are present; the manifest path refuses it unconditionally.
+  if (blocked === "utf8" || blocked === "eol" || captured.ledger.bytes.toString("latin1").includes("\r") && !captured.ledger.bytes.toString("latin1").includes("\r\n")) {
+    return err(`${verb}: the ledger is not clean UTF-8 with one line-ending style; normalise it first\n`, 2);
+  }
+  const doc: Document = { ...decodeDocument(captured.ledger.bytes), stat: captured.ledger.stat };
+  const lines = doc.text === "" ? [] : (doc.finalNewline ? doc.text.slice(0, -1) : doc.text).split("\n");
+  const content = joinDocument(lines, doc);
+  const ledger = parseLedger(content);
+  const unusable = unusableLedger(ledger);
+  if (unusable) return unusable;
+  const { errors, warnings } = checkParsedLedger(ledger, file);
+  const loaded = bindWriteSource({ doc, lines, path: captured.ledger.path, links: 1, snapshot: snapshotOf(content) }, { content, parsed: ledger });
+  return { source: { loaded, ledger, errors, warnings }, captured };
 }

@@ -3,62 +3,118 @@
  * "planner (reads only through a WriteSnapshot) → WritePlan → executeWrite".
  *
  * Order: the policy's guard (before the ledger is opened) → an input that is
- * already a refusal → openWriteSnapshot
- * (with the `--if-unchanged` source gate unless `sourceGate: false`) → the
- * planner → its early result or refusal as is → the commit branch → `finish`.
+ * already a refusal → openWriteSnapshot (with the `--if-unchanged` source
+ * gate unless `sourceGate: false`; with the manifest when `open` says so) →
+ * the planner → its early result or refusal as is → the plan token (computed
+ * over the final candidate; an apply with another token is refused) → an
+ * unchanged plan's no-op, or an ungated preview → the commit branch →
+ * `finish`.
  *
- * Two commit branches stay distinct (I8): the no-frame branch below (the old
+ * Two commit branches stay distinct (I8): the no-frame branch (the old
  * `commit` body, moved verbatim: `lockedWrite` and its wording), and the
- * frame branch, moved from `commitWithArchive` when its first planner
- * migrates (Task 9). The adopt branch (`gate.none`) arrives with Task 12.
+ * frame branch (the old `commitWithArchive` body, moved verbatim: the
+ * platform refusal before the gate, `beforeLock`/`beforePublish` on a
+ * preview too, the SHA-based `lockedLedgerChange`, its own stderr order and
+ * crash wording). The adopt branch (`gate.none`) arrives with Task 12.
  *
  * @internal
  */
-import { editBaseline, gateCandidate, hardLinkNote, lockedWrite, previewReceipt, readOnlyRefusal, writeFailure, writeReceipt, type CommitOptions } from "../cli-commit.js";
+import { createHash } from "node:crypto";
+import {
+  archivePointersAfterPublishing, editBaseline, gateCandidate, hardLinkNote, lockedLedgerChange, lockedWrite, lockLost, openLedger, previewReceipt,
+  publicationRefusal, publishRefusal, readOnlyRefusal, withLedgerLock, writeFailure, writeReceipt, durabilityNote, syncDirectoryAfterWrite,
+  type CommitOptions, type CommitWithArchiveOptions, type LockedRefusal,
+} from "../cli-commit.js";
 import { inputsRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
 import { retryPreview } from "../cli-token.js";
 import { err, ok, type CliResult } from "../cli-result.js";
 import { materializeEdits, type EditPlan, type EditSource, type Loaded } from "../edit-plan.js";
-import type { Diagnostic } from "../ledger.js";
+import { parseLedger, type Diagnostic } from "../ledger.js";
 import { snapshotOf } from "../ledger-document.js";
 import { unifiedDiff } from "../write.js";
+import { joinDocument, testStage, writeAtomically } from "../io.js";
+import { archiveIndexEnabled } from "../archive-index-config.js";
+import {
+  archiveFrameHeading, archiveTailDiff, archiveWritesSupported, faultPoint, planArchiveAppend, prepareArchiveForPublish, publishFrames, setArchiveIndexWrite,
+  type FrameInput, type PreparedArchive, type PreparedPublication, type PublishedArchive, type PublishedFrame, type SiblingScan,
+} from "../archive-file.js";
+import { parsePlanToken } from "../body-manifest.js";
+import { noChanges } from "./noop.js";
 import { openWriteSnapshot } from "./snapshot.js";
-import type { ApplyPolicy, Planner, PreviewGuard } from "./types.js";
+import type { ApplyPolicy, ArchivePreview, Planner, PlannerInput, WritePlan } from "./types.js";
 
 /**
  * `input` may itself be a refusal: an argv problem the command found that
  * ranks after the guard (today's order), returned before the ledger opens.
+ * The type keeps the two apart: a planner input never has a `code` field.
  */
-export function executeWrite<I>(context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, planner: Planner<I>, input: I | CliResult): CliResult {
-  const guarded = guardRefusal(policy.guard, context, file, dryRun);
+export function executeWrite<I extends PlannerInput>(context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, planner: Planner<I>, input: NoInfer<I> | CliResult): CliResult {
+  const guarded = guardRefusal(policy, context, file, dryRun);
   if (guarded) return guarded;
   if (isRefusal(input)) return input;
-  if (policy.planToken || policy.wrapIfPlanFailure) throw new Error("plan tokens are not implemented until Task 9");
+  if (policy.wrapIfPlanFailure) throw new Error("the --if-plan failure wrapper is not implemented until Task 10");
   // `--if-unchanged` comes from context.gate, which cli.ts sets after
   // validating the token (it keeps the ledger part, and the full token is
   // checked on open); commands must not pass or rely on v["if-unchanged"].
-  const snap = openWriteSnapshot(context, file, policy.sourceGate === false ? undefined : context.gate?.ledger, dryRun);
+  const given = policy.planToken?.given != null ? parsePlanToken(policy.planToken.given) : undefined;
+  const snap = openWriteSnapshot(context, file, dryRun, {
+    ...(policy.sourceGate === false ? {} : { ifUnchanged: context.gate?.ledger }),
+    ...(policy.open ? { manifest: { path: policy.open.manifest, verb: policy.open.verb } } : {}),
+    ...(given?.version === 2 ? { givenDate: given.date } : {}),
+  });
   if ("code" in snap) return snap;
   const plan = planner(snap, input as I);
   if ("done" in plan) return plan.done;
   if ("code" in plan) return plan;
-  if (plan.frames) throw new Error("the frame branch is not implemented until Task 9");
-  if (plan.extraTargets || plan.replan) throw new Error("extra targets and replanning are not implemented until Task 9");
+  if (plan.extraTargets || plan.replan) throw new Error("extra targets and replanning are not implemented until Tasks 11-12");
   if ("none" in plan.gate) throw new Error("the ungated branch is not implemented until Task 12");
-  const result = commitPlanLedgerOnly(context, file, { source: snap.source, ...plan.change }, dryRun, {
-    ...plan.gate, ...(policy.apply ? { apply: policy.apply } : {}),
-  });
-  return plan.finish ? plan.finish(result, {}) : result;
+  const finish = (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview } = {}) =>
+    plan.finish ? plan.finish(result, published) : result;
+  const { loaded, errors } = snap.source;
+  const candidate = "unchanged" in plan.change ? loaded.lines : materializeEdits({ source: snap.source, ...plan.change });
+  let token: string | undefined;
+  if (policy.planToken) {
+    token = policy.planToken.compute(snap, candidate);
+    // The plan binds the exact inputs; a mismatch means something changed
+    // after review: exit 4 (retryable), never a partial write.
+    if (!dryRun && token !== policy.planToken.given) return finish(retryPreview(context, policy.planToken.stale, "plan-changed"));
+  }
+  if ("unchanged" in plan.change) {
+    return finish(noChanges({ ...plan.change.unchanged, ...(dryRun && token != null ? { plan: token } : {}) }, context, loaded, policy.apply));
+  }
+  if (dryRun && plan.ungatedPreview) {
+    if (token == null) throw new Error("an ungated preview needs a plan token");
+    return finish(ungatedPreview(file, loaded, candidate, token, plan.ungatedPreview));
+  }
+  const options = { ...plan.gate, baselineWarnings: editBaseline(snap.source), ...(policy.apply ? { apply: policy.apply } : {}) };
+  if (plan.frames) {
+    const { result, archive, preview } = commitWithFrames(context, file, loaded, errors, candidate, dryRun, plan.frames, options);
+    return finish(result, { ...(archive ? { archive } : {}), ...(preview ? { preview } : {}) });
+  }
+  return finish(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, options));
 }
 
 /** The policy's guard, checked before the ledger is opened; the wording is the verb's own. */
-function guardRefusal(guard: PreviewGuard, context: RunContext, file: string, dryRun: boolean): CliResult | undefined {
+function guardRefusal({ guard, planToken }: ApplyPolicy, context: RunContext, file: string, dryRun: boolean): CliResult | undefined {
   switch (guard.kind) {
     case "none": return undefined;
     // `--if-unchanged` is present exactly when cli.ts set context.gate.
     case "preview-required": return dryRun || context.gate != null ? undefined : err(guard.message(file), 2);
+    case "dry-run-xor-if-plan": return dryRun === (planToken?.given != null) ? err(guard.message, 2) : undefined;
     default: throw new Error(`the ${guard.kind} guard is not implemented until the first planner that needs it migrates`);
   }
+}
+
+/** The preview of a plan that never reached the gate: the plain diff, its report, the plan token and the snapshot. */
+function ungatedPreview(file: string, loaded: Loaded, candidate: readonly string[], token: string, { report, warnings }: NonNullable<WritePlan["ungatedPreview"]>): CliResult {
+  const { doc } = loaded;
+  const diff = unifiedDiff(loaded.lines, [...candidate], file, doc.finalNewline, doc.eol, doc.bom ? "\uFEFF" : "");
+  return {
+    code: 0,
+    stdout: diff || "(no changes)\n",
+    stderr: `${report}\nplan: ${token}\nsnapshot: ${loaded.snapshot}\n`,
+    meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", plan: token, report, warnings },
+  };
 }
 
 /** Planner inputs are plain records without a `code` field, so a CliResult is told apart by shape. */
@@ -133,6 +189,159 @@ export function commitLedgerOnly(
   };
 }
 
+function gateArchiveCandidate(file: string, loaded: Pick<Loaded, "doc" | "lines" | "normalized">, before: Diagnostic[], candidate: string[], frames: FrameInput[], options: CommitOptions = {}) {
+  return gateCandidate(file, loaded, before, candidate, {
+    ...options,
+    archivedMarkers: { ...options.archivedMarkers, intoFrames: [...(options.archivedMarkers?.intoFrames ?? []), ...frames.map((frame) => frame.payload)] },
+  });
+}
+
+function prepareArchiveForFrames(path: string, ledger: ReturnType<typeof parseLedger>, frames: FrameInput[], siblings?: SiblingScan, selected?: PreparedArchive) {
+  return prepareArchiveForPublish(path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings, selected });
+}
+
+/**
+ * The frame commit branch (moved verbatim from cli-commit.ts
+ * `commitWithArchive`, round 73): a write that also publishes frames to the
+ * archive file (round 36 spec §4). The ledger passes the same gate; then,
+ * under one lock: re-read the ledger bytes (B4), publish and verify the
+ * frames, and only then replace the ledger. A crash anywhere leaves either
+ * nothing, or frames the next run of the same command finds and reuses.
+ */
+export function commitWithFrames(
+  context: RunContext,
+  file: string,
+  loaded: Loaded,
+  before: Diagnostic[],
+  candidate: string[],
+  dryRun: boolean,
+  frames: FrameInput[],
+  options: CommitWithArchiveOptions = {},
+): { result: CliResult; archive?: PublishedArchive; preview?: ArchivePreview } {
+  const refuse = (reason: string, code: number) => publicationRefusal(file, loaded.snapshot, code,
+    options.archiveRefusal?.(reason, code) ?? { stderr: `issuemd: ${reason}\n` });
+  const changedInputs = inputsRefusal(context, file, loaded.path);
+  if (changedInputs) return { result: changedInputs };
+  if (!archiveWritesSupported()) {
+    return { result: refuse("archive file writes are not supported on this platform; use --keep-body or --drop-body", 2) };
+  }
+  const gated = gateArchiveCandidate(file, loaded, before, candidate, frames, options);
+  if ("code" in gated) return { result: gated };
+  const { newLines, content, report, introducedWarnings } = gated;
+  const problem = options.beforeLock?.(newLines);
+  if (problem) return { result: publishRefusal(file, loaded.snapshot, problem) };
+  const { receipt, writeWarnings = [] } = options;
+  const source = joinDocument(loaded.lines, loaded.doc);
+  let prepared: ReturnType<typeof prepareArchiveForPublish>;
+  try {
+    if (options.reuseSnapshot) testStage("archive-reuse-selected");
+    const parsed = loaded.serialized?.content === source ? loaded.serialized.parsed : parseLedger(source);
+    prepared = prepareArchiveForFrames(loaded.path, parsed, frames, undefined, options.reuseSnapshot);
+  } catch (error) {
+    return { result: writeFailure(file, error) };
+  }
+  if ("refusal" in prepared) return { result: refuse(prepared.refusal, prepared.code) };
+  const notes = prepared.notes.join("");
+  const archiveSnapshot = `archive: ${prepared.name} ${prepared.sha === "absent" ? "absent" : `sha256 ${prepared.sha.slice(0, 16)}`}\n`;
+  const unchangedLedger = gated.unchanged;
+  const append = planArchiveAppend(prepared, frames);
+
+  if (dryRun) {
+    const refusal = options.beforePublish?.(loaded.lines, newLines);
+    if (refusal) return { result: publishRefusal(file, loaded.snapshot, refusal) };
+    const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
+    const tail = options.archiveSummary ? archiveFrameSummary(prepared, frames, append.described) : archiveTailDiff(prepared, append);
+    const shown = (diff + tail) || "(no changes)\n";
+    return {
+      result: {
+        code: 0, stdout: shown, stderr: (report ?? "") + notes + archiveSnapshot + snapshotNote(context, loaded, options.apply),
+        meta: { dryRun: true, snapshot: loaded.snapshot, diff: shown, receipt: previewReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings] },
+      },
+      preview: { name: prepared.name, created: !prepared.current, frames: append.described },
+    };
+  }
+  if (unchangedLedger && append.text === "") {
+    return { result: { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, receipt, report, warnings: [] } } };
+  }
+  const readOnly = readOnlyRefusal(file, loaded);
+  if (readOnly) return { result: readOnly };
+
+  const sourceSha = createHash("sha256").update(source, "utf8").digest("hex");
+  // The ledger's own marker is authoritative, wherever it sits in the file.
+  setArchiveIndexWrite(archiveIndexEnabled(loaded.lines));
+  let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { archive: PublishedArchive; ledgerNote: string }>>;
+  // Set once the frames are on disk: a ledger write that throws after that
+  // point must not claim "nothing written" (review #7).
+  let landed: PublishedArchive | undefined;
+  try {
+    locked = withLedgerLock(context, loaded.path, (ownsLock) => {
+      testStage("ledger-locked");
+      // Bytes, not stat (B4): equal bytes prove the gate above judged exactly
+      // what is on disk now, so it need not run again under the lock.
+      const changed = lockedLedgerChange(context, file, loaded.path, sourceSha, options.allowPrePublishReplan ? loaded.doc.stat : undefined);
+      if (changed) return options.allowPrePublishReplan ? { refusal: () => ({ ...changed.refusal(), prePublishLedgerRace: true as const }) } : changed;
+      // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
+      const refusal = options.beforePublish?.(loaded.lines, newLines);
+      if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
+      if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
+      const published = publishFrames(prepared, frames, ownsLock);
+      if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
+      if ("refusal" in published) return { refusal: () => refuse(published.refusal, published.code) };
+      landed = published;
+      if (unchangedLedger) return { archive: published, ledgerNote: "" };
+      testStage("ledger-write");
+      const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
+      if (!written.ok && "lockLost" in written) {
+        const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;
+        return { refusal: () => lockLost(context, file, `the ledger was not changed; ${frameState}`) };
+      }
+      if (!written.ok) {
+        const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;
+        return { refusal: () => retryPreview(context, `issuemd: E130 '${file}' changed after it was read; ${frameState}. Re-read and retry\n`, "ledger-changed") };
+      }
+      faultPoint("ledger-renamed");
+      return { archive: published, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
+    });
+  } catch (error) {
+    if (landed) {
+      const { code, message } = error as NodeJS.ErrnoException;
+      return {
+        result: err(`issuemd: backup frame written to ${landed.name} (a retry reuses an identical frame); the ledger was not changed: ${code ? `${code}: ` : ""}${message}\n`, 2),
+      };
+    }
+    return { result: writeFailure(file, error) };
+  }
+  if ("locked" in locked) return { result: locked.locked };
+  const value = locked.value;
+  if ("refusal" in value) {
+    const refusal = value.refusal();
+    return { result: { ...refusal, stderr: refusal.stderr + locked.releaseWarning } };
+  }
+  const archive = value.archive;
+  const archiveNote = archive.durable ? "" : `note: written; durability not confirmed (directory fsync: ${archive.code ?? "unknown"})\n`;
+  const finalContent = unchangedLedger ? source : content;
+  const receiptLine = receipt && !unchangedLedger ? writeReceipt(file, receipt, finalContent) : "";
+  return {
+    result: {
+      code: 0, stdout: "",
+      stderr: (report ?? "") + notes + receiptLine + archiveNote + value.ledgerNote + hardLinkNote(file, loaded) + locked.releaseWarning,
+      meta: { dryRun: false, snapshot: snapshotOf(finalContent), snapshotBefore: loaded.snapshot, receipt, report, warnings: [...introducedWarnings, ...writeWarnings] },
+    },
+    archive,
+  };
+}
+
+/** §5.5: the archive part of a preview — each new frame's heading and size, no payload. */
+function archiveFrameSummary(prepared: PreparedPublication, frames: FrameInput[], planned: PublishedFrame[]): string {
+  const shownFrames = planned.flatMap((shown, at) => shown.appended ? [{ frame: frames[at]!, shown }] : []);
+  if (shownFrames.length === 0) return "";
+  const lines = [`archive ${prepared.name}${prepared.current ? "" : " (new file)"}: append ${shownFrames.length} frame(s); review the source text and frame hashes`];
+  for (const { frame, shown } of shownFrames) {
+    lines.push(`  ${archiveFrameHeading(frame.kind, frame.key, frame)} — ${shown.lines} lines, ${shown.bytes.toLocaleString("en-US")} bytes, sha256 ${shown.sha256.slice(0, 16)}`);
+  }
+  return lines.join("\n") + "\n";
+}
+
 // ---- transitional entry points (removed when the last caller migrates, Task 13) ----
 // They moved here from cli-commit.ts so the one no-frame implementation has
 // no copy and cli-commit.ts does not import the executor back (the emitted
@@ -153,4 +362,28 @@ export function commitFrom(context: RunContext, file: string, opened: EditSource
 
 export function commitEditPlan(context: RunContext, file: string, plan: EditPlan, dryRun: boolean, options: CommitOptions = {}): CliResult {
   return commitPlanLedgerOnly(context, file, plan, dryRun, options);
+}
+
+/** The old `commitWithArchive`: the frame branch itself. */
+export const commitWithArchive = commitWithFrames;
+
+export function commitArchiveEditPlan(context: RunContext, file: string, plan: EditPlan & { frames: FrameInput[] }, dryRun: boolean, options: CommitWithArchiveOptions) {
+  const { loaded, errors } = plan.source;
+  return commitWithFrames(context, file, loaded, errors, materializeEdits(plan), dryRun, plan.frames, {
+    ...options, baselineWarnings: editBaseline(plan.source),
+  });
+}
+
+/** Test-only entry to the frame branch; see cli-test-seam.ts for the lazy wrapper. */
+export async function __commitWithArchiveForTest(
+  file: string,
+  build: (ledger: ReturnType<typeof parseLedger>, lines: string[]) => { candidate: string[]; frames: FrameInput[] },
+  dryRun: boolean,
+  options: CommitWithArchiveOptions = {},
+): Promise<{ result: CliResult; archive?: PublishedArchive }> {
+  const context: RunContext = { argv: [], reads: [], file };
+  const opened = openLedger(context, file);
+  if ("code" in opened) return { result: opened };
+  const { candidate, frames } = build(opened.ledger, opened.loaded.lines);
+  return commitWithFrames(context, file, opened.loaded, opened.errors, candidate, dryRun, frames, options);
 }

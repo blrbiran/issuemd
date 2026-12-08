@@ -1,15 +1,13 @@
 import { currentSnapshot, openFailure, retryPreview, retryResult } from "./cli-token.js";
 import { createHash } from "node:crypto";
-import { ApplyMode, inputsRefusal, snapshotNote, type RunContext } from "./cli-preview.js";
+import { ApplyMode, inputsRefusal, type RunContext } from "./cli-preview.js";
 import { archiveFileRefusal, ledgerFilePath, unusableLedger } from "./cli-shared.js";
-import { archiveIndexEnabled } from "./archive-index-config.js";
-import { setArchiveIndexWrite } from "./archive-file.js";
 
 import { accessSync, closeSync, constants as fsConstants, openSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import { TextDecoder } from "node:util";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, Document } from "./io.js";
-import { archiveFrameHeading, planArchiveAppend, PreparedArchive, PublishedFrame, payloadSha, PreparedPublication, SiblingScan, archiveTailDiff, archiveWritesSupported, faultPoint, prepareArchiveForPublish, publishFrames, FrameInput, PublishedArchive } from "./archive-file.js";
+import { PreparedArchive, payloadSha, FrameInput, PublishedArchive } from "./archive-file.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { ManifestError } from "./body-manifest.js";
 import { closeNotesPreserved, hasCloseNoteSignatures } from "./close-note-protection.js";
@@ -19,20 +17,20 @@ import { diagnosticKey } from "./diagnostic-key.js";
 import { checkLedger, checkLedgerWithIndex, checkParsedLedger, CheckScope } from "./ledger-check.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 
-import { unifiedDiff } from "./write.js";
 import { snapshotOf } from "./ledger-document.js";
-import { bindWriteSource, materializeEdits, terminate, EditPlan, EditSource, Loaded } from "./edit-plan.js";
+import { bindWriteSource, terminate, EditSource, Loaded } from "./edit-plan.js";
 import { formatDiagnostics } from "./cli-format.js";
-import { err, ok, CliResult, RetryDetail, RetryReason } from "./cli-result.js";
+import { err, CliResult, RetryDetail, RetryReason } from "./cli-result.js";
 import { lostArchiveMarkers, markerLossRefusal, orphanWarning, unexcusedMarkers, MarkerAllowance } from "./marker-guard.js";
 import { reliedPointers } from "./archive-edit-plans.js";
 import { describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock } from "./lock.js";
 
 /**
- * The write engine (round 67): the candidate gate, the atomic commit with its
- * lock and archive-publish ordering, and the preview/refusal plumbing they
- * share. cli.ts keeps only argument parsing, dispatch and rendering; this
- * module is what a write verb loads. Nothing here imports cli.ts.
+ * The write engine (round 67): the candidate gate, the ledger lock, and the
+ * preview/refusal plumbing the commit branches share. The commit branches
+ * themselves live in src/write/executor.ts (round 73). cli.ts keeps only
+ * argument parsing, dispatch and rendering; this module is what a write verb
+ * loads. Nothing here imports cli.ts or the executor.
  */
 
 /** How a reviewed preview is applied (#242). */
@@ -447,13 +445,6 @@ export function editBaseline(source: EditSource) {
   return { parsed: source.ledger, warnings: source.warnings };
 }
 
-export function commitArchiveEditPlan(context: RunContext, file: string, plan: EditPlan & { frames: FrameInput[] }, dryRun: boolean, options: CommitWithArchiveOptions) {
-  const { loaded, errors } = plan.source;
-  return commitWithArchive(context, file, loaded, errors, materializeEdits(plan), dryRun, plan.frames, {
-    ...options, baselineWarnings: editBaseline(plan.source),
-  });
-}
-
 export type ArchiveRefusalText = Pick<CliResult, "stderr" | "meta">;
 
 /** Render the refusal after lock cleanup so a retry snapshot never extends the write lock. */
@@ -497,13 +488,6 @@ export type CommitWithArchiveOptions = CommitOptions & {
   reuseSnapshot?: PreparedArchive;
 };
 
-function gateArchiveCandidate(file: string, loaded: Pick<Loaded, "doc" | "lines" | "normalized">, before: Diagnostic[], candidate: string[], frames: FrameInput[], options: CommitOptions = {}) {
-  return gateCandidate(file, loaded, before, candidate, {
-    ...options,
-    archivedMarkers: { ...options.archivedMarkers, intoFrames: [...(options.archivedMarkers?.intoFrames ?? []), ...frames.map((frame) => frame.payload)] },
-  });
-}
-
 export function archivePointersAfterPublishing(ledger: ReturnType<typeof parseLedger>, frames: FrameInput[]) {
   // A body or criteria pointer can be replaced in the same write. For
   // evidence, sections and close notes, only the exact publishing hash can
@@ -512,140 +496,6 @@ export function archivePointersAfterPublishing(ledger: ReturnType<typeof parseLe
     frame.kind === pointer.kind && frame.key === pointer.id &&
     (pointer.kind !== "evidence" && pointer.kind !== "section" && pointer.kind !== "close-note" || payloadSha(frame.payload).startsWith(pointer.sha16)));
   return reliedPointers(ledger).filter((pointer) => !publishes(pointer));
-}
-
-export function prepareArchiveForFrames(path: string, ledger: ReturnType<typeof parseLedger>, frames: FrameInput[], siblings?: SiblingScan, selected?: PreparedArchive) {
-  return prepareArchiveForPublish(path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings, selected });
-}
-
-/**
- * `commit` for a write that also publishes frames to the archive file
- * (round 36 spec §4). The ledger passes the same gate; then, under one lock:
- * re-read the ledger bytes (B4), publish and verify the frames, and only then
- * replace the ledger. A crash anywhere leaves either nothing, or frames the
- * next run of the same command finds and reuses.
- */
-export function commitWithArchive(
-  context: RunContext,
-  file: string,
-  loaded: Loaded,
-  before: Diagnostic[],
-  candidate: string[],
-  dryRun: boolean,
-  frames: FrameInput[],
-  options: CommitWithArchiveOptions = {},
-): { result: CliResult; archive?: PublishedArchive; preview?: { name: string; created: boolean; frames: PublishedFrame[] } } {
-  const refuse = (reason: string, code: number) => publicationRefusal(file, loaded.snapshot, code,
-    options.archiveRefusal?.(reason, code) ?? { stderr: `issuemd: ${reason}\n` });
-  const changedInputs = inputsRefusal(context, file, loaded.path);
-  if (changedInputs) return { result: changedInputs };
-  if (!archiveWritesSupported()) {
-    return { result: refuse("archive file writes are not supported on this platform; use --keep-body or --drop-body", 2) };
-  }
-  const gated = gateArchiveCandidate(file, loaded, before, candidate, frames, options);
-  if ("code" in gated) return { result: gated };
-  const { newLines, content, report, introducedWarnings } = gated;
-  const problem = options.beforeLock?.(newLines);
-  if (problem) return { result: publishRefusal(file, loaded.snapshot, problem) };
-  const { receipt, writeWarnings = [] } = options;
-  const source = joinDocument(loaded.lines, loaded.doc);
-  let prepared: ReturnType<typeof prepareArchiveForPublish>;
-  try {
-    if (options.reuseSnapshot) testStage("archive-reuse-selected");
-    const parsed = loaded.serialized?.content === source ? loaded.serialized.parsed : parseLedger(source);
-    prepared = prepareArchiveForFrames(loaded.path, parsed, frames, undefined, options.reuseSnapshot);
-  } catch (error) {
-    return { result: writeFailure(file, error) };
-  }
-  if ("refusal" in prepared) return { result: refuse(prepared.refusal, prepared.code) };
-  const notes = prepared.notes.join("");
-  const archiveSnapshot = `archive: ${prepared.name} ${prepared.sha === "absent" ? "absent" : `sha256 ${prepared.sha.slice(0, 16)}`}\n`;
-  const unchangedLedger = gated.unchanged;
-  const append = planArchiveAppend(prepared, frames);
-
-  if (dryRun) {
-    const refusal = options.beforePublish?.(loaded.lines, newLines);
-    if (refusal) return { result: publishRefusal(file, loaded.snapshot, refusal) };
-    const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
-    const tail = options.archiveSummary ? archiveFrameSummary(prepared, frames, append.described) : archiveTailDiff(prepared, append);
-    const shown = (diff + tail) || "(no changes)\n";
-    return {
-      result: {
-        code: 0, stdout: shown, stderr: (report ?? "") + notes + archiveSnapshot + snapshotNote(context, loaded, options.apply),
-        meta: { dryRun: true, snapshot: loaded.snapshot, diff: shown, receipt: previewReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings] },
-      },
-      preview: { name: prepared.name, created: !prepared.current, frames: append.described },
-    };
-  }
-  if (unchangedLedger && append.text === "") {
-    return { result: { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, receipt, report, warnings: [] } } };
-  }
-  const readOnly = readOnlyRefusal(file, loaded);
-  if (readOnly) return { result: readOnly };
-
-  const sourceSha = createHash("sha256").update(source, "utf8").digest("hex");
-  // The ledger's own marker is authoritative, wherever it sits in the file.
-  setArchiveIndexWrite(archiveIndexEnabled(loaded.lines));
-  let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { archive: PublishedArchive; ledgerNote: string }>>;
-  // Set once the frames are on disk: a ledger write that throws after that
-  // point must not claim "nothing written" (review #7).
-  let landed: PublishedArchive | undefined;
-  try {
-    locked = withLedgerLock(context, loaded.path, (ownsLock) => {
-      testStage("ledger-locked");
-      // Bytes, not stat (B4): equal bytes prove the gate above judged exactly
-      // what is on disk now, so it need not run again under the lock.
-      const changed = lockedLedgerChange(context, file, loaded.path, sourceSha, options.allowPrePublishReplan ? loaded.doc.stat : undefined);
-      if (changed) return options.allowPrePublishReplan ? { refusal: () => ({ ...changed.refusal(), prePublishLedgerRace: true as const }) } : changed;
-      // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
-      const refusal = options.beforePublish?.(loaded.lines, newLines);
-      if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
-      if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
-      const published = publishFrames(prepared, frames, ownsLock);
-      if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
-      if ("refusal" in published) return { refusal: () => refuse(published.refusal, published.code) };
-      landed = published;
-      if (unchangedLedger) return { archive: published, ledgerNote: "" };
-      testStage("ledger-write");
-      const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
-      if (!written.ok && "lockLost" in written) {
-        const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;
-        return { refusal: () => lockLost(context, file, `the ledger was not changed; ${frameState}`) };
-      }
-      if (!written.ok) {
-        const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;
-        return { refusal: () => retryPreview(context, `issuemd: E130 '${file}' changed after it was read; ${frameState}. Re-read and retry\n`, "ledger-changed") };
-      }
-      faultPoint("ledger-renamed");
-      return { archive: published, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
-    });
-  } catch (error) {
-    if (landed) {
-      const { code, message } = error as NodeJS.ErrnoException;
-      return {
-        result: err(`issuemd: backup frame written to ${landed.name} (a retry reuses an identical frame); the ledger was not changed: ${code ? `${code}: ` : ""}${message}\n`, 2),
-      };
-    }
-    return { result: writeFailure(file, error) };
-  }
-  if ("locked" in locked) return { result: locked.locked };
-  const value = locked.value;
-  if ("refusal" in value) {
-    const refusal = value.refusal();
-    return { result: { ...refusal, stderr: refusal.stderr + locked.releaseWarning } };
-  }
-  const archive = value.archive;
-  const archiveNote = archive.durable ? "" : `note: written; durability not confirmed (directory fsync: ${archive.code ?? "unknown"})\n`;
-  const finalContent = unchangedLedger ? source : content;
-  const receiptLine = receipt && !unchangedLedger ? writeReceipt(file, receipt, finalContent) : "";
-  return {
-    result: {
-      code: 0, stdout: "",
-      stderr: (report ?? "") + notes + receiptLine + archiveNote + value.ledgerNote + hardLinkNote(file, loaded) + locked.releaseWarning,
-      meta: { dryRun: false, snapshot: snapshotOf(finalContent), snapshotBefore: loaded.snapshot, receipt, report, warnings: [...introducedWarnings, ...writeWarnings] },
-    },
-    archive,
-  };
 }
 
 /**
@@ -684,19 +534,6 @@ export function publishRefusal(file: string, before: string, refusal: string | S
   return typeof refusal === "string"
     ? err(`issuemd: refusing to write; ${refusal}; nothing written\n`, 3)
     : publicationRetry(file, before, `issuemd: ${refusal.stale}; nothing written\n`, refusal.reason);
-}
-
-/** Test-only entry to commitWithArchive (round 36 T5; options since round 37 T4). */
-
-/** §5.5: the archive part of a preview — each new frame's heading and size, no payload. */
-export function archiveFrameSummary(prepared: PreparedPublication, frames: FrameInput[], planned: PublishedFrame[]): string {
-  const shownFrames = planned.flatMap((shown, at) => shown.appended ? [{ frame: frames[at]!, shown }] : []);
-  if (shownFrames.length === 0) return "";
-  const lines = [`archive ${prepared.name}${prepared.current ? "" : " (new file)"}: append ${shownFrames.length} frame(s); review the source text and frame hashes`];
-  for (const { frame, shown } of shownFrames) {
-    lines.push(`  ${archiveFrameHeading(frame.kind, frame.key, frame)} — ${shown.lines} lines, ${shown.bytes.toLocaleString("en-US")} bytes, sha256 ${shown.sha256.slice(0, 16)}`);
-  }
-  return lines.join("\n") + "\n";
 }
 
 export function writeReceipt(file: string, description: string, content: string): string {
@@ -916,18 +753,4 @@ export function openLedger(
   // input must not look new after the edit.
   const { errors, warnings } = checkParsedLedger(ledger, file);
   return { loaded: bindWriteSource(loaded, { content, parsed: ledger }), ledger, errors, warnings };
-}
-
-/** Test-only entry to `commitWithArchive`; see cli-test-seam.ts for the lazy wrapper. */
-export async function __commitWithArchiveForTest(
-  file: string,
-  build: (ledger: ReturnType<typeof parseLedger>, lines: string[]) => { candidate: string[]; frames: FrameInput[] },
-  dryRun: boolean,
-  options: CommitWithArchiveOptions = {},
-): Promise<{ result: CliResult; archive?: PublishedArchive }> {
-  const context: RunContext = { argv: [], reads: [], file };
-  const opened = openLedger(context, file);
-  if ("code" in opened) return { result: opened };
-  const { candidate, frames } = build(opened.ledger, opened.loaded.lines);
-  return commitWithArchive(context, file, opened.loaded, opened.errors, candidate, dryRun, frames, options);
 }

@@ -2,7 +2,8 @@
  * The hand-written "(no changes)" results (round 73, spec §13 I9). Their
  * bytes differ by verb, so they are not forced into one shape: each variant
  * says whether it is a preview, carries `meta.diff`, prints notes before the
- * snapshot line, prints the snapshot line at all, and names a plan token.
+ * snapshot line, prints the snapshot line at all, names a plan token, and
+ * carries `meta.report`.
  * A no-op the gate detects after materializing stays with the executor.
  *
  * @internal
@@ -18,6 +19,8 @@ export type NoChangesVariant = {
   /** Print the snapshot line on a preview. */
   snapshotNote: boolean;
   plan?: string;
+  /** `meta.report`, before `warnings`; the key is kept even when its value is undefined (`body --to-archive`). */
+  report?: string | undefined;
 };
 
 export function noChanges(
@@ -32,7 +35,8 @@ export function noChanges(
     code: 0, stdout: "(no changes)\n", stderr: notesBeforeSnapshot + note,
     meta: {
       dryRun: preview, snapshot: loaded.snapshot, ...(preview ? {} : { snapshotBefore: loaded.snapshot }),
-      ...(diff ? { diff: "(no changes)" } : {}), ...(plan != null ? { plan } : {}), warnings: [],
+      ...(diff ? { diff: "(no changes)" } : {}), ...(plan != null ? { plan } : {}),
+      ...("report" in variant ? { report: variant.report } : {}), warnings: [],
     },
   };
 }

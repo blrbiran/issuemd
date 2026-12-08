@@ -11,12 +11,14 @@ import type { ApplyMode } from "../cli-preview.js";
 import type { CommitWithArchiveOptions } from "../cli-commit.js";
 import type { CliResult } from "../cli-result.js";
 import type { LineEdit } from "../edit-plan.js";
+import type { Diagnostic } from "../ledger.js";
+import type { NoChangesVariant } from "./noop.js";
 import type { FrameInput, PublishedArchive, PublishedFrame } from "../archive-file.js";
 import type { WriteSnapshot } from "./snapshot.js";
 
 export type { WriteSnapshot } from "./snapshot.js";
 
-/** What a `--dry-run` with frames would publish (commitWithArchive's `preview`). */
+/** What a `--dry-run` with frames would publish (commitWithFrames' `preview`). */
 export type ArchivePreview = { name: string; created: boolean; frames: PublishedFrame[] };
 
 /** A planner's refusal: an ordinary result with `code !== 0`. */
@@ -36,12 +38,22 @@ export type ApplyPolicy = {
   guard: PreviewGuard;
   /** How a preview is applied; decides the snapshot note and `nextCommand`. */
   apply?: ApplyMode;
-  /** The executor compares `given` with `compute` and prints the token on a preview. */
-  planToken?: { compute: (snap: WriteSnapshot, plan: WritePlan) => string; given?: string };
+  /**
+   * The executor computes the token over the final candidate (the source
+   * lines for an unchanged plan), puts it on the preview, and refuses an
+   * apply whose `given` token differs with `stale` (exit 4, "plan-changed").
+   */
+  planToken?: { compute: (snap: WriteSnapshot, candidate: readonly string[]) => string; given?: string; stale: string };
   /** `close --if-plan`: wrap exit 2/3 as 4 with a leading line. */
   wrapIfPlanFailure?: { lead: string };
   /** `false`: no `--if-unchanged` source gate (manifest, compact, criteria-manifest). */
   sourceGate?: false;
+  /**
+   * How the ledger is opened; default `openLedger`. `manifest`: captured
+   * together with the manifest and its item files (`body --from-manifest`),
+   * refusals worded for `verb`.
+   */
+  open?: { manifest: string; verb: string };
 };
 
 /** A file other than the ledger and its archive that the write produces (spec §13 B3/I10). */
@@ -53,14 +65,26 @@ export type ExtraTarget = {
 };
 
 export type WritePlan = {
-  change: { edits: readonly LineEdit[] } | { candidate: string[] };
+  /** `unchanged`: nothing to write; after the token check the executor returns `noChanges(variant)` (the token on a preview). */
+  change: { edits: readonly LineEdit[] } | { candidate: string[] } | { unchanged: Omit<NoChangesVariant, "plan"> };
   frames?: FrameInput[];
   extraTargets?: ExtraTarget[];
   gate: CommitWithArchiveOptions | { none: true; refuse: (candidate: string[]) => CliResult | undefined; reportOnStdout?: boolean };
   replan?: { attempts: number };
+  /**
+   * `--dry-run` skips the gate and prints the plain diff, `report`, the plan
+   * token and the snapshot (`body --from-manifest`: its preview never reached
+   * the gate). Needs a `planToken` policy.
+   */
+  ungatedPreview?: { report: string; warnings: Diagnostic[] };
   /** Called on every result the executor produces for this plan (preview, apply, unchanged, gate refusal). */
   finish?: (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview }) => CliResult;
 };
 
-/** A planner's input is a plain record without a `code` field (executeWrite tells a refusal input by shape). */
-export type Planner<I> = (snap: WriteSnapshot, input: I) => WritePlan | Refusal | Done;
+/**
+ * A planner's input: a plain record without a `code` field. executeWrite also
+ * takes a refusal (a CliResult) in its place and tells the two apart by that
+ * field, so the type forbids it.
+ */
+export type PlannerInput = object & { readonly code?: never };
+export type Planner<I extends PlannerInput> = (snap: WriteSnapshot, input: I) => WritePlan | Refusal | Done;

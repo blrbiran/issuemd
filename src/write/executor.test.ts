@@ -29,6 +29,8 @@ const DERIVED: Record<string, () => Buffer> = {
   "shared-row.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("| 2 | 未决 | P1 | 侧栏宽度不可调 |", "| 2, 21 | 未决 | P1 | 侧栏宽度不可调 |")),
   /** #2 with a dated review round, which `body --to-archive --block` can move. */
   "review-round.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("**期望**：可拖拽并记忆。\n", "**期望**：可拖拽并记忆。\n**复核记录（2026-11-30）**：复测 3 次通过。\n")),
+  /** #2 with two dated review rounds, so `--keep-latest 1` moves the older one. */
+  "two-rounds.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("**期望**：可拖拽并记忆。\n", "**期望**：可拖拽并记忆。\n**复核记录（2026-11-28）**：初测失败。\n**复核记录（2026-11-30）**：复测 3 次通过。\n")),
 };
 const fixture = (name: string) => DERIVED[name]?.() ?? fileFixture(name);
 /** Write an input file next to the ledger and return its path. */
@@ -54,14 +56,25 @@ function normalize(value: unknown, dir: string, path: string): unknown {
 
 const tokenOf = (stderr: string) => /add --if-unchanged (\S+)\)/.exec(stderr)?.[1];
 
-/** Run the same session (preview, preview --json, token apply, plain apply --json) against both builds. */
-async function sameAsBase(fixtureName: string, argv: (path: string) => string[], setup?: (run: Run, path: string) => Promise<void>) {
+/** The archive file next to a ledger, or null. */
+const archiveText = (path: string) => {
+  const archive = path.replace(/\.md$/, ".archive.md");
+  return existsSync(archive) ? readFileSync(archive, "utf8") : null;
+};
+
+/**
+ * Run the same session (preview, preview --json, token apply, plain apply
+ * --json) against both builds. `tokenJson` adds a token apply with --json on
+ * a third copy (the applied `extra.archive` envelope).
+ */
+async function sameAsBase(fixtureName: string, argv: (path: string) => string[], setup?: (run: Run, path: string) => Promise<void>, tokenJson = false) {
   const base = await loadBase();
   const session = async (runner: Run) => {
     const a = fresh(fixtureName);
     const b = fresh(fixtureName);
+    const c = fresh(fixtureName);
     // The setup always runs with the base build, so both sessions start from the same files.
-    if (setup) for (const { path } of [a, b]) await setup(base, path);
+    if (setup) for (const { path } of [a, b, c]) await setup(base, path);
     const out: unknown[] = [];
     const dry = await runner([...argv(a.path), "--dry-run"]);
     out.push(normalize(dry, a.dir, a.path));
@@ -69,10 +82,16 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     const token = tokenOf(dry.stderr);
     if (token) {
       out.push(normalize(await runner([...argv(a.path), "--if-unchanged", token]), a.dir, a.path));
-      out.push(readFileSync(a.path, "utf8"));
+      out.push(readFileSync(a.path, "utf8"), archiveText(a.path));
+    }
+    if (tokenJson) {
+      const again = tokenOf((await runner([...argv(c.path), "--dry-run"])).stderr);
+      expect(again).toBeDefined();
+      out.push(normalize(await runner([...argv(c.path), "--if-unchanged", again!, "--json"]), c.dir, c.path));
+      out.push(readFileSync(c.path, "utf8"), archiveText(c.path));
     }
     out.push(normalize(await runner([...argv(b.path), "--json"]), b.dir, b.path));
-    out.push(readFileSync(b.path, "utf8"));
+    out.push(readFileSync(b.path, "utf8"), archiveText(b.path));
     out.push(normalize(await runner([...argv(b.path)]), b.dir, b.path));
     return out;
   };
@@ -134,6 +153,15 @@ const CASES: [string, (path: string) => string[]][] = [
   ["body --from-archive without pointers", (path) => ["body", path, "2", "--from-archive"]],
   ["body --from-archive with --keep (after the guard)", (path) => ["body", path, "2", "--from-archive", "--keep", "x"]],
   ["body --from-archive on a closed id", (path) => ["body", path, "1", "--from-archive"]],
+  // Task 9b: --to-archive without anything to move, and its refusals.
+  ["body --to-archive with no review round (no changes)", (path) => ["body", path, "2", "--to-archive", "--keep-latest", "1"]],
+  ["body --to-archive --all-open with no review round", (path) => ["body", path, "--to-archive", "--all-open", "--keep-latest", "1"]],
+  ["body --to-archive --keep-latest 0 (refusal)", (path) => ["body", path, "2", "--to-archive", "--keep-latest", "0"]],
+  ["body --to-archive on a closed id", (path) => ["body", path, "1", "--to-archive", "--keep-latest", "1"]],
+  ["body --to-archive of a missing block", (path) => ["body", path, "2", "--to-archive", "--block", "复核记录"]],
+  ["body --to-archive without a selection (after the guard)", (path) => ["body", path, "2", "--to-archive"]],
+  ["body --to-archive --all-open with an id (after the guard)", (path) => ["body", path, "2", "--to-archive", "--all-open", "--keep-latest", "0"]],
+  ["body --to-archive with --if-plan (its own mode)", (path) => ["body", path, "2", "--to-archive", "--keep-latest", "0", "--if-plan", "v1:x"]],
 ];
 
 /** Cases that need a ledger of their own. */
@@ -145,8 +173,19 @@ const archivedEvidence: Setup = async (runner, path) => {
   const applied = await runner([...argv, "--if-unchanged", tokenOf(dry.stderr)!]);
   if (applied.code !== 0) throw new Error(`setup failed: ${applied.stderr}`);
 };
-const OWN_CASES: [string, string, (path: string) => string[], Setup?][] = [
+const OWN_CASES: [string, string, (path: string) => string[], Setup?, boolean?][] = [
   ["split a shared open row (W212, missing body)", "shared-row.md", (path) => ["split", path, "21"]],
+  // Task 9b: --to-archive publishes frames (preview summary, created note, extra.archive).
+  ["body --to-archive --block", "review-round.md", (path) => ["body", path, "2", "--to-archive", "--block", "复核记录（2026-11-30）"], undefined, true],
+  ["body --to-archive --keep-latest 1", "two-rounds.md", (path) => ["body", path, "2", "--to-archive", "--keep-latest", "1"], undefined, true],
+  ["body --to-archive --all-open --keep-latest 1", "two-rounds.md", (path) => ["body", path, "--to-archive", "--all-open", "--keep-latest", "1"], undefined, true],
+  ["body --to-archive --keep-latest 1 keeps the only round", "review-round.md", (path) => ["body", path, "2", "--to-archive", "--keep-latest", "1"]],
+  ["body --to-archive into an existing archive", "review-round.md", (path) => ["body", path, "4", "--to-archive", "--block", "复核记录（2026-12-01）"], async (runner, path) => {
+    await archivedEvidence(runner, path);
+    const argv = ["body", path, "4", "--append", "--body-file", beside(path, "r.md", "**复核记录（2026-12-01）**：帧率 58\n")];
+    const applied = await runner(argv);
+    if (applied.code !== 0) throw new Error(`setup failed: ${applied.stderr}`);
+  }, true],
   ["body --from-archive restoring a pointer", "review-round.md", (path) => ["body", path, "2", "--from-archive"], archivedEvidence],
   ["body --relabel of a pointer block (refusal)", "review-round.md", (path) => ["body", path, "2", "--relabel", "外移记录", "--to", "x"], archivedEvidence],
   ["body --drop-block of a pointer block (refusal)", "review-round.md", (path) => ["body", path, "2", "--drop-block", "外移记录"], archivedEvidence],
@@ -155,10 +194,10 @@ const OWN_CASES: [string, string, (path: string) => string[], Setup?][] = [
     rmSync(path.replace(/\.md$/, ".archive.md"));
   }],
 ];
-for (const [label, name, argv, setup] of OWN_CASES) {
-  // A setup that archives needs archive writes (round 70: not on win32).
-  test.skipIf(!hasBase || (setup != null && !archiveWrites))(`${label} (${name}) matches the round-73 base build`, async () => {
-    await sameAsBase(name, argv, setup);
+for (const [label, name, argv, setup, writesFrames] of OWN_CASES) {
+  // A setup or a case that archives needs archive writes (round 70: not on win32).
+  test.skipIf(!hasBase || ((setup != null || writesFrames === true) && !archiveWrites))(`${label} (${name}) matches the round-73 base build`, async () => {
+    await sameAsBase(name, argv, setup, writesFrames ?? false);
   });
 }
 
@@ -196,9 +235,9 @@ test("the executor returns a planner's early result and refusal untouched, and c
   const { path } = fresh("canonical-clean.md");
   const context: RunContext = { argv: [], reads: [], file: path };
   const done = { code: 0, stdout: "(no changes)\n", stderr: "", meta: { dryRun: true, snapshot: "x", warnings: [] } };
-  expect(executeWrite(context, path, true, { guard: { kind: "none" } }, () => ({ done }), undefined)).toBe(done);
+  expect(executeWrite(context, path, true, { guard: { kind: "none" } }, () => ({ done }), {})).toBe(done);
   const refusal = { code: 2, stdout: "", stderr: "no\n" };
-  expect(executeWrite(context, path, true, { guard: { kind: "none" } }, () => refusal, undefined)).toBe(refusal);
+  expect(executeWrite(context, path, true, { guard: { kind: "none" } }, () => refusal, {})).toBe(refusal);
   const seen: string[] = [];
   const result = executeWrite(context, path, true, { guard: { kind: "none" } }, (snap) => {
     seen.push(snap.file);
@@ -207,7 +246,7 @@ test("the executor returns a planner's early result and refusal untouched, and c
       gate: { receipt: "nothing" },
       finish: (committed) => ({ ...committed, stderr: committed.stderr + "finished\n" }),
     };
-  }, undefined);
+  }, {});
   expect(seen).toEqual([path]);
   expect(result.stdout).toBe("(no changes)\n");
   expect(result.stderr.endsWith("finished\n")).toBe(true);
@@ -227,4 +266,75 @@ test("the preview-required guard refuses before the ledger opens; an input refus
   // An apply with --if-unchanged passes the guard too.
   const gated: RunContext = { ...context, gate: { ledger: "x" } };
   expect(executeWrite(gated, missing, false, { guard }, planner, { code: 2, stdout: "", stderr: "late\n" }).stderr).toBe("late\n");
+});
+
+// Task 9b: body --from-manifest. The plan token binds the ledger's identity,
+// so the previews run on one copy with both builds (tokens equal, no
+// normalization); each build then applies the token on its own copy.
+type ManifestItem = { id: string; body: string; allowRemove?: string[] };
+const MANIFEST_ITEMS: Record<string, ManifestItem[]> = {
+  "two bodies": [
+    { id: "2", body: "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n", allowRemove: ["根因", "期望"] },
+    { id: "4", body: "**现象**：滚动 60fps。\n\n**验收判据**：2000 行滚动不低于 50fps。\n", allowRemove: ["根因", "期望"] },
+  ],
+  "an unlisted block removal (refusal)": [{ id: "2", body: "**现象**：x\n**验收判据**：重启后保持上次宽度。\n" }],
+  "the same body (no changes)": [{ id: "3", body: "**现象**：导出时连续空行被折叠成一行。\n**根因**：写入前对行数组做了去空。\n**期望**：保留原样。\n**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n" }],
+  "a closed id (refusal)": [{ id: "1", body: "x\n" }],
+};
+/** Write the manifest and its item files beside the ledger. */
+function manifestBeside(path: string, items: ManifestItem[]): string {
+  const entries = items.map((item, index) => ({ id: item.id, file: `item-${index}.md`, ...(item.allowRemove ? { allowRemove: item.allowRemove } : {}) }));
+  items.forEach((item, index) => beside(path, `item-${index}.md`, item.body));
+  return beside(path, "m.json", JSON.stringify({ version: 1, items: entries }));
+}
+const planOf = (stderr: string) => /^plan: (\S+)$/m.exec(stderr)?.[1];
+
+for (const name of FIXTURES) {
+  for (const [label, items] of Object.entries(MANIFEST_ITEMS)) {
+    test.skipIf(!hasBase)(`body --from-manifest: ${label} (${name}) matches the round-73 base build`, async () => {
+      const base = await loadBase();
+      const shared = fresh(name);
+      const m = manifestBeside(shared.path, items);
+      const argv = ["body", shared.path, "--from-manifest", m];
+      const previews = async (runner: Run) => [
+        await runner([...argv, "--dry-run"]),
+        await runner([...argv, "--dry-run", "--json"]),
+        // Refusals before the open: no flag, both flags, a malformed token, --if-unchanged.
+        await runner(argv),
+        await runner([...argv, "--dry-run", "--if-plan", "v1:x"]),
+        await runner([...argv, "--if-plan", "v1:x"]),
+        await runner([...argv, "--dry-run", "--if-unchanged", "x"]),
+        // A well-formed token that is not this plan's.
+        await runner([...argv, "--if-plan", `v1:${"0".repeat(64)}`]),
+      ];
+      const expected = await previews(base);
+      expect(await previews(run)).toEqual(expected);
+      expect(Buffer.compare(readFileSync(shared.path), fixture(name))).toBe(0);
+      const token = planOf(expected[0]!.stderr);
+      if (!token) return;
+      const apply = async (runner: Run, json: boolean) => {
+        const copy = fresh(name);
+        const mc = manifestBeside(copy.path, items);
+        const at = ["body", copy.path, "--from-manifest", mc];
+        const planned = planOf((await runner([...at, "--dry-run"])).stderr)!;
+        const out = await runner([...at, "--if-plan", planned, ...(json ? ["--json"] : [])]);
+        return [normalize(out, copy.dir, copy.path), readFileSync(copy.path, "utf8")];
+      };
+      for (const json of [false, true]) expect(await apply(run, json)).toEqual(await apply(base, json));
+    });
+  }
+}
+
+test("the dry-run-xor-if-plan guard refuses before the ledger opens", () => {
+  const missing = join(root, "missing.md");
+  const context: RunContext = { argv: [], reads: [], file: missing };
+  const planner = () => { throw new Error("the planner must not run"); };
+  const policy = (given?: string) => ({
+    guard: { kind: "dry-run-xor-if-plan" as const, message: "issuemd x: choose one\n" },
+    planToken: { compute: () => "t", stale: "stale\n", ...(given != null ? { given } : {}) },
+    sourceGate: false as const,
+  });
+  expect(executeWrite(context, missing, false, policy(), planner, {})).toEqual({ code: 2, stdout: "", stderr: "issuemd x: choose one\n" });
+  expect(executeWrite(context, missing, true, policy("t"), planner, {})).toEqual({ code: 2, stdout: "", stderr: "issuemd x: choose one\n" });
+  expect(executeWrite(context, missing, true, policy(), planner, { code: 2, stdout: "", stderr: "late\n" }).stderr).toBe("late\n");
 });
