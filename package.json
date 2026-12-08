@@ -2,7 +2,14 @@
   "name": "@blrbiran/issuemd",
   "version": "0.1.0",
   "description": "A CLI for single-file Markdown issue ledgers",
-  "keywords": ["markdown", "issues", "ledger", "cli", "agent", "typescript"],
+  "keywords": [
+    "markdown",
+    "issues",
+    "ledger",
+    "cli",
+    "agent",
+    "typescript"
+  ],
   "homepage": "https://github.com/blrbiran/issuemd#readme",
   "bugs": {
     "url": "https://github.com/blrbiran/issuemd/issues"
@@ -28,7 +35,12 @@
   "bin": {
     "issuemd": "dist/bin/issuemd.js"
   },
-  "files": ["dist", "skills/issuemd", "TEMPLATE.md", "THIRD_PARTY_NOTICES.md"],
+  "files": [
+    "dist",
+    "skills/issuemd",
+    "TEMPLATE.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
   "engines": {
     "node": ">=20"
   },
@@ -43,6 +55,7 @@
   "devDependencies": {
     "@types/bun": "1.3.14",
     "@types/node": "20.19.43",
+    "esbuild": "0.25.12",
     "typescript": "5.9.3"
   }
 }

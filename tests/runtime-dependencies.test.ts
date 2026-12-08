@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import ts from "typescript";
@@ -44,7 +45,9 @@ function inspectGraph(entry: string) {
 const WRITE_FAMILIES = ["commands/write-shared.js", "commands/body.js", "commands/criteria.js", "commands/issue-edit.js", "commands/close.js", "commands/maintenance.js", "commands/adopt.js"];
 
 test("the emitted bin reaches the write planners without runtime dependency cycles", () => {
-  const { cycle, visited } = inspectGraph(built("bin/issuemd.js"));
+  // Round 72: bin/issuemd.js is an esbuild bundle of this graph; the module
+  // graph it is bundled from starts at the emitted src/cli.js.
+  const { cycle, visited } = inspectGraph(built("src/cli.js"));
   const { visited: compactModules } = inspectGraph(built("src/compact-workflow.js"));
   expect(compactModules.has(built("src/evidence-workflow.js"))).toBe(true);
   expect(compactModules.has(built("src/cli.js"))).toBe(false);
@@ -80,4 +83,15 @@ test("each write family loads only its own planners", () => {
   expect(families.filter((family) => family !== "adopt" && loads(family, "adopt.js"))).toEqual([]);
   expect(["expunge.js", "compact-workflow.js", "compact-intent.js", "close-workflow.js"].filter((name) => loads("issue-edit", name))).toEqual([]);
   expect(["expunge.js", "adopt.js"].filter((name) => loads("body", name) || loads("criteria", name) || loads("close", name))).toEqual([]);
+});
+
+test("the bin is a bundle whose chunks report the package version", () => {
+  // Round 72: one ESM bundle with per-family chunks in chunks/; VERSION is
+  // read from ../../package.json relative to a chunk, as from src/.
+  const bin = readFileSync(built("bin/issuemd.js"), "utf8");
+  expect(bin.startsWith("#!/usr/bin/env node\n")).toBe(true);
+  expect(bin).toMatch(/from "\.\.\/chunks\/|import "\.\.\/chunks\//);
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+  const version = spawnSync(process.execPath, [built("bin/issuemd.js"), "--version"], { encoding: "utf8" });
+  expect(version.stdout.startsWith(`${pkg.version} (build: `)).toBe(true);
 });

@@ -44,6 +44,31 @@ if (result.status !== 0) {
   process.exit(result.status ?? 1);
 }
 
+// Round 72: the bin is one ESM bundle with lazily loaded chunks per command
+// family, replacing tsc's bin/issuemd.js in place. Resolving and linking ~50
+// modules cost ~30 ms on every command; the bundle loads a handful of files.
+// dist/src/** (the package API and its declarations) stays tsc output. The
+// chunks sit in dist/chunks/, so `../../package.json` from a chunk is the
+// package root, as it is from dist/src/.
+const { build: bundle } = await import("esbuild");
+try {
+  await bundle({
+    entryPoints: { "bin/issuemd": join(staging, "bin", "issuemd.js") },
+    outdir: staging,
+    allowOverwrite: true,
+    bundle: true,
+    splitting: true,
+    format: "esm",
+    platform: "node",
+    target: "node20",
+    chunkNames: "chunks/[name]-[hash]",
+    logLevel: "warning",
+  });
+} catch (error) {
+  rmSync(staging, { recursive: true, force: true });
+  console.error(`build: bundling failed (${error.message}); the existing ${out}/ was left untouched`);
+  process.exit(1);
+}
 chmodSync(join(staging, "bin", "issuemd.js"), 0o755);
 if (existsSync(dist)) renameSync(dist, retired);
 renameSync(staging, dist);
