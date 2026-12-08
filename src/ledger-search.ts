@@ -140,6 +140,8 @@ const SELF_LEDGER = /^(?:本|该|这|此|同一|当前|current|本文|本文件|
  */
 const REFERENCE_PREFIX_CHARS = new Set(Array.from("请另参见详见关于根据依据依照按照基于参考载列入写记录登见据按如在于附外"));
 const LEDGER_MENTION = /([\p{L}\p{N}_./-]+)[ \t]*(?:台账|ledger)/giu;
+/** Round 72: a line without this (nor `.md`, nor 的) can name no ledger. */
+const MENTION_HINT = /台账|ledger/iu;
 /** `见本`、`登记在本`、`the current` all name this ledger; `日本` does not. */
 function selfLedgerName(name: string): boolean {
   let rest = name;
@@ -299,6 +301,23 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
         continue;
       }
       if (!proseLine(line)) continue;
+      // Round 72: every mention source needs 台账/ledger, `.md` or 的 in the
+      // text it scans, and a prefix holds none the line lacks; so on such a
+      // line every hit takes the inherited context and the line declares none.
+      if (!MENTION_HINT.test(prose) && !prose.includes(".md") && !prose.includes("的")) {
+        if (!text.includes("#")) continue;
+        for (const match of text.matchAll(/#[1-9]\d*[a-z]?/g)) {
+          const column = match.index!;
+          const end = column + match[0].length;
+          if (!parseId(match[0].slice(1)) || /[a-zA-Z0-9_#]/.test(text[end] ?? "") ||
+              /[a-zA-Z0-9_#]/.test(text[column - 1] ?? "") || isEscapedMarkdownChar(text, column)) continue;
+          candidates.push({
+            id: match[0].slice(1), line, start: column, end,
+            ...(inherited?.kind === "external" ? { external: inherited.name ?? "another ledger" } : inherited?.kind === "local" ? { local: true } : {}),
+          });
+        }
+        continue;
+      }
       if (!text.includes("#")) {
         const mention = nearestMention(prose);
         if (mention && mentionInScope(mention.kind, prose, mention.index)) inherited = contextOf(mention);
