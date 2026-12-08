@@ -548,7 +548,9 @@ export function findColumns(text: string, pattern: string, source: string, offse
 export function findLedgerText(ledger: Ledger, pattern: string, allPositions = true, archive?: ArchiveSearch): SearchMatch[] {
   const ranges = sourceRanges(ledger);
   const references = new Map<number, ProseReference[]>();
-  for (const reference of proseReferences(ledger, ranges)) {
+  // proseScan scans exactly sourceRanges(ledger) and is kept per ledger, so
+  // a `check` that already ran in this command is reused (round 72).
+  for (const reference of proseReferences(ledger)) {
     const onLine = references.get(reference.line) ?? [];
     onLine.push(reference);
     references.set(reference.line, onLine);

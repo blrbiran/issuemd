@@ -77,6 +77,8 @@ test.skipIf(!existsSync(base))("read verbs print the same bytes as the round-72 
       for (const id of ["2", "3", "#3", "03", "4", "9", "99"]) cases.push([["show", path, id, ...form]]);
     }
     cases.push([["show", path, "2", "--body-only"]], [["show", "-", "2"], text], [["list", "-"], text], [["list", path, "--with-body"]]);
+    // find: text takes the errors scope; its references come from the cached prose scan.
+    for (const needle of ["#3", "3", "说明", "验收判据"]) cases.push([["find", path, needle]], [["find", path, needle, "--json"]], [["find", path, needle, "--positions"]]);
     for (const [args, input] of cases) {
       expect({ args, ...cli(built("bin/issuemd.js"), args, input) }).toEqual({ args, ...cli(base, args, input) });
     }

@@ -46,7 +46,7 @@ import {
   archivedPointers, effectiveLimits, hiddenArchiveNote, archiveInventory as discoverArchives, parseLedger,
   MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind,
 } from "../ledger.js";
-import { type CheckScope, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS } from "../ledger-check.js";
+import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS } from "../ledger-check.js";
 import { bodyLabels, isSentenceLikeLabel, labelName } from "../ledger-edit.js";
 import {
   bodyContentLines, expandIssues, filterRows, findLabel, formatListedIssue, indexWithBody, labelsIn, ledgerSize,
@@ -258,7 +258,9 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
   const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
-  const { errors, warnings } = checkParsedLedger(ledger, file);
+  // Text output prints only the errors (structureNote); JSON prints both
+  // (round 72).
+  const { errors, warnings } = v.json ? checkParsedLedger(ledger, file) : checkLedgerWithIndex(ledger, file, {}, undefined, "errors");
   // Bodies a default close backed up live in the archive file (#219). A file
   // that exists but cannot be used (unreadable, another ledger's) is skipped
   // and makes the scope incomplete; a missing one is simply not there.
