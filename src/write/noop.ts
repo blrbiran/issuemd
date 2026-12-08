@@ -1,0 +1,38 @@
+/**
+ * The hand-written "(no changes)" results (round 73, spec §13 I9). Their
+ * bytes differ by verb, so they are not forced into one shape: each variant
+ * says whether it is a preview, carries `meta.diff`, prints notes before the
+ * snapshot line, prints the snapshot line at all, and names a plan token.
+ * A no-op the gate detects after materializing stays with the executor.
+ *
+ * @internal
+ */
+import { snapshotNote, type ApplyMode, type RunContext } from "../cli-preview.js";
+import type { CliResult } from "../cli-result.js";
+import type { Loaded } from "../edit-plan.js";
+
+export type NoChangesVariant = {
+  preview: boolean;
+  diff: boolean;
+  notesBeforeSnapshot?: string;
+  /** Print the snapshot line on a preview. */
+  snapshotNote: boolean;
+  plan?: string;
+};
+
+export function noChanges(
+  variant: NoChangesVariant,
+  context: RunContext,
+  loaded: Loaded,
+  apply?: ApplyMode,
+): CliResult {
+  const { preview, diff, notesBeforeSnapshot = "", plan } = variant;
+  const note = preview && variant.snapshotNote ? snapshotNote(context, loaded, apply) : "";
+  return {
+    code: 0, stdout: "(no changes)\n", stderr: notesBeforeSnapshot + note,
+    meta: {
+      dryRun: preview, snapshot: loaded.snapshot, ...(preview ? {} : { snapshotBefore: loaded.snapshot }),
+      ...(diff ? { diff: "(no changes)" } : {}), ...(plan != null ? { plan } : {}), warnings: [],
+    },
+  };
+}

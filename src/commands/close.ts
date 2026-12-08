@@ -6,7 +6,8 @@
  */
 import { createHash } from "node:crypto";
 import { retryPreview } from "../cli-token.js";
-import { CommitOptions, toArray, gateCandidate, editBaseline, commitFrom, commitEditPlan, commitArchiveEditPlan, commit, ArchiveRefusalText, commitWithArchive, createdNote, StalePlan, manifestRetryReason, openLedger } from "../cli-commit.js";
+import { commitFrom, commitEditPlan, commit } from "../write/executor.js";
+import { CommitOptions, toArray, gateCandidate, editBaseline, commitArchiveEditPlan, ArchiveRefusalText, commitWithArchive, createdNote, StalePlan, manifestRetryReason, openLedger } from "../cli-commit.js";
 import { type RunContext, readInputBytes, checkPreviewInputs, snapshotNote } from "../cli-preview.js";
 import { shellWord, replayCommand } from "../cli-preview.js";
 import { bodyBlocksFor } from "../document-index.js";

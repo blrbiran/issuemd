@@ -448,83 +448,11 @@ export function editBaseline(source: EditSource) {
   return { parsed: source.ledger, warnings: source.warnings };
 }
 
-/** `commit` with the caller's already-computed baseline warnings. */
-export function commitWithBaseline(context: RunContext, file: string, loaded: Loaded, errors: Diagnostic[], baseline: NonNullable<CommitOptions["baselineWarnings"]>, candidate: string[], dryRun: boolean, options: CommitOptions = {}): CliResult {
-  return commit(context, file, loaded, errors, candidate, dryRun, { ...options, baselineWarnings: baseline });
-}
-
-/** `commit` for a command that already holds its opened source: reuse its baseline warnings. */
-export function commitFrom(context: RunContext, file: string, opened: EditSource, candidate: string[], dryRun: boolean, options: CommitOptions = {}): CliResult {
-  return commit(context, file, opened.loaded, opened.errors, candidate, dryRun, { ...options, baselineWarnings: editBaseline(opened) });
-}
-
-export function commitEditPlan(context: RunContext, file: string, plan: EditPlan, dryRun: boolean, options: CommitOptions = {}): CliResult {
-  const { loaded, errors } = plan.source;
-  return commit(context, file, loaded, errors, materializeEdits(plan), dryRun, {
-    ...options, baselineWarnings: editBaseline(plan.source),
-  });
-}
-
 export function commitArchiveEditPlan(context: RunContext, file: string, plan: EditPlan & { frames: FrameInput[] }, dryRun: boolean, options: CommitWithArchiveOptions) {
   const { loaded, errors } = plan.source;
   return commitWithArchive(context, file, loaded, errors, materializeEdits(plan), dryRun, plan.frames, {
     ...options, baselineWarnings: editBaseline(plan.source),
   });
-}
-
-export function commit(
-  context: RunContext,
-  file: string,
-  loaded: Loaded,
-  before: Diagnostic[],
-  candidate: string[],
-  dryRun: boolean,
-  options: CommitOptions = {},
-): CliResult {
-  const changedInputs = inputsRefusal(context, file, loaded.path);
-  if (changedInputs) return changedInputs;
-  const gated = gateCandidate(file, loaded, before, candidate, options);
-  if ("code" in gated) return gated;
-  const { newLines, content, report, introducedWarnings, unchanged } = gated;
-  const { receipt, writeWarnings = [] } = options;
-  const extra = options.extra ? { extra: options.extra } : {};
-  if (dryRun) {
-    const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
-    return {
-      code: 0, stdout: diff || "(no changes)\n", stderr: (report ?? "") + snapshotNote(context, loaded, options.apply),
-      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt: previewReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
-    };
-  }
-  // A verb that asked for the state the ledger is already in changed nothing;
-  // say that on stdout (the same words `--dry-run` uses) instead of exiting 0
-  // with empty output, which a retrying caller could not tell from a write
-  // (dogfood #66).
-  if (unchanged) {
-    return {
-      ...ok("(no changes)\n"),
-      meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, receipt, report, warnings: [] },
-    };
-  }
-  const readOnly = readOnlyRefusal(file, loaded);
-  if (readOnly) return readOnly;
-  let releaseWarning = "";
-  try {
-    const written = lockedWrite(context, loaded.path, content, loaded.doc.stat);
-    if ("locked" in written) return written.locked;
-    releaseWarning = written.durabilityNote + written.releaseWarning;
-    if (!written.result.ok) {
-      return retryPreview(context, `issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
-    }
-  } catch (error) {
-    return writeFailure(file, error);
-  }
-  // The caller learns what landed and which bytes to feed the next
-  // --if-unchanged, without a second `show` (dogfood #122).
-  const receiptLine = receipt ? writeReceipt(file, receipt, content) : "";
-  return {
-    code: 0, stdout: "", stderr: (report ?? "") + receiptLine + hardLinkNote(file, loaded) + releaseWarning,
-    meta: { dryRun: false, snapshot: snapshotOf(content), snapshotBefore: loaded.snapshot, receipt, report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
-  };
 }
 
 export type ArchiveRefusalText = Pick<CliResult, "stderr" | "meta">;

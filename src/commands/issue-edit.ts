@@ -4,8 +4,12 @@
  *
  * @internal
  */
-import { diagnosticKey, commitWithBaseline, commitFrom, commitEditPlan, commit, openLedger } from "../cli-commit.js";
-import { type RunContext, checkPreviewInputs, snapshotNote } from "../cli-preview.js";
+import { diagnosticKey, openLedger } from "../cli-commit.js";
+import { commitWithBaseline, commitFrom, commitEditPlan, commit, executeWrite } from "../write/executor.js";
+import { noChanges } from "../write/noop.js";
+import { planCell } from "../write/planners/cell.js";
+import { planRename } from "../write/planners/rename.js";
+import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
 import { replayCommand } from "../cli-preview.js";
 import { bodyBlocksFor, bodyIdsOf } from "../document-index.js";
 import { archiveForCheck, archiveNameHint, expungedRefusal, isExpunged, loadFile, statusCategory, unusableLedger, Values } from "../cli-shared.js";
@@ -21,8 +25,6 @@ import { checkParsedLedger, measureBody, PRIORITIES, summaryKey } from "../ledge
 import { archivedCitations, reservedProseReferences } from "../ledger-search.js";
 import { bodySkeleton, extractCriteria, unescapeCell, formatRow, insertBlock, insertLines, removeLines, replaceCell, tableRange, bodyInsertAt } from "../ledger-edit.js";
 import { findRow, spanText } from "../ledger-read.js";
-import { createParseIndex } from "../parse-index.js";
-import { renameEdits, LineEdit } from "../edit-plan.js";
 import { COMMANDS } from "../cli-help.js";
 import { unreadableHolding } from "../cli-format.js";
 import { badIdText, err, missingIssue, ok, CliResult } from "../cli-result.js";
@@ -487,9 +489,7 @@ export function cmdReopen(context: RunContext, rest: string[], v: Values): CliRe
     // duplicate-summary guard below does not apply to this branch.
     const wanted = v.status;
     if (wanted == null || wanted === found.row.status) {
-      return v["dry-run"]
-        ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(context, loaded), meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } }
-        : { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, warnings: [] } };
+      return noChanges({ preview: !!v["dry-run"], diff: false, snapshotNote: true }, context, loaded);
     }
     const edit = { line: found.row.line, text: replaceCell(loaded.lines[found.row.line - 1]!, 1, wanted) };
     return commitEditPlan(context, file, { source: opened, edits: [edit] }, !!v["dry-run"], { receipt: `#${idText} status ${found.row.status} → ${wanted}` });
@@ -570,39 +570,9 @@ export function cmdRename(context: RunContext, rest: string[], v: Values): CliRe
   if (next === "") return err("issuemd rename: title must not be empty\n", 2);
   const badTitle = titleProblem(next);
   if (badTitle) return err(`issuemd rename: ${badTitle}\n`, 2);
-  const source = openLedger(context, file, v["if-unchanged"]);
-  if ("code" in source) return source;
-  const { ledger } = source;
-
-  const found = findRow(ledger, idText);
-  if (!found) return missingIssue("rename", idText);
-  const refused = perIdRefusal("rename", idText, found);
-  if (refused) return refused;
-  // The table summary may already match while the body or kept-body archive
-  // has drifted. Only bypass duplicate detection here; let the full candidate
-  // reach commit(), whose byte comparison decides whether this is a no-op.
-  const sameSummary = next === found.row.summary;
-  // Renaming is the other way two open rows end up with one summary; refuse
-  // it like `new` does (dogfood #34).
-  if (!sameSummary && found.table === "open" && !v["allow-duplicate-title"]) {
-    const twin = ledger.rows.open.find(
-      (row) => row.line !== found.row.line && summaryKey(row.summary) === summaryKey(next),
-    );
-    if (twin) {
-      return err(
-        `issuemd rename: open issue #${twin.ids.map(spanText).join(", ")} already has this summary ('${twin.summary}'); ` +
-          "nothing written. To use it anyway, add --allow-duplicate-title\n",
-        2,
-      );
-    }
-  }
-
-  const { edits, changes } = renameEdits(source, found, idText, next);
-  const result = commitEditPlan(context, file, { source, edits }, !!v["dry-run"], { receipt: `#${idText} renamed` });
-  if (result.code !== 0) return result;
-  const titles = changes.map(({ copy, old }) => `updated #${idText} ${copy}: ${JSON.stringify(old)} → ${JSON.stringify(next)}\n`).join("");
-  const pipe = next.includes("|") ? "W205: the new title contains a pipe; it was escaped in the table cell\n" : "";
-  return { ...result, stderr: result.stderr + titles + pipe };
+  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "none" } }, planRename, {
+    idText, next, allowDuplicateTitle: !!v["allow-duplicate-title"],
+  });
 }
 
 export function cmdCell(context: RunContext, verb: "priority" | "status", rest: string[], v: Values): CliResult {
@@ -618,47 +588,9 @@ export function cmdCell(context: RunContext, verb: "priority" | "status", rest: 
     return err(`issuemd priority: expected one of ${PRIORITIES.filter(Boolean).join(", ")} or "", got '${next}'${hint}\n`, 2);
   }
   if (verb === "status" && !to) return err(`issuemd status: unknown status '${next}'${batch ? " (the last argument is the value)" : ""}\n`, 2);
-  const source = openLedger(context, file, v["if-unchanged"]);
-  if ("code" in source) return source;
-  const { loaded, ledger } = source;
-  const index = batch ? createParseIndex(() => ledger) : undefined;
-  const problems: CliResult[] = [];
-  const edits: LineEdit[] = [];
-  const receipts: string[] = [];
-  const skipped: string[] = [];
-  const describe = (value: string) => verb === "priority" ? value || "(none)" : value;
-  for (const id of ids) {
-    const found = index ? index.findRow(id) : findRow(ledger, id);
-    if (!found) { problems.push(missingIssue(verb, id)); continue; }
-    const refused = perIdRefusal(verb, id, found);
-    if (refused) { problems.push(refused); continue; }
-    if (to) {
-      // For a misspelled status, repair within the table the row lives in.
-      const current = statusCategory(found.row.status) ?? found.table;
-      if (current !== to) {
-        problems.push(err(`issuemd status: #${id} is ${found.row.status} (${current}); ${next} is ${to} — use '${to === "closed" ? "issuemd close" : "issuemd reopen"}'\n`, 2));
-        continue;
-      }
-    }
-    const from = found.row[verb];
-    if (batch && from === next) { skipped.push(`#${id} already ${describe(next)}`); continue; }
-    const line = found.row.line;
-    edits.push({ line, text: replaceCell(loaded.lines[line - 1]!, verb === "priority" ? 2 : 1, next) });
-    receipts.push(`#${id} ${verb} ${describe(from)} → ${describe(next)}`);
-  }
-  if (problems.length > 0) {
-    if (!batch) return problems[0]!;
-    const code = problems.some((problem) => problem.code === 2) ? 2 : 1;
-    return {
-      code, stdout: "", stderr: problems.map((problem) => problem.stderr).join("") + `issuemd ${verb}: nothing written (${problems.length} of ${ids.length} id(s) refused)\n`,
-      meta: { dryRun: !!v["dry-run"], snapshot: "", warnings: [], ids },
-    };
-  }
-  const result = commitEditPlan(context, file, { source, edits }, !!v["dry-run"], {
-    ...(skipped.length ? { report: `${skipped.join("; ")}\n` } : {}),
-    receipt: receipts.join(", "),
+  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "none" } }, planCell, {
+    verb, ids, next, to, dryRun: !!v["dry-run"],
   });
-  return batch && result.meta ? { ...result, meta: { ...result.meta, ids } } : result;
 }
 
 export function cmdSplit(context: RunContext, rest: string[], v: Values): CliResult {

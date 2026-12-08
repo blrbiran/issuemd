@@ -5,7 +5,8 @@
  * @internal
  */
 import { nextStampSeq } from "../stamp-advice.js";
-import { commitFrom, openLedger } from "../cli-commit.js";
+import { openLedger } from "../cli-commit.js";
+import { commitFrom } from "../write/executor.js";
 import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
 import { bodyBlocksFor } from "../document-index.js";
 import { statusCategory, trimBlank, Values } from "../cli-shared.js";

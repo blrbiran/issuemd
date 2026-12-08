@@ -6,7 +6,8 @@
  */
 import { createHash } from "node:crypto";
 import { retryPreview } from "../cli-token.js";
-import { CommitOptions, gateCandidate, previewReceipt, commitWithBaseline, commitFrom, commit, LockedRefusal, lockedLedgerChange, commitWithArchive, createdNote, publicationRefusal, writeReceipt, lockLost, withLedgerLock, syncDirectoryAfterWrite, durabilityNote, readOnlyRefusal, writeFailure, hardLinkNote, openLedger } from "../cli-commit.js";
+import { commitWithBaseline, commitFrom, commit } from "../write/executor.js";
+import { CommitOptions, gateCandidate, previewReceipt, LockedRefusal, lockedLedgerChange, commitWithArchive, createdNote, publicationRefusal, writeReceipt, lockLost, withLedgerLock, syncDirectoryAfterWrite, durabilityNote, readOnlyRefusal, writeFailure, hardLinkNote, openLedger } from "../cli-commit.js";
 import { type RunContext, applyToken, inputsRefusal, snapshotNote } from "../cli-preview.js";
 import { bodyBlocksFor, bodyIdsOf } from "../document-index.js";
 import { archiveForCheck, expungedRefusal, Values } from "../cli-shared.js";

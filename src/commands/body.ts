@@ -7,7 +7,8 @@
 import { createHash } from "node:crypto";
 import { nextStampSeq } from "../stamp-advice.js";
 import { retryPreview } from "../cli-token.js";
-import { writeBlockReason, commitEditPlan, commitWithArchive, createdNote, manifestRetryReason, openLedger } from "../cli-commit.js";
+import { writeBlockReason, commitWithArchive, createdNote, manifestRetryReason, openLedger } from "../cli-commit.js";
+import { commitEditPlan } from "../write/executor.js";
 import { type RunContext, checkPreviewInputs, snapshotNote } from "../cli-preview.js";
 import { replayCommand } from "../cli-preview.js";
 import { bodyBlocksFor } from "../document-index.js";
