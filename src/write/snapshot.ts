@@ -114,6 +114,8 @@ export interface WriteSnapshot {
   identity(): string;
   /** The ledger identity plan tokens bind: its real path and its directory's `<dev>:<ino>`. */
   identityKey(): { real: string; parent: string };
+  /** The same identity resolved from the path the ledger was opened at (a symlink's target); compact's token binds this one. */
+  openedIdentityKey(): { real: string; parent: string };
   /** Today, and the date of the given plan token (a v2 `--if-plan`), which an apply writes instead. */
   dates(): { today: string; given?: string };
   recapture(): Recaptured;
@@ -146,6 +148,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
   if ("code" in source) return source;
   let identity: string | undefined;
   let identityKey: { real: string; parent: string } | undefined;
+  let openedIdentityKey: { real: string; parent: string } | undefined;
   let today: string | undefined;
   const archive: ArchiveView = {
     reservations: (ledger) => archiveForReservations(file, ledger),
@@ -183,6 +186,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     peek: notYet("Task 12"),
     identity: () => identity ??= ledgerIdentityDigest(file),
     identityKey: () => identityKey ??= ledgerIdentity(ledgerPath),
+    openedIdentityKey: () => openedIdentityKey ??= ledgerIdentity(source.loaded.path),
     dates: () => ({ today: today ??= localDate(), ...(how.givenDate != null ? { given: how.givenDate } : {}) }),
     recapture: () => ({
       // Every manifest open captures the manifest with captureJsonManifest first.

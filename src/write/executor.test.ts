@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { run } from "../cli.js";
 import { ledgerIdentityDigest } from "../body-manifest.js";
 import { __setTestHook } from "../io.js";
@@ -867,4 +867,73 @@ test("the compact open keeps a manifest problem for the planner and recaptures t
   expect(snap.recapture().manifestBytes().bytes.toString()).toBe("[]");
   rmSync(m);
   expect(() => snap.recapture().manifestBytes()).toThrow();
+});
+
+// Task 10d fix: a replan re-runs compact's argv checks, the v3 date window
+// included, exactly as runCompactAttempts re-ran compactAttempt. The date
+// moves two days at the first lock, so the replanned attempt refuses.
+test.skipIf(!hasBase || !archiveWrites)("compact: a replan rechecks the v3 date window like the base build", async () => {
+  const base = await loadBase();
+  const baseHook = ((await import(BASE_IO.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
+  const session = async (runner: Run, setHook: typeof __setTestHook) => {
+    const copy = fresh("two-rounds.md");
+    const at = ["compact", copy.path, "--bodies", "keep-latest=1"];
+    process.env.ISSUEMD_TEST_HOOKS = "1";
+    process.env.ISSUEMD_TEST_DATE = "2026-12-01";
+    try {
+      const planned = planOf((await runner([...at, "--dry-run"])).stderr);
+      expect(planned).toMatch(/^v3:2026-12-01:/);
+      let attempts = 0;
+      setHook((stage) => {
+        if (stage !== "ledger-locked" || ++attempts !== 1) return;
+        unrelated(copy.path, attempts);
+        process.env.ISSUEMD_TEST_DATE = "2026-12-03";
+      });
+      const out = await runner([...at, "--if-plan", planned!]);
+      return [attempts, normalize(out, copy.dir, copy.path), readFileSync(copy.path, "utf8"), archiveText(copy.path)];
+    } finally {
+      setHook(undefined);
+      delete process.env.ISSUEMD_TEST_HOOKS;
+      delete process.env.ISSUEMD_TEST_DATE;
+    }
+  };
+  const expected = await session(base, baseHook);
+  expect((expected[1] as CliResult).code).toBe(4);
+  expect((expected[1] as CliResult).stderr).toContain("outside the accepted window");
+  expect(await session(run, __setTestHook)).toEqual(expected);
+});
+
+test.skipIf(!archiveWrites)("a thunk input is built again for every replanned attempt", () => {
+  const frame: FrameInput = { kind: "body", key: "2", date: "2026-12-01", payload: ["", "**现象**：侧栏固定 240px，无法拖拽。"] };
+  const sha16 = payloadSha(frame.payload).slice(0, 16);
+  const { path } = fresh("canonical-clean.md");
+  const context: RunContext = { argv: [], reads: [], file: path };
+  const late = { code: 4, stdout: "", stderr: "issuemd x: the preview date is outside the accepted window\n" };
+  let built = 0, locked = 0;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook((stage) => { if (stage === "ledger-locked") unrelated(path, ++locked); });
+  try {
+    const result = executeWrite(context, path, false, { guard: { kind: "none" }, sourceGate: false }, (snap) => ({
+      change: { candidate: setArchivedPointer(snap.source.loaded.lines, snap.source.ledger, "2", sha16) },
+      frames: [frame], gate: { allowPrePublishReplan: true }, replan: { attempts: 3 },
+    }), () => (++built === 1 ? {} : late));
+    expect({ result, built, locked }).toEqual({ result: late, built: 2, locked: 1 });
+  } finally {
+    __setTestHook(undefined);
+    delete process.env.ISSUEMD_TEST_HOOKS;
+  }
+});
+
+test("compact's identity binding comes from the opened path, as before", () => {
+  const { dir, path } = fresh("canonical-clean.md");
+  const link = join(dir, "link.md");
+  symlinkSync(path, link);
+  const context: RunContext = { argv: [], reads: [], file: link };
+  const snap = openWriteSnapshot(context, link, true);
+  if ("code" in snap) throw new Error(snap.stderr);
+  expect(snap.source.loaded.path).toBe(realpathSync(path));
+  // With the given path gone, ledgerIdentity falls back to its resolved spelling; the opened path still resolves.
+  rmSync(link);
+  expect(snap.openedIdentityKey().real).toBe(realpathSync(path));
+  expect(snap.identityKey().real).toBe(resolve(link));
 });

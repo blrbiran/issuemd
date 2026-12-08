@@ -73,7 +73,7 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
   const dates = snap.dates();
   const date = intent?.date ?? dates.given ?? dates.today;
   const binding = {
-    ledger: snap.identityKey(),
+    ledger: snap.openedIdentityKey(),
     options: { ...options, sections: sections.map(sectionSelector) },
     manifest: captured ? manifestDigest(captured) : undefined,
   };

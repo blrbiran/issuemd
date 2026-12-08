@@ -3,7 +3,8 @@
  * "planner (reads only through a WriteSnapshot) → WritePlan → executeWrite".
  *
  * Order: the policy's guard (before the ledger is opened) → an input that is
- * already a refusal (or a thunk that builds the input, run only now) →
+ * already a refusal (or a thunk that builds the input, run now and before
+ * every replanned attempt) →
  * openWriteSnapshot (with the `--if-unchanged` source
  * gate unless `sourceGate: false`; with the manifest when `open` says so) →
  * the planner → its early result as is, or its refusal → the plan token
@@ -37,7 +38,7 @@ import {
 import { inputsRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
 import { retryPreview } from "../cli-token.js";
 import { err, ok, type CliResult } from "../cli-result.js";
-import { materializeEdits, type EditPlan, type EditSource, type Loaded } from "../edit-plan.js";
+import { materializeEdits, type EditSource, type Loaded } from "../edit-plan.js";
 import { parseLedger, type Diagnostic } from "../ledger.js";
 import { snapshotOf } from "../ledger-document.js";
 import { unifiedDiff } from "../write.js";
@@ -63,9 +64,6 @@ export function executeWrite<I extends PlannerInput>(
 ): CliResult {
   const guarded = guardRefusal(policy, context, file, dryRun);
   if (guarded) return guarded;
-  // A thunk builds the input only once the guard has passed (its refusals may read, e.g. compact's date window).
-  const value = typeof input === "function" ? input() : input;
-  if (isRefusal(value)) return value;
   // `--if-unchanged` comes from context.gate, which cli.ts sets after
   // validating the token (it keeps the ledger part, and the full token is
   // checked on open); commands must not pass or rely on v["if-unchanged"].
@@ -79,6 +77,11 @@ export function executeWrite<I extends PlannerInput>(
   // planned again from a fresh snapshot (spec §6.2 step 7): at most
   // `attempts` runs in all, the last race's refusal returned as it is.
   for (let attempt = 1; ; attempt++) {
+    // A thunk builds the input after the guard, and again for every attempt:
+    // its checks may read (compact's v3 date window), and a replan re-runs
+    // them as compact's old attempt loop did.
+    const value = typeof input === "function" ? input() : input;
+    if (isRefusal(value)) return value;
     const { result, replan } = writeOnce(context, file, dryRun, policy, planner, value, how);
     if (!result.prePublishLedgerRace || !replan || attempt >= replan.attempts) return result;
   }
@@ -184,14 +187,6 @@ function ungatedPreview(file: string, loaded: Loaded, candidate: readonly string
 /** Planner inputs are plain records without a `code` field, so a CliResult is told apart by shape. */
 function isRefusal(input: unknown): input is CliResult {
   return typeof input === "object" && input !== null && "code" in input && "stdout" in input && "stderr" in input;
-}
-
-/** The no-frame branch for a plan over an opened source, with that source's baseline warnings. */
-function commitPlanLedgerOnly(context: RunContext, file: string, plan: EditPlan, dryRun: boolean, options: CommitOptions): CliResult {
-  const { loaded, errors } = plan.source;
-  return commitLedgerOnly(context, file, loaded, errors, materializeEdits(plan), dryRun, {
-    ...options, baselineWarnings: editBaseline(plan.source),
-  });
 }
 
 /**
@@ -422,10 +417,6 @@ export function commitWithBaseline(context: RunContext, file: string, loaded: Lo
 /** `commit` for a command that already holds its opened source: reuse its baseline warnings. */
 export function commitFrom(context: RunContext, file: string, opened: EditSource, candidate: string[], dryRun: boolean, options: CommitOptions = {}): CliResult {
   return commitLedgerOnly(context, file, opened.loaded, opened.errors, candidate, dryRun, { ...options, baselineWarnings: editBaseline(opened) });
-}
-
-export function commitEditPlan(context: RunContext, file: string, plan: EditPlan, dryRun: boolean, options: CommitOptions = {}): CliResult {
-  return commitPlanLedgerOnly(context, file, plan, dryRun, options);
 }
 
 /** The old `commitWithArchive`: the frame branch itself. */
