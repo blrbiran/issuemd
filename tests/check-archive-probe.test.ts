@@ -62,15 +62,20 @@ test("check coalesces compaction and size probes; a standalone move needs no res
   expect(readFileSync(join(directory, "ledger.archive.md"), "utf8")).toBe(archive);
 });
 
-test("a move the standalone proof cannot cover still verifies reservations independently", () => {
-  // A link definition inside the moved round can change how the text around
-  // it reads, so movesFreeNothing declines and the full comparison runs.
+test("check coalesces compaction and size probes but independently verifies W201 advice", () => {
+  // The round-68 contract, now on a move the standalone proof cannot cover:
+  // a link definition inside the moved round can change how the text around
+  // it reads, so movesFreeNothing declines and the reservations are verified
+  // independently by a full comparison.
   const linked = ledger.replace("old item 0 ", "[ref]: https://example.com/old\nold item 0 ");
   writeFileSync(join(directory, "linked.md"), linked);
   writeFileSync(join(directory, "linked.archive.md"), archive.replaceAll("ledger.md", "linked.md"));
   const result = checkWithCounts("linked.md");
   expect(result.status).toBe(0);
   expect(result.stdout).toContain("; move older rounds out with: issuemd body 'linked.md' 2");
+  expect(result.stdout).toContain("\ncompaction: 1 issue(s)");
+  expect(result.stdout).toContain("\nsize: open bodies hold ");
+  expect(readFileSync(join(directory, "linked.archive.md"), "utf8")).toBe(archive.replaceAll("ledger.md", "linked.md"));
   // The same counts as before round 69: the advice and the compaction report
   // each run the full comparison (the report's reads the archive in full).
   expect(JSON.parse(result.stderr)).toEqual({ opens: 5, fullReads: 1 });
