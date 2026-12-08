@@ -104,3 +104,17 @@ typecheck；全量测试；parity 254/254；declarations 15/15；api-probe；gro
 | N11 | 已有 `tests/round42-fixtures.ts` 与 `src/test-fixture.ts` 两个 kit | 合并为 `tests/kit.ts`；`round42-fixtures.ts` 改为从 kit 再导出，`src/test-fixture.ts` 的 13 个使用者改用 kit 后删除。 |
 | N12 | −1,500 行目标偏高；作用域变化会改变清理时机 | 实测样板改写只省约 400 行；目标改为「不设行数目标，只做净减且不改断言」。转换脚本只改**顶层**的 `mkdtemp`+`afterAll` 对。 |
 | N13 | 行数上限需先定族边界 | 族边界按上表：`write-shared`、`body`、`body-advice`、`criteria`、`issue-edit`（new/rename/status/priority/limits/reopen/split）、`close`（close/compact/section）、`maintenance`（sync/prune/expunge/unlock）、`adopt`。棘轮按实测行数 +5% 设。 |
+
+## 实际结果（2026-12-08 收尾，现查 `git log` 取 HEAD）
+
+| 切片 | 结果 |
+|---|---|
+| S68-1 | `tests/kit.ts` 取代 207 个文件的前导样板，`src/test-fixture.ts` 删除；测试源码 −426 行，断言未改；`test-inventory` 0 丢失。同形状契约表未做：全仓同形状分组仅 41 组 / 576 行，机械改表最多省约 230 行，留待按契约语义归并的专轮。 |
+| S68-2 | `check` 只加载 `commands/body-advice.ts`（+ `cli-commit`）；记忆化按审阅撤销。 |
+| S68-3 | `commands/write.ts` 删除，7 个族模块按需加载；`adopt.ts` 只经 `commands/adopt.ts`。 |
+| S68-4 | 四处扫描改写 + 一处死判断删除，逐字等价测试 + 变异验证。 |
+| S68-5 | ADR 0007 + skill 约束。 |
+| S68-6 | `paired-bench.mjs`、`real-ledger-probe.mjs`、`test-inventory.mjs`。 |
+| 额外 | `noUnusedLocals` 进 tsconfig（清 32 个死名，含每次启动多读一次 `package.json` 的 `VERSION`）；`round17` 增长基准改用最快样本，消除负载误报。 |
+
+**性能**（对照本轮起点构建，11 轮交替，负载 8.5→17.1）：`check` 0.93×/0.94×、`show` 0.93×、`list` 0.95×、`counts` 0.98×、`--version` 0.99×。不宣称 100×。剩余最大块是 W201 建议对最多 3 个候选台账的整册检查（约占 `check` CPU 45%），下一轮以「每正文诊断按内容 + 全局上下文记忆」的增量检查设计处理。

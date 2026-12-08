@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-08（第六十七轮：写引擎与写动词搬出 `cli.ts`、`cli.ts` 降到 369 行、按需加载写模块、`api-probe` 取代 `cli.d.ts` 逐字门禁、测试退役注册表）。当前开发线版本仍为 `0.1.0`。
+更新于 2026-12-08（第六十八轮：写动词按族拆成 7 个按需加载模块、`check` 不再加载写动词、检查核心扫描线性化、测试 kit 收敛、`noUnusedLocals` 进门禁、#277 以 ADR 0007 定界）。当前开发线版本仍为 `0.1.0`。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -34,6 +34,21 @@
 第五十四轮将开放项 `close` 单条与批量规划接到同一个工作流模块，抽出 `compact` 尝试及逆序证明，去掉序列化原稿的 WeakMap。常规大归档关闭在证明无 ID 解除保留时省去提示读取，写入复核和新 fd 实际回读采用分块。#286 继续开放。
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
+
+## 第六十八轮（2026-12-08）
+
+- **决策。** #286 保持开放。owner 同意切片顺序与 #277 处置；本轮临时授权完成后合入本地 `main` 并推送 `origin main` 一次（授权不跨轮）。**#277 按设计不修**：[ADR 0007](../adr/0007-external-rollback-out-of-scope.md) 记录理由（目录内基线会被一起回滚；目录外基线引入本机状态与合法恢复后的人工重设；合法恢复与回滚字节相同），`skills/issuemd/references/concurrency.md` 加了「协作目录放在版本控制/备份下」的使用约束。
+- **设计与审阅。** [第六十八轮设计](../superpowers/specs/2026-12-08-issuemd-286-round68-design.md)经 1 个独立子代理审阅（0 BLOCKER / 10 IMPORTANT / 3 NIT），处置表在设计文末且优先于正文；[实施计划](../superpowers/plans/2026-12-08-issuemd-286-round68.md)。审阅改变了两件事：S68-2 的 `planEvidenceMove` 记忆化**撤销**（建议最多 3 次，只省几 ms）；「show 诊断按需」**不可行**（`show/list/counts --json` 输出整册 `diagnostics`），改做检查核心扫描算法。
+- **T1 测试 kit。** `tests/kit.ts`（`canonical`、`tempDir`、`writer`、`writerInDirs`、`makeFixture`、`round42Fixtures`）取代 207 个测试文件里复制的前导样板；`src/test-fixture.ts` 删除，`tests/round42-fixtures.ts` 改为再导出。测试源码 43,183 → 42,757 行（未改任何断言）。新增 `scripts/test-inventory.mjs`：JUnit 导出「文件 > 用例」与断言数，`compare` 要求基线每条用例仍在且断言数不降（退役按注册表；`--tolerate benchmark` 放过会按负载重采样的基准用例）。
+- **T2 `check` 不加载写动词。** W201 建议工厂及其依赖搬到 `src/commands/body-advice.ts`；`localDate` → `src/local-date.ts`；`expungeOperationDestination` → `src/expunge-destination.ts`（`cli.ts` 派发前就要它）。`check` 只动态加载 `body-advice`（仍含 `cli-commit` 提交闸门，审阅已指出，不宣称免提交引擎）；`tests/runtime-dependencies.test.ts` 用**精确禁集**断言它到不了写动词与其规划器。
+- **T3 写动词按族拆分。** `commands/write.ts`（5,033 行）删除，拆成 `body`（1,246）、`close`（close/compact/section，1,109）、`maintenance`（sync/prune/expunge/unlock，1,116）、`issue-edit`（new/rename/status/priority/limits/reopen/split，739）、`criteria`（criteria/narrow，309）、`adopt`（220，唯一引用 `src/adopt.ts` 的模块）、`write-shared`（25 个跨族辅助，364）。`cli.ts` 每族一个懒加载器。`split` 的上限改从 `issue-id.ts` 取、`shortenNote` 移到 `cli-text.ts`，所以单条编辑不再加载 expunge/close 规划器。新门禁：每族静态图断言、每模块行数天花板（实测 +5%）。拆分用一次性 TS-API 搬移脚本完成（零回边）。
+- **T4 扫描算法（逐字等价）。** `inlineCodeRanges` 用「下一个同长度反引号串」表配对（每行 O(t)，原 O(t²)）；`inlineCodeSpanEnds` 在无待决段落时跳过无反引号行（原本就是空操作）；`multilineInlineCodeRanges` 只访问开头行；HTML 标签扫描用 `indexOf` 跳到 `<`；`scanProse` 删除一个永假的二次判断（审阅 I8）。`src/scan-equivalence.test.ts` 逐字保留第六十七轮实现，对 fixtures、`ISSUEMD_REAL_LEDGERS` 指定的真实台账与 4,000 份生成文档逐项比对；每处改写的变异都会使其失败（已验证）。
+- **额外。** ①`noUnusedLocals` 开启，清掉 32 个死名（未用 import、没人读的解构、`createArchive` 的只写标志、`cli-help` 每次启动读 `package.json` 却从未使用的 `VERSION`）。②`round17` 的 with-body 增长基准在负载下 3.16× 失败、单跑 1.55× 通过；重采样改为比较两档各自最快一次（负载只会加时，二次项仍约 4×）。③新脚本 `scripts/paired-bench.mjs`（A/B 交替配对，打印负载与输出是否一致）、`scripts/real-ledger-probe.mjs`（给定台账路径，固定读命令集逐字差分 + SHA + `.idx` 未增）。
+- **验收（HEAD）。** typecheck（含 `noUnusedLocals`）；全量 `TZ=UTC npm test` **3,123 通过 / 0 失败**（259 文件）；`test-inventory` 对本轮起点 3,114 条 0 丢失（+7 新增）；`retirement-probe` 2/2；`api-probe` 15/15 + `cli.d.ts`；`parity` 254；`growth-gate` 四命令 PASS；`real-ledger-probe` 三份真实台账 51/51 逐字相同、SHA 不变（`issue-20261124.md` 仍为 `f48b1692…`）、无新增 `.idx`。
+- **性能（本机 macOS arm64 / Node 24.22.3，对照本轮起点 `main` 构建 `.superpowers/sdd/round68-base/build`，11 轮交替，负载 8.5→17.1，只报比值）。** `check` 0.93×（606 KB）/ 0.94×（378 KB）、`show` 0.93×、`list` 0.95×、`counts` 0.98×、`--version` 0.99×；写动词 `--dry-run` 0.96–0.98×（噪声内）。同构建自比噪声 ≤8%。`list` 的 CPU 剖析里 `checkLedgerWithIndex` 约 195 → 123 ms，但墙钟被启动（node 36 ms + 模块）摊薄。**不宣称 100×。**
+- **规模。** 运行时 84 文件 / 30,830 行（起点 30,650：拆分带来 7 个模块头与 import，净 +180）；测试 259 文件 / 43,022 行（起点 43,183；含新增 170 行等价测试）。
+- **下一步建议（按收益）。** ①**W201 建议的增量检查**：`check` CPU 约 45% 在为最多 3 个候选台账各做一次整册 `checkParsedLedger`，而候选只改了一个正文；按「正文内容 + 该正文用到的全局上下文」记忆每正文诊断，候选检查只需重算改动的正文与全局遍。需要先枚举 `checkBodies` 读取的全局输入并写成等价证明——这是剩下唯一的大块。②测试减量：同形状分组共 41 组 / 576 行（`node` + TS AST 现算），机械改表最多省约 230 行；真正的减量要按契约语义归并，需专轮。③剩余扫描开销分散在 `checkBodies`、`proseScan`、`criteriaBoundaryHints`、`diagnosticVisibility`（各 15–45 ms），下一步是「每正文一次派生全部事实」而不是逐个函数优化。
+- **等 owner。** ①`.idx` 默认值复测（owner：等机器空闲）；②Linux/Windows 验收（owner：本轮只测 macOS）；③测试减量是否接受「按契约语义归并」的专轮（每条退役仍走注册表 + 变异）。
 
 ## 第六十七轮（2026-12-08）
 
@@ -1144,6 +1159,8 @@ C（已关闭历史清理与守恒）：
 - 「用户裁定」可能没想透：遇到冲突先摆事实、给推荐，让用户重新决定（第八轮就据此重开了 #18、#34、#21）。
 
 ## 等待用户决策 / 动作
+
+57. **第六十八轮（本轮结束时 owner 在休息）。** ① 本轮 owner 临时授权「全部做完后本地合入 main 并 push 到 origin main」一次；若发现未推送，按该授权执行一次 `git push origin main`，授权不跨轮。② #277 已按 owner 同意的方案以 ADR 0007 定界（按设计不修），不再列为待裁定。③ `.idx` 默认值复测：owner 要求等机器空闲；本轮负载 6–19，未测。④ Linux/Windows：owner 要求先只测 macOS。⑤ 测试减量路线需 owner 认可：同形状机械改表最多省约 230 行，真正减量要「按契约语义归并」的专轮（每条退役仍走 `scripts/retirements.json` + 变异）。⑥ 本机 shell 的 `cp`/`rm` 是交互式别名：脚本里恢复文件要用 `/bin/cp -f`，否则会静默不覆盖。
 
 56. **第六十轮（本轮结束时 owner 在休息）。** ① 本轮 owner 临时授权「全部做完后 push 到 origin main」；若发现未推送，按该授权执行一次 `git push origin main`，授权仅覆盖本轮这几笔。② `.archive.idx` 已按 owner 裁定默认开启；owner 说过默认值可在之后**大文件实测**后再改（更倾向 B 还是 C），当前实现默认写、可用台账标记或 `ISSUEMD_ARCHIVE_INDEX=off` 关闭。③ 下一轮优先项：S4 提交引擎搬迁（先枚举闭包含 `retry`/`currentSnapshot`，加「commands/* 不得 import cli.js」门禁）与 S2 文档级投影（owner 改为 `ledger.lines` 键的模块 store）。④ 需要在真实大任务上验证索引的实际收益：生产台账通常有 close-note 指针，会使 `show` 回退全扫；若多数工作负载无法走稀疏读，应重新评估默认值。⑤ Windows 验收、#277 独立可信基线仍待 owner。**不要**把 `.idx` 提交进 git（已加 `.gitignore`）。
 
