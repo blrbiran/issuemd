@@ -58,6 +58,11 @@ function run(label, cwd) {
   const out = `${result.stdout}${result.stderr}`;
   const ran = /Ran (\d+) tests?/.exec(out);
   if (!ran || Number(ran[1]) === 0) return `no test matched ${label}`;
+  // A label is a suffix match, so another test whose name ends with it would
+  // also run and could be the one that "catches" the mutation. Only a
+  // parameterised label (%s…) may select more than one test (round 71).
+  const parameterised = names.some((name) => /%[sdifjo#]/.test(name));
+  if (!parameterised && Number(ran[1]) !== 1) return `${ran[1]} tests matched ${label}; name it uniquely`;
   return result.status === 0 ? "pass" : "fail";
 }
 
