@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSyn
 import { basename, dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { caseId, chooseTokenMode, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, settleRecord, staleToken } from "../scripts/golden-lib.mjs";
+import { caseId, chooseTokenMode, faithfulTo, harvestId, dateKeepers, dateReasons, laterDate, mergeHarvest, normalizeEntry, settleRecord, staleToken } from "../scripts/golden-lib.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { extractToken, maskedFiles, maskFileKeys, normalizeIdentityTokens } from "../scripts/golden-normalize.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
@@ -689,5 +689,49 @@ describe("session replay", () => {
     expect(normalized.argv).toEqual(["check", "$CASE/d1/x.md"]);
     expect(normalizeEntry({ ...entry, argv: ["check", "x.md"], files: { "/tmp/AAAAAA/x.md": entry.files["/tmp/BBBBBB/x.md"] } }, {}))
       .toMatchObject({ argv: ["check", "x.md"], cwd: "$CASE/d0" });
+  });
+
+  test("normalizeEntry templates a realpath spelling, keeps sibling dirs apart and leaves $CASE and non-UTF-8 files alone", () => {
+    const b64 = (text: string | Buffer) => Buffer.from(text).toString("base64");
+    const entry = {
+      argv: ["check", "/tmp/AAAAAA/x.md"], cwd: "/tmp/AAAAAA", dirs: ["/tmp/AAAAAA", "/tmp/AAAAAA2"],
+      reals: { "/tmp/AAAAAA": "/private/tmp/AAAAAA" },
+      files: {
+        "/tmp/AAAAAA/x.md": b64("see /private/tmp/AAAAAA/y.md and /tmp/AAAAAA2/z.md and /tmp/AAAAAA/w.md\n"),
+        "/tmp/AAAAAA/own.md": b64("already $CASE /tmp/AAAAAA/q.md\n"),
+        "/tmp/AAAAAA/raw.bin": b64(Buffer.from([0xff, 0xfe, 0x2f, 0x74, 0x6d, 0x70, 0x2f, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41])),
+      },
+      identities: {}, env: {},
+    };
+    const blobs: Record<string, string> = {};
+    const normalized = normalizeEntry(entry, blobs);
+    const text = (name: string) => Buffer.from(blobs[normalized.files[name]], "base64");
+    expect(text("d1/x.md").toString()).toBe("see $CASE/d1/y.md and $CASE/d0/z.md and $CASE/d1/w.md\n");
+    expect(normalized.templated).toEqual(["d1/x.md"]);
+    expect(text("d1/own.md").toString()).toBe("already $CASE /tmp/AAAAAA/q.md\n");
+    expect(text("d1/raw.bin").equals(Buffer.from(entry.files["/tmp/AAAAAA/raw.bin"], "base64"))).toBe(true);
+  });
+});
+
+describe("date retirement (spec 13 I4)", () => {
+  const pinned = { ISSUEMD_TEST_DATE: "2026-12-04", ISSUEMD_TEST_HOOKS: "1" };
+  const item = (argv0: string, env: Record<string, string>, dateDependent = true) => ({ argv: [argv0, "x.md"], env, dateDependent });
+  test("date-dependent cases retire only when the test pinned DATE with HOOKS", () => {
+    expect(dateReasons([item("close", pinned)])).toEqual([]);
+    expect(dateReasons([item("close", { ISSUEMD_TEST_DATE: "2026-12-04" })])).toEqual(["date-dependent output"]);
+    expect(dateReasons([item("close", { ISSUEMD_TEST_HOOKS: "1" })])).toEqual(["date-dependent output"]);
+    expect(dateReasons([item("close", {})])).toEqual(["date-dependent output"]);
+    expect(dateReasons([item("close", pinned), item("close", {})])).toEqual(["date-dependent output"]);
+    expect(dateReasons([item("close", {}, false)])).toEqual([]);
+  });
+  test("one date-dependent test per verb is kept, the first by file and name", () => {
+    const tests = [
+      { key: "src/b.test.ts\u0000z", cases: [item("close", pinned), item("status", pinned)] },
+      { key: "src/a.test.ts\u0000y", cases: [item("close", pinned)] },
+      { key: "src/a.test.ts\u0000x", cases: [item("close", pinned, false)] },
+      { key: "src/c.test.ts\u0000w", cases: [item("status", pinned)] },
+    ];
+    const kept = dateKeepers(tests);
+    expect([...kept.entries()].sort()).toEqual([["src/a.test.ts\u0000y", ["close"]], ["src/b.test.ts\u0000z", ["status"]]].sort());
   });
 });

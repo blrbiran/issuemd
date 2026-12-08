@@ -30,7 +30,7 @@ import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
-import { staleToken } from "./golden-lib.mjs";
+import { dateKeepers, dateReasons, staleToken } from "./golden-lib.mjs";
 import { describeRanges, testRanges } from "./test-ranges.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -48,7 +48,7 @@ const ALLOWED_MODULES = new Set(["bun:test", "node:fs", "node:path", "node:os", 
 const CLI_NAMES = new Set(["run"]);
 const KIT_MODULES = new Set(["../tests/kit.js", "./kit.js", "../tests/round42-fixtures.js", "./round42-fixtures.js"]);
 const KIT_NAMES = new Set(["archiveWrites", "canonical", "canonicalLedger", "tempDir", "makeFixture", "writer", "writerInDirs", "round42Fixtures"]);
-const FORBIDDEN = /\b(?:spawn|spawnSync|execFile|execFileSync|execSync|fork|Worker|chdir|setTimeout|setInterval|performance|cpuUsage|hrtime|symlinkSync|linkSync|chmodSync|utimesSync|renameSync|watch|mock|Promise\.all|Promise\.race|readFileSync\(0)\b|process\.env|process\.platform|__test|ISSUEMD_|built\(|import\.meta\.(?!url\b)\w+|new URL\((?!["'`]\.\.\/fixtures\/)/;
+const FORBIDDEN = /\b(?:spawn|spawnSync|execFile|execFileSync|execSync|fork|Worker|chdir|setTimeout|setInterval|performance|cpuUsage|hrtime|symlinkSync|linkSync|chmodSync|utimesSync|renameSync|watch|mock|Promise\.all|Promise\.race|readFileSync\(0|expungedTo|rawStdout|prePublishLedgerRace)\b|process\.env|process\.platform|__test|ISSUEMD_|built\(|import\.meta\.(?!url\b)\w+|new URL\((?!["'`]\.\.\/fixtures\/)/;
 
 /** The name as the test runner prints it: JS string escapes resolved. */
 const unescape = (name) => name.replace(/\\(.)/g, (_, char) => ({ n: "\n", t: "\t" })[char] ?? char);
@@ -138,7 +138,9 @@ function judge(file) {
     if (cases.some((item) => item.nondeterministic)) reasons.push("non-deterministic case");
     if (cases.some((item) => item.idxDropped)) reasons.push("replayed without its .idx");
     if (cases.some((item) => item.expected && !item.faithful)) reasons.push("replay differs from what the test saw");
-    if (cases.some((item) => item.dateDependent)) reasons.push("date-dependent output");
+    // Round 73 (spec §13 I4): a case the test pinned a date for (with HOOKS)
+    // replays faithfully; the first such test per verb stays (dateKeepers).
+    reasons.push(...dateReasons(cases));
     // Round 73: the test writes different inputs every run (a random name).
     if (cases.some((item) => item.volatile)) reasons.push("inputs vary between runs");
     if (cases.some(staleToken)) reasons.push("apply token the replay cannot rebind");
@@ -152,7 +154,7 @@ function judge(file) {
       });
     }
     const chain = describes.filter((d) => d.offset < range.offset && range.endOffset <= d.endOffset).map((d) => d.name);
-    results.push({ file: rel, source, range, name: range.name, chain, cases: cases.map((item) => item.id), reasons: [...new Set(reasons)] });
+    results.push({ items: cases, file: rel, source, range, name: range.name, chain, cases: cases.map((item) => item.id), reasons: [...new Set(reasons)] });
   }
   return { text, results };
 }
@@ -163,10 +165,17 @@ const files = readdirSync(join(root, "src")).map((name) => join(root, "src", nam
 const retirable = [];
 const reasonCounts = {};
 let total = 0;
-for (const file of files) {
-  const { text, results } = judge(file);
+const judged = files.map((file) => ({ file, ...judge(file) }));
+const keepers = dateKeepers(judged.flatMap(({ results }) => results.map((result) => ({ key: `${result.file}\u0000${result.name}`, cases: result.items }))));
+for (const { results } of judged) for (const result of results) {
+  const verbs = keepers.get(`${result.file}\u0000${result.name}`);
+  if (verbs) result.reasons.push(`kept as the date witness for ${verbs.join(", ")}`);
+}
+for (const { text, results } of judged) {
+  const file = results[0] ? join(root, results[0].file) : undefined;
   total += results.length;
   const ok = results.filter((result) => result.reasons.length === 0);
+  if (!file) continue;
   for (const result of results) for (const reason of result.reasons) {
     const key = reason.replace(/L\d+/, "L*").replace(/\d+ skipped/, "N skipped").replace(/imports \w+ from/, "imports * from").replace(/uses .*/, (m) => m);
     reasonCounts[key] = (reasonCounts[key] ?? 0) + 1;

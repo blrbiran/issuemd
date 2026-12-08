@@ -437,3 +437,33 @@ function existsSafe(path) {
     return false;
   }
 }
+
+/**
+ * Spec §13 I4: why a test's date-dependent cases keep it from retiring. A
+ * case whose output changes with the date is a function of the date its test
+ * pinned (`ISSUEMD_TEST_DATE` with `ISSUEMD_TEST_HOOKS=1`, both recorded in
+ * its env); only then does the replay's pinned date reproduce what the test
+ * saw. Any other date-dependent case blocks the test.
+ */
+export function dateReasons(cases) {
+  const pinned = (item) => !!item.env?.ISSUEMD_TEST_DATE && item.env?.ISSUEMD_TEST_HOOKS === "1";
+  return cases.some((item) => item.dateDependent && !pinned(item)) ? ["date-dependent output"] : [];
+}
+
+/**
+ * For each date-writing verb (argv[0] of a date-dependent case) the one test
+ * kept unretired, so a date regression still has a live test: the first by
+ * `key` (`file` + NUL + test name) in lexicographic order. Takes
+ * `{ key, cases }` for every test; returns Map key -> verbs it is kept for.
+ */
+export function dateKeepers(tests) {
+  const first = new Map();
+  for (const { key, cases } of tests) {
+    for (const verb of new Set(cases.filter((item) => item.dateDependent).map((item) => item.argv[0]))) {
+      if (first.get(verb) === undefined || key < first.get(verb)) first.set(verb, key);
+    }
+  }
+  const kept = new Map();
+  for (const [verb, key] of first) kept.set(key, [...(kept.get(key) ?? []), verb].sort());
+  return kept;
+}
