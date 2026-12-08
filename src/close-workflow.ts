@@ -185,8 +185,8 @@ type OpenClosePlan = {
  * `close FILE ID`, without writing anything. The single-id close commits the
  * result; a batch plans each id on the previous id's candidate. `loaded` is
  * the document the candidate starts from (`loaded.lines`), `ledger` its parse.
- * `withPlan` computes the --if-plan token for a note (single id only); the
- * caller compares it with a given token. Every read goes through the
+ * `withPlan` computes the --if-plan token for a note (single id only) and
+ * compares it with a given token at once, as before round 73. Every read goes through the
  * services (round 73: the write snapshot's capabilities), so this plans
  * without IO of its own.
  */
@@ -208,8 +208,8 @@ export function planOpenClose(input: {
   /** One id's close-note history, moved notes included (`snap.archive().noteHistory`). */
   history: (ledger: Ledger, inventory: CloseNoteInventory, idText: string) => CloseNote[];
   freedNote: (before: Ledger, after: Ledger) => string;
-  /** `--if-plan` with nothing left to promote: the plan no longer matches. */
-  stalePlan: () => CliResult;
+  /** The plan no longer matches: nothing left to promote, or (`tokenMismatch`) the given token differs. */
+  stalePlan: (tokenMismatch?: true) => CliResult;
   /** Whether archive file writes work on this platform (`snap.archive().writesSupported`). */
   writesSupported: () => boolean;
   /** The ledger identity the plan token binds (`snap.identityKey`). */
@@ -541,6 +541,9 @@ export function planOpenClose(input: {
     noteCandidate = { content: candidateText };
     if (note && withPlan) {
       plan = planTokenFor({ snapshot: loaded.snapshot, ledger: identity(), id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, ...(supersedes != null ? { supersedes } : {}), candidate: candidateText }, date, v["if-plan"] == null ? undefined : parsePlanToken(v["if-plan"]));
+      // Compared here, before the refusals below (pointer update, v3 proof),
+      // so a stale token always reads as one (round 73 Task 10b fix).
+      if (v["if-plan"] != null && v["if-plan"] !== plan) return stalePlan(true);
     }
   }
 

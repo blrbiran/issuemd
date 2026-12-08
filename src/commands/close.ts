@@ -97,7 +97,9 @@ function closeBatchInput(context: RunContext, rest: string[], v: Values): CloseB
 /** The IO a close planner reaches only through its input: the archive name hint (lstat) and the retryable refusal (current snapshot). */
 function closeIO(context: RunContext) {
   return {
+    // IO created here, in the command layer, and handed to the planner as a function: the lstat.
     archiveNameHint,
+    // IO created here, in the command layer, and handed to the planner as a function: the current snapshot read.
     stale: (message: string) => retryPreview(context, message, "plan-changed"),
   };
 }

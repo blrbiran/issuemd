@@ -29,7 +29,9 @@ export type CloseBatchInput = {
   status: string;
   /** Neither `--dry-run` nor `--if-unchanged`: a batch is never applied blind. */
   ungated: boolean;
+  /** Created by the command layer (commands/close.ts closeIO): it does the lstat. */
   archiveNameHint: (file: string) => string;
+  /** Created by the command layer (closeIO): retryPreview reads the current snapshot. */
   stale: (message: string) => CliResult;
 };
 

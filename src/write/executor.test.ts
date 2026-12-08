@@ -32,6 +32,8 @@ const DERIVED: Record<string, () => Buffer> = {
   /** #2 with two dated review rounds, so `--keep-latest 1` moves the older one. */
   /** A custom H2 between 正文 and 附录, which `section` can drop or move. */
   "custom-h2.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("\n## 附录\n", "\n## 设计笔记\n\n侧栏宽度方案：拖拽柄 + localStorage。\n\n### 备选\n\n固定三档宽度。\n\n## 附录\n")),
+  /** An unclosed comment opens 附录: a kept body inserted there is invisible, so close --keep-body fails its v3 proof after the plan token. */
+  "appendix-comment.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("## 附录\n", "## 附录\n<!--\n")),
   "two-rounds.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("**期望**：可拖拽并记忆。\n", "**期望**：可拖拽并记忆。\n**复核记录（2026-11-28）**：初测失败。\n**复核记录（2026-11-30）**：复测 3 次通过。\n")),
 };
 const fixture = (name: string) => DERIVED[name]?.() ?? fileFixture(name);
@@ -318,6 +320,10 @@ const OWN_CASES: [string, string, (path: string) => string[], Setup?, boolean?][
   ["close a backed-up id's note (history in the archive)", "canonical-clean.md", (path) => ["close", path, "2", "--note", "关后复核"], closed("2")],
   ["close batch (body backups)", "canonical-clean.md", (path) => ["close", path, "2", "3"], undefined, true],
   ["close batch --archive-patch with a note (body backups)", "canonical-clean.md", (path) => ["close", path, "2", "4", "--status", "已修", "--note", "批量", "--archive-patch"], undefined, true],
+  // Task 10b fix: a stale token meets a refusal planOpenClose returns after the token (the keep-body v3 proof);
+  // the stale wording wins, as before. The preview (no token) shows the v3 refusal itself.
+  ["close --keep-body --note with a stale token and a failing v3 proof", "appendix-comment.md", (path) => ["close", path, "2", "--keep-body", "--status", "已修", "--note", "x", "--if-plan", `v1:${"0".repeat(64)}`]],
+  ["close --keep-body --note with a failing v3 proof", "appendix-comment.md", (path) => ["close", path, "2", "--keep-body", "--status", "已修", "--note", "x"]],
   ["close batch of three (body backups)", "canonical-clean.md", (path) => ["close", path, "2", "3", "4", "--status", "已修"], undefined, true],
 ];
 for (const [label, name, argv, setup, writesFrames] of OWN_CASES) {

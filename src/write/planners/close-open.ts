@@ -45,11 +45,19 @@ export type CloseInput = {
   /** The line count of a `--criteria-file` with more than one line (refused once the body can be looked at). */
   criteriaFileLines: number | undefined;
   supersedes: string | undefined;
-  /** The archive file's name for the refusals, resolved when one is printed. */
+  /** The archive file's name for the refusals, resolved when one is printed. Created by the command layer (commands/close.ts closeIO): it does the lstat. */
   archiveNameHint: (file: string) => string;
-  /** A retryable "plan no longer matches" refusal (exit 4) with this wording. */
+  /** A retryable "plan no longer matches" refusal (exit 4) with this wording. Created by the command layer (closeIO): retryPreview reads the current snapshot. */
   stale: (message: string) => CliResult;
 };
+
+/**
+ * The open-row stale-plan wording, single-sourced: planOpenClose's own
+ * compare (`bound`, at the point the token is made) and the executor's
+ * (`WritePlan.token.stale`) print the same text.
+ */
+export const closeStaleWording = (file: string, bound?: true) =>
+  `issuemd close: --if-plan no longer matches the candidate${bound ? ` ${planBound(file)}` : ""}\n`;
 
 /** What planOpenClose reads, through the snapshot (round 73: no IO of its own). */
 export function closeServices(snap: WriteSnapshot, archiveNameHint: (file: string) => string, stale: (message: string) => CliResult) {
@@ -59,7 +67,7 @@ export function closeServices(snap: WriteSnapshot, archiveNameHint: (file: strin
     history: (ledger: Ledger, inventory: CloseNoteInventory, idText: string) => snap.archive().noteHistory(ledger, inventory, idText),
     freedNote: (before: Ledger, after: Ledger) =>
       freedIdsNote(before, after, () => snap.archive().moveReservations().facts),
-    stalePlan: () => stale("issuemd close: --if-plan no longer matches the candidate\n"),
+    stalePlan: (tokenMismatch?: true) => stale(closeStaleWording(snap.file, tokenMismatch)),
     writesSupported: () => snap.archive().writesSupported(),
     identity: () => snap.identityKey(),
   };
@@ -135,7 +143,9 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
   });
   if ("code" in planned) return planned;
   const { lines, frame, backup, options, escapedNote, keepBody, overLimit: overLimitOf, plan } = planned;
-  const token = plan ? { token: { value: plan, stale: `issuemd close: --if-plan no longer matches the candidate ${planBound(file)}\n` } } : {};
+  // planOpenClose already compared a given token where it made it; the
+  // executor's compare of the same token then always passes.
+  const token = plan ? { token: { value: plan, stale: closeStaleWording(file, true) } } : {};
   if (backup && frame) {
     return {
       change: { candidate: lines },
