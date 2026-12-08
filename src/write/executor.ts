@@ -3,17 +3,21 @@
  * "planner (reads only through a WriteSnapshot) → WritePlan → executeWrite".
  *
  * Order: the policy's guard (before the ledger is opened) → an input that is
- * already a refusal → openWriteSnapshot (with the `--if-unchanged` source
+ * already a refusal (or a thunk that builds the input, run only now) →
+ * openWriteSnapshot (with the `--if-unchanged` source
  * gate unless `sourceGate: false`; with the manifest when `open` says so) →
  * the planner → its early result as is, or its refusal → the plan token
  * (the planner's own, or computed over the final candidate; an apply with
  * another token is refused, and a given token with nothing to compare is a
- * thrown misconfiguration) → an unchanged plan's no-op, or an ungated
+ * thrown misconfiguration) → the plan's `afterToken` refusal → an
+ * unchanged plan's no-op, or an ungated
  * preview → the commit branch → `finish` → `meta.plan` on a preview that
  * printed a planner-made token. A token that `gatesApply` is printed, named
  * by the snapshot line and put on every successful result before `finish`.
  * With `wrapIfPlanFailure`, every result from the planner on (its `done`
- * result excepted) goes through that wrapper.
+ * result excepted) goes through that wrapper. A plan with `replan` whose
+ * commit meets a ledger race before publishing is planned again from a fresh
+ * snapshot, up to its attempts (compact v3; the old `runCompactAttempts`).
  *
  * Two commit branches stay distinct (I8): the no-frame branch (the old
  * `commit` body, moved verbatim: `lockedWrite` and its wording), and the
@@ -45,7 +49,7 @@ import {
 } from "../archive-file.js";
 import { parsePlanToken } from "../body-manifest.js";
 import { noChanges } from "./noop.js";
-import { openWriteSnapshot } from "./snapshot.js";
+import { openWriteSnapshot, type OpenHow, type WriteSnapshot } from "./snapshot.js";
 import type { ApplyPolicy, ArchivePreview, Planner, PlannerInput, WritePlan } from "./types.js";
 
 /**
@@ -53,25 +57,49 @@ import type { ApplyPolicy, ArchivePreview, Planner, PlannerInput, WritePlan } fr
  * ranks after the guard (today's order), returned before the ledger opens.
  * The type keeps the two apart: a planner input never has a `code` field.
  */
-export function executeWrite<I extends PlannerInput>(context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, planner: Planner<I>, input: NoInfer<I> | CliResult): CliResult {
+export function executeWrite<I extends PlannerInput>(
+  context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, planner: Planner<I>,
+  input: NoInfer<I> | CliResult | (() => NoInfer<I> | CliResult),
+): CliResult {
   const guarded = guardRefusal(policy, context, file, dryRun);
   if (guarded) return guarded;
-  if (isRefusal(input)) return input;
+  // A thunk builds the input only once the guard has passed (its refusals may read, e.g. compact's date window).
+  const value = typeof input === "function" ? input() : input;
+  if (isRefusal(value)) return value;
   // `--if-unchanged` comes from context.gate, which cli.ts sets after
   // validating the token (it keeps the ledger part, and the full token is
   // checked on open); commands must not pass or rely on v["if-unchanged"].
   const given = policy.planToken?.given != null ? parsePlanToken(policy.planToken.given) : undefined;
-  const snap = openWriteSnapshot(context, file, dryRun, {
+  const how: OpenHow = {
     ...(policy.sourceGate === false ? {} : { ifUnchanged: context.gate?.ledger }),
     ...(policy.open ? { manifest: { path: policy.open.manifest, verb: policy.open.verb, kind: policy.open.kind } } : {}),
     ...(given?.version === 2 ? { givenDate: given.date } : {}),
-  });
-  if ("code" in snap) return snap;
-  const plan = planner(snap, input as I);
-  if ("done" in plan) return plan.done;
+  };
+  // A plan with `replan` that meets a ledger race before publishing is
+  // planned again from a fresh snapshot (spec §6.2 step 7): at most
+  // `attempts` runs in all, the last race's refusal returned as it is.
+  for (let attempt = 1; ; attempt++) {
+    const { result, replan } = writeOnce(context, file, dryRun, policy, planner, value, how);
+    if (!result.prePublishLedgerRace || !replan || attempt >= replan.attempts) return result;
+  }
+}
+
+/** One open → plan → commit run of executeWrite, with the plan's `replan` for the caller's loop. */
+function writeOnce<I extends PlannerInput>(
+  context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, planner: Planner<I>, input: I, how: OpenHow,
+): { result: CliResult; replan?: WritePlan["replan"] } {
+  const snap = openWriteSnapshot(context, file, dryRun, how);
+  if ("code" in snap) return { result: snap };
+  const plan = planner(snap, input);
+  if ("done" in plan) return { result: plan.done };
   const wrap = (result: CliResult) => wrapIfPlanFailure(context, policy, result);
-  if ("code" in plan) return wrap(plan);
-  if (plan.extraTargets || plan.replan) throw new Error("extra targets and replanning are not implemented until Tasks 11-12");
+  if ("code" in plan) return { result: wrap(plan) };
+  return { result: commitPlan(context, file, dryRun, policy, snap, plan, wrap), ...(plan.replan ? { replan: plan.replan } : {}) };
+}
+
+/** The token check, the no-op, the ungated preview and the commit branch for one plan. */
+function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, snap: WriteSnapshot, plan: WritePlan, wrap: (result: CliResult) => CliResult): CliResult {
+  if (plan.extraTargets) throw new Error("extra targets are not implemented until Tasks 11-12");
   if ("none" in plan.gate) throw new Error("the ungated branch is not implemented until Task 12");
   const finish = (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview } = {}) =>
     wrap(plan.finish ? plan.finish(result, published) : result);
@@ -86,6 +114,8 @@ export function executeWrite<I extends PlannerInput>(context: RunContext, file: 
     if (token == null) throw new Error("a given plan token needs a token to compare (WritePlan.token or planToken.compute)");
     if (token !== tokens.given) return finish(retryPreview(context, stale!, "plan-changed"));
   }
+  const late = plan.afterToken?.();
+  if (late) return late;
   const gatesApply = tokens?.gatesApply ? token : undefined;
   if (tokens?.gatesApply && gatesApply == null) throw new Error("a plan token that gates the apply needs a token");
   const apply = gatesApply != null ? { kind: "if-plan" as const, token: gatesApply } : policy.apply;
@@ -400,13 +430,6 @@ export function commitEditPlan(context: RunContext, file: string, plan: EditPlan
 
 /** The old `commitWithArchive`: the frame branch itself. */
 export const commitWithArchive = commitWithFrames;
-
-export function commitArchiveEditPlan(context: RunContext, file: string, plan: EditPlan & { frames: FrameInput[] }, dryRun: boolean, options: CommitWithArchiveOptions) {
-  const { loaded, errors } = plan.source;
-  return commitWithFrames(context, file, loaded, errors, materializeEdits(plan), dryRun, plan.frames, {
-    ...options, baselineWarnings: editBaseline(plan.source),
-  });
-}
 
 /** Test-only entry to the frame branch; see cli-test-seam.ts for the lazy wrapper. */
 export async function __commitWithArchiveForTest(

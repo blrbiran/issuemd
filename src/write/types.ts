@@ -67,10 +67,15 @@ export type ApplyPolicy = {
    * manifest is captured first and its refusals are worded for `verb`:
    * `body`, the ledger is captured with it and its item files (`body
    * --from-manifest`); `criteria`, its `{id, summary}` items are validated,
-   * then the ledger is opened as usual (`close --criteria-manifest`).
+   * then the ledger is opened as usual (`close --criteria-manifest`);
+   * `compact`, the same, except that a manifest problem that is not a retry
+   * is kept for the planner, which reports it with its other refusals.
    */
-  open?: { manifest: string; verb: string; kind: "body" | "criteria" };
+  open?: { manifest: string; verb: string; kind: ManifestOpenKind };
 };
+
+/** How `ApplyPolicy.open` captures its manifest (see there). */
+export type ManifestOpenKind = "body" | "criteria" | "compact";
 
 /**
  * Where the plan token comes from: computed by the policy (`compute`, with
@@ -106,7 +111,19 @@ export type WritePlan = {
   frames?: FrameInput[];
   extraTargets?: ExtraTarget[];
   gate: CommitWithArchiveOptions | { none: true; refuse: (candidate: string[]) => CliResult | undefined; reportOnStdout?: boolean };
+  /**
+   * A ledger race before publishing (the frame branch with
+   * `gate.allowPrePublishReplan`) opens the snapshot again and plans again,
+   * up to `attempts` runs in all; the last race's refusal is returned
+   * (`compact` with a v3 intent).
+   */
   replan?: { attempts: number };
+  /**
+   * A refusal that ranks after the plan-token compare and before the commit,
+   * returned as it is (`close --criteria-manifest`: a move that cannot become
+   * an archive frame).
+   */
+  afterToken?: () => Refusal | undefined;
   /**
    * `--dry-run` skips the gate and prints the plain diff, `report`, the plan
    * token and the snapshot (`body --from-manifest`: its preview never reached

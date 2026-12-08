@@ -132,7 +132,10 @@ function criteriaMovesPlan(
 ): WritePlan | CliResult {
   const { loaded } = snap.source;
   const unserialisable = unserialisableCriteria(moves);
-  if (unserialisable) return err(`${verb}: ${unserialisable}; nothing written\n`, 3);
+  const refusal = unserialisable ? err(`${verb}: ${unserialisable}; nothing written\n`, 3) : undefined;
+  // A batch refuses this after its plan-token compare, as before round 73.
+  // The trigger is currently unreachable (no probe found a planned move whose frame fails to serialize).
+  if (refusal && !batch) return refusal;
   const lines = criteriaMoveLines(moves, loaded.path);
   // A batch's `plan:` line follows on a preview (the executor's, `gatesApply`).
   const report = `${lines.join("\n")}\n${batch?.already ?? ""}`;
@@ -140,6 +143,7 @@ function criteriaMovesPlan(
   return {
     change: { candidate },
     frames: moves.map((move) => move.frame),
+    ...(refusal ? { afterToken: () => refusal } : {}),
     gate: {
       report,
       receipt: `${ids}: criteria moved to ${archiveNameOf(loaded.path) ?? "the archive file"}`,

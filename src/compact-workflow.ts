@@ -1,26 +1,17 @@
 import { createHash } from "node:crypto";
 import { archiveNameOf, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
-import { compactConservation, planCriteriaBatch, planSectionCandidate, reuseSnapshot, type CompactStep } from "./archive-edit-plans.js";
+import { compactConservation, planCriteriaBatch, planSectionCandidate, type CompactStep } from "./archive-edit-plans.js";
 import type { CriteriaManifestItem } from "./body-manifest.js";
 import { planAllOpenEvidence, planEvidenceCandidate } from "./evidence-workflow.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { decodeCompactIntent, type CompactIntentItem, type DecodedCompactIntent } from "./compact-intent.js";
+import type { CompactIntentItem, DecodedCompactIntent } from "./compact-intent.js";
 import { closeNoteMoveProblem, conservationProblem, planCloseNoteArchive, type CloseNoteMove } from "./compaction.js";
 import { archivedCriteriaPointers, type PlannedCriteriaMove } from "./criteria-source.js";
 import type { EditSource } from "./edit-plan.js";
 import { inPlaceMarkers, structuralView } from "./ledger.js";
+import type { ArchiveView } from "./write/snapshot.js";
 
 type Refusal = { line: string; code: number };
-
-/** Only compact v3 can replan after a pre-publication ledger race. */
-export function runCompactAttempts<T extends { prePublishLedgerRace?: true }>(
-  token: string | undefined, attempt: (intent: DecodedCompactIntent | undefined) => T,
-): T {
-  const intent = token?.startsWith("v3:") ? decodeCompactIntent(token) : undefined;
-  let result = attempt(intent);
-  for (let count = 1; intent && result.prePublishLedgerRace && count < 3; count++) result = attempt(intent);
-  return result;
-}
 
 export const sectionSelector = (title: string) => {
   const text = title.trim();
@@ -28,7 +19,12 @@ export const sectionSelector = (title: string) => {
   return `${prefix?.[1] ?? "##"} ${text.slice(prefix?.[0].length ?? 0).trim()}`;
 };
 
-/** Build one candidate from the current ledger and archive, in publication order. */
+/**
+ * Build one candidate from the current ledger and archive, in publication
+ * order. Pure (round 73): the archive is read only through the compact
+ * planner's snapshot (`archive`); the executor replans a v3 apply after a
+ * pre-publication ledger race (the old `runCompactAttempts`).
+ */
 export function planCompactCandidate(input: {
   opened: EditSource;
   file: string;
@@ -41,16 +37,16 @@ export function planCompactCandidate(input: {
   keep: string[];
   noteKeep: number | undefined;
   items: CriteriaManifestItem[];
+  archive: ArchiveView;
   services: {
     quoteTitle: (title: string) => string;
-    onceArchive: (path: string) => () => ArchiveRead | undefined;
     unserialisableCriteria: (moves: PlannedCriteriaMove[]) => string | undefined;
     criteriaMoveLines: (moves: PlannedCriteriaMove[], path: string) => string[];
     criteriaMoveItems: (moves: PlannedCriteriaMove[]) => Record<string, unknown>[];
     closeNoteMoveLines: (moves: readonly CloseNoteMove[], archiveName: string, dry: boolean) => string[];
   };
 }) {
-  const { opened, file, quotedFile, intent, date, dry, sections, keepLatest, keep, noteKeep, services } = input;
+  const { opened, file, quotedFile, intent, date, dry, sections, keepLatest, keep, noteKeep, archive, services } = input;
   const { loaded } = opened;
   let { items } = input;
   const verb = "issuemd compact";
@@ -64,9 +60,9 @@ export function planCompactCandidate(input: {
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
   let ledger = opened.ledger;
   let lines = loaded.lines;
-  const snapshot = reuseSnapshot(loaded.path, ledger, true);
+  const snapshot = archive.reuseSnapshot(ledger, true);
   const archiveSnapshot: ArchiveRead | undefined = snapshot && { parsed: snapshot.prepared.current?.parsed, ...(snapshot.prepared.current ? {} : { missing: true }) };
-  const criteriaArchiveReader = () => archiveSnapshot ? () => archiveSnapshot : services.onceArchive(loaded.path);
+  const criteriaArchiveReader = () => archiveSnapshot ? () => archiveSnapshot : archive.onceArchive();
   const steps: CompactStep[] = [];
   const frames: FrameInput[] = [];
   const report: string[] = [];
@@ -132,7 +128,7 @@ export function planCompactCandidate(input: {
 
   // 3. bodies (body --all-open --to-archive --keep-latest N)
   if (keepLatest !== undefined) {
-    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, frames, evidenceTargets);
+    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, frames, evidenceTargets, () => archive.reservations().archive?.frames ?? []);
     if ("error" in all) refusals.push({ line: all.error, code: all.code });
     else {
       const markers = inPlaceMarkers(ledger);

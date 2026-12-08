@@ -6,33 +6,23 @@
  */
 import { createHash } from "node:crypto";
 import { retryPreview } from "../cli-token.js";
-import { commitArchiveEditPlan, executeWrite } from "../write/executor.js";
+import { executeWrite } from "../write/executor.js";
 import type { ApplyPolicy } from "../write/types.js";
 import { planClose } from "../write/planners/close-open.js";
 import { planCloseBatchWrite, type CloseBatchInput } from "../write/planners/close-batch.js";
 import { planSection } from "../write/planners/section.js";
-import {
-  criteriaAlreadyNote, criteriaManifestTokenOf, criteriaMoveItems, criteriaMoveLines, manifestHash, planCloseCriteriaManifest, planCloseCriteriaToArchive,
-  unserialisableCriteria,
-} from "../write/planners/close-criteria.js";
-import { closeNoteMoveLines, planCloseNotesToArchive } from "../write/planners/close-notes.js";
-import { createdNote, manifestRetryReason, openLedger } from "../cli-commit.js";
-import { type RunContext, readInputBytes, checkPreviewInputs, snapshotNote } from "../cli-preview.js";
-import { archiveNameHint, onceArchive, parseOccurrence, statusCategory, Values } from "../cli-shared.js";
+import { criteriaManifestTokenOf, planCloseCriteriaManifest, planCloseCriteriaToArchive } from "../write/planners/close-criteria.js";
+import { planCloseNotesToArchive } from "../write/planners/close-notes.js";
+import { planCompact, type CompactInput } from "../write/planners/compact.js";
+import { type RunContext, readInputBytes, checkPreviewInputs } from "../cli-preview.js";
+import { archiveNameHint, parseOccurrence, statusCategory, Values } from "../cli-shared.js";
 import { TextDecoder } from "node:util";
-import { captureJsonManifest, capturePlanManifestBytes, compactPlanToken, criteriaManifestItems, ledgerIdentity, manifestPlanToken, parsePlanToken, CapturedJson, CriteriaManifestItem } from "../body-manifest.js";
-import { compareCompactIntent, encodeCompactIntent, intentDateCurrent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, CompactIntentChange, DecodedCompactIntent } from "../compact-intent.js";
-import { planCompactCandidate, runCompactAttempts, sectionSelector } from "../compact-workflow.js";
-import { freedIds } from "../drop.js";
-import { archiveForReservations } from "../archive-reservations.js";
-import { shellQuote } from "../cli-text.js";
-import { structuralView } from "../ledger.js";
+import { parsePlanToken } from "../body-manifest.js";
+import { decodeCompactIntent, intentDateCurrent } from "../compact-intent.js";
 import { COMMANDS } from "../cli-help.js";
-import { receiptIds } from "../cli-format.js";
 import { badIdText, err, CliResult } from "../cli-result.js";
-import { shellQuoteTitle } from "../marker-guard.js";
 import { localDate } from "../local-date.js";
-import { readCriteriaFile, planBound, labelArgument, givenPlan, planDate } from "./write-shared.js";
+import { readCriteriaFile, planBound, labelArgument } from "./write-shared.js";
 
 export function closeNoteInput(context: RunContext, v: Values): { lines: string[]; digest: string } | CliResult | undefined {
   if (v.note != null && v["note-file"] != null) return err("issuemd close: choose --note or --note-file\n", 2);
@@ -290,23 +280,28 @@ export function cmdSection(context: RunContext, rest: string[], v: Values): CliR
 }
 
 export function cmdCompact(context: RunContext, rest: string[], v: Values): CliResult {
-  return runCompactAttempts(v["if-plan"], (intent) => compactAttempt(context, rest, v, intent));
-}
-
-export function changedCompactPlan(context: RunContext, changed: CompactIntentChange[]): CliResult {
-  const summary = changed.slice(0, 5).map(({ id, label, why }) => `${id.startsWith("#") ? id : `#${id}`} ${label}: ${why}`).join("; ");
-  const more = changed.length > 5 ? `; ${changed.length - 5} more` : "";
-  return retryPreview(context, `issuemd compact: the reviewed move changed (${summary}${more}); re-run --dry-run\n`, "plan-changed", { changed });
-}
-
-export function compactAttempt(context: RunContext, rest: string[], v: Values, intent: DecodedCompactIntent | undefined): CliResult {
   const verb = "issuemd compact";
   const file = rest[0];
   if (file == null || rest.length !== 1) return err(`usage: ${COMMANDS.compact.usage}\n`, 2);
-  const dry = !!v["dry-run"];
-  const plan = v["if-plan"];
   if (v["if-unchanged"] != null) return err(`${verb}: --if-unchanged does not apply here; the --if-plan token from --dry-run binds the ledger, the options and the manifest\n`, 2);
-  if (dry === (plan != null)) return err(`${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n`, 2);
+  // Round 73: planned by write/planners/compact.ts. The planner checks the
+  // token (intent or legacy) in its old order; the executor prints it, puts it
+  // on every result and replans a v3 apply after a pre-publication race.
+  const plan = v["if-plan"];
+  const manifest = v["criteria-manifest"];
+  return executeWrite(context, file, !!v["dry-run"], {
+    guard: { kind: "dry-run-xor-if-plan", message: `${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n` },
+    sourceGate: false,
+    ...(manifest != null ? { open: { manifest, verb, kind: "compact" as const } } : {}),
+    planToken: { ...(plan != null ? { given: plan } : {}), gatesApply: true },
+  }, planCompact, () => compactInput(context, v));
+}
+
+/** compact's argv, checked after the guard and before the ledger opens, in the old order. */
+function compactInput(context: RunContext, v: Values): CompactInput | CliResult {
+  const verb = "issuemd compact";
+  const plan = v["if-plan"];
+  const intent = plan?.startsWith("v3:") ? decodeCompactIntent(plan) : undefined;
   if (plan != null && !intent && !parsePlanToken(plan)) return err(`${verb}: --if-plan expects a v3, v2 or v1 token from the preview\n`, 2);
   if (intent && !intentDateCurrent(intent.date, localDate())) return retryPreview(context, `${verb}: the preview date is outside the accepted window; re-run --dry-run\n`, "plan-changed");
   let keepLatest: number | undefined;
@@ -328,123 +323,9 @@ export function compactAttempt(context: RunContext, rest: string[], v: Values, i
     noteKeep = parsed;
   }
   const sections = v.section ?? [];
-  const manifestPath = v["criteria-manifest"];
+  const manifest = v["criteria-manifest"];
   // The plan binds what the run does, not how it was spelled. `closeNotes`
   // joins only when given, so a token from before round 40 still matches.
-  const options = { bodies: keepLatest ?? null, keep: [...keep].sort(), sections, criteriaManifest: manifestPath != null, ...(noteKeep !== undefined ? { closeNotes: noteKeep } : {}) };
-
-  const refusals: { line: string; code: number }[] = [];
-  let captured: CapturedJson | undefined;
-  let items: CriteriaManifestItem[] = [];
-  const digestOf = (manifest: CapturedJson["manifest"]) =>
-    manifestPlanToken({ path: manifest.path, parent: manifest.parentIdentity, hash: manifestHash(manifest.bytes) });
-  if (manifestPath != null) {
-    try {
-      captured = captureJsonManifest(manifestPath, file);
-      items = criteriaManifestItems(captured.parsed);
-    } catch (error) {
-      const line = `--criteria-manifest: ${(error as Error).message}`;
-      const reason = manifestRetryReason(error);
-      if (reason) return retryPreview(context, `${verb}: nothing written:\n  ${line}\n`, reason);
-      refusals.push({ line, code: 2 });
-    }
-  }
-  const opened = openLedger(context, file);
-  if ("code" in opened) return opened;
-  const { loaded } = opened;
-  const asLedger = (lines: string[]) => structuralView(lines, loaded.doc.finalNewline);
-  const date = intent?.date ?? planDate(v);
-  const binding = {
-    ledger: ledgerIdentity(loaded.path),
-    options: { ...options, sections: sections.map(sectionSelector) },
-    manifest: captured ? digestOf(captured.manifest) : undefined,
-  };
-  if (intent && !verifyCompactIntent(intent, binding)) {
-    return retryPreview(context, `${verb}: the file, options or manifest differ from the preview ${planBound(file)}\n`, "plan-changed");
-  }
-  const candidate = planCompactCandidate({
-    opened, file, quotedFile: shellQuote(file), intent, date, dry, sections, keepLatest, keep, noteKeep, items,
-    services: { quoteTitle: shellQuoteTitle, onceArchive, unserialisableCriteria, criteriaMoveLines,
-      criteriaMoveItems, closeNoteMoveLines },
-  });
-  const { logical, lines, frames, report, jsonItems, unchanged, snapshot, archiveSnapshot, archiveName, prove } = candidate;
-  refusals.push(...candidate.refusals);
-  const already = criteriaAlreadyNote(unchanged);
-
-  if (intent) {
-    const changed = compareCompactIntent(intent.items, logical);
-    if (changed.length) return changedCompactPlan(context, changed);
-  }
-  if (refusals.length > 0) {
-    // Any structural refusal (exit 3) wins; everything else is input (exit 2).
-    const code = refusals.some((refusal) => refusal.code === 3) ? 3 : 2;
-    return err(`${verb}: nothing written:\n${refusals.map(({ line }) => `  ${line}`).join("\n")}\n`, code);
-  }
-  const legacy = compactPlanToken(loaded.snapshot, options, binding.manifest, binding.ledger, date, givenPlan(v));
-  if (plan != null && !intent && plan !== legacy) {
-    return retryPreview(context, `${verb}: the ledger, the options or the manifest changed since the preview ${planBound(file)}\n`, "plan-changed");
-  }
-  const encoded = dry ? encodeCompactIntent(date, { snapshot: loaded.snapshot, items: logical }, binding) : undefined;
-  const oversized = encoded !== undefined && encoded.length > MAX_COMPACT_INTENT_TOKEN;
-  const token = intent ? plan! : encoded && !oversized ? encoded : legacy;
-  if (oversized) report.push("note: the reviewed intent exceeds 16 KiB; this preview uses a v2 whole-ledger token");
-  if (intent && intent.snapshot !== loaded.snapshot) report.push(`applied on newer bytes (preview snapshot ${intent.snapshot} → ${loaded.snapshot})`);
-  const shown = report.length > 0 ? report.join("\n") + "\n" : "";
-  if (frames.length === 0) {
-    const meta = { dryRun: dry, snapshot: loaded.snapshot, ...(dry ? {} : { snapshotBefore: loaded.snapshot }), report: shown || undefined, plan: token, warnings: [], extra: { items: jsonItems } };
-    return { code: 0, stdout: "(no changes)\n", stderr: shown + already + (dry ? snapshotNote(context, loaded, { kind: "if-plan", token }) : ""), meta };
-  }
-
-  // Ids cited only in the moved text stay reserved by the new frames (spec §15.2).
-  const reservations = snapshot ? { archive: archiveSnapshot?.parsed, warning: "" } : archiveForReservations(file);
-  const archiveAfter = { frames: [...(reservations.archive?.frames ?? []), ...frames] };
-  const freed = freedIds(opened.ledger, asLedger(lines), reservations.archive, archiveAfter);
-  if (freed) return err(`${verb}: this compaction would free ids the moved text reserves by reference (${freed}); nothing written\n`, 3);
-
-  const beforePublish = () => {
-    const current = ledgerIdentity(file);
-    if (current.real !== binding.ledger.real || current.parent !== binding.ledger.parent) {
-      return { stale: `${verb}: the ledger's identity changed since planning; re-run --dry-run` };
-    }
-    if (manifestPath != null) {
-      try {
-        const again = capturePlanManifestBytes(manifestPath);
-        const first = captured!.manifest;
-        if (again.path !== first.path || again.parentIdentity !== first.parentIdentity ||
-            (intent && (again.stat.ino !== first.stat.ino || again.stat.dev !== first.stat.dev)) || !again.bytes.equals(first.bytes)) {
-          return { stale: `${verb}: the manifest changed since the preview; re-run --dry-run and retry` };
-        }
-      } catch (error) {
-        return { stale: `${verb}: the manifest can no longer be read (${(error as Error).message}); re-run --dry-run and retry`, reason: manifestRetryReason(error) };
-      }
-    }
-    return undefined;
-  };
-
-  // Only ids that move: criteria items, and evidence items with at least one run (skipped/unordered ids stay out).
-  const ids = jsonItems.filter((item) => item.kind === "criteria" || item.kind === "close-note" || (item.kind === "evidence" && (item.runs as unknown[]).length > 0))
-    .map((item) => `#${item.id}`);
-  const { result, archive: written, preview } = commitArchiveEditPlan(context, file, { source: opened, candidate: lines, frames }, dry, {
-    report: shown + already + reservations.warning + (dry ? `plan: ${token}\n` : ""),
-    ...(snapshot ? { reuseSnapshot: snapshot.prepared } : {}),
-    receipt: `compact: ${frames.length} frame(s) moved to ${archiveName}${ids.length ? ` (${receiptIds([...new Set(ids)], !!v.json)})` : ""}`,
-    archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
-    beforeLock: prove,
-    ...(intent ? { allowPrePublishReplan: true } : {}),
-    beforePublish,
-    // The same allowance as the three verbs: nothing is dropped.
-    archivedMarkers: { allowDrop: false },
-    archiveSummary: true,
-    apply: { kind: "if-plan", token },
-  });
-  if (result.code !== 0 || !result.meta) return result;
-  const archive = written
-    ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
-    : preview ? { file: preview.name, created: preview.created, frames: preview.frames } : undefined;
-  const created = createdNote(written);
-  return {
-    ...result,
-    stderr: result.stderr + created,
-    meta: { ...result.meta, plan: token, extra: { ...result.meta.extra, items: jsonItems, ...(archive ? { archive } : {}) } },
-  };
+  const options = { bodies: keepLatest ?? null, keep: [...keep].sort(), sections, criteriaManifest: manifest != null, ...(noteKeep !== undefined ? { closeNotes: noteKeep } : {}) };
+  return { given: plan, intent, sections, keepLatest, keep, noteKeep, manifest, options, json: !!v.json };
 }

@@ -18,7 +18,8 @@ const plannerDir = join(src, "write", "planners");
 // Task 10b: close-workflow.ts (planOpenClose, planCloseBatch) reads only through its services.
 // Task 10c: criteria-source.ts (planCriteriaMove) reads the archive only through the thunk the planner passes;
 // compaction.ts (planCloseNoteArchive, closeNoteMoveProblem) and drop.ts (freedIds) do no IO.
-const EXTRA: string[] = ["reopen-workflow.ts", "close-workflow.ts", "criteria-source.ts", "compaction.ts", "drop.ts"];
+// Task 10d: compact-workflow.ts (planCompactCandidate) reads the archive only through the compact planner's snapshot.
+const EXTRA: string[] = ["reopen-workflow.ts", "close-workflow.ts", "criteria-source.ts", "compaction.ts", "drop.ts", "compact-workflow.ts"];
 
 function walk(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -52,6 +53,8 @@ const FORBIDDEN_CALLS = [
   // Task 9b: body --to-archive and --from-manifest
   "reuseSnapshot", "prepareArchiveForSelection", "moveReservations", "materializedReservations",
   "captureManifest", "captureJsonManifest",
+  // Task 10d: compact's manifest recheck
+  "capturePlanManifestBytes",
 ];
 const freeIdentifier = (name: string) => new RegExp(`(?<![.\\w$])${name}(?![\\w$])`, "g");
 /** `{ reuseSnapshot: x }` names an option, not the function: a key after `{` or `,` followed by `:`. */
@@ -107,7 +110,7 @@ test("the write planners exist", () => {
     "write/planners/body/to-archive.ts", "write/planners/body/from-manifest.ts",
     "write/planners/reopen.ts", "write/planners/section.ts",
     "write/planners/close-open.ts", "write/planners/close-closed.ts", "write/planners/close-batch.ts",
-    "write/planners/close-criteria.ts", "write/planners/close-notes.ts",
+    "write/planners/close-criteria.ts", "write/planners/close-notes.ts", "write/planners/compact.ts",
   ]));
 });
 

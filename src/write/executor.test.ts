@@ -9,6 +9,8 @@ import type { RunContext } from "../cli-preview.js";
 import { executeWrite } from "./executor.js";
 import { openWriteSnapshot } from "./snapshot.js";
 import type { ApplyPolicy } from "./types.js";
+import { payloadSha, type FrameInput } from "../archive-file.js";
+import { setArchivedPointer } from "../ledger-edit.js";
 import { archiveWrites, tempDir } from "../../tests/kit.js";
 
 // Round 73 Task 7 (spec §6, §13 I8): status, priority and rename run through
@@ -36,6 +38,8 @@ const DERIVED: Record<string, () => Buffer> = {
   "custom-h2.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("\n## 附录\n", "\n## 设计笔记\n\n侧栏宽度方案：拖拽柄 + localStorage。\n\n### 备选\n\n固定三档宽度。\n\n## 附录\n")),
   /** An unclosed comment opens 附录: a kept body inserted there is invisible, so close --keep-body fails its v3 proof after the plan token. */
   "appendix-comment.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("## 附录\n", "## 附录\n<!--\n")),
+  /** custom-h2 and two-rounds at once: compact moves a section and a body round in one run. */
+  "compact-all.md": () => Buffer.from(DERIVED["custom-h2.md"]!().toString("utf8").replace("**期望**：可拖拽并记忆。\n", "**期望**：可拖拽并记忆。\n**复核记录（2026-11-28）**：初测失败。\n**复核记录（2026-11-30）**：复测 3 次通过。\n")),
   "two-rounds.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("**期望**：可拖拽并记忆。\n", "**期望**：可拖拽并记忆。\n**复核记录（2026-11-28）**：初测失败。\n**复核记录（2026-11-30）**：复测 3 次通过。\n")),
 };
 const fixture = (name: string) => DERIVED[name]?.() ?? fileFixture(name);
@@ -59,7 +63,9 @@ function normalize(value: unknown, dir: string, path: string): unknown {
   const digest = ledgerIdentityDigest(path);
   // Task 10b: a close plan token binds the ledger's identity (its real path), so it differs per copy.
   return JSON.parse(JSON.stringify(value ?? null).split(dir).join("$DIR").split(digest).join("<ID>")
-    .replace(/v[12]:(?:\d{4}-\d{2}-\d{2}:)?[0-9a-f]{64}/g, "<PLAN>"));
+    .replace(/v[12]:(?:\d{4}-\d{2}-\d{2}:)?[0-9a-f]{64}/g, "<PLAN>")
+    // Task 10d: a compact v3 intent's checksum binds the ledger's identity too.
+    .replace(/v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}/g, "<PLAN3>"));
 }
 
 const tokenOf = (stderr: string) => /add --if-unchanged (\S+)\)/.exec(stderr)?.[1];
@@ -686,4 +692,179 @@ test("snap.recapture() reads the manifest again, as the open captured it", () =>
   rmSync(m);
   expect(() => snap.recapture().manifest()).toThrow();
   expect(snap.recapture().identityKey()).toEqual(snap.identityKey());
+});
+
+// Task 10d: compact. Its token (a v3 intent, or a v2/v1 whole-ledger token)
+// binds the ledger's identity: previews and the refusals before the open run
+// on one shared copy with both builds; each build then previews and applies
+// on its own copy (text and --json), then replays its token.
+const twoNotes: Setup = async (runner, path) => { await noted("1", "复核一")(runner, path); await noted("1", "复核二")(runner, path); };
+const manifestArg = (path: string, items: unknown) => ["--criteria-manifest", beside(path, "m.json", JSON.stringify(items))];
+/** A canonical v3 intent dated 2000-01-01: it decodes, so the date window refuses it. */
+const OLD_INTENT = `v3:2000-01-01:${Buffer.from(JSON.stringify({ snapshot: "0".repeat(16), items: [] })).toString("base64url")}:${"0".repeat(64)}`;
+const COMPACT_CASES: [string, string, (path: string) => string[], Setup?][] = [
+  ["--bodies keep-latest=1", "two-rounds.md", (path) => ["compact", path, "--bodies", "keep-latest=1"]],
+  ["--section", "custom-h2.md", (path) => ["compact", path, "--section", "设计笔记"]],
+  ["--criteria-manifest", "canonical-clean.md", (path) => ["compact", path, ...manifestArg(path, [{ id: "1", summary: null }, { id: "5", summary: "产品裁决" }])]],
+  ["--close-notes keep-latest=1", "canonical-clean.md", (path) => ["compact", path, "--close-notes", "keep-latest=1"], twoNotes],
+  ["every kind at once", "compact-all.md", (path) => ["compact", path, "--bodies", "keep-latest=1", "--section", "设计笔记", "--close-notes", "keep-latest=1",
+    ...manifestArg(path, [{ id: "5", summary: null }])], twoNotes],
+  ["nothing to move (no changes)", "canonical-clean.md", (path) => ["compact", path, "--bodies", "keep-latest=5"]],
+  ["criteria already moved (no changes)", "canonical-clean.md", (path) => ["compact", path, ...manifestArg(path, [{ id: "1", summary: null }])], criteriaMoved("1")],
+  ["a missing section (refusal)", "custom-h2.md", (path) => ["compact", path, "--section", "不存在的节"]],
+  ["an open id in the manifest (refusal)", "canonical-clean.md", (path) => ["compact", path, ...manifestArg(path, [{ id: "2", summary: null }])]],
+  ["a malformed manifest with bodies to move (refusal)", "two-rounds.md", (path) => ["compact", path, "--bodies", "keep-latest=1", ...manifestArg(path, { items: [] })]],
+  ["a missing manifest (refusal)", "canonical-clean.md", (path) => ["compact", path, "--criteria-manifest", join(dirname(path), "absent.json")]],
+];
+for (const [label, name, argv, setup] of COMPACT_CASES) {
+  test.skipIf(!hasBase || !archiveWrites)(`compact: ${label} (${name}) matches the round-73 base build`, async () => {
+    const base = await loadBase();
+    const shared = fresh(name);
+    if (setup) await setup(base, shared.path);
+    const at = argv(shared.path);
+    const previews = async (runner: Run) => [
+      await runner([...at, "--dry-run"]),
+      await runner([...at, "--dry-run", "--json"]),
+      // Refusals before the open, in their order: --if-unchanged, neither or both flags, a malformed token, an
+      // intent outside its date window, bad --bodies/--keep/--close-notes.
+      await runner([...at, "--dry-run", "--if-unchanged", "x"]),
+      await runner(at),
+      await runner([...at, "--dry-run", "--if-plan", "v1:x"]),
+      await runner([...at, "--if-plan", "v1:x"]),
+      await runner([...at, "--if-plan", OLD_INTENT]),
+      await runner([...at, "--if-plan", OLD_INTENT, "--bodies", "keep-latest=x"]),
+      await runner([...at, "--dry-run", "--bodies", "keep-latest=0"]),
+      await runner(["compact", shared.path, "--dry-run", "--keep", "x"]),
+      await runner([...at, "--dry-run", "--close-notes", "latest"]),
+      // Well-formed tokens that are not this plan's: a v1/v2 whole-ledger token, and a v3 intent with a bad checksum.
+      await runner([...at, "--if-plan", `v1:${"0".repeat(64)}`]),
+      await runner([...at, "--if-plan", `v2:${planOf((await runner([...at, "--dry-run"])).stderr)?.split(":")[1] ?? "2026-01-01"}:${"0".repeat(64)}`]),
+      await runner([...at, "--if-plan", (planOf((await runner([...at, "--dry-run"])).stderr) ?? OLD_INTENT).replace(/:[0-9a-f]{64}$/, `:${"1".repeat(64)}`)]),
+    ];
+    const expected = await previews(base);
+    expect(await previews(run)).toEqual(expected);
+    const planFrom = (text: CliResult, json: CliResult) => planOf(text.stderr) ?? (JSON.parse(json.stdout) as { plan?: string }).plan;
+    const crossed = expected[0]!.code === 0 ? planFrom(expected[0]!, expected[1]!) : undefined;
+    if (!crossed) return;
+    const apply = async (runner: Run, json: boolean) => {
+      const copy = fresh(name);
+      if (setup) await setup(base, copy.path);
+      const own = argv(copy.path);
+      const planned = planFrom(await runner([...own, "--dry-run"]), await runner([...own, "--dry-run", "--json"]))!;
+      expect(planned).toBeDefined();
+      const out = await runner([...own, "--if-plan", planned, ...(json ? ["--json"] : [])]);
+      // Replaying the token after it landed: a v3 intent whose moves are gone (exit 4), or the same no-op.
+      const replay = await runner([...own, "--if-plan", planned, "--json"]);
+      return [normalize(out, copy.dir, copy.path), normalize(replay, copy.dir, copy.path), readFileSync(copy.path, "utf8"), archiveText(copy.path)];
+    };
+    for (const json of [false, true]) expect(await apply(run, json)).toEqual(await apply(base, json));
+    // The token one build previews applies with the other (its bytes are unchanged).
+    const pinned = await run([...at, "--if-plan", crossed]);
+    expect({ code: pinned.code, stderr: pinned.code === 0 ? "" : pinned.stderr }).toEqual({ code: 0, stderr: "" });
+  });
+}
+
+// A v3 apply that meets a ledger race before publishing replans (the
+// executor's `replan`, at most three lock attempts in all), exactly as the
+// base build's runCompactAttempts did.
+const unrelated = (path: string, attempt: number) => {
+  const text = readFileSync(path, "utf8");
+  writeFileSync(path, text.replace("## 附录", `<!-- unrelated ${attempt} -->\n\n## 附录`));
+};
+for (const [label, race] of [
+  ["an unrelated edit once", (path: string, attempt: number) => { if (attempt === 1) unrelated(path, attempt); }],
+  ["an unrelated edit on every attempt", unrelated],
+  ["an edit to the reviewed round", (path: string, attempt: number) => {
+    if (attempt === 1) writeFileSync(path, readFileSync(path, "utf8").replace("初测失败。", "初测失败，已改写。"));
+  }],
+] as const) {
+  test.skipIf(!hasBase || !archiveWrites)(`compact: a pre-publish race (${label}) replans like the base build`, async () => {
+    const base = await loadBase();
+    const baseHook = ((await import(BASE_IO.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
+    const session = async (runner: Run, setHook: typeof __setTestHook, json: boolean) => {
+      const copy = fresh("two-rounds.md");
+      const at = ["compact", copy.path, "--bodies", "keep-latest=1"];
+      const planned = planOf((await runner([...at, "--dry-run"])).stderr);
+      expect(planned).toMatch(/^v3:/);
+      let attempts = 0;
+      process.env.ISSUEMD_TEST_HOOKS = "1";
+      setHook((stage) => { if (stage === "ledger-locked") race(copy.path, ++attempts); });
+      try {
+        const out = await runner([...at, "--if-plan", planned!, ...(json ? ["--json"] : [])]);
+        return [attempts, normalize(out, copy.dir, copy.path), readFileSync(copy.path, "utf8"), archiveText(copy.path)];
+      } finally {
+        setHook(undefined);
+        delete process.env.ISSUEMD_TEST_HOOKS;
+      }
+    };
+    for (const json of [false, true]) {
+      const expected = await session(base, baseHook, json);
+      expect(await session(run, __setTestHook, json)).toEqual(expected);
+    }
+  });
+}
+
+test.skipIf(!archiveWrites)("a pre-publish race replans a plan that asks to, up to its attempts", () => {
+  const frame: FrameInput = { kind: "body", key: "2", date: "2026-12-01", payload: ["", "**现象**：侧栏固定 240px，无法拖拽。"] };
+  const sha16 = payloadSha(frame.payload).slice(0, 16);
+  const attempt = (races: number, replan?: { attempts: number }) => {
+    const { path } = fresh("canonical-clean.md");
+    const context: RunContext = { argv: [], reads: [], file: path };
+    let planned = 0, locked = 0;
+    process.env.ISSUEMD_TEST_HOOKS = "1";
+    __setTestHook((stage) => { if (stage === "ledger-locked" && ++locked <= races) unrelated(path, locked); });
+    try {
+      const result = executeWrite(context, path, false, { guard: { kind: "none" }, sourceGate: false }, (snap) => {
+        planned++;
+        return {
+          change: { candidate: setArchivedPointer(snap.source.loaded.lines, snap.source.ledger, "2", sha16) },
+          frames: [frame],
+          gate: { allowPrePublishReplan: true },
+          ...(replan ? { replan } : {}),
+        };
+      }, {});
+      return { code: result.code, reason: result.meta?.retry?.reason, planned, locked, landed: readFileSync(path, "utf8").includes(`sha256=${sha16}`) };
+    } finally {
+      __setTestHook(undefined);
+      delete process.env.ISSUEMD_TEST_HOOKS;
+    }
+  };
+  expect(attempt(1, { attempts: 3 })).toEqual({ code: 0, reason: undefined, planned: 2, locked: 2, landed: true });
+  expect(attempt(5, { attempts: 3 })).toEqual({ code: 4, reason: "ledger-changed", planned: 3, locked: 3, landed: false });
+  // Without `replan` the race is refused on the first attempt.
+  expect(attempt(1)).toEqual({ code: 4, reason: "ledger-changed", planned: 1, locked: 1, landed: false });
+});
+
+test("a refusal that ranks after the plan token runs after the compare, before the commit", () => {
+  const { path } = fresh("canonical-clean.md");
+  const context: RunContext = { argv: [], reads: [], file: path };
+  const late = { code: 3, stdout: "", stderr: "issuemd x: cannot become an archive frame\n" };
+  const planner = () => ({ change: { edits: [] }, gate: {}, token: { value: "v1:mine", stale: "issuemd x: stale\n" }, afterToken: () => late });
+  const policy = (given?: string): ApplyPolicy => ({ guard: { kind: "none" }, planToken: given != null ? { given } : {} });
+  expect(executeWrite(context, path, false, policy("v1:other"), planner, {}).stderr).toBe("issuemd x: stale\n");
+  expect(executeWrite(context, path, false, policy("v1:mine"), planner, {})).toBe(late);
+  expect(executeWrite(context, path, true, policy(), planner, {})).toBe(late);
+});
+
+test("the compact open keeps a manifest problem for the planner and recaptures the manifest's bytes", () => {
+  const { path } = fresh("canonical-clean.md");
+  const context: RunContext = { argv: [], reads: [], file: path };
+  const bad = beside(path, "bad.json", "{");
+  const kept = openWriteSnapshot(context, path, true, { manifest: { path: bad, verb: "issuemd compact", kind: "compact" } });
+  if ("code" in kept) throw new Error(kept.stderr);
+  const held = kept.input(bad, { compactManifest: true });
+  expect(held.items).toEqual([]);
+  expect(held.manifest).toBeUndefined();
+  expect(held.refusal?.code).toBe(2);
+  expect(held.refusal?.line).toStartWith("--criteria-manifest: ");
+  const m = beside(path, "m.json", JSON.stringify([{ id: "1", summary: null }]));
+  const snap = openWriteSnapshot(context, path, true, { manifest: { path: m, verb: "issuemd compact", kind: "compact" } });
+  if ("code" in snap) throw new Error(snap.stderr);
+  const opened = snap.input(m, { compactManifest: true });
+  expect(opened.items).toEqual([{ id: "1", summary: null }]);
+  expect(snap.recapture().manifestBytes().bytes.equals(opened.manifest!.bytes)).toBe(true);
+  writeFileSync(m, "[]");
+  expect(snap.recapture().manifestBytes().bytes.toString()).toBe("[]");
+  rmSync(m);
+  expect(() => snap.recapture().manifestBytes()).toThrow();
 });
