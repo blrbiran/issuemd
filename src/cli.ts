@@ -192,28 +192,31 @@ function readModule(): Promise<typeof import("./commands/read.js")> {
   return readCommandsModule ??= import("./commands/read.js");
 }
 
+type HarvestHook = (argv: readonly string[], stack: string | undefined) => (result: CliResult) => void;
+
 export async function run(argv: string[]): Promise<CliResult> {
-  if (!process.env.ISSUEMD_GOLDEN_HARVEST) return runCommand(argv, false);
-  // Round 72: record the call's inputs and what it returned for the golden
-  // corpus (test runs only; scripts/golden.mjs).
-  const finish = await harvestStart(argv, new Error().stack);
+  // Round 73: the golden-corpus harvest (scripts/golden.mjs) installs this
+  // hook from a bun test preload; nothing in the package knows how it works.
+  const hook = (globalThis as Record<symbol, unknown>)[Symbol.for("issuemd.harvest")] as HarvestHook | undefined;
+  if (!hook) return runCommand(argv, false);
+  let finish: (result: CliResult) => void = () => undefined;
+  try {
+    finish = hook(argv, new Error().stack);
+  } catch {
+    // Best effort: the harvest never changes a call.
+  }
   const result = await runCommand(argv, false);
-  finish(result);
+  try {
+    finish(result);
+  } catch {
+    // Same.
+  }
   return result;
 }
 
 /** The bin can stream results without changing the materialized run() API. */
 export async function runForBin(argv: string[]): Promise<BinResult> {
   return runCommand(argv, true);
-}
-
-async function harvestStart(argv: readonly string[], stack: string | undefined): Promise<(result: CliResult) => void> {
-  try {
-    return (await import("./golden-harvest.js")).harvestStart(argv, stack);
-  } catch {
-    // Best effort: the harvest never changes a call.
-    return () => undefined;
-  }
 }
 
 /** Run one command. Async so the read module loads only when a read verb runs. */

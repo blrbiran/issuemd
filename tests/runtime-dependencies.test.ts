@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import ts from "typescript";
 import { built } from "./built.js";
@@ -94,4 +94,21 @@ test("the bin is a bundle whose chunks report the package version", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
   const version = spawnSync(process.execPath, [built("bin/issuemd.js"), "--version"], { encoding: "utf8" });
   expect(version.stdout.startsWith(`${pkg.version} (build: `)).toBe(true);
+});
+
+test("the bin bundle and dist/src carry no harvest code", () => {
+  // Round 73: the golden harvest hook lives in tests/golden/preload.ts; the
+  // package neither ships nor even names it.
+  const files = [built("bin/issuemd.js")];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = resolve(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith(".js")) files.push(path);
+    }
+  };
+  walk(built("chunks"));
+  walk(built("src"));
+  const offenders = files.filter((file) => /harvestStart|golden-harvest|ISSUEMD_GOLDEN_HARVEST/.test(readFileSync(file, "utf8")));
+  expect(offenders).toEqual([]);
 });

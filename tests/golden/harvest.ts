@@ -2,7 +2,7 @@
  * @internal Round 72 golden corpus: record the inputs of each in-process CLI
  * call while the test suite runs (`ISSUEMD_GOLDEN_HARVEST=DIR`), so
  * scripts/golden.mjs can replay it against a frozen build and a candidate.
- * Loaded only when that variable is set; reads files and appends one JSON
+ * Installed by tests/golden/preload.ts only when that variable is set; reads files and appends one JSON
  * line per call to DIR/<pid>.jsonl. It never changes the call and never
  * throws: a call it cannot record faithfully is skipped, with the reason.
  *
@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ledgerIdentityDigest } from "./body-manifest.js";
+import { ledgerIdentityDigest } from "../../src/body-manifest.js";
 
 const MAX_FILE = 2 * 1024 * 1024;
 const KEPT_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_ARCHIVE_INDEX", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
@@ -102,7 +102,7 @@ function record(argv: string[], stack: string | undefined): object {
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 // The repository root when the tests run from source: `--version` prints
 // <root>/src, which the worker prints as $BUILD/src.
-const sourceRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+const sourceRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
 type Entry = { argv: string[]; dirs: string[]; files: Record<string, string>; identities: Record<string, string> } & Record<string, unknown>;
 
