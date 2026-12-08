@@ -39,7 +39,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, same, settleRecord } from "./golden-lib.mjs";
+import { chooseTokenMode, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, same, settleRecord } from "./golden-lib.mjs";
 import { testRanges } from "./test-ranges.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -221,7 +221,14 @@ async function record(build) {
     // re-normalized expectation is told apart from a changed one.
     const views = retired.has(item.id) ? { legacy: true } : {};
     // The two replays run in different workers (fresh module state each).
-    const [first, second] = await Promise.all([lanes.replay(corpus, item, index, {}, views), lanes.replay(corpus, item, index + 1, {}, views)]);
+    // A token apply replays bound to its preview, or the round-72 way when
+    // only that is faithful (chooseTokenMode); the choice is kept on the case.
+    const { mode, replays: [first, second] } = await chooseTokenMode(item, (tokenMode) => {
+      const replayed = { ...item, tokenMode };
+      return Promise.all([lanes.replay(corpus, replayed, index, {}, views), lanes.replay(corpus, replayed, index + 1, {}, views)]);
+    });
+    if (mode === "unbound") item.tokenMode = "unbound";
+    else delete item.tokenMode;
     const outcome = settleRecord(item, first, second, retired.has(item.id));
     if (outcome.keep) {
       alarms.push({ id: item.id, alarm: outcome.alarm, sources: item.sources });
@@ -266,7 +273,9 @@ async function record(build) {
     dateDependent: items.filter((item) => item.dateDependent).length,
     renormalized, retiredKept: alarms.length,
     tokenFrom: items.filter((item) => item.tokenFrom && item.expected).length,
-    tokenFromFaithful: items.filter((item) => item.tokenFrom && item.expected && item.faithful).length,
+    tokenFromFaithful: items.filter((item) => item.tokenFrom && item.expected && item.faithful && item.tokenMode !== "unbound").length,
+    tokenUnboundFaithful: items.filter((item) => item.tokenFrom && item.expected && item.faithful && item.tokenMode === "unbound").length,
+    tokenUnfaithful: items.filter((item) => item.tokenFrom && item.expected && !item.faithful).length,
     producerFailed: items.filter((item) => item.tokenFrom && item.expected?.code === "producer-failed").length,
   }));
   // A retired case whose frozen-build replay differs deterministically from

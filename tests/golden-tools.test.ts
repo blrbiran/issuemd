@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileS
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { caseId, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, settleRecord, staleToken } from "../scripts/golden-lib.mjs";
+import { caseId, chooseTokenMode, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, settleRecord, staleToken } from "../scripts/golden-lib.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { extractToken, maskedFiles, maskFileKeys, normalizeIdentityTokens } from "../scripts/golden-normalize.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
@@ -476,6 +476,30 @@ describe("session replay", () => {
     const result = await replayed(consumer);
     expect(result.code).toBe(0);
     expect(faithfulTo(consumer.item, result)).toBe(false);
+  });
+
+  // Controller ruling on Task 4: a refusal the test saw after editing its
+  // ledger stays pinned, replayed the round-72 way.
+  test("a stale-after-preview refusal is recorded unbound, and faithful", async () => {
+    const cases = await session(async (call, _d, f) => {
+      const preview = await call(["status", f, "2", "观察", "--dry-run", "--json"]);
+      writeFileSync(f, readFileSync(f, "utf8").replace("侧栏固定 240px", "侧栏固定 260px"));
+      expect((await call(["status", f, "2", "观察", "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged])).code).toBe(4);
+    });
+    const consumer = cases[1]!;
+    expect(consumer.item.tokenFrom).toBeDefined();
+    const { mode, replays } = await chooseTokenMode(consumer.item, async (tokenMode: string) => {
+      const item = { ...consumer, item: { ...consumer.item, tokenMode } };
+      return [await replayed(item), await replayed(item)];
+    });
+    expect(mode).toBe("unbound");
+    expect(replays[0].code).toBe(4);
+    expect(faithfulTo(consumer.item, replays[0])).toBe(true);
+    expect(staleToken({ ...consumer.item, tokenMode: "unbound" })).toBe(false);
+    // An unbound --if-plan stays unretirable (spec §13 I2).
+    expect(staleToken({ ...consumer.item, argv: ["close", "$CASE/d0/x.md", "2", "--if-plan", v2], tokenMode: "unbound" })).toBe(true);
+    // Bound, the rerun preview sees the edit and the apply succeeds: not what the test saw.
+    expect(faithfulTo(consumer.item, await replayed(consumer))).toBe(false);
   });
 
   test("a producer that prints no token is a producer-failed result, never a skip", async () => {

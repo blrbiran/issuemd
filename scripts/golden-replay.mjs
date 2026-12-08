@@ -14,7 +14,8 @@
  * every other file the producer left (an archive, an index, a report), and
  * runs the case with the new token. A producer that throws or prints no
  * unique token makes the result `producer-failed`, which equals no
- * expectation: verify reports it, never skips it.
+ * expectation: verify reports it, never skips it. A case whose `tokenMode` is
+ * "unbound" replays as before round 73 (identity digests rewritten only).
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -77,7 +78,9 @@ export function createReplay({ run, ledgerIdentityDigest, buildDir, home = proce
       // date holds.
       Object.assign(process.env, { ISSUEMD_TEST_DATE: PINNED_DATE, ISSUEMD_TEST_HOOKS: "1" }, item.env, extraEnv);
       let result;
-      if (item.tokenFrom) {
+      // Controller ruling on Task 4: a case `record` found faithful only the
+      // round-72 way (`tokenMode: "unbound"`) replays without its producer.
+      if (item.tokenFrom && item.tokenMode !== "unbound") {
         const printed = await call(item.tokenFrom.producer.argv.map(fill), caseRoot);
         const at = applyToken(item.argv);
         const token = at && at.flag === item.tokenFrom.flag && printed.code !== "throw"

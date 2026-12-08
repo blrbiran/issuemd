@@ -169,6 +169,23 @@ export function settleRecord(item, first, second, retired) {
 }
 
 /**
+ * The replay mode of a token apply with `tokenFrom` (controller ruling on
+ * Task 4): `bound` (rerun the preview, apply its token) when that is
+ * deterministic and faithful; else `unbound` (the round-72 replay: identity
+ * digests rewritten only) when that is; else `bound`, unfaithful. A test that
+ * edits its ledger after the preview keeps its refusal pinned this way.
+ * `pair(mode)` replays the case twice in `mode`. Returns the mode and its
+ * two replays.
+ */
+export async function chooseTokenMode(item, pair) {
+  const ok = ([first, second]) => same(first, second) && faithfulTo(item, first);
+  const bound = await pair("bound");
+  if (!item.tokenFrom || ok(bound)) return { mode: "bound", replays: bound };
+  const unbound = await pair("unbound");
+  return ok(unbound) ? { mode: "unbound", replays: unbound } : { mode: "bound", replays: bound };
+}
+
+/**
  * Whether a case's replay `result` is the scenario its test observed (final
  * review C1); a volatile case's with random names masked.
  */
@@ -317,7 +334,7 @@ export function normalizeEntry(entry, blobs) {
  * stays).
  */
 export function staleToken(item) {
-  if (item.tokenFrom) return false;
+  if (item.tokenFrom && item.tokenMode !== "unbound") return false;
   for (let at = 0; at < item.argv.length; at++) {
     const flag = item.argv[at];
     const value = flag.includes("=") ? flag.slice(flag.indexOf("=") + 1) : item.argv[at + 1];
