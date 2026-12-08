@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-08（第七十一轮：测试文件纳入 `npm run typecheck`（`tsconfig.test.json`，含 noUnusedLocals）、再退役 7 条、清掉 14 个死名、修复一条从未测到印章的用例、退役探针要求唯一匹配；第七十轮：退役探针改为真实构建、Windows 归档写契约枚举与 CI、按契约语义退役 22 条）。当前开发线版本仍为 `0.1.0`。
+更新于 2026-12-08（第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本仍为 `0.1.0`。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -34,6 +34,32 @@
 第五十四轮将开放项 `close` 单条与批量规划接到同一个工作流模块，抽出 `compact` 尝试及逆序证明，去掉序列化原稿的 WeakMap。常规大归档关闭在证明无 ID 解除保留时省去提示读取，写入复核和新 fd 实际回读采用分块。#286 继续开放。
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
+
+## 第七十二轮（2026-12-08）
+
+- **决策。** owner 本轮把 #286「架构/性能重构总方案」排在 Windows CI 之前（Windows 209 失败等重构后再修），选**方案 B**：新核心并行建、按命令族切换，每次切换逐字差分并同提交退役旧路径与被覆盖测试。选项框裁定：先写 spec 并派独立审阅；esbuild 可作 devDependency（实测 ≥15 ms 才采用）；以「黄金语料 + 自动变异验证」为主 oracle 批量退役测试；本轮末授权 push（仅本轮）。
+- **设计与审阅。** [第七十二轮设计](../superpowers/specs/2026-12-08-issuemd-286-round72-design.md)（§9 审阅处置优先于正文：3 BLOCKER / 6 IMPORTANT 全部采纳，§10 是实施者代 owner 的 6 个裁定）；[实施计划](../superpowers/plans/2026-12-08-issuemd-286-round72.md)。实现后派最强模型做整分支终审（结论与处置见本节末）。
+- **S72-1 读命令按需诊断。** `CheckScope` 增加 `{ criteriaFor }`：纯文本 `list`、文本 `counts`、文本 `find` 走 `"errors"`；文本 `show` 只为所示 issue 跑正文检查（W268/W281/W290）；所有 `--json` 维持 `full`。门禁 `src/round72-read-scope.test.ts`（1,500 份生成台账上 errors 与选中 id 的判据 warning 与 full 逐项相同；对 round72 基线构建的 CLI 逐字差分含 `find`）。
+- **check 的两处二次方。** `movesFreeNothing` 的 `inRun`（每引用扫全部 run）与 `findRow`（每个 `#N` 扫全部行），以及 `allocation` 的逐引用 `findRow`：改为逐行位图与一次性行索引 `src/row-holder.ts`（与 `findRow` 等价测试 `src/round72-scaling.test.ts`；放在新模块是因为 `ledger-read.d.ts` 属包根 15 份冻结声明）。
+- **散文扫描精确快路径。** 一行 prose 不含 `台账/ledger`（不分大小写）、`.md`、`的` 时任何前缀都不可能产生 mention，命中直接取继承上下文。旧实现逐字拷为 `tests/oracles/ledger-search-r71.ts`，在 fixtures、三份真实台账与 5,000 份生成台账上 `references/literalHtml/tagOpen` 逐项相同。`findLedgerText` 改用缓存的 `proseScan`（它扫的正是 `sourceRanges(ledger)`），`find` 不再二次扫描。
+- **黄金契约语料（主 oracle）。** `ISSUEMD_GOLDEN_HARVEST=DIR` 让 `run()/runForBin()` 记录每次进程内调用的输入（argv、相关台账/归档字节、身份摘要、白名单环境）；`node scripts/golden.mjs harvest` 跑全量并去重合并进 `golden/corpus.json.gz`（3.2 MB）；`record BUILD` 用冻结构建在**进程内**重放两次（`scripts/golden-worker.mjs`，比对 code/stdout/stderr/**meta**/写出文件，存 SHA-256），不确定的标记排除；`verify [BUILD]`（`npm run golden`，CI 已加步骤）逐字校验，本机约 1 分钟。7,899 次调用 → **6,662 个确定性用例**（每例另录 `ISSUEMD_TEST_PLATFORM=win32` 期望 `expectedWin32` 并一同校验；`faithful` = 重放与采集时测试实际看到的结果逐字相同；`dateDependent` = 换一个固定日期输出就变）。不采集：stdin、故障/时序钩子、符号链接、非常规权限、目录内未点名的隐藏文件（锁）；`.idx` 不重放（标 `idxDropped`）、写出的 `.idx` 只比是否存在；`--version` 的构建路径归一为 `$BUILD`。**有意改变行为时**：用新构建 `record --only ID…/--source FILE:LINE` 重录受影响用例，并在提交里说明。
+- **按语料批量退役测试。** `scripts/golden-retire.mjs`：只退役「通过/失败完全由语料逐字比较的数据决定」的用例——只经 `run()` 结果与文件字节观察 CLI（不引用内部模块、仓库文件（fixtures 除外）、env、计时、spawn、并发、链接/权限 API），每个 `run(` 调用点都对应该用例的已录确定性语料，无被跳过调用、无不可重绑的应用令牌（`--if-plan`、身份不在映射中的 `--if-unchanged`）、无 `.idx` 丢弃、语料全部 `faithful` 且非 `dateDependent`、kit 只用纯夹具写入器，且不是循环/函数里生成的用例。`scripts/golden-mutation-check.mjs`：对照组 + 7 个变异（诊断顺序、读视图提示、单元格转义、写出的表标题、缺号文案、manifest 两处），语料在每个变异下都抓到了被退役用例抓到的一切（0 缺口）。`test-inventory compare` 接受 `oracle: "golden"` 条目（其用例须仍在语料且已录）。结果：**测试 3,115 → 2,316（690 条整测试退役，含 test.each 行共 −799），测试代码 43,396 → 35,628 行（−18%），文件 262 → 246**；inventory 0 未登记丢失。
+- **bin 打包。** `scripts/build.mjs` 在 tsc 后用 esbuild 把 `bin/issuemd.js` 原位替换为 ESM bundle，按命令族拆 chunk 到 `dist/chunks/`；`dist/src/**` 与声明仍是 tsc 产物（包 API 不变）。离线 `npm pack` 安装复验 bin、版本、23 个包导出。`tests/runtime-dependencies.test.ts` 的图门禁改从 `src/cli.js` 起算（bundle 由它构建），新增「bin 是 bundle 且版本正确」用例。`--version` 的 `(build: …)` 现在指向 `dist/bin`（安装位置文本，非契约，§10.3）。
+- **性能（本机 macOS arm64 / Node 24，round72 起点构建 vs HEAD，交替 5 轮中位数；20 MB 为 1 轮；输出逐字相同）。**
+
+  | 负载 | list | counts | show | check | find | counts/list --json |
+  |---|---|---|---|---|---|---|
+  | 真实 606 KB 台账 | 220→90 ms（2.4×） | 210→80（2.6×） | 200→90（2.2×） | 280→260（1.1×） | 280→130（2.2×） | ≈1.0× |
+  | 合成 0.6 MB | 2.6× | 2.8× | 2.5× | 1.1× | 2.1× | ≈1.1× |
+  | 合成 5 MB | 1450→340（4.3×） | 4.3× | 4.4× | 2940→1610（1.8×） | 2.6× | ≈1.0× |
+  | 合成 20 MB | 5660→1190（4.8×） | — | 4.8× | **36,900→6,100（6.1×）** | 2.2× | — |
+
+  `--version` 70→60 ms（打包；paired 15 轮各命令省 28–47 ms）。峰值 RSS：真实台账 `list` 96→74 MB，5 MB `list` 301→172 MB，20 MB `list` 591→374 MB、`find` 976→614 MB。`check` 在 20 MB 上由二次方变为线性。**不宣称 100×**：单进程地板（node 33 ms）使单命令端到端 100× 不可能；数量级收益在随规模增长的负载上（20 MB `check` 6×）。合成台账由 `node scripts/scale-fixture.mjs OUT SIZE_KB [SEED]` 生成（可提交、无真实数据）。
+- **代码规模评估（供下一轮）。** 运行时 30.9k 行：死导出仅约 16 行，6 行窗口的字面重复仅 132 行——「删一半运行时代码」已无低垂果实，余量是不同规则本身（诊断、历史格式、安全保证）。继续减量需要结构性收敛：S73 统一写执行器（每动词 `plan → EditPlan`）、S74 归档编解码收敛、规则注册表化（设计 §4「后续轮次」）。黄金语料已覆盖全部写动词的预演/应用对（除不可重绑令牌的应用），可作这些切片的 oracle。
+- **终审与修复。** 最强模型整分支终审：引擎改动（读命令按需诊断、二次方查找、散文快路径、打包）正确；**C1**：首版退役把 7 条 `--from-manifest` 用例算作「已覆盖」，但 manifest 引用的条目文件未采集，重放走 ENOENT——已修（采集同时记录测试实际看到的结果，`record` 只把重放与之逐字相同的标 `faithful`，同输入多次观察不同标 `observedConflict`；全部已退役用例从 `273e0dd` 恢复后按新规则重退役，这 7 条保留）。**I1** win32 期望逐例录制并校验；**I2** 日期相关用例不退役；**I3** kit 名单白名单。M1–M3（采集代码随包发布但无环境变量时惰性；相对路径改写；采集时多一次动态 import）记录未改。第一版退役的两笔提交仍在 Git 历史里，由修复提交整体恢复再重退役。
+- **验收（HEAD）。** typecheck（含测试）；全量 `TZ=UTC npm test` **2,317 通过 / 0 失败**（246 文件）；`ISSUEMD_TEST_PLATFORM=win32` 全量 0 失败（435 跳过）；`golden verify` 6,662/6,662（含 win32 期望）；`test-inventory` 对本轮起点 3,115 → 2,316、0 未登记丢失；`api-probe` 15 声明 0 失败；`parity` 254；`growth-gate` PASS；`real-ledger-probe` 三份真实台账 + 健康副本 **68/68 逐字相同**、SHA 不变、无 `.idx`；离线 pack 安装可用。
+- **放弃/未做（已测或已判）。** ① 正文扫描进一步共享（S72-3）：剩余热点 `nearestMention`/跨行行内代码的精确改写审阅已指出多处陷阱，真实台账收益 <10%，本轮不做。② `scanProse` 与 `hashRepairRanges` 共享 `multilineInlineCodeRanges`：二者输入不同（`protectedLines` vs `searchable`），不可证等价。③ `maintenance.ts` 的重复参数表（52 行）：收益小，未动。④ 跨进程诊断缓存仍按第六十七/六十八轮否决。
+- **下一步建议。** ① 修 Windows CI 209 失败（第七十一轮分类；`fileURLToPath`、路径分隔、`fsync` EPERM、可执行位、锁 pid），变绿后去掉 `continue-on-error`；manifest 输入读取在 Windows「降级实现 vs 按契约拒绝」需 owner 裁定（「等待用户决策」61）。注意：CI 上 `npm run golden` 是首次在 Linux 跑，若有平台差异（错误文案、路径）先看 `golden.mjs verify` 的 DIFF 再决定归一或重录。② S73 统一写执行器（入口条件已满足）。③ 继续退役：剩余主要拒因是「日期相关」（约 650，可改为每个写日期的动词保留一条真实日期用例后放开）、「调用点不在语料」、「引用内部模块」、「`.idx` 丢弃」、「不可重绑令牌」（可让 worker 把同一测试内的调用串成会话，先重放产生令牌的预演再重写 argv）、「重放与测试所见不同」（多为 manifest 内含原始临时路径或引用未采集文件：可在采集时把文件内容里的原路径模板化并按 manifest 采集条目文件）。
 
 ## 第七十一轮（2026-12-08）
 
@@ -1194,6 +1220,8 @@ C（已关闭历史清理与守恒）：
 - 「用户裁定」可能没想透：遇到冲突先摆事实、给推荐，让用户重新决定（第八轮就据此重开了 #18、#34、#21）。
 
 ## 等待用户决策 / 动作
+
+61. **第七十二轮（owner 在选项框裁定方案 B；以下为实施者代裁定，待复核）。** ① push：本轮授权推送，已推（见本轮末 `git rev-list --left-right --count origin/main...main` 应为 `0 0`）。② 设计 §10 的 6 个裁定：预演→应用对进语料（令牌身份重写）；测试↔语料用栈帧 + 静态 `test(` 解析映射，spawn-only 测试不退役；`--version` 构建路径可变、版本号不可变；符号链接/特殊权限/锁排除、`.idx` 不重放；记录与校验固定日期与时区；判据提示密集语料由采集的测试台账提供。③ 退役判定是「静态可观察性规则 + 覆盖」并以 5 个变异 + 对照抽检，而不是逐条变异——若 owner 要更强证据，可加变异再跑 `golden-mutation-check.mjs`。④ **待裁定**：Windows 上 `--from-manifest`/`--criteria-manifest` 的输入读取是「降级实现」还是「按契约拒绝 + 跳过测试」（第七十一轮遗留）。⑤ 是否接受「运行时代码减半」改为以 S73/S74 结构收敛为路径（本轮评估：无低垂果实）。
 
 60. **第七十一轮（owner 已在选项框裁定）。** ① push：已推 `1b3f58b..b60a468`（授权仅本轮；记录首跑结果的这笔 handoff 提交未推，第二次 push 被自动模式拦下）。② 下一轮主线：修 Windows CI 暴露的问题（首跑 209 失败，分类见第七十一轮）。manifest 输入读取在 Windows 是「降级实现」还是「按契约拒绝 + 跳过」可能需要 owner 裁定。
 
