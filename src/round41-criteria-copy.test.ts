@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { canonical, tempDir } from "../tests/kit.js";
@@ -52,5 +52,15 @@ test("A6: W261, new and sync --criteria-labels give the same relabel command", a
   expect(done.code).toBe(0);
   expect((await warningsOf(path)).filter(({ code }) => code === "W261")).toEqual([]);
   expect((await showJson(path)).criteriaItems).toEqual(["a", "b"]);
+});
+
+test("A11: close --keep-body numbers two criteria blocks like the read view", async () => {
+  const path = ledger("**现象**：x\n\n**验收判据**\n\n1. A\n2. B\n\n**现场**：y\n\n**验收判据**\n\n1. C\n");
+  const view = (await showJson(path)).criteria;
+  expect(view).toBe("1. A；2. B；3. C");
+  const closed = await run(["close", path, "2", "--keep-body", "--criteria-from-body"]);
+  expect(closed.code).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain("1. A；2. B；3. C");
+  expect((await run(["show", path, "2", "--json"])).stdout).toContain("1. A；2. B；3. C");
 });
 

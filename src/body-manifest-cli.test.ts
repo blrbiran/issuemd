@@ -53,6 +53,18 @@ test("dry-run then if-plan applies the reviewed batch", async () => {
   expect((await run(["show", path, "4", "--body-only"])).stdout).toContain("滚动 60fps");
 });
 
+test("one invalid body refuses the whole batch, byte for byte", async () => {
+  const path = fixture();
+  const before = readFileSync(path);
+  const m = manifest([
+    { id: "2", body: "**现象**：ok。\n\n**验收判据**：x\n", allowRemove: ["根因", "期望"] },
+    { id: "3", body: "## a heading is not a body\n" },
+  ]);
+  const result = await run(["body", path, "--from-manifest", m, "--dry-run"]);
+  expect(result.code).not.toBe(0);
+  expect(readFileSync(path)).toEqual(before);
+});
+
 test("changing a body after the preview makes --if-plan exit 4", async () => {
   const path = fixture();
   const m = manifest([{ id: "2", body: "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n", allowRemove: ["根因", "期望"] }]);
@@ -71,6 +83,34 @@ test("changing the ledger after the preview makes --if-plan exit 4", async () =>
   expect((await run(["new", path, "--title", "插入", "--body-file", write("insert.md", "**验收判据**：y\n")])).code).toBe(0);
   const applied = await run(["body", path, "--from-manifest", m, "--if-plan", preview.plan]);
   expect(applied.code).toBe(4);
+});
+
+test("a no-op manifest prints (no changes)", async () => {
+  const path = fixture();
+  const current = (await run(["show", path, "2", "--body-only"])).stdout;
+  const m = manifest([{ id: "2", body: current }]);
+  const result = await run(["body", path, "--from-manifest", m, "--dry-run"]);
+  expect(result.code).toBe(0);
+  expect(result.stdout.trim()).toBe("(no changes)");
+});
+
+test("an id that is not a unique open singleton is refused", async () => {
+  const path = fixture();
+  const m = manifest([{ id: "1", body: "**验收判据**：x\n" }]); // #1 is closed
+  const result = await run(["body", path, "--from-manifest", m, "--dry-run"]);
+  expect(result.code).not.toBe(0);
+  expect(result.stderr).toContain("1");
+});
+
+test("a selected body may not retarget an existing link reference", async () => {
+  // The ledger defines [guide] to one URL; a body that redefines it to another
+  // would silently repoint an untouched [x][guide] elsewhere.
+  const withRef = canonical.replace("## 附录", "## 附录\n\n[e.g.][guide] and [guide][]\n\n[guide]: https://example.com/old\n");
+  const path = fixture(withRef);
+  const m = manifest([{ id: "2", body: "**现象**：x。\n\n[guide]: https://example.com/new\n\n**验收判据**：重启后保持上次宽度。\n", allowRemove: ["根因", "期望"] }]);
+  const result = await run(["body", path, "--from-manifest", m, "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("retargets link reference");
 });
 
 test("a batch that would touch bytes outside the selected bodies is refused", async () => {

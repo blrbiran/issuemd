@@ -94,6 +94,31 @@ test.skipIf(!archiveWrites)("a torn archive tail does not hide a complete frame 
   expect(shown.stdout).toContain(PHENOMENON);
 });
 
+test.skipIf(!archiveWrites)("a pointer next to a kept body: the kept body is shown and the conflict named", async () => {
+  const framed = await closed();
+  const kept = fresh();
+  expect((await run(["close", kept.path, "2", "--criteria-from-body", "--keep-body"])).code).toBe(0);
+  const pointer = readFileSync(framed.path, "utf8").split("\n").find((line) => line.startsWith("<!-- issuemd:archived kind=body key=2 "))!;
+  writeFileSync(kept.archive, readFileSync(framed.archive));
+  writeFileSync(kept.path, readFileSync(kept.path, "utf8").replace("## 附录\n", `## 附录\n\n${pointer}\n`));
+  const shown = await run(["show", kept.path, "2", "--json"]);
+  const view = JSON.parse(shown.stdout);
+  expect(view.body.source).toBeUndefined();
+  expect(view.body.archived).toBe(true);
+  expect(shown.stderr).toMatch(/#2 also has an archive pointer \(L\d+\).*W278/);
+});
+
+test.skipIf(!archiveWrites)("label line numbers in an archive-file body are archive-file lines", async () => {
+  const text = canonical.replace("**期望**：可拖拽并记忆。", "**备注**：甲\n**备注**：乙");
+  const { path, archive } = await closed(text);
+  const shown = await run(["show", path, "2", "--label", "备注", "--occurrence", "2"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stdout).toBe("**备注**：乙");
+  const lines = readFileSync(archive, "utf8").split("\n");
+  const expected = lines.flatMap((line, at) => line.startsWith("**备注**") ? [`L${at + 1}`] : []);
+  expect(shown.stderr).toContain(`(${expected.join(", ")}); showing occurrence 2 (${expected[1]})`);
+});
+
 test.skipIf(!archiveWrites)("stdin ledger: the warning asks for a real path, never 'issuemd check -'", async () => {
   const { path } = await closed();
   const child = Bun.spawn(["bun", "run", "bin/issuemd.ts", "show", "-", "2"], { stdin: Bun.file(path), stdout: "pipe", stderr: "pipe" });

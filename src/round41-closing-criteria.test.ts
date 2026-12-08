@@ -156,6 +156,14 @@ test.skipIf(!archiveWrites)("criteria set to a third text still reports; aligned
   expect(read(dropped)).toContain("| 2 | 已修 | P1 | 侧栏宽度不可调 | 重启后保持上次宽度。 |");
 });
 
+test.skipIf(!archiveWrites)("a body whose **关闭时判据** matches 验收判据 (or is empty) has no W285", async () => {
+  const same = fresh(withCriteria("**验收判据**：\n1. a\n2. b\n\n**关闭时判据**：1. a；2. b"));
+  expect(await w285(same)).toEqual([]);
+  const empty = fresh(withCriteria("**验收判据**：a\n\n**关闭时判据**："));
+  expect(await w285(empty)).toEqual([]);
+  expect((await run(["close", empty, "2", "--dry-run"])).code).toBe(0);
+});
+
 test.skipIf(!archiveWrites)("已修 + reopen promotes the table criteria: no W285 for a hash, a `；`-joined cell, or a multi-line list", async () => {
   for (const [block, criteria] of [
     ["**验收判据**：old", "fixed in a1b2c3d4, 12/12"],

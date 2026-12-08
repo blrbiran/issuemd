@@ -64,6 +64,13 @@ test.skipIf(!archiveWrites)("a fenced ## 附录 inside a kept-body payload does 
   expect(await w266(path)).toEqual([]);
 });
 
+test.skipIf(!archiveWrites)("a closed fence example under ## 怎么用 is not reported as W266", async () => {
+  const path = fresh(canonical.replace("<!-- issuemd:guide:end -->\n", "<!-- issuemd:guide:end -->\n\n```markdown\n## 附录\n```\n"));
+  expect(await w266(path)).toEqual([]);
+  const closed = await run(["close", path, "2", "--status", "已修", "--dry-run"]);
+  expect(closed.code).toBe(0);
+});
+
 test.skipIf(!archiveWrites)("an unclosed fence at the end of the last issue that swallows the real ## 附录 is refused and reported", async () => {
   const path = fresh(canonical.replace(issue4Criteria, `${issue4Criteria}\n\`\`\`text\nlog tail\n`));
   const before = sha(path);

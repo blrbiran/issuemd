@@ -5,9 +5,17 @@
  * Loaded only when that variable is set; reads files and appends one JSON
  * line per call to DIR/<pid>.jsonl. It never changes the call and never
  * throws: a call it cannot record faithfully is skipped, with the reason.
+ *
+ * Besides the inputs it records what the test observed (exit code, stdout,
+ * stderr, meta and the files the replay will hold afterwards, normalized and
+ * hashed exactly as scripts/golden-worker.mjs does), so `golden.mjs record`
+ * can refuse a case whose replay is not the scenario the test saw (an input
+ * file the harvest did not capture, final review C1).
  */
-import { appendFileSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ledgerIdentityDigest } from "./body-manifest.js";
 
 const MAX_FILE = 2 * 1024 * 1024;
@@ -91,20 +99,93 @@ function record(argv: string[], stack: string | undefined): object {
   return { argv, cwd, dirs: [...dirs], files, identities, env, frames: testFrames(stack), ...(dropped.length ? { idxDropped: true } : {}) };
 }
 
-/** Append the call's record; any failure is recorded as a skip. */
-export function harvest(argv: readonly string[], stack: string | undefined): void {
+const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+// The repository root when the tests run from source: `--version` prints
+// <root>/src, which the worker prints as $BUILD/src.
+const sourceRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+
+type Entry = { argv: string[]; dirs: string[]; files: Record<string, string>; identities: Record<string, string> } & Record<string, unknown>;
+
+/** What the worker's replay reports, computed from the test's own call. */
+function observe(entry: Entry, before: Map<string, Set<string>>, result: { code: number; stdout: string; stderr: string; meta?: unknown }) {
+  const dirs = [...entry.dirs].sort((a, b) => b.length - a.length);
+  const forms: [string, string][] = [];
+  dirs.forEach((dir, index) => {
+    for (const form of new Set([realpathSync(dir), dir])) forms.push([form, `$CASE/d${index}`]);
+  });
+  forms.sort((a, b) => b[0].length - a[0].length);
+  const digests = Object.values(entry.identities);
+  const normalize = (text: string) => {
+    let out = text;
+    for (const [form, template] of forms) out = out.replaceAll(form, template);
+    out = out.replaceAll(sourceRoot, "$BUILD");
+    digests.forEach((digest, index) => { out = out.replaceAll(digest, `<ID:${index}>`); });
+    return out;
+  };
+  const digest = (text: string | null) => text === null ? null : sha(Buffer.from(text, "utf8"));
+  const files: Record<string, string> = {};
+  dirs.forEach((dir, index) => {
+    const kept = before.get(dir) ?? new Set<string>();
+    for (const name of readdirSync(dir).sort()) {
+      const path = join(dir, name);
+      // The replay holds the captured files and whatever this call created.
+      if (!(path in entry.files) && kept.has(name)) continue;
+      if (!lstatSync(path).isFile()) continue;
+      const rel = `d${index}/${name}`;
+      if (name.endsWith(".idx")) {
+        files[rel] = "index";
+        continue;
+      }
+      const bytes = readFileSync(path);
+      const text = bytes.toString("utf8");
+      files[rel] = Buffer.from(text, "utf8").equals(bytes) ? sha(Buffer.from(normalize(text), "utf8")) : sha(bytes);
+    }
+  });
+  const sorted: Record<string, string> = {};
+  for (const key of Object.keys(files).sort()) sorted[key] = files[key]!;
+  const meta = result.meta === undefined ? null : normalize(JSON.stringify(result.meta));
+  return { code: result.code, stdout: digest(normalize(result.stdout)), stderr: digest(normalize(result.stderr)), meta: digest(meta), files: sorted };
+}
+
+/**
+ * Record a call's inputs before it runs; the returned function records what
+ * the call returned. Every failure becomes a skip; nothing ever throws.
+ */
+export function harvestStart(argv: readonly string[], stack: string | undefined): (result: { code: number; stdout: string; stderr: string; meta?: unknown }) => void {
   const dir = process.env.ISSUEMD_GOLDEN_HARVEST;
-  if (!dir) return;
+  const write = (entry: object) => {
+    try {
+      appendFileSync(join(dir!, `${process.pid}.jsonl`), JSON.stringify(entry) + "\n");
+    } catch {
+      // The harvest is best effort; the test run must not notice it.
+    }
+  };
+  if (!dir) return () => undefined;
   let entry: object;
   try {
     entry = record([...argv], stack);
   } catch (error) {
     entry = { skip: `error:${(error as Error).message.slice(0, 80)}` };
   }
-  if ("skip" in entry) entry = { ...entry, argv, frames: testFrames(stack) };
-  try {
-    appendFileSync(join(dir, `${process.pid}.jsonl`), JSON.stringify(entry) + "\n");
-  } catch {
-    // The harvest is best effort; the test run must not notice it.
+  if ("skip" in entry) {
+    write({ ...entry, argv, frames: testFrames(stack) });
+    return () => undefined;
   }
+  const kept = entry as Entry;
+  const before = new Map<string, Set<string>>();
+  try {
+    for (const path of kept.dirs) before.set(path, new Set(readdirSync(path)));
+  } catch {
+    write({ skip: "unlistable", argv, frames: testFrames(stack) });
+    return () => undefined;
+  }
+  return (result) => {
+    let observed: unknown;
+    try {
+      observed = observe(kept, before, result);
+    } catch {
+      observed = undefined;
+    }
+    write({ ...kept, ...(observed ? { observed } : {}) });
+  };
 }

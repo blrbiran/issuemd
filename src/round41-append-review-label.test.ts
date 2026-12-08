@@ -26,6 +26,26 @@ const text = (name: string, content: string) => {
 const read = (path: string) => readFileSync(path, "utf8");
 const D = "2026-12-03";
 
+test("three same-day review appends become the label, 2 and 3, each stamped", async () => {
+  const path = fresh();
+  const results = [];
+  for (const n of [1, 2, 3]) {
+    results.push(await run(["body", path, "2", "--append", "--body-file", text("r", `**复核记录（${D}）**：第${n}次。\n`)]));
+  }
+  expect(results.map((r) => r.code)).toEqual([0, 0, 0]);
+  const out = read(path);
+  expect(out).toContain(`**复核记录（${D}）**：第1次。`);
+  expect(out).toContain(`**复核记录（${D}） 2**：第2次。`);
+  expect(out).toContain(`**复核记录（${D}） 3**：第3次。`);
+  expect(results[0]!.stderr).not.toContain("renamed");
+  expect(results[1]!.stderr).toContain(`note: renamed **复核记录（${D}）** to **复核记录（${D}） 2**`);
+  expect(results[2]!.stderr).toContain(`note: renamed **复核记录（${D}）** to **复核记录（${D}） 3**`);
+  const json = await run(["body", path, "2", "--append", "--json", "--body-file", text("j", `**复核记录（${D}）**：第4次。\n`)]);
+  expect(json.code).toBe(0);
+  expect(JSON.parse(json.stdout).relabeled).toEqual({ from: `复核记录（${D}）`, to: `复核记录（${D}） 4` });
+  expect(out).toMatch(/\*\*复核记录（2026-12-03） 3\*\*：第3次。 <!-- issuemd:seq 3 /u);
+});
+
 test("--before 验收判据 renames the same way", async () => {
   const path = fresh();
   const add = (n: number) => run(["body", path, "2", "--append", "--before", "验收判据", "--body-file", text("b", `**复测记录（${D}）**：第${n}次。\n`)]);

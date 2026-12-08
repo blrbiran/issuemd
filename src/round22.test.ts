@@ -59,6 +59,12 @@ describe("check size metrics", () => {
 });
 
 describe("write-time W201 hint", () => {
+  test("body --append warns when it pushes an issue over the limits", async () => {
+    const path = ledgerFrom(fixture, "");
+    const result = await run(["body", path, "2", "--append", "--body-file", bigBody(400)]);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toContain("W201");
+  });
 
 });
 
@@ -73,6 +79,20 @@ describe("write receipts", () => {
     expect(second.stderr).toContain("#2 priority P1 → P3");
   });
 
+  test("body, close, reopen, new, split and limits all report", async () => {
+    const path = ledgerFrom(fixture, "");
+    const body = await run(["body", path, "2", "--append", "--body-file", bigBody(2)]);
+    expect(body.stderr).toMatch(/wrote .*#2 body appended/);
+    const closed = await run(["close", path, "2", "--status", "已修", "--criteria", "ok", "--drop-body"]);
+    expect(closed.stderr).toMatch(/wrote .*#2 closed as 已修/);
+    const reopened = await run(["reopen", path, "2"]);
+    expect(reopened.stderr).toMatch(/wrote .*#2 reopened as 未决/);
+    const filed = await run(["new", path, "--title", "回执检查"]);
+    expect(filed.stderr).toMatch(/wrote .*#\d+ new/);
+    expect(filed.stdout.trim()).toMatch(/^\d+$/);
+    const limits = await run(["limits", path, "--body-bytes", "40960"]);
+    expect(limits.stderr).toMatch(/wrote .*limits body-bytes 20480 → 40960/);
+  });
 });
 
 describe("write diagnostics", () => {
@@ -92,20 +112,6 @@ describe("write diagnostics", () => {
 
 });
 
-
-test("duplicate appendix headings warn and block archive writes", async () => {
-  const path = ledgerFrom(fixture, "", "\n## 附录\n\nSecond appendix.\n");
-  const before = text(path);
-  const checked = await run(["check", path, "--strict", "--json"]);
-  expect(checked.code).toBe(3);
-  expect(JSON.parse(checked.stdout).warnings.filter((w: { code: string }) => w.code === "W266")).toHaveLength(2);
-  for (const flags of [[], ["--dry-run"]]) {
-    const closed = await run(["close", path, "2", "--keep-body", ...flags]);
-    expect(closed.code).toBe(2);
-    expect(closed.stderr).toMatch(/W266.*L\d+.*L\d+/);
-    expect(text(path)).toBe(before);
-  }
-});
 
 for (const variant of ["lf", "crlf-bom", "no-final-newline"]) {
   test(`reopen reclaims an empty generated appendix (${variant})`, async () => {
@@ -144,40 +150,6 @@ test("check measures only the archive payload, leaving unrelated trailing notes 
   expect(after.size.archivedLines).toBe(before.size.archivedLines);
 });
 
-test("duplicate limits keys warn and cannot override the default", async () => {
-  const path = ledgerFrom(fixture, "<!-- issuemd:limits: body-lines=2 body-lines=600 -->\n");
-  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.limits).toEqual({ bodyBytes: 20480, bodyLines: 300, source: "default" });
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W267" }));
-});
-
-test("closing without criteria explains how each option handles the body", async () => {
-  const path = ledgerFrom(fixture);
-  writeFileSync(path, text(path).replace("**验收判据**：重启后保持上次宽度。", ""));
-  const result = await run(["close", path, "2", "--drop-body"]);
-  expect(result.code).toBe(2);
-  // Round 37: --no-criteria backs the body up by default; --drop-body deletes, --keep-body keeps it inline.
-  expect(result.stderr).toMatch(/--no-criteria.*backed up/);
-  expect(result.stderr).toMatch(/--drop-body to delete it/);
-  expect(result.stderr).toMatch(/--keep-body to keep it inline/);
-});
-
-
-test("renaming keeps its change report and includes one new snapshot receipt", async () => {
-  const path = ledgerFrom(fixture);
-  const renamed = await run(["rename", path, "2", "new title"]);
-  const shown = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
-  expect(renamed.stderr).toContain("updated #2 body title");
-  expect(renamed.stderr.match(/^wrote .*$/gm)).toEqual([`wrote ${path} #2 renamed (snapshot ${shown.snapshot})`]);
-});
-
-test("replacing a missing body still reports introduced W201", async () => {
-  const path = ledgerFrom(fixture);
-  writeFileSync(path, text(path).replace(/^### Issue 2:[\s\S]*?(?=^### Issue 3:)/m, ""));
-  const result = await run(["body", path, "2", "--body-file", bigBody(400), "--drop-criteria"]);
-  expect(result.code).toBe(0);
-  expect(result.stderr).toContain("W201");
-});
 
 
 test("a permission error creating the write lock names the directory and errno", async () => {
@@ -198,45 +170,6 @@ test("a permission error creating the write lock names the directory and errno",
 });
 
 
-test("limits refuses to overwrite prose after a malformed marker", async () => {
-  const path = ledgerFrom(fixture, "<!-- issuemd:limits: body-lines=600 --> Keep this note.\n");
-  const before = text(path);
-  for (const flags of [["--clear"], ["--body-lines", "601"]]) {
-    const result = await run(["limits", path, ...flags]);
-    expect(result.code).toBe(2);
-    expect(result.stderr).toMatch(/L\d+/);
-    expect(text(path)).toBe(before);
-  }
-});
-
-test("archive W201 includes the last LF of the payload", async () => {
-  const path = ledgerFrom(fixture, "<!-- issuemd:limits: body-bytes=3 -->\n", ["", "### #1 登录页闪烁（已关闭，正文保留）", "<!-- issuemd:kept-body:v2 -->", "<!-- issuemd:kept-body:start -->", "abc", "<!-- issuemd:kept-body:end -->", ""].join("\n"));
-  const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(report.warnings).toContainEqual(expect.objectContaining({ code: "W201", id: "1", message: expect.stringContaining("4 UTF-8 bytes") }));
-});
-
-
-test("limits ignores marker-shaped text in raw HTML and multiline comments", async () => {
-  for (const [open, close] of [["<textarea>", "</textarea>"], ["<!-- example", "-->"]]) {
-    const path = ledgerFrom(fixture, `${open}\n<!-- issuemd:limits: body-lines=600 -->\n${close}\n`);
-    const before = text(path);
-    const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-    expect(checked.limits.bodyLines).toBe(300);
-    expect((await run(["limits", path, "--clear"])).code).toBe(0);
-    expect(text(path)).toBe(before);
-    expect((await run(["limits", path, "--body-lines", "450"])).code).toBe(0);
-    expect(text(path)).toContain(`${open}\n<!-- issuemd:limits: body-lines=600 -->\n${close}`);
-    expect(JSON.parse((await run(["check", path, "--json"])).stdout).limits.bodyLines).toBe(450);
-  }
-});
-
-test("adopt keeps an active limits marker originally above the H1", async () => {
-  const path = ledgerFrom(fixture);
-  writeFileSync(path, "<!-- issuemd:limits: body-lines=600 -->\n\n" + text(path).replace("## 索引", "## 待处理"));
-  expect((await run(["adopt", path])).code).toBe(0);
-  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.limits).toEqual({ bodyBytes: 20480, bodyLines: 600, source: "ledger" });
-});
 
 test("adopt still identifies the committed snapshot if writing its report fails", async () => {
   const path = ledgerFrom(fixture);

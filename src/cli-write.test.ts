@@ -26,6 +26,10 @@ function ledger(): string {
   return path;
 }
 const text = (path: string) => readFileSync(path, "utf8");
+async function clean(path: string) {
+  const result = await run(["check", path, "--json"]);
+  return { code: result.code, report: JSON.parse(result.stdout) };
+}
 
 describe("new", () => {
   test("prints the id it filed, alone on stdout, so callers need not re-list", async () => {
@@ -106,11 +110,48 @@ describe("new", () => {
 });
 
 describe("close", () => {
+  test("moves the row, deletes the body and keeps check clean", async () => {
+    const path = ledger();
+    const result = await run(["close", path, "3", "--criteria-from-body", "--drop-body"]);
+    expect(result.code).toBe(0);
+    const after = text(path);
+    expect(after).not.toContain("| 3 | 部分解决 |");
+    expect(after).not.toContain("### Issue 3:");
+    expect(after).toContain("| 3 | 已修 | P2 | 导出 CSV 丢空行 |");
+    expect((await clean(path)).code).toBe(0);
+  });
 
   test("--criteria-from-body lifts the 验收判据 paragraph into the column", async () => {
     const path = ledger();
     await run(["close", path, "2", "--criteria-from-body", "--drop-body"]);
     expect(text(path)).toContain("重启后保持上次宽度。");
+  });
+
+  test("--keep-body moves the body into 附录 and warns", async () => {
+    const path = ledger();
+    const result = await run(["close", path, "2", "--keep-body"]);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toContain("W250");
+    const after = text(path);
+    // 附录 forbids issue headings (E123), so the archive is a plain `###` note.
+    expect(after).not.toContain("### Issue 2:");
+    expect(after).toContain("### #2 侧栏宽度不可调（已关闭，正文保留）");
+    expect(after.indexOf("### #2 侧栏宽度不可调（已关闭，正文保留）"))
+      .toBeGreaterThan(after.indexOf("## 附录"));
+    expect(after).toContain("**验收判据**：重启后保持上次宽度。");
+    expect((await clean(path)).code).toBe(0);
+  });
+
+  test("--keep-body creates 附录 when the ledger has none", async () => {
+    const path = join(dir, "no-appendix.md");
+    const source = readFileSync(fixture, "utf8").replace(/\n## 附录[\s\S]*$/, "\n");
+    writeFileSync(path, source);
+    const result = await run(["close", path, "2", "--keep-body"]);
+    expect(result.code).toBe(0);
+    const after = text(path);
+    expect(after).toContain("## 附录");
+    expect(after.indexOf("### #2 ")).toBeGreaterThan(after.indexOf("## 附录"));
+    expect((await clean(path)).code).toBe(0);
   });
 
   test("closing an id inside a retired range exits 2", async () => {
@@ -308,6 +349,19 @@ describe("regressions found in review", () => {
     expect(between).toContain("> **进展（来自旧表）**：宽度，仍缺记忆");
   });
 
+  test("`2` and `2a` keep separate bodies", async () => {
+    const path = ledger();
+    writeFileSync(path, text(path)
+      .replace("| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |", "| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n| 3a | 观察 | P2 | 后缀测试 |")
+      .replace("### Issue 3: 导出 CSV 丢空行", "### Issue 3: 导出 CSV 丢空行\n\n**现象**：原三号。\n\n### Issue 3a: 后缀测试\n\n**现象**：三号后缀。"));
+    expect((await clean(path)).code).toBe(0);
+    expect((await run(["show", path, "3"])).stdout).toContain("原三号");
+    expect((await run(["show", path, "3a"])).stdout).toContain("三号后缀");
+    expect((await run(["close", path, "3a", "--criteria-from-body", "--drop-body"])).code).toBe(0);
+    expect(text(path)).toContain("### Issue 3: 导出 CSV 丢空行");
+    expect(text(path)).not.toContain("### Issue 3a:");
+  });
+
   test("an unterminated ledger stays unterminated after new, reopen and close", async () => {
     const base = readFileSync(fixture, "utf8").split("## 附录")[0]!.replace(/\n+$/, "");
     for (const [id, args] of [["new", ["--title", "X"]], ["reopen", ["6"]], ["close", ["4", "--drop-body"]]] as const) {
@@ -341,6 +395,21 @@ describe("second review round", () => {
     expect(after).toContain("| 21a | 未决 | P2 | 正文说二十一甲 |");
   });
 
+  test("close --keep-body works when 附录 precedes 正文 and the body stays in place", async () => {
+    const path = ledger();
+    const source = text(path);
+    const bodyAt = source.indexOf("## 正文");
+    const appendixAt = source.indexOf("## 附录");
+    writeFileSync(path, source.slice(0, bodyAt) + source.slice(appendixAt).replace(/\n+$/, "") +
+      "\n\n" + source.slice(bodyAt, appendixAt).replace(/\n+$/, "") + "\n");
+    expect((await clean(path)).code).toBe(0);
+    expect((await run(["close", path, "2", "--keep-body"])).code).toBe(0);
+    const after = text(path);
+    expect(after.indexOf("### #2 ")).toBeGreaterThan(after.indexOf("## 附录"));
+    expect(after.indexOf("### #2 ")).toBeLessThan(after.indexOf("## 正文"));
+    expect((await clean(path)).code).toBe(0);
+  });
+
   test("show --label ignores a label quoted inside a fence", async () => {
     const path = ledger();
     writeFileSync(path, text(path).replace(
@@ -361,6 +430,22 @@ describe("second review round", () => {
 });
 
 describe("third review round", () => {
+
+  test("close --keep-body works when 附录 precedes 索引", async () => {
+    const path = ledger();
+    const source = text(path);
+    const indexAt = source.indexOf("## 索引");
+    const appendixAt = source.indexOf("## 附录");
+    writeFileSync(path, source.slice(0, indexAt) + source.slice(appendixAt).replace(/\n+$/, "") +
+      "\n\n" + source.slice(indexAt, appendixAt).replace(/\n+$/, "") + "\n");
+    expect((await clean(path)).code).toBe(0);
+    const result = await run(["close", path, "2", "--keep-body"]);
+    expect(result.code).toBe(0);
+    const after = text(path);
+    expect(after).toContain("### #2 ");
+    expect(after).not.toContain("| 2 | 未决");
+    expect((await clean(path)).code).toBe(0);
+  });
 
   test("an id too large for a safe integer is a usage error, not a crash", async () => {
     const path = ledger();
@@ -459,6 +544,16 @@ describe("keep-body round trip", () => {
     expect(readFileSync(path).toString("utf8")).toBe(before.toString("utf8"));
   });
 
+  test("appendix text added after an archive is not pulled into the reopened body", async () => {
+    const path = ledger();
+    expect((await run(["close", path, "2", "--keep-body"])).code).toBe(0);
+    writeFileSync(path, text(path).replace(/\n*$/, "\n\nUnrelated appendix note added later.\n"));
+    expect((await run(["reopen", path, "2"])).code).toBe(0);
+    const shown = await run(["show", path, "2"]);
+    expect(shown.stdout).not.toContain("Unrelated appendix note");
+    expect(text(path)).toContain("Unrelated appendix note added later.");
+    expect((await clean(path)).code).toBe(0);
+  });
 });
 
 describe("a read that races a concurrent rename is retryable", () => {

@@ -14,6 +14,11 @@
  *
  * Options: --jobs N (default: CPU count), --only ID[,ID…], --source FILE:LINE[,…], --corpus PATH, --report FILE (verify: failing ids and sources as JSON).
  *
+ * Each case is also recorded as a platform without archive writes
+ * (ISSUEMD_TEST_PLATFORM=win32 → expectedWin32, verified too), marked
+ * `faithful` when the replay equals what the harvested test observed, and
+ * `dateDependent` when a second pinned date changes it.
+ *
  * Replays run in fresh temporary directories with TZ=UTC, ISSUEMD_TEST_HOOKS=1
  * and ISSUEMD_TEST_DATE pinned, so dates do not drift between record and
  * verify. Paths are written as $CASE; ledger identity digests (which bind
@@ -109,9 +114,13 @@ function harvest() {
       if (existing) {
         if (source && !existing.sources.includes(source)) existing.sources.push(source);
         if (site && !existing.sites.includes(site)) existing.sites.push(site);
+        // The same inputs observed differently: something the case does not
+        // capture decided the outcome (final review C1).
+        if (entry.observed && existing.observed && JSON.stringify(entry.observed) !== JSON.stringify(existing.observed)) existing.observedConflict = true;
+        existing.observed ??= entry.observed;
         continue;
       }
-      cases.set(id, { id, ...normalized, sources: source ? [source] : [], sites: site ? [site] : [] });
+      cases.set(id, { id, ...normalized, sources: source ? [source] : [], sites: site ? [site] : [], ...(entry.observed ? { observed: entry.observed } : {}) });
     }
   }
   rmSync(dir, { recursive: true, force: true });
@@ -192,12 +201,12 @@ function workers(build) {
     });
     return { child, waiting, busy: Promise.resolve() };
   });
-  const replay = (corpus, item, lane) => {
+  const replay = (corpus, item, lane, extraEnv = {}) => {
     const worker = lanes[lane % count];
     const blobs = Object.fromEntries(Object.values(item.files).map((key) => [key, corpus.blobs[key]]));
     const result = worker.busy.then(() => new Promise((done) => {
       worker.waiting.push(done);
-      worker.child.stdin.write(JSON.stringify({ item, blobs }).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029") + "\n");
+      worker.child.stdin.write(JSON.stringify({ item, blobs, extraEnv }).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029") + "\n");
     }));
     worker.busy = result.catch(() => undefined);
     return result;
@@ -240,13 +249,27 @@ async function record(build) {
       return;
     }
     delete item.nondeterministic;
-    const { excerpt, ...expected } = first;
-    void excerpt;
-    item.expected = expected;
+    const strip = ({ excerpt, ...rest }) => { void excerpt; return rest; };
+    item.expected = strip(first);
+    // Final review C1: the replay must be the scenario the test saw.
+    item.faithful = !!item.observed && !item.observedConflict && same(item.observed, item.expected);
+    // I2: a case whose outputs change with the date exercised the pinned
+    // date here, not the real-date path the test used.
+    if (!item.env?.ISSUEMD_TEST_DATE) {
+      const later = await lanes.replay(corpus, item, index + 2, { ISSUEMD_TEST_DATE: "2027-03-15" });
+      item.dateDependent = !same(later, first);
+    }
+    // I1: the suite also runs as a platform without archive writes; keep that
+    // contract for every case too.
+    if (!item.env?.ISSUEMD_TEST_PLATFORM) item.expectedWin32 = strip(await lanes.replay(corpus, item, index + 3, { ISSUEMD_TEST_PLATFORM: "win32" }));
   });
   lanes.close();
   saveCorpus(corpus);
-  console.log(JSON.stringify({ recorded: items.filter((item) => item.expected).length, nondeterministic: reasons }));
+  console.log(JSON.stringify({
+    recorded: items.filter((item) => item.expected).length, nondeterministic: reasons,
+    unfaithful: items.filter((item) => item.expected && !item.faithful).length,
+    dateDependent: items.filter((item) => item.dateDependent).length,
+  }));
 }
 
 async function verify(build) {
@@ -257,6 +280,10 @@ async function verify(build) {
   await pool(items, async (item, index) => {
     const actual = await lanes.replay(corpus, item, index);
     if (!same(actual, item.expected)) failures.push({ id: item.id, sources: item.sources, argv: item.argv, expected: item.expected, actual });
+    if (item.expectedWin32) {
+      const win32 = await lanes.replay(corpus, item, index + 1, { ISSUEMD_TEST_PLATFORM: "win32" });
+      if (!same(win32, item.expectedWin32)) failures.push({ id: `${item.id} (win32)`, sources: item.sources, argv: item.argv, expected: item.expectedWin32, actual: win32 });
+    }
   });
   lanes.close();
   for (const failure of failures.slice(0, 10)) {

@@ -31,6 +31,27 @@ test.each(["list", "counts", "show"])("%s derives its diagnostics from one parse
   }
 });
 
+test("an indented code example does not hide subsequent body labels", async () => {
+  const file = join(dir, "indent.md");
+  writeFileSync(file, canonical.replace("**根因**", "\t```\n\tnpm test\n\n**根因**"));
+  const show = await run(["show", file, "2", "--json"]);
+  const issue = JSON.parse(show.stdout);
+  expect(Object.keys(issue.labels)).toEqual(["现象", "根因", "期望", "验收判据"]);
+  expect(issue.criteria).toBe("重启后保持上次宽度。");
+  expect((await run(["check", file, "--strict"])).code).toBe(0);
+  expect((await run(["close", file, "2", "--criteria-from-body", "--dry-run", "--drop-body"])).code).toBe(0);
+});
+
+test("an exact criteria label takes precedence over a descriptive label", async () => {
+  const file = join(dir, "exact.md");
+  writeFileSync(file, canonical.replace("**验收判据**", "**追加判据**：留作建议\n**验收判据**"));
+  expect((await run(["check", file, "--strict"])).code).toBe(0);
+  const close = await run(["close", file, "2", "--drop-body"]);
+  expect(close.code).toBe(0);
+  const issue = JSON.parse((await run(["show", file, "2", "--json"])).stdout);
+  expect(issue.criteria).toBe("重启后保持上次宽度。");
+});
+
 test.each([["路线图", "ID"], ["变更记录", "#"]])("%s reserves only rows with ledger statuses", async (section, idHeader) => {
   const file = join(dir, `cited-${section}.md`);
   const source = `${canonical.trimEnd()}\n\n## ${section}\n\n| ${idHeader} | 状态 | 说明 |\n|---|---|---|\n` +

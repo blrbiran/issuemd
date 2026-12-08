@@ -99,6 +99,20 @@ test("#257: --drop-criteria prints one criteria receipt, not a second block rece
 
 // ---- #193 ---------------------------------------------------------------
 
+test("#193: W250 on a range row says split first", async () => {
+  const path = fixture();
+  expect((await run(["close", path, "2", "--criteria-from-body", "--keep-body"])).code).toBe(0);
+  expect((await run(["close", path, "3", "--criteria-from-body", "--keep-body"])).code).toBe(0);
+  const merged = readFileSync(path, "utf8")
+    .replace(/^\| 2 \| 已修 \|/m, "| 2–3 | 已修 |")
+    .replace(/^\| 3 \| 已修 \|.*\n/m, "");
+  writeFileSync(path, merged);
+  const w250 = JSON.parse((await run(["check", path, "--json"])).stdout).warnings
+    .filter((warning: { code: string }) => warning.code === "W250");
+  expect(w250).toHaveLength(2);
+  for (const warning of w250) expect(warning.message).toContain("issuemd split FILE ID");
+});
+
 // ---- #258 ---------------------------------------------------------------
 
 /** x.md with #2 and #3 closed into x.archive.md, then copied to y.md beside it. */

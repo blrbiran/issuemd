@@ -47,3 +47,44 @@ test("prune deletes a safe legacy archive and leaves other payloads intact", asy
   expect((await run(["check", ledger])).code).toBe(0);
 });
 
+test("prune refuses a legacy payload that embeds another kept-body marker", async () => {
+  const base = fixture(canonical);
+  await closeKeepBody(base, "2", "**现象**：legacy\n<!-- issuemd:kept-body:start -->\n\nmore\n\n**验收判据**：x\n");
+  const ledger = toLegacy(base, "2");
+  const before = readFileSync(ledger, "utf8");
+  const preview = await run(["prune", ledger, "2", "--dry-run"]);
+  expect(preview.code).toBe(2);
+  expect(preview.stderr).toContain("kept-body");
+  expect(readFileSync(ledger, "utf8")).toBe(before);
+});
+
+test("prune refuses a legacy boundary that swallows a hidden successor heading", async () => {
+  const base = fixture(canonical);
+  await closeKeepBody(base, "2", "**现象**：target evidence\n\n**验收判据**：works\n");
+  await closeKeepBody(base, "3", "**现象**：hidden evidence\n\n**验收判据**：ok\n");
+  // Open an unclosed fence at the start of #2's legacy payload: #3's H3+envelope
+  // become hidden, #2's framingEnd runs to the appendix end, and the markerless
+  // hidden successor is not a hiddenArchives entry — only the heading scan catches it.
+  const legacy = readFileSync(toLegacy(base, "2"), "utf8");
+  const ledger = fixture(legacy.replace(
+    /(### #2 [^\n]*\n)\n/,
+    "$1\n```\n",
+  ));
+  const preview = await run(["prune", ledger, "2", "--dry-run"]);
+  expect(preview.code).toBe(2);
+  expect(preview.stderr.toLowerCase()).toContain("hidden");
+});
+
+test("a legacy archive with its own visible end marker is not refused by it", async () => {
+  const base = fixture(canonical);
+  await closeKeepBody(base, "2", "**现象**：has end marker\n\n**验收判据**：works\n");
+  // Drop version/count/start markers (→ markerless prefix) but keep the end
+  // marker. range.end = endMarker-1, so the payload scan never sees it.
+  const source = readFileSync(base, "utf8");
+  const ledger = fixture(source.replace(
+    /<!-- issuemd:kept-body:v3 -->\n<!-- issuemd:kept-body:start -->\n<!-- issuemd:kept-body:lines:\d+ -->\n/,
+    "",
+  ));
+  const preview = await run(["prune", ledger, "2", "--dry-run"]);
+  expect(preview.code).toBe(0);
+});

@@ -91,3 +91,10 @@ test.skipIf(!archiveWrites)("an id held only by a moved round's table in the arc
   expect(read(path)).toContain("<!-- issuemd:expunged: 2-3,5-6 -->");
 });
 
+test("an id a close note reserves is not W282", async () => {
+  const path = fresh(canonical);
+  expect((await run(["close", path, "5", "--note", "五号备注"])).code).toBe(0);
+  writeFileSync(path, read(path).replace("| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n", "").replace("| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n", ""));
+  expect((await report(path)).w282[0]!.missingIds).toEqual([6]);
+});
+

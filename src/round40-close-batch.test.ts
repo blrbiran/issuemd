@@ -76,6 +76,20 @@ test.skipIf(!archiveWrites)("three ids: one preview, one write, three frames in 
   expect((await show(f.path, "3")).body.text).toContain("**根因**：写入前对行数组做了去空。");
 });
 
+test.skipIf(!archiveWrites)("--json apply reports closed ids and every frame", async () => {
+  const f = fresh();
+  const gate = gateOf((await run(["close", f.path, "2", "3", "4", "--dry-run"])).stderr);
+  const json = JSON.parse((await run(["close", f.path, "2", "3", "4", "--if-unchanged", gate, "--json"])).stdout);
+  expect(json.ok).toBe(true);
+  expect(json.closed).toEqual(["2", "3", "4"]);
+  expect(json.archive.frames.length).toBe(3);
+  expect(json.archive.frames[0]).toEqual({
+    key: "2", sha256: expect.stringMatching(/^[0-9a-f]{64}$/), lines: expect.any(Number), bytes: expect.any(Number), appended: true,
+  });
+  expect(json.archive.created).toBe(true);
+  expect(json.receipt).toBe("#2, #3, #4 closed as 已修");
+});
+
 test.skipIf(!archiveWrites)("a second batch succeeds and reuses identical frames", async () => {
   const f = fresh();
   const first = gateOf((await run(["close", f.path, "2", "3", "--dry-run"])).stderr);

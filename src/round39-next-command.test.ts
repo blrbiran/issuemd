@@ -62,10 +62,29 @@ async function previewThenApply(argv: string[], expected: RegExp): Promise<strin
   return next;
 }
 
+test("prune --dry-run applies with --confirm --if-unchanged S-I", async () => {
+  const path = fixture(canonical);
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria-from-body", "--keep-body"])).code).toBe(0);
+  await previewThenApply(["prune", path, "2"], / --confirm --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}$/);
+});
+
+test.skipIf(!archiveWrites)("close --note --dry-run applies with --if-plan", async () => {
+  const path = fixture(canonical);
+  const next = await previewThenApply(["close", path, "2", "--status", "已修", "--criteria-from-body", "--note", "复核：重启后宽度保持"],
+    / --if-plan v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
+  expect(next).not.toContain("--if-unchanged");
+});
+
 test.skipIf(!archiveWrites)("close --note on a closed row applies with --if-plan", async () => {
   const path = fixture(canonical);
   expect((await run(["close", path, "2", "--status", "已修", "--criteria-from-body"])).code).toBe(0);
   await previewThenApply(["close", path, "2", "--note", "补充复核"], / --if-plan v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
+});
+
+test("sync --criteria-items --dry-run applies with --confirm --if-unchanged S-I", async () => {
+  const path = fixture(canonical);
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
+  await previewThenApply(["sync", path, "--criteria-items"], / --confirm --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}$/);
 });
 
 test.skipIf(!archiveWrites)("compact --dry-run applies with --if-plan", async () => {

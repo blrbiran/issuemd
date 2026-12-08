@@ -38,6 +38,9 @@ const MUTATIONS = [
   { name: "cell escaping", file: "src/ledger-edit.ts", find: "slashes.length % 2 === 1 ? `${slashes}|` : `${slashes}\\\\|`", replace: "slashes.length % 2 === 0 ? `${slashes}|` : `${slashes}\\\\|`" },
   { name: "closed table title on write", file: "src/ledger-edit.ts", find: "const title = kind === \"open\" ? \"索引\" : \"已关闭\";", replace: "const title = kind === \"open\" ? \"索引\" : \"已关闭 \";" },
   { name: "show miss text", file: "src/commands/read.ts", find: "noMatch(`(no such issue: ${id})\\n`)", replace: "noMatch(`(no such issue ${id})\\n`)" },
+  // Final review: the manifest path (body --from-manifest) had no mutation.
+  { name: "manifest: not an open issue", file: "src/commands/body.ts", find: "is not an open issue\\n`, 2);", replace: "is not an open issue\\n`, 3);" },
+  { name: "manifest: unknown key", file: "src/body-manifest.ts", find: "throw new ManifestError(`${where}: unknown key '${unknown}' ${keys}`);", replace: "throw new ManifestError(`${where}: unknown key \"${unknown}\" ${keys}`);" },
 ];
 
 const files = [...new Set(retirable.map((test) => test.file))];

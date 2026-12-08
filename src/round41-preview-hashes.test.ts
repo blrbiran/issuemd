@@ -50,6 +50,15 @@ test.skipIf(!archiveWrites)("prune --to-archive of a default-closed id: nothing 
   expect(result.stderr).not.toContain("next:");
 });
 
+test.skipIf(!archiveWrites)("a preview with changes keeps its apply hint and next:", async () => {
+  const path = fixture();
+  const result = await run(["close", path, "2", "--dry-run"]);
+  expect(result.code).toBe(0);
+  expect(result.stdout).not.toStartWith("(no changes)");
+  expect(result.stderr).toContain("apply this reviewed operation");
+  expect(result.stderr).toContain("next: ");
+});
+
 test("inCommentSpan tests the column against the line's comments", () => {
   const line = "a 1a2b3c4d b <!-- issuemd:seq 1 2026-12-03 --> c";
   expect(inCommentSpan(line, 3)).toBe(false);

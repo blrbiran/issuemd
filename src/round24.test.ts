@@ -73,6 +73,56 @@ test("valid v2 archive payload suppresses W202 but remains eligible for W240", a
   ]);
 });
 
+test("valid v2 and duplicate archive payloads are excluded from W202", async () => {
+  const ledger = await closeWithArchivedHash("v2-archive-hash", "d0adbeef");
+  const source = readFileSync(ledger, "utf8");
+  const lines = source.split("\n");
+  const heading = lines.findIndex((line) => line.startsWith("### #2 "));
+  const count = Number(/lines:(\d+)/.exec(lines[heading + 3] ?? "")?.[1]);
+  const payload = lines.slice(heading + 4, heading + 4 + count);
+  const v2Archive = [lines[heading]!, "<!-- issuemd:kept-body:v2 -->", "<!-- issuemd:kept-body:start -->", ...payload, "<!-- issuemd:kept-body:end -->"];
+  const v2Text = [...lines.slice(0, heading), ...v2Archive, ...lines.slice(heading + 4 + count + 2)].join("\n");
+  const legacyLedger = fixture("v2-archive-hash.md", v2Text);
+  const report = JSON.parse((await run(["check", legacyLedger, "--json"])).stdout);
+  expect(report.warnings.filter((warning: { code: string }) => warning.code === "W202")).toEqual([]);
+
+  const duplicate = fixture("duplicate-v2-archive-hash.md", `${v2Text.trimEnd()}\n\n${v2Archive.join("\n")}\n`);
+  const duplicateReport = JSON.parse((await run(["check", duplicate, "--json"])).stdout);
+  expect(duplicateReport.warnings.filter((warning: { code: string }) => warning.code === "W202")).toEqual([]);
+});
+
+test("malformed v2 archive payloads stay visible to W202", async () => {
+  const ledger = await closeWithArchivedHash("malformed-archive-hash", "d0adbeef");
+  const source = readFileSync(ledger, "utf8").replace("<!-- issuemd:kept-body:start -->", "<!-- broken start marker -->");
+  const malformed = fixture("malformed-archive-hash.md", source);
+  const report = JSON.parse((await run(["check", malformed, "--json"])).stdout);
+  expect(report.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: expect.stringContaining("d0adbeef") }));
+  const before = readFileSync(malformed, "utf8");
+  const repair = await run(["sync", malformed, "--fix-hashes"]);
+  expect(repair.code).toBe(0);
+  expect(repair.stdout).toBe("(no changes)\n");
+  expect(repair.stderr).toContain("malformed archive subtree is read-only");
+  expect(readFileSync(malformed, "utf8")).toBe(before);
+});
+
+test("post-end marker-shaped appendix text is outside the v3 payload and remains readable", async () => {
+  const ledger = await closeWithArchivedHash("v3-post-end-note", "d0adbeef");
+  const marker = "<!-- issuemd:kept-body:end -->";
+  const source = readFileSync(ledger, "utf8").replace(marker, `${marker}\n${marker}\npost-end note d0adbeea`);
+  const noted = fixture("v3-post-end-note.md", source);
+  const report = JSON.parse((await run(["check", noted, "--json"])).stdout);
+  expect(report.warnings.filter((warning: { code: string; message: string }) => warning.code === "W202" && warning.message.includes("d0adbeef"))).toEqual([]);
+  expect(report.warnings.filter((warning: { code: string; message: string }) => warning.code === "W202" && warning.message.includes("d0adbeea"))).toHaveLength(1);
+
+  const before = readFileSync(noted, "utf8");
+  const repaired = await run(["sync", noted, "--fix-hashes"]);
+  expect(repaired.code).toBe(0);
+  expect(readFileSync(noted, "utf8")).toContain("post-end note `d0adbeea`");
+  expect(readFileSync(noted, "utf8")).toContain("d0adbeef");
+  expect(readFileSync(noted, "utf8")).not.toBe(before);
+  expect((await run(["prune", noted, "2", "--dry-run"])).code).toBe(2);
+});
+
 test("sync --fix-hashes diff applies byte-for-byte to BOM CRLF without final newline", async () => {
   const lf = canonical.replace("**现象**：侧栏固定 240px，无法拖拽。", "**现象**：pinned deadbee1");
   const source = `﻿${lf.replaceAll("\n", "\r\n").replace(/\r\n$/, "")}`;

@@ -18,6 +18,7 @@ const fresh = (text = canonical) => {
   writeFileSync(path, text);
   return { dir, path, target: join(dir, "expunged.md") };
 };
+const read = (path: string) => readFileSync(path, "utf8");
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const gateOf = (stderr: string) => /--if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{48})?)\)/.exec(stderr)![1]!;
 const FORGED = "0123456789abcdef";
@@ -57,6 +58,40 @@ test.skipIf(!archiveWrites)("find: a hit in an expunged number's archived frame 
   expect(closedArchived.every((hit) => hit.table === "closed")).toBe(true);
   const text = (await run(["find", f.path, "--", "导出"])).stdout;
   expect(text).toContain("expunged");
+});
+
+const manifestFor = (dir: string, id: string, body: string) => {
+  writeFileSync(join(dir, "b.md"), body);
+  const m = join(dir, "m.json");
+  writeFileSync(m, JSON.stringify({ version: 1, items: [{ id, file: "b.md", allowRemove: ["根因", "期望"] }] }));
+  return m;
+};
+
+test("manifest: an item differing from the current body only by trailing blank lines is (no changes), no replaced receipt", async () => {
+  const f = fresh();
+  const shown = (await run(["show", f.path, "2", "--body-only"])).stdout;
+  const m = manifestFor(f.dir, "2", shown.replace(/\n+$/, "") + "\n\n\n");
+  const before = read(f.path);
+  const preview = await run(["body", f.path, "--from-manifest", m, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stdout).toBe("(no changes)\n");
+  expect(preview.stderr).not.toContain("replaced");
+  const planned = /plan: (\S+)/.exec(preview.stderr)?.[1];
+  const applied = await run(["body", f.path, "--from-manifest", m, ...(planned ? ["--if-plan", planned] : ["--dry-run"])]);
+  expect(applied.stdout).toBe("(no changes)\n");
+  expect(applied.stderr).not.toContain("replaced");
+  expect(read(f.path)).toBe(before);
+});
+
+test("manifest: changing one word in the middle is still replaced", async () => {
+  const f = fresh();
+  const shown = (await run(["show", f.path, "2", "--body-only"])).stdout;
+  const lines = shown.replace(/\n+$/, "").split("\n");
+  const i = lines.findIndex((line) => line.length > 4);
+  lines[i] = lines[i]!.replace(/.$/, "X");
+  const m = manifestFor(f.dir, "2", lines.join("\n") + "\n");
+  const preview = await run(["body", f.path, "--from-manifest", m, "--dry-run"]);
+  expect(preview.stderr).toContain("replaced");
 });
 
 /** The ledger's snapshot, from any preview. */

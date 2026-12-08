@@ -75,6 +75,15 @@ test.skipIf(!archiveWrites)("running it again finds the frame and the pointer: (
   expect(read(archive)).toBe(archiveBytes);
 });
 
+test("a body that reserved an id by reference: 3, naming it", async () => {
+  const { path } = await kept("v3", canonical.replace("**根因**：宽度写死在 CSS 变量。", "**根因**：宽度写死在 CSS 变量，见 #21。"));
+  const before = read(path);
+  const result = await run(["prune", path, "2", "--to-archive", "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("#21");
+  expect(read(path)).toBe(before);
+});
+
 test.skipIf(!archiveWrites)("a torn archive tail: 3, nothing written", async () => {
   const { path, archive } = await kept("v3");
   const torn = ARCHIVE_HEADER("x.md").join("\n") + "\n\n### #9 关闭正文（issuemd 外置，勿手改）\n";

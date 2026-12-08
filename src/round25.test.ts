@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { archiveMasks } from "./ledger.js";
-import { canonical, tempDir as scratchDir } from "../tests/kit.js";
+import { canonical, tempDir as scratchDir, archiveWrites } from "../tests/kit.js";
 
 test("an inline comment pair does not unset the raw HTML block mask", () => {
   const masks = archiveMasks(["<div><!-- a --> <!-- b", "raw text", "", "visible again"]);
@@ -12,6 +12,7 @@ test("an inline comment pair does not unset the raw HTML block mask", () => {
 });
 
 const tempDir = scratchDir("issuemd-round25-");
+
 
 function fixture(name: string, content: string): string {
   const file = join(tempDir, name);
@@ -101,6 +102,74 @@ test("prune keeps rows, criteria, neighboring prose, and other archives unchange
   expect(before).not.toBe(after);
 });
 
+test("prune refuses ambiguous ownership, duplicate appendices, and legacy archives", async () => {
+  const openRange = fixture("prune-open-range.md", canonical.replace(
+    "## 正文",
+    "| 1–3 | 观察 | P2 | overlapping |\n\n## 正文",
+  ));
+  await archiveBody(openRange, "2", "**验收判据**：x\n");
+  let result = await run(["prune", openRange, "2", "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("conflicting owners");
+
+  const unreadable = fixture("prune-unreadable.md", canonical.replace(
+    "## 正文",
+    "| 2 | 未决 | P1 | broken |\n| 2 | duplicate |\n\n## 正文",
+  ));
+  await archiveBody(unreadable, "2", "**验收判据**：x\n");
+  result = await run(["prune", unreadable, "2", "--dry-run"]);
+  expect(result.code).toBe(2);
+
+  const duplicateAppendix = await oneArchiveLedger("prune-dup-appendix");
+  writeFileSync(duplicateAppendix, `${readFileSync(duplicateAppendix, "utf8")}\n## 附录\n`);
+  result = await run(["prune", duplicateAppendix, "2", "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("multiple ## 附录");
+
+  const legacy = await oneArchiveLedger("prune-legacy");
+  writeFileSync(legacy, readFileSync(legacy, "utf8").replace("<!-- issuemd:kept-body:v3 -->\n", ""));
+  result = await run(["prune", legacy, "2", "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("missing its version marker");
+
+  const exampleSource = readFileSync(await oneArchiveLedger("prune-html-example-src"), "utf8");
+  const headingStart = exampleSource.indexOf("### #2 ");
+  const endMarker = "<!-- issuemd:kept-body:end -->";
+  const headingEnd = exampleSource.indexOf(endMarker, headingStart) + endMarker.length;
+  const example = fixture("prune-html-example.md", `${exampleSource.slice(0, headingStart)}<pre>\n${exampleSource.slice(headingStart, headingEnd)}\n</pre>\n${exampleSource.slice(headingEnd)}`);
+  result = await run(["prune", example, "2", "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("archive heading is hidden by raw HTML");
+});
+
+test("prune refuses a second eligible end marker and trailing user text", async () => {
+  const ledger = await oneArchiveLedger("prune-end-markers");
+  const source = readFileSync(ledger, "utf8");
+  const broken = source.replace(
+    "<!-- issuemd:kept-body:end -->",
+    "<!-- issuemd:kept-body:end -->\n<!-- issuemd:kept-body:end -->",
+  );
+  const duplicate = fixture("prune-end-markers-dup.md", broken);
+  let result = await run(["prune", duplicate, "2", "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("user text after its end marker");
+
+  const indented = fixture("prune-end-marker-indented.md", source.replace(
+    "<!-- issuemd:kept-body:end -->",
+    "    <!-- issuemd:kept-body:end -->",
+  ));
+  result = await run(["prune", indented, "2", "--dry-run"]);
+  expect(result.code).toBe(2);
+
+  const trailing = fixture("prune-end-markers-trailing.md", source.replace(
+    "<!-- issuemd:kept-body:end -->",
+    "<!-- issuemd:kept-body:end -->\nUser notes after the archive.",
+  ));
+  result = await run(["prune", trailing, "2", "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("user text after");
+});
+
 test("prune preview applies with patch on BOM CRLF without a final newline", async () => {
   const ledger = await oneArchiveLedger("prune-bom");
   const source = `﻿${readFileSync(ledger, "utf8").replaceAll("\n", "\r\n").replace(/\r\n$/, "")}`;
@@ -115,6 +184,46 @@ test("prune preview applies with patch on BOM CRLF without a final newline", asy
   expect((await run(["prune", ledger, "2", "--confirm", "--if-unchanged", snapshot])).code).toBe(0);
   expect(readFileSync(patched)).toEqual(readFileSync(ledger));
   expect(readFileSync(ledger, "utf8").endsWith("\n")).toBe(false);
+});
+
+test.each([
+  ["fence", "```text\n<!-- issuemd:kept-body:v3 -->\n```"],
+  ["HTML comment", "<!--\n<!-- issuemd:kept-body:v3 -->\n-->"],
+  ["raw HTML", "<pre>\n<!-- issuemd:kept-body:v3 -->\n</pre>"],
+])("visible archive headings with a hidden v3 envelope fail closed (%s)", async (_name, wrapper) => {
+  const ledger = await oneArchiveLedger(`hidden-envelope-${_name}`);
+  const original = readFileSync(ledger, "utf8");
+  const hidden = original.replace("<!-- issuemd:kept-body:v3 -->", wrapper as string);
+  writeFileSync(ledger, hidden);
+
+  const checked = JSON.parse((await run(["check", ledger, "--json"])).stdout);
+  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W269", id: "2" }));
+  expect((await run(["check", ledger, "--strict"])).code).toBe(3);
+  const before = readFileSync(ledger, "utf8");
+  const shown = await run(["show", ledger, "2", "--body-only"]);
+  expect(shown.code).toBe(1);
+  expect(shown.stderr).toContain("hidden");
+  const pruned = await run(["prune", ledger, "2", "--dry-run"]);
+  expect(pruned.code).toBe(2);
+  expect(pruned.stderr).toContain("hidden");
+  const reopened = await run(["reopen", ledger, "2"]);
+  expect(reopened.code).toBe(3);
+  expect(readFileSync(ledger, "utf8")).toBe(before);
+  expect(hidden).not.toBe(original);
+});
+
+test("legacy payload keeps literal marker-like body text readable", async () => {
+  const ledger = await oneArchiveLedger("legacy-literal-marker");
+  const source = readFileSync(ledger, "utf8")
+    .replace("<!-- issuemd:kept-body:v3 -->\n", "")
+    .replace("<!-- issuemd:kept-body:start -->\n", "")
+    .replace(/<!-- issuemd:kept-body:lines:\d+ -->\n/, "")
+    .replace("<!-- issuemd:kept-body:end -->\n", "")
+    .replace("keep this evidence", "keep this evidence\n<!-- issuemd:kept-body:lines:1 -->");
+  writeFileSync(ledger, source);
+  const shown = await run(["show", ledger, "2", "--body-only"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stdout).toContain("<!-- issuemd:kept-body:lines:1 -->");
 });
 
 test("prune keeps newline-terminated trailing blanks but trims only new terminal blanks at EOF", async () => {
@@ -189,6 +298,49 @@ test("prune now deletes a safe markerless legacy archive (dogfood #114)", async 
   expect(applied.code).toBe(0);
   expect(readFileSync(ledger, "utf8")).not.toContain("keep this evidence");
   expect((await run(["check", ledger])).code).toBe(0);
+});
+
+test("W250 points to prune without changing strict behavior", async () => {
+  const ledger = await oneArchiveLedger("prune-w250-message");
+  const checked = await run(["check", ledger, "--json"]);
+  const warning = JSON.parse(checked.stdout).warnings.find((entry: { code: string }) => entry.code === "W250");
+  expect(warning.message).toContain("issuemd prune FILE ID");
+  expect((await run(["check", ledger, "--strict"])).code).toBe(0);
+});
+
+test("check text summary groups format and artifact warnings without changing JSON shape", async () => {
+  const ledger = fixture("check-warning-groups.md", canonical);
+  const first = fixture("check-warning-groups-2.body", "**现象**：evidence 1a2b3c4\n\n**验收判据**：works\n");
+  expect((await run(["body", ledger, "2", "--body-file", first])).code).toBe(0);
+  expect((await run(["close", ledger, "2", "--keep-body"])).code).toBe(0);
+  const second = fixture("check-warning-groups-4.body", "**现象**：Pinned hash def5678.\n\n**验收判据**：works\n");
+  expect((await run(["body", ledger, "4", "--body-file", second])).code).toBe(0);
+  const text = await run(["check", ledger]);
+  expect(text.stdout).toMatch(/\d+ errors, \d+ warnings · format 1, artifacts 1 · .* KiB \/ .* lines · body /);
+  const json = JSON.parse((await run(["check", ledger, "--json"])).stdout);
+  expect(json).not.toHaveProperty("format");
+  expect(json).not.toHaveProperty("artifacts");
+  expect(json.size).toEqual(expect.objectContaining({ bytes: expect.any(Number), lines: expect.any(Number), bodyLines: expect.any(Number) }));
+});
+
+test.skipIf(!archiveWrites)("an empty duplicate criteria label does not block close", async () => {
+  const ledger = fixture("prune-empty-duplicate-criteria.md", canonical);
+  const body = fixture("prune-empty-duplicate-criteria.body", [
+    "**验收判据**：criterion survives",
+    "",
+    "**验收判据**",
+    "<!-- only a comment -->",
+    "",
+  ].join("\n"));
+  expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
+  const check = JSON.parse((await run(["check", ledger, "--json"])).stdout);
+  expect(check.warnings).toContainEqual(expect.objectContaining({ code: "W206", id: "2" }));
+  // W206 itself does not block close. The comment in the empty block is
+  // prose: round 35 refused to delete it without a flag; since round 36 the
+  // default close backs the body up to the archive file first.
+  const closed = await run(["close", ledger, "2"]);
+  expect(closed.code).toBe(0);
+  expect(closed.stderr).toContain("#2 body backed up to");
 });
 
 test("readRaw returns the exact bytes and stat from one stable read", async () => {

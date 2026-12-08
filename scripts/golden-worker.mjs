@@ -32,7 +32,7 @@ function walk(dir, base = dir, out = {}) {
   return out;
 }
 
-async function replay(item, blobs) {
+async function replay(item, blobs, extraEnv = {}) {
   const caseRoot = mkdtempSync(join(tmpdir(), "issuemd-golden-"));
   try {
     for (let index = 0; index < item.dirs; index++) mkdirSync(join(caseRoot, `d${index}`));
@@ -45,7 +45,7 @@ async function replay(item, blobs) {
       return value;
     });
     for (const key of CASE_ENV) delete process.env[key];
-    Object.assign(process.env, { ISSUEMD_TEST_DATE: PINNED_DATE }, item.env);
+    Object.assign(process.env, { ISSUEMD_TEST_DATE: PINNED_DATE }, item.env, extraEnv);
     process.chdir(caseRoot);
     let result;
     try {
@@ -96,7 +96,7 @@ for await (const chunk of process.stdin.setEncoding("utf8")) {
     const text = buffer.slice(0, at);
     buffer = buffer.slice(at + 1);
     if (!text) continue;
-    const { item, blobs } = JSON.parse(text);
-    process.stdout.write(line({ id: item.id, result: await replay(item, blobs) }));
+    const { item, blobs, extraEnv } = JSON.parse(text);
+    process.stdout.write(line({ id: item.id, result: await replay(item, blobs, extraEnv) }));
   }
 }

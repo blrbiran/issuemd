@@ -44,7 +44,9 @@ const apply = args.includes("--apply");
 const listPath = option("--list", undefined);
 
 const ALLOWED_MODULES = new Set(["bun:test", "node:fs", "node:path", "node:os", "../tests/kit.js", "./kit.js", "../tests/round42-fixtures.js", "./round42-fixtures.js", "./cli.js", "../src/cli.js"]);
-const CLI_NAMES = new Set(["run", "runForBin"]);
+const CLI_NAMES = new Set(["run"]);
+const KIT_MODULES = new Set(["../tests/kit.js", "./kit.js", "../tests/round42-fixtures.js", "./round42-fixtures.js"]);
+const KIT_NAMES = new Set(["archiveWrites", "canonical", "canonicalLedger", "tempDir", "makeFixture", "writer", "writerInDirs", "round42Fixtures"]);
 const FORBIDDEN = /\b(?:spawn|spawnSync|execFile|execFileSync|execSync|fork|Worker|chdir|setTimeout|setInterval|performance|cpuUsage|hrtime|symlinkSync|linkSync|chmodSync|utimesSync|renameSync|watch|mock|Promise\.all|Promise\.race|readFileSync\(0)\b|process\.env|process\.platform|__test|ISSUEMD_|built\(|import\.meta\.(?!url\b)\w+|new URL\((?!["'`]\.\.\/fixtures\/)/;
 
 /** The name as the test runner prints it: JS string escapes resolved. */
@@ -140,6 +142,8 @@ function judge(file) {
         if (local.has(name) && !CLI_NAMES.has(name)) code.push(local.get(name));
         const module = imported.get(name);
         if (module && !ALLOWED_MODULES.has(module)) reasons.push(`imports ${name} from ${module}`);
+        // Final review I3: only the kits' pure fixture writers.
+        if (module && KIT_MODULES.has(module) && !KIT_NAMES.has(name)) reasons.push(`kit ${name}`);
         if (module && (module === "./cli.js" || module === "../src/cli.js") && !CLI_NAMES.has(name)) reasons.push(`cli ${name}`);
       }
     }
@@ -151,6 +155,8 @@ function judge(file) {
     if (cases.length === 0) reasons.push("no corpus case");
     if (cases.some((item) => item.nondeterministic)) reasons.push("non-deterministic case");
     if (cases.some((item) => item.idxDropped)) reasons.push("replayed without its .idx");
+    if (cases.some((item) => item.expected && !item.faithful)) reasons.push("replay differs from what the test saw");
+    if (cases.some((item) => item.dateDependent)) reasons.push("date-dependent output");
     if (cases.some(staleToken)) reasons.push("apply token the replay cannot rebind");
     if (cases.some((item) => !item.expected && !item.nondeterministic)) reasons.push("unrecorded case");
     if (corpus.skippedSources?.[source]) reasons.push(`${corpus.skippedSources[source]} skipped call(s)`);

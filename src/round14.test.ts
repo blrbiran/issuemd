@@ -184,26 +184,6 @@ describe("show --json: label errors keep stdout machine-readable", () => {
 });
 
 describe("adopt: diffs apply to BOM ledgers, and a no-op repeats itself", () => {
-  const applies = async (content: string) => {
-    const path = file(content);
-    const dry = await run(["adopt", path, "--dry-run"]);
-    expect(dry.code).toBe(0);
-    const out = `${path}.patched`;
-    const patched = spawnSync("patch", ["-s", "-o", out, path], { input: dry.stdout });
-    expect(patched.stderr.toString() + patched.stdout.toString()).toBe("");
-    expect(patched.status).toBe(0);
-    const copy = file(content);
-    expect((await run(["adopt", copy])).code).toBe(0);
-    expect(readFileSync(out)).toEqual(readFileSync(copy));
-  };
-
-  test("a BOM ledger's dry-run diff applies with patch(1)", async () => {
-    await applies("﻿" + ORCA_SHAPED);
-  });
-
-  test("BOM + CRLF + no final newline also applies", async () => {
-    await applies("﻿" + ORCA_SHAPED.replace(/\n+$/, "").replaceAll("\n", "\r\n"));
-  });
 
   test("an adopt that changes nothing says (no changes) on stdout too", async () => {
     const path = file(CANONICAL);
@@ -215,18 +195,7 @@ describe("adopt: diffs apply to BOM ledgers, and a no-op repeats itself", () => 
 });
 
 describe("check: heading counts are judged even when a section is missing", () => {
-  const codes = async (content: string) => {
-    const path = file(content);
-    const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-    return report.errors.map((error: { code: string }) => error.code);
-  };
 
-  test("a count in a missing canonical section still reports E121", async () => {
-    expect(await codes(CANONICAL.replace("## 已关闭", "## 已关闭（1894）"))).toContain("E121");
-    expect(await codes(CANONICAL.replace("## 已关闭", "## 已关闭（3）"))).toContain("E121");
-    expect(await codes(CANONICAL.replace("## 已关闭", "## 已关闭（３）"))).toContain("E121");
-    expect(await codes(CANONICAL.replace("## 已关闭", "## 已关闭（2025）"))).not.toContain("E121");
-  });
 });
 
 describe("check --json: E124 names the row's id", () => {

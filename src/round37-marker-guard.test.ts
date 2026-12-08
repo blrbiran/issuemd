@@ -112,6 +112,21 @@ test.skipIf(!archiveWrites)("the shared gate refuses any write that loses a mark
   expectUnchanged(f);
 });
 
+test.skipIf(!archiveWrites)("plain prune of a kept body holding a marker is refused; prune --to-archive moves it into a frame", async () => {
+  const f = fresh();
+  const closed = await run(["close", f.path, "2", "--status", "已修", "--criteria", "ok", "--keep-body"]);
+  expect(closed.code).toBe(0);
+  const kept = read(f.path);
+  expect(kept).toContain(marker);
+  const preview = await run(["prune", f.path, "2", "--dry-run"]);
+  expect(preview.code).toBe(2);
+  expect(preview.stderr).toContain(`#2 evidence ${sha16}`);
+  expect(preview.stderr).toContain("--to-archive");
+  expect(read(f.path)).toBe(kept);
+  const toArchive = await run(["prune", f.path, "2", "--to-archive", "--dry-run"]);
+  expect(toArchive.code).toBe(0);
+});
+
 // ---- allowed --------------------------------------------------------------
 
 test.skipIf(!archiveWrites)("default close passes: the marker rides into the body frame", async () => {

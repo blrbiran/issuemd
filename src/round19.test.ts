@@ -64,6 +64,15 @@ for (const [name, source] of [
   });
 }
 
+test("#100 an archive's end marker isolates an unfinished comment from later citations", async () => {
+  const ledger = fixture("comment-archive-source.md", canonical.replace(criterion, `${criterion}\n\n<!-- unfinished`));
+  expect((await run(["close", ledger, "2", "--keep-body"])).code).toBe(0);
+  const extended = fixture("comment-after-archive.md", `${readFileSync(ledger, "utf8").trimEnd()}\n\n${table("21")}\n\n-->\n`);
+  const result = JSON.parse((await run(["check", extended, "--json"])).stdout);
+  expect(result.warnings.map((warning: { code: string }) => warning.code)).toContain("W262");
+  expect(result.citedRows).toEqual([expect.objectContaining({ ids: ["21"] })]);
+});
+
 for (const [label, bom, eol] of [["lf", "", "\n"], ["bom-crlf", "﻿", "\r\n"]] as const) {
   test(`#97 extracts a long owned body and round trips ${label} without rewriting bytes`, async () => {
     const long = "资料".repeat(1250);

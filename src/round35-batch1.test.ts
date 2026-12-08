@@ -38,6 +38,24 @@ const damagedLedger = () => fixture(
 const w273 = async (path: string) =>
   JSON.parse((await run(["check", path, "--json"])).stdout).warnings.filter((w: { code: string }) => w.code === "W273");
 
+test("#202 an existing W273 does not block close paths that write the appendix", async () => {
+  for (const args of [
+    ["close", "3", "--status", "已修", "--criteria", "x", "--note", "n", "--drop-body"],
+    ["close", "3", "--status", "已修", "--criteria", "x", "--keep-body"],
+    ["close", "2", "--criteria-from-body", "--drop-body"],
+  ]) {
+    const path = damagedLedger();
+    const before = await w273(path);
+    expect(before.length).toBe(1);
+    const result = await run([args[0]!, path, ...args.slice(1)]);
+    expect({ args, code: result.code, stderr: result.stderr }).toMatchObject({ code: 0 });
+    expect(result.stderr).toMatch(/existing W273 left unchanged \(L\d+\)/);
+    const after = await w273(path);
+    expect(after.map((w: { id: string; message: string }) => [w.id, w.message]))
+      .toEqual(before.map((w: { id: string; message: string }) => [w.id, w.message]));
+  }
+});
+
 test("#202 move-evidence works next to an existing W273", async () => {
   const path = damagedLedger();
   const result = await run(["body", path, "2", "--move-evidence", "现象"]);
@@ -68,7 +86,25 @@ test("#202 a change after damaged history is refused at its source line with a r
   expect(readFileSync(path)).toEqual(before);
 });
 
+// #204: --json receipts must say each thing once and always be an envelope.
+const lineCount = (text: string, needle: string) => text.split("\n").filter((line) => line.includes(needle)).length;
+
+test("#204 close --note --json reports the removal and the note key once", async () => {
+  const path = fixture();
+  const result = JSON.parse((await run(["close", path, "3", "--status", "已修", "--criteria", "x", "--note", "n", "--json", "--drop-body"])).stdout);
+  expect(lineCount(result.report, "removed ")).toBe(1);
+  expect(lineCount(result.report, "note: 3.1")).toBe(1);
+});
+
 // #205: every command that parses --json says so in its usage line.
+
+test("#194 close --keep-body --note reports the archive heading line", async () => {
+  const path = fixture();
+  const result = await run(["close", path, "2", "--status", "已修", "--no-criteria", "--keep-body", "--note", "hi"]);
+  expect(result.code).toBe(0);
+  const at = Number(/in 附录 at L(\d+)/.exec(result.stderr)![1]);
+  expect(readFileSync(path, "utf8").split("\n")[at - 1]).toContain("（已关闭，正文保留）");
+});
 
 test("#199 the label overflow hint points at a command that lists labels", async () => {
   const many = Array.from({ length: 9 }, (_, index) => `**标签${index}**：x\n`).join("\n");
@@ -77,5 +113,48 @@ test("#199 the label overflow hint points at a command that lists labels", async
   const miss = await run(["body", path, "2", "--append", "--before", "不存在的", "--body-file", write("a.md", "z\n")]);
   expect(miss.stderr).toContain(`issuemd show '${path}' 2 --json`);
   expect(miss.stderr).not.toContain("--label NAME");
+});
+
+test("#201 the duplicate-label refusal uses file line numbers", async () => {
+  const path = fixture();
+  const note = write("dup.md", "**复核记录**：一\n");
+  expect((await run(["body", path, "2", "--append", "--body-file", note])).code).toBe(0);
+  const refused = await run(["body", path, "2", "--append", "--body-file", note]);
+  expect(refused.code).toBe(2);
+  const at = Number(/existing at L(\d+)/.exec(refused.stderr)![1]);
+  expect(readFileSync(path, "utf8").split("\n")[at - 1]).toContain("**复核记录**");
+});
+
+test("#176 an empty canonical plus **判据（不变）** list merges and then closes", async () => {
+  const path = fixture();
+  const body = write("176.md", "**现象**：x\n\n**验收判据**：\n\n**判据（不变）**\n\n1. 甲\n2. 乙\n");
+  expect((await run(["body", path, "2", "--body-file", body, "--drop-criteria"])).code).toBe(0);
+  const merged = await run(["sync", path, "--merge-nearby"]);
+  expect({ code: merged.code, stderr: merged.stderr }).toMatchObject({ code: 0 });
+  expect(merged.stderr).not.toContain("skipped #2");
+  const closed = await run(["close", path, "2", "--criteria-from-body", "--drop-body"]);
+  expect(closed.code).toBe(0);
+  expect((await run(["list", path, "--closed"])).stdout).toMatch(/^2 .*1\. 甲；2\. 乙/m);
+});
+
+test("#171 W271's 'register the id' works: new --id registers a prose-reserved number", async () => {
+  const path = fixture();
+  expect((await run(["body", path, "2", "--append", "--body-file", write("r.md", "见 #21\n")])).code).toBe(0);
+  expect(JSON.parse((await run(["check", path, "--json"])).stdout).warnings.some((w: { code: string; id: string }) => w.code === "W271" && w.id === "21")).toBe(true);
+  const created = await run(["new", path, "--id", "21", "--title", "被引用的那条"]);
+  expect({ code: created.code, stderr: created.stderr }).toMatchObject({ code: 0 });
+  expect(created.stderr).toMatch(/registers #21 referenced at L\d+/);
+  expect(JSON.parse((await run(["check", path, "--json"])).stdout).warnings.some((w: { code: string }) => w.code === "W271")).toBe(false);
+});
+
+test("#104 standard synonyms (验收标准/完成标准/判定标准/必须满足) get a hint and a mechanical rename", async () => {
+  for (const label of ["验收标准", "完成标准", "判定标准", "必须满足"]) {
+    const path = fixture();
+    await run(["body", path, "2", "--body-file", write("syn.md", `**现象**：x\n\n**${label}**：\n\n1. 甲\n2. 乙\n`), "--drop-criteria"]);
+    const w261 = JSON.parse((await run(["check", path, "--json"])).stdout).warnings.find((w: { code: string; id: string }) => w.code === "W261" && w.id === "2");
+    expect({ label, message: w261?.message ?? "" }).toEqual({ label, message: expect.stringContaining("--criteria-labels") });
+    expect((await run(["sync", path, "--criteria-labels"])).code).toBe(0);
+    expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
+  }
 });
 

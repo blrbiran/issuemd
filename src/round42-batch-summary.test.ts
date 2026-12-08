@@ -20,6 +20,28 @@ function fixture(name: string, third = latest) {
 
 const batchLine = (stderr: string) => stderr.split("\n").find((line) => line.startsWith("batch:"));
 
+test.skipIf(!archiveWrites)("batch preview and apply report matching totals before the final next line", async () => {
+  const file = fixture("apply", `${old}\n\n${latest}`);
+  const args = ["body", file, ...batchArgs];
+  const preview = await run([...args, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const summary = `batch: move ${2 * bytes} bytes in 2 runs from #2, #3; kept 0 ids unchanged; skipped 1`;
+  const lines = preview.stderr.trimEnd().split("\n");
+  expect(lines.at(-1)).toStartWith("next: ");
+  expect(lines.at(-2)).toBe(summary);
+  expect(preview.stderr.indexOf(summary)).toBeGreaterThan(preview.stderr.indexOf("#4 total:"));
+  expect(preview.stderr.indexOf("snapshot: ")).toBeLessThan(preview.stderr.indexOf(summary));
+
+  const json = JSON.parse((await run([...args, "--dry-run", "--json"])).stdout);
+  expect(json.batch).toEqual({ ids: ["2", "3"], runs: 2, bytes: 2 * bytes, skipped: 1 });
+  expect(json.nextCommand).toBeDefined();
+  expect(json.items.flatMap((item: { runs: { bytes: number }[] }) => item.runs).map((run: { bytes: number }) => run.bytes)).toEqual([bytes, bytes]);
+  const applied = await run([...args, "--if-unchanged", json.ifUnchanged]);
+  expect(applied.code).toBe(0);
+  // The apply prints no `next:` line, so the summary ends stderr.
+  expect(applied.stderr.trimEnd().split("\n").at(-1)).toBe(summary);
+});
+
 test.skipIf(!archiveWrites)("a single issue preview keeps its per-issue output", async () => {
   const file = fixture("single");
   const args = ["body", file, "2", "--to-archive", "--keep-latest", "1", "--dry-run"];

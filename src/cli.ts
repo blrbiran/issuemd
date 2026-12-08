@@ -193,22 +193,26 @@ function readModule(): Promise<typeof import("./commands/read.js")> {
 }
 
 export async function run(argv: string[]): Promise<CliResult> {
-  if (process.env.ISSUEMD_GOLDEN_HARVEST) await harvestCall(argv, new Error().stack);
-  return runCommand(argv, false);
+  if (!process.env.ISSUEMD_GOLDEN_HARVEST) return runCommand(argv, false);
+  // Round 72: record the call's inputs and what it returned for the golden
+  // corpus (test runs only; scripts/golden.mjs).
+  const finish = await harvestStart(argv, new Error().stack);
+  const result = await runCommand(argv, false);
+  finish(result);
+  return result;
 }
 
 /** The bin can stream results without changing the materialized run() API. */
 export async function runForBin(argv: string[]): Promise<BinResult> {
-  if (process.env.ISSUEMD_GOLDEN_HARVEST) await harvestCall(argv, new Error().stack);
   return runCommand(argv, true);
 }
 
-/** Round 72: record this call's inputs for the golden corpus (tests only). */
-async function harvestCall(argv: readonly string[], stack: string | undefined): Promise<void> {
+async function harvestStart(argv: readonly string[], stack: string | undefined): Promise<(result: CliResult) => void> {
   try {
-    (await import("./golden-harvest.js")).harvest(argv, stack);
+    return (await import("./golden-harvest.js")).harvestStart(argv, stack);
   } catch {
     // Best effort: the harvest never changes a call.
+    return () => undefined;
   }
 }
 

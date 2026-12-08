@@ -109,3 +109,13 @@ test("refusals write nothing and exit 2", async () => {
   expect(miss.stderr).toContain("(criteria)");
 });
 
+test("a closed issue is refused", async () => {
+  const f = await seeded();
+  expect((await run(["close", f.path, f.id, "--status", "已修", "--drop-body"])).code).toBe(0);
+  const before = read(f.path);
+  const r = await run(["body", f.path, f.id, "--relabel", "名称", "--to", "X", "--dry-run"]);
+  expect(r.code).toBe(2);
+  expect(r.stderr).toContain("closed");
+  expect(read(f.path)).toBe(before);
+});
+
