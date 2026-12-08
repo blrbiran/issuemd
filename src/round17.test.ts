@@ -331,17 +331,19 @@ test("with-body batch benchmark covers larger single and paired rows", async () 
     console.log(`benchmark with-body ${kind} scaling 12800/6400: ${ratio.toFixed(2)}x (${small.toFixed(1)} -> ${large.toFixed(1)} ms CPU)`);
     if (small < 50) continue;
     if (ratio >= 3) {
-      // One unusually slow sample cannot establish a growth rate. Keep it in the
-      // median and repeat only this pair, with the order alternated.
+      // One unusually slow sample cannot establish a growth rate. Repeat only
+      // this pair, order alternated, and compare the fastest run of each size:
+      // load and GC only ever add time, so the minimum is the least noisy
+      // estimate of the work, and quadratic work still shows ~4x (round 68:
+      // the median of three ratios failed at 3.16x under load, then passed
+      // at 1.55x alone).
       const measureSmall = measureByCase.get(`${kind}/6400`)!;
       const measureLarge = measureByCase.get(`${kind}/12800`)!;
-      const firstLarge = await measureLarge();
-      const firstSmall = await measureSmall();
-      const secondSmall = await measureSmall();
-      const secondLarge = await measureLarge();
-      const ratios = [ratio, firstLarge / firstSmall, secondLarge / secondSmall];
-      ratio = ratios.sort((a, b) => a - b)[1]!;
-      console.log(`benchmark with-body ${kind} resampled median: ${ratio.toFixed(2)}x`);
+      const larges = [large, await measureLarge()];
+      const smalls = [small, await measureSmall(), await measureSmall()];
+      larges.push(await measureLarge());
+      ratio = Math.min(...larges) / Math.min(...smalls);
+      console.log(`benchmark with-body ${kind} resampled (fastest of 3 each): ${ratio.toFixed(2)}x`);
     }
     expect(ratio).toBeLessThan(3);
   }
