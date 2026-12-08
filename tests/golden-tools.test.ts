@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { caseId, chooseTokenMode, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, settleRecord, staleToken } from "../scripts/golden-lib.mjs";
@@ -390,7 +390,8 @@ describe("session replay", () => {
     const lines = readFileSync(join(out, `${process.pid}.jsonl`), "utf8").split("\n").filter(Boolean);
     return lines.map((line) => {
       const entry = JSON.parse(line);
-      expect(entry.skip).toBeUndefined();
+      // A skipped call comes back as its reason (Task 5: cwd-outside).
+      if (entry.skip) return { skip: entry.skip as string, item: undefined as unknown as Record<string, any>, blobs: {} as Record<string, string> };
       const blobs: Record<string, string> = {};
       const normalized = normalizeEntry(entry, blobs);
       const { id, volatile } = harvestId(entry, normalized, blobs);
@@ -588,5 +589,105 @@ describe("session replay", () => {
     const result = await replayed(broken);
     expect(result.code).toBe("producer-failed");
     expect(faithfulTo(consumer.item, result)).toBe(false);
+  });
+  // Round 73 Task 5 (spec §4.3, §13 I5): the manifest's directory is
+  // captured, so the item files it names replay; absolute case-directory
+  // paths inside captured text are templated; relative argv keeps its cwd.
+  const body2 = "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n";
+  const manifestCall = (f: string, m: string) => ["body", f, "--from-manifest", m, "--dry-run", "--json"];
+
+  test("body --from-manifest: the item files next to the manifest are captured and the preview replays faithfully", async () => {
+    const cases = await session(async (call, d, f) => {
+      writeFileSync(join(d, "body-1.md"), body2);
+      writeFileSync(join(d, "m.json"), JSON.stringify({ version: 1, items: [{ id: "2", file: "body-1.md", allowRemove: ["根因", "期望"] }] }));
+      expect((await call(manifestCall(f, join(d, "m.json")))).code).toBe(0);
+    });
+    const [preview] = cases as [{ item: Record<string, any>; blobs: Record<string, string> }];
+    expect(Object.keys(preview.item.files).sort()).toEqual(["d0/body-1.md", "d0/m.json", "d0/n.txt", "d0/x.md"]);
+    const result = await replayed(preview);
+    expect(result.code).toBe(0);
+    expect(faithfulTo(preview.item, result)).toBe(true);
+  });
+
+  test("a manifest naming its items by absolute temporary path replays faithfully, from the templated copy", async () => {
+    let caseDir = "";
+    const cases = await session(async (call, d, f) => {
+      caseDir = d;
+      writeFileSync(join(d, "body-1.md"), body2);
+      writeFileSync(join(d, "m.json"), JSON.stringify({ version: 1, items: [{ id: "2", file: join(d, "body-1.md"), allowRemove: ["根因", "期望"] }] }));
+      expect((await call(manifestCall(f, join(d, "m.json")))).code).toBe(0);
+    });
+    const [preview] = cases as [{ item: Record<string, any>; blobs: Record<string, string> }];
+    const stored = Buffer.from(preview.blobs[preview.item.files["d0/m.json"]]!, "base64").toString("utf8");
+    expect(stored).toContain("$CASE/d0/body-1.md");
+    expect(stored).not.toContain(caseDir);
+    // The original is gone: only the templated copy can make the replay work.
+    rmSync(join(caseDir, "body-1.md"));
+    const result = await replayed(preview);
+    expect(result.code).toBe(0);
+    expect(faithfulTo(preview.item, result)).toBe(true);
+  });
+
+  test("absolute argv with the cwd outside every captured directory is recorded as before, without a cwd", async () => {
+    const cases = await session(async (call, _d, f) => {
+      expect(process.cwd()).not.toBe(dirname(f));
+      await call(["check", f]);
+    });
+    expect(cases[0]!.skip).toBeUndefined();
+    expect(cases[0]!.item.cwd).toBeUndefined();
+    expect(cases[0]!.item.argv).toEqual(["check", "$CASE/d0/x.md"]);
+    expect(faithfulTo(cases[0]!.item, await replayed(cases[0]!))).toBe(true);
+  });
+
+  test("a relative path with the cwd outside every captured directory is skipped as cwd-outside", async () => {
+    const home = process.cwd();
+    const cases = await session(async (call, d) => {
+      process.chdir(dirname(d));
+      try {
+        await call(["check", join(basename(d), "x.md")]);
+      } finally {
+        process.chdir(home);
+      }
+    });
+    expect(cases.map(({ skip }) => skip)).toEqual(["cwd-outside"]);
+  });
+
+  test("a relative path with the cwd in a captured directory replays there, as the test spelled it", async () => {
+    const home = process.cwd();
+    const cases = await session(async (call, d) => {
+      process.chdir(d);
+      try {
+        expect((await call(["check", "x.md"])).stdout).toContain("file: x.md\n");
+      } finally {
+        process.chdir(home);
+      }
+    });
+    const [checked] = cases as [{ item: Record<string, any>; blobs: Record<string, string> }];
+    expect(checked.item.cwd).toBe("$CASE/d0");
+    expect(checked.item.argv).toEqual(["check", "x.md"]);
+    const result = await replayed(checked);
+    expect(result.excerpt.stdout).toContain("file: x.md\n");
+    expect(faithfulTo(checked.item, result)).toBe(true);
+  });
+  test("a manifest directory over 8 MiB in all is skipped as case-large", async () => {
+    const cases = await session(async (call, d, f) => {
+      for (let index = 0; index < 5; index++) writeFileSync(join(d, `big-${index}.txt`), "x".repeat(1900 * 1024));
+      writeFileSync(join(d, "body-1.md"), body2);
+      writeFileSync(join(d, "m.json"), JSON.stringify({ version: 1, items: [{ id: "2", file: "body-1.md", allowRemove: ["根因", "期望"] }] }));
+      await call(manifestCall(f, join(d, "m.json")));
+    });
+    expect(cases.map(({ skip }) => skip)).toEqual(["case-large"]);
+  });
+
+  test("a relative path that leaves its directory from the cwd is rewritten absolute, without a cwd", () => {
+    const entry = {
+      argv: ["check", "../BBBBBB/x.md"], cwd: "/tmp/AAAAAA", dirs: ["/tmp/AAAAAA", "/tmp/BBBBBB"], relative: true,
+      files: { "/tmp/BBBBBB/x.md": Buffer.from("# x\n").toString("base64") }, identities: {}, env: {},
+    };
+    const normalized = normalizeEntry(entry, {});
+    expect(normalized.cwd).toBeUndefined();
+    expect(normalized.argv).toEqual(["check", "$CASE/d1/x.md"]);
+    expect(normalizeEntry({ ...entry, argv: ["check", "x.md"], files: { "/tmp/AAAAAA/x.md": entry.files["/tmp/BBBBBB/x.md"] } }, {}))
+      .toMatchObject({ argv: ["check", "x.md"], cwd: "$CASE/d0" });
   });
 });

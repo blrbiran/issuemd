@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, posix, resolve } from "node:path";
 import { maskFileKeys, maskRandom, TOKEN_SHAPES } from "./golden-normalize.mjs";
 
 /** The second date a case without a pinned date is replayed with. */
@@ -17,7 +17,12 @@ const sha = (text) => createHash("sha256").update(text).digest("hex");
  * A case's identity: its inputs (round 73: and, for a session replay, the
  * flag and the preview it reruns first; a case without one keeps its id).
  */
-export const caseId = (normalized) => sha(JSON.stringify([normalized.argv, normalized.files, normalized.env, normalized.dirs, ...(normalized.tokenFrom ? [normalized.tokenFrom] : [])])).slice(0, 16);
+export const caseId = (normalized) => {
+  // Task 5: where a relative argv runs, and which captured files hold
+  // templated paths (a case without either keeps its id).
+  const place = normalized.cwd || normalized.templated ? [{ cwd: normalized.cwd, templated: normalized.templated }] : [];
+  return sha(JSON.stringify([normalized.argv, normalized.files, normalized.env, normalized.dirs, ...(normalized.tokenFrom ? [normalized.tokenFrom] : []), ...place])).slice(0, 16);
+};
 
 /**
  * The id of a harvested call (round 73): `caseId` of its inputs with what
@@ -290,6 +295,18 @@ export function mergeHarvest(previous, entries, retired, liveSources) {
 /**
  * Rewrite one harvested call onto $CASE/d0…dN, adding the contents of its
  * files to `blobs` (by hash). Undefined when a file lies outside its dirs.
+ *
+ * Round 73 (spec §4.3, §13 I5):
+ *  - A call that spells a path relative to its cwd (`entry.relative`; the
+ *    harvester skips it as `cwd-outside` unless the cwd lies in a captured
+ *    directory) keeps its relative argv and records `cwd: "$CASE/dN…"`, where
+ *    the replay runs it. When a relative path would land elsewhere from
+ *    there (`../` out of the sandbox layout), the call is rewritten the
+ *    round-72 way instead (absolute argv, no cwd).
+ *  - The case directories (and their real paths, `entry.reals`) inside the
+ *    text of a captured UTF-8 file become `$CASE/dN`; `templated` lists those
+ *    files and the replay puts its own directory back. A file that already
+ *    holds the text `$CASE` stays as it is.
  */
 export function normalizeEntry(entry, blobs) {
   const dirs = [...entry.dirs].sort((a, b) => b.length - a.length);
@@ -299,23 +316,66 @@ export function normalizeEntry(entry, blobs) {
     }
     return undefined;
   };
-  const templateArgv = (argv, cwd) => argv.map((token) => {
+  const valueOf = (token) => {
     const eq = token.startsWith("--") ? token.indexOf("=") : -1;
-    const value = eq >= 0 ? token.slice(eq + 1) : token;
+    return { eq, value: eq >= 0 ? token.slice(eq + 1) : token };
+  };
+  const templateArgv = (argv, cwd) => argv.map((token) => {
+    const { eq, value } = valueOf(token);
     const templated = value.startsWith("-") ? undefined : template(resolve(cwd, value));
     if (templated && (value.includes("/") || existsSafe(resolve(cwd, value)) || /\.md$/.test(value))) return eq >= 0 ? `${token.slice(0, eq + 1)}${templated}` : templated;
     return token;
   });
-  const argv = templateArgv(entry.argv, entry.cwd);
+  // Relative mode: absolute paths are templated, relative ones stay, and each
+  // relative one that names a captured place must name it from the cwd too.
+  const place = entry.relative ? template(entry.cwd) : undefined;
+  const keepsRelative = (argv, cwd) => argv.every((token) => {
+    const { value } = valueOf(token);
+    if (value.startsWith("-") || isAbsolute(value)) return true;
+    const target = template(resolve(cwd, value));
+    return target === undefined || target === posix.join(place, value).replace(/\/$/, "");
+  });
+  const relativeArgv = (argv, cwd) => argv.map((token) => {
+    const { eq, value } = valueOf(token);
+    if (!isAbsolute(value)) return token;
+    const templated = template(value);
+    return templated ? (eq >= 0 ? `${token.slice(0, eq + 1)}${templated}` : templated) : token;
+  });
+  const producer = entry.tokenFrom?.producer;
+  const relative = !!place && keepsRelative(entry.argv, entry.cwd) && (!producer || keepsRelative(producer.argv, producer.cwd ?? entry.cwd));
+  const argvOf = (argv, cwd) => relative ? relativeArgv(argv, cwd) : templateArgv(argv, cwd);
+  const argv = argvOf(entry.argv, entry.cwd);
+  // Every spelling of a case directory, longest first; a match must end the
+  // path component (a sibling `dir2` is not `dir`).
+  const forms = [];
+  dirs.forEach((dir, index) => {
+    for (const form of new Set([dir, entry.reals?.[dir] ?? realSafe(dir)])) forms.push([form, `$CASE/d${index}`]);
+  });
+  forms.sort((a, b) => b[0].length - a[0].length);
+  const templateText = (text) => {
+    let out = text;
+    for (const [form, to] of forms) out = out.replace(new RegExp(`${escape(form)}(?![\\p{L}\\p{N}._~+@%-])`, "gu"), () => to);
+    return out;
+  };
   const files = {};
+  const templated = [];
   for (const [path, base64] of Object.entries(entry.files)) {
     const rel = template(path);
     if (!rel) return undefined;
-    const bytes = Buffer.from(base64, "base64");
+    let bytes = Buffer.from(base64, "base64");
+    const text = bytes.toString("utf8");
+    if (Buffer.from(text, "utf8").equals(bytes) && !text.includes("$CASE")) {
+      const out = templateText(text);
+      if (out !== text) {
+        bytes = Buffer.from(out, "utf8");
+        templated.push(rel.slice("$CASE/".length));
+      }
+    }
     const key = sha(bytes);
-    blobs[key] ??= base64;
+    blobs[key] ??= bytes.toString("base64");
     files[rel.slice("$CASE/".length)] = key;
   }
+  templated.sort();
   const identities = {};
   for (const [path, digest] of Object.entries(entry.identities)) {
     const rel = template(path);
@@ -331,7 +391,7 @@ export function normalizeEntry(entry, blobs) {
       const rel = template(path)?.slice("$CASE/".length);
       if (rel && rel in files) producerFiles[rel] = files[rel];
     }
-    const producerArgv = templateArgv(entry.tokenFrom.producer.argv, entry.tokenFrom.producer.cwd ?? entry.cwd);
+    const producerArgv = argvOf(entry.tokenFrom.producer.argv, entry.tokenFrom.producer.cwd ?? entry.cwd);
     // A path the templating left absolute (its directory is gone) would
     // make the rerun preview read or write outside the sandbox: no binding.
     const outside = producerArgv.some((token) => {
@@ -340,7 +400,10 @@ export function normalizeEntry(entry, blobs) {
     });
     if (!outside) tokenFrom = { flag: entry.tokenFrom.flag, producer: { argv: producerArgv, files: producerFiles } };
   }
-  return { argv, dirs: dirs.length, files, identities, env: entry.env, ...(entry.idxDropped ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}) };
+  return {
+    argv, ...(relative ? { cwd: place } : {}), dirs: dirs.length, files, ...(templated.length ? { templated } : {}), identities, env: entry.env,
+    ...(entry.idxDropped ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}),
+  };
 }
 
 /**

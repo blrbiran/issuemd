@@ -16,6 +16,11 @@
  * unique token makes the result `producer-failed`, which equals no
  * expectation: verify reports it, never skips it. A case whose `tokenMode` is
  * "unbound" replays as before round 73 (identity digests rewritten only).
+ *
+ * Round 73 Task 5 (spec §4.3, §13 I5): a captured file listed in
+ * `templated` holds `$CASE` where its text named a case directory; it is laid
+ * out with this sandbox's directory instead. A case with `cwd` (a relative
+ * argv) runs in that directory of the sandbox, the producer too.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -38,8 +43,10 @@ function walk(dir, base = dir, out = {}) {
 
 export function createReplay({ run, ledgerIdentityDigest, buildDir, home = process.cwd() }) {
   /** Run `argv` in the case directory; a throw is a result too. */
-  const call = async (argv, caseRoot) => {
-    process.chdir(caseRoot);
+  const call = async (argv, cwd) => {
+    // A relative case's cwd may be a directory no captured file is in.
+    mkdirSync(cwd, { recursive: true });
+    process.chdir(cwd);
     try {
       const out = await run(argv);
       return { code: out.code, stdout: out.stdout, stderr: out.stderr, meta: out.meta === undefined ? null : JSON.stringify(out.meta) };
@@ -59,8 +66,13 @@ export function createReplay({ run, ledgerIdentityDigest, buildDir, home = proce
     const caseRoot = mkdtempSync(join(tmpdir(), "issuemd-golden-"));
     const savedEnv = Object.fromEntries(CASE_ENV.map((key) => [key, process.env[key]]));
     try {
+      // Round 73 Task 5: a templated file gets this sandbox's paths back.
+      const templated = new Set(item.templated ?? []);
       const lay = () => {
-        for (const [rel, key] of Object.entries(item.files)) writeFileSync(join(caseRoot, rel), Buffer.from(blobs[key], "base64"), { mode: 0o644 });
+        for (const [rel, key] of Object.entries(item.files)) {
+          const bytes = Buffer.from(blobs[key], "base64");
+          writeFileSync(join(caseRoot, rel), templated.has(rel) ? Buffer.from(bytes.toString("utf8").replaceAll("$CASE", caseRoot), "utf8") : bytes, { mode: 0o644 });
+        }
       };
       for (let index = 0; index < item.dirs; index++) mkdirSync(join(caseRoot, `d${index}`));
       lay();
@@ -72,6 +84,8 @@ export function createReplay({ run, ledgerIdentityDigest, buildDir, home = proce
         return value;
       };
       const argv = item.argv.map(fill);
+      // Round 73 (spec §13 I5): a relative argv runs where its test ran it.
+      const cwd = item.cwd ? fill(item.cwd) : caseRoot;
       for (const key of CASE_ENV) delete process.env[key];
       // Round 73 I4: a case records ISSUEMD_TEST_HOOKS when its test set it;
       // otherwise (and for every round-72 case) the hooks are on, so the pinned
@@ -81,7 +95,7 @@ export function createReplay({ run, ledgerIdentityDigest, buildDir, home = proce
       // Controller ruling on Task 4: a case `record` found faithful only the
       // round-72 way (`tokenMode: "unbound"`) replays without its producer.
       if (item.tokenFrom && item.tokenMode !== "unbound") {
-        const printed = await call(item.tokenFrom.producer.argv.map(fill), caseRoot);
+        const printed = await call(item.tokenFrom.producer.argv.map(fill), cwd);
         const at = applyToken(item.argv);
         const token = at && at.flag === item.tokenFrom.flag && printed.code !== "throw"
           ? extractToken([printed.stdout, printed.stderr, printed.meta ?? ""], at.flag, at.value)
@@ -98,7 +112,7 @@ export function createReplay({ run, ledgerIdentityDigest, buildDir, home = proce
         if (token) argv[at.index] = at.prefix + token;
         else result = { code: "producer-failed", stdout: "", stderr: `producer exit ${printed.code}; no unique ${item.tokenFrom.flag} token`, meta: null };
       }
-      result ??= await call(argv, caseRoot);
+      result ??= await call(argv, cwd);
       const plain = (text) => {
         let out = text.replaceAll(real, "$CASE").replaceAll(caseRoot, "$CASE").replaceAll(buildDir, "$BUILD");
         digests.forEach(([, current], index) => { out = out.replaceAll(current, `<ID:${index}>`); });

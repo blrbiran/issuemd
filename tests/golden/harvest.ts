@@ -14,13 +14,22 @@
  */
 import { createHash } from "node:crypto";
 import { appendFileSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ledgerIdentityDigest } from "../../src/body-manifest.js";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { applyToken, extractToken, maskedFiles, maskRandom, normalizeIdentityTokens } from "../../scripts/golden-normalize.mjs";
 
 const MAX_FILE = 2 * 1024 * 1024;
+/** Round 73 (spec §4.3): what one case may capture in all. */
+const MAX_CASE = 8 * 1024 * 1024;
+/**
+ * Round 73 (spec §13 I5): the flags that name a manifest. The manifest's
+ * items name files relative to it (or by absolute path), which the call
+ * reads without naming them in argv: every regular non-hidden file of the
+ * manifest's directory is captured.
+ */
+const MANIFEST_FLAGS = ["--from-manifest", "--criteria-manifest"];
 const KEPT_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_ARCHIVE_INDEX", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
 const UNREPLAYABLE_ENV = ["ISSUEMD_TEST_FAULT", "ISSUEMD_TEST_HOLD", "ISSUEMD_TEST_LOCK_AGE_MS", "ISSUEMD_TMP", "ISSUEMD_TEST_TRACE_IMPORTS"];
 
@@ -44,7 +53,7 @@ const printed = new Set<string>();
  * preview printed (scripts/golden-normalize.mjs extractToken, which the
  * replay uses on the rerun preview).
  */
-type Call = { argv: string[]; cwd: string; named: string[]; dirs: string[]; env: string; file: string | undefined; outputs: string[]; producer: boolean; state: string };
+type Call = { argv: string[]; cwd: string; named: string[]; dirs: string[]; full: string[]; env: string; file: string | undefined; outputs: string[]; producer: boolean; state: string };
 const calls: Call[] = [];
 
 /** Forget the tokens printed and the calls made so far (a new test starts). */
@@ -59,14 +68,27 @@ const testFile = (stack: string | undefined) => {
   return outer?.slice(0, outer.lastIndexOf(":"));
 };
 
+/** The directories of the manifests `argv` names (MANIFEST_FLAGS). */
+function manifestDirs(argv: readonly string[], cwd: string): string[] {
+  const found = new Set<string>();
+  argv.forEach((token, index) => {
+    for (const flag of MANIFEST_FLAGS) {
+      const value = token === flag ? argv[index + 1] : token.startsWith(`${flag}=`) ? token.slice(flag.length + 1) : undefined;
+      if (value) found.add(dirname(resolve(cwd, value)));
+    }
+  });
+  return [...found];
+}
+
 /**
  * The inputs a preview read, as content digests: the files it names and the
- * archives in its directories (Task 4 review I1). A token apply binds to the
+ * archives in its directories (Task 4 review I1), and (Task 5) every file of
+ * its manifests' directories. A token apply binds to the
  * preview only when they are what they were when the preview ran: rerun on
  * changed inputs, the preview would print a fresh token, and the replay
  * would check a weaker property than the test's stale token did.
  */
-function stateOf(named: readonly string[], dirs: readonly string[]): string {
+function stateOf(named: readonly string[], dirs: readonly string[], full: readonly string[] = []): string {
   const digest = (path: string) => {
     try {
       const info = lstatSync(path);
@@ -78,7 +100,9 @@ function stateOf(named: readonly string[], dirs: readonly string[]): string {
   const state: [string, string][] = named.map((path) => [path, digest(path)]);
   for (const dir of dirs) {
     try {
-      for (const name of readdirSync(dir).sort()) if (name.endsWith(".archive.md")) state.push([join(dir, name), digest(join(dir, name))]);
+      for (const name of readdirSync(dir).sort()) {
+        if (name.endsWith(".archive.md") || (full.includes(dir) && !name.startsWith("."))) state.push([join(dir, name), digest(join(dir, name))]);
+      }
     } catch {
       state.push([dir, "absent"]);
     }
@@ -92,7 +116,7 @@ function producerOf(argv: readonly string[], stack: string | undefined): { flag:
   if (!at) return undefined;
   const call = [...calls].reverse().find((candidate) => candidate.outputs.some((text) => text.includes(at.value)));
   if (!call?.producer || call.cwd !== process.cwd() || call.env !== keptEnv() || call.file !== testFile(stack)) return undefined;
-  if (stateOf(call.named, call.dirs) !== call.state) return undefined;
+  if (stateOf(call.named, call.dirs, call.full) !== call.state) return undefined;
   return extractToken(call.outputs, at.flag, at.value) === at.value ? { flag: at.flag, call } : undefined;
 }
 const TOKEN_FLAGS = ["--if-plan", "--if-unchanged"];
@@ -127,7 +151,11 @@ function testFrames(stack: string | undefined): string[] {
   return frames;
 }
 
-function captureDir(dir: string, named: Set<string>, files: Record<string, string>, dropped: string[]): Skip | undefined {
+/**
+ * Capture `dir`: the files the call names and the archives, or, in a
+ * manifest's directory (`full`), every regular non-hidden file.
+ */
+function captureDir(dir: string, named: Set<string>, files: Record<string, string>, dropped: string[], full: boolean): Skip | undefined {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
     const info = lstatSync(path);
@@ -141,7 +169,11 @@ function captureDir(dir: string, named: Set<string>, files: Record<string, strin
     // Writer locks (`.<name>.issuemd-lock`, `.reclaim`) and any other hidden
     // file the call did not name are state the replay would not have.
     if (name.startsWith(".") && !named.has(path)) return { skip: "hidden-file" };
-    if (!named.has(path) && !name.endsWith(".archive.md")) continue;
+    if (!named.has(path) && !name.endsWith(".archive.md")) {
+      // An unnamed link or directory beside a manifest is not captured: an
+      // item that names it fails in the replay, which is then unfaithful.
+      if (!full || !info.isFile()) continue;
+    }
     if (info.isSymbolicLink()) return { skip: "symlink" };
     if (!info.isFile()) continue;
     if ((info.mode & 0o777) !== 0o644 && (info.mode & 0o777) !== 0o755) return { skip: "mode" };
@@ -158,12 +190,15 @@ function record(argv: string[], stack: string | undefined, from?: { flag: string
   const named = new Set<string>();
   const dirs = new Set<string>();
   const identities: Record<string, string> = {};
+  // Round 73 (spec §13 I5): a path the call spells relative to its cwd.
+  let relative = false;
   for (const token of argv) {
     if (token.startsWith("-") && !token.includes("/")) continue;
     const value = token.includes("=") && token.startsWith("--") ? token.slice(token.indexOf("=") + 1) : token;
     const path = resolve(cwd, value);
     try {
       const info = lstatSync(path);
+      if (!isAbsolute(value)) relative = true;
       if (info.isSymbolicLink()) return [{ skip: "symlink" }];
       if (info.isDirectory()) {
         dirs.add(path);
@@ -176,6 +211,7 @@ function record(argv: string[], stack: string | undefined, from?: { flag: string
       // A path that does not exist yet (a --to target, a new ledger) still
       // needs its directory.
       if (value.includes("/") || /\.md$/.test(value)) {
+        if (!isAbsolute(value)) relative = true;
         try {
           if (statSync(dirname(path)).isDirectory()) dirs.add(dirname(path));
         } catch {
@@ -208,17 +244,38 @@ function record(argv: string[], stack: string | undefined, from?: { flag: string
       }
     }
   }
+  const full = new Set(manifestDirs(argv, cwd));
+  if (from) for (const dir of manifestDirs(from.call.argv, from.call.cwd)) full.add(dir);
+  for (const dir of full) {
+    try {
+      if (statSync(dir).isDirectory()) dirs.add(dir);
+    } catch {
+      // A manifest that does not exist: the call reports it.
+    }
+  }
+  // Round 73 (spec §13 I5): a relative path replays from the cwd's place in
+  // the sandbox, so the cwd must lie in a captured directory.
+  const inside = [...dirs].some((dir) => cwd === dir || cwd.startsWith(`${dir}/`));
+  if (relative && !inside) return [{ skip: "cwd-outside" }];
   const files: Record<string, string> = {};
   const dropped: string[] = [];
   for (const dir of dirs) {
-    const skipped = captureDir(dir, named, files, dropped);
+    const skipped = captureDir(dir, named, files, dropped, full.has(dir));
     if (skipped) return [skipped];
+  }
+  if (Object.values(files).reduce((sum, base64) => sum + Buffer.byteLength(base64, "base64"), 0) > MAX_CASE) return [{ skip: "case-large" }];
+  // The real path of each directory that has another one: the replay
+  // templates both spellings inside captured text (scripts/golden-lib.mjs).
+  const reals: Record<string, string> = {};
+  for (const dir of dirs) {
+    const real = realpathSync(dir);
+    if (real !== dir) reals[dir] = real;
   }
   const env: Record<string, string> = {};
   for (const key of KEPT_ENV) if (process.env[key] != null) env[key] = process.env[key]!;
   const tokens = tokenOrigins(argv);
   const tokenFrom = from && { flag: from.flag, producer: { argv: from.call.argv, cwd: from.call.cwd, named: from.call.named } };
-  return [{ argv, cwd, dirs: [...dirs], files, identities, env, frames: testFrames(stack), ...(tokens.length ? { tokens } : {}), ...(dropped.length ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}) }, own];
+  return [{ argv, cwd, dirs: [...dirs], files, identities, env, frames: testFrames(stack), ...(relative ? { relative: true } : {}), ...(Object.keys(reals).length ? { reals } : {}), ...(tokens.length ? { tokens } : {}), ...(dropped.length ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}) }, own];
 }
 
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -306,7 +363,7 @@ export function harvestStart(argv: readonly string[], stack: string | undefined)
     entry = recorded[0];
     named = recorded[1] ?? [];
     // The preview's inputs before it runs (stateOf).
-    if (!("skip" in entry) && argv.includes("--dry-run")) state = stateOf(named, (entry as Entry).dirs);
+    if (!("skip" in entry) && argv.includes("--dry-run")) state = stateOf(named, (entry as Entry).dirs, manifestDirs(argv, process.cwd()));
   } catch (error) {
     entry = { skip: `error:${(error as Error).message.slice(0, 80)}` };
   }
@@ -315,7 +372,7 @@ export function harvestStart(argv: readonly string[], stack: string | undefined)
       const outputs = rememberTokens(result);
       const kept = "skip" in entry ? undefined : entry as Entry;
       calls.push({
-        argv: [...argv], cwd: (kept?.cwd as string | undefined) ?? process.cwd(), named, dirs: kept?.dirs ?? [], env: keptEnv(), file: testFile(stack), outputs,
+        argv: [...argv], cwd: (kept?.cwd as string | undefined) ?? process.cwd(), named, dirs: kept?.dirs ?? [], full: manifestDirs(argv, process.cwd()), env: keptEnv(), file: testFile(stack), outputs,
         producer: !!kept && argv.includes("--dry-run") && !hasToken(argv), state,
       });
     } catch {

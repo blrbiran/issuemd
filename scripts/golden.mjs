@@ -31,7 +31,13 @@
  * replays as before. A token apply that a preview of its own test printed the
  * token for carries `tokenFrom: { flag, producer: { argv, files } }`: the
  * replay reruns that preview first and applies the token it prints
- * (scripts/golden-replay.mjs).
+ * (scripts/golden-replay.mjs). A call with `--from-manifest` or
+ * `--criteria-manifest` also captures every regular non-hidden file of the
+ * manifest's directory (≤ 2 MiB a file, ≤ 8 MiB a case, else skipped), and
+ * captured text names the case directories as `$CASE/dN` (`templated`, put
+ * back on replay). A call that spells a path relative to its cwd replays in
+ * that cwd (`cwd: "$CASE/dN"`) and is skipped (`cwd-outside`) when the cwd is
+ * in no captured directory (spec §13 I5).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
