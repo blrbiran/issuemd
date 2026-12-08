@@ -17,16 +17,12 @@
 // A test can prove this module did not load for `--version`/`--help` without
 // changing any normal output (the marker is opt-in and goes to stderr).
 if (process.env.ISSUEMD_TEST_TRACE_IMPORTS === "1") process.stderr.write("commands/read\n");
-import { accessSync, constants as fsConstants } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { archiveIndexEnabled } from "../archive-index-config.js";
 import { readIndexedBodyFrame } from "../archive-index-bridge.js";
 import { indexedCheckSource } from "../archive-index-source.js";
 import { noteFrameSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
-import {
-  archiveNameOf, readArchiveForCheck, withArchiveManifest, archiveWritesSupported, probeArchive,
-  type ArchiveRead, type SiblingScan,
-} from "../archive-file.js";
+import { archiveNameOf, readArchiveForCheck, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import { archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, expandEvidence } from "../archive-body.js";
 import { lostRecordsFor } from "../archive-lost.js";

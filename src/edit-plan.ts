@@ -1,8 +1,7 @@
 import { joinDocument, type Document } from "./io.js";
 import { bodyBlocksFor } from "./document-index.js";
-import { archiveInventory, bodyBlocks, parseLedger, type Diagnostic } from "./ledger.js";
+import { archiveInventory, parseLedger, type Diagnostic } from "./ledger.js";
 import { ARCHIVE_HEADING, archiveHeading, replaceCell, unescapeCell } from "./ledger-edit.js";
-import { idText } from "./issue-id.js";
 import type { FoundRow } from "./ledger-read.js";
 
 /**

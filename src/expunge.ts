@@ -27,7 +27,7 @@ export { resolveExpungeDestination };
  */
 import { createHash, randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { archiveHeaderLedger, directoryEntries } from "./archive-file.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";

@@ -16,7 +16,6 @@ import { basename } from "node:path";
 import { reconcileStamps, stampCountsLine, visibleStamp, StampCounts } from "../round-stamps.js";
 import { decodeDocument, joinDocument, Document } from "../io.js";
 import { archiveNameOf } from "../archive-file.js";
-import { idText } from "../issue-id.js";
 import { captureManifest, ledgerIdentity, parsePlanToken, planTokenFor } from "../body-manifest.js";
 import { planBlockDrop } from "../drop.js";
 import { archiveForReservations } from "../archive-reservations.js";
@@ -171,7 +170,7 @@ export function bodyToArchive(context: RunContext, file: string, idText: string 
   const dry = !!v["dry-run"];
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
+  const { loaded, ledger, errors } = opened;
   const plans: EvidencePlan[] = [];
   const notes: string[] = [];
   if (idText !== undefined) {

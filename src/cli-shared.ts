@@ -12,7 +12,7 @@
  * @internal
  */
 
-import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { archiveHeaderLedger, archiveNameOf, readArchiveFor, type ArchiveRead } from "./archive-file.js";

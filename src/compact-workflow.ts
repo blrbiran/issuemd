@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { archiveNameOf, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
-import { compactConservation, planCriteriaBatch, planSectionCandidate, reuseSnapshot, type CompactStep, type ReuseSnapshot } from "./archive-edit-plans.js";
+import { compactConservation, planCriteriaBatch, planSectionCandidate, reuseSnapshot, type CompactStep } from "./archive-edit-plans.js";
 import type { CriteriaManifestItem } from "./body-manifest.js";
 import { planAllOpenEvidence, planEvidenceCandidate } from "./evidence-workflow.js";
 import { inventoryCloseNotes } from "./close-notes.js";
@@ -8,9 +8,8 @@ import { decodeCompactIntent, type CompactIntentItem, type DecodedCompactIntent 
 import { closeNoteMoveProblem, conservationProblem, planCloseNoteArchive, type CloseNoteMove } from "./compaction.js";
 import { archivedCriteriaPointers, type PlannedCriteriaMove } from "./criteria-source.js";
 import type { EditSource } from "./edit-plan.js";
-import { inPlaceMarkers, structuralView, type parseLedger } from "./ledger.js";
+import { inPlaceMarkers, structuralView } from "./ledger.js";
 
-type Ledger = ReturnType<typeof parseLedger>;
 type Refusal = { line: string; code: number };
 
 /** Only compact v3 can replan after a pre-publication ledger race. */

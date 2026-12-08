@@ -9,7 +9,6 @@ import { commitFrom, openLedger } from "../cli-commit.js";
 import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
 import { bodyBlocksFor } from "../document-index.js";
 import { statusCategory, trimBlank, Values } from "../cli-shared.js";
-import { idText } from "../issue-id.js";
 import { parseLedger, Diagnostic } from "../ledger.js";
 import { checkParsedLedger } from "../ledger-check.js";
 import { provenCellParts } from "../criteria-items-record.js";
@@ -129,7 +128,7 @@ export function cmdCriteria(context: RunContext, rest: string[], v: Values): Cli
   }
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
+  const { loaded, ledger, warnings: baselineWarnings } = opened;
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("criteria", idText);
   const refused = perIdRefusal("criteria", idText, found);
@@ -201,7 +200,7 @@ export function cmdNarrow(context: RunContext, rest: string[], v: Values): CliRe
   }
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
+  const { loaded, ledger, warnings: baselineWarnings } = opened;
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("narrow", idText);
   const refused = perIdRefusal("narrow", idText, found);

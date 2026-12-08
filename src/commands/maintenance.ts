@@ -433,7 +433,7 @@ export function cmdPrune(context: RunContext, rest: string[], v: Values): CliRes
   }
   const opened = openLedger(context, file, confirm ? v["if-unchanged"] : undefined);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
+  const { loaded, ledger, errors } = opened;
   const toArchive = !!v["to-archive"];
   const found = prunableArchive(ledger, idText);
   if (found.refusal) {
@@ -529,7 +529,7 @@ export function cmdExpunge(context: RunContext, rest: string[], v: Values): CliR
   }
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
+  const { loaded, ledger, errors } = opened;
   const plan = planExpunge(ledger, file, ids);
   if ("error" in plan) {
     return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } :
@@ -844,7 +844,6 @@ export function syncMergeNearby(
   baseline: NonNullable<CommitOptions["baselineWarnings"]>,
   v: Values,
 ): CliResult {
-  const blocks = bodyBlocks(ledger);
   const edits: { block: ReturnType<typeof bodyBlocks>[number]; edit: NearbyMerge }[] = [];
   const skipped: string[] = [];
   for (const row of ledger.rows.open) {
@@ -967,7 +966,6 @@ export function syncTitles(
 ): CliResult {
   // Keyed by the full id: `21` and `21a` are different issues and must not
   // resolve to the same body block.
-  const blocks = bodyBlocks(ledger);
   const byId = new Map([...bodyIdsOf(ledger)].map(([id, list]) => [id, list.at(-1)!] as const));
   const index = tableRange(ledger, "open");
   if (!index) return err("issuemd sync: the 索引 table is missing\n", 3);

@@ -11,10 +11,6 @@
  */
 import { STATUS_CLASSES } from "./statuses.js";
 import { STRICT_EXEMPT_WARNINGS } from "./ledger-check.js";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
 
 export const COMMANDS = {
   check: { usage: "issuemd check   FILE [--json] [--strict] [--verify-commits]", options: ["json", "strict", "verify-commits"] },
@@ -271,18 +267,6 @@ export const OPTION_HELP: Record<string, string> = {
 
 export const READ_COMMANDS: Command[] = ["check", "list", "show", "find", "counts", "read"];
 
-const BUILD_DIR = dirname(fileURLToPath(import.meta.url));
-const VERSION = (() => {
-  for (const path of [resolve(BUILD_DIR, "../package.json"), resolve(BUILD_DIR, "../../package.json")]) {
-    try {
-      const pkg = JSON.parse(readFileSync(path, "utf8")) as { name?: string; version?: string };
-      if (pkg.name === "@blrbiran/issuemd" && pkg.version) return pkg.version;
-    } catch {
-      // Try the package root relative to the other supported runtime layout.
-    }
-  }
-  return "unknown";
-})();
 
 export const HELP = [
   "issuemd — read and maintain a single-file Markdown issue ledger",

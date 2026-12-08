@@ -10,7 +10,7 @@ import { replayCommand } from "../cli-preview.js";
 import { bodyBlocksFor, bodyIdsOf } from "../document-index.js";
 import { archiveForCheck, archiveNameHint, expungedRefusal, isExpunged, loadFile, statusCategory, unusableLedger, Values } from "../cli-shared.js";
 import { reconcileStamps, StampCounts } from "../round-stamps.js";
-import { parseId, compareIds, rowHolding, spanCovers, IdSpan, idText } from "../issue-id.js";
+import { parseId, compareIds, rowHolding, spanCovers, IdSpan } from "../issue-id.js";
 import { inventoryCloseNotes } from "../close-notes.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import { shellQuote } from "../cli-text.js";
@@ -666,7 +666,7 @@ export function cmdSplit(context: RunContext, rest: string[], v: Values): CliRes
   if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.split.usage}\n`, 2);
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
+  const { loaded, ledger } = opened;
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("split", idText);
   if (!found.inRange && found.row.ids.length === 1) {

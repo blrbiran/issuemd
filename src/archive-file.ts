@@ -1243,7 +1243,6 @@ function sameIdentity(prepared: PreparedPublication, stat: { dev: number; ino: n
 function createArchive(prepared: PreparedPublication, data: Buffer, stillOwned?: () => boolean): ArchiveRefusal | { lockLost: true } | { durable: boolean; code?: string } {
   const temp = join(dirname(prepared.path), `.issuemd-${randomUUID()}.tmp`);
   const fd = openSync(temp, "wx", 0o600);
-  let linked = false;
   try {
     try {
       let written = 0;
@@ -1259,7 +1258,6 @@ function createArchive(prepared: PreparedPublication, data: Buffer, stillOwned?:
     try {
       testStage("archive-link");
       linkSync(temp, prepared.path);
-      linked = true;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "EEXIST") return { refusal: `'${prepared.name}' appeared while this write was running; nothing written. Retry`, code: 4 };

@@ -9,7 +9,6 @@ import { shellWord } from "../cli-preview.js";
 import { bodyBlocksFor } from "../document-index.js";
 import { trimBlank, Values } from "../cli-shared.js";
 import { MAX_STAMP_SEQ, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, StampCounts } from "../round-stamps.js";
-import { idText } from "../issue-id.js";
 import { parsePlanToken, ParsedPlanToken } from "../body-manifest.js";
 import { clip, shellQuote } from "../cli-text.js";
 import { classifyLabel } from "../compaction.js";

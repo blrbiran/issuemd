@@ -14,7 +14,6 @@ import { archiveNameHint, onceArchive, parseOccurrence, readArchiveOrProblem, st
 import { TextDecoder } from "node:util";
 import { joinDocument } from "../io.js";
 import { PublishedFrame, archiveNameOf, payloadSha, readArchivedFrame, serializeArchiveFrame, FrameInput } from "../archive-file.js";
-import { idText } from "../issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, CloseNote } from "../close-notes.js";
 import { captureJsonManifest, capturePlanManifestBytes, compactPlanToken, criteriaManifestItems, ledgerIdentity, manifestPlanToken, parsePlanToken, planTokenFor, CapturedJson, CriteriaManifestItem } from "../body-manifest.js";
 import { compareCompactIntent, encodeCompactIntent, intentDateCurrent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, CompactIntentChange, DecodedCompactIntent } from "../compact-intent.js";
@@ -765,7 +764,7 @@ export function closeNotesToArchive(context: RunContext, rest: string[], v: Valu
   const dry = !!v["dry-run"];
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
+  const { loaded, ledger, errors } = opened;
   const found = findRow(ledger, idArg);
   if (!found) return missingIssue("close", idArg);
   const plan = planCloseNoteArchive(ledger, [found.id], keepLatest, localDate(), verb);
@@ -836,7 +835,7 @@ export function cmdSection(context: RunContext, rest: string[], v: Values): CliR
   }
   const opened = openLedger(context, file, v["if-unchanged"]);
   if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
+  const { ledger } = opened;
   const occurrence = parseOccurrence(v, "section");
   if (typeof occurrence === "object") return occurrence;
   const plan = planSectionDrop(ledger, title, occurrence, archiveForReservations(file).archive);

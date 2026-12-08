@@ -10,7 +10,7 @@ import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { hasNonStampMarker } from "./round-stamps.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { allocatedMax, archiveInventory, archiveMasks, bodyBlocks, CORE_SECTIONS, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
+import { allocatedMax, archiveInventory, archiveMasks, CORE_SECTIONS, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";

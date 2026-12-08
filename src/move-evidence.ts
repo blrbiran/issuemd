@@ -1,4 +1,4 @@
-import { archiveInventory, bodyBlocks, hiddenAppendixHeadings, hiddenAppendixReason, parseLedger } from "./ledger.js";
+import { archiveInventory, hiddenAppendixHeadings, hiddenAppendixReason, parseLedger } from "./ledger.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaOccurrences, endsInFence, fencedLines, insertBlock, insertLines, isCriteriaLabel, labelBlock, removeLines } from "./ledger-edit.js";
