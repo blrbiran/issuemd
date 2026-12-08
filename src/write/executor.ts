@@ -168,7 +168,10 @@ function guardRefusal({ guard, planToken }: ApplyPolicy, context: RunContext, fi
     // `--if-unchanged` is present exactly when cli.ts set context.gate.
     case "preview-required": return dryRun || context.gate != null ? undefined : err(guard.message(file), 2);
     case "dry-run-xor-if-plan": return dryRun === (planToken?.given != null) ? err(guard.message, 2) : undefined;
-    default: throw new Error(`the ${guard.kind} guard is not implemented until the first planner that needs it migrates`);
+    case "confirm":
+      if (dryRun === guard.confirm) return err(guard.choose, 2);
+      if (guard.confirm && context.gate == null) return err(guard.needsToken, 2);
+      return !guard.confirm && context.gate != null ? err(guard.tokenWithoutConfirm, 2) : undefined;
   }
 }
 

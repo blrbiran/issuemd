@@ -14,14 +14,14 @@
  * @internal
  */
 import { manifestRetryReason, openLedger, writeBlockReason } from "../cli-commit.js";
-import { readInputBytes, type InputFlag, type RunContext } from "../cli-preview.js";
+import { applyToken, readInputBytes, type InputFlag, type RunContext } from "../cli-preview.js";
 import { err, type CliResult } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
 import { bindWriteSource, type EditSource } from "../edit-plan.js";
-import { archiveWritesSupported, readArchivedFrame, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
+import { archiveWritesSupported, prepareArchive, readArchivedFrame, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
 import { noteHistory, type CloseNote, type CloseNoteInventory } from "../close-notes.js";
 import { decodeDocument, joinDocument, type Document } from "../io.js";
-import { parseLedger } from "../ledger.js";
+import { parseLedger, prunableArchive } from "../ledger.js";
 import { checkParsedLedger } from "../ledger-check.js";
 import { snapshotOf } from "../ledger-document.js";
 import {
@@ -36,6 +36,7 @@ import { localDate } from "../local-date.js";
 import { archiveForCheck, onceArchive, readArchiveOrProblem, unusableLedger } from "../cli-shared.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
+type ArchivePointers = NonNullable<NonNullable<Parameters<typeof prepareArchive>[1]>["pointers"]>;
 
 /** The archive read facade (spec §6.3); methods arrive with the planners that need them. */
 export interface ArchiveView {
@@ -67,6 +68,10 @@ export interface ArchiveView {
   noteHistory(ledger: Ledger, inventory: CloseNoteInventory, idText: string): CloseNote[];
   /** Whether this platform takes archive file writes; a body backup is refused before planning further when not (`close`). */
   writesSupported(): boolean;
+  /** The kept-body archive `prune` would delete or move, or why there is none (`prune`). */
+  prunableArchive(ledger: Ledger, id: string): ReturnType<typeof prunableArchive>;
+  /** The archive file prepared for these pointers, or why it cannot take frames; throws as the read does (`sync --archive-lost`). */
+  prepareArchive(pointers: ArchivePointers): ReturnType<typeof prepareArchive>;
 }
 /** How an input file is read: the flag that names it and the verb that reports problems. */
 export interface InputPolicy { flag: InputFlag; verb: string }
@@ -118,6 +123,8 @@ export interface WriteSnapshot {
   openedIdentityKey(): { real: string; parent: string };
   /** Today, and the date of the given plan token (a v2 `--if-plan`), which an apply writes instead. */
   dates(): { today: string; given?: string };
+  /** The S-I token a preview of this ledger and these inputs prints (it resolves the ledger identity), for a refusal that names it. */
+  applyToken(): string;
   recapture(): Recaptured;
 }
 
@@ -162,6 +169,8 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     readArchivedFrame: (kind, key, sha16) => readArchivedFrame(source.loaded.path, kind, key, sha16),
     noteHistory: (ledger, inventory, idText) => noteHistory(source.loaded, ledger, inventory, idText, readArchiveOrProblem),
     writesSupported: () => archiveWritesSupported(),
+    prunableArchive: (ledger, id) => prunableArchive(ledger, id),
+    prepareArchive: (pointers) => prepareArchive(source.loaded.path, { pointers }),
   };
   function input(path: string, policy: InputPolicy): InputFile;
   function input(path: string, policy: ManifestInput): CapturedManifest;
@@ -188,6 +197,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     identityKey: () => identityKey ??= ledgerIdentity(ledgerPath),
     openedIdentityKey: () => openedIdentityKey ??= ledgerIdentity(source.loaded.path),
     dates: () => ({ today: today ??= localDate(), ...(how.givenDate != null ? { given: how.givenDate } : {}) }),
+    applyToken: () => applyToken(context, source.loaded),
     recapture: () => ({
       // Every manifest open captures the manifest with captureJsonManifest first.
       manifest: () => {

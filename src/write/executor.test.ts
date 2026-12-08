@@ -68,7 +68,7 @@ function normalize(value: unknown, dir: string, path: string): unknown {
     .replace(/v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}/g, "<PLAN3>"));
 }
 
-const tokenOf = (stderr: string) => /add --if-unchanged (\S+)\)/.exec(stderr)?.[1];
+const tokenOf = (stderr: string) => /add (?:--confirm )?--if-unchanged (\S+)\)/.exec(stderr)?.[1];
 
 /** The archive file next to a ledger, or null. */
 const archiveText = (path: string) => {
@@ -81,7 +81,7 @@ const archiveText = (path: string) => {
  * --json) against both builds. `tokenJson` adds a token apply with --json on
  * a third copy (the applied `extra.archive` envelope).
  */
-async function sameAsBase(fixtureName: string, argv: (path: string) => string[], setup?: (run: Run, path: string) => Promise<void>, tokenJson = false) {
+async function sameAsBase(fixtureName: string, argv: (path: string) => string[], setup?: (run: Run, path: string) => Promise<void>, tokenJson = false, applyFlags: string[] = []) {
   const base = await loadBase();
   const session = async (runner: Run) => {
     const a = fresh(fixtureName);
@@ -95,18 +95,18 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     out.push(normalize(await runner([...argv(a.path), "--dry-run", "--json"]), a.dir, a.path));
     const token = tokenOf(dry.stderr);
     if (token) {
-      out.push(normalize(await runner([...argv(a.path), "--if-unchanged", token]), a.dir, a.path));
+      out.push(normalize(await runner([...argv(a.path), "--if-unchanged", token, ...applyFlags]), a.dir, a.path));
       out.push(readFileSync(a.path, "utf8"), archiveText(a.path));
     }
     if (tokenJson) {
       const again = tokenOf((await runner([...argv(c.path), "--dry-run"])).stderr);
       expect(again).toBeDefined();
-      out.push(normalize(await runner([...argv(c.path), "--if-unchanged", again!, "--json"]), c.dir, c.path));
+      out.push(normalize(await runner([...argv(c.path), "--if-unchanged", again!, "--json", ...applyFlags]), c.dir, c.path));
       out.push(readFileSync(c.path, "utf8"), archiveText(c.path));
     }
-    out.push(normalize(await runner([...argv(b.path), "--json"]), b.dir, b.path));
+    out.push(normalize(await runner([...argv(b.path), "--json", ...applyFlags]), b.dir, b.path));
     out.push(readFileSync(b.path, "utf8"), archiveText(b.path));
-    out.push(normalize(await runner([...argv(b.path)]), b.dir, b.path));
+    out.push(normalize(await runner([...argv(b.path), ...applyFlags]), b.dir, b.path));
     return out;
   };
   const expected = await session(base);
@@ -361,6 +361,62 @@ for (const name of FIXTURES) {
     });
   }
 }
+
+// Task 11: prune. Its apply is `--confirm --if-unchanged TOKEN`; the plain
+// runs with --confirm alone hit the guard.
+/** Apply a previewed `--confirm` command with its token (base build). */
+const confirmed = (argv: (path: string) => string[]): Setup => async (runner, path) => {
+  const dry = await runner([...argv(path), "--dry-run"]);
+  const result = await runner([...argv(path), "--confirm", "--if-unchanged", tokenOf(dry.stderr)!]);
+  if (result.code !== 0) throw new Error(`setup failed: ${dry.stderr}${result.stderr}`);
+};
+const keptBody = closed("2", "--keep-body");
+const PRUNE_CASES: [string, (path: string) => string[], Setup?, boolean?][] = [
+  ["prune a kept body", (path) => ["prune", path, "2"], keptBody],
+  ["prune --to-archive of a kept body", (path) => ["prune", path, "2", "--to-archive"], keptBody, true],
+  ["prune --to-archive again (no changes)", (path) => ["prune", path, "2", "--to-archive"], async (runner, path) => {
+    await keptBody(runner, path);
+    await confirmed((at) => ["prune", at, "2", "--to-archive"])(runner, path);
+  }],
+  ["prune of a body in the archive file (refusal)", (path) => ["prune", path, "2"], closed("2")],
+  ["prune --to-archive of a body in the archive file (no changes)", (path) => ["prune", path, "2", "--to-archive"], closed("2")],
+  ["prune --to-archive with the archive file gone (W278)", (path) => ["prune", path, "2", "--to-archive"], closed("2", undefined, true)],
+  ["prune of an open id (refusal)", (path) => ["prune", path, "3"]],
+  ["prune of a missing id (refusal)", (path) => ["prune", path, "99"]],
+  ["prune of an id without a kept body (refusal)", (path) => ["prune", path, "1"]],
+];
+for (const [label, argv, setup, writesFrames] of PRUNE_CASES) {
+  test.skipIf(!hasBase || (setup != null || writesFrames === true) && !archiveWrites)(`${label} matches the round-73 base build`, async () => {
+    await sameAsBase("canonical-clean.md", argv, setup, writesFrames ?? false, ["--confirm"]);
+  });
+}
+test.skipIf(!hasBase)("prune's guard refusals match the round-73 base build", async () => {
+  const base = await loadBase();
+  const session = async (runner: Run) => {
+    const { path } = fresh("canonical-clean.md");
+    return Promise.all([
+      runner(["prune", path, "2"]), runner(["prune", path, "2", "--dry-run", "--confirm"]), runner(["prune", path, "2", "--confirm"]),
+      runner(["prune", path, "2", "--dry-run", "--if-unchanged", "0123456789abcdef"]), runner(["prune", path]), runner(["prune", path, "2", "--json"]),
+      runner(["prune", join(root, "missing.md"), "2", "--dry-run"]),
+    ]);
+  };
+  expect(await session(run)).toEqual(await session(base));
+});
+
+test("the confirm guard refuses before the ledger opens, with the policy's wording", () => {
+  const missing = join(root, "missing.md");
+  const context: RunContext = { argv: [], reads: [], file: missing };
+  const planner = () => { throw new Error("the planner must not run"); };
+  const guard = (confirm: boolean) => ({ kind: "confirm" as const, confirm, choose: "choose\n", needsToken: "needs\n", tokenWithoutConfirm: "belongs\n" });
+  const gated: RunContext = { ...context, gate: { ledger: "x" } };
+  expect(executeWrite(context, missing, false, { guard: guard(false) }, planner, {}).stderr).toBe("choose\n");
+  expect(executeWrite(context, missing, true, { guard: guard(true) }, planner, {}).stderr).toBe("choose\n");
+  expect(executeWrite(context, missing, false, { guard: guard(true) }, planner, {}).stderr).toBe("needs\n");
+  expect(executeWrite(gated, missing, true, { guard: guard(false) }, planner, {}).stderr).toBe("belongs\n");
+  // Past the guard, an input refusal comes next, still before the open.
+  expect(executeWrite(context, missing, true, { guard: guard(false) }, planner, { code: 2, stdout: "", stderr: "late\n" }).stderr).toBe("late\n");
+  expect(executeWrite(gated, missing, false, { guard: guard(true) }, planner, { code: 2, stdout: "", stderr: "late\n" }).stderr).toBe("late\n");
+});
 
 test("a ledger changed between read and write is refused with the no-frame wording", async () => {
   const { path } = fresh("canonical-clean.md");

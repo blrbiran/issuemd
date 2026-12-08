@@ -35,7 +35,12 @@ export type PreviewGuard =
   | { kind: "none" }
   | { kind: "preview-required"; message: (file: string) => string }
   | { kind: "dry-run-xor-if-plan"; message: string }
-  | { kind: "confirm"; message: string };
+  /**
+   * `prune`: exactly one of `--dry-run` and `--confirm` (`choose`); `--confirm`
+   * needs `--if-unchanged` (`needsToken`), which belongs with it alone
+   * (`tokenWithoutConfirm`).
+   */
+  | { kind: "confirm"; confirm: boolean; choose: string; needsToken: string; tokenWithoutConfirm: string };
 
 export type ApplyPolicy = {
   /** Runs before the ledger is opened. */

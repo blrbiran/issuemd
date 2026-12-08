@@ -55,6 +55,8 @@ const FORBIDDEN_CALLS = [
   "captureManifest", "captureJsonManifest",
   // Task 10d: compact's manifest recheck
   "capturePlanManifestBytes",
+  // Task 11: prune's archive lookup, and the S-I token a refusal names (it resolves the ledger identity)
+  "prunableArchive", "applyToken", "ifUnchangedToken",
 ];
 const freeIdentifier = (name: string) => new RegExp(`(?<![.\\w$])${name}(?![\\w$])`, "g");
 /** `{ reuseSnapshot: x }` names an option, not the function: a key after `{` or `,` followed by `:`. */
@@ -111,6 +113,7 @@ test("the write planners exist", () => {
     "write/planners/reopen.ts", "write/planners/section.ts",
     "write/planners/close-open.ts", "write/planners/close-closed.ts", "write/planners/close-batch.ts",
     "write/planners/close-criteria.ts", "write/planners/close-notes.ts", "write/planners/compact.ts",
+    "write/planners/prune.ts",
   ]));
 });
 

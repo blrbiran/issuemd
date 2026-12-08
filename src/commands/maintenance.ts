@@ -6,8 +6,9 @@
  */
 import { createHash } from "node:crypto";
 import { retryPreview } from "../cli-token.js";
-import { commitWithBaseline, commitFrom, commit, commitWithArchive } from "../write/executor.js";
-import { CommitOptions, gateCandidate, previewReceipt, LockedRefusal, lockedLedgerChange, createdNote, publicationRefusal, writeReceipt, lockLost, withLedgerLock, syncDirectoryAfterWrite, durabilityNote, readOnlyRefusal, writeFailure, hardLinkNote, openLedger } from "../cli-commit.js";
+import { commitWithBaseline, commitFrom, commit, executeWrite } from "../write/executor.js";
+import { planPrune } from "../write/planners/prune.js";
+import { CommitOptions, gateCandidate, previewReceipt, LockedRefusal, lockedLedgerChange, publicationRefusal, writeReceipt, lockLost, withLedgerLock, syncDirectoryAfterWrite, durabilityNote, readOnlyRefusal, writeFailure, hardLinkNote, openLedger } from "../cli-commit.js";
 import { type RunContext, applyToken, inputsRefusal, snapshotNote } from "../cli-preview.js";
 import { bodyBlocksFor, bodyIdsOf } from "../document-index.js";
 import { archiveForCheck, expungedRefusal, Values } from "../cli-shared.js";
@@ -17,28 +18,28 @@ import { inCommentSpan } from "../round-stamps.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "../hash-scan.js";
 import { matchProgressCue } from "../progress-matcher.js";
 import { joinDocument, testStage, writeAtomically } from "../io.js";
-import { archiveNameOf, payloadSha, readArchivedFrame, serializeArchiveFrame, archiveCopyFix, archiveHolders, prepareArchive, prepareArchiveForPublish, FrameInput } from "../archive-file.js";
+import { archiveCopyFix, archiveHolders, prepareArchive, prepareArchiveForPublish } from "../archive-file.js";
 import { IdSet, idText } from "../issue-id.js";
 import { inventoryCloseNotes } from "../close-notes.js";
 import { criteriaProjectionChanges, describeLostPointer, planArchiveLost } from "../archive-lost.js";
 import { archivedCriteriaPointers } from "../criteria-source.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../close-note-protection.js";
-import { freedIdList, freedIds } from "../drop.js";
+import { freedIdList } from "../drop.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import { clip, shellQuote } from "../cli-text.js";
 import { inventoryExpungeTo, setExpungeTo } from "../expunge-to.js";
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, targetTailDiff } from "../expunge.js";
 import { appendixIntroEnd } from "../stray-appendix.js";
 import { collapseBlankRuns, removeAppendixBlock } from "../blank-lines.js";
-import { APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, locateArchivePayload, bodyBlocks, setIdMarker, expungedIds, htmlBlockLines, parseLedger, prunableArchive, Diagnostic } from "../ledger.js";
+import { APPENDIX_AUTO, archiveInventory as discoverArchives, archivePayloadRange, archiveFramingSnapshot, bodyBlocks, setIdMarker, expungedIds, htmlBlockLines, parseLedger, Diagnostic } from "../ledger.js";
 import { checkParsedLedger, missingIdsNotes, registeredRemovedIds } from "../ledger-check.js";
 import { archivedCitations, missingProseReferences } from "../ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, unprovenCutOffsets, unprovenCriteriaItemsRecords, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, CriteriaItemsRecord } from "../criteria-items-record.js";
-import { bodyVisibility, relabelAdvice, criteriaAliasRepair, labelBlock, blockHasListItems, mergeNearbyCriteria, NearbyMerge, unescapeCell, formatRow, guideBlockLines, insertBlock, insertLines, markerPair, removeLines, setArchivedPointer, endsInFence, fencedLines, replaceCell, rewriteBlock, statusBlockLines, tableRange } from "../ledger-edit.js";
+import { bodyVisibility, relabelAdvice, criteriaAliasRepair, labelBlock, blockHasListItems, mergeNearbyCriteria, NearbyMerge, unescapeCell, formatRow, guideBlockLines, insertBlock, insertLines, markerPair, removeLines, endsInFence, fencedLines, replaceCell, rewriteBlock, statusBlockLines, tableRange } from "../ledger-edit.js";
 import { spanText } from "../ledger-read.js";
 import { unifiedDiff } from "../write.js";
 import { snapshotOf } from "../ledger-document.js";
-import { terminate, Loaded } from "../edit-plan.js";
+import { Loaded } from "../edit-plan.js";
 import { COMMANDS } from "../cli-help.js";
 import { formatDiagnostics, receiptIds } from "../cli-format.js";
 import { err, ok, CliResult, RetryMeta } from "../cli-result.js";
@@ -415,107 +416,20 @@ export function syncDropCriteriaRecord(
   return result.meta ? { ...result, meta: { ...result.meta, id: idText } } : result;
 }
 
-export const errorIdentity = (diagnostics: Diagnostic[]) => diagnostics
-  .map(({ code, id, message, expected, actual }) => `${code}|${id ?? ""}|${message}|${expected ?? ""}|${actual ?? ""}`)
-  .sort()
-  .join("\n");
-
 export function cmdPrune(context: RunContext, rest: string[], v: Values): CliResult {
   const [file, idText] = rest;
   if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.prune.usage}\n`, 2);
   const dry = !!v["dry-run"];
-  const confirm = !!v.confirm;
-  if (dry === confirm) return err("issuemd prune: choose exactly one of --dry-run or --confirm\n", 2);
-  if (confirm && v["if-unchanged"] == null) {
-    return err("issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview\n", 2);
-  }
-  if (!confirm && v["if-unchanged"] != null) {
-    return err("issuemd prune: --if-unchanged belongs with --confirm\n", 2);
-  }
-  const opened = openLedger(context, file, confirm ? v["if-unchanged"] : undefined);
-  if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
-  const toArchive = !!v["to-archive"];
-  const found = prunableArchive(ledger, idText);
-  if (found.refusal) {
-    // A body already moved to the archive file has a pointer instead of a
-    // kept-body archive (round 36 spec §8). Frames are never deleted in v1;
-    // re-running --to-archive is a no-op once the frame is proven present.
-    const own = archivedPointers(ledger).filter((pointer) => pointer.kind === "body" && pointer.id === idText);
-    if (found.refusal.code === 1 && own.length === 1) {
-      const frame = readArchivedFrame(loaded.path, "body", idText, own[0]!.sha16);
-      if (!toArchive) {
-        return err(`issuemd prune: #${idText}'s kept body is in ${frame.name ?? "the archive file"}; frames there are never pruned (v1)\n`, 2);
-      }
-      if ("problem" in frame) return err(`issuemd prune: #${idText}'s pointer leads nowhere: ${frame.problem} (W278); nothing written\n`, 3);
-      return dry ? { code: 0, stdout: "(no changes)\n", stderr: snapshotNote(context, loaded, { kind: "confirm" }), meta: { dryRun: true, snapshot: loaded.snapshot, warnings: [] } } : { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, warnings: [] } };
-    }
-    const locations = found.refusal.lines.map((line) => `L${line}`).join(", ");
-    const where = locations ? ` (${locations})` : "";
-    return err(`issuemd prune: #${idText}: ${found.refusal.reason}${where}; nothing written\n`, found.refusal.code);
-  }
-  const { start, end } = found.target;
-  const candidate = removeAppendixBlock(ledger, start, end);
-  const candidateLines = terminate(candidate, loaded.doc, loaded.lines);
-  const candidateDoc = parseLedger(joinDocument(candidateLines, loaded.doc));
-  const afterErrors = checkParsedLedger(candidateDoc, file).errors;
-  if (errorIdentity(errors) !== errorIdentity(afterErrors)) {
-    return err("issuemd prune: refusing to write; the deletion would change existing check errors\n", 3);
-  }
-  if (JSON.stringify(archivePayloadSnapshot(candidateDoc, idText)) !== JSON.stringify(archivePayloadSnapshot(ledger, idText)) ||
-      JSON.stringify(archiveFramingSnapshot(candidateDoc, idText)) !== JSON.stringify(archiveFramingSnapshot(ledger, idText))) {
-    return err("issuemd prune: refusing to write; another archive's payload or framing would change\n", 3);
-  }
-  if (!toArchive) {
-    return commitFrom(context, file, opened, candidateLines, dry, {
-      report: `pruned #${idText} archive at L${start}-L${end}\n`,
-      receipt: `#${idText} archive pruned`,
-      apply: { kind: "confirm" },
-      archivedMarkers: { hint: `Move the kept body into a frame instead, pointers included: issuemd prune ${file} ${idText} --to-archive\n` },
-    });
-  }
-  // --to-archive: the frame payload is exactly what reopen would restore from
-  // this archive (spec §2): the v2/v3 payload, or for legacy the lines after
-  // the heading, original H3 and provenance included.
-  const inventory = discoverArchives(ledger);
-  const located = locateArchivePayload(ledger, found.target.section, inventory.masks).range!;
-  const payload = located.version === "legacy"
-    ? loaded.lines.slice(found.target.section.line_start, located.end)
-    : loaded.lines.slice(located.start - 1, located.end);
-  let frame: FrameInput;
-  let moved: string[];
-  try {
-    frame = { kind: "body", key: idText, date: localDate(), payload };
-    serializeArchiveFrame(frame);
-    moved = setArchivedPointer(candidateLines, parseLedger(candidateLines.join("\n")), idText, payloadSha(payload).slice(0, 16));
-  } catch (error) {
-    return err(`issuemd prune: #${idText}'s kept body cannot become an archive frame: ${(error as Error).message}; nothing written\n`, 3);
-  }
-  // Unlike close, moving a kept body is optional: refuse rather than let
-  // `new` reuse ids that only its prose kept reserved (same rule as section --drop).
-  const freed = freedIds(ledger, parseLedger(joinDocument(moved, loaded.doc)), archiveForReservations(file).archive);
-  if (freed) {
-    return err(`issuemd prune: moving #${idText}'s kept body out would free ids it reserves by reference (${freed}); nothing written\n`, 3);
-  }
-  const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
-  const { result, archive: written } = commitWithArchive(context, file, loaded, errors, moved, dry, [frame], {
-    report: `moved #${idText} kept body (L${start}-L${end}, ${payload.length} lines) to ${archiveName}\n`,
-    receipt: `#${idText} kept body moved to ${archiveName}`,
+  // Round 73: planned by write/planners/prune.ts; the guard is the executor's.
+  return executeWrite(context, file, dry, {
+    guard: {
+      kind: "confirm", confirm: !!v.confirm,
+      choose: "issuemd prune: choose exactly one of --dry-run or --confirm\n",
+      needsToken: "issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview\n",
+      tokenWithoutConfirm: "issuemd prune: --if-unchanged belongs with --confirm\n",
+    },
     apply: { kind: "confirm" },
-    archiveRefusal: (reason) => ({ stderr: `issuemd prune: ${reason}; nothing written\n` }),
-  });
-  if (result.code !== 0 || !written || !result.meta) return result;
-  // Same `archive` envelope as a backing-up close, so scripts read one shape.
-  const described = written.frames[0]!;
-  const created = createdNote(written);
-  return {
-    ...result,
-    stderr: result.stderr + created,
-    meta: { ...result.meta, extra: { ...result.meta.extra, archive: {
-      file: written.name, kind: described.kind, key: described.key, sha256: described.sha256, lines: described.lines,
-      bytes: described.bytes, appended: described.appended, created: written.created, durable: written.durable,
-    } } },
-  };
+  }, planPrune, { idText, toArchive: !!v["to-archive"] });
 }
 
 export function cmdExpunge(context: RunContext, rest: string[], v: Values): CliResult {
