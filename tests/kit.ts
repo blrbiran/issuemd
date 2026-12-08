@@ -17,6 +17,10 @@ import { archiveWritesSupported } from "../src/archive-file.js";
  * test whose contract needs an archive write is declared with
  * `test.skipIf(!archiveWrites)`; the refusal itself is pinned by
  * src/archive-unsupported.test.ts, which runs in both modes.
+ *
+ * ISSUEMD_TEST_FORCE_GATES=1 opens every such gate: run the suite with it and
+ * ISSUEMD_TEST_PLATFORM=win32, and the failures are exactly the tests that
+ * need an archive write — the way the gated set was derived (round 70).
  */
 export const archiveWrites = process.env.ISSUEMD_TEST_FORCE_GATES === "1" || archiveWritesSupported();
 

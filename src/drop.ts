@@ -129,7 +129,7 @@ export function movesFreeNothing(ledger: Ledger, runs: readonly { key: string; f
       for (const match of text.matchAll(/#[1-9]\d*[a-z]?/g)) {
         const id = match[0].slice(1);
         if (!parseId(id) || findRow(ledger, id) || outside.has(id)) continue;
-        refs ??= new Set(reservedProseReferences(EMPTY, { frames: [{ kind: "evidence", key: run.key, payload: run.payload }] }, ceiling ??= referenceCeiling(ledger)).map((reference) => reference.id));
+        refs ??= new Set(reservedProseReferences(emptyLedger(), { frames: [{ kind: "evidence", key: run.key, payload: run.payload }] }, ceiling ??= referenceCeiling(ledger)).map((reference) => reference.id));
         if (!refs.has(id)) return false;
       }
     }
@@ -182,7 +182,13 @@ function closedCode(lines: string[], last: number, gap: (index: number) => boole
   return true;
 }
 
-const EMPTY = parseLedger("");
+/**
+ * The empty ledger, parsed on first use: at module load it ran inside
+ * whichever command first imported this module and showed up in that
+ * command's parse count (round 70).
+ */
+let empty: Ledger | undefined;
+const emptyLedger = (): Ledger => empty ??= parseLedger("");
 
 /**
  * Reserved ids the candidate would free, named for the refusal with where
