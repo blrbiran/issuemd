@@ -29,12 +29,22 @@ const FORBIDDEN_MODULES = /^(?:node:)?(?:fs(?:\/promises)?|process|child_process
 const ARCHIVE_FILE = /(?:^|\/)archive-file\.js$/;
 /** The pure exports of archive-file.js a planner may import by value. */
 const ARCHIVE_FILE_PURE = new Set(["serializeArchiveFrame", "payloadSha", "archiveNameOf"]);
-/** IO functions spec §13 I7 names; a planner reaches them through its snapshot. */
+/**
+ * IO functions a planner reaches only through its snapshot: those spec §13 I7
+ * names, plus every IO function the snapshot wraps (the I7 list is not
+ * exhaustive; Task 8 review). Matched as free identifiers, so the snapshot's
+ * own methods (`snap.archive().nextStampSeq(…)`) stay allowed.
+ */
 const FORBIDDEN_CALLS = [
+  // spec §13 I7
   "archiveForCheck", "readArchiveOrProblem", "onceArchive", "archiveForReservations", "readArchiveReservationFacts",
   "noteHistory", "readArchivedFrame", "prepareArchive", "prepareArchiveForPublish", "ledgerIdentity",
   "ledgerIdentityDigest", "localDate",
+  // wrapped by src/write/snapshot.ts, or the readers those wrappers sit on
+  "openLedger", "openWriteSnapshot", "readInputBytes", "readBodyFile", "readCriteriaFile", "nextStampSeq",
+  "archiveBodyAdvice", "readArchiveFor", "loadFile",
 ];
+const freeIdentifier = (name: string) => new RegExp(`(?<![.\\w$])${name}(?![\\w$])`);
 const FORBIDDEN_TEXT: [RegExp, string][] = [
   [/\bprocess\s*(?:\?\.|\.|\[)/, "process"],
   [/\bnew\s+Date\b/, "new Date"],
@@ -67,7 +77,7 @@ export function purityProblems(text: string): string[] {
   }
   for (const match of text.matchAll(SIDE_EFFECT_IMPORT)) if (FORBIDDEN_MODULES.test(match[2]!)) problems.push(`imports ${match[2]}`);
   for (const match of text.matchAll(DYNAMIC_IMPORT)) if (FORBIDDEN_MODULES.test(match[2]!)) problems.push(`imports ${match[2]}`);
-  for (const name of FORBIDDEN_CALLS) if (new RegExp(`\\b${name}\\b`).test(text)) problems.push(`names ${name}`);
+  for (const name of FORBIDDEN_CALLS) if (freeIdentifier(name).test(text)) problems.push(`names ${name}`);
   for (const [pattern, what] of FORBIDDEN_TEXT) if (pattern.test(text)) problems.push(`uses ${what}`);
   return problems;
 }
@@ -113,10 +123,16 @@ test("the purity scan catches what it forbids", () => {
   expect(caught(`import { x } from "../../archive-index-config.js";`)).toBe(false);
   expect(caught(`import { x } from "../../edit-plan.js";`)).toBe(false);
   expect(caught(`import { x } from "../../fs-helpers.js";`)).toBe(false);
-  // I7's named IO functions, wherever they are imported from.
+  // The IO functions, wherever they are imported from, as free identifiers
+  // only: a snapshot method of the same name is the sanctioned path.
   for (const name of FORBIDDEN_CALLS) {
     expect(caught(`import { ${name} } from "../../anything.js";`), name).toBe(true);
+    expect(caught(`import { ${name} as pure } from "../../anything.js";`), name).toBe(true);
     expect(caught(`const y = ${name}(file);`), name).toBe(true);
+    expect(caught(`const y = [${name}][0];`), name).toBe(true);
+    expect(caught(`const y = snap.archive().${name}(ledger);`), name).toBe(false);
+    expect(caught(`const y = snap?.${name}(ledger);`), name).toBe(false);
+    expect(caught(`const y = $${name};`), name).toBe(false);
   }
   expect(caught(`const y = ledgerIdentityDigestish;`)).toBe(false);
   expect(caught(`const y = snap.identity();`)).toBe(false);

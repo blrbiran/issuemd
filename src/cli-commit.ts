@@ -15,6 +15,7 @@ import { ManifestError } from "./body-manifest.js";
 import { closeNotesPreserved, hasCloseNoteSignatures } from "./close-note-protection.js";
 
 import { structuralView, parseLedger, Diagnostic } from "./ledger.js";
+import { diagnosticKey } from "./diagnostic-key.js";
 import { checkLedger, checkLedgerWithIndex, checkParsedLedger, CheckScope } from "./ledger-check.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 
@@ -98,8 +99,6 @@ export function loadWritable(context: RunContext, file: string, expected?: strin
   }
 }
 
-/** `code|id|message` — the identity used to decide whether a diagnostic is new. */
-export const diagnosticKey = (d: Diagnostic) => `${d.code}|${d.id ?? ""}|${d.message}`;
 
 /**
  * The single write gate shared by every ledger verb.

@@ -128,7 +128,7 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
         // Compare counts per code: a second W264 beside a pre-existing one is
         // still new damage even though the code was already present.
         const keys = ["W268", "W264", "W206", "W261", "W275"];
-        // The baseline is the checker's own report from openLedger, so comparing
+        // The baseline is the checker's own report from opening the ledger, so comparing
         // per-code counts needs no second check of the source.
         const count = (warnings: readonly Diagnostic[], code: string) =>
           warnings.filter((warning) => warning.id === idText && warning.code === code).length;

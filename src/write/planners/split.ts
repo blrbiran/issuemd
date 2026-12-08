@@ -5,7 +5,7 @@
  *
  * @internal
  */
-import { diagnosticKey } from "../../cli-commit.js";
+import { diagnosticKey } from "../../diagnostic-key.js";
 import { err, missingIssue, type CliResult } from "../../cli-result.js";
 import { bodyIdsOf } from "../../document-index.js";
 import { compareIds, SPLIT_ID_LIMIT, type IdSpan } from "../../issue-id.js";

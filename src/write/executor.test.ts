@@ -169,5 +169,5 @@ test("the executor returns a planner's early result and refusal untouched, and c
   expect(seen).toEqual([path]);
   expect(result.stdout).toBe("(no changes)\n");
   expect(result.stderr.endsWith("finished\n")).toBe(true);
-  expect(readFileSync(path, "utf8")).toBe(fixture("canonical-clean.md").toString("utf8"));
+  expect(Buffer.compare(readFileSync(path), fixture("canonical-clean.md"))).toBe(0);
 });
