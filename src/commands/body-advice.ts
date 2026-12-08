@@ -95,16 +95,20 @@ export function archiveBodyAdvice(
     const { loaded, errors } = source;
     const evidence = planEvidenceCandidate(ledger, loaded.lines, [plan], [], localDate());
     if ("error" in evidence) return;
+    const { candidate, frames, restored } = evidence;
+    // Round 69: the cheapest refusal first. Every step below either refuses
+    // (no advice) or throws (caught: no advice), and none has an observable
+    // side effect, so the order does not change the answer; a blocked archive
+    // no longer costs a candidate parse and a whole-candidate check.
+    if (probeArchive(loaded.path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings })) return;
     const validated = validateEvidenceMove(file, loaded, ledger, evidence);
     if ("code" in validated) return;
-    const { candidate, frames, restored } = evidence;
     const parsedCandidate = validated.parsedCandidate;
     const gated = gateArchiveCandidate(file, loaded, errors, candidate, frames, {
       ...(baseline ? { baselineWarnings: { parsed: ledger, warnings: baseline.warnings } } : {}),
       ...(parsedCandidate ? { candidateParse: parsedCandidate } : {}),
     });
     if ("code" in gated || conservationProblem(loaded.lines, gated.newLines, restored)) return;
-    if (probeArchive(loaded.path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings })) return;
     return `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run`;
   } catch {
     // An advisory must not turn a read or a successful write into a refusal.
