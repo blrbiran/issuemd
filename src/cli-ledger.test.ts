@@ -139,15 +139,6 @@ describe("cli: read", () => {
     expect((await run(["read", fixture, "附"])).code).toBe(2);
   });
 
-  test("a duplicate H2 exits 2 and lists both candidates", async () => {
-    const path = file("dup-h2.md", "# T\n\n## A\n\nx\n\n## A\n\ny\n");
-    const result = await run(["read", path, "A"]);
-    expect(result.code).toBe(2);
-    expect(result.stderr).toContain("L3");
-    expect(result.stderr).toContain("L7");
-    expect(result.stdout).toBe("");
-  });
-
   test("a missing heading exits 2 and lists the H2s", async () => {
     const result = await run(["read", fixture, "附录X"]);
     expect(result.code).toBe(2);
@@ -155,10 +146,4 @@ describe("cli: read", () => {
     expect(result.stderr).toContain("索引");
   });
 
-  test("reads an ordinary Markdown file too", async () => {
-    const path = file("plain-read.md", "# Guide\n\n## Install\n\nbrew install x\n\n## Other\n\ny\n");
-    const result = await run(["read", path, "Install"]);
-    expect(result.code).toBe(0);
-    expect(result.stdout).toBe("## Install\n\nbrew install x\n");
-  });
 });

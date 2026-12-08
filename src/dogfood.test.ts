@@ -416,13 +416,6 @@ describe("#13/#14 options are checked per command", () => {
     expect(result.stdout).not.toContain("--fix-tables");
   });
 
-  test("global --help documents --status for list, new and close", async () => {
-    const result = await run(["--help"]);
-    const line = result.stdout.split("\n").find((l) => l.trimStart().startsWith("--status"))!;
-    expect(line).toContain("list");
-    expect(line).toContain("new");
-    expect(line).toContain("close");
-  });
 });
 
 describe("#33 list --status is validated", () => {
@@ -893,31 +886,12 @@ describe("#54 issue-shaped tables under a non-ledger heading are text, said once
     }
   }
 
-  test("the id is not tracked but reserved: show says no such issue, new skips it", async () => {
-    const path = withSection("变更记录", SHAPES.narrow);
-    expect((await run(["show", path, "90"])).code).toBe(1);
-    expect((await run(["new", path, "--title", "新"])).stdout.trim()).toBe("1");
-    expect((await run(["new", path, "--title", "八九", "--id", "89"])).code).toBe(0);
-    expect((await run(["new", path, "--title", "下一个"])).stdout.trim()).toBe("91");
-  });
 });
 
 describe("#52 issue tables outside 索引/已关闭 are not invisible", () => {
   const LEGACY = "## 待处理\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 7 | 未决 | P2 | 遗留表里的一条 |\n\n";
   const mixed = () => file(TEMPLATE.replace("## 索引", `${LEGACY}## 索引`));
   const HEADERLESS = "## 待处理\n\n| 7 | 遗留 |\n| 8 | 另一条 |\n\n";
-
-  test("check reports E124 at the stray row and fails (also --strict)", async () => {
-    const path = mixed();
-    const result = await run(["check", path, "--json"]);
-    expect(result.code).toBe(3);
-    const errors = JSON.parse(result.stdout).errors as { code: string; line: number; message: string }[];
-    const e124 = errors.filter((e) => e.code === "E124");
-    expect(e124.length).toBe(1);
-    expect(text(path).split("\n")[e124[0].line - 1]).toStartWith("| 7 |");
-    expect(e124[0].message).toContain("待处理");
-    expect((await run(["check", path, "--strict"])).code).toBe(3);
-  });
 
   test("a header-less id table under a ledger-table heading counts too", async () => {
     const path = file(TEMPLATE.replace("## 索引", `${HEADERLESS}## 索引`));
@@ -953,32 +927,6 @@ describe("#52 issue tables outside 索引/已关闭 are not invisible", () => {
     expect(text(path)).toContain("| 7 | 进行中 | plan |");
   });
 
-  test("default numbering skips stray ids", async () => {
-    const path = mixed();
-    expect((await run(["new", path, "--title", "新"])).code).toBe(0);
-    expect(text(path)).toContain("| 8 | 未决 | P2 | 新 |");
-  });
-
-  test("new --id with a stray id is refused, bytes unchanged", async () => {
-    const path = mixed();
-    const before = text(path);
-    const result = await run(["new", path, "--title", "撞号", "--id", "7"]);
-    expect(result.code).toBe(2);
-    expect(result.stderr).toContain("待处理");
-    expect(text(path)).toBe(before);
-  });
-
-  test("read commands say the result is incomplete; show points at the row", async () => {
-    const path = mixed();
-    const listed = await run(["list", path]);
-    expect(listed.stderr).toContain("待处理");
-    const counts = await run(["counts", path]);
-    expect(counts.stderr).toContain("待处理");
-    const shown = await run(["show", path, "7"]);
-    expect(shown.code).toBe(3);
-    expect(shown.stderr).toContain("adopt");
-  });
-
   test("adopt migrates the stray row instead of calling the file canonical", async () => {
     const path = mixed();
     const result = await run(["adopt", path]);
@@ -989,14 +937,6 @@ describe("#52 issue tables outside 索引/已关闭 are not invisible", () => {
     expect((await run(["check", path])).code).toBe(0);
   });
 
-  test("adopt does not copy the empty canonical table headers into 附录", async () => {
-    const path = mixed();
-    const result = await run(["adopt", path]);
-    expect(result.code).toBe(0);
-    expect(result.stdout).not.toContain("section-prose");
-    const appendix = text(path).split("## 附录")[1]!;
-    expect(appendix).not.toContain("| # |");
-  });
 });
 
 describe("#18 --if-unchanged applies exactly what was reviewed", () => {
@@ -1616,12 +1556,6 @@ describe("review11", () => {
     return file(text(path).replace("| 1 | 未决 | P2 | login crash |", `| 1 | 未决 | P2 | ${summary} |`));
   };
 
-  test("sync --titles --prefer table copies a longer table summary into the heading (nothing is lost)", async () => {
-    const path = await withSummary("login crash on Safari");
-    expect((await run(["sync", path, "--titles", "--prefer", "table"])).code).toBe(0);
-    expect(text(path)).toContain("### Issue 1: login crash on Safari");
-  });
-
   test("sync --titles --prefer body names --prefer table as the way to keep the table wording", async () => {
     const path = await withSummary("login crash on Safari");
     const result = await run(["sync", path, "--titles"]);
@@ -1717,24 +1651,6 @@ describe("#56/#57 every issue-table shape: check, adopt and new agree", () => {
     expect(text(path)).toContain("| 7 | 旧的 |");
   });
 
-  test("tables kept silent on purpose: 路线图 ID|状态|说明 and 变更记录 #|状态|说明", async () => {
-    for (const [title, table, code] of [
-      ["路线图", "| ID | 状态 | 说明 |\n|---|---|---|\n| 7 | 进行中 | 某事 |\n", 0],
-      ["变更记录", LEDGER_ONLY["# | 状态 | 说明"]!, 2],
-    ] as const) {
-      const path = withSection(title, table);
-      const { errors, warnings } = await diags(path);
-      expect([...errors, ...warnings].map((d) => d.code)).toEqual([]);
-      expect((await run(["new", path, "--title", "撞号", "--id", "7"])).code).toBe(code);
-    }
-  });
-
-  test("show of a cited id says where it is cited (exit 1)", async () => {
-    const path = withSection("变更记录", SHAPES["# | 说明"]!);
-    const shown = await run(["show", path, "7"]);
-    expect(shown.code).toBe(1);
-    expect(shown.stderr).toContain(`L${lineOf7(path)}`);
-  });
 });
 
 describe("review12: numeric headers, narrative tables and the status guess", () => {
@@ -1755,40 +1671,12 @@ describe("review12: numeric headers, narrative tables and the status guess", () 
     expect(text(path)).toBe(before);
   });
 
-  test("numeric headers under other headings are not W225 and reserve nothing", async () => {
-    for (const table of ["| 2024 | 2025 |\n|---|---|\n| 120 | 300 |\n", "| 3 | 4 | 5 |\n|---|---|---|\n| 甲 | 乙 | 丙 |\n"]) {
-      const path = withSection("统计", table);
-      expect(await codes(path)).toEqual([]);
-      expect((await run(["new", path, "--title", "新"])).stdout.trim()).toBe("1");
-    }
-  });
-
-  test("an id row above the separator with rows below is data when its 2nd cell is a status", async () => {
-    const path = withSection("待处理", "| 7 | 未决 | 甲 |\n|---|---|---|\n| 8 | 未决 | 乙 |\n");
-    expect((await codes(path)).filter((c) => c === "E124").length).toBe(2);
-    expect((await run(["adopt", path])).code).toBe(0);
-    expect(text(path)).toMatch(/\| 7 \| 未决 \|  \| 甲 \|\n\| 8 \| 未决 \|  \| 乙 \|/);
-  });
-
-  test("cited ids are skipped by default numbering without jumping past them", async () => {
-    const path = withSection("错误码", "| 编号 | 说明 |\n|---|---|\n| 404 | 未找到 |\n| 500 | 服务器错 |\n");
-    expect((await run(["new", path, "--title", "一"])).stdout.trim()).toBe("1");
-    expect((await run(["new", path, "--title", "三", "--id", "403"])).code).toBe(0);
-    expect((await run(["new", path, "--title", "下一个"])).stdout.trim()).toBe("405");
-    expect((await run(["new", path, "--title", "撞", "--id", "404"])).code).toBe(2);
-  });
-
   test("pipe lines without a separator are not a table: no W225, nothing reserved", async () => {
     const path = withSection("笔记", "| # | 说明 |\n| 3 | 甲 |\n");
     expect(await codes(path)).not.toContain("W225");
     expect((await run(["new", file(text(path)), "--title", "撞", "--id", "3"])).code).toBe(0);
   });
 
-  test("the width-3 status guess needs an exact status word", async () => {
-    const path = withSection("待处理", "| 7 | 观察（等上游） | 上游修复后重测 |\n");
-    expect((await run(["adopt", path])).code).toBe(0);
-    expect(text(path)).toContain("| 7 | 未决 |  | 观察（等上游） |");
-  });
 });
 
 describe("probe11: black-box findings after round eleven", () => {
@@ -1796,22 +1684,6 @@ describe("probe11: black-box findings after round eleven", () => {
   type Diag = { code: string; line: number };
   const check = async (path: string) =>
     JSON.parse((await run(["check", path, "--json"])).stdout) as { errors: Diag[]; warnings: Diag[] };
-
-  test("header-less issue rows above a real separator under 待处理 are E124 and migrate", async () => {
-    const path = before("## 待处理\n\n| 7 | 甲 | 乙 |\n|---|---|---|\n| 8 | 丙 | 丁 |\n");
-    expect((await check(path)).errors.filter((e) => e.code === "E124").length).toBe(2);
-    expect((await run(["adopt", path])).code).toBe(0);
-    expect(text(path)).toMatch(/\| 7 \| 未决 \|  \| 甲 \|/);
-    expect(text(path)).toMatch(/\| 8 \| 未决 \|  \| 丙 \|/);
-  });
-
-  test("the status guess is per row: a status word in one row does not reshape the others", async () => {
-    const path = before("## 待处理\n\n| 7 | 已修 | 甲 |\n|---|---|---|\n| 8 | 乙 | 丙 |\n");
-    expect((await run(["adopt", path])).code).toBe(0);
-    const out = text(path);
-    expect(out).toMatch(/\| 7 \| 已修 \|  \| 甲 \|/);
-    expect(out).toMatch(/\| 8 \| 未决 \|  \| 乙 \|/);
-  });
 
   for (const heading of ["## 索引（旧）", "## 已关闭（2025）", "## 索引"]) {
     test(`a table under '${heading}' (not the one the ledger reads) is E124 and its ids are reserved`, async () => {
@@ -1830,13 +1702,6 @@ describe("probe11: black-box findings after round eleven", () => {
     const result = await run(["list", path, "--expand"]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("100000");
-  });
-
-  test("the H3 group report says the open-table default (未决), not 未分类", async () => {
-    const path = before("## 待处理\n\n### 第一轮\n\n| # | 摘要 |\n|---|---|\n| 7 | 甲 |\n");
-    const result = await run(["adopt", path, "--dry-run"]);
-    expect(result.stdout).toContain("| 7 | 未决 |");
-    expect(result.stdout).toMatch(/第一轮[^\n]*开放表里记为「未决」/);
   });
 
   test("a dry-run diff of a file without a final newline applies with patch(1)", async () => {
@@ -1868,13 +1733,6 @@ describe("review13: header rule, cited ranges, diffs, kept rows", () => {
       expect((await run(["adopt", path])).code).toBe(0);
       expect(text(path)).toMatch(/\| 7 \| 未决 \|  \| 甲 \|/);
     }
-  });
-
-  test("new steps over a cited range in one go", async () => {
-    const path = before("## 变更记录\n\n| # | 说明 |\n|---|---|\n| 1–900000000 | 区间 |\n");
-    const started = Date.now();
-    expect((await run(["new", path, "--title", "z"])).stdout.trim()).toBe("900000001");
-    expect(Date.now() - started).toBeLessThan(5000);
   });
 
   const applies = async (content: string, args: string[]) => {
@@ -1998,24 +1856,6 @@ describe("round 12 review: count suffix edges", () => {
 describe("round 12 probe", () => {
   const legacy = (summary: string, heading = summary, extra = "") =>
     file(`# T\n\n## 待处理\n\n| # | 摘要 |\n|---|---|\n| 1 | ${summary} |\n${extra}\n## 正文\n\n### Issue 1: ${heading}\n\nx\n`);
-
-  test("adopt strips every trailing count, not just the last one", async () => {
-    const path = legacy("甲（2）（3）");
-    expect((await run(["adopt", path])).code).toBe(0);
-    expect(text(path)).toContain("### Issue 1: 甲\n");
-    expect((await run(["check", path])).code).toBe(0);
-    const year = legacy("乙 (2025)(4)");
-    expect((await run(["adopt", year])).code).toBe(0);
-    expect(text(year)).toContain("### Issue 1: 乙 (2025)\n");
-  });
-
-  test("a title that is only a bracketed number is the title, not a count", async () => {
-    const path = legacy("（3）");
-    expect((await run(["adopt", path])).code).toBe(0);
-    expect(text(path)).toContain("### Issue 1: （3）\n");
-    expect(text(path)).toMatch(/\| 1 \| 未决 \|  \| （3） \|/);
-    expect((await run(["check", path])).code).toBe(0);
-  });
 
   test("a count in both table and heading is stripped from both without a title conflict", async () => {
     const path = legacy("计数项（3）");

@@ -13,14 +13,6 @@ let seq = 0;
 const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
 const note = () => { const p = join(dir, `n-${++seq}.txt`); writeFileSync(p, "补充正文。\n"); return p; };
 
-test("--before suggests a near-missing label and explains the flag", async () => {
-  const path = fixture();
-  const result = await run(["body", path, "2", "--append", "--before", "验收标准", "--body-file", note()]);
-  expect(result.code).toBe(2);
-  expect(result.stderr).toContain("did you mean **验收判据**");
-  expect(result.stderr).toContain("--before LABEL inserts the new text just before that label");
-});
-
 test("--before lists at most six candidates when there are many labels", async () => {
   const many = ["甲", "乙", "丙", "丁", "戊", "己", "庚", "辛"].map((label) => `**${label}**：x`).join("\n\n");
   const path = fixture(canonical.replace(/(### Issue 2: [^\n]*\n)[\s\S]*?(?=\n### Issue 3:)/, (_m, head) => `${head}\n${many}\n`));
@@ -31,11 +23,3 @@ test("--before lists at most six candidates when there are many labels", async (
   expect(result.stderr).toMatch(/more; all of them \(the labels field\): issuemd show .* --json/);
 });
 
-test("show --label lists candidates one per line, ready to copy", async () => {
-  const path = fixture();
-  const result = await run(["show", path, "2", "--label", "不存在"]);
-  expect(result.code).toBe(1);
-  expect(result.stderr).toContain("labels in #2:\n  **现象**\n");
-  // No comma-joined run remains.
-  expect(result.stderr).not.toContain("**现象**, **根因**");
-});

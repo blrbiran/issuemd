@@ -24,7 +24,3 @@ test("a clean ledger still passes --strict", async () => {
   expect((await run(["check", fixture(template), "--strict"])).code).toBe(0);
 });
 
-test("--strict help lists W203 among the advisory codes", async () => {
-  const help = (await run(["--help"])).stdout;
-  expect(help).toContain("W203");
-});

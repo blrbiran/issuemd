@@ -14,8 +14,6 @@ import { tempDir } from "../tests/kit.js";
 const dir = tempDir("issuemd-adopt-");
 
 const read = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
-const expected = (name: string) =>
-  JSON.parse(read(`${name}.expected.json`)) as Record<string, number | number[]>;
 
 let counter = 0;
 function copy(name: string): string {
@@ -24,53 +22,7 @@ function copy(name: string): string {
   return path;
 }
 
-async function adoptAndCheck(name: string) {
-  const path = copy(name);
-  const result = await run(["adopt", path]);
-  expect(result.code).toBe(0);
-  const check = await run(["check", path, "--json"]);
-  expect(check.code).toBe(0);
-  const listed = await run(["list", path, "--json"]);
-  const closed = await run(["list", path, "--closed", "--json"]);
-  return {
-    result,
-    counts: JSON.parse(check.stdout).counts,
-    open: JSON.parse(listed.stdout).issues as { id: string }[],
-    closed: JSON.parse(closed.stdout).issues as { id: string }[],
-  };
-}
-
 describe("adopt: cafe layout", () => {
-  test("produces a ledger whose check is clean and whose ids match the fixture", async () => {
-    const want = expected("cafe-shaped");
-    const { counts, open } = await adoptAndCheck("cafe-shaped.md");
-    expect(counts.open).toBe((want.openIds as number[]).length);
-    expect(counts.closed).toBe((want.closedIds as number[]).length);
-    expect(open.map((issue) => issue.id)).toEqual((want.openIds as number[]).map(String));
-  });
-
-  test("reports the title conflicts and the progress text", async () => {
-    const want = expected("cafe-shaped");
-    const path = copy("cafe-shaped.md");
-    const result = await run(["adopt", path, "--dry-run"]);
-    expect(result.stdout).toContain(`open-title-conflict x${(want.openTitleConflictIds as number[]).length}`);
-    expect(result.stdout).toContain(`progress-text x${(want.progressIds as number[]).length}`);
-    expect(result.stdout).toContain(`closed-with-body x${(want.closedIdsWithBody as number[]).length}`);
-    expect(result.stdout).toContain(`closed-title-conflict x${(want.closedTitleConflictIds as number[]).length}`);
-  });
-
-  test("merges the second closed table instead of duplicating rows", async () => {
-    const { closed } = await adoptAndCheck("cafe-shaped.md");
-    expect(new Set(closed.map((issue) => issue.id)).size).toBe(closed.length);
-  });
-
-  test("--dry-run writes nothing", async () => {
-    const path = copy("cafe-shaped.md");
-    const before = readFileSync(path);
-    const result = await run(["adopt", path, "--dry-run"]);
-    expect(result.code).toBe(0);
-    expect(readFileSync(path)).toEqual(before);
-  });
 
   test("--report never overwrites a prior report or targets a lock name", async () => {
     const path = copy("cafe-shaped.md");
@@ -92,40 +44,10 @@ describe("adopt: cafe layout", () => {
     expect((await run(["adopt", path, "--dry-run", "--report", lockName])).code).toBe(2);
   });
 
-  test("--report writes the decision list to a file", async () => {
-    const path = copy("cafe-shaped.md");
-    const report = join(dir, "decisions.md");
-    expect((await run(["adopt", path, "--dry-run", "--report", report])).code).toBe(0);
-    const text = readFileSync(report, "utf8");
-    expect(text).toContain("open-title-conflict");
-    expect(text).toContain("将按默认处理、请复核的决定");
-    expect(text).toContain("原样保留的内容");
-  });
 });
 
 describe("adopt: orca layout", () => {
-  test("strips counts, adds separators, and lands every id", async () => {
-    const want = expected("orca-shaped");
-    const { counts, result } = await adoptAndCheck("orca-shaped.md");
-    expect(counts.open).toBe((want.openIds as number[]).length);
-    expect(counts.closed).toBe((want.closedIds as number[]).length);
-    expect(result.stdout).toContain(`去掉标题里的（N）计数：${want.countHeadings} 处`);
-    expect(result.stdout).toContain(`补表格分隔行：${want.missingSeparatorBlocks} 处`);
-  });
 
-  test("keeps a multi-id row intact and flags it", async () => {
-    const { result, closed } = await adoptAndCheck("orca-shaped.md");
-    expect(result.stdout).toContain("一格多号");
-    // The row's two ids are spelled `1, 20` by every read view.
-    expect(closed.some((issue) => issue.id === "1, 20")).toBe(true);
-  });
-});
-
-test("adopt permits ordinary prose mentioning close review records", async () => {
-  const path = copy("orca-shaped.md");
-  writeFileSync(path, "详细信息见关闭复核记录。\n\n" + readFileSync(path, "utf8"));
-  expect((await run(["adopt", path])).code).toBe(0);
-  expect((await run(["check", path])).code).toBe(0);
 });
 
 test("report rejects lock names containing line separators", async () => {

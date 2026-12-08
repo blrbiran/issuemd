@@ -8,15 +8,6 @@ const dir = tempDir("issuemd-note-cli-");
 let seq = 0;
 function fixture(content = canonical) { const path = join(dir, `${++seq}.md`); writeFileSync(path, content); return path; }
 
-test("close with note preserves criteria and exposes the review record", async () => {
-  const path = fixture();
-  const result = await run(["close", path, "2", "--status", "已修", "--note", "reviewed", "--drop-body"]);
-  expect(result.code).toBe(0);
-  const show = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
-  expect(show.criteria).toBe("重启后保持上次宽度。");
-  expect(show.closeNotes).toEqual([expect.objectContaining({ key: "2.1", text: "reviewed" })]);
-});
-
 test("rejects invalid note input without changing the ledger", async () => {
   for (const text of ["", "  ", "a\nb", "a\rb", "a b", "a\u0001b", "x".repeat(16385)]) {
     const path = fixture();

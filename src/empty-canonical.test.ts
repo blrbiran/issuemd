@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { canonical, tempDir } from "../tests/kit.js";
@@ -28,22 +28,3 @@ test("a supplement list folds into an empty canonical block", async () => {
   expect(view.criteriaItems).toEqual(["甲。", "乙。"]);
 });
 
-test("an empty canonical with a prose supplement is skipped by name, never merged", async () => {
-  const path = await issueWithBody("**验收判据**：\n\n**补充判据**：这只是一句话。\n");
-  const before = readFileSync(path, "utf8");
-  const result = await run(["sync", path, "--merge-nearby", "--dry-run"]);
-  expect(result.code).toBe(0);
-  expect(result.stderr).toMatch(/skipped #21/);
-  expect(result.stderr).toMatch(/L\d+/);
-  expect(readFileSync(path, "utf8")).toBe(before);
-});
-
-test("W261 and close point at merge-nearby when an empty canonical has a supplement list", async () => {
-  const path = await issueWithBody("**现象**：x\n\n**验收判据**：\n\n**补充判据**：\n\n1. 甲。\n2. 乙。\n");
-  const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  const w261 = report.warnings.find((w: { code: string; id?: string }) => w.code === "W261" && w.id === "21");
-  expect(w261.message).toContain("--merge-nearby");
-  const closed = await run(["close", path, "21", "--criteria-from-body", "--drop-body"]);
-  expect(closed.code).toBe(2);
-  expect(closed.stderr).toContain("--merge-nearby");
-});

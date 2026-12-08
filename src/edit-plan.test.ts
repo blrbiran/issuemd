@@ -43,15 +43,3 @@ test("rename with an unchanged summary still plans the managed title repair", as
   expect(readFileSync(path, "utf8")).toBe(canonicalLedger());
 });
 
-test("all-skipped batch keeps the historical report boundary", async () => {
-  const source = canonicalLedger().replaceAll("| P1 |", "| P0 |").replaceAll("| P2 |", "| P0 |");
-  const path = fixture(source);
-  const args = ["priority", path, "2", "3", "P0"];
-  const preview = await run([...args, "--dry-run"]);
-  expect(preview.stderr).toContain("#2 already P0; #3 already P0\n");
-  const plain = await run(args);
-  expect(plain).toMatchObject({ code: 0, stdout: "(no changes)\n", stderr: "" });
-  const json = await run([...args, "--json"]);
-  expect(JSON.parse(json.stdout)).toMatchObject({ ids: ["2", "3"], report: "#2 already P0; #3 already P0\n" });
-  expect(readFileSync(path, "utf8")).toBe(source);
-});

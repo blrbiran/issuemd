@@ -62,13 +62,6 @@ async function previewThenApply(argv: string[], expected: RegExp): Promise<strin
   return next;
 }
 
-test.skipIf(!archiveWrites)("close --note --dry-run applies with --if-plan", async () => {
-  const path = fixture(canonical);
-  const next = await previewThenApply(["close", path, "2", "--status", "已修", "--criteria-from-body", "--note", "复核：重启后宽度保持"],
-    / --if-plan v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
-  expect(next).not.toContain("--if-unchanged");
-});
-
 test.skipIf(!archiveWrites)("close --note on a closed row applies with --if-plan", async () => {
   const path = fixture(canonical);
   expect((await run(["close", path, "2", "--status", "已修", "--criteria-from-body"])).code).toBe(0);

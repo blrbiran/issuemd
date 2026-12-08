@@ -25,17 +25,6 @@ const applyExpungePreview = async (path: string, ids: string[]) => {
   return run(["expunge", path, ...ids, "--to", target, "--if-unchanged", json.ifUnchanged ?? json.snapshot]);
 };
 
-test("expunging a merge target alone is refused", async () => {
-  const path = fixture(mergedLedger());
-  const target = targetOf(path);
-  const before = readFileSync(path);
-  const r = await run(["expunge", path, "98", "--to", target, "--dry-run"]);
-  expect(r.code).toBe(2);
-  expect(r.stderr).toContain("issuemd expunge: #91 is merged into #98; expunging #98 would leave it dangling (W210); add 91 to the ids, or keep 98");
-  expect(readFileSync(path)).toEqual(before);
-  expect(existsSync(target)).toBe(false);
-});
-
 test("applying with a bare snapshot still refuses the dangling merge", async () => {
   const path = fixture(mergedLedger());
   const target = targetOf(path);
@@ -85,46 +74,6 @@ test("a suffixed merge target is a different id: #98a is not covered by #98", as
   expect(other.stderr).not.toContain("would leave it dangling");
 });
 
-test("a plain range or comma row as the dependent: the remedy is the split, not a non-runnable add", async () => {
-  const rows = "| 91–92 | 并入 | | 重复的导出器 | 并入 #98 |\n| 98 | 已修 | | 旧导出器 | 已替换 |\n";
-  const path = fixture(mergedLedger(rows));
-  const r = await run(["expunge", path, "98", "--to", targetOf(path), "--dry-run"]);
-  expect(r.code).toBe(2);
-  expect(r.stderr).toContain("expunging #98 would leave it dangling (W210); split 91–92 first (issuemd split FILE 91), then expunge it with the target, or keep 98");
-  expect(r.stderr).not.toContain("add 91–92 to the ids");
-
-  const comma = fixture(mergedLedger("| 91, 92 | 并入 | | 重复的导出器 | 并入 #98 |\n| 98 | 已修 | | 旧导出器 | 已替换 |\n"));
-  const c = await run(["expunge", comma, "98", "--to", targetOf(comma), "--dry-run"]);
-  expect(c.code).toBe(2);
-  expect(c.stderr).toContain("split 91, 92 first (issuemd split FILE 91), then expunge it with the target, or keep 98");
-});
-
-test("a suffixed or too-wide source row: manual advice, no command that cannot run", async () => {
-  const manual = "split the source row into plain single ids by hand, then expunge it with the target, or keep #98";
-  // A lone suffixed id: `split` refuses a single-id row, `expunge` refuses a suffix.
-  const lone = fixture(mergedLedger("| 91a | 并入 | | 重复的导出器 | 并入 #98 |\n| 98 | 已修 | | 旧导出器 | 已替换 |\n"));
-  const l = await run(["expunge", lone, "98", "--to", targetOf(lone), "--dry-run"]);
-  expect(l.code).toBe(2);
-  expect(l.stderr).toContain("#91a is merged into #98; expunging #98 would leave it dangling (W210); " + manual);
-  expect(l.stderr).not.toContain("issuemd split");
-  expect(l.stderr).not.toContain("add 91a to the ids");
-
-  // Any suffixed member blocks a one-step split.
-  const mixed = fixture(mergedLedger("| 91a, 92 | 并入 | | 重复的导出器 | 并入 #98 |\n| 98 | 已修 | | 旧导出器 | 已替换 |\n"));
-  const m = await run(["expunge", mixed, "98", "--to", targetOf(mixed), "--dry-run"]);
-  expect(m.code).toBe(2);
-  expect(m.stderr).toContain("#91a is merged into #98; expunging #98 would leave it dangling (W210); " + manual);
-  expect(m.stderr).not.toContain("issuemd split");
-  expect(m.stderr).not.toContain("add 91a");
-
-  // Wider than split's 1000-id cap (and not covering the target).
-  const wide = fixture(mergedLedger("| 121–1320 | 并入 | | 重复的导出器 | 并入 #98 |\n| 98 | 已修 | | 旧导出器 | 已替换 |\n"));
-  const w = await run(["expunge", wide, "98", "--to", targetOf(wide), "--dry-run"]);
-  expect(w.code).toBe(2);
-  expect(w.stderr).toContain("#121 is merged into #98; expunging #98 would leave it dangling (W210); " + manual);
-  expect(w.stderr).not.toContain("issuemd split");
-});
-
 test("more than five dangling relationships: the first five, then the count", async () => {
   const rows = [91, 92, 93, 94, 95, 96].map((id) => `| ${id} | 并入 | | 重复 ${id} | 并入 #98 |\n`).join("") +
     "| 98 | 已修 | | 旧导出器 | 已替换 |\n";
@@ -134,21 +83,6 @@ test("more than five dangling relationships: the first five, then the count", as
   for (const id of [91, 92, 93, 94, 95]) expect(r.stderr).toContain(`#${id} is merged into #98`);
   expect(r.stderr).not.toContain("#96 is merged into #98");
   expect(r.stderr).toContain("… and 1 more");
-});
-
-test("relationships list the most affected target first", async () => {
-  const rows = "| 91 | 并入 | | 重复 91 | 并入 #97 |\n" +
-    "| 92 | 并入 | | 重复 92 | 并入 #98 |\n| 93 | 并入 | | 重复 93 | 并入 #98 |\n" +
-    "| 97 | 已修 | | 旧导出器 | 已替换 |\n| 98 | 已修 | | 旧导出器 | 已替换 |\n";
-  const path = fixture(mergedLedger(rows));
-  const r = await run(["expunge", path, "97", "98", "--to", targetOf(path), "--dry-run"]);
-  expect(r.code).toBe(2);
-  const lines = r.stderr.split("\n");
-  const at97 = lines.findIndex((line) => line.includes("#91 is merged into #97"));
-  const at98 = lines.findIndex((line) => line.includes("#92 is merged into #98"));
-  expect(at97).toBeGreaterThan(-1);
-  expect(at98).toBeGreaterThan(-1);
-  expect(at98).toBeLessThan(at97);
 });
 
 test("a remaining range row still covers the target: no refusal", async () => {

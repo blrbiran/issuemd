@@ -21,16 +21,6 @@ test("a write command returns one JSON object with a chainable snapshot", async 
   expect(second.code).toBe(0);
 });
 
-test("a failing write still emits JSON and keeps its exit code", async () => {
-  const path = canonicalCopy();
-  const missing = await run(["close", path, "999", "--json", "--drop-body"]);
-  expect(missing.code).toBe(1);
-  expect(JSON.parse(missing.stdout)).toMatchObject({ ok: false, code: 1, command: "close" });
-  const usage = await run(["close", path, "2", "--criteria", "x", "--json", "--drop-body"]);
-  expect(usage.code).toBe(2);
-  expect(JSON.parse(usage.stdout).ok).toBe(false);
-});
-
 test("a close-note dry run exposes the plan token", async () => {
   const path = canonicalCopy();
   const preview = await run(["close", path, "2", "--status", "已修", "--note", "r", "--dry-run", "--json", "--drop-body"]);
@@ -40,24 +30,3 @@ test("a close-note dry run exposes the plan token", async () => {
   expect(applied.code).toBe(0);
 });
 
-test("new --json still reports the assigned id", async () => {
-  const path = canonicalCopy();
-  const json = JSON.parse((await run(["new", path, "--title", "json probe", "--json"])).stdout);
-  expect(json.id).toBe("21");
-  expect(json.ok).toBe(true);
-});
-
-test("--dry-run --json carries the diff and the current snapshot", async () => {
-  const path = canonicalCopy();
-  const json = JSON.parse((await run(["status", path, "2", "观察", "--dry-run", "--json"])).stdout);
-  expect(json.dryRun).toBe(true);
-  expect(json.diff).toContain("+");
-  expect(json.snapshot).toBe(JSON.parse((await run(["show", path, "2", "--json"])).stdout).snapshot);
-});
-
-test("text mode is unchanged when --json is absent", async () => {
-  const path = canonicalCopy();
-  const text = await run(["status", path, "2", "观察"]);
-  expect(text.stdout).toBe("");
-  expect(text.stderr).toContain("wrote");
-});

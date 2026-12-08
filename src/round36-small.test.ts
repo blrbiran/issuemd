@@ -128,43 +128,6 @@ test("#214 a duplicate H3 lists both lines; a close-note frame is refused", asyn
   expect(refused.stderr).toContain("--notes-to-archive --keep-latest N");
 });
 
-test("#212 the unconfirmed sync --criteria-items preview carries snapshot and nextCommand", async () => {
-  const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-  const path = write("C.md", canonical);
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
-  const preview = JSON.parse((await run(["sync", path, "--criteria-items", "--json"])).stdout);
-  expect(preview.ok).toBe(true); // #212/#233: a bare preview is the --dry-run envelope
-  expect(preview.error).toBeUndefined();
-  expect(preview.snapshot).toMatch(/^[0-9a-f]{16}$/);
-  expect(preview.ifUnchanged).toMatch(/^[0-9a-f]{16}-[0-9a-f]{48}$/);
-  expect(preview.nextCommand).toEndWith(`--confirm --if-unchanged ${preview.ifUnchanged}`);
-  expect((preview.report.match(/record #2/g) ?? []).length).toBe(1);
-  const dry = JSON.parse((await run(["sync", path, "--criteria-items", "--dry-run", "--json"])).stdout);
-  expect(dry.snapshot).toBe(preview.snapshot);
-  expect(dry.nextCommand).toContain(`--if-unchanged ${dry.snapshot}`);
-  expect(dry.stdout).toBeUndefined();
-  const applied = await run(["sync", path, "--criteria-items", "--confirm", "--if-unchanged", preview.ifUnchanged]);
-  expect(applied.code).toBe(0);
-});
-
-test("#209 manifest body errors carry one prefix and name the item file; inner issue headings are refused", async () => {
-  const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-  const path = write("C.md", canonical);
-  const bad = write("item2.md", "**现象**：x\n\n## heading not allowed\n");
-  const m = write("m.json", JSON.stringify({ version: 1, items: [{ id: "2", file: bad }] }));
-  const result = await run(["body", path, "--from-manifest", m, "--dry-run"]);
-  expect(result.code).toBe(2);
-  expect(result.stderr.match(/issuemd body --from-manifest/g)?.length).toBe(1);
-  expect(result.stderr).not.toContain("--body-file");
-  expect(result.stderr).toContain("item file");
-  const single = await run(["body", path, "2", "--body-file", bad]);
-  expect(single.stderr).toContain("issuemd body: --body-file may not contain a top-level heading");
-  const inner = write("inner.md", "**现象**：x\n\n### Issue 9: other\n\ny\n");
-  const refused = await run(["body", path, "2", "--body-file", inner]);
-  expect(refused.code).toBe(2);
-  expect(refused.stderr).toContain("contains an issue heading at input L3");
-});
-
 test("#208 find rebuilds the whole single-dash pattern", async () => {
   const path = ledger();
   const result = await run(["find", path, "-file"]);

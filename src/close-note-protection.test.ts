@@ -13,15 +13,6 @@ function fixture(text: string) { const path = join(dir, `${++seq}.md`); writeFil
 const frame = (id: string, text = "reviewed #999") => `### 关闭复核记录 #${id}（2026-11-30）\n<!-- issuemd:close-note:v1 key=${id}.1 lines=1 -->\n~~~\n${text}\n~~~\n<!-- issuemd:close-note:end -->\n`;
 const withNote = (note: string) => `${canonical.trimEnd()}\n\n${note}`;
 
-test("show exposes visible notes and complete history", async () => {
-  const path = fixture(withNote(frame("1")));
-  const result = await run(["show", path, "1", "--json"]);
-  expect(result.code).toBe(0);
-  const view = JSON.parse(result.stdout);
-  expect(view.closeNotesComplete).toBe(true);
-  expect(view.closeNotes).toEqual([expect.objectContaining({ key: "1.1", date: "2026-11-30", text: "reviewed #999", line: expect.any(Number) })]);
-});
-
 test("hidden history is diagnosed even when canonical sections are missing", async () => {
   const path = fixture(`# broken\n\n<!--\n${frame("1")}-->\n`);
   const result = await run(["check", path, "--json"]);

@@ -10,9 +10,9 @@
  *  1. Static: the test body, and every same-file helper it reaches, observes
  *     the CLI only through `run`/`runForBin` results (code, stdout, stderr,
  *     meta) and file bytes. It names no identifier imported from an internal
- *     module, reads no repository file (`import.meta`, `new URL(`: docs, git
- *     work trees), and uses no spawn, environment, timer, concurrency, link
- *     or permission API (FORBIDDEN). Only `test(`, `it(`, `test.each(` and
+ *     module, reads no repository file other than fixtures/ (`new URL(` to
+ *     docs, `import.meta.dir` work trees), and uses no spawn, environment,
+ *     timer, concurrency, link or permission API (FORBIDDEN). Only `test(`, `it(`, `test.each(` and
  *     `test.skipIf(!archiveWrites)` statements qualify.
  *  2. Coverage: every line in that code that calls `run(`/`runForBin(` is the
  *     call site of a recorded, deterministic corpus case attributed to this
@@ -43,9 +43,9 @@ const filesPattern = new RegExp(option("--files", "^src/round\\d+[^/]*\\.test\\.
 const apply = args.includes("--apply");
 const listPath = option("--list", undefined);
 
-const ALLOWED_MODULES = new Set(["bun:test", "node:fs", "node:path", "node:os", "../tests/kit.js", "./cli.js", "../src/cli.js"]);
+const ALLOWED_MODULES = new Set(["bun:test", "node:fs", "node:path", "node:os", "../tests/kit.js", "./kit.js", "../tests/round42-fixtures.js", "./round42-fixtures.js", "./cli.js", "../src/cli.js"]);
 const CLI_NAMES = new Set(["run", "runForBin"]);
-const FORBIDDEN = /\b(?:spawn|spawnSync|execFile|execFileSync|execSync|fork|Worker|chdir|setTimeout|setInterval|performance|symlinkSync|linkSync|chmodSync|utimesSync|renameSync|watch|mock|Promise\.all|Promise\.race|readFileSync\(0)\b|process\.env|process\.platform|__test|ISSUEMD_|built\(|import\.meta|new URL\(/;
+const FORBIDDEN = /\b(?:spawn|spawnSync|execFile|execFileSync|execSync|fork|Worker|chdir|setTimeout|setInterval|performance|cpuUsage|hrtime|symlinkSync|linkSync|chmodSync|utimesSync|renameSync|watch|mock|Promise\.all|Promise\.race|readFileSync\(0)\b|process\.env|process\.platform|__test|ISSUEMD_|built\(|import\.meta\.(?!url\b)\w+|new URL\((?!["'`]\.\.\/fixtures\/)/;
 
 /** The name as the test runner prints it: JS string escapes resolved. */
 const unescape = (name) => name.replace(/\\(.)/g, (_, char) => ({ n: "\n", t: "\t" })[char] ?? char);

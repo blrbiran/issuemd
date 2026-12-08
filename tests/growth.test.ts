@@ -110,15 +110,3 @@ test("check keeps its work linear as the ledger grows (no per-issue whole-docume
  * change that starts routing single-id rows through it is caught here rather
  * than by a slow production `check`.
  */
-test("the merge-row evidence branch stays off the canonical path", async () => {
-  const src = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-  const file = join(dir, "canonical.md");
-  writeFileSync(file, src);
-  const result = await run(["body", file, "--all-open", "--to-archive", "--keep-latest", "1", "--dry-run", "--json"]);
-  expect(result.code).toBe(0);
-  const report = JSON.parse(result.stdout);
-  // Canonical-clean has no review rounds, so nothing moves and nothing is
-  // skipped as a merged row.
-  const notes: string[] = report.notes ?? [];
-  expect(notes.some((note) => note.includes("share open row"))).toBe(false);
-}, 60_000);

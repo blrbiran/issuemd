@@ -10,22 +10,6 @@ import { round42Fixtures } from "../tests/round42-fixtures.js";
 // on apply. Their --json envelope is bespoke, so this pins the field directly.
 
 const { fixture } = round42Fixtures("receipts");
-const cafe = readFileSync(new URL("../fixtures/cafe-shaped.md", import.meta.url), "utf8");
-
-test("adopt --dry-run --json receipt is a preview; an apply receipt is the plain verb", async () => {
-  const path = fixture(cafe);
-  const dry = JSON.parse((await run(["adopt", path, "--dry-run", "--json"])).stdout);
-  expect(readFileSync(path, "utf8")).toBe(cafe);
-  expect(dry.ok).toBe(true);
-  expect(dry.dryRun).toBe(true);
-  expect(dry.receipt).toMatch(/^preview: /);
-  const applied = JSON.parse((await run(["adopt", path, "--json"])).stdout);
-  expect(applied.ok).toBe(true);
-  expect(typeof applied.receipt).toBe("string");
-  expect(applied.receipt.length).toBeGreaterThan(0);
-  expect(applied.receipt.startsWith("preview: ")).toBe(false);
-  expect(applied.receipt).toBe(dry.receipt.slice("preview: ".length));
-});
 
 test("unlock --dry-run --json receipt is a preview; --confirm receipt is the plain verb", async () => {
   const path = fixture();
