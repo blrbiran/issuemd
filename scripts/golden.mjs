@@ -274,7 +274,10 @@ async function record(build) {
 
 async function verify(build) {
   const corpus = loadCorpus();
-  const items = selected(corpus).filter((item) => item.expected);
+  // Only faithful cases: an unfaithful replay is a scenario no test saw, and
+  // often a machine-dependent one (a captured manifest naming the harvest
+  // machine's temp paths), so it pins nothing worth keeping.
+  const items = selected(corpus).filter((item) => item.expected && item.faithful);
   const failures = [];
   const lanes = workers(build);
   await pool(items, async (item, index) => {
