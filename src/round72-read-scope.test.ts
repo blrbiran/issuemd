@@ -58,7 +58,7 @@ test("narrow scopes agree with full on errors and on the selected criteria warni
   }
   // The generator must actually reach the criteria notes.
   expect(criteriaSeen).toBeGreaterThan(500);
-});
+}, 120_000);
 
 const base = join(import.meta.dir, "../.superpowers/sdd/round72-base/build/bin/issuemd.js");
 test.skipIf(!existsSync(base))("read verbs print the same bytes as the round-72 base build", () => {

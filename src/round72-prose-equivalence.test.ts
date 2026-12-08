@@ -63,4 +63,4 @@ test("the prose fast path returns the round-71 references", () => {
   for (const path of process.env.ISSUEMD_REAL_LEDGERS?.split(":").filter(Boolean) ?? []) references += same(readFileSync(path, "utf8"), path);
   for (let n = 0; n < 5000; n++) references += same(generated(), `generated ${n}`);
   expect(references).toBeGreaterThan(5000);
-});
+}, 120_000); // ~3 s locally, over bun's 5 s default on a CI runner
