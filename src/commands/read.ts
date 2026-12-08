@@ -46,7 +46,7 @@ import {
   archivedPointers, effectiveLimits, hiddenArchiveNote, archiveInventory as discoverArchives, parseLedger,
   MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind,
 } from "../ledger.js";
-import { checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS } from "../ledger-check.js";
+import { type CheckScope, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS } from "../ledger-check.js";
 import { bodyLabels, isSentenceLikeLabel, labelName } from "../ledger-edit.js";
 import {
   bodyContentLines, expandIssues, filterRows, findLabel, formatListedIssue, indexWithBody, labelsIn, ledgerSize,
@@ -425,7 +425,10 @@ function cmdList(rest: string[], v: Values): CliResult {
   const index = bodyIndex && indexWithBody(ledger, issues, [...bodyIndex.bodyBlocks()]);
   const sharedBodyIndex = bodyIndex && mayContainFence(ledger.lines) ? bodyIndex : undefined;
   const scanBody = sharedBodyIndex && index && listedBodyScans(issues, index, sharedBodyIndex);
-  const report = issueReadDiagnostics(loaded, file, bodyIndex ? archiveFile.archive : undefined, undefined, scanBody, bodyIndex ? readSource : undefined);
+  // Plain text list prints only the errors (structureNote); JSON and
+  // --with-body also print warnings (round 72).
+  const report = issueReadDiagnostics(loaded, file, bodyIndex ? archiveFile.archive : undefined, undefined, scanBody, bodyIndex ? readSource : undefined,
+    v.json || bodyIndex ? "full" : "errors");
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
     wrongPriority + undeclaredStatus + unreadableNote(ledger);
   if (v["ids-only"]) {
@@ -496,7 +499,8 @@ function cmdCounts(rest: string[], v: Values): CliResult {
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
   const ledger = loaded.parsed();
-  const report = issueReadDiagnostics(loaded, file);
+  // Text counts prints the counts and the errors only (round 72).
+  const report = issueReadDiagnostics(loaded, file, undefined, undefined, undefined, undefined, v.json ? "full" : "errors");
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
@@ -538,7 +542,9 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const found = index.findRow(id);
   const block = found && index.bodyFor(found);
   const scanBody = block && index.scansFor([block]);
-  const report = issueReadDiagnostics(loaded, file, archiveFile.archive, id, scanBody, readSource);
+  // JSON prints every diagnostic; text prints the errors and, for the issue
+  // shown, its criteria notes (W268/W281/W290) only (round 72).
+  const reportFor = (scope: CheckScope) => issueReadDiagnostics(loaded, file, archiveFile.archive, id, scanBody, readSource, v.json ? "full" : scope);
   const view = viewIssue(ledger, id, archiveFile, index);
   if (!view) {
     const bad = unreadableHolding(ledger, id);
@@ -565,7 +571,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const missing = badIdText("show", id) ??
       (v.json || v["body-only"] ? missingIssue("show", id) : noMatch(`(no such issue: ${id})\n`));
     // A miss on a ledger whose check fails is worth a note too (review 13).
-    const missNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line)));
+    const missNote = structureNote(reportFor("errors").errors, new Set(ledger.unreadable.map((row) => row.line)));
     const withCited = citedNote && missing.code === 1 ? { ...missing, stderr: citedNote + missing.stderr } : missing;
     const result = missNote === "" ? withCited : { ...withCited, stderr: missNote + withCited.stderr };
     return v.json ? { ...result, meta: { id, snapshot: loaded.textSnapshot() } } : result;
@@ -605,6 +611,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     : "";
   // Round 41 E3: what sync --archive-lost recorded as lost for this id, verbatim.
   const lostNote = lostRecordsFor(ledger, view.id).map(({ line, text }) => `note: L${line} ${text}\n`).join("");
+  const report = reportFor({ criteriaFor: new Set([view.id]) });
   const baseNote = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) + inheritedNote +
     criteriaCutNote(report.warnings, new Set([view.id])) + externalNote + criteriaNote + lostNote;
   const withNote = (result: CliResult): CliResult =>

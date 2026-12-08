@@ -65,8 +65,12 @@ type Options = {
 export type AdviceBaseline = { errors: Diagnostic[]; warnings: Diagnostic[] };
 type ParsedCheckOptions = Omit<Options, "archive"> & { archive?: ArchiveCheckRead; archiveSource?: CheckFrameSource };
 type RowId = { span: IdSpan; row: LedgerRow };
-/** @internal "errors" computes only the errors (see checkLedgerWithIndex). */
-export type CheckScope = "full" | "errors";
+/**
+ * @internal "errors" computes only the errors (see checkLedgerWithIndex);
+ * `criteriaFor` also computes the per-body pass for the given body ids, so a
+ * read view can print their W268/W281/W290 notes (round 72).
+ */
+export type CheckScope = "full" | "errors" | { criteriaFor: ReadonlySet<string> };
 const flatten = (rows: LedgerRow[]): RowId[] => rows.flatMap((row) => row.ids.map((span) => ({ span, row })));
 
 function checkDuplicateIds(entries: RowId[], kind: TableKind, errors: Diagnostic[]) {
@@ -201,7 +205,7 @@ function checkBodySize(
   if (pending && id != null) pending.push({ id, warning });
 }
 
-function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: boolean, scanBody?: ReadBodyScan, full = true): { id: string; warning: Diagnostic }[] {
+function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: boolean, scanBody?: ReadBodyScan, full = true, criteriaFor?: ReadonlySet<string>): { id: string; warning: Diagnostic }[] {
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   const { lines, visible, errors, warnings } = ledger;
   const { body, bodies } = checkHeadings(ledger);
@@ -232,7 +236,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
     if (row && foldWhitespace(row.summary) !== foldWhitespace(unescapeCell(title))) {
       errors.push({ code: "E106", line, id, message: "Body title and index summary differ", expected: row.summary, actual: title });
     }
-    if (full) {
+    if (full || criteriaFor?.has(id)) {
       // errors-scope: skip
       const local = scanBody?.(line, end);
       const bodyLines = local?.lines ?? lines.slice(line - 1, end);
@@ -1401,7 +1405,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
         errors.push({ code: "E104", line: row.line, id: idText({ ...span, start: overlap }), message: "ID appears in both tables" });
       }
     }
-    pendingAdvice.push(...checkBodies(ledger, open, ids, limits, options.bodySizeAdvice != null || options.bodySizeAdviceWithBaseline != null, scanBody, full));
+    pendingAdvice.push(...checkBodies(ledger, open, ids, limits, options.bodySizeAdvice != null || options.bodySizeAdviceWithBaseline != null, scanBody, full, typeof scope === "object" ? scope.criteriaFor : undefined));
     checkRows(ledger, ids);
     if (full) {
       // errors-scope: skip
