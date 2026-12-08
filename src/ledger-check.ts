@@ -1251,6 +1251,11 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   // notes. Each skipped block is marked `errors-scope: skip`; a test proves
   // none of them mentions `errors`, and that both scopes agree on errors.
   const full = scope === "full";
+  // The errors scope is for an in-memory candidate only: archive reads, expunge
+  // targets and W201 advice would be silently dropped with the warnings.
+  if (!full && (options.archive || options.archiveSource || options.expungeTargetDir !== undefined || options.bodySizeAdvice || options.bodySizeAdviceWithBaseline)) {
+    throw new Error("checkLedgerWithIndex: the errors scope takes no archive, expunge-target or advice options");
+  }
   const ledger = {
     ...parsed,
     errors: parsed.errors.map((diagnostic) => ({ ...diagnostic })),

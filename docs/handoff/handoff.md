@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-08（第六十八轮：写动词按族拆成 7 个按需加载模块、`check` 不再加载写动词、检查核心扫描线性化、测试 kit 收敛、`noUnusedLocals` 进门禁、#277 以 ADR 0007 定界）。当前开发线版本仍为 `0.1.0`。
+更新于 2026-12-08（第六十九轮：W201 建议四处逐字等价的减负——归档探针前置、子集探针先于候选规划、`movesFreeNothing` 先证、候选只算 error；真实台账 `check` 0.58×；`.idx` 开/关复测；第六十八轮：写动词按族拆分、`check` 不加载写动词、扫描线性化、测试 kit、#277 ADR 0007）。当前开发线版本仍为 `0.1.0`。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -34,6 +34,19 @@
 第五十四轮将开放项 `close` 单条与批量规划接到同一个工作流模块，抽出 `compact` 尝试及逆序证明，去掉序列化原稿的 WeakMap。常规大归档关闭在证明无 ID 解除保留时省去提示读取，写入复核和新 fd 实际回读采用分块。#286 继续开放。
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
+
+## 第六十九轮（2026-12-08）
+
+- **决策。** #286 保持开放。owner 本轮要求：预定工作之外多做不需判断的工作；spec 先派独立子代理审阅；每阶段一笔提交；完成后合入本地 `main`。本轮**未**授权 push（第六十八轮的授权不跨轮）。需要 owner 判断的事项改用选项框提问。
+- **设计与审阅。** [第六十九轮设计](../superpowers/specs/2026-12-08-issuemd-286-round69-design.md)经独立子代理审阅（0 BLOCKER / 6 IMPORTANT / 5 NIT），处置表在文末且优先于正文；[实施计划](../superpowers/plans/2026-12-08-issuemd-286-round69.md)。审阅纠正了两处：W201 建议不只 `check` 算，`body`/issue-edit 写入的 stderr 也经 `withBodyBudget` 走同一路径（因此写动词也受益）；`candidateScope` 不能放进 `CommitOptions`（会经 spread 泄漏给写路径），改为专用 `adviceGate`。实现完成后又派了第二个子代理审查实现 diff：0 BLOCKER / 3 IMPORTANT / 5 NIT，全部是测试缺口（探针顺序没被钉住、默认运行下候选覆盖为空、不可读归档用例缺失），已补齐并逐一用变异验证；处置表在设计文末。
+- **S69-1 先问归档（逐字等价）。** `archiveBodyAdvice` 的每一道关都是「拒绝 → 无建议」或「抛出 → catch → 无建议」，彼此无可观察副作用，所以重排不改答案。顺序改为：`planEvidenceMove` → 读源 → **以「其他 id 的依赖指针」探针**（该移动的帧都以 `plan.id` 为键，所以这些指针无论帧是什么都在集合里；探针拒绝对指针集单调：更多指针只会多出缺失/悬空）→ `planEvidenceCandidate` →（仅当存在本 id 的依赖指针时）完整探针 → 预留号 → 候选闸门。归档缺失/硬链接/外来头的台账（三份真实台账都是）不再建候选、不再解析、不再整册检查。新测试 `src/round69-advice.test.ts`：被阻断时 1 次检查 / 1 次解析（旧顺序 2/3，已验证旧代码失败）。
+- **S69-3 `movesFreeNothing` 先证。** 每段独立时第三十八轮 §4.4 的证明已足以断定不释放预留号（`compact` 与压缩报告早就依赖它），建议路径跳过读归档预留事实与两次整册 `allocation`；写路径 `body --to-archive` 不变（它要那条 warning）。`src/round69-equivalence.test.ts`：fixtures、真实台账与 600 份生成正文（`本台账：` 声明、未闭合代码段/链接/HTML 标签、引用表行、高水位、归档散文）上「证明成立 ⇒ 无释放」；让证明提前成立的变异使其失败。`check-archive-probe`：独立段夹具归档打开 4 → 3；原用例名与断言移到证明不成立的夹具（仍 5 次打开 / 1 次整读，与第六十八轮相同）。
+- **S69-2 候选只算 error。** `checkLedgerWithIndex(…, scope)`（`@internal` 位置参数）在 `"errors"` 下跳过只写 warnings/notes 的 6 个块（用 `errors-scope: skip/end` 标出）；`adviceGate` 用它，并且不再为它不读的 `sourceWarnings` 重检源台账。门禁：两种 scope 在 fixtures、真实台账、每条建议候选与 1,500 份生成台账（覆盖 E101–E133 全部 15 个码）上 errors 逐项相同；被跳过块及其调用的 ledger-check 函数（递归）不出现标识符 `errors`；`ledger.ts`/`ledger-check.ts` 之外的运行时模块不写 `.errors`。往被跳过的函数里加 error、或把 E106 挪进跳过块，都会失败（已验证）。15 份声明逐字不变（单一 return、只用条件）。
+- **S69-4 `.idx` 复测（只测量，默认未改）。** 新脚本 `scripts/archive-fixture.mjs BUILD DIR [COUNT] [KB]` 生成大归档夹具（逐条 `close --criteria-from-body` 发布正文帧）；`scripts/paired-bench.mjs` 新增 `--base-env/--cand-env`，同一构建对比两种设置。113 MB / 95 帧、负载 11–15、9 轮：**索引开 vs 关**——`show` 已归档正文 138 vs 661 ms（`--json` 4.8×、文本 5.1×），`list`/`find`/`check --json`/`show` 开放正文 0.99–1.00×（无差别），输出全部逐字相同。结论：开启只在「读已归档正文」时有收益、其余无代价——建议维持默认开启（选项见「等 owner」）。
+- **放弃的候选（已测）。** 压缩报告的整批预留号比较：`check --json` 的 `compaction.skipped` 依赖它，不能跳过；按计划逐个证明会改变「哪些计划被点名」的判定顺序，不做。`withBodyBudget` 复用候选解析：那份解析来自 CRLF/BOM 拼接后的内容，复用需要另一份等价证明，收益约 8% 且路径少见，不做。
+- **验收（HEAD）。** typecheck；全量 `TZ=UTC npm test` **3,136 通过 / 0 失败**（261 文件）；`test-inventory` 对本轮起点 3,121 条 0 丢失（+13 新增）；`retirement-probe` 2/2；`api-probe` 15/15 + `cli.d.ts`；`parity` 254；`growth-gate` 四命令 PASS；`real-ledger-probe` 三份真实台账 + 健康归档 scratch 副本 **68/68 逐字相同**、SHA 不变、无新增 `.idx`。
+- **性能（本机 macOS arm64 / Node 24.22.3，对照本轮起点 `main` 构建 `.superpowers/sdd/round69-base/build`，HEAD 上 9 轮交替，负载 11.0→11.6，只报比值）。** 真实 606 KB 台账（归档缺失）`check` **0.58×**（483 → 278 ms）；同一台账 `sync --archive-lost` 后的 scratch 副本（归档健康，建议走完整条路径）`check` **0.73×**；`body … --append --dry-run`（触发 W201 建议的写入预览）**0.74×**；`list` 0.99×、`--version` 0.99×（噪声；`--version` 的输出差异只是构建路径与复制出的基线找不到 `package.json`）；378 KB 台账（无 W201）0.94×。CPU 剖析：真实台账 `check` 568 → 285 ms，W201 建议子树 257 → 约 0 ms（被阻断时）/ 370 → 113 ms（健康归档）。**不宣称 100×。**
+- **下一步建议（按收益）。** ① `check` 剩余大项是基础台账的散文扫描（`proseScan` 约 60 ms，必须）与压缩报告的整批预留号比较（约 45 ms，输出依赖）；再往下要做「每正文一次派生全部事实」的增量框架（第六十八轮已记）。② 启动：每个命令约 40 ms 模块加载。③ 测试减量专轮（待 owner）。
 
 ## 第六十八轮（2026-12-08）
 
@@ -1159,6 +1172,8 @@ C（已关闭历史清理与守恒）：
 - 「用户裁定」可能没想透：遇到冲突先摆事实、给推荐，让用户重新决定（第八轮就据此重开了 #18、#34、#21）。
 
 ## 等待用户决策 / 动作
+
+58. **第六十九轮。** ① 本轮未授权 push：本地 `main` 已合入，`origin/main` 落后，等 owner 决定是否推送。② `.idx` 默认值：已在负载 11–15 下复测（见第六十九轮 S69-4），等 owner 在选项里确认维持默认开启或改默认。③ Linux/Windows 验收与测试减量专轮仍待 owner（本轮以选项框提问）。
 
 57. **第六十八轮（本轮结束时 owner 在休息）。** ① 本轮 owner 临时授权「全部做完后本地合入 main 并 push 到 origin main」一次；若发现未推送，按该授权执行一次 `git push origin main`，授权不跨轮。② #277 已按 owner 同意的方案以 ADR 0007 定界（按设计不修），不再列为待裁定。③ `.idx` 默认值复测：owner 要求等机器空闲；本轮负载 6–19，未测。④ Linux/Windows：owner 要求先只测 macOS。⑤ 测试减量路线需 owner 认可：同形状机械改表最多省约 230 行，真正减量要「按契约语义归并」的专轮（每条退役仍走 `scripts/retirements.json` + 变异）。⑥ 本机 shell 的 `cp`/`rm` 是交互式别名：脚本里恢复文件要用 `/bin/cp -f`，否则会静默不覆盖。
 

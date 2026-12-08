@@ -11,6 +11,7 @@ import { freedIdList, movesFreeNothing } from "./drop.js";
 import { idText, spanCovers } from "./issue-id.js";
 import { bodyBlocks, inPlaceMarkers, parseLedger, structuralView } from "./ledger.js";
 import { spanText } from "./ledger-read.js";
+import { testStage } from "./io.js";
 
 const thousands = (value: number) => value.toLocaleString("en-US");
 const orderText = (order: RoundOrder) => [order.round != null ? `round ${order.round}` : undefined, order.date].filter(Boolean).join(", ");
@@ -258,6 +259,7 @@ export type EvidenceCandidate = {
  */
 export function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: string[], plans: EvidencePlan[], notes: string[], date: string, snapshot?: ReuseSnapshot, allowSplit = true):
   EvidenceCandidate | { error: string; code: number } {
+  testStage("plan-evidence-candidate");
   const logical = plans;
   const fallbackOrRefuse = (problem: string) => allowSplit && plans !== logical
     ? planEvidenceCandidate(ledger, lines, logical, notes, date, snapshot, false)

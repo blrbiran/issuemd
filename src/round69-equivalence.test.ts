@@ -97,24 +97,40 @@ test("movesFreeNothing implies nothing freed on generated bodies (high-water, ci
     if (lines.filter((line) => line === "```").length % 2) lines.push("```");
     return `**复测记录（${date}）** <!-- issuemd:seq ${seq} 2026-12-05 -->\n${lines.join("\n")}\n`;
   };
-  let proved = 0, built = 0, freeing = 0;
+  let proved = 0, built = 0, freeing = 0, candidates = 0, pointed = 0;
   for (let n = 0; n < 600; n++) {
     const lead = LEADS[Math.floor(random() * LEADS.length)]!;
-    let text = canonical.replace("\n### Issue 3:", `${lead ? `${lead}\n` : ""}${round("2026-11-01", 1)}\n${round("2026-11-02", 2)}\n### Issue 3:`);
+    let text = canonical.replace("\n### Issue 3:", `${lead ? `${lead}\n` : ""}${round("2026-10-01", 1)}\n${round("2026-11-01", 2)}\n${round("2026-11-02", 3)}\n### Issue 3:`);
     if (random() < 0.4) text = text.replace("\n\n## 怎么用", "\n\n<!-- issuemd:high-water: 70 -->\n\n## 怎么用");
     if (random() < 0.4) text = text.replace("## 附录\n", `## 附录\n\n外部散文提到 #${55 + Math.floor(random() * 11)}。\n`);
-    const result = expectProofImpliesNothingFreed(`generated ${n}`, text);
-    built += result.built;
-    proved += result.proved;
-    freeing += result.freeing;
+    // The source, then a second generation whose source already holds the
+    // evidence pointer the first move left (the shape the advice gate sees
+    // on a ledger that was compacted before).
+    const later = adviceCandidates(text).map(({ candidate }) =>
+      candidate.join("\n").replace("\n### Issue 3:", `${round("2026-11-03", 4)}\n### Issue 3:`));
+    for (const source of [text, ...later]) {
+      const result = expectProofImpliesNothingFreed(`generated ${n}`, source);
+      built += result.built;
+      proved += result.proved;
+      freeing += result.freeing;
+      // S69-2 on the same corpus: the source and every candidate the advice builds.
+      expectSameErrors(`generated ${n} source`, source);
+      for (const { id, candidate } of adviceCandidates(source)) {
+        expectSameErrors(`generated ${n} #${id}`, candidate.join("\n"));
+        candidates++;
+        if (source !== text) pointed++;
+      }
+    }
   }
+  expect(candidates).toBeGreaterThan(600);
+  expect(pointed).toBeGreaterThan(100);
   // Both outcomes occur, so the property is exercised, not vacuous.
-  expect(built).toBeGreaterThan(300);
+  expect(built).toBeGreaterThan(600);
   expect(proved).toBeGreaterThan(20);
   expect(proved).toBeLessThan(built);
   // Some candidates really free an id, so a proof that wrongly holds is caught.
   expect(freeing).toBeGreaterThan(10);
-});
+}, 120_000);
 
 // ---------------------------------------------------------------- S69-2 ---
 
@@ -190,6 +206,14 @@ test("the errors scope matches on generated ledgers dense in error shapes", () =
 // ledger-check.ts; none may mention `errors` (so none can push, splice or hand
 // the array on), and neither may any ledger-check function called from one.
 // Outside ledger.ts and ledger-check.ts no runtime module writes `.errors`.
+test("the errors scope refuses options whose output it would drop", () => {
+  const ledger = parseLedger(canonical);
+  for (const options of [{ expungeTargetDir: "." }, { bodySizeAdvice: () => undefined }, { bodySizeAdviceWithBaseline: () => undefined }]) {
+    expect(() => checkLedgerWithIndex(ledger, "ledger.md", options, undefined, "errors")).toThrow("errors scope");
+    expect(() => checkLedgerWithIndex(ledger, "ledger.md", options, undefined, "full")).not.toThrow();
+  }
+});
+
 const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 const SKIPPED_BLOCKS = 6;
 
@@ -198,9 +222,12 @@ test("no pass the errors scope skips can add an error", () => {
   const blocks = [...source.matchAll(/\/\/ errors-scope: skip\n([\s\S]*?)\/\/ errors-scope: end/g)].map((match) => stripComments(match[1]!));
   expect(blocks.length).toBe(SKIPPED_BLOCKS);
   const defined = new Map<string, string>();
-  for (const match of source.matchAll(/\nfunction (\w+)\(/g)) {
-    const end = source.indexOf("\n}\n", match.index!);
-    defined.set(match[1]!, stripComments(source.slice(match.index!, end)));
+  // Top-level helpers: function declarations (exported or not) and arrow consts.
+  for (const match of source.matchAll(/\n(?:export )?(?:function (\w+)\(|const (\w+) = (?:\([^)]*\)|\w+)(?:: [^=]+)? =>)/g)) {
+    const end = source.indexOf("\n}", match.index! + 1);
+    const lineEnd = source.indexOf("\n", match.index! + 1);
+    const arrowOneLiner = match[2] && !source.slice(match.index!, lineEnd).trimEnd().endsWith("{");
+    defined.set((match[1] ?? match[2])!, stripComments(source.slice(match.index!, arrowOneLiner ? lineEnd : end)));
   }
   const checked = new Set<string>();
   const visit = (code: string, where: string) => {
@@ -219,6 +246,13 @@ test("no pass the errors scope skips can add an error", () => {
   const root = new URL("./", import.meta.url);
   const runtime = [...readdirSync(root).map((name) => name), ...readdirSync(new URL("commands/", root)).map((name) => `commands/${name}`)]
     .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts") && !name.endsWith(".d.ts") && name !== "ledger.ts" && name !== "ledger-check.ts");
-  const writers = runtime.filter((name) => /\.errors\s*(?:\.(?:push|splice|unshift|pop|shift|sort|reverse|fill|copyWithin)\(|=(?!=)|\.length\s*=(?!=))/.test(stripComments(readFileSync(new URL(name, root), "utf8"))));
+  // A write through the property, or through a bare `errors` binding (the
+  // destructuring idiom ledger-check itself uses to push), outside the two
+  // modules that own diagnostics. Reading a report's errors is fine.
+  const writers = runtime.filter((name) => {
+    const code = stripComments(readFileSync(new URL(name, root), "utf8"));
+    return /\.errors\s*(?:\.(?:push|splice|unshift|pop|shift|sort|reverse|fill|copyWithin)\(|=(?!=)|\.length\s*=(?!=))/.test(code) ||
+      /(?:^|[^.\w])errors\.(?:push|splice|unshift|pop|shift|sort|reverse|fill|copyWithin)\(/m.test(code);
+  });
   expect(writers).toEqual([]);
 });

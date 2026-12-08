@@ -91,3 +91,22 @@ owner 上轮：「等机器空闲再复测」。本轮负载约 5（上轮 8.5�
 | 9 | NIT | 事实 2 漏了 `cli-commit.ts:357` 的源台账重检 | 并入 #1 |
 | 10 | NIT | S69-3 仍要解析候选；节省 = 预留号读取 + 两次 `allocation` − `movesFreeNothing` 自身；测试应含归档散文、高水位标记、载荷内 `#N` | 采纳：先测；测试按此补形态 |
 | 11 | NIT | 先测 S69-2 的实际占比再做，沿用 < 3% 放弃规则 | 采纳：顺序改为 S69-1 → 测 → S69-3 → 测 → S69-2（若剩余候选检查中 warning 遍占比 ≥ 3% 墙钟） |
+
+## 实现后的独立审查处置
+
+第二个子代理审查实现 diff（`main..refactor/286-round69`）：0 BLOCKER / 3 IMPORTANT / 5 NIT。它独立复核了探针单调性、子集关系（帧键与指针 id 都是对 `plan.id` 的字符串相等）、`movesFreeNothing` 捷径、errors scope 与 15 份声明逐字不变，并用起点构建对「归档已删、只剩 #2 自身指针」形态做了 `check --json` 与 `body --dry-run` 的差分（逐字相同）。
+
+| # | 级别 | 发现 | 处置 |
+|---|---|---|---|
+| 1 | IMPORTANT | 没有测试钉住依赖指针集合的探针顺序（只有硬链接、外来头这类与指针无关的拒绝） | 采纳：`round69-advice.test.ts` 新增同 id 指针 + 健康归档（建议移动）、同 id 指针 + 归档缺失（第二次探针拒绝）、他 id 帧缺失（第一次探针在规划候选前拒绝：0 次 `plan-evidence-candidate`、1 次检查、1 次解析）。删第二次探针、删第一次探针两种变异各使一条失败。为此给 `planEvidenceCandidate` 加了 `testStage("plan-evidence-candidate")`（与 `check-parsed-ledger` 同类的测试钩子，非测试模式下只是一次环境变量判断） |
+| 2 | IMPORTANT | 默认运行下「每条建议候选」覆盖为空（四份 fixtures 都没有可移动轮次） | 采纳：生成语料改为三轮，并加第二代（第一代候选已含 evidence 指针，再追加一轮）；对每个源与每条候选同时断言 S69-3 性质与 S69-2 errors 相等；无条件要求候选 > 600、带指针源的候选 > 100 |
+| 3 | IMPORTANT | 设计承诺的「不可读归档」测试缺失 | 采纳：`chmod 000` 的归档 → trimmed、1 次检查；root 或 Windows 跳过；`finally` 恢复权限 |
+| 4 | NIT | 结构门禁只认 `\nfunction`，漏 `export function` 与箭头常量；跨模块写入只认 `.errors.<mutator>(` | 采纳：识别 `export function` 与顶层箭头常量；另禁止 `ledger.ts`/`ledger-check.ts` 之外出现裸 `errors.<mutator>(`（解构写入的惯用法）。读取报告的 `errors` 不受限 |
+| 5 | NIT | `closeNotes` 只在跳过块内赋值，`checkArchiveFile` 在有 archive 选项时会读 | 采纳：errors scope 收到 archive/archiveSource/expungeTargetDir/建议回调任一选项即抛错（测试覆盖），以免静默丢输出 |
+| 6 | NIT | 「被跳过的遍不抛异常」只由语料守护 | 由 #2 扩大的语料覆盖（每条候选都跑 full scope） |
+| 7 | NIT | `paired-bench --base-env/--cand-env` 接受无 `=` 的值 | 采纳：exit 2 |
+| 8 | NIT | 设计写 2,000 份生成台账，测试是 1,500 | 以测试为准：1,500 份变异台账 + 600 份生成正文（两代，约 1,800 条候选） |
+
+## 结果
+
+见 handoff「第六十九轮」。要点：真实 606 KB 台账 `check` 0.57×（对照本轮起点，负载约 7.5），健康归档副本 0.73×，触发建议的 `body --dry-run` 0.71×；四份台账 68/68 读输出逐字相同；`.idx` 开/关：只有读已归档正文受益（4.8–5.1×），其余命令无差别。

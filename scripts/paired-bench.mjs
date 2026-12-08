@@ -32,6 +32,11 @@ const head = argv.slice(0, split);
 const valued = new Set(["--rounds", "--base-env", "--cand-env"]);
 const [base, cand] = head.filter((arg, i) => !arg.startsWith("--") && !valued.has(head[i - 1])).map((dir) => resolve(dir));
 const envOf = (flag) => Object.fromEntries(head.flatMap((arg, i) => head[i - 1] === flag ? [[arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)]] : []));
+const malformed = head.filter((arg, i) => (head[i - 1] === "--base-env" || head[i - 1] === "--cand-env") && !/^[^=]+=/.test(arg));
+if (malformed.length) {
+  process.stderr.write(`paired-bench: --base-env/--cand-env take K=V (got ${malformed.join(", ")})\n`);
+  process.exit(2);
+}
 const baseEnv = envOf("--base-env"), candEnv = envOf("--cand-env");
 const roundsAt = head.indexOf("--rounds");
 const rounds = roundsAt >= 0 ? Number(head[roundsAt + 1]) : 9;
