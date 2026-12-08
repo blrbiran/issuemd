@@ -1,4 +1,4 @@
-import { readArchivedFrame, type ArchiveRead } from "./archive-file.js";
+import type { ArchiveRead, Frame } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { hasLostBody } from "./archive-lost.js";
 import { appendixBlankLines, removeAppendixBlock } from "./blank-lines.js";
@@ -29,6 +29,8 @@ type ReopenInput = {
   reopenStatus: string;
   skeleton: boolean;
   readCriteriaArchive: () => ArchiveRead | undefined;
+  /** The body frame a pointer names, read from the ledger's archive (the planner's snapshot). */
+  readBodyFrame: (sha16: string) => { name: string; frame: Frame } | { name?: string; problem: string; foreign?: true };
 };
 
 type ReopenRefusal = { code: 2 | 3; message: string };
@@ -230,7 +232,7 @@ function verifyRestoredPayload(
 
 /** Construct and prove the closed-row candidate from the original write snapshot. */
 export function planReopen(input: ReopenInput): ReopenPlan | ReopenRefusal {
-  const { source, found, file, quotedFile, idText, reopenStatus, skeleton, readCriteriaArchive } = input;
+  const { source, found, file, quotedFile, idText, reopenStatus, skeleton, readCriteriaArchive, readBodyFrame } = input;
   const { ledger, loaded } = source;
   // "" is a legal priority (most open rows in real ledgers have none).
   const priority = found.row.priority;
@@ -291,7 +293,7 @@ export function planReopen(input: ReopenInput): ReopenPlan | ReopenRefusal {
   let framePayload: string[] | undefined;
   let skeletonReason: string | undefined;
   if (pointer) {
-    const frame = readArchivedFrame(loaded.path, "body", idText, pointer.sha16);
+    const frame = readBodyFrame(pointer.sha16);
     if ("problem" in frame && frame.foreign) {
       // The archive file is there; only its header names another ledger
       // (a rename). A skeleton would throw away a body that is one edit away.

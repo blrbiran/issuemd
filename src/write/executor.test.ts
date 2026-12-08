@@ -30,6 +30,8 @@ const DERIVED: Record<string, () => Buffer> = {
   /** #2 with a dated review round, which `body --to-archive --block` can move. */
   "review-round.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("**期望**：可拖拽并记忆。\n", "**期望**：可拖拽并记忆。\n**复核记录（2026-11-30）**：复测 3 次通过。\n")),
   /** #2 with two dated review rounds, so `--keep-latest 1` moves the older one. */
+  /** A custom H2 between 正文 and 附录, which `section` can drop or move. */
+  "custom-h2.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("\n## 附录\n", "\n## 设计笔记\n\n侧栏宽度方案：拖拽柄 + localStorage。\n\n### 备选\n\n固定三档宽度。\n\n## 附录\n")),
   "two-rounds.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("**期望**：可拖拽并记忆。\n", "**期望**：可拖拽并记忆。\n**复核记录（2026-11-28）**：初测失败。\n**复核记录（2026-11-30）**：复测 3 次通过。\n")),
 };
 const fixture = (name: string) => DERIVED[name]?.() ?? fileFixture(name);
@@ -162,6 +164,27 @@ const CASES: [string, (path: string) => string[]][] = [
   ["body --to-archive without a selection (after the guard)", (path) => ["body", path, "2", "--to-archive"]],
   ["body --to-archive --all-open with an id (after the guard)", (path) => ["body", path, "2", "--to-archive", "--all-open", "--keep-latest", "0"]],
   ["body --to-archive with --if-plan (its own mode)", (path) => ["body", path, "2", "--to-archive", "--keep-latest", "0", "--if-plan", "v1:x"]],
+  // Task 10a: reopen and section.
+  ["reopen a closed id (skeleton body)", (path) => ["reopen", path, "1"]],
+  ["reopen a closed id with --status", (path) => ["reopen", path, "1", "--status", "观察"]],
+  ["reopen a closed id with no priority", (path) => ["reopen", path, "5"]],
+  ["reopen a merged duplicate", (path) => ["reopen", path, "6"]],
+  ["reopen an already-open id (no changes)", (path) => ["reopen", path, "2"]],
+  ["reopen an open id at its own status (no changes)", (path) => ["reopen", path, "4", "--status", "观察"]],
+  ["reopen an open id to another open status", (path) => ["reopen", path, "2", "--status", "观察"]],
+  ["reopen a missing id", (path) => ["reopen", path, "99"]],
+  ["reopen an id inside a closed range", (path) => ["reopen", path, "9"]],
+  ["reopen with a closed --status", (path) => ["reopen", path, "1", "--status", "已修"]],
+  ["reopen --skeleton without a pointer", (path) => ["reopen", path, "1", "--skeleton"]],
+  ["section --drop of a 附录 subsection", (path) => ["section", path, "### 2026-11-20 复核记录", "--drop"]],
+  ["section --drop of a missing title", (path) => ["section", path, "设计笔记", "--drop"]],
+  ["section --drop of a core section", (path) => ["section", path, "索引", "--drop"]],
+  ["section --drop with a bad --occurrence (after the open)", (path) => ["section", path, "### 2026-11-20 复核记录", "--drop", "--occurrence", "0"]],
+  ["section with two modes", (path) => ["section", path, "### 2026-11-20 复核记录", "--drop", "--to-archive"]],
+  ["section --from-archive without pointers (no changes)", (path) => ["section", path, "### 2026-11-20 复核记录", "--from-archive"]],
+  ["section --from-archive of a missing title", (path) => ["section", path, "设计笔记", "--from-archive"]],
+  ["section --to-archive with a bad --occurrence", (path) => ["section", path, "### 2026-11-20 复核记录", "--to-archive", "--occurrence", "0"]],
+  ["section --to-archive of a missing title", (path) => ["section", path, "设计笔记", "--to-archive"]],
 ];
 
 /** Cases that need a ledger of their own. */
@@ -173,6 +196,21 @@ const archivedEvidence: Setup = async (runner, path) => {
   const applied = await runner([...argv, "--if-unchanged", tokenOf(dry.stderr)!]);
   if (applied.code !== 0) throw new Error(`setup failed: ${applied.stderr}`);
 };
+/** Apply a previewed command with its token (base build). */
+const applied = async (runner: Run, argv: string[]) => {
+  const dry = await runner([...argv, "--dry-run"]);
+  const token = tokenOf(dry.stderr);
+  const result = await runner([...argv, ...(token ? ["--if-unchanged", token] : [])]);
+  if (result.code !== 0) throw new Error(`setup failed: ${dry.stderr}${result.stderr}`);
+};
+/** Close an id (a default close backs a prose body up to the archive file); `gone` then deletes the archive. */
+const closed = (id: string, flag?: string, gone = false): Setup => async (runner, path) => {
+  await applied(runner, ["close", path, id, "--status", "已修", ...(flag ? [flag] : [])]);
+  if (gone) rmSync(path.replace(/\.md$/, ".archive.md"));
+};
+const renamed = (id: string, title: string): Setup => async (runner, path) => applied(runner, ["rename", path, id, title]);
+/** Move the custom H2 out to the archive file (base build). */
+const sectionMoved: Setup = async (runner, path) => applied(runner, ["section", path, "设计笔记", "--to-archive"]);
 const OWN_CASES: [string, string, (path: string) => string[], Setup?, boolean?][] = [
   ["split a shared open row (W212, missing body)", "shared-row.md", (path) => ["split", path, "21"]],
   // Task 9b: --to-archive publishes frames (preview summary, created note, extra.archive).
@@ -191,6 +229,24 @@ const OWN_CASES: [string, string, (path: string) => string[], Setup?, boolean?][
   ["body --drop-block of a pointer block (refusal)", "review-round.md", (path) => ["body", path, "2", "--drop-block", "外移记录"], archivedEvidence],
   ["body --from-archive with the archive gone", "review-round.md", (path) => ["body", path, "2", "--from-archive"], async (runner, path) => {
     await archivedEvidence(runner, path);
+    rmSync(path.replace(/\.md$/, ".archive.md"));
+  }],
+  // Task 10a: reopen restoring a body (from a frame, from 附录), refusing, and the skeleton fallback.
+  ["reopen restoring a backed-up body", "canonical-clean.md", (path) => ["reopen", path, "2"], closed("2")],
+  ["reopen restoring a kept body", "canonical-clean.md", (path) => ["reopen", path, "2"], closed("2", "--keep-body")],
+  ["reopen onto an open twin", "canonical-clean.md", (path) => ["reopen", path, "6"], renamed("3", "重复的导出问题")],
+  ["reopen onto an open twin with --allow-duplicate-title", "canonical-clean.md", (path) => ["reopen", path, "6", "--allow-duplicate-title"], renamed("3", "重复的导出问题")],
+  ["reopen with the backed-up body gone", "canonical-clean.md", (path) => ["reopen", path, "2"], closed("2", undefined, true)],
+  ["reopen --skeleton with the backed-up body gone", "canonical-clean.md", (path) => ["reopen", path, "2", "--skeleton"], closed("2", undefined, true)],
+  ["reopen --skeleton with the backed-up body there", "canonical-clean.md", (path) => ["reopen", path, "2", "--skeleton"], closed("2")],
+  // Task 10a: section --drop of a custom H2, and the archive moves.
+  ["section --drop of a custom H2", "custom-h2.md", (path) => ["section", path, "设计笔记", "--drop"]],
+  ["section --to-archive of a custom H2", "custom-h2.md", (path) => ["section", path, "设计笔记", "--to-archive"], undefined, true],
+  ["section --to-archive of a 附录 subsection", "canonical-clean.md", (path) => ["section", path, "### 2026-11-20 复核记录", "--to-archive"], undefined, true],
+  ["section --to-archive of a moved section (no changes)", "custom-h2.md", (path) => ["section", path, "设计笔记", "--to-archive"], sectionMoved],
+  ["section --from-archive restoring the pointers", "custom-h2.md", (path) => ["section", path, "设计笔记", "--from-archive"], sectionMoved, true],
+  ["section --from-archive with the archive gone", "custom-h2.md", (path) => ["section", path, "设计笔记", "--from-archive"], async (runner, path) => {
+    await sectionMoved(runner, path);
     rmSync(path.replace(/\.md$/, ".archive.md"));
   }],
 ];
@@ -310,13 +366,16 @@ for (const name of FIXTURES) {
       const expected = await previews(base);
       expect(await previews(run)).toEqual(expected);
       expect(Buffer.compare(readFileSync(shared.path), fixture(name))).toBe(0);
-      const token = planOf(expected[0]!.stderr);
+      // An unchanged plan prints no plan: line; its token is the --json preview's `plan`.
+      const planFrom = (text: CliResult, json: CliResult) => planOf(text.stderr) ?? (JSON.parse(json.stdout) as { plan?: string }).plan;
+      const token = planFrom(expected[0]!, expected[1]!);
       if (!token) return;
       const apply = async (runner: Run, json: boolean) => {
         const copy = fresh(name);
         const mc = manifestBeside(copy.path, items);
         const at = ["body", copy.path, "--from-manifest", mc];
-        const planned = planOf((await runner([...at, "--dry-run"])).stderr)!;
+        const planned = planFrom(await runner([...at, "--dry-run"]), await runner([...at, "--dry-run", "--json"]))!;
+        expect(planned).toBeDefined();
         const out = await runner([...at, "--if-plan", planned, ...(json ? ["--json"] : [])]);
         return [normalize(out, copy.dir, copy.path), readFileSync(copy.path, "utf8")];
       };

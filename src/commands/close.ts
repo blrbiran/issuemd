@@ -6,7 +6,8 @@
  */
 import { createHash } from "node:crypto";
 import { retryPreview } from "../cli-token.js";
-import { commitFrom, commitEditPlan, commit, commitArchiveEditPlan, commitWithArchive } from "../write/executor.js";
+import { commitFrom, commitEditPlan, commit, commitArchiveEditPlan, commitWithArchive, executeWrite } from "../write/executor.js";
+import { planSection } from "../write/planners/section.js";
 import { CommitOptions, toArray, gateCandidate, editBaseline, ArchiveRefusalText, createdNote, StalePlan, manifestRetryReason, openLedger } from "../cli-commit.js";
 import { type RunContext, readInputBytes, checkPreviewInputs, snapshotNote } from "../cli-preview.js";
 import { shellWord, replayCommand } from "../cli-preview.js";
@@ -20,13 +21,12 @@ import { captureJsonManifest, capturePlanManifestBytes, compactPlanToken, criter
 import { compareCompactIntent, encodeCompactIntent, intentDateCurrent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, CompactIntentChange, DecodedCompactIntent } from "../compact-intent.js";
 import { planCompactCandidate, runCompactAttempts, sectionSelector } from "../compact-workflow.js";
 import { planCriteriaMove, PlannedCriteriaMove } from "../criteria-source.js";
-import { freedIds, freedIdsNote, locateSection, planSectionDrop } from "../drop.js";
+import { freedIds, freedIdsNote } from "../drop.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import { shellQuote, shortenNote } from "../cli-text.js";
-import { closeNoteMoveProblem, planCloseNoteArchive, CloseNoteMove, conservationProblem, planSectionRestore, sectionPointers } from "../compaction.js";
+import { closeNoteMoveProblem, planCloseNoteArchive, CloseNoteMove } from "../compaction.js";
 import { removeAppendixBlock } from "../blank-lines.js";
 import { APPENDIX_AUTO, archivedPointers, structuralView, archiveInventory as discoverArchives, validateSerializedArchive, parseLedger, Diagnostic } from "../ledger.js";
-import { checkLedger, checkParsedLedger } from "../ledger-check.js";
 import { inventoryCriteriaItemsRecords } from "../criteria-items-record.js";
 import { escapeCell, criteriaOccurrences, criteriaTextFromOccurrences, unescapeCell, removeArchivedPointer, endsInFence, replaceCell, reclaimEmptyAutoAppendix } from "../ledger-edit.js";
 import { findRow, spanText } from "../ledger-read.js";
@@ -36,7 +36,7 @@ import { receiptIds } from "../cli-format.js";
 import { badIdText, err, missingIssue, CliResult } from "../cli-result.js";
 import { shellQuoteTitle } from "../marker-guard.js";
 import { criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertNoteFrames, noteHistory, noteSequence, planCloseBatch, planOpenClose, supersedesRefusal } from "../close-workflow.js";
-import { planCriteriaBatch, planSectionCandidate, reuseSnapshot } from "../archive-edit-plans.js";
+import { planCriteriaBatch } from "../archive-edit-plans.js";
 import { localDate } from "../local-date.js";
 import { moveReservations } from "./body-advice.js";
 import { perIdRefusal } from "../write/refusals.js";
@@ -831,122 +831,14 @@ export function cmdSection(context: RunContext, rest: string[], v: Values): CliR
   const modes = (["drop", "to-archive", "from-archive"] as const).filter((mode) => !!v[mode]);
   if (modes.length > 1) return err(`issuemd section: ${modes.map((mode) => `--${mode}`).join(", ")} are mutually exclusive\n`, 2);
   if (file == null || title == null || rest.length !== 2 || modes.length === 0) return err(`usage: ${COMMANDS.section.usage}\n`, 2);
-  if (v["to-archive"] || v["from-archive"]) return sectionArchive(context, file, title, v);
-  if (!v["dry-run"] && v["if-unchanged"] == null) {
-    return err("issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT\n", 2);
-  }
-  const opened = openLedger(context, file, v["if-unchanged"]);
-  if ("code" in opened) return opened;
-  const { ledger } = opened;
+  const mode = modes[0]!;
+  const message = mode === "drop"
+    ? "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT\n"
+    : `issuemd section: --${mode} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`;
   const occurrence = parseOccurrence(v, "section");
-  if (typeof occurrence === "object") return occurrence;
-  const plan = planSectionDrop(ledger, title, occurrence, archiveForReservations(file).archive);
-  if ("error" in plan) {
-    const more = plan.candidates?.length ? `\nsections: ${plan.candidates.map((name) => `'${name}'`).join(", ")}` : "";
-    return err(`issuemd section: ${plan.error}; nothing written${more}\n`, plan.code);
-  }
-  const bytes = Buffer.byteLength(plan.removed.join("\n"), "utf8");
-  const wanted = title.trim().replace(/^#{2,3}[ \t]+/, "");
-  // Name only the guide references W203 will newly report once the heading is
-  // gone (dogfood #214: a same-named 附录 H3 is not a reference). Lines after
-  // the range are mapped back to their current numbers.
-  const guideWarnings = (report: ReturnType<typeof checkParsedLedger>, shift = (line: number) => line) =>
-    report.warnings.filter(({ code }) => code === "W203").map(({ line, message }) => ({ at: shift(line), key: `${shift(line)} ${message}` }));
-  const existing = new Set(guideWarnings(checkParsedLedger(ledger, file)).map(({ key }) => key));
-  const references = guideWarnings(checkLedger(plan.lines.join("\n"), file), (line) => line >= plan.from ? line + plan.removed.length : line)
-    .filter(({ key }) => !existing.has(key))
-    .map(({ at }) => `L${at}`);
-  const report = `section "${wanted}": L${plan.from}–L${plan.to - 1}, ${plan.removed.length} lines, ${bytes} bytes\n` +
-    (references.length ? `note: ${references.join(", ")} refer to "${wanted}"; W203 will report them as guide references to a missing heading after the drop (edit them by hand)\n` : "");
-  const result = commitFrom(context, file, opened, plan.lines, !!v["dry-run"], {
-    report,
-    receipt: `dropped section "${wanted}" (${plan.removed.length} lines, ${bytes} bytes)`,
-  });
-  return result.meta ? { ...result, meta: { ...result.meta, extra: { section: { title: wanted, lines: plan.removed.length, bytes } } } } : result;
-}
-
-export function sectionArchive(context: RunContext, file: string, title: string, v: Values): CliResult {
-  const mode = v["to-archive"] ? "--to-archive" : "--from-archive";
-  const verb = `issuemd section ${mode}`;
-  if (!v["dry-run"] && v["if-unchanged"] == null) {
-    return err(`issuemd section: ${mode} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`, 2);
-  }
-  const occurrence = parseOccurrence(v, "section");
-  if (typeof occurrence === "object") return occurrence;
-  const dry = !!v["dry-run"];
-  const opened = openLedger(context, file, v["if-unchanged"]);
-  if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
-  const refusal = (plan: { error: string; code: number; candidates?: string[] }) => {
-    const more = plan.candidates?.length ? `\nsections: ${plan.candidates.map((name) => `'${name}'`).join(", ")}` : "";
-    const message = plan.error.startsWith("issuemd ") ? plan.error : `${verb}: ${plan.error}`;
-    return err(`${message}; nothing written${more}\n`, plan.code);
-  };
-  const noChanges = (report = "") => ({
-    code: 0, stdout: "(no changes)\n", stderr: report + (dry ? snapshotNote(context, loaded) : ""),
-    meta: { dryRun: dry, snapshot: loaded.snapshot, ...(dry ? {} : { snapshotBefore: loaded.snapshot }), report: report || undefined, warnings: [] },
-  });
-
-  if (mode === "--from-archive") {
-    const located = locateSection(ledger, title, occurrence, "restore");
-    if ("error" in located) return refusal(located);
-    const pointers = sectionPointers(ledger, located);
-    if (pointers.length === 0) return noChanges();
-    const archive = readArchiveOrProblem(loaded.path);
-    if (!archive.parsed || archive.problem) {
-      return err(`${verb}: section "${located.title}" has ${pointers.length} pointer block(s) but ${archive.problem ?? "the archive file cannot be read"}; nothing restored (see 'issuemd check' W278)\n`, 3);
-    }
-    const restored = planSectionRestore(ledger, title, occurrence, archive.parsed.frames);
-    if ("error" in restored) return refusal(restored);
-    const own = new Set(pointers.map((pointer) => pointer.marker + 1));
-    const result = commit(context, file, loaded, errors, restored.lines, dry, {
-      baselineWarnings: { parsed: ledger, warnings: baselineWarnings },
-      report: `section "${located.title}": restore ${restored.restored} pointer block(s) from ${archive.name} (the frames stay there)\n`,
-      receipt: `section "${located.title}" restored from ${archive.name}`,
-      // The restored pointers go; their frames stay and now match ledger text.
-      archivedMarkers: { allowDrop: (marker) => marker.kind === "section" && own.has(marker.line) },
-    });
-    return result.meta ? { ...result, meta: { ...result.meta, extra: { section: { title: located.title, restored: restored.restored } } } } : result;
-  }
-
-  const snapshot = reuseSnapshot(loaded.path, ledger);
-  const move = planSectionCandidate(ledger, loaded.lines, title, occurrence, localDate(), snapshot);
-  if ("error" in move) return refusal(move);
-  if (move.none !== undefined) return noChanges(move.none);
-  const { section, run, frames, candidate, restoredAt, report, item } = move;
-  const conservation = (original: string[], final: string[]) => conservationProblem(original, final, restoredAt, "section");
-  const early = conservation(loaded.lines, candidate);
-  if (early) return err(`${verb}: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
-  // Ids cited only in the moved text stay reserved by the new frame (spec §15.2).
-  const reservations = archiveForReservations(file);
-  const archiveAfter = { frames: [...(reservations.archive?.frames ?? []), ...frames] };
-  const freed = freedIds(ledger, parseLedger(joinDocument(candidate, loaded.doc)), reservations.archive, archiveAfter);
-  if (freed) return err(`${verb}: moving this section out would free ids it reserves by reference (${freed}); nothing written\n`, 3);
-
-  const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
-  const { result, archive: written, preview: planned } = commitWithArchive(context, file, loaded, errors, candidate, dry, frames, {
-    ...(snapshot ? { reuseSnapshot: snapshot.prepared } : {}),
-    report: report + reservations.warning,
-    receipt: `section "${section.title}": ${run.payload.length} lines moved to ${archiveName}`,
-    archiveRefusal: (reason) => ({ stderr: `issuemd section: ${reason}; nothing written\n` }),
-    beforePublish: (lockedLines, finalLines) => {
-      const problem = conservation(lockedLines, finalLines);
-      return problem ? `conservation check failed: ${problem}` : undefined;
-    },
-    // Nothing is dropped: the section's earlier pointer blocks stay in place.
-    archivedMarkers: { allowDrop: false },
-    archiveSummary: true,
-  });
-  if (result.code !== 0 || !result.meta) return result;
-  const archive = written
-    ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
-    : planned ? { file: planned.name, created: planned.created, frames: planned.frames } : undefined;
-  const created = createdNote(written);
-  return {
-    ...result,
-    stderr: result.stderr + created,
-    meta: { ...result.meta, extra: { ...result.meta.extra, section: item, ...(archive ? { archive } : {}) } },
-  };
+  // The archive modes report a bad --occurrence before the ledger opens; --drop after (today's order).
+  const input = mode !== "drop" && typeof occurrence === "object" ? occurrence : { mode, title, occurrence };
+  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "preview-required", message: () => message } }, planSection, input);
 }
 
 export function cmdCompact(context: RunContext, rest: string[], v: Values): CliResult {

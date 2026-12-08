@@ -120,3 +120,24 @@ for (const verb of ["close", "reopen", "compact"] as const) test.skipIf(!archive
     expect(checks).toBe(2);
   } finally { __setTestHook(undefined); }
 });
+
+// Round 73: the executor's frame branch reuses the opened source's warnings,
+// so the gate does not check the source a second time (Task 9b for body,
+// Task 10a for section: 3 checks before). Parse budgets are pinned as they
+// stand at round 73.
+const TO_ARCHIVE: [string, string, string[], number][] = [
+  ["body", canonical.replace("**期望**：可拖拽并记忆。\n", "**期望**：可拖拽并记忆。\n**复核记录（2026-11-30）**：复测 3 次通过。\n"), ["2", "--to-archive", "--block", "复核记录（2026-11-30）"], 4],
+  ["section", canonical.replace("\n## 附录\n", "\n## 设计笔记\n\n侧栏宽度方案：拖拽柄。\n\n## 附录\n"), ["设计笔记", "--to-archive"], 5],
+];
+for (const [verb, source, task, budget] of TO_ARCHIVE) test.skipIf(!archiveWrites)(`${verb} --to-archive previews with one source and one final candidate check`, async () => {
+  const path = join(dir, `${verb}-to-archive.md`);
+  let checks = 0;
+  __setTestHook((stage) => { if (stage === "check-parsed-ledger") checks++; });
+  try {
+    const { result, parses } = await measure([verb, path, ...task, "--dry-run"], source);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("append 1 frame(s)");
+    expect(readFileSync(path, "utf8")).toBe(source);
+    expect({ parses, checks }).toEqual({ parses: budget, checks: 2 });
+  } finally { __setTestHook(undefined); }
+});

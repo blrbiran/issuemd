@@ -1,11 +1,13 @@
 /**
  * Refusals the write planners share with the commands that still build
  * their own edits (round 73 Task 8: moved below commands/ so planners do not
- * import a command module).
+ * import a command module). Task 10a: the heading-title checks new, rename
+ * and reopen share.
  *
  * @internal
  */
 import { err, type CliResult } from "../cli-result.js";
+import { countSuffix } from "../ledger.js";
 import { spanText, type findRow } from "../ledger-read.js";
 
 /** An id that shares its row, or sits inside a range, must be split before a per-id edit. */
@@ -14,4 +16,32 @@ export function perIdRefusal(verb: string, idText: string, found: NonNullable<Re
   const ids = found.row.ids.map(spanText).join(", ");
   const what = found.row.ids.length > 1 ? `shares a row with other ids (${ids})` : `is inside the range ${ids}`;
   return err(`issuemd ${verb}: #${idText} ${what}; split the row first: issuemd split FILE ${idText}\n`, 2);
+}
+
+export function titleProblem(title: string): string | null {
+  // Raw comment delimiters in a generated Markdown heading can hide the rest
+  // of the document even though they look like ordinary title text.
+  if (title.includes("<!--") || title.includes("-->")) {
+    return "the title contains a raw HTML comment delimiter; write it as '< !--' or '&lt;!--' instead.";
+  }
+  // new/rename refuse an empty title up front; reopen of an empty summary
+  // would otherwise write `### Issue N: ` (round-twelve probe).
+  if (title.trim() === "") return "the title is empty.";
+  // A heading ending in a count is E121 (spec §2.2); say it before the gate does.
+  if (countSuffix(title)) {
+    return "the title ends with a count like '（2）'; headings must not carry counts (E121). Drop or reword it.";
+  }
+  return titleEndsWithHash(title);
+}
+
+export function titleEndsWithHash(title: string): string | null {
+  const hashes = /#+\s*$/.exec(title);
+  if (!hashes) return null;
+  const before = title.slice(0, hashes.index);
+  // The heading template inserts `: ` before the title, so a title that is
+  // *only* hashes is also followed by a space in the rendered heading.
+  if (before !== "" && !/\s$/.test(before)) return null; // `C#` is fine
+  const stem = before.trim();
+  return "the title ends with '#'; Markdown strips a trailing '#' as a heading's closing marker, " +
+    `so the body title would not match the summary. Rephrase it (e.g. '${stem ? `${stem} ` : ""}hash #').`;
 }

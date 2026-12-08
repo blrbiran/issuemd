@@ -15,7 +15,7 @@ import { readInputBytes, type InputFlag, type RunContext } from "../cli-preview.
 import { err, type CliResult } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
 import { bindWriteSource, type EditSource } from "../edit-plan.js";
-import type { ArchiveRead, ParsedArchive } from "../archive-file.js";
+import { readArchivedFrame, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
 import { decodeDocument, joinDocument, type Document } from "../io.js";
 import { parseLedger } from "../ledger.js";
 import { checkParsedLedger } from "../ledger-check.js";
@@ -26,7 +26,7 @@ import { reuseSnapshot, type ReuseSnapshot } from "../archive-edit-plans.js";
 import { nextStampSeq } from "../stamp-advice.js";
 import { archiveBodyAdvice, moveReservations, type ArchiveAdviceSource } from "../commands/body-advice.js";
 import { localDate } from "../local-date.js";
-import { readArchiveOrProblem, unusableLedger } from "../cli-shared.js";
+import { archiveForCheck, readArchiveOrProblem, unusableLedger } from "../cli-shared.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -47,6 +47,10 @@ export interface ArchiveView {
   reuseSnapshot(ledger: Ledger): ReuseSnapshot | undefined;
   /** The ids the archive reserves, as facts, for a move that must not free one (`body --to-archive`). */
   moveReservations(): ReturnType<typeof moveReservations>;
+  /** The archive as `check` reads it, siblings included; for criteria moved out of a closed row (`reopen`). */
+  archiveForCheck(): ArchiveRead | undefined;
+  /** One frame of the ledger's archive by kind, key and short hash, or why it cannot be read (`reopen`). */
+  readArchivedFrame(kind: string, key: string, sha16: string): ReturnType<typeof readArchivedFrame>;
 }
 /** How an input file is read: the flag that names it and the verb that reports problems. */
 export interface InputPolicy { flag: InputFlag; verb: string }
@@ -108,6 +112,8 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     bodyAdvice: (id, candidate, loadSource) => archiveBodyAdvice(file, id, candidate, loadSource),
     reuseSnapshot: (ledger) => reuseSnapshot(source.loaded.path, ledger),
     moveReservations: () => moveReservations(file),
+    archiveForCheck: () => archiveForCheck(source.loaded.path),
+    readArchivedFrame: (kind, key, sha16) => readArchivedFrame(source.loaded.path, kind, key, sha16),
   };
   function input(path: string, policy: InputPolicy): InputFile;
   function input(path: string, policy: ManifestInput): CapturedManifest;
