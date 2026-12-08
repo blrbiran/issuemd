@@ -37,7 +37,7 @@
 
 ## 第七十一轮（2026-12-08）
 
-- **决策。** owner 重发「整理可做工作、需判断的用选项框、做完更新 handoff」；本轮无新增需裁定的设计问题，唯一待定仍是 push（见「等待用户决策」60）。本轮**未**授权 push。
+- **决策。** owner 重发「整理可做工作、需判断的用选项框、做完更新 handoff」；本轮无新增需裁定的设计问题，唯一待定是 push；本轮末 owner 在选项框里同意推送（见「等待用户决策」60）。**接手时先查** `git rev-list --left-right --count origin/main...main`：右侧非零就说明还有本地提交没推（例如记录 Windows 首跑结果的 handoff 提交，第二次 push 被自动模式拦下）。push 仍要 owner 当轮授权。
 - **退役探针收紧。** 非参数化标签必须恰好选中 1 条用例（标签是后缀匹配，别的用例名以它结尾时会一起跑，可能替它「抓到」变异——第七十轮审查的 LOW 项）。31/31 仍通过。
 - **第二批退役 7 条**（第七十轮未采纳清单里补一条断言即成超集的）：sync 预览 `error`/dry-run `nextCommand`、干净台账读视图无 check note、rename 修标题的 diff 行、keep-body 附录标题、append 拒绝文案、`list --all --closed` 文本模式 exit 2、adopt 预览不改字节。拒绝 B6（锁文件有/无 pidns 记录，Linux 上是不同路径）与 A11（round25 专测「边界空行」形状）。`scripts/retirements.json` 31 行。
 - **测试文件纳入类型检查。** 新增 `tsconfig.test.json`（继承 strict + noUnusedLocals，bun 类型，`skipLibCheck` 因 bun-types 与 @types/node 20 有几处库名冲突）；`npm run typecheck` = 构建配置 + 测试配置，CI 随之生效。清掉 14 个死名（4 个是第七十轮解除门禁后遗留）。类型错误里查出一个**真缺陷**：`round40-relabel`「stamped line … keep their bytes」的夹具根本没有印章（`new --body-file` 会去掉输入里的印章），且只断言新标签出现——现在把印章写进台账并逐字断言 `-旧行`/`+新行`。其余是纯类型问题（警告助手类型过窄、两个 fs mock、令牌联合类型、可空退出码）。
