@@ -46,6 +46,7 @@
 - **放弃的候选（已测）。** 压缩报告的整批预留号比较：`check --json` 的 `compaction.skipped` 依赖它，不能跳过；按计划逐个证明会改变「哪些计划被点名」的判定顺序，不做。`withBodyBudget` 复用候选解析：那份解析来自 CRLF/BOM 拼接后的内容，复用需要另一份等价证明，收益约 8% 且路径少见，不做。
 - **验收（HEAD）。** typecheck；全量 `TZ=UTC npm test` **3,136 通过 / 0 失败**（261 文件）；`test-inventory` 对本轮起点 3,121 条 0 丢失（+13 新增）；`retirement-probe` 2/2；`api-probe` 15/15 + `cli.d.ts`；`parity` 254；`growth-gate` 四命令 PASS；`real-ledger-probe` 三份真实台账 + 健康归档 scratch 副本 **68/68 逐字相同**、SHA 不变、无新增 `.idx`。
 - **性能（本机 macOS arm64 / Node 24.22.3，对照本轮起点 `main` 构建 `.superpowers/sdd/round69-base/build`，HEAD 上 9 轮交替，负载 11.0→11.6，只报比值）。** 真实 606 KB 台账（归档缺失）`check` **0.58×**（483 → 278 ms）；同一台账 `sync --archive-lost` 后的 scratch 副本（归档健康，建议走完整条路径）`check` **0.73×**；`body … --append --dry-run`（触发 W201 建议的写入预览）**0.74×**；`list` 0.99×、`--version` 0.99×（噪声；`--version` 的输出差异只是构建路径与复制出的基线找不到 `package.json`）；378 KB 台账（无 W201）0.94×。CPU 剖析：真实台账 `check` 568 → 285 ms，W201 建议子树 257 → 约 0 ms（被阻断时）/ 370 → 113 ms（健康归档）。**不宣称 100×。**
+- **owner 裁定（本轮末，选项框）。** push 本轮；`.idx` 维持默认开启；批准测试按契约语义归并的专轮；Linux CI 现在、Windows 下一步（见「等待用户决策」58）。
 - **下一步建议（按收益）。** ① `check` 剩余大项是基础台账的散文扫描（`proseScan` 约 60 ms，必须）与压缩报告的整批预留号比较（约 45 ms，输出依赖）；再往下要做「每正文一次派生全部事实」的增量框架（第六十八轮已记）。② 启动：每个命令约 40 ms 模块加载。③ 测试减量专轮（待 owner）。
 
 ## 第六十八轮（2026-12-08）
@@ -1173,7 +1174,7 @@ C（已关闭历史清理与守恒）：
 
 ## 等待用户决策 / 动作
 
-58. **第六十九轮。** ① 本轮未授权 push：本地 `main` 已合入，`origin/main` 落后，等 owner 决定是否推送。② `.idx` 默认值：已在负载 11–15 下复测（见第六十九轮 S69-4），等 owner 在选项里确认维持默认开启或改默认。③ Linux/Windows 验收与测试减量专轮仍待 owner（本轮以选项框提问）。
+58. **第六十九轮（owner 已在选项框裁定）。** ① push：owner 同意推送本轮提交到 `origin main`（仅本轮）。② `.idx`：**维持默认开启**（复测见第六十九轮 S69-4），此项关闭。③ 测试减量：**批准按契约语义归并的专轮**——每条退役在 `scripts/retirements.json` 登记替代用例 + 变异，由 `retirement-probe` 判定；下一轮可直接开做。④ 跨平台：**Linux 现在、Windows 下一步**——本轮加了 `.github/workflows/ci.yml`（ubuntu-latest、Node 24、bun 1.3.14、typecheck + `TZ=UTC npm test`）；Windows 要先列出归档写入不支持时该跳过/该拒绝的契约，再加进矩阵。
 
 57. **第六十八轮（本轮结束时 owner 在休息）。** ① 本轮 owner 临时授权「全部做完后本地合入 main 并 push 到 origin main」一次；若发现未推送，按该授权执行一次 `git push origin main`，授权不跨轮。② #277 已按 owner 同意的方案以 ADR 0007 定界（按设计不修），不再列为待裁定。③ `.idx` 默认值复测：owner 要求等机器空闲；本轮负载 6–19，未测。④ Linux/Windows：owner 要求先只测 macOS。⑤ 测试减量路线需 owner 认可：同形状机械改表最多省约 230 行，真正减量要「按契约语义归并」的专轮（每条退役仍走 `scripts/retirements.json` + 变异）。⑥ 本机 shell 的 `cp`/`rm` 是交互式别名：脚本里恢复文件要用 `/bin/cp -f`，否则会静默不覆盖。
 
