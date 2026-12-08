@@ -23,11 +23,20 @@ import { parseIfUnchanged } from "./cli-token.js";
 export { type ApplyMode, nextCommandFor } from "./cli-preview.js";
 export { __commitWithArchiveForTest } from "./cli-test-seam.js";
 
-/** Write verbs load only when a write runs (round 67), like the read module. */
-const writeModule = (() => {
-  let module: Promise<typeof import("./commands/write.js")> | undefined;
-  return () => (module ??= import("./commands/write.js"));
-})();
+/**
+ * Write verbs load only when a write runs (round 67), and only their own
+ * family (round 68): `status` never compiles `adopt`, `expunge` or `sync`.
+ */
+const family = <T>(load: () => Promise<T>) => {
+  let module: Promise<T> | undefined;
+  return () => (module ??= load());
+};
+const bodyVerbs = family(() => import("./commands/body.js"));
+const criteriaVerbs = family(() => import("./commands/criteria.js"));
+const issueVerbs = family(() => import("./commands/issue-edit.js"));
+const closeVerbs = family(() => import("./commands/close.js"));
+const maintenanceVerbs = family(() => import("./commands/maintenance.js"));
+const adoptVerb = family(() => import("./commands/adopt.js"));
 
 export { renameCopyHint } from "./cli-shared.js";
 export { nextStampSeq } from "./stamp-advice.js";
@@ -297,42 +306,42 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
     case "counts":
       return (await readModule()).readCommands.counts(positionals.slice(1), values);
     case "limits":
-      return (await writeModule()).cmdLimits(context, positionals.slice(1), values);
+      return (await issueVerbs()).cmdLimits(context, positionals.slice(1), values);
     case "read":
       return (await readModule()).readCommands.read(positionals.slice(1), values);
     case "new":
-      return (await writeModule()).cmdNew(context, positionals.slice(1), values);
+      return (await issueVerbs()).cmdNew(context, positionals.slice(1), values);
     case "close":
-      return (await writeModule()).cmdClose(context, positionals.slice(1), values);
+      return (await closeVerbs()).cmdClose(context, positionals.slice(1), values);
     case "reopen":
-      return (await writeModule()).cmdReopen(context, positionals.slice(1), values);
+      return (await issueVerbs()).cmdReopen(context, positionals.slice(1), values);
     case "status":
     case "priority":
-      return (await writeModule()).cmdCell(context, head, positionals.slice(1), values);
+      return (await issueVerbs()).cmdCell(context, head, positionals.slice(1), values);
     case "rename":
-      return (await writeModule()).cmdRename(context, positionals.slice(1), values);
+      return (await issueVerbs()).cmdRename(context, positionals.slice(1), values);
     case "body":
-      return (await writeModule()).cmdBody(context, positionals.slice(1), values);
+      return (await bodyVerbs()).cmdBody(context, positionals.slice(1), values);
     case "criteria":
-      return (await writeModule()).cmdCriteria(context, positionals.slice(1), values);
+      return (await criteriaVerbs()).cmdCriteria(context, positionals.slice(1), values);
     case "narrow":
-      return (await writeModule()).cmdNarrow(context, positionals.slice(1), values);
+      return (await criteriaVerbs()).cmdNarrow(context, positionals.slice(1), values);
     case "split":
-      return (await writeModule()).cmdSplit(context, positionals.slice(1), values);
+      return (await issueVerbs()).cmdSplit(context, positionals.slice(1), values);
     case "prune":
-      return (await writeModule()).cmdPrune(context, positionals.slice(1), values);
+      return (await maintenanceVerbs()).cmdPrune(context, positionals.slice(1), values);
     case "expunge":
-      return (await writeModule()).cmdExpunge(context, positionals.slice(1), values);
+      return (await maintenanceVerbs()).cmdExpunge(context, positionals.slice(1), values);
     case "section":
-      return (await writeModule()).cmdSection(context, positionals.slice(1), values);
+      return (await closeVerbs()).cmdSection(context, positionals.slice(1), values);
     case "sync":
-      return (await writeModule()).cmdSync(context, positionals.slice(1), values);
+      return (await maintenanceVerbs()).cmdSync(context, positionals.slice(1), values);
     case "compact":
-      return (await writeModule()).cmdCompact(context, positionals.slice(1), values);
+      return (await closeVerbs()).cmdCompact(context, positionals.slice(1), values);
     case "adopt":
-      return (await writeModule()).cmdAdopt(context, positionals.slice(1), values);
+      return (await adoptVerb()).cmdAdopt(context, positionals.slice(1), values);
     case "unlock":
-      return (await writeModule()).cmdUnlock(context, positionals.slice(1), values);
+      return (await maintenanceVerbs()).cmdUnlock(context, positionals.slice(1), values);
     default:
       return err(
         `issuemd: unknown command '${head}'. Try 'issuemd list FILE' or 'issuemd --help'\n`,

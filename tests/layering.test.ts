@@ -63,8 +63,24 @@ test("cli.ts only shrinks (lower the ceiling in the commit that moves code out)"
   // the read module load lazily. Round 67 moved the write engine to
   // cli-commit.ts, the preview helpers to cli-preview.ts and every write verb
   // to commands/write.ts: cli.ts is now dispatch, exit codes and the envelope.
+  // Round 68 split commands/write.ts into one module per verb family.
   const CEILING = 400;
   expect({ lines, overCeiling: lines > CEILING }).toEqual({ lines, overCeiling: false });
+});
+
+test("no write family module grows past its ceiling", () => {
+  // Round 68 ceilings: measured size + ~5%. Lower one in the commit that
+  // shrinks a module; raising one needs a reason in the commit message.
+  const CEILINGS: Record<string, number> = {
+    "commands/body.ts": 1310, "commands/close.ts": 1165, "commands/maintenance.ts": 1175, "commands/issue-edit.ts": 780,
+    "commands/write-shared.ts": 385, "commands/criteria.ts": 325, "commands/adopt.ts": 235, "commands/body-advice.ts": 125,
+  };
+  const over = Object.entries(CEILINGS).flatMap(([name, ceiling]) => {
+    const text = read(name);
+    const lines = text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length;
+    return lines > ceiling ? [{ name, lines, ceiling }] : [];
+  });
+  expect(over).toEqual([]);
 });
 
 test("cli.ts does not re-implement the extracted helpers", () => {
@@ -87,7 +103,12 @@ test("each extracted module exports the code it moved, not a re-export shell", (
     "ledger-facts.ts": ["export const PROJECTIONS", "export function noteProjection", "export function projectionStats"],
     "cli-preview.ts": ["export type ApplyMode", "export function nextCommandFor", "export type RunContext", "export function withInputSnapshot"],
     "cli-commit.ts": ["export function gateCandidate", "export function commitWithArchive"],
-    "commands/write.ts": ["export function cmdClose", "export function cmdBody"],
+    "commands/close.ts": ["export function cmdClose", "export function cmdCompact", "export function cmdSection"],
+    "commands/body.ts": ["export function cmdBody"],
+    "commands/criteria.ts": ["export function cmdCriteria", "export function cmdNarrow"],
+    "commands/issue-edit.ts": ["export function cmdNew", "export function cmdRename", "export function cmdCell", "export function cmdLimits", "export function cmdReopen", "export function cmdSplit"],
+    "commands/maintenance.ts": ["export function cmdSync", "export function cmdPrune", "export function cmdExpunge", "export function cmdUnlock"],
+    "commands/adopt.ts": ["export function cmdAdopt"],
     "commands/body-advice.ts": ["export function checkBodyAdvice", "export function archiveBodyAdvice", "export function validateEvidenceMove"],
     "local-date.ts": ["export function localDate"],
     "body-scope.ts": ["export function fencesOf", "export function visibilityOf"],

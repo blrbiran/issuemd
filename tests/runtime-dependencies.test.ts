@@ -41,13 +41,15 @@ function inspectGraph(entry: string) {
   return { cycle: walk(entry, []), visited };
 }
 
+const WRITE_FAMILIES = ["commands/write-shared.js", "commands/body.js", "commands/criteria.js", "commands/issue-edit.js", "commands/close.js", "commands/maintenance.js", "commands/adopt.js"];
+
 test("the emitted bin reaches the write planners without runtime dependency cycles", () => {
   const { cycle, visited } = inspectGraph(built("bin/issuemd.js"));
   const { visited: compactModules } = inspectGraph(built("src/compact-workflow.js"));
   expect(compactModules.has(built("src/evidence-workflow.js"))).toBe(true);
   expect(compactModules.has(built("src/cli.js"))).toBe(false);
   expect(cycle).toBeUndefined();
-  for (const name of ["hash-scan.js", "round-stamps.js", "ledger-edit.js", "reopen-workflow.js", "archive-edit-plans.js", "close-workflow.js", "compact-workflow.js", "commands/write.js"]) {
+  for (const name of ["hash-scan.js", "round-stamps.js", "ledger-edit.js", "reopen-workflow.js", "archive-edit-plans.js", "close-workflow.js", "compact-workflow.js", "commands/write-shared.js", "commands/body.js", "commands/criteria.js", "commands/issue-edit.js", "commands/close.js", "commands/maintenance.js", "commands/adopt.js"]) {
     expect(visited.has(built(`src/${name}`)), `${name} is reachable from the bin`).toBe(true);
   }
 });
@@ -56,7 +58,7 @@ test("check's advice module does not load the write verbs", () => {
   // Round 68: the W201 advice lives in commands/body-advice.ts. It needs the
   // commit gate (cli-commit) but none of the write verbs or their planners.
   const { visited } = inspectGraph(built("src/commands/body-advice.js"));
-  const forbidden = ["commands/write.js", "adopt.js", "close-workflow.js", "compact-intent.js", "compact-workflow.js", "expunge.js",
+  const forbidden = [...WRITE_FAMILIES, "adopt.js", "close-workflow.js", "compact-intent.js", "compact-workflow.js", "expunge.js",
     "move-evidence.js", "reopen-workflow.js", "stamp-advice.js"];
   expect(forbidden.filter((name) => visited.has(built(`src/${name}`)))).toEqual([]);
 });
@@ -66,5 +68,16 @@ test("a read command does not load the write module", () => {
   // verbs; everything else in the read path must not pull them in. The gate
   // reads the emitted read module's static graph, so a new static edge fails.
   const { visited } = inspectGraph(built("src/commands/read.js"));
-  expect(visited.has(built("src/commands/write.js"))).toBe(false);
+  expect(WRITE_FAMILIES.filter((name) => visited.has(built(`src/${name}`)))).toEqual([]);
+});
+
+test("each write family loads only its own planners", () => {
+  // Round 68: one module per verb family. `adopt.js` (the old-format
+  // migration) is reached only through `adopt`; the everyday single-issue
+  // edits never compile the expunge, sync or compaction planners.
+  const loads = (family: string, name: string) => inspectGraph(built(`src/commands/${family}.js`)).visited.has(built(`src/${name}`));
+  const families = WRITE_FAMILIES.map((name) => name.replace(/^commands\/|\.js$/g, ""));
+  expect(families.filter((family) => family !== "adopt" && loads(family, "adopt.js"))).toEqual([]);
+  expect(["expunge.js", "compact-workflow.js", "compact-intent.js", "close-workflow.js"].filter((name) => loads("issue-edit", name))).toEqual([]);
+  expect(["expunge.js", "adopt.js"].filter((name) => loads("body", name) || loads("criteria", name) || loads("close", name))).toEqual([]);
 });

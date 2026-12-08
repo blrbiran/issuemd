@@ -20,6 +20,7 @@ import {
 import { criteriaViewText, findRow, type FoundRow } from "./ledger-read.js";
 import { bodyVisibility, endsInFence, fencedLines } from "./scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
+import { shortenNote } from "./cli-text.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type ParsedText = ReturnType<typeof finalizeCandidate>;
@@ -131,19 +132,6 @@ export function criteriaPipeNote(criteria: string, raw: string): string {
   return pipe + rewritten;
 }
 
-/** Keep a one-line receipt short: a 900-character old criterion used to push `wrote` off screen. */
-export function shortenNote(value: string, byteLimit = 120): string {
-  if (Buffer.byteLength(value) <= byteLimit) return JSON.stringify(value);
-  let bytes = 0;
-  let kept = "";
-  for (const char of value) {
-    const width = Buffer.byteLength(char);
-    if (bytes + width > byteLimit - 3) break; // leave room for the ellipsis
-    bytes += width;
-    kept += char;
-  }
-  return `${JSON.stringify(kept + "…")} (${Array.from(value).length} chars)`;
-}
 
 /**
  * One id's whole note history, for the next key and for `--supersedes`: the
