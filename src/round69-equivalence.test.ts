@@ -1,6 +1,11 @@
 // Round 69: the W201 advice takes two shortcuts, each of which must agree with
 // the path it replaces.
 //
+// S69-2: the advice checks its candidate for errors only
+// (`checkLedgerWithIndex(…, "errors")`), so that scope must return exactly
+// the full check's errors on every ledger and candidate, and no pass it skips
+// may be able to add an error.
+//
 // S69-3: when movesFreeNothing proves the move frees no reserved id, the
 // advice skips the reservation comparison (freedIdsWithArchiveFacts). So on
 // every candidate the advice can build, "proof holds" must imply "nothing is
@@ -8,6 +13,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { parseLedger } from "./ledger.js";
+import { checkLedgerWithIndex } from "./ledger-check.js";
 import { planEvidenceMove } from "./compaction.js";
 import { planEvidenceCandidate } from "./evidence-workflow.js";
 import { freedIdsWithArchiveFacts, movesFreeNothing } from "./drop.js";
@@ -67,7 +73,7 @@ test("movesFreeNothing implies nothing freed on fixtures and real ledgers", () =
   let built = 0;
   for (const { name, text } of documents) built += expectProofImpliesNothingFreed(name, text).built;
   if (process.env.ISSUEMD_REAL_LEDGERS) expect(built).toBeGreaterThan(0);
-});
+}, 300_000);
 
 // Generated bodies: an older round and a newer one, each line drawn from
 // shapes the reservation rules branch on (ids with and without rows, ranges,
@@ -108,4 +114,111 @@ test("movesFreeNothing implies nothing freed on generated bodies (high-water, ci
   expect(proved).toBeLessThan(built);
   // Some candidates really free an id, so a proof that wrongly holds is caught.
   expect(freeing).toBeGreaterThan(10);
+});
+
+// ---------------------------------------------------------------- S69-2 ---
+
+type Diagnostic = ReturnType<typeof checkLedgerWithIndex>["errors"][number];
+const errorsOf = (text: string, scope: "full" | "errors"): Diagnostic[] =>
+  // A fresh parse per scope: the advice checks a ledger nothing else touched.
+  checkLedgerWithIndex(parseLedger(text), "ledger.md", {}, undefined, scope).errors;
+
+function expectSameErrors(name: string, text: string): Diagnostic[] {
+  const full = errorsOf(text, "full");
+  expect({ name, errors: errorsOf(text, "errors") }).toEqual({ name, errors: full });
+  return full;
+}
+
+test("the errors scope returns the full check's errors on fixtures, real ledgers and every advice candidate", () => {
+  let candidates = 0;
+  for (const { name, text } of documents) {
+    expectSameErrors(name, text);
+    for (const { id, candidate } of adviceCandidates(text)) {
+      candidates++;
+      expectSameErrors(`${name} #${id}`, candidate.join("\n"));
+    }
+  }
+  if (process.env.ISSUEMD_REAL_LEDGERS) expect(candidates).toBeGreaterThan(0);
+}, 300_000);
+
+// Error shapes, each a small text edit of the canonical ledger; generated
+// ledgers combine one to four of them.
+const preamble = (marker: string) => (text: string) => text.replace("\n\n## 怎么用", `\n\n${marker}\n\n## 怎么用`);
+const MUTATIONS: ((text: string) => string)[] = [
+  (t) => t.replace("| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n", "| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n| 3 | 未决 | P2 | 导出 CSV 丢空行 |\n"),
+  (t) => t.replace("| 1 | 已修 |", "| 2 | 已修 | P1 | 侧栏宽度不可调 | x |\n| 1 | 已修 |"),
+  (t) => t.replace("### Issue 4: 长列表滚动掉帧\n", ""),
+  (t) => t.replace("### Issue 3: 导出 CSV 丢空行", "### Issue 3: 导出 CSV 丢空格"),
+  (t) => t.replace("**期望**：保留原样。", "**期望**：保留原样。\n**状态**：未决"),
+  (t) => t.replace("## 附录", "### Issue 99: 未登记\n\n**验收判据**：x\n\n## 附录"),
+  (t) => t.replace("## 附录", "### Issue 1: 登录页闪烁\n\n正文\n\n## 附录"),
+  (t) => t.replace("## 已关闭\n", "## 已关闭（4）\n"),
+  (t) => t.replace("| 4 | 观察 |", "| 4 | 坏状态 |"),
+  (t) => t.replace("| 未决 | open |", "| 未决 | closed |"),
+  (t) => t.replace("## 索引\n", "## 目录\n"),
+  (t) => t.replace("**根因**：未做虚拟滚动。", "根因\n===="),
+  (t) => t.replace("**根因**：未做虚拟滚动。", "#### 小节"),
+  (t) => t.replace("### Issue 4:", "### Issue x4:"),
+  (t) => t.replace("\n## 正文\n", "\n## 正文\n\n### Issue 2: 侧栏宽度不可调\n\n重复\n"),
+  preamble("<!-- issuemd:high-water: 30 -->\n<!-- issuemd:expunged: 3,,5 -->"),
+  preamble("<!-- issuemd:skipped: 9-5 -->"),
+  preamble("<!-- issuemd:expunged: 21 -->\n<!-- issuemd:expunged: 22 -->"),
+  (t) => `${t.trimEnd()}\n\n### 关闭判据记录 #1（2026-11-30）\n<!-- issuemd:criteria-items:v1 id=1 cell=0123456789abcdef lines=9 -->\n~~~\n甲\n~~~\n<!-- issuemd:criteria-items:end -->\n`,
+  // Warning-only shapes: the scopes must still agree (no error appears).
+  (t) => t.replace("**现象**：2000 行", "**现象**：见 #77 与 #3，2000 行"),
+  (t) => t.replace("**验收判据**：重启后保持上次宽度。", ""),
+  (t) => t.replace("**期望**：60fps 稳定。", "```\n未闭合"),
+  (t) => t.replace("| `npm test` | 128/128 |", "| `npm test` | 128/128 |\n\n\n\n尾随文字"),
+];
+
+test("the errors scope matches on generated ledgers dense in error shapes", () => {
+  let state = 69;
+  const random = () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const seen = new Set<string>();
+  for (let n = 0; n < 1500; n++) {
+    let text = canonical;
+    const picks = 1 + Math.floor(random() * 4);
+    for (let k = 0; k < picks; k++) text = MUTATIONS[Math.floor(random() * MUTATIONS.length)]!(text);
+    for (const diagnostic of expectSameErrors(`generated ${n}`, text)) seen.add(diagnostic.code);
+  }
+  // The generator reaches every error pass the scope keeps.
+  const wanted = ["E101", "E102", "E103", "E104", "E105", "E106", "E107", "E109", "E110", "E111", "E112", "E120", "E121", "E131", "E133"];
+  expect(wanted.filter((code) => !seen.has(code))).toEqual([]);
+});
+
+// The structural gate. Every block the errors scope skips is marked in
+// ledger-check.ts; none may mention `errors` (so none can push, splice or hand
+// the array on), and neither may any ledger-check function called from one.
+// Outside ledger.ts and ledger-check.ts no runtime module writes `.errors`.
+const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+const SKIPPED_BLOCKS = 6;
+
+test("no pass the errors scope skips can add an error", () => {
+  const source = readFileSync(new URL("./ledger-check.ts", import.meta.url), "utf8");
+  const blocks = [...source.matchAll(/\/\/ errors-scope: skip\n([\s\S]*?)\/\/ errors-scope: end/g)].map((match) => stripComments(match[1]!));
+  expect(blocks.length).toBe(SKIPPED_BLOCKS);
+  const defined = new Map<string, string>();
+  for (const match of source.matchAll(/\nfunction (\w+)\(/g)) {
+    const end = source.indexOf("\n}\n", match.index!);
+    defined.set(match[1]!, stripComments(source.slice(match.index!, end)));
+  }
+  const checked = new Set<string>();
+  const visit = (code: string, where: string) => {
+    expect({ where, mentionsErrors: /\berrors\b/.test(code) }).toEqual({ where, mentionsErrors: false });
+    for (const call of code.matchAll(/\b(\w+)\(/g)) {
+      const name = call[1]!;
+      if (!defined.has(name) || checked.has(name)) continue;
+      checked.add(name);
+      visit(defined.get(name)!, name);
+    }
+  };
+  blocks.forEach((block, index) => visit(block, `skipped block ${index + 1}`));
+  // The gate really follows calls into helpers.
+  for (const name of ["checkAppendix", "checkHashes", "checkEvidenceEntries", "checkArchiveMarkers", "checkBodySize"]) expect(checked.has(name)).toBe(true);
+
+  const root = new URL("./", import.meta.url);
+  const runtime = [...readdirSync(root).map((name) => name), ...readdirSync(new URL("commands/", root)).map((name) => `commands/${name}`)]
+    .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts") && !name.endsWith(".d.ts") && name !== "ledger.ts" && name !== "ledger-check.ts");
+  const writers = runtime.filter((name) => /\.errors\s*(?:\.(?:push|splice|unshift|pop|shift|sort|reverse|fill|copyWithin)\(|=(?!=)|\.length\s*=(?!=))/.test(stripComments(readFileSync(new URL(name, root), "utf8"))));
+  expect(writers).toEqual([]);
 });

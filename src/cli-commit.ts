@@ -15,7 +15,7 @@ import { ManifestError } from "./body-manifest.js";
 import { closeNotesPreserved, hasCloseNoteSignatures } from "./close-note-protection.js";
 
 import { structuralView, parseLedger, Diagnostic } from "./ledger.js";
-import { checkLedger, checkParsedLedger } from "./ledger-check.js";
+import { checkLedger, checkLedgerWithIndex, checkParsedLedger, CheckScope } from "./ledger-check.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 
 import { unifiedDiff } from "./write.js";
@@ -245,7 +245,39 @@ export function gateCandidate(
   loaded: Pick<Loaded, "doc" | "lines" | "normalized">,
   before: Diagnostic[],
   candidate: string[],
-  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes }: CommitOptions = {},
+  options: CommitOptions = {},
+): GatedCandidate | CliResult {
+  return gateCandidateIn("full", file, loaded, before, candidate, options);
+}
+
+/**
+ * The W201 advice's gate (round 69): the same refusals as
+ * gateArchiveCandidate, but the candidate is checked for errors only (the
+ * advice reads nothing else), so it returns only the gated lines. Kept apart
+ * from CommitOptions so no write can lose its warnings by forwarding an option.
+ */
+export function adviceGate(
+  file: string,
+  loaded: Pick<Loaded, "doc" | "lines" | "normalized">,
+  before: Diagnostic[],
+  candidate: string[],
+  frames: FrameInput[],
+  candidateParse?: ParsedText,
+): { newLines: string[] } | CliResult {
+  const gated = gateCandidateIn("errors", file, loaded, before, candidate, {
+    archivedMarkers: { intoFrames: frames.map((frame) => frame.payload) },
+    ...(candidateParse ? { candidateParse } : {}),
+  });
+  return "code" in gated ? gated : { newLines: gated.newLines };
+}
+
+function gateCandidateIn(
+  scope: CheckScope,
+  file: string,
+  loaded: Pick<Loaded, "doc" | "lines" | "normalized">,
+  before: Diagnostic[],
+  candidate: string[],
+  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes }: CommitOptions,
 ): GatedCandidate | CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   if (newLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
@@ -326,7 +358,7 @@ export function gateCandidate(
       report = report ? `${report.endsWith("\n") ? report : `${report}\n`}${line}` : line;
     }
   }
-  const checked = checkParsedLedger(parsed, file);
+  const checked = scope === "full" ? checkParsedLedger(parsed, file) : checkLedgerWithIndex(parsed, file, {}, undefined, scope);
   if (checked.notes) {
     const prior = report && !report.endsWith("\n") ? `${report}\n` : report ?? "";
     report = prior + checked.notes.map((note) => `note: ${note}\n`).join("");
@@ -354,7 +386,9 @@ export function gateCandidate(
   // baseline is the same ledger re-checked before the change, counted like
   // errors so one pre-existing copy buys exactly one identical candidate copy.
   const warnBudget = new Map<string, number>();
-  const sourceWarnings = baselineWarnings?.parsed === source ? baselineWarnings.warnings : checkParsedLedger(source, file).warnings;
+  // The errors scope has no candidate warnings to compare, so it does not
+  // re-check the source for a baseline either.
+  const sourceWarnings = scope === "errors" ? [] : baselineWarnings?.parsed === source ? baselineWarnings.warnings : checkParsedLedger(source, file).warnings;
   for (const diagnostic of sourceWarnings) {
     const key = diagnosticKey(diagnostic);
     warnBudget.set(key, (warnBudget.get(key) ?? 0) + 1);
@@ -536,7 +570,7 @@ export type CommitWithArchiveOptions = CommitOptions & {
   reuseSnapshot?: PreparedArchive;
 };
 
-export function gateArchiveCandidate(file: string, loaded: Pick<Loaded, "doc" | "lines" | "normalized">, before: Diagnostic[], candidate: string[], frames: FrameInput[], options: CommitOptions = {}) {
+function gateArchiveCandidate(file: string, loaded: Pick<Loaded, "doc" | "lines" | "normalized">, before: Diagnostic[], candidate: string[], frames: FrameInput[], options: CommitOptions = {}) {
   return gateCandidate(file, loaded, before, candidate, {
     ...options,
     archivedMarkers: { ...options.archivedMarkers, intoFrames: [...(options.archivedMarkers?.intoFrames ?? []), ...frames.map((frame) => frame.payload)] },

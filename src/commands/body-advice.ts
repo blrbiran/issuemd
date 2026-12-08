@@ -6,7 +6,7 @@
  *
  * @internal
  */
-import { writeBlockReason, gateArchiveCandidate, archivePointersAfterPublishing } from "../cli-commit.js";
+import { writeBlockReason, adviceGate, archivePointersAfterPublishing } from "../cli-commit.js";
 import { ledgerFilePath } from "../cli-shared.js";
 import { statSync } from "node:fs";
 import { decodeDocument, joinDocument } from "../io.js";
@@ -54,7 +54,6 @@ export function validateEvidenceMove(
 export type ArchiveAdviceSource = {
   loaded: Pick<Loaded, "doc" | "lines" | "path" | "normalized">;
   errors: Diagnostic[];
-  warnings?: Diagnostic[];
 };
 
 export function checkBodyAdvice(file: string, ledger: ReturnType<typeof parseLedger>, raw: Buffer, siblings?: SiblingScan) {
@@ -71,19 +70,19 @@ export function checkBodyAdvice(file: string, ledger: ReturnType<typeof parseLed
       const stat = statSync(path);
       if (!stat.isFile()) return;
       const doc = { ...decodeDocument(raw), stat };
-      // Round 61: the report is final, so its errors/warnings are the same
-      // ones the old path recomputed; reuse them and let the gate reuse the
-      // parsed source instead of parsing it a second time.
+      // Round 61: the report is final, so its errors are the same ones the
+      // old path recomputed; reuse them and let the gate reuse the parsed
+      // source instead of parsing it a second time.
       const loaded = { doc, path, lines: ledger.lines, normalized: { content: doc.text, parsed: ledger } };
-      source = { loaded, errors: baseline.errors, warnings: baseline.warnings };
+      source = { loaded, errors: baseline.errors };
       return source;
-    }, siblings, baseline) ?? trimmedBodyAdvice(file, id);
+    }, siblings) ?? trimmedBodyAdvice(file, id);
   };
 }
 
 export function archiveBodyAdvice(
   file: string, id: string, ledger: ReturnType<typeof parseLedger>,
-  loadSource: () => ArchiveAdviceSource | undefined, siblings?: SiblingScan, baseline?: AdviceBaseline,
+  loadSource: () => ArchiveAdviceSource | undefined, siblings?: SiblingScan,
 ): string | undefined {
   if (!archiveWritesSupported()) return;
   try {
@@ -114,10 +113,9 @@ export function archiveBodyAdvice(
       if ("code" in validated) return;
       parsedCandidate = validated.parsedCandidate;
     }
-    const gated = gateArchiveCandidate(file, loaded, errors, candidate, frames, {
-      ...(baseline ? { baselineWarnings: { parsed: ledger, warnings: baseline.warnings } } : {}),
-      ...(parsedCandidate ? { candidateParse: parsedCandidate } : {}),
-    });
+    // Round 69: the advice reads only whether the gate refuses, so the
+    // candidate is checked for errors only (adviceGate).
+    const gated = adviceGate(file, loaded, errors, candidate, frames, parsedCandidate);
     if ("code" in gated || conservationProblem(loaded.lines, gated.newLines, restored)) return;
     return `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run`;
   } catch {

@@ -65,6 +65,8 @@ type Options = {
 export type AdviceBaseline = { errors: Diagnostic[]; warnings: Diagnostic[] };
 type ParsedCheckOptions = Omit<Options, "archive"> & { archive?: ArchiveCheckRead; archiveSource?: CheckFrameSource };
 type RowId = { span: IdSpan; row: LedgerRow };
+/** @internal "errors" computes only the errors (see checkLedgerWithIndex). */
+export type CheckScope = "full" | "errors";
 const flatten = (rows: LedgerRow[]): RowId[] => rows.flatMap((row) => row.ids.map((span) => ({ span, row })));
 
 function checkDuplicateIds(entries: RowId[], kind: TableKind, errors: Diagnostic[]) {
@@ -199,7 +201,7 @@ function checkBodySize(
   if (pending && id != null) pending.push({ id, warning });
 }
 
-function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: boolean, scanBody?: ReadBodyScan): { id: string; warning: Diagnostic }[] {
+function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: boolean, scanBody?: ReadBodyScan, full = true): { id: string; warning: Diagnostic }[] {
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   const { lines, visible, errors, warnings } = ledger;
   const { body, bodies } = checkHeadings(ledger);
@@ -230,100 +232,104 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
     if (row && foldWhitespace(row.summary) !== foldWhitespace(unescapeCell(title))) {
       errors.push({ code: "E106", line, id, message: "Body title and index summary differ", expected: row.summary, actual: title });
     }
-    const local = scanBody?.(line, end);
-    const bodyLines = local?.lines ?? lines.slice(line - 1, end);
-    const rawFences = local?.fences ?? fencesOf(bodyLines);
-    const ignored = ignoredFenceLines(lines, markdownMasks, line, bodyLines.length);
-    const unclosedFence = (ignored.includes(true) ? scanFences(bodyLines, true, ignored) : rawFences).unclosed;
-    if (unclosedFence) warnings.push({
-      code: "W270", line: line + unclosedFence.line - 1, id,
-      message: "Unclosed fenced code block; close it before modifying this issue section (close --keep-body and reopen refuse while the fence is unclosed)",
-    });
-    const fenced = rawFences.fenced;
-    const visibility = visibilityOf(bodyLines, fenced);
-    const labelLines = new Map<string, number[]>();
-    for (const { label: name, line: current } of bodyLabels(bodyLines, 2, bodyLines.length, fenced, visibility)) {
-      // Bold Q/A dialogue is readable through show --label but is not a field
-      // schema; repeated turns are not duplicate ledger labels.
-      if (name === "Q" || name === "A") continue;
-      const positions = labelLines.get(name) ?? [];
-      positions.push(current);
-      labelLines.set(name, positions);
-    }
-    for (const [name, positions] of labelLines) {
-      if (positions.length < 2) continue;
-      const locations = positions.map((current) => `L${line + current - 1}`).join(", ");
-      // A repeated criteria label is a data question (which block is the
-      // criteria?); any other repeat only affects addressing (#155, W275).
-      const criteria = name === "验收判据" || isCriteriaLabel(name);
-      // Round 41 H3b: say how many items the merged read view holds.
-      const itemCount = criteria ? criteriaItemsFromOccurrences(criteriaOccurrences(bodyLines, 0, fenced, visibility))?.length : undefined;
-      const merged = itemCount ? `; read as one list of ${itemCount} items` : "";
-      for (const current of positions.slice(1)) {
-        warnings.push(criteria
-          ? { code: "W206", line: line + current - 1, id, message: `Duplicate body label: ${name}; occurrences at ${locations}${merged}` }
-          : { code: "W275", line: line + current - 1, id, message: `Duplicate label **${name}** (${locations}); show --label returns the first, --before/--move-evidence/--drop-block refuse unless given --occurrence N, or rename one with issuemd body FILE ${id} --relabel "${name}" --to "NEW" --occurrence N` });
+    if (full) {
+      // errors-scope: skip
+      const local = scanBody?.(line, end);
+      const bodyLines = local?.lines ?? lines.slice(line - 1, end);
+      const rawFences = local?.fences ?? fencesOf(bodyLines);
+      const ignored = ignoredFenceLines(lines, markdownMasks, line, bodyLines.length);
+      const unclosedFence = (ignored.includes(true) ? scanFences(bodyLines, true, ignored) : rawFences).unclosed;
+      if (unclosedFence) warnings.push({
+        code: "W270", line: line + unclosedFence.line - 1, id,
+        message: "Unclosed fenced code block; close it before modifying this issue section (close --keep-body and reopen refuse while the fence is unclosed)",
+      });
+      const fenced = rawFences.fenced;
+      const visibility = visibilityOf(bodyLines, fenced);
+      const labelLines = new Map<string, number[]>();
+      for (const { label: name, line: current } of bodyLabels(bodyLines, 2, bodyLines.length, fenced, visibility)) {
+        // Bold Q/A dialogue is readable through show --label but is not a field
+        // schema; repeated turns are not duplicate ledger labels.
+        if (name === "Q" || name === "A") continue;
+        const positions = labelLines.get(name) ?? [];
+        positions.push(current);
+        labelLines.set(name, positions);
       }
-    }
-    const sourceBlocks = labelBlocksIn(bodyLines, 2, bodyLines.length, fenced, visibility);
-    const continuation = criteriaContinuation(bodyLines, line - 1, fenced, visibility, sourceBlocks);
-    const diagnosticView = criteriaDiagnosticView(bodyLines);
-    const hints = criteriaBoundaryHints(bodyLines, line - 1, fenced, visibility, sourceBlocks, diagnosticView);
-    for (const hint of hints) {
-      // Numbered items after the prose: a label on the prose would move them
-      // out of the criteria (#241), so suggest moving the prose instead.
-      // A W281 on the same issue says the same thing about the items; do not
-      // also recommend a **复核记录** label (round 41 A12).
-      const advice = hint.numbered || continuation
-        ? "The numbered items after it are still criteria; move this prose after the list or merge it into an item,"
-        : "Mark review notes with **复核记录**：";
-      warnings.push({
-        code: "W268", line: hint.line, id,
-        message: `L${hint.line}: ${hint.detail}. ${advice} or close with --status S and reviewed --criteria TEXT, or use --keep-body`,
-      });
-    }
-    const candidates = criteriaCandidates(bodyLines, line - 1, fenced, visibility, diagnosticView, sourceBlocks).filter((candidate) =>
-      candidate.firstItemLine !== continuation?.line && !hints.some(({ line }) => line === candidate.line));
-    if (ids.open.has(span) && candidates.length > 0) warnings.push({
-      code: "W290", line: candidates[0]!.firstItemLine, id, candidates,
-      message: `#${id}: possible criteria at ${candidates.map(({ firstItemLine }) => `L${firstItemLine}`).join(", ")} are not included under **验收判据**; review the list and move intended criteria into that block`,
-    });
-    if (continuation) warnings.push({
-      code: "W281", line: continuation.line, id,
-      message: `criteria list continues under **${continuation.label}** (L${continuation.line}: "${continuation.text}"); move the item into 验收判据 (renumbering it only hides it from the criteria)`,
-    });
-    checkBodySize(lines, line, end, limits, id, warnings, line, "Issue body", false, advice ? pendingAdvice : undefined);
-    // An open issue whose body has no non-empty 验收判据 can never be closed
-    // (`close --criteria-from-body` refuses it), so a bare `new` skeleton or a
-    // deleted criteria block leaves an open item that is not verifiable at
-    // all (dogfood #62). Closed rows keep criteria in their table column and
-    // are deliberately not judged here.
-    const occurrences = criteriaOccurrencesFromLabelBlocks(sourceBlocks, line - 1);
-    const criteria = criteriaTextFromOccurrences(occurrences);
-    if (ids.open.has(span) && !criteria) {
-      const bare = bareLabelHint(bodyLines, line - 1);
-      const hint = bare
-        ? { line: bare.line, message: `L${bare.line}: '${bare.label}' is plain text; write **${bare.label}** (bold) so close can promote it` }
-        : missingCriteriaHint(bodyLines, line - 1, fenced, visibility, { file: "FILE", id });
-      warnings.push({
-        code: "W261", line: hint?.line ?? line, id,
-        message: "Open issue has no non-empty **验收判据**; `close --criteria-from-body` will refuse it" +
-          (hint ? `. ${hint.message}` : ""),
-      });
-    } else if (ids.open.has(span)) {
-      for (const occurrence of occurrences) {
-        if (occurrence.kind !== "supplement" || occurrence.alreadyCovered) continue;
+      for (const [name, positions] of labelLines) {
+        if (positions.length < 2) continue;
+        const locations = positions.map((current) => `L${line + current - 1}`).join(", ");
+        // A repeated criteria label is a data question (which block is the
+        // criteria?); any other repeat only affects addressing (#155, W275).
+        const criteria = name === "验收判据" || isCriteriaLabel(name);
+        // Round 41 H3b: say how many items the merged read view holds.
+        const itemCount = criteria ? criteriaItemsFromOccurrences(criteriaOccurrences(bodyLines, 0, fenced, visibility))?.length : undefined;
+        const merged = itemCount ? `; read as one list of ${itemCount} items` : "";
+        for (const current of positions.slice(1)) {
+          warnings.push(criteria
+            ? { code: "W206", line: line + current - 1, id, message: `Duplicate body label: ${name}; occurrences at ${locations}${merged}` }
+            : { code: "W275", line: line + current - 1, id, message: `Duplicate label **${name}** (${locations}); show --label returns the first, --before/--move-evidence/--drop-block refuse unless given --occurrence N, or rename one with issuemd body FILE ${id} --relabel "${name}" --to "NEW" --occurrence N` });
+        }
+      }
+      const sourceBlocks = labelBlocksIn(bodyLines, 2, bodyLines.length, fenced, visibility);
+      const continuation = criteriaContinuation(bodyLines, line - 1, fenced, visibility, sourceBlocks);
+      const diagnosticView = criteriaDiagnosticView(bodyLines);
+      const hints = criteriaBoundaryHints(bodyLines, line - 1, fenced, visibility, sourceBlocks, diagnosticView);
+      for (const hint of hints) {
+        // Numbered items after the prose: a label on the prose would move them
+        // out of the criteria (#241), so suggest moving the prose instead.
+        // A W281 on the same issue says the same thing about the items; do not
+        // also recommend a **复核记录** label (round 41 A12).
+        const advice = hint.numbered || continuation
+          ? "The numbered items after it are still criteria; move this prose after the list or merge it into an item,"
+          : "Mark review notes with **复核记录**：";
         warnings.push({
-          code: "W264", line: occurrence.line, id,
-          message: `Possible additional criteria block is not included in the canonical criteria: L${occurrence.line}: review **${occurrence.label}**. ` +
-            "Merge it with 'issuemd sync FILE --merge-nearby', close with --keep-body, or pass reviewed --criteria TEXT (renaming it would create a duplicate label)",
+          code: "W268", line: hint.line, id,
+          message: `L${hint.line}: ${hint.detail}. ${advice} or close with --status S and reviewed --criteria TEXT, or use --keep-body`,
         });
       }
+      const candidates = criteriaCandidates(bodyLines, line - 1, fenced, visibility, diagnosticView, sourceBlocks).filter((candidate) =>
+        candidate.firstItemLine !== continuation?.line && !hints.some(({ line }) => line === candidate.line));
+      if (ids.open.has(span) && candidates.length > 0) warnings.push({
+        code: "W290", line: candidates[0]!.firstItemLine, id, candidates,
+        message: `#${id}: possible criteria at ${candidates.map(({ firstItemLine }) => `L${firstItemLine}`).join(", ")} are not included under **验收判据**; review the list and move intended criteria into that block`,
+      });
+      if (continuation) warnings.push({
+        code: "W281", line: continuation.line, id,
+        message: `criteria list continues under **${continuation.label}** (L${continuation.line}: "${continuation.text}"); move the item into 验收判据 (renumbering it only hides it from the criteria)`,
+      });
+      checkBodySize(lines, line, end, limits, id, warnings, line, "Issue body", false, advice ? pendingAdvice : undefined);
+      // An open issue whose body has no non-empty 验收判据 can never be closed
+      // (`close --criteria-from-body` refuses it), so a bare `new` skeleton or a
+      // deleted criteria block leaves an open item that is not verifiable at
+      // all (dogfood #62). Closed rows keep criteria in their table column and
+      // are deliberately not judged here.
+      const occurrences = criteriaOccurrencesFromLabelBlocks(sourceBlocks, line - 1);
+      const criteria = criteriaTextFromOccurrences(occurrences);
+      if (ids.open.has(span) && !criteria) {
+        const bare = bareLabelHint(bodyLines, line - 1);
+        const hint = bare
+          ? { line: bare.line, message: `L${bare.line}: '${bare.label}' is plain text; write **${bare.label}** (bold) so close can promote it` }
+          : missingCriteriaHint(bodyLines, line - 1, fenced, visibility, { file: "FILE", id });
+        warnings.push({
+          code: "W261", line: hint?.line ?? line, id,
+          message: "Open issue has no non-empty **验收判据**; `close --criteria-from-body` will refuse it" +
+            (hint ? `. ${hint.message}` : ""),
+        });
+      } else if (ids.open.has(span)) {
+        for (const occurrence of occurrences) {
+          if (occurrence.kind !== "supplement" || occurrence.alreadyCovered) continue;
+          warnings.push({
+            code: "W264", line: occurrence.line, id,
+            message: `Possible additional criteria block is not included in the canonical criteria: L${occurrence.line}: review **${occurrence.label}**. ` +
+              "Merge it with 'issuemd sync FILE --merge-nearby', close with --keep-body, or pass reviewed --criteria TEXT (renaming it would create a duplicate label)",
+          });
+        }
+      }
+      // Round 41 H1/I1: reopen's **关闭时判据** says something else than
+      // 验收判据, which a close from the body would silently use (#237).
+      const closing = ids.open.has(span) ? closingCriteriaMismatch(bodyLines, line - 1) : undefined;
+      if (closing) warnings.push({ code: "W285", line: closing.line, id, message: `L${closing.line}: ${CLOSING_CRITERIA_ADVICE}` });
+      // errors-scope: end
     }
-    // Round 41 H1/I1: reopen's **关闭时判据** says something else than
-    // 验收判据, which a close from the body would silently use (#237).
-    const closing = ids.open.has(span) ? closingCriteriaMismatch(bodyLines, line - 1) : undefined;
-    if (closing) warnings.push({ code: "W285", line: closing.line, id, message: `L${closing.line}: ${CLOSING_CRITERIA_ADVICE}` });
   }
   for (let line = body.line_start + 1; line <= body.line_end; line++) {
     if (visible.has(line) && /^ {0,3}\*\*状态\*\*/.test(lines[line - 1])) {
@@ -1238,8 +1244,13 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedC
 }
 
 /** @internal */
-export function checkLedgerWithIndex(parsed: Ledger, file: string, options: ParsedCheckOptions, scanBody?: ReadBodyScan) {
+export function checkLedgerWithIndex(parsed: Ledger, file: string, options: ParsedCheckOptions, scanBody?: ReadBodyScan, scope: CheckScope = "full") {
   testStage("check-parsed-ledger");
+  // Round 69: the "errors" scope (W201 advice, which reads only the
+  // candidate's errors) skips every pass that can only add warnings or
+  // notes. Each skipped block is marked `errors-scope: skip`; a test proves
+  // none of them mentions `errors`, and that both scopes agree on errors.
+  const full = scope === "full";
   const ledger = {
     ...parsed,
     errors: parsed.errors.map((diagnostic) => ({ ...diagnostic })),
@@ -1305,64 +1316,72 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   }
 
   let closeNotes: CloseNoteInventory | undefined;
-  if (hasCloseNoteSignatures(parsed.lines)) {
-    // With the archive file read, moved notes join the inventory, so W273
-    // also covers `supersedes` relations that involve them (round 40 §4 review:
-    // a second correction of a moved note written while the archive was away).
-    const ledgerOnly = inventoryCloseNotes(parsed);
-    const readable = checkSource && checkSource.problem === undefined ? noteFrameSource(checkSource) : undefined;
-    closeNotes = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
-    for (const problem of closeNotes.problems) warnings.push({ code: "W273", ...problem });
-    checkCloseNoteKeys(closeNotes, warnings);
-  }
-  // Round 40 Task 6 (spec §6, §11 S4, dogfood #247): text after a managed
-  // block that sits under no heading. Not advisory: --strict fails on it.
-  for (const run of strayAppendixRuns(parsed)) {
-    warnings.push({
-      code: "W284", line: run.start,
-      message: `L${run.start}–L${run.end}: ${run.totalLines} line(s) (${run.textLines} with text), ${run.totalBytes} bytes after ${run.after} belong to no block; ` +
-        `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive; ` +
-        "or, if it introduces the appendix, move it directly under ## 附录",
-    });
-  }
-  // Round 42 A4 (#271): a blank run of two or more lines inside 附录, outside
-  // every managed frame, fence, comment, raw HTML block and indented code
-  // block. Advisory; `sync FILE --blank-lines` collapses it with the same
-  // predicate.
-  for (const run of appendixBlankRuns(parsed)) {
-    warnings.push({
-      code: "W286", line: run.start, lines: run.lines,
-      message: `blank run L${run.start}–L${run.end} (${run.lines} lines) in ## 附录; collapse it with: issuemd sync FILE --blank-lines --dry-run`,
-    });
+  if (full) {
+    // errors-scope: skip
+    if (hasCloseNoteSignatures(parsed.lines)) {
+      // With the archive file read, moved notes join the inventory, so W273
+      // also covers `supersedes` relations that involve them (round 40 §4 review:
+      // a second correction of a moved note written while the archive was away).
+      const ledgerOnly = inventoryCloseNotes(parsed);
+      const readable = checkSource && checkSource.problem === undefined ? noteFrameSource(checkSource) : undefined;
+      closeNotes = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
+      for (const problem of closeNotes.problems) warnings.push({ code: "W273", ...problem });
+      checkCloseNoteKeys(closeNotes, warnings);
+    }
+    // Round 40 Task 6 (spec §6, §11 S4, dogfood #247): text after a managed
+    // block that sits under no heading. Not advisory: --strict fails on it.
+    for (const run of strayAppendixRuns(parsed)) {
+      warnings.push({
+        code: "W284", line: run.start,
+        message: `L${run.start}–L${run.end}: ${run.totalLines} line(s) (${run.textLines} with text), ${run.totalBytes} bytes after ${run.after} belong to no block; ` +
+          `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive; ` +
+          "or, if it introduces the appendix, move it directly under ## 附录",
+      });
+    }
+    // Round 42 A4 (#271): a blank run of two or more lines inside 附录, outside
+    // every managed frame, fence, comment, raw HTML block and indented code
+    // block. Advisory; `sync FILE --blank-lines` collapses it with the same
+    // predicate.
+    for (const run of appendixBlankRuns(parsed)) {
+      warnings.push({
+        code: "W286", line: run.start, lines: run.lines,
+        message: `blank run L${run.start}–L${run.end} (${run.lines} lines) in ## 附录; collapse it with: issuemd sync FILE --blank-lines --dry-run`,
+      });
+    }
+    // errors-scope: end
   }
   // A malformed record frame is an error: a later close/reopen must not guess
   // past it (E131). A stale record and an unrecorded flattened cell are
   // advisory (W274): the first read uses the record or the compatibility
   // heuristic, both of which `sync --criteria-items` can settle.
   for (const problem of inventoryCriteriaItemsRecords(parsed).problems) errors.push({ code: "E131", ...problem });
-  for (const { id, line } of staleCriteriaItemsRecords(parsed)) {
-    warnings.push({ code: "W274", id, line,
-      message: "Closed criteria items record is stale: the cell was changed after the record was written. " +
-        "Preview a replacement with 'issuemd sync FILE --criteria-items' and apply it with --confirm --if-unchanged; " +
-        `if the corrected cell has no provable split, remove the record with 'issuemd sync FILE --criteria-items --drop-record ${id}'`,
-    });
-  }
-  for (const { id, line } of unprovenCriteriaItemsRecords(parsed)) {
-    warnings.push({ code: "W274", id, line,
-      message: "Closed criteria items record matches an unproven split of its cell (a `；` with a list marker inside quotes, code or prose was cut). " +
-        `Check the record against the cell; if the cell is one criterion, remove the record with 'issuemd sync FILE --criteria-items --drop-record ${id}' ` +
-        "(preview first, then --confirm --if-unchanged SNAPSHOT)",
-    });
-  }
-  // Flattened legacy cells are one upgrade task, not one finding per row:
-  // a ledger with 60 of them should say so once, not bury the rest of check.
-  const unrecorded = unrecordedSplitableCells(parsed);
-  if (unrecorded.length > 0) {
-    const ids = unrecorded.slice(0, 8).map(({ id }) => `#${id}`).join(", ") + (unrecorded.length > 8 ? ", …" : "");
-    warnings.push({ code: "W274", line: unrecorded[0]!.line,
-      message: `${unrecorded.length} closed criteria cell(s) look like a flattened list with no item record (${ids}); ` +
-        "item boundaries are guessed. Preview them with 'issuemd sync FILE --criteria-items', then apply with --confirm --if-unchanged",
-    });
+  if (full) {
+    // errors-scope: skip
+    for (const { id, line } of staleCriteriaItemsRecords(parsed)) {
+      warnings.push({ code: "W274", id, line,
+        message: "Closed criteria items record is stale: the cell was changed after the record was written. " +
+          "Preview a replacement with 'issuemd sync FILE --criteria-items' and apply it with --confirm --if-unchanged; " +
+          `if the corrected cell has no provable split, remove the record with 'issuemd sync FILE --criteria-items --drop-record ${id}'`,
+      });
+    }
+    for (const { id, line } of unprovenCriteriaItemsRecords(parsed)) {
+      warnings.push({ code: "W274", id, line,
+        message: "Closed criteria items record matches an unproven split of its cell (a `；` with a list marker inside quotes, code or prose was cut). " +
+          `Check the record against the cell; if the cell is one criterion, remove the record with 'issuemd sync FILE --criteria-items --drop-record ${id}' ` +
+          "(preview first, then --confirm --if-unchanged SNAPSHOT)",
+      });
+    }
+    // Flattened legacy cells are one upgrade task, not one finding per row:
+    // a ledger with 60 of them should say so once, not bury the rest of check.
+    const unrecorded = unrecordedSplitableCells(parsed);
+    if (unrecorded.length > 0) {
+      const ids = unrecorded.slice(0, 8).map(({ id }) => `#${id}`).join(", ") + (unrecorded.length > 8 ? ", …" : "");
+      warnings.push({ code: "W274", line: unrecorded[0]!.line,
+        message: `${unrecorded.length} closed criteria cell(s) look like a flattened list with no item record (${ids}); ` +
+          "item boundaries are guessed. Preview them with 'issuemd sync FILE --criteria-items', then apply with --confirm --if-unchanged",
+      });
+    }
+    // errors-scope: end
   }
 
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
@@ -1377,107 +1396,115 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
         errors.push({ code: "E104", line: row.line, id: idText({ ...span, start: overlap }), message: "ID appears in both tables" });
       }
     }
-    pendingAdvice.push(...checkBodies(ledger, open, ids, limits, options.bodySizeAdvice != null || options.bodySizeAdviceWithBaseline != null, scanBody));
+    pendingAdvice.push(...checkBodies(ledger, open, ids, limits, options.bodySizeAdvice != null || options.bodySizeAdviceWithBaseline != null, scanBody, full));
     checkRows(ledger, ids);
-    checkDuplicateSummaries(ledger);
-    checkAppendix(ledger, limits);
-    checkGuide(ledger);
-    // Round 39 #248: an id a moved round's table still holds is not untracked
-    // (`new --id` refuses it), so W271 must not advise filing it.
-    const framed = (checkSource
-      ? archivedCitationsOf(checkSource.frames, (frame) => checkSource.load(frame))
-      : archivedCitations(options.archive?.parsed)).flatMap(({ ids }) => ids);
-    // Round 40 §11 S3: say why a number is taken. Expunged ids are not
-    // reported; skipped ids and ids registered earlier (at or under the
-    // allocation upper bound, no row) each get their own wording.
-    const expungedHere = expungedIds(parsed).ids;
-    const skippedHere = skippedIds(parsed).ids;
-    const proseReferences = missingProseReferences(parsed, framed);
-    const registeredRemoved = new Set(registeredRemovedIds(parsed, proseReferences));
-    for (const { id, line, start } of proseReferences) {
-      const number = Number(id);
-      if (/^\d+$/.test(id) && expungedHere.has(number)) continue;
-      const column = Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1;
-      if (/^\d+$/.test(id) && skippedHere.has(number)) {
-        warnings.push({ code: "W271", id, line, column,
-          message: `#${id} was skipped by new (cited at L${line}); if it is meant to be filed, use new --id ${id}`,
-        });
-      } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
-        warnings.push({ code: "W271", id, line, column,
-          message: `#${id} was registered and its row was removed; if that was on purpose, 'issuemd sync FILE --expunged --dry-run' records it as retired; ` +
-            `if it belongs to another ledger, add a source prefix ('Orca 台账 #N' or 'Orca 的 #N')`,
-        });
-      } else {
-        warnings.push({ code: "W271", id, line, column,
-          message: `Prose references #${id}, which is not tracked in this ledger. This ID is reserved against reuse here. ` +
-            `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise file it with 'issuemd new FILE --id ${id} --title …'`,
+    if (full) {
+      // errors-scope: skip
+      checkDuplicateSummaries(ledger);
+      checkAppendix(ledger, limits);
+      checkGuide(ledger);
+      // Round 39 #248: an id a moved round's table still holds is not untracked
+      // (`new --id` refuses it), so W271 must not advise filing it.
+      const framed = (checkSource
+        ? archivedCitationsOf(checkSource.frames, (frame) => checkSource.load(frame))
+        : archivedCitations(options.archive?.parsed)).flatMap(({ ids }) => ids);
+      // Round 40 §11 S3: say why a number is taken. Expunged ids are not
+      // reported; skipped ids and ids registered earlier (at or under the
+      // allocation upper bound, no row) each get their own wording.
+      const expungedHere = expungedIds(parsed).ids;
+      const skippedHere = skippedIds(parsed).ids;
+      const proseReferences = missingProseReferences(parsed, framed);
+      const registeredRemoved = new Set(registeredRemovedIds(parsed, proseReferences));
+      for (const { id, line, start } of proseReferences) {
+        const number = Number(id);
+        if (/^\d+$/.test(id) && expungedHere.has(number)) continue;
+        const column = Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1;
+        if (/^\d+$/.test(id) && skippedHere.has(number)) {
+          warnings.push({ code: "W271", id, line, column,
+            message: `#${id} was skipped by new (cited at L${line}); if it is meant to be filed, use new --id ${id}`,
+          });
+        } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
+          warnings.push({ code: "W271", id, line, column,
+            message: `#${id} was registered and its row was removed; if that was on purpose, 'issuemd sync FILE --expunged --dry-run' records it as retired; ` +
+              `if it belongs to another ledger, add a source prefix ('Orca 台账 #N' or 'Orca 的 #N')`,
+          });
+        } else {
+          warnings.push({ code: "W271", id, line, column,
+            message: `Prose references #${id}, which is not tracked in this ledger. This ID is reserved against reuse here. ` +
+              `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise file it with 'issuemd new FILE --id ${id} --title …'`,
+          });
+        }
+      }
+      // Round 40 Task 3 (spec §3.3, §11 S3): one advisory summary of the ids
+      // below the upper bound that no table, marker, citation or note holds.
+      const missing = missingTableIds(parsed, new Set(proseReferences.map(({ id }) => Number(id))), framed);
+      if (missing.length > 0) {
+        const shown = missing.slice(0, MISSING_IDS_SHOWN).join(", ") + (missing.length > MISSING_IDS_SHOWN ? `, … ${missing.length - MISSING_IDS_SHOWN} more` : "");
+        warnings.push({
+          code: "W282", line: highWaterRecords(parsed)[0]?.line ?? 1, missingIds: missing,
+          ...(missing.length === 1 ? { id: String(missing[0]) } : {}),
+          message: `ids missing from the tables: ${shown} (not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps; ` +
+            `if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good`,
         });
       }
-    }
-    // Round 40 Task 3 (spec §3.3, §11 S3): one advisory summary of the ids
-    // below the upper bound that no table, marker, citation or note holds.
-    const missing = missingTableIds(parsed, new Set(proseReferences.map(({ id }) => Number(id))), framed);
-    if (missing.length > 0) {
-      const shown = missing.slice(0, MISSING_IDS_SHOWN).join(", ") + (missing.length > MISSING_IDS_SHOWN ? `, … ${missing.length - MISSING_IDS_SHOWN} more` : "");
-      warnings.push({
-        code: "W282", line: highWaterRecords(parsed)[0]?.line ?? 1, missingIds: missing,
-        ...(missing.length === 1 ? { id: String(missing[0]) } : {}),
-        message: `ids missing from the tables: ${shown} (not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps; ` +
-          `if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good`,
-      });
+      // errors-scope: end
     }
     // Round 40 (spec §11 B2): an expunged id still counts as present for
     // W265, and a marker `new` cannot read is an error (E133): it could
     // let allocation hand out an expunged id again.
     const expunged = expungedIds(ledger);
     for (const problem of [...expunged.problems, ...skippedIds(ledger).problems]) errors.push({ code: "E133", ...problem });
-    const maximum = [...expunged.ids].reduce((top, id) => Math.max(top, id), maxIssueId(ledger.rows, ledger.unreadable));
-    const highWater = highWaterRecords(ledger);
-    if (highWater.length > 1 || highWater.some((record) => record.value == null)) {
-      warnings.push({
-        code: "W265",
-        line: highWater[0]?.line ?? 1,
-        message: "Allocation high-water metadata is malformed or duplicated; repair the preamble marker",
-      });
-    } else if (highWater[0] && highWater[0].value! > maximum) {
-      warnings.push({
-        code: "W265",
-        line: highWater[0].line,
-        id: String(highWater[0].value),
-        message: `Allocation high-water mark ${highWater[0].value} exceeds the current highest issue id ${maximum}; a historical row may have been removed`,
-      });
-    }
-    // Round 40 Task 2: an expunged id that still has a row is a half-finished
-    // expunge (a crash between the target write and the ledger write) or a
-    // hand edit. The row wins everywhere; rerunning expunge finishes the job.
-    if (expunged.ids.size > 0) {
-      for (const row of [...ledger.rows.open, ...ledger.rows.closed]) {
-        const held = row.ids.flatMap((span) => {
-          if (span.suffix !== "") return [];
-          if (span.end - span.start >= expunged.ids.size) return [...expunged.ids].filter((id) => span.start <= id && id <= span.end);
-          const out: number[] = [];
-          for (let id = span.start; id <= span.end; id++) if (expunged.ids.has(id)) out.push(id);
-          return out;
+    if (full) {
+      // errors-scope: skip
+      const maximum = [...expunged.ids].reduce((top, id) => Math.max(top, id), maxIssueId(ledger.rows, ledger.unreadable));
+      const highWater = highWaterRecords(ledger);
+      if (highWater.length > 1 || highWater.some((record) => record.value == null)) {
+        warnings.push({
+          code: "W265",
+          line: highWater[0]?.line ?? 1,
+          message: "Allocation high-water metadata is malformed or duplicated; repair the preamble marker",
         });
-        for (const id of held) {
-          warnings.push({
-            code: "W265",
-            line: row.line,
-            id: String(id),
-            message: `#${id} is in the expunged marker but still has a row; finish with 'issuemd expunge FILE ${id} --to PATH' ` +
-              "(the same PATH: rows already there are not appended again), or take it out of the marker by hand",
+      } else if (highWater[0] && highWater[0].value! > maximum) {
+        warnings.push({
+          code: "W265",
+          line: highWater[0].line,
+          id: String(highWater[0].value),
+          message: `Allocation high-water mark ${highWater[0].value} exceeds the current highest issue id ${maximum}; a historical row may have been removed`,
+        });
+      }
+      // Round 40 Task 2: an expunged id that still has a row is a half-finished
+      // expunge (a crash between the target write and the ledger write) or a
+      // hand edit. The row wins everywhere; rerunning expunge finishes the job.
+      if (expunged.ids.size > 0) {
+        for (const row of [...ledger.rows.open, ...ledger.rows.closed]) {
+          const held = row.ids.flatMap((span) => {
+            if (span.suffix !== "") return [];
+            if (span.end - span.start >= expunged.ids.size) return [...expunged.ids].filter((id) => span.start <= id && id <= span.end);
+            const out: number[] = [];
+            for (let id = span.start; id <= span.end; id++) if (expunged.ids.has(id)) out.push(id);
+            return out;
           });
+          for (const id of held) {
+            warnings.push({
+              code: "W265",
+              line: row.line,
+              id: String(id),
+              message: `#${id} is in the expunged marker but still has a row; finish with 'issuemd expunge FILE ${id} --to PATH' ` +
+                "(the same PATH: rows already there are not appended again), or take it out of the marker by hand",
+            });
+          }
         }
       }
-    }
-    checkHashes(ledger, file, options.verifyCommits ?? false);
-    const limitsRecordsFound = limitsRecords(ledger);
-    if (limitsRecordsFound.length > 1 || limitsRecordsFound.some((record) => record.problem)) {
-      warnings.push({
-        code: "W267",
-        line: limitsRecordsFound[0]?.line ?? 1,
-        message: "The ledger limits marker is malformed or duplicated; default limits (20 KiB / 300 lines) are in effect",
-      });
+      checkHashes(ledger, file, options.verifyCommits ?? false);
+      const limitsRecordsFound = limitsRecords(ledger);
+      if (limitsRecordsFound.length > 1 || limitsRecordsFound.some((record) => record.problem)) {
+        warnings.push({
+          code: "W267",
+          line: limitsRecordsFound[0]?.line ?? 1,
+          message: "The ledger limits marker is malformed or duplicated; default limits (20 KiB / 300 lines) are in effect",
+        });
+      }
+      // errors-scope: end
     }
   }
   const { records: destinations, notes } = inventoryExpungeTo(ledger);
@@ -1490,8 +1517,12 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     }
     return { ids, path, exists };
   });
-  checkArchiveMarkers(ledger);
-  checkEvidenceEntries(ledger, file, options.archive, checkSource);
+  if (full) {
+    // errors-scope: skip
+    checkArchiveMarkers(ledger);
+    checkEvidenceEntries(ledger, file, options.archive, checkSource);
+    // errors-scope: end
+  }
   const archive = options.archive || options.archiveSource
     ? checkArchiveFile(ledger, options.archive ?? sourceAsCheckRead(options.archiveSource!), closeNotes, options.includeUnclaimedFrames === true, checkSource)
     : undefined;
