@@ -32,17 +32,6 @@ const input = (text: string) => {
 
 // ---- #232 ---------------------------------------------------------------
 
-test("#232: show --json top-level keys are locked (an open issue without moved evidence)", async () => {
-  const shown = await run(["show", fixture(), "2", "--json"]);
-  expect(shown.code).toBe(0);
-  // A new key is a contract change: update reading.md and this list together.
-  expect(Object.keys(JSON.parse(shown.stdout))).toEqual([
-    "closeNotes", "closeNotesComplete", "id", "table", "status", "priority", "summary", "line", "end", "body",
-    "labels", "labelBlocks", "sentenceLabels", "criteriaBlocks", "criteria", "criteriaSource", "criteriaItems",
-    "snapshot", "diagnostics",
-  ]);
-});
-
 test("#232: reading.md names the real show --json keys, not a `row` object", () => {
   const reading = reference("reading.md");
   const line = reading.split("\n").find((text) => text.startsWith("issuemd show FILE 65 --json"))!;
@@ -91,26 +80,6 @@ async function withTwoCriteria(): Promise<string> {
   return path;
 }
 
-test("#257: the refusal names all three ways out", async () => {
-  const path = await withTwoCriteria();
-  const refused = await run(["body", path, "2", "--body-file", input("**现象**：y\n")]);
-  expect(refused.code).toBe(2);
-  // 1. keep the original criteria block in the new body
-  expect(refused.stderr).toContain("**验收判据**");
-  expect(refused.stderr).toContain("--body-only");
-  // 2. edit only the criteria
-  expect(refused.stderr).toContain("issuemd criteria FILE ID");
-  // 3. drop them on purpose
-  expect(refused.stderr).toContain("--drop-criteria");
-});
-
-test("#257: the second way out works: body plus the original criteria block", async () => {
-  const path = await withTwoCriteria();
-  const result = await run(["body", path, "2", "--body-file", input("**现象**：改写。\n\n**验收判据**\n\n1. 甲。\n2. 乙。\n")]);
-  expect(result.code).toBe(0);
-  expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).criteriaItems).toEqual(["甲。", "乙。"]);
-});
-
 test("#257: --drop-criteria prints one criteria receipt, not a second block receipt", async () => {
   const path = await withTwoCriteria();
   const result = await run(["body", path, "2", "--body-file", input("**现象**：z\n"), "--drop-criteria", "--dry-run"]);
@@ -129,26 +98,6 @@ test("#257: --drop-criteria prints one criteria receipt, not a second block rece
 });
 
 // ---- #193 ---------------------------------------------------------------
-
-test("#193: prune inside a range row points at split", async () => {
-  const result = await run(["prune", fixture(), "8", "--dry-run"]);
-  expect(result.code).toBe(2);
-  expect(result.stderr).toContain("prune needs a row of its own; split it first with `issuemd split FILE 8`");
-});
-
-test("#193: W250 on a range row says split first", async () => {
-  const path = fixture();
-  expect((await run(["close", path, "2", "--criteria-from-body", "--keep-body"])).code).toBe(0);
-  expect((await run(["close", path, "3", "--criteria-from-body", "--keep-body"])).code).toBe(0);
-  const merged = readFileSync(path, "utf8")
-    .replace(/^\| 2 \| 已修 \|/m, "| 2–3 | 已修 |")
-    .replace(/^\| 3 \| 已修 \|.*\n/m, "");
-  writeFileSync(path, merged);
-  const w250 = JSON.parse((await run(["check", path, "--json"])).stdout).warnings
-    .filter((warning: { code: string }) => warning.code === "W250");
-  expect(w250).toHaveLength(2);
-  for (const warning of w250) expect(warning.message).toContain("issuemd split FILE ID");
-});
 
 // ---- #258 ---------------------------------------------------------------
 
@@ -230,16 +179,6 @@ test.skipIf(!archiveWrites)("#258: an archive write on the copy gives the same h
 });
 
 // ---- sweep: W281 in the read views' stderr note --------------------------
-
-test("show and list --with-body name a W281 continuation on stderr", async () => {
-  const path = fixture();
-  const body = "**现象**：x\n\n**验收判据**\n\n1. 甲。\n2. 乙。\n\n**复核记录**\n\n3. 丙。\n";
-  expect((await run(["body", path, "2", "--body-file", input(body)])).code).toBe(0);
-  const shown = await run(["show", path, "2"]);
-  expect(shown.stderr).toMatch(/note: #2 criteria list continues at L\d+ under another label \(W281\)/);
-  const listed = await run(["list", path, "--with-body", "--json"]);
-  expect(listed.stderr).toContain("(W281)");
-});
 
 test.skipIf(!archiveWrites)("#258: a sibling archive over 64 MiB is not read", async () => {
   const { path } = await copiedBeside();

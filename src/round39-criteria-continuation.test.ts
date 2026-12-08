@@ -14,26 +14,9 @@ async function ledger(body: string): Promise<string> {
   expect((await run(["body", path, "2", "--body-file", fixture(body)])).code).toBe(0);
   return path;
 }
-type Warning = { code: string; message: string; id?: string; line: number };
-async function warnings(path: string): Promise<Warning[]> {
-  return JSON.parse((await run(["check", path, "--json"])).stdout).warnings;
-}
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
 const continued = "**验收判据**\n\n1. 甲。\n2. 乙。\n\n**复核记录**：说明。\n\n3. 丙。\n";
-
-test("W281 when a numbered item continues the criteria under another label", async () => {
-  const path = await ledger(continued);
-  const found = (await warnings(path)).filter(({ code }) => code === "W281");
-  expect(found).toHaveLength(1);
-  expect(found[0]!.id).toBe("2");
-  expect(found[0]!.message).toContain("**复核记录**");
-  expect(found[0]!.message).toContain("3. 丙");
-  expect(found[0]!.message).toContain("move the item into 验收判据 (renumbering it only hides it from the criteria)");
-  expect(found[0]!.message).not.toContain("or renumber it");
-  const strict = await run(["check", path, "--strict"]);
-  expect(strict.code).toBe(3);
-});
 
 test("close refuses while W281 applies", async () => {
   const path = await ledger(continued);
@@ -53,26 +36,3 @@ test("default close refuses while W281 applies", async () => {
   expect(sha(path)).toBe(before);
 });
 
-test("reviewed --criteria TEXT still closes past W281", async () => {
-  const path = await ledger(continued);
-  const result = await run(["close", path, "2", "--status", "已修", "--criteria", "甲。；乙。；丙。", "--keep-body"]);
-  expect(result.code).toBe(0);
-});
-
-test("no W281 when the list under the next label restarts at 1", async () => {
-  const path = await ledger("**验收判据**\n\n1. 甲。\n2. 乙。\n\n**复核记录**：说明。\n\n1. x\n");
-  expect((await warnings(path)).filter(({ code }) => code === "W281")).toHaveLength(0);
-});
-
-test("W281 looks only at the first non-criteria block after the criteria", async () => {
-  const path = await ledger("**验收判据**\n\n1. 甲。\n2. 乙。\n\n**复核记录**：说明。\n\n**现象**：\n\n3. 丙。\n");
-  expect((await warnings(path)).filter(({ code }) => code === "W281")).toHaveLength(0);
-});
-
-test("W268 hint does not suggest a label when numbered items follow", async () => {
-  const path = await ledger("**验收判据**\n\n1. 甲。\n2. 乙。\n\n这段是说明。\n\n3. 丙。\n");
-  const found = (await warnings(path)).filter(({ code }) => code === "W268");
-  expect(found).toHaveLength(1);
-  expect(found[0]!.message).not.toContain("label");
-  expect(found[0]!.message).toContain("move");
-});

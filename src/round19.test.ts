@@ -33,16 +33,6 @@ for (const [id, cited, explicit] of [["21", "21", false], ["30", "30", true], ["
   });
 }
 
-test("#98 permits citing an existing different issue in a new body", async () => {
-  const ledger = fixture("legal-citation.md");
-  const body = fixture("legal-body.md", `${table("3")}\n\n${criterion}\n`);
-  expect((await run(["new", ledger, "--title", "新问题", "--body-file", body])).stdout).toBe("21\n");
-  const result = JSON.parse((await run(["check", ledger, "--json"])).stdout);
-  expect(result.errors).toEqual([]);
-  expect(result.warnings).toEqual([]);
-  expect(result.citedRows).toEqual([expect.objectContaining({ ids: ["3"] })]);
-});
-
 for (const [name, open, close, warnings] of [
   ["inline", "提到 `<!--`。", "提到 `-->`。", []],
   ["table", "<!-- unfinished", "| 说明 | --> |", ["W262"]],
@@ -73,32 +63,6 @@ for (const [name, source] of [
     expect(result.citedRows).toEqual([expect.objectContaining({ ids: ["21"] })]);
   });
 }
-
-test("#100 an archive's end marker isolates an unfinished comment from later citations", async () => {
-  const ledger = fixture("comment-archive-source.md", canonical.replace(criterion, `${criterion}\n\n<!-- unfinished`));
-  expect((await run(["close", ledger, "2", "--keep-body"])).code).toBe(0);
-  const extended = fixture("comment-after-archive.md", `${readFileSync(ledger, "utf8").trimEnd()}\n\n${table("21")}\n\n-->\n`);
-  const result = JSON.parse((await run(["check", extended, "--json"])).stdout);
-  expect(result.warnings.map((warning: { code: string }) => warning.code)).toContain("W262");
-  expect(result.citedRows).toEqual([expect.objectContaining({ ids: ["21"] })]);
-});
-
-test("#100 a raw delimiter in a legacy managed heading cannot open a comment", async () => {
-  const heading = "旧标题提到 <!-- 分隔符";
-  const source = canonical.replaceAll("侧栏宽度不可调", heading).replace(criterion, `${criterion}\n\n${table("21")}\n\n-->`);
-  const ledger = fixture("comment-legacy-heading.md", source);
-  const result = JSON.parse((await run(["check", ledger, "--json"])).stdout);
-  expect(result.errors).toEqual([]);
-  expect(result.warnings).toEqual([]);
-  expect(result.citedRows).toEqual([expect.objectContaining({ ids: ["21"] })]);
-});
-
-test("#100 an actual closed comment still hides an example table in its scope", async () => {
-  const ledger = fixture("comment-closed.md", `${canonical.trimEnd()}\n\n**备注**：<!-- 示例\n${table("21")}\n--> 补充说明\n`);
-  const result = JSON.parse((await run(["check", ledger, "--json"])).stdout);
-  expect(result.warnings).toEqual([]);
-  expect(result.citedRows).toBeUndefined();
-});
 
 for (const [label, bom, eol] of [["lf", "", "\n"], ["bom-crlf", "﻿", "\r\n"]] as const) {
   test(`#97 extracts a long owned body and round trips ${label} without rewriting bytes`, async () => {
@@ -139,67 +103,6 @@ test("#97 appends only inside the selected body and preserves surrounding bytes"
   expect((await run([...args, "--if-unchanged", snapshot!])).code).toBe(4);
   expect(readFileSync(ledger, "utf8")).toBe(expected);
   expect((await run(["check", ledger, "--strict"])).code).toBe(0);
-});
-
-test("#97 empty append is a byte-identical no-op", async () => {
-  const ledger = fixture("append-empty.md");
-  const input = fixture("empty-paragraph.md", "\n  \n\n");
-  const result = await run(["body", ledger, "2", "--append", "--body-file", input]);
-  expect(result.code).toBe(0);
-  expect(result.stdout).toBe("(no changes)\n");
-  expect(readFileSync(ledger, "utf8")).toBe(canonical);
-});
-
-test("#97 append can restore a missing open body through the write gate", async () => {
-  const ledger = fixture("append-missing.md", canonical.replace(/### Issue 2:[\s\S]+?(?=### Issue 3:)/, ""));
-  const input = fixture("restore-body.md", `${criterion}\n`);
-  const result = await run(["body", ledger, "2", "--append", "--body-file", input]);
-  expect(result.code).toBe(0);
-  expect((await run(["show", ledger, "2", "--body-only"])).stdout).toBe(`${criterion}\n`);
-  expect((await run(["check", ledger, "--strict"])).code).toBe(0);
-});
-
-test("#97 body-only outputs no placeholder or borrowed body", async () => {
-  const ledger = fixture("body-only-unavailable.md", canonical.replace("| 2 | 未决", "| 2, 21 | 未决"));
-  for (const id of ["1", "21", "99"]) {
-    const shown = await run(["show", ledger, id, "--body-only"]);
-    expect(shown.code).toBe(1);
-    expect(shown.stdout).toBe("");
-    expect(shown.stderr).toBeTruthy();
-  }
-});
-
-test("#97 body-only rejects competing stdout modes", async () => {
-  const ledger = fixture("body-only-modes.md");
-  for (const flags of [["--json"], ["--label", "根因"]]) {
-    const result = await run(["show", ledger, "2", "--body-only", ...flags]);
-    expect(result.code).toBe(2);
-    expect(result.stderr).toContain("cannot combine");
-    if (flags.includes("--json")) {
-      expect(JSON.parse(result.stdout)).toEqual({ ok: false, code: 2, command: "show", error: result.stderr.trimEnd() });
-    } else {
-      expect(result.stdout).toBe("");
-    }
-  }
-});
-
-test("#99 rename reports both drifted title copies in dry-run and real writes", async () => {
-  const original = canonical.replace("### Issue 2: 侧栏宽度不可调", "### Issue 2: 正文旧标题");
-  const ledger = fixture("rename-drift.md", original);
-  const args = ["rename", ledger, "2", "统一新标题"];
-  const preview = await run([...args, "--dry-run"]);
-  expect(preview.code).toBe(0);
-  expect(readFileSync(ledger, "utf8")).toBe(original);
-  const result = await run(args);
-  expect(result.code).toBe(0);
-  expect(result.stdout).toBe("");
-  expect(result.stderr).toContain('table summary: "侧栏宽度不可调" → "统一新标题"');
-  expect(result.stderr).toContain('body title: "正文旧标题" → "统一新标题"');
-  expect(preview.stderr.split("\n").filter((line) => line.startsWith("updated "))).toEqual(result.stderr.split("\n").filter((line) => line.startsWith("updated ")));
-  expect((await run(["check", ledger, "--strict"])).code).toBe(0);
-  // `meta` is the internal --json receipt; strict-equality pins the text surface only.
-  const noop = await run(args);
-  expect({ code: noop.code, stdout: noop.stdout, stderr: noop.stderr }).toEqual({ code: 0, stdout: "(no changes)\n", stderr: "" });
 });
 
 test("#99 rename reports the previous archive title and suppresses success on refusal", async () => {

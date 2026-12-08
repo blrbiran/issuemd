@@ -32,32 +32,6 @@ function one(title = "甲", bodyText = "**现象**：x\n\n**验收判据**：甲
 }
 
 describe("#63 read views say when check fails", () => {
-  const broken = () => {
-    // E106: index summary and body heading disagree.
-    const path = file(CANONICAL.replace("| 2 | 未决 | P1 | 侧栏宽度不可调 |", "| 2 | 未决 | P1 | 侧栏宽度不可调（改） |"));
-    return path;
-  };
-
-  test("check is exit 3 while list/counts/show keep their exit codes but warn on stderr", async () => {
-    const path = broken();
-    expect((await run(["check", path])).code).toBe(3);
-    for (const args of [["list", path], ["counts", path], ["show", path, "2"]]) {
-      const result = await run(args);
-      expect(result.code).toBe(0);
-      expect(result.stderr).toContain("E106");
-      expect(result.stderr).toContain("check");
-    }
-  });
-
-  test("JSON views carry the check errors, expected/actual included", async () => {
-    const path = broken();
-    const listed = JSON.parse((await run(["list", path, "--json"])).stdout);
-    expect(listed.diagnostics.errors[0]).toMatchObject({ code: "E106", id: "2" });
-    expect(listed.diagnostics.errors[0].expected).toBe("侧栏宽度不可调（改）");
-    expect(listed.diagnostics.errors[0].actual).toBe("侧栏宽度不可调");
-    expect(JSON.parse((await run(["counts", path, "--json"])).stdout).diagnostics.errors[0].code).toBe("E106");
-    expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).diagnostics.errors[0].code).toBe("E106");
-  });
 
   test("E102: show says the body is missing instead of only printing (无正文块)", async () => {
     const path = file(TEMPLATE.replace("| # | 状态 | P | 摘要 |\n|---|---|---|---|\n",
@@ -71,37 +45,7 @@ describe("#63 read views say when check fails", () => {
 });
 
 describe("#69 show marks a body that belongs to a sibling id", () => {
-  const merged = () => file(TEMPLATE
-    .replace("| # | 状态 | P | 摘要 |\n|---|---|---|---|\n",
-      "| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 3, 4 | 未决 | P2 | 合并行 |\n")
-    .replace("## 正文\n", "## 正文\n\n### Issue 3: 合并行\n\n**现象**：三号的现象\n\n**验收判据**：三号的判据\n"));
 
-  test("show 4 names #3 as the owner instead of silently borrowing", async () => {
-    const path = merged();
-    const shown = await run(["show", path, "4"]);
-    expect(shown.code).toBe(0);
-    expect(shown.stderr).toContain("#3");
-    expect(shown.stdout).toContain("三号的现象");
-    const json = JSON.parse((await run(["show", path, "4", "--json"])).stdout);
-    expect(json.body.id).toBe("3");
-    expect(json.body.inherited).toBe(true);
-    expect(json.criteriaFrom).toBe("3");
-  });
-
-  test("show 3 (the owner) carries no inherited marker", async () => {
-    const path = merged();
-    const json = JSON.parse((await run(["show", path, "3", "--json"])).stdout);
-    expect(json.body.id).toBe("3");
-    expect(json.body.inherited).toBeUndefined();
-    expect(json.criteriaFrom).toBeUndefined();
-  });
-
-  test("--label on an inherited body also says whose it is", async () => {
-    const path = merged();
-    const shown = await run(["show", path, "4", "--label", "现象"]);
-    expect(shown.code).toBe(0);
-    expect(shown.stderr).toContain("#3");
-  });
 });
 
 describe("#61 a label line inside a fence is an example, not criteria", () => {
@@ -189,19 +133,6 @@ describe("#57 adopt does not claim there is nothing left to look at", () => {
 });
 
 describe("#72 adopt reports a renamed foreign heading and keeps 附录 structure", () => {
-  const input = (section: string) => file(one() + section);
-
-  test("a count stripped inside a foreign section is named in the report", async () => {
-    const path = input("\n## 复核记录\n\n### 第三轮复核（3）\n\n本轮结论：通过。\n");
-    const dry = await run(["adopt", path, "--dry-run"]);
-    expect(dry.code).toBe(0);
-    expect(dry.stdout).toContain("第三轮复核（3）");
-    expect(dry.stdout).toContain("第三轮复核");
-    expect(dry.stdout).toContain("以原级别 H2");
-    expect((await run(["adopt", path])).code).toBe(0);
-    expect(text(path)).toContain("### 第三轮复核");
-    expect(text(path)).not.toContain("（3）");
-  });
 
   test("an untouched foreign section still says 原样移入附录", async () => {
     // Old layout, so adopt really converts the file.
@@ -213,37 +144,7 @@ describe("#72 adopt reports a renamed foreign heading and keeps 附录 structure
 });
 
 describe("#73 adopt does not hide a real drift behind a stripped count", () => {
-  const withSummary = (table: string, heading: string) => file(TEMPLATE
-    .replace("| # | 状态 | P | 摘要 |\n|---|---|---|---|\n",
-      `| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 1 | 未决 | P2 | ${table} |\n`)
-    .replace("## 正文\n", `## 正文\n\n### Issue 1: ${heading}\n\n**现象**：x\n\n**验收判据**：甲\n`));
 
-  test("table 甲（3） vs body 甲 is a visible decision with the id", async () => {
-    const dry = await run(["adopt", withSummary("甲（3）", "甲"), "--dry-run"]);
-    expect(dry.code).toBe(0);
-    expect(dry.stdout).toContain("summary-count-stripped");
-    expect(dry.stdout).toContain("#1");
-    expect(dry.stdout).toContain("甲（3）");
-  });
-
-  test("both sides carrying the same count is still silent", async () => {
-    const path = withSummary("甲（3）", "甲（3）");
-    const dry = await run(["adopt", path, "--dry-run"]);
-    expect(dry.stdout).not.toContain("open-title-conflict");
-    expect(dry.stdout).not.toContain("summary-count-stripped");
-    expect((await run(["adopt", path])).code).toBe(0);
-    expect((await run(["check", path])).code).toBe(0);
-  });
-
-  test("different counts on the two sides are a conflict", async () => {
-    const dry = await run(["adopt", withSummary("甲（3）", "甲（4）"), "--dry-run"]);
-    expect(dry.stdout).toContain("open-title-conflict");
-  });
-
-  test("a drift without counts still conflicts", async () => {
-    const dry = await run(["adopt", withSummary("甲2025", "甲2026"), "--dry-run"]);
-    expect(dry.stdout).toContain("open-title-conflict");
-  });
 });
 
 describe("#62 open issues without a non-empty 验收判据 warn", () => {
@@ -354,60 +255,10 @@ describe("#67 list --json --with-body", () => {
 });
 
 describe("#71 a multi-id id cell points at the row, not just 'not an id'", () => {
-  const merged = () => file(TEMPLATE
-    .replace("| # | 状态 | P | 摘要 |\n|---|---|---|---|\n",
-      "| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 30, 31 | 未决 | P2 | 合并行 |\n")
-    .replace("## 正文\n", "## 正文\n\n### Issue 30: 合并行\n\n**现象**：x\n\n**验收判据**：甲\n"));
 
-  test("show explains the cell holds two ids and how to proceed", async () => {
-    const path = merged();
-    const result = await run(["show", path, "30, 31"]);
-    expect(result.code).toBe(2);
-    expect(result.stderr).toContain("30");
-    expect(result.stderr).toContain("31");
-    expect(result.stderr).toContain("--expand");
-  });
-
-  test("each ids[] element of list --json is accepted by show", async () => {
-    const path = merged();
-    const listed = JSON.parse((await run(["list", path, "--json"])).stdout);
-    expect(listed.issues[0].id).toBe("30, 31");
-    for (const id of listed.issues[0].ids) expect((await run(["show", path, id])).code).toBe(0);
-  });
-
-  test("--expand ids are all individually addressable", async () => {
-    const path = merged();
-    const expanded = JSON.parse((await run(["list", path, "--json", "--expand"])).stdout);
-    for (const issue of expanded.issues) expect((await run(["show", path, issue.id])).code).toBe(0);
-  });
 });
 
 describe("review 13", () => {
-  const withTitles = (table: string, heading: string, section = "") => file(TEMPLATE
-    .replace("| # | 状态 | P | 摘要 |\n|---|---|---|---|\n",
-      `| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 1 | 未决 | P2 | ${table} |\n`)
-    .replace("## 正文\n", `## 正文\n\n### Issue 1: ${heading}\n\n**现象**：x\n\n**验收判据**：甲\n`) + section);
-
-  test("a count only on the body heading is not reported as a summary change", async () => {
-    const dry = await run(["adopt", withTitles("甲", "甲（3）"), "--dry-run"]);
-    expect(dry.code).toBe(0);
-    expect(dry.stdout).not.toContain("summary-count-stripped");
-    expect(dry.stdout).not.toContain("去掉开放项摘要里的");
-    expect(dry.stdout).toContain("去掉标题里的");
-  });
-
-  test("the same count written differently is silent, not a conflict", async () => {
-    for (const [table, heading] of [["甲（3）", "甲(3)"], ["甲（3）", "甲（３）"], ["甲 （3）", "甲（3）"]]) {
-      const path = withTitles(table, heading);
-      const dry = await run(["adopt", path, "--dry-run"]);
-      expect(dry.stdout).not.toContain("open-title-conflict");
-      expect(dry.stdout).not.toContain("summary-count-stripped");
-      expect((await run(["adopt", path])).code).toBe(0);
-      expect((await run(["check", path])).code).toBe(0);
-      expect(text(path)).not.toContain("（3）");
-      expect(text(path)).not.toContain("(3)");
-    }
-  });
 
   test("rename coordinates in the report are labelled as source lines", async () => {
     const source = one() + "\n## 复核记录\n\n### 第三轮复核（3）\n\n本轮结论：通过。\n";

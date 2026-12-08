@@ -145,7 +145,3 @@ test.skipIf(!archiveWrites)("reopened issue marks earlier notes", async () => {
   expect(issue?.closeNotesComplete).toBe(true);
 });
 
-test("close --help names the open-row rule", async () => {
-  const help = await run(["close", "--help"]);
-  expect(help.stdout).toContain("on an open issue it closes it (requires --status)");
-});

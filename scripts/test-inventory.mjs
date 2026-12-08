@@ -19,7 +19,8 @@
  * Exit 0 pass, 1 fail (each loss printed), 2 usage error.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -68,13 +69,38 @@ if (mode === "capture" && rest.length >= 1) {
     const [file, ...names] = key.split(" > ");
     return [basename(file).replace(/\.test\.[cm]?[tj]s$/, ""), ...names].join(" > ");
   };
-  const retired = new Map(retirements.map((r) => [r.old, r.new]));
+  const retired = new Map(retirements.filter((r) => r.oracle !== "golden").map((r) => [r.old, r.new]));
+  // Round 72: a test retired to the golden corpus is covered when every case
+  // it recorded is still in the corpus with recorded outputs. Its `old` is
+  // the rendered name, where a test.each pattern (`%s`) matches any row.
+  const corpusFile = new URL("../golden/corpus.json.gz", import.meta.url);
+  const recorded = new Set();
+  if (existsSync(corpusFile)) {
+    for (const item of JSON.parse(gunzipSync(readFileSync(corpusFile)).toString("utf8")).cases) if (item.expected) recorded.add(item.id);
+  }
+  // Bun's JUnit sometimes leaves describe names out of the key, and a `%s`
+  // row may hold a newline (written `&#10;`): match with and without the
+  // describe chain, and let a placeholder span lines.
+  const namePattern = (text) => new RegExp("^" + text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%[sdjoip#]/g, "[\\s\\S]*")
+    .replace(/\\\$\\\{[^}]*\\\}/g, "[\\s\\S]*").replace(/\\\$[a-zA-Z_]\w*/g, "[\\s\\S]*") + "$");
+  const golden = retirements.filter((r) => r.oracle === "golden").map((r) => {
+    const parts = r.old.split(" > ");
+    return { ...r, patterns: [namePattern(r.old), namePattern([parts[0], parts[parts.length - 1]].join(" > "))] };
+  });
   const candStems = new Set(Object.keys(cand).map(stemKey));
   const candFiles = new Set(Object.keys(cand));
   const losses = [];
   for (const [key, { assertions, count }] of Object.entries(base)) {
     const now = cand[key];
     if (now && now.count >= count && (now.assertions >= assertions || tolerate?.test(key))) continue;
+    const rendered = stemKey(key).replace(/&#10;/g, "\n").replace(/ > \s+/g, " > ");
+    const goldenRetirement = now ? undefined : golden.find((r) => r.patterns.some((pattern) => pattern.test(rendered)));
+    if (goldenRetirement) {
+      const missing = goldenRetirement.cases.filter((id) => !recorded.has(id));
+      if (missing.length === 0) continue;
+      losses.push(`${key}: retired to the golden corpus, but ${missing.length} of its cases are missing or unrecorded`);
+      continue;
+    }
     const replacement = retired.get(stemKey(key));
     if (!now && replacement !== undefined) {
       const [file, ...names] = replacement.split(" > ");

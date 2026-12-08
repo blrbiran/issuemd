@@ -212,20 +212,6 @@ test.skipIf(!archiveWrites)("show --archived on a closed id prints the original 
   expect(onlyCriteria.stdout).toBe(`**判据（外移原文）**：${FLAT}\n`);
 });
 
-test("refusals: open id, merged row, missing id exit 2", async () => {
-  const f = fresh(base());
-  const open = await run(["close", f.path, "3", "--criteria-to-archive", "--dry-run"]);
-  expect(open.code).toBe(2);
-  expect(open.stderr).toContain("open");
-  const merged = fresh(base().replace("| 5 | 决定不改 |", "| 5, 21 | 决定不改 |"));
-  const split = await run(["close", merged.path, "5", "--criteria-to-archive", "--dry-run"]);
-  expect(split.code).toBe(2);
-  expect(split.stderr).toContain("split");
-  const range = await run(["close", f.path, "8", "--criteria-to-archive", "--dry-run"]);
-  expect(range.code).toBe(2);
-  expect(range.stderr).toContain("split");
-});
-
 test.skipIf(!archiveWrites)("rerun is (no changes)", async () => {
   const f = await closedLedger();
   await moveOut(f.path, "2");
@@ -275,25 +261,6 @@ test.skipIf(!archiveWrites)("manifest: --dry-run gives plan, --if-plan applies o
   expect((await run(["close", g.path, "--criteria-manifest", m2, "--if-plan", p2])).code).toBe(4);
 });
 
-test("manifest: a merged row or an open id refuses the whole batch", async () => {
-  const f = fresh(base().replace("| 5 | 决定不改 |", "| 5, 21 | 决定不改 |"));
-  const original = read(f.path);
-  const manifest = join(f.dir, "m.json");
-  for (const items of [[{ id: "1", summary: null }, { id: "5", summary: null }], [{ id: "1", summary: null }, { id: "3", summary: null }]]) {
-    writeFileSync(manifest, JSON.stringify(items));
-    const preview = await run(["close", f.path, "--criteria-manifest", manifest, "--dry-run"]);
-    expect(preview.code).toBe(2);
-    expect(preview.stderr).toContain("nothing written");
-  }
-  for (const bad of ['[{"id": 1, "summary": null}]', '[{"id": "1"}]', '[{"id": "1", "summary": null, "x": 1}]', '[{"id": "1", "summary": null}, {"id": "1", "summary": null}]']) {
-    writeFileSync(manifest, bad);
-    expect((await run(["close", f.path, "--criteria-manifest", manifest, "--dry-run"])).code).toBe(2);
-  }
-  writeFileSync(manifest, JSON.stringify([{ id: "1", summary: "a\nb" }]));
-  expect((await run(["close", f.path, "--criteria-manifest", manifest, "--dry-run"])).code).toBe(2);
-  expect(read(f.path)).toBe(original);
-});
-
 test.skipIf(!archiveWrites)("manifest: an edit under the lock (after the plan check) is exit 4, nothing written", async () => {
   const f = await closedLedger();
   const manifest = join(f.dir, "m.json");
@@ -323,18 +290,6 @@ test.skipIf(!archiveWrites)("show - (stdin) on a moved cell: criteriaUnavailable
   const view = JSON.parse(result.stdout);
   expect(view.criteriaItems).toEqual([]);
   expect(view.criteriaUnavailable).toContain("stdin");
-});
-
-test("review: a merge-pointer cell (并入 #N) is not criteria; exit 2, check --strict stays clean", async () => {
-  const f = fresh(base());
-  const before = await run(["check", f.path, "--strict"]);
-  const result = await run(["close", f.path, "6", "--criteria-to-archive", "--dry-run"]);
-  expect(result.code).toBe(2);
-  expect(result.stderr).toContain("merge pointer");
-  expect(read(f.path)).toBe(base());
-  const after = await run(["check", f.path, "--strict"]);
-  expect(after.code).toBe(before.code);
-  expect(after.code).toBe(0);
 });
 
 // Parked item 11 (T9): the merge-pointer refusal keys on the status 并入

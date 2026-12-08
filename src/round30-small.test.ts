@@ -28,11 +28,6 @@ test("W250 and close --keep-body point at prune without the v2/v3-only claim", a
   expect(checked).not.toContain("verified v2/v3");
 });
 
-test("--strict help lists every advisory code", async () => {
-  const help = (await run(["--help"])).stdout;
-  for (const code of ["W201", "W202", "W250", "W264", "W271", "W272"]) expect(help).toContain(code);
-});
-
 test("sync --guide reports unresolved outside references even when nothing changes", async () => {
   const path = ledger(template.replace("## 怎么用\n", "## 怎么用\n\n见 `## 已移除` 一节。\n"));
   const before = readFileSync(path);

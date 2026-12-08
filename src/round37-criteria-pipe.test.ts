@@ -32,10 +32,3 @@ for (const verb of ["criteria", "narrow"]) {
   });
 }
 
-test("no warning for a plain pipe", async () => {
-  const dir = fresh();
-  writeFileSync(join(dir, "c.md"), "- a | b 都可以\n");
-  const result = await run(["criteria", join(dir, "x.md"), "2", "--criteria-file", join(dir, "c.md")]);
-  expect(result.code).toBe(0);
-  expect(result.stderr).not.toContain("contains '\\|'");
-});

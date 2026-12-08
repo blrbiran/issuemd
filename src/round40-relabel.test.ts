@@ -109,28 +109,3 @@ test("refusals write nothing and exit 2", async () => {
   expect(miss.stderr).toContain("(criteria)");
 });
 
-test("a closed issue is refused", async () => {
-  const f = await seeded();
-  expect((await run(["close", f.path, f.id, "--status", "已修", "--drop-body"])).code).toBe(0);
-  const before = read(f.path);
-  const r = await run(["body", f.path, f.id, "--relabel", "名称", "--to", "X", "--dry-run"]);
-  expect(r.code).toBe(2);
-  expect(r.stderr).toContain("closed");
-  expect(read(f.path)).toBe(before);
-});
-
-test("show --label note and W275 name --relabel", async () => {
-  const f = await seeded();
-  const shown = await run(["show", f.path, f.id, "--label", "名称"]);
-  expect(shown.stderr).toContain(`--relabel "名称" --to "NEW" --occurrence N`);
-  const w = JSON.parse((await run(["check", f.path, "--json"])).stdout).warnings.find((x: { code: string }) => x.code === "W275");
-  expect(w.message).toContain(`or rename one with issuemd body FILE ${f.id} --relabel "名称" --to "NEW" --occurrence N`);
-});
-
-test("a write without --dry-run or --if-unchanged is refused", async () => {
-  const f = await seeded();
-  const before = read(f.path);
-  const r = await run(["body", f.path, f.id, "--relabel", "备注", "--to", "说明"]);
-  expect(r.code).not.toBe(0);
-  expect(read(f.path)).toBe(before);
-});

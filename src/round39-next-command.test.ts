@@ -62,12 +62,6 @@ async function previewThenApply(argv: string[], expected: RegExp): Promise<strin
   return next;
 }
 
-test("prune --dry-run applies with --confirm --if-unchanged S-I", async () => {
-  const path = fixture(canonical);
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria-from-body", "--keep-body"])).code).toBe(0);
-  await previewThenApply(["prune", path, "2"], / --confirm --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}$/);
-});
-
 test.skipIf(!archiveWrites)("close --note --dry-run applies with --if-plan", async () => {
   const path = fixture(canonical);
   const next = await previewThenApply(["close", path, "2", "--status", "已修", "--criteria-from-body", "--note", "复核：重启后宽度保持"],
@@ -81,18 +75,6 @@ test.skipIf(!archiveWrites)("close --note on a closed row applies with --if-plan
   await previewThenApply(["close", path, "2", "--note", "补充复核"], / --if-plan v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
 });
 
-test("body --body-file --dry-run applies with --if-unchanged S-I", async () => {
-  const path = fixture(canonical);
-  const body = fixture("**现象**：甲。\n\n**验收判据**：乙。\n", "b.md");
-  await previewThenApply(["body", path, "2", "--body-file", body], / --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}$/);
-});
-
-test("sync --criteria-items --dry-run applies with --confirm --if-unchanged S-I", async () => {
-  const path = fixture(canonical);
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
-  await previewThenApply(["sync", path, "--criteria-items"], / --confirm --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}$/);
-});
-
 test.skipIf(!archiveWrites)("compact --dry-run applies with --if-plan", async () => {
   const rounds = [
     "",
@@ -103,12 +85,6 @@ test.skipIf(!archiveWrites)("compact --dry-run applies with --if-plan", async ()
   const criteria = "**验收判据**：重启后保持上次宽度。\n";
   const path = fixture(canonical.replace(criteria, criteria + rounds.join("\n") + "\n"));
   await previewThenApply(["compact", path, "--bodies", "keep-latest=1"], / --if-plan v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}$/);
-});
-
-test("a path that needs quoting survives the round trip", async () => {
-  const path = fixture(canonical, "it's a ledger.md");
-  const next = await previewThenApply(["rename", path, "2", "新 标题"], / --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}$/);
-  expect(next).toContain("'新 标题'");
 });
 
 async function cliWithStdin(args: string[], input: string) {
@@ -130,13 +106,6 @@ test("--body-file -: the command applies when the same bytes are piped again", a
   expect(readFileSync(path, "utf8")).not.toBe(before);
 });
 
-test("a preview with `--` gets the gate before `--`", async () => {
-  const path = fixture(canonical);
-  const next = await previewThenApply(["rename", path, "2", "--", "-新标题"], / --if-unchanged [0-9a-f]{16}-[0-9a-f]{48} -- '-新标题'$/);
-  expect(next).toContain(" -- ");
-  expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).summary).toBe("-新标题");
-});
-
 test("--body-file=- also gets the stdin note", async () => {
   const path = fixture(canonical);
   const dry = await cliWithStdin(["body", path, "2", "--body-file=-", "--dry-run"], "**现象**：甲。\n\n**验收判据**：乙。\n");
@@ -144,19 +113,6 @@ test("--body-file=- also gets the stdin note", async () => {
   const lines = dry.stderr.trimEnd().split("\n");
   expect(lines.at(-2)).toBe("note: the command reads stdin again; pipe the same bytes");
   expect(lines.at(-1)).toMatch(/^next: issuemd body .* --body-file=- --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}$/);
-});
-
-test("a no-change preview prints its full token and omits the next command", async () => {
-  const path = fixture(canonical);
-  const text = await run(["reopen", path, "2", "--dry-run"]);
-  expect(text.code).toBe(0);
-  expect(text.stdout).toBe("(no changes)\n");
-  expect(text.stderr).not.toContain("next: ");
-  const json = JSON.parse((await run(["reopen", path, "2", "--dry-run", "--json"])).stdout);
-  expect(json.dryRun).toBe(true);
-  expect(json.nextCommand).toBeUndefined();
-  expect(json.ifUnchanged).toMatch(/^[0-9a-f]{16}-[0-9a-f]{48}$/);
-  expect(text.stderr).toContain(`snapshot: ${json.ifUnchanged} (no changes to apply)\n`);
 });
 
 /** A shim `issuemd` on PATH, so a real shell can run the printed command. */

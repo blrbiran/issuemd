@@ -52,44 +52,6 @@ test("preview with --body-file prints S-I", async () => {
   expect(text.stderr).toContain(`--if-unchanged ${json.ifUnchanged}`);
 });
 
-test("changed input after preview exits 4 with E132", async () => {
-  const path = fixture(canonical);
-  const body = fixture("**现象**：甲。\n\n**验收判据**：乙。\n");
-  const token = await preview(["body", path, "2", "--body-file", body]);
-  writeFileSync(body, "**现象**：没审阅过的内容。\n\n**验收判据**：乙。\n");
-  const before = readFileSync(path, "utf8");
-  const applied = await run(["body", path, "2", "--body-file", body, "--if-unchanged", token]);
-  expect(applied.code).toBe(4);
-  expect(applied.stderr).toContain("E132");
-  expect(applied.stderr).toContain(`--body-file ${body}`);
-  expect(applied.stderr).toContain("re-run with --dry-run");
-  expect(readFileSync(path, "utf8")).toBe(before);
-  const json = JSON.parse((await run(["body", path, "2", "--body-file", body, "--if-unchanged", token, "--json"])).stdout);
-  expect(json.ok).toBe(false);
-  expect(json.code).toBe(4);
-});
-
-test("same input applies", async () => {
-  const path = fixture(canonical);
-  const body = fixture("**现象**：甲。\n\n**验收判据**：乙。\n");
-  const token = await preview(["body", path, "2", "--body-file", body]);
-  const applied = await run(["body", path, "2", "--body-file", body, "--if-unchanged", token]);
-  expect(applied.code).toBe(0);
-  expect(applied.stderr).not.toContain("inputs were not compared");
-  expect(readFileSync(path, "utf8")).toContain("**现象**：甲。");
-});
-
-test("a changed ledger is still E130, not E132", async () => {
-  const path = fixture(canonical);
-  const body = fixture("**现象**：甲。\n\n**验收判据**：乙。\n");
-  const token = await preview(["body", path, "2", "--body-file", body]);
-  expect((await run(["priority", path, "2", "P0"])).code).toBe(0);
-  const applied = await run(["body", path, "2", "--body-file", body, "--if-unchanged", token]);
-  expect(applied.code).toBe(4);
-  expect(applied.stderr).toContain("E130");
-  expect(applied.stderr).not.toContain("E132");
-});
-
 async function cliWithStdin(args: string[], input: string) {
   const child = Bun.spawn(["bun", "run", "bin/issuemd.ts", ...args], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   child.stdin.write(input);
@@ -112,16 +74,6 @@ test("--body-file -: the digest covers the bytes read from stdin", async () => {
   expect(same.code).toBe(0);
 }, 30_000);
 
-test("new --body-file: changed input is E132", async () => {
-  const path = fixture(canonical);
-  const body = fixture("**现象**：甲。\n\n**验收判据**：乙。\n");
-  const token = await preview(["new", path, "--title", "新条目", "--body-file", body]);
-  writeFileSync(body, "**现象**：丙。\n\n**验收判据**：乙。\n");
-  const applied = await run(["new", path, "--title", "新条目", "--body-file", body, "--if-unchanged", token]);
-  expect(applied.code).toBe(4);
-  expect(applied.stderr).toContain("E132");
-});
-
 test("bare S still applies with a note", async () => {
   const path = fixture(canonical);
   const body = fixture("**现象**：甲。\n\n**验收判据**：乙。\n");
@@ -131,18 +83,6 @@ test("bare S still applies with a note", async () => {
   expect(applied.stderr).toContain(
     `note: --if-unchanged ${token.slice(0, 16)} checks the ledger only; inputs were not compared (use S-I from the preview)`,
   );
-});
-
-test.skipIf(!archiveWrites)("close --criteria-file: changed input is E132", async () => {
-  const path = fixture(canonical);
-  const criteria = fixture("重启后保持上次宽度。\n");
-  const token = await preview(["close", path, "2", "--status", "已修", "--criteria-file", criteria]);
-  writeFileSync(criteria, "别的判据。\n");
-  const before = readFileSync(path, "utf8");
-  const applied = await run(["close", path, "2", "--status", "已修", "--criteria-file", criteria, "--if-unchanged", token]);
-  expect(applied.code).toBe(4);
-  expect(applied.stderr).toContain(`E132 inputs changed since the preview (--criteria-file ${criteria})`);
-  expect(readFileSync(path, "utf8")).toBe(before);
 });
 
 test.skipIf(!archiveWrites)("close --note-file: changed input is E132", async () => {
@@ -159,30 +99,6 @@ test.skipIf(!archiveWrites)("close --note-file: changed input is E132", async ()
   expect(applied.code).toBe(4);
   expect(applied.stderr).toContain(`E132 inputs changed since the preview (--note-file ${note})`);
   expect(readFileSync(path, "utf8")).toBe(before);
-});
-
-test("narrow --note-file and --criteria-file: changed input is E132", async () => {
-  const path = fixture(canonical);
-  const note = fixture("复测通过。\n");
-  const criteria = fixture("1. 新判据甲。\n2. 新判据乙。\n");
-  const argv = ["narrow", path, "2", "--note-file", note, "--criteria-file", criteria];
-  const token = await preview(argv);
-  writeFileSync(note, "改过的复核。\n");
-  const before = readFileSync(path, "utf8");
-  const applied = await run([...argv, "--if-unchanged", token]);
-  expect(applied.code).toBe(4);
-  expect(applied.stderr).toContain(`E132 inputs changed since the preview (--criteria-file ${criteria}, --note-file ${note})`);
-  expect(readFileSync(path, "utf8")).toBe(before);
-});
-
-test("swapping input flags between preview and apply still applies", async () => {
-  const path = fixture(canonical);
-  const note = fixture("复测通过。\n");
-  const criteria = fixture("1. 新判据甲。\n2. 新判据乙。\n");
-  const token = await preview(["narrow", path, "2", "--note-file", note, "--criteria-file", criteria]);
-  const applied = await run(["narrow", path, "2", "--criteria-file", criteria, "--note-file", note, "--if-unchanged", token]);
-  expect(applied.code).toBe(0);
-  expect(readFileSync(path, "utf8")).toContain("新判据甲");
 });
 
 test("body --from-manifest stays plan-gated: a changed item file is refused with exit 4", async () => {

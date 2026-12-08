@@ -46,34 +46,6 @@ async function expectConsistentPreview(path: string, moved: string[]) {
   return items.find((item) => item.id === "2")!;
 }
 
-test.skipIf(!archiveWrites)("one stamp moves an older unstamped round even when it follows the stamp", async () => {
-  const label = "第六十七轮复核";
-  const path = fixture(newest, head(label));
-  const text = await dryRun(path);
-  expect(text.code).toBe(0);
-  expect(text.stderr).toContain("move 1 blocks");
-  expect(text.stderr).toMatch(/#2 move .* \*\*第六十七轮复核\*\*/u);
-  const json = await dryRun(path, "2", "--json");
-  expect(json.code).toBe(0);
-  expect(labelsMoved(JSON.parse(json.stdout).items)).toEqual([label]);
-  await expectConsistentPreview(path, [label]);
-});
-
-test.each([
-  { label: "第九十九轮复核", stamped: [newest], reason: "newer round" },
-  { label: "第八十一轮复测", stamped: [newest], reason: "equal round" },
-  { label: "第七十轮复核", stamped: [head("第六十轮复核", 1), newest], reason: "one stamp across two numbered heads" },
-  { label: "第六十七轮复核（2026-12-03）", stamped: [newest], reason: "older round and newer date" },
-  { label: "第九十九轮复核（2026-12-01）", stamped: [newest], reason: "newer round and older date" },
-  { label: "复测（2026-12-03）", stamped: [newest], reason: "newer date alone" },
-  { label: "复测（2026-12-02）", stamped: [newest], reason: "equal date" },
-  { label: "第六十七轮复核", stamped: [head("日志", 1)], reason: "no stamped round number for comparison" },
-])("one stamp keeps $reason as may be newer", async ({ label, stamped }) => {
-  const path = fixture(head(label), ...stamped);
-  const item = await expectConsistentPreview(path, []);
-  expect(item.kept).toContainEqual({ label, reason: "may be newer" });
-});
-
 test.skipIf(!archiveWrites).each([
   { label: "复测（2026-12-01）", stamped: newest, reason: "older date alone" },
   { label: "第六十七轮复核（2026-12-01）", stamped: newest, reason: "older round and date" },
@@ -82,42 +54,9 @@ test.skipIf(!archiveWrites).each([
   await expectConsistentPreview(fixture(head(label), stamped), [label]);
 });
 
-test.each([
-  { label: "复测（2026-00-10）", reason: "an invalid calendar date" },
-  { label: "复测（2026-02-30）", reason: "a day the month does not have" },
-])("one stamp keeps an unstamped round whose only evidence is $reason", async ({ label }) => {
-  const path = fixture(head(label), newest);
-  const item = await expectConsistentPreview(path, []);
-  expect(item.kept).toContainEqual({ label, reason: "may be newer" });
-});
-
 test.skipIf(!archiveWrites).each(["2026-10-10", "0099-01-01", "0000-01-01"])("one stamp moves an unstamped round with valid date %s alone", async (date) => {
   const label = `复测（${date}）`;
   await expectConsistentPreview(fixture(head(label), newest), [label]);
-});
-
-test.skipIf(!archiveWrites)("an unstamped review head with no order can still be moved explicitly by name", async () => {
-  const label = "复测记录";
-  const path = fixture(head(label));
-  await expectConsistentPreview(path, []);
-  const named = await run(["body", path, "2", "--to-archive", "--block", label, "--dry-run", "--json"]);
-  expect(named.code).toBe(0);
-  expect(labelsMoved(JSON.parse(named.stdout).items)).toEqual([label]);
-});
-
-test.skipIf(!archiveWrites)("two distinct stamps preserve the original forward-direction move set", async () => {
-  const path = fixture(head("第六十七轮复核"), head("第六十轮复核", 1), head("第八十一轮复核", 2), head("第五十九轮复核"));
-  // Stamps point forward. Round 67 sits before both and is below 81. Stamp 1
-  // is outside the newest one stamp. Round 59 sits after both stamps and stays.
-  const item = await expectConsistentPreview(path, ["第六十七轮复核", "第六十轮复核"]);
-  expect(item.kept).toContainEqual({ label: "第五十九轮复核", reason: "may be newer" });
-});
-
-test.skipIf(!archiveWrites)("conflicting positions of distinct stamps still keep unstamped rounds", async () => {
-  const label = "第五十九轮复核";
-  const path = fixture(head("第八十轮复核", 2), head(label), head("第六十轮复核", 1), head("第八十一轮复核", 2));
-  const item = await expectConsistentPreview(path, ["第六十轮复核"]);
-  expect(item.kept).toContainEqual({ label, reason: "may be newer" });
 });
 
 const datedLegacy: RoundBlock = { label: "复测（2026-12-03）", line: 1, from: 0, to: 1, order: { date: "2026-12-03" }, riding: [] };

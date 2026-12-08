@@ -18,43 +18,6 @@ const fresh = () => {
   return path;
 };
 
-test("G6: list --all prints ## 索引 before open rows and ## 已关闭 before closed rows", async () => {
-  const path = fresh();
-  const open = (await run(["list", path])).stdout;
-  const closed = (await run(["list", path, "--closed"])).stdout;
-  const all = await run(["list", path, "--all"]);
-  expect(all.code).toBe(0);
-  expect(all.stdout).toBe(`## 索引\n${open}\n## 已关闭\n${closed}`);
-  const lines = all.stdout.split("\n");
-  expect(lines[0]).toBe("## 索引");
-  expect(lines.indexOf("## 已关闭")).toBeGreaterThan(0);
-});
-
-test("G6: an empty closed table prints no 已关闭 header; non-all and --json are unchanged", async () => {
-  const path = fresh();
-  const text = readFileSync(path, "utf8").split("\n");
-  writeFileSync(path, text.filter((line) => !/^\| (1|5|6|7–20) \|/.test(line)).join("\n"));
-  expect((await run(["list", path, "--closed"])).code).toBe(1);
-  const all = await run(["list", path, "--all"]);
-  expect(all.code).toBe(0);
-  expect(all.stdout.startsWith("## 索引\n")).toBe(true);
-  expect(all.stdout).not.toContain("## 已关闭");
-  const plain = await run(["list", path]);
-  expect(plain.stdout).not.toContain("## 索引");
-  const json = (await run(["list", path, "--all", "--json"])).stdout;
-  expect(json).not.toContain("## 索引");
-});
-
-test("G7: W250 on a closed singleton names (closed row L<n>)", async () => {
-  const path = fresh();
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "ok", "--keep-body"])).code).toBe(0);
-  const lines = readFileSync(path, "utf8").split("\n");
-  const row = lines.findIndex((line) => /^\| 2 \|/.test(line)) + 1;
-  expect(row).toBeGreaterThan(0);
-  const check = await run(["check", path]);
-  expect(check.stdout).toContain(`(closed row L${row})`);
-});
-
 test.skipIf(!archiveWrites)("G8: W278 copy hint names both header lines; W277 rename wording keeps line 2", async () => {
   const path = fresh();
   expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);

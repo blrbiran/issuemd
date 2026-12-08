@@ -121,17 +121,6 @@ test("a text receipt keeps its bytes: no snapshotBefore line", async () => {
   expect(result.stderr).not.toContain("snapshotBefore");
 });
 
-test("--help explains snapshot and snapshotBefore and points at the S-I apply token", async () => {
-  const help = (await run(["--help"])).stdout;
-  const line = help.split("\n").find((entry) => entry.trimStart().startsWith("--if-unchanged"));
-  expect(line).toBeDefined();
-  expect(help).toContain("snapshotBefore");
-  expect(help).toContain("what the write read");
-  expect(help).toContain("as the command leaves it, a content baseline");
-  expect(help).toContain("ifUnchanged token (S-I) or run its nextCommand");
-  expect(help).toContain("the preview's S-I token");
-});
-
 // Round 42 B4 (#268): the sync refusals used to print a bare `S`, which a copy
 // of the ledger elsewhere accepts. They now print the preview's `S-I`.
 test.each([

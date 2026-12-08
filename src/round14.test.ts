@@ -117,17 +117,6 @@ describe("show: check errors are reported even when every error is a bad row", (
     "| 4 | 观察 | P3 | 长列表滚动掉帧 |\n",
     "| 4 | 观察 | P3 | 长列表滚动掉帧 |\n| 8 | 未决 | P2 | 多余 | extra |\n"));
 
-  test("a ledger whose only error is E108 still gets a note", async () => {
-    const path = unreadable();
-    expect((await run(["check", path])).code).toBe(3);
-    const shown = await run(["show", path, "2"]);
-    expect(shown.code).toBe(0);
-    expect(shown.stderr).toContain("note: 'issuemd check' reports 1 error(s)");
-    const miss = await run(["show", path, "99"]);
-    expect(miss.code).toBe(1);
-    expect(miss.stderr).toContain("note: 'issuemd check' reports 1 error(s)");
-  });
-
   test("the note's N is every check error, not only the readable ones", async () => {
     const path = file(text(unreadable()).replace("### Issue 2: 侧栏宽度不可调", "### Issue 2: 侧栏宽度可以调"));
     const checked = await run(["check", path]);

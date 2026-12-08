@@ -69,30 +69,6 @@ test("same relative expunge destination spelling cannot resolve to an unreviewed
   } finally { process.chdir(cwd); }
 });
 
-test("operation options ignore flag order and keep byte-identical input copies equivalent", async () => {
-  const f = fixture();
-  const token = await plan(["body", f.file, "2", "--append", "--body-file", f.body]);
-  const applied = await run(["body", f.file, "2", `--body-file=${f.twin}`, "--if-unchanged", token, "--append"]);
-  expect(applied.code, applied.stderr).toBe(0);
-  expect(readFileSync(f.file, "utf8")).toContain("审阅过的补充。");
-});
-
-test("adopt preview's report is separate from applying the reviewed operation", async () => {
-  const f = fixture(canonical.replace("## 正文", "## 详细"));
-  const observed = join(f.dir, "preview-report.md");
-  const extra = join(f.dir, "not-reviewed.md");
-  const replayable = await json(["adopt", f.file, "--report", observed, "--dry-run"]);
-  const token = replayable.data.ifUnchanged as string;
-  const next = replayable.data.nextCommand as string;
-  expect(replayable.code).toBe(0);
-  expect(next).toBe(`issuemd adopt ${f.file} --if-unchanged ${token}`);
-  expect(existsSync(observed)).toBe(true);
-  const rejected = await json(["adopt", f.file, "--if-unchanged", token, "--report", extra]);
-  expect(rejected.code).toBe(4);
-  expect(existsSync(extra)).toBe(false);
-  expect((await run(next.split(" ").slice(1))).code).toBe(0);
-});
-
 test("wrong file, changed operation, and changed bytes retain distinct decisions", async () => {
   const f = fixture(), g = fixture();
   const args = ["body", f.file, "2", "--append", "--body-file", f.body];

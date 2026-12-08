@@ -30,46 +30,6 @@ const report = async (path: string, ...extra: string[]) => {
   return { code: result.code, w282: json.warnings.filter((w: { code: string }) => w.code === "W282") as { message: string; missingIds: number[] }[], json };
 };
 
-test("one W282 per ledger lists the missing ids; a range row covers its ids; --strict still passes", async () => {
-  const path = fresh(gapped);
-  const { code, w282 } = await report(path, "--strict");
-  expect(w282).toHaveLength(1);
-  expect(w282[0]!.missingIds).toEqual([5, 6]);
-  expect(w282[0]!.message).toBe("ids missing from the tables: 5, 6 (not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps; if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good");
-  expect(code).toBe(0);
-  const text = await run(["check", path]);
-  expect(text.stdout + text.stderr).toContain("W282");
-});
-
-test("a clean ledger with no gaps has no W282", async () => {
-  expect((await report(fresh(canonical))).w282).toEqual([]);
-});
-
-test("ids above the table maximum count only up to the high-water marker", async () => {
-  const gaps = await report(fresh(withPreamble("<!-- issuemd:high-water: 23 -->")));
-  expect(gaps.w282[0]!.missingIds).toEqual([5, 6, 21, 22, 23]);
-  expect((await report(fresh(gapped))).w282[0]!.missingIds).toEqual([5, 6]);
-});
-
-test("expunged, skipped and prose-cited ids are not W282; the cited one stays W271", async () => {
-  const path = fresh(withPreamble("<!-- issuemd:high-water: 20 -->\n<!-- issuemd:expunged: 5-6 -->"));
-  expect((await report(path)).w282).toEqual([]);
-  const skipped = fresh(withPreamble("<!-- issuemd:high-water: 20 -->\n<!-- issuemd:skipped: 5,6 -->"));
-  expect((await report(skipped)).w282).toEqual([]);
-  const cited = fresh(gapped.replace("## 附录", "见 #6 的后续。\n\n## 附录"));
-  const result = await report(cited);
-  expect(result.w282[0]!.missingIds).toEqual([5]);
-  expect(result.json.warnings.filter((w: { code: string; id?: string }) => w.code === "W271").map((w: { id: string }) => w.id)).toEqual(["6"]);
-});
-
-test("more than 20 missing ids list the first 20 and `… N more`; --json carries them all", async () => {
-  const path = fresh(withPreamble("<!-- issuemd:high-water: 60 -->"));
-  const { w282 } = await report(path);
-  expect(w282[0]!.missingIds).toEqual([5, 6, ...Array.from({ length: 40 }, (_, i) => 21 + i)]);
-  expect(w282[0]!.message).toContain("5, 6, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, …");
-  expect(w282[0]!.message).toContain("… 22 more (not expunged)");
-});
-
 test("sync --expunged --dry-run previews the marker; applying it clears W282 and merges with the existing marker", async () => {
   const path = fresh(withPreamble("<!-- issuemd:high-water: 22 -->\n<!-- issuemd:expunged: 21 -->"));
   const before = read(path);
@@ -110,14 +70,6 @@ test("sync --expunged adds the marker (and a high-water marker) when none exists
   expect(read(clean)).toBe(canonical);
 });
 
-test("sync --expunged with missing ids needs --dry-run or --if-unchanged: exit 2, bytes unchanged", async () => {
-  const path = fresh(gapped);
-  const result = await run(["sync", path, "--expunged"]);
-  expect(result.code).toBe(2);
-  expect(result.stderr).toContain("needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply");
-  expect(read(path)).toBe(gapped);
-});
-
 test.skipIf(!archiveWrites)("an id held only by a moved round's table in the archive file is not W282 and not recorded", async () => {
   const dir = join(root, `moved${++seq}`);
   mkdirSync(dir);
@@ -139,40 +91,3 @@ test.skipIf(!archiveWrites)("an id held only by a moved round's table in the arc
   expect(read(path)).toContain("<!-- issuemd:expunged: 2-3,5-6 -->");
 });
 
-test("a W225 cited table's ids are not W282", async () => {
-  const text = gapped.replace("## 附录", "## 变更记录\n\n| 编号 | 摘要 |\n|---|---|\n| 5 | 旧 |\n\n## 附录");
-  const result = await report(fresh(text));
-  expect(result.json.warnings.map((w: { code: string }) => w.code)).toContain("W225");
-  expect(result.w282[0]!.missingIds).toEqual([6]);
-});
-
-test("an id a close note reserves is not W282", async () => {
-  const path = fresh(canonical);
-  expect((await run(["close", path, "5", "--note", "五号备注"])).code).toBe(0);
-  writeFileSync(path, read(path).replace("| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n", "").replace("| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n", ""));
-  expect((await report(path)).w282[0]!.missingIds).toEqual([6]);
-});
-
-test("a suffixed row 3a counts as present for 3", async () => {
-  const text = gapped.replace("| 5 | ", "| 5 | ").replace("| 4 | 观察 | P3 | 长列表滚动掉帧 |\n", "| 4a | 观察 | P3 | 长列表滚动掉帧 |\n");
-  const found = (await report(fresh(text))).w282[0]?.missingIds;
-  expect(found).toEqual([5, 6]);
-});
-
-test("an id range above 100,000 skips W282 with a note in check text and --json, and in sync --expunged", async () => {
-  const text = gapped.replace("7–20", "7–200000");
-  const path = fresh(text);
-  const json = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(json.warnings.filter((w: { code: string }) => w.code === "W282")).toEqual([]);
-  expect(json.notes).toEqual(["W282 skipped: the id range exceeds 100,000"]);
-  expect((await run(["check", path])).stdout).toContain("note: W282 skipped: the id range exceeds 100,000");
-  const sync = await run(["sync", path, "--expunged"]);
-  expect(sync.code).toBe(0);
-  expect(sync.stdout + sync.stderr).toContain("W282 skipped: the id range exceeds 100,000");
-  expect(read(path)).toBe(text);
-});
-
-test("sync --expunged conflicts with other modes", async () => {
-  const result = await run(["sync", fresh(gapped), "--expunged", "--fix-tables"]);
-  expect(result.code).toBe(2);
-});

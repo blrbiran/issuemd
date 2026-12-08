@@ -541,13 +541,6 @@ test("body append moves unlabelled retest notes outside the criteria block", asy
   expect(report.warnings).toContainEqual(expect.objectContaining({ code: "W261", id: "21" }));
 });
 
-test("unknown commands keep failure status when help is requested", async () => {
-  const result = await run(["misspelled", "--help"]);
-  expect(result.code).toBe(2);
-  expect(result.stdout).toBe("");
-  expect(result.stderr).toContain("unknown command 'misspelled'");
-});
-
 test("version flag reports the package version and appears in help", async () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   const version = await run(["--version"]);

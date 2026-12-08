@@ -37,16 +37,6 @@ test.skipIf(!archiveWrites)("a clean default close: no W277/W278, size.archiveFi
   expect(Object.keys(json.size.archiveFile.byKind)).toEqual(["body"]);
 });
 
-test("no archive file and no pointers: no archiveFile field, no diagnostics", async () => {
-  const dir = join(root, `${++seq}`);
-  mkdirSync(dir);
-  const path = join(dir, "x.md");
-  writeFileSync(path, canonical);
-  const { json, codes } = await check(path);
-  expect(json.size.archiveFile).toBeUndefined();
-  expect(codes).not.toContain("W278");
-});
-
 test.skipIf(!archiveWrites)("W277: torn tail, malformed middle frame, BOM, CRLF, foreign header", async () => {
   const torn = await closed();
   writeFileSync(torn.archive, read(torn.archive) + "\n### #9 关闭正文（issuemd 外置，勿手改）\n");

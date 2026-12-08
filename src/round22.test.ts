@@ -263,12 +263,6 @@ describe("write diagnostics", () => {
     }
   });
 
-  test("a missing file is not described as read-only", async () => {
-    const gone = join(dir, "vanished.md");
-    const result = await run(["priority", gone, "2", "P3"]);
-    expect(result.code).toBe(2);
-    expect(result.stderr).not.toContain("read-only");
-  });
 });
 
 

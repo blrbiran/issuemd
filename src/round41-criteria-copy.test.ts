@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { canonical, tempDir } from "../tests/kit.js";
@@ -54,46 +54,3 @@ test("A6: W261, new and sync --criteria-labels give the same relabel command", a
   expect((await showJson(path)).criteriaItems).toEqual(["a", "b"]);
 });
 
-test("A11: close --keep-body numbers two criteria blocks like the read view", async () => {
-  const path = ledger("**现象**：x\n\n**验收判据**\n\n1. A\n2. B\n\n**现场**：y\n\n**验收判据**\n\n1. C\n");
-  const view = (await showJson(path)).criteria;
-  expect(view).toBe("1. A；2. B；3. C");
-  const closed = await run(["close", path, "2", "--keep-body", "--criteria-from-body"]);
-  expect(closed.code).toBe(0);
-  expect(readFileSync(path, "utf8")).toContain("1. A；2. B；3. C");
-  expect((await run(["show", path, "2", "--json"])).stdout).toContain("1. A；2. B；3. C");
-});
-
-test("A11: new with duplicate criteria labels prints W206 on stderr", async () => {
-  const file = join(dir, `body-${++sequence}.md`);
-  writeFileSync(file, "**验收判据**：\n\n1. a\n\n**现场**：y\n\n**验收判据**：\n\n1. b\n");
-  const made = await run(["new", ledger(continued), "--title", "dup", "--body-file", file]);
-  expect(made.code).toBe(0);
-  expect(made.stderr.split("\n").some((line) => line.startsWith("warning: W206"))).toBe(true);
-});
-
-test("A12: W268 + W281 refusal names --keep-body once; check W268 drops the 复核记录 advice", async () => {
-  const path = ledger(`**现象**：x\n\n**验收判据**\n\n1. 甲。\n\n**说明**：这是一段叙述，不属于判据本身。\n\n2. 乙。\n\n**复核记录**：说明。\n\n3. 丙。\n`);
-  const found = await warningsOf(path);
-  expect(found.map(({ code }) => code)).toContain("W281");
-  const w268 = found.filter(({ code }) => code === "W268");
-  expect(w268.length).toBeGreaterThan(0);
-  for (const w of w268) expect(w.message).not.toContain("**复核记录**");
-  const refused = await run(["close", path, "2", "--keep-body", "--criteria-from-body"]);
-  expect(refused.code).toBe(2);
-  expect(refused.stderr.split("--keep-body").length - 1).toBe(1);
-  expect(refused.stderr).toContain("--keep-body does not help");
-});
-
-test("final review Minor 3: W264 + W281 refusal names --keep-body once", async () => {
-  const path = ledger(`**现象**：x\n\n**验收判据**\n\n1. 甲。\n2. 乙。\n\n**复核记录**：说明。\n\n3. 丙。\n\n**补充判据**：丁。\n`);
-  const codes = (await warningsOf(path)).map(({ code }) => code);
-  expect(codes).toContain("W281");
-  expect(codes).toContain("W264");
-  const refused = await run(["close", path, "2", "--keep-body", "--criteria-from-body"]);
-  expect(refused.code).toBe(2);
-  expect(refused.stderr).toContain("W264 ");
-  expect(refused.stderr).toContain("Merge it with 'issuemd sync FILE --merge-nearby', or pass reviewed --criteria TEXT");
-  expect(refused.stderr.split("--keep-body").length - 1).toBe(1);
-  expect(refused.stderr).toContain("--keep-body does not help");
-});

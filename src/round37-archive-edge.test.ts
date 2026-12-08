@@ -94,20 +94,6 @@ test.skipIf(!archiveWrites)("a torn archive tail does not hide a complete frame 
   expect(shown.stdout).toContain(PHENOMENON);
 });
 
-test.skipIf(!archiveWrites)("a pointer next to a kept body: the kept body is shown and the conflict named", async () => {
-  const framed = await closed();
-  const kept = fresh();
-  expect((await run(["close", kept.path, "2", "--criteria-from-body", "--keep-body"])).code).toBe(0);
-  const pointer = readFileSync(framed.path, "utf8").split("\n").find((line) => line.startsWith("<!-- issuemd:archived kind=body key=2 "))!;
-  writeFileSync(kept.archive, readFileSync(framed.archive));
-  writeFileSync(kept.path, readFileSync(kept.path, "utf8").replace("## 附录\n", `## 附录\n\n${pointer}\n`));
-  const shown = await run(["show", kept.path, "2", "--json"]);
-  const view = JSON.parse(shown.stdout);
-  expect(view.body.source).toBeUndefined();
-  expect(view.body.archived).toBe(true);
-  expect(shown.stderr).toMatch(/#2 also has an archive pointer \(L\d+\).*W278/);
-});
-
 test.skipIf(!archiveWrites)("label line numbers in an archive-file body are archive-file lines", async () => {
   const text = canonical.replace("**期望**：可拖拽并记忆。", "**备注**：甲\n**备注**：乙");
   const { path, archive } = await closed(text);

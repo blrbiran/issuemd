@@ -28,12 +28,6 @@ test("limits --id reads one body on the same basis as W201", async () => {
   expect(text.stdout).toContain("3 lines");
 });
 
-test("limits --id reports an absent id with a read failure envelope", async () => {
-  const result = await run(["limits", file, "--id", "99", "--json"]);
-  expect(result.code).toBe(3);
-  expect(JSON.parse(result.stdout)).toEqual({ ok: false, code: 3, command: "limits", id: "99", error: expect.stringContaining("no such issue") });
-});
-
 for (const [flag, ...value] of [["--body-bytes", "10"], ["--body-lines", "10"], ["--clear"], ["--dry-run"], ["--if-unchanged", "invalid"]]) {
   test(`limits --id rejects ${flag}`, async () => {
     const result = await run(["limits", file, "--id", "2", flag!, ...value, "--json"]);

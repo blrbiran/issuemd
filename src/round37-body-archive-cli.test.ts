@@ -277,13 +277,6 @@ test.skipIf(!archiveWrites)("beforePublish runs under the lock; a returned strin
   expect(() => read(f.archive)).toThrow();
 });
 
-test("help lists the new body options", async () => {
-  const help = await run(["body", "--help"]);
-  for (const option of ["--to-archive", "--from-archive", "--all-open", "--keep-latest", "--keep ", "--block"]) {
-    expect(help.stdout).toContain(option);
-  }
-});
-
 // Parked item 3 (T4b): a merged open row is named as skipped only when one of
 // its ids has a body with round blocks — otherwise there is nothing to skip.
 test.skipIf(!archiveWrites)("all-open names a merged open row as skipped only when its body has round blocks", async () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { payloadSha, prepareArchive, publishFrames, type PreparedArchive } from "./archive-file.js";
@@ -102,15 +102,6 @@ test("the pointer chooses the frame: close→reopen→edit→close leaves two fr
   expect(result.code).toBe(0);
   expect(bodyOf(read(path), "2")!.join("\n")).toContain("新正文");
   expect(read(path)).not.toContain("旧正文");
-});
-
-test("neither kept body nor pointer (e.g. after --drop-body): skeleton, as before", async () => {
-  const { path, archive } = fresh();
-  await run(["close", path, "2", "--criteria-from-body", "--drop-body"]);
-  const result = await run(["reopen", path, "2"]);
-  expect(result.code).toBe(0);
-  expect(result.stderr).toContain("skeleton");
-  expect(existsSync(archive)).toBe(false);
 });
 
 test("a kept body and a pointer for the same id: 3, naming both", async () => {

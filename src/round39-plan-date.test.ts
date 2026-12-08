@@ -182,11 +182,6 @@ test("body --append (an --if-unchanged path) still dates the injected label with
   expect(existsSync(f.archive)).toBe(false);
 });
 
-test("help names the v2 token", async () => {
-  const help = await run(["close", "--help"]);
-  expect(help.stdout + help.stderr).toContain("v2:");
-});
-
 test.skipIf(!archiveWrites)("a dated token whose date was edited exits 4 for every plan verb and writes nothing", async () => {
   const forge = (token: string) => token.replace(/^(v[23]):\d{4}-\d{2}-\d{2}:/, "$1:2099-01-01:");
   on("2026-12-01");

@@ -34,17 +34,6 @@ for (const [command, ...args] of [["counts"], ["find", "登录"], ["check"], ["s
   }
 }
 
-test("check --json keeps the full diagnostic view on E120", async () => {
-  const result = await run(["check", broken, "--json"]);
-  expect(result.code).toBe(3);
-  expect(JSON.parse(result.stdout)).toMatchObject({
-    ok: false,
-    file: broken,
-    snapshot: expect.stringMatching(/^[a-f0-9]{16}$/),
-    errors: [expect.objectContaining({ code: "E120" })],
-  });
-});
-
 test("a globally recognized option still needs to be declared by the read command", async () => {
   const result = await run(["counts", canonical, "--json", "--strict"]);
   expect(result.code).toBe(2);
@@ -53,13 +42,6 @@ test("a globally recognized option still needs to be declared by the read comman
   const read = await run(["read", canonical, "附录", "--json", "--bogus"]);
   expect(read.code).toBe(2);
   expect(read.stdout).toBe("");
-});
-
-test("a command spelled as an option value does not select a JSON envelope", async () => {
-  const result = await run(["--title", "counts", "bogus", "--json", "--bogus"]);
-  expect(result.code).toBe(2);
-  expect(result.stdout).toBe("");
-  expect(result.stderr).toContain("Unknown option '--bogus'");
 });
 
 for (const filter of [["--status", "观察"], ["--status=观察"]]) {
@@ -109,18 +91,6 @@ test("list treats --json after the delimiter as an extra positional", async () =
   expect(result.code).toBe(2);
   expect(result.stdout).toBe("");
   expect(result.stderr).toStartWith("usage: issuemd list");
-});
-
-test("list with no file keeps its usage error byte for byte in text and JSON", async () => {
-  // Captured from fdb10eb before --ids-only was introduced.
-  const usage = "usage: issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--with-body [--fields LIST|all]]]";
-  const stderr = usage + "\n";
-  expect(await run(["list"])).toEqual({ code: 2, stdout: "", stderr });
-  expect(await run(["list", "--json"])).toEqual({
-    code: 2,
-    stdout: `{"ok":false,"code":2,"command":"list","error":"${usage}"}\n`,
-    stderr,
-  });
 });
 
 test("list keeps the bytes of its existing failure envelope", async () => {

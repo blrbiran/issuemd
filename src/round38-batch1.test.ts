@@ -49,17 +49,6 @@ for (const mode of ["--drop", "--to-archive", "--from-archive"]) {
   });
 }
 
-test("#214 spelled levels still pick each twin; no false W203 note", async () => {
-  const f = fresh(twins);
-  const h2 = await run(["section", f.path, "## 同名节", "--drop", "--dry-run"]);
-  expect(h2.code).toBe(0);
-  expect(h2.stderr).not.toContain("W203");
-  expect(h2.stderr).not.toContain("refer to");
-  const h3 = await run(["section", f.path, "### 同名节", "--drop", "--dry-run"]);
-  expect(h3.code).toBe(0);
-  expect(h3.stderr).not.toContain("W203");
-});
-
 test("#214 the W203 note names only real guide references", async () => {
   const text = twins.replace("## 怎么用\n", "## 怎么用\n\n见 `## 同名节` 一节。\n");
   const f = fresh(text);

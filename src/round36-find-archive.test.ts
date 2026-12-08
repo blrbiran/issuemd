@@ -52,12 +52,3 @@ test.skipIf(!archiveWrites)("an archive file that cannot be read is skipped and 
   expect(result.scope).toMatchObject({ archiveFrames: 0, archiveFileSkipped: true, complete: false });
 });
 
-test("no archive file: scope counts zero frames and stays complete", async () => {
-  const dir = join(root, `${++seq}`);
-  mkdirSync(dir);
-  const path = join(dir, "x.md");
-  writeFileSync(path, canonical);
-  const result = await find(path, "侧栏固定");
-  expect(result.scope).toMatchObject({ archiveFrames: 0, archiveFileSkipped: false, complete: true });
-  expect(result.matches.map((match: { where: string }) => match.where)).toEqual(["body"]);
-});

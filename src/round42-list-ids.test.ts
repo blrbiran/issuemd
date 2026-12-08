@@ -42,11 +42,6 @@ for (const [flag, ...values] of [["--with-body"], ["--fields", "all"], ["--expan
   });
 }
 
-test("list --help advertises --ids-only in the usage line", async () => {
-  const help = await run(["list", "--help"]);
-  expect(help.stdout.split("\n")[0]).toContain("--ids-only");
-});
-
 // Assert the table's exact commands and evaluate the jq paths with JSON.parse.
 const examples = [
   {

@@ -97,14 +97,6 @@ test("lines inside a fence or an HTML comment after a frame are not stray", asyn
   expect(json.size.strayAppendixBytes).toBe(0);
 });
 
-test("text after a kept-body archive (no end marker of its own kind) is not W284", async () => {
-  const archive = "### #1 登录页闪烁（已关闭，正文保留）\n<!-- issuemd:kept-body:v3 -->\n<!-- issuemd:kept-body:start -->\n<!-- issuemd:kept-body:lines:1 -->\nold body\n\n<!-- issuemd:kept-body:end -->\n";
-  const f = fresh(`${canonical.trimEnd()}\n\n${archive}游离一\n游离二\n`);
-  const { json } = await checkJson(f.path);
-  expect(w284(json)).toEqual([]);
-  expect(json.size.strayAppendixBytes).toBe(0);
-});
-
 test.skipIf(!archiveWrites)("text after a close-note pointer block is W284 and names the moved note", async () => {
   const f = fresh(canonical);
   for (const note of ["第一", "第二"]) expect((await run(["close", f.path, "1", "--note", note])).code).toBe(0);
@@ -153,22 +145,3 @@ test("a #### heading after a frame ends the run", async () => {
   expect(w284((await checkJson(f.path)).json)).toEqual([]);
 });
 
-test("a pointer-shaped marker inside a kept-body payload in 附录 does not start a run", async () => {
-  const marker = "<!-- issuemd:archived kind=criteria key=1 sha256=0123456789abcdef -->";
-  const archive = `### #1 登录页闪烁（已关闭，正文保留）\n<!-- issuemd:kept-body:v3 -->\n<!-- issuemd:kept-body:start -->\n<!-- issuemd:kept-body:lines:3 -->\n${marker}\n后续旧正文\n再一行\n\n<!-- issuemd:kept-body:end -->\n`;
-  const f = fresh(`${canonical.trimEnd()}\n\n${archive}`);
-  const { json } = await checkJson(f.path);
-  expect(w284(json)).toEqual([]);
-  expect(json.size.strayAppendixBytes).toBe(0);
-});
-
-test("text after a criteria items record is W284 naming the record", async () => {
-  const { criteriaCellFingerprint } = await import("./criteria-items-record.js");
-  const cell = "`a1b2c3d`：连续 3 轮 12/12";
-  const record = ["### 关闭判据记录 #1（2026-12-01）", `<!-- issuemd:criteria-items:v1 id=1 cell=${criteriaCellFingerprint(cell)} lines=1 -->`, "~~~", cell, "~~~", "<!-- issuemd:criteria-items:end -->"];
-  const f = fresh(canonical.replace("## 附录\n", `## 附录\n\n${record.join("\n")}\n游离甲\n游离乙\n`));
-  const found = w284((await checkJson(f.path)).json);
-  expect(found).toHaveLength(1);
-  expect(found[0]!.message).toContain("2 line(s) (2 with text)");
-  expect(found[0]!.message).toContain("after the criteria items record #1");
-});
