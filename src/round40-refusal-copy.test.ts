@@ -1,16 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 40 §8/§9 (#262, #260): actionable refusal copy; W281 in previews.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round40-copy-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-round40-copy-");
 let seq = 0;
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const fresh = async (body: string) => {
   const dir = join(root, `${++seq}`);
   mkdirSync(dir);

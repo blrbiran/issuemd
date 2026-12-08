@@ -1,19 +1,17 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from "./archive-file.js";
 import { checkLedger, STRICT_EXEMPT_WARNINGS } from "./ledger-check.js";
 import { built } from "../tests/built.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 C, Task 7 (spec §7, §15.1, §15.5): reading archived evidence back,
 // `find` on the new frame kinds, and the check diagnostics W278/W279/size.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round37-views-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round37-views-");
 let seq = 0;
 const fresh = (text: string) => {
   const dir = join(root, `${++seq}`);

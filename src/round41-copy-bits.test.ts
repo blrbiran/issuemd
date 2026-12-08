@@ -1,15 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 41 Task 14 (F3a-F3c, F4; G6-G9): list --all section headers, W250
 // closed-row line, W278 copy hint naming both header lines, stamp docs.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round41-copy-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round41-copy-");
 const reference = (name: string) => readFileSync(new URL(`../skills/issuemd/references/${name}`, import.meta.url), "utf8");
 let seq = 0;
 const fresh = () => {

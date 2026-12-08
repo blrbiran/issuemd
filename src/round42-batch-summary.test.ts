@@ -1,12 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r42-batch-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-r42-batch-");
 const old = "**第一轮复核（2026-11-01）**：旧证据。";
 const latest = "**第二轮复核（2026-11-02）**：新证据。";
 const bytes = Buffer.byteLength(old);

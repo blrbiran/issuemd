@@ -1,12 +1,11 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round18-"));
+const dir = tempDir("issuemd-round18-");
 
 function ledgerFile(name: string, text: string): string {
   const file = join(dir, name);
@@ -435,4 +434,3 @@ test("sync does not report a title change when its candidate is refused", async 
   expect(readFileSync(file, "utf8")).toBe(before);
 });
 
-afterAll(() => rmSync(dir, { recursive: true, force: true }));

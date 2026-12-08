@@ -1,13 +1,12 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ledgerIdentityDigest } from "./body-manifest.js";
 import { inputDigest, run } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round42-drop-block-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-round42-drop-block-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const body = "**现象**：甲\n**根因**：乙\n**现场**：复现步骤\n**验收判据**：丙\n";
 let sequence = 0;

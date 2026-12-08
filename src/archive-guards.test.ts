@@ -1,19 +1,17 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, archiveHeaderLedger, archiveWritesSupported, serializeArchiveFrame } from "./archive-file.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 36 T4: an archive file passed where a ledger belongs is refused with
 // exit 2 naming the ledger (spec §1); stdin has no directory and no archive;
 // Windows does not get archive writes (spec §12).
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-archive-guards-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-archive-guards-");
 const archiveText = [ARCHIVE_HEADER("issue-x.md"), serializeArchiveFrame({ kind: "body", key: "2", date: "2026-12-01", payload: ["", "正文"] })]
   .map((block) => block.join("\n")).join("\n\n") + "\n";
 const archivePath = join(dir, "issue-x.archive.md");

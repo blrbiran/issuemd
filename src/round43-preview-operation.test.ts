@@ -1,13 +1,11 @@
-import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { __setTestHook } from "./io.js";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-operation-preview-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-operation-preview-");
 const cwd = process.cwd();
 let next = 0;
 function fixture(text = canonical) {

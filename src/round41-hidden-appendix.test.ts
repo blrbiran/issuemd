@@ -1,9 +1,9 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 41 A1 + E1: a `## 附录`-shaped line hidden by a fence / comment / raw
 // HTML block is only an archive hazard when that block does not open and
@@ -11,9 +11,7 @@ import { run } from "./cli.js";
 // frame, or the stretch between two visible headings). A diff context line
 // quoted in an issue body must not block every close on the ledger.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round41-hidden-appendix-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round41-hidden-appendix-");
 
 let seq = 0;
 const fresh = (text: string) => {

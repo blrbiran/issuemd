@@ -1,20 +1,18 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, archiveFrameHeading, parseArchive, payloadSha, serializeArchiveFrame, type FrameInput } from "./archive-file.js";
 import { archivedPointers, inPlaceMarkers, parseLedger } from "./ledger.js";
 import { removeArchivedPointer, setArchivedPointer } from "./ledger-edit.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 C, Task 1 (spec §4.0, §15.1, §15.8): archive markers carry a kind.
 // 附录's pointer block holds body/criteria; evidence and section markers stay
 // where they were written, and every kind counts as relying on the archive.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round37-kinds-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round37-kinds-");
 let seq = 0;
 const fresh = (text = canonical) => {
   const dir = join(root, `${++seq}`);

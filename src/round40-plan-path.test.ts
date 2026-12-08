@@ -1,9 +1,9 @@
-import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 40 §4 / §12 R1 (dogfood #259): every --if-plan token binds the
 // ledger's identity (real path + parent directory identity) as well as its
@@ -11,9 +11,7 @@ import { run } from "./cli.js";
 // copy elsewhere; the same file under another spelling (relative path,
 // symlink) is the same ledger.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round40-plan-path-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round40-plan-path-");
 const PROSE = canonical.replace("**期望**：可拖拽并记忆。", "**期望**：可拖拽并记忆。\n\n一段散文，备份到归档文件。");
 const ROUNDS2 = [
   "",

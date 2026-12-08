@@ -1,21 +1,19 @@
-import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { payloadSha, prepareArchive, publishFrames, type PreparedArchive } from "./archive-file.js";
 import { setArchivedPointer } from "./ledger-edit.js";
 import { bodyBlocks, parseLedger } from "./ledger.js";
 import { decodeDocument, joinDocument } from "./io.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 36 T6b: reopen restores a body from an archive-file frame (spec §7),
 // in the order kept-body+pointer → kept-body → pointer → skeleton.
 // Frames are seeded directly (publishFrames + setArchivedPointer); the close
 // that writes them by default arrives in T5.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round36-reopen-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round36-reopen-");
 let seq = 0;
 const fresh = (text = canonical) => {
   const dir = join(root, `${++seq}`);

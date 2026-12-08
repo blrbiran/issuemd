@@ -3,17 +3,16 @@
  * Each describe names the dogfood issue number it pins down.
  */
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 
 import { run } from "../src/cli.js";
+import { tempDir } from "../tests/kit.js";
 
 const TEMPLATE = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
-const dir = mkdtempSync(join(tmpdir(), "issuemd-dogfood-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-dogfood-");
 
 let counter = 0;
 function file(content = TEMPLATE, ext = "md"): string {

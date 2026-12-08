@@ -1,17 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 40 fix wave (whole-branch review): `new --id N` past the next free id
 // records the ids it jumps over in the skipped marker, and the prose-skip
 // note is one line per id with the line number `check` will show.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round40-new-skips-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-round40-new-skips-");
 // canonical's highest id is 20 (the 7–20 range row), so the next free id is 21.
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 
 let seq = 0;
 const fresh = (text: string) => {

@@ -1,16 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 38 batch 1: #214 criterion 2 (a bare title naming an H2 and an 附录
 // H3), #228 edge (body writes next to an unclosed fence), and round 37's
 // parked "same-content second move" for sections.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round38-batch1-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round38-batch1-");
 let seq = 0;
 const fresh = (text: string) => {
   const dir = join(root, `${++seq}`);

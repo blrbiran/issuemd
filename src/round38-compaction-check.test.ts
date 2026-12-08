@@ -1,18 +1,17 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { inPlaceMarkers, parseLedger } from "./ledger.js";
 import { built } from "../tests/built.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 38 Task 6 (spec §4.4, §8 R10): `check` reports the issues whose older
 // review rounds `body --all-open --to-archive --keep-latest 1` would move, with
 // the same planner, and never as a warning.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r38-compaction-check-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r38-compaction-check-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} 2026-12-02 -->`;
 

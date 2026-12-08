@@ -1,12 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
-const directory = mkdtempSync(join(tmpdir(), "issuemd-unclosed-fence-"));
-afterAll(() => rmSync(directory, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const directory = tempDir("issuemd-unclosed-fence-");
 let fixtureId = 0;
 
 function fixture(content: string): string {

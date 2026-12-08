@@ -1,20 +1,18 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { archiveMasks } from "./ledger.js";
+import { canonical, tempDir as scratchDir } from "../tests/kit.js";
 
 test("an inline comment pair does not unset the raw HTML block mask", () => {
   const masks = archiveMasks(["<div><!-- a --> <!-- b", "raw text", "", "visible again"]);
   expect(masks.rawHtml).toEqual([true, true, false, false]);
 });
 
-const tempDir = mkdtempSync(join(tmpdir(), "issuemd-round25-"));
-afterAll(() => rmSync(tempDir, { recursive: true, force: true }));
+const tempDir = scratchDir("issuemd-round25-");
 
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 
 function fixture(name: string, content: string): string {
   const file = join(tempDir, name);

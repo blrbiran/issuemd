@@ -1,17 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // #201: `body --append` wrote a second copy of an existing label without a
 // word, but `--before` then refused to target a label that occurs twice — one
 // successful write made the label permanently unaddressable. The write side
 // and the locate side now share one rule: the label must stay unique.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-append-duplicate-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-append-duplicate-");
 let seq = 0;
 const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
 const body = (text: string) => { const p = join(dir, `b-${++seq}.md`); writeFileSync(p, text); return p; };

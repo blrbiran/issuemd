@@ -1,14 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
 const canonical = fileURLToPath(new URL("../fixtures/canonical-clean.md", import.meta.url));
-const root = mkdtempSync(join(tmpdir(), "issuemd-read-envelope-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-read-envelope-");
 const missing = join(root, "missing.md");
 const broken = join(root, "broken.md");
 writeFileSync(broken, "# Plain text\n");

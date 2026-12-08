@@ -1,14 +1,12 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round42-expunge-to-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round42-expunge-to-");
 const row5 = "| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n";
 const without5 = canonical.replace(row5, "");
 const withPreamble = (markers: string, text = canonical) => text.replace("## 怎么用", `${markers}\n\n## 怎么用`);

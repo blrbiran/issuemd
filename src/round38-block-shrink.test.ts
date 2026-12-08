@@ -1,8 +1,8 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 38 #215: a whole-body rewrite that shrinks a block (the label stays,
 // non-empty lines go) was silent: `warnings: []`, exit 0, `check --strict`
@@ -10,8 +10,7 @@ import { run } from "./cli.js";
 // one W280 record per removed, emptied or shrunk block (and shrunk preamble)
 // into the receipt's `warnings[]`. Write-time only, like W276; never a gate.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r38-shrink-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r38-shrink-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 let seq = 0;
 const write = (name: string, text: string) => { const p = join(dir, name); writeFileSync(p, text); return p; };

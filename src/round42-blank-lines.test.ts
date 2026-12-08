@@ -1,19 +1,12 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { lostRecordLine } from "./ledger.js";
+import { canonical, tempDir, writer } from "../tests/kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r42-blank-lines-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text = canonical): string {
-  const path = join(dir, `ledger ${++sequence}.md`);
-  writeFileSync(path, text);
-  return path;
-}
+const dir = tempDir("issuemd-r42-blank-lines-");
+const fixture = writer(dir, (n) => `ledger ${n}.md`, () => canonical);
 
 const maxBlankRun = (text: string) => {
   let run = 0;

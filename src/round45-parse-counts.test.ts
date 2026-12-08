@@ -1,13 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { __resetTestParseCounts, __setTestHook, __testParseCounts } from "./io.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r45-counts-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-r45-counts-");
 
 async function measure(args: string[], enabled = true) {
   const previous = process.env.ISSUEMD_TEST_HOOKS;
@@ -94,6 +91,7 @@ import { inventoryCloseNotes } from "./close-notes.js";
 import { proseScan } from "./ledger-search.js";
 import { appendixBlankRuns } from "./blank-lines.js";
 import { projectionStats, resetProjectionStats, countingProjections } from "./ledger-facts.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 test("one check executes each shared projection once (round 62)", async () => {
   const path = join(dir, "projections.md");

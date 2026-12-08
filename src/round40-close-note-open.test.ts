@@ -1,17 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 40 §3 + §12 R10/R11 (dogfood #265): `close --note` on an open issue
 // closes it, so it needs an explicit --status; earlier notes of a reopened
 // issue are marked beforeReopen in show.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round40-note-open-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round40-note-open-");
 let seq = 0;
 const fresh = (name = "x.md") => {
   const dir = join(root, `${++seq}`);

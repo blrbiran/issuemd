@@ -1,17 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { __commitWithArchiveForTest, run } from "./cli.js";
 import { parseArchive } from "./archive-file.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 C, Task 8 (spec §4.2, §6.1, §15.7): `section --to-archive`,
 // `section --from-archive` and `read --archived`.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round37-section-archive-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round37-section-archive-");
 let seq = 0;
 const fresh = (text: string) => {
   const dir = join(root, `${++seq}`);

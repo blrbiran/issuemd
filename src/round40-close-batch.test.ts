@@ -1,23 +1,21 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { __setTestHook } from "./io.js";
 import { run } from "./cli.js";
 import { archiveInventory, parseLedger } from "./ledger.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 40 §5 + §12 R2–R7, N1, N2 (dogfood #261): `close FILE ID ID…`
 // closes several open ids in one atomic write.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round40-close-batch-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-round40-close-batch-");
 afterEach(() => {
   __setTestHook(undefined);
   delete process.env.ISSUEMD_TEST_HOOKS;
   delete process.env.ISSUEMD_TEST_DATE;
 });
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 let seq = 0;
 const fresh = (text = canonical) => {
   const dir = join(root, `${++seq}`);

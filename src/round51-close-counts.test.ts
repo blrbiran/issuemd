@@ -1,16 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { __resetTestParseCounts, __setTestHook, __testParseCounts } from "./io.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 51: one close attempt parses its final candidate bytes once. The
 // budget is exact: a regression that adds a redundant parse must fail here.
 // The default backup already used one final parse before this change.
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r51-counts-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-r51-counts-");
 
 async function measure(args: string[], source = canonical) {
   const previous = process.env.ISSUEMD_TEST_HOOKS;

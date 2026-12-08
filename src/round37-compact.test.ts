@@ -1,17 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { parseArchive } from "./archive-file.js";
 import { __setTestHook } from "./io.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 C, Task 10 (spec §10): `issuemd compact` — criteria, section and
 // body evidence moves in one preview and one commit.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round37-compact-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round37-compact-");
 let seq = 0;
 const fresh = (text: string) => {
   const dir = join(root, `${++seq}`);

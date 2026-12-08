@@ -7,19 +7,18 @@
  * ledger-read.ts, adopt.ts and write.ts.
  */
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 
 import { run } from "../src/cli.js";
+import { tempDir } from "../tests/kit.js";
 
 const TEMPLATE = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const CANONICAL = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const ORCA_SHAPED = readFileSync(new URL("../fixtures/orca-shaped.md", import.meta.url), "utf8");
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round14-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-round14-");
 
 let counter = 0;
 function file(content = TEMPLATE, ext = "md"): string {

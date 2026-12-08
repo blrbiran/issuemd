@@ -1,16 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../src/archive-file.js";
 import { run } from "../src/cli.js";
 import { findOutputChunks, type FindOutput } from "../src/find-output.js";
 import { built } from "./built.js";
+import { tempDir } from "./kit.js";
 
-const cwd = mkdtempSync(join(tmpdir(), "issuemd-find-output-"));
-afterAll(() => rmSync(cwd, { recursive: true, force: true }));
+const cwd = tempDir("issuemd-find-output-");
 const ledger = join(cwd, "ledger.md");
 writeFileSync(ledger, readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url)));
 const line = `😀 needle \"\\ needle ${"x".repeat(1000)}`;

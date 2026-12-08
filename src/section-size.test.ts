@@ -1,13 +1,12 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { built } from "../tests/built.js";
+import { tempDir } from "../tests/kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-section-size-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-section-size-");
 let counter = 0;
 async function inspect(raw: Buffer) {
   const file = join(dir, `ledger-${counter++}.md`);

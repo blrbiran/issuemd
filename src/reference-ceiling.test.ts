@@ -1,19 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
 import { run } from "./cli.js";
+import { canonical, tempDir, writer } from "../tests/kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-reference-ceiling-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
+const dir = tempDir("issuemd-reference-ceiling-");
 
-function fixture(text: string, name = `${++sequence}.md`): string {
-  const path = join(dir, name);
-  writeFileSync(path, text);
-  return path;
-}
+const fixture = writer(dir);
 
 /** canonical 的最大号是 20（`7–20` 退休段）；high-water 能把上限抬高。 */
 function ledgerWith(highWater?: number): string {

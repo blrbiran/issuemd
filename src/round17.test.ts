@@ -1,13 +1,12 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseLedger } from "./ledger.js";
 import { indexWithBody } from "./ledger-read.js";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round17-"));
+const dir = tempDir("issuemd-round17-");
 
 // CPU time (user + system, ms) of this process since `start`; immune to load-induced wall-clock stalls.
 function cpuMsSince(start: NodeJS.CpuUsage): number {
@@ -348,4 +347,3 @@ test("with-body batch benchmark covers larger single and paired rows", async () 
   }
 }, 60_000);
 
-afterAll(() => rmSync(dir, { recursive: true, force: true }));

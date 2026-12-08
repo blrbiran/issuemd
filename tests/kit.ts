@@ -1,0 +1,71 @@
+// The test kit: scratch directories, the canonical ledger, and fixture writers.
+//
+// Every test file used to carry the same prelude (`mkdtempSync` + a top-level
+// `afterAll(rmSync)` + reading `fixtures/canonical-clean.md` + a three-line
+// `fixture()` writer with its own counter). Isolation stays per file: each
+// call makes its own directory and counter; only the code is shared. Not
+// built or shipped (tsconfig includes only `bin/**` and `src/**`).
+import { afterAll } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/** The canonical-clean ledger text. */
+export const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+
+/** The canonical-clean ledger text (kept for older call sites). */
+export function canonicalLedger(): string {
+  return canonical;
+}
+
+/**
+ * `mkdtempSync(join(tmpdir(), prefix))`, removed after the file's tests.
+ * Call it at module top level, where the old `afterAll` lived.
+ */
+export function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** Write `text` to `dir/name` and return the path. */
+export function makeFixture(dir: string, name: string, text: string): string {
+  const path = join(dir, name);
+  writeFileSync(path, text);
+  return path;
+}
+
+type DefaultText = string | (() => string);
+const textOf = (text: DefaultText) => typeof text === "function" ? text() : text;
+
+/**
+ * A flat fixture writer: `fixture(text, name)` writes `dir/name`, where the
+ * default name is `naming(n)` for this writer's own counter n = 1, 2, … (an
+ * explicit name does not advance the counter).
+ */
+export function writer(dir: string, naming: (n: number) => string = (n) => `${n}.md`, defaultText: DefaultText = canonical) {
+  let sequence = 0;
+  return (text: string = textOf(defaultText), name: string = naming(++sequence)): string => makeFixture(dir, name, text);
+}
+
+/** One directory per fixture: `root/<n>/<name>`, so sidecar files never collide. */
+export function writerInDirs(root: string, fileName = "x.md", defaultText: DefaultText = canonical) {
+  let sequence = 0;
+  return (text: string = textOf(defaultText), name: string = fileName): string => {
+    const dir = join(root, `${++sequence}`);
+    mkdirSync(dir);
+    return makeFixture(dir, name, text);
+  };
+}
+
+export function round42Fixtures(label: string, layout: "directory" | "flat" = "directory") {
+  const root = tempDir(`issuemd-${label}-`);
+  const flat = writer(root);
+  const dirs = writerInDirs(root);
+  return {
+    root,
+    fixture(text = canonical, name = "x.md"): string {
+      return layout === "flat" ? flat(text) : dirs(text, name);
+    },
+  };
+}

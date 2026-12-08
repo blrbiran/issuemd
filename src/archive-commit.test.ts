@@ -1,6 +1,5 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterEach, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { __commitWithArchiveForTest, inputDigest } from "./cli.js";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type FrameInput } from "./archive-file.js";
@@ -8,17 +7,16 @@ import { __setTestHook } from "./io.js";
 import { lockPath } from "./lock.js";
 import { setArchivedPointer } from "./ledger-edit.js";
 import { parseLedger } from "./ledger.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 36 T3: commitWithArchive — the ledger gate, then archive and ledger
 // under one lock, the archive first (spec §4). No verb uses it yet.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-archive-commit-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-archive-commit-");
 afterEach(() => {
   __setTestHook(undefined);
   delete process.env.ISSUEMD_TEST_HOOKS;
 });
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 let seq = 0;
 const setup = (archive?: string) => {
   const dir = join(root, `${++seq}`);

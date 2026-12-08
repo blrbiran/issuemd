@@ -1,18 +1,16 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { criteriaItemsFromCell } from "./criteria-items-record.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Dogfood #211: a `；1. ` inside inline code, quotes or plain prose is not an
 // item boundary. A flattened cell is only split when the cell itself opens
 // with a list marker and every part continues the same list (bullets, or
 // numbers counting up by one); a `；` inside a code span never splits.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r36-split-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-r36-split-");
 let sequence = 0;
 async function closedWith(cell: string): Promise<string> {
   const path = join(dir, `${++sequence}.md`);

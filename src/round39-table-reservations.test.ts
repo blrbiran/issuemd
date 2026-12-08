@@ -1,8 +1,8 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 39 #248 (spec §12 item 3): a free table's numbered rows reserve ids
 // in an open body; once its round moves to an evidence frame they still do,
@@ -11,8 +11,7 @@ import { run } from "./cli.js";
 // reserve nothing (round 38), and the refusal that can still happen names
 // the line and the way out.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r39-tables-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r39-tables-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} 2026-12-02 -->`;
 let sequence = 0;

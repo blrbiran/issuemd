@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -117,9 +117,12 @@ test("the CLI module keeps its exported names, kinds and signatures", () => {
 });
 
 test("the shared fixture helper stays out of the package-root declarations", () => {
-  // `test-fixture.ts` lives under src/ because tests import it with a relative
-  // path, but no public entry may reach it: the declarations probe follows
-  // src/index.d.ts and must not list it.
-  const index = read("index.ts");
-  expect({ reaches: index.includes("test-fixture") }).toEqual({ reaches: false });
+  // The test kit lives in tests/kit.ts: tsconfig builds only bin/** and src/**,
+  // and no runtime module may import it.
+  const config = JSON.parse(readFileSync(new URL("../tsconfig.json", import.meta.url), "utf8")) as { include: string[] };
+  const runtime = readdirSync(new URL("../src/", import.meta.url)).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"));
+  expect({
+    built: config.include.filter((glob) => glob.startsWith("tests")),
+    importers: runtime.filter((name) => read(name).includes("tests/kit")),
+  }).toEqual({ built: [], importers: [] });
 });

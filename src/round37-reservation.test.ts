@@ -1,19 +1,17 @@
-import { afterAll, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame, type FrameInput } from "./archive-file.js";
 import { freedIds } from "./drop.js";
 import { parseLedger } from "./ledger.js";
 import { reservedProseReferences } from "./ledger-search.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 C, Task 5 (spec §15.2): a `#N` cited only inside an archived
 // evidence/section/criteria frame stays reserved, so `new` never reissues it.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round37-reserve-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round37-reserve-");
 let seq = 0;
 const fresh = (text: string) => {
   const dir = join(root, `${++seq}`);

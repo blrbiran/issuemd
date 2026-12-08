@@ -1,12 +1,11 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round21-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-round21-");
 
 function fixture(name: string, content: string): string {
   const file = join(dir, name);

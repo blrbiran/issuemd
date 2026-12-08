@@ -1,15 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { relabelLine } from "./ledger-edit.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 40 §8 (#216): body --relabel renames one label line.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round40-relabel-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round40-relabel-");
 let seq = 0;
 const fresh = (body: string) => {
   const dir = join(root, `${++seq}`);

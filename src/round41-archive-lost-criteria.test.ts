@@ -1,18 +1,17 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { criteriaProjectionChanges } from "./archive-lost.js";
 import { parseLedger } from "./ledger.js";
+import { tempDir } from "../tests/kit.js";
 
 // Final review C1: `sync --archive-lost` must never change an open issue's
 // 验收判据. The `**外移记录**` label used to end the criteria block; the lost
 // line that replaces it must end it too, and a backstop refuses any rewrite
 // that would still move criteria items or boundary hints.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-r41-lost-criteria-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-r41-lost-criteria-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 
 async function must(args: string[]) {

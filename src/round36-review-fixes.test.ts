@@ -1,22 +1,20 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterEach, expect, test } from "bun:test";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { payloadSha } from "./archive-file.js";
 import { __setTestHook } from "./io.js";
 import { parseLedger } from "./ledger.js";
 import { setArchivedPointer } from "./ledger-edit.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 36 branch review: one regression test per finding.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round36-review-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-round36-review-");
 afterEach(() => {
   __setTestHook(undefined);
   delete process.env.ISSUEMD_TEST_HOOKS;
 });
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 let seq = 0;
 const fresh = (text = canonical) => {
   const dir = join(root, `${++seq}`);

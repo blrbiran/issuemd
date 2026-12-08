@@ -1,19 +1,18 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { __setTestHook, fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, withRegularFileNoFollow, writeBufferAtomically } from "./io.js";
 
 import { writeBufferSegmentsAtomically } from "./sidecar-write.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 36 T0: the byte-level primitives the archive file is written with.
 // The archive must keep its bytes exactly (no decode/re-encode), refuse
 // links and special files, and never replace bytes it did not read.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-io-buffer-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-io-buffer-");
 afterEach(() => {
   __setTestHook(undefined);
   delete process.env.ISSUEMD_TEST_HOOKS;

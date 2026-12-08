@@ -1,6 +1,5 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync, closeSync, writeSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { openSync, readFileSync, statSync, writeFileSync, closeSync, writeSync } from "node:fs";
 import { basename, join } from "node:path";
 import { readArchiveFor, serializeArchiveFrame } from "../src/archive-file.js";
 import { archiveBodyResolver } from "../src/archive-body.js";
@@ -11,10 +10,9 @@ import { run } from "../src/cli.js";
 import { ledgerDocument } from "../src/ledger-document.js";
 import { issueReadDiagnostics } from "../src/ledger-read-use-cases.js";
 import { viewIssue } from "../src/ledger-read.js";
+import { canonical, tempDir } from "./kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-index-reads-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-index-reads-");
 
 /**
  * A ledger with #2's body archived, an archived close note, and ~800 KB of

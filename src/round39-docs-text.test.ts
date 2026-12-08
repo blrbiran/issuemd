@@ -1,19 +1,17 @@
-import { afterAll, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { directoryEntries, prepareArchive, siblingArchives } from "./archive-file.js";
 import { archivedPointers, parseLedger } from "./ledger.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 39 Task 13: help and reference text match the contract (#232 #254
 // #257 #193), and a copied or renamed ledger is told how to bring its
 // archive along instead of 32 "restore it from git" lines (#258).
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round39-docs-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round39-docs-");
 const reference = (name: string) => readFileSync(new URL(`../skills/issuemd/references/${name}`, import.meta.url), "utf8");
 let seq = 0;
 const freshDir = () => {

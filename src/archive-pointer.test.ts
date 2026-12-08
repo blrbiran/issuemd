@@ -1,16 +1,16 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { serializeCloseNote } from "./close-notes.js";
 import { APPENDIX_AUTO, archivedPointers, ARCHIVED_POINTER, parseLedger } from "./ledger.js";
 import { removeArchivedPointer, serializeKeptBodyV3, setArchivedPointer } from "./ledger-edit.js";
+import { canonical } from "../tests/kit.js";
 
 // Round 36 T2: the one-line pointers a default close leaves in 附录 (spec §3).
 // They form one sorted block at the top of 附录 and never move other bytes.
 
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const linesOf = (text: string) => parseLedger(text).lines;
 const set = (lines: string[], id: string, sha16: string) => setArchivedPointer(lines, parseLedger(lines.join("\n") + "\n"), id, sha16);
 const remove = (lines: string[], id: string) => removeArchivedPointer(lines, parseLedger(lines.join("\n") + "\n"), id);

@@ -1,14 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
 // #200: `list --priority P0 --priority P1` silently kept the last value, so a
 // "P0 ∪ P1" query returned only P1. `counts` had no byPriority at all.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-list-multi-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-list-multi-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 let seq = 0;
 const fixture = () => { const p = join(dir, `${++seq}.md`); writeFileSync(p, template); return p; };

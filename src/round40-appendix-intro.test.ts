@@ -1,16 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 40 fix wave (whole-branch review, W284): a managed block written at
 // the top of 附录 goes after the appendix's intro prose, so the intro is not
 // displaced below the block and reported as stray text on the next check.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round40-intro-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round40-intro-");
 const INTRO = "本附录收录复核记录。\n第二行说明。\n";
 /** Put the intro prose directly under `## 附录` (before whatever already follows it). */
 const withIntro = (text: string) => {

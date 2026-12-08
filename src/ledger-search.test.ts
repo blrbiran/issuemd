@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical } from "../tests/kit.js";
 
 const directory = mkdtempSync(join(tmpdir(), "issuemd-find-"));
 const created: string[] = [];
@@ -10,7 +11,6 @@ afterAll(() => {
   for (const file of created) unlinkSync(file);
   rmdirSync(directory);
 });
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 let sequence = 0;
 function temporary(text: string): string {
   const file = join(directory, `${++sequence}.md`);

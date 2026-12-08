@@ -4,16 +4,15 @@
  * Design: docs/superpowers/specs/2026-11-24-ledger-verbs-design.md
  */
 
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 
 import { run } from "../src/cli.js";
+import { tempDir } from "../tests/kit.js";
 
 const TEMPLATE = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
-const dir = mkdtempSync(join(tmpdir(), "issuemd-verbs-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-verbs-");
 let counter = 0;
 const file = (content = TEMPLATE, ext = "md") => {
   const path = join(dir, `f-${counter++}.${ext}`);

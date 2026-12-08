@@ -1,16 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
 // #191: close deletes the body by design (ADR-0003). reopen then built a
 // skeleton from the row and said nothing — an empty `**现象**：` looked like a
 // real, if terse, body. reopen now says the body is a skeleton when there is no
 // archive to restore, and names the recovery path.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-reopen-empty-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-reopen-empty-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 let seq = 0;
 const fixture = () => { const p = join(dir, `${++seq}.md`); writeFileSync(p, template); return p; };

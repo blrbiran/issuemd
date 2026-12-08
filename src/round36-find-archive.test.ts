@@ -1,15 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 36 T8 (spec §9): find also searches the archive file's frames, so a
 // body backed up by close is still findable (#219).
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round36-find-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round36-find-");
 let seq = 0;
 const closed = async () => {
   const dir = join(root, `${++seq}`);

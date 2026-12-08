@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from "./archive-file.js";
 import { bodyBlocks, parseLedger } from "./ledger.js";
 import { checkLedger } from "./ledger-check.js";
+import { canonical } from "../tests/kit.js";
 
 const date = "2026-12-04";
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 
 /** Replace #2's whole body payload after its heading, as a close would archive it. */
 function withBody(payload: string[]): string {

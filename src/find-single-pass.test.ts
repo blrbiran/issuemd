@@ -1,14 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "./archive-file.js";
 import { run } from "./cli.js";
 import { built } from "../tests/built.js";
+import { tempDir } from "../tests/kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-find-single-pass-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-find-single-pass-");
 
 const canonical = `# Demo Issue 台账
 

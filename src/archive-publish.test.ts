@@ -1,21 +1,18 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ARCHIVE_HEADER, archiveTailDiff, parseArchive, payloadSha, planArchiveAppend, prepareArchive, prepareArchiveForPublish, publishFrames, serializeArchiveFrame,
   type ArchiveRefusal, type FrameInput, type PreparedArchive,
 } from "./archive-file.js";
 import { __setTestHook } from "./io.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 36 T3: publishing frames into the archive file (spec §4, §5). These
 // call the primitives directly; the lock and the ledger write are the CLI's.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-archive-publish-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-archive-publish-");
 afterEach(() => {
   __setTestHook(undefined);
   delete process.env.ISSUEMD_TEST_HOOKS;

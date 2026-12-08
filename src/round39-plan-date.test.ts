@@ -1,18 +1,16 @@
-import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { compactPlanToken, ledgerIdentity, manifestPlanToken, parsePlanToken, planToken } from "./body-manifest.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 39 §5.1 / §12 item 7 (#229/#230): a v2 plan token carries the
 // preview's date, and applying it writes that date into the frames the plan
 // verb itself writes, so a preview made before midnight still applies after.
 // --if-unchanged paths keep using the write date.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round39-plan-date-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round39-plan-date-");
 let seq = 0;
 const fresh = (text = canonical) => {
   const dir = join(root, `${++seq}`);

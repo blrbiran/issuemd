@@ -1,11 +1,11 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { __setTestHook } from "./io.js";
 import { run } from "./cli.js";
 import { diagnosticVisibilityOf } from "./body-scope.js";
 import { criteriaDiagnosticView } from "./ledger-edit.js";
+import { tempDir } from "../tests/kit.js";
 
 /**
  * One body is analysed by a dozen passes, each re-deriving the same fence
@@ -16,8 +16,7 @@ import { criteriaDiagnosticView } from "./ledger-edit.js";
  *
  * The count is per issue body, so it does not depend on the ledger size.
  */
-const dir = mkdtempSync(join(tmpdir(), "issuemd-body-scope-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-body-scope-");
 
 const BODIES = 200;
 

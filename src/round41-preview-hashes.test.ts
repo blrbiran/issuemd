@@ -1,16 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { inCommentSpan } from "./round-stamps.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 41 A13 + A5: a preview with nothing to apply does not ask to apply it;
 // --fix-hashes sees past a round stamp on the same line.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round41-preview-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round41-preview-");
 let seq = 0;
 const fixture = (text = canonical) => {
   const dir = join(root, `${++seq}`);

@@ -1,9 +1,9 @@
-import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "./archive-file.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 38 rehearsal finding: in `--all-open` / `compact --bodies`, an id
 // whose older rounds hold the only reference to a reserved id is skipped and
@@ -11,8 +11,7 @@ import { ARCHIVE_HEADER, serializeArchiveFrame } from "./archive-file.js";
 // agrees. A missing archive file with pointers still refuses the batch, and
 // `check` says so instead of suggesting a command that will fail.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r38-compaction-skip-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r38-compaction-skip-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} 2026-12-02 -->`;
 

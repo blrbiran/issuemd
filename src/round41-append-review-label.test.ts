@@ -1,17 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 41 A3 (#265 tail): the recommended record-only append
 // `**复核记录（日期）**：…` was refused on its second use the same day. A
 // repeated dated review-family label is renamed to the next free serial
 // before stamping; every other repeated label is still refused.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round41-relabel-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round41-relabel-");
 let seq = 0;
 const fresh = () => {
   const dir = join(root, `${++seq}`);

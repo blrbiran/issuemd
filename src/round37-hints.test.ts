@@ -1,18 +1,16 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { describeLock } from "./lock.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 A3: hints written before round 36 still told callers to pick
 // --keep-body/--drop-body, although a default close now backs a prose body
 // up to <stem>.archive.md. Dry-run spoke in the past tense; the unlock hint
 // nested shell quotes.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round37-hints-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round37-hints-");
 let seq = 0;
 const fresh = (text = canonical) => {
   const dir = join(root, `${++seq}`);

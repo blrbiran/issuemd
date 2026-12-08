@@ -1,10 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { closingCriteriaMismatch, normalizedCriteriaItems } from "./ledger-edit.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 41 H1 + I1–I5 (#237 criterion 4): a body reopened from a non-已修
 // close keeps its old **验收判据** and gains **关闭时判据** with the criteria
@@ -12,9 +12,7 @@ import { closingCriteriaMismatch, normalizedCriteriaItems } from "./ledger-edit.
 // and a close that would take its criteria from the body refuses (exit 2,
 // no bytes written); --criteria TEXT and --no-criteria pass.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round41-closing-criteria-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round41-closing-criteria-");
 
 let seq = 0;
 const fresh = (text: string) => {

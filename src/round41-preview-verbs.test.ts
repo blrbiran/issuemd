@@ -1,16 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 41 H2 (#253 criterion 2): every write verb's changing --dry-run
 // receipt starts with `preview: `. H3 (#245, #123): a single-gap W282 carries
 // `id`; W206 says how many items the merged read view holds.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round41-preview-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round41-preview-");
 let seq = 0;
 function fixture(text = canonical): string {
   const dir = join(root, `${++seq}`);

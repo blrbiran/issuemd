@@ -1,17 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../src/archive-file.js";
 import { built } from "./built.js";
+import { canonical, tempDir } from "./kit.js";
 
-const directory = mkdtempSync(join(tmpdir(), "issuemd-check-advice-"));
-afterAll(() => rmSync(directory, { recursive: true, force: true }));
+const directory = tempDir("issuemd-check-advice-");
 
 // The older round is what exceeds the body limits; it can actually be moved.
 const oldRound = Array.from({ length: 1600 }, (_, i) => `old item ${i} ${"x".repeat(92)}`).join("\n");
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const ledger = canonical.replace("\n### Issue 3:",
   `**复测记录（2026-11-01）** <!-- issuemd:seq 1 2026-12-05 -->\n${oldRound}\n\n` +
   "**复测记录（2026-11-02）** <!-- issuemd:seq 2 2026-12-05 -->\nRecent record.\n\n### Issue 3:");

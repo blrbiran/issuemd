@@ -1,20 +1,19 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { reuseAfter } from "./archive-edit-plans.js";
 import { __setTestHook } from "./io.js";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ARCHIVE_HEADER, archiveNameFor, archiveOwnerProblem, archiveTailDiff, directoryEntries, findFrame, indexFrameLookup, parseArchive,
   payloadSha, planArchiveAppend, serializeArchiveFrame, type DirEntry, type FrameInput, type PreparedArchive,
 } from "./archive-file.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 36 T1: the archive file model — name derivation, header, frames and
 // a parser that never guesses where a damaged frame ends (spec §1, §2, §5).
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-archive-file-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-archive-file-");
 
 const header = ARCHIVE_HEADER("issue-x.md");
 const frame = (key: string, payload: string[], date = "2026-12-01") =>

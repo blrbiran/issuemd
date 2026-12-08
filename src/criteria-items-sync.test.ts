@@ -1,21 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { run } from "./cli.js";
-import { makeFixture } from "./test-fixture.js";
+import { canonical, tempDir, writer } from "../tests/kit.js";
 
 // Upgrading legacy closed rows: a cell with list markers can be recorded
 // explicitly with `sync --criteria-items`, which asks the operator to confirm
 // the split once instead of leaving every later read to guess.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-criteria-items-sync-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text: string): string {
-  return makeFixture(dir, `${++sequence}.md`, text);
-}
+const dir = tempDir("issuemd-criteria-items-sync-");
+const fixture = writer(dir);
 
 async function legacyClosed(cell: string): Promise<string> {
   const path = fixture(canonical);

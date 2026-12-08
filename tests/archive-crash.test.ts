@@ -4,18 +4,16 @@
  * the lock the way a user would, run the same command again, and require the
  * exact bytes of a run that was never interrupted — with exactly one frame.
  */
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { built } from "./built.js";
+import { canonical, tempDir } from "./kit.js";
 
 const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const bin = built((manifest.bin.issuemd as string).replace(/^dist\//, ""));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-const root = mkdtempSync(join(tmpdir(), "issuemd-archive-crash-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-archive-crash-");
 
 const DATE = "2026-12-01";
 // The batch-1 hook reports the lock's age (not the threshold): pretend it is

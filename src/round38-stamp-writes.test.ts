@@ -1,16 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { roundBlocks } from "./compaction.js";
 import { parseLedger } from "./ledger.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 38 Task 4 (spec §4.2, §8 R3/R5/R6/R8, §9 Q1/Q5/Q6/Q8): `body --append`
 // and `narrow --note` stamp the round they write.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r38-stamp-writes-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r38-stamp-writes-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const pad = (value: number) => String(value).padStart(2, "0");
 const now = new Date();

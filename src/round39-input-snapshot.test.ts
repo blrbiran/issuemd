@@ -1,9 +1,8 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { ledgerIdentityDigest } from "./body-manifest.js";
 import { inputDigest, parseIfUnchanged, run } from "./cli.js";
+import { canonical, tempDir, writer } from "../tests/kit.js";
 
 // #251: `--if-unchanged S` only compared the ledger bytes. Editing the
 // --body-file/--criteria-file/--note-file between the preview and the apply
@@ -11,15 +10,8 @@ import { inputDigest, parseIfUnchanged, run } from "./cli.js";
 // `S-I` and refuses changed inputs (E132). Round 42 adds the file identity
 // alongside the input digest in I.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-input-snapshot-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text: string, name = `${++sequence}.md`): string {
-  const path = join(dir, name);
-  writeFileSync(path, text);
-  return path;
-}
+const dir = tempDir("issuemd-input-snapshot-");
+const fixture = writer(dir);
 const COMPOSITE = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{48})/;
 
 async function preview(argv: string[]): Promise<string> {

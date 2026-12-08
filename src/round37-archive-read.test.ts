@@ -1,16 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 A1: after a default close the body lives in `<stem>.archive.md`.
 // Every read view must resolve the 附录 pointer to that frame instead of
 // reporting "no body" (regression from round 36).
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round37-read-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round37-read-");
 let seq = 0;
 const fresh = () => {
   const dir = join(root, `${++seq}`);

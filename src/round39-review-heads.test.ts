@@ -1,18 +1,17 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { comparable, compareRoundOrder, planEvidenceMove, roundBlocks, type EvidencePlan } from "./compaction.js";
 import { parseLedger } from "./ledger.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 39 Task 5 (#240, spec §4.5 as ruled by §12 item 5): a review head with
 // no stamp, date or round number is kept and named, never riding; round
 // numbers compare across heads that also carry a date; the date an old
 // `narrow --note` wrote right after the label's colon is order evidence.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r39-review-heads-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r39-review-heads-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const PLACEHOLDER = "PLACEHOLDER-BODY\n\n**验收判据**\n- 甲\n";
 const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;

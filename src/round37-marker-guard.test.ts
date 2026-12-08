@@ -1,18 +1,16 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { __commitWithArchiveForTest, markerLossProblem, run } from "./cli.js";
 import { parseArchive } from "./archive-file.js";
 import { parseLedger } from "./ledger.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 Task 6 (spec §15.6, replacing the per-verb list in §8): a write
 // that loses an evidence or section marker is refused unless it moves the
 // marker into a frame, keeps it in a kept body, or opts in explicitly.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round37-marker-guard-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round37-marker-guard-");
 let seq = 0;
 const dirOf = () => {
   const dir = join(root, `${++seq}`);

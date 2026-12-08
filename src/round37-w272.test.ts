@@ -1,16 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 #193/#115: W272 names the blocks that make the volume (id, lines,
 // bytes; top 5 plus a count of the rest) and the move-out command, and the
 // check summary counts it under `artifacts`.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round37-w272-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-round37-w272-");
 let n = 0;
 const fixture = (content: string) => {
   const path = join(dir, `${++n}.md`);

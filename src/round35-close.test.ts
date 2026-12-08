@@ -1,8 +1,8 @@
-import { afterAll, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 35 D1 (#191, #183): closing an issue whose body holds prose is never
 // a silent deletion. Since round 36 the default backs the body up to the
@@ -11,9 +11,7 @@ import { run } from "./cli.js";
 // exercising the prose classification through that refusal: each fixture
 // gets a read-only archive file, which refuses with exit 2 like D1 did.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round35-close-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-round35-close-");
 let seq = 0;
 /** A ledger whose archive file exists, is valid, and is read-only. */
 const fixture = (text = canonical) => {

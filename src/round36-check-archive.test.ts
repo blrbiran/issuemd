@@ -1,16 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "./archive-file.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 36 T7 (spec §9): check reads the archive file. W277 = the file is
 // damaged; W278 = a pointer is broken. Neither is advisory: --strict fails.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round36-check-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round36-check-");
 let seq = 0;
 /** A ledger with #2 closed by the default backup (one frame, one pointer). */
 const closed = async () => {

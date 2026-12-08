@@ -1,15 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { parseLedger } from "./ledger.js";
 import { closeNotesPreserved, closeNoteProtectedLines } from "./close-note-protection.js";
 import { checkParsedLedger } from "./ledger-check.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-note-protection-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-note-protection-");
 let seq = 0;
 function fixture(text: string) { const path = join(dir, `${++seq}.md`); writeFileSync(path, text); return path; }
 const frame = (id: string, text = "reviewed #999") => `### 关闭复核记录 #${id}（2026-11-30）\n<!-- issuemd:close-note:v1 key=${id}.1 lines=1 -->\n~~~\n${text}\n~~~\n<!-- issuemd:close-note:end -->\n`;

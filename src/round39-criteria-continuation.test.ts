@@ -1,22 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { run } from "./cli.js";
+import { canonical, tempDir, writer } from "../tests/kit.js";
 
 // Round 39 §4.1 (#241): a numbered criteria item that lands under a non-criteria
 // label is W281, and close refuses to promote the shortened list.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round39-continuation-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text: string, name = `${++sequence}.md`): string {
-  const path = join(dir, name);
-  writeFileSync(path, text);
-  return path;
-}
+const dir = tempDir("issuemd-round39-continuation-");
+const fixture = writer(dir);
 async function ledger(body: string): Promise<string> {
   const path = fixture(canonical);
   expect((await run(["body", path, "2", "--body-file", fixture(body)])).code).toBe(0);

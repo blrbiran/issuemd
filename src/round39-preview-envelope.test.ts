@@ -1,22 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { run } from "./cli.js";
+import { canonical, tempDir, writer } from "../tests/kit.js";
 
 // #212/#233: a bare `sync --criteria-items` (no --dry-run, no --confirm) is a
 // preview, and must look exactly like `--dry-run`: exit 0, ok:true, the same
 // envelope. #253: a dry-run receipt is marked `preview: `.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-preview-envelope-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text: string, name = `${++sequence}.md`): string {
-  const path = join(dir, name);
-  writeFileSync(path, text);
-  return path;
-}
+const dir = tempDir("issuemd-preview-envelope-");
+const fixture = writer(dir);
 
 /** A ledger whose closed #2 has a flattened cell with provable item boundaries. */
 async function flattened(): Promise<string> {

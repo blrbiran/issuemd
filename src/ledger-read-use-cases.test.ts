@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
 import { round42Fixtures } from "../tests/round42-fixtures.js";
@@ -9,8 +8,8 @@ import { closeNotePointerLabel, closeNotePointerLine, serializeCloseNote } from 
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from "./archive-file.js";
 import { archiveBodyResolver } from "./archive-body.js";
 import { viewIssue } from "./ledger-read.js";
+import { canonical } from "../tests/kit.js";
 
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const { fixture } = round42Fixtures("read-index");
 
 test("body-heavy CLI reads parse once and reserve full fence scans for actual fence inputs", async () => {

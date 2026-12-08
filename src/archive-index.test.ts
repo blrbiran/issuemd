@@ -1,7 +1,6 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   indexPath,
@@ -13,9 +12,9 @@ import {
   type IndexSource,
 } from "./archive-index.js";
 import { indexFrames } from "./archive-index-bridge.js";
+import { tempDir } from "../tests/kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-archive-index-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-archive-index-");
 
 const archive = (name: string) => join(dir, name);
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");

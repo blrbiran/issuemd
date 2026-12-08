@@ -1,11 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { run, snapshotOf } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r42-limits-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r42-limits-");
 const file = join(dir, "ledger.md");
 const source = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8")
   .replace("## 怎么用", "<!-- issuemd:limits: body-bytes=2 body-lines=2 -->\n\n## 怎么用")

@@ -1,15 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame } from "./archive-file.js";
 import { run } from "./cli.js";
 import { closeNotePointerLabel, closeNotePointerLine, serializeCloseNote } from "./close-notes.js";
 import type { IssueView, ListedIssue } from "./ledger-read.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-const root = mkdtempSync(join(tmpdir(), "issuemd-r42-range-notes-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-r42-range-notes-");
 let counter = 0;
 function fixture(source = canonical, archive?: string[]) {
   const dir = join(root, String(++counter));

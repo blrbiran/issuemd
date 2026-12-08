@@ -4,18 +4,17 @@
  * and auto-created appendix cleanup.
  */
 
-import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { spawnSync } from "node:child_process";
 
 import { run } from "./cli.js";
 import { built } from "../tests/built.js";
+import { tempDir } from "../tests/kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round22-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-round22-");
 const fixture = new URL("../fixtures/canonical-clean.md", import.meta.url).pathname;
 let counter = 0;
 

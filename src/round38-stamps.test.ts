@@ -1,9 +1,9 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { isSeqStampComment, maxStampSeq, parseStamp, stampLine, stripSeqStamp } from "./round-stamps.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 38 round-order stamps (spec §4.1, §8 R4/R5, §9).
 // A stamp is ` <!-- issuemd:seq N YYYY-MM-DD -->` at the end of a label line.
@@ -112,8 +112,7 @@ test("maxStampSeq ignores stamps inside fences and HTML comments", () => {
 
 // Task 2: stamps are inert for label parsing and managed-content checks.
 
-const tmp = mkdtempSync(join(tmpdir(), "issuemd-r38-stamps-"));
-afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+const tmp = tempDir("issuemd-r38-stamps-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 let seq = 0;
 const put = (name: string, text: string) => { const p = join(tmp, name); writeFileSync(p, text); return p; };

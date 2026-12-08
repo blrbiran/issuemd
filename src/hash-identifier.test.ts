@@ -1,22 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { run } from "./cli.js";
-import { makeFixture } from "./test-fixture.js";
+import { canonical, tempDir, writer } from "../tests/kit.js";
 
 // #179: `sync --fix-hashes` used to wrap a hash-shaped run even when it was the
 // middle of a longer identifier (`g-a4533921`, `orca/g-7bc46b3e`,
 // `v1.2.3-abcdef1`, `src/abc1234.ts`, `sha256:d0adbeef`). Wrapping half of an
 // id makes the id unusable while the receipt still says "wrapped N".
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-hash-identifier-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text: string): string {
-  return makeFixture(dir, `${++sequence}.md`, text);
-}
+const dir = tempDir("issuemd-hash-identifier-");
+const fixture = writer(dir);
 
 const IDENTIFIER_LINE = "**现象**：组 g-a4533921、分支 orca/g-7bc46b3e、tag v1.2.3-abcdef1、路径 src/abc1234.ts、sha256:d0adbeef。";
 

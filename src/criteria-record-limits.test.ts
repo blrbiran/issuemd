@@ -1,21 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { makeFixture } from "./test-fixture.js";
+import { canonical, tempDir, writer } from "../tests/kit.js";
 
 // Second independent review of the criteria items record: the record limits
 // must fail cleanly, reopen must not touch a record it cannot prove unique,
 // and repeated close/reopen must be byte-stable.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-record-limits-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text: string): string {
-  return makeFixture(dir, `${++sequence}.md`, text);
-}
+const dir = tempDir("issuemd-record-limits-");
+const fixture = writer(dir);
 async function ledgerWithCriterion(): Promise<string> {
   const path = fixture(canonical);
   expect((await run(["body", path, "2", "--body-file", fixture("**验收判据**：旧。\n"), "--drop-criteria"])).code).toBe(0);

@@ -4,13 +4,17 @@
  * it may not silently lose a test or weaken one.
  *
  *   node scripts/test-inventory.mjs capture OUT.json [PATH…]   # runs bun test with the JUnit reporter
- *   node scripts/test-inventory.mjs compare BASE.json CAND.json
+ *   node scripts/test-inventory.mjs compare BASE.json CAND.json [--tolerate REGEX]
  *
  * `capture` records every test as `file > describe… > name` with its assertion
  * count (`expect()` calls that ran). `compare` passes when every baseline test
  * is still present with at least as many assertions, except tests retired in
  * `scripts/retirements.json` (`old`, written `stem > name`), whose `new`
  * replacement must be present instead. New tests are listed, not failed.
+ *
+ * `--tolerate REGEX` lets a matching test's assertion count drop: benchmark
+ * tests add assertions only when they re-sample a slow measurement, so their
+ * count depends on machine load. The test must still be present.
  *
  * Exit 0 pass, 1 fail (each loss printed), 2 usage error.
  */
@@ -56,8 +60,9 @@ if (mode === "capture" && rest.length >= 1) {
   writeFileSync(out, JSON.stringify(tests, null, 1) + "\n");
   process.stdout.write(`${JSON.stringify({ tests: Object.keys(tests).length, cases: Object.values(tests).reduce((n, t) => n + t.count, 0), bunExit: res.status })}\n`);
   process.exit(res.status === 0 ? 0 : 1);
-} else if (mode === "compare" && rest.length === 2) {
-  const [base, cand] = rest.map((path) => JSON.parse(readFileSync(path, "utf8")));
+} else if (mode === "compare" && (rest.length === 2 || (rest.length === 4 && rest[2] === "--tolerate"))) {
+  const [base, cand] = rest.slice(0, 2).map((path) => JSON.parse(readFileSync(path, "utf8")));
+  const tolerate = rest[3] ? new RegExp(rest[3]) : undefined;
   const retirements = JSON.parse(readFileSync(new URL("./retirements.json", import.meta.url), "utf8"));
   const stemKey = (key) => {
     const [file, ...names] = key.split(" > ");
@@ -69,7 +74,7 @@ if (mode === "capture" && rest.length >= 1) {
   const losses = [];
   for (const [key, { assertions, count }] of Object.entries(base)) {
     const now = cand[key];
-    if (now && now.assertions >= assertions && now.count >= count) continue;
+    if (now && now.count >= count && (now.assertions >= assertions || tolerate?.test(key))) continue;
     const replacement = retired.get(stemKey(key));
     if (!now && replacement !== undefined) {
       const [file, ...names] = replacement.split(" > ");
@@ -87,6 +92,6 @@ if (mode === "capture" && rest.length >= 1) {
   process.stdout.write(`${JSON.stringify({ base: Object.keys(base).length, cand: Object.keys(cand).length, added: added.length, losses: losses.length })}\n`);
   process.exit(losses.length ? 1 : 0);
 } else {
-  process.stderr.write("usage: test-inventory.mjs capture OUT.json [PATH…] | compare BASE.json CAND.json\n");
+  process.stderr.write("usage: test-inventory.mjs capture OUT.json [PATH…] | compare BASE.json CAND.json [--tolerate REGEX]\n");
   process.exit(2);
 }

@@ -1,16 +1,15 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterEach, expect, test } from "bun:test";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
 import { lockPath } from "./lock.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 36 T0b: every single-file write fsyncs the ledger's directory after
 // the rename, and a directory that cannot be synced never fails the write.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round36-fsync-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-round36-fsync-");
 afterEach(() => {
   __setTestHook(undefined);
   delete process.env.ISSUEMD_TEST_HOOKS;

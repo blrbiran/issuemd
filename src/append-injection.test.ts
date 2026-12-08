@@ -1,21 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
 import { run } from "./cli.js";
-import { makeFixture } from "./test-fixture.js";
+import { canonical, tempDir, writer } from "../tests/kit.js";
 
 // #172: appending a block whose first line is itself bold produced an empty
 // `**复测记录**：` parent followed by the real bold heading. Inject the wrapper
 // only for unlabelled prose.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-append-injection-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text: string): string {
-  return makeFixture(dir, `${++sequence}.md`, text);
-}
+const dir = tempDir("issuemd-append-injection-");
+const fixture = writer(dir);
 async function ledger(body: string): Promise<string> {
   const path = fixture(canonical);
   expect((await run(["body", path, "2", "--body-file", fixture(body), "--drop-criteria"])).code).toBe(0);

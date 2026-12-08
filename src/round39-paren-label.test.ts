@@ -1,15 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 39 §4.6 + §12 item 6 (#239): a whole line `**X**（…）` with nothing
 // after the closing parenthesis is a label, named and classified exactly like
 // `**X**（…）：`, except inside a criteria block, where it stays content.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round39-paren-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-round39-paren-");
 const fixtureText = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
 const canonical = fixtureText("canonical-clean.md");
 const issue2 = "**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死在 CSS 变量。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n";

@@ -1,24 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir, writerInDirs } from "../tests/kit.js";
 
 // #242: every preview prints one command that applies exactly that preview.
 // `--json` carries it as `nextCommand`; the text preview ends with it.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-next-command-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
+const root = tempDir("issuemd-next-command-");
 /** Each ledger in its own directory: closes and compact write a sibling archive file. */
-function fixture(text: string, name = "x.md"): string {
-  const dir = join(root, `${++sequence}`);
-  mkdirSync(dir);
-  const path = join(dir, name);
-  writeFileSync(path, text);
-  return path;
-}
+const fixture = writerInDirs(root);
 
 /** Split a command line made of bare words and single-quoted words ('…'\''…'). */
 function shellSplit(line: string): string[] {

@@ -1,18 +1,16 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { criteriaCellFingerprint } from "./criteria-items-record.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 B2 (#211 criterion 3 and the missing exit): a record written by the
 // pre-#211 splitter can be removed mechanically with
 // `sync --criteria-items --drop-record ID`, and `--confirm` refuses to write
 // other records while a wrong-split record is still in the ledger.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r37-record-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-r37-record-");
 let sequence = 0;
 const CELL = '`cafe ask "a；1. b"` 只有一个判据';
 

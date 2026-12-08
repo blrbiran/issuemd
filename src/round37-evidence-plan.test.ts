@@ -1,6 +1,5 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { payloadSha, type Frame } from "./archive-file.js";
 import { run } from "./cli.js";
@@ -10,12 +9,12 @@ import {
 } from "./compaction.js";
 import { parseLedger } from "./ledger.js";
 import { archivedPointerLine } from "./ledger-edit.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 37 C (spec §4.1, §5.2, §5.3, §5.6, §15.4, §15.6, §15.9, §15.10):
 // plan, apply and restore moves of old review-round runs out of an open body.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r37-evidence-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r37-evidence-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const PLACEHOLDER = "PLACEHOLDER-BODY\n\n**验收判据**\n- 甲\n";
 

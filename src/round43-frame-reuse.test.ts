@@ -1,7 +1,6 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { reuseAfter, reuseSnapshot } from "./archive-edit-plans.js";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type Frame, type FrameInput } from "./archive-file.js";
@@ -9,11 +8,10 @@ import { planEvidenceMove, reuseEvidenceRuns } from "./compaction.js";
 import { parseLedger } from "./ledger.js";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round43-reuse-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-round43-reuse-");
 afterEach(() => { delete process.env.ISSUEMD_TEST_HOOKS; delete process.env.ISSUEMD_TEST_DATE; __setTestHook(undefined); });
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const date = "2026-12-04";
 let next = 0;
 function fixture(text: string, frames: readonly FrameInput[] = []) {

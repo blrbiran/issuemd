@@ -1,16 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 #214: `section --help` names the 附录 H3 form, and a duplicate H3
 // title has a working exit (`--occurrence N`, the same selector labels use)
 // instead of "rename one first" with no verb that renames.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round37-section-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-round37-section-");
 let n = 0;
 const write = (text: string) => {
   const path = join(dir, `${++n}.md`);

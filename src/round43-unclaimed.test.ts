@@ -1,14 +1,12 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type FrameInput } from "./archive-file.js";
 import { serializeCloseNote } from "./close-notes.js";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round43-unclaimed-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round43-unclaimed-");
 const date = "2026-12-04";
 let serial = 0;
 function fixture(ledger = canonical, frames: readonly FrameInput[] = []) {

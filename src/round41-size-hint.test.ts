@@ -1,16 +1,16 @@
-import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 41 B2: a big ledger made mostly of open bodies says where the bytes
 // are (`size:` line after the compaction line); `--json.size.openBodies`
 // carries the same numbers. Small ledgers print exactly what they did.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r41-size-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r41-size-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} 2026-12-02 -->`;
 const rounds = [1, 2, 3].map((n) => `**复测记录（2026-11-0${n}）**${stamp(n)}\n第${n}轮\n`).join("\n");

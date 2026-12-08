@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { bodyBlocks, parseLedger } from "./ledger.js";
+import { canonical } from "../tests/kit.js";
 
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 
 test("ledger-only close-note inventory is built once per lines array", () => {
   const ledger = parseLedger(canonical);

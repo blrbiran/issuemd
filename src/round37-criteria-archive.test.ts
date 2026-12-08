@@ -1,19 +1,17 @@
-import { afterAll, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { cpSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { run } from "./cli.js";
 import { parseArchive } from "./archive-file.js";
 import { __setTestHook } from "./io.js";
 import { built } from "../tests/built.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 C, Task 9 (spec §4.3, §6.2, §6.3, §15): long closed criteria
 // cells move to the archive file; every read path keeps reading the original.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round37-criteria-archive-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round37-criteria-archive-");
 let seq = 0;
 const fresh = (text: string) => {
   const dir = join(root, `${++seq}`);

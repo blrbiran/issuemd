@@ -1,15 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 41 A8 A9 A14 E4: W282 restore hint, W271 "registered, row removed"
 // ids are retired by `sync --expunged`, suffixed jumps are recorded.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round41-ids-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round41-ids-");
 const dropped = canonical.replace("| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n", "");
 const citing = (prose: string, text: string) => text.replace("## 附录", `${prose}\n\n## 附录`);
 const small = canonical

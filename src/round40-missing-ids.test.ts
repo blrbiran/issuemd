@@ -1,15 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 40 C Task 3 (spec §3.3, §11 S3/S5; dogfood #245): W282 lists ids
 // missing from the tables (advisory), and `sync --expunged` records them once.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round40-missing-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round40-missing-");
 
 /** canonical (rows 1-6, range 7–20) with rows 5 and 6 gone: 5 and 6 are missing, 7–20 are covered by the range. */
 const gapped = canonical

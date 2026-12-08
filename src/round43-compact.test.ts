@@ -1,17 +1,15 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterEach, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArchive } from "./archive-file.js";
 import { compactPlanToken, ledgerIdentity, manifestPlanToken, captureJsonManifest } from "./body-manifest.js";
 import { createHash } from "node:crypto";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round43-compact-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-round43-compact-");
 afterEach(() => { delete process.env.ISSUEMD_TEST_HOOKS; delete process.env.ISSUEMD_TEST_DATE; __setTestHook(undefined); });
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const anchor = "**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n";
 const old = "**第一轮复核（2026-11-01）**：first round.\n";
 const latest = "**第二轮复核（2026-11-02）**：latest round.\n";

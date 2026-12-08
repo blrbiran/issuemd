@@ -1,27 +1,16 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { run } from "./cli.js";
 import { isCriteriaLabel, isSentenceLikeLabel } from "./ledger-edit.js";
 import { classifyLabel } from "./compaction.js";
+import { canonical, tempDir, writerInDirs } from "../tests/kit.js";
 
 // Round 39 §4.2 / §12-2 (#237): a closed row whose criteria were rewritten
 // with `close --criteria` reopens with the table's criteria as **验收判据**;
 // the body's old criteria blocks become one history block, verbatim.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round39-reopen-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text: string): string {
-  const sub = join(dir, `${++sequence}`);
-  // One directory per ledger so archive files never collide.
-  mkdirSync(sub);
-  const path = join(sub, "x.md");
-  writeFileSync(path, text);
-  return path;
-}
+const dir = tempDir("issuemd-round39-reopen-");
+const fixture = writerInDirs(dir);
 const withCriteria = (block: string) => canonical.replace("**验收判据**：重启后保持上次宽度。", block);
 async function show(path: string, id = "2") {
   const result = await run(["show", path, id, "--json"]);

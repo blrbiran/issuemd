@@ -1,9 +1,9 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 41 B1 + E2 (#262): an appended round that the tool stamped is a
 // separate round, not cut criteria, so a label line whose rest ends like a
@@ -11,9 +11,7 @@ import { run } from "./cli.js";
 // "a later list may contain criteria". Hand-written (unstamped) sentence-shaped
 // colon labels keep W268 and the close refusal (criteria-list-boundary design).
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round41-stamped-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-round41-stamped-");
 const issue2 = "**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死在 CSS 变量。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n";
 const criteria = "**验收判据**：\n\n1. 甲。\n2. 乙。\n";
 let sequence = 0;

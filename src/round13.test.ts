@@ -4,17 +4,16 @@
  * Each describe names the ledger issue it pins down.
  */
 
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 
 import { run } from "../src/cli.js";
+import { tempDir } from "../tests/kit.js";
 
 const TEMPLATE = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const CANONICAL = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round13-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-round13-");
 
 let counter = 0;
 function file(content = TEMPLATE, ext = "md"): string {

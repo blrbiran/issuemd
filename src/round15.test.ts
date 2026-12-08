@@ -1,13 +1,12 @@
-import { afterAll, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, spyOn, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import * as ledger from "./ledger.js";
 import { checkParsedLedger } from "./ledger-check.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round15-"));
+const dir = tempDir("issuemd-round15-");
 
 test("validation reports cannot mutate parse diagnostics on a shared snapshot", () => {
   const parsed = ledger.parseLedger("# Missing ledger sections\n");
@@ -31,7 +30,6 @@ test.each(["list", "counts", "show"])("%s derives its diagnostics from one parse
     parse.mockRestore();
   }
 });
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 test("an indented code example does not hide subsequent body labels", async () => {
   const file = join(dir, "indent.md");

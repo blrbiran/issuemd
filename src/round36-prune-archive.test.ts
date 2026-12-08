@@ -1,18 +1,16 @@
-import { afterAll, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, parseArchive } from "./archive-file.js";
 import { bodyBlocks, parseLedger } from "./ledger.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 36 T9 (spec §8): prune FILE ID --to-archive moves one kept body from
 // 附录 into the archive file and leaves a pointer; reopen then restores exactly
 // what it would have restored from 附录.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round36-prune-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round36-prune-");
 let seq = 0;
 const read = (path: string) => readFileSync(path, "utf8");
 const bodyOf = (text: string, id: string) => {

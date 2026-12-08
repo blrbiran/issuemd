@@ -1,21 +1,19 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 40 C Task 2 (spec §3.1, §3.2, §11 B1/B2/S1/S5; dogfood #246):
 // `expunge` moves closed single-id rows into a plain Markdown file and records
 // their ids in the expunged marker.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round40-expunge-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-round40-expunge-");
 afterEach(() => {
   delete process.env.ISSUEMD_TEST_HOOKS;
   delete process.env.ISSUEMD_TEST_LOCK_AGE_MS;
 });
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 let seq = 0;
 const fresh = (text = canonical) => {
   const dir = join(root, `${++seq}`);

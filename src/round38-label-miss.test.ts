@@ -1,17 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 38 #199: a label miss with a did-you-mean suggestion prints at most
 // three stderr lines (the error with the suggestion, the one-line semantics
 // hint where there is one, and the `show FILE ID --json` pointer). Only a miss
 // with no near candidate lists the labels, one per line (#192).
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r38-label-miss-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-r38-label-miss-");
 let seq = 0;
 const fixture = () => { const p = join(dir, `${++seq}.md`); writeFileSync(p, canonical); return p; };
 const note = () => { const p = join(dir, `n-${++seq}.txt`); writeFileSync(p, "补充正文。\n"); return p; };

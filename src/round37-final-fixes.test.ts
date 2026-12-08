@@ -1,15 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { parseArchive } from "./archive-file.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 final whole-branch review: fixes for the items it raised.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round37-final-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round37-final-");
 let seq = 0;
 const fresh = (text: string) => {
   const dir = join(root, `${++seq}`);

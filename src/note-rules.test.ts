@@ -1,22 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { run } from "./cli.js";
-import { makeFixture } from "./test-fixture.js";
+import { canonical, tempDir, writer } from "../tests/kit.js";
 
 // #170 / #163 judge 3: SKILL documents `**复核记录**：` for review notes, yet
 // narrow rejected it while body --append accepted it. Both verbs, and the
 // close note, must accept the same text; an author-written label is kept as
 // written (no second label, no second date).
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-note-rules-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-let sequence = 0;
-function fixture(text: string): string {
-  return makeFixture(dir, `${++sequence}.md`, text);
-}
+const dir = tempDir("issuemd-note-rules-");
+const fixture = writer(dir);
 async function ledger(): Promise<string> {
   const path = fixture(canonical);
   expect((await run(["narrow", path, "2", "--criteria", "新判据。"])).code).toBe(0);

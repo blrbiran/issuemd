@@ -1,15 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 40 C Task 7 (spec §7, §11 S3; dogfood #250 #256): W271 says why a
 // number is taken, and `new` records the ids it skipped for forward references.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round40-reservations-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round40-reservations-");
 
 /** canonical trimmed to ids 1–3, so the table maximum is 3. */
 const small = canonical

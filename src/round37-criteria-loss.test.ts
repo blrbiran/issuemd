@@ -1,15 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 37 A2: W276 means "items removed with no counterpart". Rewording an
 // item while the count stays the same is a change, reported as a note and in
 // --json `criteriaChanged`, never as a W276 removal.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r37-loss-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r37-loss-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 let seq = 0;
 const write = (name: string, text: string) => { const p = join(dir, name); writeFileSync(p, text); return p; };

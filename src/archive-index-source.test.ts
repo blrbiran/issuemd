@@ -1,15 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ARCHIVE_HEADER, serializeArchiveFrame, withArchiveManifestOffsets, type FrameInput } from "./archive-file.js";
 import { indexSource } from "./archive-index-bridge.js";
 import { indexPath, writeArchiveIndex } from "./archive-index.js";
 import { IndexFallback, indexedCheckSource } from "./archive-index-source.js";
 import { parseLedger } from "./ledger.js";
+import { tempDir } from "../tests/kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-index-source-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-index-source-");
 let sequence = 0;
 
 /**

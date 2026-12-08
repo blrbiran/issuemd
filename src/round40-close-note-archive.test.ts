@@ -1,24 +1,22 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, FRAME_KINDS, parseArchive, payloadSha, serializeArchiveFrame } from "./archive-file.js";
 import { closeNotePointerLabel, inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { closeNotesPreserved } from "./close-note-protection.js";
 import { parseLedger } from "./ledger.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 40 C Task 4 (spec §4, §11 S1/S2; dogfood #235): older close-note
 // frames move into `<stem>.archive.md`, a pointer block stays in 附录, and
 // every reader sees the same notes as before; W283 names a skipped key.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round40-close-note-archive-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-round40-close-note-archive-");
 afterEach(() => {
   delete process.env.ISSUEMD_TEST_HOOKS;
 });
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 let seq = 0;
 const fresh = (text = canonical) => {
   const dir = join(root, `${++seq}`);

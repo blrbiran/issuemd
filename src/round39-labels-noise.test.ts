@@ -1,10 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { hashSpans } from "./hash-scan.js";
 import { isSentenceLikeLabel } from "./ledger-edit.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 39 task 12 (§7, §12 item 1): sentence bold is not an addressable label
 // in the read views and `--before` (#155); a numbered review label is not a
@@ -12,8 +12,7 @@ import { isSentenceLikeLabel } from "./ledger-edit.js";
 // introduces a duplicate label says so (W206/W275); the open flat `.criteria`
 // is renumbered from criteriaItems (#123).
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r39-labels-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r39-labels-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 let seq = 0;
 const write = (name: string, text: string) => { const p = join(dir, name); writeFileSync(p, text); return p; };

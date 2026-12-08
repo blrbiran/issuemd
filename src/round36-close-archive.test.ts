@@ -1,23 +1,21 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterEach, expect, test } from "bun:test";
+import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from "./archive-file.js";
 import { setArchivedPointer } from "./ledger-edit.js";
 import { archivedPointers, parseLedger } from "./ledger.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 36 T5 (spec §6): a close that would delete prose backs the body up to
 // the archive file first and leaves a pointer; --keep-body / --drop-body are
 // explicit choices; an unusable archive file never falls back to deleting.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round36-close-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = tempDir("issuemd-round36-close-");
 afterEach(() => {
   delete process.env.ISSUEMD_TEST_HOOKS;
   delete process.env.ISSUEMD_TEST_DATE;
 });
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 let seq = 0;
 const fresh = (text = canonical) => {
   const dir = join(root, `${++seq}`);

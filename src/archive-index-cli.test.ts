@@ -1,19 +1,17 @@
-import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { indexPath } from "./archive-index.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 /**
  * Round 60: a publishing write leaves `<archive>.idx` behind, a later
  * `show <archived id>` reads one frame through it, and every stale or absent
  * index falls back to the full scan with identical output.
  */
-const dir = mkdtempSync(join(tmpdir(), "issuemd-index-cli-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-index-cli-");
 
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 
 /** A ledger with #2's body already archived, plus enough filler to matter. */
 async function archived(name: string): Promise<{ file: string; archive: string }> {

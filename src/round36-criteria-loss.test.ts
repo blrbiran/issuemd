@@ -1,16 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
 // One criteria-loss rule for every write that replaces criteria (#217 #220
 // #225): wiping all items is refused unless the caller opts in; a partial loss
 // is written but named, and a structured W276 lands in the --json warnings.
 // A batch (#215) must also name the non-empty blocks it may remove.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r36-loss-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r36-loss-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 let seq = 0;
 const write = (name: string, text: string) => { const p = join(dir, name); writeFileSync(p, text); return p; };

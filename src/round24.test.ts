@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical } from "../tests/kit.js";
 
 const tempDir = mkdtempSync(join(tmpdir(), "issuemd-round24-"));
 const repoTempDir = mkdtempSync(join(import.meta.dir, ".round24-git-"));
@@ -12,7 +13,6 @@ afterAll(() => {
   rmSync(repoTempDir, { recursive: true, force: true });
 });
 
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 function fixture(name: string, content: string, dir = tempDir): string {
   const file = join(dir, name);
   writeFileSync(file, content);

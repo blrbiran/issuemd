@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { __setTestHook } from "./io.js";
 import { archiveInventory, archiveMasks, parseLedger } from "./ledger.js";
 import { bodyVisibility } from "./scan.js";
 import { checkParsedLedger } from "./ledger-check.js";
+import { canonical } from "../tests/kit.js";
 
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
 
 function countFenceRequests(run: () => void): number {
   const prior = process.env.ISSUEMD_TEST_HOOKS;

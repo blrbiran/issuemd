@@ -1,11 +1,11 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { classifyLabel, comparable, roundBlocks, roundOrder, type LabelClass } from "./compaction.js";
 import { bodyBlocks, parseLedger } from "./ledger.js";
 import { isSentenceLikeLabel } from "./ledger-edit.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 37 C (spec §5.1, §15.3, §15.4, §15.9): which bold-label blocks of an
 // open body are review rounds, how they order, and where each block ends.
@@ -105,8 +105,7 @@ test("comparable (§15.4)", () => {
   expect(comparable({}, {})).toBe(false);
 });
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r37-classify-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r37-classify-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 /**
  * A one-issue ledger whose body is `body` verbatim. `new` would refuse a

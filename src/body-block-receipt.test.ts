@@ -1,17 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // #196: `body --body-file` replaced the whole body silently. Dropping a whole
 // `**根因**` block was indistinguishable from an intentional trim — no receipt,
 // no check warning. The write now names the blocks it removed and added.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-body-block-receipt-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-body-block-receipt-");
 let seq = 0;
 const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
 const body = (text: string) => { const p = join(dir, `b-${++seq}.md`); writeFileSync(p, text); return p; };

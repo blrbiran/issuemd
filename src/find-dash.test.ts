@@ -1,15 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
 // #197: a pattern starting with '-' failed with Node's parseArgs message whose
 // suggested snippet (`'-- "--file'`) cannot be run as given: '--' has to come
 // before every positional, not before the pattern.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-find-dash-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-find-dash-");
 let seq = 0;
 const fixture = (text: string) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
 const ledgerWithDash = () => fixture(

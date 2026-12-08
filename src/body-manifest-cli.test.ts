@@ -1,18 +1,16 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // #159/#161: rewriting N bodies meant N `body` calls, N snapshots and N full
 // parses; the second write invalidated the first snapshot, so `--if-unchanged`
 // could not review a batch up front. `body --from-manifest` reviews and applies
 // the whole batch against one snapshot.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-body-manifest-cli-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-body-manifest-cli-");
 let seq = 0;
 const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
 const write = (name: string, text: string) => { const p = join(dir, name); writeFileSync(p, text); return p; };

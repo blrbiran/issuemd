@@ -1,16 +1,14 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 37 #111: `criteria`/`narrow` accept an item with a backslash directly
 // before `|`, which `close --criteria-from-body` later refuses (a table cell
 // cannot store it). Warn at write time and name the alternative.
 
-const root = mkdtempSync(join(tmpdir(), "issuemd-round37-pipe-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const root = tempDir("issuemd-round37-pipe-");
 let seq = 0;
 const fresh = () => {
   const dir = join(root, `${++seq}`);

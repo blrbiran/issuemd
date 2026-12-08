@@ -1,16 +1,15 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { maxStampSeq, reconcileStamps } from "./round-stamps.js";
+import { tempDir } from "../tests/kit.js";
 
 // Round 38 Part E (stamp review follow-ups): restore by remaining budget, a
 // body-creating append stamps like an append, stamps count on label lines
 // only, and manifest totals agree with items[].stamps.
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r38-stamp-reconcile-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r38-stamp-reconcile-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const pad = (value: number) => String(value).padStart(2, "0");
 const now = new Date();

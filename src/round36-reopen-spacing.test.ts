@@ -1,14 +1,13 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { tempDir } from "../tests/kit.js";
 
 // Reopen that appends `**关闭时判据**` keeps one blank above it and the blank
 // separator before the next issue heading (pre-existing spacing bug).
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-r36-spacing-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tempDir("issuemd-r36-spacing-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 
 test("reopen with a differing closed criterion keeps the separators", async () => {

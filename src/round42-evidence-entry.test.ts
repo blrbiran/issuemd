@@ -1,24 +1,17 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
+import { canonical, tempDir, writer } from "../tests/kit.js";
 
-const dir = mkdtempSync(join(tmpdir(), "issuemd-round42-evidence-entry-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
+const dir = tempDir("issuemd-round42-evidence-entry-");
 const bin = fileURLToPath(new URL("../bin/issuemd.ts", import.meta.url));
 const anchor = "issuemd-evidence-2";
 const rootCause = "**根因**：宽度写死在 CSS 变量。";
-let sequence = 0;
 
-function fixture(text = canonical): string {
-  const path = join(dir, `ledger ${++sequence}.md`);
-  writeFileSync(path, text);
-  return path;
-}
+const fixture = writer(dir, (n) => `ledger ${n}.md`, () => canonical);
 
 async function w289(path: string) {
   const result = await run(["check", path, "--json"]);
