@@ -14,7 +14,8 @@ import { allocatedMax, archiveInventory, archiveMasks, CORE_SECTIONS, isTableSec
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
-import { findRow, spanText } from "./ledger-read.js";
+import { spanText } from "./ledger-read.js";
+import { rowHolder } from "./row-holder.js";
 import { archiveReservationFactsOf, proseScan, referenceCeiling, reservedProseReferences, reservesProseAt, type ArchivedFrames, type ArchiveReservationFacts, type ProseReference } from "./ledger-search.js";
 import { hasCloseNoteSignatures } from "./close-note-protection.js";
 import { isEscapedMarkdownChar } from "./scan.js";
@@ -44,8 +45,9 @@ function allocation(ledger: Ledger, archives: readonly ArchiveReservationFacts[]
     for (const frame of notes) add(`note:${frame.key.split(".")[0]}`, { frame });
   }
   const ceiling = referenceCeiling(ledger);
+  const filed = rowHolder(ledger);
   const addProse = (reference: ProseReference) => {
-    if (!findRow(ledger, reference.id)) add(`#${reference.id}`, reference.archived ? { frame: reference.archived } : { line: reference.line });
+    if (!filed(reference.id)) add(`#${reference.id}`, reference.archived ? { frame: reference.archived } : { line: reference.line });
   };
   for (const reference of reservedProseReferences(ledger, undefined, ceiling)) addProse(reference);
   for (const { prose } of archives) {
@@ -116,7 +118,15 @@ export function movesFreeNothing(ledger: Ledger, runs: readonly { key: string; f
     return blank(index) || (!linkOpen(lines[index]!) && !`${lines[index]}${lines[from]}`.includes("|") && closedCode(lines, index, (line) => protectedLine(line) || blank(line)));
   };
   const after = (to: number) => to >= lines.length || (blank(to) && !masked(to));
-  const inRun = (index: number) => runs.some((run) => index >= run.from && index < run.to);
+  // One mark per line instead of a scan of every run per reference (round 72);
+  // a run outside the line range keeps the scan.
+  const inBounds = runs.every((run) => Number.isInteger(run.from) && Number.isInteger(run.to) && 0 <= run.from && run.to <= lines.length);
+  const runLine = new Uint8Array(inBounds ? lines.length : 0);
+  if (inBounds) for (const run of runs) if (run.from < run.to) runLine.fill(1, run.from, run.to);
+  const inRun = inBounds
+    ? (index: number) => runLine[index] === 1
+    : (index: number) => runs.some((run) => index >= run.from && index < run.to);
+  const filed = rowHolder(ledger);
   const outside = new Set(reservedProseReferences(ledger).filter((reference) => !inRun(reference.line - 1)).map((reference) => reference.id));
   let ceiling: number | undefined;
   for (const run of runs) {
@@ -128,7 +138,7 @@ export function movesFreeNothing(ledger: Ledger, runs: readonly { key: string; f
           hasNonStampMarker(text) || hasCloseNoteSignatures([text])) return false;
       for (const match of text.matchAll(/#[1-9]\d*[a-z]?/g)) {
         const id = match[0].slice(1);
-        if (!parseId(id) || findRow(ledger, id) || outside.has(id)) continue;
+        if (!parseId(id) || filed(id) || outside.has(id)) continue;
         refs ??= new Set(reservedProseReferences(emptyLedger(), { frames: [{ kind: "evidence", key: run.key, payload: run.payload }] }, ceiling ??= referenceCeiling(ledger)).map((reference) => reference.id));
         if (!refs.has(id)) return false;
       }
