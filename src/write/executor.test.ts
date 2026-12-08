@@ -403,6 +403,105 @@ test.skipIf(!hasBase)("prune's guard refusals match the round-73 base build", as
   expect(await session(run)).toEqual(await session(base));
 });
 
+// Task 11: every sync mode. Setups edit the ledger directly (or run the base
+// build); `--criteria-items` applies with `--confirm --if-unchanged TOKEN`.
+/** Replace text in the ledger before the session. */
+const edited = (...pairs: [string, string][]): Setup => async (_runner, path) => {
+  let text = readFileSync(path, "utf8");
+  for (const [from, to] of pairs) {
+    if (!text.includes(from)) throw new Error(`setup failed: '${from}' not in the ledger`);
+    text = text.replace(from, to);
+  }
+  writeFileSync(path, text);
+};
+const then = (...steps: Setup[]): Setup => async (runner, path) => { for (const step of steps) await step(runner, path); };
+const driftedTitle = edited(["| 2 | 未决 | P1 | 侧栏宽度不可调 |", "| 2 | 未决 | P1 | 侧栏宽度可调，已落地 |"]);
+const legacyCell = (cell: string): Setup => async (runner, path) => applied(runner, ["close", path, "2", "--status", "已修", "--criteria", cell, "--drop-body"]);
+const recorded = then(legacyCell("1. 甲；2. 乙；3. 丙"), confirmed((at) => ["sync", at, "--criteria-items"]));
+const SYNC_CASES: [string, (path: string) => string[], Setup?, string[]?, boolean?][] = [
+  ["sync --guide (no changes)", (path) => ["sync", path, "--guide"]],
+  ["sync --guide rewriting a block", (path) => ["sync", path, "--guide"], edited(["| 看开放项 | `issuemd list FILE` |\n", ""])],
+  ["sync --guide without its section (refusal)", (path) => ["sync", path, "--guide"], edited(["## 状态口径\n", "## 状态\n"])],
+  ["sync --guide with a W203 reference", (path) => ["sync", path, "--guide"], edited(["## 怎么用\n\n", "## 怎么用\n\n先读 `## 设计笔记`。\n\n"], ["| 看开放项 | `issuemd list FILE` |\n", ""])],
+  ["sync --fix-tables (no changes)", (path) => ["sync", path, "--fix-tables"]],
+  ["sync --fix-tables restoring a separator", (path) => ["sync", path, "--fix-tables"], edited(["| # | 状态 | P | 摘要 |\n|---|---|---|---|\n", "| # | 状态 | P | 摘要 |\n"])],
+  ["sync --titles (no changes)", (path) => ["sync", path, "--titles"]],
+  ["sync --titles with drift (refusal)", (path) => ["sync", path, "--titles"], driftedTitle],
+  ["sync --titles --prefer table with progress text (refusal)", (path) => ["sync", path, "--titles", "--prefer", "table"], driftedTitle],
+  ["sync --titles --prefer table", (path) => ["sync", path, "--titles", "--prefer", "table"], edited(["| 2 | 未决 | P1 | 侧栏宽度不可调 |", "| 2 | 未决 | P1 | 侧栏宽度固定 |"])],
+  ["sync --titles --prefer body --drop-progress", (path) => ["sync", path, "--titles", "--prefer", "body", "--drop-progress"], driftedTitle],
+  ["sync --titles --prefer body --move-progress", (path) => ["sync", path, "--titles", "--prefer", "body", "--move-progress"], driftedTitle],
+  ["sync --titles --move-progress with undrifted progress (notes)", (path) => ["sync", path, "--titles", "--prefer", "body", "--move-progress"],
+    edited(["| 2 | 未决 | P1 | 侧栏宽度不可调 |", "| 2 | 未决 | P1 | 侧栏宽度不可调，已落地 |"], ["### Issue 2: 侧栏宽度不可调", "### Issue 2: 侧栏宽度不可调，已落地"])],
+  ["sync --criteria-labels (no changes)", (path) => ["sync", path, "--criteria-labels"]],
+  ["sync --criteria-labels of prose (skipped)", (path) => ["sync", path, "--criteria-labels"], edited(["**验收判据**：重启后保持上次宽度。", "**验收标准**：重启后保持上次宽度。"])],
+  ["sync --criteria-labels --force", (path) => ["sync", path, "--criteria-labels", "--force"], edited(["**验收判据**：重启后保持上次宽度。", "**验收标准**：重启后保持上次宽度。"])],
+  ["sync --criteria-labels of a list", (path) => ["sync", path, "--criteria-labels"], edited(["**验收判据**：重启后保持上次宽度。", "**验收标准**：\n\n1. 重启后保持上次宽度。\n2. 拖拽流畅。"])],
+  ["sync --merge-nearby (no changes)", (path) => ["sync", path, "--merge-nearby"]],
+  ["sync --merge-nearby folding a supplement", (path) => ["sync", path, "--merge-nearby"], edited(["**验收判据**：重启后保持上次宽度。", "**验收判据**：\n\n**补充判据**：\n\n1. 甲。\n2. 乙。"])],
+  ["sync --fix-hashes (no changes)", (path) => ["sync", path, "--fix-hashes"]],
+  ["sync --fix-hashes wrapping and skipping", (path) => ["sync", path, "--fix-hashes"], edited(["**根因**：宽度写死在 CSS 变量。", "**根因**：宽度写死在 CSS 变量，见 a1b2c3d4e5f6。"], ["| `npm test` | 128/128 |", "| `npm test` | 128/128 deadbeef1234 |"])],
+  ["sync --fix-hashes --require-complete (refusal)", (path) => ["sync", path, "--fix-hashes", "--require-complete"], edited(["**根因**：宽度写死在 CSS 变量。", "**根因**：宽度写死在 CSS 变量，见 a1b2c3d4e5f6。"], ["| `npm test` | 128/128 |", "| `npm test` | 128/128 deadbeef1234 |"])],
+  ["sync --expunged (no changes)", (path) => ["sync", path, "--expunged"]],
+  ["sync --expunged retiring a deleted row", (path) => ["sync", path, "--expunged"], edited(["| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n", ""])],
+  ["sync --blank-lines (no changes)", (path) => ["sync", path, "--blank-lines", "--dry-run"]],
+  ["sync --blank-lines collapsing a run", (path) => ["sync", path, "--blank-lines"], edited(["## 附录\n\n", "## 附录\n\n说明一。\n\n\n\n说明二。\n\n"])],
+  ["sync --archive-lost (no changes)", (path) => ["sync", path, "--archive-lost"]],
+  ["sync --criteria-items (no changes)", (path) => ["sync", path, "--criteria-items"], undefined, ["--confirm"]],
+  ["sync --criteria-items --drop-record of a missing record (refusal)", (path) => ["sync", path, "--criteria-items", "--drop-record", "1"], undefined, ["--confirm"]],
+  // Pre-open refusals stay in the command, in their order.
+  ["sync without a mode", (path) => ["sync", path]],
+  ["sync with two modes", (path) => ["sync", path, "--guide", "--titles"]],
+  ["sync --drop-record without --criteria-items", (path) => ["sync", path, "--drop-record", "1"]],
+  ["sync --require-complete without --fix-hashes", (path) => ["sync", path, "--guide", "--require-complete"]],
+  ["sync --prefer without --titles", (path) => ["sync", path, "--guide", "--prefer", "body"]],
+  ["sync --titles --prefer other", (path) => ["sync", path, "--titles", "--prefer", "other"]],
+];
+/** Cases whose setup closes with the base build (an archive file, or a body backup). */
+const SYNC_ARCHIVE_CASES: [string, (path: string) => string[], Setup?, string[]?, boolean?][] = [
+  ["sync --archive-lost with the archive file there (refusal)", (path) => ["sync", path, "--archive-lost"], closed("2")],
+  ["sync --archive-lost recording lost pointers", (path) => ["sync", path, "--archive-lost"], closed("2", undefined, true)],
+  ["sync --archive-lost with a sibling holding the frames (refusal)", (path) => ["sync", path, "--archive-lost"], async (runner, path) => {
+    await closed("2")(runner, path);
+    const archive = path.replace(/\.md$/, ".archive.md");
+    writeFileSync(path.replace(/\.md$/, ".old.archive.md"), readFileSync(archive));
+    rmSync(archive);
+  }],
+  ["sync --criteria-items recording a split", (path) => ["sync", path, "--criteria-items"], legacyCell("1. 甲；2. 乙；3. 丙"), ["--confirm"]],
+  ["sync --criteria-items with an unprovable cell (no changes, notes)", (path) => ["sync", path, "--criteria-items"], legacyCell("甲和乙"), ["--confirm"]],
+  ["sync --criteria-items --drop-record", (path) => ["sync", path, "--criteria-items", "--drop-record", "2"], recorded, ["--confirm"]],
+];
+for (const [label, argv, setup, flags] of SYNC_CASES) {
+  // A setup edits LF text, so it runs on the LF fixture only.
+  for (const name of setup ? ["canonical-clean.md"] : FIXTURES) {
+    test.skipIf(!hasBase)(`${label} (${name}) matches the round-73 base build`, async () => {
+      await sameAsBase(name, argv, setup, false, flags ?? []);
+    });
+  }
+}
+for (const [label, argv, setup, flags] of SYNC_ARCHIVE_CASES) {
+  test.skipIf(!hasBase || !archiveWrites)(`${label} matches the round-73 base build`, async () => {
+    await sameAsBase("canonical-clean.md", argv, setup, false, flags ?? []);
+  });
+}
+test.skipIf(!hasBase || !archiveWrites)("sync --criteria-items --drop-record retried after it landed (no changes) matches the round-73 base build", async () => {
+  const base = await loadBase();
+  const session = async (runner: Run) => {
+    const { dir, path } = fresh("canonical-clean.md");
+    await recorded(base, path);
+    const argv = ["sync", path, "--criteria-items", "--drop-record", "2"];
+    await confirmed(() => argv)(base, path);
+    const snapshot = (JSON.parse((await base(["check", path, "--json"])).stdout) as { snapshot: string }).snapshot;
+    return [
+      normalize(await runner([...argv, "--confirm", "--if-unchanged", snapshot]), dir, path),
+      normalize(await runner([...argv, "--confirm", "--if-unchanged", snapshot, "--json"]), dir, path),
+      normalize(await runner([...argv, "--confirm", "--dry-run", "--if-unchanged", snapshot]), dir, path),
+      readFileSync(path, "utf8"),
+    ];
+  };
+  expect(await session(run)).toEqual(await session(base));
+});
+
 test("the confirm guard refuses before the ledger opens, with the policy's wording", () => {
   const missing = join(root, "missing.md");
   const context: RunContext = { argv: [], reads: [], file: missing };

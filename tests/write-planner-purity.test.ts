@@ -33,7 +33,7 @@ function walk(dir: string): string[] {
 const FORBIDDEN_MODULES = /^(?:node:)?(?:fs(?:\/promises)?|process|child_process)$|(?:^|\/)(?:io|lock|archive-file|archive-index)\.js$/;
 /** The pure exports of a forbidden module a planner may import by value (I7 forbids only the IO). */
 const PURE_EXPORTS: [RegExp, Set<string>][] = [
-  [/(?:^|\/)archive-file\.js$/, new Set(["serializeArchiveFrame", "payloadSha", "archiveNameOf", "findFrame", "sectionFrameTitle"])],
+  [/(?:^|\/)archive-file\.js$/, new Set(["serializeArchiveFrame", "payloadSha", "archiveNameOf", "findFrame", "sectionFrameTitle", "archiveHolders", "archiveCopyFix"])],
   [/(?:^|\/)io\.js$/, new Set(["joinDocument"])],
 ];
 /**
@@ -113,7 +113,8 @@ test("the write planners exist", () => {
     "write/planners/reopen.ts", "write/planners/section.ts",
     "write/planners/close-open.ts", "write/planners/close-closed.ts", "write/planners/close-batch.ts",
     "write/planners/close-criteria.ts", "write/planners/close-notes.ts", "write/planners/compact.ts",
-    "write/planners/prune.ts",
+    "write/planners/prune.ts", "write/planners/sync-structure.ts", "write/planners/sync-criteria.ts",
+    "write/planners/sync-hashes.ts", "write/planners/sync-markers.ts",
   ]));
 });
 

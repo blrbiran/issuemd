@@ -1,7 +1,7 @@
 /**
  * The hand-written "(no changes)" results (round 73, spec §13 I9). Their
  * bytes differ by verb, so they are not forced into one shape: each variant
- * says whether it is a preview, carries `meta.diff`, prints notes before the
+ * says whether it is a preview, carries `meta.diff`, prints notes before (or after) the
  * snapshot line, prints the snapshot line at all, names a plan token, and
  * carries `meta.report` and `meta.extra`.
  * A no-op the gate detects after materializing stays with the executor.
@@ -16,6 +16,8 @@ export type NoChangesVariant = {
   preview: boolean;
   diff: boolean;
   notesBeforeSnapshot?: string;
+  /** Notes after the snapshot line (`sync --titles`). */
+  notesAfterSnapshot?: string;
   /** Print the snapshot line on a preview. */
   snapshotNote: boolean;
   plan?: string;
@@ -31,10 +33,10 @@ export function noChanges(
   loaded: Loaded,
   apply?: ApplyMode,
 ): CliResult {
-  const { preview, diff, notesBeforeSnapshot = "", plan } = variant;
+  const { preview, diff, notesBeforeSnapshot = "", notesAfterSnapshot = "", plan } = variant;
   const note = preview && variant.snapshotNote ? snapshotNote(context, loaded, apply) : "";
   return {
-    code: 0, stdout: "(no changes)\n", stderr: notesBeforeSnapshot + note,
+    code: 0, stdout: "(no changes)\n", stderr: notesBeforeSnapshot + note + notesAfterSnapshot,
     meta: {
       dryRun: preview, snapshot: loaded.snapshot, ...(preview ? {} : { snapshotBefore: loaded.snapshot }),
       ...(diff ? { diff: "(no changes)" } : {}), ...(plan != null ? { plan } : {}),
