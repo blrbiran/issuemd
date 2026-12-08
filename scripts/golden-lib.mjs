@@ -13,8 +13,11 @@ export const OTHER_DATE = "2027-03-15";
 
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 
-/** A case's identity: its inputs. */
-export const caseId = (normalized) => sha(JSON.stringify([normalized.argv, normalized.files, normalized.env, normalized.dirs])).slice(0, 16);
+/**
+ * A case's identity: its inputs (round 73: and, for a session replay, the
+ * flag and the preview it reruns first; a case without one keeps its id).
+ */
+export const caseId = (normalized) => sha(JSON.stringify([normalized.argv, normalized.files, normalized.env, normalized.dirs, ...(normalized.tokenFrom ? [normalized.tokenFrom] : [])])).slice(0, 16);
 
 /**
  * The id of a harvested call (round 73): `caseId` of its inputs with what
@@ -72,7 +75,10 @@ export function harvestId(entry, normalized, blobs, roots = tempRoots()) {
   }
   // Two random names mask alike; neither may hide the other (maskFileKeys).
   const files = maskFileKeys(contents, mask);
-  return { id: caseId({ ...normalized, argv, files }), volatile };
+  // A session replay's preview (its argv holds no token) and the files it names.
+  const from = normalized.tokenFrom;
+  const tokenFrom = from && { flag: from.flag, producer: { argv: from.producer.argv.map(mask), files: Object.keys(from.producer.files).map(mask).sort() } };
+  return { id: caseId({ ...normalized, argv, files, ...(tokenFrom ? { tokenFrom } : {}) }), volatile };
 }
 
 const TOKEN_FLAGS = ["--if-plan", "--if-unchanged"];
@@ -263,13 +269,14 @@ export function normalizeEntry(entry, blobs) {
     }
     return undefined;
   };
-  const argv = entry.argv.map((token) => {
+  const templateArgv = (argv, cwd) => argv.map((token) => {
     const eq = token.startsWith("--") ? token.indexOf("=") : -1;
     const value = eq >= 0 ? token.slice(eq + 1) : token;
-    const templated = value.startsWith("-") ? undefined : template(resolve(entry.cwd, value));
-    if (templated && (value.includes("/") || existsSafe(resolve(entry.cwd, value)) || /\.md$/.test(value))) return eq >= 0 ? `${token.slice(0, eq + 1)}${templated}` : templated;
+    const templated = value.startsWith("-") ? undefined : template(resolve(cwd, value));
+    if (templated && (value.includes("/") || existsSafe(resolve(cwd, value)) || /\.md$/.test(value))) return eq >= 0 ? `${token.slice(0, eq + 1)}${templated}` : templated;
     return token;
   });
+  const argv = templateArgv(entry.argv, entry.cwd);
   const files = {};
   for (const [path, base64] of Object.entries(entry.files)) {
     const rel = template(path);
@@ -284,7 +291,43 @@ export function normalizeEntry(entry, blobs) {
     const rel = template(path);
     if (rel) identities[rel.slice("$CASE/".length)] = digest;
   }
-  return { argv, dirs: dirs.length, files, identities, env: entry.env, ...(entry.idxDropped ? { idxDropped: true } : {}) };
+  // Round 73 (spec §13 I1): the preview a token apply reruns first, on the
+  // union of both calls' directories (the harvester captured its inputs into
+  // this case); `files` are the captured files it names.
+  let tokenFrom;
+  if (entry.tokenFrom) {
+    const producerFiles = {};
+    for (const path of entry.tokenFrom.producer.named ?? []) {
+      const rel = template(path)?.slice("$CASE/".length);
+      if (rel && rel in files) producerFiles[rel] = files[rel];
+    }
+    tokenFrom = { flag: entry.tokenFrom.flag, producer: { argv: templateArgv(entry.tokenFrom.producer.argv, entry.tokenFrom.producer.cwd ?? entry.cwd), files: producerFiles } };
+  }
+  return { argv, dirs: dirs.length, files, identities, env: entry.env, ...(entry.idxDropped ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}) };
+}
+
+/**
+ * An apply call whose token the replay cannot rebind to its own directory
+ * replays as a deterministic E132 refusal, not as the apply the test made
+ * (scripts/golden-retire.mjs). A session replay (`tokenFrom`, round 73)
+ * rebinds its token to the preview it reruns: whether that is what the test
+ * saw is `faithful`'s to say. Without one, `--if-unchanged` tokens rebind
+ * when their identity segment is a harvested ledger identity; `--if-plan`
+ * tokens hash the identity in, so never (spec §13 I2: a tampered token's test
+ * stays).
+ */
+export function staleToken(item) {
+  if (item.tokenFrom) return false;
+  for (let at = 0; at < item.argv.length; at++) {
+    const flag = item.argv[at];
+    const value = flag.includes("=") ? flag.slice(flag.indexOf("=") + 1) : item.argv[at + 1];
+    if (flag.startsWith("--if-plan")) return true;
+    if (flag.startsWith("--if-unchanged") && value) {
+      const identity = value.split("-")[1]?.slice(0, 16);
+      if (!identity || !Object.values(item.identities).includes(identity)) return true;
+    }
+  }
+  return false;
 }
 function existsSafe(path) {
   try {

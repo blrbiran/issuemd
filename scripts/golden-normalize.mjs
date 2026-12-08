@@ -1,7 +1,7 @@
 /**
  * Token shapes of the golden corpus tools (round 73), in one place: the
  * harvester (tests/golden/harvest.ts), the replay worker
- * (scripts/golden-worker.mjs) and the case ids (scripts/golden-lib.mjs) all
+ * (scripts/golden-replay.mjs) and the case ids (scripts/golden-lib.mjs) all
  * read apply tokens with these patterns. No imports: the harvester loads this
  * file inside the test process.
  *
@@ -96,4 +96,75 @@ export function maskFileKeys(files, mask = maskRandom) {
     });
   }
   return out;
+}
+
+/** `files` with its keys in code-unit order, as observed views sort them. */
+export function sortKeys(files) {
+  const out = {};
+  for (const key of Object.keys(files).sort()) out[key] = files[key];
+  return out;
+}
+
+/**
+ * A masked view's files (maskFileKeys) in the order of every other view
+ * (code units), so two masked views compare whatever order their names had.
+ */
+export const maskedFiles = (files, mask = maskRandom) => sortKeys(maskFileKeys(files, mask));
+
+// Round 73 §4.4 / §13 I1: session replay rebinds a preview's apply token.
+const SHAPE_OF = [
+  ["v1", TOKEN_SHAPES.v1],
+  ["v2", TOKEN_SHAPES.v2],
+  ["v3", TOKEN_SHAPES.v3],
+  // S-I whole: a bare S (content only) is never rebound.
+  ["si", /^[0-9a-f]{16}-[0-9a-f]{48}$/],
+];
+
+/** The shape of a rebindable apply token, or undefined (a bare S, a malformed or cut token). */
+export function tokenKind(value) {
+  return SHAPE_OF.find(([, shape]) => shape.test(value))?.[0];
+}
+
+const TOKEN_PREFIXES = {
+  "--if-plan": ["--if-plan ", "--if-plan=", "plan: ", '"plan":"'],
+  "--if-unchanged": ["--if-unchanged ", "--if-unchanged=", '"ifUnchanged":"'],
+};
+
+/**
+ * The apply token a preview printed for `flag` (the value after the flag in
+ * a next command, a `plan:` line, or the JSON `plan`/`ifUnchanged` field) of
+ * the same shape as `original`: undefined unless exactly one distinct value
+ * appears in `texts` (raw outputs, before any normalization).
+ */
+export function extractToken(texts, flag, original) {
+  const kind = tokenKind(original);
+  const prefixes = TOKEN_PREFIXES[flag];
+  if (!kind || !prefixes) return undefined;
+  const found = new Set();
+  for (const text of texts) {
+    if (typeof text !== "string") continue;
+    for (const prefix of prefixes) {
+      for (let at = text.indexOf(prefix); at >= 0; at = text.indexOf(prefix, at + 1)) {
+        const value = /^[A-Za-z0-9:_-]+/.exec(text.slice(at + prefix.length))?.[0];
+        if (value && tokenKind(value) === kind) found.add(value);
+      }
+    }
+  }
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
+/**
+ * The apply token of `argv`: `{ flag, index, value, prefix }` for its only
+ * `--if-plan`/`--if-unchanged` (`index` is where the value sits, `prefix` is
+ * `--flag=` for the joined form), or undefined (none, or more than one).
+ */
+export function applyToken(argv) {
+  const found = [];
+  argv.forEach((token, index) => {
+    for (const flag of ["--if-plan", "--if-unchanged"]) {
+      if (token === flag && index + 1 < argv.length) found.push({ flag, index: index + 1, value: argv[index + 1], prefix: "" });
+      else if (token.startsWith(`${flag}=`)) found.push({ flag, index, value: token.slice(flag.length + 1), prefix: `${flag}=` });
+    }
+  });
+  return found.length === 1 ? found[0] : undefined;
 }

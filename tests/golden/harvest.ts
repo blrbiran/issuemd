@@ -8,7 +8,7 @@
  *
  * Besides the inputs it records what the test observed (exit code, stdout,
  * stderr, meta and the files the replay will hold afterwards, normalized and
- * hashed exactly as scripts/golden-worker.mjs does), so `golden.mjs record`
+ * hashed exactly as scripts/golden-replay.mjs does), so `golden.mjs record`
  * can refuse a case whose replay is not the scenario the test saw (an input
  * file the harvest did not capture, final review C1).
  */
@@ -18,7 +18,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ledgerIdentityDigest } from "../../src/body-manifest.js";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { maskFileKeys, maskRandom, normalizeIdentityTokens } from "../../scripts/golden-normalize.mjs";
+import { applyToken, extractToken, maskedFiles, maskRandom, normalizeIdentityTokens } from "../../scripts/golden-normalize.mjs";
 
 const MAX_FILE = 2 * 1024 * 1024;
 const KEPT_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_ARCHIVE_INDEX", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
@@ -36,9 +36,36 @@ type Skip = { skip: string };
  */
 const printed = new Set<string>();
 
-/** Forget the tokens printed so far (a new test starts). */
+/**
+ * Round 73 (spec §4.4, §13 I1): this test's calls so far, for session
+ * replay. A token apply binds to the latest call that printed its token when
+ * that call is a preview (`--dry-run`, no token of its own) of the same test
+ * file, cwd and environment, and the token is the only one of its shape that
+ * preview printed (scripts/golden-normalize.mjs extractToken, which the
+ * replay uses on the rerun preview).
+ */
+type Call = { argv: string[]; cwd: string; named: string[]; dirs: string[]; env: string; file: string | undefined; outputs: string[]; producer: boolean };
+const calls: Call[] = [];
+
+/** Forget the tokens printed and the calls made so far (a new test starts). */
 export function harvestNextTest(): void {
   printed.clear();
+  calls.length = 0;
+}
+const hasToken = (argv: readonly string[]) => argv.some((token) => TOKEN_FLAGS.some((flag) => token === flag || token.startsWith(`${flag}=`)));
+const keptEnv = () => JSON.stringify(KEPT_ENV.map((key) => process.env[key] ?? null));
+const testFile = (stack: string | undefined) => {
+  const outer = testFrames(stack).at(-1);
+  return outer?.slice(0, outer.lastIndexOf(":"));
+};
+
+/** The preview a token apply reruns first, or undefined. */
+function producerOf(argv: readonly string[], stack: string | undefined): { flag: string; call: Call } | undefined {
+  const at = applyToken(argv) as { flag: string; value: string } | undefined;
+  if (!at) return undefined;
+  const call = [...calls].reverse().find((candidate) => candidate.outputs.some((text) => text.includes(at.value)));
+  if (!call?.producer || call.cwd !== process.cwd() || call.env !== keptEnv() || call.file !== testFile(stack)) return undefined;
+  return extractToken(call.outputs, at.flag, at.value) === at.value ? { flag: at.flag, call } : undefined;
 }
 const TOKEN_FLAGS = ["--if-plan", "--if-unchanged"];
 const TOKEN_TEXT = /[A-Za-z0-9:_-]{16,}/g;
@@ -54,7 +81,7 @@ function tokenOrigins(argv: string[]): string[] {
   return origins;
 }
 
-function rememberTokens(result: { stdout: string; stderr: string; meta?: unknown }) {
+function rememberTokens(result: { stdout: string; stderr: string; meta?: unknown }): string[] {
   let meta = "";
   try {
     meta = result.meta === undefined ? "" : JSON.stringify(result.meta);
@@ -62,6 +89,7 @@ function rememberTokens(result: { stdout: string; stderr: string; meta?: unknown
     // Unserializable meta prints no token.
   }
   for (const text of [result.stdout, result.stderr, meta]) for (const match of text.matchAll(TOKEN_TEXT)) printed.add(match[0]);
+  return [result.stdout, result.stderr, meta];
 }
 
 /** The `file:line` of every test-file frame, innermost first. */
@@ -95,9 +123,9 @@ function captureDir(dir: string, named: Set<string>, files: Record<string, strin
   return undefined;
 }
 
-function record(argv: string[], stack: string | undefined): object {
-  for (const key of UNREPLAYABLE_ENV) if (process.env[key] != null && process.env[key] !== "") return { skip: `env:${key}` };
-  if (argv.includes("-")) return { skip: "stdin" };
+function record(argv: string[], stack: string | undefined, from?: { flag: string; call: Call }): [object, string[]] | [Skip] {
+  for (const key of UNREPLAYABLE_ENV) if (process.env[key] != null && process.env[key] !== "") return [{ skip: `env:${key}` }];
+  if (argv.includes("-")) return [{ skip: "stdin" }];
   const cwd = process.cwd();
   const named = new Set<string>();
   const dirs = new Set<string>();
@@ -108,7 +136,7 @@ function record(argv: string[], stack: string | undefined): object {
     const path = resolve(cwd, value);
     try {
       const info = lstatSync(path);
-      if (info.isSymbolicLink()) return { skip: "symlink" };
+      if (info.isSymbolicLink()) return [{ skip: "symlink" }];
       if (info.isDirectory()) {
         dirs.add(path);
         continue;
@@ -123,8 +151,32 @@ function record(argv: string[], stack: string | undefined): object {
         try {
           if (statSync(dirname(path)).isDirectory()) dirs.add(dirname(path));
         } catch {
-          return { skip: "missing-parent" };
+          return [{ skip: "missing-parent" }];
         }
+      }
+    }
+  }
+  const own = [...named];
+  // A session replay reruns the preview in this case's sandbox: its
+  // directories and the files it names (as they are now) are captured too.
+  if (from) {
+    for (const path of from.call.named) {
+      try {
+        const info = lstatSync(path);
+        if (info.isSymbolicLink()) return [{ skip: "symlink" }];
+        if (!info.isFile() || named.has(path)) continue;
+        named.add(path);
+        dirs.add(dirname(path));
+        identities[path] = ledgerIdentityDigest(path);
+      } catch {
+        // Gone since the preview: the rerun runs without it.
+      }
+    }
+    for (const path of from.call.dirs) {
+      try {
+        if (statSync(path).isDirectory()) dirs.add(path);
+      } catch {
+        // Gone since the preview.
       }
     }
   }
@@ -132,12 +184,13 @@ function record(argv: string[], stack: string | undefined): object {
   const dropped: string[] = [];
   for (const dir of dirs) {
     const skipped = captureDir(dir, named, files, dropped);
-    if (skipped) return skipped;
+    if (skipped) return [skipped];
   }
   const env: Record<string, string> = {};
   for (const key of KEPT_ENV) if (process.env[key] != null) env[key] = process.env[key]!;
   const tokens = tokenOrigins(argv);
-  return { argv, cwd, dirs: [...dirs], files, identities, env, frames: testFrames(stack), ...(tokens.length ? { tokens } : {}), ...(dropped.length ? { idxDropped: true } : {}) };
+  const tokenFrom = from && { flag: from.flag, producer: { argv: from.call.argv, cwd: from.call.cwd, named: from.call.named } };
+  return [{ argv, cwd, dirs: [...dirs], files, identities, env, frames: testFrames(stack), ...(tokens.length ? { tokens } : {}), ...(dropped.length ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}) }, own];
 }
 
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -161,7 +214,7 @@ function observe(entry: Entry, before: Map<string, Set<string>>, result: { code:
     for (const [form, template] of forms) out = out.replaceAll(form, template);
     out = out.replaceAll(sourceRoot, "$BUILD");
     digests.forEach((digest, index) => { out = out.replaceAll(digest, `<ID:${index}>`); });
-    // Round 73 (spec §13 B2): what scripts/golden-worker.mjs rewrites too.
+    // Round 73 (spec §13 B2): what scripts/golden-replay.mjs rewrites too.
     return normalizeIdentityTokens(out, entry.argv);
   };
   const digest = (text: string | null) => text === null ? null : sha(Buffer.from(text, "utf8"));
@@ -195,7 +248,7 @@ function observe(entry: Entry, before: Map<string, Set<string>>, result: { code:
   // A test that makes its names random (a volatile case) is compared with
   // them masked, the same way the worker masks its replay (golden-lib sameMasked).
   const masked = view((text) => maskRandom(normalize(text)) as string);
-  masked.files = maskFileKeys(masked.files) as Record<string, string>;
+  masked.files = maskedFiles(masked.files) as Record<string, string>;
   return JSON.stringify(masked) === JSON.stringify(observed) ? observed : { ...observed, masked };
 }
 
@@ -214,14 +267,26 @@ export function harvestStart(argv: readonly string[], stack: string | undefined)
   };
   if (!dir) return () => undefined;
   let entry: object;
+  let named: string[] = [];
   try {
-    entry = record([...argv], stack);
+    const from = producerOf(argv, stack);
+    let recorded = record([...argv], stack, from);
+    // What the preview adds must never cost the call its case: unbound, it
+    // is recorded as before.
+    if (from && "skip" in recorded[0]) recorded = record([...argv], stack);
+    entry = recorded[0];
+    named = recorded[1] ?? [];
   } catch (error) {
     entry = { skip: `error:${(error as Error).message.slice(0, 80)}` };
   }
   const remember = (result: { stdout: string; stderr: string; meta?: unknown }) => {
     try {
-      rememberTokens(result);
+      const outputs = rememberTokens(result);
+      const kept = "skip" in entry ? undefined : entry as Entry;
+      calls.push({
+        argv: [...argv], cwd: (kept?.cwd as string | undefined) ?? process.cwd(), named, dirs: kept?.dirs ?? [], env: keptEnv(), file: testFile(stack), outputs,
+        producer: !!kept && argv.includes("--dry-run") && !hasToken(argv),
+      });
     } catch {
       // Best effort, like the rest of the harvest.
     }

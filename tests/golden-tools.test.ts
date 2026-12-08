@@ -3,17 +3,20 @@
 // attribute a call to the wrong test or retire too much code.
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { caseId, harvestId, laterDate, mergeHarvest, settleRecord } from "../scripts/golden-lib.mjs";
+import { caseId, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, settleRecord, staleToken } from "../scripts/golden-lib.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { maskFileKeys, normalizeIdentityTokens } from "../scripts/golden-normalize.mjs";
+import { extractToken, maskedFiles, maskFileKeys, normalizeIdentityTokens } from "../scripts/golden-normalize.mjs";
+// @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
+import { createReplay } from "../scripts/golden-replay.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { describeRanges, testRanges } from "../scripts/test-ranges.mjs";
 import { ledgerIdentityDigest } from "../src/body-manifest.js";
 import { run } from "../src/cli.js";
+import { harvestNextTest, harvestStart } from "./golden/harvest.js";
 import { archiveWrites, canonical, tempDir } from "./kit.js";
 
 const dir = tempDir("issuemd-golden-tools-");
@@ -182,6 +185,16 @@ test("maskFileKeys keeps colliding masked names apart, independent of the random
   expect(b).toEqual(a);
 });
 
+// Task 3 review Minor 3: masked views compare canonically, in the code-unit
+// order every other view sorts its files in.
+test("maskedFiles sorts masked names in code-unit order", () => {
+  const files = { "d0/a_b.md": "h1", "d0/B.md": "h2", "d0/_x.md": "h3", "d0/1-abc123xyz9.body": "h4", "d0/Z-q9w8e7r6t5.md": "h5" };
+  const masked = maskedFiles(files);
+  expect(Object.keys(masked)).toEqual(["d0/1-<RANDOM>.body", "d0/B.md", "d0/Z-<RANDOM>.md", "d0/_x.md", "d0/a_b.md"]);
+  expect(Object.keys(masked)).toEqual(Object.keys(masked).sort());
+  expect(JSON.stringify(maskedFiles(Object.fromEntries(Object.entries(files).reverse())))).toBe(JSON.stringify(masked));
+});
+
 test("laterDate replays a pinned date a year later and anything else on another date", () => {
   expect(laterDate({})).toBe("2027-03-15");
   expect(laterDate({ ISSUEMD_TEST_DATE: "2026-12-03" })).toBe("2027-12-03");
@@ -299,5 +312,181 @@ describe("normalizeIdentityTokens", () => {
     // Without a path in the operation, S-I stays; so does a token glued to a longer hash.
     expect((normalizeIdentityTokens(text, ["status", "$CASE/d0/x.md", "2", "观察"]) as string).split("\n")[6]).toBe(`S-I 9982ff0f21b60ba4-<ID:0>${"1".repeat(16)}${"2".repeat(16)}`);
     expect(normalizeIdentityTokens(`v2:2026-12-08:${hash}0`)).toBe(`v2:2026-12-08:${hash}0`);
+  });
+});
+
+// Round 73 §4.4, §13 I1/I2: a token apply is replayed after its test's own
+// preview (the producer), rerun in the consumer's sandbox, with the token
+// rebound to what the rerun printed.
+describe("session replay", () => {
+  const hash = "ab".repeat(32);
+  const v2 = `v2:2026-12-08:${hash}`;
+  const si = `9982ff0f21b60ba4-${"1".repeat(48)}`;
+
+  test("extractToken takes the one token of the original's shape after the flag, a plan: line or a JSON field", () => {
+    const close = `plan: ${v2}\nsnapshot: 9982ff0f21b60ba4 (apply exactly this preview: add --if-plan ${v2})\nnext: issuemd close x.md 2 --if-plan ${v2}\n`;
+    expect(extractToken([close, ""], "--if-plan", `v2:2026-12-01:${"cd".repeat(32)}`)).toBe(v2);
+    expect(extractToken([`{"plan":"${v2}"}`], "--if-plan", v2)).toBe(v2);
+    expect(extractToken([`(add --if-unchanged ${si})`], "--if-unchanged", si)).toBe(si);
+    // Two different tokens: not unique.
+    expect(extractToken([close, `plan: v2:2026-12-08:${"cd".repeat(32)}`], "--if-plan", v2)).toBeUndefined();
+    // A bare S (content only) is never rebound; neither is another shape.
+    expect(extractToken([close], "--if-plan", "9982ff0f21b60ba4")).toBeUndefined();
+    expect(extractToken(["--if-unchanged 9982ff0f21b60ba4"], "--if-unchanged", "9982ff0f21b60ba4")).toBeUndefined();
+    expect(extractToken([close], "--if-plan", `v1:${hash}`)).toBeUndefined();
+  });
+
+  test("staleToken: an --if-plan without tokenFrom stays unretirable; one with tokenFrom does not", () => {
+    const item = { argv: ["close", "$CASE/d0/x.md", "2", "--if-plan", v2], identities: { "d0/x.md": "1111111111111111" } };
+    expect(staleToken(item)).toBe(true);
+    expect(staleToken({ ...item, tokenFrom: { flag: "--if-plan", producer: { argv: ["close", "$CASE/d0/x.md", "2", "--dry-run"], files: {} } } })).toBe(false);
+    expect(staleToken({ ...item, argv: ["status", "$CASE/d0/x.md", "2", "观察", "--if-unchanged", `9982ff0f21b60ba4-1111111111111111${"2".repeat(32)}`] })).toBe(false);
+    expect(staleToken({ ...item, argv: ["status", "$CASE/d0/x.md", "2", "观察", "--if-unchanged", `9982ff0f21b60ba4-${"3".repeat(48)}`] })).toBe(true);
+  });
+
+  const root = join(dir, "session");
+  mkdirSync(root);
+  let sessions = 0;
+  const HOOK = Symbol.for("issuemd.harvest");
+  const PINNED = { ISSUEMD_TEST_HOOKS: "1", ISSUEMD_TEST_DATE: "2026-12-08" };
+  const replay = createReplay({ run, ledgerIdentityDigest, buildDir: realpathSync(join(import.meta.dir, "..")) });
+
+  /**
+   * Run `body(call, dir, file)` as one harvested test: `call(argv)` runs the
+   * CLI with the harvest hook of tests/golden/harvest.ts (any outer harvest
+   * is paused) and the cases come back as golden.mjs would store them.
+   */
+  const session = async (body: (call: (argv: string[]) => Promise<{ code: number; stdout: string; stderr: string }>, dir: string, file: string) => Promise<void>, fixture = "") => {
+    const caseDir = join(root, `s${++sessions}`);
+    const out = join(root, `out${sessions}`);
+    mkdirSync(caseDir);
+    mkdirSync(out);
+    const file = join(caseDir, "x.md");
+    if (fixture) copyFileSync(join(import.meta.dir, "../fixtures", fixture), file);
+    else writeFileSync(file, canonical);
+    writeFileSync(join(caseDir, "n.txt"), "reviewed note\n");
+    const saved = Object.fromEntries(["ISSUEMD_GOLDEN_HARVEST", ...Object.keys(PINNED)].map((key) => [key, process.env[key]]));
+    const hook = (globalThis as Record<symbol, unknown>)[HOOK];
+    delete (globalThis as Record<symbol, unknown>)[HOOK];
+    Object.assign(process.env, PINNED, { ISSUEMD_GOLDEN_HARVEST: out });
+    harvestNextTest();
+    try {
+      await body(async (argv) => {
+        const done = harvestStart(argv, new Error().stack);
+        const result = await run(argv);
+        done(result);
+        return result;
+      }, caseDir, file);
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      if (hook) (globalThis as Record<symbol, unknown>)[HOOK] = hook;
+    }
+    const lines = readFileSync(join(out, `${process.pid}.jsonl`), "utf8").split("\n").filter(Boolean);
+    return lines.map((line) => {
+      const entry = JSON.parse(line);
+      expect(entry.skip).toBeUndefined();
+      const blobs: Record<string, string> = {};
+      const normalized = normalizeEntry(entry, blobs);
+      const { id, volatile } = harvestId(entry, normalized, blobs);
+      return { item: { id, ...normalized, ...(volatile ? { volatile } : {}), observed: entry.observed }, blobs };
+    });
+  };
+  /** Replay a case as the worker does, with the outer harvest paused. */
+  const replayed = async ({ item, blobs }: { item: Record<string, unknown>; blobs: Record<string, string> }, extraEnv = {}) => {
+    const hook = (globalThis as Record<symbol, unknown>)[HOOK];
+    delete (globalThis as Record<symbol, unknown>)[HOOK];
+    try {
+      return await replay(item, blobs, extraEnv);
+    } finally {
+      if (hook) (globalThis as Record<symbol, unknown>)[HOOK] = hook;
+    }
+  };
+
+  test.skipIf(!archiveWrites)("a close --note-file preview then its --if-plan apply: the apply binds to the preview and replays faithfully", async () => {
+    const cases = await session(async (call, d, f) => {
+      const preview = await call(["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--dry-run"]);
+      const token = /plan: (\S+)/.exec(preview.stderr)![1]!;
+      expect((await call(["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--if-plan", token])).code).toBe(0);
+    });
+    expect(cases.length).toBe(2);
+    const [producer, consumer] = cases as [{ item: Record<string, any>; blobs: Record<string, string> }, { item: Record<string, any>; blobs: Record<string, string> }];
+    expect(producer.item.tokenFrom).toBeUndefined();
+    expect(consumer.item.tokenFrom).toEqual({
+      flag: "--if-plan",
+      producer: { argv: ["close", "$CASE/d0/x.md", "2", "--status", "已修", "--note-file", "$CASE/d0/n.txt", "--dry-run"], files: { "d0/n.txt": expect.any(String), "d0/x.md": expect.any(String) } },
+    });
+    const result = await replayed(consumer);
+    expect(result.code).toBe(0);
+    expect(faithfulTo(consumer.item, result)).toBe(true);
+    // Deterministic: a second replay (a new directory, a new token) is the same.
+    expect(JSON.stringify({ ...(await replayed(consumer)), excerpt: undefined })).toBe(JSON.stringify({ ...result, excerpt: undefined }));
+  });
+
+  test("a tampered token and a token no preview of this test printed bind to nothing", async () => {
+    const cases = await session(async (call, _d, f) => {
+      const preview = await call(["status", f, "2", "观察", "--dry-run"]);
+      const token = /--if-unchanged (\S+)$/m.exec(preview.stderr)![1]!;
+      await call(["status", f, "2", "观察", "--if-unchanged", token.slice(0, -1) + (token.endsWith("0") ? "1" : "0")]);
+      harvestNextTest();
+      await call(["status", f, "2", "观察", "--if-unchanged", token]);
+    });
+    expect(cases.map(({ item }) => item.tokenFrom)).toEqual([undefined, undefined, undefined]);
+  });
+
+  test("a status --if-unchanged apply binds to its preview and replays faithfully on every platform", async () => {
+    const cases = await session(async (call, _d, f) => {
+      const preview = await call(["status", f, "2", "观察", "--dry-run", "--json"]);
+      await call(["status", f, "2", "观察", "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
+    });
+    const consumer = cases[1]!;
+    expect((consumer.item.tokenFrom as { flag: string }).flag).toBe("--if-unchanged");
+    const result = await replayed(consumer);
+    expect(result.code).toBe(0);
+    expect(faithfulTo(consumer.item, result)).toBe(true);
+  });
+
+  test.skipIf(!archiveWrites)("a file the preview creates (adopt --report) is deleted before the apply runs", async () => {
+    const cases = await session(async (call, d, f) => {
+      const report = join(d, "r.md");
+      const preview = await call(["adopt", f, "--dry-run", "--report", report]);
+      const token = /--if-unchanged ([0-9a-f-]+)/.exec(preview.stderr)![1]!;
+      rmSync(report);
+      expect((await call(["adopt", f, "--if-unchanged", token])).code).toBe(0);
+    }, "cafe-shaped.md");
+    const consumer = cases[1]!;
+    expect(consumer.item.tokenFrom).toBeDefined();
+    const result = await replayed(consumer);
+    expect(result.code).toBe(0);
+    expect(Object.keys(result.files).some((name) => name.endsWith("r.md"))).toBe(false);
+    expect(faithfulTo(consumer.item, result)).toBe(true);
+  });
+
+  test.skipIf(!archiveWrites)("a test that edits the ledger after its preview replays unfaithfully (the rerun preview sees the new state)", async () => {
+    const cases = await session(async (call, d, f) => {
+      const preview = await call(["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--dry-run"]);
+      const token = /plan: (\S+)/.exec(preview.stderr)![1]!;
+      writeFileSync(f, readFileSync(f, "utf8").replace("侧栏固定 240px", "侧栏固定 260px"));
+      expect((await call(["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--if-plan", token])).code).not.toBe(0);
+    });
+    const consumer = cases[1]!;
+    expect(consumer.item.tokenFrom).toBeDefined();
+    const result = await replayed(consumer);
+    expect(result.code).toBe(0);
+    expect(faithfulTo(consumer.item, result)).toBe(false);
+  });
+
+  test("a producer that prints no token is a producer-failed result, never a skip", async () => {
+    const cases = await session(async (call, _d, f) => {
+      const preview = await call(["status", f, "2", "观察", "--dry-run", "--json"]);
+      await call(["status", f, "2", "观察", "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
+    });
+    const consumer = cases[1]! as { item: Record<string, any>; blobs: Record<string, string> };
+    const broken = { ...consumer, item: { ...consumer.item, tokenFrom: { ...consumer.item.tokenFrom, producer: { ...consumer.item.tokenFrom.producer, argv: ["check", "$CASE/d0/x.md"] } } } };
+    const result = await replayed(broken);
+    expect(result.code).toBe("producer-failed");
+    expect(faithfulTo(consumer.item, result)).toBe(false);
   });
 });

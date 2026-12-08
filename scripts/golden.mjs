@@ -26,6 +26,12 @@
  * verify. Paths are written as $CASE; ledger identity digests (which bind
  * preview tokens to a directory) are rewritten into the replay's own digest in
  * the arguments and normalized to <ID:n> in the output.
+ *
+ * Corpus version 2 (round 73) adds optional fields only, so a version-1 case
+ * replays as before. A token apply that a preview of its own test printed the
+ * token for carries `tokenFrom: { flag, producer: { argv, files } }`: the
+ * replay reruns that preview first and applies the token it prints
+ * (scripts/golden-replay.mjs).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -91,7 +97,7 @@ function harvest() {
   // their fresh line numbers; the cases of retired tests live only here and
   // stay; every other case this run did not see is pruned. A case keeps its
   // recorded outputs; new cases need `record`.
-  const previous = existsSync(corpusPath) ? loadCorpus() : { version: 1, blobs: {}, cases: [] };
+  const previous = existsSync(corpusPath) ? loadCorpus() : { version: 2, blobs: {}, cases: [] };
   const skips = {};
   const skippedSources = {};
   const entries = [];
@@ -116,10 +122,10 @@ function harvest() {
   }
   rmSync(dir, { recursive: true, force: true });
   const { corpus: merged, stats } = mergeHarvest(previous, entries, retiredIds(), liveSources());
-  const corpus = { ...merged, skippedSources };
+  const corpus = { ...merged, version: 2, skippedSources };
   saveCorpus(corpus);
   const added = corpus.cases.length - stats.kept;
-  console.log(JSON.stringify({ calls, cases: corpus.cases.length, added, ...stats, unrecorded: corpus.cases.filter((c) => !c.expected && !c.nondeterministic).length, skips, unattributed: corpus.cases.filter((c) => c.sources.length === 0).length }));
+  console.log(JSON.stringify({ calls, cases: corpus.cases.length, added, ...stats, unrecorded: corpus.cases.filter((c) => !c.expected && !c.nondeterministic).length, skips, unattributed: corpus.cases.filter((c) => c.sources.length === 0).length, tokenFrom: corpus.cases.filter((c) => c.tokenFrom).length }));
 }
 
 /** Every case id scripts/retirements.json names. */
@@ -259,6 +265,9 @@ async function record(build) {
     unfaithful: items.filter((item) => item.expected && !item.faithful).length,
     dateDependent: items.filter((item) => item.dateDependent).length,
     renormalized, retiredKept: alarms.length,
+    tokenFrom: items.filter((item) => item.tokenFrom && item.expected).length,
+    tokenFromFaithful: items.filter((item) => item.tokenFrom && item.expected && item.faithful).length,
+    producerFailed: items.filter((item) => item.tokenFrom && item.expected?.code === "producer-failed").length,
   }));
   // A retired case whose frozen-build replay differs deterministically from
   // its oracle must be investigated (it never is overwritten).

@@ -30,6 +30,7 @@ import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { staleToken } from "./golden-lib.mjs";
 import { describeRanges, testRanges } from "./test-ranges.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -92,25 +93,6 @@ function helpers(text) {
   return found;
 }
 
-
-/**
- * An apply call whose token the replay cannot rebind to its own directory
- * replays as a deterministic E132 refusal, not as the apply the test made.
- * `--if-unchanged` tokens rebind when their identity segment is a harvested
- * ledger identity; `--if-plan` tokens hash the identity in, so never.
- */
-function staleToken(item) {
-  for (let at = 0; at < item.argv.length; at++) {
-    const flag = item.argv[at];
-    const value = flag.includes("=") ? flag.slice(flag.indexOf("=") + 1) : item.argv[at + 1];
-    if (flag.startsWith("--if-plan")) return true;
-    if (flag.startsWith("--if-unchanged") && value) {
-      const identity = value.split("-")[1]?.slice(0, 16);
-      if (!identity || !Object.values(item.identities).includes(identity)) return true;
-    }
-  }
-  return false;
-}
 
 function judge(file) {
   const rel = relative(root, file);
