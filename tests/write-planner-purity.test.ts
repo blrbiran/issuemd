@@ -15,7 +15,8 @@ import { join, relative } from "node:path";
 const src = new URL("../src/", import.meta.url).pathname;
 const plannerDir = join(src, "write", "planners");
 // Task 10a: reopen-workflow.ts reads the archive only through thunks the reopen planner passes.
-const EXTRA: string[] = ["reopen-workflow.ts"];
+// Task 10b: close-workflow.ts (planOpenClose, planCloseBatch) reads only through its services.
+const EXTRA: string[] = ["reopen-workflow.ts", "close-workflow.ts"];
 
 function walk(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -103,6 +104,7 @@ test("the write planners exist", () => {
     "write/planners/body/drop-block.ts", "write/planners/body/from-archive.ts",
     "write/planners/body/to-archive.ts", "write/planners/body/from-manifest.ts",
     "write/planners/reopen.ts", "write/planners/section.ts",
+    "write/planners/close-open.ts", "write/planners/close-closed.ts", "write/planners/close-batch.ts",
   ]));
 });
 

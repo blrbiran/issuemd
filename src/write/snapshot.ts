@@ -15,7 +15,8 @@ import { readInputBytes, type InputFlag, type RunContext } from "../cli-preview.
 import { err, type CliResult } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
 import { bindWriteSource, type EditSource } from "../edit-plan.js";
-import { readArchivedFrame, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
+import { archiveWritesSupported, readArchivedFrame, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
+import { noteHistory, type CloseNote, type CloseNoteInventory } from "../close-notes.js";
 import { decodeDocument, joinDocument, type Document } from "../io.js";
 import { parseLedger } from "../ledger.js";
 import { checkParsedLedger } from "../ledger-check.js";
@@ -51,6 +52,10 @@ export interface ArchiveView {
   archiveForCheck(): ArchiveRead | undefined;
   /** One frame of the ledger's archive by kind, key and short hash, or why it cannot be read (`reopen`). */
   readArchivedFrame(kind: string, key: string, sha16: string): ReturnType<typeof readArchivedFrame>;
+  /** One id's close-note history: the ledger's notes plus the moved ones read back from the archive (`close --note`). */
+  noteHistory(ledger: Ledger, inventory: CloseNoteInventory, idText: string): CloseNote[];
+  /** Whether this platform takes archive file writes; a body backup is refused before planning further when not (`close`). */
+  writesSupported(): boolean;
 }
 /** How an input file is read: the flag that names it and the verb that reports problems. */
 export interface InputPolicy { flag: InputFlag; verb: string }
@@ -114,6 +119,8 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     moveReservations: () => moveReservations(file),
     archiveForCheck: () => archiveForCheck(source.loaded.path),
     readArchivedFrame: (kind, key, sha16) => readArchivedFrame(source.loaded.path, kind, key, sha16),
+    noteHistory: (ledger, inventory, idText) => noteHistory(source.loaded, ledger, inventory, idText, readArchiveOrProblem),
+    writesSupported: () => archiveWritesSupported(),
   };
   function input(path: string, policy: InputPolicy): InputFile;
   function input(path: string, policy: ManifestInput): CapturedManifest;

@@ -1,4 +1,5 @@
-import { findFrame, type ParsedArchive } from "./archive-file.js";
+import { findFrame, type ArchiveRead, type ParsedArchive } from "./archive-file.js";
+import type { Loaded } from "./edit-plan.js";
 import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { endsInFence } from "./scan.js";
@@ -422,4 +423,21 @@ function readMovedNote(archive: NoteFrameSource, pointer: CloseNotePointer): { n
       lines: frame.lines, archived: true, ...(meta[3] ? { supersedes: meta[3] } : {}),
     },
   };
+}
+
+/**
+ * One id's whole note history, for the next key and for `--supersedes`: the
+ * ledger's frames plus the moved ones read back (round 40 §4, §11 S2). A
+ * pointer whose frame cannot be read still holds its key (an empty stub), so
+ * a key is never handed out twice. (Round 73: moved from close-workflow.ts;
+ * write planners reach it through `snap.archive().noteHistory`.)
+ */
+export function noteHistory(loaded: Loaded, ledger: ReturnType<typeof parseLedger>, inventory: ReturnType<typeof inventoryCloseNotes>, idText: string, readArchive: (path: string) => ArchiveRead): CloseNote[] {
+  const own = inventory.notes.filter((note) => note.id === idText);
+  if (!inventory.pointers.some((pointer) => pointer.id === idText)) return own;
+  const read = loaded.path ? readArchive(loaded.path) : undefined;
+  const full = inventoryCloseNotes(ledger, read?.parsed && !read.problem ? read.parsed : { frames: [] });
+  const stubs: CloseNote[] = full.unreadable.filter((note) => note.id === idText)
+    .map(({ id, key, line }) => ({ id, key, date: "", line, start: line, end: line, lines: [], archived: true }));
+  return [...full.archived.filter((note) => note.id === idText), ...stubs, ...own];
 }

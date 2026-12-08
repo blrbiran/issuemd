@@ -53,7 +53,9 @@ function fresh(name: string) {
 /** Replace what differs between two temp copies: the directory and the ledger identity digest. */
 function normalize(value: unknown, dir: string, path: string): unknown {
   const digest = ledgerIdentityDigest(path);
-  return JSON.parse(JSON.stringify(value ?? null).split(dir).join("$DIR").split(digest).join("<ID>"));
+  // Task 10b: a close plan token binds the ledger's identity (its real path), so it differs per copy.
+  return JSON.parse(JSON.stringify(value ?? null).split(dir).join("$DIR").split(digest).join("<ID>")
+    .replace(/v[12]:(?:\d{4}-\d{2}-\d{2}:)?[0-9a-f]{64}/g, "<PLAN>"));
 }
 
 const tokenOf = (stderr: string) => /add --if-unchanged (\S+)\)/.exec(stderr)?.[1];
@@ -185,6 +187,49 @@ const CASES: [string, (path: string) => string[]][] = [
   ["section --from-archive of a missing title", (path) => ["section", path, "设计笔记", "--from-archive"]],
   ["section --to-archive with a bad --occurrence", (path) => ["section", path, "### 2026-11-20 复核记录", "--to-archive", "--occurrence", "0"]],
   ["section --to-archive of a missing title", (path) => ["section", path, "设计笔记", "--to-archive"]],
+  // Task 10b: close (single, closed row, batch) without archive frames.
+  ["close --drop-body", (path) => ["close", path, "2", "--drop-body"]],
+  ["close --keep-body (W250)", (path) => ["close", path, "2", "--keep-body"]],
+  ["close --no-criteria --drop-body", (path) => ["close", path, "3", "--no-criteria", "--drop-body"]],
+  ["close with --criteria and no --status (refusal)", (path) => ["close", path, "2", "--criteria", "x"]],
+  ["close with an escaped pipe in --criteria", (path) => ["close", path, "2", "--status", "已修", "--criteria", "宽度 | 记忆", "--drop-body"]],
+  ["close --keep-body with a pipe in --criteria", (path) => ["close", path, "4", "--status", "延后", "--criteria", "a \\| b", "--keep-body"]],
+  ["close with an open --status (refusal)", (path) => ["close", path, "2", "--status", "未决", "--drop-body"]],
+  ["close a missing id", (path) => ["close", path, "99"]],
+  ["close an id inside a closed range", (path) => ["close", path, "9"]],
+  ["close an open id with --note and no --status", (path) => ["close", path, "2", "--note", "复核"]],
+  ["close --keep-body --note (no frames)", (path) => ["close", path, "2", "--status", "已修", "--keep-body", "--note", "复核：通过"]],
+  ["close --drop-body --note-file", (path) => ["close", path, "3", "--status", "已修", "--drop-body", "--note-file", beside(path, "n.md", "第一行\n第二行\n")]],
+  ["close a multi-line --criteria-file (refusal after the open)", (path) => ["close", path, "2", "--status", "已修", "--criteria-file", beside(path, "c.md", "一\n二\n")]],
+  ["close a closed id at its state (no changes)", (path) => ["close", path, "1"]],
+  ["close a closed id with another --status", (path) => ["close", path, "1", "--status", "延后"]],
+  ["close a closed id with --keep-body", (path) => ["close", path, "1", "--keep-body"]],
+  ["close a closed id with new --criteria", (path) => ["close", path, "1", "--criteria", "新判据 | 管道"]],
+  ["close a closed id with its own --criteria (no changes)", (path) => ["close", path, "1", "--criteria", "`a1b2c3d`：连续 3 轮 12/12"]],
+  ["close a closed id with --criteria and --status", (path) => ["close", path, "1", "--criteria", "x", "--status", "已修"]],
+  ["close a closed id with --note", (path) => ["close", path, "1", "--note", "复核：仍然通过"]],
+  ["close a closed id with --note and criteria flags", (path) => ["close", path, "1", "--note", "x", "--no-criteria"]],
+  ["close a closed id with --note and another --status", (path) => ["close", path, "1", "--note", "x", "--status", "延后"]],
+  ["close a closed id with --note --supersedes of a missing key", (path) => ["close", path, "1", "--note", "x", "--supersedes", "1.1"]],
+  ["close --replace-archived-criteria on an open id", (path) => ["close", path, "2", "--criteria", "x", "--replace-archived-criteria"]],
+  ["close batch --no-criteria --drop-body", (path) => ["close", path, "2", "3", "--no-criteria", "--drop-body"]],
+  ["close batch --keep-body (W250 per id)", (path) => ["close", path, "2", "3", "--keep-body"]],
+  ["close batch with a closed and a missing id", (path) => ["close", path, "2", "1", "99", "--drop-body"]],
+  ["close batch with --note and no --status", (path) => ["close", path, "2", "3", "--note", "x"]],
+  ["close batch --drop-body --note --status", (path) => ["close", path, "2", "4", "--drop-body", "--note", "批量复核", "--status", "已修"]],
+  ["close batch with a repeated id", (path) => ["close", path, "2", "2"]],
+  ["close batch with --criteria", (path) => ["close", path, "2", "3", "--criteria", "x"]],
+  ["close batch with an open --status", (path) => ["close", path, "2", "3", "--status", "观察"]],
+  // Task 10b: --if-plan refusals (the stale token, the wrapped 2/3 → 4 with its lead line, and the unwrapped usage refusals).
+  ["close --if-plan with a stale token", (path) => ["close", path, "2", "--status", "已修", "--drop-body", "--note", "x", "--if-plan", `v1:${"0".repeat(64)}`]],
+  ["close --if-plan with an open --status (wrapped)", (path) => ["close", path, "2", "--status", "未决", "--note", "x", "--if-plan", `v1:${"0".repeat(64)}`]],
+  ["close --if-plan of a missing id", (path) => ["close", path, "99", "--status", "已修", "--note", "x", "--if-plan", `v2:2026-12-01:${"0".repeat(64)}`]],
+  ["close --if-plan on an open id without --status (not wrapped)", (path) => ["close", path, "2", "--note", "x", "--if-plan", `v1:${"0".repeat(64)}`]],
+  ["close --if-plan with a multi-line --criteria-file (not wrapped)", (path) => ["close", path, "2", "--status", "已修", "--note", "x", "--criteria-file", beside(path, "c.md", "一\n二\n"), "--if-plan", `v1:${"0".repeat(64)}`]],
+  ["close --if-plan on a closed id's note with a stale token", (path) => ["close", path, "1", "--note", "x", "--if-plan", `v1:${"0".repeat(64)}`]],
+  ["close --if-plan without a note", (path) => ["close", path, "2", "--if-plan", `v1:${"0".repeat(64)}`]],
+  ["close --if-plan with --dry-run", (path) => ["close", path, "2", "--note", "x", "--if-plan", `v1:${"0".repeat(64)}`, "--dry-run"]],
+  ["close batch with --if-plan", (path) => ["close", path, "2", "3", "--if-plan", `v1:${"0".repeat(64)}`]],
 ];
 
 /** Cases that need a ledger of their own. */
@@ -207,6 +252,11 @@ const applied = async (runner: Run, argv: string[]) => {
 const closed = (id: string, flag?: string, gone = false): Setup => async (runner, path) => {
   await applied(runner, ["close", path, id, "--status", "已修", ...(flag ? [flag] : [])]);
   if (gone) rmSync(path.replace(/\.md$/, ".archive.md"));
+};
+/** Record a close note on a closed id (base build). */
+const noted = (id: string, text: string, flags: string[] = []): Setup => async (runner, path) => {
+  const result = await runner(["close", path, id, "--note", text, ...flags]);
+  if (result.code !== 0) throw new Error(`setup failed: ${result.stderr}`);
 };
 const renamed = (id: string, title: string): Setup => async (runner, path) => applied(runner, ["rename", path, id, title]);
 /** Move the custom H2 out to the archive file (base build). */
@@ -249,6 +299,26 @@ const OWN_CASES: [string, string, (path: string) => string[], Setup?, boolean?][
     await sectionMoved(runner, path);
     rmSync(path.replace(/\.md$/, ".archive.md"));
   }],
+  // Task 10b: close with a body backup frame, notes on closed rows, and batches that back bodies up.
+  ["close (body backup)", "canonical-clean.md", (path) => ["close", path, "2"], undefined, true],
+  ["close --archive-patch (body backup)", "canonical-clean.md", (path) => ["close", path, "3", "--status", "已修", "--archive-patch"], undefined, true],
+  ["close --no-criteria (body backup of the whole body)", "canonical-clean.md", (path) => ["close", path, "4", "--no-criteria"], undefined, true],
+  ["close --status --criteria with a pipe (body backup)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "已修", "--criteria", "宽度 | 记忆"], undefined, true],
+  ["close --note --status (body backup, plan line)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "已修", "--note", "复核：通过"]],
+  ["close a backed-up id again (resume, no changes)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "已修"], closed("2")],
+  ["close a backed-up id with its frame gone (W278)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "已修"], closed("2", undefined, true)],
+  ["close a backed-up id --criteria-from-body (resume)", "canonical-clean.md", (path) => ["close", path, "2", "--criteria-from-body"], closed("2")],
+  ["close a closed id's second note", "canonical-clean.md", (path) => ["close", path, "1", "--note", "复核二"], noted("1", "复核一")],
+  ["close a closed id's note again (duplicate, no changes)", "canonical-clean.md", (path) => ["close", path, "1", "--note", "复核一"], noted("1", "复核一")],
+  ["close a closed id's note --supersedes", "canonical-clean.md", (path) => ["close", path, "1", "--note", "更正", "--supersedes", "1.1"], noted("1", "复核一")],
+  ["close a closed id's note --supersedes again", "canonical-clean.md", (path) => ["close", path, "1", "--note", "再更正", "--supersedes", "1.1"], async (runner, path) => {
+    await noted("1", "复核一")(runner, path);
+    await noted("1", "更正", ["--supersedes", "1.1"])(runner, path);
+  }],
+  ["close a backed-up id's note (history in the archive)", "canonical-clean.md", (path) => ["close", path, "2", "--note", "关后复核"], closed("2")],
+  ["close batch (body backups)", "canonical-clean.md", (path) => ["close", path, "2", "3"], undefined, true],
+  ["close batch --archive-patch with a note (body backups)", "canonical-clean.md", (path) => ["close", path, "2", "4", "--status", "已修", "--note", "批量", "--archive-patch"], undefined, true],
+  ["close batch of three (body backups)", "canonical-clean.md", (path) => ["close", path, "2", "3", "4", "--status", "已修"], undefined, true],
 ];
 for (const [label, name, argv, setup, writesFrames] of OWN_CASES) {
   // A setup or a case that archives needs archive writes (round 70: not on win32).
@@ -396,4 +466,59 @@ test("the dry-run-xor-if-plan guard refuses before the ledger opens", () => {
   expect(executeWrite(context, missing, false, policy(), planner, {})).toEqual({ code: 2, stdout: "", stderr: "issuemd x: choose one\n" });
   expect(executeWrite(context, missing, true, policy("t"), planner, {})).toEqual({ code: 2, stdout: "", stderr: "issuemd x: choose one\n" });
   expect(executeWrite(context, missing, true, policy(), planner, { code: 2, stdout: "", stderr: "late\n" }).stderr).toBe("late\n");
+});
+
+// Task 10b: close --note previews print a plan token bound to the ledger's
+// identity; each build applies its own preview's token on its own copy, with
+// and without --json, and the normalized output and files must match.
+const CLOSE_PLANS: [string, (path: string) => string[], Setup?][] = [
+  ["an open id with --note (body backup)", (path) => ["close", path, "2", "--status", "已修", "--note", "复核：通过"]],
+  ["an open id with --note-file --drop-body", (path) => ["close", path, "3", "--status", "已修", "--drop-body", "--note-file", beside(path, "n.md", "第一行\n第二行\n")]],
+  ["an open id with --note --keep-body", (path) => ["close", path, "4", "--status", "延后", "--keep-body", "--note", "保留正文"]],
+  ["a closed id's note", (path) => ["close", path, "1", "--note", "复核：仍然通过"]],
+  ["a closed id's note --supersedes", (path) => ["close", path, "1", "--note", "更正", "--supersedes", "1.1"], noted("1", "复核一")],
+];
+for (const [label, argv, setup] of CLOSE_PLANS) {
+  test.skipIf(!hasBase || !archiveWrites)(`close --if-plan: ${label} matches the round-73 base build`, async () => {
+    const base = await loadBase();
+    const apply = async (runner: Run, json: boolean) => {
+      const copy = fresh("canonical-clean.md");
+      if (setup) await setup(base, copy.path);
+      const at = argv(copy.path);
+      const text = await runner([...at, "--dry-run"]);
+      const preview = await runner([...at, "--dry-run", "--json"]);
+      const planned = planOf(text.stderr);
+      expect(planned).toBeDefined();
+      expect((JSON.parse(preview.stdout) as { plan?: string }).plan).toBe(planned);
+      const out = await runner([...at, "--if-plan", planned!, ...(json ? ["--json"] : [])]);
+      // Replaying the token after it landed is a stale plan (exit 4).
+      const replay = await runner([...at, "--if-plan", planned!]);
+      return [normalize(text, copy.dir, copy.path), normalize(preview, copy.dir, copy.path), normalize(out, copy.dir, copy.path),
+        normalize(replay, copy.dir, copy.path), readFileSync(copy.path, "utf8"), archiveText(copy.path)];
+    };
+    for (const json of [false, true]) expect(await apply(run, json)).toEqual(await apply(base, json));
+  });
+}
+
+test("close --if-plan wraps a 2/3 refusal as a retryable 4 with its lead line, and leaves a `done` result alone", () => {
+  const { path } = fresh("canonical-clean.md");
+  const context: RunContext = { argv: [], reads: [], file: path };
+  const lead = "issuemd x: --if-plan no longer matches a safe candidate\n";
+  const policy = (given?: string) => ({ guard: { kind: "none" as const }, planToken: given != null ? { given } : {}, wrapIfPlanFailure: { lead, already: / --if-plan no longer matches/ } });
+  const refusal = { code: 3, stdout: "", stderr: "issuemd x: no\n" };
+  const wrapped = executeWrite(context, path, false, policy("v1:x"), () => refusal, {});
+  expect(wrapped.code).toBe(4);
+  expect(wrapped.stderr).toBe(lead + refusal.stderr);
+  expect(wrapped.meta?.retry?.reason).toBe("plan-changed");
+  // Without a given token nothing is wrapped; a `done` result never is.
+  expect(executeWrite(context, path, false, policy(), () => refusal, {})).toBe(refusal);
+  expect(executeWrite(context, path, false, policy("v1:x"), () => ({ done: refusal }), {})).toBe(refusal);
+  // A planner-made token: compared with the given one before the commit (stale → 4), and put on a preview's meta.
+  const stale = executeWrite(context, path, false, policy("v1:other"), () => ({ change: { edits: [] }, gate: {}, token: { value: "v1:mine", stale: "issuemd x: --if-plan no longer matches the plan\n" } }), {});
+  expect(stale.code).toBe(4);
+  expect(stale.stderr).toBe("issuemd x: --if-plan no longer matches the plan\n");
+  const preview = executeWrite(context, path, true, policy(), () => ({ change: { edits: [] }, gate: { report: "plan: v1:mine\n" }, token: { value: "v1:mine", stale: "x\n" } }), {});
+  expect(preview.code).toBe(0);
+  expect(preview.meta?.plan).toBe("v1:mine");
+  expect(Buffer.compare(readFileSync(path), fixture("canonical-clean.md"))).toBe(0);
 });

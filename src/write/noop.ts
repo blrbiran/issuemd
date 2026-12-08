@@ -3,7 +3,7 @@
  * bytes differ by verb, so they are not forced into one shape: each variant
  * says whether it is a preview, carries `meta.diff`, prints notes before the
  * snapshot line, prints the snapshot line at all, names a plan token, and
- * carries `meta.report`.
+ * carries `meta.report` and `meta.extra`.
  * A no-op the gate detects after materializing stays with the executor.
  *
  * @internal
@@ -21,6 +21,8 @@ export type NoChangesVariant = {
   plan?: string;
   /** `meta.report`, before `warnings`; the key is kept even when its value is undefined (`body --to-archive`). */
   report?: string | undefined;
+  /** `meta.extra`, after `report` (`close --note` replaying the latest note). */
+  extra?: Record<string, unknown>;
 };
 
 export function noChanges(
@@ -36,7 +38,7 @@ export function noChanges(
     meta: {
       dryRun: preview, snapshot: loaded.snapshot, ...(preview ? {} : { snapshotBefore: loaded.snapshot }),
       ...(diff ? { diff: "(no changes)" } : {}), ...(plan != null ? { plan } : {}),
-      ...("report" in variant ? { report: variant.report } : {}), warnings: [],
+      ...("report" in variant ? { report: variant.report } : {}), ...(variant.extra ? { extra: variant.extra } : {}), warnings: [],
     },
   };
 }

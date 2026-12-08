@@ -6,40 +6,34 @@
  */
 import { createHash } from "node:crypto";
 import { retryPreview } from "../cli-token.js";
-import { commitFrom, commitEditPlan, commit, commitArchiveEditPlan, commitWithArchive, executeWrite } from "../write/executor.js";
+import { commitArchiveEditPlan, commitWithArchive, executeWrite } from "../write/executor.js";
+import type { ApplyPolicy } from "../write/types.js";
+import { planClose } from "../write/planners/close-open.js";
+import { planCloseBatchWrite, type CloseBatchInput } from "../write/planners/close-batch.js";
 import { planSection } from "../write/planners/section.js";
-import { CommitOptions, toArray, gateCandidate, editBaseline, ArchiveRefusalText, createdNote, StalePlan, manifestRetryReason, openLedger } from "../cli-commit.js";
+import { createdNote, StalePlan, manifestRetryReason, openLedger } from "../cli-commit.js";
 import { type RunContext, readInputBytes, checkPreviewInputs, snapshotNote } from "../cli-preview.js";
-import { shellWord, replayCommand } from "../cli-preview.js";
-import { bodyBlocksFor } from "../document-index.js";
-import { archiveNameHint, onceArchive, parseOccurrence, readArchiveOrProblem, statusCategory, Values } from "../cli-shared.js";
+import { archiveNameHint, onceArchive, parseOccurrence, statusCategory, Values } from "../cli-shared.js";
 import { TextDecoder } from "node:util";
 import { joinDocument } from "../io.js";
-import { PublishedFrame, archiveNameOf, payloadSha, readArchivedFrame, serializeArchiveFrame, FrameInput } from "../archive-file.js";
-import { inventoryCloseNotes, serializeCloseNote, CloseNote } from "../close-notes.js";
+import { archiveNameOf, payloadSha, serializeArchiveFrame, FrameInput } from "../archive-file.js";
 import { captureJsonManifest, capturePlanManifestBytes, compactPlanToken, criteriaManifestItems, ledgerIdentity, manifestPlanToken, parsePlanToken, planTokenFor, CapturedJson, CriteriaManifestItem } from "../body-manifest.js";
 import { compareCompactIntent, encodeCompactIntent, intentDateCurrent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, CompactIntentChange, DecodedCompactIntent } from "../compact-intent.js";
 import { planCompactCandidate, runCompactAttempts, sectionSelector } from "../compact-workflow.js";
 import { planCriteriaMove, PlannedCriteriaMove } from "../criteria-source.js";
-import { freedIds, freedIdsNote } from "../drop.js";
+import { freedIds } from "../drop.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import { shellQuote, shortenNote } from "../cli-text.js";
 import { closeNoteMoveProblem, planCloseNoteArchive, CloseNoteMove } from "../compaction.js";
-import { removeAppendixBlock } from "../blank-lines.js";
-import { APPENDIX_AUTO, archivedPointers, structuralView, archiveInventory as discoverArchives, validateSerializedArchive, parseLedger, Diagnostic } from "../ledger.js";
-import { inventoryCriteriaItemsRecords } from "../criteria-items-record.js";
-import { escapeCell, criteriaOccurrences, criteriaTextFromOccurrences, unescapeCell, removeArchivedPointer, endsInFence, replaceCell, reclaimEmptyAutoAppendix } from "../ledger-edit.js";
-import { findRow, spanText } from "../ledger-read.js";
+import { structuralView, parseLedger, Diagnostic } from "../ledger.js";
+import { findRow } from "../ledger-read.js";
 import { terminate, Loaded } from "../edit-plan.js";
 import { COMMANDS } from "../cli-help.js";
 import { receiptIds } from "../cli-format.js";
 import { badIdText, err, missingIssue, CliResult } from "../cli-result.js";
 import { shellQuoteTitle } from "../marker-guard.js";
-import { criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertNoteFrames, noteHistory, noteSequence, planCloseBatch, planOpenClose, supersedesRefusal } from "../close-workflow.js";
 import { planCriteriaBatch } from "../archive-edit-plans.js";
 import { localDate } from "../local-date.js";
-import { moveReservations } from "./body-advice.js";
-import { perIdRefusal } from "../write/refusals.js";
 import { readCriteriaFile, planBound, labelArgument, givenPlan, planDate } from "./write-shared.js";
 
 export function closeNoteInput(context: RunContext, v: Values): { lines: string[]; digest: string } | CliResult | undefined {
@@ -68,18 +62,13 @@ export function closeNoteInput(context: RunContext, v: Values): { lines: string[
   return { lines, digest: createHash("sha256").update(text).digest("hex") };
 }
 
-export function openCloseServices(context: RunContext, file: string) {
-  return {
-    archiveNameHint,
-    quoteFile: shellQuote,
-    readArchive: readArchiveOrProblem,
-    freedNote: (before: ReturnType<typeof parseLedger>, after: ReturnType<typeof parseLedger>) => freedIdsNote(before, after, () => moveReservations(file).facts),
-    stalePlan: (tokenMismatch?: true) => retryPreview(context,
-      `issuemd close: --if-plan no longer matches the candidate${tokenMismatch ? ` ${planBound(file)}` : ""}\n`, "plan-changed"),
-  };
+export function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
+  // Round 73: planned by write/planners/close-batch.ts through the executor.
+  return executeWrite(context, rest[0]!, !!v["dry-run"], { guard: { kind: "none" } }, planCloseBatchWrite, closeBatchInput(context, rest, v));
 }
 
-export function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
+/** The batch's argv and inputs, in today's order (all before the ledger is opened). */
+function closeBatchInput(context: RunContext, rest: string[], v: Values): CloseBatchInput | CliResult {
   const file = rest[0]!;
   const ids = rest.slice(1);
   const several = ids.join(" ");
@@ -102,121 +91,15 @@ export function closeBatch(context: RunContext, rest: string[], v: Values): CliR
   if (inputRefusal) return inputRefusal;
   const note = closeNoteInput(context, v);
   if (note && "code" in note) return note;
-  const opened = openLedger(context, file, v["if-unchanged"]);
-  if ("code" in opened) return opened;
-  const { loaded, ledger } = opened;
-  // §3/§12 R11: --note on open issues closes them, so the status is named;
-  // the refusal names the first open id and replays the whole batch. It comes
-  // before the gate check (fix wave) so one retry fixes both: with no gate the
-  // replay also adds --dry-run.
-  if (note && v.status == null) {
-    const first = ids.find((id) => findRow(ledger, id)?.table === "open");
-    if (first != null) {
-      return err(
-        `issuemd close: #${first} is open; --note on an open issue closes it, so name the closed status explicitly.\n` +
-          `  to close it:            ${replayCommand(context.argv, new Set(["--if-plan"]), ungated ? "--status 已修 --dry-run" : "--status 已修")}\n` +
-          `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${localDate()}）**：…`)} | ` +
-          `issuemd body ${shellWord(file)} ${shellWord(first)} --append --body-file -\n`,
-        2,
-      );
-    }
-  }
-  // A batch is never applied blind: the preview shows every id's diff.
-  if (ungated) {
-    return err(`issuemd close: closing several ids needs a reviewed preview; run it with --dry-run, then apply with the --if-unchanged it prints\n`, 2);
-  }
-  // §12 N1: an --if-unchanged apply dates its frames with today.
-  const closeDate = localDate();
+  return { ids, v, note, status, ungated, ...closeIO(context) };
+}
 
-  const { steps, refused, current, finalParse } = planCloseBatch({
-    opened, ids, file, v, note, closeDate, services: openCloseServices(context, file),
-    find(ledger, id) {
-      const found = findRow(ledger, id);
-      return found ? perIdRefusal("close", id, found) ?? found : missingIssue("close", id);
-    },
-    gate: (source, lines, options) => gateCandidate(file, source.loaded, source.errors, lines, {
-      ...options, baselineWarnings: editBaseline(source),
-    }),
-  });
-  const meta = { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] as Diagnostic[], ids };
-  if (refused.length > 0) {
-    // §12 R6, as `status`/`priority` batches list theirs: every refused id
-    // with its own message, then one summary line; nothing is written.
-    const listed = refused.map(({ idText, result }) => `#${idText}: ${result.stderr.endsWith("\n") ? result.stderr : `${result.stderr}\n`}`).join("");
-    return {
-      code: Math.max(...refused.map(({ result }) => result.code)), stdout: "",
-      stderr: listed + `issuemd close: nothing written (${refused.length} of ${ids.length} refused)\n`,
-      meta,
-    };
-  }
-
-  const frames = steps.flatMap(({ plan }) => plan.frame ? [plan.frame] : []);
-  const planned = new Set(ids);
-  const kept = steps.filter(({ plan }) => plan.keepBody);
-  const notes = steps.flatMap(({ plan }) => toArray(plan.options.appendedNote));
-  const items = steps.flatMap(({ plan }) => toArray(plan.options.appendedItems));
-  let overLimit: Diagnostic[] = [];
-  const keys = notes.map(({ key }) => ({ id: key.slice(0, key.lastIndexOf(".")), key }));
-  const options: CommitOptions = {
-    report: steps.map(({ plan }) => plan.options.report ?? "").join(""),
-    appendedNote: notes,
-    appendedItems: items,
-    observeCheck(report) { overLimit = report.warnings.filter(({ code, id }) => code === "W201" && id != null && kept.some((step) => step.idText === id)); },
-    // §12 R4: the E102 of every id in the batch may go; kept archives are
-    // checked again on the final candidate.
-    allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id != null && planned.has(diagnostic.id),
-    validateCandidate(candidate) {
-      for (const { idText, plan } of kept) {
-        const invalid = plan.keptPayload && validateSerializedArchive(candidate, idText, plan.keptPayload);
-        if (invalid) return err(`issuemd close: refusing to write v3 archive for #${idText}: ${invalid}\n`, 3);
-      }
-      return undefined;
-    },
-    // Every step already applied its own trailing-blank rule (R4), so the
-    // final candidate is taken as is. The last step parsed exactly these
-    // bytes; the gate still runs, only its parse is reused.
-    candidateParse: finalParse,
-    preserveTrailingBlanks: true,
-    receipt: `${ids.map((id) => `#${id}`).join(", ")} closed as ${status}`,
-    extra: { closed: ids, ...(keys.length > 0 ? { notes: keys } : {}) },
-    ...(v["drop-body"] ? { archivedMarkers: { allowDrop: true, warn: "--drop-body" } } : {}),
+/** The IO a close planner reaches only through its input: the archive name hint (lstat) and the retryable refusal (current snapshot). */
+function closeIO(context: RunContext) {
+  return {
+    archiveNameHint,
+    stale: (message: string) => retryPreview(context, message, "plan-changed"),
   };
-  const keptNotes = (): string => kept.map(({ idText }) =>
-    `W250: kept the body of #${idText} by moving it into 附录; remove with 'issuemd prune FILE ID' when reopen is no longer needed\n`).join("") +
-    overLimit.map(({ id, message }) => `W201: #${id} ${message}\n`).join("");
-  const withIds = (result: CliResult): CliResult => ({ ...result, meta: { ...(result.meta ?? meta), ids } });
-  // §12 R7: no backup frame, no archive file: a plain commit.
-  if (frames.length === 0) {
-    const result = commitEditPlan(context, file, { source: opened, candidate: current.loaded.lines }, !!v["dry-run"], options);
-    return withIds(result.code === 0 && kept.length > 0 ? { ...result, stderr: result.stderr + keptNotes() } : result);
-  }
-  const backedUp = steps.filter(({ plan }) => plan.backup);
-  const named = ids.map((id) => `#${id}`).join(", ");
-  // §12 R3: one refusal for the batch. A race never suggests --drop-body.
-  const archiveRefusal = (reason: string, code: number): ArchiveRefusalText => code === 4 ? {
-    meta,
-    stderr: `issuemd close: the archive file changed while closing ${named}; nothing was deleted — retry the same command (${reason})\n`,
-  } : {
-    meta: { ...meta, prose: backedUp.map(({ idText, plan }) => ({ id: idText, ...plan.backup!.prose })) },
-    stderr: `issuemd close: the bodies of ${backedUp.map(({ idText }) => `#${idText}`).join(", ")} cannot be backed up: ${reason}.\n` +
-      backedUp.map(({ idText, plan }) => `  #${idText}: ${plan.backup!.prose.lines} line(s), ${plan.backup!.prose.bytes} bytes ${plan.backup!.what}\n`).join("") +
-      "Choose: --keep-body (archive the bodies in 附录; reopen restores them) or --drop-body (delete them; git history keeps them)\n",
-  };
-  const published = commitArchiveEditPlan(context, file, { source: opened, candidate: current.loaded.lines, frames }, !!v["dry-run"], { ...options, archiveRefusal, archiveSummary: !v["archive-patch"] });
-  const { result, archive: written, preview } = published;
-  const shape = (name: string, created: boolean, list: PublishedFrame[]) => ({
-    file: name, created, frames: list.map(({ key, sha256, lines, bytes, appended }) => ({ key, sha256, lines, bytes, appended })),
-  });
-  if (result.code !== 0 || !result.meta) return withIds(result);
-  if (preview) {
-    return withIds({ ...result, meta: { ...result.meta, extra: { ...result.meta.extra, ...options.extra, archive: shape(preview.name, preview.created, preview.frames) } } });
-  }
-  if (!written) return withIds(result);
-  return withIds({
-    ...result,
-    stderr: result.stderr + createdNote(written) + keptNotes(),
-    meta: { ...result.meta, extra: { ...result.meta.extra, ...options.extra, archive: shape(written.name, written.created, written.frames) } },
-  });
 }
 
 export function cmdClose(context: RunContext, rest: string[], v: Values): CliResult {
@@ -269,9 +152,6 @@ export function closeCommand(context: RunContext, rest: string[], v: Values): Cl
     return err("issuemd close: --if-plan requires a note and a valid token from the preview (v2:DATE:HASH, or v1:HASH)\n", 2);
   }
   if (v["if-plan"] != null && v["dry-run"]) return err("issuemd close: --if-plan cannot be combined with --dry-run\n", 2);
-  // One date for every frame this run writes (note, criteria items record,
-  // archive frame): the v2 token's preview date when applying one.
-  const closeDate = planDate(v);
   if (v["keep-body"] && v["drop-body"]) return err("issuemd close: choose --keep-body (archive the body) or --drop-body (delete it), not both\n", 2);
   const inputRefusal = checkPreviewInputs(context, file, "close", v, "note-file", "criteria-file");
   if (inputRefusal) return inputRefusal;
@@ -310,274 +190,17 @@ export function closeCommand(context: RunContext, rest: string[], v: Values): Cl
   if (criteriaFlags > 1) {
     return err("issuemd close: choose one of --criteria, --criteria-file, --criteria-from-body, --no-criteria\n", 2);
   }
-  const opened = openLedger(context, file, v["if-unchanged"]);
-  if ("code" in opened) return opened;
-  const { loaded, ledger, errors, warnings: baselineWarnings } = opened;
-  if (criteriaFile && criteriaFile.lines.length !== 1) {
-    const owned = bodyBlocksFor(ledger, idText)[0];
-    const hasBodyCriteria = !!owned &&
-      criteriaTextFromOccurrences(criteriaOccurrences(ledger.lines.slice(owned.line - 1, owned.end))) != null;
-    return err(
-      `issuemd close: --criteria-file has ${criteriaFile.lines.length} lines and a table cell holds one. ` +
-        (hasBodyCriteria
-          ? "Use --criteria-from-body (the body's **验收判据** has the items), or join them with '；' into one --criteria line. "
-          : "Join them with '；' into one --criteria line, or close with --keep-body to keep the body. ") +
-        "A multi-line criteria file works with 'issuemd criteria' and 'issuemd narrow', which edit the body.\n",
-      2,
-    );
-  }
-
-  // A usage refusal, not a stale plan: kept at exit 2 under --if-plan too.
-  let openNoteRefusal: CliResult | undefined;
-  const execute = (): CliResult => {
-  const found = findRow(ledger, idText);
-  if (!found) return v["if-plan"] ? retryPreview(context, "issuemd close: --if-plan no longer matches the ledger\n", "plan-changed") : missingIssue("close", idText);
-  // Same row, same diagnosis for every per-id verb: check the row shape
-  // before "already closed", or a multi-id closed row reads as a state error.
-  const refused = perIdRefusal("close", idText, found);
-  if (refused) return refused;
-  // A review note on an already closed issue: the record is an appendix frame
-  // independent of the row and criteria, so no reopen (and its body-restoring
-  // delete-on-reclose hazard, dogfood #183) is needed. Only --note/--note-file
-  // apply; every other write flag would mean "change the row" and is refused.
-  const appendClosedNote = (): CliResult => {
-    if (v["criteria"] != null || v["criteria-file"] != null || v["criteria-from-body"] || v["no-criteria"] || v["keep-body"]) {
-      return err(`issuemd close: #${idText} is already closed; only --note may be added to it (do not combine it with criteria flags)\n`, 2);
-    }
-    if (v.status != null && v.status !== found.row.status) {
-      return err(`issuemd close: #${idText} is already closed as '${found.row.status}'; --status '${v.status}' would change the closed state, which close cannot do\n`, 2);
-    }
-    // The note must have exactly one owner row: two closed rows that both
-    // spell `1` would record history `show` cannot attribute (review finding 4).
-    const owners = ledger.rows.closed.filter((row) => row.ids.some((span) => spanText(span) === idText));
-    if (owners.length > 1) {
-      return err(`issuemd close: #${idText} is owned by ${owners.length} closed rows (L${owners.map((row) => row.line).join(", L")}); merge or split them before adding a note\n`, 3);
-    }
-    const inventory = inventoryCloseNotes(ledger);
-    if (inventory.problems.some((problem) => !problem.id || problem.id === idText)) {
-      return err(`issuemd close: W273 close note history is ambiguous for #${idText}; repair it first\n`, 3);
-    }
-    const own = noteHistory(loaded, ledger, inventory, idText, readArchiveOrProblem);
-    // Replaying the note this id's latest frame already holds records
-    // nothing (#234; §12 item 4: only here, where the row cannot change, and
-    // only against the latest frame, so A, B, A still writes the second A).
-    // An --if-plan apply is judged by its plan alone: a token replayed after
-    // it landed stays exit 4 (dogfood #221), and a duplicate's preview has no
-    // plan to replay.
-    const latest = own.reduce<CloseNote | undefined>((best, entry) =>
-      !best || noteSequence(entry.key) > noteSequence(best.key) ? entry : best, undefined);
-    // With --supersedes the call is a marking and always writes, except a
-    // replay: the latest frame already supersedes the same key with the same
-    // text (§12 R8: checked before "already superseded").
-    if (v["if-plan"] == null && latest && latest.lines.join("\n") === note!.lines.join("\n") &&
-        (supersedes == null || latest.supersedes === supersedes)) {
-      const already = `note: already recorded as ${latest.key}\n`;
-      return { code: 0, stdout: "(no changes)\n", stderr: already,
-        meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, ...(v["dry-run"] ? {} : { snapshotBefore: loaded.snapshot }), report: already, extra: { duplicate: true, noteKey: latest.key }, warnings: [] } };
-    }
-    if (supersedes != null) {
-      const refused = supersedesRefusal(idText, supersedes, own);
-      if (refused) return refused;
-    }
-    // A key recorded as lost (round 41 E3) stays taken.
-    const used = new Set([...own.map((entry) => entry.key), ...inventory.lost.filter((record) => record.id === idText).map((record) => record.key)]);
-    // max + 1, not the first gap: file order must equal key order (D3).
-    let sequence = 1 + Math.max(0, ...[...used].map(noteSequence));
-    while (used.has(`${idText}.${sequence}`)) sequence++;
-    const date = closeDate;
-    const key = `${idText}.${sequence}`;
-    const frame = serializeCloseNote(idText, date, sequence, note!.lines, supersedes);
-    const before = parseLedger(joinDocument(loaded.lines, loaded.doc));
-    const index = discoverArchives(before);
-    // An earlier note, a kept body or an issue body may quote a literal
-    // `## 附录` inside its own closed fence; that is payload, not a second
-    // heading (review finding 4, round 41 E1).
-    const appendixProblem = hiddenAppendixGuard(before) ?? duplicateAppendixRefusal("close", index.appendices, 3);
-    if (appendixProblem) return appendixProblem;
-    const appendix = index.appendices[0];
-    if (appendix && endsInFence(loaded.lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
-    let lines = loaded.lines;
-    if (appendix) {
-      lines = insertNoteFrames(lines, before, appendix.line_start, idText, frame);
-    } else {
-      if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
-      lines = [...lines, "", "## 附录", "", ...frame, "", APPENDIX_AUTO];
-    }
-    // A closed-row note has its own plan (dogfood #221), bound to this
-    // snapshot and candidate. A token from the earlier open-row close was
-    // computed on another snapshot, so a retry of it still exits 4 and never
-    // turns into a second note; neither does reapplying this token after it
-    // landed, because the snapshot moved.
-    const candidateText = joinDocument(lines, loaded.doc);
-    const plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, mode: "closed-note", digest: note!.digest, date, key, ...(supersedes != null ? { supersedes } : {}),
-      noteSource: v.note != null ? "note" : "note-file", candidate: createHash("sha256").update(candidateText, "utf8").digest("hex") }, date, givenPlan(v));
-    if (v["if-plan"] != null && v["if-plan"] !== plan) {
-      return retryPreview(context, `issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText} ${planBound(file)}\n`, "plan-changed");
-    }
-    return commitFrom(context, file, opened, lines, !!v["dry-run"], {
-      report: `note: ${key}\nnote-sha256: ${note!.digest}\n${v["dry-run"] ? `plan: ${plan}\n` : ""}`,
-      appendedNote: { key, lines: frame },
-      receipt: `#${idText} note ${key}`,
-      apply: { kind: "if-plan", token: plan },
-    });
+  // Round 73: planned by write/planners/close-open.ts through the executor,
+  // which compares the --if-plan token and wraps a 2/3 refusal as 4.
+  const policy: ApplyPolicy = {
+    guard: { kind: "none" },
+    planToken: v["if-plan"] != null ? { given: v["if-plan"] } : {},
+    wrapIfPlanFailure: { lead: "issuemd close: --if-plan no longer matches a safe candidate\n", already: / --if-plan no longer matches/ },
   };
-  // Round 40 §3/§12 R11 (dogfood #265): on an open issue --note closes it.
-  // Reaching for it to record a review closed the issue as 已修 by default,
-  // so the closed status must be named; print both commands that work.
-  // Both are fresh commands (the replay drops --if-plan), so the date is today.
-  if (found.table !== "closed" && note && v.status == null) {
-    return openNoteRefusal = err(
-      `issuemd close: #${idText} is open; --note on an open issue closes it, so name the closed status explicitly.\n` +
-        `  to close it:            ${replayCommand(context.argv, new Set(["--if-plan"]), "--status 已修")}\n` +
-        `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${localDate()}）**：…`)} | ` +
-        `issuemd body ${shellWord(file)} ${shellWord(idText)} --append --body-file -\n`,
-      2,
-    );
-  }
-  if (found.table === "closed") {
-    if (note) return appendClosedNote();
-    // A retried close must be a no-op when it asks for the state the row is
-    // already in (dogfood #156). Check that before the "only --criteria"
-    // guard, or the retry path depended on whether --status was passed.
-    const requested = cellCriteria == null ? undefined : unescapeCell(cellCriteria);
-    // Re-running the exact close that already landed is how an interrupted
-    // close resumes (spec §4 B2/S9), and the default close carries
-    // --criteria-from-body: the body is gone now, so the row's own cell is
-    // the answer. --no-criteria is the same state only when the cell is empty.
-    // Only a backed-up close resumes that way: the id has an archive pointer.
-    // Without one, "#N is already closed" (exit 2) stays the signal that
-    // someone else closed it first (SKILL: racing agents).
-    const own = archivedPointers(ledger).filter((pointer) => pointer.kind === "body" && pointer.id === idText);
-    const resumable = own.length > 0;
-    const sameState = (v.status == null || v.status === found.row.status) &&
-      (requested == null || requested === (found.row.criteria ?? "")) &&
-      !v["keep-body"] &&
-      (!v["criteria-from-body"] || resumable) &&
-      (!v["no-criteria"] || (resumable && (found.row.criteria ?? "") === ""));
-    if (sameState) {
-      // "Already done" for a default close means the row is closed AND its
-      // backup frame exists (spec §4 B2); a pointer to a frame that is gone
-      // is the W278 failure, not a no-op.
-      if (own.length > 1) {
-        return err(`issuemd close: #${idText} has ${own.length} archive pointers (${own.map(({ line }) => `L${line}`).join(", ")}); keep one by hand (W278)\n`, 3);
-      }
-      if (own.length === 1) {
-        const frame = readArchivedFrame(loaded.path, "body", idText, own[0]!.sha16);
-        if ("problem" in frame) {
-          return err(`issuemd close: #${idText} is closed, but its backed-up body cannot be found: ${frame.problem} (W278); restore the archive file (for example from git)\n`, 3);
-        }
-      }
-      // Keep the lossy-input notice on the retry too: a caller that only sees
-      // this output must still learn the pipe was escaped (review #9).
-      const note = requested == null ? "" : criteriaPipeNote(requested, cellCriteria!);
-      const result = commitFrom(context, file, opened, loaded.lines, !!v["dry-run"]);
-      return note === "" ? result : { ...result, stderr: note + result.stderr };
-    }
-    if (cellCriteria == null) return err(`issuemd close: #${idText} is already closed\n`, 2);
-    if (v.status != null || v["keep-body"] || v["criteria-from-body"] || v["no-criteria"]) {
-      return err("issuemd close: on an already closed issue, only --criteria may update the recorded criteria\n", 2);
-    }
-    const criteria = requested!;
-    if (unescapeCell(escapeCell(criteria)) !== criteria) {
-      return err("issuemd close: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it\n", 2);
-    }
-    if (criteria === found.row.criteria) return commitFrom(context, file, opened, loaded.lines, !!v["dry-run"]);
-    // A correction invalidates the item record it used to match. Deleting it
-    // here makes the invalidation permanent: without this, writing A -> B -> A
-    // makes the fingerprint match again and revives boundaries the correction
-    // withdrew (independent review of #169). The record is the only thing
-    // removed; the row edit is the same line.
-    const record = inventoryCriteriaItemsRecords(ledger).records.find((candidate) => candidate.id === idText);
-    let lines = [...loaded.lines];
-    lines[found.row.line - 1] = replaceCell(lines[found.row.line - 1]!, 4, criteria);
-    if (record) lines = removeAppendixBlock(structuralView(lines, loaded.doc.finalNewline), record.start, record.end);
-    // A moved cell (round 37 §6.3, round 40 §5): the new text replaces the
-    // short summary, so the criteria pointer goes and the frame becomes an
-    // orphan W279 reports. That is never silent: it needs
-    // --replace-archived-criteria (dogfood #249).
-    const pointer = archivedPointers(ledger).find((candidate) => candidate.kind === "criteria" && candidate.id === idText);
-    const moved = pointer != null;
-    if (pointer && !v["replace-archived-criteria"]) {
-      const quoted = shellQuote(file);
-      return err(
-        `issuemd close: #${idText}'s criteria are in the archive file (pointer L${pointer.line}, frame ${pointer.sha16}); ` +
-          "rewriting the cell would drop the pointer and leave the frame an orphan. Nothing written. " +
-          `Read the archived text with 'issuemd show ${quoted} ${idText} --archived'; 'issuemd reopen ${quoted} ${idText}' puts it back into the body. ` +
-          "To replace the cell anyway, add --replace-archived-criteria (the frame stays; check reports it as W279)\n",
-        2,
-      );
-    }
-    if (moved) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, "criteria"));
-    return commit(context, file, loaded, errors, lines, !!v["dry-run"], {
-      baselineWarnings: { parsed: ledger, warnings: baselineWarnings },
-      report: `updated #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria!) +
-        (record ? `removed the stale criteria items record at L${record.start}; item boundaries are now unknown\n` : "") +
-        (pointer ? `note: #${idText} criteria were archived; the new cell replaces the short summary, the archived frame ${pointer.sha16} stays and is now an orphan (W279)\n` : ""),
-      receipt: `#${idText} criteria`,
-    });
-  }
-  if (v["replace-archived-criteria"]) {
-    return err(`issuemd close: --replace-archived-criteria applies to an already closed id; #${idText} is open\n`, 2);
-  }
-  const planned = planOpenClose({ ...openCloseServices(context, file), file, v, idText, found, ledger, loaded, baselineWarnings, note, cellCriteria, closeDate, supersedes, withPlan: true });
-  if ("code" in planned) return planned;
-  const { lines, frame, backup, options: closeOptions, escapedNote, keepBody, overLimit: overLimitOf } = planned;
-  if (backup && frame) {
-    const published = commitArchiveEditPlan(context, file, { source: opened, candidate: lines, frames: [frame] }, !!v["dry-run"], { ...closeOptions, archiveRefusal: backup.refusal, archiveSummary: !v["archive-patch"] });
-    const { result: backedUp, archive: written, preview } = published;
-    if (backedUp.code === 0 && preview && backedUp.meta) {
-      const planned = preview.frames[0]!;
-      return {
-        ...backedUp,
-        meta: { ...backedUp.meta, extra: { ...backedUp.meta.extra, archive: {
-          file: preview.name, kind: planned.kind, key: planned.key, sha256: planned.sha256, lines: planned.lines,
-          bytes: planned.bytes, appended: planned.appended, created: preview.created,
-        } } },
-      };
-    }
-    if (backedUp.code !== 0 || !written) return backedUp;
-    const described = written.frames[0]!;
-    const created = createdNote(written);
-    return {
-      ...backedUp,
-      stderr: backedUp.stderr + created + escapedNote,
-      meta: {
-        ...backedUp.meta!,
-        extra: {
-          ...backedUp.meta?.extra,
-          archive: {
-            file: written.name, kind: described.kind, key: described.key, sha256: described.sha256, lines: described.lines,
-            bytes: described.bytes, appended: described.appended, created: written.created, durable: written.durable,
-          },
-        },
-      },
-    };
-  }
-  const result = commitEditPlan(context, file, { source: opened, candidate: lines }, !!v["dry-run"], closeOptions);
-  if (keepBody && result.code === 0) {
-    const overLimit = overLimitOf();
-    const hint = overLimit ? `W201: #${idText} ${overLimit.message}\n` : "";
-    return {
-      ...result,
-      code: 0, stdout: result.stdout,
-      stderr: result.stderr + `W250: kept the body of #${idText} by moving it into 附录; remove with 'issuemd prune FILE ID' when reopen is no longer needed\n` + escapedNote + hint,
-    };
-  }
-  return result.code === 0 && escapedNote ? { ...result, stderr: result.stderr + escapedNote } : result;
-  };
-  const result = execute();
-  if (result.meta) {
-    // `plan` is printed on stderr in text mode; a --json caller needs it on
-    // stdout or it cannot drive --if-plan at all.
-    // Only --dry-run prints `plan:`; a real --if-plan run already had it.
-    const planField = /^plan: (v1:[0-9a-f]{64}|v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})$/m.exec(result.stderr)?.[1];
-    result.meta = { ...result.meta, id: idText, ...(planField ? { plan: planField } : {}) };
-  }
-  if (!v["if-plan"] || result.code === 0 || result.code === 1 || result === openNoteRefusal) return result;
-  const lead = "issuemd close: --if-plan no longer matches a safe candidate\n";
-  const message = result.stderr.startsWith(lead) || / --if-plan no longer matches/.test(result.stderr) ? result.stderr : lead + result.stderr;
-  const detail = result.meta?.retry;
-  return retryPreview(context, message, detail?.reason ?? "plan-changed", detail);
+  return executeWrite(context, file, !!v["dry-run"], policy, planClose, {
+    idText, v, note, cellCriteria, criteriaFileLines: criteriaFile && criteriaFile.lines.length !== 1 ? criteriaFile.lines.length : undefined,
+    supersedes, ...closeIO(context),
+  });
 }
 
 export function closeCriteriaArchive(context: RunContext, rest: string[], v: Values): CliResult {

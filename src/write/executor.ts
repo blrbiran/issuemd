@@ -5,10 +5,12 @@
  * Order: the policy's guard (before the ledger is opened) → an input that is
  * already a refusal → openWriteSnapshot (with the `--if-unchanged` source
  * gate unless `sourceGate: false`; with the manifest when `open` says so) →
- * the planner → its early result or refusal as is → the plan token (computed
- * over the final candidate; an apply with another token is refused) → an
- * unchanged plan's no-op, or an ungated preview → the commit branch →
- * `finish`.
+ * the planner → its early result as is, or its refusal → the plan token
+ * (the planner's own, or computed over the final candidate; an apply with
+ * another token is refused) → an unchanged plan's no-op, or an ungated
+ * preview → the commit branch → `finish` → `meta.plan` on a preview that
+ * printed a planner-made token. With `wrapIfPlanFailure`, every result from
+ * the planner on (its `done` result excepted) goes through that wrapper.
  *
  * Two commit branches stay distinct (I8): the no-frame branch (the old
  * `commit` body, moved verbatim: `lockedWrite` and its wording), and the
@@ -52,7 +54,6 @@ export function executeWrite<I extends PlannerInput>(context: RunContext, file: 
   const guarded = guardRefusal(policy, context, file, dryRun);
   if (guarded) return guarded;
   if (isRefusal(input)) return input;
-  if (policy.wrapIfPlanFailure) throw new Error("the --if-plan failure wrapper is not implemented until Task 10");
   // `--if-unchanged` comes from context.gate, which cli.ts sets after
   // validating the token (it keeps the ledger part, and the full token is
   // checked on open); commands must not pass or rely on v["if-unchanged"].
@@ -65,19 +66,22 @@ export function executeWrite<I extends PlannerInput>(context: RunContext, file: 
   if ("code" in snap) return snap;
   const plan = planner(snap, input as I);
   if ("done" in plan) return plan.done;
-  if ("code" in plan) return plan;
+  const wrap = (result: CliResult) => wrapIfPlanFailure(context, policy, result);
+  if ("code" in plan) return wrap(plan);
   if (plan.extraTargets || plan.replan) throw new Error("extra targets and replanning are not implemented until Tasks 11-12");
   if ("none" in plan.gate) throw new Error("the ungated branch is not implemented until Task 12");
   const finish = (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview } = {}) =>
-    plan.finish ? plan.finish(result, published) : result;
+    wrap(plan.finish ? plan.finish(result, published) : result);
   const { loaded, errors } = snap.source;
   const candidate = "unchanged" in plan.change ? loaded.lines : materializeEdits({ source: snap.source, ...plan.change });
-  let token: string | undefined;
-  if (policy.planToken) {
-    token = policy.planToken.compute(snap, candidate);
-    // The plan binds the exact inputs; a mismatch means something changed
-    // after review: exit 4 (retryable), never a partial write.
-    if (!dryRun && token !== policy.planToken.given) return finish(retryPreview(context, policy.planToken.stale, "plan-changed"));
+  const compute = policy.planToken?.compute;
+  const token = plan.token ? plan.token.value : compute?.(snap, candidate);
+  const stale = plan.token ? plan.token.stale : policy.planToken?.stale;
+  // The plan binds the exact inputs; a mismatch means something changed
+  // after review: exit 4 (retryable), never a partial write.
+  if (token != null && !dryRun && policy.planToken?.given != null && token !== policy.planToken.given) {
+    if (stale == null) throw new Error("a plan token needs its stale wording");
+    return finish(retryPreview(context, stale, "plan-changed"));
   }
   if ("unchanged" in plan.change) {
     return finish(noChanges({ ...plan.change.unchanged, ...(dryRun && token != null ? { plan: token } : {}) }, context, loaded, policy.apply));
@@ -87,11 +91,28 @@ export function executeWrite<I extends PlannerInput>(context: RunContext, file: 
     return finish(ungatedPreview(file, loaded, candidate, token, plan.ungatedPreview));
   }
   const options = { ...plan.gate, baselineWarnings: editBaseline(snap.source), ...(policy.apply ? { apply: policy.apply } : {}) };
+  // A planner-made token is printed in the planner's report, so a successful
+  // gated preview carries it; `meta.plan` goes last, after `finish` (spec §6.5).
+  const shown = (result: CliResult): CliResult => dryRun && plan.token && result.code === 0 && result.meta
+    ? { ...result, meta: { ...result.meta, plan: plan.token.value } }
+    : result;
   if (plan.frames) {
     const { result, archive, preview } = commitWithFrames(context, file, loaded, errors, candidate, dryRun, plan.frames, options);
-    return finish(result, { ...(archive ? { archive } : {}), ...(preview ? { preview } : {}) });
+    return shown(finish(result, { ...(archive ? { archive } : {}), ...(preview ? { preview } : {}) }));
   }
-  return finish(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, options));
+  return shown(finish(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, options)));
+}
+
+/**
+ * `close --if-plan` (spec §13 I8): an apply whose plan no longer fits is
+ * retryable, so its 2/3 refusals become exit 4, led by the policy's line
+ * unless the message already says the plan no longer matches.
+ */
+function wrapIfPlanFailure(context: RunContext, { planToken, wrapIfPlanFailure: wrapping }: ApplyPolicy, result: CliResult): CliResult {
+  if (!wrapping || planToken?.given == null || result.code === 0 || result.code === 1) return result;
+  const message = result.stderr.startsWith(wrapping.lead) || wrapping.already.test(result.stderr) ? result.stderr : wrapping.lead + result.stderr;
+  const detail = result.meta?.retry;
+  return retryPreview(context, message, detail?.reason ?? "plan-changed", detail);
 }
 
 /** The policy's guard, checked before the ledger is opened; the wording is the verb's own. */

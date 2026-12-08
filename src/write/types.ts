@@ -23,7 +23,11 @@ export type ArchivePreview = { name: string; created: boolean; frames: Published
 
 /** A planner's refusal: an ordinary result with `code !== 0`. */
 export type Refusal = CliResult;
-/** A planner's early result that is not a refusal (a hand-written no-op, for example). */
+/**
+ * A planner's early result, returned exactly as it is: no `finish`, no
+ * `--if-plan` wrapping (a hand-written no-op, or a usage refusal that must keep
+ * its own exit code).
+ */
 export type Done = { done: CliResult };
 
 /** Checked before the ledger is opened; each variant carries the verb's own wording (spec §13 I8). */
@@ -39,13 +43,21 @@ export type ApplyPolicy = {
   /** How a preview is applied; decides the snapshot note and `nextCommand`. */
   apply?: ApplyMode;
   /**
-   * The executor computes the token over the final candidate (the source
-   * lines for an unchanged plan), puts it on the preview, and refuses an
-   * apply whose `given` token differs with `stale` (exit 4, "plan-changed").
+   * The plan token. With `compute`, the executor computes the token over the
+   * final candidate (the source lines for an unchanged plan) and puts it on
+   * the preview; a planner whose token binds something else returns it as
+   * `WritePlan.token` instead. Either way the executor refuses an apply whose
+   * `given` token differs (exit 4, "plan-changed"); with no `given` token
+   * nothing is compared. A v2 `given` token's date is `snap.dates().given`.
    */
-  planToken?: { compute: (snap: WriteSnapshot, candidate: readonly string[]) => string; given?: string; stale: string };
-  /** `close --if-plan`: wrap exit 2/3 as 4 with a leading line. */
-  wrapIfPlanFailure?: { lead: string };
+  planToken?: { compute?: (snap: WriteSnapshot, candidate: readonly string[]) => string; given?: string; stale?: string };
+  /**
+   * `close --if-plan` (spec §13 I8): with a `given` token, every result after
+   * the open that exits 2 or 3 (a planner refusal, a gate refusal) becomes a
+   * retryable exit 4, its stderr led by `lead` unless it already says so
+   * (`already`). A planner's `done` result is never wrapped.
+   */
+  wrapIfPlanFailure?: { lead: string; already: RegExp };
   /** `false`: no `--if-unchanged` source gate (manifest, compact, criteria-manifest). */
   sourceGate?: false;
   /**
@@ -77,6 +89,14 @@ export type WritePlan = {
    * the gate). Needs a `planToken` policy.
    */
   ungatedPreview?: { report: string; warnings: Diagnostic[] };
+  /**
+   * A plan token the planner computed itself, because it binds more than the
+   * final candidate (`close --note`: the note candidate and the options).
+   * The planner prints it in its own report; the executor compares it with
+   * `ApplyPolicy.planToken.given` (a mismatch is refused with `stale`) and
+   * puts it on a gated preview's `meta.plan`.
+   */
+  token?: { value: string; stale: string };
   /** Called on every result the executor produces for this plan (preview, apply, unchanged, gate refusal). */
   finish?: (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview }) => CliResult;
 };

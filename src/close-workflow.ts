@@ -1,8 +1,8 @@
-import { archiveNameOf, archiveWritesSupported, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
+import { archiveNameOf, payloadSha, type FrameInput } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
-import { ledgerIdentity, parsePlanToken, planTokenFor } from "./body-manifest.js";
+import { parsePlanToken, planTokenFor } from "./body-manifest.js";
 import type { ApplyMode, CliResult, MarkerAllowance } from "./cli.js";
-import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
+import { inventoryCloseNotes, serializeCloseNote, type CloseNote, type CloseNoteInventory } from "./close-notes.js";
 import { criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "./criteria-items-record.js";
 import { bindWriteSource, finalizeCandidate, terminate, type EditSource, type Loaded } from "./edit-plan.js";
 import { joinDocument } from "./io.js";
@@ -129,22 +129,6 @@ export function criteriaPipeNote(criteria: string, raw: string): string {
 }
 
 
-/**
- * One id's whole note history, for the next key and for `--supersedes`: the
- * ledger's frames plus the moved ones read back (round 40 §4, §11 S2). A
- * pointer whose frame cannot be read still holds its key (an empty stub), so
- * a key is never handed out twice.
- */
-export function noteHistory(loaded: Loaded, ledger: ReturnType<typeof parseLedger>, inventory: ReturnType<typeof inventoryCloseNotes>, idText: string, readArchive: (path: string) => ArchiveRead): CloseNote[] {
-  const own = inventory.notes.filter((note) => note.id === idText);
-  if (!inventory.pointers.some((pointer) => pointer.id === idText)) return own;
-  const read = loaded.path ? readArchive(loaded.path) : undefined;
-  const full = inventoryCloseNotes(ledger, read?.parsed && !read.problem ? read.parsed : { frames: [] });
-  const stubs: CloseNote[] = full.unreadable.filter((note) => note.id === idText)
-    .map(({ id, key, line }) => ({ id, key, date: "", line, start: line, end: line, lines: [], archived: true }));
-  return [...full.archived.filter((note) => note.id === idText), ...stubs, ...own];
-}
-
 /** The sequence part of a close-note key (`2` in `14.2`). */
 export const noteSequence = (key: string) => Number(key.split(".").at(-1)) || 0;
 
@@ -154,7 +138,7 @@ export const noteSequence = (key: string) => Number(key.split(".").at(-1)) || 0;
  * that can be superseded.
  */
 export function supersedesRefusal(idText: string, key: string, own: CloseNote[]): CliResult | undefined {
-  // A moved note that cannot be read back (noteHistory's key-only stub: no
+  // A moved note that cannot be read back (the note history's key-only stub: no
   // payload) hides its own `supersedes`, so "already superseded" cannot be
   // proved; refuse instead of risking a second correction (round 40 §4 review).
   const unread = own.filter((note) => note.archived && note.lines.length === 0).map((note) => note.key);
@@ -191,6 +175,8 @@ type OpenClosePlan = {
   keptPayload?: string[];
   /** W201 for this id as the commit's check saw it (set by `options.observeCheck`). */
   overLimit: () => Diagnostic | undefined;
+  /** The `--if-plan` token of a note close (`withPlan`); the executor compares it with the given one. */
+  plan?: string;
 };
 
 /**
@@ -199,7 +185,10 @@ type OpenClosePlan = {
  * `close FILE ID`, without writing anything. The single-id close commits the
  * result; a batch plans each id on the previous id's candidate. `loaded` is
  * the document the candidate starts from (`loaded.lines`), `ledger` its parse.
- * `withPlan` computes the --if-plan token for a note (single id only).
+ * `withPlan` computes the --if-plan token for a note (single id only); the
+ * caller compares it with a given token. Every read goes through the
+ * services (round 73: the write snapshot's capabilities), so this plans
+ * without IO of its own.
  */
 export function planOpenClose(input: {
   file: string;
@@ -216,11 +205,17 @@ export function planOpenClose(input: {
   withPlan: boolean;
   archiveNameHint: (file: string) => string;
   quoteFile: (file: string) => string;
-  readArchive: (path: string) => ArchiveRead;
+  /** One id's close-note history, moved notes included (`snap.archive().noteHistory`). */
+  history: (ledger: Ledger, inventory: CloseNoteInventory, idText: string) => CloseNote[];
   freedNote: (before: Ledger, after: Ledger) => string;
-  stalePlan: (tokenMismatch?: true) => CliResult;
+  /** `--if-plan` with nothing left to promote: the plan no longer matches. */
+  stalePlan: () => CliResult;
+  /** Whether archive file writes work on this platform (`snap.archive().writesSupported`). */
+  writesSupported: () => boolean;
+  /** The ledger identity the plan token binds (`snap.identityKey`). */
+  identity: () => { real: string; parent: string };
 }): CliResult | OpenClosePlan {
-  const { file, v, idText, found, ledger, loaded, baselineWarnings, note, cellCriteria, closeDate, supersedes, withPlan, archiveNameHint, quoteFile, readArchive, freedNote, stalePlan } = input;
+  const { file, v, idText, found, ledger, loaded, baselineWarnings, note, cellCriteria, closeDate, supersedes, withPlan, archiveNameHint, quoteFile, history, freedNote, stalePlan, writesSupported, identity } = input;
   if (cellCriteria != null && v.status == null) {
     // Lead with the command that does what the caller asked for: close WITH
     // criteria, which needs an explicit status. Only then mention the
@@ -387,7 +382,7 @@ export function planOpenClose(input: {
           "Choose: --keep-body (archive the body in 附录; reopen restores it) or --drop-body (delete it; git history keeps it)\n",
         meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], prose },
       };
-      if (!archiveWritesSupported()) return { code: 2, stdout: "", ...refusal("archive file writes are not supported on this platform", 2) };
+      if (!writesSupported()) return { code: 2, stdout: "", ...refusal("archive file writes are not supported on this platform", 2) };
       backup = { payload: bodyText.slice(1), refusal, prose, what };
     }
   }
@@ -505,7 +500,7 @@ export function planOpenClose(input: {
   if (note || itemsFrame) {
     const sourceNotes = inventoryCloseNotes(ledger);
     if (sourceNotes.problems.some((problem) => !problem.id || problem.id === idText)) return err("issuemd close: W273 close note history is ambiguous for this ID; repair it first\n", 3);
-    const ownNotes = noteHistory(loaded, ledger, sourceNotes, idText, readArchive);
+    const ownNotes = history(ledger, sourceNotes, idText);
     if (note && supersedes != null) {
       const refused = supersedesRefusal(idText, supersedes, ownNotes);
       if (refused) return refused;
@@ -545,8 +540,7 @@ export function planOpenClose(input: {
     }
     noteCandidate = { content: candidateText };
     if (note && withPlan) {
-      plan = planTokenFor({ snapshot: loaded.snapshot, ledger: ledgerIdentity(file), id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, ...(supersedes != null ? { supersedes } : {}), candidate: candidateText }, date, v["if-plan"] == null ? undefined : parsePlanToken(v["if-plan"]));
-      if (v["if-plan"] != null && v["if-plan"] !== plan) return stalePlan(true);
+      plan = planTokenFor({ snapshot: loaded.snapshot, ledger: identity(), id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, ...(supersedes != null ? { supersedes } : {}), candidate: candidateText }, date, v["if-plan"] == null ? undefined : parsePlanToken(v["if-plan"]));
     }
   }
 
@@ -633,7 +627,7 @@ export function planOpenClose(input: {
   // The single-id write appends the freed-ids note after the report; the
   // batch keeps it per id, in the same place.
   if (backup && frame) options.report = (options.report ?? "") + reservationNote;
-  return { lines, frame, backup, options, escapedNote, keepBody, keptPayload: archivedPayloadLines, overLimit: () => overLimit };
+  return { lines, frame, backup, options, escapedNote, keepBody, keptPayload: archivedPayloadLines, overLimit: () => overLimit, ...(plan ? { plan } : {}) };
 }
 
 type BatchStep = { idText: string; plan: Pick<OpenClosePlan, "backup" | "frame" | "keptPayload" | "keepBody"> & { options: Pick<OpenCloseOptions, "appendedNote" | "appendedItems" | "report"> } };
@@ -646,7 +640,7 @@ export function planCloseBatch(input: {
   v: CloseFlags;
   note: { lines: string[]; digest: string } | undefined;
   closeDate: string;
-  services: Pick<Parameters<typeof planOpenClose>[0], "archiveNameHint" | "quoteFile" | "readArchive" | "freedNote" | "stalePlan">;
+  services: Pick<Parameters<typeof planOpenClose>[0], "archiveNameHint" | "quoteFile" | "history" | "freedNote" | "stalePlan" | "writesSupported" | "identity">;
   find: (ledger: Ledger, id: string) => FoundRow | CliResult;
   gate: (source: EditSource, lines: string[], options: OpenCloseOptions) => (ParsedText & {
     newLines: string[]; errors: Diagnostic[]; warnings: Diagnostic[];
