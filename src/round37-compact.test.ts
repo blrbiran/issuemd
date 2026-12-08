@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { parseArchive } from "./archive-file.js";
 import { __setTestHook } from "./io.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 37 C, Task 10 (spec §10): `issuemd compact` — criteria, section and
 // body evidence moves in one preview and one commit.
@@ -54,7 +54,7 @@ async function compact(path: string, args: string[]) {
   return { preview, applied };
 }
 
-test("compact combines criteria, sections and bodies in one write", async () => {
+test.skipIf(!archiveWrites)("compact combines criteria, sections and bodies in one write", async () => {
   const f = fresh(ledger());
   writeFileSync(f.manifest, MANIFEST);
   const twin = copy(f);
@@ -125,7 +125,7 @@ test("any part refused → nothing written, every refusal named", async () => {
   expect(unreadable.stderr).toContain("不存在");
 });
 
-test("--if-plan stale → 4; the ledger or the manifest edited after the preview → 4", async () => {
+test.skipIf(!archiveWrites)("--if-plan stale → 4; the ledger or the manifest edited after the preview → 4", async () => {
   const f = fresh(ledger());
   writeFileSync(f.manifest, MANIFEST);
   const original = read(f.path);
@@ -162,7 +162,7 @@ test("--if-plan stale → 4; the ledger or the manifest edited after the preview
   expect((await run(["compact", f.path, ...ALL(f), "--if-plan", plan])).code).toBe(0);
 });
 
-test("dry-run shows the merged list, the ledger diff and frame headers only", async () => {
+test.skipIf(!archiveWrites)("dry-run shows the merged list, the ledger diff and frame headers only", async () => {
   const f = fresh(ledger());
   writeFileSync(f.manifest, MANIFEST);
   const original = read(f.path);
@@ -188,7 +188,7 @@ test("dry-run shows the merged list, the ledger diff and frame headers only", as
   expect(result.stdout).not.toContain("<!-- issuemd:frame");
 });
 
-test("--json merges the items of the three parts", async () => {
+test.skipIf(!archiveWrites)("--json merges the items of the three parts", async () => {
   const f = fresh(ledger());
   writeFileSync(f.manifest, MANIFEST);
   const json = JSON.parse((await run(["compact", f.path, ...ALL(f), "--dry-run", "--json"])).stdout);
@@ -234,7 +234,7 @@ test("no options or nothing to move → (no changes), exit 0; usage errors exit 
   expect(own.stdout).toContain("--bodies");
 });
 
-test("compact explains unordered skips in preview and names only moved ids in its receipt", async () => {
+test.skipIf(!archiveWrites)("compact explains unordered skips in preview and names only moved ids in its receipt", async () => {
   const text = ledger()
     .replace("**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n", "**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n\n**第一轮复核**：仍可复现。\n\n**2026-11-05 复核**：仍可复现。\n");
   const f = fresh(text);
@@ -248,7 +248,7 @@ test("compact explains unordered skips in preview and names only moved ids in it
   expect(receipt).not.toContain("#4");
 });
 
-test("review: plan-gated previews say --if-plan TOKEN, not --if-unchanged", async () => {
+test.skipIf(!archiveWrites)("review: plan-gated previews say --if-plan TOKEN, not --if-unchanged", async () => {
   const f = fresh(ledger());
   writeFileSync(f.manifest, MANIFEST);
   const preview = await run(["compact", f.path, ...ALL(f), "--dry-run"]);
@@ -275,7 +275,7 @@ test("review: a duplicate --section title names the section --occurrence route",
   expect(result.stderr).toContain(`issuemd section '${f.path}' "复核记录" --to-archive --occurrence N`);
 });
 
-test("review: nothing to move still carries plan in --json; --keep repeats are one", async () => {
+test.skipIf(!archiveWrites)("review: nothing to move still carries plan in --json; --keep repeats are one", async () => {
   const f = fresh(canonical);
   const json = JSON.parse((await run(["compact", f.path, "--bodies", "keep-latest=1", "--dry-run", "--json"])).stdout);
   expect(json.noChanges).toBe(true);

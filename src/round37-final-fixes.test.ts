@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { parseArchive } from "./archive-file.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 37 final whole-branch review: fixes for the items it raised.
 
@@ -49,7 +49,7 @@ async function movedLedger() {
 
 // ---- item 1: identical runs ------------------------------------------------
 
-test("item 1: two identical runs of one id move once; the later copy is kept and named", async () => {
+test.skipIf(!archiveWrites)("item 1: two identical runs of one id move once; the later copy is kept and named", async () => {
   const f = fresh(withRounds([
     "**第一轮复核（2026-11-01）**：同上。",
     "",
@@ -73,7 +73,7 @@ test("item 1: two identical runs of one id move once; the later copy is kept and
   expect(parseArchive(Buffer.from(read(f.archive))).frames.filter((frame) => frame.kind === "evidence").length).toBe(1);
 });
 
-test("item 1: a run identical to one moved earlier stays in place", async () => {
+test.skipIf(!archiveWrites)("item 1: a run identical to one moved earlier stays in place", async () => {
   const f = fresh(withRounds([
     "**第一轮复核（2026-11-01）**：同上。",
     "",
@@ -93,7 +93,7 @@ test("item 1: a run identical to one moved earlier stays in place", async () => 
 
 // ---- item 2: a marker without its **外移记录** line -------------------------
 
-test("item 2: body --body-file that keeps the marker but drops its label line exits 2", async () => {
+test.skipIf(!archiveWrites)("item 2: body --body-file that keeps the marker but drops its label line exits 2", async () => {
   const f = await movedLedger();
   const body = join(f.dir, "body.md");
   writeFileSync(body, `**现象**：改写过。\n\n${CRITERIA2}\n${f.marker}\n`);
@@ -108,7 +108,7 @@ test("item 2: body --body-file that keeps the marker but drops its label line ex
   expect(allowed.code).toBe(0);
 });
 
-test("item 2: check reports W278 for an evidence marker whose label line is gone", async () => {
+test.skipIf(!archiveWrites)("item 2: check reports W278 for an evidence marker whose label line is gone", async () => {
   const f = await movedLedger();
   const broken = f.text.replace(`${f.label}\n`, "");
   writeFileSync(f.path, broken);
@@ -126,7 +126,7 @@ test("item 2: check reports W278 for an evidence marker whose label line is gone
   expect((await checkJson(f.path)).warnings.some((warning) => warning.code === "W278")).toBe(false);
 });
 
-test("item 2: a section marker without its label line is W278 and its loss is refused", async () => {
+test.skipIf(!archiveWrites)("item 2: a section marker without its label line is W278 and its loss is refused", async () => {
   const text = canonical.replace("## 附录\n", "## 复核记录\n\n第一段。\n\n第二段。\n\n## 附录\n");
   const f = fresh(text);
   await applied(f.path, ["section", f.path, "复核记录", "--to-archive"]);
@@ -153,7 +153,7 @@ test("item 2: a section marker without its label line is W278 and its loss is re
 
 // ---- item 3: a moved-criteria summary whose pointer is gone ----------------
 
-test("item 3: a 全文已外移 cell without its criteria pointer is unavailable, not criteria", async () => {
+test.skipIf(!archiveWrites)("item 3: a 全文已外移 cell without its criteria pointer is unavailable, not criteria", async () => {
   const f = fresh(canonical);
   await applied(f.path, ["close", f.path, "1", "--criteria-to-archive"]);
   const moved = read(f.path);
@@ -179,7 +179,7 @@ test("item 3: a 全文已外移 cell without its criteria pointer is unavailable
 
 // ---- item 4: new with archive markers and no archive file -------------------
 
-test("item 4: new warns when the ledger has archive markers but the archive file is missing", async () => {
+test.skipIf(!archiveWrites)("item 4: new warns when the ledger has archive markers but the archive file is missing", async () => {
   const f = await movedLedger();
   rmSync(f.archive);
   const added = await run(["new", f.path, "--title", "新问题"]);
@@ -203,7 +203,7 @@ const movePointer = (lines: string[], marker: string, anchor: string) => {
   return [...rest.slice(0, to), ...block, ...rest.slice(to)];
 };
 
-test("item 5: moving #2's pointer block into #3's body counts as lost for #2", async () => {
+test.skipIf(!archiveWrites)("item 5: moving #2's pointer block into #3's body counts as lost for #2", async () => {
   const f = await movedLedger();
   const { __commitWithArchiveForTest } = await import("./cli.js");
   const { result } = await __commitWithArchiveForTest(f.path, (_ledger, current) => ({
@@ -214,7 +214,7 @@ test("item 5: moving #2's pointer block into #3's body counts as lost for #2", a
   expect(read(f.path)).toBe(f.text);
 });
 
-test("item 5: a manifest that moves the pointer block into another body is refused", async () => {
+test.skipIf(!archiveWrites)("item 5: a manifest that moves the pointer block into another body is refused", async () => {
   const f = await movedLedger();
   const lines = f.text.split("\n");
   const bodyOf = (heading: string) => {
@@ -234,7 +234,7 @@ test("item 5: a manifest that moves the pointer block into another body is refus
   expect(read(f.path)).toBe(f.text);
 });
 
-test("item 5: moving a section's pointer block under another section counts as lost", async () => {
+test.skipIf(!archiveWrites)("item 5: moving a section's pointer block under another section counts as lost", async () => {
   const text = canonical.replace("## 附录\n", "## 复核记录\n\n第一段。\n\n## 备忘\n\n别的内容。\n\n## 附录\n");
   const f = fresh(text);
   await applied(f.path, ["section", f.path, "复核记录", "--to-archive"]);
@@ -274,7 +274,7 @@ function manyRounds(): string {
   return text;
 }
 
-test("item 8: body --all-open and compact receipts cap the id list at 10; --json keeps them all", async () => {
+test.skipIf(!archiveWrites)("item 8: body --all-open and compact receipts cap the id list at 10; --json keeps them all", async () => {
   for (const verb of [["body", "--all-open", "--to-archive", "--keep-latest", "1"], ["compact", "--bodies", "keep-latest=1"]]) {
     for (const json of [false, true]) {
       const f = fresh(manyRounds());

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { run } from "./cli.js";
-import { canonical, tempDir, writer } from "../tests/kit.js";
+import { canonical, tempDir, writer, archiveWrites } from "../tests/kit.js";
 
 // #212/#233: a bare `sync --criteria-items` (no --dry-run, no --confirm) is a
 // preview, and must look exactly like `--dry-run`: exit 0, ok:true, the same
@@ -51,7 +51,7 @@ test("bare sync --criteria-items --drop-record equals --dry-run", async () => {
   await sameAsDryRun(["sync", path, "--criteria-items", "--drop-record", "2"]);
 });
 
-test("dry-run receipts say preview:; real receipts do not", async () => {
+test.skipIf(!archiveWrites)("dry-run receipts say preview:; real receipts do not", async () => {
   const body = fixture("**复测记录**：甲。\n");
   const cases: string[][] = [
     ["close", "2", "--status", "已修", "--criteria", "1. 甲；2. 乙"],

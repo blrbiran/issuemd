@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type FrameInput } from "./archive-file.js";
 import { serializeCloseNote } from "./close-notes.js";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 const root = tempDir("issuemd-round43-unclaimed-");
 const date = "2026-12-04";
@@ -42,7 +42,7 @@ test("unclaimed evidence and sections still present in the ledger are advisory",
   expect(messages).toContain("restored, or left by an interrupted write");
 });
 
-test("a close interrupted after publishing its body leaves an unclaimed matching frame; reopen does too", async () => {
+test.skipIf(!archiveWrites)("a close interrupted after publishing its body leaves an unclaimed matching frame; reopen does too", async () => {
   const f = fixture();
   expect((await run(["close", f.path, "2"])).code).toBe(0);
   const frame = parseArchive(readFileSync(f.archive)).frames.find(item => item.kind === "body")!;
@@ -54,7 +54,7 @@ test("a close interrupted after publishing its body leaves an unclaimed matching
   expect((await check(f.path, true)).report.archive.unclaimedFrames).toEqual(expected);
 });
 
-test("a matching open body under another id, an actual pointer, and criteria payloads do not report W288", async () => {
+test.skipIf(!archiveWrites)("a matching open body under another id, an actual pointer, and criteria payloads do not report W288", async () => {
   const f = fixture();
   expect((await run(["close", f.path, "2"])).code).toBe(0);
   const payload = parseArchive(readFileSync(f.archive)).frames.find(item => item.kind === "body")!.payload;

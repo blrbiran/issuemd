@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 38 batch 1: #214 criterion 2 (a bare title naming an H2 and an 附录
 // H3), #228 edge (body writes next to an unclosed fence), and round 37's
@@ -164,7 +164,7 @@ test("#228 body --from-manifest refuses a body an unclosed fence runs on from", 
 
 // ---- round 37 parked: same-content second section move ----
 
-test("section --to-archive skips text identical to a run it already moved", async () => {
+test.skipIf(!archiveWrites)("section --to-archive skips text identical to a run it already moved", async () => {
   const payload = ["第一段。", "", "- a"];
   const original = canonical.replace("## 附录\n", `## 复核记录\n\n${payload.join("\n")}\n\n## 附录\n`);
   const f = fresh(original);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, archiveHeaderLedger, archiveWritesSupported, serializeArchiveFrame } from "./archive-file.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 36 T4: an archive file passed where a ledger belongs is refused with
 // exit 2 naming the ledger (spec §1); stdin has no directory and no archive;
@@ -55,7 +55,7 @@ test("check - reads stdin without any archive logic", () => {
   expect(JSON.parse(asArchive.stdout).stderr).not.toContain("is the archive file of");
 });
 
-test("archive writes are supported on Linux and macOS, not on Windows", () => {
+test.skipIf(!archiveWrites)("archive writes are supported on Linux and macOS, not on Windows", () => {
   expect(archiveWritesSupported("linux")).toBe(true);
   expect(archiveWritesSupported("darwin")).toBe(true);
   expect(archiveWritesSupported("win32")).toBe(false);

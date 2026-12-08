@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-round44-candidates-");
 let serial = 0;
@@ -80,7 +80,7 @@ test("inserting a round before the candidate cannot hide the warning", async () 
   expect(readFileSync(path)).toEqual(before);
 });
 
-test("reviewed explicit criteria can still close the issue", async () => {
+test.skipIf(!archiveWrites)("reviewed explicit criteria can still close the issue", async () => {
   const path = fixture(base + "说明。\n\n- C");
   const preview = await run(["close", path, "2", "--status", "已修", "--criteria", "A、B、C", "--dry-run"]);
   expect(preview.code).toBe(0);

@@ -9,6 +9,16 @@ import { afterAll } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { archiveWritesSupported } from "../src/archive-file.js";
+
+/**
+ * Whether this run can write archive files: false on Windows, and under
+ * under ISSUEMD_TEST_PLATFORM=win32 on any OS (round 70). A
+ * test whose contract needs an archive write is declared with
+ * `test.skipIf(!archiveWrites)`; the refusal itself is pinned by
+ * src/archive-unsupported.test.ts, which runs in both modes.
+ */
+export const archiveWrites = process.env.ISSUEMD_TEST_FORCE_GATES === "1" || archiveWritesSupported();
 
 /** The canonical-clean ledger text. */
 export const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");

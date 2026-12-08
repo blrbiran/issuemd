@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
-import { canonical, tempDir, writer } from "../tests/kit.js";
+import { canonical, tempDir, writer, archiveWrites } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-round42-evidence-entry-");
 const bin = fileURLToPath(new URL("../bin/issuemd.ts", import.meta.url));
@@ -205,7 +205,7 @@ test("a definition inside an example fence is not a definition", async () => {
   expect((await run(["check", path, "--strict"])).code).toBe(0);
 });
 
-test("a moved definition whose link travels into the body frame is not lost", async () => {
+test.skipIf(!archiveWrites)("a moved definition whose link travels into the body frame is not lost", async () => {
   const path = fixture();
   expect((await run(["body", path, "2", "--move-evidence", "根因"])).code).toBe(0);
   // The default close backs the body up into its archive frame; the link rides
@@ -270,7 +270,7 @@ test("an anchor in an inline HTML comment is ignored", async () => {
   expect(await w289(path)).toEqual([]);
 });
 
-test("a visible definition in a reachable body frame is checked at its pointer", async () => {
+test.skipIf(!archiveWrites)("a visible definition in a reachable body frame is checked at its pointer", async () => {
   const path = fixture(canonical.replace(rootCause, `${rootCause} <a id="${anchor}"></a>`));
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", "x"])).code).toBe(0);
   const text = readFileSync(path, "utf8");

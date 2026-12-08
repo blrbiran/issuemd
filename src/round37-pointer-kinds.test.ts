@@ -6,7 +6,7 @@ import { run } from "./cli.js";
 import { ARCHIVE_HEADER, archiveFrameHeading, parseArchive, payloadSha, serializeArchiveFrame, type FrameInput } from "./archive-file.js";
 import { archivedPointers, inPlaceMarkers, parseLedger } from "./ledger.js";
 import { removeArchivedPointer, setArchivedPointer } from "./ledger-edit.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 37 C, Task 1 (spec §4.0, §15.1, §15.8): archive markers carry a kind.
 // 附录's pointer block holds body/criteria; evidence and section markers stay
@@ -91,7 +91,7 @@ test("FrameInput accepts new kinds: round-trip and headings per spec §3", () =>
   expect(() => archiveFrameHeading("section", "s-1a2b3c4d5e6f", { title: "a\nb" })).toThrow();
 });
 
-test("criteria pointer beside body pointer is not a duplicate", async () => {
+test.skipIf(!archiveWrites)("criteria pointer beside body pointer is not a duplicate", async () => {
   const { path, archive } = fresh();
   expect((await run(["close", path, "2"])).code).toBe(0);
   const criteriaPayload = ["重启后保持上次宽度。"];
@@ -110,7 +110,7 @@ test("criteria pointer beside body pointer is not a duplicate", async () => {
   expect(read(path)).not.toContain("kind=body key=2 ");
 });
 
-test("rewritePointers leaves section markers in place", async () => {
+test.skipIf(!archiveWrites)("rewritePointers leaves section markers in place", async () => {
   const { path, archive } = fresh(withSection());
   writeFileSync(archive, archiveText([{ kind: "section", key: sectionKey, date: DATE, payload: sectionPayload, title: "2026-11-20 复核记录" }]));
   const sectionMarker = marker("section", sectionKey, sectionPayload);
@@ -144,7 +144,7 @@ test("two evidence runs for one id are not W278; one (kind, key, sha16) twice is
   expect(found[0]!.message).toContain("evidence");
 });
 
-test("relied counts evidence and section markers: no archive file, close refuses and creates none", async () => {
+test.skipIf(!archiveWrites)("relied counts evidence and section markers: no archive file, close refuses and creates none", async () => {
   for (const text of [withEvidence([oldRound]), withSection()]) {
     const { dir, path, archive } = fresh(text);
     const before = read(path);
@@ -157,7 +157,7 @@ test("relied counts evidence and section markers: no archive file, close refuses
   }
 });
 
-test("relied names a missing evidence frame by kind (an older archive copy)", async () => {
+test.skipIf(!archiveWrites)("relied names a missing evidence frame by kind (an older archive copy)", async () => {
   const { path, archive } = fresh(withEvidence([oldRound]));
   writeFileSync(archive, archiveText([evidenceFrame("2", olderRound, "第二轮复核（2026-11-10）")]));
   const before = read(archive);
@@ -169,7 +169,7 @@ test("relied names a missing evidence frame by kind (an older archive copy)", as
   expect((await run(["close", path, "3"])).code).toBe(0);
 });
 
-test("marker inside kept body is relied on", async () => {
+test.skipIf(!archiveWrites)("marker inside kept body is relied on", async () => {
   const { path, archive } = fresh(withEvidence([oldRound]));
   expect((await run(["close", path, "2", "--keep-body"])).code).toBe(0);
   const ledger = parseLedger(read(path));

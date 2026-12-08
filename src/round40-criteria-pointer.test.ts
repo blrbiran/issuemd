@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { parseArchive, payloadSha } from "./archive-file.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 40 C, Task 5 (spec §5, §11 B3/S6, dogfood #249): an archived-criteria
 // pointer is never dropped silently; a re-move claims the frame it lost.
@@ -47,7 +47,7 @@ async function moved() {
   return f;
 }
 
-test("close --criteria on a moved cell exits 2, writes nothing, and names the ways out", async () => {
+test.skipIf(!archiveWrites)("close --criteria on a moved cell exits 2, writes nothing, and names the ways out", async () => {
   const f = await moved();
   const before = read(f.path);
   const refused = await run(["close", f.path, "1", "--criteria", "1. 甲；2. 乙"]);
@@ -70,7 +70,7 @@ test("close --criteria on a moved cell exits 2, writes nothing, and names the wa
   expect(read(f.path)).toBe(before);
 });
 
-test("--replace-archived-criteria writes the cell, drops the pointer, and W279 reports the frame at once", async () => {
+test.skipIf(!archiveWrites)("--replace-archived-criteria writes the cell, drops the pointer, and W279 reports the frame at once", async () => {
   const f = await moved();
   const [frame] = criteriaFrames(f.archive);
   const replaced = await run(["close", f.path, "1", "--criteria", "1. 甲；2. 乙", "--replace-archived-criteria"]);
@@ -85,7 +85,7 @@ test("--replace-archived-criteria writes the cell, drops the pointer, and W279 r
   expect(reported[0]).toContain(`criteria #1 ${frame!.sha256.slice(0, 16)}`);
 });
 
-test("--replace-archived-criteria needs --criteria or --criteria-file; on an unmoved cell it changes nothing extra", async () => {
+test.skipIf(!archiveWrites)("--replace-archived-criteria needs --criteria or --criteria-file; on an unmoved cell it changes nothing extra", async () => {
   const f = await moved();
   const lone = await run(["close", f.path, "1", "--replace-archived-criteria"]);
   expect(lone.code).toBe(2);
@@ -98,7 +98,7 @@ test("--replace-archived-criteria needs --criteria or --criteria-file; on an unm
   expect(read(g.path)).toBe(read(h.path));
 });
 
-test("replacing with the archived text itself is a restore: no W279", async () => {
+test.skipIf(!archiveWrites)("replacing with the archived text itself is a restore: no W279", async () => {
   const f = await moved();
   expect((await run(["close", f.path, "1", "--criteria", FLAT, "--replace-archived-criteria"])).code).toBe(0);
   expect(await w279(f.path)).toEqual([]);
@@ -108,7 +108,7 @@ test("replacing with the archived text itself is a restore: no W279", async () =
   expect(await w279(g.path)).toEqual([]);
 });
 
-test("a re-move of the same payload claims the frame: pointer back, frame count unchanged, check clean", async () => {
+test.skipIf(!archiveWrites)("a re-move of the same payload claims the frame: pointer back, frame count unchanged, check clean", async () => {
   const f = await moved();
   const [frame] = criteriaFrames(f.archive);
   const archiveBefore = read(f.archive);
@@ -122,7 +122,7 @@ test("a re-move of the same payload claims the frame: pointer back, frame count 
   for (const code of ["W278", "W279"]) expect(found).not.toContain(code);
 });
 
-test("item-wise equal but byte-different payload is claimed the same way", async () => {
+test.skipIf(!archiveWrites)("item-wise equal but byte-different payload is claimed the same way", async () => {
   const f = await moved();
   const [frame] = criteriaFrames(f.archive);
   const archiveBefore = read(f.archive);
@@ -142,7 +142,7 @@ test("item-wise equal but byte-different payload is claimed the same way", async
   expect(view.criteriaItems).toEqual(["甲", "乙", "丙"]);
 });
 
-test("a different payload appends a new frame; the older frame is history, not W279", async () => {
+test.skipIf(!archiveWrites)("a different payload appends a new frame; the older frame is history, not W279", async () => {
   const f = await moved();
   expect((await run(["close", f.path, "1", "--criteria", "1. 丁；2. 戊", "--replace-archived-criteria"])).code).toBe(0);
   expect(await w279(f.path)).toHaveLength(1);
@@ -155,7 +155,7 @@ test("a different payload appends a new frame; the older frame is history, not W
   for (const code of ["W278", "W279"]) expect(found).not.toContain(code);
 });
 
-test("reopen history: moved, reopened, closed with other criteria, moved again — two frames, no W279", async () => {
+test.skipIf(!archiveWrites)("reopen history: moved, reopened, closed with other criteria, moved again — two frames, no W279", async () => {
   const f = await moved();
   expect((await run(["reopen", f.path, "1"])).code).toBe(0);
   expect((await run(["close", f.path, "1", "--status", "已修", "--criteria", "1. 丁；2. 戊", "--drop-body"])).code).toBe(0);
@@ -165,7 +165,7 @@ test("reopen history: moved, reopened, closed with other criteria, moved again �
   for (const code of ["W278", "W279"]) expect(found).not.toContain(code);
 });
 
-test("close --criteria-manifest claims the frame too", async () => {
+test.skipIf(!archiveWrites)("close --criteria-manifest claims the frame too", async () => {
   const f = await moved();
   const archiveBefore = read(f.archive);
   expect((await run(["close", f.path, "1", "--criteria", "1. 甲；  2. 乙；3.  丙", "--replace-archived-criteria"])).code).toBe(0);
@@ -184,7 +184,7 @@ test("close --criteria-manifest claims the frame too", async () => {
   expect(again.stdout).toBe("(no changes)\n");
 });
 
-test("a recorded cell does not claim a frame without the record: it appends", async () => {
+test.skipIf(!archiveWrites)("a recorded cell does not claim a frame without the record: it appends", async () => {
   const f = await moved();
   expect((await run(["close", f.path, "1", "--criteria", FLAT, "--replace-archived-criteria"])).code).toBe(0);
   const sync = await run(["sync", f.path, "--criteria-items", "--dry-run"]);
@@ -197,7 +197,7 @@ test("a recorded cell does not claim a frame without the record: it appends", as
   for (const code of ["W278", "W279"]) expect(found).not.toContain(code);
 });
 
-test("compact --criteria-manifest claims the frame (dogfood #249 step 3)", async () => {
+test.skipIf(!archiveWrites)("compact --criteria-manifest claims the frame (dogfood #249 step 3)", async () => {
   const f = await moved();
   const archiveBefore = read(f.archive);
   expect((await run(["close", f.path, "1", "--criteria", "1. 甲；  2. 乙；3.  丙", "--replace-archived-criteria"])).code).toBe(0);

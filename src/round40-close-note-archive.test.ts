@@ -7,7 +7,7 @@ import { ARCHIVE_HEADER, FRAME_KINDS, parseArchive, payloadSha, serializeArchive
 import { closeNotePointerLabel, inventoryCloseNotes, serializeCloseNote } from "./close-notes.js";
 import { closeNotesPreserved } from "./close-note-protection.js";
 import { parseLedger } from "./ledger.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 40 C Task 4 (spec §4, §11 S1/S2; dogfood #235): older close-note
 // frames move into `<stem>.archive.md`, a pointer block stays in 附录, and
@@ -62,7 +62,7 @@ const moveOne = async (path: string, ...extra: string[]) => {
   return run(["close", path, "1", "--notes-to-archive", "--keep-latest", "1", "--if-unchanged", gateOf(preview.stderr), ...extra]);
 };
 
-test("--dry-run previews the move and writes nothing", async () => {
+test.skipIf(!archiveWrites)("--dry-run previews the move and writes nothing", async () => {
   const f = await withNotes();
   const before = sha(f.path);
   const preview = await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "1", "--dry-run"]);
@@ -76,7 +76,7 @@ test("--dry-run previews the move and writes nothing", async () => {
   expect(existsSync(f.archive)).toBe(false);
 });
 
-test("apply: 附录 keeps 1.3 and a pointer block; the frames move verbatim, supersedes included", async () => {
+test.skipIf(!archiveWrites)("apply: 附录 keeps 1.3 and a pointer block; the frames move verbatim, supersedes included", async () => {
   const f = await withNotes();
   const original = read(f.path);
   const frames = { "1.1": frameOf(original, "1.1"), "1.2": frameOf(original, "1.2") };
@@ -113,7 +113,7 @@ test("apply: 附录 keeps 1.3 and a pointer block; the frames move verbatim, sup
   expect(codes(report).filter((code) => ["W273", "W277", "W278", "W279", "W283"].includes(code))).toEqual([]);
 });
 
-test("show reads the moved notes back: text and --json closeNotes are the same as before", async () => {
+test.skipIf(!archiveWrites)("show reads the moved notes back: text and --json closeNotes are the same as before", async () => {
   const f = await withNotes();
   const textBefore = (await run(["show", f.path, "1"])).stdout;
   const jsonBefore = (await showJson(f.path, "1")).closeNotes;
@@ -132,7 +132,7 @@ test("show reads the moved notes back: text and --json closeNotes are the same a
   expect(lines[jsonAfter.closeNotes[0].line - 1]).toStartWith("<!-- issuemd:archived kind=close-note key=1.1 ");
 });
 
-test("a reopened issue keeps beforeReopen on archived notes", async () => {
+test.skipIf(!archiveWrites)("a reopened issue keeps beforeReopen on archived notes", async () => {
   const f = await withNotes();
   expect((await moveOne(f.path)).code).toBe(0);
   const reopened = await run(["reopen", f.path, "1"]);
@@ -178,7 +178,7 @@ test("an id with no more than N notes has nothing to move; an unknown id exits 1
   expect(unknown.code).toBe(1);
 });
 
-test("compact --close-notes keep-latest=N moves older notes of every id, gated by its plan token", async () => {
+test.skipIf(!archiveWrites)("compact --close-notes keep-latest=N moves older notes of every id, gated by its plan token", async () => {
   const f = await withNotes();
   const before = sha(f.path);
   const preview = await run(["compact", f.path, "--close-notes", "keep-latest=1", "--dry-run"]);
@@ -203,7 +203,7 @@ test("compact --close-notes keep-latest=N moves older notes of every id, gated b
   expect((await run(["check", f.path])).code).toBe(0);
 });
 
-test("note keys stay reserved: a new note after the move is 1.4", async () => {
+test.skipIf(!archiveWrites)("note keys stay reserved: a new note after the move is 1.4", async () => {
   const f = await withNotes();
   expect((await moveOne(f.path)).code).toBe(0);
   const added = await run(["close", f.path, "1", "--note", "第四条"]);
@@ -217,7 +217,7 @@ test("note keys stay reserved: a new note after the move is 1.4", async () => {
   expect(taken.stderr).toContain("already superseded by 1.2");
 });
 
-test("a second run extends the id's pointer block", async () => {
+test.skipIf(!archiveWrites)("a second run extends the id's pointer block", async () => {
   const f = await withNotes();
   expect((await moveOne(f.path)).code).toBe(0);
   expect((await run(["close", f.path, "1", "--note", "第四条"])).code).toBe(0);
@@ -232,7 +232,7 @@ test("a second run extends the id's pointer block", async () => {
   expect((await run(["check", f.path])).code).toBe(0);
 });
 
-test("a crash after the frames landed: re-running reuses them", async () => {
+test.skipIf(!archiveWrites)("a crash after the frames landed: re-running reuses them", async () => {
   const f = await withNotes();
   const before = sha(f.path);
   const preview = await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "1", "--dry-run"]);
@@ -258,7 +258,7 @@ test("a crash after the frames landed: re-running reuses them", async () => {
   expect(read(f.archive)).toBe(framed);
 });
 
-test("the archive file deleted: W278, and show says the notes are incomplete", async () => {
+test.skipIf(!archiveWrites)("the archive file deleted: W278, and show says the notes are incomplete", async () => {
   const f = await withNotes();
   expect((await moveOne(f.path)).code).toBe(0);
   unlinkSync(f.archive);
@@ -294,13 +294,13 @@ test("W283: a hand-deleted middle frame leaves a key gap", async () => {
   expect(codes(await checkJson(g.path))).not.toContain("W283");
 });
 
-test("W283 counts archived keys: no gap after a move", async () => {
+test.skipIf(!archiveWrites)("W283 counts archived keys: no gap after a move", async () => {
   const f = await withNotes();
   expect((await moveOne(f.path)).code).toBe(0);
   expect(codes(await checkJson(f.path))).not.toContain("W283");
 });
 
-test("W279: a moved close-note frame whose pointer is gone", async () => {
+test.skipIf(!archiveWrites)("W279: a moved close-note frame whose pointer is gone", async () => {
   const f = await withNotes();
   expect((await moveOne(f.path)).code).toBe(0);
   const text = read(f.path);
@@ -353,7 +353,7 @@ test("refusals that pointed at each other now name --close-notes", async () => {
   expect(sectionFrame.stderr).toContain("--notes-to-archive --keep-latest N");
 });
 
-test("size counts appendix frames and moved notes by kind", async () => {
+test.skipIf(!archiveWrites)("size counts appendix frames and moved notes by kind", async () => {
   const f = await withNotes();
   expect((await moveOne(f.path)).code).toBe(0);
   const { size } = await checkJson(f.path);
@@ -363,7 +363,7 @@ test("size counts appendix frames and moved notes by kind", async () => {
   expect(size.archiveFile.byKind["close-note"].frames).toBe(2);
 });
 
-test("an archive frame of a kind this version does not know is W277, kept as is", async () => {
+test.skipIf(!archiveWrites)("an archive frame of a kind this version does not know is W277, kept as is", async () => {
   expect(FRAME_KINDS).toContain("close-note");
   const f = await withNotes();
   expect((await moveOne(f.path)).code).toBe(0);
@@ -381,7 +381,7 @@ test("an archive frame of a kind this version does not know is W277, kept as is"
   expect((await showJson(f.path, "1")).closeNotesComplete).toBe(true);
 });
 
-test("find searches moved notes under their owner id", async () => {
+test.skipIf(!archiveWrites)("find searches moved notes under their owner id", async () => {
   const f = await withNotes();
   expect((await moveOne(f.path)).code).toBe(0);
   const found = JSON.parse((await run(["find", f.path, "原结论有误", "--json"])).stdout);
@@ -389,7 +389,7 @@ test("find searches moved notes under their owner id", async () => {
   expect(hits.map(({ id, kind, where }) => [id, kind, where])).toEqual([["1", "close-note", "archive-file"]]);
 });
 
-test("a pointer block without its label line is W278 and is not read back", async () => {
+test.skipIf(!archiveWrites)("a pointer block without its label line is W278 and is not read back", async () => {
   const f = await withNotes();
   expect((await moveOne(f.path)).code).toBe(0);
   writeFileSync(f.path, read(f.path).split("\n").filter((line) => !line.startsWith("**外移记录**")).join("\n"));
@@ -402,7 +402,7 @@ test("a pointer block without its label line is W278 and is not read back", asyn
 
 // ---- review fixes (round 40 C Task 4 review) ----
 
-test("--supersedes refuses while a moved note cannot be read; check reports a second correction (W273)", async () => {
+test.skipIf(!archiveWrites)("--supersedes refuses while a moved note cannot be read; check reports a second correction (W273)", async () => {
   const f = await withNotes();
   expect((await moveOne(f.path)).code).toBe(0);
   const away = `${f.archive}.away`;

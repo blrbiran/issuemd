@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { inCommentSpan } from "./round-stamps.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 41 A13 + A5: a preview with nothing to apply does not ask to apply it;
 // --fix-hashes sees past a round stamp on the same line.
@@ -40,7 +40,7 @@ for (const [name, argv] of emptyPreviews) {
   });
 }
 
-test("prune --to-archive of a default-closed id: nothing to apply", async () => {
+test.skipIf(!archiveWrites)("prune --to-archive of a default-closed id: nothing to apply", async () => {
   const path = fixture();
   expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
   const result = await run(["prune", path, "2", "--to-archive", "--dry-run"]);
@@ -50,7 +50,7 @@ test("prune --to-archive of a default-closed id: nothing to apply", async () => 
   expect(result.stderr).not.toContain("next:");
 });
 
-test("a preview with changes keeps its apply hint and next:", async () => {
+test.skipIf(!archiveWrites)("a preview with changes keeps its apply hint and next:", async () => {
   const path = fixture();
   const result = await run(["close", path, "2", "--dry-run"]);
   expect(result.code).toBe(0);

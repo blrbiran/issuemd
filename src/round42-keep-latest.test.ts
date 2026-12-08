@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { rankRoundBlocks, type RoundBlock } from "./compaction.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-r42-keep-latest-");
 const anchor = "**验收判据**：重启后保持上次宽度。\n";
@@ -46,7 +46,7 @@ async function expectConsistentPreview(path: string, moved: string[]) {
   return items.find((item) => item.id === "2")!;
 }
 
-test("one stamp moves an older unstamped round even when it follows the stamp", async () => {
+test.skipIf(!archiveWrites)("one stamp moves an older unstamped round even when it follows the stamp", async () => {
   const label = "第六十七轮复核";
   const path = fixture(newest, head(label));
   const text = await dryRun(path);
@@ -74,7 +74,7 @@ test.each([
   expect(item.kept).toContainEqual({ label, reason: "may be newer" });
 });
 
-test.each([
+test.skipIf(!archiveWrites).each([
   { label: "复测（2026-12-01）", stamped: newest, reason: "older date alone" },
   { label: "第六十七轮复核（2026-12-01）", stamped: newest, reason: "older round and date" },
   { label: "第六十七轮复核（2026-12-01）", stamped: head("日志", 1), reason: "older date with no stamped round number" },
@@ -91,12 +91,12 @@ test.each([
   expect(item.kept).toContainEqual({ label, reason: "may be newer" });
 });
 
-test.each(["2026-10-10", "0099-01-01", "0000-01-01"])("one stamp moves an unstamped round with valid date %s alone", async (date) => {
+test.skipIf(!archiveWrites).each(["2026-10-10", "0099-01-01", "0000-01-01"])("one stamp moves an unstamped round with valid date %s alone", async (date) => {
   const label = `复测（${date}）`;
   await expectConsistentPreview(fixture(head(label), newest), [label]);
 });
 
-test("an unstamped review head with no order can still be moved explicitly by name", async () => {
+test.skipIf(!archiveWrites)("an unstamped review head with no order can still be moved explicitly by name", async () => {
   const label = "复测记录";
   const path = fixture(head(label));
   await expectConsistentPreview(path, []);
@@ -105,7 +105,7 @@ test("an unstamped review head with no order can still be moved explicitly by na
   expect(labelsMoved(JSON.parse(named.stdout).items)).toEqual([label]);
 });
 
-test("two distinct stamps preserve the original forward-direction move set", async () => {
+test.skipIf(!archiveWrites)("two distinct stamps preserve the original forward-direction move set", async () => {
   const path = fixture(head("第六十七轮复核"), head("第六十轮复核", 1), head("第八十一轮复核", 2), head("第五十九轮复核"));
   // Stamps point forward. Round 67 sits before both and is below 81. Stamp 1
   // is outside the newest one stamp. Round 59 sits after both stamps and stays.
@@ -113,7 +113,7 @@ test("two distinct stamps preserve the original forward-direction move set", asy
   expect(item.kept).toContainEqual({ label: "第五十九轮复核", reason: "may be newer" });
 });
 
-test("conflicting positions of distinct stamps still keep unstamped rounds", async () => {
+test.skipIf(!archiveWrites)("conflicting positions of distinct stamps still keep unstamped rounds", async () => {
   const label = "第五十九轮复核";
   const path = fixture(head("第八十轮复核", 2), head(label), head("第六十轮复核", 1), head("第八十一轮复核", 2));
   const item = await expectConsistentPreview(path, ["第六十轮复核"]);

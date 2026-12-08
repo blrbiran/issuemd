@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 41 B3/E3: `sync FILE --archive-lost` turns every pointer into a
 // missing <stem>.archive.md into a visible lost-record line, so archive
@@ -71,7 +71,7 @@ const keptBodyLines = (lines: string[]) => {
   return { start, end };
 };
 
-test("dry-run lists every pointer as lost, the kept-body marker as left, and says it is irreversible", async () => {
+test.skipIf(!archiveWrites)("dry-run lists every pointer as lost, the kept-body marker as left, and says it is irreversible", async () => {
   const { path } = await lostFixture();
   const before = readFileSync(path, "utf8");
   const preview = await run(["sync", path, "--archive-lost", "--dry-run"]);
@@ -100,7 +100,7 @@ test("dry-run lists every pointer as lost, the kept-body marker as left, and say
   expect(json.left).toEqual([expect.objectContaining({ reason: keptReason(path) })]);
 });
 
-test("applied: no missing-archive W278 but the kept body's, no new codes, idempotent, other bytes unchanged", async () => {
+test.skipIf(!archiveWrites)("applied: no missing-archive W278 but the kept body's, no new codes, idempotent, other bytes unchanged", async () => {
   const { path } = await lostFixture();
   const before = readFileSync(path, "utf8").split("\n");
   const beforeCodes = new Set(JSON.parse((await run(["check", path, "--json"])).stdout).warnings.map(({ code }: { code: string }) => code));
@@ -140,7 +140,7 @@ test("applied: no missing-archive W278 but the kept body's, no new codes, idempo
   expect(outsideKept(after)).toEqual(outsideKept(before));
 });
 
-test("after the loss: archive writes create a new archive, note keys do not reuse a lost key, reopen gets a skeleton", async () => {
+test.skipIf(!archiveWrites)("after the loss: archive writes create a new archive, note keys do not reuse a lost key, reopen gets a skeleton", async () => {
   const { dir, path, archive } = await lostFixture();
   await applied(["sync", path, "--archive-lost"]);
   // The kept body still relies on the missing archive: reopen it, record its marker too.
@@ -181,7 +181,7 @@ test("after the loss: archive writes create a new archive, note keys do not reus
   expect(move.stderr).toContain("--criteria");
 });
 
-test("refusals: archive present exit 3, a sibling copy exit 2, no pointers no changes", async () => {
+test.skipIf(!archiveWrites)("refusals: archive present exit 3, a sibling copy exit 2, no pointers no changes", async () => {
   const { dir, path, archive } = await fixture();
   const present = await run(["sync", path, "--archive-lost", "--dry-run"]);
   expect(present.code).toBe(3);
@@ -205,7 +205,7 @@ test("refusals: archive present exit 3, a sibling copy exit 2, no pointers no ch
   expect(apply.code).toBe(2);
 });
 
-test("W278 and compaction.blocked name the --archive-lost exit", async () => {
+test.skipIf(!archiveWrites)("W278 and compaction.blocked name the --archive-lost exit", async () => {
   const { path } = await lostFixture();
   const text = (await run(["check", path])).stdout;
   expect(text).toContain("issuemd sync FILE --archive-lost --dry-run");
@@ -216,7 +216,7 @@ test("W278 and compaction.blocked name the --archive-lost exit", async () => {
   expect(json.compaction.blocked).toContain("6 frame(s)");
 });
 
-test("a damaged archive header is blocked but not 'missing': the size line does not offer --archive-lost", async () => {
+test.skipIf(!archiveWrites)("a damaged archive header is blocked but not 'missing': the size line does not offer --archive-lost", async () => {
   const { path, archive } = await fixture();
   writeFileSync(archive, "garbage\n");
   const filler = Array.from({ length: 140 * 16 }, (_, i) => `x line ${i} ${"x".repeat(50)}`).join("\n");
@@ -226,7 +226,7 @@ test("a damaged archive header is blocked but not 'missing': the size line does 
   expect(size).not.toContain("--archive-lost");
 });
 
-test("kept-body leftovers: check advises reopen, not --archive-lost; following it clears W278 (J1)", async () => {
+test.skipIf(!archiveWrites)("kept-body leftovers: check advises reopen, not --archive-lost; following it clears W278 (J1)", async () => {
   const { path } = await lostFixture();
   await applied(["sync", path, "--archive-lost"]);
   const text = (await run(["check", path])).stdout;
@@ -248,7 +248,7 @@ test("kept-body leftovers: check advises reopen, not --archive-lost; following i
   expect(after.compaction.blocked).toBeUndefined();
 });
 
-test("expunge takes the id's lost-record lines with it (J2)", async () => {
+test.skipIf(!archiveWrites)("expunge takes the id's lost-record lines with it (J2)", async () => {
   const { dir, path } = await lostFixture();
   await applied(["sync", path, "--archive-lost"]);
   const target = join(dir, "expunged.md");

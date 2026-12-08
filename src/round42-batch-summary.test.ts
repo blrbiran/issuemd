@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-r42-batch-");
 const old = "**第一轮复核（2026-11-01）**：旧证据。";
@@ -20,7 +20,7 @@ function fixture(name: string, third = latest) {
 
 const batchLine = (stderr: string) => stderr.split("\n").find((line) => line.startsWith("batch:"));
 
-test("batch preview and apply report matching totals before the final next line", async () => {
+test.skipIf(!archiveWrites)("batch preview and apply report matching totals before the final next line", async () => {
   const file = fixture("apply", `${old}\n\n${latest}`);
   const args = ["body", file, ...batchArgs];
   const preview = await run([...args, "--dry-run"]);
@@ -42,7 +42,7 @@ test("batch preview and apply report matching totals before the final next line"
   expect(applied.stderr.trimEnd().split("\n").at(-1)).toBe(summary);
 });
 
-test("a single issue preview keeps its per-issue output", async () => {
+test.skipIf(!archiveWrites)("a single issue preview keeps its per-issue output", async () => {
   const file = fixture("single");
   const args = ["body", file, "2", "--to-archive", "--keep-latest", "1", "--dry-run"];
   expect((await run(args)).stderr).toContain("#2 total:");
@@ -51,7 +51,7 @@ test("a single issue preview keeps its per-issue output", async () => {
 });
 
 const jq = Bun.which("jq");
-test(jq ? "the documented jq example finds moving ids and bytes" : "the JSON mirror of the documented jq path finds moving ids and bytes", async () => {
+test.skipIf(!archiveWrites)(jq ? "the documented jq example finds moving ids and bytes" : "the JSON mirror of the documented jq path finds moving ids and bytes", async () => {
   const docs = readFileSync(new URL("../skills/issuemd/references/compaction.md", import.meta.url), "utf8");
   const example = docs.split("\n").find((line) => line.startsWith(`issuemd body FILE ${batchArgs.join(" ")} --dry-run --json | jq -c `));
   expect(example).toBeDefined();

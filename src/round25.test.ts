@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { archiveMasks } from "./ledger.js";
-import { canonical, tempDir as scratchDir } from "../tests/kit.js";
+import { canonical, tempDir as scratchDir, archiveWrites } from "../tests/kit.js";
 
 test("an inline comment pair does not unset the raw HTML block mask", () => {
   const masks = archiveMasks(["<div><!-- a --> <!-- b", "raw text", "", "visible again"]);
@@ -323,7 +323,7 @@ test("check text summary groups format and artifact warnings without changing JS
   expect(json.size).toEqual(expect.objectContaining({ bytes: expect.any(Number), lines: expect.any(Number), bodyLines: expect.any(Number) }));
 });
 
-test("an empty duplicate criteria label does not block close", async () => {
+test.skipIf(!archiveWrites)("an empty duplicate criteria label does not block close", async () => {
   const ledger = fixture("prune-empty-duplicate-criteria.md", canonical);
   const body = fixture("prune-empty-duplicate-criteria.body", [
     "**验收判据**：criterion survives",

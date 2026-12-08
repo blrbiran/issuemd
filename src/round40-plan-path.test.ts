@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 40 §4 / §12 R1 (dogfood #259): every --if-plan token binds the
 // ledger's identity (real path + parent directory identity) as well as its
@@ -46,13 +46,13 @@ const cwd = process.cwd();
 beforeEach(() => { process.env.ISSUEMD_TEST_DATE = "2026-12-01"; });
 afterEach(() => { delete process.env.ISSUEMD_TEST_DATE; process.chdir(cwd); });
 
-type Verb = { name: string; text: string; args: (file: string, base: string) => string[]; setup?: (base: string) => void };
+type Verb = { name: string; text: string; args: (file: string, base: string) => string[]; setup?: (base: string) => void; archive?: true };
 const verbs: Verb[] = [
-  { name: "close --note (open row)", text: PROSE, args: (file) => ["close", file, "2", "--status", "已修", "--note", "reviewed"] },
+  { name: "close --note (open row)", text: PROSE, archive: true, args: (file) => ["close", file, "2", "--status", "已修", "--note", "reviewed"] },
   { name: "close --note (closed row)", text: canonical, args: (file) => ["close", file, "1", "--note", "late review"] },
-  { name: "compact --bodies keep-latest=1", text: ROUNDS, args: (file) => ["compact", file, "--bodies", "keep-latest=1"] },
+  { name: "compact --bodies keep-latest=1", text: ROUNDS, archive: true, args: (file) => ["compact", file, "--bodies", "keep-latest=1"] },
   {
-    name: "close --criteria-manifest", text: canonical,
+    name: "close --criteria-manifest", text: canonical, archive: true,
     // One shared manifest, so only the ledger differs between A and B.
     setup: (base) => writeFileSync(join(base, "m.json"), JSON.stringify([{ id: "5", summary: null }])),
     args: (file, base) => ["close", file, "--criteria-manifest", join(base, "m.json")],
@@ -69,7 +69,7 @@ const verbs: Verb[] = [
 ];
 
 for (const verb of verbs) {
-  test(`#259 ${verb.name}: the token binds the ledger it was previewed on`, async () => {
+  test.skipIf(!archiveWrites && verb.archive === true)(`#259 ${verb.name}: the token binds the ledger it was previewed on`, async () => {
     const f = pair(verb.text);
     verb.setup?.(f.base);
     const preview = await run([...verb.args(f.A, f.base), "--dry-run"]);
@@ -104,7 +104,7 @@ for (const verb of verbs) {
     expect(sha(f.A)).not.toBe(beforeB);
   });
 
-  test(`#259 ${verb.name}: relative preview, absolute apply is the same ledger`, async () => {
+  test.skipIf(!archiveWrites && verb.archive === true)(`#259 ${verb.name}: relative preview, absolute apply is the same ledger`, async () => {
     const f = pair(verb.text);
     verb.setup?.(f.base);
     process.chdir(f.dirA);
@@ -116,7 +116,7 @@ for (const verb of verbs) {
   });
 }
 
-test("#259 a byte-identical copy in the same directory is another ledger (exit 4)", async () => {
+test.skipIf(!archiveWrites)("#259 a byte-identical copy in the same directory is another ledger (exit 4)", async () => {
   const f = pair(PROSE);
   const C = join(f.dirA, "y.md");
   writeFileSync(C, PROSE);
@@ -129,7 +129,7 @@ test("#259 a byte-identical copy in the same directory is another ledger (exit 4
   expect(existsSync(join(f.dirA, "y.archive.md"))).toBe(false);
 });
 
-test("#259 a symlinked ledger and its target are the same file (close --note, compact)", async () => {
+test.skipIf(!archiveWrites)("#259 a symlinked ledger and its target are the same file (close --note, compact)", async () => {
   for (const [text, args] of [
     [PROSE, (file: string) => ["close", file, "2", "--status", "已修", "--note", "reviewed"]],
     [ROUNDS, (file: string) => ["compact", file, "--bodies", "keep-latest=1"]],
@@ -151,7 +151,7 @@ test("#259 a symlinked ledger and its target are the same file (close --note, co
   }
 });
 
-test("fix wave: the clause quotes FILE for the shell and says re-run once", async () => {
+test.skipIf(!archiveWrites)("fix wave: the clause quotes FILE for the shell and says re-run once", async () => {
   const f = pair(PROSE);
   const spaced = join(f.base, "my ledger.md");
   writeFileSync(spaced, PROSE);

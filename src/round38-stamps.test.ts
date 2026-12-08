@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { isSeqStampComment, maxStampSeq, parseStamp, stampLine, stripSeqStamp } from "./round-stamps.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 38 round-order stamps (spec §4.1, §8 R4/R5, §9).
 // A stamp is ` <!-- issuemd:seq N YYYY-MM-DD -->` at the end of a label line.
@@ -182,7 +182,7 @@ test("T2 body --drop-block still refuses other issuemd markers", async () => {
   expect((await run(["body", both, "1", "--drop-block", "第66轮复测", "--dry-run"])).code).toBe(3);
 });
 
-test("T2 body --to-archive --block plans a stamped block", async () => {
+test.skipIf(!archiveWrites)("T2 body --to-archive --block plans a stamped block", async () => {
   const path = await ledgerWith(stamped(roundBody));
   const before = readFileSync(path, "utf8");
   const plan = await run(["body", path, "1", "--to-archive", "--block", "第66轮复测", "--dry-run"]);

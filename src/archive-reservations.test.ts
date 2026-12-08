@@ -9,6 +9,7 @@ import { parseLedger } from "./ledger.js";
 import { archivedCitations, archivedCitationsOf, archiveReservationFactsOf } from "./ledger-search.js";
 import { __setTestHook } from "./io.js";
 import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
+import { archiveWrites } from "../tests/kit.js";
 
 const { fixture } = round42Fixtures("reservations");
 const date = "2026-12-05";
@@ -105,7 +106,7 @@ test("advice reads an independent archive snapshot and refuses to fabricate fact
   expect(readArchiveReservationFacts(path)).toBeUndefined();
 });
 
-test("body archives rounds with projected reservations and preserves the preview on fallback", async () => {
+test.skipIf(!archiveWrites)("body archives rounds with projected reservations and preserves the preview on fallback", async () => {
   const path = fixture(canonicalLedger().replace("\n### Issue 3:",
     "\n**第一轮复核（2026-11-01）**：Old evidence.\n\n**第二轮复核（2026-11-10）**：Keep this.\n\n### Issue 3:"), "ledger.md");
   writeFileSync(join(dirname(path), "ledger.archive.md"), [
@@ -136,7 +137,7 @@ test("body archives rounds with projected reservations and preserves the preview
   }
 });
 
-test("close skips the advisory scan when local reservations cannot be freed", async () => {
+test.skipIf(!archiveWrites)("close skips the advisory scan when local reservations cannot be freed", async () => {
   const path = fixture(canonicalLedger(), "ledger.md");
   writeFileSync(join(dirname(path), "ledger.archive.md"), [
     ...ARCHIVE_HEADER("ledger.md"), "", ...serializeArchiveFrame(evidence), "",
@@ -158,7 +159,7 @@ test("close skips the advisory scan when local reservations cannot be freed", as
   }
 });
 
-test("close projects reservation facts and preserves the same note when the stream fails", async () => {
+test.skipIf(!archiveWrites)("close projects reservation facts and preserves the same note when the stream fails", async () => {
   const path = fixture(canonicalLedger().replace("**现象**：侧栏固定 240px，无法拖拽。", "**现象**：见本台账 #92 和 #93 的结果。"), "ledger.md");
   writeFileSync(join(dirname(path), "ledger.archive.md"), [
     ...ARCHIVE_HEADER("ledger.md"), "", ...serializeArchiveFrame(evidence), "",

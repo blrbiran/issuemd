@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 39 §5.5–§5.7 and §12 item 4: #234 note replay, #236 manifest record
 // lines, #243 show --json miss envelope, #255 body --append hint, #124 (views agree).
@@ -80,7 +80,7 @@ test("#234 an open-row close --note is never deduplicated (close → reopen → 
   expect(again.stderr).toContain("already recorded as 2.2");
 });
 
-test("#236 recordLines are original lines", async () => {
+test.skipIf(!archiveWrites)("#236 recordLines are original lines", async () => {
   const text = canonical
     .replace("**验收判据**：重启后保持上次宽度。", "**验收判据**：\n\n1. 重启后保持宽度\n2. 双击复位")
     .replace("**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。", "**验收判据**：\n\n1. 三行空行仍为三行\n2. 表头不变\n3. 编码为 UTF-8");

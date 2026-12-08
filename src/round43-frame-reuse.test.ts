@@ -8,7 +8,7 @@ import { planEvidenceMove, reuseEvidenceRuns } from "./compaction.js";
 import { parseLedger } from "./ledger.js";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 const root = tempDir("issuemd-round43-reuse-");
 afterEach(() => { delete process.env.ISSUEMD_TEST_HOOKS; delete process.env.ISSUEMD_TEST_DATE; __setTestHook(undefined); });
@@ -101,7 +101,7 @@ test("indexed selection recovery excludes the failed frame from claim folding", 
   expect(snapshot.claimed.size).toBe(0);
 });
 
-test("compact reuses the published prefix after another review round and restores exact source", async () => {
+test.skipIf(!archiveWrites)("compact reuses the published prefix after another review round and restores exact source", async () => {
   const f = fixture(ledgerWith(plainRounds(40)));
   await interruptAfterPublish(f.path, bodies);
   const interrupted = archiveFrames(f.archive);
@@ -124,7 +124,7 @@ test("compact reuses the published prefix after another review round and restore
   expect(readFileSync(f.path)).toEqual(original);
 });
 
-test("a middle unclaimed evidence frame yields three pointers, survives a second compact, and is byte-restorable", async () => {
+test.skipIf(!archiveWrites)("a middle unclaimed evidence frame yields three pointers, survives a second compact, and is byte-restorable", async () => {
   const old = plainRounds(6);
   const reusable = evidence(old.slice(1, 4));
   const f = fixture(ledgerWith(old), [reusable]);
@@ -141,7 +141,7 @@ test("a middle unclaimed evidence frame yields three pointers, survives a second
   expect(readFileSync(f.archive)).toEqual(archive);
 });
 
-test("competing overlapping frames pick the longest, while unfit supersets stay orphaned", async () => {
+test.skipIf(!archiveWrites)("competing overlapping frames pick the longest, while unfit supersets stay orphaned", async () => {
   const old = plainRounds(6);
   const shorter = evidence(old.slice(0, 2)), longer = evidence(old.slice(0, 4));
   const superFrame = evidence([...old.slice(0, 5), numbered(7)]);
@@ -154,7 +154,7 @@ test("competing overlapping frames pick the longest, while unfit supersets stay 
   expect(check.report.warnings.find((warning: { code: string }) => warning.code === "W279").message).toContain(payloadSha(shorter.payload).slice(0, 16));
 });
 
-test("first section move reuses the previous key for a prefix and only publishes its suffix", async () => {
+test.skipIf(!archiveWrites)("first section move reuses the previous key for a prefix and only publishes its suffix", async () => {
   const base = canonical.replace("## 附录\n", "## 试验\n\n一段旧记录。\n\n## 附录\n");
   const f = fixture(base);
   await interruptAfterPublish(f.path, ["--section", "试验"]);
@@ -168,7 +168,7 @@ test("first section move reuses the previous key for a prefix and only publishes
   expect(readFileSync(f.path, "utf8")).toBe(next);
 });
 
-test.each([false, true])("an archive replaced after reuse selection is not reinterpreted as a fresh append (append=%p)", async (append) => {
+test.skipIf(!archiveWrites).each([false, true])("an archive replaced after reuse selection is not reinterpreted as a fresh append (append=%p)", async (append) => {
   const old = plainRounds(4);
   const f = fixture(ledgerWith(old), [evidence(old.slice(0, 2))]);
   const ledger = readFileSync(f.path);
@@ -206,7 +206,7 @@ test("two possible frames with the same lookup prefix are never chosen for a spl
   expect(reuseEvidenceRuns(ledger, [plan], [frame, collision], new Set())).toEqual([plan]);
 });
 
-test("same-title headings do not steal another level's interrupted section frame", async () => {
+test.skipIf(!archiveWrites)("same-title headings do not steal another level's interrupted section frame", async () => {
   const between = "同名正文。";
   const base = canonical.replace("## 附录\n", `## 试验\n\n${between}\n\n## 附录\n\n### 试验\n\n${between}\n\n`);
   const f = fixture(base);
@@ -221,7 +221,7 @@ test("same-title headings do not steal another level's interrupted section frame
   expect(readFileSync(f.path, "utf8")).toBe(text);
 });
 
-test("equal section prefix and suffix cannot emit two identical pointer identities", async () => {
+test.skipIf(!archiveWrites)("equal section prefix and suffix cannot emit two identical pointer identities", async () => {
   const base = canonical.replace("## 附录\n", "## 试验\n\n一段相同的正文。\n\n## 附录\n");
   const f = fixture(base);
   await interruptAfterPublish(f.path, ["--section", "试验"]);
@@ -233,7 +233,7 @@ test("equal section prefix and suffix cannot emit two identical pointer identiti
   expect(readFileSync(f.path, "utf8")).toBe(source);
 });
 
-test.each(["malformed", "last-rename"])("archive replacement at %s refuses without publishing", async stageName => {
+test.skipIf(!archiveWrites).each(["malformed", "last-rename"])("archive replacement at %s refuses without publishing", async stageName => {
   const old = plainRounds(4);
   const f = fixture(ledgerWith(old), [evidence(old.slice(0, 2))]);
   const ledger = readFileSync(f.path);
@@ -255,7 +255,7 @@ test.each(["malformed", "last-rename"])("archive replacement at %s refuses witho
   expect(readFileSync(f.archive)).toEqual(replacement);
 });
 
-test("another occurrence cannot claim the interrupted frame of a duplicate section heading", async () => {
+test.skipIf(!archiveWrites)("another occurrence cannot claim the interrupted frame of a duplicate section heading", async () => {
   const ledger = canonical.replace("## 附录\n", "## 两节\n\n一样。\n\n## 两节\n\n一样。\n\n补充。\n\n## 附录\n");
   const key = "s-" + createHash("sha256").update("## 两节\n一样。").digest("hex").slice(0, 12);
   const old: FrameInput = { kind: "section", key, date, title: "两节", payload: ["一样。"] };
@@ -266,7 +266,7 @@ test("another occurrence cannot claim the interrupted frame of a duplicate secti
   expect((result.report.report ?? "")).not.toContain("reused unclaimed");
 });
 
-test("a whole run cannot add a second live section claim after a split is refused", async () => {
+test.skipIf(!archiveWrites)("a whole run cannot add a second live section claim after a split is refused", async () => {
   const text = canonical.replace("## 附录\n", "## 两节\n\n一样。\n\n一样。\n\n## 两节\n\n一样。\n\n一样。\n\n## 附录\n");
   const f = fixture(text);
   expect((await apply(["section", f.path, "两节", "--occurrence", "1", "--to-archive"], false)).result.code).toBe(0);
@@ -277,7 +277,7 @@ test("a whole run cannot add a second live section claim after a split is refuse
   expect(readFileSync(f.archive)).toEqual(archive);
 });
 
-test("split-only heading serialization failure falls back to the safe whole frame", async () => {
+test.skipIf(!archiveWrites)("split-only heading serialization failure falls back to the safe whole frame", async () => {
   const old = [numbered(1), "**第2轮复核（2026-11-02）-->**：原文。", numbered(3)];
   const f = fixture(ledgerWith(old), [evidence(old.slice(0, 1))]);
   const { result } = await apply(["compact", f.path, ...bodies]);
@@ -296,7 +296,7 @@ test("a review label in a raw HTML block cannot be moved behind an unreadable fa
   expect(readFileSync(f.archive)).toEqual(archive);
 });
 
-test("replacing a prepared archive with a symlink is a retryable conflict, not a write", async () => {
+test.skipIf(!archiveWrites)("replacing a prepared archive with a symlink is a retryable conflict, not a write", async () => {
   const f = fixture(ledgerWith(plainRounds(4)), [evidence(plainRounds(2))]);
   const sentinel = join(f.dir, "sentinel.md");
   writeFileSync(sentinel, "untouched\n");
@@ -314,7 +314,7 @@ test("replacing a prepared archive with a symlink is a retryable conflict, not a
   expect(readFileSync(sentinel, "utf8")).toBe("untouched\n");
 });
 
-test("a reused-only publication refuses an inode swap during readback", async () => {
+test.skipIf(!archiveWrites)("a reused-only publication refuses an inode swap during readback", async () => {
   const old = plainRounds(3);
   const f = fixture(ledgerWith(old), [evidence(old.slice(0, 2))]);
   const archive = readFileSync(f.archive), ledger = readFileSync(f.path);
@@ -333,7 +333,7 @@ test("a reused-only publication refuses an inode swap during readback", async ()
   expect(readFileSync(f.archive)).toEqual(archive);
 });
 
-test("an exact archived frame does not prove which duplicate section it belongs to", async () => {
+test.skipIf(!archiveWrites)("an exact archived frame does not prove which duplicate section it belongs to", async () => {
   const section = "## 同名节\n\n完全相同的正文。\n\n";
   const f = fixture(canonical.replace("## 附录\n", section.repeat(2) + "## 附录\n"));
   const args = ["section", f.path, "同名节", "--occurrence", "1", "--to-archive"];
@@ -355,7 +355,7 @@ test("an exact archived frame does not prove which duplicate section it belongs 
   expect(readFileSync(f.archive)).toEqual(archive);
 });
 
-test("normal compact retains previous ledger and archive bytes", async () => {
+test.skipIf(!archiveWrites)("normal compact retains previous ledger and archive bytes", async () => {
   process.env.ISSUEMD_TEST_HOOKS = "1";
   process.env.ISSUEMD_TEST_DATE = date;
   const f = fixture(ledgerWith(plainRounds(3)).replace("## 附录\n", "## 核对项\n\n整节内容。\n\n## 附录\n"));

@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../src/archive-file.js";
 import { built } from "./built.js";
-import { canonical, tempDir } from "./kit.js";
+import { canonical, tempDir, archiveWrites } from "./kit.js";
 
 const directory = tempDir("issuemd-check-advice-");
 
@@ -51,7 +51,7 @@ function checkWithCounts(name: string) {
 // the move frees no reserved id and the advice no longer reads the archive's
 // reservations (4 opens -> 3). The append-applicability probes stay
 // metadata-only: no full read either way.
-test("check coalesces compaction and size probes; a standalone move needs no reservation read", () => {
+test.skipIf(!archiveWrites)("check coalesces compaction and size probes; a standalone move needs no reservation read", () => {
   const result = checkWithCounts("ledger.md");
   expect(result.status).toBe(0);
   expect(result.stdout).toContain("; move older rounds out with: issuemd body 'ledger.md' 2");
@@ -62,7 +62,7 @@ test("check coalesces compaction and size probes; a standalone move needs no res
   expect(readFileSync(join(directory, "ledger.archive.md"), "utf8")).toBe(archive);
 });
 
-test("check coalesces compaction and size probes but independently verifies W201 advice", () => {
+test.skipIf(!archiveWrites)("check coalesces compaction and size probes but independently verifies W201 advice", () => {
   // The round-68 contract, now on a move the standalone proof cannot cover:
   // a link definition inside the moved round can change how the text around
   // it reads, so movesFreeNothing declines and the reservations are verified

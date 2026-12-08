@@ -3,7 +3,7 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { indexPath } from "./archive-index.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 /**
  * Round 60: a publishing write leaves `<archive>.idx` behind, a later
@@ -29,7 +29,7 @@ function showBody(result: { code: number; stdout: string; stderr: string }): str
   return JSON.parse(result.stdout).body.text as string;
 }
 
-test("a publishing close writes an index, and show reads the same bytes through it", async () => {
+test.skipIf(!archiveWrites)("a publishing close writes an index, and show reads the same bytes through it", async () => {
   const { file, archive } = await archived("indexed.md");
   expect(existsSync(indexPath(archive))).toBe(true);
   const sparse = await run(["show", file, "2", "--json"]);
@@ -38,7 +38,7 @@ test("a publishing close writes an index, and show reads the same bytes through 
   expect(sparse.stderr).toContain("body read from");
 });
 
-test("a stale index (archive replaced at a new inode) still answers identically", async () => {
+test.skipIf(!archiveWrites)("a stale index (archive replaced at a new inode) still answers identically", async () => {
   const { file, archive } = await archived("stale.md");
   const before = await run(["show", file, "2", "--json"]);
   // Same bytes, new inode: the index identity must reject it.
@@ -49,7 +49,7 @@ test("a stale index (archive replaced at a new inode) still answers identically"
   expect(after).toEqual(before);
 });
 
-test("a corrupted index is ignored, not trusted", async () => {
+test.skipIf(!archiveWrites)("a corrupted index is ignored, not trusted", async () => {
   const { file, archive } = await archived("corrupt.md");
   const before = await run(["show", file, "2", "--json"]);
   writeFileSync(indexPath(archive), "{ this is not the index");
@@ -57,7 +57,7 @@ test("a corrupted index is ignored, not trusted", async () => {
   expect(after).toEqual(before);
 });
 
-test("a ledger marker turns the index off: no file is written, output unchanged", async () => {
+test.skipIf(!archiveWrites)("a ledger marker turns the index off: no file is written, output unchanged", async () => {
   const file = join(dir, "disabled.md");
   writeFileSync(file, canonical.replace("## 状态口径", "<!-- issuemd:config archive-index=off -->\n\n## 状态口径"));
   const close = await run(["close", file, "2", "--criteria-from-body", "--json"]);
@@ -74,7 +74,7 @@ test("a read-only check never creates the index", async () => {
   expect((await run(["check", file, "--json"])).code).toBe(0);
   expect(existsSync(indexPath(join(dir, "readonly.archive.md")))).toBe(false);
 });
-test("the index marker is honoured wherever it sits, not only in a preamble prefix", async () => {
+test.skipIf(!archiveWrites)("the index marker is honoured wherever it sits, not only in a preamble prefix", async () => {
   const file = join(dir, "late-marker.md");
   writeFileSync(file, canonical);
   // Publish once with the index on, then move the marker past any prefix a

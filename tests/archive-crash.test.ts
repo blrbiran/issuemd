@@ -9,7 +9,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { built } from "./built.js";
-import { canonical, tempDir } from "./kit.js";
+import { archiveWrites, canonical, tempDir } from "./kit.js";
 
 const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const bin = built((manifest.bin.issuemd as string).replace(/^dist\//, ""));
@@ -69,6 +69,7 @@ const frameCount = (text: string | null, key: string) => (text?.match(new RegExp
 
 /** Fixture setup runs at module level, outside any test: fail loudly instead of expect(). */
 function must(result: Run, what: string): void {
+  if (!archiveWrites) return; // every test below is skipped: the setup itself is an archive write
   if (result.status !== 0) throw new Error(`fixture setup failed (${what}): ${result.status} ${result.signal ?? ""} ${result.stderr}`);
 }
 
@@ -79,7 +80,7 @@ const existing = workspace();
 must(cli(existing, ["close", "x.md", "3"]), "back up #3");
 /** frame present: #2's frame is already in the archive file, the ledger still has #2 open. */
 const present = workspace();
-{
+if (archiveWrites) {
   const scratch = workspace();
   must(cli(scratch, ["close", "x.md", "2", "--criteria-from-body"]), "back up #2");
   copyFileSync(join(scratch, "x.archive.md"), join(present, "x.archive.md"));
@@ -119,7 +120,7 @@ const matrix: [keyof typeof fixtures, string, Expect][] = [
 ];
 
 for (const [fixture, stage, expected] of matrix) {
-  test(`close killed at ${stage} (${fixture}): state, unlock, retry, same bytes as an uninterrupted run`, () => {
+  test.skipIf(!archiveWrites)(`close killed at ${stage} (${fixture}): state, unlock, retry, same bytes as an uninterrupted run`, () => {
     const source = fixtures[fixture];
     const dir = workspace(source);
     const before = state(dir);
@@ -156,7 +157,7 @@ for (const [fixture, stage, expected] of matrix) {
 // Spec §4 B2 / S9: "resuming is re-running the same command". The closed-row
 // no-op accepts --criteria-from-body (the default close) and an empty-cell
 // --no-criteria, so the exact command finishes as (no changes).
-test("re-running the exact close command after a kill at ledger-renamed exits 0", () => {
+test.skipIf(!archiveWrites)("re-running the exact close command after a kill at ledger-renamed exits 0", () => {
   const dir = workspace(none);
   expect(cli(dir, CLOSE, { ISSUEMD_TEST_FAULT: "ledger-renamed" }).signal).toBe("SIGKILL");
   expect(cli(dir, ["unlock", "x.md", "--confirm"], LOCK_AGE).status).toBe(0);
@@ -181,7 +182,7 @@ const pruneArgs = (dir: string) => {
 };
 
 for (const [stage, withArchive] of [["linked", false], ["archive-renamed", true], ["ledger-renamed", false]] as const) {
-  test(`prune --to-archive killed at ${stage}: unlock, retry, same bytes`, () => {
+  test.skipIf(!archiveWrites)(`prune --to-archive killed at ${stage}: unlock, retry, same bytes`, () => {
     const fixture = keptFixture(withArchive);
     const args = pruneArgs(fixture);
     const clean = workspace(fixture);
@@ -219,7 +220,7 @@ const archiveWarnings = (dir: string) => {
   return json.warnings.filter(({ code }: { code: string }) => code === "W277" || code === "W278");
 };
 
-test("two closes of different ids overlap: {0,4} or {0,0}; after a retry, two frames and two pointers", async () => {
+test.skipIf(!archiveWrites)("two closes of different ids overlap: {0,4} or {0,0}; after a retry, two frames and two pointers", async () => {
   const dir = workspace();
   // Each holds the lock for a while, so the other has read the old ledger
   // before it gets the lock and must see the bytes change under it.
@@ -238,7 +239,7 @@ test("two closes of different ids overlap: {0,4} or {0,0}; after a retry, two fr
   expect(final.lock).toBe(false);
 }, 30_000);
 
-test("two closes of the same id: one lands, the other ends in (no changes) after a retry", async () => {
+test.skipIf(!archiveWrites)("two closes of the same id: one lands, the other ends in (no changes) after a retry", async () => {
   const dir = workspace();
   const hold = { ISSUEMD_TEST_HOLD: "ledger-locked:700" };
   const results = await Promise.all([cliAsync(dir, ["close", "x.md", "2"], hold), cliAsync(dir, ["close", "x.md", "2"], hold)]);
@@ -252,7 +253,7 @@ test("two closes of the same id: one lands, the other ends in (no changes) after
 
 // ---- cross-day retry -------------------------------------------------------
 
-test("a frame written on another day is reused: the date is not part of its identity", () => {
+test.skipIf(!archiveWrites)("a frame written on another day is reused: the date is not part of its identity", () => {
   const dir = workspace(present);
   const archive = join(dir, "x.archive.md");
   writeFileSync(archive, readFileSync(archive, "utf8").replace(`date=${DATE}`, "date=2020-01-01"));
@@ -354,7 +355,7 @@ const multiStages: [string, boolean][] = [["linked", false], ["archive-renamed",
 
 for (const verb of verbs) {
   for (const [stage, withArchive] of multiStages) {
-    test(`${verb.name} killed at ${stage}: unlock, rerun the same command, same bytes as one clean run, no duplicate frame`, () => {
+    test.skipIf(!archiveWrites)(`${verb.name} killed at ${stage}: unlock, rerun the same command, same bytes as one clean run, no duplicate frame`, () => {
       const fixture = compactFixture(withArchive);
       const clean = copyOf(fixture);
       // A compact plan binds the manifest's path, so each copy previews for itself.

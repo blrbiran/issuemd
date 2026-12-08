@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { inPlaceMarkers, parseLedger } from "./ledger.js";
 import { built } from "../tests/built.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 38 Task 6 (spec §4.4, §8 R10): `check` reports the issues whose older
 // review rounds `body --all-open --to-archive --keep-latest 1` would move, with
@@ -52,7 +52,7 @@ async function dryRunTotals(path: string) {
   return { candidates, unordered: unorderedIds, bytes: candidates.reduce((sum, item) => sum + item.bytes, 0) };
 }
 
-test("check --json.compaction matches the all-open keep-latest 1 dry run", async () => {
+test.skipIf(!archiveWrites)("check --json.compaction matches the all-open keep-latest 1 dry run", async () => {
   const path = await ledgerFile([stamped, unordered, single, stamped]);
   const before = readFileSync(path);
   const result = await run(["check", path, "--json"]);
@@ -71,7 +71,7 @@ test("check --json.compaction matches the all-open keep-latest 1 dry run", async
   expect(readFileSync(path)).toEqual(before);
 });
 
-test("text check adds one compaction line after the summary only when candidates exist", async () => {
+test.skipIf(!archiveWrites)("text check adds one compaction line after the summary only when candidates exist", async () => {
   const path = await ledgerFile([stamped, unordered, single, stamped]);
   const { bytes } = await dryRunTotals(path);
   const text = await run(["check", path]);
@@ -89,7 +89,7 @@ test("text check adds one compaction line after the summary only when candidates
   expect(json.compaction).toEqual({ keepLatest: 1, candidates: [], unordered: [{ id: "1", reason: "conflicting evidence" }], skipped: [], bytes: 0 });
 });
 
-test("the compaction line quotes a file name that needs it", async () => {
+test.skipIf(!archiveWrites)("the compaction line quotes a file name that needs it", async () => {
   const path = await ledgerFile([stamped]);
   const spaced = join(dir, "my ledger.md");
   writeFileSync(spaced, readFileSync(path));

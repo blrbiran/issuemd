@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 37 #193/#115: W272 names the blocks that make the volume (id, lines,
 // bytes; top 5 plus a count of the rest) and the move-out command, and the
@@ -60,7 +60,7 @@ test("W272 does not suggest splitting a row with an overlapping member", async (
   expect(message).toContain("overlap");
 });
 
-test.each([["2, 21", true], ["2, 21–1021", false]])("W272 gives a feasible next step for %s", async (ids, splittable) => {
+const w272 = async (ids: string, splittable: boolean) => {
   const f = fixture(canonical);
   await archive(f, "2", 510);
   const merged = readFileSync(f, "utf8").replace(/^\| 2 \| 已修 \|/m, `| ${ids} | 已修 |`);
@@ -77,4 +77,7 @@ test.each([["2, 21", true], ["2, 21–1021", false]])("W272 gives a feasible nex
     expect(message).not.toContain("issuemd split FILE 2");
     expect(message).toContain("1000");
   }
-});
+};
+// The splittable row needs the #2 body moved to the archive first; the range row is refused before that.
+test.skipIf(!archiveWrites).each([["2, 21", true]] as const)("W272 gives a feasible next step for %s", w272);
+test.each([["2, 21–1021", false]] as const)("W272 gives a feasible next step for %s", w272);

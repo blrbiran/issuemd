@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 39 #248 (spec §12 item 3): a free table's numbered rows reserve ids
 // in an open body; once its round moves to an evidence frame they still do,
@@ -34,7 +34,7 @@ const nextId = async (path: string) => /^\+\| (\d+) \|/m.exec((await run(["new",
 const table = ["| 编号 | 摘要 |", "|---|---|", "| 2 | 旧引用 |", "| 485 | 远处的旧引用 |"];
 const rounds = [`**复测记录（2026-11-01）**${stamp(1)}`, "一轮", "", ...table, "", `**复测记录（2026-11-02）**${stamp(2)}`, "二轮", ""].join("\n");
 
-test("moving a round with a numbered table does not free ids", async () => {
+test.skipIf(!archiveWrites)("moving a round with a numbered table does not free ids", async () => {
   const path = await ledger(rounds);
   const before = await nextId(path);
   expect(before).toBe("3");
@@ -54,7 +54,7 @@ test("moving a round with a numbered table does not free ids", async () => {
   expect((await run(["check", path])).code).toBe(0);
 });
 
-test("--all-open moves the round and check lists it as a candidate", async () => {
+test.skipIf(!archiveWrites)("--all-open moves the round and check lists it as a candidate", async () => {
   const path = await ledger(rounds);
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
   expect(json.compaction.candidates.map(({ id }: { id: string }) => id)).toEqual(["1"]);
@@ -78,7 +78,7 @@ test("freed-ids refusal names the line and the header hint", async () => {
   expect(readFileSync(path, "utf8")).toBe(text);
 });
 
-test("closed-body frames still do not reserve", async () => {
+test.skipIf(!archiveWrites)("closed-body frames still do not reserve", async () => {
   const path = await ledger(["**现象**：甲", "", ...table, ""].join("\n"));
   expect(await nextId(path)).toBe("3");
   const closed = await run(["close", path, "1", "--status", "已修", "--criteria", "甲"]);
@@ -90,7 +90,7 @@ test("closed-body frames still do not reserve", async () => {
   expect((await run(["new", path, "--title", "x", "--id", "485", "--dry-run"])).code).toBe(0);
 });
 
-test("after the move, W271 does not advise filing a frame-cited id, and new and show agree", async () => {
+test.skipIf(!archiveWrites)("after the move, W271 does not advise filing a frame-cited id, and new and show agree", async () => {
   const path = await ledger(["**现象**：见 #2", "", rounds].join("\n"));
   const warned = (json: { warnings: { code: string; id?: string }[] }) => json.warnings.filter(({ code, id }) => code === "W271" && id === "2");
   expect(warned(JSON.parse((await run(["check", path, "--json"])).stdout))).toEqual([]);

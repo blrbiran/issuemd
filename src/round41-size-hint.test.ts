@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 41 B2: a big ledger made mostly of open bodies says where the bytes
 // are (`size:` line after the compaction line); `--json.size.openBodies`
@@ -33,7 +33,7 @@ async function ledgerFile(bodies: string[]): Promise<string> {
 }
 const filler = (kib: number, tag: string) => Array.from({ length: kib * 16 }, (_, i) => `${tag} line ${i} ${"x".repeat(50)}`).join("\n") + "\n";
 
-test("a big ledger of open bodies gets a size line after the compaction line; json agrees", async () => {
+test.skipIf(!archiveWrites)("a big ledger of open bodies gets a size line after the compaction line; json agrees", async () => {
   const path = await ledgerFile([filler(60, "a") + rounds, filler(50, "b"), filler(30, "c")]);
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
   const { openBodies, bytes } = json.size;
@@ -75,7 +75,7 @@ async function missingArchive(bodies: string[]): Promise<string> {
   return path;
 }
 
-test("blocked archive writes: with a compaction line the size line points at it instead of repeating the reason", async () => {
+test.skipIf(!archiveWrites)("blocked archive writes: with a compaction line the size line points at it instead of repeating the reason", async () => {
   const path = await missingArchive([filler(70, "a") + rounds, filler(70, "b") + rounds]);
   const text = (await run(["check", path])).stdout.split("\n");
   const compaction = text.find((entry) => entry.startsWith("compaction:"))!;
@@ -87,7 +87,7 @@ test("blocked archive writes: with a compaction line the size line points at it 
   expect(line).not.toContain("issuemd close");
 });
 
-test("blocked archive writes without a compaction line: the reason once, with the real file", async () => {
+test.skipIf(!archiveWrites)("blocked archive writes without a compaction line: the reason once, with the real file", async () => {
   // #1's older rounds moved out, #2 has none: no compaction line.
   const path = await missingArchive([filler(70, "a") + rounds, filler(70, "b")]);
   const text = (await run(["check", path])).stdout.split("\n");

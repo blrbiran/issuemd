@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { ledgerIdentityDigest } from "./body-manifest.js";
 import { inputDigest, parseIfUnchanged, run } from "./cli.js";
-import { canonical, tempDir, writer } from "../tests/kit.js";
+import { canonical, tempDir, writer, archiveWrites } from "../tests/kit.js";
 
 // #251: `--if-unchanged S` only compared the ledger bytes. Editing the
 // --body-file/--criteria-file/--note-file between the preview and the apply
@@ -133,7 +133,7 @@ test("bare S still applies with a note", async () => {
   );
 });
 
-test("close --criteria-file: changed input is E132", async () => {
+test.skipIf(!archiveWrites)("close --criteria-file: changed input is E132", async () => {
   const path = fixture(canonical);
   const criteria = fixture("重启后保持上次宽度。\n");
   const token = await preview(["close", path, "2", "--status", "已修", "--criteria-file", criteria]);
@@ -145,7 +145,7 @@ test("close --criteria-file: changed input is E132", async () => {
   expect(readFileSync(path, "utf8")).toBe(before);
 });
 
-test("close --note-file: changed input is E132", async () => {
+test.skipIf(!archiveWrites)("close --note-file: changed input is E132", async () => {
   const path = fixture(canonical);
   const note = fixture("复测通过。\n");
   // A close --note preview names --if-plan (#242); the S-I gate still applies

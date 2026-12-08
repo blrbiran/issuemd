@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, archiveWrites } from "../tests/kit.js";
 
 // #191: close deletes the body by design (ADR-0003). reopen then built a
 // skeleton from the row and said nothing — an empty `**现象**：` looked like a
@@ -58,7 +58,7 @@ test("the note precedes the W261 hint when both apply", async () => {
   expect(w261At).toBeGreaterThan(-1);
   expect(skeletonAt).toBeLessThan(w261At);
 });
-test("round 38 review: close then reopen on a ledger without 附录 leaves no empty auto 附录", async () => {
+test.skipIf(!archiveWrites)("round 38 review: close then reopen on a ledger without 附录 leaves no empty auto 附录", async () => {
   const path = join(dir, `${++seq}.md`);
   writeFileSync(path, template.replace(/\n## 附录\n?$/, "\n"));
   expect((await run(["new", path, "--title", "p", "--body-file", body("**现象**：KEEP.\n\n**验收判据**：\n- x\n- y\n")])).code).toBe(0);

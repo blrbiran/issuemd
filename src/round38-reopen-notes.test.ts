@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { archiveWrites } from "../tests/kit.js";
 
 // Round 38 #195: after reopen, earlier `### 关闭复核记录 #N` frames stay as
 // history; `show` of the open issue lists them, and a later close + note
@@ -11,7 +12,7 @@ import { run } from "./cli.js";
 const dir = mkdtempSync(join(tmpdir(), "issuemd-r38-reopen-notes-"));
 afterAll(() => { rmSync(dir, { recursive: true, force: true }); });
 
-test("close notes survive reopen, show lists them, and numbering continues at 1.2", async () => {
+test.skipIf(!archiveWrites)("close notes survive reopen, show lists them, and numbering continues at 1.2", async () => {
   const path = join(dir, "L.md");
   writeFileSync(path, readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8"));
   const body = join(dir, "b.md");

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 40 C Task 6 (spec §6, §11 S4; dogfood #247): text in 附录 that follows
 // a managed block and sits under no heading belongs to no block (W284).
@@ -105,7 +105,7 @@ test("text after a kept-body archive (no end marker of its own kind) is not W284
   expect(json.size.strayAppendixBytes).toBe(0);
 });
 
-test("text after a close-note pointer block is W284 and names the moved note", async () => {
+test.skipIf(!archiveWrites)("text after a close-note pointer block is W284 and names the moved note", async () => {
   const f = fresh(canonical);
   for (const note of ["第一", "第二"]) expect((await run(["close", f.path, "1", "--note", note])).code).toBe(0);
   const preview = await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "1", "--dry-run"]);
@@ -123,7 +123,7 @@ test("text after a close-note pointer block is W284 and names the moved note", a
   expect(found[0]!.message).toContain("after the moved close note #1.1");
 });
 
-test("text after a criteria pointer is W284", async () => {
+test.skipIf(!archiveWrites)("text after a criteria pointer is W284", async () => {
   const flat = canonical.replace("| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |", "| 1 | 已修 | P3 | 登录页闪烁 | 1. 甲；2. 乙；3. 丙 |");
   const f = fresh(flat);
   const preview = await run(["close", f.path, "1", "--criteria-to-archive", "--dry-run"]);

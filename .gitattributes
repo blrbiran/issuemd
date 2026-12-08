@@ -1,2 +1,5 @@
+# Byte-exact tests: every file checks out with LF on every OS (a Windows
+# runner's core.autocrlf would otherwise turn fixtures and sources into CRLF).
+* text=auto eol=lf
 # Preserve BOM, CRLF, and final-newline behavior in the byte fixture.
 fixtures/crlf-bom.md -text -diff

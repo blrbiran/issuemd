@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir, writerInDirs } from "../tests/kit.js";
+import { canonical, tempDir, writerInDirs, archiveWrites } from "../tests/kit.js";
 
 // #242: every preview prints one command that applies exactly that preview.
 // `--json` carries it as `nextCommand`; the text preview ends with it.
@@ -68,14 +68,14 @@ test("prune --dry-run applies with --confirm --if-unchanged S-I", async () => {
   await previewThenApply(["prune", path, "2"], / --confirm --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}$/);
 });
 
-test("close --note --dry-run applies with --if-plan", async () => {
+test.skipIf(!archiveWrites)("close --note --dry-run applies with --if-plan", async () => {
   const path = fixture(canonical);
   const next = await previewThenApply(["close", path, "2", "--status", "已修", "--criteria-from-body", "--note", "复核：重启后宽度保持"],
     / --if-plan v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
   expect(next).not.toContain("--if-unchanged");
 });
 
-test("close --note on a closed row applies with --if-plan", async () => {
+test.skipIf(!archiveWrites)("close --note on a closed row applies with --if-plan", async () => {
   const path = fixture(canonical);
   expect((await run(["close", path, "2", "--status", "已修", "--criteria-from-body"])).code).toBe(0);
   await previewThenApply(["close", path, "2", "--note", "补充复核"], / --if-plan v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
@@ -93,7 +93,7 @@ test("sync --criteria-items --dry-run applies with --confirm --if-unchanged S-I"
   await previewThenApply(["sync", path, "--criteria-items"], / --confirm --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}$/);
 });
 
-test("compact --dry-run applies with --if-plan", async () => {
+test.skipIf(!archiveWrites)("compact --dry-run applies with --if-plan", async () => {
   const rounds = [
     "",
     "**第一轮复核（2026-11-01）**：仍可复现。",

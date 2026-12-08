@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { lostRecordLine } from "./ledger.js";
-import { canonical, tempDir, writer } from "../tests/kit.js";
+import { canonical, tempDir, writer, archiveWrites } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-r42-blank-lines-");
 const fixture = writer(dir, (n) => `ledger ${n}.md`, () => canonical);
@@ -27,7 +27,7 @@ async function applyBlankLines(path: string) {
   return run(["sync", path, "--blank-lines", "--if-unchanged", plan.ifUnchanged]);
 }
 
-test("two different ids closed in a row leave exactly one blank line between frame groups", async () => {
+test.skipIf(!archiveWrites)("two different ids closed in a row leave exactly one blank line between frame groups", async () => {
   const path = fixture();
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", "x", "--note", "one"])).code).toBe(0);
   expect((await run(["close", path, "3", "--status", "已修", "--criteria", "y", "--note", "two"])).code).toBe(0);
@@ -155,7 +155,7 @@ test("pruning a neighboring kept body preserves the full markerless legacy paylo
   expect(after).toContain(`${code}\n`);
 });
 
-test("compact --close-notes collapses the deletion seam and preserves unrelated blanks", async () => {
+test.skipIf(!archiveWrites)("compact --close-notes collapses the deletion seam and preserves unrelated blanks", async () => {
   const path = fixture();
   for (const note of ["one", "two", "three"]) expect((await run(["close", path, "1", "--note", note])).code).toBe(0);
   const text = readFileSync(path, "utf8").replaceAll("<!-- issuemd:close-note:end -->\n\n", "<!-- issuemd:close-note:end -->\n\n \n\n");

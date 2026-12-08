@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 40 C Task 2 (spec §3.1, §3.2, §11 B1/B2/S1/S5; dogfood #246):
 // `expunge` moves closed single-id rows into a plain Markdown file and records
@@ -224,7 +224,7 @@ const frameOf = (text: string, key: string) => {
 const idWarnings = (report: { warnings: { code: string; id?: string; message: string }[] }, id: string, ...wanted: string[]) =>
   report.warnings.filter((warning) => wanted.includes(warning.code) && (warning.id === id || warning.message.includes(`#${id} `)));
 
-test("a default-closed id (body pointer) expunges; the pointer line moves into the target", async () => {
+test.skipIf(!archiveWrites)("a default-closed id (body pointer) expunges; the pointer line moves into the target", async () => {
   const f = fresh();
   expect((await run(["close", f.path, "4", "--status", "已修", "--no-criteria"])).code).toBe(0);
   expect((await run(["close", f.path, "3", "--status", "已修", "--no-criteria"])).code).toBe(0);
@@ -246,7 +246,7 @@ test("a default-closed id (body pointer) expunges; the pointer line moves into t
   expect(codes(report.warnings)).not.toContain("W279");
 });
 
-test("close notes in 附录 and moved close notes go with the id; another id's notes stay byte for byte", async () => {
+test.skipIf(!archiveWrites)("close notes in 附录 and moved close notes go with the id; another id's notes stay byte for byte", async () => {
   const f = fresh();
   for (const [id, note] of [["1", "第一条"], ["1", "第二条"], ["1", "第三条"], ["5", "五号"]] as const) {
     expect((await run(["close", f.path, id, "--note", note])).code).toBe(0);
@@ -281,7 +281,7 @@ test("close notes in 附录 and moved close notes go with the id; another id's n
   expect(read(f.archive)).toContain("key=1.1");
 });
 
-test("a kept body, a criteria pointer and a criteria items record go with their ids", async () => {
+test.skipIf(!archiveWrites)("a kept body, a criteria pointer and a criteria items record go with their ids", async () => {
   // Round 42 A2: row 6 merges into #3, so #3 cannot leave the ledger alone.
   const f = fresh(canonical.replace(`${ROW6}\n`, ""));
   expect((await run(["close", f.path, "3", "--status", "已修", "--no-criteria", "--keep-body"])).code).toBe(0);

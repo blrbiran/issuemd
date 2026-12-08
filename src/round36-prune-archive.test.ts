@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, parseArchive } from "./archive-file.js";
 import { bodyBlocks, parseLedger } from "./ledger.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 36 T9 (spec §8): prune FILE ID --to-archive moves one kept body from
 // 附录 into the archive file and leaves a pointer; reopen then restores exactly
@@ -46,7 +46,7 @@ const migrate = async (path: string, id = "2") => {
 };
 
 for (const version of ["v3", "v2", "legacy"] as const) {
-  test(`${version}: the migrated body reopens exactly as it would have from 附录`, async () => {
+  test.skipIf(!archiveWrites)(`${version}: the migrated body reopens exactly as it would have from 附录`, async () => {
     const { dir, path, archive } = await kept(version);
     const direct = join(dir, "direct.md");
     copyFileSync(path, direct);
@@ -65,7 +65,7 @@ for (const version of ["v3", "v2", "legacy"] as const) {
   });
 }
 
-test("running it again finds the frame and the pointer: (no changes)", async () => {
+test.skipIf(!archiveWrites)("running it again finds the frame and the pointer: (no changes)", async () => {
   const { path, archive } = await kept("v3");
   expect((await migrate(path)).applied.code).toBe(0);
   const archiveBytes = read(archive);
@@ -84,7 +84,7 @@ test("a body that reserved an id by reference: 3, naming it", async () => {
   expect(read(path)).toBe(before);
 });
 
-test("a torn archive tail: 3, nothing written", async () => {
+test.skipIf(!archiveWrites)("a torn archive tail: 3, nothing written", async () => {
   const { path, archive } = await kept("v3");
   const torn = ARCHIVE_HEADER("x.md").join("\n") + "\n\n### #9 关闭正文（issuemd 外置，勿手改）\n";
   writeFileSync(archive, torn);
@@ -95,7 +95,7 @@ test("a torn archive tail: 3, nothing written", async () => {
   expect(read(archive)).toBe(torn);
 });
 
-test("plain prune on an id that only has a pointer: 2, frames are never pruned", async () => {
+test.skipIf(!archiveWrites)("plain prune on an id that only has a pointer: 2, frames are never pruned", async () => {
   const { path } = await kept("v3");
   expect((await migrate(path)).applied.code).toBe(0);
   const result = await run(["prune", path, "2", "--dry-run"]);
@@ -111,7 +111,7 @@ test("a stale snapshot: 4, nothing written", async () => {
   expect(() => readFileSync(archive)).toThrow();
 });
 
-test("prune --to-archive --json carries the same archive{} envelope as close", async () => {
+test.skipIf(!archiveWrites)("prune --to-archive --json carries the same archive{} envelope as close", async () => {
   const { path } = await kept("v3");
   const preview = await run(["prune", path, "2", "--to-archive", "--dry-run"]);
   const applied = JSON.parse((await run(["prune", path, "2", "--to-archive", "--confirm", "--if-unchanged", snapshot(preview.stderr), "--json"])).stdout);

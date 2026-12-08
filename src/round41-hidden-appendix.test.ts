@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 41 A1 + E1: a `## 附录`-shaped line hidden by a fence / comment / raw
 // HTML block is only an archive hazard when that block does not open and
@@ -29,7 +29,7 @@ const issue2Criteria = "**验收判据**：重启后保持上次宽度。\n";
 const issue4Criteria = "**验收判据**：2000 行滚动 10 秒，平均帧率 ≥ 55。\n";
 const fencedInIssue2 = canonical.replace(issue2Criteria, `${issue2Criteria}\n\`\`\`text\n ## 附录\n## 附录\n\`\`\`\n`);
 
-test("a closed fence quoting ## 附录 in an issue body does not block close, batch close, or a closed-row note", async () => {
+test.skipIf(!archiveWrites)("a closed fence quoting ## 附录 in an issue body does not block close, batch close, or a closed-row note", async () => {
   expect(fencedInIssue2).not.toBe(canonical);
   const path = fresh(fencedInIssue2);
   const before = sha(path);
@@ -46,7 +46,7 @@ test("a closed fence quoting ## 附录 in an issue body does not block close, ba
   expect(await w266(path)).toEqual([]);
 });
 
-test("a fenced ## 附录 inside a kept-body payload does not block later closes or move-evidence", async () => {
+test.skipIf(!archiveWrites)("a fenced ## 附录 inside a kept-body payload does not block later closes or move-evidence", async () => {
   const path = fresh(fencedInIssue2);
   const kept = await run(["close", path, "2", "--status", "已修", "--keep-body"]);
   expect(kept.code).toBe(0);
@@ -64,14 +64,14 @@ test("a fenced ## 附录 inside a kept-body payload does not block later closes 
   expect(await w266(path)).toEqual([]);
 });
 
-test("a closed fence example under ## 怎么用 is not reported as W266", async () => {
+test.skipIf(!archiveWrites)("a closed fence example under ## 怎么用 is not reported as W266", async () => {
   const path = fresh(canonical.replace("<!-- issuemd:guide:end -->\n", "<!-- issuemd:guide:end -->\n\n```markdown\n## 附录\n```\n"));
   expect(await w266(path)).toEqual([]);
   const closed = await run(["close", path, "2", "--status", "已修", "--dry-run"]);
   expect(closed.code).toBe(0);
 });
 
-test("an unclosed fence at the end of the last issue that swallows the real ## 附录 is refused and reported", async () => {
+test.skipIf(!archiveWrites)("an unclosed fence at the end of the last issue that swallows the real ## 附录 is refused and reported", async () => {
   const path = fresh(canonical.replace(issue4Criteria, `${issue4Criteria}\n\`\`\`text\nlog tail\n`));
   const before = sha(path);
   const lines = readFileSync(path, "utf8").split("\n");
@@ -94,7 +94,7 @@ test("an unclosed fence at the end of the last issue that swallows the real ## �
   expect(warnings[0].message).toContain("hidden inside a fence/comment/HTML block");
 });
 
-test("a visible duplicate ## 附录 gets the W266 refusal from both note-writing close guards", async () => {
+test.skipIf(!archiveWrites)("a visible duplicate ## 附录 gets the W266 refusal from both note-writing close guards", async () => {
   const path = fresh(`${canonical.trimEnd()}\n\n## 附录\n\nSecond appendix.\n`);
   const before = sha(path);
   for (const args of [["2", "--status", "已修"], ["1", "--note", "补记一条"]]) {
@@ -106,7 +106,7 @@ test("a visible duplicate ## 附录 gets the W266 refusal from both note-writing
   expect(sha(path)).toBe(before);
 });
 
-test("with no visible ## 附录, a fenced ## 附录 still refuses: it may be the real heading wrapped in a closed block", async () => {
+test.skipIf(!archiveWrites)("with no visible ## 附录, a fenced ## 附录 still refuses: it may be the real heading wrapped in a closed block", async () => {
   const noAppendix = canonical.slice(0, canonical.indexOf("## 附录"));
   const path = fresh(noAppendix.replace(issue2Criteria, `${issue2Criteria}\n\`\`\`text\n## 附录\n\`\`\`\n`));
   const before = sha(path);

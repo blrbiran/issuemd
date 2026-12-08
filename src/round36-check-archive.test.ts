@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "./archive-file.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 36 T7 (spec §9): check reads the archive file. W277 = the file is
 // damaged; W278 = a pointer is broken. Neither is advisory: --strict fails.
@@ -27,7 +27,7 @@ const check = async (path: string, ...flags: string[]) => {
 };
 const pointerLine = (id: string, sha16: string) => `<!-- issuemd:archived kind=body key=${id} sha256=${sha16} -->`;
 
-test("a clean default close: no W277/W278, size.archiveFile reports name, bytes and frames", async () => {
+test.skipIf(!archiveWrites)("a clean default close: no W277/W278, size.archiveFile reports name, bytes and frames", async () => {
   const { path, archive } = await closed();
   const { code, codes, json } = await check(path, "--strict");
   expect(code).toBe(0);
@@ -47,7 +47,7 @@ test("no archive file and no pointers: no archiveFile field, no diagnostics", as
   expect(codes).not.toContain("W278");
 });
 
-test("W277: torn tail, malformed middle frame, BOM, CRLF, foreign header", async () => {
+test.skipIf(!archiveWrites)("W277: torn tail, malformed middle frame, BOM, CRLF, foreign header", async () => {
   const torn = await closed();
   writeFileSync(torn.archive, read(torn.archive) + "\n### #9 关闭正文（issuemd 外置，勿手改）\n");
   expect((await check(torn.path)).messages).toMatch(/x\.archive\.md:L\d+.*not a complete frame/);
@@ -74,7 +74,7 @@ test("W277: torn tail, malformed middle frame, BOM, CRLF, foreign header", async
   expect(foreignCheck.messages).toContain("y.md");
 });
 
-test("W278: the frame is gone, or the archive file is missing", async () => {
+test.skipIf(!archiveWrites)("W278: the frame is gone, or the archive file is missing", async () => {
   const gone = await closed();
   writeFileSync(gone.archive, ARCHIVE_HEADER("x.md").join("\n") + "\n");
   expect((await check(gone.path)).messages).toMatch(/#2.*no body frame/);
@@ -86,7 +86,7 @@ test("W278: the frame is gone, or the archive file is missing", async () => {
   expect(result.messages).toContain("missing");
 });
 
-test("W278: a pointer on an open id, on an unknown id, two pointers for one id, pointer plus kept body", async () => {
+test.skipIf(!archiveWrites)("W278: a pointer on an open id, on an unknown id, two pointers for one id, pointer plus kept body", async () => {
   const { path } = await closed();
   const text = read(path);
   const sha = /sha256=([0-9a-f]{16})/.exec(text)![1]!;
@@ -106,7 +106,7 @@ test("W278: a pointer on an open id, on an unknown id, two pointers for one id, 
   expect((await check(kept.path)).messages).toContain("kept-body");
 });
 
-test("--strict fails on W277/W278 (they are not advisory)", async () => {
+test.skipIf(!archiveWrites)("--strict fails on W277/W278 (they are not advisory)", async () => {
   const { path, archive } = await closed();
   rmSync(archive);
   const plain = await check(path);
@@ -117,7 +117,7 @@ test("--strict fails on W277/W278 (they are not advisory)", async () => {
   expect(text.stdout).toContain("--strict fails on: W278");
 });
 
-test("frames duplicated by a git merge are counted once with a note, not W277", async () => {
+test.skipIf(!archiveWrites)("frames duplicated by a git merge are counted once with a note, not W277", async () => {
   const { path, archive } = await closed();
   const text = read(archive);
   const frame = text.slice(text.indexOf("### #2"));

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-r42-budget-");
 const criteria = "**验收判据**：重启后保持上次宽度。";
@@ -25,7 +25,7 @@ async function warning(file: string, id: string) {
   return warnings.find((item: { code: string; id: string }) => item.code === "W201" && item.id === id)?.message;
 }
 
-test("append before a label previews an over-limit body and names a working archive step", async () => {
+test.skipIf(!archiveWrites)("append before a label previews an over-limit body and names a working archive step", async () => {
   const file = fixture("append before", 750, 300, canonical.replace(criteria, `${largeRound}\n\n${criteria}`));
   const input = write("second", newRound + "\n");
   const args = ["body", file, "2", "--append", "--before", "验收判据", "--body-file", input];
@@ -81,7 +81,7 @@ test("append with a blocked archive offers a trim even when the planner finds an
   expect(result.stderr).not.toContain(archiveHint(file));
 });
 
-test("check withholds the W201 archive command when the preview rejects a bare CR", async () => {
+test.skipIf(!archiveWrites)("check withholds the W201 archive command when the preview rejects a bare CR", async () => {
   const body = canonical.replace(criteria, `${largeRound}\n\n${newRound}\n\n${criteria}`)
     .replace("**期望**：可拖拽并记忆。", "**期望**：可拖拽\r并记忆。");
   const file = fixture("bare-cr", 750, 300, body);
@@ -94,7 +94,7 @@ test("check withholds the W201 archive command when the preview rejects a bare C
   expect(message).not.toContain(archiveHint(file));
 });
 
-test("W201 withholds an archive move that would expose a structural error", async () => {
+test.skipIf(!archiveWrites)("W201 withholds an archive move that would expose a structural error", async () => {
   const body = canonical.replace(criteria, `${largeRound}\n<pre>\n\n${criteria}`) +
     "\n### 关闭判据记录 #1（2026-11-30）\n</pre>\n";
   const file = fixture("structural-error", 750, 300, body);
@@ -116,7 +116,7 @@ test("W201 withholds an archive move that would expose a structural error", asyn
   expect(checkWarning).not.toContain(archiveHint(file));
 });
 
-test("check bounds the number of archive proofs for ledgers with many oversized bodies", async () => {
+test.skipIf(!archiveWrites)("check bounds the number of archive proofs for ledgers with many oversized bodies", async () => {
   const ids = Array.from({ length: 8 }, (_, i) => i + 21);
   const rows = ids.map((id) => `| ${id} | 未决 | P2 | Budget ${id} |`).join("\n");
   const bodies = ids.map((id) => `### Issue ${id}: Budget ${id}\n\n${largeRound}\n\n${newRound}\n\n${criteria}\n`).join("\n");

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { __commitWithArchiveForTest, markerLossProblem, run } from "./cli.js";
 import { parseArchive } from "./archive-file.js";
 import { parseLedger } from "./ledger.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 37 Task 6 (spec §15.6, replacing the per-verb list in §8): a write
 // that loses an evidence or section marker is refused unless it moves the
@@ -37,6 +37,7 @@ let marker = "";
 let pointerLabel = "";
 let sha16 = "";
 beforeAll(async () => {
+  if (!archiveWrites) return; // every test here starts from a real move
   const dir = dirOf();
   const path = join(dir, "x.md");
   writeFileSync(path, canonical.replace(CRITERIA2, CRITERIA2 + ROUNDS.join("\n") + "\n"));
@@ -77,7 +78,7 @@ function expectGuardRefusal(stderr: string, line: number) {
 
 // ---- refused --------------------------------------------------------------
 
-test("body --body-file that loses a pointer block exits 2, names the marker, writes nothing", async () => {
+test.skipIf(!archiveWrites)("body --body-file that loses a pointer block exits 2, names the marker, writes nothing", async () => {
   const f = fresh();
   const body = join(f.dir, "body.md");
   writeFileSync(body, "**现象**：侧栏固定 240px，无法拖拽。\n\n**验收判据**：重启后保持上次宽度。\n");
@@ -89,7 +90,7 @@ test("body --body-file that loses a pointer block exits 2, names the marker, wri
   }
 });
 
-test("a residual CR in a CRLF ledger does not hide a removed evidence marker from the write gate", async () => {
+test.skipIf(!archiveWrites)("a residual CR in a CRLF ledger does not hide a removed evidence marker from the write gate", async () => {
   const source = moved.replaceAll("\n", "\r\n").replace(`${marker}\r\n`, `${marker}\r\r\n`);
   const f = fresh(source);
   const body = join(f.dir, "body.md");
@@ -102,7 +103,7 @@ test("a residual CR in a CRLF ledger does not hide a removed evidence marker fro
   }
 });
 
-test("body --body-file that keeps the pointer block is not refused", async () => {
+test.skipIf(!archiveWrites)("body --body-file that keeps the pointer block is not refused", async () => {
   const f = fresh();
   const body = join(f.dir, "body.md");
   writeFileSync(body, `**现象**：改写过。\n\n${CRITERIA2}\n${pointerLabel}\n${marker}\n`);
@@ -111,7 +112,7 @@ test("body --body-file that keeps the pointer block is not refused", async () =>
   expect(read(f.path)).toContain(marker);
 });
 
-test("body --body-file --allow-archived-drop writes and warns which frames become orphans", async () => {
+test.skipIf(!archiveWrites)("body --body-file --allow-archived-drop writes and warns which frames become orphans", async () => {
   const f = fresh();
   const body = join(f.dir, "body.md");
   writeFileSync(body, "**现象**：侧栏固定 240px，无法拖拽。\n\n**验收判据**：重启后保持上次宽度。\n");
@@ -122,7 +123,7 @@ test("body --body-file --allow-archived-drop writes and warns which frames becom
   expect(result.stderr).toContain(`#2 evidence ${sha16}`);
 });
 
-test("--allow-archived-drop applies to a body replacement only", async () => {
+test.skipIf(!archiveWrites)("--allow-archived-drop applies to a body replacement only", async () => {
   const f = fresh();
   const body = join(f.dir, "body.md");
   writeFileSync(body, "**补充**：x\n");
@@ -134,7 +135,7 @@ test("--allow-archived-drop applies to a body replacement only", async () => {
   expect(help.stdout + help.stderr).toContain("--allow-archived-drop");
 });
 
-test("body --from-manifest: refused without \"(archived)\", allowed with it", async () => {
+test.skipIf(!archiveWrites)("body --from-manifest: refused without \"(archived)\", allowed with it", async () => {
   const f = fresh();
   const body = join(f.dir, "2.md");
   writeFileSync(body, "**现象**：侧栏固定 240px，无法拖拽。\n\n**验收判据**：重启后保持上次宽度。\n");
@@ -158,7 +159,7 @@ test("body --from-manifest: refused without \"(archived)\", allowed with it", as
 // Regression tests (parked item 12): the three below passed before the
 // guard existed — these verbs already refuse or keep the marker for reasons
 // of their own — so they pin today's behaviour rather than prove the guard.
-test("regression: criteria and narrow do not lose a marker inside the criteria block", async () => {
+test.skipIf(!archiveWrites)("regression: criteria and narrow do not lose a marker inside the criteria block", async () => {
   for (const verb of ["criteria", "narrow"]) {
     const text = inCriteria();
     const f = fresh(text);
@@ -168,7 +169,7 @@ test("regression: criteria and narrow do not lose a marker inside the criteria b
   }
 });
 
-test("regression: sync --merge-nearby does not remove a nearby block holding a marker", async () => {
+test.skipIf(!archiveWrites)("regression: sync --merge-nearby does not remove a nearby block holding a marker", async () => {
   const text = moved.replace(`${pointerLabel}\n${marker}\n`, `**验收标准**：重启后保持上次宽度。\n${marker}\n`);
   const f = fresh(text);
   const result = await run(["sync", f.path, "--merge-nearby"]);
@@ -176,7 +177,7 @@ test("regression: sync --merge-nearby does not remove a nearby block holding a m
   expect(result.code === 0 || result.code === 2).toBe(true);
 });
 
-test("regression: split leaves the markers of a merged row's body in place", async () => {
+test.skipIf(!archiveWrites)("regression: split leaves the markers of a merged row's body in place", async () => {
   const text = moved.replace("| 2 | 未决 | P1 | 侧栏宽度不可调 |", "| 2, 8 | 未决 | P1 | 侧栏宽度不可调 |").replace("| 7–20 |", "| 7, 9–20 |");
   const f = fresh(text);
   const result = await run(["split", f.path, "2"]);
@@ -184,7 +185,7 @@ test("regression: split leaves the markers of a merged row's body in place", asy
   expect(read(f.path)).toContain(marker);
 });
 
-test("the shared gate refuses any write that loses a marker (backstop for every verb)", async () => {
+test.skipIf(!archiveWrites)("the shared gate refuses any write that loses a marker (backstop for every verb)", async () => {
   const f = fresh();
   const { result } = await __commitWithArchiveForTest(f.path, (_ledger, lines) => ({
     candidate: lines.filter((line) => line !== marker && line !== pointerLabel),
@@ -195,7 +196,7 @@ test("the shared gate refuses any write that loses a marker (backstop for every 
   expectUnchanged(f);
 });
 
-test("--move-evidence on a pointer block exits 2: 这是外移指针，用 --from-archive", async () => {
+test.skipIf(!archiveWrites)("--move-evidence on a pointer block exits 2: 这是外移指针，用 --from-archive", async () => {
   const f = fresh();
   const result = await run(["body", f.path, "2", "--move-evidence", "外移记录"]);
   expect(result.code).toBe(2);
@@ -204,7 +205,7 @@ test("--move-evidence on a pointer block exits 2: 这是外移指针，用 --fro
   expectUnchanged(f);
 });
 
-test("--drop-block on a pointer block exits 2: 这是外移指针，用 --from-archive", async () => {
+test.skipIf(!archiveWrites)("--drop-block on a pointer block exits 2: 这是外移指针，用 --from-archive", async () => {
   const f = fresh();
   const result = await run(["body", f.path, "2", "--drop-block", "**外移记录**", "--dry-run"]);
   expect(result.code).toBe(2);
@@ -213,7 +214,7 @@ test("--drop-block on a pointer block exits 2: 这是外移指针，用 --from-a
   expectUnchanged(f);
 });
 
-test("section --drop on a section holding a section marker exits 3 and points at --from-archive", async () => {
+test.skipIf(!archiveWrites)("section --drop on a section holding a section marker exits 3 and points at --from-archive", async () => {
   const text = moved.replace("## 附录", "## 旧记录\n\n**外移记录**：1 节已外移\n<!-- issuemd:archived kind=section key=s-0123456789ab sha256=0123456789abcdef -->\n\n## 附录");
   const f = fresh(text);
   const result = await run(["section", f.path, "旧记录", "--drop", "--dry-run"]);
@@ -223,7 +224,7 @@ test("section --drop on a section holding a section marker exits 3 and points at
   expectUnchanged(f, text);
 });
 
-test("plain prune of a kept body holding a marker is refused; prune --to-archive moves it into a frame", async () => {
+test.skipIf(!archiveWrites)("plain prune of a kept body holding a marker is refused; prune --to-archive moves it into a frame", async () => {
   const f = fresh();
   const closed = await run(["close", f.path, "2", "--status", "已修", "--criteria", "ok", "--keep-body"]);
   expect(closed.code).toBe(0);
@@ -240,7 +241,7 @@ test("plain prune of a kept body holding a marker is refused; prune --to-archive
 
 // ---- allowed --------------------------------------------------------------
 
-test("default close passes: the marker rides into the body frame", async () => {
+test.skipIf(!archiveWrites)("default close passes: the marker rides into the body frame", async () => {
   const f = fresh();
   const result = await run(["close", f.path, "2", "--status", "已修", "--criteria", "ok"]);
   expect(result.code).toBe(0);
@@ -250,14 +251,14 @@ test("default close passes: the marker rides into the body frame", async () => {
   expect(body.payload).toContain(marker);
 });
 
-test("close --keep-body passes: the marker rides into the 附录 kept body", async () => {
+test.skipIf(!archiveWrites)("close --keep-body passes: the marker rides into the 附录 kept body", async () => {
   const f = fresh();
   const result = await run(["close", f.path, "2", "--status", "已修", "--criteria", "ok", "--keep-body"]);
   expect(result.code).toBe(0);
   expect(read(f.path)).toContain(marker);
 });
 
-test("close --drop-body passes with a warning naming the orphaned frames", async () => {
+test.skipIf(!archiveWrites)("close --drop-body passes with a warning naming the orphaned frames", async () => {
   const f = fresh();
   const result = await run(["close", f.path, "2", "--status", "已修", "--criteria", "ok", "--drop-body"]);
   expect(result.code).toBe(0);
@@ -266,7 +267,7 @@ test("close --drop-body passes with a warning naming the orphaned frames", async
   expect(result.stderr).toContain(`#2 evidence ${sha16}`);
 });
 
-test("--from-archive passes the guard", async () => {
+test.skipIf(!archiveWrites)("--from-archive passes the guard", async () => {
   const f = fresh();
   const preview = await run(["body", f.path, "2", "--from-archive", "--dry-run"]);
   expect(preview.code).toBe(0);
@@ -278,7 +279,7 @@ test("--from-archive passes the guard", async () => {
 
 // ---- the comparison itself ------------------------------------------------
 
-test("markerLossProblem compares the (kind, key, sha16) multiset over evidence and section markers", () => {
+test.skipIf(!archiveWrites)("markerLossProblem compares the (kind, key, sha16) multiset over evidence and section markers", () => {
   const ledger = (extra: string) => parseLedger(moved.replace(CRITERIA2, CRITERIA2 + extra));
   const twice = ledger(`\n${pointerLabel}\n${marker}\n`);
   const once = parseLedger(moved);
@@ -297,7 +298,7 @@ test("markerLossProblem compares the (kind, key, sha16) multiset over evidence a
   expect(markerLossProblem(withSection, withoutSection, {})).toContain("s-0123456789ab section 0123456789abcdef");
 });
 
-test("--allow-archived-drop is refused outside a --body-file replacement", async () => {
+test.skipIf(!archiveWrites)("--allow-archived-drop is refused outside a --body-file replacement", async () => {
   const f = fresh();
   for (const args of [
     ["body", f.path, "2", "--drop-block", "根因", "--allow-archived-drop"],
@@ -315,7 +316,7 @@ test("--allow-archived-drop is refused outside a --body-file replacement", async
 // Parked item 6 (T6): adopt writes without gateCandidate, so it runs the
 // marker guard itself. An orphan body (no table row) is moved out of 正文 by
 // adopt; an evidence marker in it would no longer point from a body.
-test("adopt refuses to move an evidence marker out of a body", async () => {
+test.skipIf(!archiveWrites)("adopt refuses to move an evidence marker out of a body", async () => {
   const dir = dirOf();
   const path = join(dir, "y.md");
   const legacy = canonical.replace("## 附录\n",
@@ -336,7 +337,7 @@ test("adopt refuses to move an evidence marker out of a body", async () => {
 
 // Parked item 8 (T6): with --occurrence, only the chosen copy decides. A
 // hand-written **外移记录** block before the pointer block is ordinary text.
-test("--drop-block / --move-evidence honour --occurrence: only the pointer copy is refused", async () => {
+test.skipIf(!archiveWrites)("--drop-block / --move-evidence honour --occurrence: only the pointer copy is refused", async () => {
   const text = moved.replace("**根因**：宽度写死在 CSS 变量。\n", "**根因**：宽度写死在 CSS 变量。\n**外移记录**：手写的说明，不是指针。\n");
   for (const flag of ["--drop-block", "--move-evidence"]) {
     const f = fresh(text);
@@ -354,7 +355,7 @@ test("--drop-block / --move-evidence honour --occurrence: only the pointer copy 
 
 // Parked item 9 (T6): a marker-shaped line inside a code fence is example
 // text, not a pointer; the refusal must not call it one.
-test("--drop-block over a fenced marker-shaped line does not call it an archive pointer", async () => {
+test.skipIf(!archiveWrites)("--drop-block over a fenced marker-shaped line does not call it an archive pointer", async () => {
   const text = canonical.replace(CRITERIA2, `${CRITERIA2}\n**示例**：指针长这样\n\n\`\`\`\n${"<!-- issuemd:archived kind=evidence key=2 sha256=0123456789abcdef -->"}\n\`\`\`\n`);
   const f = fresh(text);
   const result = await run(["body", f.path, "2", "--drop-block", "示例", "--dry-run"]);

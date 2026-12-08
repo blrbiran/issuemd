@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { criteriaProjectionChanges } from "./archive-lost.js";
 import { parseLedger } from "./ledger.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, archiveWrites } from "../tests/kit.js";
 
 // Final review C1: `sync --archive-lost` must never change an open issue's
 // 验收判据. The `**外移记录**` label used to end the criteria block; the lost
@@ -46,7 +46,7 @@ async function fixture() {
   return { dir, path };
 }
 
-test("the lost line that replaces an evidence pointer after 验收判据 does not join the criteria", async () => {
+test.skipIf(!archiveWrites)("the lost line that replaces an evidence pointer after 验收判据 does not join the criteria", async () => {
   const { path } = await fixture();
   const lines = readFileSync(path, "utf8").split("\n");
   const criteriaAt = lines.findIndex((line) => line.startsWith("**验收判据**"));
@@ -84,7 +84,7 @@ test("the backstop names an open id whose criteria items or boundary hints would
   expect(criteriaProjectionChanges(ledger, after)).toEqual(["2"]);
 });
 
-test("the backstop also refuses when a criteria diagnostic (W281) would disappear", async () => {
+test.skipIf(!archiveWrites)("the backstop also refuses when a criteria diagnostic (W281) would disappear", async () => {
   const dir = join(root, `d${++dirs}`);
   mkdirSync(dir);
   const path = join(dir, "ledger.md");

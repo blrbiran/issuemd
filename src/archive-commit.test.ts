@@ -7,7 +7,7 @@ import { __setTestHook } from "./io.js";
 import { lockPath } from "./lock.js";
 import { setArchivedPointer } from "./ledger-edit.js";
 import { parseLedger } from "./ledger.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 36 T3: commitWithArchive — the ledger gate, then archive and ledger
 // under one lock, the archive first (spec §4). No verb uses it yet.
@@ -35,7 +35,7 @@ const build = (ledger: ReturnType<typeof parseLedger>, lines: string[]) => ({
   frames: [frame],
 });
 
-test("writes the archive frame, then the ledger, and releases the lock", async () => {
+test.skipIf(!archiveWrites)("writes the archive frame, then the ledger, and releases the lock", async () => {
   const { ledger, archivePath } = setup();
   const { result, archive } = await __commitWithArchiveForTest(ledger, build, false);
   expect(result.code).toBe(0);
@@ -47,7 +47,7 @@ test("writes the archive frame, then the ledger, and releases the lock", async (
   expect(existsSync(lockPath(ledger))).toBe(false);
 });
 
-test("--dry-run prints the ledger diff and the archive tail diff, and writes nothing", async () => {
+test.skipIf(!archiveWrites)("--dry-run prints the ledger diff and the archive tail diff, and writes nothing", async () => {
   const { ledger, archivePath } = setup();
   const { result } = await __commitWithArchiveForTest(ledger, build, true);
   expect(result.code).toBe(0);
@@ -59,7 +59,7 @@ test("--dry-run prints the ledger diff and the archive tail diff, and writes not
   expect(existsSync(archivePath)).toBe(false);
 });
 
-test("an existing frame is reused; a ledger already in the target state is (no changes)", async () => {
+test.skipIf(!archiveWrites)("an existing frame is reused; a ledger already in the target state is (no changes)", async () => {
   const existing = [ARCHIVE_HEADER("x.md"), serializeArchiveFrame(frame)].map((block) => block.join("\n")).join("\n\n") + "\n";
   const { ledger, archivePath } = setup(existing);
   const first = await __commitWithArchiveForTest(ledger, build, false);
@@ -71,7 +71,7 @@ test("an existing frame is reused; a ledger already in the target state is (no c
   expect(again.result.stdout).toBe("(no changes)\n");
 });
 
-test("a ledger changed before the lock re-read: 4, and the archive is not created", async () => {
+test.skipIf(!archiveWrites)("a ledger changed before the lock re-read: 4, and the archive is not created", async () => {
   const { ledger, archivePath } = setup();
   process.env.ISSUEMD_TEST_HOOKS = "1";
   __setTestHook((stage) => {
@@ -83,7 +83,7 @@ test("a ledger changed before the lock re-read: 4, and the archive is not create
   expect(existsSync(lockPath(ledger))).toBe(false);
 });
 
-test("a ledger replaced after the frame landed: 4, saying only an identical frame will be reused", async () => {
+test.skipIf(!archiveWrites)("a ledger replaced after the frame landed: 4, saying only an identical frame will be reused", async () => {
   const { ledger, archivePath } = setup();
   process.env.ISSUEMD_TEST_HOOKS = "1";
   __setTestHook((stage) => {
@@ -96,7 +96,7 @@ test("a ledger replaced after the frame landed: 4, saying only an identical fram
   expect(parseArchive(readFileSync(archivePath)).frames).toHaveLength(1);
 });
 
-test("an archive refusal is returned with its exit code and nothing is written", async () => {
+test.skipIf(!archiveWrites)("an archive refusal is returned with its exit code and nothing is written", async () => {
   const { ledger, archivePath } = setup("not an archive\n");
   const { result } = await __commitWithArchiveForTest(ledger, build, false);
   expect(result.code).toBe(3);
@@ -105,7 +105,7 @@ test("an archive refusal is returned with its exit code and nothing is written",
   expect(readFileSync(archivePath, "utf8")).toBe("not an archive\n");
 });
 
-test("starts a fresh run: input reads from an earlier command do not leak into its snapshot (round 39 sweep)", async () => {
+test.skipIf(!archiveWrites)("starts a fresh run: input reads from an earlier command do not leak into its snapshot (round 39 sweep)", async () => {
   const { run } = await import("./cli.js");
   const earlier = setup();
   const bodyFile = join(root, `b-${++seq}.md`);
@@ -123,7 +123,7 @@ test("starts a fresh run: input reads from an earlier command do not leak into i
   expect(next.slice(33, 49)).toBe(inputDigest([]));
 });
 
-test("a ledger changed during the lock's re-read: exit 4, ledger-changed, nothing written", async () => {
+test.skipIf(!archiveWrites)("a ledger changed during the lock's re-read: exit 4, ledger-changed, nothing written", async () => {
   // `readRaw` throws io's E130 when another writer swaps the file between its
   // two fstats. It must be the retryable race (§B1), never a writeFailure exit 2.
   const { ledger, archivePath } = setup();

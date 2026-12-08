@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 37 A1: after a default close the body lives in `<stem>.archive.md`.
 // Every read view must resolve the 附录 pointer to that frame instead of
@@ -28,7 +28,7 @@ async function closedPair() {
   return { framed, kept };
 }
 
-test("show prints the archive-file body and names its source on stderr", async () => {
+test.skipIf(!archiveWrites)("show prints the archive-file body and names its source on stderr", async () => {
   const { framed } = await closedPair();
   const shown = await run(["show", framed.path, "2"]);
   expect(shown.code).toBe(0);
@@ -37,7 +37,7 @@ test("show prints the archive-file body and names its source on stderr", async (
   expect(shown.stderr).toMatch(/note: #2 body read from x\.archive\.md \(frame L\d+, sha256 [0-9a-f]{8}/);
 });
 
-test("show --body-only is byte-identical to the kept-body output", async () => {
+test.skipIf(!archiveWrites)("show --body-only is byte-identical to the kept-body output", async () => {
   const { framed, kept } = await closedPair();
   const fromFile = await run(["show", framed.path, "2", "--body-only"]);
   const fromKept = await run(["show", kept.path, "2", "--body-only"]);
@@ -46,7 +46,7 @@ test("show --body-only is byte-identical to the kept-body output", async () => {
   expect(fromFile.stdout).toBe(fromKept.stdout);
 });
 
-test("show --json carries the body with a source marker; kept-body JSON is unchanged", async () => {
+test.skipIf(!archiveWrites)("show --json carries the body with a source marker; kept-body JSON is unchanged", async () => {
   const { framed, kept } = await closedPair();
   const fileView = JSON.parse((await run(["show", framed.path, "2", "--json"])).stdout);
   const keptView = JSON.parse((await run(["show", kept.path, "2", "--json"])).stdout);
@@ -71,7 +71,7 @@ test("show --json carries the body with a source marker; kept-body JSON is uncha
   expect(keptView.body.payloadLine).toBeUndefined();
 });
 
-test("list --json --with-body resolves the pointer too", async () => {
+test.skipIf(!archiveWrites)("list --json --with-body resolves the pointer too", async () => {
   const { framed, kept } = await closedPair();
   const fileList = JSON.parse((await run(["list", framed.path, "--closed", "--json", "--with-body"])).stdout);
   const keptList = JSON.parse((await run(["list", kept.path, "--closed", "--json", "--with-body"])).stdout);
@@ -87,7 +87,7 @@ test("list --json --with-body resolves the pointer too", async () => {
   expect(all.issues.find((issue: { id: string }) => issue.id === "2").body.line).toBeUndefined();
 });
 
-test("show --label reads the archive-file body, including --archived criteria", async () => {
+test.skipIf(!archiveWrites)("show --label reads the archive-file body, including --archived criteria", async () => {
   const { framed } = await closedPair();
   const label = await run(["show", framed.path, "2", "--label", "现象"]);
   expect(label.code).toBe(0);
@@ -98,7 +98,7 @@ test("show --label reads the archive-file body, including --archived criteria", 
   expect(criteria.stderr).toContain("x.archive.md");
 });
 
-test("a missing archive file is reported explicitly, pointing at check", async () => {
+test.skipIf(!archiveWrites)("a missing archive file is reported explicitly, pointing at check", async () => {
   const { framed } = await closedPair();
   renameSync(framed.archive, join(framed.dir, "moved.md"));
   const shown = await run(["show", framed.path, "2"]);
@@ -119,7 +119,7 @@ test("a missing archive file is reported explicitly, pointing at check", async (
   expect(listed.issues.find((issue: { id: string }) => issue.id === "2").bodyUnavailable.archiveFile).toBe("x.archive.md");
 });
 
-test("a frame whose payload was edited by hand is not shown", async () => {
+test.skipIf(!archiveWrites)("a frame whose payload was edited by hand is not shown", async () => {
   const { framed } = await closedPair();
   writeFileSync(framed.archive, readFileSync(framed.archive, "utf8").replace("无法拖拽", "可以拖拽"));
   const only = await run(["show", framed.path, "2", "--body-only"]);

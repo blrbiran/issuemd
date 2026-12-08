@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 40 C Task 3 (spec §3.3, §11 S3/S5; dogfood #245): W282 lists ids
 // missing from the tables (advisory), and `sync --expunged` records them once.
@@ -118,7 +118,7 @@ test("sync --expunged with missing ids needs --dry-run or --if-unchanged: exit 2
   expect(read(path)).toBe(gapped);
 });
 
-test("an id held only by a moved round's table in the archive file is not W282 and not recorded", async () => {
+test.skipIf(!archiveWrites)("an id held only by a moved round's table in the archive file is not W282 and not recorded", async () => {
   const dir = join(root, `moved${++seq}`);
   mkdirSync(dir);
   const path = join(dir, "ledger.md");

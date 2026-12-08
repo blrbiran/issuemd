@@ -1,4 +1,4 @@
-# Linux acceptance (owner 2026-12-08: Linux now, Windows next).
+# Acceptance on GitHub Actions (owner 2026-12-08: Linux now, Windows next).
 # The same gates a round closes with on macOS: typecheck and the full suite.
 name: ci
 
@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,6 +15,37 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+        env:
+          TZ: UTC
+      # Round 70: the suite again as a platform without archive writes. Tests
+      # whose contract needs one are skipped (test.skipIf(!archiveWrites));
+      # src/archive-unsupported.test.ts pins the refusals; everything else
+      # must pass unchanged.
+      - name: test (archive writes unsupported, as on Windows)
+        run: bun test src tests
+        env:
+          TZ: UTC
+          ISSUEMD_TEST_PLATFORM: win32
+
+  # Round 70: the real Windows runner. Non-blocking until its first green run
+  # (no Windows machine was available to the rounds so far); then drop
+  # continue-on-error so it gates like the Linux job.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

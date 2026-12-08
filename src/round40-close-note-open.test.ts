@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 40 §3 + §12 R10/R11 (dogfood #265): `close --note` on an open issue
 // closes it, so it needs an explicit --status; earlier notes of a reopened
@@ -107,7 +107,7 @@ test("both printed commands run as printed", async () => {
   expect(after.closeNotes.map((note: { text: string }) => note.text)).toEqual(["复核 通过"]);
 });
 
-test("open close --status 已修 --note still closes", async () => {
+test.skipIf(!archiveWrites)("open close --status 已修 --note still closes", async () => {
   const f = fresh();
   const result = await run(["close", f.path, "2", "--status", "已修", "--note", "x"]);
   expect(result.code).toBe(0);
@@ -116,7 +116,7 @@ test("open close --status 已修 --note still closes", async () => {
   expect(view.closeNotes.map((note: { key: string }) => note.key)).toEqual(["2.1"]);
 });
 
-test("closed close --note without --status still appends", async () => {
+test.skipIf(!archiveWrites)("closed close --note without --status still appends", async () => {
   const f = fresh();
   expect((await run(["close", f.path, "2", "--status", "已修", "--note", "first"])).code).toBe(0);
   const result = await run(["close", f.path, "2", "--note", "second"]);
@@ -124,7 +124,7 @@ test("closed close --note without --status still appends", async () => {
   expect((await show(f.path, "2")).closeNotes.map((note: { key: string }) => note.key)).toEqual(["2.1", "2.2"]);
 });
 
-test("reopened issue marks earlier notes", async () => {
+test.skipIf(!archiveWrites)("reopened issue marks earlier notes", async () => {
   const f = fresh();
   expect((await run(["close", f.path, "2", "--status", "已修", "--note", "first"])).code).toBe(0);
   const closed = await show(f.path, "2");

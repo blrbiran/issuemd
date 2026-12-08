@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { __commitWithArchiveForTest, run } from "./cli.js";
 import { parseArchive } from "./archive-file.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 37 C, Task 8 (spec §4.2, §6.1, §15.7): `section --to-archive`,
 // `section --from-archive` and `read --archived`.
@@ -50,7 +50,7 @@ const checkCodes = async (path: string) => {
   return [...json.errors, ...json.warnings].map((diagnostic: { code: string }) => diagnostic.code);
 };
 
-test("H2 moves with its H3s, heading stays, no W203", async () => {
+test.skipIf(!archiveWrites)("H2 moves with its H3s, heading stays, no W203", async () => {
   const original = withSection();
   const f = fresh(original);
   const dry = await run(["section", f.path, "复核记录", "--to-archive", "--dry-run"]);
@@ -92,7 +92,7 @@ test("H2 moves with its H3s, heading stays, no W203", async () => {
   expect(read(f.path)).toBe(original);
 });
 
-test("appendix H3 moves", async () => {
+test.skipIf(!archiveWrites)("appendix H3 moves", async () => {
   const f = fresh(canonical);
   const title = "### 2026-11-20 复核记录";
   const moved = await section(f.path, title, "--to-archive");
@@ -109,7 +109,7 @@ test("appendix H3 moves", async () => {
   expect(read(f.path)).toBe(canonical);
 });
 
-test("second move takes only content after the last pointer block", async () => {
+test.skipIf(!archiveWrites)("second move takes only content after the last pointer block", async () => {
   const f = fresh(withSection());
   expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
   const afterFirst = read(f.path);
@@ -138,7 +138,7 @@ test("second move takes only content after the last pointer block", async () => 
   expect(read(f.path)).toBe(withSection([...PAYLOAD, "", "新的一段", "", "- 新的一行"]));
 });
 
-test("--from-archive after two moves restores the original byte for byte", async () => {
+test.skipIf(!archiveWrites)("--from-archive after two moves restores the original byte for byte", async () => {
   const original = withSection();
   const f = fresh(original);
   expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
@@ -151,7 +151,7 @@ test("--from-archive after two moves restores the original byte for byte", async
   expect(read(f.path)).toBe(withSection([...PAYLOAD, "", "新的一段"]));
 });
 
-test("pointer-only section is (no changes)", async () => {
+test.skipIf(!archiveWrites)("pointer-only section is (no changes)", async () => {
   const f = fresh(withSection());
   expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
   const before = read(f.path);
@@ -169,7 +169,7 @@ test("pointer-only section is (no changes)", async () => {
   expect((await run(["section", empty.path, "空节", "--from-archive", "--dry-run"])).stdout).toBe("(no changes)\n");
 });
 
-test("duplicate titles: --occurrence 2 moves the second", async () => {
+test.skipIf(!archiveWrites)("duplicate titles: --occurrence 2 moves the second", async () => {
   const twice = withSection(["甲"]).replace("## 附录\n", "## 复核记录\n\n乙\n\n## 附录\n");
   const f = fresh(twice);
   const ambiguous = await run(["section", f.path, "复核记录", "--to-archive", "--dry-run"]);
@@ -209,7 +209,7 @@ test("--drop refusals carry over: core sections, ### Issue, unclosed fence, mana
   expect(read(f.path)).toBe(withSection());
 });
 
-test("a section marker under the wrong heading is W278", async () => {
+test.skipIf(!archiveWrites)("a section marker under the wrong heading is W278", async () => {
   const f = fresh(withSection(PAYLOAD, "复核记录", canonical.replace("## 附录\n", "## 其他\n\n别的内容\n\n## 附录\n")));
   expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
   const text = read(f.path);
@@ -228,7 +228,7 @@ test("a section marker under the wrong heading is W278", async () => {
   expect(codes).toContain("W278");
 });
 
-test("a write that drops a section marker names section --from-archive with the title", async () => {
+test.skipIf(!archiveWrites)("a write that drops a section marker names section --from-archive with the title", async () => {
   const f = fresh(withSection());
   expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
   const { result } = await __commitWithArchiveForTest(f.path, (_ledger, lines) => ({
@@ -239,7 +239,7 @@ test("a write that drops a section marker names section --from-archive with the 
   expect(result.stderr).toContain(`issuemd section ${f.path} "复核记录" --from-archive`);
 });
 
-test("ids cited only in the moved section stay reserved", async () => {
+test.skipIf(!archiveWrites)("ids cited only in the moved section stay reserved", async () => {
   const f = fresh(withSection(["后续见 #42。"]));
   const moved = await section(f.path, "复核记录", "--to-archive");
   expect(moved.code).toBe(0);
@@ -247,7 +247,7 @@ test("ids cited only in the moved section stay reserved", async () => {
   expect(JSON.parse(created.stdout).id).not.toBe("42");
 });
 
-test("--to-archive needs a gate and is exclusive with --drop / --from-archive", async () => {
+test.skipIf(!archiveWrites)("--to-archive needs a gate and is exclusive with --drop / --from-archive", async () => {
   const f = fresh(withSection());
   expect((await run(["section", f.path, "复核记录", "--to-archive"])).code).toBe(2);
   expect((await run(["section", f.path, "复核记录", "--to-archive", "--drop", "--dry-run"])).code).toBe(2);
@@ -260,7 +260,7 @@ test("--to-archive needs a gate and is exclusive with --drop / --from-archive", 
 
 const FENCED = ["复跑命令：", "", "```sh", "# comment in fence", "npm test", "```", "", "结果 12/12"];
 
-test("a closed fence holding '# x' moves and round-trips (H2), and --drop accepts it", async () => {
+test.skipIf(!archiveWrites)("a closed fence holding '# x' moves and round-trips (H2), and --drop accepts it", async () => {
   const original = withSection(FENCED);
   const f = fresh(original);
   const moved = await section(f.path, "复核记录", "--to-archive");
@@ -281,7 +281,7 @@ test("an unclosed fence still refuses (H2)", async () => {
   }
 });
 
-test("a closed fence holding '## x' in a 附录 H3 moves and drops; an unclosed one refuses", async () => {
+test.skipIf(!archiveWrites)("a closed fence holding '## x' in a 附录 H3 moves and drops; an unclosed one refuses", async () => {
   const title = "### 2026-11-21 复核";
   const original = canonical.trimEnd() + `\n\n${title}\n\n\`\`\`\n## 不是标题\n\`\`\`\n\n尾巴\n`;
   const f = fresh(original);
@@ -298,7 +298,7 @@ test("a closed fence holding '## x' in a 附录 H3 moves and drops; an unclosed 
   }
 });
 
-test("read --archived names a missing archive file", async () => {
+test.skipIf(!archiveWrites)("read --archived names a missing archive file", async () => {
   const f = fresh(withSection());
   expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
   rmSync(f.archive);
@@ -310,7 +310,7 @@ test("read --archived names a missing archive file", async () => {
 
 // The manifest path rewrites issue bodies only, so the section marker it can lose sits under ## 正文:
 // the hint must not name that ledger section as if it were the moved one.
-test("a manifest write that drops a misplaced section marker does not name ## 正文", async () => {
+test.skipIf(!archiveWrites)("a manifest write that drops a misplaced section marker does not name ## 正文", async () => {
   const f = fresh(withSection());
   expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
   // Put a section's pointer block inside #2's body by hand, then rewrite #2 from a manifest without it.
@@ -327,7 +327,7 @@ test("a manifest write that drops a misplaced section marker does not name ## �
   expect(result.stderr).toContain('"TITLE" --from-archive');
 });
 
-test("a 附录 H3 ending with its own section marker: moving again is (no changes), --drop refuses", async () => {
+test.skipIf(!archiveWrites)("a 附录 H3 ending with its own section marker: moving again is (no changes), --drop refuses", async () => {
   const f = fresh(canonical);
   const title = "### 2026-11-20 复核记录";
   expect((await section(f.path, title, "--to-archive")).code).toBe(0);

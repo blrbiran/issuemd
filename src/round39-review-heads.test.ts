@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { comparable, compareRoundOrder, planEvidenceMove, roundBlocks, type EvidencePlan } from "./compaction.js";
 import { parseLedger } from "./ledger.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 39 Task 5 (#240, spec §4.5 as ruled by §12 item 5): a review head with
 // no stamp, date or round number is kept and named, never riding; round
@@ -39,7 +39,7 @@ function plan(path: string): EvidencePlan {
 }
 const moved = (result: EvidencePlan) => result.runs.flatMap((run) => run.blocks.map((block) => block.label));
 
-test("bare review head is kept and named", async () => {
+test.skipIf(!archiveWrites)("bare review head is kept and named", async () => {
   const path = await ledgerFile([
     "**复核记录（2026-11-01 第一轮）**：一",
     "",
@@ -111,7 +111,7 @@ test("old narrow date after colon is evidence", async () => {
   expect(proseResult.skipped).toContainEqual({ label: "复核记录", reason: "review head without order" });
 });
 
-test("round numbers compare across date+round heads", async () => {
+test.skipIf(!archiveWrites)("round numbers compare across date+round heads", async () => {
   expect(comparable({ date: "2026-12-01", round: 53 }, { round: 66 })).toBe(true);
   expect(compareRoundOrder({ date: "2026-12-01", round: 53 }, { round: 66 })).toBeLessThan(0);
   // Date-only against round-only stays incomparable.

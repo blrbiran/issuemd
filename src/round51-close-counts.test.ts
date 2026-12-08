@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { __resetTestParseCounts, __setTestHook, __testParseCounts } from "./io.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 51: one close attempt parses its final candidate bytes once. The
 // budget is exact: a regression that adds a redundant parse must fail here.
@@ -25,7 +25,7 @@ async function measure(args: string[], source = canonical) {
   }
 }
 
-test.skipIf(process.platform === "win32")("close with a body backup parses the source and the final candidate only", async () => {
+test.skipIf(!archiveWrites)("close with a body backup parses the source and the final candidate only", async () => {
   const path = join(dir, "backup.md");
   const { result, parses } = await measure(["close", path, "2", "--dry-run"]);
   expect(result.code).toBe(0);
@@ -49,7 +49,7 @@ test("close --drop-body shares the candidate parse with the gate", async () => {
   expect(parses).toBe(2);
 });
 
-test.skipIf(process.platform === "win32")("close with a note proves the first valid padding only", async () => {
+test.skipIf(!archiveWrites)("close with a note proves the first valid padding only", async () => {
   const path = join(dir, "note.md");
   const { result, parses } = await measure(["close", path, "2", "--dry-run", "--status", "已修", "--note", "done"]);
   expect(result.code).toBe(0);
@@ -103,12 +103,11 @@ test("batch reuses step diagnostics without skipping the final gate", async () =
   } finally { __setTestHook(undefined); }
 });
 
-test.each(["close", "reopen", "compact"])("%s preview checks one stable source and one final candidate", async (verb) => {
+for (const verb of ["close", "reopen", "compact"] as const) test.skipIf(!archiveWrites && verb === "compact")(`${verb} preview checks one stable source and one final candidate`, async () => {
   const path = join(dir, `${verb}-source-check.md`);
   const source = verb === "compact"
     ? canonical.replace("**期望**：60fps 稳定。", "**期望**：60fps 稳定。\n\n**第一轮复核（2026-11-01）**：前次。\n\n**第二轮复核（2026-11-02）**：本次。")
     : canonical;
-  if (verb === "compact" && process.platform === "win32") return;
   const task = verb === "close" ? ["2", "--drop-body"] : verb === "reopen" ? ["1"] : ["--bodies", "keep-latest=1"];
   let checks = 0;
   __setTestHook((stage) => { if (stage === "check-parsed-ledger") checks++; });

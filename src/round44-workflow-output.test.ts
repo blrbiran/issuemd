@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, archiveWrites } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-round44-output-");
 const clean = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
@@ -13,7 +13,7 @@ function fixture(text = clean) {
   return path;
 }
 
-test.each([["2"], ["2", "3"]].map((ids) => [ids] as const))("close %j previews the archive without repeating its payload", async (ids) => {
+test.skipIf(!archiveWrites).each([["2"], ["2", "3"]].map((ids) => [ids] as const))("close %j previews the archive without repeating its payload", async (ids) => {
   const path = fixture();
   const args = ["close", path, ...ids, "--dry-run", "--json"];
   const preview = await run(args);

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 36 T8 (spec §9): find also searches the archive file's frames, so a
 // body backed up by close is still findable (#219).
@@ -19,7 +19,7 @@ const closed = async () => {
 };
 const find = async (path: string, pattern: string) => JSON.parse((await run(["find", path, pattern, "--json"])).stdout);
 
-test("a backed-up body is found in the archive file, with its line there", async () => {
+test.skipIf(!archiveWrites)("a backed-up body is found in the archive file, with its line there", async () => {
   const { path, archive } = await closed();
   const result = await find(path, "侧栏固定");
   const hit = result.matches.find((match: { where: string }) => match.where === "archive-file");
@@ -29,13 +29,13 @@ test("a backed-up body is found in the archive file, with its line there", async
   expect(result.scope).toMatchObject({ archiveFrames: 1, archiveFileSkipped: false, complete: true });
 });
 
-test("text output names the archive file and line", async () => {
+test.skipIf(!archiveWrites)("text output names the archive file and line", async () => {
   const { path } = await closed();
   const text = (await run(["find", path, "侧栏固定"])).stdout;
   expect(text).toMatch(/^x\.archive\.md:L\d+\t#2\tclosed\tarchive-file\t\*\*现象\*\*：侧栏固定/m);
 });
 
-test("hits in bodies and kept-body archives are unchanged and come first", async () => {
+test.skipIf(!archiveWrites)("hits in bodies and kept-body archives are unchanged and come first", async () => {
   const { path } = await closed();
   expect((await run(["close", path, "3", "--keep-body"])).code).toBe(0);
   const result = await find(path, "**现象**");
@@ -43,7 +43,7 @@ test("hits in bodies and kept-body archives are unchanged and come first", async
   expect(wheres).toEqual(["body", "archive", "archive-file"]);
 });
 
-test("an archive file that cannot be read is skipped and makes the scope incomplete", async () => {
+test.skipIf(!archiveWrites)("an archive file that cannot be read is skipped and makes the scope incomplete", async () => {
   const { path, archive } = await closed();
   rmSync(archive);
   mkdirSync(archive); // not a regular file

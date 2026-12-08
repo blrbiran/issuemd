@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 35 D1 (#191, #183): closing an issue whose body holds prose is never
 // a silent deletion. Since round 36 the default backs the body up to the
@@ -100,7 +100,7 @@ test("--drop-body is ignored on already closed rows (note, retry, criteria updat
   expect((await run(["close", path, "1", "--criteria", "新判据", "--drop-body"])).code).toBe(0);
 });
 
-test("with a usable archive file the default close backs the body up instead of refusing", async () => {
+test.skipIf(!archiveWrites)("with a usable archive file the default close backs the body up instead of refusing", async () => {
   const path = join(dir, "usable.md");
   writeFileSync(path, canonical);
   const result = await run(["close", path, "2"]);

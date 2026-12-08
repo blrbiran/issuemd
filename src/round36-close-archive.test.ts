@@ -5,7 +5,7 @@ import { run } from "./cli.js";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from "./archive-file.js";
 import { setArchivedPointer } from "./ledger-edit.js";
 import { archivedPointers, parseLedger } from "./ledger.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 36 T5 (spec §6): a close that would delete prose backs the body up to
 // the archive file first and leaves a pointer; --keep-body / --drop-body are
@@ -29,7 +29,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 const payload2 = ["", "**现象**：侧栏固定 240px，无法拖拽。", "**根因**：宽度写死在 CSS 变量。", "**期望**：可拖拽并记忆。", "**验收判据**：重启后保持上次宽度。", ""];
 const pointers = (path: string) => archivedPointers(parseLedger(read(path))).map(({ id, sha16 }) => [id, sha16]);
 
-test("default close backs the body up, deletes it, and leaves a pointer", async () => {
+test.skipIf(!archiveWrites)("default close backs the body up, deletes it, and leaves a pointer", async () => {
   const { path, archive } = fresh();
   const result = await run(["close", path, "2"]);
   expect(result.code).toBe(0);
@@ -46,7 +46,7 @@ test("default close backs the body up, deletes it, and leaves a pointer", async 
   expect(JSON.parse((await run(["check", path, "--json"])).stdout).errors).toEqual([]);
 });
 
-test("--json carries archive{file, kind, key, sha256, lines, bytes, appended, created, durable}", async () => {
+test.skipIf(!archiveWrites)("--json carries archive{file, kind, key, sha256, lines, bytes, appended, created, durable}", async () => {
   const { path } = fresh();
   const json = JSON.parse((await run(["close", path, "2", "--json"])).stdout);
   expect(json.ok).toBe(true);
@@ -56,7 +56,7 @@ test("--json carries archive{file, kind, key, sha256, lines, bytes, appended, cr
   });
 });
 
-test("a second close appends a frame; the first bytes stay a prefix", async () => {
+test.skipIf(!archiveWrites)("a second close appends a frame; the first bytes stay a prefix", async () => {
   const { path, archive } = fresh();
   await run(["close", path, "2"]);
   const first = read(archive);
@@ -87,7 +87,7 @@ test("a skeleton-only body is deleted without a backup", async () => {
   expect(pointers(path)).toEqual([]);
 });
 
-test("a torn archive tail: default close exits 3 with both exits, bytes unchanged; --drop-body still closes", async () => {
+test.skipIf(!archiveWrites)("a torn archive tail: default close exits 3 with both exits, bytes unchanged; --drop-body still closes", async () => {
   const { path, archive } = fresh();
   const torn = ARCHIVE_HEADER("x.md").join("\n") + "\n\n### #9 关闭正文（issuemd 外置，勿手改）\n";
   writeFileSync(archive, torn);
@@ -104,7 +104,7 @@ test("a torn archive tail: default close exits 3 with both exits, bytes unchange
   expect((await run(["close", path, "2", "--drop-body"])).code).toBe(0);
 });
 
-test("pointers but no archive file: 3, and no new archive file is created", async () => {
+test.skipIf(!archiveWrites)("pointers but no archive file: 3, and no new archive file is created", async () => {
   const { path, archive } = fresh();
   await run(["close", path, "2"]);
   rmSync(archive);
@@ -114,7 +114,7 @@ test("pointers but no archive file: 3, and no new archive file is created", asyn
   expect(existsSync(archive)).toBe(false);
 });
 
-test("a hard-linked ledger: 3", async () => {
+test.skipIf(!archiveWrites)("a hard-linked ledger: 3", async () => {
   const { dir, path } = fresh();
   linkSync(path, join(dir, "y.md"));
   const result = await run(["close", path, "2"]);
@@ -122,7 +122,7 @@ test("a hard-linked ledger: 3", async () => {
   expect(result.stderr).toContain("hard link");
 });
 
-test("--dry-run prints the ledger diff and the archive summary and writes neither", async () => {
+test.skipIf(!archiveWrites)("--dry-run prints the ledger diff and the archive summary and writes neither", async () => {
   const { path, archive } = fresh();
   const result = await run(["close", path, "2", "--dry-run"]);
   expect(result.code).toBe(0);
@@ -136,7 +136,7 @@ test("--dry-run prints the ledger diff and the archive summary and writes neithe
   expect(existsSync(archive)).toBe(false);
 });
 
-test("--note with the default backup writes the note frame and the archive frame", async () => {
+test.skipIf(!archiveWrites)("--note with the default backup writes the note frame and the archive frame", async () => {
   const { path, archive } = fresh();
   const result = await run(["close", path, "2", "--status", "已修", "--note", "复核：通过"]);
   expect(result.code).toBe(0);
@@ -148,7 +148,7 @@ test("--note with the default backup writes the note frame and the archive frame
   expect(text.indexOf("issuemd:archived kind=body key=2")).toBeLessThan(text.indexOf("### 关闭复核记录 #2"));
 });
 
-test("ids the body reserved by reference are named when the body moves out", async () => {
+test.skipIf(!archiveWrites)("ids the body reserved by reference are named when the body moves out", async () => {
   const text = canonical.replace("**根因**：宽度写死在 CSS 变量。", "**根因**：宽度写死在 CSS 变量，见 #21。");
   const { path } = fresh(text);
   const result = await run(["close", path, "2"]);
@@ -156,7 +156,7 @@ test("ids the body reserved by reference are named when the body moves out", asy
   expect(result.stderr).toContain("note: no longer reserved after the body moved out: #21");
 });
 
-test("a retried close on the closed id checks the frame: missing frame exits 3", async () => {
+test.skipIf(!archiveWrites)("a retried close on the closed id checks the frame: missing frame exits 3", async () => {
   const { path, archive } = fresh();
   await run(["close", path, "2"]);
   expect((await run(["close", path, "2"])).stdout).toBe("(no changes)\n");
@@ -166,7 +166,7 @@ test("a retried close on the closed id checks the frame: missing frame exits 3",
   expect(result.stderr).toContain("x.archive.md");
 });
 
-test("N1: a stale pointer on the open id is removed by --drop-body and --keep-body, replaced by a default close", async () => {
+test.skipIf(!archiveWrites)("N1: a stale pointer on the open id is removed by --drop-body and --keep-body, replaced by a default close", async () => {
   const stale = (path: string) => {
     const lines = parseLedger(read(path)).lines;
     writeFileSync(path, setArchivedPointer(lines, parseLedger(read(path)), "2", "f".repeat(16)).join("\n") + "\n");
@@ -183,7 +183,7 @@ test("N1: a stale pointer on the open id is removed by --drop-body and --keep-bo
   expect(pointers(path)).toEqual([["2", payloadSha(payload2).slice(0, 16)]]);
 });
 
-test("ISSUEMD_TEST_DATE dates the frame only when ISSUEMD_TEST_HOOKS=1", async () => {
+test.skipIf(!archiveWrites)("ISSUEMD_TEST_DATE dates the frame only when ISSUEMD_TEST_HOOKS=1", async () => {
   process.env.ISSUEMD_TEST_DATE = "2030-01-02";
   const ignored = fresh();
   await run(["close", ignored.path, "2"]);
@@ -194,7 +194,7 @@ test("ISSUEMD_TEST_DATE dates the frame only when ISSUEMD_TEST_HOOKS=1", async (
   expect(read(used.archive)).toContain("date=2030-01-02");
 });
 
-test("an existing identical frame is reused, not duplicated", async () => {
+test.skipIf(!archiveWrites)("an existing identical frame is reused, not duplicated", async () => {
   const { path, archive } = fresh();
   const existing = [ARCHIVE_HEADER("x.md"), serializeArchiveFrame({ kind: "body", key: "2", date: "2020-01-01", payload: payload2 })]
     .map((block) => block.join("\n")).join("\n\n") + "\n";
@@ -207,7 +207,7 @@ test("an existing identical frame is reused, not duplicated", async () => {
 // Task 11 review: reusing the only frame of an archive that may already be
 // committed (close → commit → reopen → close) must not claim it was created
 // now; the reuse note is conditional.
-test("close → reopen → close reuses the frame and does not say 'created'", async () => {
+test.skipIf(!archiveWrites)("close → reopen → close reuses the frame and does not say 'created'", async () => {
   const { path } = fresh();
   expect((await run(["close", path, "2"])).code).toBe(0);
   expect((await run(["reopen", path, "2"])).code).toBe(0);

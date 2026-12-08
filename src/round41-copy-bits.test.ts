@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 41 Task 14 (F3a-F3c, F4; G6-G9): list --all section headers, W250
 // closed-row line, W278 copy hint naming both header lines, stamp docs.
@@ -55,7 +55,7 @@ test("G7: W250 on a closed singleton names (closed row L<n>)", async () => {
   expect(check.stdout).toContain(`(closed row L${row})`);
 });
 
-test("G8: W278 copy hint names both header lines; W277 rename wording keeps line 2", async () => {
+test.skipIf(!archiveWrites)("G8: W278 copy hint names both header lines; W277 rename wording keeps line 2", async () => {
   const path = fresh();
   expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
   const copy = join(path, "..", "y.md");

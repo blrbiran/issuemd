@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 41 H2 (#253 criterion 2): every write verb's changing --dry-run
 // receipt starts with `preview: `. H3 (#245, #123): a single-gap W282 carries
@@ -56,7 +56,7 @@ test("section preview receipt", async () => {
 test("split preview receipt", async () => {
   await previews(["split", fixture(), "7–20"]);
 });
-test("compact preview receipt", async () => {
+test.skipIf(!archiveWrites)("compact preview receipt", async () => {
   const criteria = "**验收判据**：重启后保持上次宽度。\n";
   const rounds = ["", "**第一轮复核（2026-11-01）**：仍可复现。", "", "**第二轮复核（2026-11-10）**：仍可复现，换了浏览器。"];
   const path = fixture(canonical.replace(criteria, criteria + rounds.join("\n") + "\n"));

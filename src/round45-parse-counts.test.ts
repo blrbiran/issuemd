@@ -63,8 +63,7 @@ test.each([["status", "观察"], ["priority", "P0"]] as const)("%s batch applies
   } finally { __setTestHook(undefined); }
 });
 
-test.each(["\n", "\r\n"] as const)("close reuses serially identical source and final candidate work (%p)", async (eol) => {
-  if (process.platform === "win32") return; // Archive writes are unsupported there.
+test.skipIf(!archiveWrites).each(["\n", "\r\n"] as const)("close reuses serially identical source and final candidate work (%p)", async (eol) => {
   const path = join(dir, "close.md");
   const source = "﻿" + canonical.replaceAll("\n", eol);
   writeFileSync(path, source);
@@ -91,7 +90,7 @@ import { inventoryCloseNotes } from "./close-notes.js";
 import { proseScan } from "./ledger-search.js";
 import { appendixBlankRuns } from "./blank-lines.js";
 import { projectionStats, resetProjectionStats, countingProjections } from "./ledger-facts.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 test("one check executes each shared projection once (round 62)", async () => {
   const path = join(dir, "projections.md");

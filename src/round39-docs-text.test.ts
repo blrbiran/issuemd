@@ -5,7 +5,7 @@ import { run } from "./cli.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { directoryEntries, prepareArchive, siblingArchives } from "./archive-file.js";
 import { archivedPointers, parseLedger } from "./ledger.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 39 Task 13: help and reference text match the contract (#232 #254
 // #257 #193), and a copied or renamed ledger is told how to bring its
@@ -162,7 +162,7 @@ async function copiedBeside() {
   return { path, copy };
 }
 
-test("#258: text check rolls a missing archive into one W278 line naming the sibling archive", async () => {
+test.skipIf(!archiveWrites)("#258: text check rolls a missing archive into one W278 line naming the sibling archive", async () => {
   const { copy } = await copiedBeside();
   const checked = await run(["check", copy]);
   expect(checked.code).toBe(0);
@@ -180,7 +180,7 @@ test("#258: text check rolls a missing archive into one W278 line naming the sib
   for (const entry of entries) expect(entry.message).toContain("x.archive.md");
 });
 
-test("#258: the rollup flag stays internal: --json W278 entries keep their four fields", async () => {
+test.skipIf(!archiveWrites)("#258: the rollup flag stays internal: --json W278 entries keep their four fields", async () => {
   const { copy } = await copiedBeside();
   const json = JSON.parse((await run(["check", copy, "--json"])).stdout);
   for (const list of [json.warnings, json.diagnostics.warnings]) {
@@ -190,7 +190,7 @@ test("#258: the rollup flag stays internal: --json W278 entries keep their four 
   }
 });
 
-test("#258: the named fix works: copy the archive and edit its line 2", async () => {
+test.skipIf(!archiveWrites)("#258: the named fix works: copy the archive and edit its line 2", async () => {
   const { path, copy } = await copiedBeside();
   const archive = readFileSync(join(path, "..", "x.archive.md"), "utf8").replace("ledger=x.md -->", "ledger=y.md -->");
   writeFileSync(join(path, "..", "y.archive.md"), archive);
@@ -199,7 +199,7 @@ test("#258: the named fix works: copy the archive and edit its line 2", async ()
   expect(checked.stdout).not.toContain("W278");
 });
 
-test("#258: with no matching sibling the hint still says how to handle a copy", async () => {
+test.skipIf(!archiveWrites)("#258: with no matching sibling the hint still says how to handle a copy", async () => {
   const { copy } = await copiedBeside();
   const elsewhere = join(freshDir(), "z.md");
   copyFileSync(copy, elsewhere);
@@ -212,7 +212,7 @@ test("#258: with no matching sibling the hint still says how to handle a copy", 
   expect(w278[0]).toContain("ledger=z.md");
 });
 
-test("#258: a sibling archive that lacks a pointed-to frame is not named", async () => {
+test.skipIf(!archiveWrites)("#258: a sibling archive that lacks a pointed-to frame is not named", async () => {
   const { path, copy } = await copiedBeside();
   // An unrelated archive beside it: same header shape, no matching frames.
   writeFileSync(join(path, "..", "w.archive.md"), "# w.md 归档\n<!-- issuemd:archive-file:v1 ledger=w.md -->\n");
@@ -221,7 +221,7 @@ test("#258: a sibling archive that lacks a pointed-to frame is not named", async
   expect(checked.stdout).toContain("'x.archive.md'");
 });
 
-test("#258: an archive write on the copy gives the same hint", async () => {
+test.skipIf(!archiveWrites)("#258: an archive write on the copy gives the same hint", async () => {
   const { copy } = await copiedBeside();
   const refused = await run(["close", copy, "4", "--criteria-from-body", "--dry-run"]);
   expect(refused.code).toBe(3);
@@ -241,7 +241,7 @@ test("show and list --with-body name a W281 continuation on stderr", async () =>
   expect(listed.stderr).toContain("(W281)");
 });
 
-test("#258: a sibling archive over 64 MiB is not read", async () => {
+test.skipIf(!archiveWrites)("#258: a sibling archive over 64 MiB is not read", async () => {
   const { path } = await copiedBeside();
   const dir = join(path, "..");
   const huge = join(dir, "w.archive.md");
@@ -251,7 +251,7 @@ test("#258: a sibling archive over 64 MiB is not read", async () => {
   expect(names).toEqual(["x.archive.md"]);
 });
 
-test("#258: prepareArchive reuses siblings the caller already read for that directory", async () => {
+test.skipIf(!archiveWrites)("#258: prepareArchive reuses siblings the caller already read for that directory", async () => {
   const { path, copy } = await copiedBeside();
   const dir = join(path, "..");
   const read = siblingArchives(dir, directoryEntries(dir), "y.archive.md");

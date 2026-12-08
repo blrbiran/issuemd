@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run, snapshotOf } from "./cli.js";
 import { round42Fixtures } from "../tests/round42-fixtures.js";
+import { archiveWrites } from "../tests/kit.js";
 
 // Round 42 B4 (#268): an applied write's JSON says what it read and what it
 // left. `snapshot` is the content baseline as the command leaves it.
@@ -33,7 +34,7 @@ const cases: { name: string; argv: (path: string) => string[] }[] = [
 ];
 
 for (const { name, argv } of cases) {
-  test(`${name} applied --json carries snapshotBefore (pre-write) and snapshot (post-write)`, async () => {
+  test.skipIf(!archiveWrites && name === "close")(`${name} applied --json carries snapshotBefore (pre-write) and snapshot (post-write)`, async () => {
     const path = fixture();
     const args = argv(path);
     let extra: string[] = [];
@@ -52,7 +53,7 @@ for (const { name, argv } of cases) {
     expect(json.snapshot).not.toBe(json.snapshotBefore);
   });
 
-  test(`${name} --dry-run --json has no snapshotBefore`, async () => {
+  test.skipIf(!archiveWrites && name === "close")(`${name} --dry-run --json has no snapshotBefore`, async () => {
     const path = fixture();
     const json = JSON.parse((await run([...argv(path), "--dry-run", "--json"])).stdout);
     expect(json.ok).toBe(true);

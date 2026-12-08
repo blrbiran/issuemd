@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { roundBlocks } from "./compaction.js";
 import { parseLedger } from "./ledger.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 38 Task 4 (spec §4.2, §8 R3/R5/R6/R8, §9 Q1/Q5/Q6/Q8): `body --append`
 // and `narrow --note` stamp the round they write.
@@ -45,7 +45,7 @@ const stamps = (text: string) => [...text.matchAll(/<!-- issuemd:seq (\d+) /gu)]
 
 const CRITERIA_BODY = "**现象**：p\n\n**验收判据**\n\n- 甲\n";
 
-test("three appends stamp 1, 2, 3 and keep-latest 1 keeps the third whatever its label says", async () => {
+test.skipIf(!archiveWrites)("three appends stamp 1, 2, 3 and keep-latest 1 keeps the third whatever its label says", async () => {
   const path = await ledgerFile(CRITERIA_BODY);
   expect((await append(path, "第一次复测通过。\n")).code).toBe(0);
   expect((await append(path, "**它依赖 PATH 里有 node。**\n\n第二次。\n")).code).toBe(0);
@@ -67,7 +67,7 @@ test("the injected label is dated and takes 2, 3 suffixes on a clash", async () 
   expect(readFileSync(path, "utf8")).toContain(`**复测记录（${D}） 3**：${stamp(1)}\n\n新的一轮。`);
 });
 
-test("--before the topmost round ranks the new block newest (acceptance 2)", async () => {
+test.skipIf(!archiveWrites)("--before the topmost round ranks the new block newest (acceptance 2)", async () => {
   const path = await ledgerFile(CRITERIA_BODY);
   expect((await append(path, "**第1轮复测**：a\n")).code).toBe(0);
   expect((await append(path, "**第2轮复测**：b\n")).code).toBe(0);
@@ -114,7 +114,7 @@ test("an append whose only labels are continuations is not stamped (§9 Q1)", as
   expect(stamps(text)).toEqual([1]);
 });
 
-test("--before a 补充 into an older block does not make it newest (§9 Q8)", async () => {
+test.skipIf(!archiveWrites)("--before a 补充 into an older block does not make it newest (§9 Q8)", async () => {
   const path = await ledgerFile(CRITERIA_BODY);
   expect((await append(path, "**第1轮复测**：a\n")).code).toBe(0);
   expect((await append(path, "**第2轮复测**：b\n")).code).toBe(0);
@@ -137,7 +137,7 @@ test("narrow --note writes a dated, stamped **复核记录（date）** (§9 Q5)"
   expect(text).not.toContain(`${D} 收窄判据`);
 });
 
-test("seq continues past archived blocks (R3)", async () => {
+test.skipIf(!archiveWrites)("seq continues past archived blocks (R3)", async () => {
   const path = await ledgerFile(CRITERIA_BODY);
   for (const n of [1, 2, 3]) expect((await append(path, `**第${n}轮复测**：r${n}\n`)).code).toBe(0);
   const preview = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
@@ -165,7 +165,7 @@ test("seq counts in-ledger evidence frames (--move-evidence, §9 Q6)", async () 
   expect(readFileSync(path, "utf8")).toContain(`**第3轮复测**：c${stamp(3)}`);
 });
 
-test("an unreadable archive leaves the append unstamped with one note (R3)", async () => {
+test.skipIf(!archiveWrites)("an unreadable archive leaves the append unstamped with one note (R3)", async () => {
   const path = await ledgerFile(CRITERIA_BODY);
   for (const n of [1, 2]) expect((await append(path, `**第${n}轮复测**：r${n}\n`)).code).toBe(0);
   const preview = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
@@ -372,7 +372,7 @@ test("--from-manifest restores, drops and strips with the same counts; the dry-r
 // continuation-first append is not a new round, narrow and R5 refusals note
 // an unstamped round.
 
-test("an append strips a copied stamp and stamps the new round itself", async () => {
+test.skipIf(!archiveWrites)("an append strips a copied stamp and stamps the new round itself", async () => {
   const path = await ledgerFile(CRITERIA_BODY);
   expect((await append(path, "**第1轮复测**：a\n")).code).toBe(0);
   expect((await append(path, "**第2轮复测**：b\n")).code).toBe(0);
@@ -408,7 +408,7 @@ test("a stamp past the seq cap is never written; the round is noted as unstamped
   expect(stamps(text)).toEqual([999999999]);
 });
 
-test("an append that opens with a continuation label is not a new round (§9 Q1)", async () => {
+test.skipIf(!archiveWrites)("an append that opens with a continuation label is not a new round (§9 Q1)", async () => {
   for (const before of [[], ["--before", "第3轮复测"]]) {
     const path = await ledgerFile(CRITERIA_BODY);
     for (const n of [2, 3]) expect((await append(path, `**第${n}轮复测**：r${n}\n`)).code).toBe(0);
@@ -424,7 +424,7 @@ test("an append that opens with a continuation label is not a new round (§9 Q1)
   }
 });
 
-test("narrow --note reports an unstamped round when the archive is unreadable", async () => {
+test.skipIf(!archiveWrites)("narrow --note reports an unstamped round when the archive is unreadable", async () => {
   const path = await ledgerFile(CRITERIA_BODY);
   for (const n of [1, 2]) expect((await append(path, `**第${n}轮复测**：r${n}\n`)).code).toBe(0);
   const preview = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
@@ -510,7 +510,7 @@ test("--from-manifest reports a restore-only item's stamp counts like a single r
   expect(mixed.stamps).toEqual({ restored: 2, dropped: 0, stripped: 1 });
 });
 
-test("acceptance 6: a stamped body moved --to-archive comes back --from-archive byte for byte, stamps included", async () => {
+test.skipIf(!archiveWrites)("acceptance 6: a stamped body moved --to-archive comes back --from-archive byte for byte, stamps included", async () => {
   const path = await ledgerFile(`${STAMPED_BODY}\n**第3轮复测**：c <!-- issuemd:seq 3 2026-11-03 -->\n`);
   const original = readFileSync(path, "utf8");
   const apply = async (args: string[]) => {

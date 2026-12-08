@@ -3,7 +3,7 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "./archive-file.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 38 rehearsal finding: in `--all-open` / `compact --bodies`, an id
 // whose older rounds hold the only reference to a reserved id is skipped and
@@ -51,7 +51,7 @@ const stamped = [`**复测记录（2026-11-01）**${stamp(1)}`, "一轮", "", `*
 const cited = ["本台账：", `**复测记录（2026-11-01）**${stamp(1)}`, "一轮 #485", "",
   `**复测记录（2026-11-02）**${stamp(2)}`, "二轮", ""].join("\n");
 
-test("--all-open skips and names an id whose move would free referenced ids; the rest moves", async () => {
+test.skipIf(!archiveWrites)("--all-open skips and names an id whose move would free referenced ids; the rest moves", async () => {
   const path = await ledgerFile([cited, stamped]);
   const dry = await run(["body", path, "--all-open", "--to-archive", "--keep-latest", "1", "--dry-run", "--json"]);
   expect(dry.code).toBe(0);
@@ -74,7 +74,7 @@ test("--all-open skips and names an id whose move would free referenced ids; the
   expect((await run(["check", path])).code).toBe(0);
 });
 
-test("the single-id form still refuses with exit 3", async () => {
+test.skipIf(!archiveWrites)("the single-id form still refuses with exit 3", async () => {
   const path = await ledgerFile([cited]);
   const before = readFileSync(path);
   const result = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
@@ -93,7 +93,7 @@ test("the single-id form still refuses with exit 3", async () => {
   expect(readFileSync(path)).toEqual(before);
 });
 
-test("compact --bodies skips the id too", async () => {
+test.skipIf(!archiveWrites)("compact --bodies skips the id too", async () => {
   const path = await ledgerFile([cited, stamped]);
   const dry = await run(["compact", path, "--bodies", "keep-latest=1", "--dry-run"]);
   expect(dry.code).toBe(0);
@@ -104,7 +104,7 @@ test("compact --bodies skips the id too", async () => {
   expect(readFileSync(path, "utf8")).toContain("一轮 #485");
 });
 
-test("check lists the id under skipped, not candidates", async () => {
+test.skipIf(!archiveWrites)("check lists the id under skipped, not candidates", async () => {
   const path = await ledgerFile([cited, stamped]);
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
   expect(json.compaction.candidates.map(({ id }: { id: string }) => id)).toEqual(["2"]);
@@ -114,7 +114,7 @@ test("check lists the id under skipped, not candidates", async () => {
   expect(text.stdout).toMatch(/compaction: 1 issue\(s\) hold [\d.]+ KiB of older rounds — issuemd body /);
 });
 
-test("a missing archive with pointers: the batch refuses and check reports blocked", async () => {
+test.skipIf(!archiveWrites)("a missing archive with pointers: the batch refuses and check reports blocked", async () => {
   const path = await ledgerFile([stamped, stamped]);
   expect((await bodyApply(path, ["1", "--to-archive", "--keep-latest", "1"])).code).toBe(0);
   const archive = join(path, "..", "ledger.archive.md");
@@ -131,7 +131,7 @@ test("a missing archive with pointers: the batch refuses and check reports block
   expect(line).not.toContain("issuemd body");
 });
 
-test("two ids that each hold the same reference: the first moves, the second is skipped", async () => {
+test.skipIf(!archiveWrites)("two ids that each hold the same reference: the first moves, the second is skipped", async () => {
   const path = await ledgerFile([cited, cited]);
   const dry = await run(["body", path, "--all-open", "--to-archive", "--keep-latest", "1", "--dry-run", "--json"]);
   expect(dry.code).toBe(0);

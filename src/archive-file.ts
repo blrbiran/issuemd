@@ -132,8 +132,19 @@ export function archiveHeaderLedger(text: string): string | undefined {
  * fsync; Windows offers neither reliably, so it gets the read paths only
  * (spec §12). `platform` is injectable for tests.
  */
-export function archiveWritesSupported(platform: NodeJS.Platform = process.platform): boolean {
+export function archiveWritesSupported(platform: NodeJS.Platform = hostPlatform()): boolean {
   return platform !== "win32";
+}
+
+/**
+ * The platform archive writes are judged for. ISSUEMD_TEST_PLATFORM=win32
+ * stands in for Windows (round 70), so the whole suite can run the Windows
+ * refusal paths on any OS. It can only take archive writes away, never grant
+ * them, so unlike the other test hooks it does not need ISSUEMD_TEST_HOOKS=1
+ * (which several tests reset mid-run in the shared bun process).
+ */
+function hostPlatform(): NodeJS.Platform {
+  return process.env.ISSUEMD_TEST_PLATFORM === "win32" ? "win32" : process.platform;
 }
 
 // ---- frames ------------------------------------------------------------

@@ -3,7 +3,7 @@ import { chmodSync, linkSync, readFileSync, unlinkSync, writeFileSync } from "no
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { __resetTestParseCounts, __setTestHook, __testParseCounts } from "./io.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 69 (S69-1): W201 advice asks the archive first. When archive writes
 // are blocked the advice is the trimmed copy, and reaching that answer no
@@ -31,8 +31,7 @@ async function checked(path: string) {
   }
 }
 
-test("a movable body gets the move advice after one candidate check", async () => {
-  if (process.platform === "win32") return; // Archive writes are unsupported there.
+test.skipIf(!archiveWrites)("a movable body gets the move advice after one candidate check", async () => {
   const path = join(dir, "open.md");
   writeFileSync(path, ledger);
   const { result, checks } = await checked(path);
@@ -78,16 +77,14 @@ async function pointedLedger(name: string, ids: string[]) {
   return { path, archive: join(dir, `${name}.archive.md`) };
 }
 
-test("with a pointer of the same id, the advice still moves when the archive holds it", async () => {
-  if (process.platform === "win32") return;
+test.skipIf(!archiveWrites)("with a pointer of the same id, the advice still moves when the archive holds it", async () => {
   const { path } = await pointedLedger("same-id", ["2"]);
   const { result, checks } = await checked(path);
   expect(result.stdout).toContain("move older rounds out with: issuemd body");
   expect(checks).toBe(2);
 });
 
-test("an archive missing under a same-id pointer is refused by the second probe", async () => {
-  if (process.platform === "win32") return;
+test.skipIf(!archiveWrites)("an archive missing under a same-id pointer is refused by the second probe", async () => {
   const { path, archive } = await pointedLedger("same-id-missing", ["2"]);
   unlinkSync(archive);
   const { result } = await checked(path);
@@ -95,8 +92,7 @@ test("an archive missing under a same-id pointer is refused by the second probe"
   expect(result.stdout).not.toContain("move older rounds out");
 });
 
-test("a frame another id points to is missing: the first probe refuses before any candidate", async () => {
-  if (process.platform === "win32") return;
+test.skipIf(!archiveWrites)("a frame another id points to is missing: the first probe refuses before any candidate", async () => {
   const { path, archive } = await pointedLedger("other-id-dangling", ["3"]);
   // The archive keeps its header but loses #3's frame: #3's pointer dangles (W278).
   writeFileSync(archive, readFileSync(archive, "utf8").split("\n").slice(0, 2).join("\n") + "\n");
@@ -106,8 +102,8 @@ test("a frame another id points to is missing: the first probe refuses before an
   expect({ checks, parses, candidates }).toEqual({ checks: 1, parses: 1, candidates: 0 });
 });
 
-test("an unreadable archive gives the trimmed advice", async () => {
-  if (process.platform === "win32" || process.getuid?.() === 0) return; // root reads mode 000
+test.skipIf(!archiveWrites)("an unreadable archive gives the trimmed advice", async () => {
+  if (process.getuid?.() === 0) return; // root reads mode 000
   const { path, archive } = await pointedLedger("unreadable", ["3"]);
   chmodSync(archive, 0);
   try {

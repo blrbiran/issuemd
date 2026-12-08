@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
 import { setPidNamespaceReaderForTest } from "./lock.js";
+import { archiveWrites } from "../tests/kit.js";
 
 // Round 38 #222: a write that waits on a provably stale lock (same host, pid
 // gone, at least 60 s old, bytes unchanged) reclaims it and proceeds. Locks
@@ -154,7 +155,7 @@ const closeLedger = async () => {
 };
 const archiveOf = (path: string) => path.replace(/\.md$/, ".archive.md");
 
-test("a close whose lock token is gone at the ledger rename (archive frame already landed) leaves the ledger unchanged", async () => {
+test.skipIf(!archiveWrites)("a close whose lock token is gone at the ledger rename (archive frame already landed) leaves the ledger unchanged", async () => {
   const path = await closeLedger();
   const before = readFileSync(path, "utf8");
   const intruder = `${process.pid}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=intruder2\n`;
@@ -174,7 +175,7 @@ test("a close whose lock token is gone at the ledger rename (archive frame alrea
   rmSync(lockOf(path));
 });
 
-test("a close whose lock token is gone right before the archive rename writes nothing at all", async () => {
+test.skipIf(!archiveWrites)("a close whose lock token is gone right before the archive rename writes nothing at all", async () => {
   const path = await closeLedger();
   const before = readFileSync(path, "utf8");
   const intruder = `${process.pid}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=intruder3\n`;

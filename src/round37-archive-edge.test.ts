@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 37 A1 review: edge cases of reading a body from `<stem>.archive.md`.
 
@@ -28,7 +28,7 @@ const PHENOMENON = "**现象**：侧栏固定 240px，无法拖拽。";
 const siblingRow = (path: string) =>
   writeFileSync(path, readFileSync(path, "utf8").replace("| 2 | 已修 | P1 |", "| 2, 30 | 已修 | P1 |"));
 
-test("list --with-body: one problem note per pointer, also with --expand and multi-id rows", async () => {
+test.skipIf(!archiveWrites)("list --with-body: one problem note per pointer, also with --expand and multi-id rows", async () => {
   const { path, archive, dir } = await closed();
   siblingRow(path);
   writeFileSync(join(dir, "elsewhere.md"), readFileSync(archive));
@@ -39,7 +39,7 @@ test("list --with-body: one problem note per pointer, also with --expand and mul
   }
 });
 
-test("a renamed (foreign) archive is named, not shown, and not called missing", async () => {
+test.skipIf(!archiveWrites)("a renamed (foreign) archive is named, not shown, and not called missing", async () => {
   const { path, archive } = await closed();
   writeFileSync(archive, readFileSync(archive, "utf8").replace("ledger=x.md", "ledger=old.md"));
   const shown = await run(["show", path, "2", "--json"]);
@@ -50,7 +50,7 @@ test("a renamed (foreign) archive is named, not shown, and not called missing", 
   expect((await run(["show", path, "2", "--body-only"])).code).toBe(1);
 });
 
-test("two pointers for one id: no body is guessed", async () => {
+test.skipIf(!archiveWrites)("two pointers for one id: no body is guessed", async () => {
   const { path } = await closed();
   const text = readFileSync(path, "utf8");
   const pointer = text.split("\n").find((line) => line.startsWith("<!-- issuemd:archived kind=body key=2 "))!;
@@ -60,7 +60,7 @@ test("two pointers for one id: no body is guessed", async () => {
   expect(view.bodyUnavailable.problem).toMatch(/#2 has 2 archive pointers \(L\d+, L\d+\)/);
 });
 
-test("a multi-id row whose pointer names a sibling id shows that body and says whose it is", async () => {
+test.skipIf(!archiveWrites)("a multi-id row whose pointer names a sibling id shows that body and says whose it is", async () => {
   const { path } = await closed();
   siblingRow(path);
   const shown = await run(["show", path, "30"]);
@@ -74,7 +74,7 @@ test("a multi-id row whose pointer names a sibling id shows that body and says w
   expect(listed.issues.find((issue: { id: string }) => issue.id === "30").body.content).toContain(PHENOMENON);
 });
 
-test("a symlinked ledger reads the archive file beside its target", async () => {
+test.skipIf(!archiveWrites)("a symlinked ledger reads the archive file beside its target", async () => {
   const { path } = await closed();
   const other = join(root, `link-${++seq}`);
   mkdirSync(other);
@@ -86,7 +86,7 @@ test("a symlinked ledger reads the archive file beside its target", async () => 
   expect(shown.stderr).toContain("x.archive.md");
 });
 
-test("a torn archive tail does not hide a complete frame before it", async () => {
+test.skipIf(!archiveWrites)("a torn archive tail does not hide a complete frame before it", async () => {
   const { path, archive } = await closed();
   writeFileSync(archive, readFileSync(archive, "utf8") + "\n### #9 关闭正文（issuemd 外置，勿手改）\n<!-- issuemd:archive:v1 kind=body key=9 sha256=");
   const shown = await run(["show", path, "2", "--body-only"]);
@@ -94,7 +94,7 @@ test("a torn archive tail does not hide a complete frame before it", async () =>
   expect(shown.stdout).toContain(PHENOMENON);
 });
 
-test("a pointer next to a kept body: the kept body is shown and the conflict named", async () => {
+test.skipIf(!archiveWrites)("a pointer next to a kept body: the kept body is shown and the conflict named", async () => {
   const framed = await closed();
   const kept = fresh();
   expect((await run(["close", kept.path, "2", "--criteria-from-body", "--keep-body"])).code).toBe(0);
@@ -108,7 +108,7 @@ test("a pointer next to a kept body: the kept body is shown and the conflict nam
   expect(shown.stderr).toMatch(/#2 also has an archive pointer \(L\d+\).*W278/);
 });
 
-test("label line numbers in an archive-file body are archive-file lines", async () => {
+test.skipIf(!archiveWrites)("label line numbers in an archive-file body are archive-file lines", async () => {
   const text = canonical.replace("**期望**：可拖拽并记忆。", "**备注**：甲\n**备注**：乙");
   const { path, archive } = await closed(text);
   const shown = await run(["show", path, "2", "--label", "备注", "--occurrence", "2"]);
@@ -119,7 +119,7 @@ test("label line numbers in an archive-file body are archive-file lines", async 
   expect(shown.stderr).toContain(`(${expected.join(", ")}); showing occurrence 2 (${expected[1]})`);
 });
 
-test("stdin ledger: the warning asks for a real path, never 'issuemd check -'", async () => {
+test.skipIf(!archiveWrites)("stdin ledger: the warning asks for a real path, never 'issuemd check -'", async () => {
   const { path } = await closed();
   const child = Bun.spawn(["bun", "run", "bin/issuemd.ts", "show", "-", "2"], { stdin: Bun.file(path), stdout: "pipe", stderr: "pipe" });
   const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);

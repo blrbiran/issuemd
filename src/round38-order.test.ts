@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { classifyLabelLine, planEvidenceMove, roundBlocks, type EvidencePlan } from "./compaction.js";
 import { parseLedger } from "./ledger.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 38 Task 3 (spec §4.3, §8 R2/R12, §9 Q1–Q3): rank review rounds by the
 // stamp on their head line, infer legacy order from evidence, and keep every
@@ -343,7 +343,7 @@ test("quoted stamp is inert", async () => {
   expect(moved(result)).toEqual(["第一轮复核（2026-11-01）"]);
 });
 
-test("--block on stamped sentence label", async () => {
+test.skipIf(!archiveWrites)("--block on stamped sentence label", async () => {
   const path = await ledgerFile([
     `**它依赖 PATH 里有 node。**${stamp(1)}`,
     "",
@@ -366,7 +366,7 @@ test("--keep accepts a stamped head and keeps it outside N", async () => {
   expect(moved(result)).toEqual(["复测记录"]);
 });
 
-test("dry-run text and --json carry the order source", async () => {
+test.skipIf(!archiveWrites)("dry-run text and --json carry the order source", async () => {
   const stamped = await ledgerFile([`**复测记录**：a${stamp(1)}`, "", `**复测记录 2**：b${stamp(2)}`, ""].join("\n"));
   const text = await run(["body", stamped, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
   expect(text.code).toBe(0);

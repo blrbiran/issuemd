@@ -6,7 +6,7 @@ import { run } from "./cli.js";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from "./archive-file.js";
 import { checkLedger, STRICT_EXEMPT_WARNINGS } from "./ledger-check.js";
 import { built } from "../tests/built.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 37 C, Task 7 (spec §7, §15.1, §15.5): reading archived evidence back,
 // `find` on the new frame kinds, and the check diagnostics W278/W279/size.
@@ -58,7 +58,7 @@ const checkStdin = (text: string, ...extra: string[]) =>
 const archiveText = (frames: Parameters<typeof serializeArchiveFrame>[0][]) =>
   [...ARCHIVE_HEADER("x.md"), ...frames.flatMap((frame) => ["", ...serializeArchiveFrame(frame)])].join("\n") + "\n";
 
-test("show --archived expands evidence in place", async () => {
+test.skipIf(!archiveWrites)("show --archived expands evidence in place", async () => {
   const f = fresh(with2());
   const before = await run(["show", f.path, "2", "--body-only"]);
   expect(before.code).toBe(0);
@@ -83,7 +83,7 @@ test("show --archived expands evidence in place", async () => {
   expect((await run(["show", f.path, "1", "--label", "验收判据", "--archived"])).code).not.toBe(2);
 });
 
-test("show --archived with a missing frame exits 3 and points at W278", async () => {
+test.skipIf(!archiveWrites)("show --archived with a missing frame exits 3 and points at W278", async () => {
   const f = fresh(with2());
   await moveOld(f.path);
   unlinkSync(f.archive);
@@ -93,7 +93,7 @@ test("show --archived with a missing frame exits 3 and points at W278", async ()
   expect(shown.stderr).toContain("W278");
 });
 
-test("show --json archivedEvidence", async () => {
+test.skipIf(!archiveWrites)("show --json archivedEvidence", async () => {
   const f = fresh(with2());
   await moveOld(f.path);
   const json = JSON.parse((await run(["show", f.path, "2", "--json"])).stdout);
@@ -125,7 +125,7 @@ test("find hits section frames with id null and section title", async () => {
   expect(text).toContain("「复核记录」");
 });
 
-test("hand-deleted pointer surfaces as W279", async () => {
+test.skipIf(!archiveWrites)("hand-deleted pointer surfaces as W279", async () => {
   const f = fresh(with2());
   await moveOld(f.path);
   const lines = read(f.path).split("\n");
@@ -145,7 +145,7 @@ test("hand-deleted pointer surfaces as W279", async () => {
   expect(strict.stdout).toContain("W279");
 });
 
-test("restored frame is not an orphan", async () => {
+test.skipIf(!archiveWrites)("restored frame is not an orphan", async () => {
   const f = fresh(with2());
   await moveOld(f.path);
   await apply(f.path, ["2", "--from-archive"]);
@@ -155,7 +155,7 @@ test("restored frame is not an orphan", async () => {
   expect(json.archive.orphanFrames).toEqual([]);
 });
 
-test("frames referenced from a body frame or kept body are not orphans", async () => {
+test.skipIf(!archiveWrites)("frames referenced from a body frame or kept body are not orphans", async () => {
   const closed = fresh(with2());
   await moveOld(closed.path);
   expect((await run(["close", closed.path, "2", "--status", "已修", "--criteria", "ok"])).code).toBe(0);
@@ -203,7 +203,7 @@ test("W278 for evidence marker outside open bodies", async () => {
   expect(codes(checkLedger(other, "-").warnings, "W278")).toHaveLength(1);
 });
 
-test("W278: duplicate in-place marker is reported without an archive file (stdin)", async () => {
+test.skipIf(!archiveWrites)("W278: duplicate in-place marker is reported without an archive file (stdin)", async () => {
   const f = fresh(with2());
   await moveOld(f.path);
   const lines = read(f.path).split("\n");
@@ -215,7 +215,7 @@ test("W278: duplicate in-place marker is reported without an archive file (stdin
   expect(w278[0]!.message).toContain("appears 2 times");
 });
 
-test("W278: in-place marker whose frame is missing or ambiguous", async () => {
+test.skipIf(!archiveWrites)("W278: in-place marker whose frame is missing or ambiguous", async () => {
   const f = fresh(with2());
   await moveOld(f.path);
   const pointers = markerLines(read(f.path));
@@ -241,7 +241,7 @@ test("W278: criteria marker on an open id", () => {
   expect(w278[0]!.message).toContain("open");
 });
 
-test("W277 anchors on the first in-place marker when 附录 has no pointer", async () => {
+test.skipIf(!archiveWrites)("W277 anchors on the first in-place marker when 附录 has no pointer", async () => {
   const f = fresh(with2());
   await moveOld(f.path);
   writeFileSync(f.archive, read(f.archive) + "torn tail\n");
@@ -250,7 +250,7 @@ test("W277 anchors on the first in-place marker when 附录 has no pointer", asy
   expect(w277[0].line).toBe(markerLines(read(f.path))[0]);
 });
 
-test("size.archivedOut counts markers", async () => {
+test.skipIf(!archiveWrites)("size.archivedOut counts markers", async () => {
   const f = fresh(with2());
   expect((await checkJson(f.path)).size.archivedOut).toEqual({ evidence: 0, section: 0, criteria: 0, closeNote: 0 });
   await moveOld(f.path);
@@ -259,7 +259,7 @@ test("size.archivedOut counts markers", async () => {
 
 // ---- review fixes ----------------------------------------------------------
 
-test("restored evidence that later closed into a body frame is not an orphan", async () => {
+test.skipIf(!archiveWrites)("restored evidence that later closed into a body frame is not an orphan", async () => {
   const f = fresh(with2());
   await moveOld(f.path);
   await apply(f.path, ["2", "--from-archive"]);
@@ -269,7 +269,7 @@ test("restored evidence that later closed into a body frame is not an orphan", a
   expect(codes(json.warnings, "W279")).toEqual([]);
 });
 
-test("close then reopen with evidence pointers: no W278, no W279, still readable", async () => {
+test.skipIf(!archiveWrites)("close then reopen with evidence pointers: no W278, no W279, still readable", async () => {
   const f = fresh(with2());
   const before = (await run(["show", f.path, "2", "--body-only"])).stdout;
   await moveOld(f.path);
@@ -290,7 +290,7 @@ test("close then reopen with evidence pointers: no W278, no W279, still readable
   expect(shown.stdout.startsWith(promoted.trimEnd())).toBe(true);
 });
 
-test("a stray evidence marker is reported once, not also as a missing frame", async () => {
+test.skipIf(!archiveWrites)("a stray evidence marker is reported once, not also as a missing frame", async () => {
   const f = fresh(with2());
   await moveOld(f.path);
   const text = read(f.path);

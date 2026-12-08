@@ -6,7 +6,7 @@ import { payloadSha } from "./archive-file.js";
 import { __setTestHook } from "./io.js";
 import { parseLedger } from "./ledger.js";
 import { setArchivedPointer } from "./ledger-edit.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 36 branch review: one regression test per finding.
 
@@ -25,7 +25,7 @@ const fresh = (text = canonical) => {
 };
 const read = (path: string) => readFileSync(path, "utf8");
 
-test("1: an archive race (exit 4) says nothing was deleted and does not offer --drop-body", async () => {
+test.skipIf(!archiveWrites)("1: an archive race (exit 4) says nothing was deleted and does not offer --drop-body", async () => {
   const { path, archive } = fresh();
   expect((await run(["close", path, "3"])).code).toBe(0);
   process.env.ISSUEMD_TEST_HOOKS = "1";
@@ -37,7 +37,7 @@ test("1: an archive race (exit 4) says nothing was deleted and does not offer --
   expect(read(path)).toContain("### Issue 2:");
 });
 
-test("2: after renaming the ledger and its archive, writes name the fix; reopen does not offer --skeleton", async () => {
+test.skipIf(!archiveWrites)("2: after renaming the ledger and its archive, writes name the fix; reopen does not offer --skeleton", async () => {
   const { dir, path, archive } = fresh();
   expect((await run(["close", path, "2"])).code).toBe(0);
   const ledger = join(dir, "y.md");
@@ -64,7 +64,7 @@ test("2: after renaming the ledger and its archive, writes name the fix; reopen 
   expect(read(ledger)).toContain("**现象**：侧栏固定 240px");
 });
 
-test("3: close --criteria-from-body on a closed id is a no-op only when the id has a pointer", async () => {
+test.skipIf(!archiveWrites)("3: close --criteria-from-body on a closed id is a no-op only when the id has a pointer", async () => {
   const { path } = fresh();
   const plain = await run(["close", path, "1", "--criteria-from-body"]);
   expect(plain.code).toBe(2);
@@ -74,7 +74,7 @@ test("3: close --criteria-from-body on a closed id is a no-op only when the id h
   expect({ code: resumed.code, stdout: resumed.stdout }).toEqual({ code: 0, stdout: "(no changes)\n" });
 });
 
-test("4: pointers that do not resolve in an older archive file refuse the close with both exits", async () => {
+test.skipIf(!archiveWrites)("4: pointers that do not resolve in an older archive file refuse the close with both exits", async () => {
   const { path, archive } = fresh();
   expect((await run(["close", path, "2"])).code).toBe(0);
   const older = read(archive);
@@ -88,7 +88,7 @@ test("4: pointers that do not resolve in an older archive file refuse the close 
   expect(read(archive)).toBe(older);
 });
 
-test("6: prune --to-archive names the archive file and says when it created it", async () => {
+test.skipIf(!archiveWrites)("6: prune --to-archive names the archive file and says when it created it", async () => {
   const { path } = fresh();
   expect((await run(["close", path, "2", "--keep-body"])).code).toBe(0);
   const preview = await run(["prune", path, "2", "--to-archive", "--dry-run"]);
@@ -100,7 +100,7 @@ test("6: prune --to-archive names the archive file and says when it created it",
   expect(applied.stderr).toContain("note: created x.archive.md — commit it together with the ledger");
 });
 
-test("7: a ledger write that fails after the frame landed says so and keeps exit 2", async () => {
+test.skipIf(!archiveWrites)("7: a ledger write that fails after the frame landed says so and keeps exit 2", async () => {
   const { path, archive } = fresh();
   const before = read(path);
   process.env.ISSUEMD_TEST_HOOKS = "1";
@@ -116,7 +116,7 @@ test("7: a ledger write that fails after the frame landed says so and keeps exit
   expect(existsSync(archive)).toBe(true);
 });
 
-test("8: W278 on an open id points at the frame and says to compare before removing it", async () => {
+test.skipIf(!archiveWrites)("8: W278 on an open id points at the frame and says to compare before removing it", async () => {
   const { path } = fresh();
   expect((await run(["close", path, "2"])).code).toBe(0);
   const sha16 = /key=2 sha256=([0-9a-f]{16})/.exec(read(path))![1]!;
@@ -129,7 +129,7 @@ test("8: W278 on an open id points at the frame and says to compare before remov
   expect(w278.message).not.toMatch(/remove the stale pointer$/);
 });
 
-test("9: close --dry-run --json predicts archive{} without durable", async () => {
+test.skipIf(!archiveWrites)("9: close --dry-run --json predicts archive{} without durable", async () => {
   const { path, archive } = fresh();
   const json = JSON.parse((await run(["close", path, "2", "--dry-run", "--json"])).stdout);
   const payload = ["", "**现象**：侧栏固定 240px，无法拖拽。", "**根因**：宽度写死在 CSS 变量。", "**期望**：可拖拽并记忆。", "**验收判据**：重启后保持上次宽度。", ""];

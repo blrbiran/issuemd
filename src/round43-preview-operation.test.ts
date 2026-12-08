@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, w
 import { __setTestHook } from "./io.js";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 const root = tempDir("issuemd-operation-preview-");
 const cwd = process.cwd();
@@ -29,7 +29,7 @@ async function plan(args: string[]) {
 }
 
 for (const name of ["target", "criteria", "block", "verb"] as const) {
-  test(`a reviewed preview cannot apply a different ${name}`, async () => {
+  test.skipIf(!archiveWrites && name === "criteria")(`a reviewed preview cannot apply a different ${name}`, async () => {
     const f = fixture();
     const preview = name === "target" ? ["body", f.file, "2", "--append", "--body-file", f.body]
       : name === "criteria" ? ["close", f.file, "2", "--status", "已修", "--criteria", "reviewed"]

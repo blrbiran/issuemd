@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 41 Task 13 (spec F2a-F2d, G2-G5): expunged find hits, the manifest
 // trailing-blank no-op, the input gate on no-change returns, and the new --id
@@ -38,7 +38,7 @@ async function applyWith(args: string[]) {
   return applied;
 }
 
-test("find: a hit in an expunged number's archived frame is table expunged; an unexpunged closed id stays closed", async () => {
+test.skipIf(!archiveWrites)("find: a hit in an expunged number's archived frame is table expunged; an unexpunged closed id stays closed", async () => {
   // Round 42 A2: row 6 merges into #3, so #3 cannot leave the ledger alone.
   const f = fresh(canonical.replace("| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n", ""));
   // Close #3 and #4 with their bodies backed up to the archive file, then expunge #3.
@@ -97,7 +97,7 @@ test("manifest: changing one word in the middle is still replaced", async () => 
 /** The ledger's snapshot, from any preview. */
 const snapshotOf = async (path: string) => /snapshot: ([0-9a-f]{16})/.exec((await run(["new", path, "--title", "probe", "--dry-run"])).stderr)![1]!;
 
-test("G4: a forged S-I on a no-change path exits 4 with E132 and leaves the file alone; a bare S is unchanged", async () => {
+test.skipIf(!archiveWrites)("G4: a forged S-I on a no-change path exits 4 with E132 and leaves the file alone; a bare S is unchanged", async () => {
   const f = fresh();
   await applyWith(["close", f.path, "3", "--status", "已修", "--criteria", "ok"]);
   const note = join(f.dir, "note.txt");
@@ -154,7 +154,7 @@ async function framed(close: boolean) {
   return f;
 }
 
-test("new --id: an OPEN row's archived frame cites the id -> the refusal names the body --from-archive command", async () => {
+test.skipIf(!archiveWrites)("new --id: an OPEN row's archived frame cites the id -> the refusal names the body --from-archive command", async () => {
   const f = await framed(false);
   const refused = await run(["new", f.path, "--title", "占号", "--id", "485"]);
   expect(refused.code).toBe(2);
@@ -162,7 +162,7 @@ test("new --id: an OPEN row's archived frame cites the id -> the refusal names t
   expect(refused.stderr).toContain(`issuemd body '${f.path}' 1 --from-archive --dry-run (then --if-unchanged S)`);
 });
 
-test("new --id: a CLOSED owner keeps the original wording", async () => {
+test.skipIf(!archiveWrites)("new --id: a CLOSED owner keeps the original wording", async () => {
   const f = await framed(true);
   const refused = await run(["new", f.path, "--title", "占号", "--id", "485"]);
   expect(refused.code).toBe(2);
@@ -170,7 +170,7 @@ test("new --id: a CLOSED owner keeps the original wording", async () => {
   expect(refused.stderr).not.toContain("--from-archive");
 });
 
-test("G4 fix: expunge with a forged S-I exits 4 and writes nothing; the real S still works", async () => {
+test.skipIf(!archiveWrites)("G4 fix: expunge with a forged S-I exits 4 and writes nothing; the real S still works", async () => {
   // Round 42 A2: row 6 merges into #3, so #3 cannot leave the ledger alone.
   const f = fresh(canonical.replace("| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n", ""));
   await applyWith(["close", f.path, "3", "--status", "已修", "--criteria", "ok"]);

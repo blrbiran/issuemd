@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook, type TestHook } from "./io.js";
 import { lockPath } from "./lock.js";
+import { archiveWrites } from "../tests/kit.js";
 
 const root = fs.mkdtempSync(join(tmpdir(), "issuemd-retry-"));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -119,7 +120,7 @@ test("a close --if-plan mismatch reports plan-changed after a ledger edit", asyn
     `issuemd close: --if-plan no longer matches the candidate (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ${path})`, { id: "2" });
 });
 
-test.each([false, true])("a manifest edit after the plan check reports the right reason (ledger edited: %s)", async (editLedger) => {
+test.skipIf(!archiveWrites).each([false, true])("a manifest edit after the plan check reports the right reason (ledger edited: %s)", async (editLedger) => {
   const { dir, path } = fixture();
   const manifest = join(dir, "m.json");
   fs.writeFileSync(manifest, '[{"id":"5","summary":null}]');
@@ -152,7 +153,7 @@ test.each([false, true])("a manifest edit after the plan check reports the right
   });
 });
 
-test("a publication race with an unreadable ledger stays plan-changed", async () => {
+test.skipIf(!archiveWrites)("a publication race with an unreadable ledger stays plan-changed", async () => {
   const { dir, path } = fixture();
   await withHook((stage) => {
     if (stage !== "archive-link") return;
@@ -166,7 +167,8 @@ test("a publication race with an unreadable ledger stays plan-changed", async ()
   });
 });
 
-test.each(["close", "expunge"] as const)("%s reads the lock-lost snapshot after lock cleanup", async (verb) => {
+// close backs #2 up to the archive; expunge writes no archive.
+for (const verb of ["close", "expunge"] as const) test.skipIf(!archiveWrites && verb === "close")(`${verb} reads the lock-lost snapshot after lock cleanup`, async () => {
   const { dir, path } = fixture();
   const lock = lockPath(path);
   const args = verb === "close" ? [verb, path, "2"] : [verb, path, "5", "--to", join(dir, "moved.md")];
@@ -225,7 +227,7 @@ test("losing the lock immediately before commit reports lock-lost", async () => 
   expect(diskSnapshot(path)).toBe(snapshot);
 });
 
-test("a vanished ledger during commit reports a null snapshot", async () => {
+test.skipIf(!archiveWrites)("a vanished ledger during commit reports a null snapshot", async () => {
   const { path } = fixture();
   await withHook((stage) => { if (stage === "ledger-write") fs.unlinkSync(path); }, async () => {
     const result = await run(["close", path, "2", "--json"]);
@@ -304,7 +306,7 @@ test.each(captureCases)("%s manifest capture reports %s", async (verb, reason) =
   }
 });
 
-test.each(["close", "expunge"] as const)("%s maps io's readRaw E130 to a ledger-changed retry", async (verb) => {
+for (const verb of ["close", "expunge"] as const) test.skipIf(!archiveWrites && verb === "close")(`${verb} maps io's readRaw E130 to a ledger-changed retry`, async () => {
   const { dir, path } = fixture();
   const args = verb === "close" ? [verb, path, "2"] : [verb, path, "5", "--to", join(dir, "moved.md")];
   if (verb === "expunge") args.push("--if-unchanged", (await preview(args)).ifUnchanged);

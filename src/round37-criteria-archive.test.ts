@@ -6,7 +6,7 @@ import { run } from "./cli.js";
 import { parseArchive } from "./archive-file.js";
 import { __setTestHook } from "./io.js";
 import { built } from "../tests/built.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 37 C, Task 9 (spec §4.3, §6.2, §6.3, §15): long closed criteria
 // cells move to the archive file; every read path keeps reading the original.
@@ -60,7 +60,7 @@ async function moveOut(path: string, id: string, ...extra: string[]) {
   return { preview, applied };
 }
 
-test("criteriaItems unchanged after move (with record, without record, kept body)", async () => {
+test.skipIf(!archiveWrites)("criteriaItems unchanged after move (with record, without record, kept body)", async () => {
   const f = await closedLedger();
   // #3 closed with --keep-body: its items come from the kept body's occurrences.
   expect((await run(["close", f.path, "3", "--keep-body"])).code).toBe(0);
@@ -99,7 +99,7 @@ test("criteriaItems unchanged after move (with record, without record, kept body
   for (const code of ["W278", "W279", "W274"]) expect(codes).not.toContain(code);
 });
 
-test('cell reads "3 条判据（全文已外移）" with --summary auto; | escaped; newline exit 2; longer warns', async () => {
+test.skipIf(!archiveWrites)('cell reads "3 条判据（全文已外移）" with --summary auto; | escaped; newline exit 2; longer warns', async () => {
   const f = await closedLedger();
   const { preview } = await moveOut(f.path, "2", "--summary", "auto");
   expect(preview.stdout).toContain("外移的判据");
@@ -123,7 +123,7 @@ test('cell reads "3 条判据（全文已外移）" with --summary auto; | escap
   expect(read(h.path)).toBe(base());
 });
 
-test("reopen uses original criteria; the criteria marker goes, the frame stays", async () => {
+test.skipIf(!archiveWrites)("reopen uses original criteria; the criteria marker goes, the frame stays", async () => {
   const f = await closedLedger();
   // #3: closed with explicit criteria, so reopen appends **关闭时判据**.
   expect((await run(["close", f.path, "3", "--status", "已修", "--criteria", "导出 3 行；人工核对"])).code).toBe(0);
@@ -142,7 +142,7 @@ test("reopen uses original criteria; the criteria marker goes, the frame stays",
   for (const code of ["W278", "W279"]) expect(codes).not.toContain(code);
 });
 
-test("sync --criteria-items skips archived cells; W274 does not count them", async () => {
+test.skipIf(!archiveWrites)("sync --criteria-items skips archived cells; W274 does not count them", async () => {
   const f = fresh(base());
   const w274 = (json: { warnings: { code: string; message: string }[] }) => json.warnings.filter((warning) => warning.code === "W274");
   expect(w274(await checkJson(f.path))).toHaveLength(1);
@@ -155,7 +155,7 @@ test("sync --criteria-items skips archived cells; W274 does not count them", asy
   expect(sync.stderr).not.toContain("#1");
 });
 
-test("missing archive: criteriaItems [] with criteriaUnavailable; the summary is never split", async () => {
+test.skipIf(!archiveWrites)("missing archive: criteriaItems [] with criteriaUnavailable; the summary is never split", async () => {
   const f = fresh(base());
   await moveOut(f.path, "1", "--summary", "1. 甲；2. 乙");
   unlinkSync(f.archive);
@@ -177,7 +177,7 @@ test("missing archive: criteriaItems [] with criteriaUnavailable; the summary is
 
 // Round 40 §5 (#249): the rewrite needs --replace-archived-criteria, and the
 // frame it orphans is reported by W279 at once (it used to be silent).
-test("close --criteria rewrites an archived cell: marker removed, note given", async () => {
+test.skipIf(!archiveWrites)("close --criteria rewrites an archived cell: marker removed, note given", async () => {
   const f = fresh(base());
   await moveOut(f.path, "1");
   expect((await run(["close", f.path, "1", "--criteria", "新的判据"])).code).toBe(2);
@@ -196,7 +196,7 @@ test("close --criteria rewrites an archived cell: marker removed, note given", a
   expect(codes).toContain("W279");
 });
 
-test("show --archived on a closed id prints the original criteria after the body", async () => {
+test.skipIf(!archiveWrites)("show --archived on a closed id prints the original criteria after the body", async () => {
   const f = await closedLedger();
   const before = await run(["show", f.path, "2", "--archived"]);
   expect(before.code).toBe(0);
@@ -226,7 +226,7 @@ test("refusals: open id, merged row, missing id exit 2", async () => {
   expect(range.stderr).toContain("split");
 });
 
-test("rerun is (no changes)", async () => {
+test.skipIf(!archiveWrites)("rerun is (no changes)", async () => {
   const f = await closedLedger();
   await moveOut(f.path, "2");
   const ledger = read(f.path);
@@ -241,7 +241,7 @@ test("rerun is (no changes)", async () => {
   expect(read(f.archive)).toBe(archive);
 });
 
-test("manifest: --dry-run gives plan, --if-plan applies once, stale token is 4", async () => {
+test.skipIf(!archiveWrites)("manifest: --dry-run gives plan, --if-plan applies once, stale token is 4", async () => {
   const f = await closedLedger();
   const manifest = join(f.dir, "m.json");
   writeFileSync(manifest, JSON.stringify([{ id: "2", summary: null }, { id: "1", summary: "三条|判据" }]));
@@ -294,7 +294,7 @@ test("manifest: a merged row or an open id refuses the whole batch", async () =>
   expect(read(f.path)).toBe(original);
 });
 
-test("manifest: an edit under the lock (after the plan check) is exit 4, nothing written", async () => {
+test.skipIf(!archiveWrites)("manifest: an edit under the lock (after the plan check) is exit 4, nothing written", async () => {
   const f = await closedLedger();
   const manifest = join(f.dir, "m.json");
   writeFileSync(manifest, JSON.stringify([{ id: "2", summary: null }]));
@@ -315,7 +315,7 @@ test("manifest: an edit under the lock (after the plan check) is exit 4, nothing
   expect(read(f.archive)).toBe(archive);
 });
 
-test("show - (stdin) on a moved cell: criteriaUnavailable, never a split summary", async () => {
+test.skipIf(!archiveWrites)("show - (stdin) on a moved cell: criteriaUnavailable, never a split summary", async () => {
   const f = fresh(base());
   await moveOut(f.path, "1", "--summary", "1. 甲；2. 乙");
   const result = spawnSync("node", [built("bin/issuemd.js"), "show", "-", "1", "--json"], { input: read(f.path), encoding: "utf8" });
@@ -340,7 +340,7 @@ test("review: a merge-pointer cell (并入 #N) is not criteria; exit 2, check --
 // Parked item 11 (T9): the merge-pointer refusal keys on the status 并入
 // only. A fixed row whose criteria happen to start with "并入 #N" or cite
 // "#12" is ordinary criteria and moves.
-test("a non-并入 closed row whose criteria mention 并入 #3 and #12 moves", async () => {
+test.skipIf(!archiveWrites)("a non-并入 closed row whose criteria mention 并入 #3 and #12 moves", async () => {
   const cell = "并入 #3 的补丁后复测通过，见 #12";
   const f = fresh(base().replace("| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |", `| 5 | 决定不改 | | 支持 IE11 | ${cell} |`));
   const preview = await run(["close", f.path, "5", "--criteria-to-archive", "--dry-run"]);
@@ -350,7 +350,7 @@ test("a non-并入 closed row whose criteria mention 并入 #3 and #12 moves", a
   expect(frames(f.archive).map((frame) => [frame.kind, frame.key, frame.payload[0]])).toEqual([["criteria", "5", cell]]);
 });
 
-test("review: reopen's unreadable-frame message names the close --criteria escape", async () => {
+test.skipIf(!archiveWrites)("review: reopen's unreadable-frame message names the close --criteria escape", async () => {
   const f = fresh(base());
   await moveOut(f.path, "1");
   unlinkSync(f.archive);
@@ -364,7 +364,7 @@ test("review: reopen's unreadable-frame message names the close --criteria escap
   expect((await run(["reopen", f.path, "1"])).code).toBe(0);
 });
 
-test("review: a stale or unproven-split record refuses the move (exit 3) and names --drop-record", async () => {
+test.skipIf(!archiveWrites)("review: a stale or unproven-split record refuses the move (exit 3) and names --drop-record", async () => {
   const f = await closedLedger();
   // Stale: the cell changed by hand after the record was written.
   writeFileSync(f.path, read(f.path).replace("1. 重启后保持宽度；2. 拖拽；松手后生效；3. 双击复位 |", "1. 重启后保持宽度；2. 拖拽 |"));
@@ -384,7 +384,7 @@ test("review: a stale or unproven-split record refuses the move (exit 3) and nam
   expect(unproven.stderr).toContain("--drop-record 1");
 });
 
-test("review: two criteria pointers for one id are exit 3, not (no changes)", async () => {
+test.skipIf(!archiveWrites)("review: two criteria pointers for one id are exit 3, not (no changes)", async () => {
   const f = fresh(base());
   await moveOut(f.path, "1");
   const text = read(f.path);
@@ -395,7 +395,7 @@ test("review: two criteria pointers for one id are exit 3, not (no changes)", as
   expect(result.stderr).toContain("2 criteria pointers");
 });
 
-test("review: a manifest swapped for another file under the lock is exit 4", async () => {
+test.skipIf(!archiveWrites)("review: a manifest swapped for another file under the lock is exit 4", async () => {
   const f = await closedLedger();
   const sub = join(f.dir, "sub");
   mkdirSync(sub);

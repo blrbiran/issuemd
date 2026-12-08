@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { closingCriteriaMismatch, normalizedCriteriaItems } from "./ledger-edit.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 41 H1 + I1–I5 (#237 criterion 4): a body reopened from a non-已修
 // close keeps its old **验收判据** and gains **关闭时判据** with the criteria
@@ -73,7 +73,7 @@ test("closingCriteriaMismatch compares the last non-empty **关闭时判据** wi
   expect(closingCriteriaMismatch(body("**验收判据**：", "1. fixed a1b2c3d4", "2. b", "", "**关闭时判据**：1. fixed ` a1b2c3d4 `；2. b"), 0)).toBeUndefined();
 });
 
-test("延后 + rewritten criteria + reopen → W285 with the three ways out; check --strict still passes", async () => {
+test.skipIf(!archiveWrites)("延后 + rewritten criteria + reopen → W285 with the three ways out; check --strict still passes", async () => {
   const path = await deferredReopened();
   const warnings = await w285(path);
   expect(warnings).toHaveLength(1);
@@ -89,7 +89,7 @@ test("延后 + rewritten criteria + reopen → W285 with the three ways out; che
   expect(strict.stdout).toContain("other 1");
 });
 
-test("close refuses while 关闭时判据 differs: default, --criteria-from-body, --keep-body, multi-id; no bytes written", async () => {
+test.skipIf(!archiveWrites)("close refuses while 关闭时判据 differs: default, --criteria-from-body, --keep-body, multi-id; no bytes written", async () => {
   const path = await deferredReopened();
   const before = sha(path);
   const line = read(path).split("\n").findIndex((text) => text.startsWith("**关闭时判据**")) + 1;
@@ -131,14 +131,14 @@ test("the compaction reference documents the drop-block gate", () => {
   expect(docs).toContain("--drop-block LABEL (--dry-run | --if-unchanged S)");
 });
 
-test("close --criteria TEXT and --no-criteria pass", async () => {
+test.skipIf(!archiveWrites)("close --criteria TEXT and --no-criteria pass", async () => {
   const path = await deferredReopened();
   expect((await run(["close", path, "2", "--no-criteria", "--dry-run"])).code).toBe(0);
   await ok(["close", path, "2", "--status", "已修", "--criteria", "new-a；new-b"]);
   expect(read(path)).toContain("| 2 | 已修 | P1 | 侧栏宽度不可调 | new-a；new-b |");
 });
 
-test("criteria set to a third text still reports; aligned criteria or --drop-block 关闭时判据 clear W285 and close works", async () => {
+test.skipIf(!archiveWrites)("criteria set to a third text still reports; aligned criteria or --drop-block 关闭时判据 clear W285 and close works", async () => {
   const path = await deferredReopened();
   await ok(["criteria", path, "2", "--criteria", "third"]);
   expect(await w285(path)).toHaveLength(1);
@@ -156,7 +156,7 @@ test("criteria set to a third text still reports; aligned criteria or --drop-blo
   expect(read(dropped)).toContain("| 2 | 已修 | P1 | 侧栏宽度不可调 | 重启后保持上次宽度。 |");
 });
 
-test("a body whose **关闭时判据** matches 验收判据 (or is empty) has no W285", async () => {
+test.skipIf(!archiveWrites)("a body whose **关闭时判据** matches 验收判据 (or is empty) has no W285", async () => {
   const same = fresh(withCriteria("**验收判据**：\n1. a\n2. b\n\n**关闭时判据**：1. a；2. b"));
   expect(await w285(same)).toEqual([]);
   const empty = fresh(withCriteria("**验收判据**：a\n\n**关闭时判据**："));
@@ -164,7 +164,7 @@ test("a body whose **关闭时判据** matches 验收判据 (or is empty) has no
   expect((await run(["close", empty, "2", "--dry-run"])).code).toBe(0);
 });
 
-test("已修 + reopen promotes the table criteria: no W285 for a hash, a `；`-joined cell, or a multi-line list", async () => {
+test.skipIf(!archiveWrites)("已修 + reopen promotes the table criteria: no W285 for a hash, a `；`-joined cell, or a multi-line list", async () => {
   for (const [block, criteria] of [
     ["**验收判据**：old", "fixed in a1b2c3d4, 12/12"],
     ["**验收判据**：old", "new-a；new-b"],
@@ -178,7 +178,7 @@ test("已修 + reopen promotes the table criteria: no W285 for a hash, a `；`-j
   }
 });
 
-test("two rounds of rewrite-close-reopen leave one **关闭时判据**, holding the latest criteria", async () => {
+test.skipIf(!archiveWrites)("two rounds of rewrite-close-reopen leave one **关闭时判据**, holding the latest criteria", async () => {
   const path = await deferredReopened("first-a；first-b");
   await ok(["close", path, "2", "--status", "延后", "--criteria", "second"]);
   await ok(["reopen", path, "2"]);
@@ -189,7 +189,7 @@ test("two rounds of rewrite-close-reopen leave one **关闭时判据**, holding 
   expect(await w285(path)).toHaveLength(1);
 });
 
-test("narrow is not blocked by an existing W285", async () => {
+test.skipIf(!archiveWrites)("narrow is not blocked by an existing W285", async () => {
   const path = await deferredReopened();
   const narrowed = await run(["narrow", path, "2", "--criteria", "重启后保持上次宽度", "--dry-run"]);
   expect(narrowed.stderr).not.toContain("W285");

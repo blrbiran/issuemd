@@ -6,7 +6,7 @@ import { compactPlanToken, ledgerIdentity, manifestPlanToken, captureJsonManifes
 import { createHash } from "node:crypto";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 const root = tempDir("issuemd-round43-compact-");
 afterEach(() => { delete process.env.ISSUEMD_TEST_HOOKS; delete process.env.ISSUEMD_TEST_DATE; __setTestHook(undefined); });
@@ -51,7 +51,7 @@ async function expectChanged(f: ReturnType<typeof fixture>, token: string, why: 
   expect(existsSync(f.archive)).toBe(false);
 }
 
-test("compact v3 applies an unchanged reviewed intent to newer unrelated ledger bytes", async () => {
+test.skipIf(!archiveWrites)("compact v3 applies an unchanged reviewed intent to newer unrelated ledger bytes", async () => {
   const f = fixture();
   const pre = await preview(f.args);
   writeBefore(f.file, outside, outsideNew);
@@ -67,7 +67,7 @@ test("compact v3 applies an unchanged reviewed intent to newer unrelated ledger 
   expect(parseArchive(readFileSync(f.archive)).frames.map(frame => [frame.key, frame.payload])).toEqual([["3", [old.trimEnd()]]]);
 });
 
-test.each(["changed", "added", "gone"] as const)("reviewed evidence changes refuse with %s", async (why) => {
+test.skipIf(!archiveWrites).each(["changed", "added", "gone"] as const)("reviewed evidence changes refuse with %s", async (why) => {
   const f = fixture();
   const pre = await preview(f.args);
   if (why === "changed") writeBefore(f.file, "first round.", "rewritten first round.");
@@ -78,7 +78,7 @@ test.each(["changed", "added", "gone"] as const)("reviewed evidence changes refu
   await expectChanged(f, pre.plan, why, why === "added" ? "第二轮复核（2026-11-02）" : "第一轮复核（2026-11-01）");
 });
 
-test.each([false, true])("a pre-publication ledger race replans, not writes blindly (target=%p)", async (target) => {
+test.skipIf(!archiveWrites).each([false, true])("a pre-publication ledger race replans, not writes blindly (target=%p)", async (target) => {
   const f = fixture();
   const pre = await preview(f.args);
   let attempts = 0;
@@ -100,7 +100,7 @@ test.each([false, true])("a pre-publication ledger race replans, not writes blin
   }
 });
 
-test("a post-publish conflict never retries internally; the original token can be reapplied after unrelated append", async () => {
+test.skipIf(!archiveWrites)("a post-publish conflict never retries internally; the original token can be reapplied after unrelated append", async () => {
   const f = fixture();
   const pre = await preview(f.args);
   let attempts = 0;
@@ -123,7 +123,7 @@ test("a post-publish conflict never retries internally; the original token can b
   expect(readFileSync(f.archive)).toEqual(archived);
 });
 
-test("v3 tokens survive one day and pin the preview frame date; older or future tokens refuse", async () => {
+test.skipIf(!archiveWrites)("v3 tokens survive one day and pin the preview frame date; older or future tokens refuse", async () => {
   const f = fixture();
   process.env.ISSUEMD_TEST_HOOKS = "1";
   process.env.ISSUEMD_TEST_DATE = "2026-12-04";
@@ -138,7 +138,7 @@ test("v3 tokens survive one day and pin the preview frame date; older or future 
   expect(parseArchive(readFileSync(f.archive)).frames[0]!.date).toBe("2026-12-04");
 });
 
-test("selected sections cannot disappear or become ambiguous and newly populated sections stay unselected", async () => {
+test.skipIf(!archiveWrites)("selected sections cannot disappear or become ambiguous and newly populated sections stay unselected", async () => {
   const text = baseline.replace("## 附录\n", "## 复核\n\n原文。\n\n## 空节\n\n## 附录\n");
   for (const change of ["rename", "duplicate", "add"] as const) {
     const f = fixture(text);
@@ -161,7 +161,7 @@ test("selected sections cannot disappear or become ambiguous and newly populated
   }
 });
 
-test("close-note intent names changed note keys and compares the owner's full history", async () => {
+test.skipIf(!archiveWrites)("close-note intent names changed note keys and compares the owner's full history", async () => {
   const f = fixture();
   for (const note of ["first closed note", "second closed note"]) {
     expect((await run(["close", f.file, "1", "--note", note])).code).toBe(0);
@@ -180,7 +180,7 @@ test("close-note intent names changed note keys and compares the owner's full hi
   expect(existsSync(f.archive)).toBe(false);
 });
 
-test("exact restoration can recreate the reviewed intent, but not a changed pointer state", async () => {
+test.skipIf(!archiveWrites)("exact restoration can recreate the reviewed intent, but not a changed pointer state", async () => {
   const f = fixture();
   const pre = await preview(f.args);
   expect((await apply(f.args, pre.plan)).code).toBe(0);
@@ -193,7 +193,7 @@ test("exact restoration can recreate the reviewed intent, but not a changed poin
   expect(parseArchive(readFileSync(f.archive)).frames).toHaveLength(1);
 });
 
-test("a v3 H2 selection stays H2 when a same-name appendix H3 is added", async () => {
+test.skipIf(!archiveWrites)("a v3 H2 selection stays H2 when a same-name appendix H3 is added", async () => {
   const f = fixture(baseline.replace("## 附录\n", "## Review\n\nH2 payload.\n\n## 附录\n"));
   const args = ["compact", f.file, "--section", "Review"];
   const pre = await preview(args);
@@ -203,7 +203,7 @@ test("a v3 H2 selection stays H2 when a same-name appendix H3 is added", async (
   expect(parseArchive(readFileSync(f.archive)).frames.map(frame => frame.payload)).toEqual([["H2 payload."]]);
 });
 
-test("one reopened criterion reports only that selected criterion gone", async () => {
+test.skipIf(!archiveWrites)("one reopened criterion reports only that selected criterion gone", async () => {
   const f = fixture();
   const manifest = join(f.dir, "m.json");
   writeFileSync(manifest, JSON.stringify([{ id: "1", summary: "one" }, { id: "5", summary: "five" }]));
@@ -218,7 +218,7 @@ test("one reopened criterion reports only that selected criterion gone", async (
   expect(existsSync(f.archive)).toBe(false);
 });
 
-test.each([false, true])("same-byte manifest replacement preserves only legacy apply (v3=%p)", async v3 => {
+test.skipIf(!archiveWrites).each([false, true])("same-byte manifest replacement preserves only legacy apply (v3=%p)", async v3 => {
   const f = fixture();
   const manifest = join(f.dir, "m.json");
   writeFileSync(manifest, JSON.stringify([{ id: "5", summary: null }]));
@@ -239,7 +239,7 @@ test.each([false, true])("same-byte manifest replacement preserves only legacy a
   expect(existsSync(f.archive)).toBe(!v3);
 });
 
-test("pointer state invalidates the same review blocks without rewriting them", async () => {
+test.skipIf(!archiveWrites)("pointer state invalidates the same review blocks without rewriting them", async () => {
   const later = "\n**第三轮复核（2026-11-03）**：newest.\n";
   const f = fixture(baseline.replace(latest, latest + later));
   const move = ["body", f.file, "3", "--to-archive", "--block", "第二轮复核（2026-11-02）"];
@@ -264,7 +264,7 @@ test("pointer state invalidates the same review blocks without rewriting them", 
   expect(readFileSync(f.archive)).toEqual(archive);
 });
 
-test("oversized intent uses a v2 token and therefore refuses unrelated bytes", async () => {
+test.skipIf(!archiveWrites)("oversized intent uses a v2 token and therefore refuses unrelated bytes", async () => {
   const rounds = Array.from({ length: 1000 }, (_, i) => `**第${i + 1}轮复核**：记录。`).join("\n\n");
   const f = fixture(canonical.replace(anchor, anchor + "\n" + rounds + "\n"));
   const pre = await json([...f.args, "--dry-run"]);
@@ -276,7 +276,7 @@ test("oversized intent uses a v2 token and therefore refuses unrelated bytes", a
   expect(existsSync(f.archive)).toBe(false);
 });
 
-test("sustained pre-publish races never take a fourth lock attempt", async () => {
+test.skipIf(!archiveWrites)("sustained pre-publish races never take a fourth lock attempt", async () => {
   const f = fixture();
   const pre = await preview(f.args);
   let attempts = 0;

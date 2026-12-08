@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { run } from "./cli.js";
 import { isCriteriaLabel, isSentenceLikeLabel } from "./ledger-edit.js";
 import { classifyLabel } from "./compaction.js";
-import { canonical, tempDir, writerInDirs } from "../tests/kit.js";
+import { canonical, tempDir, writerInDirs, archiveWrites } from "../tests/kit.js";
 
 // Round 39 §4.2 / §12-2 (#237): a closed row whose criteria were rewritten
 // with `close --criteria` reopens with the table's criteria as **验收判据**;
@@ -34,7 +34,7 @@ test("the history label is not a criteria label, a round/review head or a senten
   expect(classifyLabel(HISTORY, false)).not.toBe("round");
 });
 
-test("reopen promotes rewritten table criteria", async () => {
+test.skipIf(!archiveWrites)("reopen promotes rewritten table criteria", async () => {
   const path = fixture(withCriteria("**验收判据**：\n1. old-a\n2. old-b"));
   expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
   expect((await run(["close", path, "2", "--criteria", "1. new-a；2. new-b"])).code).toBe(0);
@@ -66,7 +66,7 @@ test("reopen promotes rewritten table criteria", async () => {
   expect((await show(path)).criteriaItems).toEqual(["new-a", "new-b"]);
 });
 
-test("reopen unchanged when table equals body", async () => {
+test.skipIf(!archiveWrites)("reopen unchanged when table equals body", async () => {
   const path = fixture(withCriteria("**验收判据**：\n1. old-a\n2. old-b"));
   const before = bodyOf(path);
   expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
@@ -120,7 +120,7 @@ async function moveCell(path: string) {
   expect((await show(path)).criteria).toContain("（全文已外移）");
 }
 
-test("a moved cell is compared by its archived full text: differing items are promoted", async () => {
+test.skipIf(!archiveWrites)("a moved cell is compared by its archived full text: differing items are promoted", async () => {
   const path = fixture(withCriteria("**验收判据**：\n1. old-a\n2. old-b"));
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. new-a；2. new-b"])).code).toBe(0);
   await moveCell(path);
@@ -131,7 +131,7 @@ test("a moved cell is compared by its archived full text: differing items are pr
   expect((await errors(path)).errors).toEqual([]);
 });
 
-test("a moved cell whose archived full text equals the body is not promoted", async () => {
+test.skipIf(!archiveWrites)("a moved cell whose archived full text equals the body is not promoted", async () => {
   const path = fixture(withCriteria("**验收判据**：\n1. old-a\n2. old-b"));
   const before = bodyOf(path);
   expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
@@ -161,21 +161,21 @@ async function assertOneCriteriaBlock(path: string) {
   expect((await show(path)).criteriaItems).toEqual(["new-a", "new-b"]);
 }
 
-test("a label behind an HTML comment is renamed where the parser sees it", async () => {
+test.skipIf(!archiveWrites)("a label behind an HTML comment is renamed where the parser sees it", async () => {
   const { path, receipt } = await promoteFrom("<!-- n -->**验收判据**：\n1. old-a\n2. old-b");
   expect(receipt.criteriaPromoted).toEqual({ from: ["old-a", "old-b"], to: ["new-a", "new-b"] });
   expect(bodyOf(path)).toContain(`<!-- n -->**${HISTORY}**：\n1. old-a`);
   await assertOneCriteriaBlock(path);
 });
 
-test("an alias label behind an HTML comment is demoted where the parser sees it", async () => {
+test.skipIf(!archiveWrites)("an alias label behind an HTML comment is demoted where the parser sees it", async () => {
   const { path, receipt } = await promoteFrom("**验收判据**：\n1. old-a\n\n<!-- n -->**追加判据**：\n- old-b");
   expect(receipt.criteriaPromoted).toBeDefined();
   expect(bodyOf(path)).toContain("<!-- n -->追加判据：\n- old-b");
   await assertOneCriteriaBlock(path);
 });
 
-test("a qualifier inside the bold is carried into the history label", async () => {
+test.skipIf(!archiveWrites)("a qualifier inside the bold is carried into the history label", async () => {
   const label = `${HISTORY}（v2）`;
   expect(isCriteriaLabel(label)).toBe(false);
   expect(isSentenceLikeLabel(label)).toBe(false);
@@ -186,14 +186,14 @@ test("a qualifier inside the bold is carried into the history label", async () =
   await assertOneCriteriaBlock(path);
 });
 
-test("a qualifier outside the bold stays where it was", async () => {
+test.skipIf(!archiveWrites)("a qualifier outside the bold stays where it was", async () => {
   const { path, receipt } = await promoteFrom("**验收判据**（全局）：\n1. old-a\n2. old-b");
   expect(receipt.criteriaPromoted).toBeDefined();
   expect(bodyOf(path)).toContain(`**${HISTORY}**（全局）：\n1. old-a`);
   await assertOneCriteriaBlock(path);
 });
 
-test("reopen writes table items verbatim: a bare hash is not wrapped (§4.2 round trip)", async () => {
+test.skipIf(!archiveWrites)("reopen writes table items verbatim: a bare hash is not wrapped (§4.2 round trip)", async () => {
   const path = fixture(withCriteria("**验收判据**：\n1. old-a\n2. old-b"));
   expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
   expect((await run(["close", path, "2", "--criteria", "1. 甲 abc1234def 通过；2. new-b"])).code).toBe(0);
@@ -213,7 +213,7 @@ test("reopen writes table items verbatim: a bare hash is not wrapped (§4.2 roun
   expect(row(readFileSync(path, "utf8"))).toBe(cellBefore);
 });
 
-test("reopen evidence wraps only digit-bearing hashes, the W202 rule (#27)", async () => {
+test.skipIf(!archiveWrites)("reopen evidence wraps only digit-bearing hashes, the W202 rule (#27)", async () => {
   const path = fixture(withCriteria("**验收判据**：\n1. old-a\n2. old-b"));
   expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
   expect((await run(["close", path, "2", "--criteria", "1. deadbeef 与 abc1234 通过；2. new-b"])).code).toBe(0);

@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { __commitWithArchiveForTest, run } from "./cli.js";
 import { ARCHIVE_HEADER, parseArchive } from "./archive-file.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 37 C, Task 4 (spec §5, §9, §11, §15): `body --to-archive`,
 // `--all-open` and `--from-archive` end to end.
@@ -54,7 +54,7 @@ async function apply(path: string, args: string[]) {
   return run(["body", path, ...args, "--if-unchanged", snapshot(preview.stderr)]);
 }
 
-test("dry-run reports excerpts and frame headers without repeating the archived payload", async () => {
+test.skipIf(!archiveWrites)("dry-run reports excerpts and frame headers without repeating the archived payload", async () => {
   const f = fresh(with2());
   const result = await moveDry(f.path);
   expect(result.code).toBe(0);
@@ -99,7 +99,7 @@ test("dry-run reports excerpts and frame headers without repeating the archived 
   expect(Array.isArray(json.warnings)).toBe(true);
 });
 
-test("apply then from-archive is byte-identical", async () => {
+test.skipIf(!archiveWrites)("apply then from-archive is byte-identical", async () => {
   const original = with2();
   const f = fresh(original);
   const moved = await apply(f.path, ["2", "--to-archive", "--keep-latest", "1"]);
@@ -118,7 +118,7 @@ test("apply then from-archive is byte-identical", async () => {
   expect(parseArchive(Buffer.from(read(f.archive))).frames).toHaveLength(2);
 });
 
-test("rerun after success is (no changes)", async () => {
+test.skipIf(!archiveWrites)("rerun after success is (no changes)", async () => {
   const f = fresh(with2());
   expect((await apply(f.path, ["2", "--to-archive", "--keep-latest", "1"])).code).toBe(0);
   const bytes = read(f.path);
@@ -133,7 +133,7 @@ test("rerun after success is (no changes)", async () => {
   expect(read(f.archive)).toBe(archive);
 });
 
-test("all-open skips unordered ids", async () => {
+test.skipIf(!archiveWrites)("all-open skips unordered ids", async () => {
   const f = fresh(unordered3(with2()));
   const result = await apply(f.path, ["--all-open", "--to-archive", "--keep-latest", "1"]);
   expect(result.code).toBe(0);
@@ -212,7 +212,7 @@ test("option rules are usage errors", async () => {
   expect(read(f.path)).toBe(with2());
 });
 
-test("--block and --keep are repeatable", async () => {
+test.skipIf(!archiveWrites)("--block and --keep are repeatable", async () => {
   const f = fresh(with2());
   const blocks = await run(["body", f.path, "2", "--to-archive", "--block", "第一轮复核（2026-11-01）", "--block", "**第三轮复核（2026-11-20）**", "--dry-run", "--json"]);
   expect(blocks.code).toBe(0);
@@ -231,7 +231,7 @@ test("closed id --to-archive is 2; --from-archive on a closed id is 2", async ()
   expect((await run(["body", f.path, "99", "--to-archive", "--keep-latest", "1", "--dry-run"])).code).toBe(1);
 });
 
-test("--from-archive with a missing frame is 3", async () => {
+test.skipIf(!archiveWrites)("--from-archive with a missing frame is 3", async () => {
   const f = fresh(with2());
   expect((await apply(f.path, ["2", "--to-archive", "--keep-latest", "1"])).code).toBe(0);
   const moved = read(f.path);
@@ -242,7 +242,7 @@ test("--from-archive with a missing frame is 3", async () => {
   expect(read(f.path)).toBe(moved);
 });
 
-test("an older archive copy lacking an earlier run of the same id is refused (relied by sha)", async () => {
+test.skipIf(!archiveWrites)("an older archive copy lacking an earlier run of the same id is refused (relied by sha)", async () => {
   // Move round 1 and 2 (keeping two), then lose the archive, then move again.
   const f = fresh(with2());
   expect((await apply(f.path, ["2", "--to-archive", "--block", "第一轮复核（2026-11-01）"])).code).toBe(0);
@@ -257,7 +257,7 @@ test("an older archive copy lacking an earlier run of the same id is refused (re
   expect(read(f.path)).toBe(before);
 });
 
-test("beforePublish runs under the lock; a returned string is exit 3 and nothing is written", async () => {
+test.skipIf(!archiveWrites)("beforePublish runs under the lock; a returned string is exit 3 and nothing is written", async () => {
   const text = with2();
   const f = fresh(text);
   let seen: string[] | undefined;
@@ -286,7 +286,7 @@ test("help lists the new body options", async () => {
 
 // Parked item 3 (T4b): a merged open row is named as skipped only when one of
 // its ids has a body with round blocks — otherwise there is nothing to skip.
-test("all-open names a merged open row as skipped only when its body has round blocks", async () => {
+test.skipIf(!archiveWrites)("all-open names a merged open row as skipped only when its body has round blocks", async () => {
   const merged = (text: string) => text.replace("| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n| 4 | 观察 | P3 | 长列表滚动掉帧 |\n", "| 3, 4 | 部分解决 | P2 | 导出 CSV 丢空行 |\n");
   const quiet = fresh(merged(with2()));
   const plain = await run(["body", quiet.path, "--all-open", "--to-archive", "--keep-latest", "1", "--dry-run"]);
@@ -303,7 +303,7 @@ test("all-open names a merged open row as skipped only when its body has round b
 // Parked item 5 (T4d): an archive file that cannot even be looked up (the
 // directory cannot be listed) is a refusal like every other archive read, not
 // an uncaught exception.
-test("--from-archive refuses when the archive file cannot be looked up", async () => {
+test.skipIf(!archiveWrites)("--from-archive refuses when the archive file cannot be looked up", async () => {
   const text = with2().replace("## 附录\n", "## 复核记录\n\n- 旧记录\n\n## 附录\n");
   const f = fresh(text);
   expect((await apply(f.path, ["2", "--to-archive", "--keep-latest", "1"])).code).toBe(0);

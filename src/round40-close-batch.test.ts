@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { __setTestHook } from "./io.js";
 import { run } from "./cli.js";
 import { archiveInventory, parseLedger } from "./ledger.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 40 §5 + §12 R2–R7, N1, N2 (dogfood #261): `close FILE ID ID…`
 // closes several open ids in one atomic write.
@@ -38,7 +38,7 @@ const withW264 = canonical.replace(
 /** No `## 附录`; 正文 is the last section. */
 const noAppendix = canonical.slice(0, canonical.indexOf("## 附录")).replace(/\n+$/, "\n");
 
-test("three ids: one preview, one write, three frames in id order, receipt and --json", async () => {
+test.skipIf(!archiveWrites)("three ids: one preview, one write, three frames in id order, receipt and --json", async () => {
   const f = fresh();
   const preview = await run(["close", f.path, "2", "3", "4", "--dry-run"]);
   expect(preview.code).toBe(0);
@@ -76,7 +76,7 @@ test("three ids: one preview, one write, three frames in id order, receipt and -
   expect((await show(f.path, "3")).body.text).toContain("**根因**：写入前对行数组做了去空。");
 });
 
-test("--json apply reports closed ids and every frame", async () => {
+test.skipIf(!archiveWrites)("--json apply reports closed ids and every frame", async () => {
   const f = fresh();
   const gate = gateOf((await run(["close", f.path, "2", "3", "4", "--dry-run"])).stderr);
   const json = JSON.parse((await run(["close", f.path, "2", "3", "4", "--if-unchanged", gate, "--json"])).stdout);
@@ -90,7 +90,7 @@ test("--json apply reports closed ids and every frame", async () => {
   expect(json.receipt).toBe("#2, #3, #4 closed as 已修");
 });
 
-test("a second batch succeeds and reuses identical frames", async () => {
+test.skipIf(!archiveWrites)("a second batch succeeds and reuses identical frames", async () => {
   const f = fresh();
   const first = gateOf((await run(["close", f.path, "2", "3", "--dry-run"])).stderr);
   expect((await run(["close", f.path, "2", "3", "--if-unchanged", first])).code).toBe(0);
@@ -105,7 +105,7 @@ test("a second batch succeeds and reuses identical frames", async () => {
   expect((await run(["check", f.path])).code).toBe(0);
 });
 
-test("one refused id: whole batch exits with its code, lists it, writes nothing", async () => {
+test.skipIf(!archiveWrites)("one refused id: whole batch exits with its code, lists it, writes nothing", async () => {
   const f = fresh(withW264);
   const before = sha(f.path);
   const preview = await run(["close", f.path, "2", "3", "4", "--dry-run"]);
@@ -137,7 +137,7 @@ test("one refused id: whole batch exits with its code, lists it, writes nothing"
   expect([sha(f.path), sha(f.archive)]).toEqual([ledgerSha, archiveSha]);
 });
 
-test("several refused ids are all listed; the exit code is the largest", async () => {
+test.skipIf(!archiveWrites)("several refused ids are all listed; the exit code is the largest", async () => {
   const f = fresh(withW264);
   const before = sha(f.path);
   const result = await run(["close", f.path, "4", "1", "2", "--dry-run"]);
@@ -149,7 +149,7 @@ test("several refused ids are all listed; the exit code is the largest", async (
   expect(sha(f.path)).toBe(before);
 });
 
-test("usage refusals: no gate, repeated, closed or merged ids, single-id flags", async () => {
+test.skipIf(!archiveWrites)("usage refusals: no gate, repeated, closed or merged ids, single-id flags", async () => {
   const f = fresh();
   const before = sha(f.path);
   const noteFile = join(f.dir, "c.md");
@@ -178,7 +178,7 @@ test("usage refusals: no gate, repeated, closed or merged ids, single-id flags",
   expect((await run(["close", f.path, "2"])).code).toBe(0);
 });
 
-test("--note-file: the preview gives S-I; changed note exits 4; one frame per id", async () => {
+test.skipIf(!archiveWrites)("--note-file: the preview gives S-I; changed note exits 4; one frame per id", async () => {
   const f = fresh();
   const noteFile = join(f.dir, "n.md");
   writeFileSync(noteFile, "复核：三条一起关\n");
@@ -217,7 +217,7 @@ test("--note without --status names the first id and replays the whole batch", a
   expect(sha(f.path)).toBe(before);
 });
 
-test("fix wave: with no gate, the missing --status is named first and the replay adds --dry-run", async () => {
+test.skipIf(!archiveWrites)("fix wave: with no gate, the missing --status is named first and the replay adds --dry-run", async () => {
   const f = fresh();
   const before = sha(f.path);
   const result = await run(["close", f.path, "2", "3", "--note", "复核"]);
@@ -280,7 +280,8 @@ for (const [name, text, ids, flags] of [
   ["--drop-body", canonical, ["2", "4"], ["--drop-body"]],
   ["--no-criteria", noAppendix, ["2", "3"], ["--status", "延后", "--no-criteria"]],
 ] as [string, string, string[], string[]][]) {
-  test(`batch bytes equal one-at-a-time bytes: ${name}`, async () => {
+  // Without --keep-body or --drop-body a close backs the body up to the archive.
+  test.skipIf(!archiveWrites && !flags.some((flag) => flag === "--keep-body" || flag === "--drop-body"))(`batch bytes equal one-at-a-time bytes: ${name}`, async () => {
     const { batch, single, batchCode, singleCode } = await equivalent(text, ids, flags);
     expect(batchCode).toBe(0);
     expect(singleCode).toBe(0);
@@ -290,7 +291,7 @@ for (const [name, text, ids, flags] of [
   });
 }
 
-test("another id's damaged history (W273): the batch does what one-at-a-time does", async () => {
+test.skipIf(!archiveWrites)("another id's damaged history (W273): the batch does what one-at-a-time does", async () => {
   // A hand-written note heading for #5 without its frame: W273 on #5 only.
   const damaged = canonical + "\n### 关闭复核记录 #5\n\n手写的复核。\n";
   expect(JSON.stringify(JSON.parse((await run(["check", fresh(damaged).path, "--json"])).stdout))).toContain("W273");
@@ -305,7 +306,7 @@ test("another id's damaged history (W273): the batch does what one-at-a-time doe
   expect(read(noted.single.path)).toBe(damaged);
 });
 
-test("a crash after the frames landed: re-running the batch reuses all three frames", async () => {
+test.skipIf(!archiveWrites)("a crash after the frames landed: re-running the batch reuses all three frames", async () => {
   const f = fresh();
   const before = sha(f.path);
   const gate = gateOf((await run(["close", f.path, "2", "3", "4", "--dry-run"])).stderr);
@@ -361,7 +362,7 @@ test("--json refusals before and after opening the ledger carry ids, never id", 
   }
 });
 
-test("an archive race during a batch exits 4, names every id, never offers --drop-body", async () => {
+test.skipIf(!archiveWrites)("an archive race during a batch exits 4, names every id, never offers --drop-body", async () => {
   const f = fresh();
   expect((await run(["close", f.path, "3"])).code).toBe(0);
   const before = sha(f.path);
@@ -375,7 +376,7 @@ test("an archive race during a batch exits 4, names every id, never offers --dro
   expect(sha(f.path)).toBe(before);
 });
 
-test("a batch archive refusal (exit 2/3) lists each prose id and carries prose[] in --json", async () => {
+test.skipIf(!archiveWrites)("a batch archive refusal (exit 2/3) lists each prose id and carries prose[] in --json", async () => {
   const f = fresh();
   // Not an archive of this ledger: the frames cannot be appended.
   writeFileSync(f.archive, "# not an issuemd archive\n");

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 40 fix wave (whole-branch review, W284): a managed block written at
 // the top of 附录 goes after the appendix's intro prose, so the intro is not
@@ -60,7 +60,7 @@ async function expectIntroKept(result: Awaited<ReturnType<typeof both>>) {
   expect((await run(["check", result.introPath, "--strict"])).code).toBe(0);
 }
 
-test("default close (body pointer + criteria items record) keeps the intro above both", async () => {
+test.skipIf(!archiveWrites)("default close (body pointer + criteria items record) keeps the intro above both", async () => {
   const result = await both([cli("close", "FILE", "2")]);
   expect(result.intro).toContain(`## 附录\n\n${INTRO}\n<!-- issuemd:archived kind=body key=2 sha256=`);
   await expectIntroKept(result);
@@ -72,15 +72,15 @@ test("close --note on a closed id keeps the intro above the new frame", async ()
   await expectIntroKept(result);
 });
 
-test("close --status --note on an open id keeps the intro above the record and the note", async () => {
+test.skipIf(!archiveWrites)("close --status --note on an open id keeps the intro above the record and the note", async () => {
   await expectIntroKept(await both([cli("close", "FILE", "4", "--status", "已修", "--note", "复核通过")]));
 });
 
-test("close --criteria-to-archive keeps the intro above the criteria pointer", async () => {
+test.skipIf(!archiveWrites)("close --criteria-to-archive keeps the intro above the criteria pointer", async () => {
   await expectIntroKept(await both([cli("close", "FILE", "2"), gated("close", "FILE", "2", "--criteria-to-archive")]));
 });
 
-test("close --keep-body, then prune --to-archive: the pointer still goes under the intro", async () => {
+test.skipIf(!archiveWrites)("close --keep-body, then prune --to-archive: the pointer still goes under the intro", async () => {
   await expectIntroKept(await both([
     cli("close", "FILE", "3", "--keep-body"),
     async (path) => {

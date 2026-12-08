@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { compactPlanToken, ledgerIdentity, manifestPlanToken, parsePlanToken, planToken } from "./body-manifest.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
 // Round 39 §5.1 / §12 item 7 (#229/#230): a v2 plan token carries the
 // preview's date, and applying it writes that date into the frames the plan
@@ -45,7 +45,7 @@ test("planToken / parsePlanToken: v2 carries a real calendar date; v1 parses wit
   expect(parsePlanToken(`v2:2028-02-29:${"0".repeat(64)}`)?.date).toBe("2028-02-29");
 });
 
-test("close --note token from 12-01 applies on 12-02 (open issue): note, items record and archive frame keep 12-01", async () => {
+test.skipIf(!archiveWrites)("close --note token from 12-01 applies on 12-02 (open issue): note, items record and archive frame keep 12-01", async () => {
   const f = fresh(canonical.replace("**期望**：可拖拽并记忆。", "**期望**：可拖拽并记忆。\n\n一段散文，备份到归档文件。"));
   on("2026-12-01");
   const args = ["close", f.path, "2", "--status", "已修", "--note", "reviewed"];
@@ -78,7 +78,7 @@ test("close --note token from 12-01 applies on 12-02 (already closed issue)", as
   expect(read(f.path)).not.toContain("2026-12-02");
 });
 
-test("a v1 token is still accepted (compact, whose v1 plan value is reproducible here)", async () => {
+test.skipIf(!archiveWrites)("a v1 token is still accepted (compact, whose v1 plan value is reproducible here)", async () => {
   const f = fresh(canonical.replace(CRITERIA2, CRITERIA2 + ROUNDS2.join("\n") + "\n"));
   on("2026-12-01");
   const args = ["compact", f.path, "--bodies", "keep-latest=1"];
@@ -128,7 +128,7 @@ const ROUNDS2 = [
 ];
 const CRITERIA2 = "**验收判据**：重启后保持上次宽度。\n";
 
-test("compact token carries the preview date: archive frames say date=12-01 when applied on 12-02", async () => {
+test.skipIf(!archiveWrites)("compact token carries the preview date: archive frames say date=12-01 when applied on 12-02", async () => {
   const f = fresh(canonical.replace(CRITERIA2, CRITERIA2 + ROUNDS2.join("\n") + "\n"));
   writeFileSync(f.manifest, JSON.stringify([{ id: "5", summary: "只支持常青" }]));
   const args = ["compact", f.path, "--bodies", "keep-latest=1", "--criteria-manifest", f.manifest];
@@ -143,7 +143,7 @@ test("compact token carries the preview date: archive frames say date=12-01 when
   expect(read(f.path)).not.toContain("2026-12-02");
 });
 
-test("close --criteria-manifest and body --from-manifest apply a 12-01 token on 12-02", async () => {
+test.skipIf(!archiveWrites)("close --criteria-manifest and body --from-manifest apply a 12-01 token on 12-02", async () => {
   const f = fresh();
   writeFileSync(f.manifest, JSON.stringify([{ id: "5", summary: null }]));
   on("2026-12-01");
@@ -187,7 +187,7 @@ test("help names the v2 token", async () => {
   expect(help.stdout + help.stderr).toContain("v2:");
 });
 
-test("a dated token whose date was edited exits 4 for every plan verb and writes nothing", async () => {
+test.skipIf(!archiveWrites)("a dated token whose date was edited exits 4 for every plan verb and writes nothing", async () => {
   const forge = (token: string) => token.replace(/^(v[23]):\d{4}-\d{2}-\d{2}:/, "$1:2099-01-01:");
   on("2026-12-01");
   const cases: { f: ReturnType<typeof fresh>; args: string[] }[] = [];
