@@ -42,7 +42,8 @@
 - **第二批退役 7 条**（第七十轮未采纳清单里补一条断言即成超集的）：sync 预览 `error`/dry-run `nextCommand`、干净台账读视图无 check note、rename 修标题的 diff 行、keep-body 附录标题、append 拒绝文案、`list --all --closed` 文本模式 exit 2、adopt 预览不改字节。拒绝 B6（锁文件有/无 pidns 记录，Linux 上是不同路径）与 A11（round25 专测「边界空行」形状）。`scripts/retirements.json` 31 行。
 - **测试文件纳入类型检查。** 新增 `tsconfig.test.json`（继承 strict + noUnusedLocals，bun 类型，`skipLibCheck` 因 bun-types 与 @types/node 20 有几处库名冲突）；`npm run typecheck` = 构建配置 + 测试配置，CI 随之生效。清掉 14 个死名（4 个是第七十轮解除门禁后遗留）。类型错误里查出一个**真缺陷**：`round40-relabel`「stamped line … keep their bytes」的夹具根本没有印章（`new --body-file` 会去掉输入里的印章），且只断言新标签出现——现在把印章写进台账并逐字断言 `-旧行`/`+新行`。其余是纯类型问题（警告助手类型过窄、两个 fs mock、令牌联合类型、可空退出码）。
 - **验收（HEAD）。** typecheck（含测试）；全量 `TZ=UTC` **3,113 通过**（一次负载下的全量出现 1 条未具名失败，复跑 0 失败——记为负载敏感，未定位）；`ISSUEMD_TEST_PLATFORM=win32` 全量 2,656 通过 / 457 跳过 / 0 失败；`test-inventory` 对第七十轮起点 3,140 → 3,111，0 丢失；`retirement-probe` self-test + 31/31；`api-probe` 15 声明 0 失败；`parity` 254；`real-ledger-probe` 68/68、SHA 不变、无 `.idx`。未改任何命令输出。
-- **下一步建议。** ① push 后看 windows job（见第七十轮）。② 继续退役：剩余候选都需要「第二个用例共同支撑」或输入形状不同，收益递减；更大的减量要按命令族把 round13–45 的散装用例并入命令族文件（同一契约一处），可作为下一轮的专题。③ 若再出现全量负载下的偶发失败，用 `--reporter=junit` 留档以定位。
+- **推送与首次 Windows CI（owner 选项框：现在推）。** `1b3f58b..b60a468` 已推。CI run 48039664033：Linux job（含「归档写不支持」全量）**通过**；windows job（非阻塞）**2,444 通过 / 457 跳过 / 209 失败**。跳过数与本机模拟完全一致，说明归档写门禁在真实 Windows 上正确；209 条失败是归档之外的平台差异，日志存于本机 `.superpowers/sdd/round71-windows-ci.log`（`gh run view --job <id> --log` 可重取）。按错误类：`fsync` 报 `EPERM`（约 30 处）；`--from-manifest`/`--criteria-manifest` 的「非阻塞 + 不跟随链接」输入读取在 Windows 不可用（约 30 处，`body-manifest.ts` 的 win32 分支按设计拒绝）；`new URL(...).pathname` 得到 `/D:/…` 路径（约 40 处，应改 `fileURLToPath`）；可执行位、锁的 pid 命名空间/回收、`layering` 等按 `/` 拼路径的门禁。
+- **下一步建议。** ① 下一轮主线（owner 已选）：修 windows job 的 209 条——先修可修的（`fileURLToPath`、路径分隔、`fsync` EPERM 按平台容忍），再把「平台按设计不支持」的契约像归档写一样用门禁 + 拒绝用例钉住；变绿后去掉 `continue-on-error`。② 继续退役：剩余候选都需要「第二个用例共同支撑」或输入形状不同，收益递减；更大的减量要按命令族把 round13–45 的散装用例并入命令族文件（同一契约一处），可作为下一轮的专题。③ 若再出现全量负载下的偶发失败，用 `--reporter=junit` 留档以定位。
 
 ## 第七十轮（2026-12-08）
 
@@ -1194,7 +1195,7 @@ C（已关闭历史清理与守恒）：
 
 ## 等待用户决策 / 动作
 
-60. **第七十一轮。** push：第七十轮与第七十一轮的提交都只在本地 `main`；推送后 CI 才会第一次在真实 Windows 上跑（windows job 非阻塞）。其余无待裁定项。
+60. **第七十一轮（owner 已在选项框裁定）。** ① push：已推 `1b3f58b..b60a468`（授权仅本轮；记录首跑结果的这笔 handoff 提交未推，第二次 push 被自动模式拦下）。② 下一轮主线：修 Windows CI 暴露的问题（首跑 209 失败，分类见第七十一轮）。manifest 输入读取在 Windows 是「降级实现」还是「按契约拒绝 + 跳过」可能需要 owner 裁定。
 
 59. **第七十轮。** ① push：本轮 4 笔提交（探针修正、Windows 契约枚举与 CI、22 条退役、`drop.ts`）只合入本地 `main`，未推送——推送后 CI 才会第一次在真实 Windows 上跑。② Windows job 首次变绿前为非阻塞（`continue-on-error: true`）；建议由接手者在变绿后去掉，不需 owner 再裁定。③ `ISSUEMD_TEST_PLATFORM=win32` 是写在运行时里的测试开关，只能收回归档写（误设时只会拒绝归档写，不会多写），不需要 `ISSUEMD_TEST_HOOKS`。
 
