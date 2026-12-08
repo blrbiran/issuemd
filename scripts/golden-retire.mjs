@@ -157,6 +157,8 @@ function judge(file) {
     if (cases.some((item) => item.idxDropped)) reasons.push("replayed without its .idx");
     if (cases.some((item) => item.expected && !item.faithful)) reasons.push("replay differs from what the test saw");
     if (cases.some((item) => item.dateDependent)) reasons.push("date-dependent output");
+    // Round 73: the test writes different inputs every run (a random name).
+    if (cases.some((item) => item.volatile)) reasons.push("inputs vary between runs");
     if (cases.some(staleToken)) reasons.push("apply token the replay cannot rebind");
     if (cases.some((item) => !item.expected && !item.nondeterministic)) reasons.push("unrecorded case");
     if (corpus.skippedSources?.[source]) reasons.push(`${corpus.skippedSources[source]} skipped call(s)`);

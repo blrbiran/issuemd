@@ -19,10 +19,42 @@ import { fileURLToPath } from "node:url";
 import { ledgerIdentityDigest } from "../../src/body-manifest.js";
 
 const MAX_FILE = 2 * 1024 * 1024;
-const KEPT_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_ARCHIVE_INDEX", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
+const KEPT_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_ARCHIVE_INDEX", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
 const UNREPLAYABLE_ENV = ["ISSUEMD_TEST_FAULT", "ISSUEMD_TEST_HOLD", "ISSUEMD_TEST_LOCK_AGE_MS", "ISSUEMD_TMP", "ISSUEMD_TEST_TRACE_IMPORTS"];
 
 type Skip = { skip: string };
+
+/**
+ * Round 73: apply tokens bind the ledger's path, which is a fresh temporary
+ * directory on every run, so their bytes differ between harvests. The case id
+ * masks them (scripts/golden-lib.mjs); what stays is whether this process
+ * printed the token before (a preview's token, `issued`) or not (one the test
+ * made up or edited, `foreign`), so the two never share an id.
+ */
+const printed = new Set<string>();
+const TOKEN_FLAGS = ["--if-plan", "--if-unchanged"];
+const TOKEN_TEXT = /[A-Za-z0-9:_-]{16,}/g;
+
+function tokenOrigins(argv: string[]): string[] {
+  const origins: string[] = [];
+  argv.forEach((token, index) => {
+    const flag = TOKEN_FLAGS.find((name) => token === name || token.startsWith(`${name}=`));
+    if (!flag) return;
+    const value = token === flag ? argv[index + 1] : token.slice(flag.length + 1);
+    if (value !== undefined) origins.push(printed.has(value) ? "issued" : "foreign");
+  });
+  return origins;
+}
+
+function rememberTokens(result: { stdout: string; stderr: string; meta?: unknown }) {
+  let meta = "";
+  try {
+    meta = result.meta === undefined ? "" : JSON.stringify(result.meta);
+  } catch {
+    // Unserializable meta prints no token.
+  }
+  for (const text of [result.stdout, result.stderr, meta]) for (const match of text.matchAll(TOKEN_TEXT)) printed.add(match[0]);
+}
 
 /** The `file:line` of every test-file frame, innermost first. */
 function testFrames(stack: string | undefined): string[] {
@@ -96,7 +128,8 @@ function record(argv: string[], stack: string | undefined): object {
   }
   const env: Record<string, string> = {};
   for (const key of KEPT_ENV) if (process.env[key] != null) env[key] = process.env[key]!;
-  return { argv, cwd, dirs: [...dirs], files, identities, env, frames: testFrames(stack), ...(dropped.length ? { idxDropped: true } : {}) };
+  const tokens = tokenOrigins(argv);
+  return { argv, cwd, dirs: [...dirs], files, identities, env, frames: testFrames(stack), ...(tokens.length ? { tokens } : {}), ...(dropped.length ? { idxDropped: true } : {}) };
 }
 
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -167,9 +200,16 @@ export function harvestStart(argv: readonly string[], stack: string | undefined)
   } catch (error) {
     entry = { skip: `error:${(error as Error).message.slice(0, 80)}` };
   }
+  const remember = (result: { stdout: string; stderr: string; meta?: unknown }) => {
+    try {
+      rememberTokens(result);
+    } catch {
+      // Best effort, like the rest of the harvest.
+    }
+  };
   if ("skip" in entry) {
     write({ ...entry, argv, frames: testFrames(stack) });
-    return () => undefined;
+    return remember;
   }
   const kept = entry as Entry;
   const before = new Map<string, Set<string>>();
@@ -177,7 +217,7 @@ export function harvestStart(argv: readonly string[], stack: string | undefined)
     for (const path of kept.dirs) before.set(path, new Set(readdirSync(path)));
   } catch {
     write({ skip: "unlistable", argv, frames: testFrames(stack) });
-    return () => undefined;
+    return remember;
   }
   return (result) => {
     let observed: unknown;
@@ -187,5 +227,6 @@ export function harvestStart(argv: readonly string[], stack: string | undefined)
       observed = undefined;
     }
     write({ ...kept, ...(observed ? { observed } : {}) });
+    remember(result);
   };
 }

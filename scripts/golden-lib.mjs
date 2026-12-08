@@ -1,0 +1,254 @@
+/**
+ * Pure helpers of the golden corpus tools (round 73), shared by
+ * scripts/golden.mjs and tests/golden-tools.test.ts.
+ */
+import { createHash } from "node:crypto";
+import { realpathSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+/** The second date a case without a pinned date is replayed with. */
+export const OTHER_DATE = "2027-03-15";
+
+const sha = (text) => createHash("sha256").update(text).digest("hex");
+
+/** A case's identity: its inputs. */
+export const caseId = (normalized) => sha(JSON.stringify([normalized.argv, normalized.files, normalized.env, normalized.dirs])).slice(0, 16);
+
+/**
+ * The id of a harvested call (round 73): `caseId` of its inputs with what
+ * differs between two runs of the same test masked, so a second harvest
+ * finds the case again instead of minting a new one.
+ *
+ *  - Paths: the case directories (and their real paths) become $CASE/dN, and
+ *    any other temporary directory `<tmp>/<prefix>XXXXXX` becomes
+ *    `$TMP/<prefix>XXXXXX`, in argv and in the text of captured files.
+ *  - Ledger identity digests (they hash the ledger's path) become <ID:file>.
+ *  - Apply tokens (`--if-plan`, `--if-unchanged`) bind that identity: their
+ *    hash part (the identity segment of `S-I`) becomes <TOKEN:issued> or
+ *    <TOKEN:foreign>, after whether the test process printed the token before
+ *    (`entry.tokens`, recorded by tests/golden/harvest.ts). A bare `S` and a
+ *    malformed token stay as they are.
+ *  - Names a test makes random (`${Date.now()}-${Math.random()…}` or a
+ *    trailing base-36 `Math.random()` segment) become <RANDOM>. Such a case is
+ *    `volatile`: the test writes different bytes every run, so it is never
+ *    retired on its corpus case.
+ *
+ * The stored inputs stay byte for byte what the test passed; only the id is
+ * masked. `roots` (temporary roots) is for tests.
+ */
+export function harvestId(entry, normalized, blobs, roots = tempRoots()) {
+  const dirs = [...entry.dirs].sort((a, b) => b.length - a.length);
+  const forms = [];
+  dirs.forEach((dir, index) => {
+    for (const form of new Set([dir, realSafe(dir)])) forms.push([form, `$CASE/d${index}`]);
+  });
+  forms.sort((a, b) => b[0].length - a[0].length);
+  const digests = Object.entries(normalized.identities).sort(([a], [b]) => a.localeCompare(b));
+  let volatile = false;
+  const mask = (text) => {
+    let out = text;
+    for (const [form, template] of forms) out = out.replaceAll(form, template);
+    for (const root of roots) out = out.replaceAll(new RegExp(`${escape(root)}/([^/\\s"'\\\\]*?)[A-Za-z0-9]{6}(?=[/\\s"'\\\\]|$)`, "g"), "$TMP/$1XXXXXX");
+    for (const [rel, digest] of digests) out = out.replaceAll(digest, `<ID:${rel}>`);
+    const random = out.replace(RANDOM_TIME, "<TIME>-<RANDOM>").replace(RANDOM_TAIL, "-<RANDOM>");
+    if (random !== out) volatile = true;
+    return random;
+  };
+  const origins = [...(entry.tokens ?? [])];
+  const argv = normalized.argv.map((token, index) => {
+    const flag = TOKEN_FLAGS.find((name) => normalized.argv[index - 1] === name || token.startsWith(`${name}=`));
+    if (!flag) return mask(token);
+    const prefix = token.startsWith(`${flag}=`) ? `${flag}=` : "";
+    const origin = origins.shift() ?? "foreign";
+    return prefix + maskToken(mask(token.slice(prefix.length)), origin);
+  });
+  const files = {};
+  for (const [rel, key] of Object.entries(normalized.files).sort(([a], [b]) => a.localeCompare(b))) {
+    const bytes = Buffer.from(blobs[key], "base64");
+    const text = bytes.toString("utf8");
+    files[mask(rel)] = Buffer.from(text, "utf8").equals(bytes) ? sha(mask(text)) : key;
+  }
+  return { id: caseId({ ...normalized, argv, files }), volatile };
+}
+
+const TOKEN_FLAGS = ["--if-plan", "--if-unchanged"];
+const RANDOM_TIME = /\d{13}-[0-9a-z]{6,13}(?=\.\w+\b)/g;
+const RANDOM_TAIL = /-(?=[0-9a-z]*[g-z])(?=[0-9a-z]*\d)[0-9a-z]{8,13}(?=\.\w+\b)/g;
+
+/** The hash part of an apply token, masked: the date and v3 payload stay. */
+function maskToken(value, origin) {
+  const placeholder = `<TOKEN:${origin}>`;
+  const v3 = /^(v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:)[0-9a-f]{64}$/.exec(value);
+  if (v3) return v3[1] + placeholder;
+  const v2 = /^(v2:\d{4}-\d{2}-\d{2}:)[0-9a-f]{64}$/.exec(value);
+  if (v2) return v2[1] + placeholder;
+  if (/^v1:[0-9a-f]{64}$/.test(value)) return `v1:${placeholder}`;
+  // `--if-unchanged S-I`: the content hash S stays; the identity segment I
+  // also hashes paths the harvest did not capture (the archive, a --to).
+  // Its length stays: tests cut it short on purpose.
+  const unchanged = /^([0-9a-f]{16,})-(.+)$/.exec(value);
+  if (unchanged) return `${unchanged[1]}-<TOKEN:${origin}:${unchanged[2].replace(/<ID:[^>]*>/g, "0".repeat(16)).length}>`;
+  return value;
+}
+
+function tempRoots() {
+  const root = tmpdir();
+  return [...new Set([root, realSafe(root)])].sort((a, b) => b.length - a.length);
+}
+function realSafe(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Results compare on everything but the excerpt (kept for failure reports). */
+export const same = (a, b) => JSON.stringify({ ...a, excerpt: undefined }) === JSON.stringify({ ...b, excerpt: undefined });
+
+/**
+ * The date that tells whether a case's outputs depend on the date (spec §13
+ * I4): a case whose test pinned a date is replayed one year later than that
+ * date (29 February becomes 28 February); any other case with OTHER_DATE
+ * instead of the pinned default.
+ */
+export function laterDate(env) {
+  const pinned = env?.ISSUEMD_TEST_DATE;
+  const match = pinned && /^(\d{4})-(\d{2})-(\d{2})$/.exec(pinned);
+  if (!match) return OTHER_DATE;
+  const [, year, month, day] = match;
+  return `${String(Number(year) + 1).padStart(4, "0")}-${month}-${month === "02" && day === "29" ? "28" : day}`;
+}
+
+const fileOf = (location) => location.slice(0, location.lastIndexOf(":"));
+
+/**
+ * Merge one harvest into the previous corpus (spec §13 B1).
+ *
+ * `entries` are the normalized calls of this harvest:
+ * `{ normalized, id?, volatile?, source?, site?, observed?, blobs? }`
+ * (`normalized` is the case's inputs, `id` its harvestId, by default its
+ * caseId; `blobs` the file contents it references, by hash).
+ * `retired` is every case id scripts/retirements.json names; `liveSources`
+ * every test (file:start line) that exists now.
+ *
+ *  - A case observed now takes this harvest's sources and sites, plus the
+ *    old ones that point at a test (or, for sites, a file) that no longer
+ *    exists: a line shift never piles up stale locations. It keeps its
+ *    inputs and recorded outputs; its observation (and `volatile`) is this
+ *    harvest's, and `faithful` is recomputed against it. A volatile case
+ *    keeps the observation made with its stored inputs.
+ *  - A previous case not observed now is kept, untouched, only when a
+ *    retirement names it (it is the only oracle left for a deleted test);
+ *    otherwise it is pruned.
+ *  - A new case enters unrecorded.
+ *
+ * Blobs no kept case references are dropped. The previous corpus is not
+ * modified.
+ */
+export function mergeHarvest(previous, entries, retired, liveSources) {
+  const liveFiles = new Set([...liveSources].map(fileOf));
+  const old = new Map(previous.cases.map((item) => [item.id, item]));
+  const fresh = new Map();
+  const blobs = { ...previous.blobs };
+  for (const entry of entries) {
+    for (const [key, value] of Object.entries(entry.blobs ?? {})) blobs[key] ??= value;
+    const id = entry.id ?? caseId(entry.normalized);
+    let item = fresh.get(id);
+    if (!item) {
+      item = { id, ...entry.normalized, ...(entry.volatile ? { volatile: true } : {}), sources: [], sites: [] };
+      fresh.set(id, item);
+    }
+    if (entry.source && !item.sources.includes(entry.source)) item.sources.push(entry.source);
+    if (entry.site && !item.sites.includes(entry.site)) item.sites.push(entry.site);
+    // The same inputs observed differently: something the case does not
+    // capture decided the outcome (round 72 final review C1). A volatile
+    // case's later calls had other inputs (a new random name); its
+    // observation is the first call's, which its inputs are.
+    if (!item.volatile && entry.observed && item.observed && JSON.stringify(entry.observed) !== JSON.stringify(item.observed)) item.observedConflict = true;
+    if (entry.observed) item.observed ??= entry.observed;
+  }
+  const cases = [];
+  let kept = 0;
+  let pruned = 0;
+  let reattributed = 0;
+  for (const [id, item] of fresh) {
+    const before = old.get(id);
+    if (!before) {
+      cases.push(item);
+      continue;
+    }
+    kept++;
+    const sources = [...item.sources, ...before.sources.filter((source) => !liveSources.has(source) && !item.sources.includes(source))];
+    const sites = [...item.sites, ...(before.sites ?? []).filter((site) => !liveFiles.has(fileOf(site)) && !item.sites.includes(site))];
+    if (JSON.stringify([sources, sites]) !== JSON.stringify([before.sources, before.sites ?? []])) reattributed++;
+    // The inputs stay the recorded ones: an id masks what moves between
+    // runs (harvestId), and the outputs were recorded from these bytes.
+    const merged = { ...before, sources, sites };
+    // A volatile case keeps the observation made with its stored inputs.
+    const observation = item.volatile && before.observed ? ["volatile"] : ["observed", "observedConflict", "volatile"];
+    for (const key of observation) {
+      if (item[key] === undefined) delete merged[key];
+      else merged[key] = item[key];
+    }
+    if (merged.expected) merged.faithful = !!merged.observed && !merged.observedConflict && same(merged.observed, merged.expected);
+    cases.push(merged);
+  }
+  for (const [id, item] of old) {
+    if (fresh.has(id)) continue;
+    if (retired.has(id)) {
+      kept++;
+      cases.push(item);
+    } else pruned++;
+  }
+  cases.sort((a, b) => a.id.localeCompare(b.id));
+  const used = new Set(cases.flatMap((item) => Object.values(item.files)));
+  for (const key of Object.keys(blobs)) if (!used.has(key)) delete blobs[key];
+  return { corpus: { ...previous, blobs, cases }, stats: { kept, pruned, reattributed } };
+}
+
+/**
+ * Rewrite one harvested call onto $CASE/d0…dN, adding the contents of its
+ * files to `blobs` (by hash). Undefined when a file lies outside its dirs.
+ */
+export function normalizeEntry(entry, blobs) {
+  const dirs = [...entry.dirs].sort((a, b) => b.length - a.length);
+  const template = (value) => {
+    for (const [index, dir] of dirs.entries()) {
+      if (value === dir || value.startsWith(`${dir}/`)) return `$CASE/d${index}${value.slice(dir.length)}`;
+    }
+    return undefined;
+  };
+  const argv = entry.argv.map((token) => {
+    const eq = token.startsWith("--") ? token.indexOf("=") : -1;
+    const value = eq >= 0 ? token.slice(eq + 1) : token;
+    const templated = value.startsWith("-") ? undefined : template(resolve(entry.cwd, value));
+    if (templated && (value.includes("/") || existsSafe(resolve(entry.cwd, value)) || /\.md$/.test(value))) return eq >= 0 ? `${token.slice(0, eq + 1)}${templated}` : templated;
+    return token;
+  });
+  const files = {};
+  for (const [path, base64] of Object.entries(entry.files)) {
+    const rel = template(path);
+    if (!rel) return undefined;
+    const bytes = Buffer.from(base64, "base64");
+    const key = sha(bytes);
+    blobs[key] ??= base64;
+    files[rel.slice("$CASE/".length)] = key;
+  }
+  const identities = {};
+  for (const [path, digest] of Object.entries(entry.identities)) {
+    const rel = template(path);
+    if (rel) identities[rel.slice("$CASE/".length)] = digest;
+  }
+  return { argv, dirs: dirs.length, files, identities, env: entry.env, ...(entry.idxDropped ? { idxDropped: true } : {}) };
+}
+function existsSafe(path) {
+  try {
+    statSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}

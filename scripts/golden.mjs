@@ -5,7 +5,8 @@
  * the exact exit code, stdout, stderr and resulting files, and replayed
  * against a candidate build to verify them byte for byte.
  *
- *   node scripts/golden.mjs harvest            run the suite with harvesting on; merge the calls into golden/corpus.json.gz (--fresh: start over)
+ *   node scripts/golden.mjs harvest            run the suite with harvesting on; merge the calls into golden/corpus.json.gz: the tests seen take their
+ *                                              fresh line numbers, retired tests' cases (scripts/retirements.json) stay, other unseen cases are pruned
  *   node scripts/golden.mjs record BUILD       replay each unrecorded case (all with --all) twice with BUILD; keep the deterministic ones with their outputs.
  *                                              An intended behavior change is accepted by re-recording the affected cases (--only/--source) with the new build.
  *   node scripts/golden.mjs verify [BUILD]     replay with BUILD (default .dist-test); exit 1 on any difference
@@ -17,7 +18,8 @@
  * Each case is also recorded as a platform without archive writes
  * (ISSUEMD_TEST_PLATFORM=win32 → expectedWin32, verified too), marked
  * `faithful` when the replay equals what the harvested test observed, and
- * `dateDependent` when a second pinned date changes it.
+ * `dateDependent` when a second date changes it (a year after the test's own
+ * pinned date, or 2027-03-15).
  *
  * Replays run in fresh temporary directories with TZ=UTC, ISSUEMD_TEST_HOOKS=1
  * and ISSUEMD_TEST_DATE pinned, so dates do not drift between record and
@@ -26,12 +28,12 @@
  * the arguments and normalized to <ID:n> in the output.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { harvestId, laterDate, mergeHarvest, normalizeEntry, same } from "./golden-lib.mjs";
 import { testRanges } from "./test-ranges.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -47,9 +49,7 @@ const sourceFilter = option("--source", undefined)?.split(",");
 const testPaths = option("--tests", "src tests").split(" ");
 const reportPath = option("--report", undefined);
 const [mode, buildArg] = args;
-const PINNED_DATE = "2026-12-08";
 
-const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const loadCorpus = () => JSON.parse(gunzipSync(readFileSync(corpusPath)).toString("utf8"));
 const saveCorpus = (corpus) => {
   mkdirSync(dirname(corpusPath), { recursive: true });
@@ -87,14 +87,14 @@ function harvest() {
     console.error(`harvest: the suite failed with harvesting on (exit ${suite.status}); not writing a corpus`);
     process.exit(1);
   }
-  // Merge into the existing corpus: the cases of retired tests live only
-  // here. A case keeps its recorded outputs; new cases need `record`.
-  const previous = existsSync(corpusPath) && !args.includes("--fresh") ? loadCorpus() : { blobs: {}, cases: [] };
-  const blobs = previous.blobs;
-  const cases = new Map(previous.cases.map((item) => [item.id, item]));
-  const before = cases.size;
+  // Merge into the existing corpus (spec §13 B1): the tests seen now take
+  // their fresh line numbers; the cases of retired tests live only here and
+  // stay; every other case this run did not see is pruned. A case keeps its
+  // recorded outputs; new cases need `record`.
+  const previous = existsSync(corpusPath) ? loadCorpus() : { version: 1, blobs: {}, cases: [] };
   const skips = {};
   const skippedSources = {};
+  const entries = [];
   let calls = 0;
   for (const name of readdirSync(dir)) {
     for (const line of readFileSync(join(dir, name), "utf8").split("\n")) {
@@ -102,6 +102,7 @@ function harvest() {
       calls++;
       const entry = JSON.parse(line);
       const { source, site } = sourceOf(entry.frames);
+      const blobs = {};
       const normalized = entry.skip ? undefined : normalizeEntry(entry, blobs);
       if (!normalized) {
         const reason = entry.skip ?? "unnormalizable";
@@ -109,65 +110,31 @@ function harvest() {
         if (source) skippedSources[source] = (skippedSources[source] ?? 0) + 1;
         continue;
       }
-      const id = sha(JSON.stringify([normalized.argv, normalized.files, normalized.env, normalized.dirs])).slice(0, 16);
-      const existing = cases.get(id);
-      if (existing) {
-        if (source && !existing.sources.includes(source)) existing.sources.push(source);
-        if (site && !existing.sites.includes(site)) existing.sites.push(site);
-        // The same inputs observed differently: something the case does not
-        // capture decided the outcome (final review C1).
-        if (entry.observed && existing.observed && JSON.stringify(entry.observed) !== JSON.stringify(existing.observed)) existing.observedConflict = true;
-        existing.observed ??= entry.observed;
-        continue;
-      }
-      cases.set(id, { id, ...normalized, sources: source ? [source] : [], sites: site ? [site] : [], ...(entry.observed ? { observed: entry.observed } : {}) });
+      const { id, volatile } = harvestId(entry, normalized, blobs);
+      entries.push({ normalized, id, volatile, source, site, observed: entry.observed, blobs });
     }
   }
   rmSync(dir, { recursive: true, force: true });
-  const corpus = { version: 1, blobs, skippedSources, cases: [...cases.values()].sort((a, b) => a.id.localeCompare(b.id)) };
+  const retired = new Set(JSON.parse(readFileSync(join(root, "scripts/retirements.json"), "utf8")).flatMap((entry) => entry.cases ?? []));
+  const { corpus: merged, stats } = mergeHarvest(previous, entries, retired, liveSources());
+  const corpus = { ...merged, skippedSources };
   saveCorpus(corpus);
-  console.log(JSON.stringify({ calls, cases: corpus.cases.length, added: corpus.cases.length - before, unrecorded: corpus.cases.filter((c) => !c.expected && !c.nondeterministic).length, skips, unattributed: corpus.cases.filter((c) => c.sources.length === 0).length }));
+  const added = corpus.cases.length - stats.kept;
+  console.log(JSON.stringify({ calls, cases: corpus.cases.length, added, ...stats, unrecorded: corpus.cases.filter((c) => !c.expected && !c.nondeterministic).length, skips, unattributed: corpus.cases.filter((c) => c.sources.length === 0).length }));
 }
 
-/** Rewrite one harvested call onto $CASE/d0…dN. */
-function normalizeEntry(entry, blobs) {
-  const dirs = [...entry.dirs].sort((a, b) => b.length - a.length);
-  const template = (value) => {
-    for (const [index, dir] of dirs.entries()) {
-      if (value === dir || value.startsWith(`${dir}/`)) return `$CASE/d${index}${value.slice(dir.length)}`;
+/** Every test that exists now, as `file:start line`. */
+function liveSources() {
+  const sources = new Set();
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else if (name.endsWith(".test.ts")) for (const range of testRanges(path)) sources.add(`${relative(root, path)}:${range.start}`);
     }
-    return undefined;
   };
-  const argv = entry.argv.map((token) => {
-    const eq = token.startsWith("--") ? token.indexOf("=") : -1;
-    const value = eq >= 0 ? token.slice(eq + 1) : token;
-    const templated = value.startsWith("-") ? undefined : template(resolve(entry.cwd, value));
-    if (templated && (value.includes("/") || existsSafe(resolve(entry.cwd, value)) || /\.md$/.test(value))) return eq >= 0 ? `${token.slice(0, eq + 1)}${templated}` : templated;
-    return token;
-  });
-  const files = {};
-  for (const [path, base64] of Object.entries(entry.files)) {
-    const rel = template(path);
-    if (!rel) return undefined;
-    const bytes = Buffer.from(base64, "base64");
-    const key = sha(bytes);
-    blobs[key] ??= base64;
-    files[rel.slice("$CASE/".length)] = key;
-  }
-  const identities = {};
-  for (const [path, digest] of Object.entries(entry.identities)) {
-    const rel = template(path);
-    if (rel) identities[rel.slice("$CASE/".length)] = digest;
-  }
-  return { argv, dirs: dirs.length, files, identities, env: entry.env, ...(entry.idxDropped ? { idxDropped: true } : {}) };
-}
-function existsSafe(path) {
-  try {
-    statSync(path);
-    return true;
-  } catch {
-    return false;
-  }
+  for (const path of testPaths) walk(join(root, path));
+  return sources;
 }
 
 // --------------------------------------------------------------- replay ----
@@ -230,8 +197,6 @@ function selected(corpus) {
     (!sourceFilter || item.sources.some((source) => sourceFilter.includes(source))));
 }
 
-/** Results compare on everything but the excerpt (kept for failure reports). */
-const same = (a, b) => JSON.stringify({ ...a, excerpt: undefined }) === JSON.stringify({ ...b, excerpt: undefined });
 
 async function record(build) {
   const corpus = loadCorpus();
@@ -254,11 +219,10 @@ async function record(build) {
     // Final review C1: the replay must be the scenario the test saw.
     item.faithful = !!item.observed && !item.observedConflict && same(item.observed, item.expected);
     // I2: a case whose outputs change with the date exercised the pinned
-    // date here, not the real-date path the test used.
-    if (!item.env?.ISSUEMD_TEST_DATE) {
-      const later = await lanes.replay(corpus, item, index + 2, { ISSUEMD_TEST_DATE: "2027-03-15" });
-      item.dateDependent = !same(later, first);
-    }
+    // date here, not the real-date path the test used. Round 73 I4: every
+    // case, a test's own pinned date included (replayed a year later).
+    const later = await lanes.replay(corpus, item, index + 2, { ISSUEMD_TEST_DATE: laterDate(item.env) });
+    item.dateDependent = !same(later, first);
     // I1: the suite also runs as a platform without archive writes; keep that
     // contract for every case too.
     if (!item.env?.ISSUEMD_TEST_PLATFORM) item.expectedWin32 = strip(await lanes.replay(corpus, item, index + 3, { ISSUEMD_TEST_PLATFORM: "win32" }));

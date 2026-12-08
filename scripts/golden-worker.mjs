@@ -15,7 +15,7 @@ import { pathToFileURL } from "node:url";
 
 const build = process.argv[2];
 const PINNED_DATE = "2026-12-08";
-const CASE_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_ARCHIVE_INDEX", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
+const CASE_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_ARCHIVE_INDEX", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
 const { run } = await import(pathToFileURL(join(build, "src/cli.js")).href);
 const { ledgerIdentityDigest } = await import(pathToFileURL(join(build, "src/body-manifest.js")).href);
 const home = process.cwd();
@@ -45,7 +45,10 @@ async function replay(item, blobs, extraEnv = {}) {
       return value;
     });
     for (const key of CASE_ENV) delete process.env[key];
-    Object.assign(process.env, { ISSUEMD_TEST_DATE: PINNED_DATE }, item.env, extraEnv);
+    // Round 73 I4: a case records ISSUEMD_TEST_HOOKS when its test set it;
+    // otherwise (and for every round-72 case) the hooks are on, so the pinned
+    // date holds.
+    Object.assign(process.env, { ISSUEMD_TEST_DATE: PINNED_DATE, ISSUEMD_TEST_HOOKS: "1" }, item.env, extraEnv);
     process.chdir(caseRoot);
     let result;
     try {
