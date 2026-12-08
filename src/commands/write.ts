@@ -1,22 +1,19 @@
 import { createHash } from "node:crypto";
 import { nextStampSeq } from "../stamp-advice.js";
-
-/** The skipped marker holds at most this many ids (E133); `new --id N` records a jump only within it. */
-const MAX_JUMPED_IDS = 100_000;
 import { retryPreview } from "../cli-token.js";
-import { writeBlockReason, loadWritable, diagnosticKey, CommitOptions, toArray, gateCandidate, previewReceipt, editBaseline, commitWithBaseline, commitFrom, commitEditPlan, commitArchiveEditPlan, commit, ArchiveRefusalText, LockedRefusal, lockedLedgerChange, gateArchiveCandidate, archivePointersAfterPublishing, commitWithArchive, createdNote, publicationRefusal, StalePlan, manifestRetryReason, writeReceipt, lockLost, withLedgerLock, syncDirectoryAfterWrite, durabilityNote, lockedWrite, readOnlyRefusal, writeFailure, hardLinkNote, openLedger } from "../cli-commit.js";
+import { writeBlockReason, loadWritable, diagnosticKey, CommitOptions, toArray, gateCandidate, previewReceipt, editBaseline, commitWithBaseline, commitFrom, commitEditPlan, commitArchiveEditPlan, commit, ArchiveRefusalText, LockedRefusal, lockedLedgerChange, commitWithArchive, createdNote, publicationRefusal, StalePlan, manifestRetryReason, writeReceipt, lockLost, withLedgerLock, syncDirectoryAfterWrite, durabilityNote, lockedWrite, readOnlyRefusal, writeFailure, hardLinkNote, openLedger } from "../cli-commit.js";
 import { type RunContext, InputFlag, readInputBytes, applyToken, inputsRefusal, checkPreviewInputs, snapshotNote } from "../cli-preview.js";
 import { shellWord, replayCommand } from "../cli-preview.js";
 import { bodyBlocksFor, bodyIdsOf } from "../document-index.js";
-import { archiveForCheck, archiveNameHint, bodyContentEnd, expungedRefusal, isExpunged, labelKey, ledgerFilePath, loadFile, onceArchive, parseOccurrence, readArchiveOrProblem, renameCopyHint, statusCategory, suggestLabel, trimBlank, unusableLedger, Values } from "../cli-shared.js";
-import { existsSync, lstatSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { archiveForCheck, archiveNameHint, bodyContentEnd, expungedRefusal, isExpunged, labelKey, loadFile, onceArchive, parseOccurrence, readArchiveOrProblem, renameCopyHint, statusCategory, suggestLabel, trimBlank, unusableLedger, Values } from "../cli-shared.js";
+import { existsSync, lstatSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import { inCommentSpan, MAX_STAMP_SEQ, reconcileStamps, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, visibleStamp, StampCounts } from "../round-stamps.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "../hash-scan.js";
 import { matchProgressCue } from "../progress-matcher.js";
 import { decodeDocument, joinDocument, testStage, writeAtomically, Document } from "../io.js";
-import { PublishedFrame, archiveNameOf, payloadSha, readArchivedFrame, serializeArchiveFrame, SiblingScan, archiveCopyFix, archiveHolders, archiveWritesSupported, prepareArchive, prepareArchiveForPublish, probeArchive, FrameInput } from "../archive-file.js";
+import { PublishedFrame, archiveNameOf, payloadSha, readArchivedFrame, serializeArchiveFrame, archiveCopyFix, archiveHolders, prepareArchive, prepareArchiveForPublish, FrameInput } from "../archive-file.js";
 import { parseId, compareIds, IdSet, rowHolding, spanCovers, IdSpan, idText } from "../issue-id.js";
 import { inventoryCloseNotes, serializeCloseNote, CloseNote } from "../close-notes.js";
 import { criteriaProjectionChanges, describeLostPointer, planArchiveLost } from "../archive-lost.js";
@@ -25,18 +22,18 @@ import { compareCompactIntent, encodeCompactIntent, intentDateCurrent, MAX_COMPA
 import { planCompactCandidate, runCompactAttempts, sectionSelector } from "../compact-workflow.js";
 import { archivedCriteriaPointers, planCriteriaMove, PlannedCriteriaMove } from "../criteria-source.js";
 import { closeNotesPreserved, closeNoteProtectedLines, hasCloseNoteSignatures } from "../close-note-protection.js";
-import { freedIdList, freedIds, freedIdsNote, freedIdsWithArchiveFacts, locateSection, planBlockDrop, planSectionDrop } from "../drop.js";
-import { archiveForReservations, readArchiveReservationFacts } from "../archive-reservations.js";
+import { freedIdList, freedIds, freedIdsNote, locateSection, planBlockDrop, planSectionDrop } from "../drop.js";
+import { archiveForReservations } from "../archive-reservations.js";
 import { clip, shellQuote } from "../cli-text.js";
-import { evidenceBatch, orderLine, planAllOpenEvidence, planEvidenceCandidate, unorderedPair, EvidenceCandidate } from "../evidence-workflow.js";
+import { evidenceBatch, orderLine, planAllOpenEvidence, planEvidenceCandidate, unorderedPair } from "../evidence-workflow.js";
 import { expungedDestination, inventoryExpungeTo, setExpungeTo } from "../expunge-to.js";
 import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, SPLIT_ID_LIMIT, targetTailDiff } from "../expunge.js";
 import { classifyLabel, closeNoteMoveProblem, planCloseNoteArchive, CloseNoteMove, conservationProblem, isPointerLabel, planEvidenceMove, planEvidenceRestore, planSectionRestore, REVIEW_HEAD_WITHOUT_ORDER, sectionPointers, EvidencePlan, EvidenceSelect } from "../compaction.js";
 import { appendixIntroEnd } from "../stray-appendix.js";
 import { collapseBlankRuns, removeAppendixBlock } from "../blank-lines.js";
 import { APPENDIX_AUTO, archivedPointers, inPlaceMarkers, structuralView, archiveInventory as discoverArchives, archivePayloadRange, archivePayloadSnapshot, archiveFramingSnapshot, locateArchivePayload, validateSerializedArchive, bodyBlocks, countSuffix, DEFAULT_LIMITS, effectiveLimits, allocatedMax, setIdMarker, expungedIds, formatIdRanges, skippedIds as skippedMarker, highWaterRecords, HIGH_WATER_MARKER, htmlBlockLines, LIMITS_MARKER, limitsRecords, parseLedger, prunableArchive, Diagnostic } from "../ledger.js";
-import { checkLedger, checkParsedLedger, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, summaryKey, AdviceBaseline } from "../ledger-check.js";
-import { archiveReservationFactsOf, archivedCitations, missingProseReferences, reservedProseReferences } from "../ledger-search.js";
+import { checkLedger, checkParsedLedger, measureBody, missingIdsNotes, PRIORITIES, registeredRemovedIds, summaryKey } from "../ledger-check.js";
+import { archivedCitations, missingProseReferences, reservedProseReferences } from "../ledger-search.js";
 import { criteriaCellFingerprint, criteriaItemsFromCell, provenCellParts, unprovenCutOffsets, unprovenCriteriaItemsRecords, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord, CriteriaItemsRecord } from "../criteria-items-record.js";
 import { buildMoveEvidence, validateMoveEvidence } from "../move-evidence.js";
 import { bodySkeleton, bodyVisibility, escapeCell, missingCriteriaHint, relabelAdvice, bareLabelHint, criteriaAliasRepair, criteriaOccurrences, criteriaTextFromOccurrences, criteriaBoundaryHints, criteriaCandidates, labelBlock, blockHasListItems, isCriteriaLabel, isSentenceLikeLabel, extractCriteria, editOpenCriteria, mergeNearbyCriteria, NearbyMerge, bodyLabels, criteriaItemsFromBlock, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, labelBlocksIn, unescapeCell, formatRow, guideBlockLines, insertBlock, insertLines, labelName, markerPair, removeLines, removeArchivedPointer, setArchivedPointer, endsInFence, fencedLines, replaceCell, relabelLine, rewriteBlock, statusBlockLines, tableRange, bodyInsertAt, reclaimEmptyAutoAppendix } from "../ledger-edit.js";
@@ -53,7 +50,13 @@ import { criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insert
 import { planReopen, REOPEN_HISTORY_LABEL as reopenHistoryLabel } from "../reopen-workflow.js";
 import { planCriteriaBatch, planSectionCandidate, reliedPointers, reuseSnapshot } from "../archive-edit-plans.js";
 import { adopt, Decision } from "../adopt.js";
-import { youngDeadHolderWaitMs, describeLock, describeSentinel, readLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "../lock.js";
+import { youngDeadHolderWaitMs, describeSentinel, readLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "../lock.js";
+import { localDate } from "../local-date.js";
+import { expungeOperationDestination } from "../expunge-destination.js";
+import { moveReservations, validateEvidenceMove, archiveBodyAdvice, trimmedBodyAdvice } from "./body-advice.js";
+
+/** The skipped marker holds at most this many ids (E133); `new --id N` records a jump only within it. */
+const MAX_JUMPED_IDS = 100_000;
 
 function bodyInsertLine(ledger: ReturnType<typeof parseLedger>, found: NonNullable<ReturnType<typeof findRow>>): number {
   const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
@@ -1671,101 +1674,6 @@ function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResu
   return bodyToArchive(context, file, allOpen ? undefined : rest[1]!, select, v);
 }
 
-function materializedReservations(file: string) {
-  const { archive, warning } = archiveForReservations(file);
-  return { facts: archiveReservationFactsOf(archive?.frames ?? [], (frame) => frame.payload), warning };
-}
-
-function moveReservations(file: string): ReturnType<typeof materializedReservations> {
-  const facts = readArchiveReservationFacts(file);
-  return facts ? { facts, warning: "" } : materializedReservations(file);
-}
-
-function validateEvidenceMove(
-  file: string, loaded: Pick<Loaded, "doc" | "lines">, ledger: ReturnType<typeof parseLedger>, evidence: EvidenceCandidate,
-) {
-  const { candidate, restored, frames } = evidence;
-  const early = conservationProblem(loaded.lines, candidate, restored);
-  if (early) return err(`issuemd body --to-archive: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
-  const { facts, warning } = moveReservations(file);
-  const content = joinDocument(candidate, loaded.doc);
-  const after = parseLedger(content);
-  const appended = archiveReservationFactsOf(frames, (frame) => frame.payload);
-  const freed = freedIdsWithArchiveFacts(ledger, after, facts, appended);
-  if (freed) return err(`issuemd body --to-archive: moving these rounds out would free ids they reserve by reference (${freed}); nothing written\n`, 3);
-  // The gate re-parses the same candidate text on the W201 path; hand it this
-  // parse. gateCandidate keeps its own eq-check (candidateParse.content ===
-  // content), so if terminate() changes the bytes it still re-parses.
-  return { warning, parsedCandidate: { content, parsed: after } };
-}
-
-type ArchiveAdviceSource = {
-  loaded: Pick<Loaded, "doc" | "lines" | "path" | "normalized">;
-  errors: Diagnostic[];
-  warnings?: Diagnostic[];
-};
-
-export function checkBodyAdvice(file: string, ledger: ReturnType<typeof parseLedger>, raw: Buffer, siblings?: SiblingScan) {
-  const byteBudget = 3 * 1024 * 1024;
-  let remaining = Math.min(3, Math.floor(byteBudget / Math.max(1, raw.length)));
-  let source: ArchiveAdviceSource | undefined;
-  return (id: string, baseline: AdviceBaseline): string => {
-    if (remaining <= 0) return trimmedBodyAdvice(file, id);
-    remaining--;
-    return archiveBodyAdvice(file, id, ledger, () => {
-      if (source) return source;
-      if (writeBlockReason(raw)) return;
-      const path = ledgerFilePath(file);
-      const stat = statSync(path);
-      if (!stat.isFile()) return;
-      const doc = { ...decodeDocument(raw), stat };
-      // Round 61: the report is final, so its errors/warnings are the same
-      // ones the old path recomputed; reuse them and let the gate reuse the
-      // parsed source instead of parsing it a second time.
-      const loaded = { doc, path, lines: ledger.lines, normalized: { content: doc.text, parsed: ledger } };
-      source = { loaded, errors: baseline.errors, warnings: baseline.warnings };
-      return source;
-    }, siblings, baseline) ?? trimmedBodyAdvice(file, id);
-  };
-}
-
-function archiveBodyAdvice(
-  file: string, id: string, ledger: ReturnType<typeof parseLedger>,
-  loadSource: () => ArchiveAdviceSource | undefined, siblings?: SiblingScan, baseline?: AdviceBaseline,
-): string | undefined {
-  if (!archiveWritesSupported()) return;
-  try {
-    // Rank this body's rounds and find its runs before building or checking a replacement ledger.
-    const plan = planEvidenceMove(ledger, id, { keepLatest: 1, keep: [] });
-    if ("error" in plan || plan.runs.length === 0) return;
-    const source = loadSource();
-    if (!source) return;
-    const { loaded, errors } = source;
-    const evidence = planEvidenceCandidate(ledger, loaded.lines, [plan], [], localDate());
-    if ("error" in evidence) return;
-    const validated = validateEvidenceMove(file, loaded, ledger, evidence);
-    if ("code" in validated) return;
-    const { candidate, frames, restored } = evidence;
-    const parsedCandidate = validated.parsedCandidate;
-    const gated = gateArchiveCandidate(file, loaded, errors, candidate, frames, {
-      ...(baseline ? { baselineWarnings: { parsed: ledger, warnings: baseline.warnings } } : {}),
-      ...(parsedCandidate ? { candidateParse: parsedCandidate } : {}),
-    });
-    if ("code" in gated || conservationProblem(loaded.lines, gated.newLines, restored)) return;
-    if (probeArchive(loaded.path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings })) return;
-    return `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run`;
-  } catch {
-    // An advisory must not turn a read or a successful write into a refusal.
-    return undefined;
-  }
-}
-
-const bodyFileArgument = (file: string) => shellQuote(file.startsWith("-") ? `./${file}` : file);
-
-function trimmedBodyAdvice(file: string, id: string): string {
-  return `save the original evidence, then review a trimmed copy with: issuemd body ${bodyFileArgument(file)} ${id} --body-file REVIEWED.md --dry-run`;
-}
-
 function withBodyBudget(
   result: CliResult, file: string, before: Loaded, id: string,
   budget: { ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] } | undefined,
@@ -3119,16 +3027,6 @@ function planDate(v: Values): string {
   return given?.version === 2 ? given.date : localDate();
 }
 
-function localDate(): string {
-  // Test hook (round 36 T10): pin the date so crash-and-retry runs compare
-  // byte for byte. Inert unless ISSUEMD_TEST_HOOKS=1.
-  const pinned = process.env.ISSUEMD_TEST_HOOKS === "1" ? process.env.ISSUEMD_TEST_DATE : undefined;
-  if (pinned && /^\d{4}-\d{2}-\d{2}$/.test(pinned)) return pinned;
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 function stampWrittenRound(
   candidate: string[],
   body: { from: number; to: number },
@@ -4429,10 +4327,6 @@ export function cmdPrune(context: RunContext, rest: string[], v: Values): CliRes
       bytes: described.bytes, appended: described.appended, created: written.created, durable: written.durable,
     } } },
   };
-}
-
-export function expungeOperationDestination(path: string, parent: { dev: number; ino: number }): string {
-  return JSON.stringify([path, parent.dev, parent.ino]);
 }
 
 export function cmdExpunge(context: RunContext, rest: string[], v: Values): CliResult {

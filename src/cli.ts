@@ -48,7 +48,7 @@ import { fileURLToPath } from "node:url";
 
 import { parseId } from "./issue-id.js";
 
-import { resolveExpungeDestination } from "./expunge-destination.js";
+import { expungeOperationDestination, resolveExpungeDestination } from "./expunge-destination.js";
 import { operationDigest } from "./preview-operation.js";
 
 
@@ -276,7 +276,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   if (gate) values["if-unchanged"] = gate.ledger;
   const expungeDestination = head === "expunge" && typeof values.to === "string" ? resolveExpungeDestination(values.to) : undefined;
   const destination = expungeDestination && !("refusal" in expungeDestination) ? expungeDestination : undefined;
-  const canonicalTo = destination && (await writeModule()).expungeOperationDestination(destination.path, destination.dirStat);
+  const canonicalTo = destination && expungeOperationDestination(destination.path, destination.dirStat);
   const context: RunContext = {
     argv, reads: [], gate, file: positionals[1], destination: canonicalTo,
     operation: isWrite ? operationDigest(head, positionals.slice(2), canonicalTo === undefined ? values : { ...values, to: canonicalTo }) : undefined,
@@ -287,8 +287,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   const dispatch = async (): Promise<BinResult> => {
   switch (head) {
     case "check":
-      return (await readModule()).readCommands.check(positionals.slice(1), values, (await writeModule()).checkBodyAdvice)
-;
+      return (await readModule()).readCommands.check(positionals.slice(1), values, (await import("./commands/body-advice.js")).checkBodyAdvice);
     case "find":
       return (await readModule()).readCommands.find(positionals.slice(1), values, streamOutput);
     case "list":

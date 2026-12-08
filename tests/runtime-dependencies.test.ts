@@ -52,6 +52,15 @@ test("the emitted bin reaches the write planners without runtime dependency cycl
   }
 });
 
+test("check's advice module does not load the write verbs", () => {
+  // Round 68: the W201 advice lives in commands/body-advice.ts. It needs the
+  // commit gate (cli-commit) but none of the write verbs or their planners.
+  const { visited } = inspectGraph(built("src/commands/body-advice.js"));
+  const forbidden = ["commands/write.js", "adopt.js", "close-workflow.js", "compact-intent.js", "compact-workflow.js", "expunge.js",
+    "move-evidence.js", "reopen-workflow.js", "stamp-advice.js"];
+  expect(forbidden.filter((name) => visited.has(built(`src/${name}`)))).toEqual([]);
+});
+
 test("a read command does not load the write module", () => {
   // Round 67: `check` needs the W201 advice factory, which lives with the write
   // verbs; everything else in the read path must not pull them in. The gate

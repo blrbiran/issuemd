@@ -21,3 +21,8 @@ export function resolveExpungeDestination(target: string): { path: string; dir: 
   if (!dirStat.isDirectory()) return { refusal: `--to '${target}': '${requestedDir}' is not a directory`, code: 2 as const };
   return { path: join(dir, basename(requested)), dir, dirStat };
 }
+
+/** The operation identity of an expunge destination: its path plus its directory identity. */
+export function expungeOperationDestination(path: string, parent: { dev: number; ino: number }): string {
+  return JSON.stringify([path, parent.dev, parent.ino]);
+}
