@@ -1174,7 +1174,7 @@ C（已关闭历史清理与守恒）：
 
 ## 等待用户决策 / 动作
 
-58. **第六十九轮（owner 已在选项框裁定）。** ① push：owner 同意推送本轮提交到 `origin main`（仅本轮）。② `.idx`：**维持默认开启**（复测见第六十九轮 S69-4），此项关闭。③ 测试减量：**批准按契约语义归并的专轮**——每条退役在 `scripts/retirements.json` 登记替代用例 + 变异，由 `retirement-probe` 判定；下一轮可直接开做。④ 跨平台：**Linux 现在、Windows 下一步**——本轮加了 `.github/workflows/ci.yml`（ubuntu-latest、Node 24、bun 1.3.14、typecheck + `TZ=UTC npm test`）；Windows 要先列出归档写入不支持时该跳过/该拒绝的契约，再加进矩阵。
+58. **第六十九轮（owner 已在选项框裁定）。** ① push：owner 同意推送本轮提交到 `origin main`（仅本轮）。② `.idx`：**维持默认开启**（复测见第六十九轮 S69-4），此项关闭。③ 测试减量：**批准按契约语义归并的专轮**——每条退役在 `scripts/retirements.json` 登记替代用例 + 变异，由 `retirement-probe` 判定；下一轮可直接开做。④ 跨平台：**Linux 现在、Windows 下一步**——本轮加了 `.github/workflows/ci.yml`（ubuntu-latest、Node 24、bun 1.3.14、typecheck + `TZ=UTC npm test`）；Windows 要先列出归档写入不支持时该跳过/该拒绝的契约，再加进矩阵。⑤ 首次 Linux CI 已在 GitHub 上通过（3m11s，全量含基准）；随后把 `actions/checkout`/`setup-node` 升到 v5（v4 运行在已弃用的 Node 20 上），这一笔只在本地，**未推送**（第二次 push 被自动模式拦下，等 owner 手动 `git push origin main`）。
 
 57. **第六十八轮（本轮结束时 owner 在休息）。** ① 本轮 owner 临时授权「全部做完后本地合入 main 并 push 到 origin main」一次；若发现未推送，按该授权执行一次 `git push origin main`，授权不跨轮。② #277 已按 owner 同意的方案以 ADR 0007 定界（按设计不修），不再列为待裁定。③ `.idx` 默认值复测：owner 要求等机器空闲；本轮负载 6–19，未测。④ Linux/Windows：owner 要求先只测 macOS。⑤ 测试减量路线需 owner 认可：同形状机械改表最多省约 230 行，真正减量要「按契约语义归并」的专轮（每条退役仍走 `scripts/retirements.json` + 变异）。⑥ 本机 shell 的 `cp`/`rm` 是交互式别名：脚本里恢复文件要用 `/bin/cp -f`，否则会静默不覆盖。
 
