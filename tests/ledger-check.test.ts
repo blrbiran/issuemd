@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { run } from "../src/cli.js";
 import { built } from "./built.js";
-import { archiveWrites } from "./kit.js";
 
 const fixture = new URL("../fixtures/canonical-clean.md", import.meta.url);
 const canonical = readFileSync(fixture, "utf8");

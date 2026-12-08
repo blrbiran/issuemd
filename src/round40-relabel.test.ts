@@ -26,9 +26,6 @@ async function seeded(body = BODY) {
   const id = /#(\d+)/.exec(created.stdout + created.stderr)![1]!;
   return { ...f, id };
 }
-async function snapshot(path: string) {
-  return JSON.parse((await run(["show", path, "--json"].length ? ["list", path, "--json"] : [])).stdout).snapshot as string | undefined;
-}
 
 test("relabelLine keeps colon, trailing text and stamp; only the name changes", () => {
   expect(relabelLine("**名称**：first <!-- issuemd:seq 3 2026-12-01 -->", "名称", "标题")).toBe("**标题**：first <!-- issuemd:seq 3 2026-12-01 -->");
@@ -60,6 +57,9 @@ test("renaming the second duplicate clears W275 and changes only that line", asy
 
 test("stamped line, qualified label and colon-inside label keep their bytes", async () => {
   const f = await seeded();
+  // `new --body-file` drops the input's stamp (stamps are the tool's to
+  // write), so the stamped line is put back the way a stamping write leaves it.
+  writeFileSync(f.path, read(f.path).replace("**名称**：first\n", "**名称**：first <!-- issuemd:seq 3 2026-12-01 -->\n"));
   const before = read(f.path);
   for (const [from, to, old, next] of [
     ["名称", "编号", "**名称**：first <!-- issuemd:seq 3 2026-12-01 -->", "**编号**：first <!-- issuemd:seq 3 2026-12-01 -->"],
@@ -69,9 +69,9 @@ test("stamped line, qualified label and colon-inside label keep their bytes", as
     const dup = from === "名称" ? ["--occurrence", "1"] : [];
     const r = await run(["body", f.path, f.id, "--relabel", from, "--to", to, ...dup, "--dry-run"]);
     expect(r.code).toBe(0);
-    expect(r.stdout + r.stderr).toContain(next === "" ? "" : to);
+    expect(r.stdout).toContain(`-${old}\n`);
+    expect(r.stdout).toContain(`+${next}\n`);
     expect(read(f.path)).toBe(before);
-    void old;
   }
   const p = await run(["body", f.path, f.id, "--relabel", "备注", "--to", "说明", "--dry-run", "--json"]);
   expect(p.code).toBe(0);

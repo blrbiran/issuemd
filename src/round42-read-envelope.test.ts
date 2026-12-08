@@ -130,6 +130,7 @@ test("list keeps the bytes of its existing failure envelope", async () => {
     stdout: '{"ok":false,"code":2,"command":"list","error":"issuemd list: --all lists both tables; drop --closed"}\n',
     stderr: "issuemd list: --all lists both tables; drop --closed\n",
   });
+  expect((await run(["list", canonical, "--all", "--closed"])).code).toBe(2);
 });
 
 test("show keeps the bytes of its id-miss envelope and text output", async () => {

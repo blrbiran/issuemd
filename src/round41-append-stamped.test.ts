@@ -69,6 +69,7 @@ test("B1: a refused append that opens with a non-sentence label is told to use a
   const appended = await run(["body", path, "2", "--append", "--body-file", input("**现场**\n\n3. 丙。")]);
   expect(appended.code).toBe(2);
   expect(appended.stderr).not.toContain("or any '**名称**：…'");
+  expect(appended.stderr).not.toContain("reads as a sentence");
   expect(appended.stderr).toContain("start the text with a review label ('**复核记录（YYYY-MM-DD）**：…')");
   expect(appended.stderr).toContain("--before 验收判据");
 });

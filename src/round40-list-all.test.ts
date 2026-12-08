@@ -45,15 +45,6 @@ test("list --all --status 已修 only shows the matching closed rows", async () 
   expect(text.stdout).not.toContain("未决");
 });
 
-test("--all with --closed is exit 2 (error envelope under --json)", async () => {
-  const path = fresh();
-  const result = await json(path, "--all", "--closed", "--json");
-  expect(result.code).toBe(2);
-  expect(result.body).toMatchObject({ ok: false, code: 2, command: "list" });
-  expect(result.body.error).toContain("--all");
-  expect((await run(["list", path, "--all", "--closed"])).code).toBe(2);
-});
-
 test("a closed-category --status reads the closed table by itself", async () => {
   const path = fresh();
   const result = await json(path, "--status", "已修", "--json");

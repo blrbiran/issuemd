@@ -794,22 +794,6 @@ describe("third review round", () => {
     expect(readFileSync(path)).toEqual(before);
   });
 
-  test("reopen restores the body kept by close --keep-body", async () => {
-    const path = ledger();
-    expect((await run(["close", path, "2", "--keep-body"])).code).toBe(0);
-    expect(text(path)).toContain("（已关闭，正文保留）");
-    const result = await run(["reopen", path, "2"]);
-    expect(result.code).toBe(0);
-    const after = text(path);
-    expect(after).not.toContain("（已关闭，正文保留）");
-    expect(after).toContain("### Issue 2: 侧栏宽度不可调");
-    expect(after).toContain("**现象**：侧栏固定 240px，无法拖拽。");
-    expect(after).toContain("**验收判据**：重启后保持上次宽度。");
-    const { report } = await clean(path);
-    expect(report.errors).toEqual([]);
-    expect(report.warnings.filter((warning: { code: string }) => warning.code === "W250")).toEqual([]);
-  });
-
   test("a write refuses a file that is not valid UTF-8", async () => {
     const path = ledger();
     writeFileSync(path, Buffer.concat([
@@ -846,6 +830,7 @@ describe("keep-body round trip", () => {
     const before = readFileSync(path);
     for (let cycle = 0; cycle < 3; cycle++) {
       expect((await run(["close", path, "2", "--keep-body"])).code).toBe(0);
+      expect(text(path)).toContain("### #2 侧栏宽度不可调（已关闭，正文保留）");
       expect((await run(["reopen", path, "2"])).code).toBe(0);
     }
     expect(readFileSync(path).toString("utf8")).toBe(before.toString("utf8"));

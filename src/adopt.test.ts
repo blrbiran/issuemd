@@ -43,7 +43,7 @@ async function adoptAndCheck(name: string) {
 describe("adopt: cafe layout", () => {
   test("produces a ledger whose check is clean and whose ids match the fixture", async () => {
     const want = expected("cafe-shaped");
-    const { counts, open, closed } = await adoptAndCheck("cafe-shaped.md");
+    const { counts, open } = await adoptAndCheck("cafe-shaped.md");
     expect(counts.open).toBe((want.openIds as number[]).length);
     expect(counts.closed).toBe((want.closedIds as number[]).length);
     expect(open.map((issue) => issue.id)).toEqual((want.openIds as number[]).map(String));

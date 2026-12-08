@@ -62,19 +62,6 @@ test("an H3 that ends 附录 stops before the trailing issuemd marker", async ()
   expect(readFileSync(path, "utf8")).toContain("<!-- issuemd:appendix:auto -->");
 });
 
-test("sync preview JSON keeps error short; the dry-run carries nextCommand", async () => {
-  const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-  const path = write("C.md", canonical);
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
-  const preview = JSON.parse((await run(["sync", path, "--criteria-items", "--json"])).stdout);
-  // #212/#233: the bare preview is an ok:true envelope with no error field.
-  expect(preview.ok).toBe(true);
-  expect(preview.error).toBeUndefined();
-  expect(preview.report).toContain("record #2");
-  const dry = JSON.parse((await run(["sync", path, "--criteria-items", "--dry-run", "--json"])).stdout);
-  expect(dry.nextCommand).toContain(`--if-unchanged ${dry.snapshot}`);
-});
-
 test("find counts a damaged close-note frame as skipped", async () => {
   const path = write("L.md", template);
   const body = write("b.md", "**背景**：p\n\n**验收判据**\n- a\n");

@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { run } from "./cli.js";
-import { archiveWrites } from "../tests/kit.js";
 
 // Round 40 fix wave (whole-branch review): help and the §9 command reference.
 

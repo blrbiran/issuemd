@@ -16,8 +16,9 @@ test("check --json carries diagnostics in the same shape as other read views", a
   expect(check.errors).toEqual([]);
   expect(check.warnings).toEqual([]);
   for (const args of [["list", path, "--json"], ["counts", path, "--json"], ["show", path, "2", "--json"]]) {
-    const view = JSON.parse((await run(args)).stdout);
-    expect(view.diagnostics).toEqual({ errors: [], warnings: [] });
+    const result = await run(args);
+    expect(result.stderr).toBe(""); // a clean ledger gets no check note (#63)
+    expect(JSON.parse(result.stdout).diagnostics).toEqual({ errors: [], warnings: [] });
   }
 });
 

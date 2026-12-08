@@ -20,22 +20,6 @@ function ledgerFile(name: string, text: string): string {
   return file;
 }
 
-test("rename with the table summary repairs a drifted body heading", async () => {
-  const file = ledgerFile("rename-body.md", canonical.replace(
-    "### Issue 2: 侧栏宽度不可调",
-    "### Issue 2: 侧栏宽度不可调（旧标题）",
-  ));
-  const preview = await run(["rename", file, "2", "侧栏宽度不可调", "--dry-run"]);
-  expect(preview.code).toBe(0);
-  expect(preview.stdout).not.toContain("(no changes)");
-  expect(preview.stdout).toContain("-### Issue 2: 侧栏宽度不可调（旧标题）");
-
-  const renamed = await run(["rename", file, "2", "侧栏宽度不可调"]);
-  expect(renamed.code).toBe(0);
-  expect(readFileSync(file, "utf8")).toContain("### Issue 2: 侧栏宽度不可调\n");
-  expect((await run(["check", file])).code).toBe(0);
-});
-
 test("rename with the closed summary repairs a drifted kept-body archive", async () => {
   const file = ledgerFile("rename-archive.md", canonical);
   expect((await run(["close", file, "3", "--keep-body"])).code).toBe(0);

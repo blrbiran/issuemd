@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, archiveWrites } from "../tests/kit.js";
+import { canonical } from "../tests/kit.js";
 
 const tempDir = mkdtempSync(join(tmpdir(), "issuemd-round24-"));
 const repoTempDir = mkdtempSync(join(import.meta.dir, ".round24-git-"));

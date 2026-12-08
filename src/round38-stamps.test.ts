@@ -126,7 +126,6 @@ async function ledgerWith(body: string): Promise<string> {
 }
 const SEED = "SEED-BODY\n";
 const stamped = (body: string) => body.replace(/^(\*\*第66轮复测\*\*|\*\*补充\*\*|\*\*结论一句\*\*：好)$/mu, "$1 <!-- issuemd:seq 3 2026-12-02 -->");
-const unstamp = (text: string) => text.replaceAll(" <!-- issuemd:seq 3 2026-12-02 -->", "");
 
 const roundBody = [
   "**现象**：p",

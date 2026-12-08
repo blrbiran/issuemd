@@ -15,6 +15,7 @@ const cafe = readFileSync(new URL("../fixtures/cafe-shaped.md", import.meta.url)
 test("adopt --dry-run --json receipt is a preview; an apply receipt is the plain verb", async () => {
   const path = fixture(cafe);
   const dry = JSON.parse((await run(["adopt", path, "--dry-run", "--json"])).stdout);
+  expect(readFileSync(path, "utf8")).toBe(cafe);
   expect(dry.ok).toBe(true);
   expect(dry.dryRun).toBe(true);
   expect(dry.receipt).toMatch(/^preview: /);

@@ -214,5 +214,68 @@
       "find": "(first: ${first.code} L${first.line}",
       "replace": "(first: L${first.line}"
     }
+  },
+  {
+    "old": "round36-review > sync preview JSON keeps error short; the dry-run carries nextCommand",
+    "new": "src/round36-small.test.ts > #212 the unconfirmed sync --criteria-items preview carries snapshot and nextCommand",
+    "mutation": {
+      "file": "src/cli-preview.ts",
+      "find": "[\"--confirm\", \"--if-unchanged\", token]",
+      "replace": "[\"--confirm\", \"--if-unchanged\", \"SNAPSHOT\"]"
+    }
+  },
+  {
+    "old": "round13 > a clean ledger adds no stderr note and stable empty diagnostics",
+    "new": "src/json-diagnostics.test.ts > check --json carries diagnostics in the same shape as other read views",
+    "mutation": {
+      "file": "src/cli-format.ts",
+      "find": "if (errors.length === 0) return \"\";",
+      "replace": "if (errors.length === 0) return \"note: x\\n\";"
+    }
+  },
+  {
+    "old": "round17 > rename with the table summary repairs a drifted body heading",
+    "new": "src/edit-plan.test.ts > rename with an unchanged summary still plans the managed title repair",
+    "mutation": {
+      "file": "src/edit-plan.ts",
+      "find": "if (old !== next) add(block.line,",
+      "replace": "if (false) add(block.line,"
+    }
+  },
+  {
+    "old": "cli-write > reopen restores the body kept by close --keep-body",
+    "new": "src/cli-write.test.ts > close --keep-body then reopen restores the file byte for byte",
+    "mutation": {
+      "file": "src/ledger-edit.ts",
+      "find": "${summary}（已关闭，正文保留）`;",
+      "replace": "${summary}（已关闭）`;"
+    }
+  },
+  {
+    "old": "round40-refusal-copy > other append refusals end with both ways out",
+    "new": "src/round41-append-stamped.test.ts > B1: a refused append that opens with a non-sentence label is told to use a review label",
+    "mutation": {
+      "file": "src/commands/body.ts",
+      "find": "or insert it before the criteria with --before 验收判据\\n\", 2);",
+      "replace": "or insert it before the criteria\\n\", 2);"
+    }
+  },
+  {
+    "old": "round40-list-all > --all with --closed is exit 2 (error envelope under --json)",
+    "new": "src/round42-read-envelope.test.ts > list keeps the bytes of its existing failure envelope",
+    "mutation": {
+      "file": "src/commands/read.ts",
+      "find": "err(\"issuemd list: --all lists both tables; drop --closed\\n\", 2)",
+      "replace": "err(\"issuemd list: --all lists both tables; drop --closed\\n\", 0)"
+    }
+  },
+  {
+    "old": "round41-preview-verbs > adopt preview receipt",
+    "new": "src/round42-receipts.test.ts > adopt --dry-run --json receipt is a preview; an apply receipt is the plain verb",
+    "mutation": {
+      "file": "src/cli-commit.ts",
+      "find": "return receipt ? `preview: ${receipt}` : receipt;",
+      "replace": "return receipt;"
+    }
   }
 ]

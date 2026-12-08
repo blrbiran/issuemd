@@ -35,6 +35,7 @@ test("rename with an unchanged summary still plans the managed title repair", as
   const preview = await run(["rename", path, "2", "侧栏宽度不可调", "--dry-run"]);
   expect(preview.code).toBe(0);
   expect(preview.stderr).toMatch(/snapshot: .*\nupdated #2 body title: "已漂移" → "侧栏宽度不可调"\nnext:/);
+  expect(preview.stdout).toContain("-### Issue 2: 已漂移\n+### Issue 2: 侧栏宽度不可调");
   expect(readFileSync(path, "utf8")).toBe(source);
   const result = await run(["rename", path, "2", "侧栏宽度不可调"]);
   expect(result.code).toBe(0);

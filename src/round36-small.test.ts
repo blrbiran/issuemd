@@ -134,12 +134,14 @@ test("#212 the unconfirmed sync --criteria-items preview carries snapshot and ne
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
   const preview = JSON.parse((await run(["sync", path, "--criteria-items", "--json"])).stdout);
   expect(preview.ok).toBe(true); // #212/#233: a bare preview is the --dry-run envelope
+  expect(preview.error).toBeUndefined();
   expect(preview.snapshot).toMatch(/^[0-9a-f]{16}$/);
   expect(preview.ifUnchanged).toMatch(/^[0-9a-f]{16}-[0-9a-f]{48}$/);
   expect(preview.nextCommand).toEndWith(`--confirm --if-unchanged ${preview.ifUnchanged}`);
   expect((preview.report.match(/record #2/g) ?? []).length).toBe(1);
   const dry = JSON.parse((await run(["sync", path, "--criteria-items", "--dry-run", "--json"])).stdout);
   expect(dry.snapshot).toBe(preview.snapshot);
+  expect(dry.nextCommand).toContain(`--if-unchanged ${dry.snapshot}`);
   expect(dry.stdout).toBeUndefined();
   const applied = await run(["sync", path, "--criteria-items", "--confirm", "--if-unchanged", preview.ifUnchanged]);
   expect(applied.code).toBe(0);

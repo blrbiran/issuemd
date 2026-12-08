@@ -59,7 +59,7 @@ test("when a run extends, a new occurrence is added even though item count is un
 test("run boundaries, order, source bytes and pointer changes invalidate the intent", () => {
   const item = { ...evidence, labels: ["A", "B"] };
   expect(compareCompactIntent([item], [item])).toEqual([]);
-  expect(compareCompactIntent([section], [{ labels: [], ...section, pointers: [{ sha16: section.pointers[0]!.sha16, key: section.pointers[0]!.key }] }])).toEqual([]);
+  expect(compareCompactIntent([section], [{ ...section, pointers: [{ sha16: section.pointers[0]!.sha16, key: section.pointers[0]!.key }] }])).toEqual([]);
   for (const current of [
     [{ ...item, sha256: hash("e") }],
     [{ ...item, labels: ["B", "A"] }],

@@ -87,10 +87,6 @@ test("expunge preview receipt", async () => {
   const path = fixture();
   await previews(["expunge", path, "5", "--to", join(path, "..", "expunged.md")]);
 });
-test("adopt preview receipt", async () => {
-  const cafe = readFileSync(new URL("../fixtures/cafe-shaped.md", import.meta.url), "utf8");
-  await previews(["adopt", fixture(cafe)]);
-});
 test("unlock preview receipt", async () => {
   await previews(["unlock", fixture()]);
 });

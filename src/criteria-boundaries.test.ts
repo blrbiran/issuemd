@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { run } from "./cli.js";
 import { canonical, tempDir, writer } from "../tests/kit.js";
 

@@ -45,15 +45,6 @@ test("round 41 E2: a stamped sentence-form round with a list appends without W26
   expect(warnings.map(({ code }) => code)).not.toContain("W268");
 });
 
-test("other append refusals end with both ways out", async () => {
-  const f = await fresh(withList);
-  const r = await run(["body", f.path, "2", "--append", "--body-file", bf(f, "**现场**\n\n3. 丙")]);
-  expect(r.code).toBe(2);
-  expect(r.stderr).not.toContain("reads as a sentence");
-  expect(r.stderr).toContain("--before 验收判据");
-  expect(r.stderr).toContain("**复核记录（YYYY-MM-DD）**");
-});
-
 test("append dry-run prints the W281 note like the real write", async () => {
   const f = await fresh(withList);
   const dry = await run(["body", f.path, "2", "--append", "--body-file", bf(f, "**现场**：说明\n\n3. 丙"), "--dry-run"]);

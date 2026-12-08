@@ -85,10 +85,6 @@ test("the counter ignores commands outside the test hook", async () => {
 // W201 advice no longer recomputes the source parse (the baseline the report
 // already had is reused). Both are structural: a second execution of the same
 // projection for one snapshot is the regression this pins.
-import { bodyBlocks, archiveInventory, parseLedger } from "./ledger.js";
-import { inventoryCloseNotes } from "./close-notes.js";
-import { proseScan } from "./ledger-search.js";
-import { appendixBlankRuns } from "./blank-lines.js";
 import { projectionStats, resetProjectionStats, countingProjections } from "./ledger-facts.js";
 import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 
