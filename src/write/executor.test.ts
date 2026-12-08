@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../cli.js";
 import { ledgerIdentityDigest } from "../body-manifest.js";
@@ -7,7 +7,7 @@ import { __setTestHook } from "../io.js";
 import type { CliResult } from "../cli-result.js";
 import type { RunContext } from "../cli-preview.js";
 import { executeWrite } from "./executor.js";
-import { tempDir } from "../../tests/kit.js";
+import { archiveWrites, tempDir } from "../../tests/kit.js";
 
 // Round 73 Task 7 (spec §6, §13 I8): status, priority and rename run through
 // the write executor. Every result must equal the frozen round-73 base build's
@@ -27,6 +27,8 @@ const fileFixture = (name: string) => readFileSync(new URL(`../../fixtures/${nam
 /** Derived ledgers: canonical-clean with #2 sharing its row with #21, which has no body. */
 const DERIVED: Record<string, () => Buffer> = {
   "shared-row.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("| 2 | 未决 | P1 | 侧栏宽度不可调 |", "| 2, 21 | 未决 | P1 | 侧栏宽度不可调 |")),
+  /** #2 with a dated review round, which `body --to-archive --block` can move. */
+  "review-round.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("**期望**：可拖拽并记忆。\n", "**期望**：可拖拽并记忆。\n**复核记录（2026-11-30）**：复测 3 次通过。\n")),
 };
 const fixture = (name: string) => DERIVED[name]?.() ?? fileFixture(name);
 /** Write an input file next to the ledger and return its path. */
@@ -53,11 +55,13 @@ function normalize(value: unknown, dir: string, path: string): unknown {
 const tokenOf = (stderr: string) => /add --if-unchanged (\S+)\)/.exec(stderr)?.[1];
 
 /** Run the same session (preview, preview --json, token apply, plain apply --json) against both builds. */
-async function sameAsBase(fixtureName: string, argv: (path: string) => string[]) {
+async function sameAsBase(fixtureName: string, argv: (path: string) => string[], setup?: (run: Run, path: string) => Promise<void>) {
   const base = await loadBase();
   const session = async (runner: Run) => {
     const a = fresh(fixtureName);
     const b = fresh(fixtureName);
+    // The setup always runs with the base build, so both sessions start from the same files.
+    if (setup) for (const { path } of [a, b]) await setup(base, path);
     const out: unknown[] = [];
     const dry = await runner([...argv(a.path), "--dry-run"]);
     out.push(normalize(dry, a.dir, a.path));
@@ -108,15 +112,53 @@ const CASES: [string, (path: string) => string[]][] = [
   ["criteria on a closed id", (path) => ["criteria", path, "1", "--criteria", "x"]],
   ["narrow with a note and a status", (path) => ["narrow", path, "2", "--criteria", "只看重启", "--note", "复核：范围收窄", "--status", "观察"]],
   ["narrow with an authored label", (path) => ["narrow", path, "4", "--criteria", "1000 行即可", "--note", "**复核记录**：缩小"]],
+  // Task 9a: the ledger-only body verbs.
+  ["body replace (W280 block removal)", (path) => ["body", path, "2", "--body-file", beside(path, "b.md", "**现象**：侧栏固定 240px。\n**验收判据**：重启后保持上次宽度。\n")]],
+  ["body replace with the same body", (path) => ["body", path, "3", "--body-file", beside(path, "b.md", "**现象**：导出时连续空行被折叠成一行。\n**根因**：写入前对行数组做了去空。\n**期望**：保留原样。\n**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n")]],
+  ["body replace wiping the criteria (refusal)", (path) => ["body", path, "2", "--body-file", beside(path, "b.md", "**现象**：x\n")]],
+  ["body replace with --drop-criteria", (path) => ["body", path, "2", "--drop-criteria", "--body-file", beside(path, "b.md", "**现象**：x\n")]],
+  ["body append (dated label under the criteria)", (path) => ["body", path, "2", "--append", "--body-file", beside(path, "a.md", "复测通过\n")]],
+  ["body append with its own label", (path) => ["body", path, "4", "--append", "--body-file", beside(path, "a.md", "**复核记录（2026-12-01）**：帧率 58\n")]],
+  ["body append --before", (path) => ["body", path, "3", "--append", "--before", "根因", "--body-file", beside(path, "a.md", "**复现**：三行空行\n")]],
+  ["body append a duplicate label (refusal)", (path) => ["body", path, "3", "--append", "--body-file", beside(path, "a.md", "**现象**：again\n")]],
+  ["body empty body file", (path) => ["body", path, "2", "--body-file", beside(path, "e.md", "\n")]],
+  ["body on a closed id", (path) => ["body", path, "1", "--body-file", beside(path, "b.md", "x\n")]],
+  ["body --move-evidence", (path) => ["body", path, "2", "--move-evidence", "根因"]],
+  ["body --move-evidence of a missing label", (path) => ["body", path, "2", "--move-evidence", "根原"]],
+  ["body --relabel", (path) => ["body", path, "2", "--relabel", "根因", "--to", "原因"]],
+  ["body --relabel to an existing label", (path) => ["body", path, "2", "--relabel", "根因", "--to", "期望"]],
+  ["body --relabel with a bad --occurrence (after the guard)", (path) => ["body", path, "2", "--relabel", "根因", "--to", "原因", "--occurrence", "0"]],
+  ["body --relabel with an empty --to (after the guard)", (path) => ["body", path, "2", "--relabel", "根因", "--to", " "]],
+  ["body --drop-block", (path) => ["body", path, "3", "--drop-block", "期望"]],
+  ["body --drop-block of a missing label", (path) => ["body", path, "3", "--drop-block", "期待"]],
+  ["body --from-archive without pointers", (path) => ["body", path, "2", "--from-archive"]],
+  ["body --from-archive with --keep (after the guard)", (path) => ["body", path, "2", "--from-archive", "--keep", "x"]],
+  ["body --from-archive on a closed id", (path) => ["body", path, "1", "--from-archive"]],
 ];
 
 /** Cases that need a ledger of their own. */
-const OWN_CASES: [string, string, (path: string) => string[]][] = [
+type Setup = (run: Run, path: string) => Promise<void>;
+/** Move #2's review round to the archive, leaving an evidence pointer in its body (base build). */
+const archivedEvidence: Setup = async (runner, path) => {
+  const argv = ["body", path, "2", "--to-archive", "--block", "复核记录（2026-11-30）"];
+  const dry = await runner([...argv, "--dry-run"]);
+  const applied = await runner([...argv, "--if-unchanged", tokenOf(dry.stderr)!]);
+  if (applied.code !== 0) throw new Error(`setup failed: ${applied.stderr}`);
+};
+const OWN_CASES: [string, string, (path: string) => string[], Setup?][] = [
   ["split a shared open row (W212, missing body)", "shared-row.md", (path) => ["split", path, "21"]],
+  ["body --from-archive restoring a pointer", "review-round.md", (path) => ["body", path, "2", "--from-archive"], archivedEvidence],
+  ["body --relabel of a pointer block (refusal)", "review-round.md", (path) => ["body", path, "2", "--relabel", "外移记录", "--to", "x"], archivedEvidence],
+  ["body --drop-block of a pointer block (refusal)", "review-round.md", (path) => ["body", path, "2", "--drop-block", "外移记录"], archivedEvidence],
+  ["body --from-archive with the archive gone", "review-round.md", (path) => ["body", path, "2", "--from-archive"], async (runner, path) => {
+    await archivedEvidence(runner, path);
+    rmSync(path.replace(/\.md$/, ".archive.md"));
+  }],
 ];
-for (const [label, name, argv] of OWN_CASES) {
-  test.skipIf(!hasBase)(`${label} (${name}) matches the round-73 base build`, async () => {
-    await sameAsBase(name, argv);
+for (const [label, name, argv, setup] of OWN_CASES) {
+  // A setup that archives needs archive writes (round 70: not on win32).
+  test.skipIf(!hasBase || (setup != null && !archiveWrites))(`${label} (${name}) matches the round-73 base build`, async () => {
+    await sameAsBase(name, argv, setup);
   });
 }
 
@@ -170,4 +212,19 @@ test("the executor returns a planner's early result and refusal untouched, and c
   expect(result.stdout).toBe("(no changes)\n");
   expect(result.stderr.endsWith("finished\n")).toBe(true);
   expect(Buffer.compare(readFileSync(path), fixture("canonical-clean.md"))).toBe(0);
+});
+
+test("the preview-required guard refuses before the ledger opens; an input refusal ranks after it", () => {
+  const missing = join(root, "missing.md");
+  const context: RunContext = { argv: [], reads: [], file: missing };
+  const guard = { kind: "preview-required" as const, message: (file: string) => `issuemd x: ${file} needs --dry-run\n` };
+  const planner = () => { throw new Error("the planner must not run"); };
+  const refused = executeWrite(context, missing, false, { guard }, planner, { code: 2, stdout: "", stderr: "late\n" });
+  expect(refused).toEqual({ code: 2, stdout: "", stderr: `issuemd x: ${missing} needs --dry-run\n` });
+  // A preview passes the guard; the input refusal comes next, still before the open.
+  expect(executeWrite(context, missing, true, { guard }, planner, { code: 2, stdout: "", stderr: "late\n" }))
+    .toEqual({ code: 2, stdout: "", stderr: "late\n" });
+  // An apply with --if-unchanged passes the guard too.
+  const gated: RunContext = { ...context, gate: { ledger: "x" } };
+  expect(executeWrite(gated, missing, false, { guard }, planner, { code: 2, stdout: "", stderr: "late\n" }).stderr).toBe("late\n");
 });

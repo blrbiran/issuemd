@@ -295,7 +295,7 @@ export function stampWrittenRound(
   body: { from: number; to: number },
   written: { from: number; to: number },
   next: () => { seq: number } | { skip: string },
-  today: () => string = localDate,
+  today: () => string,
 ): { lines: string[]; note?: string; stripped: number } {
   const cleaned = stripVisibleStamps(candidate.slice(body.from, body.to), written.from - body.from, written.to - body.from);
   const stripped = cleaned.stripped;

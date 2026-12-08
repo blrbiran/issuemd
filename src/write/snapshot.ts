@@ -12,20 +12,26 @@ import { openLedger } from "../cli-commit.js";
 import { readInputBytes, type InputFlag, type RunContext } from "../cli-preview.js";
 import type { CliResult } from "../cli-result.js";
 import type { EditSource } from "../edit-plan.js";
-import type { ParsedArchive } from "../archive-file.js";
+import type { ArchiveRead, ParsedArchive } from "../archive-file.js";
 import type { parseLedger } from "../ledger.js";
 import { ledgerIdentityDigest } from "../body-manifest.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import { nextStampSeq } from "../stamp-advice.js";
 import { archiveBodyAdvice, type ArchiveAdviceSource } from "../commands/body-advice.js";
 import { localDate } from "../local-date.js";
+import { readArchiveOrProblem } from "../cli-shared.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
 /** The archive read facade (spec §6.3); methods arrive with the planners that need them. */
 export interface ArchiveView {
-  /** Ids the archive reserves for allocation, and why it could not say (`new`). */
-  reservations(ledger: Ledger): { archive?: ParsedArchive; warning: string };
+  /**
+   * Ids the archive reserves for allocation, and why it could not say (`new`);
+   * without `ledger`, a missing archive is never warned about (`body --drop-block`).
+   */
+  reservations(ledger?: Ledger): { archive?: ParsedArchive; warning: string };
+  /** The ledger's archive as read for a restore, or the problem reading it (`body --from-archive`). */
+  readOrProblem(): ArchiveRead;
   /** The next review-round stamp number for an issue, counting its archived rounds (`narrow`). */
   nextStampSeq(ledger: Ledger, id: string): { seq: number } | { skip: string };
   /** W201 advice: whether `body --to-archive --keep-latest 1` would take this body. */
@@ -66,6 +72,7 @@ export function openWriteSnapshot(context: RunContext, file: string, ifUnchanged
   let today: string | undefined;
   const archive: ArchiveView = {
     reservations: (ledger) => archiveForReservations(file, ledger),
+    readOrProblem: () => readArchiveOrProblem(source.loaded.path),
     nextStampSeq: (ledger, id) => nextStampSeq(ledger, id, file),
     bodyAdvice: (id, candidate, loadSource) => archiveBodyAdvice(file, id, candidate, loadSource),
   };

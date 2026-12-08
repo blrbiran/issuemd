@@ -2,7 +2,8 @@
  * The write executor (round 73, spec §6.2 and §13 I8): every write verb is
  * "planner (reads only through a WriteSnapshot) → WritePlan → executeWrite".
  *
- * Order: the policy's guard (before the ledger is opened) → openWriteSnapshot
+ * Order: the policy's guard (before the ledger is opened) → an input that is
+ * already a refusal → openWriteSnapshot
  * (with the `--if-unchanged` source gate unless `sourceGate: false`) → the
  * planner → its early result or refusal as is → the commit branch → `finish`.
  *
@@ -16,7 +17,7 @@
 import { editBaseline, gateCandidate, hardLinkNote, lockedWrite, previewReceipt, readOnlyRefusal, writeFailure, writeReceipt, type CommitOptions } from "../cli-commit.js";
 import { inputsRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
 import { retryPreview } from "../cli-token.js";
-import { ok, type CliResult } from "../cli-result.js";
+import { err, ok, type CliResult } from "../cli-result.js";
 import { materializeEdits, type EditPlan, type EditSource, type Loaded } from "../edit-plan.js";
 import type { Diagnostic } from "../ledger.js";
 import { snapshotOf } from "../ledger-document.js";
@@ -24,16 +25,21 @@ import { unifiedDiff } from "../write.js";
 import { openWriteSnapshot } from "./snapshot.js";
 import type { ApplyPolicy, Planner, PreviewGuard } from "./types.js";
 
-export function executeWrite<I>(context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, planner: Planner<I>, input: I): CliResult {
-  const guarded = guardRefusal(policy.guard);
+/**
+ * `input` may itself be a refusal: an argv problem the command found that
+ * ranks after the guard (today's order), returned before the ledger opens.
+ */
+export function executeWrite<I>(context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, planner: Planner<I>, input: I | CliResult): CliResult {
+  const guarded = guardRefusal(policy.guard, context, file, dryRun);
   if (guarded) return guarded;
+  if (isRefusal(input)) return input;
   if (policy.planToken || policy.wrapIfPlanFailure) throw new Error("plan tokens are not implemented until Task 9");
   // `--if-unchanged` comes from context.gate, which cli.ts sets after
   // validating the token (it keeps the ledger part, and the full token is
   // checked on open); commands must not pass or rely on v["if-unchanged"].
   const snap = openWriteSnapshot(context, file, policy.sourceGate === false ? undefined : context.gate?.ledger, dryRun);
   if ("code" in snap) return snap;
-  const plan = planner(snap, input);
+  const plan = planner(snap, input as I);
   if ("done" in plan) return plan.done;
   if ("code" in plan) return plan;
   if (plan.frames) throw new Error("the frame branch is not implemented until Task 9");
@@ -45,9 +51,19 @@ export function executeWrite<I>(context: RunContext, file: string, dryRun: boole
   return plan.finish ? plan.finish(result, {}) : result;
 }
 
-function guardRefusal(guard: PreviewGuard): CliResult | undefined {
-  if (guard.kind === "none") return undefined;
-  throw new Error(`the ${guard.kind} guard is not implemented until the first planner that needs it migrates`);
+/** The policy's guard, checked before the ledger is opened; the wording is the verb's own. */
+function guardRefusal(guard: PreviewGuard, context: RunContext, file: string, dryRun: boolean): CliResult | undefined {
+  switch (guard.kind) {
+    case "none": return undefined;
+    // `--if-unchanged` is present exactly when cli.ts set context.gate.
+    case "preview-required": return dryRun || context.gate != null ? undefined : err(guard.message(file), 2);
+    default: throw new Error(`the ${guard.kind} guard is not implemented until the first planner that needs it migrates`);
+  }
+}
+
+/** Planner inputs are plain records without a `code` field, so a CliResult is told apart by shape. */
+function isRefusal(input: unknown): input is CliResult {
+  return typeof input === "object" && input !== null && "code" in input && "stdout" in input && "stderr" in input;
 }
 
 /** The no-frame branch for a plan over an opened source, with that source's baseline warnings. */

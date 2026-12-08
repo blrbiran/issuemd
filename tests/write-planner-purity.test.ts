@@ -87,6 +87,8 @@ test("the write planners exist", () => {
     "write/planners/cell.ts", "write/planners/rename.ts",
     "write/planners/new.ts", "write/planners/split.ts", "write/planners/limits.ts",
     "write/planners/criteria.ts", "write/planners/narrow.ts",
+    "write/planners/body/replace.ts", "write/planners/body/move-evidence.ts", "write/planners/body/relabel.ts",
+    "write/planners/body/drop-block.ts", "write/planners/body/from-archive.ts",
   ]));
 });
 

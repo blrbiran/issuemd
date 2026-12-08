@@ -62,4 +62,5 @@ export type WritePlan = {
   finish?: (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview }) => CliResult;
 };
 
+/** A planner's input is a plain record without a `code` field (executeWrite tells a refusal input by shape). */
 export type Planner<I> = (snap: WriteSnapshot, input: I) => WritePlan | Refusal | Done;
