@@ -84,3 +84,23 @@
 ## 验收（本轮收尾）
 
 typecheck；全量测试；parity 254/254；declarations 15/15；api-probe；growth-gate；retirement-probe；test-inventory；real-ledger-probe（三份真实台账逐字 + SHA + 无新 `.idx`）；paired-bench 报告比值并标明对照构建与负载。
+
+## 独立审阅处置（2026-12-08，1 个子代理，0 BLOCKER / 10 IMPORTANT / 3 NIT）
+
+以下处置优先于上文；冲突处以本节为准。
+
+| # | 审阅意见 | 处置 |
+|---|---|---|
+| I1 | `localDate`、`moveReservations`/`materializedReservations`、`validateEvidenceMove`、`archiveBodyAdvice` 并非建议私有：close/body/new 也用 | `localDate` → 新叶子 `src/local-date.ts`；`moveReservations`/`materializedReservations` → `src/archive-reservations.ts`；写族**从 `body-advice` 导入** `archiveBodyAdvice`/`validateEvidenceMove`/`trimmedBodyAdvice`。依赖只向 `body-advice` 方向。 |
+| I2 | `body-advice` 仍需 `cli-commit`（约 +109 KB），能省的是约 519 KB 的写动词闭包 | 门禁改为**精确禁集**：`check` 的发射后静态图不得含 `commands/write*`/族模块、`adopt`、`close-workflow`、`compact-intent`、`compact-workflow`、`expunge`、`move-evidence`、`reopen-workflow`、`stamp-advice`。不宣称 `check` 不加载提交引擎。 |
+| I3 | `planEvidenceMove` 纯、无消费者改写，但建议最多 3 次、命中只省几 ms | **撤销 S68-2 的记忆化**（收益不值一个新缓存）；S68-2 只做模块切割。如实记录。 |
+| I4 | `runtime-dependencies.test.ts:50/60`、`layering.test.ts` 的搬迁表硬编码 `commands/write`；`cmdAdopt` 有 `writeFileSync` | 同步改这三处；新族模块不进 `LEAF_MODULES`。`cli-test-seam` 不涉及（原文错误，删去）。 |
+| I5 | `expungeOperationDestination` 在派发前调用；`limits` 是读写两用 | 前者搬进 `src/expunge-destination.ts`；`limits` 放进 cells 族（不与 sync/prune/expunge 同模块）。`criteria`/`narrow` 与 body 共享 `criteriaLoss` 等，归 body 族之外的 `commands/criteria.ts`，共享部分进 `write-shared`。 |
+| I6 | `ISSUEMD_TEST_TRACE_IMPORTS` 只有 `read.ts` 发 | 不加追踪行；改用 `tests/read-commands.test.ts` 式的**发射后 JS 静态图遍历**做模块门禁。 |
+| I7 | `scan.d.ts`/`ledger-search.d.ts`/`ledger-check.d.ts` 在 15 份闭包内 | S68-4 不新增导出；新辅助放非闭包模块或保持模块私有。 |
+| I8 | `scanProse` 过滤里 `inlineCodeRanges(lines[index]).some(...)` 永假（`searchable` 已把同一行的码段涂空、被掩行为 `""`） | **删除该死判断**，由等价测试覆盖，而不是加缓存。 |
+| I9 | `at+1` 起扫仍是最坏 O(t²)；`multilineInlineCodeRanges` 的 `WeakMap<lines>` 命中率低 | `inlineCodeRanges` 改为一次反向扫描建「下一个同长度反引号串」表，真正 O(t)；`multilineInlineCodeRanges`/`bodyVisibility` 用**内容校验的记忆**（键为数组身份，命中前逐元素 `===` 比对行与掩码，比对 O(n) 指针比较，远低于重算），不靠身份假设；先测命中率再保留。 |
+| I10 | 清单门禁规则与脚本不一致；`line=` 需忽略；`skipIf` 依机器 | 规则定为：基线每条用例仍在且断言数 ≥ 基线，退役按注册表；新增只列出。`line` 不参与比较（脚本本来未读）。清单只在本机前后对比。 |
+| N11 | 已有 `tests/round42-fixtures.ts` 与 `src/test-fixture.ts` 两个 kit | 合并为 `tests/kit.ts`；`round42-fixtures.ts` 改为从 kit 再导出，`src/test-fixture.ts` 的 13 个使用者改用 kit 后删除。 |
+| N12 | −1,500 行目标偏高；作用域变化会改变清理时机 | 实测样板改写只省约 400 行；目标改为「不设行数目标，只做净减且不改断言」。转换脚本只改**顶层**的 `mkdtemp`+`afterAll` 对。 |
+| N13 | 行数上限需先定族边界 | 族边界按上表：`write-shared`、`body`、`body-advice`、`criteria`、`issue-edit`（new/rename/status/priority/limits/reopen/split）、`close`（close/compact/section）、`maintenance`（sync/prune/expunge/unlock）、`adopt`。棘轮按实测行数 +5% 设。 |
