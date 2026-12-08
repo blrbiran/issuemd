@@ -12,6 +12,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import { maskFileKeys, maskRandom, normalizeIdentityTokens } from "./golden-normalize.mjs";
 
 const build = process.argv[2];
 const PINNED_DATE = "2026-12-08";
@@ -32,7 +33,12 @@ function walk(dir, base = dir, out = {}) {
   return out;
 }
 
-async function replay(item, blobs, extraEnv = {}) {
+/**
+ * `views.legacy`: also report the outputs as round 72 normalized them (apply
+ * tokens whole), so `record` can tell a re-normalized expectation from a
+ * changed one. A volatile case also reports them with random names masked.
+ */
+async function replay(item, blobs, extraEnv = {}, views = {}) {
   const caseRoot = mkdtempSync(join(tmpdir(), "issuemd-golden-"));
   try {
     for (let index = 0; index < item.dirs; index++) mkdirSync(join(caseRoot, `d${index}`));
@@ -59,30 +65,48 @@ async function replay(item, blobs, extraEnv = {}) {
     } finally {
       process.chdir(home);
     }
-    const normalize = (text) => {
+    const plain = (text) => {
       let out = text.replaceAll(real, "$CASE").replaceAll(caseRoot, "$CASE").replaceAll(buildDir, "$BUILD");
       digests.forEach(([, current], index) => { out = out.replaceAll(current, `<ID:${index}>`); });
       return out;
     };
-    const files = {};
-    for (const [rel, bytes] of Object.entries(walk(caseRoot))) {
-      // An archive index is a cache that records dev/ino/mtime: only whether
-      // the call left one is part of the contract.
-      if (rel.endsWith(".idx")) {
-        files[rel] = "index";
-        continue;
+    // Round 73 (spec §13 B2): the segments of apply tokens that hash the
+    // ledger's identity, as tests/golden/harvest.ts does.
+    const normalize = (text) => normalizeIdentityTokens(plain(text), item.argv);
+    const written = walk(caseRoot);
+    const view = (normalize) => {
+      const files = {};
+      for (const [rel, bytes] of Object.entries(written)) {
+        // An archive index is a cache that records dev/ino/mtime: only whether
+        // the call left one is part of the contract.
+        if (rel.endsWith(".idx")) {
+          files[rel] = "index";
+          continue;
+        }
+        const text = bytes.toString("utf8");
+        files[rel] = Buffer.from(text, "utf8").equals(bytes) ? sha(Buffer.from(normalize(text), "utf8")) : sha(bytes);
       }
-      const text = bytes.toString("utf8");
-      files[rel] = Buffer.from(text, "utf8").equals(bytes) ? sha(Buffer.from(normalize(text), "utf8")) : sha(bytes);
-    }
+      const stdout = normalize(result.stdout);
+      const stderr = normalize(result.stderr);
+      const meta = result.meta === null ? null : normalize(result.meta);
+      return { code: result.code, stdout: digest(stdout), stderr: digest(stderr), meta: digest(meta), files, text: { stdout, stderr, meta } };
+    };
     // Outputs travel as hashes plus a short excerpt for failure reports.
     const digest = (text) => text === null ? null : sha(Buffer.from(text, "utf8"));
-    const stdout = normalize(result.stdout);
-    const stderr = normalize(result.stderr);
-    const meta = result.meta === null ? null : normalize(result.meta);
+    const { text, ...outputs } = view(normalize);
+    const extra = {};
+    if (item.volatile) {
+      const { text: _, ...masked } = view((value) => maskRandom(normalize(value)));
+      masked.files = maskFileKeys(masked.files);
+      if (JSON.stringify(masked) !== JSON.stringify(outputs)) extra.masked = masked;
+    }
+    if (views.legacy) {
+      const { text: _, ...legacy } = view(plain);
+      extra.legacy = legacy;
+    }
     return {
-      code: result.code, stdout: digest(stdout), stderr: digest(stderr), meta: digest(meta), files,
-      excerpt: { stdout: stdout.slice(0, 400), stderr: stderr.slice(0, 400), meta: meta?.slice(0, 200) ?? null },
+      ...outputs, ...extra,
+      excerpt: { stdout: text.stdout.slice(0, 400), stderr: text.stderr.slice(0, 400), meta: text.meta?.slice(0, 200) ?? null },
     };
   } finally {
     rmSync(caseRoot, { recursive: true, force: true });
@@ -99,7 +123,7 @@ for await (const chunk of process.stdin.setEncoding("utf8")) {
     const text = buffer.slice(0, at);
     buffer = buffer.slice(at + 1);
     if (!text) continue;
-    const { item, blobs, extraEnv } = JSON.parse(text);
-    process.stdout.write(line({ id: item.id, result: await replay(item, blobs, extraEnv) }));
+    const { item, blobs, extraEnv, views } = JSON.parse(text);
+    process.stdout.write(line({ id: item.id, result: await replay(item, blobs, extraEnv, views) }));
   }
 }

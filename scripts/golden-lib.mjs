@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { maskFileKeys, maskRandom, TOKEN_SHAPES } from "./golden-normalize.mjs";
 
 /** The second date a case without a pinned date is replayed with. */
 export const OTHER_DATE = "2027-03-15";
@@ -51,7 +52,7 @@ export function harvestId(entry, normalized, blobs, roots = tempRoots()) {
     for (const [form, template] of forms) out = out.replaceAll(form, template);
     for (const root of roots) out = out.replaceAll(new RegExp(`${escape(root)}/([^/\\s"'\\\\]*?)[A-Za-z0-9]{6}(?=[/\\s"'\\\\]|$)`, "g"), "$TMP/$1XXXXXX");
     for (const [rel, digest] of digests) out = out.replaceAll(digest, `<ID:${rel}>`);
-    const random = out.replace(RANDOM_TIME, "<TIME>-<RANDOM>").replace(RANDOM_TAIL, "-<RANDOM>");
+    const random = maskRandom(out);
     if (random !== out) volatile = true;
     return random;
   };
@@ -63,31 +64,31 @@ export function harvestId(entry, normalized, blobs, roots = tempRoots()) {
     const origin = origins.shift() ?? "foreign";
     return prefix + maskToken(mask(token.slice(prefix.length)), origin);
   });
-  const files = {};
-  for (const [rel, key] of Object.entries(normalized.files).sort(([a], [b]) => a.localeCompare(b))) {
+  const contents = {};
+  for (const [rel, key] of Object.entries(normalized.files)) {
     const bytes = Buffer.from(blobs[key], "base64");
     const text = bytes.toString("utf8");
-    files[mask(rel)] = Buffer.from(text, "utf8").equals(bytes) ? sha(mask(text)) : key;
+    contents[rel] = Buffer.from(text, "utf8").equals(bytes) ? sha(mask(text)) : key;
   }
+  // Two random names mask alike; neither may hide the other (maskFileKeys).
+  const files = maskFileKeys(contents, mask);
   return { id: caseId({ ...normalized, argv, files }), volatile };
 }
 
 const TOKEN_FLAGS = ["--if-plan", "--if-unchanged"];
-const RANDOM_TIME = /\d{13}-[0-9a-z]{6,13}(?=\.\w+\b)/g;
-const RANDOM_TAIL = /-(?=[0-9a-z]*[g-z])(?=[0-9a-z]*\d)[0-9a-z]{8,13}(?=\.\w+\b)/g;
 
 /** The hash part of an apply token, masked: the date and v3 payload stay. */
 function maskToken(value, origin) {
   const placeholder = `<TOKEN:${origin}>`;
-  const v3 = /^(v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:)[0-9a-f]{64}$/.exec(value);
+  const v3 = TOKEN_SHAPES.v3.exec(value);
   if (v3) return v3[1] + placeholder;
-  const v2 = /^(v2:\d{4}-\d{2}-\d{2}:)[0-9a-f]{64}$/.exec(value);
+  const v2 = TOKEN_SHAPES.v2.exec(value);
   if (v2) return v2[1] + placeholder;
-  if (/^v1:[0-9a-f]{64}$/.test(value)) return `v1:${placeholder}`;
+  if (TOKEN_SHAPES.v1.test(value)) return `v1:${placeholder}`;
   // `--if-unchanged S-I`: the content hash S stays; the identity segment I
   // also hashes paths the harvest did not capture (the archive, a --to).
   // Its length stays: tests cut it short on purpose.
-  const unchanged = /^([0-9a-f]{16,})-(.+)$/.exec(value);
+  const unchanged = TOKEN_SHAPES.unchanged.exec(value);
   if (unchanged) return `${unchanged[1]}-<TOKEN:${origin}:${unchanged[2].replace(/<ID:[^>]*>/g, "0".repeat(16)).length}>`;
   return value;
 }
@@ -105,8 +106,19 @@ function realSafe(path) {
 }
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Results compare on everything but the excerpt (kept for failure reports). */
-export const same = (a, b) => JSON.stringify({ ...a, excerpt: undefined }) === JSON.stringify({ ...b, excerpt: undefined });
+/**
+ * Results compare on everything but the excerpt (kept for failure reports)
+ * and the other views of the same outputs (`masked`, `legacy`).
+ */
+export const same = (a, b) => JSON.stringify(outputsOf(a)) === JSON.stringify(outputsOf(b));
+const outputsOf = (result) => result && { ...result, excerpt: undefined, masked: undefined, legacy: undefined };
+
+/**
+ * A volatile case's results compare with random names masked (the `masked`
+ * view the harvester and the worker add when masking changes anything): its
+ * test names files differently on every run.
+ */
+export const sameMasked = (a, b) => same(a?.masked ?? a, b?.masked ?? b);
 
 /**
  * The date that tells whether a case's outputs depend on the date (spec §13
@@ -125,6 +137,38 @@ export function laterDate(env) {
 const fileOf = (location) => location.slice(0, location.lastIndexOf(":"));
 
 /**
+ * What `golden.mjs record` does with a case after two replays (`first`,
+ * `second`) with the frozen build:
+ *  - `{ expected }`: record it (`renormalized` when only the normalization of
+ *    the outputs changed: `first.legacy`, the outputs as round 72 normalized
+ *    them, equals the old expectation);
+ *  - `{ nondeterministic: true }`: the two replays differ; the case loses
+ *    its expectation;
+ *  - `{ keep: true, alarm }`: a case scripts/retirements.json names keeps its
+ *    expectation whatever the replays say. Its test is gone, so the old
+ *    expectation is the only oracle left (spec §13 B1). `alarm` says why:
+ *    `nondeterministic`, or `differs` (deterministically): the frozen build
+ *    disagrees with the original oracle, which must be investigated, not
+ *    overwritten.
+ */
+export function settleRecord(item, first, second, retired) {
+  const deterministic = same(first, second);
+  if (retired && item.expected) {
+    if (!deterministic) return { keep: true, alarm: "nondeterministic" };
+    if (same(first, item.expected)) return { expected: first };
+    if (first.legacy && same(first.legacy, item.expected)) return { expected: first, renormalized: true };
+    return { keep: true, alarm: "differs" };
+  }
+  return deterministic ? { expected: first } : { nondeterministic: true };
+}
+
+/**
+ * Whether a case's replay `result` is the scenario its test observed (final
+ * review C1); a volatile case's with random names masked.
+ */
+export const faithfulTo = (item, result) => !!item.observed && !item.observedConflict && (item.volatile ? sameMasked : same)(item.observed, result);
+
+/**
  * Merge one harvest into the previous corpus (spec §13 B1).
  *
  * `entries` are the normalized calls of this harvest:
@@ -138,8 +182,8 @@ const fileOf = (location) => location.slice(0, location.lastIndexOf(":"));
  *    old ones that point at a test (or, for sites, a file) that no longer
  *    exists: a line shift never piles up stale locations. It keeps its
  *    inputs and recorded outputs; its observation (and `volatile`) is this
- *    harvest's, and `faithful` is recomputed against it. A volatile case
- *    keeps the observation made with its stored inputs.
+ *    harvest's, and `faithful` is recomputed against it (a volatile case's
+ *    with random names masked: faithfulTo).
  *  - A previous case not observed now is kept, untouched, only when a
  *    retirement names it (it is the only oracle left for a deleted test);
  *    otherwise it is pruned.
@@ -165,9 +209,9 @@ export function mergeHarvest(previous, entries, retired, liveSources) {
     if (entry.site && !item.sites.includes(entry.site)) item.sites.push(entry.site);
     // The same inputs observed differently: something the case does not
     // capture decided the outcome (round 72 final review C1). A volatile
-    // case's later calls had other inputs (a new random name); its
-    // observation is the first call's, which its inputs are.
-    if (!item.volatile && entry.observed && item.observed && JSON.stringify(entry.observed) !== JSON.stringify(item.observed)) item.observedConflict = true;
+    // case's calls had other inputs (a new random name each): they compare
+    // with the random names masked.
+    if (entry.observed && item.observed && !(item.volatile ? sameMasked : same)(entry.observed, item.observed)) item.observedConflict = true;
     if (entry.observed) item.observed ??= entry.observed;
   }
   const cases = [];
@@ -187,13 +231,11 @@ export function mergeHarvest(previous, entries, retired, liveSources) {
     // The inputs stay the recorded ones: an id masks what moves between
     // runs (harvestId), and the outputs were recorded from these bytes.
     const merged = { ...before, sources, sites };
-    // A volatile case keeps the observation made with its stored inputs.
-    const observation = item.volatile && before.observed ? ["volatile"] : ["observed", "observedConflict", "volatile"];
-    for (const key of observation) {
+    for (const key of ["observed", "observedConflict", "volatile"]) {
       if (item[key] === undefined) delete merged[key];
       else merged[key] = item[key];
     }
-    if (merged.expected) merged.faithful = !!merged.observed && !merged.observedConflict && same(merged.observed, merged.expected);
+    if (merged.expected) merged.faithful = faithfulTo(merged, merged.expected);
     cases.push(merged);
   }
   for (const [id, item] of old) {

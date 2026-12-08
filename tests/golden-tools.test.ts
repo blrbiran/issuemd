@@ -3,14 +3,18 @@
 // attribute a call to the wrong test or retire too much code.
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { caseId, harvestId, laterDate, mergeHarvest } from "../scripts/golden-lib.mjs";
+import { caseId, harvestId, laterDate, mergeHarvest, settleRecord } from "../scripts/golden-lib.mjs";
+// @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
+import { maskFileKeys, normalizeIdentityTokens } from "../scripts/golden-normalize.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { describeRanges, testRanges } from "../scripts/test-ranges.mjs";
-import { tempDir } from "./kit.js";
+import { ledgerIdentityDigest } from "../src/body-manifest.js";
+import { run } from "../src/cli.js";
+import { archiveWrites, canonical, tempDir } from "./kit.js";
 
 const dir = tempDir("issuemd-golden-tools-");
 
@@ -115,19 +119,67 @@ describe("mergeHarvest", () => {
     expect(merged.volatile).toBe(true);
   });
 
-  test("a volatile case keeps the observation of its stored inputs", () => {
-    const other = { ...observed, files: { "d0/2-1796750715392-q9w8e7r6t5.body": "x" } };
-    const again = { ...entries[0]!, observed: other, volatile: true };
-    const merged = mergeHarvest(previous, [again, { ...again, observed: { ...other, stdout: "else" } }], new Set(), live).corpus.cases[0];
-    expect(merged.observed).toEqual(observed);
-    expect(merged.observedConflict).toBeUndefined();
-    expect(merged.faithful).toBe(true);
+  // Controller review of Task 2 (b): a volatile case is compared too, with
+  // its random names masked, instead of not at all.
+  describe("a volatile case compares its observations with random names masked", () => {
+    const named = (random: string, stdout = `wrote 2-1796750715392-${random}.body`) => ({
+      ...observed, stdout: `raw ${random} ${stdout}`, files: { [`d0/2-1796750715392-${random}.body`]: "x" },
+      masked: { ...observed, stdout: "wrote 2-<TIME>-<RANDOM>.body", files: { "d0/2-<TIME>-<RANDOM>.body": "x" } },
+    });
+    const stored = { ...recorded("live", [], []), volatile: true, observed: named("abc123xyz9"), expected: named("abc123xyz9") };
+    const base = { ...previous, cases: [stored] };
+    const again = (observation: object) => ({ ...entries[0]!, id: stored.id, observed: observation, volatile: true });
+
+    test("another random name in the same scenario is faithful and no conflict", () => {
+      const merged = mergeHarvest(base, [again(named("q9w8e7r6t5")), again(named("z1y2x3w4v5"))], new Set(), live).corpus.cases[0];
+      expect(merged.observed).toEqual(named("q9w8e7r6t5"));
+      expect(merged.observedConflict).toBeUndefined();
+      expect(merged.faithful).toBe(true);
+    });
+
+    test("a different scenario under the mask is a conflict, and unfaithful", () => {
+      const other = { ...named("q9w8e7r6t5"), masked: { ...named("q9w8e7r6t5").masked, stdout: "refused" } };
+      const conflict = mergeHarvest(base, [again(named("q9w8e7r6t5")), again(other)], new Set(), live).corpus.cases[0];
+      expect(conflict.observedConflict).toBe(true);
+      expect(conflict.faithful).toBe(false);
+      expect(mergeHarvest(base, [again(other)], new Set(), live).corpus.cases[0].faithful).toBe(false);
+    });
   });
 
   test("a changed observation recomputes faithful", () => {
     const changed = { ...entries[0]!, observed: { ...observed, stdout: "other" } };
     expect(mergeHarvest(previous, [changed], new Set(), live).corpus.cases.find((item: { id: string }) => item.id === caseId(inputs("live"))).faithful).toBe(false);
   });
+});
+
+// Controller review of Task 2 (a): `record` never drops or overwrites the
+// expectation of a case scripts/retirements.json names.
+describe("settleRecord", () => {
+  const out = (stdout: string, legacy?: string) => ({ code: 0, stdout, stderr: "", meta: null, files: {}, ...(legacy ? { legacy: { code: 0, stdout: legacy, stderr: "", meta: null, files: {} } } : {}) });
+  const item = { expected: out("old") };
+
+  test("a live case is recorded when deterministic and loses its expectation when not", () => {
+    expect(settleRecord(item, out("new"), out("new"), false)).toEqual({ expected: out("new") });
+    expect(settleRecord(item, out("a"), out("b"), false)).toEqual({ nondeterministic: true });
+  });
+
+  test("a retired case keeps its expectation when the replays disagree or differ from it", () => {
+    expect(settleRecord(item, out("a"), out("b"), true)).toEqual({ keep: true, alarm: "nondeterministic" });
+    expect(settleRecord(item, out("new", "changed"), out("new", "changed"), true)).toEqual({ keep: true, alarm: "differs" });
+  });
+
+  test("a retired case is re-recorded when it replays the same, or only its normalization changed", () => {
+    expect(settleRecord(item, out("old"), out("old"), true)).toEqual({ expected: out("old") });
+    expect(settleRecord(item, out("new", "old"), out("new", "old"), true)).toEqual({ expected: out("new", "old"), renormalized: true });
+  });
+});
+
+// Controller review of Task 2 (c): two names that mask alike both stay.
+test("maskFileKeys keeps colliding masked names apart, independent of the random names", () => {
+  const a = maskFileKeys({ "d0/1-abc123xyz9.body": "h2", "d0/1-q9w8e7r6t5.body": "h1", "d0/x.md": "h3" });
+  const b = maskFileKeys({ "d0/1-zz99yy88xx.body": "h1", "d0/1-k7k7k7k7k7.body": "h2", "d0/x.md": "h3" });
+  expect(a).toEqual({ "d0/1-<RANDOM>.body": "h1", "d0/1-<RANDOM>.body#2": "h2", "d0/x.md": "h3" });
+  expect(b).toEqual(a);
 });
 
 test("laterDate replays a pinned date a year later and anything else on another date", () => {
@@ -183,5 +235,69 @@ describe("harvestId", () => {
     const key = createHash("sha256").update(bytes).digest("hex");
     const normalized = { argv: ["check", "$CASE/d0/x.md"], dirs: 1, files: { "d0/x.md": key }, identities: { "d0/x.md": "1111111111111111" }, env: {} };
     expect(harvestId({ dirs: ["/tmp/AAAAAA/d"] }, normalized, { [key]: bytes.toString("base64") }, ["/tmp/AAAAAA"])).toEqual({ id: caseId(normalized), volatile: false });
+  });
+});
+
+// Spec §13 B2: apply tokens hash the ledger's identity (its real path and its
+// directory's dev/ino), so a preview's outputs differ in every directory. The
+// harvester and the replay worker rewrite those segments, and only those.
+describe("normalizeIdentityTokens", () => {
+  const reviewed = canonical.replace("## 附录\n", "## 复核记录\n\n第一段。\n\n### 2026-11-01\n\n- a\n\n## 附录\n");
+  let next = 0;
+  /** Run `args(dir, file)` in a fresh directory, as the harvester and worker see it. */
+  const preview = async (args: (dir: string, file: string) => string[]) => {
+    const dir = join(dir0, `case-${++next}`);
+    mkdirSync(dir);
+    const file = join(dir, "x.md");
+    writeFileSync(file, reviewed);
+    writeFileSync(join(dir, "n.txt"), "reviewed note\n");
+    const argv = args(dir, file);
+    const result = await run(argv);
+    expect(result.code, result.stderr).toBe(0);
+    const identity = ledgerIdentityDigest(file);
+    const plain = (text: string) => text.replaceAll(realpathSync(dir), "$CASE").replaceAll(dir, "$CASE").replaceAll(identity, "<ID:0>");
+    const text = plain(`${result.stdout}\n${result.stderr}\n${JSON.stringify(result.meta ?? null)}`);
+    return { text, normalized: normalizeIdentityTokens(text, argv.map(plain)) as string };
+  };
+  const dir0 = join(dir, "identity");
+  mkdirSync(dir0);
+  const twice = async (args: (dir: string, file: string) => string[]) => [await preview(args), await preview(args)] as const;
+
+  const producers: [string, (dir: string, file: string) => string[], RegExp][] = [
+    ["close --note-file", (d, f) => ["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--dry-run"], /v2:\d{4}-\d{2}-\d{2}:<PLAN2>/],
+    ["close --json", (_, f) => ["close", f, "2", "--status", "已修", "--note", "x", "--dry-run", "--json"], /v2:\d{4}-\d{2}-\d{2}:<PLAN2>/],
+    ["compact", (_, f) => ["compact", f, "--section", "复核记录", "--dry-run"], /v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:<PLAN3>/],
+    ["expunge --to", (d, f) => ["expunge", f, "5", "--to", join(d, "rows.md"), "--dry-run", "--json"], /[0-9a-f]{16}-<ID:0>[0-9a-f]{16}<OPDIG>/],
+  ];
+  for (const [name, args, placeholder] of producers) {
+    test.skipIf(!archiveWrites && name !== "expunge --to")(`${name}: two directories print the same normalized preview`, async () => {
+      const [a, b] = await twice(args);
+      expect(a.text).not.toBe(b.text);
+      expect(a.normalized).toMatch(placeholder);
+      expect(a.normalized).toBe(b.normalized);
+    });
+  }
+
+  test("an operation without a path keeps its S-I token whole: it is the same in every directory", async () => {
+    const [a, b] = await twice((_, f) => ["status", f, "2", "观察", "--dry-run", "--json"]);
+    expect(a.text).toMatch(/"ifUnchanged":"[0-9a-f]{16}-<ID:0>[0-9a-f]{32}"/);
+    expect(a.text).toBe(b.text);
+    expect(a.normalized).toBe(a.text);
+  });
+
+  test("v1 tokens, dates, payloads, S, inputs and longer hashes stay", () => {
+    const hash = "ab".repeat(32);
+    const text = [
+      `plan: v1:${hash}`, `note-sha256: ${hash}`, "snapshot: 9982ff0f21b60ba4", `sha 9982ff0f21b60ba4-${hash}`,
+      `v2:2026-12-08:${hash}`, `v3:2026-12-09:eyJ-_x:${hash}`, `S-I 9982ff0f21b60ba4-<ID:0>${"1".repeat(16)}${"2".repeat(16)}`,
+    ].join("\n");
+    const expunge = ["expunge", "$CASE/d0/x.md", "5", "--to", "$CASE/d0/rows.md"];
+    expect((normalizeIdentityTokens(text, expunge) as string).split("\n")).toEqual([
+      `plan: v1:${hash}`, `note-sha256: ${hash}`, "snapshot: 9982ff0f21b60ba4", `sha 9982ff0f21b60ba4-${hash}`,
+      "v2:2026-12-08:<PLAN2>", "v3:2026-12-09:eyJ-_x:<PLAN3>", `S-I 9982ff0f21b60ba4-<ID:0>${"1".repeat(16)}<OPDIG>`,
+    ]);
+    // Without a path in the operation, S-I stays; so does a token glued to a longer hash.
+    expect((normalizeIdentityTokens(text, ["status", "$CASE/d0/x.md", "2", "观察"]) as string).split("\n")[6]).toBe(`S-I 9982ff0f21b60ba4-<ID:0>${"1".repeat(16)}${"2".repeat(16)}`);
+    expect(normalizeIdentityTokens(`v2:2026-12-08:${hash}0`)).toBe(`v2:2026-12-08:${hash}0`);
   });
 });

@@ -17,6 +17,8 @@ import { appendFileSync, lstatSync, readdirSync, readFileSync, realpathSync, sta
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ledgerIdentityDigest } from "../../src/body-manifest.js";
+// @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
+import { maskFileKeys, maskRandom, normalizeIdentityTokens } from "../../scripts/golden-normalize.mjs";
 
 const MAX_FILE = 2 * 1024 * 1024;
 const KEPT_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_ARCHIVE_INDEX", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
@@ -27,11 +29,17 @@ type Skip = { skip: string };
 /**
  * Round 73: apply tokens bind the ledger's path, which is a fresh temporary
  * directory on every run, so their bytes differ between harvests. The case id
- * masks them (scripts/golden-lib.mjs); what stays is whether this process
+ * masks them (scripts/golden-lib.mjs); what stays is whether this test
  * printed the token before (a preview's token, `issued`) or not (one the test
- * made up or edited, `foreign`), so the two never share an id.
+ * made up or edited, or another test printed, `foreign`), so the two never
+ * share an id. tests/golden/preload.ts clears the set before every test.
  */
 const printed = new Set<string>();
+
+/** Forget the tokens printed so far (a new test starts). */
+export function harvestNextTest(): void {
+  printed.clear();
+}
 const TOKEN_FLAGS = ["--if-plan", "--if-unchanged"];
 const TOKEN_TEXT = /[A-Za-z0-9:_-]{16,}/g;
 
@@ -148,15 +156,16 @@ function observe(entry: Entry, before: Map<string, Set<string>>, result: { code:
   });
   forms.sort((a, b) => b[0].length - a[0].length);
   const digests = Object.values(entry.identities);
-  const normalize = (text: string) => {
+  const normalize = (text: string): string => {
     let out = text;
     for (const [form, template] of forms) out = out.replaceAll(form, template);
     out = out.replaceAll(sourceRoot, "$BUILD");
     digests.forEach((digest, index) => { out = out.replaceAll(digest, `<ID:${index}>`); });
-    return out;
+    // Round 73 (spec §13 B2): what scripts/golden-worker.mjs rewrites too.
+    return normalizeIdentityTokens(out, entry.argv);
   };
   const digest = (text: string | null) => text === null ? null : sha(Buffer.from(text, "utf8"));
-  const files: Record<string, string> = {};
+  const written: [string, Buffer | "index"][] = [];
   dirs.forEach((dir, index) => {
     const kept = before.get(dir) ?? new Set<string>();
     for (const name of readdirSync(dir).sort()) {
@@ -164,20 +173,30 @@ function observe(entry: Entry, before: Map<string, Set<string>>, result: { code:
       // The replay holds the captured files and whatever this call created.
       if (!(path in entry.files) && kept.has(name)) continue;
       if (!lstatSync(path).isFile()) continue;
-      const rel = `d${index}/${name}`;
-      if (name.endsWith(".idx")) {
+      written.push([`d${index}/${name}`, name.endsWith(".idx") ? "index" : readFileSync(path)]);
+    }
+  });
+  const meta = result.meta === undefined ? null : JSON.stringify(result.meta);
+  const view = (normalize: (text: string) => string) => {
+    const files: Record<string, string> = {};
+    for (const [rel, bytes] of written) {
+      if (bytes === "index") {
         files[rel] = "index";
         continue;
       }
-      const bytes = readFileSync(path);
       const text = bytes.toString("utf8");
       files[rel] = Buffer.from(text, "utf8").equals(bytes) ? sha(Buffer.from(normalize(text), "utf8")) : sha(bytes);
     }
-  });
-  const sorted: Record<string, string> = {};
-  for (const key of Object.keys(files).sort()) sorted[key] = files[key]!;
-  const meta = result.meta === undefined ? null : normalize(JSON.stringify(result.meta));
-  return { code: result.code, stdout: digest(normalize(result.stdout)), stderr: digest(normalize(result.stderr)), meta: digest(meta), files: sorted };
+    const sorted: Record<string, string> = {};
+    for (const key of Object.keys(files).sort()) sorted[key] = files[key]!;
+    return { code: result.code, stdout: digest(normalize(result.stdout)), stderr: digest(normalize(result.stderr)), meta: digest(meta === null ? null : normalize(meta)), files: sorted };
+  };
+  const observed = view(normalize);
+  // A test that makes its names random (a volatile case) is compared with
+  // them masked, the same way the worker masks its replay (golden-lib sameMasked).
+  const masked = view((text) => maskRandom(normalize(text)) as string);
+  masked.files = maskFileKeys(masked.files) as Record<string, string>;
+  return JSON.stringify(masked) === JSON.stringify(observed) ? observed : { ...observed, masked };
 }
 
 /**

@@ -33,7 +33,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { harvestId, laterDate, mergeHarvest, normalizeEntry, same } from "./golden-lib.mjs";
+import { faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, same, settleRecord } from "./golden-lib.mjs";
 import { testRanges } from "./test-ranges.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -115,13 +115,15 @@ function harvest() {
     }
   }
   rmSync(dir, { recursive: true, force: true });
-  const retired = new Set(JSON.parse(readFileSync(join(root, "scripts/retirements.json"), "utf8")).flatMap((entry) => entry.cases ?? []));
-  const { corpus: merged, stats } = mergeHarvest(previous, entries, retired, liveSources());
+  const { corpus: merged, stats } = mergeHarvest(previous, entries, retiredIds(), liveSources());
   const corpus = { ...merged, skippedSources };
   saveCorpus(corpus);
   const added = corpus.cases.length - stats.kept;
   console.log(JSON.stringify({ calls, cases: corpus.cases.length, added, ...stats, unrecorded: corpus.cases.filter((c) => !c.expected && !c.nondeterministic).length, skips, unattributed: corpus.cases.filter((c) => c.sources.length === 0).length }));
 }
+
+/** Every case id scripts/retirements.json names. */
+const retiredIds = () => new Set(JSON.parse(readFileSync(join(root, "scripts/retirements.json"), "utf8")).flatMap((entry) => entry.cases ?? []));
 
 /** Every test that exists now, as `file:start line`. */
 function liveSources() {
@@ -168,12 +170,12 @@ function workers(build) {
     });
     return { child, waiting, busy: Promise.resolve() };
   });
-  const replay = (corpus, item, lane, extraEnv = {}) => {
+  const replay = (corpus, item, lane, extraEnv = {}, views = {}) => {
     const worker = lanes[lane % count];
     const blobs = Object.fromEntries(Object.values(item.files).map((key) => [key, corpus.blobs[key]]));
     const result = worker.busy.then(() => new Promise((done) => {
       worker.waiting.push(done);
-      worker.child.stdin.write(JSON.stringify({ item, blobs, extraEnv }).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029") + "\n");
+      worker.child.stdin.write(JSON.stringify({ item, blobs, extraEnv, views }).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029") + "\n");
     }));
     worker.busy = result.catch(() => undefined);
     return result;
@@ -201,12 +203,25 @@ function selected(corpus) {
 async function record(build) {
   const corpus = loadCorpus();
   const items = selected(corpus).filter((item) => args.includes("--all") || only || sourceFilter || (!item.expected && !item.nondeterministic));
+  const retired = retiredIds();
   const reasons = {};
+  const alarms = [];
+  let renormalized = 0;
   const lanes = workers(build);
+  const strip = ({ excerpt, legacy, ...rest }) => { void excerpt; void legacy; return rest; };
   await pool(items, async (item, index) => {
+    // A retired case's expectation is its only oracle (spec §13 B1): the
+    // worker also reports its outputs normalized as before (`legacy`), so a
+    // re-normalized expectation is told apart from a changed one.
+    const views = retired.has(item.id) ? { legacy: true } : {};
     // The two replays run in different workers (fresh module state each).
-    const [first, second] = await Promise.all([lanes.replay(corpus, item, index), lanes.replay(corpus, item, index + 1)]);
-    if (!same(first, second)) {
+    const [first, second] = await Promise.all([lanes.replay(corpus, item, index, {}, views), lanes.replay(corpus, item, index + 1, {}, views)]);
+    const outcome = settleRecord(item, first, second, retired.has(item.id));
+    if (outcome.keep) {
+      alarms.push({ id: item.id, alarm: outcome.alarm, sources: item.sources });
+      return;
+    }
+    if (outcome.nondeterministic) {
       item.nondeterministic = true;
       delete item.expected;
       const reason = ["code", "stdout", "stderr", "meta", "files"].find((key) => !same(first[key], second[key]));
@@ -214,10 +229,12 @@ async function record(build) {
       return;
     }
     delete item.nondeterministic;
-    const strip = ({ excerpt, ...rest }) => { void excerpt; return rest; };
+    if (outcome.renormalized) renormalized++;
     item.expected = strip(first);
-    // Final review C1: the replay must be the scenario the test saw.
-    item.faithful = !!item.observed && !item.observedConflict && same(item.observed, item.expected);
+    // Final review C1: the replay must be the scenario the test saw. An
+    // observation made before round 73 normalized tokens compares with the
+    // outputs normalized the same way.
+    item.faithful = faithfulTo(item, item.expected) || (!!outcome.renormalized && faithfulTo(item, first.legacy));
     // I2: a case whose outputs change with the date exercised the pinned
     // date here, not the real-date path the test used. Round 73 I4: every
     // case, a test's own pinned date included (replayed a year later).
@@ -225,15 +242,27 @@ async function record(build) {
     item.dateDependent = !same(later, first);
     // I1: the suite also runs as a platform without archive writes; keep that
     // contract for every case too.
-    if (!item.env?.ISSUEMD_TEST_PLATFORM) item.expectedWin32 = strip(await lanes.replay(corpus, item, index + 3, { ISSUEMD_TEST_PLATFORM: "win32" }));
+    if (!item.env?.ISSUEMD_TEST_PLATFORM) {
+      const win32 = await lanes.replay(corpus, item, index + 3, { ISSUEMD_TEST_PLATFORM: "win32" }, views);
+      if (retired.has(item.id) && item.expectedWin32 && !same(win32, item.expectedWin32) && !(win32.legacy && same(win32.legacy, item.expectedWin32))) {
+        alarms.push({ id: `${item.id} (win32)`, alarm: "differs", sources: item.sources });
+      } else item.expectedWin32 = strip(win32);
+    }
   });
   lanes.close();
   saveCorpus(corpus);
+  for (const { id, alarm, sources } of alarms) {
+    console.error(`RETIRED ${id}: ${alarm === "differs" ? "the frozen build's replay differs from the recorded oracle" : "the replay is nondeterministic"}; kept the old expectation (${sources.join(", ")})`);
+  }
   console.log(JSON.stringify({
     recorded: items.filter((item) => item.expected).length, nondeterministic: reasons,
     unfaithful: items.filter((item) => item.expected && !item.faithful).length,
     dateDependent: items.filter((item) => item.dateDependent).length,
+    renormalized, retiredKept: alarms.length,
   }));
+  // A retired case whose frozen-build replay differs deterministically from
+  // its oracle must be investigated (it never is overwritten).
+  if (alarms.some((entry) => entry.alarm === "differs")) process.exit(1);
 }
 
 async function verify(build) {
