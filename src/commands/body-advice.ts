@@ -11,7 +11,7 @@ import { ledgerFilePath } from "../cli-shared.js";
 import { statSync } from "node:fs";
 import { decodeDocument, joinDocument } from "../io.js";
 import { SiblingScan, archiveWritesSupported, probeArchive } from "../archive-file.js";
-import { freedIdsWithArchiveFacts } from "../drop.js";
+import { freedIdsWithArchiveFacts, movesFreeNothing } from "../drop.js";
 import { archiveForReservations, readArchiveReservationFacts } from "../archive-reservations.js";
 import { shellQuote } from "../cli-text.js";
 import { planEvidenceCandidate, EvidenceCandidate } from "../evidence-workflow.js";
@@ -101,9 +101,19 @@ export function archiveBodyAdvice(
     // side effect, so the order does not change the answer; a blocked archive
     // no longer costs a candidate parse and a whole-candidate check.
     if (probeArchive(loaded.path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings })) return;
-    const validated = validateEvidenceMove(file, loaded, ledger, evidence);
-    if ("code" in validated) return;
-    const parsedCandidate = validated.parsedCandidate;
+    // Round 69: when every moved run stands alone, movesFreeNothing proves
+    // the move frees no reserved id without parsing the candidate (round 38
+    // §4.4, as compact and the compaction report already do); only the
+    // conservation check of validateEvidenceMove is left to run. The write
+    // path keeps validateEvidenceMove: it reports the reservation warning.
+    let parsedCandidate: { content: string; parsed: ReturnType<typeof parseLedger> } | undefined;
+    if (movesFreeNothing(ledger, plan.runs.map((run) => ({ ...run, key: plan.id })))) {
+      if (conservationProblem(loaded.lines, candidate, restored)) return;
+    } else {
+      const validated = validateEvidenceMove(file, loaded, ledger, evidence);
+      if ("code" in validated) return;
+      parsedCandidate = validated.parsedCandidate;
+    }
     const gated = gateArchiveCandidate(file, loaded, errors, candidate, frames, {
       ...(baseline ? { baselineWarnings: { parsed: ledger, warnings: baseline.warnings } } : {}),
       ...(parsedCandidate ? { candidateParse: parsedCandidate } : {}),

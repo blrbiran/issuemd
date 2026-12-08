@@ -73,7 +73,7 @@ test("no write family module grows past its ceiling", () => {
   // shrinks a module; raising one needs a reason in the commit message.
   const CEILINGS: Record<string, number> = {
     "commands/body.ts": 1310, "commands/close.ts": 1165, "commands/maintenance.ts": 1175, "commands/issue-edit.ts": 780,
-    "commands/write-shared.ts": 385, "commands/criteria.ts": 325, "commands/adopt.ts": 235, "commands/body-advice.ts": 125,
+    "commands/write-shared.ts": 385, "commands/criteria.ts": 325, "commands/adopt.ts": 235, "commands/body-advice.ts": 140, // round 69: archive probe first + movesFreeNothing shortcut
   };
   const over = Object.entries(CEILINGS).flatMap(([name, ceiling]) => {
     const text = read(name);
