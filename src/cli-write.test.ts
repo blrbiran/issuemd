@@ -78,16 +78,11 @@ describe("new", () => {
 
   test("a title with a pipe writes one escaped cell", async () => {
     const path = ledger();
-    expect((await run(["new", path, "--title", "a | b"])).code).toBe(0);
-    expect(text(path)).toContain("| 21 | 未决 | P2 | a \\| b |");
-    expect((await clean(path)).code).toBe(0);
-  });
-
-  test("a piped title warns W205 on new as well", async () => {
-    const path = ledger();
     const result = await run(["new", path, "--title", "a | b"]);
     expect(result.code).toBe(0);
     expect(result.stderr).toContain("W205");
+    expect(text(path)).toContain("| 21 | 未决 | P2 | a \\| b |");
+    expect((await clean(path)).code).toBe(0);
   });
 
   test("a taken --id exits 2 and writes nothing", async () => {
@@ -326,17 +321,11 @@ describe("rename", () => {
 
   test("a title with a pipe stays one escaped cell", async () => {
     const path = ledger();
-    expect((await run(["rename", path, "2", "a | b"])).code).toBe(0);
-    expect(text(path)).toContain("| 2 | 未决 | P1 | a \\| b |");
-    expect((await clean(path)).code).toBe(0);
-  });
-
-  test("a piped title warns W205 on stderr but still writes", async () => {
-    const path = ledger();
     const result = await run(["rename", path, "2", "a | b"]);
     expect(result.code).toBe(0);
     expect(result.stderr).toContain("W205");
     expect(text(path)).toContain("| 2 | 未决 | P1 | a \\| b |");
+    expect((await clean(path)).code).toBe(0);
   });
 
   test("a plain title does not warn", async () => {

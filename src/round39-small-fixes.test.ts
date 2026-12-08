@@ -49,7 +49,7 @@ test("#234 same note on a closed id twice is no change", async () => {
     const json = await run(["close", f.path, "2", "--note", "复核：通过", "--json", ...dry]);
     expect(json.code).toBe(0);
     const body = JSON.parse(json.stdout);
-    expect(body).toMatchObject({ ok: true, command: "close", duplicate: true, noChanges: true });
+    expect(body).toMatchObject({ ok: true, command: "close", duplicate: true, noChanges: true, noteKey: "2.1" });
     expect(body.report).toContain("already recorded as 2.1");
     expect(body.nextCommand).toBeUndefined();
   }

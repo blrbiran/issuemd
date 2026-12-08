@@ -35,15 +35,6 @@ test("list --all --json: both tables, one snapshot, table per issue", async () =
   expect(all.body.issues[tables.indexOf("closed")].criteria).toBeDefined();
 });
 
-test("list --all text: header, open section, one blank line, header, closed section", async () => {
-  const path = fresh();
-  const all = await run(["list", path, "--all"]);
-  expect(all.code).toBe(0);
-  const open = (await run(["list", path])).stdout;
-  const closed = (await run(["list", path, "--closed"])).stdout;
-  expect(all.stdout).toBe("## 索引\n" + open + "\n## 已关闭\n" + closed);
-});
-
 test("list --all --status 已修 only shows the matching closed rows", async () => {
   const path = fresh();
   const all = await json(path, "--all", "--status", "已修", "--json");

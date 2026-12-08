@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { criteriaItemsFromCell } from "./criteria-items-record.js";
@@ -51,26 +51,4 @@ test("sync --criteria-items skips an unprovable cell instead of recording a wron
   expect(preview.stderr).not.toContain("record #2");
   const view = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
   expect(view.criteriaItems).toEqual(['`cafe ask "a；1. b"` 只有一个判据']);
-});
-
-test("check flags an existing record that came from an unproven split", async () => {
-  const path = await closedWith("只有一句；1. 里面带编号样式");
-  // Simulate a record written by the old splitter.
-  const text = readFileSync(path, "utf8");
-  const { criteriaCellFingerprint } = await import("./criteria-items-record.js");
-  const fp = criteriaCellFingerprint("只有一句；1. 里面带编号样式");
-  const record = [
-    "### 关闭判据记录 #2（2026-12-01）",
-    `<!-- issuemd:criteria-items:v1 id=2 cell=${fp} lines=2 -->`,
-    "~~~",
-    "只有一句",
-    "里面带编号样式",
-    "~~~",
-    "<!-- issuemd:criteria-items:end -->",
-  ].join("\n");
-  writeFileSync(path, text.replace("## 附录\n", `## 附录\n\n${record}\n`));
-  const check = await run(["check", path, "--json"]);
-  const report = JSON.parse(check.stdout);
-  const w274 = report.warnings.filter((w: { code: string }) => w.code === "W274");
-  expect(w274.some((w: { message: string; id?: string }) => w.id === "2" && /unproven split/.test(w.message))).toBe(true);
 });

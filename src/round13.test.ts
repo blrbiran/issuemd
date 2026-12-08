@@ -177,12 +177,6 @@ describe("#66 a write that changes nothing says so on stdout", () => {
     expect(text(path)).toBe(before);
   });
 
-  test("a real change keeps stdout empty", async () => {
-    const path = file(CANONICAL);
-    const result = await run(["status", path, "2", "观察"]);
-    expect(result.code).toBe(0);
-    expect(result.stdout).toBe("");
-  });
 });
 
 describe("#57 adopt does not claim there is nothing left to look at", () => {
@@ -197,10 +191,6 @@ describe("#57 adopt does not claim there is nothing left to look at", () => {
     expect(dry.stdout).toContain("不迁移");
   });
 
-  test("a clean ledger still says it is canonical", async () => {
-    const dry = await run(["adopt", file(CANONICAL), "--dry-run"]);
-    expect(dry.stdout).toContain("已是规范台账");
-  });
 });
 
 describe("#72 adopt reports a renamed foreign heading and keeps 附录 structure", () => {
@@ -277,10 +267,6 @@ describe("#62 open issues without a non-empty 验收判据 warn", () => {
     expect((await run(["check", without])).stdout).toContain("W261");
   });
 
-  test("closed issues' criteria column is not judged; canonical stays 0 warnings", async () => {
-    const result = await run(["check", file(CANONICAL), "--json"]);
-    expect(JSON.parse(result.stdout).warnings).toEqual([]);
-  });
 });
 
 describe("#64/#70 split does not invent bodies, and parses once", () => {
@@ -470,15 +456,6 @@ describe("review 13", () => {
     expect(elapsed).toBeLessThan(2000);
   });
 
-  test("with-body attaches a body kept under an interior id of a range", async () => {
-    const path = file(TEMPLATE
-      .replace("| # | 状态 | P | 摘要 |\n|---|---|---|---|\n",
-        "| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 5–7 | 未决 | P2 | 大区间 |\n")
-      .replace("## 正文\n", "## 正文\n\n### Issue 6: 大区间\n\n**现象**：x\n\n**验收判据**：六号判据\n"));
-    const doc = JSON.parse((await run(["list", path, "--json", "--with-body", "--fields", "all"])).stdout);
-    expect(doc.issues[0]).toMatchObject({ id: "5–7", bodyFrom: "6", criteria: "六号判据" });
-  });
-
   test("an unreadable row is detailed once, and check's error count is still named", async () => {
     const path = file(one() + "\n## 待处理\n\n| 7 | 未决 | 甲 |\n|---|---|---|\n");
     const listed = await run(["list", path]);
@@ -488,11 +465,4 @@ describe("review 13", () => {
     expect(listed.stderr).toContain("note: 'issuemd check' reports 1 error(s)");
   });
 
-  test("show for a missing id on a broken ledger still notes the check errors", async () => {
-    const path = file(CANONICAL.replace("| 2 | 未决 | P1 | 侧栏宽度不可调 |", "| 2 | 未决 | P1 | 侧栏宽度不可调（改） |"));
-    const shown = await run(["show", path, "99"]);
-    expect(shown.code).toBe(1);
-    expect(shown.stderr).toContain("reports");
-    expect(shown.stderr).toContain("E106");
-  });
 });

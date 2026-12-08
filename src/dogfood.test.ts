@@ -1609,14 +1609,6 @@ test("probe10: a body file that starts with its issue heading says to drop that 
   expect((await run(["new", path, "--title", "乙", "--body-file", body("### Issue 2: 乙\n\nx\n")])).code).toBe(2);
 });
 
-test("probe10: show --json for a missing id prints the failure envelope (message also on stderr)", async () => {
-  // Round 39 #243: stdout is the {ok:false} envelope, not empty.
-  const result = await run(["show", file(), "99", "--json"]);
-  expect(result.code).toBe(1);
-  expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, code: 1, command: "show", id: "99" });
-  expect(result.stderr).toContain("no such issue: 99");
-});
-
 describe("review11", () => {
   const withSummary = async (summary: string) => {
     const path = file();

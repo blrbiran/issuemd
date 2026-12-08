@@ -9,12 +9,6 @@ async function ledger(): Promise<string> {
   return fixture(canonical);
 }
 
-test("--version prints the package version and the running build directory", async () => {
-  const result = await run(["--version"]);
-  expect(result.code).toBe(0);
-  expect(result.stdout).toMatch(/^\d+\.\d+\.\d+ \(build: \/.*\)\n$/);
-});
-
 test("counts --markdown emits one pasteable bullet with the same numbers", async () => {
   const path = await ledger();
   const plain = await run(["counts", path]);

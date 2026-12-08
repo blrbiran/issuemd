@@ -27,12 +27,6 @@ const qualified = "**现象**：x\n\n**验收判据**（全局）\n\n1. a\n2. b\
 const command = '--relabel "验收判据（全局）" --to 验收判据';
 const dropped = "the qualifier （全局） is dropped";
 
-test("A2: W281 does not suggest renumbering", async () => {
-  const w281 = (await warningsOf(ledger(continued))).find(({ code }) => code === "W281")!;
-  expect(w281.message).toContain("move the item into 验收判据 (renumbering it only hides it from the criteria)");
-  expect(w281.message).not.toContain("or renumber it");
-});
-
 test("A6: W261, new and sync --criteria-labels give the same relabel command", async () => {
   const path = ledger(qualified);
   const w261 = (await warningsOf(path)).find(({ code }) => code === "W261")!;

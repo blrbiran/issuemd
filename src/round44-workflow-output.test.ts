@@ -73,14 +73,3 @@ test("mixed sentence label copies list only the stamped occurrence", async () =>
   expect(candidate).toContain("--occurrence 2");
   expect(candidate).not.toContain("×2");
 });
-
-test("a replayed close note returns the original key without writing", async () => {
-  const path = fixture();
-  const args = ["close", path, "1", "--note", "回归检查通过。", "--json"];
-  expect((await run(args)).code).toBe(0);
-  const before = readFileSync(path);
-  const duplicate = await run(args);
-  expect(duplicate.code).toBe(0);
-  expect(JSON.parse(duplicate.stdout)).toMatchObject({ duplicate: true, noChanges: true, noteKey: "1.1" });
-  expect(readFileSync(path)).toEqual(before);
-});

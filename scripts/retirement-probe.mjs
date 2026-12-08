@@ -45,9 +45,10 @@ const partsOf = (label) => {
 /**
  * The substitute is selected by name (`bun test FILE -t REGEX`), so a
  * mutation caught only by some other test in the same file does not count.
- * `%s`-style placeholders of `test.each` match anything.
+ * `%s`-style placeholders of `test.each` match anything; enclosing describe
+ * names may precede the label (the inventory records the test name only).
  */
-const namePattern = (names) => "^" + names.map((name) => name.split(/%[sdifjo#%]/)
+const namePattern = (names) => "(?:^| )" + names.map((name) => name.split(/%[sdifjo#%]/)
   .map((piece) => piece.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")).join(" ") + "$";
 
 /** "pass" | "fail" | a problem string when no test ran. */

@@ -4,13 +4,6 @@ import { bodyBlocks, parseLedger } from "./ledger.js";
 import { canonical } from "../tests/kit.js";
 
 
-test("ledger-only close-note inventory is built once per lines array", () => {
-  const ledger = parseLedger(canonical);
-  const first = inventoryCloseNotes(ledger);
-  const second = inventoryCloseNotes(ledger);
-  expect(second).toBe(first);
-});
-
 test("a derived ledger view shares the inventory of the same lines", () => {
   const ledger = parseLedger(canonical);
   const first = inventoryCloseNotes(ledger);

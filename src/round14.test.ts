@@ -97,12 +97,6 @@ describe("reopen: a no-op says so instead of failing", () => {
     expect((await run(["check", path])).code).toBe(0);
   });
 
-  test("a closed issue still reopens", async () => {
-    const path = await withIssue("**验收判据**：x\n");
-    expect((await run(["close", path, "1", "--drop-body"])).code).toBe(0);
-    expect((await run(["reopen", path, "1"])).code).toBe(0);
-    expect(text(path)).toContain("| 1 | 未决 |");
-  });
 });
 
 describe("rename: renaming a duplicate to its own summary is a no-op", () => {
@@ -139,7 +133,9 @@ describe("show: check errors are reported even when every error is a bad row", (
     const checked = await run(["check", path]);
     expect(checked.code).toBe(3);
     const miss = await run(["show", path, "99"]);
+    expect(miss.code).toBe(1);
     expect(miss.stderr).toContain("reports 2 error(s)");
+    expect(miss.stderr).toContain("E106");
   });
 });
 
@@ -166,13 +162,6 @@ describe("show: a range row's body may sit under an interior id", () => {
     expect(JSON.parse(whole.stdout).body.id).toBe("6");
   });
 
-  test("list --with-body and show agree on the owner", async () => {
-    const path = ranged();
-    const listed = JSON.parse((await run(["list", path, "--json", "--with-body", "--fields", "all"])).stdout);
-    const issue = listed.issues.find((entry: { id: string }) => entry.id === "5–7");
-    expect(issue.bodyFrom).toBe("6");
-    expect(issue.criteria).toBe("六号判据。");
-  });
 });
 
 describe("list --json --with-body: closed rows name their criteria source", () => {

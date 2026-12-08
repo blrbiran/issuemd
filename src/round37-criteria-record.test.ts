@@ -38,6 +38,7 @@ test("B2 W274 for a wrong-split record names the drop command", async () => {
   const w = report.warnings.find((d: { code: string; id?: string }) => d.code === "W274" && d.id === "2");
   expect(w.message).toContain("issuemd sync FILE --criteria-items --drop-record 2");
   expect(w.message).not.toContain("by hand");
+  expect(w.message).toContain("unproven split");
 });
 
 test("B2 --drop-record previews, then removes the frame byte-exactly with --confirm --if-unchanged", async () => {

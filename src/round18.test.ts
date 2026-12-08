@@ -256,14 +256,6 @@ test("reopen preserves closed-table commit evidence without creating W202", asyn
   expect((await run(["check", file, "--strict"])).code).toBe(0);
 });
 
-test("close keep-body then reopen remains byte-identical when criteria agree", async () => {
-  const file = ledgerFile("reopen-archive-roundtrip.md", canonical);
-  const before = readFileSync(file, "utf8");
-  expect((await run(["close", file, "2", "--keep-body"])).code).toBe(0);
-  expect((await run(["reopen", file, "2"])).code).toBe(0);
-  expect(readFileSync(file, "utf8")).toBe(before);
-});
-
 test("W202 ignores an inline-code hash after a UUID on the same line", async () => {
   const source = canonical.replace(
     "**现象**：侧栏固定 240px，无法拖拽。",

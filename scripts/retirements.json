@@ -16,5 +16,203 @@
       "find": "  if ((ranges.links.get(lineIndex) ?? []).some(([start, end]) => span.start >= start && span.end <= end)) {\n    return \"Markdown link destination\";",
       "replace": "  if (false) {\n    return \"Markdown link destination\";"
     }
+  },
+  {
+    "old": "round28-small > --version prints the package version and the running build directory",
+    "new": "src/round21.test.ts > version flag reports the package version and appears in help",
+    "mutation": {
+      "file": "src/cli.ts",
+      "find": "(build: ${BUILD_DIR})",
+      "replace": "(dir: ${BUILD_DIR})"
+    }
+  },
+  {
+    "old": "round13 > with-body attaches a body kept under an interior id of a range",
+    "new": "src/round17.test.ts > with-body keeps exact, sibling, range, and overlap ownership",
+    "mutation": {
+      "file": "src/ledger-read.ts",
+      "find": "if (owner !== row.id) out.bodyFrom = owner;",
+      "replace": "if (owner !== row.id) out.bodyFrom = row.id;"
+    }
+  },
+  {
+    "old": "round14 > list --with-body and show agree on the owner",
+    "new": "src/round17.test.ts > with-body keeps exact, sibling, range, and overlap ownership",
+    "mutation": {
+      "file": "src/ledger-read.ts",
+      "find": "if (owner !== row.id) out.bodyFrom = owner;",
+      "replace": "if (owner !== row.id) out.bodyFrom = row.id;"
+    }
+  },
+  {
+    "old": "round13 > a clean ledger still says it is canonical",
+    "new": "src/adopt.test.ts > an already-canonical ledger needs no semantic decisions",
+    "mutation": {
+      "file": "src/adopt.ts",
+      "find": "已是规范台账（check 0 error），无需转换",
+      "replace": "已规范（check 0 error），无需转换"
+    }
+  },
+  {
+    "old": "round13 > a real change keeps stdout empty",
+    "new": "src/round22.test.ts > every write verb reports what it did and the new snapshot",
+    "mutation": {
+      "file": "src/cli-commit.ts",
+      "find": "code: 0, stdout: \"\", stderr: (report ?? \"\") + receiptLine + hardLinkNote",
+      "replace": "code: 0, stdout: \"x\", stderr: (report ?? \"\") + receiptLine + hardLinkNote"
+    }
+  },
+  {
+    "old": "round18 > close keep-body then reopen remains byte-identical when criteria agree",
+    "new": "src/cli-write.test.ts > close --keep-body then reopen restores the file byte for byte",
+    "mutation": {
+      "file": "src/ledger-edit.ts",
+      "find": "    ...payloadLines,",
+      "replace": "    ...payloadLines.slice(1),"
+    }
+  },
+  {
+    "old": "round13 > closed issues' criteria column is not judged; canonical stays 0 warnings",
+    "new": "src/json-diagnostics.test.ts > check --json carries diagnostics in the same shape as other read views",
+    "mutation": {
+      "file": "src/ledger-check.ts",
+      "find": "if (ids.open.has(span) && !criteria) {",
+      "replace": "if (ids.open.has(span) && criteria) {"
+    }
+  },
+  {
+    "old": "dogfood > probe10: show --json for a missing id prints the failure envelope (message also on stderr)",
+    "new": "src/round39-small-fixes.test.ts > #243 show --json miss gives an envelope",
+    "mutation": {
+      "file": "src/cli-result.ts",
+      "find": "no such issue: ${id}\\n",
+      "replace": "no such id: ${id}\\n"
+    }
+  },
+  {
+    "old": "round14 > a closed issue still reopens",
+    "new": "src/cli-write.test.ts > restores an open row with the criteria backfilled",
+    "mutation": {
+      "file": "src/commands/issue-edit.ts",
+      "find": "const reopenStatus = v.status ?? \"未决\";",
+      "replace": "const reopenStatus = v.status ?? \"观察\";"
+    }
+  },
+  {
+    "old": "round35-close > with a usable archive file the default close backs the body up instead of refusing",
+    "new": "src/round36-close-archive.test.ts > default close backs the body up, deletes it, and leaves a pointer",
+    "mutation": {
+      "file": "src/close-workflow.ts",
+      "find": "body backed up to ${archiveName}",
+      "replace": "body archived to ${archiveName}"
+    }
+  },
+  {
+    "old": "round35-drop > section --drop names a guide reference that will become W203",
+    "new": "src/round38-batch1.test.ts > #214 the W203 note names only real guide references",
+    "mutation": {
+      "file": "src/commands/close.ts",
+      "find": "(references.length ? `note: ${references.join(\", \")} refer to",
+      "replace": "(false ? `note: ${references.join(\", \")} refer to"
+    }
+  },
+  {
+    "old": "round38-stamp-reconcile > maxStampSeq counts label lines only",
+    "new": "src/round38-stamps.test.ts > maxStampSeq ignores stamps inside fences and HTML comments",
+    "mutation": {
+      "file": "src/round-stamps.ts",
+      "find": "for (const at of labelLines(all).keys()) {",
+      "replace": "for (const at of all.keys()) {"
+    }
+  },
+  {
+    "old": "round45-ledger-view > ledger-only close-note inventory is built once per lines array",
+    "new": "src/round45-ledger-view.test.ts > a derived ledger view shares the inventory of the same lines",
+    "mutation": {
+      "file": "src/close-notes.ts",
+      "find": "  if (cached) return cached;",
+      "replace": "  if (cached && Number.NaN > 0) return cached;"
+    }
+  },
+  {
+    "old": "round40-list-all > list --all text: header, open section, one blank line, header, closed section",
+    "new": "src/round41-copy-bits.test.ts > G6: list --all prints ## 索引 before open rows and ## 已关闭 before closed rows",
+    "mutation": {
+      "file": "src/commands/read.ts",
+      "find": "header + text(section)).join(\"\\n\")",
+      "replace": "header + text(section)).join(\"\")"
+    }
+  },
+  {
+    "old": "round42-receipts > unlock with no lock still says what it did",
+    "new": "src/round41-preview-verbs.test.ts > unlock preview receipt",
+    "mutation": {
+      "file": "src/commands/maintenance.ts",
+      "find": "`preview: no lock for ${file}`",
+      "replace": "`no lock for ${file}`"
+    }
+  },
+  {
+    "old": "round42-snapshot-before > the token the preview gives applies on the same file and exits 4 on a copy",
+    "new": "src/round42-token-identity.test.ts > a same-content copy is another file: exit 4 with no bytes written to the copy",
+    "mutation": {
+      "file": "src/cli-preview.ts",
+      "find": "if (gate?.identity != null && ledgerIdentityDigest(path) !== gate.identity) {",
+      "replace": "if (false) {"
+    }
+  },
+  {
+    "old": "cli-write > a piped title warns W205 on new as well",
+    "new": "src/cli-write.test.ts > a title with a pipe writes one escaped cell",
+    "mutation": {
+      "file": "src/commands/issue-edit.ts",
+      "find": "warnings.push(\"W205: the title contains a pipe; it was escaped in the table cell\\n\");",
+      "replace": "void 0;"
+    }
+  },
+  {
+    "old": "cli-write > a piped title warns W205 on stderr but still writes",
+    "new": "src/cli-write.test.ts > a title with a pipe stays one escaped cell",
+    "mutation": {
+      "file": "src/commands/issue-edit.ts",
+      "find": "next.includes(\"|\") ? \"W205",
+      "replace": "false ? \"W205"
+    }
+  },
+  {
+    "old": "round41-criteria-copy > A2: W281 does not suggest renumbering",
+    "new": "src/round39-criteria-continuation.test.ts > W281 when a numbered item continues the criteria under another label",
+    "mutation": {
+      "file": "src/ledger-check.ts",
+      "find": "(renumbering it only hides it from the criteria)",
+      "replace": "or renumber it"
+    }
+  },
+  {
+    "old": "round44-workflow-output > a replayed close note returns the original key without writing",
+    "new": "src/round39-small-fixes.test.ts > #234 same note on a closed id twice is no change",
+    "mutation": {
+      "file": "src/commands/close.ts",
+      "find": "extra: { duplicate: true, noteKey: latest.key }",
+      "replace": "extra: { duplicate: true, noteKey: \"x\" }"
+    }
+  },
+  {
+    "old": "round36-criteria-split > check flags an existing record that came from an unproven split",
+    "new": "src/round37-criteria-record.test.ts > B2 W274 for a wrong-split record names the drop command",
+    "mutation": {
+      "file": "src/ledger-check.ts",
+      "find": "message: \"Closed criteria items record matches an unproven split of its cell",
+      "replace": "message: \"Closed criteria items record matches a doubtful split of its cell"
+    }
+  },
+  {
+    "old": "round13 > show for a missing id on a broken ledger still notes the check errors",
+    "new": "src/round14.test.ts > the note's N is every check error, not only the readable ones",
+    "mutation": {
+      "file": "src/cli-format.ts",
+      "find": "(first: ${first.code} L${first.line}",
+      "replace": "(first: L${first.line}"
+    }
   }
 ]

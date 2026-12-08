@@ -58,13 +58,6 @@ test("section --drop on a missing title exits 1; a duplicate title exits 2", asy
   expect((await run(["section", withSection("## 重复\n\na\n\n## 重复\n\nb\n"), "重复", "--drop", "--dry-run"])).code).toBe(2);
 });
 
-test("section --drop names a guide reference that will become W203", async () => {
-  const ledger = fixture(canonical.replace("`issuemd list FILE`", "`## 写作约定`").replace("## 附录\n", "## 写作约定\n\n约定。\n\n## 附录\n"));
-  const preview = await run(["section", ledger, "写作约定", "--drop", "--dry-run"]);
-  expect(preview.code).toBe(0);
-  expect(preview.stderr).toContain("W203");
-});
-
 test("section --drop --json carries the section summary", async () => {
   const path = withSection("## 汇总\n\n一行。\n");
   const envelope = JSON.parse((await run(["section", path, "汇总", "--drop", "--dry-run", "--json"])).stdout);

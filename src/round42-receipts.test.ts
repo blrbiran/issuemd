@@ -42,10 +42,3 @@ test("unlock --dry-run --json receipt is a preview; --confirm receipt is the pla
   expect(applied.receipt).toMatch(/^removed the lock/);
   expect(existsSync(lock)).toBe(false);
 });
-
-test("unlock with no lock still says what it did", async () => {
-  const path = fixture();
-  const json = JSON.parse((await run(["unlock", path, "--dry-run", "--json"])).stdout);
-  expect(json.ok).toBe(true);
-  expect(json.receipt).toMatch(/^preview: /);
-});

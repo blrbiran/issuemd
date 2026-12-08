@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { maxStampSeq, reconcileStamps } from "./round-stamps.js";
+import { reconcileStamps } from "./round-stamps.js";
 import { tempDir } from "../tests/kit.js";
 
 // Round 38 Part E (stamp review follow-ups): restore by remaining budget, a
@@ -90,11 +90,6 @@ test("a stamp on a prose line is stripped and spends no budget", () => {
   expect(result.lines).toEqual(["prose", "", `**A**：a${s1}`]);
   // An old stamp on prose is not a stamp at all: nothing to keep or drop.
   expect(reconcileStamps([`prose${s1}`], ["prose"])).toMatchObject({ restored: 0, dropped: 0, stripped: 0 });
-});
-
-test("maxStampSeq counts label lines only", () => {
-  expect(maxStampSeq([`**A**：a${stamp(3)}`, "", `prose${stamp(99)}`])).toBe(3);
-  expect(maxStampSeq([`prose${stamp(99)}`])).toBe(0);
 });
 
 test("a prose stamp does not inflate the next append's number", async () => {

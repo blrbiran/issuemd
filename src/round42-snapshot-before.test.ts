@@ -132,17 +132,6 @@ test("--help explains snapshot and snapshotBefore and points at the S-I apply to
   expect(help).toContain("the preview's S-I token");
 });
 
-test("the token the preview gives applies on the same file and exits 4 on a copy", async () => {
-  const path = fixture();
-  const copy = join(path, "..", "copy.md");
-  copyFileSync(path, copy);
-  const preview = JSON.parse((await run(["status", path, "2", "观察", "--dry-run", "--json"])).stdout);
-  expect(preview.ifUnchanged).toMatch(/^[0-9a-f]{16}-[0-9a-f]{48}$/);
-  const refused = await run(["status", copy, "2", "观察", "--if-unchanged", preview.ifUnchanged, "--json"]);
-  expect(refused.code).toBe(4);
-  expect((await run(["status", path, "2", "观察", "--if-unchanged", preview.ifUnchanged])).code).toBe(0);
-});
-
 // Round 42 B4 (#268): the sync refusals used to print a bare `S`, which a copy
 // of the ledger elsewhere accepts. They now print the preview's `S-I`.
 test.each([
