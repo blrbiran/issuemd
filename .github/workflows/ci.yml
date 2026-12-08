@@ -29,6 +29,10 @@ jobs:
       - run: npm test
         env:
           TZ: UTC
+      # Round 72: the golden contract corpus (scripts/golden.mjs) replays every
+      # recorded CLI call against the test build, byte for byte. It is the
+      # oracle for the round* tests retired into it.
+      - run: npm run golden
       # Round 70: the suite again as a platform without archive writes. Tests
       # whose contract needs one are skipped (test.skipIf(!archiveWrites));
       # src/archive-unsupported.test.ts pins the refusals; everything else

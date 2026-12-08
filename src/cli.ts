@@ -193,12 +193,23 @@ function readModule(): Promise<typeof import("./commands/read.js")> {
 }
 
 export async function run(argv: string[]): Promise<CliResult> {
+  if (process.env.ISSUEMD_GOLDEN_HARVEST) await harvestCall(argv, new Error().stack);
   return runCommand(argv, false);
 }
 
 /** The bin can stream results without changing the materialized run() API. */
 export async function runForBin(argv: string[]): Promise<BinResult> {
+  if (process.env.ISSUEMD_GOLDEN_HARVEST) await harvestCall(argv, new Error().stack);
   return runCommand(argv, true);
+}
+
+/** Round 72: record this call's inputs for the golden corpus (tests only). */
+async function harvestCall(argv: readonly string[], stack: string | undefined): Promise<void> {
+  try {
+    (await import("./golden-harvest.js")).harvest(argv, stack);
+  } catch {
+    // Best effort: the harvest never changes a call.
+  }
 }
 
 /** Run one command. Async so the read module loads only when a read verb runs. */
