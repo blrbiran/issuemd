@@ -1,56 +1,110 @@
 #!/usr/bin/env node
 /**
  * Before retiring tests into the golden corpus, prove on real mutations that
- * the corpus catches whatever those tests catch (round 72).
+ * the corpus catches whatever those tests catch (round 72; round 73 §5/§13 I11).
  *
- *   node scripts/golden-mutation-check.mjs RETIRABLE.json [--jobs N]
+ *   node scripts/golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N] [--seed S]
+ *     [--modules REGEX] [--no-static] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]
  *
- * RETIRABLE.json comes from `golden-retire.mjs --list`. For each mutation in
- * MUTATIONS: copy the tree to a scratch directory, apply it, build the test
- * build there, run the retirable tests' files (JUnit), and verify the corpus
- * restricted to their sources against the mutated build. A retirable test
- * that fails under a mutation while none of its own corpus cases does is a
- * gap; any gap fails the check. Mutations no retirable test catches are
- * reported (they say nothing about the retirement).
+ * RETIRABLE.json comes from `golden-retire.mjs --list`. The tree (the work
+ * tree, or `git archive REV` with --rev) is snapshotted once; every mutant
+ * starts from that snapshot. Per mutant (--parallel at a time, default 3,
+ * each verify with --jobs): apply it, build the test build, run the
+ * retirable tests' files (JUnit) and verify the corpus against the mutated
+ * build.
+ *
+ * Mutants, in order:
+ *  - control (no mutation): a retirable test that fails here depends on its
+ *    environment and is a gap;
+ *  - RESIDENT: mutations earlier rounds found worth keeping;
+ *  - BLIND_SPOTS (scripts/golden-mutants.mjs): aimed at what the corpus
+ *    normalizes on replay. Verified against the whole corpus; one the corpus
+ *    does not catch is reported as a CORPUS BLIND SPOT (never "fixed" by
+ *    re-recording), with the retirable tests that do catch it;
+ *  - with --auto, generated from the current source: the retirable files
+ *    run once under `bun test --coverage --coverage-reporter=lcov`; every
+ *    runtime module they execute gets --per-module mutants (literal insert,
+ *    exit code ±1) chosen with --seed. --modules REGEX narrows the modules
+ *    (smoke runs); --no-static skips RESIDENT and BLIND_SPOTS.
+ *
+ * Rule (per test, not per batch): a retirable test that fails under a mutant
+ * while none of its own corpus cases (`cases` in the list) does is a gap,
+ * and it is not retired. --out writes the list without the gaps. Reported:
+ * per mutant one JSON line; at the end the gaps, the corpus blind spots and
+ * the retirable tests no (non-control) mutant reached. Exit 1 on any gap.
+ *
+ * Cost (measured 2026-12-09 on the 10-core dev machine, 14 retirable tests
+ * in 8 files, --jobs 8, rev 8fcfd09/7d753a8): one mutant alone ≈ 4.6 s
+ * (copy, build, the retirable files, verify of their cases); with
+ * --parallel 3 ≈ 2.3 s of wall time per mutant (6 generated in 14 s). A
+ * blind-spot mutant verifies the whole corpus (6810 cases): ≈ 65 s alone.
+ * The coverage run ≈ 1.1 s and touches 93 runtime modules; --per-module 2
+ * generates ≤ 140 mutants. Batch estimate at --per-module 2, --parallel 3:
+ * ≈ 140 × 2.3 s + 5 × 65 s + 8 × 4.6 s ≈ 11–12 min, inside the 20-minute
+ * budget, so the default is the target, 2 (--per-module 3 would be ≈ 15 min).
  */
-import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant } from "./golden-mutants.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const [listArg, ...rest] = process.argv.slice(2);
-const jobs = rest.includes("--jobs") ? rest[rest.indexOf("--jobs") + 1] : "8";
-if (!listArg) {
-  console.error("usage: golden-mutation-check.mjs RETIRABLE.json [--jobs N]");
+const args = process.argv.slice(2);
+const option = (name, fallback) => {
+  const at = args.indexOf(name);
+  return at >= 0 ? args.splice(at, 2)[1] : fallback;
+};
+const flag = (name) => {
+  const at = args.indexOf(name);
+  return at >= 0 ? args.splice(at, 1).length > 0 : false;
+};
+const jobs = option("--jobs", "8");
+const perModule = Number(option("--per-module", "2"));
+const seed = option("--seed", "73");
+const modulesFilter = option("--modules", undefined);
+const rev = option("--rev", undefined);
+const outPath = option("--out", undefined);
+const parallel = Number(option("--parallel", "3"));
+const auto = flag("--auto");
+const noStatic = flag("--no-static");
+const [listArg] = args;
+if (!listArg || !(perModule >= 1)) {
+  console.error("usage: golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N≥1] [--seed S] [--modules REGEX] [--no-static] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]");
   process.exit(2);
 }
 const retirable = JSON.parse(readFileSync(resolve(listArg), "utf8"));
 
-/** Each mutation changes observable CLI behavior in one family of commands. */
-const MUTATIONS = [
-  // Control: no change. A retirable test that fails here depends on its
-  // environment (a repository file, a git work tree) and is a gap.
-  { name: "control (no mutation)", file: "src/cli.ts", find: "export async function run(", replace: "export async function run(" },
-  { name: "diagnostic order", file: "src/ledger-check.ts", find: "const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);", replace: "const compare = (a: Diagnostic, b: Diagnostic) => b.line - a.line || a.code.localeCompare(b.code);" },
-  { name: "W290 read note", file: "src/cli-format.ts", find: "has possible criteria at L${line} outside", replace: "has maybe criteria at L${line} outside" },
-  { name: "cell escaping", file: "src/ledger-edit.ts", find: "slashes.length % 2 === 1 ? `${slashes}|` : `${slashes}\\\\|`", replace: "slashes.length % 2 === 0 ? `${slashes}|` : `${slashes}\\\\|`" },
-  { name: "closed table title on write", file: "src/ledger-edit.ts", find: "const title = kind === \"open\" ? \"索引\" : \"已关闭\";", replace: "const title = kind === \"open\" ? \"索引\" : \"已关闭 \";" },
-  { name: "show miss text", file: "src/commands/read.ts", find: "noMatch(`(no such issue: ${id})\\n`)", replace: "noMatch(`(no such issue ${id})\\n`)" },
-  // Final review: the manifest path (body --from-manifest) had no mutation.
-  { name: "manifest: not an open issue", file: "src/commands/body.ts", find: "is not an open issue\\n`, 2);", replace: "is not an open issue\\n`, 3);" },
-  { name: "manifest: unknown key", file: "src/body-manifest.ts", find: "throw new ManifestError(`${where}: unknown key '${unknown}' ${keys}`);", replace: "throw new ManifestError(`${where}: unknown key \"${unknown}\" ${keys}`);" },
+/** Each mutation changes observable CLI behavior in one family of commands. Located by text. */
+const RESIDENT = [
+  { name: "diagnostic order", edits: [{ find: "const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);", replace: "const compare = (a: Diagnostic, b: Diagnostic) => b.line - a.line || a.code.localeCompare(b.code);" }] },
+  { name: "W290 read note", edits: [{ find: "has possible criteria at L${line} outside", replace: "has maybe criteria at L${line} outside" }] },
+  { name: "cell escaping", edits: [{ find: "slashes.length % 2 === 1 ? `${slashes}|` : `${slashes}\\\\|`", replace: "slashes.length % 2 === 0 ? `${slashes}|` : `${slashes}\\\\|`" }] },
+  { name: "closed table title on write", edits: [{ find: "const title = kind === \"open\" ? \"索引\" : \"已关闭\";", replace: "const title = kind === \"open\" ? \"索引\" : \"已关闭 \";" }] },
+  { name: "show miss text", edits: [{ find: "noMatch(`(no such issue: ${id})\\n`)", replace: "noMatch(`(no such issue ${id})\\n`)" }] },
+  // Round 72 final review: the manifest path (body --from-manifest) had no mutation.
+  { name: "manifest: not an open issue", edits: [{ find: "is not an open issue\\n`, 2);", replace: "is not an open issue\\n`, 3);" }] },
+  { name: "manifest: unknown key", edits: [{ find: "throw new ManifestError(`${where}: unknown key '${unknown}' ${keys}`);", replace: "throw new ManifestError(`${where}: unknown key \"${unknown}\" ${keys}`);" }] },
 ];
 
 const files = [...new Set(retirable.map((test) => test.file))];
-const sources = [...new Set(retirable.map((test) => test.source))];
+const caseIds = [...new Set(retirable.flatMap((test) => test.cases))];
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const pattern = (test) => new RegExp("^" + escape([...test.chain, test.name].join(" > ")).replace(/%[sdjoip#]/g, ".*").replace(/\\\$\\\{[^}]*\\\}/g, ".*").replace(/\\\$[a-zA-Z_]\w*/g, ".*") + "$");
+const testKey = (test) => `${test.source} ${test.name}`;
+const seconds = (since) => Math.round((Date.now() - since) / 100) / 10;
 
-function failingTests(dir) {
+/** spawn, resolved with the exit status. */
+const run = (command, argv, options) => new Promise((done, fail) => {
+  const child = spawn(command, argv, { stdio: "ignore", ...options });
+  child.on("error", fail);
+  child.on("close", (status) => done(status));
+});
+
+async function failingTests(dir) {
   const xml = join(dir, "junit.xml");
-  spawnSync("bun", ["test", ...files, "--reporter=junit", `--reporter-outfile=${xml}`], { cwd: dir, stdio: "ignore", env: { ...process.env, TZ: "UTC" } });
+  await run("bun", ["test", ...files, "--reporter=junit", `--reporter-outfile=${xml}`], { cwd: dir, env: { ...process.env, TZ: "UTC" } });
   const failed = [];
   const stack = [];
   const text = readFileSync(xml, "utf8");
@@ -71,38 +125,118 @@ function failingTests(dir) {
   return failed;
 }
 
-let gaps = 0;
-for (const mutation of MUTATIONS) {
-  const dir = mkdtempSync(join(tmpdir(), "issuemd-golden-mutant-"));
-  try {
-    for (const part of ["src", "tests", "bin", "scripts", "fixtures", "golden", "package.json", "tsconfig.json", "tsconfig.test.json"]) {
-      cpSync(join(root, part), join(dir, part), { recursive: true });
+/** The tree every mutant starts from: the work tree, or REV. */
+function snapshot(dir) {
+  const parts = ["src", "tests", "bin", "scripts", "fixtures", "golden", "package.json", "tsconfig.json", "tsconfig.test.json", "bunfig.toml"];
+  if (rev) {
+    const archive = spawnSync("git", ["archive", "--format=tar", rev, ...parts.filter((part) => spawnSync("git", ["cat-file", "-e", `${rev}:${part}`], { cwd: root }).status === 0)], { cwd: root, maxBuffer: 1 << 30 });
+    if (archive.status !== 0) throw new Error(`git archive ${rev} failed: ${archive.stderr}`);
+    const untar = spawnSync("tar", ["-x", "-C", dir], { input: archive.stdout });
+    if (untar.status !== 0) throw new Error(`tar failed: ${untar.stderr}`);
+  } else {
+    for (const part of parts) {
+      try {
+        cpSync(join(root, part), join(dir, part), { recursive: true });
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
     }
-    symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
-    const target = join(dir, mutation.file);
-    const source = readFileSync(target, "utf8");
-    if (source.split(mutation.find).length !== 2) throw new Error(`${mutation.name}: the find text must occur exactly once in ${mutation.file}`);
-    writeFileSync(target, source.replace(mutation.find, () => mutation.replace));
-    const build = spawnSync(process.execPath, ["scripts/build.mjs", "--out", ".dist-test"], { cwd: dir, stdio: "ignore" });
-    if (build.status !== 0) throw new Error(`${mutation.name}: the mutated tree does not build`);
-    const failed = failingTests(dir);
-    const report = join(dir, "golden-report.json");
-    spawnSync(process.execPath, ["scripts/golden.mjs", "verify", join(dir, ".dist-test"), "--source", sources.join(","), "--jobs", jobs, "--report", report], { cwd: dir, stdio: "ignore" });
-    const goldenSources = new Set(JSON.parse(readFileSync(report, "utf8")).flatMap((failure) => failure.sources));
-    let caught = 0;
-    const missed = [];
-    for (const test of retirable) {
-      const matcher = pattern(test);
-      const fails = failed.some((failure) => basename(failure.file ?? "") === basename(test.file) && matcher.test(failure.key));
-      if (!fails) continue;
-      caught++;
-      if (!goldenSources.has(test.source) || mutation.name.startsWith("control")) missed.push(`${test.source} ${test.name}`);
-    }
-    gaps += missed.length;
-    console.log(JSON.stringify({ mutation: mutation.name, testsCaught: caught, goldenSourcesCaught: goldenSources.size, gaps: missed.length }));
-    for (const line of missed.slice(0, 20)) console.log(`  GAP ${line}`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
+  symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
 }
-process.exit(gaps ? 1 : 0);
+
+const sourcesOf = (dir) => readdirSync(join(dir, "src"), { recursive: true })
+  .filter((name) => name.endsWith(".ts") && !/\.(test|d)\.ts$/.test(name))
+  .sort()
+  .map((name) => ({ file: `src/${name.split("\\").join("/")}`, text: readFileSync(join(dir, "src", name), "utf8") }));
+
+const base = mkdtempSync(join(tmpdir(), "issuemd-golden-mutant-base-"));
+let exitCode = 0;
+try {
+  snapshot(base);
+  const sources = sourcesOf(base);
+  const mutants = [{ name: "control (no mutation)", control: true }];
+  if (!noStatic) {
+    for (const mutant of RESIDENT) mutants.push(locateMutant(mutant, sources));
+    for (const mutant of BLIND_SPOTS) mutants.push({ ...locateMutant(mutant, sources), blindSpot: true });
+  }
+  if (auto) {
+    const started = Date.now();
+    const coverage = join(base, ".coverage");
+    spawnSync("bun", ["test", ...files, "--coverage", "--coverage-reporter=lcov", `--coverage-dir=${coverage}`], { cwd: base, stdio: "ignore", env: { ...process.env, TZ: "UTC" } });
+    const touched = coveredModules(readFileSync(join(coverage, "lcov.info"), "utf8"), base);
+    const selected = modulesFilter ? touched.filter((file) => new RegExp(modulesFilter).test(file)) : touched;
+    const generated = generateMutants(sources, selected, perModule, seed);
+    console.log(JSON.stringify({ coverage: { seconds: seconds(started), touchedModules: touched.length, selectedModules: selected.length, generated: generated.length, perModule, seed } }));
+    mutants.push(...generated);
+  }
+
+  const caughtBy = new Map(retirable.map((test) => [testKey(test), []]));
+  const gapTests = new Map();
+  const blindSpots = [];
+  const check = async (mutant) => {
+    const started = Date.now();
+    const dir = mkdtempSync(join(tmpdir(), "issuemd-golden-mutant-"));
+    try {
+      cpSync(base, dir, { recursive: true, verbatimSymlinks: true, filter: (path) => basename(path) !== ".coverage" });
+      if (!mutant.control) {
+        const target = join(dir, mutant.file);
+        writeFileSync(target, applyMutant(readFileSync(target, "utf8"), mutant));
+      }
+      const build = await run(process.execPath, ["scripts/build.mjs", "--out", ".dist-test"], { cwd: dir });
+      if (build !== 0) {
+        if (mutant.control || mutant.blindSpot || !mutant.operator) throw new Error(`${mutant.name}: the tree does not build`);
+        console.log(JSON.stringify({ mutation: mutant.name, unbuildable: true }));
+        return;
+      }
+      const failed = await failingTests(dir);
+      const report = join(dir, "golden-report.json");
+      // A blind spot is judged against the whole corpus; the rest against the retirable tests' cases.
+      const only = mutant.blindSpot ? [] : ["--only", caseIds.join(",")];
+      await run(process.execPath, ["scripts/golden.mjs", "verify", join(dir, ".dist-test"), ...only, "--jobs", jobs, "--report", report], { cwd: dir });
+      const failures = JSON.parse(readFileSync(report, "utf8"));
+      const failingCases = new Set(failures.map((failure) => failure.id.replace(/ \(win32\)$/, "")));
+      const caught = [];
+      const missed = [];
+      for (const test of retirable) {
+        const matcher = pattern(test);
+        if (!failed.some((failure) => basename(failure.file ?? "") === basename(test.file) && matcher.test(failure.key))) continue;
+        caught.push(testKey(test));
+        if (!mutant.control) caughtBy.get(testKey(test)).push(mutant.name);
+        if (mutant.control || !test.cases.some((id) => failingCases.has(id))) {
+          missed.push(testKey(test));
+          gapTests.set(testKey(test), [...(gapTests.get(testKey(test)) ?? []), mutant.name]);
+        }
+      }
+      const line = { mutation: mutant.name, seconds: seconds(started), testsCaught: caught.length, corpusCasesCaught: failingCases.size, gaps: missed.length };
+      if (mutant.blindSpot) {
+        line.caughtByCorpus = failingCases.size > 0;
+        line.caughtByRetirableTests = caught;
+        if (!line.caughtByCorpus) blindSpots.push(mutant.name);
+      }
+      console.log([JSON.stringify(line), ...missed.slice(0, 20).map((key) => `  GAP ${key}`),
+        ...(mutant.blindSpot && !line.caughtByCorpus ? [`  CORPUS BLIND SPOT ${mutant.name}`] : [])].join("\n"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  // The control runs alone first: a broken snapshot fails fast.
+  await check(mutants[0]);
+  const queue = mutants.slice(1);
+  await Promise.all(Array.from({ length: Math.max(1, parallel) }, async () => {
+    while (queue.length) await check(queue.shift());
+  }));
+
+  const unreached = retirable.filter((test) => caughtBy.get(testKey(test)).length === 0);
+  console.log(JSON.stringify({
+    mutants: mutants.length, retirable: retirable.length, gapTests: gapTests.size,
+    retiredTestsNoMutantReaches: unreached.length, corpusBlindSpots: blindSpots,
+  }));
+  for (const [key, names] of [...gapTests].sort()) console.log(`  GAP ${key} (${names.length} mutant(s): ${names.sort()[0]}${names.length > 1 ? ", …" : ""})`);
+  for (const test of unreached) console.log(`  UNREACHED ${testKey(test)}`);
+  if (outPath) writeFileSync(resolve(outPath), JSON.stringify(retirable.filter((test) => !gapTests.has(testKey(test))), null, 2) + "\n");
+  if (gapTests.size) exitCode = 1;
+} finally {
+  rmSync(base, { recursive: true, force: true });
+}
+process.exit(exitCode);

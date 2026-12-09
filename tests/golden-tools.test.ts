@@ -6,10 +6,13 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
+import ts from "typescript";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { caseId, chooseTokenMode, faithfulTo, harvestId, dateKeepers, dateReasons, laterDate, mergeHarvest, normalizeEntry, settleRecord, staleToken } from "../scripts/golden-lib.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { extractToken, maskedFiles, maskFileKeys, normalizeIdentityTokens } from "../scripts/golden-normalize.mjs";
+// @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
+import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant, mutantSites } from "../scripts/golden-mutants.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { createReplay } from "../scripts/golden-replay.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
@@ -733,5 +736,111 @@ describe("date retirement (spec 13 I4)", () => {
     ];
     const kept = dateKeepers(tests);
     expect([...kept.entries()].sort()).toEqual([["src/a.test.ts\u0000y", ["close"]], ["src/b.test.ts\u0000z", ["status"]]].sort());
+  });
+});
+
+describe("generated mutants (spec 13 I11)", () => {
+  const sample = [
+    'import { err, ok } from "./cli-result.js";',
+    "export function f(a: string, lines: string[]) {",
+    '  if (a === "abcd") return err(`bad thing ${a} happened`, 2);',
+    '  if (a.includes("hello")) lines.push("some text");',
+    '  const key = "plain";',
+    '  switch (a) { case "case-label": return ok("done!"); }',
+    '  if (a < "zzzz") return "open";',
+    '  const message = "the " + a + " is wrong";',
+    '  if (key) return err("caf\\u00e9 \\n line", 0);',
+    '  return "a message here";',
+    "}",
+    "",
+  ].join("\n");
+  const files = [{ file: "src/b.ts", text: sample }, { file: "src/a.ts", text: sample }, { file: "src/c.ts", text: sample }];
+
+  test("the same seed gives the same mutants; the choice depends on the seed", () => {
+    const first = generateMutants(files, ["src/a.ts", "src/b.ts"], 2, 7);
+    expect(generateMutants([...files].reverse(), ["src/b.ts", "src/a.ts"], 2, 7)).toEqual(first);
+    expect(first.map((mutant: { file: string }) => mutant.file)).toEqual(["src/a.ts", "src/a.ts", "src/b.ts", "src/b.ts"]);
+    const seeds = new Set([1, 2, 3, 4, 5, 6].map((seed) => JSON.stringify(generateMutants(files, ["src/a.ts"], 2, seed))));
+    expect(seeds.size).toBeGreaterThan(1);
+  });
+
+  test("only covered modules, at most N per module", () => {
+    expect(generateMutants(files, ["src/c.ts"], 1, 7)).toHaveLength(1);
+    expect(generateMutants(files, [], 2, 7)).toEqual([]);
+    expect(generateMutants(files, ["src/a.ts"], 100, 7)).toHaveLength(mutantSites("src/a.ts", sample).length);
+  });
+
+  test("only literal inserts in output positions and exit codes ±1; no comparison flips", () => {
+    const sites = mutantSites("src/a.ts", sample);
+    const lines = sites.map((site: { operator: string; line: number }) => `${site.operator}:${site.line}`);
+    // L3 template parts (head, tail) and the exit code; L4 the push argument
+    // only; L6 ok("done!") only; L8 both concatenated parts; L9 the string
+    // and code 0 (+1 only); L10 the returned message. Not: comparisons,
+    // .includes(, the import, a const, a case label, a returned bare word.
+    expect(lines).toEqual(["literal-insert:3", "literal-insert:3", "exit-code:3", "literal-insert:4", "literal-insert:6", "literal-insert:8", "literal-insert:8", "literal-insert:9", "exit-code:9", "literal-insert:10"]);
+    const operators = new Set<string>();
+    for (const mutant of generateMutants(files, ["src/a.ts"], 100, 3)) {
+      operators.add(mutant.operator);
+      const mutated = applyMutant(sample, mutant);
+      for (const operator of ["===", "!==", "<", "<=", ">", ">=", "true", "false"]) expect(mutated.split(operator).length).toBe(sample.split(operator).length);
+      if (mutant.operator === "literal-insert") expect(mutated.length).toBe(sample.length + 1);
+      else expect([1, 3]).toContain(Number(mutant.text));
+    }
+    expect([...operators].sort()).toEqual(["exit-code", "literal-insert"]);
+    const exit0 = sites.find((site: { operator: string; line: number }) => site.operator === "exit-code" && site.line === 9);
+    expect(exit0.choices.map((choice: { text: string }) => choice.text)).toEqual(["1"]);
+  });
+
+  test("an insertion never splits an escape sequence", () => {
+    const site = mutantSites("src/a.ts", sample).find((entry: { operator: string; line: number }) => entry.operator === "literal-insert" && entry.line === 9);
+    const literals = site.choices.map((choice: { start: number; end: number; text: string }) => {
+      const mutated = sample.slice(0, choice.start) + choice.text + sample.slice(choice.end);
+      return /err\("([^"]*)"/.exec(mutated.split("\n")[8]!)![1];
+    });
+    // `caf\u00e9 \n line`: c a f \u00e9 space \n space l i n e = 11 units, 12 boundaries.
+    expect(literals).toHaveLength(12);
+    expect(literals[0]).toBe("~caf\\u00e9 \\n line");
+    expect(literals).toContain("caf\\u00e9~ \\n line");
+    expect(literals).toContain("caf\\u00e9 \\n~ line");
+    expect(literals.filter((text: string) => /\\~|\\u[0-9a-f]{0,3}~/.test(text))).toEqual([]);
+  });
+
+  test("every generated mutant of a real module still parses", () => {
+    const file = "src/cli-format.ts";
+    const text = readFileSync(join(import.meta.dir, "..", file), "utf8");
+    const mutants = generateMutants([{ file, text }], [file], 1000, 1);
+    expect(mutants.length).toBeGreaterThan(10);
+    for (const mutant of mutants) {
+      const out = ts.transpileModule(applyMutant(text, mutant), { reportDiagnostics: true, fileName: file });
+      expect([mutant.name, out.diagnostics?.length ?? 0]).toEqual([mutant.name, 0]);
+    }
+  });
+
+  test("coveredModules keeps executed runtime modules only", () => {
+    const root = "/repo";
+    const lcov = [
+      "TN:", "SF:/repo/src/cli.ts", "DA:1,0", "DA:2,3", "end_of_record",
+      "SF:/repo/src/never.ts", "DA:1,0", "end_of_record",
+      "SF:src/round36-small.test.ts", "DA:1,1", "end_of_record",
+      "SF:src/write/plan.ts", "DA:5,1", "end_of_record",
+      "SF:tests/kit.ts", "DA:1,1", "end_of_record",
+    ].join("\n");
+    expect(coveredModules(lcov, root)).toEqual(["src/cli.ts", "src/write/plan.ts"]);
+  });
+
+  test("the five blind-spot mutants exist and apply to the current source", () => {
+    const sources = (readdirSync(join(import.meta.dir, "../src"), { recursive: true }) as string[])
+      .filter((name) => name.endsWith(".ts") && !/\.(test|d)\.ts$/.test(name))
+      .map((name) => ({ file: `src/${name}`, text: readFileSync(join(import.meta.dir, "../src", name), "utf8") }));
+    expect(BLIND_SPOTS).toHaveLength(5);
+    for (const spot of BLIND_SPOTS) {
+      const mutant = locateMutant(spot, sources);
+      const text = sources.find((source) => source.file === mutant.file)!.text;
+      const mutated = applyMutant(text, mutant);
+      expect(mutated).not.toBe(text);
+      const out = ts.transpileModule(mutated, { reportDiagnostics: true, fileName: mutant.file });
+      expect(out.diagnostics ?? []).toEqual([]);
+    }
+    expect(() => locateMutant({ name: "x", edits: [{ find: "no such text anywhere \u0000", replace: "" }] }, sources)).toThrow("found in no source file");
   });
 });
