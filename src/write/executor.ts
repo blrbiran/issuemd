@@ -35,7 +35,7 @@
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import {
-  archivePointersAfterPublishing, editBaseline, gateCandidate, hardLinkNote, lockedLedgerChange, lockedWrite, lockLost, previewReceipt,
+  archivePointersAfterPublishing, gateCandidate, hardLinkNote, lockedLedgerChange, lockedWrite, lockLost,
   publicationRefusal, publishRefusal, readOnlyRefusal, withLedgerLock, writeFailure, writeReceipt, durabilityNote, syncDirectoryAfterWrite,
   type CommitOptions, type CommitWithArchiveOptions, type LockedRefusal,
 } from "../cli-commit.js";
@@ -164,7 +164,7 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     return finish(ungatedPreview(file, loaded, candidate, token, plan.ungatedPreview));
   }
   const report = gatesApply != null && dryRun ? { report: `${plan.gate.report ?? ""}plan: ${gatesApply}\n` } : {};
-  const options = { ...plan.gate, ...report, baselineWarnings: editBaseline(snap.source), ...(apply ? { apply } : {}) };
+  const options = { ...plan.gate, ...report, baselineWarnings: { parsed: snap.source.ledger, warnings: snap.source.warnings }, ...(apply ? { apply } : {}) };
   // A token that gates the apply rides on every successful result, before
   // `finish` adds its `extra`.
   const planned = (result: CliResult): CliResult => gatesApply != null && result.code === 0 && result.meta
@@ -235,9 +235,9 @@ function ledgerDiff(file: string, loaded: Loaded, lines: readonly string[]): str
 }
 
 type ResultMeta = { receipt: string | undefined; report: string | undefined; warnings: Diagnostic[]; extra?: Record<string, unknown> };
-/** A successful preview; every branch prints its own stdout, diff and stderr parts, in its own order. */
+/** A successful preview (its receipt marked as one, #253); every branch prints its own stdout, diff and stderr parts, in its own order. */
 function previewed(loaded: Loaded, stdout: string, diff: string, stderr: string, { receipt, report, warnings, extra }: ResultMeta): CliResult {
-  return { code: 0, stdout, stderr, meta: { dryRun: true, snapshot: loaded.snapshot, diff, receipt: previewReceipt(receipt), report, warnings, ...(extra ? { extra } : {}) } };
+  return { code: 0, stdout, stderr, meta: { dryRun: true, snapshot: loaded.snapshot, diff, receipt: receipt ? `preview: ${receipt}` : receipt, report, warnings, ...(extra ? { extra } : {}) } };
 }
 /** A successful apply that wrote `content`. */
 function applied(loaded: Loaded, content: string, stderr: string, { receipt, report, warnings, extra }: ResultMeta, stdout = ""): CliResult {

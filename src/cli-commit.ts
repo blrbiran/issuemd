@@ -440,15 +440,6 @@ function gateCandidateIn(
   return { unchanged: unchangedCandidate, newLines, content, parsed, errors: after, warnings: checked.warnings, report, introducedWarnings };
 }
 
-/** A preview's receipt is marked as one (#253); the real write keeps the plain receipt. */
-export function previewReceipt(receipt: string | undefined): string | undefined {
-  return receipt ? `preview: ${receipt}` : receipt;
-}
-
-export function editBaseline(source: EditSource) {
-  return { parsed: source.ledger, warnings: source.warnings };
-}
-
 export type ArchiveRefusalText = Pick<CliResult, "stderr" | "meta">;
 
 /** Render the refusal after lock cleanup so a retry snapshot never extends the write lock. */

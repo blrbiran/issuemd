@@ -276,12 +276,7 @@ export function htmlTagRanges(lines: string[], open?: Set<number>): Map<number, 
   const ranges = new Map<number, [number, number][]>();
   let pending: { line: number; start: number; end: number }[] | undefined;
   let quote = "";
-  const add = (line: number, start: number, end: number) => {
-    if (end <= start) return;
-    const current = ranges.get(line);
-    if (current) current.push([start, end]);
-    else ranges.set(line, [[start, end]]);
-  };
+  const add = (line: number, start: number, end: number) => addRange(ranges, line, start, end);
 
   for (let line = 0; line < lines.length; line++) {
     const text = lines[line]!;

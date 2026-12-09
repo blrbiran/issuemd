@@ -5,9 +5,8 @@
  * Loaded on demand by cli.ts (round 68: one module per verb family).
  */
 import { type RunContext, InputFlag, readInputBytes } from "../cli-preview.js";
-import { trimBlank } from "../cli-shared.js";
 import { shellQuote, shortenNote } from "../cli-text.js";
-import { labelName } from "../ledger-edit.js";
+import { labelName, trimBlank } from "../ledger-edit.js";
 import { err, CliResult } from "../cli-result.js";
 import { normaliseBody } from "../write/text.js";
 import { parsePlanToken } from "../body-manifest.js";

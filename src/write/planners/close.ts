@@ -24,7 +24,7 @@
  * `section --drop | --to-archive | --from-archive`: delete a custom section, move it to a frame (leaving pointer
  * blocks), or put its pointer blocks back from the frames. The executor publishes every frame.
  */
-import { createdNote, editBaseline, gateCandidate, toArray, type ArchiveRefusalText, type CommitOptions, manifestRetryReason, type StalePlan } from "../../cli-commit.js";
+import { createdNote, gateCandidate, toArray, type ArchiveRefusalText, type CommitOptions, manifestRetryReason, type StalePlan } from "../../cli-commit.js";
 import { replayCommand, shellWord } from "../../cli-preview.js";
 import { err, missingIssue, type CliResult } from "../../cli-result.js";
 import type { Values } from "../../cli-shared.js";
@@ -433,7 +433,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, note, s
     opened: snap.source, ids, file, v, note, closeDate, services: closeServices(snap),
     find: (ledger, id) => perIdRow("close", ledger, id),
     gate: (source, lines, options) => gateCandidate(file, source.loaded, source.errors, lines, {
-      ...options, baselineWarnings: editBaseline(source),
+      ...options, baselineWarnings: { parsed: source.ledger, warnings: source.warnings },
     }),
   });
   const meta = { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] as Diagnostic[], ids };

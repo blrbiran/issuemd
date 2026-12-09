@@ -22,7 +22,7 @@
 import { scan } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
 import { archiveEnvelopeDiagnostics, archiveInventory, countSuffix, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
-import { endsInFence, fencedLines, formatRow, guideBlockLines, KEPT_BODY_VERSION_V3, serializeKeptBodyV3, statusBlockLines, unescapeCell } from "./ledger-edit.js";
+import { endsInFence, fencedLines, formatRow, guideBlockLines, KEPT_BODY_VERSION_V3, serializeKeptBodyV3, statusBlockLines, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { checkLedger, STATUS_CLASSES } from "./ledger-check.js";
 
@@ -335,15 +335,6 @@ function criteriaOf(bodyLines: string[]): string | undefined {
   }
   const text = parts.join(" ").replace(/\s+/g, " ").trim();
   return text || undefined;
-}
-
-/** Drop leading and trailing blank lines; internal blank lines are content. */
-function trimBlankEdges(lines: string[]): string[] {
-  let start = 0;
-  let end = lines.length;
-  while (start < end && lines[start]!.trim() === "") start++;
-  while (end > start && lines[end - 1]!.trim() === "") end--;
-  return lines.slice(start, end);
 }
 
 /** A `**状态**：…` line belongs in the table, never in a body (E107). */
@@ -1017,7 +1008,7 @@ export function adopt(src: string): AdoptResult {
       if (retitled) out.push(`**原正文标题**：${body!.title}`, "");
       // `body.line` is the heading itself; the slice starts one line later.
       const content = body
-        ? trimBlankEdges(dropStatusLabels(lines.slice(body.line, body.end), decisions, id, body.line))
+        ? trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, id, body.line))
         : ["**现象**：", "", "**根因**：", "", "**期望**：", "", `**验收判据**：${row.criteria}`];
       // The index has no criteria column. Criteria (or extra columns) an open
       // row carried in the old table go into its body instead of vanishing.
@@ -1112,7 +1103,7 @@ export function adopt(src: string): AdoptResult {
       content.push(lines[line - 1]!);
       preservedLines.add(line);
     }
-    keep(heading, trimBlankEdges(content), section.line_start,
+    keep(heading, trimBlank(content), section.line_start,
       `未识别的小节「${section.title}」；` +
         (renamed.length ? `标题去掉（N）计数后移入附录（${renamed.join("、")}）` : "原样移入附录") + levelNote);
     preservedSections++;
@@ -1148,7 +1139,7 @@ export function adopt(src: string): AdoptResult {
         content.push(consumedBlockLines.has(line) ? `\\${text.trimStart()}` : text);
         preservedLines.add(line);
       }
-      const kept = trimBlankEdges(content);
+      const kept = trimBlank(content);
       if (kept.length === 0) return;
       const own = at === 0 ? undefined : groups[at - 1]!;
       const heading = own ? lines[own.line_start - 1]! : `### 「${section.title}」小节的说明`;
@@ -1169,7 +1160,7 @@ export function adopt(src: string): AdoptResult {
   const firstTop = sections.find((section) => section.level <= 2);
   const preambleEnd = firstTop ? firstTop.line_start - 1 : lines.length;
   const leadingLimits = new Set(limitsRecords({ lines, sections }).filter(({ line }) => line <= preambleEnd).map(({ line }) => line));
-  const preamble = trimBlankEdges(lines.slice(0, preambleEnd).filter((_, at) => !topBodyLines.has(at + 1) && !leadingLimits.has(at + 1)))
+  const preamble = trimBlank(lines.slice(0, preambleEnd).filter((_, at) => !topBodyLines.has(at + 1) && !leadingLimits.has(at + 1)))
     .filter((line) => !/^>\s*(?:唯一台账|读法：)/.test(line));
   if (preamble.length > 0) {
     // Escaped like every other kept text: a heading left here (a range
@@ -1199,7 +1190,7 @@ export function adopt(src: string): AdoptResult {
       if (bodyLines.has(section.line_start)) continue;
       const heading = lines[section.line_start - 1]!;
       // `### Issue 3–5:` names no single id, so no body can carry it.
-      keep(heading, trimBlankEdges(lines.slice(section.line_start, section.line_end)), section.line_start,
+      keep(heading, trimBlank(lines.slice(section.line_start, section.line_end)), section.line_start,
         /^Issue\s/.test(section.title)
           ? `正文标题「${section.title}」不是单个编号，无法挂到某条 issue；原样移入附录，需要时用 issuemd body 逐号写入`
           : `正文里的非 Issue 小节「${section.title}」；原样移入附录`);
@@ -1209,7 +1200,7 @@ export function adopt(src: string): AdoptResult {
     for (let line = bodySection.line_start + 1; line <= bodySection.line_end; line++) {
       if (!claimed.has(line)) prose.push(lines[line - 1]!);
     }
-    const proseContent = trimBlankEdges(prose);
+    const proseContent = trimBlank(prose);
     if (proseContent.some((line) => line.trim() !== "")) {
       keep(undefined, proseContent, bodySection.line_start, "正文里不属于任何 Issue 的段落；原样移入附录");
     }
@@ -1218,7 +1209,7 @@ export function adopt(src: string): AdoptResult {
   if (appendix) {
     const retitled = new Map(appendixBodies.map((body) =>
       [body.line, `### #${body.idText} ${body.title}（附录里原有的正文）`]));
-    const existing = trimBlankEdges(lines.slice(appendix.line_start, appendix.line_end)
+    const existing = trimBlank(lines.slice(appendix.line_start, appendix.line_end)
       .map((text, at) => retitled.get(appendix.line_start + 1 + at) ?? text));
     if (existing.length > 0) {
       for (const line of existing) appendixOut.push(line);
@@ -1244,7 +1235,7 @@ export function adopt(src: string): AdoptResult {
   for (const row of archived) {
     const body = bodyById.get(fullId(row))!;
     usedBodyIds.add(body.idText);
-    const content = trimBlankEdges(dropStatusLabels(lines.slice(body.line, body.end), decisions, row.idText, body.line));
+    const content = trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, row.idText, body.line));
     if (endsInFence(content, true)) {
       throw Object.assign(
         new Error(`refusing to archive issue body #${row.idText}: it ends inside an unclosed code fence at source L${sourceLineOf(body.line)}`),
@@ -1263,7 +1254,7 @@ export function adopt(src: string): AdoptResult {
   const orphans = bodies.filter((body) => !usedBodyIds.has(body.idText));
   for (const body of orphans) {
     appendixOut.push(`### #${body.idText} ${body.title}（adopt 保留的孤立正文）`, "");
-    const content = trimBlankEdges(dropStatusLabels(lines.slice(body.line, body.end), decisions, body.idText, body.line));
+    const content = trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, body.idText, body.line));
     for (const line of content.length ? content : ["（空）"]) appendixOut.push(line);
     appendixOut.push("");
     decisions.push({
@@ -1289,7 +1280,7 @@ export function adopt(src: string): AdoptResult {
   // Up to the first H2: an H3 directly under the H1 is header prose too.
   const afterH1 = h1 ? sections.find((section) => section.line_start > h1.line_start && section.level <= 2) : undefined;
   const headerOwn = h1
-    ? trimBlankEdges(lines.slice(h1.line_start, (afterH1?.line_start ?? lines.length + 1) - 1)
+    ? trimBlank(lines.slice(h1.line_start, (afterH1?.line_start ?? lines.length + 1) - 1)
       .filter((_, at) => !movedBodyLines.has(h1.line_start + 1 + at) && !topBodyLines.has(h1.line_start + 1 + at)))
     : [];
   const header = headerOwn.length > 0
@@ -1315,7 +1306,7 @@ export function adopt(src: string): AdoptResult {
     const from = inside(begin);
     const to = inside(end);
     const own = (a: number, b: number) =>
-      trimBlankEdges(lines.slice(a - 1, b).filter((text) => text.trim() !== begin && text.trim() !== end));
+      trimBlank(lines.slice(a - 1, b).filter((text) => text.trim() !== begin && text.trim() !== end));
     const ordered = from != null && to != null && from < to;
     const before = ordered ? own(section.line_start + 1, from - 1) : [];
     const after = ordered ? own(to + 1, section.line_end) : own(section.line_start + 1, section.line_end);

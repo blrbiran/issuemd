@@ -108,15 +108,6 @@ export function unusableLedger(ledger: ReturnType<typeof parseLedger>): CliResul
   return err(missing.map(({ code, message }) => `${code}: ${message}`).join("\n") + "\n", 3);
 }
 
-/** Drop leading and trailing blank lines; internal ones are content. */
-export function trimBlank(lines: string[]): string[] {
-  let start = 0;
-  let end = lines.length;
-  while (start < end && lines[start]!.trim() === "") start++;
-  while (end > start && lines[end - 1]!.trim() === "") end--;
-  return lines.slice(start, end);
-}
-
 export const OPTIONS = {
   json: { type: "boolean" },
   positions: { type: "boolean" },

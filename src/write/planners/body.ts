@@ -11,13 +11,13 @@
  *   without the gate, as before.
  */
 import { err, type CliResult, missingIssue } from "../../cli-result.js";
-import { labelKey, trimBlank, bodyContentEnd, renameCopyHint, suggestLabel } from "../../cli-shared.js";
+import { labelKey, bodyContentEnd, renameCopyHint, suggestLabel } from "../../cli-shared.js";
 import { isPointerLabel, planEvidenceRestore, conservationProblem, planEvidenceMove, REVIEW_HEAD_WITHOUT_ORDER, type EvidencePlan, type EvidenceSelect } from "../../compaction.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { inPlaceMarkers, type Diagnostic, parseLedger, bodyBlocks, archivePayloadSnapshot, archiveFramingSnapshot } from "../../ledger.js";
 import {
   bodyInsertAt, bodyLabels, bodyVisibility, fencedLines, isCriteriaLabel, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaOccurrences,
-  criteriaTextFromOccurrences, insertBlock, isSentenceLikeLabel, labelName, removeLines, relabelLine,
+  criteriaTextFromOccurrences, insertBlock, isSentenceLikeLabel, labelName, removeLines, relabelLine, trimBlank,
 } from "../../ledger-edit.js";
 import { findRow, spanText } from "../../ledger-read.js";
 import { perIdRow } from "../refusals.js";

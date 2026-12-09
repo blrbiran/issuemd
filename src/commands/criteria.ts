@@ -5,9 +5,9 @@
 import { executeWrite, UNGUARDED } from "../write/executor.js";
 import { planCriteria, planNarrow } from "../write/planners/criteria.js";
 import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
-import { trimBlank, Values } from "../cli-shared.js";
+import { Values } from "../cli-shared.js";
 import { provenCellParts } from "../criteria-items-record.js";
-import { isCriteriaLabel, bodyLabels } from "../ledger-edit.js";
+import { isCriteriaLabel, bodyLabels, trimBlank } from "../ledger-edit.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
 import { readBodyFile, readCriteriaFile } from "./write-shared.js";
