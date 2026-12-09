@@ -137,3 +137,15 @@ test("bug 6: a 2. left of the open item's content margin leaves that item and st
   expect(await codes(write(inBody2("\n1) run `foo\n2. commit a1b2c3d4e bar` x\n")))).toContain("W202");
   expect(await codes(write(inBody2("\n1. a\n   - b `foo\n2. commit a1b2c3d4e bar` x\n")))).toContain("W202");
 });
+
+test("bug 5: a list fence that the appended heading itself closes swallows nothing: close and reopen round-trip", async () => {
+  const noAppendix = canonical.slice(0, appendixAt).trimEnd() + "\n";
+  const path = write(`${noAppendix}\n## 背景\n\n1. a\n    \`\`\`\n    b\n`);
+  expect(await codes(path)).toEqual([]);
+  const before = readFileSync(path, "utf8");
+  const closed = await run(["close", path, "2", "--keep-body"]);
+  expect(closed.code).toBe(0);
+  expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).body?.archived).toBe(true);
+  expect((await run(["reopen", path, "2"])).code).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before);
+});

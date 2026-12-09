@@ -12,7 +12,7 @@ import { clip, shortenNote } from "../cli-text.js";
 import { classifyLabel } from "../compaction.js";
 import { effectiveLimits, parseLedger, type Diagnostic } from "../ledger.js";
 import { measureBody } from "../ledger-check.js";
-import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, labelBlocksIn, endsInFence, fencedLines } from "../ledger-edit.js";
+import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, labelBlocksIn, fencedAfter, fencedLines } from "../ledger-edit.js";
 import type { Loaded } from "../edit-plan.js";
 import { err, type CliResult } from "../cli-result.js";
 import { trimmedBodyAdvice, type ArchiveAdviceSource } from "../body-advice.js";
@@ -32,9 +32,9 @@ export function normaliseBody(raw: string, verb: string, where = "--body-file"):
   // otherwise pile up on every edit.
   while (lines.length > 0 && lines[0]!.trim() === "") lines.shift();
   // An unclosed fence would swallow every heading after the body — including
-  // `## 附录` — and `check` would still pass, so refuse it up front, under
-  // both the document and the body (list-margin) fence readings.
-  if (endsInFence(lines) || endsInFence(lines, true)) {
+  // `## 附录` — and `check` would still pass, so refuse it up front when a
+  // heading written after the body would be fenced (either fence reading).
+  if (fencedAfter(lines, "## 附录")) {
     return err(`issuemd ${verb}: ${where} ends inside an unclosed code fence\n`, 2);
   }
   // The most common slip: piping `show --json` body.text (which includes the

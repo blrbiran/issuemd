@@ -16,9 +16,9 @@ import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 import { hashSpans } from "./hash-scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { spliceLines } from "./splice-lines.js";
-import { bodyVisibility, type BodyVisibility, endsInFence, fencedLines } from "./scan.js";
+import { bodyVisibility, type BodyVisibility, fencedAfter, fencedLines } from "./scan.js";
 import { diagnosticVisibilityOf, type DiagnosticEntry } from "./body-scope.js";
-export { endsInFence, fencedLines } from "./scan.js";
+export { endsInFence, fencedAfter, fencedLines } from "./scan.js";
 
 // ---- cells -------------------------------------------------------------
 
@@ -231,7 +231,7 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
     // non-blank line, keeping the document's trailing blank lines after it.
     let last = lines.length;
     while (last > 0 && lines[last - 1] === "") last--;
-    if (endsInFence(lines.slice(0, last)) || endsInFence(lines.slice(0, last), true)) throw new Error("Ledger ends inside an unclosed fence; a new ## 附录 would be swallowed");
+    if (fencedAfter(lines.slice(0, last), "## 附录")) throw new Error("Ledger ends inside an unclosed fence; a new ## 附录 would be swallowed");
     return insertLines(lines, last + 1, ["", "## 附录", APPENDIX_AUTO, "", archivedPointerLine(id, sha16, kind)]);
   }
 

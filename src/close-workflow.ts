@@ -16,7 +16,7 @@ import {
   removeArchivedPointer, removeLines, serializeKeptBodyV3, setArchivedPointer, tableRange, unescapeCell,
 } from "./ledger-edit.js";
 import { criteriaViewText, findRow, type FoundRow } from "./ledger-read.js";
-import { bodyVisibility, endsInFence, fencedLines } from "./scan.js";
+import { bodyVisibility, endsInFence, fencedAfter, fencedLines } from "./scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { shellQuote, shortenNote } from "./cli-text.js";
 import { freedIdsNote } from "./drop.js";
@@ -428,11 +428,11 @@ export function planOpenClose(input: {
     while (last > scopeStart && lines[last - 1] === "") last--;
     const insertAt = last + 1;
     // An archive inserted after an unclosed fence is code to every reader:
-    // check and reopen would never see it (the body is gone for good). Both
-    // fence readings must be closed: the structure (document) and bodies
-    // (list margins, where an outdent can reopen a fence) (S75 bug 5).
-    const head = lines.slice(0, insertAt - 1);
-    if (endsInFence(head) || endsInFence(head, true)) {
+    // check and reopen would never see it (the body is gone for good). Ask
+    // whether the first inserted line would be fenced under either fence
+    // reading (S75 bug 5): an outdented ``` can reopen a list fence, while a
+    // list fence the heading itself closes swallows nothing.
+    if (fencedAfter(lines.slice(0, insertAt - 1), target ? archive[0]! : "## 附录")) {
       return err(
         `issuemd close: 附录 ends inside an unclosed code fence; close the fence first, ` +
           "or the kept body would be swallowed by it\n",

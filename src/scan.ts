@@ -294,6 +294,17 @@ export function endsInFence(lines: string[], inBody = false): boolean {
   return scanFences(lines, inBody).unclosed !== undefined;
 }
 
+/**
+ * Whether `line`, written after `head` and one blank line, would land in a
+ * fence under either reading: the structure's (document) or the bodies'
+ * (list margins, where an outdented ``` reopens a fence at column 0). A list
+ * fence that the outdented line itself closes does not swallow it.
+ */
+export function fencedAfter(head: string[], line: string): boolean {
+  const probe = [...head, "", line];
+  return scanFences(probe, false).fenced.at(-1) === true || scanFences(probe, true).fenced.at(-1) === true;
+}
+
 export function isEscapedMarkdownChar(text: string, at: number): boolean {
   let slashes = 0;
   for (let cursor = at - 1; cursor >= 0 && text[cursor] === "\\"; cursor--) slashes++;
