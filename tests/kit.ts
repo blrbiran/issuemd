@@ -26,6 +26,36 @@ import { envAllowsArchiveIndex } from "../src/archive-index-config.js";
 export const archiveWrites = process.env.ISSUEMD_TEST_FORCE_GATES === "1" || archiveWritesSupported();
 
 /**
+ * Whether to skip on this platform: true on real Windows (not under
+ * ISSUEMD_TEST_PLATFORM=win32, which only simulates the archive-write
+ * refusal). Round 74 (spec §5): every test, or part of a test, that cannot run
+ * on Windows says so through this one helper, with the reason it cannot, so
+ * `grep -rn skipOnWin32 src tests` is the inventory:
+ *
+ *     test.skipIf(skipOnWin32(WIN32.fifo))("name", …)
+ *     describe.skipIf(skipOnWin32(reason))("name", …)
+ *     if (!skipOnWin32(reason)) { …one assertion or loop case… }
+ *
+ * It stays a `test.skipIf(…)` statement so scripts/test-ranges.mjs still
+ * sees the test (the golden corpus attributes cases by it).
+ */
+export function skipOnWin32(reason: string): boolean {
+  if (reason.trim() === "") throw new Error("skipOnWin32 needs the reason the test cannot run on Windows");
+  return process.platform === "win32";
+}
+
+/** Reasons several files share. */
+export const WIN32 = {
+  manifest: "manifest reads are refused on Windows by contract (no O_NOFOLLOW/O_NONBLOCK); src/body-manifest-cli.test.ts pins the refusal",
+  posixModes: "Windows has no POSIX permission bits: chmod cannot make a file or directory unreadable or unwritable, and modes read back as 0o666",
+  fifo: "Windows has no FIFOs (MSYS mkfifo makes a file node cannot see as one)",
+  binSh: "no /bin/sh on Windows",
+  readOnlyFsync: "Windows cannot fsync a read-only handle (EPERM), and archive writes, the only callers of this path there, are refused on Windows",
+  golden: "the golden corpus tooling is POSIX-only (the harvest takes only 0o644/0o755 files, templates POSIX paths, and the fast build pins POSIX-relative bundle paths); the Linux job runs golden",
+  patch: "MSYS patch(1) writes its -o output in text mode (CRLF)",
+} as const;
+
+/**
  * Whether this run lets a write leave `<archive>.idx` (false when the suite
  * is run by hand under ISSUEMD_ARCHIVE_INDEX=off, the switch paired-bench
  * and the operator use; neither CI nor `npm test` sets it). A test
