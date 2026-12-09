@@ -46,7 +46,8 @@ export function scanSizeHeadings(lines: string[]): { headings: Heading[]; unclos
     if (tag) {
       const name = tag[2]!.toLowerCase();
       const standalone = /^ {0,3}<\/?[a-z][a-z0-9:-]*(?:[ \t]+[^<>]*)?\/?>[ \t]*$/iu.test(line);
-      if (rawTags.has(name)) {
+      // `<pre/>` is no raw-text opener (CommonMark type 1 needs space, tab, `>` or EOL).
+      if (rawTags.has(name) && (tag[1] || line[tag[0].length] !== "/")) {
         const end = new RegExp(`</${name}\\s*>`, "iu");
         if (!tag[1] && !end.test(line)) block = { end, line: index + 1, blank: false };
         continue;

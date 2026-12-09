@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
+import { diagnosticVisibilityOf } from "./body-scope.js";
 import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 74 Task 9d: six latent Markdown-lexing disagreements found by the S75
@@ -74,4 +75,23 @@ test("bug 3: find reads a #N before a stray --> as a prose reference", async () 
   const path = write(inBody2("依赖 #3 --> 已修复"));
   const found = await run(["find", path, "3"]);
   expect(found.stdout).toContain("L58\t#2\topen\treference\t依赖 #3 --> 已修复");
+});
+
+test("bug 4: <pre/> is not a raw-text opener, so check --json size still attributes every section", async () => {
+  const path = write(inBody2("\n<pre/>\n"));
+  const size = JSON.parse((await run(["check", path, "--json"])).stdout).size;
+  expect(size.sectionsComplete).toBe(true);
+  expect(size.unattributedBytes).toBe(0);
+  expect(size.sections.map(({ title }: { title: string }) => title)).toContain("附录");
+});
+
+test("bug 4: body diagnostics end a <pre/> or <script/> block at the blank line, not at EOF", () => {
+  for (const tag of ["<pre/>", "<script/>"]) {
+    const lines = ["a", "", tag, "", "**验收判据**：x", "", "b"];
+    const view = diagnosticVisibilityOf(lines);
+    expect(view.rawText).toEqual(lines.map(() => false));
+    expect(view.html).toEqual([false, false, true, false, false, false, false]);
+  }
+  const lines = ["a", "", "<pre>", "x", "</pre>", "b"];
+  expect(diagnosticVisibilityOf(lines).rawText).toEqual([false, false, true, true, true, false]);
 });

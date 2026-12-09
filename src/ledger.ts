@@ -1586,7 +1586,9 @@ export function htmlBlockLines(
       }
       continue;
     }
-    if (rawTextTags.has(tag)) {
+    // `<pre/>` is no raw-text opener (CommonMark type 1 needs space, tab,
+    // `>` or EOL); it is a block tag that runs to a blank line.
+    if (rawTextTags.has(tag) && line[match[0].length] !== "/") {
       if (!closingTag.test(line)) endTag = closingTag;
     } else {
       // CommonMark's block-tag HTML forms end at a blank line, not merely at
