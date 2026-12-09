@@ -2,7 +2,7 @@ import { archiveNameOf, payloadSha, type FrameInput } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parsePlanToken, planTokenFor } from "./body-manifest.js";
 import type { ApplyMode, CliResult, MarkerAllowance } from "./cli.js";
-import { inventoryCloseNotes, serializeCloseNote, type CloseNote, type CloseNoteInventory } from "./close-notes.js";
+import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "./criteria-items-record.js";
 import { bindWriteSource, finalizeCandidate, terminate, type EditSource, type Loaded } from "./edit-plan.js";
 import { joinDocument } from "./io.js";
@@ -16,7 +16,9 @@ import {
 import { criteriaViewText, findRow, type FoundRow } from "./ledger-read.js";
 import { bodyVisibility, endsInFence, fencedLines } from "./scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
-import { shortenNote } from "./cli-text.js";
+import { shellQuote, shortenNote } from "./cli-text.js";
+import { freedIdsNote } from "./drop.js";
+import type { WriteSnapshot } from "./write/snapshot.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type ParsedText = ReturnType<typeof finalizeCandidate>;
@@ -186,9 +188,8 @@ type OpenClosePlan = {
  * result; a batch plans each id on the previous id's candidate. `loaded` is
  * the document the candidate starts from (`loaded.lines`), `ledger` its parse.
  * `withPlan` computes the --if-plan token for a note (single id only) and
- * compares it with a given token at once, as before round 73. Every read goes through the
- * services (round 73: the write snapshot's capabilities), so this plans
- * without IO of its own.
+ * compares it with a given token at once, as before round 73. Every read goes through
+ * `snap` (round 73), so this plans without IO of its own.
  */
 export function planOpenClose(input: {
   file: string;
@@ -203,19 +204,13 @@ export function planOpenClose(input: {
   closeDate: string;
   supersedes: string | undefined;
   withPlan: boolean;
+  /** The write snapshot (round 73): the note history, freed ids, the platform and the identity are read through it. */
+  snap: WriteSnapshot;
   archiveNameHint: (file: string) => string;
-  quoteFile: (file: string) => string;
-  /** One id's close-note history, moved notes included (`snap.archive().noteHistory`). */
-  history: (ledger: Ledger, inventory: CloseNoteInventory, idText: string) => CloseNote[];
-  freedNote: (before: Ledger, after: Ledger) => string;
   /** The plan no longer matches: nothing left to promote, or (`tokenMismatch`) the given token differs. */
   stalePlan: (tokenMismatch?: true) => CliResult;
-  /** Whether archive file writes work on this platform (`snap.archive().writesSupported`). */
-  writesSupported: () => boolean;
-  /** The ledger identity the plan token binds (`snap.identityKey`). */
-  identity: () => { real: string; parent: string };
 }): CliResult | OpenClosePlan {
-  const { file, v, idText, found, ledger, loaded, baselineWarnings, note, cellCriteria, closeDate, supersedes, withPlan, archiveNameHint, quoteFile, history, freedNote, stalePlan, writesSupported, identity } = input;
+  const { file, v, idText, found, ledger, loaded, baselineWarnings, note, cellCriteria, closeDate, supersedes, withPlan, snap, archiveNameHint, stalePlan } = input;
   if (cellCriteria != null && v.status == null) {
     // Lead with the command that does what the caller asked for: close WITH
     // criteria, which needs an explicit status. Only then mention the
@@ -278,7 +273,7 @@ export function planOpenClose(input: {
     ? closingCriteriaMismatch(bodyText, block.line - 1)
     : undefined;
   if (closingMismatch) {
-    return err(`issuemd close: #${idText}: L${closingMismatch.line}: ${closingCriteriaAdvice(quoteFile(file), idText)}; nothing written\n`, 2);
+    return err(`issuemd close: #${idText}: L${closingMismatch.line}: ${closingCriteriaAdvice(shellQuote(file), idText)}; nothing written\n`, 2);
   }
   const bare = block ? bareLabelHint(bodyText, block.line - 1) : undefined;
   const bareText = bare ? `L${bare.line}: make '${bare.label}' bold (**验收判据**) so close can promote it; ` : "";
@@ -382,7 +377,7 @@ export function planOpenClose(input: {
           "Choose: --keep-body (archive the body in 附录; reopen restores it) or --drop-body (delete it; git history keeps it)\n",
         meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], prose },
       };
-      if (!writesSupported()) return { code: 2, stdout: "", ...refusal("archive file writes are not supported on this platform", 2) };
+      if (!snap.archive().writesSupported()) return { code: 2, stdout: "", ...refusal("archive file writes are not supported on this platform", 2) };
       backup = { payload: bodyText.slice(1), refusal, prose, what };
     }
   }
@@ -500,7 +495,7 @@ export function planOpenClose(input: {
   if (note || itemsFrame) {
     const sourceNotes = inventoryCloseNotes(ledger);
     if (sourceNotes.problems.some((problem) => !problem.id || problem.id === idText)) return err("issuemd close: W273 close note history is ambiguous for this ID; repair it first\n", 3);
-    const ownNotes = history(ledger, sourceNotes, idText);
+    const ownNotes = snap.archive().noteHistory(ledger, sourceNotes, idText);
     if (note && supersedes != null) {
       const refused = supersedesRefusal(idText, supersedes, ownNotes);
       if (refused) return refused;
@@ -540,7 +535,7 @@ export function planOpenClose(input: {
     }
     noteCandidate = { content: candidateText };
     if (note && withPlan) {
-      plan = planTokenFor({ snapshot: loaded.snapshot, ledger: identity(), id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, ...(supersedes != null ? { supersedes } : {}), candidate: candidateText }, date, v["if-plan"] == null ? undefined : parsePlanToken(v["if-plan"]));
+      plan = planTokenFor({ snapshot: loaded.snapshot, ledger: snap.identityKey(), id: idText, status, criteria, keepBody, options: { status: v.status ?? null, criteria: cellCriteria ?? null, criteriaFile: v["criteria-file"] ?? null, keepBody: !!v["keep-body"], dropBody: !!v["drop-body"], criteriaFromBody: !!v["criteria-from-body"], noCriteria: !!v["no-criteria"], noteSource: v.note != null ? "note" : "note-file" }, digest: note.digest, date, key: noteKey, ...(supersedes != null ? { supersedes } : {}), candidate: candidateText }, date, v["if-plan"] == null ? undefined : parsePlanToken(v["if-plan"]));
       // Compared here, before the refusals below (pointer update, v3 proof),
       // so a stale token always reads as one (round 73 Task 10b fix).
       if (v["if-plan"] != null && v["if-plan"] !== plan) return stalePlan(true);
@@ -607,7 +602,7 @@ export function planOpenClose(input: {
   // with the body moved out they are free again. Closing deletes the body
   // anyway, so this is a note, not a refusal (spec §6). Only a body backup
   // frees ids: a kept body stays in this ledger and keeps them reserved.
-  const freed = backup && final ? freedNote(ledger, final.parsed) : "";
+  const freed = backup && final ? freedIdsNote(ledger, final.parsed, () => snap.archive().moveReservations().facts) : "";
   const reservationNote = freed ? `note: no longer reserved after the body moved out: ${freed}\n` : "";
   let overLimit: Diagnostic | undefined;
   const options: OpenCloseOptions = {
@@ -643,7 +638,7 @@ export function planCloseBatchSteps(input: {
   v: CloseFlags;
   note: { lines: string[]; digest: string } | undefined;
   closeDate: string;
-  services: Pick<Parameters<typeof planOpenClose>[0], "archiveNameHint" | "quoteFile" | "history" | "freedNote" | "stalePlan" | "writesSupported" | "identity">;
+  services: Pick<Parameters<typeof planOpenClose>[0], "snap" | "archiveNameHint" | "stalePlan">;
   find: (ledger: Ledger, id: string) => FoundRow | CliResult;
   gate: (source: EditSource, lines: string[], options: OpenCloseOptions) => (ParsedText & {
     newLines: string[]; errors: Diagnostic[]; warnings: Diagnostic[];

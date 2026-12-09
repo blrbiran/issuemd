@@ -166,8 +166,7 @@ export type OpenHow = {
 export function openWriteSnapshot(context: RunContext, file: string, dryRun: boolean, how: OpenHow = {}): WriteSnapshot | CliResult {
   const manifest = how.manifest;
   const opened = manifest?.kind === "body" ? openWithManifest(context, file, manifest.path, manifest.verb)
-    : manifest?.kind === "criteria" ? openWithCriteriaManifest(context, file, manifest.path, manifest.verb)
-    : manifest?.kind === "compact" ? openWithCompactManifest(context, file, manifest.path, manifest.verb)
+    : manifest ? openWithItemsManifest(context, file, manifest.path, manifest.verb, manifest.kind === "compact")
     : how.loadOnly ? { source: loadOnly(context, file, how.ifUnchanged) }
     : { source: openLedger(context, file, how.ifUnchanged) };
   if ("code" in opened) return opened;
@@ -290,45 +289,42 @@ function loadOnly(context: RunContext, file: string, expected?: string): EditSou
 }
 
 /**
- * `close --criteria-manifest`'s open (moved from commands/close.ts): the
- * manifest is captured beside the ledger and its items validated, then the
- * ledger is opened as `openLedger` opens it (no `--if-unchanged` gate: the
- * plan token binds the ledger and the manifest).
+ * A manifest capture, or its refusal: a retry when the manifest or the ledger
+ * changed under the read, else exit 2 (`keep` turns that into a value instead).
  */
-function openWithCriteriaManifest(context: RunContext, file: string, manifest: string, verb: string): { source: EditSource | CliResult; criteria: CapturedCriteriaManifest } | CliResult {
-  let criteria: CapturedCriteriaManifest;
+function capturedOr<T>(context: RunContext, capture: () => T, message: (detail: string) => string, keep?: (detail: string) => T): T | CliResult {
   try {
-    const captured = captureJsonManifest(manifest, file);
-    criteria = { manifest: captured.manifest, items: criteriaManifestItems(captured.parsed) };
+    return capture();
   } catch (error) {
-    const message = `${verb}: ${(error as Error).message}; nothing written\n`;
+    const detail = (error as Error).message;
     const reason = manifestRetryReason(error);
-    return reason ? retryPreview(context, message, reason) : err(message, 2);
+    if (reason) return retryPreview(context, message(detail), reason);
+    return keep ? keep(detail) : err(message(detail), 2);
   }
-  return { source: openLedger(context, file), criteria };
 }
 
 /**
- * `compact --criteria-manifest`'s open (moved from commands/close.ts): as
- * the criteria open, but a manifest that cannot be used is kept as a refusal
- * line for the planner (compact reports it with its other refusals); only a
- * retry (the manifest or the ledger changing under the read) returns here.
+ * `close --criteria-manifest`'s and `compact --criteria-manifest`'s open (moved
+ * from commands/close.ts): the manifest is captured beside the ledger and its
+ * items validated, then the ledger is opened as `openLedger` opens it (no
+ * `--if-unchanged` gate: the plan token binds the ledger and the manifest).
+ * For compact, a manifest that cannot be used is kept as a refusal line for
+ * the planner (compact reports it with its other refusals); only a retry
+ * returns here.
  */
-function openWithCompactManifest(context: RunContext, file: string, manifest: string, verb: string): { source: EditSource | CliResult; compact: CapturedCompactManifest } | CliResult {
+function openWithItemsManifest(context: RunContext, file: string, manifest: string, verb: string, compact: boolean):
+  { source: EditSource | CliResult; criteria?: CapturedCriteriaManifest; compact?: CapturedCompactManifest } | CliResult {
   let read: Captured | undefined;
-  let compact: CapturedCompactManifest;
-  try {
+  const line = (detail: string) => `--criteria-manifest: ${detail}`;
+  const held = capturedOr<CapturedCompactManifest>(context, () => {
     const captured = captureJsonManifest(manifest, file);
     read = captured.manifest;
-    compact = { manifest: read, items: criteriaManifestItems(captured.parsed) };
-  } catch (error) {
-    const line = `--criteria-manifest: ${(error as Error).message}`;
-    const reason = manifestRetryReason(error);
-    if (reason) return retryPreview(context, `${verb}: nothing written:\n  ${line}\n`, reason);
-    // Bytes that were read stay bound into the plan even when their items are not valid.
-    compact = { ...(read ? { manifest: read } : {}), items: [], refusal: { line, code: 2 } };
-  }
-  return { source: openLedger(context, file), compact };
+    return { manifest: read, items: criteriaManifestItems(captured.parsed) };
+  }, (detail) => compact ? `${verb}: nothing written:\n  ${line(detail)}\n` : `${verb}: ${detail}; nothing written\n`,
+  // Bytes that were read stay bound into the plan even when their items are not valid.
+  compact ? (detail) => ({ ...(read ? { manifest: read } : {}), items: [], refusal: { line: line(detail), code: 2 } }) : undefined);
+  if ("code" in held) return held;
+  return { source: openLedger(context, file), ...(compact ? { compact: held } : { criteria: held as CapturedCriteriaManifest }) };
 }
 
 /**
@@ -338,14 +334,8 @@ function openWithCompactManifest(context: RunContext, file: string, manifest: st
  * as `openLedger`; no `--if-unchanged` gate (the token binds the ledger).
  */
 function openWithManifest(context: RunContext, file: string, manifest: string, verb: string): { source: EditSource; captured: CapturedManifest } | CliResult {
-  let captured: CapturedManifest;
-  try {
-    captured = captureManifest(manifest, file);
-  } catch (error) {
-    const message = `${verb}: ${(error as Error).message}\n`;
-    const reason = manifestRetryReason(error);
-    return reason ? retryPreview(context, message, reason) : err(message, 2);
-  }
+  const captured = capturedOr(context, () => captureManifest(manifest, file), (detail) => `${verb}: ${detail}\n`);
+  if ("code" in captured) return captured;
   const blocked = writeBlockReason(captured.ledger.bytes);
   // writeBlockReason only treats a bare CR as a line-ending problem when close
   // notes are present; the manifest path refuses it unconditionally.

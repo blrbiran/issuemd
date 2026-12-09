@@ -12,6 +12,7 @@ import { shellQuote, shortenNote } from "../cli-text.js";
 import { labelName } from "../ledger-edit.js";
 import { err, CliResult } from "../cli-result.js";
 import { normaliseBody } from "../write/text.js";
+import { parsePlanToken } from "../body-manifest.js";
 
 export function readBodyFile(context: RunContext, spec: string, verb = "new", flag: InputFlag = "body-file"): { lines: string[] } | CliResult {
   const bytes = readInputBytes(context, flag, spec, verb);
@@ -36,5 +37,14 @@ export function extraArguments(verb: "body" | "new", extra: string[]): CliResult
   return err(`issuemd ${verb}: unexpected argument(s) ${shown}; ${verb} takes no inline text. ` +
     "Pass the text with --body-file PATH, or --body-file - to read stdin\n", 2);
 }
+
+/** The plan-token verbs refuse `--if-unchanged`: their token already binds what it would (dogfood #218). */
+export const ifUnchangedNotHere = (verb: string, binds: string) =>
+  err(`${verb}: --if-unchanged does not apply here; the --if-plan token from --dry-run ${binds}\n`, 2);
+
+/** A manifest verb's input, or the refusal of a `--if-plan` that is not a preview token. */
+export const manifestInput = (verb: string, plan: string | undefined, manifest: string): { manifest: string } | CliResult => plan != null && !parsePlanToken(plan)
+  ? err(`${verb}: --if-plan expects a token from the preview (v2:DATE:HASH, or v1:HASH)\n`, 2)
+  : { manifest };
 
 export const labelArgument = (raw: string) => labelName(raw.trim().replace(/^\*+|\*+$/g, "").trim());

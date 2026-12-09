@@ -20,7 +20,7 @@ import { decodeCompactIntent, intentDateCurrent } from "../compact-intent.js";
 import { COMMANDS } from "../cli-help.js";
 import { badIdText, err, CliResult } from "../cli-result.js";
 import { localDate } from "../local-date.js";
-import { readCriteriaFile, labelArgument } from "./write-shared.js";
+import { ifUnchangedNotHere, labelArgument, manifestInput, readCriteriaFile } from "./write-shared.js";
 import { needsPreview, planBound } from "../write/text.js";
 
 export function closeNoteInput(context: RunContext, v: Values): { lines: string[]; digest: string } | CliResult | undefined {
@@ -207,14 +207,12 @@ export function closeCriteriaArchive(context: RunContext, rest: string[], v: Val
   if (manifest != null) {
     if (file == null || rest.length !== 1) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
     if (v.summary != null) return err(`${verb}: each item carries its own "summary"; --summary applies to --criteria-to-archive\n`, 2);
-    if (v["if-unchanged"] != null) return err(`${verb}: --if-unchanged does not apply here; the --if-plan token from --dry-run binds the ledger and the manifest\n`, 2);
+    if (v["if-unchanged"] != null) return ifUnchangedNotHere(verb, "binds the ledger and the manifest");
     // Round 73: planned by write/planners/close.ts. The executor
     // opens the ledger with the manifest, computes, compares and prints the
     // plan token, and puts it on every result.
     const plan = v["if-plan"];
-    const input = plan != null && !parsePlanToken(plan)
-      ? err(`${verb}: --if-plan expects a token from the preview (v2:DATE:HASH, or v1:HASH)\n`, 2)
-      : { manifest };
+    const input = manifestInput(verb, plan, manifest);
     return executeWrite(context, file, dry, {
       guard: dryRunOrIfPlan(verb),
       sourceGate: false,
@@ -280,7 +278,7 @@ export function cmdCompact(context: RunContext, rest: string[], v: Values): CliR
   const verb = "issuemd compact";
   const file = rest[0];
   if (file == null || rest.length !== 1) return err(`usage: ${COMMANDS.compact.usage}\n`, 2);
-  if (v["if-unchanged"] != null) return err(`${verb}: --if-unchanged does not apply here; the --if-plan token from --dry-run binds the ledger, the options and the manifest\n`, 2);
+  if (v["if-unchanged"] != null) return ifUnchangedNotHere(verb, "binds the ledger, the options and the manifest");
   // Round 73: planned by write/planners/compact.ts. The planner checks the
   // token (intent or legacy) in its old order; the executor prints it, puts it
   // on every result and replans a v3 apply after a pre-publication race.

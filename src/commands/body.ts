@@ -11,12 +11,11 @@ import {
 } from "../write/planners/body.js";
 import { type RunContext, checkPreviewInputs, replayCommand } from "../cli-preview.js";
 import { parseOccurrence, Values } from "../cli-shared.js";
-import { parsePlanToken } from "../body-manifest.js";
 import type { EvidenceSelect } from "../compaction.js";
 import { labelName } from "../ledger-edit.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
-import { readBodyFile, extraArguments, labelArgument } from "./write-shared.js";
+import { readBodyFile, extraArguments, ifUnchangedNotHere, labelArgument, manifestInput } from "./write-shared.js";
 import { needsPreview, planBound } from "../write/text.js";
 
 export function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResult {
@@ -185,16 +184,12 @@ export function cmdBodyFromManifest(context: RunContext, rest: string[], v: Valu
   // The plan token binds the ledger bytes, path and every input, which is
   // stronger than a snapshot; accepting --if-unchanged and ignoring it would
   // promise a guard that is not there (dogfood #218).
-  if (v["if-unchanged"] != null) {
-    return err("issuemd body --from-manifest: --if-unchanged does not apply here; the --if-plan token from --dry-run already binds the reviewed ledger\n", 2);
-  }
+  if (v["if-unchanged"] != null) return ifUnchangedNotHere("issuemd body --from-manifest", "already binds the reviewed ledger");
   const dry = !!v["dry-run"];
   const plan = v["if-plan"];
   // The manifest is read with the ledger when the executor opens it; the
   // executor computes the plan token and compares it with --if-plan.
-  const input = plan != null && !parsePlanToken(plan)
-    ? err("issuemd body --from-manifest: --if-plan expects a token from the preview (v2:DATE:HASH, or v1:HASH)\n", 2)
-    : { manifest };
+  const input = manifestInput("issuemd body --from-manifest", plan, manifest);
   return executeWrite(context, file, dry, {
     guard: dryRunOrIfPlan("issuemd body --from-manifest"),
     sourceGate: false,

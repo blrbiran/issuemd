@@ -30,14 +30,14 @@ import { createdNote, editBaseline, gateCandidate, toArray, type ArchiveRefusalT
 import { replayCommand, shellWord } from "../../cli-preview.js";
 import { err, missingIssue, type CliResult } from "../../cli-result.js";
 import type { Values } from "../../cli-shared.js";
-import { type CloseNoteInventory, inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../close-notes.js";
+import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../close-notes.js";
 import { parseLedger, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, structuralView, validateSerializedArchive, type Diagnostic } from "../../ledger.js";
 import { shellQuote, shortenNote } from "../../cli-text.js";
 import {
   planOpenClose, criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
 } from "../../close-workflow.js";
 import { bodyBlocksFor } from "../../document-index.js";
-import { freedIdsNote, freedIds, locateSection, planSectionDrop } from "../../drop.js";
+import { freedIds, locateSection, planSectionDrop } from "../../drop.js";
 import { criteriaOccurrences, criteriaTextFromOccurrences, endsInFence, escapeCell, reclaimEmptyAutoAppendix, removeArchivedPointer, replaceCell, unescapeCell } from "../../ledger-edit.js";
 import { findRow, spanText, type FoundRow } from "../../ledger-read.js";
 import { planBound } from "../text.js";
@@ -56,8 +56,6 @@ import { receiptIds } from "../../cli-format.js";
 import { closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, conservationProblem, planSectionRestore, sectionPointers } from "../../compaction.js";
 import { noChanges } from "../noop.js";
 import { checkLedger, checkParsedLedger } from "../../ledger-check.js";
-
-type Ledger = ReturnType<typeof parseLedger>;
 
 /** The `--note`/`--note-file` text as the command read it: its lines and their digest. */
 export type CloseNoteText = { lines: string[]; digest: string };
@@ -86,19 +84,9 @@ export type CloseInput = {
 export const closeStaleWording = (file: string, bound?: true) =>
   `issuemd close: --if-plan no longer matches the candidate${bound ? ` ${planBound(file)}` : ""}\n`;
 
-/** What planOpenClose reads, through the snapshot (round 73: no IO of its own). */
-export function closeServices(snap: WriteSnapshot, archiveNameHint: (file: string) => string, stale: (message: string) => CliResult) {
-  return {
-    archiveNameHint,
-    quoteFile: shellQuote,
-    history: (ledger: Ledger, inventory: CloseNoteInventory, idText: string) => snap.archive().noteHistory(ledger, inventory, idText),
-    freedNote: (before: Ledger, after: Ledger) =>
-      freedIdsNote(before, after, () => snap.archive().moveReservations().facts),
-    stalePlan: (tokenMismatch?: true) => stale(closeStaleWording(snap.file, tokenMismatch)),
-    writesSupported: () => snap.archive().writesSupported(),
-    identity: () => snap.identityKey(),
-  };
-}
+/** What planOpenClose reads besides its input: the snapshot, and the command's archive hint and stale-plan refusal. */
+const closeServices = (snap: WriteSnapshot, archiveNameHint: (file: string) => string, stale: (message: string) => CliResult) =>
+  ({ snap, archiveNameHint, stalePlan: (tokenMismatch?: true) => stale(closeStaleWording(snap.file, tokenMismatch)) });
 
 /** One frame's published or previewed shape in `extra.archive`. */
 const archiveOf = (frame: { kind: string; key: string; sha256: string; lines: number; bytes: number; appended: boolean }) => ({

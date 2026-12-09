@@ -225,6 +225,16 @@ function ledgerDiff(file: string, loaded: Loaded, lines: readonly string[]): str
   return unifiedDiff(loaded.lines, [...lines], file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
 }
 
+type ResultMeta = { receipt: string | undefined; report: string | undefined; warnings: Diagnostic[]; extra?: Record<string, unknown> };
+/** A successful preview; every branch prints its own stdout, diff and stderr parts, in its own order. */
+function previewed(loaded: Loaded, stdout: string, diff: string, stderr: string, { receipt, report, warnings, extra }: ResultMeta): CliResult {
+  return { code: 0, stdout, stderr, meta: { dryRun: true, snapshot: loaded.snapshot, diff, receipt: previewReceipt(receipt), report, warnings, ...(extra ? { extra } : {}) } };
+}
+/** A successful apply that wrote `content`. */
+function applied(loaded: Loaded, content: string, stderr: string, { receipt, report, warnings, extra }: ResultMeta, stdout = ""): CliResult {
+  return { code: 0, stdout, stderr, meta: { dryRun: false, snapshot: snapshotOf(content), snapshotBefore: loaded.snapshot, receipt, report, warnings, ...(extra ? { extra } : {}) } };
+}
+
 /** An apply that found the ledger already as asked: "(no changes)" on stdout, so a retrying caller can tell it from a write. */
 function appliedNoChanges(loaded: Loaded, receipt: string | undefined, report: string | undefined): CliResult {
   return { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, receipt, report, warnings: [] } };
@@ -278,13 +288,10 @@ function commitLedgerOnly(
   if ("code" in gated) return gated;
   const { newLines, content, report, introducedWarnings, unchanged } = gated;
   const { receipt, writeWarnings = [] } = options;
-  const extra = options.extra ? { extra: options.extra } : {};
+  const meta = { receipt, report, warnings: [...introducedWarnings, ...writeWarnings], extra: options.extra };
   if (dryRun) {
     const diff = ledgerDiff(file, loaded, newLines);
-    return {
-      code: 0, stdout: diff || "(no changes)\n", stderr: (report ?? "") + snapshotNote(context, loaded, options.apply),
-      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt: previewReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
-    };
+    return previewed(loaded, diff || "(no changes)\n", diff || "(no changes)", (report ?? "") + snapshotNote(context, loaded, options.apply), meta);
   }
   // A verb that asked for the state the ledger is already in changed nothing;
   // say that on stdout (the same words `--dry-run` uses) instead of exiting 0
@@ -299,10 +306,7 @@ function commitLedgerOnly(
   // The caller learns what landed and which bytes to feed the next
   // --if-unchanged, without a second `show` (dogfood #122).
   const receiptLine = receipt ? writeReceipt(file, receipt, content) : "";
-  return {
-    code: 0, stdout: "", stderr: (report ?? "") + receiptLine + hardLinkNote(file, loaded) + releaseWarning,
-    meta: { dryRun: false, snapshot: snapshotOf(content), snapshotBefore: loaded.snapshot, receipt, report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
-  };
+  return applied(loaded, content, (report ?? "") + receiptLine + hardLinkNote(file, loaded) + releaseWarning, meta);
 }
 
 /**
@@ -320,13 +324,10 @@ function commitWithTarget(
   if ("code" in gated) return gated;
   const { newLines, content, introducedWarnings } = gated;
   const { receipt } = options;
-  const extra = options.extra ? { extra: options.extra } : {};
+  const meta = { receipt, report: gated.report, warnings: introducedWarnings, extra: options.extra };
   if (dryRun) {
     const diff = ledgerDiff(file, loaded, newLines) + target.previewDiff;
-    return {
-      code: 0, stdout: diff, stderr: (gated.report ?? "") + snapshotNote(context, loaded, options.apply),
-      meta: { dryRun: true, snapshot: loaded.snapshot, diff, receipt: previewReceipt(receipt), report: gated.report, warnings: introducedWarnings, ...extra },
-    };
+    return previewed(loaded, diff, diff, (gated.report ?? "") + snapshotNote(context, loaded, options.apply), meta);
   }
   const changedInputs = inputsRefusal(context, file, loaded.path);
   if (changedInputs) return changedInputs;
@@ -364,11 +365,8 @@ function commitWithTarget(
   if ("code" in unlocked) return unlocked;
   const { value, releaseWarning } = unlocked;
   const created = target.prepared.current ? "" : target.created;
-  return {
-    code: 0, stdout: "",
-    stderr: (gated.report ?? "") + (receipt ? writeReceipt(file, receipt, content) : "") + created + value.targetNote + value.ledgerNote + hardLinkNote(file, loaded) + releaseWarning,
-    meta: { dryRun: false, snapshot: snapshotOf(content), snapshotBefore: loaded.snapshot, receipt, report: gated.report, warnings: introducedWarnings, ...extra },
-  };
+  return applied(loaded, content,
+    (gated.report ?? "") + (receipt ? writeReceipt(file, receipt, content) : "") + created + value.targetNote + value.ledgerNote + hardLinkNote(file, loaded) + releaseWarning, meta);
 }
 
 /**
@@ -398,10 +396,7 @@ function commitUngated(context: RunContext, file: string, loaded: Loaded, candid
     const failed = writeFiles(["preview-too"]);
     if (failed) return failed;
     const diff = ledgerDiff(file, loaded, candidate);
-    return {
-      code: 0, stdout: (diff || "(no changes)\n") + "\n" + report, stderr: snapshotNote(context, loaded),
-      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt: previewReceipt(receipt), report, warnings: [] },
-    };
+    return previewed(loaded, (diff || "(no changes)\n") + "\n" + report, diff || "(no changes)", snapshotNote(context, loaded), { receipt, report, warnings: [] });
   }
   const content = joinDocument(candidate, loaded.doc);
   const unchanged = candidate.length === loaded.lines.length && candidate.every((line, index) => line === loaded.lines[index]);
@@ -418,12 +413,7 @@ function commitUngated(context: RunContext, file: string, loaded: Loaded, candid
   if (failed) return { ...failed, stderr: receiptLine + failed.stderr };
   // Same words as every other no-op write, and as the preview: a retrying
   // caller can tell "already done" from "just done".
-  return {
-    code: 0,
-    stdout: (unchanged ? "(no changes)\n\n" : "") + report,
-    stderr: receiptLine,
-    meta: { dryRun: false, snapshot: snapshotOf(content), snapshotBefore: loaded.snapshot, receipt, report, warnings: [] },
-  };
+  return applied(loaded, content, receiptLine, { receipt, report, warnings: [] }, (unchanged ? "(no changes)\n\n" : "") + report);
 }
 
 function gateArchiveCandidate(file: string, loaded: Pick<Loaded, "doc" | "lines" | "normalized">, before: Diagnostic[], candidate: string[], frames: FrameInput[], options: CommitOptions = {}) {
@@ -468,6 +458,8 @@ function commitWithFrames(
   const problem = options.beforeLock?.(newLines);
   if (problem) return { result: publishRefusal(file, loaded.snapshot, problem) };
   const { receipt, writeWarnings = [] } = options;
+  // No `extra` on this branch's results.
+  const meta = { receipt, report, warnings: [...introducedWarnings, ...writeWarnings] };
   const source = joinDocument(loaded.lines, loaded.doc);
   let prepared: ReturnType<typeof prepareArchiveForPublish>;
   try {
@@ -490,10 +482,7 @@ function commitWithFrames(
     const tail = options.archiveSummary ? archiveFrameSummary(prepared, frames, append.described) : archiveTailDiff(prepared, append);
     const shown = (diff + tail) || "(no changes)\n";
     return {
-      result: {
-        code: 0, stdout: shown, stderr: (report ?? "") + notes + archiveSnapshot + snapshotNote(context, loaded, options.apply),
-        meta: { dryRun: true, snapshot: loaded.snapshot, diff: shown, receipt: previewReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings] },
-      },
+      result: previewed(loaded, shown, shown, (report ?? "") + notes + archiveSnapshot + snapshotNote(context, loaded, options.apply), meta),
       preview: { name: prepared.name, created: !prepared.current, frames: append.described },
     };
   }
@@ -552,14 +541,7 @@ function commitWithFrames(
   const archiveNote = archive.durable ? "" : `note: written; durability not confirmed (directory fsync: ${archive.code ?? "unknown"})\n`;
   const finalContent = unchangedLedger ? source : content;
   const receiptLine = receipt && !unchangedLedger ? writeReceipt(file, receipt, finalContent) : "";
-  return {
-    result: {
-      code: 0, stdout: "",
-      stderr: (report ?? "") + notes + receiptLine + archiveNote + value.ledgerNote + hardLinkNote(file, loaded) + releaseWarning,
-      meta: { dryRun: false, snapshot: snapshotOf(finalContent), snapshotBefore: loaded.snapshot, receipt, report, warnings: [...introducedWarnings, ...writeWarnings] },
-    },
-    archive,
-  };
+  return { result: applied(loaded, finalContent, (report ?? "") + notes + receiptLine + archiveNote + value.ledgerNote + hardLinkNote(file, loaded) + releaseWarning, meta), archive };
 }
 
 /** §5.5: the archive part of a preview — each new frame's heading and size, no payload. */
