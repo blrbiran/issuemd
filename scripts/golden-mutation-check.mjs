@@ -17,6 +17,8 @@
  *  - control (no mutation): a retirable test that fails here depends on its
  *    environment and is a gap;
  *  - RESIDENT: mutations earlier rounds found worth keeping;
+ *  - RETIRED_REACH (scripts/golden-mutants.mjs): aimed at the round-73
+ *    retired tests no generated mutant reached; judged like RESIDENT;
  *  - BLIND_SPOTS (scripts/golden-mutants.mjs): aimed at what the corpus
  *    normalizes on replay. Verified against the whole corpus; one the corpus
  *    does not catch is reported as a CORPUS BLIND SPOT (never "fixed" by
@@ -25,7 +27,7 @@
  *    run once under `bun test --coverage --coverage-reporter=lcov`; every
  *    runtime module they execute gets --per-module mutants (literal insert,
  *    exit code ±1) chosen with --seed. --modules REGEX narrows the modules
- *    (smoke runs); --no-static skips RESIDENT and BLIND_SPOTS.
+ *    (smoke runs); --no-static skips RESIDENT, RETIRED_REACH and BLIND_SPOTS.
  *
  * Rule (per test, not per batch): a retirable test that fails under a mutant
  * while none of its own corpus cases (`cases` in the list) does is a gap,
@@ -35,9 +37,9 @@
  *
  * --only ID runs just the named mutant instead of the batch; repeat the flag
  * for several. An ID is one mutant name exactly as printed in its JSON line
- * (never split on commas: generated names contain them): a RESIDENT or
- * BLIND_SPOTS name, a generated name with --auto, or "control (no mutation)".
- * A static blind-spot ID needs no --auto and no coverage run. An ID that
+ * (never split on commas: generated names contain them): a RESIDENT,
+ * RETIRED_REACH or BLIND_SPOTS name, a generated name with --auto, or
+ * "control (no mutation)". A static ID needs no --auto and no coverage run. An ID that
  * matches no mutant is a usage error (exit 2) before any mutant runs; with
  * --auto, generated names can only be checked after generation, so a typo
  * there costs the coverage run (it is skipped when every ID is static).
@@ -62,7 +64,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, wr
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant } from "./golden-mutants.mjs";
+import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant, RETIRED_REACH } from "./golden-mutants.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** Each mutation changes observable CLI behavior in one family of commands. Located by text. */
@@ -145,12 +147,14 @@ const run = (command, argv, options) => new Promise((done, fail) => {
   child.on("close", (status) => done(status));
 });
 
-async function failingTests(dir, files) {
-  const xml = join(dir, "junit.xml");
-  await run("bun", ["test", ...files, "--reporter=junit", `--reporter-outfile=${xml}`], { cwd: dir, env: { ...process.env, TZ: "UTC" } });
+/**
+ * The failing test cases of a bun JUnit report: `{ file, key }`, the key being
+ * `describe > … > name`. bun puts `file=` on the file's suite and on every
+ * describe, so the outermost suite (the file) is the one left out of the key.
+ */
+export function junitFailures(text) {
   const failed = [];
   const stack = [];
-  const text = readFileSync(xml, "utf8");
   const decode = (value) => value?.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   for (const match of text.matchAll(/<(\/?)(testsuite|testcase)\b([^>]*?)(\/?)>/g)) {
     const [, closing, kind, attrs, selfClosing] = match;
@@ -163,14 +167,32 @@ async function failingTests(dir, files) {
     const body = text.slice(match.index + match[0].length, text.indexOf("</testcase>", match.index));
     if (!body.includes("<failure")) continue;
     const file = /\sfile="([^"]*)"/.exec(attrs)?.[1] ?? stack.find((suite) => suite.file)?.file;
-    failed.push({ file, key: [...stack.filter((suite) => !suite.file).map((suite) => suite.name), decode(/\sname="([^"]*)"/.exec(attrs)?.[1])].join(" > ") });
+    failed.push({ file, key: [...stack.slice(1).map((suite) => suite.name), decode(/\sname="([^"]*)"/.exec(attrs)?.[1])].join(" > ") });
   }
   return failed;
 }
 
+/**
+ * The `files` a bun JUnit report shows no test case for: a file that failed
+ * to load (a missing fixture at module scope) runs nothing, so none of its
+ * tests can ever fail and be counted as caught.
+ */
+export function junitUnrun(text, files) {
+  const ran = new Set([...text.matchAll(/<testcase\b[^>]*?\sfile="([^"]*)"/g)].map((match) => match[1]));
+  return files.filter((file) => !ran.has(file));
+}
+
+async function failingTests(dir, files) {
+  const xml = join(dir, "junit.xml");
+  await run("bun", ["test", ...files, "--reporter=junit", `--reporter-outfile=${xml}`], { cwd: dir, env: { ...process.env, TZ: "UTC" } });
+  const text = readFileSync(xml, "utf8");
+  return { failed: junitFailures(text), unrun: junitUnrun(text, files) };
+}
+
 /** The tree every mutant starts from: the work tree, or REV. */
 function snapshot(dir, rev) {
-  const parts = ["src", "tests", "bin", "scripts", "fixtures", "golden", "package.json", "tsconfig.json", "tsconfig.test.json", "bunfig.toml"];
+  // TEMPLATE.md: test files read it at module scope.
+  const parts = ["src", "tests", "bin", "scripts", "fixtures", "golden", "TEMPLATE.md", "package.json", "tsconfig.json", "tsconfig.test.json", "bunfig.toml"];
   if (rev) {
     const archive = spawnSync("git", ["archive", "--format=tar", rev, ...parts.filter((part) => spawnSync("git", ["cat-file", "-e", `${rev}:${part}`], { cwd: root }).status === 0)], { cwd: root, maxBuffer: 1 << 30 });
     if (archive.status !== 0) throw new Error(`git archive ${rev} failed: ${archive.stderr}`);
@@ -232,7 +254,7 @@ async function main() {
     const sources = sourcesOf(base);
     const mutants = [{ name: "control (no mutation)", control: true }];
     if (!noStatic) {
-      for (const mutant of RESIDENT) mutants.push(locateMutant(mutant, sources));
+      for (const mutant of [...RESIDENT, ...RETIRED_REACH]) mutants.push(locateMutant(mutant, sources));
       for (const mutant of BLIND_SPOTS) mutants.push({ ...locateMutant(mutant, sources), blindSpot: true });
     }
     const staticNames = new Set(mutants.map((mutant) => mutant.name));
@@ -276,7 +298,9 @@ async function main() {
           console.log(JSON.stringify({ mutation: mutant.name, unbuildable: true }));
           return;
         }
-        const failed = await failingTests(dir, files);
+        const { failed, unrun } = await failingTests(dir, files);
+        // Unmutated, every retirable file must run: one that does not load could never be caught.
+        if (mutant.control && unrun.length) throw new Error(`control: no test ran in ${unrun.join(", ")} (the file failed to load in the snapshot)`);
         const report = join(dir, "golden-report.json");
         // A blind spot is judged against the whole corpus; the rest against the retirable tests' cases.
         const only = mutant.blindSpot ? [] : ["--only", caseIds.join(",")];

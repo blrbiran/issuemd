@@ -13,9 +13,9 @@ import { caseId, chooseTokenMode, faithfulTo, harvestId, dateKeepers, dateReason
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { extractToken, maskedFiles, maskFileKeys, normalizeIdentityTokens } from "../scripts/golden-normalize.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant, mutantSites } from "../scripts/golden-mutants.mjs";
+import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant, mutantSites, RETIRED_REACH } from "../scripts/golden-mutants.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { failingCaseIds, judgeMutant, parseOnly, runWorkers, selectMutants } from "../scripts/golden-mutation-check.mjs";
+import { failingCaseIds, judgeMutant, junitFailures, junitUnrun, parseOnly, runWorkers, selectMutants } from "../scripts/golden-mutation-check.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { createReplay } from "../scripts/golden-replay.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
@@ -892,6 +892,59 @@ describe("generated mutants (spec 13 I11)", () => {
     }
     expect(() => locateMutant({ name: "x", edits: [{ find: "no such text anywhere \u0000", replace: "" }] }, sources)).toThrow("found in no source file");
   });
+
+  test("a failing test inside a describe keeps the describe in its key (bun's junit gives the describe a file too)", () => {
+    // The shape bun 1.3 writes: the file's suite and each describe both carry file=.
+    const xml = [
+      '<testsuites name="bun test">',
+      '  <testsuite name="src/a.test.ts" file="src/a.test.ts" tests="3">',
+      '    <testsuite name="write &amp; receipts" file="src/a.test.ts" line="74" tests="2">',
+      '      <testcase name="ok" classname="write &amp; receipts" file="src/a.test.ts" line="76" />',
+      '      <testcase name="all &quot;report&quot;" classname="write &amp; receipts" file="src/a.test.ts" line="85">',
+      '        <failure type="AssertionError" />',
+      '      </testcase>',
+      '    </testsuite>',
+      '    <testcase name="top" file="src/a.test.ts" line="90">',
+      '      <failure type="AssertionError" />',
+      '    </testcase>',
+      '  </testsuite>',
+      '</testsuites>',
+    ].join("\n");
+    expect(junitFailures(xml)).toEqual([
+      { file: "src/a.test.ts", key: 'write & receipts > all "report"' },
+      { file: "src/a.test.ts", key: "top" },
+    ]);
+  });
+
+  test("a test file that ran no test case (it failed to load) is named, so the control can stop", () => {
+    const xml = [
+      '<testsuites name="bun test">',
+      '  <testsuite name="src/a.test.ts" file="src/a.test.ts" tests="1">',
+      '    <testcase name="ok" file="src/a.test.ts" line="3" />',
+      '  </testsuite>',
+      '  <testsuite name="src/b.test.ts" file="src/b.test.ts" tests="0">',
+      '  </testsuite>',
+      '</testsuites>',
+    ].join("\n");
+    expect(junitUnrun(xml, ["src/a.test.ts", "src/b.test.ts", "src/c.test.ts"])).toEqual(["src/b.test.ts", "src/c.test.ts"]);
+  });
+
+  test("the retired-reach mutants have unique names and apply to the current source", () => {
+    const sources = (readdirSync(join(import.meta.dir, "../src"), { recursive: true }) as string[])
+      .filter((name) => name.endsWith(".ts") && !/\.(test|d)\.ts$/.test(name))
+      .map((name) => ({ file: `src/${name}`, text: readFileSync(join(import.meta.dir, "../src", name), "utf8") }));
+    const names = RETIRED_REACH.map((mutant: { name: string }) => mutant.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.every((name: string) => name.startsWith("reach: "))).toBe(true);
+    for (const reach of RETIRED_REACH) {
+      const mutant = locateMutant(reach, sources);
+      const text = sources.find((source) => source.file === mutant.file)!.text;
+      const mutated = applyMutant(text, mutant);
+      expect(mutated).not.toBe(text);
+      const out = ts.transpileModule(mutated, { reportDiagnostics: true, fileName: mutant.file });
+      expect(out.diagnostics ?? []).toEqual([]);
+    }
+  });
 });
 
 describe("mutation check decision (spec 13 I11)", () => {
@@ -999,4 +1052,20 @@ test("golden-retire keeps the first pinned date-dependent test per verb as the d
   expect(out.status).toBe(0);
   expect(JSON.parse(out.stdout.slice(0, out.stdout.lastIndexOf("}") + 1)).reasons).toEqual({ "kept as the date witness for close": 1 });
   expect(JSON.parse(readFileSync(join(dir, "list.json"), "utf8")).map(({ name, cases }: { name: string; cases: string[] }) => [name, cases])).toEqual([["b closes", ["w2"]]]);
+});
+
+// Round 74: --list gives names as the test runner prints them (escapes
+// resolved), the way golden-mutation-check matches them against JUnit.
+test("golden-retire --list names a test and its describe as the runner prints them", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const dir = tempDir("issuemd-golden-escape-");
+  const file = "tests/golden-retire-escape.fixture.ts";
+  const item = { id: "e1", argv: ["show", "x.md", "1"], dirs: 1, files: {}, identities: {}, env: {},
+    sources: [`${file}:6`], sites: [`${file}:7`], expected: { code: 0 }, faithful: true };
+  writeFileSync(join(dir, "corpus.json.gz"), gzipSync(JSON.stringify({ version: 2, blobs: {}, cases: [item], skippedSources: {} })));
+  const out = spawnSync("node", ["scripts/golden-retire.mjs", "--corpus", join(dir, "corpus.json.gz"),
+    "--files", "^tests/golden-retire-escape\\.fixture\\.ts$", "--list", join(dir, "list.json")], { cwd: join(import.meta.dir, ".."), encoding: "utf8" });
+  expect(out.status).toBe(0);
+  expect(JSON.parse(readFileSync(join(dir, "list.json"), "utf8")).map(({ name, chain }: { name: string; chain: string[] }) => [chain, name]))
+    .toEqual([[['a "quoted" group'], 'shows "(archived)"']]);
 });

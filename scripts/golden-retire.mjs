@@ -213,7 +213,8 @@ if (apply && retirable.length) {
   }
   writeFileSync(registry, JSON.stringify(entries, null, 2) + "\n");
 }
-if (listPath) writeFileSync(listPath, JSON.stringify(retirable.map(({ file, source, name, chain, cases }) => ({ file, source, name, chain, cases }))) + "\n");
+// Names as the runner prints them (escapes resolved): golden-mutation-check matches them against JUnit.
+if (listPath) writeFileSync(listPath, JSON.stringify(retirable.map(({ file, source, name, chain, cases }) => ({ file, source, name: unescape(name), chain: chain.map(unescape), cases }))) + "\n");
 const top = Object.entries(reasonCounts).sort((a, b) => b[1] - a[1]).slice(0, 25);
 console.log(JSON.stringify({ files: files.length, tests: total, retirable: retirable.length, applied: apply, reasons: Object.fromEntries(top) }, null, 1));
 if (!apply) for (const result of retirable.slice(0, 40)) console.log(`  ${result.source}  ${result.name.slice(0, 70)}`);

@@ -268,3 +268,75 @@ export const BLIND_SPOTS = [
     }],
   },
 ];
+
+/**
+ * Static mutants aimed at the round-73 retired tests that no generated
+ * mutant reached (36 of 115 at --per-module 2, seed 73; round 74, spec §7.2).
+ * Each changes one behaviour such a test asserted, so the check can show the
+ * corpus catches it without the test. Judged like RESIDENT (against the
+ * retirable tests' own cases); the comment names the tests it aims at.
+ */
+export const RETIRED_REACH = [
+  // round22 "body --append warns when it pushes an issue over the limits"
+  { name: "reach: W201 over-limit warning not printed", edits: [{ find: "stderr: result.stderr + `W201: #${id} ${message}\\n`,", replace: "stderr: result.stderr + (message ? \"\" : \"W201\\n\")," }] },
+  // round22 "body, close, reopen, new, split and limits all report"
+  { name: "reach: body append receipt wording", edits: [{ find: "`#${idText} body appended, ${bytes} bytes`", replace: "`#${idText} body append, ${bytes} bytes`" }] },
+  // round35-batch "check --json exposes the reference ceiling W271 uses"
+  { name: "reach: check --json reference ceiling", edits: [{ find: "return { ceiling: referenceCeiling(ledger), tableMax:", replace: "return { ceiling: referenceCeiling(ledger) + 1, tableMax:" }] },
+  // round35-batch1 "#171 W271's 'register the id' works"
+  { name: "reach: new --id registers note wording", edits: [{ find: "registersNote = `note: registers #${idText} referenced at L", replace: "registersNote = `note: register #${idText} referenced at L" }] },
+  // round35-batch1 "body --from-manifest leaves the same bytes as the equivalent single body writes"
+  { name: "reach: manifest splice adds a blank line", edits: [{ find: "candidate = insertBlock(removeLines(candidate, block.line, block.end - block.line + 1), block.line, [heading, \"\", ...incoming]);", replace: "candidate = insertBlock(removeLines(candidate, block.line, block.end - block.line + 1), block.line, [heading, \"\", \"\", ...incoming]);" }] },
+  // round35-batch1 "#201 the duplicate-label refusal uses file line numbers"
+  { name: "reach: duplicate-label refusal line numbers", edits: [{ find: "const existing = old.get(label)?.map((line) => `L${line + offset}`)", replace: "const existing = old.get(label)?.map((line) => `L${line + offset + 1}`)" }] },
+  // round36-small "#209 manifest body errors carry one prefix … inner issue headings are refused"
+  { name: "reach: inner issue heading input line", edits: [{ find: "contains an issue heading at input L${inner + 1}", replace: "contains an issue heading at input L${inner}" }] },
+  // round37-marker-guard "body --from-manifest: refused without \"(archived)\", allowed with it"
+  { name: "reach: manifest (archived) token", edits: [{ find: "export const ARCHIVED_REMOVE = \"(archived)\";", replace: "export const ARCHIVED_REMOVE = \"(archive)\";" }] },
+  // round39-input-snapshot "narrow --note-file and --criteria-file: changed input is E132"
+  { name: "reach: E132 names the inputs in reverse order", edits: [{ find: "const read = orderedInputs(context).map(({ flag, spec }) => ({ flag, path: spec }));", replace: "const read = orderedInputs(context).reverse().map(({ flag, spec }) => ({ flag, path: spec }));" }] },
+  // round39-input-snapshot "swapping input flags between preview and apply still applies"
+  { name: "reach: operation digest follows the flag order", edits: [{ find: "    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)\n    .map(([flag, value]) => [flag, FILE_INPUTS.has(flag) ? true : value]);", replace: "    .map(([flag, value]) => [flag, FILE_INPUTS.has(flag) ? true : value]);" }] },
+  // round39-next-command "compact --dry-run applies with --if-plan"
+  { name: "reach: next command joins --if-plan with =", edits: [{ find: "const gate = apply.kind === \"if-plan\" ? [\"--if-plan\", apply.token]", replace: "const gate = apply.kind === \"if-plan\" ? [`--if-plan=${apply.token}`]" }] },
+  // round39-paren-label "paren label without colon anchors --label and --before"
+  { name: "reach: colon-less paren label not a label", edits: [{ find: "if (bare && /^[ \\t]*$/.test(after)) return", replace: "if (bare && /^[ \\t]+$/.test(after)) return" }] },
+  // round39-paren-label "W261 receipt and check name the same line and the unreadable line"
+  { name: "reach: unreadable criteria label wording", edits: [{ find: "' is not read as a label; write **验收判据**：", replace: "' is not read as label; write **验收判据**：" }] },
+  // round39-paren-label "an unreadable-looking line inside another criteria block is not named"
+  { name: "reach: unreadable line inside another criteria block named", edits: [{ find: "(isCriteriaLabel(block.label) && line > block.line && line < block.line + block.lines.length))) continue;", replace: "false)) continue;" }] },
+  // round40-expunge "a second expunge appends rows only, under the same header"
+  { name: "reach: expunge appends right under the header", edits: [{ find: "while (tableEnd + 1 < lines.length && lines[tableEnd + 1]!.trimStart().startsWith(\"|\")) tableEnd++;", replace: "while (false) tableEnd++;" }] },
+  // round40-missing-ids "an id a close note reserves is not W282"
+  { name: "reach: W282 ignores close-note reservations", edits: [{ find: "for (const id of inventoryCloseNotes(parsed).reservedIds) mark(Number.parseInt(id, 10));", replace: "" }] },
+  // round40-refusal-copy "a stamped sentence-form round with a list appends without W268"
+  { name: "reach: a round stamp no longer stops the criteria scan", edits: [{ find: "if (visibleStamp(lines[index]!)) break;", replace: "if (visibleStamp(lines[index]!) && index < 0) break;" }] },
+  // round40-refusal-copy "append dry-run prints the W281 note like the real write"
+  { name: "reach: W281 read note code", edits: [{ find: "under another label (W281); that item is not criteria", replace: "under another label (W 281); that item is not criteria" }] },
+  // round40-supersedes "--supersedes writes a new frame with the attribute; the old frame stays"
+  { name: "reach: show's superseded-by mark", edits: [{ find: "`，已被 ${note.supersededBy} 取代`", replace: "`，被 ${note.supersededBy} 取代`" }] },
+  // round40-supersedes "--supersedes always writes, even with the same text as the latest note"
+  { name: "reach: --supersedes with the latest note's text is a duplicate", edits: [{ find: "(supersedes == null || latest.supersedes === supersedes)) {", replace: "(supersedes == null || latest.supersedes == null || latest.supersedes === supersedes)) {" }] },
+  // round40-supersedes "a hand-edited dangling, cross-id, later or twice-superseded marker is W273"
+  { name: "reach: W273 missing-target wording", edits: [{ find: "else if (!keys.has(target)) at(\"which does not exist\");", replace: "else if (!keys.has(target)) at(\"which is missing\");" }] },
+  // round40-supersedes "fix wave: show never presents an invalid relation (W273) as a link"
+  { name: "reach: an invalid supersedes relation still shown", edits: [{ find: "    const at = (message: string) => {\n      note.supersedesInvalid = true;\n", replace: "    const at = (message: string) => {\n" }] },
+  // round40-supersedes "fix wave: --note-file works with --supersedes"
+  { name: "reach: multi-line superseding note loses the attribute", edits: [{ find: "${supersedes == null ? \"\" : ` supersedes=${supersedes}`}", replace: "${supersedes == null || lines.length > 1 ? \"\" : ` supersedes=${supersedes}`}" }] },
+  // round41-append-review-label "three same-day review appends become the label, 2 and 3, each stamped"
+  { name: "reach: relabel note wording", edits: [{ find: "`note: renamed **${relabeled.from}** to **${relabeled.to}**", replace: "`note: relabeled **${relabeled.from}** to **${relabeled.to}**" }] },
+  // round41-preview-verbs "compact / body --append / expunge preview receipt"
+  { name: "reach: preview receipt prefix", edits: [{ find: "`preview: ${receipt}` : receipt", replace: "`previewing: ${receipt}` : receipt" }] },
+  // round41-tails "manifest: an item differing … only by trailing blank lines is (no changes)"
+  { name: "reach: manifest compares trailing blank lines", edits: [{ find: "const wanted = trimBlank(reconciled.lines);", replace: "const wanted = reconciled.lines;" }] },
+  // round41-tails "manifest: changing one word in the middle is still replaced"
+  { name: "reach: manifest replaced receipt wording", edits: [{ find: "`#${target.id} body replaced, ${Buffer.byteLength(", replace: "`#${target.id} body rewritten, ${Buffer.byteLength(" }] },
+  // round42-batch-summary "batch preview and apply report matching totals before the final next line"
+  { name: "reach: batch summary wording", edits: [{ find: "kept ${kept} ids unchanged; skipped ${totals.skipped}", replace: "kept ${kept} id(s) unchanged; skipped ${totals.skipped}" }] },
+  // round42-expunge-merge "a suffixed merge target is a different id: #98a is not covered by #98"
+  { name: "reach: merge target coverage ignores the suffix", edits: [{ find: "rows.some((row) => row.ids.some((span) => spanCovers(span, id)));", replace: "rows.some((row) => row.ids.some((span) => spanCovers({ ...span, suffix: id.suffix }, id)));" }] },
+  // round42-expunge-merge "a remaining range row still covers the target: no refusal"
+  { name: "reach: a remaining range row does not hold a merge target", edits: [{ find: "const remainingClosed = ledger.rows.closed.filter((row) => !removedLines.has(row.line));", replace: "const remainingClosed = ledger.rows.closed.filter((row) => !removedLines.has(row.line) && row.ids.every((span) => span.start === span.end));" }] },
+  // round42-token-identity: four "another file" refusals
+  { name: "reach: wrong-file refusal wording", edits: [{ find: "E132 this preview was made for another file (${file})", replace: "E132 this preview was made for another ledger (${file})" }] },
+];
