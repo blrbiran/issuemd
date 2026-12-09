@@ -51,7 +51,7 @@ import { unifiedDiff } from "../write.js";
 import { joinDocument, testStage, writeAtomically } from "../io.js";
 import { archiveIndexEnabled } from "../archive-index-config.js";
 import {
-  archiveFrameHeading, archiveTailDiff, archiveWritesSupported, faultPoint, planArchiveAppend, prepareArchiveForPublish, publishFrames, setArchiveIndexWrite,
+  archiveFrameHeading, archiveTailDiff, archiveWritesSupported, faultPoint, planArchiveAppend, prepareArchiveForPublish, publishFrames,
   type FrameInput, type PreparedArchive, type PreparedPublication, type PublishedArchive, type PublishedFrame, type SiblingScan,
 } from "../archive-file.js";
 import { parsePlanToken } from "../body-manifest.js";
@@ -505,7 +505,7 @@ function commitWithFrames(
 
   const sourceSha = createHash("sha256").update(source, "utf8").digest("hex");
   // The ledger's own marker is authoritative, wherever it sits in the file.
-  setArchiveIndexWrite(archiveIndexEnabled(loaded.lines));
+  const indexWrite = archiveIndexEnabled(loaded.lines);
   let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { archive: PublishedArchive; ledgerNote: string }>>;
   // Set once the frames are on disk: a ledger write that throws after that
   // point must not claim "nothing written" (review #7).
@@ -521,7 +521,7 @@ function commitWithFrames(
       const refusal = options.beforePublish?.(loaded.lines, newLines);
       if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
       if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
-      const published = publishFrames(prepared, frames, ownsLock);
+      const published = publishFrames(prepared, frames, ownsLock, indexWrite);
       if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
       if ("refusal" in published) return { refusal: () => refuse(published.refusal, published.code) };
       landed = published;

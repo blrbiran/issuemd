@@ -41,7 +41,6 @@ import { findDashPatternHint } from "./cli-preview.js";
 
 import { jsonReadFailure, knownOptionFor, mergeListFilters, OPTIONS, PER_ID_WRITES } from "./cli-shared.js";
 
-import { resetArchiveIndexWrite, setArchiveIndexWrite } from "./archive-file.js";
 import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -354,18 +353,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
       );
   }
   };
-  // Round 60: the archive index is on unless the ledger or the environment
-  // turns it off. Only a publishing write can create it, so this flag is read
-  // once per command here and consulted under the publish path.
-  // The publish path re-decides from the ledger's parsed lines (the executor's frame branch);
-  // this default only covers work that runs before the ledger is read.
-  setArchiveIndexWrite(true);
-  let dispatched: BinResult;
-  try {
-    dispatched = withInputSnapshot(context, await dispatch());
-  } finally {
-    resetArchiveIndexWrite();
-  }
+  const dispatched = withInputSnapshot(context, await dispatch());
   const batchLine = dispatched.meta?.batchLine;
   const reported = batchLine ? { ...dispatched, stderr: dispatched.stderr + batchLine } : dispatched;
   const result = isWrite ? withNextCommand(context, reported) : reported;

@@ -877,28 +877,6 @@ export function faultPoint(stage: string): void {
 
 const exits = "use --keep-body or --drop-body";
 
-/**
- * Whether this process may write `<archive>.idx` (round 60). Set per command
- * from the ledger marker and the environment; publishing is the only writer,
- * so a read-only command never creates the file.
- * @internal
- */
-let indexWrite = true;
-let indexWriteSet = false;
-/** @internal */
-export function setArchiveIndexWrite(enabled: boolean): void {
-  indexWrite = enabled;
-  indexWriteSet = true;
-}
-/** @internal */
-export function resetArchiveIndexWrite(): void {
-  indexWrite = true;
-  indexWriteSet = false;
-}
-function indexWritesEnabled(): boolean {
-  return indexWriteSet ? indexWrite : envAllowsArchiveIndex();
-}
-
 function readError(name: string, error: unknown): ArchiveRefusal {
   const code = (error as NodeJS.ErrnoException).code;
   if (code === "ENOTREG") {
@@ -1309,13 +1287,20 @@ export function publishFrames(
   frames: readonly FrameInput[],
   /** Round 38: the writer still holds its ledger lock, checked right before the link or rename. */
   stillOwned?: () => boolean,
+  /**
+   * Whether this write may create `<archive>.idx` (round 60): the ledger's
+   * marker and the environment, decided by the caller for this one call
+   * (round 74: no process-wide flag, so concurrent in-process runs cannot mix).
+   */
+  indexWrite?: boolean,
 ): PublishedArchive | ArchiveRefusal | { lockLost: true };
 /** @internal */
-export function publishFrames(prepared: PreparedPublication, frames: readonly FrameInput[], stillOwned?: () => boolean): PublishedArchive | ArchiveRefusal | { lockLost: true };
+export function publishFrames(prepared: PreparedPublication, frames: readonly FrameInput[], stillOwned?: () => boolean, indexWrite?: boolean): PublishedArchive | ArchiveRefusal | { lockLost: true };
 export function publishFrames(
   prepared: PreparedPublication,
   frames: readonly FrameInput[],
   stillOwned?: () => boolean,
+  indexWrite: boolean = envAllowsArchiveIndex(),
 ): PublishedArchive | ArchiveRefusal | { lockLost: true } {
   const changed = { refusal: `'${prepared.name}' changed after it was read; nothing written. Re-read and retry`, code: 4 as const };
   let now: ReturnType<typeof digestFile> | undefined;
@@ -1385,7 +1370,7 @@ export function publishFrames(
   faultPoint("verified");
   // Round 60: the freshly verified scan is the only source of `<archive>.idx`.
   // A failed index write is a slower read next time, never a wrong one.
-  if (indexWritesEnabled() && offsets.length === parsed.frames.length) {
+  if (indexWrite && offsets.length === parsed.frames.length) {
     try {
       const stat = lstatSync(prepared.path);
       writeIndexFromManifest(prepared.path, { name: prepared.name, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs }, parsed as ManifestFacts & typeof parsed, offsets);
