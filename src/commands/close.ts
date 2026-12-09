@@ -9,7 +9,7 @@ import { retryPreview } from "../cli-token.js";
 import { executeWrite } from "../write/executor.js";
 import type { ApplyPolicy } from "../write/types.js";
 import { planClose } from "../write/planners/close-open.js";
-import { planCloseBatchWrite, type CloseBatchInput } from "../write/planners/close-batch.js";
+import { planCloseBatch, type CloseBatchInput } from "../write/planners/close-batch.js";
 import { planSection } from "../write/planners/section.js";
 import { criteriaManifestTokenOf, planCloseCriteriaManifest, planCloseCriteriaToArchive } from "../write/planners/close-criteria.js";
 import { planCloseNotesToArchive } from "../write/planners/close-notes.js";
@@ -53,7 +53,7 @@ export function closeNoteInput(context: RunContext, v: Values): { lines: string[
 
 export function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
   // Round 73: planned by write/planners/close-batch.ts through the executor.
-  return executeWrite(context, rest[0]!, !!v["dry-run"], { guard: { kind: "none" } }, planCloseBatchWrite, closeBatchInput(context, rest, v));
+  return executeWrite(context, rest[0]!, !!v["dry-run"], { guard: { kind: "none" } }, planCloseBatch, closeBatchInput(context, rest, v));
 }
 
 /** The batch's argv and inputs, in today's order (all before the ledger is opened). */
@@ -295,7 +295,7 @@ export function cmdCompact(context: RunContext, rest: string[], v: Values): CliR
     sourceGate: false,
     ...(manifest != null ? { open: { manifest, verb, kind: "compact" as const } } : {}),
     planToken: { ...(plan != null ? { given: plan } : {}), gatesApply: true },
-  }, planCompact, () => compactInput(context, v));
+  }, planCompact, { thunk: () => compactInput(context, v) });
 }
 
 /** compact's argv, checked after the guard and before the ledger opens, in the old order. */

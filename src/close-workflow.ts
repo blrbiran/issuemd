@@ -636,7 +636,7 @@ export function planOpenClose(input: {
 type BatchStep = { idText: string; plan: Pick<OpenClosePlan, "backup" | "frame" | "keptPayload" | "keepBody"> & { options: Pick<OpenCloseOptions, "appendedNote" | "appendedItems" | "report"> } };
 
 /** Plan each close on the previous step's validated bytes. Keep only its effects. */
-export function planCloseBatch(input: {
+export function planCloseBatchSteps(input: {
   opened: EditSource;
   ids: string[];
   file: string;

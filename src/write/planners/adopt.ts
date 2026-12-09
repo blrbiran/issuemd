@@ -88,7 +88,6 @@ export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath }) => 
     gate: {
       none: true,
       refuse: (candidate) => convertedErrors(candidate, loaded.lines, checked.errors, report),
-      reportOnStdout: true,
       report,
       receipt: "adopted ledger",
     },

@@ -33,13 +33,13 @@ const DERIVED: Record<string, () => Buffer> = {
   "shared-row.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("| 2 | 未决 | P1 | 侧栏宽度不可调 |", "| 2, 21 | 未决 | P1 | 侧栏宽度不可调 |")),
   /** #2 with a dated review round, which `body --to-archive --block` can move. */
   "review-round.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("**期望**：可拖拽并记忆。\n", "**期望**：可拖拽并记忆。\n**复核记录（2026-11-30）**：复测 3 次通过。\n")),
-  /** #2 with two dated review rounds, so `--keep-latest 1` moves the older one. */
   /** A custom H2 between 正文 and 附录, which `section` can drop or move. */
   "custom-h2.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("\n## 附录\n", "\n## 设计笔记\n\n侧栏宽度方案：拖拽柄 + localStorage。\n\n### 备选\n\n固定三档宽度。\n\n## 附录\n")),
   /** An unclosed comment opens 附录: a kept body inserted there is invisible, so close --keep-body fails its v3 proof after the plan token. */
   "appendix-comment.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("## 附录\n", "## 附录\n<!--\n")),
   /** custom-h2 and two-rounds at once: compact moves a section and a body round in one run. */
   "compact-all.md": () => Buffer.from(DERIVED["custom-h2.md"]!().toString("utf8").replace("**期望**：可拖拽并记忆。\n", "**期望**：可拖拽并记忆。\n**复核记录（2026-11-28）**：初测失败。\n**复核记录（2026-11-30）**：复测 3 次通过。\n")),
+  /** #2 with two dated review rounds, so `--keep-latest 1` moves the older one. */
   "two-rounds.md": () => Buffer.from(fileFixture("canonical-clean.md").toString("utf8").replace("**期望**：可拖拽并记忆。\n", "**期望**：可拖拽并记忆。\n**复核记录（2026-11-28）**：初测失败。\n**复核记录（2026-11-30）**：复测 3 次通过。\n")),
 };
 const fixture = (name: string) => DERIVED[name]?.() ?? fileFixture(name);
@@ -86,9 +86,10 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
   const session = async (runner: Run) => {
     const a = fresh(fixtureName);
     const b = fresh(fixtureName);
-    const c = fresh(fixtureName);
+    // The third copy exists only for the token apply with --json.
+    const c = tokenJson ? fresh(fixtureName) : undefined;
     // The setup always runs with the base build, so both sessions start from the same files.
-    if (setup) for (const { path } of [a, b, c]) await setup(base, path);
+    if (setup) for (const copy of [a, b, c]) if (copy) await setup(base, copy.path);
     const out: unknown[] = [];
     const dry = await runner([...argv(a.path), "--dry-run"]);
     out.push(normalize(dry, a.dir, a.path));
@@ -98,7 +99,7 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
       out.push(normalize(await runner([...argv(a.path), "--if-unchanged", token, ...applyFlags]), a.dir, a.path));
       out.push(readFileSync(a.path, "utf8"), archiveText(a.path));
     }
-    if (tokenJson) {
+    if (c) {
       const again = tokenOf((await runner([...argv(c.path), "--dry-run"])).stderr);
       expect(again).toBeDefined();
       out.push(normalize(await runner([...argv(c.path), "--if-unchanged", again!, "--json", ...applyFlags]), c.dir, c.path));
@@ -488,6 +489,11 @@ for (const [label, argv, setup, flags] of SYNC_ARCHIVE_CASES) {
 // is gone, so nothing is recorded as lost and the next command is the reopen.
 test.skipIf(!hasBase || !archiveWrites)("sync --archive-lost with only a kept body left (reopen nextCommand) matches the round-73 base build", async () => {
   await sameAsBase("review-round.md", (path) => ["sync", path, "--archive-lost"], then(archivedEvidence, closed("2", "--keep-body", true)));
+  // Task 12 review: the case must reach the reopen branch, not only match.
+  const { path } = fresh("review-round.md");
+  await then(archivedEvidence, closed("2", "--keep-body", true))(await loadBase(), path);
+  const preview = await run(["sync", path, "--archive-lost", "--dry-run", "--json"]);
+  expect((JSON.parse(preview.stdout) as { nextCommand?: string }).nextCommand).toBe(`issuemd reopen '${path}' 2`);
 });
 test.skipIf(!hasBase || !archiveWrites)("sync --criteria-items --drop-record retried after it landed (no changes) matches the round-73 base build", async () => {
   const base = await loadBase();
@@ -1076,7 +1082,7 @@ test.skipIf(!archiveWrites)("a thunk input is built again for every replanned at
     const result = executeWrite(context, path, false, { guard: { kind: "none" }, sourceGate: false }, (snap) => ({
       change: { candidate: setArchivedPointer(snap.source.loaded.lines, snap.source.ledger, "2", sha16) },
       frames: [frame], gate: { allowPrePublishReplan: true }, replan: { attempts: 3 },
-    }), () => (++built === 1 ? {} : late));
+    }), { thunk: () => (++built === 1 ? {} : late) });
     expect({ result, built, locked }).toEqual({ result: late, built: 2, locked: 1 });
   } finally {
     __setTestHook(undefined);
@@ -1249,7 +1255,7 @@ test("an ungated plan writes a preview-too target on a preview, and an after-led
   const report = join(dir, "r.txt");
   const planner = (snap: import("./snapshot.js").WriteSnapshot) => ({
     change: { candidate: [...snap.source.loaded.lines.slice(0, -1)] },
-    gate: { none: true as const, refuse: () => undefined, reportOnStdout: true as const, report: "R\n", receipt: "adopted ledger" },
+    gate: { none: true as const, refuse: () => undefined, report: "R\n", receipt: "adopted ledger" },
     extraTargets: [{ phase: snap.dryRun ? "preview-too" as const : "after-ledger" as const, path: report, content: "R\n", failure: () => ({ code: 2, stdout: "", stderr: "no\n" }) }],
   });
   const preview = executeWrite(context, path, true, { guard: { kind: "none" }, loadOnly: true }, planner, {});
@@ -1271,4 +1277,18 @@ test("snap.peek reads through the readers the command lent", () => {
   expect(snap.peek("r.txt", { reportTarget: true })).toBe("taken");
   expect(seen).toEqual([`${path} r.txt`]);
   expect(() => snap.peek("gone.md", { expungeTarget: { header: [], rows: [], attachments: [] } })).toThrow("the command lent no expunge-target reader");
+});
+
+test("snap.peek hands a planner the prepared --to target only; the executor publishes it", () => {
+  const { dir, path } = fresh("canonical-clean.md");
+  const context: RunContext = { argv: [], reads: [], file: path };
+  let published = 0;
+  const prepared = { shown: "t.md", path: join(dir, "t.md") };
+  const snap = openWriteSnapshot(context, path, true, {
+    peek: { expungeTarget: { prepare: (() => prepared) as never, publish: (() => (published++, { refusal: "x", code: 2 })) as never } },
+  });
+  if ("code" in snap) throw new Error(snap.stderr);
+  const peeked = snap.peek("t.md", { expungeTarget: { header: [], rows: [], attachments: [] } });
+  expect(peeked).toEqual({ prepared } as never);
+  expect(published).toBe(0);
 });

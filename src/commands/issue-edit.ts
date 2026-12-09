@@ -10,7 +10,7 @@ import { planRename } from "../write/planners/rename.js";
 import { planNew } from "../write/planners/new.js";
 import { planLimits } from "../write/planners/limits.js";
 import { planSplit } from "../write/planners/split.js";
-import { planReopenWrite } from "../write/planners/reopen.js";
+import { planReopen } from "../write/planners/reopen.js";
 import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
 import { bodyBlocksFor } from "../document-index.js";
 import { archiveNameHint, loadFile, statusCategory, unusableLedger, Values } from "../cli-shared.js";
@@ -111,7 +111,7 @@ export function cmdReopen(context: RunContext, rest: string[], v: Values): CliRe
   if (statusCategory(reopenStatus) !== "open") {
     return err(`issuemd reopen: --status expects an open status (未决 / 部分解决 / 观察), got '${reopenStatus}'\n`, 2);
   }
-  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "none" } }, planReopenWrite, {
+  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "none" } }, planReopen, {
     idText, reopenStatus, wanted: v.status, skeleton: v.skeleton === true, allowDuplicateTitle: !!v["allow-duplicate-title"],
     archiveHint: () => archiveNameHint(file),
   });

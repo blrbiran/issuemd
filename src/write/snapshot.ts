@@ -98,8 +98,8 @@ export type InputFile = Buffer | CliResult;
 export interface ExpungeTargetPeek { expungeTarget: { header: readonly string[]; rows: readonly string[]; attachments: readonly Attachment[] } }
 /** `adopt --report`: why the path cannot take the report, or null. */
 export interface ReportTargetPeek { reportTarget: true }
-/** A prepared `expunge --to` target, and its publication under the ledger lock. */
-export type PeekedExpungeTarget = { prepared: PreparedTarget; publish: (stillOwned: () => boolean) => ReturnType<typeof publishExpungeTarget> };
+/** A prepared `expunge --to` target: data only. The executor publishes it under the ledger lock with the reader the command lent. */
+export type PeekedExpungeTarget = { prepared: PreparedTarget };
 /**
  * The verb's readers behind `peek` (ApplyPolicy.peek): the command lends
  * them, so the shared executor never loads the verb's modules.
@@ -224,8 +224,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
       return writeFailure(path, error);
     }
     if ("refusal" in prepared) return prepared;
-    const target = prepared;
-    return { prepared: target, publish: (stillOwned) => readers.publish(target, stillOwned) };
+    return { prepared };
   }
   const ledgerPath = captured ? captured.ledger.path : file;
   return {

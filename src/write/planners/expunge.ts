@@ -75,7 +75,7 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
     },
     extraTargets: [{
       phase: "before-ledger",
-      target: peeked,
+      prepared,
       previewDiff: targetTailDiff(prepared),
       stage: "expunge-locked",
       refused: (reason) => `${verb}: ${reason}\n`,

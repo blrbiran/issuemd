@@ -13,7 +13,7 @@ import { expungedDestination } from "../../expunge-to.js";
 import { summaryKey } from "../../ledger-check.js";
 import { extractCriteria, replaceCell } from "../../ledger-edit.js";
 import { findRow, spanText } from "../../ledger-read.js";
-import { planReopen, REOPEN_HISTORY_LABEL } from "../../reopen-workflow.js";
+import { planReopenCandidate, REOPEN_HISTORY_LABEL } from "../../reopen-workflow.js";
 import { perIdRefusal, titleProblem } from "../refusals.js";
 import type { Planner } from "../types.js";
 
@@ -29,7 +29,7 @@ export type ReopenInput = {
   archiveHint: () => string;
 };
 
-export const planReopenWrite: Planner<ReopenInput> = (snap, { idText, reopenStatus, wanted, skeleton, allowDuplicateTitle, archiveHint }) => {
+export const planReopen: Planner<ReopenInput> = (snap, { idText, reopenStatus, wanted, skeleton, allowDuplicateTitle, archiveHint }) => {
   const { file, dryRun } = snap;
   const { loaded, ledger } = snap.source;
   const found = findRow(ledger, idText);
@@ -75,7 +75,7 @@ export const planReopenWrite: Planner<ReopenInput> = (snap, { idText, reopenStat
     }
   }
 
-  const plan = planReopen({
+  const plan = planReopenCandidate({
     source: snap.source, found, file, quotedFile: shellQuote(file), idText, reopenStatus, skeleton,
     readCriteriaArchive: () => snap.archive().archiveForCheck(),
     readBodyFrame: (sha16) => snap.archive().readArchivedFrame("body", idText, sha16),

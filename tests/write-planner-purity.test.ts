@@ -15,7 +15,7 @@ import { join, relative } from "node:path";
 const src = new URL("../src/", import.meta.url).pathname;
 const plannerDir = join(src, "write", "planners");
 // Task 10a: reopen-workflow.ts reads the archive only through thunks the reopen planner passes.
-// Task 10b: close-workflow.ts (planOpenClose, planCloseBatch) reads only through its services.
+// Task 10b: close-workflow.ts (planOpenClose, planCloseBatchSteps) reads only through its services.
 // Task 10c: criteria-source.ts (planCriteriaMove) reads the archive only through the thunk the planner passes;
 // compaction.ts (planCloseNoteArchive, closeNoteMoveProblem) and drop.ts (freedIds) do no IO.
 // Task 10d: compact-workflow.ts (planCompactCandidate) reads the archive only through the compact planner's snapshot.

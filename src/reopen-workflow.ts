@@ -20,7 +20,7 @@ import {
 import { spanText, type FoundRow } from "./ledger-read.js";
 import { inlineCodeRanges } from "./scan.js";
 
-type ReopenInput = {
+type ReopenCandidateInput = {
   source: EditSource;
   found: FoundRow;
   file: string;
@@ -231,7 +231,7 @@ function verifyRestoredPayload(
 }
 
 /** Construct and prove the closed-row candidate from the original write snapshot. */
-export function planReopen(input: ReopenInput): ReopenPlan | ReopenRefusal {
+export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | ReopenRefusal {
   const { source, found, file, quotedFile, idText, reopenStatus, skeleton, readCriteriaArchive, readBodyFrame } = input;
   const { ledger, loaded } = source;
   // "" is a legal priority (most open rows in real ledgers have none).

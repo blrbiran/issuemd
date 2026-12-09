@@ -12,7 +12,7 @@ import { createdNote, editBaseline, gateCandidate, toArray, type ArchiveRefusalT
 import { replayCommand, shellWord } from "../../cli-preview.js";
 import { err, missingIssue, type CliResult } from "../../cli-result.js";
 import type { Values } from "../../cli-shared.js";
-import { planCloseBatch } from "../../close-workflow.js";
+import { planCloseBatchSteps } from "../../close-workflow.js";
 import { validateSerializedArchive, type Diagnostic } from "../../ledger.js";
 import { findRow } from "../../ledger-read.js";
 import type { PublishedFrame } from "../../archive-file.js";
@@ -35,7 +35,7 @@ export type CloseBatchInput = {
   stale: (message: string) => CliResult;
 };
 
-export const planCloseBatchWrite: Planner<CloseBatchInput> = (snap, { ids, v, note, status, ungated, archiveNameHint, stale }) => {
+export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, note, status, ungated, archiveNameHint, stale }) => {
   const { file } = snap;
   const { loaded, ledger } = snap.source;
   const today = snap.dates().today;
@@ -62,7 +62,7 @@ export const planCloseBatchWrite: Planner<CloseBatchInput> = (snap, { ids, v, no
   // §12 N1: an --if-unchanged apply dates its frames with today.
   const closeDate = today;
 
-  const { steps, refused, current, finalParse } = planCloseBatch({
+  const { steps, refused, current, finalParse } = planCloseBatchSteps({
     opened: snap.source, ids, file, v, note, closeDate, services: closeServices(snap, archiveNameHint, stale),
     find(ledger, id) {
       const found = findRow(ledger, id);

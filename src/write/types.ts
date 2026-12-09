@@ -14,7 +14,8 @@ import type { LineEdit } from "../edit-plan.js";
 import type { Diagnostic } from "../ledger.js";
 import type { NoChangesVariant } from "./noop.js";
 import type { FrameInput, PublishedArchive, PublishedFrame } from "../archive-file.js";
-import type { PeekReaders, PeekedExpungeTarget, WriteSnapshot } from "./snapshot.js";
+import type { PeekReaders, WriteSnapshot } from "./snapshot.js";
+import type { PreparedTarget } from "../expunge.js";
 
 export type { WriteSnapshot } from "./snapshot.js";
 
@@ -119,18 +120,20 @@ export type PlanTokenPolicy = (
  * A file other than the ledger and its archive that the write produces (spec
  * §13 B3/I10). Each target says when it is written and carries its own words.
  */
-export type ExtraTarget = BeforeLedgerTarget | FileTarget;
+export type ExtraTarget = ExpungeToTarget | FileTarget;
 
 /**
  * `expunge --to` (phase "before-ledger"): published under the ledger lock
  * after the ledger's bytes are proved unchanged and before the ledger is
  * written; never on a preview, which shows `previewDiff` after the ledger's
  * diff. A ledger write that fails after it landed keeps it (a rerun reuses it).
+ * Its one user is `expunge`; the executor publishes it with the reader the
+ * command lent (`ApplyPolicy.peek.expungeTarget.publish`), so no planner can write.
  */
-export type BeforeLedgerTarget = {
+export type ExpungeToTarget = {
   phase: "before-ledger";
-  /** What `snap.peek` prepared (its `publish` writes it). */
-  target: PeekedExpungeTarget;
+  /** What `snap.peek` prepared. */
+  prepared: PreparedTarget;
   previewDiff: string;
   /** Under the lock, before anything else (a test stage name). */
   stage: string;
@@ -167,7 +170,6 @@ export type FileTarget = {
 export type NoGate = {
   none: true;
   refuse: (candidate: readonly string[]) => CliResult | undefined;
-  reportOnStdout: true;
   report: string;
   receipt: string;
 };
@@ -186,9 +188,9 @@ export type WritePlan = {
    */
   replan?: { attempts: number };
   /**
-   * A refusal that ranks after the plan-token compare and before the commit,
-   * returned as it is (`close --criteria-manifest`: a move that cannot become
-   * an archive frame).
+   * A refusal that ranks after the plan-token compare and before the commit
+   * (`close --criteria-manifest`: a move that cannot become an archive frame).
+   * Like every other result it goes through `finish` and the `--if-plan` wrapper.
    */
   afterToken?: () => Refusal | undefined;
   /**
@@ -210,11 +212,17 @@ export type WritePlan = {
 };
 
 /**
- * A planner's input: a plain record without a `code` field. executeWrite also
- * takes a refusal (a CliResult) in its place and tells the two apart by that
- * field, so the type forbids it.
+ * A planner's input: a plain record without a `code` or `thunk` field.
+ * executeWrite also takes a refusal (a CliResult) or an `InputThunk` in its
+ * place and tells them apart by those fields, so the type forbids them.
  */
-export type PlannerInput = object & { readonly code?: never };
+// `call?: never` keeps a bare function (an unbranded thunk) out: every function has `call`.
+export type PlannerInput = object & { readonly code?: never; readonly thunk?: never; readonly call?: never };
+/**
+ * An input built after the guard, and again before every replanned attempt:
+ * its checks may read (compact's v3 date window), and a replan re-runs them.
+ */
+export type InputThunk<I> = { thunk: () => I | CliResult };
 /** The input of a planner that takes nothing beyond the ledger (most `sync` modes). */
 export type NoInput = Record<string, never>;
 export type Planner<I extends PlannerInput> = (snap: WriteSnapshot, input: I) => WritePlan | Refusal | Done;

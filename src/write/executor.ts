@@ -10,7 +10,8 @@
  * the planner → its early result as is, or its refusal → the plan token
  * (the planner's own, or computed over the final candidate; an apply with
  * another token is refused, and a given token with nothing to compare is a
- * thrown misconfiguration) → the plan's `afterToken` refusal → an
+ * thrown misconfiguration) → the plan's `afterToken` refusal (through
+ * `finish`) → an
  * unchanged plan's no-op, or an ungated
  * preview → the commit branch → `finish` → `meta.plan` on a preview that
  * printed a planner-made token. A token that `gatesApply` is printed, named
@@ -56,7 +57,7 @@ import {
 import { parsePlanToken } from "../body-manifest.js";
 import { noChanges } from "./noop.js";
 import { openWriteSnapshot, type OpenHow, type WriteSnapshot } from "./snapshot.js";
-import type { ApplyPolicy, ArchivePreview, BeforeLedgerTarget, FileTarget, NoGate, Planner, PlannerInput, WritePlan } from "./types.js";
+import type { ApplyPolicy, ArchivePreview, ExpungeToTarget, FileTarget, InputThunk, NoGate, Planner, PlannerInput, WritePlan } from "./types.js";
 
 /**
  * `input` may itself be a refusal: an argv problem the command found that
@@ -65,7 +66,7 @@ import type { ApplyPolicy, ArchivePreview, BeforeLedgerTarget, FileTarget, NoGat
  */
 export function executeWrite<I extends PlannerInput>(
   context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, planner: Planner<I>,
-  input: NoInfer<I> | CliResult | (() => NoInfer<I> | CliResult),
+  input: NoInfer<I> | CliResult | InputThunk<NoInfer<I>>,
 ): CliResult {
   const guarded = guardRefusal(policy, context, file, dryRun);
   if (guarded) return guarded;
@@ -84,10 +85,9 @@ export function executeWrite<I extends PlannerInput>(
   // planned again from a fresh snapshot (spec §6.2 step 7): at most
   // `attempts` runs in all, the last race's refusal returned as it is.
   for (let attempt = 1; ; attempt++) {
-    // A thunk builds the input after the guard, and again for every attempt:
-    // its checks may read (compact's v3 date window), and a replan re-runs
-    // them as compact's old attempt loop did.
-    const value = typeof input === "function" ? input() : input;
+    // A thunk builds the input after the guard, and again for every attempt
+    // (InputThunk), as compact's old attempt loop did.
+    const value = "thunk" in input ? (input as InputThunk<I>).thunk() : input;
     if (isRefusal(value)) return value;
     const { result, replan } = writeOnce(context, file, dryRun, policy, planner, value, how);
     if (!result.prePublishLedgerRace || !replan || attempt >= replan.attempts) return result;
@@ -112,7 +112,7 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
   const finish = (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview } = {}) =>
     wrap(plan.finish ? plan.finish(result, published) : result);
   const targets = plan.extraTargets ?? [];
-  const before = targets.filter((target): target is BeforeLedgerTarget => target.phase === "before-ledger");
+  const before = targets.filter((target): target is ExpungeToTarget => target.phase === "before-ledger");
   const files = targets.filter((target): target is FileTarget => target.phase !== "before-ledger");
   // adopt (spec §13 B3/I10): no commit gate, no token, no frames; its
   // report files are written after the ledger and on a preview.
@@ -135,7 +135,7 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     if (token !== tokens.given) return finish(retryPreview(context, stale!, "plan-changed"));
   }
   const late = plan.afterToken?.();
-  if (late) return late;
+  if (late) return finish(late);
   const gatesApply = tokens?.gatesApply ? token : undefined;
   if (tokens?.gatesApply && gatesApply == null) throw new Error("a plan token that gates the apply needs a token");
   const apply = gatesApply != null ? { kind: "if-plan" as const, token: gatesApply } : policy.apply;
@@ -163,7 +163,11 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     const { result, archive, preview } = commitWithFrames(context, file, loaded, errors, candidate, dryRun, plan.frames, options);
     return shown(finish(planned(result), { ...(archive ? { archive } : {}), ...(preview ? { preview } : {}) }));
   }
-  if (before[0]) return shown(finish(planned(commitWithTarget(context, file, loaded, errors, candidate, dryRun, before[0], options))));
+  if (before[0]) {
+    const publish = policy.peek?.expungeTarget?.publish;
+    if (!publish) throw new Error("a before-ledger target needs the publisher the command lent (ApplyPolicy.peek.expungeTarget)");
+    return shown(finish(planned(commitWithTarget(context, file, loaded, errors, candidate, dryRun, before[0], publish, options))));
+  }
   return shown(finish(planned(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, options))));
 }
 
@@ -278,7 +282,7 @@ function commitLedgerOnly(
  */
 function commitWithTarget(
   context: RunContext, file: string, loaded: Loaded, before: Diagnostic[], candidate: string[], dryRun: boolean,
-  target: BeforeLedgerTarget, options: CommitOptions,
+  target: ExpungeToTarget, publish: NonNullable<NonNullable<ApplyPolicy["peek"]>["expungeTarget"]>["publish"], options: CommitOptions,
 ): CliResult {
   const gated = gateCandidate(file, loaded, before, candidate, options);
   if ("code" in gated) return gated;
@@ -306,7 +310,7 @@ function commitWithTarget(
       const changed = lockedLedgerChange(context, file, loaded.path, sourceSha);
       if (changed) return changed;
       if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
-      const published = target.target.publish(ownsLock);
+      const published = publish(target.prepared, ownsLock);
       if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
       if ("refusal" in published) return { refusal: () => publicationRefusal(file, loaded.snapshot, published.code, { stderr: target.refused(published.refusal) }) };
       landed = true;
@@ -330,7 +334,7 @@ function commitWithTarget(
     const refusal = value.refusal();
     return { ...refusal, stderr: refusal.stderr + locked.releaseWarning };
   }
-  const created = target.target.prepared.current ? "" : target.created;
+  const created = target.prepared.current ? "" : target.created;
   return {
     code: 0, stdout: "",
     stderr: (gated.report ?? "") + (receipt ? writeReceipt(file, receipt, content) : "") + created + value.targetNote + value.ledgerNote + hardLinkNote(file, loaded) + locked.releaseWarning,
