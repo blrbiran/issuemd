@@ -73,22 +73,24 @@ export function planCompactCandidate(input: {
   if (items.length > 0) {
     const batch = planCriteriaBatch(ledger, loaded.doc, items, date, quotedFile, criteriaArchiveReader());
     unchanged = batch.unchanged;
-    refusals.push(...batch.refusals);
+    for (const refusal of batch.refusals) refusals.push(refusal);
     const unserialisable = services.unserialisableCriteria(batch.moves);
     if (unserialisable) refusals.push({ line: unserialisable, code: 3 });
     if (!unserialisable) {
       const pointers = archivedCriteriaPointers(ledger);
-      logical.push(...batch.moves.map((move): CompactIntentItem => ({
+      for (const move of batch.moves) logical.push({
         kind: "criteria", selector: move.frame.key, labels: [],
         sha256: createHash("sha256").update(JSON.stringify([move.sourcePayload, move.summary, move.frame.payload])).digest("hex"),
         pointers: (pointers.get(move.frame.key) ?? []).map(({ sha16 }) => ({ key: move.frame.key, sha16 })),
-      })));
+      });
     }
     if (batch.refusals.length === 0 && !unserialisable && batch.candidate) {
       steps.push({ kind: "criteria", before: lines });
-      frames.push(...batch.moves.map((move) => move.frame));
-      report.push(...services.criteriaMoveLines(batch.moves, loaded.path));
-      jsonItems.push(...services.criteriaMoveItems(batch.moves).map((item) => ({ kind: "criteria", ...item })));
+      // Loops, not `push(...x)`: these scale with the ledger and a spread
+      // past ~120k arguments overflows the call stack.
+      for (const move of batch.moves) frames.push(move.frame);
+      for (const line of services.criteriaMoveLines(batch.moves, loaded.path)) report.push(line);
+      for (const item of services.criteriaMoveItems(batch.moves)) jsonItems.push({ kind: "criteria", ...item });
       lines = batch.candidate;
       ledger = batch.ledger;
     }
@@ -145,10 +147,10 @@ export function planCompactCandidate(input: {
         if (problem) refusals.push({ line: `bodies: conservation check failed: ${problem}`, code: 3 });
         else {
           if (evidence.report) report.push(evidence.report.trimEnd());
-          jsonItems.push(...evidence.items.map((item) => ({ kind: "evidence", ...item })));
+          for (const item of evidence.items) jsonItems.push({ kind: "evidence", ...item });
           if (evidence.frames.length > 0) {
             steps.push({ kind: "evidence", before: lines, restored: evidence.restored });
-            frames.push(...evidence.frames);
+            for (const frame of evidence.frames) frames.push(frame);
             lines = evidence.candidate;
           }
         }
@@ -172,9 +174,9 @@ export function planCompactCandidate(input: {
             pointers: inventory.pointers.filter(({ id }) => id === owner).map(({ key, sha16 }) => ({ key, sha16 })) });
         }
         steps.push({ kind: "close-note", before: lines, frames: notes.frames });
-        frames.push(...notes.frames);
-        report.push(...services.closeNoteMoveLines(notes.moves, archiveName, dry));
-        jsonItems.push(...notes.moves.map((move) => ({ kind: "close-note", ...move })));
+        for (const frame of notes.frames) frames.push(frame);
+        for (const line of services.closeNoteMoveLines(notes.moves, archiveName, dry)) report.push(line);
+        for (const move of notes.moves) jsonItems.push({ kind: "close-note", ...move });
         lines = notes.candidate;
       }
     }

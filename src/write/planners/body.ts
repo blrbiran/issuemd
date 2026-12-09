@@ -850,8 +850,9 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
     const { keepLatest, keep } = select as { keepLatest: number; keep: string[] };
     const all = planAllOpenEvidence(ledger, file, keepLatest, keep, [], undefined, () => snap.archive().reservations().archive?.frames ?? []);
     if ("error" in all) return err(`${all.error}; nothing written\n`, all.code);
-    plans.push(...all.plans);
-    notes.push(...all.notes);
+    // Loops, not `push(...x)`: one entry per open issue can exceed a call's argument limit.
+    for (const plan of all.plans) plans.push(plan);
+    for (const note of all.notes) notes.push(note);
   }
 
   const snapshot = snap.archive().reuseSnapshot(ledger);

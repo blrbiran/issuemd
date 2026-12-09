@@ -85,7 +85,7 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
     services: { quoteTitle: shellQuoteTitle, unserialisableCriteria, criteriaMoveLines, criteriaMoveItems, closeNoteMoveLines },
   });
   const { logical, lines, frames, report, jsonItems, unchanged, snapshot, archiveSnapshot, archiveName, prove } = candidate;
-  refusals.push(...candidate.refusals);
+  for (const refusal of candidate.refusals) refusals.push(refusal);
   const already = criteriaAlreadyNote(unchanged);
 
   if (intent) {

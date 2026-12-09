@@ -98,3 +98,27 @@ describe("unifiedDiff: separate hunks for distant edits (dogfood #26)", () => {
     expect(diff).toContain("@@ -198,3 +199,4 @@");
   });
 });
+
+describe("unifiedDiff: very large change runs (round 73 fix wave)", () => {
+  test("a 1.2M-line run of changes renders without overflowing the stack", () => {
+    // compact --bodies keep-latest=2 on a ~20 MB ledger produced one run this
+    // large; spreading it into push() threw RangeError (call stack). Node
+    // overflows below 300k arguments, bun near 1M, so the run is 1.2M lines.
+    const size = 600_000;
+    const old = Array.from({ length: size }, (_, index) => `old ${index}`);
+    const next = Array.from({ length: size }, (_, index) => `new ${index}`);
+    const diff = unifiedDiff(old, next, "f.md");
+    const expected = [
+      "--- a/f.md", "+++ b/f.md", `@@ -1,${size} +1,${size} @@`,
+      ...old.map((line) => `-${line}`),
+      ...next.map((line) => `+${line}`),
+    ].join("\n") + "\n";
+    expect(diff === expected).toBe(true);
+  }, 60000);
+
+  test("removals still precede additions inside an interleaved run", () => {
+    // Same ordering rule as the small case: within one run all `-` then all `+`.
+    const diff = unifiedDiff(["k", "a", "b", "k2"], ["k", "x", "y", "k2"], "f.md");
+    expect(diff.split("\n").slice(4, 8)).toEqual(["-a", "-b", "+x", "+y"]);
+  });
+});

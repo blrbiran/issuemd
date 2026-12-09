@@ -188,8 +188,10 @@ export function unifiedDiff(
       }
       let j = i;
       while (j < items.length && items[j]!.kind !== " ") j++;
-      const run = items.slice(i, j);
-      ordered.push(...run.filter((item) => item.kind === "-"), ...run.filter((item) => item.kind === "+"));
+      // A loop, not `push(...run)`: a run can hold millions of lines, more
+      // than a call's argument limit (RangeError on a ~20 MB compact).
+      for (let at = i; at < j; at++) if (items[at]!.kind === "-") ordered.push(items[at]!);
+      for (let at = i; at < j; at++) if (items[at]!.kind === "+") ordered.push(items[at]!);
       i = j;
     }
     // CRLF files: keep the `\r` so the diff applies to the real bytes.

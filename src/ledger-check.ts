@@ -1405,7 +1405,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
         errors.push({ code: "E104", line: row.line, id: idText({ ...span, start: overlap }), message: "ID appears in both tables" });
       }
     }
-    pendingAdvice.push(...checkBodies(ledger, open, ids, limits, options.bodySizeAdvice != null || options.bodySizeAdviceWithBaseline != null, scanBody, full, typeof scope === "object" ? scope.criteriaFor : undefined));
+    for (const advice of checkBodies(ledger, open, ids, limits, options.bodySizeAdvice != null || options.bodySizeAdviceWithBaseline != null, scanBody, full, typeof scope === "object" ? scope.criteriaFor : undefined)) pendingAdvice.push(advice);
     checkRows(ledger, ids);
     if (full) {
       // errors-scope: skip

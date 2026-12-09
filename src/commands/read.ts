@@ -294,7 +294,7 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
           text: entry.text, column: entry.columns[0]!, columns: entry.columns });
       }
       for (const hit of tail) hit.file = name;
-      matches.push(...tail);
+      for (const hit of tail) matches.push(hit); // not a spread: an archive can hold >120k hits
       return { frames: manifest.frames.length };
     }, {
       line(frame, text, index) {

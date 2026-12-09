@@ -444,14 +444,14 @@ function fixSeparators(lines: string[], protectedArchiveLines: ReadonlySet<numbe
     const cells = blockLines.map((text) => splitCells(text));
     // A block whose second row is a separator is already well-formed.
     if (cells[1] && isSeparator(cells[1])) {
-      out.push(...blockLines);
+      for (const line of blockLines) out.push(line);
       blockLines.forEach((_, at) => origin.push(start + at + 1));
       continue;
     }
     out.push(blockLines[0]!);
     out.push(`|${"---|".repeat(cells[0]!.length)}`);
     synthetic.add(out.length); // 1-based line of the separator just added
-    out.push(...blockLines.slice(1));
+    for (const line of blockLines.slice(1)) out.push(line);
     origin.push(start + 1, start + 1);
     blockLines.slice(1).forEach((_, at) => origin.push(start + at + 2));
     count++;
@@ -1071,7 +1071,8 @@ export function adopt(src: string): AdoptResult {
   const keep = (heading: string | undefined, content: string[], line: number, message: string) => {
     const body = neutralizePreserved(content);
     if (heading) foreignOut.push(...neutralizePreserved([heading]), "");
-    foreignOut.push(...body, "");
+    for (const line of body) foreignOut.push(line);
+    foreignOut.push("");
     decisions.push(
       heading
         ? { kind: "foreign-section", line, anchor: heading, message }
@@ -1151,7 +1152,9 @@ export function adopt(src: string): AdoptResult {
       if (kept.length === 0) return;
       const own = at === 0 ? undefined : groups[at - 1]!;
       const heading = own ? lines[own.line_start - 1]! : `### 「${section.title}」小节的说明`;
-      sectionProseOut.push(...neutralizePreserved([heading]), "", ...neutralizePreserved(kept), "");
+      sectionProseOut.push(...neutralizePreserved([heading]), "");
+      for (const line of neutralizePreserved(kept)) sectionProseOut.push(line);
+      sectionProseOut.push("");
       sectionProseCount++;
       decisions.push({
         kind: "section-prose",
@@ -1171,7 +1174,8 @@ export function adopt(src: string): AdoptResult {
   if (preamble.length > 0) {
     // Escaped like every other kept text: a heading left here (a range
     // `### Issue 3–5:`, a second copy of a body) would be E123 in 附录.
-    foreignOut.push(...neutralizePreserved(preamble), "");
+    for (const line of neutralizePreserved(preamble)) foreignOut.push(line);
+    foreignOut.push("");
     decisions.push({
       kind: "preamble",
       line: 1,
@@ -1216,7 +1220,10 @@ export function adopt(src: string): AdoptResult {
       [body.line, `### #${body.idText} ${body.title}（附录里原有的正文）`]));
     const existing = trimBlankEdges(lines.slice(appendix.line_start, appendix.line_end)
       .map((text, at) => retitled.get(appendix.line_start + 1 + at) ?? text));
-    if (existing.length > 0) appendixOut.push(...existing, "");
+    if (existing.length > 0) {
+      for (const line of existing) appendixOut.push(line);
+      appendixOut.push("");
+    }
     for (const body of appendixBodies) {
       const open = bodyEntries.some((entry) => `${entry.span.start}${entry.span.suffix}` === body.idText);
       decisions.push({
@@ -1246,7 +1253,7 @@ export function adopt(src: string): AdoptResult {
     }
     const payload = content.length ? content : ["（空）"];
     archivePayloads.push({ id: row.idText, lines: payload });
-    appendixOut.push(...serializeKeptBodyV3(row.idText, row.summary, payload));
+    for (const line of serializeKeptBodyV3(row.idText, row.summary, payload)) appendixOut.push(line);
   }
   // A body that lives inside preserved text is already copied with it; do not
   // archive a second copy.
@@ -1257,7 +1264,8 @@ export function adopt(src: string): AdoptResult {
   for (const body of orphans) {
     appendixOut.push(`### #${body.idText} ${body.title}（adopt 保留的孤立正文）`, "");
     const content = trimBlankEdges(dropStatusLabels(lines.slice(body.line, body.end), decisions, body.idText, body.line));
-    appendixOut.push(...(content.length ? content : ["（空）"]), "");
+    for (const line of content.length ? content : ["（空）"]) appendixOut.push(line);
+    appendixOut.push("");
     decisions.push({
       kind: "orphan-body",
       id: body.idText,
@@ -1268,7 +1276,10 @@ export function adopt(src: string): AdoptResult {
   // Section prose comes before foreign sections, whose H2 would otherwise
   // adopt these H3s as children. Foreign sections go last: an H2 would end
   // 附录 and swallow the archived bodies, preamble and orphan text after it.
-  appendixOut.push(...sectionProseOut, ...foreignOut);
+  // Loops, not `push(...x)`: these hold whole regions of the source file, and
+  // a spread past ~120k arguments overflows the call stack.
+  for (const line of sectionProseOut) appendixOut.push(line);
+  for (const line of foreignOut) appendixOut.push(line);
   if (archived.length > 0) changes.push(`已关闭项的正文移入附录：${archived.length} 条`);
   if (preservedSections > 0) changes.push(`未识别的小节原样移入附录：${preservedSections} 处`);
   if (sectionProseCount > 0) changes.push(`表格小节里的说明文字/叙述小节移入附录：${sectionProseCount} 处`);
