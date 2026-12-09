@@ -182,7 +182,8 @@ test("criteria frames: open id or rewritten cell is not an orphan", async () => 
     { kind: "body", key: "1", date: "2026-12-01", payload: ["**现象**：闪烁。"] },
   ]));
   const json = await checkJson(f.path);
-  expect(json.archive.orphanFrames).toEqual([{ kind: "criteria", key: "5", sha16: payloadSha(["产品裁决：只支持常青浏览器"]).slice(0, 16) }]);
+  // Round 74: [] once on Windows (passed on four other Windows runs); the message carries what check saw.
+  expect(json.archive.orphanFrames, JSON.stringify({ archive: json.archive, warnings: json.warnings })).toEqual([{ kind: "criteria", key: "5", sha16: payloadSha(["产品裁决：只支持常青浏览器"]).slice(0, 16) }]);
   expect(codes(json.warnings, "W279")).toHaveLength(1);
 });
 
