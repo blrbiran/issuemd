@@ -94,10 +94,14 @@ export function writeAtomically(
     }
     // An external writer can still run between lstat and rename. Check the
     // path immediately before replacing it to keep that window as small as possible.
-    const now = currentFile(path);
-    if (!now?.isFile() || !sameSnapshot(expected, now)) return { ok: false, stale: true };
-    if (stillOwned && !stillOwned()) return { ok: false, lockLost: true };
-    replaceFile(temp, path);
+    // (On Windows the check runs again before every retry of the rename.)
+    const refused = replaceFile(temp, path, () => {
+      const now = currentFile(path);
+      if (!now?.isFile() || !sameSnapshot(expected, now)) return { ok: false as const, stale: true as const };
+      if (stillOwned && !stillOwned()) return { ok: false as const, lockLost: true as const };
+      return undefined;
+    });
+    if (refused) return refused;
     renamed = true;
     return { ok: true };
   } finally {

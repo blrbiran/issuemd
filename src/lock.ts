@@ -26,7 +26,7 @@
  * left to `unlock`, whose checks list the namespace.
  */
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeSync, type BigIntStats } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { testStage } from "./io.js";
@@ -54,6 +54,9 @@ export function lockPath(ledgerPath: string): string {
  * waiting writer still has it open refuses a new create (EPERM/EACCES) until
  * the last handle closes: that is `{ taken, denied }`, a busy lock, unless it
  * outlasts the wait with no lock there (the caller then reports the error).
+ * A refusal that lasts (an ACL that denies creating files there) is thus
+ * reported only after the whole lock wait; that delay is accepted. A name
+ * Windows cannot even lstat (other than "not found") is `denied` too.
  */
 export function createLockFile(path: string): { fd: number } | { taken: true; denied?: NodeJS.ErrnoException } {
   if (process.platform !== "win32") {
@@ -64,14 +67,17 @@ export function createLockFile(path: string): { fd: number } | { taken: true; de
       throw error;
     }
   }
-  const named = (): ReturnType<typeof lstatSync> | "unreadable" | undefined => {
+  // bigint stats: a 64-bit NTFS file id does not fit a double.
+  const named = (): BigIntStats | NodeJS.ErrnoException | undefined => {
     try {
-      return lstatSync(path);
+      return lstatSync(path, { bigint: true });
     } catch (error) {
-      return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : "unreadable";
+      return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : error as NodeJS.ErrnoException;
     }
   };
-  if (named() !== undefined) return { taken: true };
+  const before = named();
+  if (before instanceof Error) return { taken: true, denied: before };
+  if (before !== undefined) return { taken: true };
   let fd: number;
   try {
     fd = openSync(path, "wx", 0o600);
@@ -81,14 +87,14 @@ export function createLockFile(path: string): { fd: number } | { taken: true; de
     if (code === "EPERM" || code === "EACCES" || code === "EBUSY") return { taken: true, denied: error as NodeJS.ErrnoException };
     throw error;
   }
-  const opened = fstatSync(fd);
+  const opened = fstatSync(fd, { bigint: true });
   const now = named();
-  if (now !== undefined && now !== "unreadable" && now.isFile() && now.ino === opened.ino && now.dev === opened.dev) return { fd };
+  if (now !== undefined && !(now instanceof Error) && now.isFile() && now.ino === opened.ino && now.dev === opened.dev) return { fd };
   closeSync(fd);
   try {
     const target = realpathSync(path);
-    const made = statSync(target);
-    if (made.ino === opened.ino && made.dev === opened.dev && made.size === 0) unlinkSync(target);
+    const made = statSync(target, { bigint: true });
+    if (made.ino === opened.ino && made.dev === opened.dev && made.size === 0n) unlinkSync(target);
   } catch { /* nothing more to undo */ }
   return { taken: true };
 }

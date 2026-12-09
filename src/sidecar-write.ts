@@ -3,27 +3,39 @@ import { closeSync, fchmodSync, openSync, readSync, renameSync, unlinkSync, writ
 import { dirname, join } from "node:path";
 
 /**
- * Rename `from` over `to`. POSIX: one rename(2). Windows (round 74): a
- * replace fails with EPERM/EACCES/EBUSY while another process (a reader, a
- * writer still waiting for the lock, a scanner) has `to` open; that is
- * transient, so the rename is retried with a short backoff for up to two
- * seconds before the error stands. The caller holds the ledger lock.
+ * Rename `from` over `to` once `guard` passes; `guard` returns a refusal
+ * (stale, lock lost) or undefined to go ahead, and replaceFile returns that
+ * refusal, or undefined once the rename is done.
+ *
+ * POSIX: `guard` once, then one rename(2), as before.
+ *
+ * Windows (round 74): a replace fails with EPERM/EACCES/EBUSY while another
+ * process (a reader, a writer still waiting for the lock, an editor, a
+ * scanner) has `to` open. That is usually transient, so the rename is retried
+ * with a short backoff for up to two seconds, and `guard` runs again before
+ * every retry: whoever had `to` open may have changed it meanwhile, and a
+ * retry must never rename over bytes nobody reviewed. A refusal that lasts
+ * (a read-only file, say) is reported after those two seconds.
  */
-export function replaceFile(from: string, to: string): void {
+export function replaceFile<R>(from: string, to: string, guard: () => R | undefined): R | undefined {
+  const refused = guard();
+  if (refused !== undefined) return refused;
   if (process.platform !== "win32") {
     renameSync(from, to);
-    return;
+    return undefined;
   }
   const deadline = performance.now() + 2_000;
   const pause = new Int32Array(new SharedArrayBuffer(4));
   for (let wait = 5; ; wait = Math.min(wait * 2, 100)) {
     try {
       renameSync(from, to);
-      return;
+      return undefined;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if ((code !== "EPERM" && code !== "EACCES" && code !== "EBUSY") || performance.now() >= deadline) throw error;
       Atomics.wait(pause, 0, 0, wait);
+      const again = guard();
+      if (again !== undefined) return again;
     }
   }
 }
@@ -117,10 +129,13 @@ export function writeBufferSegmentsAtomically(
       closeSync(fd);
     }
     io.testStage("buffer-before-rename");
-    if (!matches(shaNow())) return { ok: false, stale: true };
-    if (stillOwned && !stillOwned()) return { ok: false, lockLost: true };
-    if (destinationStable && !destinationStable()) return { ok: false, stale: true };
-    replaceFile(temp, path);
+    const refused = replaceFile(temp, path, () => {
+      if (!matches(shaNow())) return { ok: false as const, stale: true as const };
+      if (stillOwned && !stillOwned()) return { ok: false as const, lockLost: true as const };
+      if (destinationStable && !destinationStable()) return { ok: false as const, stale: true as const };
+      return undefined;
+    });
+    if (refused) return refused;
     renamed = true;
     io.testStage(renamedStage);
     return { ok: true, ...io.fsyncDir(dirname(path)) };

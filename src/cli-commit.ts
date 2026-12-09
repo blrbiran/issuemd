@@ -567,8 +567,9 @@ export function withLedgerLock<T>(context: RunContext, path: string, fn: (ownsLo
     if (performance.now() >= deadline) return expired();
     let fd: number | undefined;
     const created = createLockFile(lock);
+    // A later attempt that finds a lock (or creates one) clears an earlier refusal.
     if ("fd" in created) fd = created.fd;
-    else if (created.denied) denied = created.denied;
+    else denied = created.denied;
     if (fd != null) {
       try {
         writeSync(fd, mine);
