@@ -168,8 +168,6 @@ function deletionMask(ledger: Ledger, ranges: readonly Range[]): boolean[] {
   return drop;
 }
 
-export { SPLIT_ID_LIMIT } from "./issue-id.js";
-
 /**
  * Round 42 A2 (#276): a closed `并入 #N` row that STAYS must not lose its
  * target to this expunge. Only newly dangling relationships count — a target

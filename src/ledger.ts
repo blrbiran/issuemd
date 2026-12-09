@@ -418,7 +418,6 @@ function strayRows(
 }
 
 type PipeBlock = { line: number; rows: string[][]; header: boolean; separator: boolean };
-export type { PipeBlock };
 export type BodyBlock = { id: IdSpan; title: string; line: number; end: number };
 export const ISSUE_HEADING = /^Issue\s+([^:\s]+)\s*:\s*([\s\S]*)$/;
 const COLUMNS = {

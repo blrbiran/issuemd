@@ -177,7 +177,6 @@ export function trimBlank(lines: string[]): string[] {
  * `rename`, and reported by `check` (W250/W251/W252). It is deliberately not
  * an `Issue N:` heading: 附录 must not hold issue headings (E123).
  */
-export { ARCHIVE_HEADING, KEPT_BODY_VERSION, KEPT_BODY_VERSION_V2, KEPT_BODY_VERSION_V3, KEPT_BODY_START, KEPT_BODY_LINES_PREFIX, keptBodyLinesMarker, KEPT_BODY_SEPARATOR, KEPT_BODY_END } from "./ledger.js";
 export const archiveHeading = (id: string, summary: string) => `### #${id} ${summary}（已关闭，正文保留）`;
 
 /** Serialize a counted v3 payload; payload records may contain marker text verbatim. */

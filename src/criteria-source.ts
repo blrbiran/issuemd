@@ -40,7 +40,7 @@ import {
 import { parseId, spanCovers } from "./issue-id.js";
 import { parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
 
-export { CRITERIA_LOST_SUFFIX, CRITERIA_MOVED_SUFFIX, archivedCriteriaPointers } from "./criteria-items-record.js";
+export { CRITERIA_LOST_SUFFIX, archivedCriteriaPointers } from "./criteria-items-record.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 

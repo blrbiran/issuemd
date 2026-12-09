@@ -173,7 +173,7 @@ export type CommitOptions = {
      * The marker guard (spec §15.6): what this write may do with evidence and
      * section markers. `warn` names the opt-in in the orphan warning an
      * allowed drop prints; `hint` replaces the refusal's list of exits.
-     * commitWithArchive adds its frame payloads to `intoFrames` itself.
+     * The executor's frame branch adds its frame payloads to `intoFrames` itself.
      */
     archivedMarkers?: MarkerAllowance & { warn?: string; hint?: string };
     /** `expunge` (round 40 Task 2): the ids whose close notes and note pointers this write may remove, and no others. */

@@ -21,8 +21,8 @@
 
 import { scan } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
-import { archiveEnvelopeDiagnostics, archiveInventory, countSuffix, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
-import { endsInFence, fencedLines, formatRow, guideBlockLines, KEPT_BODY_VERSION_V3, serializeKeptBodyV3, statusBlockLines, trimBlank, unescapeCell } from "./ledger-edit.js";
+import { archiveEnvelopeDiagnostics, archiveInventory, countSuffix, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
+import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, statusBlockLines, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { checkLedger, STATUS_CLASSES } from "./ledger-check.js";
 

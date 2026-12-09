@@ -4,7 +4,7 @@ import { bodyVisibility, fencedLines } from "./scan.js";
 import { hasTrailingStamp, parseStamp, stampLine, stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 
 export { inCommentSpan } from "./markdown-comments.js";
-export { hasNonStampMarker, isSeqStampComment, MAX_STAMP_SEQ, parseStamp, stampLine, stampRefusal, stripSeqStamp, visibleStamp, type Stamp } from "./round-stamp-syntax.js";
+export { hasNonStampMarker, isSeqStampComment, MAX_STAMP_SEQ, parseStamp, stampLine, stampRefusal, stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 
 /**
  * Strip every visible stamp on lines [from, to) of `lines` (0-based), with
