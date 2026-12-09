@@ -3,7 +3,7 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { indexPath } from "./archive-index.js";
-import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, archiveIndexOn } from "../tests/kit.js";
 
 /**
  * Round 60: a publishing write leaves `<archive>.idx` behind, a later
@@ -31,7 +31,8 @@ function showBody(result: { code: number; stdout: string; stderr: string }): str
 
 test.skipIf(!archiveWrites)("a publishing close writes an index, and show reads the same bytes through it", async () => {
   const { file, archive } = await archived("indexed.md");
-  expect(existsSync(indexPath(archive))).toBe(true);
+  // Under ISSUEMD_ARCHIVE_INDEX=off the close leaves no index; show is unchanged.
+  expect(existsSync(indexPath(archive))).toBe(archiveIndexOn);
   const sparse = await run(["show", file, "2", "--json"]);
   // Same bytes the buffered read produced when the close was made.
   expect(showBody(sparse)).toContain("侧栏固定");
@@ -74,7 +75,8 @@ test("a read-only check never creates the index", async () => {
   expect((await run(["check", file, "--json"])).code).toBe(0);
   expect(existsSync(indexPath(join(dir, "readonly.archive.md")))).toBe(false);
 });
-test.skipIf(!archiveWrites)("the index marker is honoured wherever it sits, not only in a preamble prefix", async () => {
+// Needs the index on first to show the ledger marker turning it off.
+test.skipIf(!archiveWrites || !archiveIndexOn)("the index marker is honoured wherever it sits, not only in a preamble prefix", async () => {
   const file = join(dir, "late-marker.md");
   writeFileSync(file, canonical);
   // Publish once with the index on, then move the marker past any prefix a

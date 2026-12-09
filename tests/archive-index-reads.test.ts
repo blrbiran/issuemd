@@ -10,7 +10,7 @@ import { run } from "../src/cli.js";
 import { ledgerDocument } from "../src/ledger-document.js";
 import { issueReadDiagnostics } from "../src/ledger-read-use-cases.js";
 import { viewIssue } from "../src/ledger-read.js";
-import { canonical, tempDir, archiveWrites } from "./kit.js";
+import { canonical, tempDir, archiveWrites, archiveIndexOn } from "./kit.js";
 
 const dir = tempDir("issuemd-index-reads-");
 
@@ -59,7 +59,8 @@ function both(file: string, archive: string) {
   return { sparse, dense, sparseView, denseView, loads };
 }
 
-test.skipIf(!archiveWrites)("read diagnostics and the close-note view load a handful of frames, not the archive", async () => {
+// Both tests read through the index, which ISSUEMD_ARCHIVE_INDEX=off never writes.
+test.skipIf(!archiveWrites || !archiveIndexOn)("read diagnostics and the close-note view load a handful of frames, not the archive", async () => {
   const { file, archive } = await fixture("sparse");
   const { sparse, dense, sparseView, denseView, loads } = both(file, archive);
   expect(sparse.errors).toEqual(dense.errors);
@@ -69,7 +70,7 @@ test.skipIf(!archiveWrites)("read diagnostics and the close-note view load a han
   expect(loads).toBeLessThan(12);
 });
 
-test.skipIf(!archiveWrites)("a corrupt index falls back to the buffered read with the same result", async () => {
+test.skipIf(!archiveWrites || !archiveIndexOn)("a corrupt index falls back to the buffered read with the same result", async () => {
   const { file, archive } = await fixture("corrupt");
   const before = both(file, archive);
   writeFileSync(indexPath(archive), "{ not json");

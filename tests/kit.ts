@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { archiveWritesSupported } from "../src/archive-file.js";
+import { envAllowsArchiveIndex } from "../src/archive-index-config.js";
 
 /**
  * Whether this run can write archive files: false on Windows, and under
@@ -23,6 +24,14 @@ import { archiveWritesSupported } from "../src/archive-file.js";
  * need an archive write — the way the gated set was derived (round 70).
  */
 export const archiveWrites = process.env.ISSUEMD_TEST_FORCE_GATES === "1" || archiveWritesSupported();
+
+/**
+ * Whether this run lets a write leave `<archive>.idx` (false under
+ * ISSUEMD_ARCHIVE_INDEX=off, which CI and the differential tests use). A test
+ * that asserts the index exists says what it expects under off, or, when it
+ * measures reads through the index, skips with `test.skipIf(!archiveIndexOn)`.
+ */
+export const archiveIndexOn = envAllowsArchiveIndex();
 
 /**
  * Pin the date every test of this file writes (`ISSUEMD_TEST_HOOKS=1` and
