@@ -8,7 +8,7 @@
  * Line numbers are 1-indexed, matching `parseLedger`; array indices are not.
  */
 
-import type { LedgerRow, TableKind } from "./ledger.js";
+import type { TableKind } from "./ledger.js";
 import { bodyBlocks, structuralView, KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, APPENDIX_AUTO, archiveInventory, archivedPointers, LOST_RECORD, type parseLedger } from "./ledger.js";
 import { compareIds, idText, parseId, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
@@ -183,12 +183,6 @@ export function tableRange(
   );
   if (!block) return undefined;
   return { start: block.line, end: block.line + block.rows.length - 1 };
-}
-
-/** `true` when every data row in the table is ascending by first id. */
-
-export function ascendingRows(rows: LedgerRow[]): boolean {
-  return rows.every((row, index) => index === 0 || rows[index - 1]!.ids[0]!.start < row.ids[0]!.start);
 }
 
 // ---- bodies ------------------------------------------------------------
@@ -576,9 +570,6 @@ export function criteriaSupplementHints(lines: string[], offset = 0, fenced?: bo
   return criteriaOccurrences(lines, offset, fenced)
     .filter((occurrence) => occurrence.kind === "supplement" && !occurrence.alreadyCovered)
     .map(({ label, line }) => ({ line, label, message: `L${line}: review **${label}**; it is not included in the canonical criteria` }));
-}
-export function criteriaSupplementHint(lines: string[], offset = 0, fenced?: boolean[]) {
-  return criteriaSupplementHints(lines, offset, fenced)[0];
 }
 
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;

@@ -523,11 +523,6 @@ export function rowIds(row: LedgerRow): string {
   return row.ids.map(spanText).join(", ");
 }
 
-/** `2  未决  P1  侧栏宽度不可调`; an empty priority reads as `-`. */
-export function formatIssueRow(row: LedgerRow): string {
-  return [rowIds(row), row.status, row.priority || "-", row.summary].join("  ");
-}
-
 /** Text form of one `list` entry; closed rows carry their criteria. */
 export function formatListedIssue(issue: ListedIssue): string {
   const cells = [issue.id, issue.status, issue.priority || "-", issue.summary];

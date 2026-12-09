@@ -265,10 +265,3 @@ function headerMatches(header: Buffer, frame: ArchiveIndexFrame): boolean {
   return marker[1] === frame.kind && marker[2] === frame.key && marker[3] === frame.sha256 &&
     Number(marker[4]) === frame.lines;
 }
-
-/** `foo.md.archive.md` → the index's own name, for messages and tests. */
-
-/** Remove an index (a rebuild or a cleanup); never an error when absent. */
-export function removeArchiveIndex(archivePath: string): void {
-  try { rmSync(indexPath(archivePath), { force: true }); } catch { /* best effort */ }
-}

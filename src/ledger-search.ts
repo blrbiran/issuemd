@@ -706,20 +706,3 @@ export function findScope(ledger: Ledger, archive: { frames: number; skipped: bo
       !archive.skipped,
   };
 }
-
-/**
- * The same search over a streamed archive: each frame's payload is loaded,
- * searched and dropped in file order. Ledger hits are computed first and
- * sorted exactly as `findLedgerText` does; archive hits follow in frame order.
- */
-export function findLedgerTextOf<F extends SearchFrame>(
-  ledger: Ledger,
-  pattern: string,
-  allPositions: boolean,
-  archive: { name: string; frames: Iterable<F> },
-  load: (frame: F) => readonly string[] | undefined,
-): SearchMatch[] {
-  const hits = findLedgerText(ledger, pattern, allPositions);
-  appendArchiveHits(hits, ledger, pattern, allPositions, archive, load);
-  return hits;
-}

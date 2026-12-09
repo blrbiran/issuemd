@@ -1168,12 +1168,6 @@ function appendArchiveBytes(prefix: Buffer | undefined, suffix: Buffer): Buffer 
   return prefix ? Buffer.concat([prefix, suffix]) : suffix;
 }
 
-/** The archive bytes after appending frames, preserving the old prefix exactly. */
-export function archiveBytesAfter(prepared: PreparedArchive, frames: readonly FrameInput[]): Buffer | undefined {
-  const { text } = planArchiveAppend(prepared, frames);
-  return text === "" ? undefined : appendArchiveBytes(prepared.current?.raw, Buffer.from(text));
-}
-
 /** Prove the virtual append using the validated prefix and the actual encoded tail. */
 export function framesAfterAppend(prepared: PreparedArchive, frames: readonly FrameInput[]): Frame[] {
   const { text } = planArchiveAppend(prepared, frames);

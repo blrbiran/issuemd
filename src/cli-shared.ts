@@ -87,32 +87,6 @@ export function archiveNameHint(file: string): string {
   }
 }
 
-/**
- * When `find FILE PATTERN` gets a `-`-prefixed pattern, parseArgs reports it as
- * an unknown option and its suggested snippet cannot be run (dogfood #197).
- * Recover the pattern and the FILE from argv and print the working command.
- */
-export function findDashPatternHint(argv: string[], error: Error, known: (arg: string) => boolean): string | undefined {
-  if (argv[0] !== "find") return undefined;
-  if ((error as NodeJS.ErrnoException).code !== "ERR_PARSE_ARGS_UNKNOWN_OPTION") return undefined;
-  // Node reports `-f`; Bun's parseArgs reports `f`. Either way the raw argv
-  // word below is the authority.
-  const reported = /Unknown option '(.+?)'/.exec(error.message)?.[1];
-  if (!reported) return undefined;
-  const positionals = argv.slice(1).filter((arg) => !arg.startsWith("-"));
-  const file = positionals[0];
-  if (!file) return undefined;
-  // Node splits `-file` into short options and reports only `-f` (dogfood
-  // #208); the pattern is the raw argv word that no known option explains.
-  const raw = argv.slice(1).filter((arg) => arg.startsWith("-") && arg !== "--" && arg !== "-" && !known(arg));
-  if (raw.length !== 1) return undefined;
-  return `issuemd: Unknown option '${reported}'.\n` +
-    "To search for a pattern starting with '-', put it after FILE and '--':\n" +
-    `  issuemd find ${shellQuote(file)} -- ${shellQuote(raw[0]!)}\n` +
-    `If '${raw[0]}' was meant as an option, run 'issuemd find --help'.\n` +
-    "Try 'issuemd --help'.\n";
-}
-
 /** Options a token spells, for `findDashPatternHint`. */
 export function knownOptionFor(OPTIONS: NonNullable<ParseArgsConfig["options"]>): (arg: string) => boolean {
   return (arg: string) => arg.startsWith("--")

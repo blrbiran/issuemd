@@ -232,19 +232,9 @@ export function mayContainFence(lines: readonly string[]): boolean {
   return lines.some((line) => leadingFence.test(line));
 }
 
-let fenceLinesScanned = 0;
-/** Test-only: lines visited by `scanFences` since the last reset. */
-export function __testFenceLines(): number {
-  return fenceLinesScanned;
-}
-export function __resetTestFenceLines(): void {
-  fenceLinesScanned = 0;
-}
-
 /** Scan fence masks and retain the opener of a fence left open at the range end. */
 export function scanFences(lines: string[], inBody = false, ignored: boolean[] = []): FenceScan {
   testStage("fence-scan-request");
-  if (process.env.ISSUEMD_TEST_HOOKS === "1") fenceLinesScanned += lines.length;
   const fenced = new Array<boolean>(lines.length).fill(false);
   // With fresh fence state, neither list indentation nor a mask can open a
   // fence if every line lacks a delimiter.

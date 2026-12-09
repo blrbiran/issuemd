@@ -1,13 +1,12 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   indexPath,
   indexMatches,
   readArchiveIndex,
   readIndexedFrame,
-  removeArchiveIndex,
   writeArchiveIndex,
   type IndexSource,
 } from "./archive-index.js";
@@ -142,6 +141,6 @@ test("an index from another parser version, or a corrupt file, is ignored", () =
   expect(readArchiveIndex(path)).toBeUndefined();
   writeFileSync(indexPath(path), "{ not json");
   expect(readArchiveIndex(path)).toBeUndefined();
-  removeArchiveIndex(path);
+  rmSync(indexPath(path), { force: true });
   expect(readArchiveIndex(path)).toBeUndefined();
 });
