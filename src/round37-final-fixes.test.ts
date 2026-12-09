@@ -24,7 +24,7 @@ const checkJson = async (path: string, ...args: string[]) => JSON.parse((await r
 const CRITERIA2 = "**验收判据**：重启后保持上次宽度。\n";
 const withRounds = (rounds: string[], text = canonical) => text.replace(CRITERIA2, `${CRITERIA2}\n${rounds.join("\n")}\n`);
 
-async function applied(path: string, args: string[]) {
+async function applied(args: string[]) {
   const preview = await run([...args, "--dry-run"]);
   expect(preview.code).toBe(0);
   const result = await run([...args, "--if-unchanged", snapshot(preview.stderr)]);
@@ -39,7 +39,7 @@ async function movedLedger() {
     "",
     "**第二轮复核（2026-11-10）**：仍可复现，换了浏览器。",
   ]));
-  await applied(f.path, ["body", f.path, "2", "--to-archive", "--keep-latest", "1"]);
+  await applied(["body", f.path, "2", "--to-archive", "--keep-latest", "1"]);
   const text = read(f.path);
   const lines = text.split("\n");
   const marker = lines.find((line) => line.startsWith("<!-- issuemd:archived kind=evidence key=2 "))!;
@@ -61,7 +61,7 @@ test.skipIf(!archiveWrites)("item 1: two identical runs of one id move once; the
     "",
     "**第二轮复核（2026-11-10）**：最新一轮。",
   ]));
-  const { preview } = await applied(f.path, ["body", f.path, "2", "--to-archive", "--keep-latest", "1"]);
+  const { preview } = await applied(["body", f.path, "2", "--to-archive", "--keep-latest", "1"]);
   expect(preview.stderr).toContain("identical to another run moved in this write");
   const after = read(f.path);
   const markers = after.split("\n").filter((line) => line.startsWith("<!-- issuemd:archived kind=evidence key=2 "));
@@ -81,11 +81,11 @@ test.skipIf(!archiveWrites)("item 1: a run identical to one moved earlier stays 
     "",
     "**第二轮复核（2026-11-10）**：最新一轮。",
   ]));
-  await applied(f.path, ["body", f.path, "2", "--to-archive", "--keep-latest", "1"]);
+  await applied(["body", f.path, "2", "--to-archive", "--keep-latest", "1"]);
   // The same text comes back by hand, and the next write would move it again.
   const again = read(f.path).replace("**结论**：仍然成立。", "**结论**：仍然成立。\n\n**第一轮复核（2026-11-01）**：同上。");
   writeFileSync(f.path, again);
-  const { preview } = await applied(f.path, ["body", f.path, "2", "--to-archive", "--keep-latest", "1"]);
+  const { preview } = await applied(["body", f.path, "2", "--to-archive", "--keep-latest", "1"]);
   expect(preview.stderr).toMatch(/identical to/);
   expect(read(f.path)).toBe(again);
   expect((await run(["check", f.path, "--strict"])).code).toBe(0);
@@ -129,7 +129,7 @@ test.skipIf(!archiveWrites)("item 2: check reports W278 for an evidence marker w
 test.skipIf(!archiveWrites)("item 2: a section marker without its label line is W278 and its loss is refused", async () => {
   const text = canonical.replace("## 附录\n", "## 复核记录\n\n第一段。\n\n第二段。\n\n## 附录\n");
   const f = fresh(text);
-  await applied(f.path, ["section", f.path, "复核记录", "--to-archive"]);
+  await applied(["section", f.path, "复核记录", "--to-archive"]);
   const moved = read(f.path);
   const lines = moved.split("\n");
   const marker = lines.find((line) => line.startsWith("<!-- issuemd:archived kind=section "))!;
@@ -155,7 +155,7 @@ test.skipIf(!archiveWrites)("item 2: a section marker without its label line is 
 
 test.skipIf(!archiveWrites)("item 3: a 全文已外移 cell without its criteria pointer is unavailable, not criteria", async () => {
   const f = fresh(canonical);
-  await applied(f.path, ["close", f.path, "1", "--criteria-to-archive"]);
+  await applied(["close", f.path, "1", "--criteria-to-archive"]);
   const moved = read(f.path);
   const pointer = moved.split("\n").find((line) => line.startsWith("<!-- issuemd:archived kind=criteria key=1 "))!;
   expect(pointer).toBeDefined();
@@ -237,7 +237,7 @@ test.skipIf(!archiveWrites)("item 5: a manifest that moves the pointer block int
 test.skipIf(!archiveWrites)("item 5: moving a section's pointer block under another section counts as lost", async () => {
   const text = canonical.replace("## 附录\n", "## 复核记录\n\n第一段。\n\n## 备忘\n\n别的内容。\n\n## 附录\n");
   const f = fresh(text);
-  await applied(f.path, ["section", f.path, "复核记录", "--to-archive"]);
+  await applied(["section", f.path, "复核记录", "--to-archive"]);
   const moved = read(f.path);
   const marker = moved.split("\n").find((line) => line.startsWith("<!-- issuemd:archived kind=section "))!;
   const { __commitWithArchiveForTest } = await import("../tests/commit-seam.js");

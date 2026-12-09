@@ -26,8 +26,8 @@ export type ArchiveFileBody = {
   sha256: string;
   pointerLine: number;
 };
-export type ArchiveFileBodyProblem = { id: string; archiveFile?: string; pointerLine: number; problem: string };
-export type ArchiveFileLookup = ArchiveFileBody | ArchiveFileBodyProblem;
+type ArchiveFileBodyProblem = { id: string; archiveFile?: string; pointerLine: number; problem: string };
+type ArchiveFileLookup = ArchiveFileBody | ArchiveFileBodyProblem;
 
 export type ArchiveBodyResolver = {
   /** The backed-up body for a closed row, or undefined when it has no pointer. */
@@ -48,7 +48,7 @@ const covers = spanCovers;
  * is known and returns `undefined` for every stale or unverifiable case, which
  * leaves the buffered read in charge.
  */
-export type IndexedBodyRead = (id: string, sha16: string) => { payload: string[]; archiveFile: string; frameLine: number; payloadLine: number; sha256: string } | undefined;
+type IndexedBodyRead = (id: string, sha16: string) => { payload: string[]; archiveFile: string; frameLine: number; payloadLine: number; sha256: string } | undefined;
 
 export function archiveBodyResolver(
   ledger: ReturnType<typeof parseLedger>,
@@ -195,7 +195,7 @@ export function expandEvidence(
   };
 }
 
-export type ArchivedEvidence =
+type ArchivedEvidence =
   | { file: string; sha256: string; lines: number; bytes: number; line: number }
   | { file?: string; sha256: string; line: number; problem: string };
 

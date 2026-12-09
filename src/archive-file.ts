@@ -157,7 +157,7 @@ function hostPlatform(): NodeJS.Platform {
  * one cannot tell what relies on it.
  */
 export const FRAME_KINDS = ["body", "evidence", "section", "criteria", "close-note"] as const;
-export type FrameKind = typeof FRAME_KINDS[number];
+type FrameKind = typeof FRAME_KINDS[number];
 /**
  * One frame to write. `label`/`blocks` (evidence) and `title` (section) only
  * feed the human-readable heading (round 37 spec §3); the frame marker carries
@@ -278,7 +278,7 @@ export function serializeArchiveFrame({ kind, key, date, payload, label, title, 
 
 /** Raw byte ranges address the same fd that supplied this manifest. */
 export type FrameMeta = Omit<Frame, "payload" | "heading"> & { payloadStart: number; payloadEnd: number; heading?: string };
-export type ArchiveManifest = Omit<ParsedArchive, "frames"> & { frames: readonly FrameMeta[]; bytes: number; name?: string };
+type ArchiveManifest = Omit<ParsedArchive, "frames"> & { frames: readonly FrameMeta[]; bytes: number; name?: string };
 
 type ScannedFrame = FrameMeta & Pick<Frame, "heading">;
 type FrameRead = { frame: ScannedFrame; payload?: string[] } | { problem: string };
@@ -505,7 +505,7 @@ const frameKey = (kind: string, key: string) => `${kind}\0${key}`;
 // Use only for a sequence of lookups against one unchanged frame array, e.g.
 // validation of all pointers. Single lookups on mutable archives stay live.
 /** A frame identity any lookup can match: materialized frames and manifest headers alike. */
-export type FrameIdentityLike = { kind: string; key: string; sha256: string };
+type FrameIdentityLike = { kind: string; key: string; sha256: string };
 
 export function indexFrameLookup<T extends FrameIdentityLike>(archive: { frames: readonly T[] }) {
   let index: Map<string, T[]> | undefined;
@@ -549,7 +549,7 @@ const SIBLING_BYTES_LIMIT = 64 * 1024 * 1024;
 
 type FrameIdentity = Pick<Frame, "kind" | "key" | "sha256">;
 type NamedSibling<T> = { name: string; parsed: T };
-export type SiblingArchive = NamedSibling<ParsedArchive>;
+type SiblingArchive = NamedSibling<ParsedArchive>;
 type SiblingIdentity = NamedSibling<{ frames: readonly FrameIdentity[] }>;
 /** Siblings already read for `dir`, so one run scans them once. */
 export type SiblingScan = { dir: string; archives: readonly SiblingIdentity[] };

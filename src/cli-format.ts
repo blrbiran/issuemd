@@ -16,7 +16,7 @@ export function formatDiagnostics(diagnostics: Diagnostic[]): string {
     .join("\n");
 }
 
-export function diagnosticJson(diagnostic: Diagnostic): Record<string, unknown> {
+function diagnosticJson(diagnostic: Diagnostic): Record<string, unknown> {
   const { code, line, id, message, expected, actual, lines, candidates } = diagnostic;
   return {
     code, line, ...(id !== undefined ? { id } : {}), message,

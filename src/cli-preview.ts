@@ -27,7 +27,7 @@ export const shellWord = (value: string) => /^[A-Za-z0-9_@%+:,./-][A-Za-z0-9_@%+
  * plus the apply flags. `token` is the `--if-unchanged` value, `S` or `S-I`.
  * `adopt --report` is dropped too: the preview already wrote that new file.
  */
-export function nextCommandFor(argv: string[], apply: ApplyMode, token: string): string {
+function nextCommandFor(argv: string[], apply: ApplyMode, token: string): string {
   const kept: string[] = [];
   let positional = false;
   for (let index = 0; index < argv.length; index++) {
@@ -163,7 +163,7 @@ function currentInputs(context: RunContext): string | undefined {
 }
 
 /** S-I binds the file, its inputs, and the operation in separate segments. */
-export function ifUnchangedToken(context: RunContext, snapshot: string, file: string, inputs: string | undefined): string {
+function ifUnchangedToken(context: RunContext, snapshot: string, file: string, inputs: string | undefined): string {
   const operation = context.operation ?? operationDigest("internal", [], {});
   return `${snapshot}-${ledgerIdentityDigest(file)}${inputs ?? inputDigest([])}${operation}`;
 }

@@ -861,7 +861,7 @@ export function misplacedSectionMarkers(ledger: Ledger) {
 }
 
 /** Identity of an archive frame listed by check (W279/W288). */
-export type OrphanFrame = { kind: string; key: string; sha16: string };
+type OrphanFrame = { kind: string; key: string; sha16: string };
 
 /** Conservative shared claim set: a marker in backed-up text can still be live. */
 export function claimedFrameIdentities(ledger: Ledger, frames: readonly Frame[]): Set<string> {
@@ -1213,7 +1213,7 @@ const MISSING_IDS_BOUND_LIMIT = 100_000;
  * marker, a close note reservation, nor already named by W271 (`prose`).
  * One pass over the ids; no per-id rescans.
  */
-export function missingTableIds(parsed: Ledger, prose: ReadonlySet<number> = new Set(), framed: readonly IdSpan[] = []): number[] {
+function missingTableIds(parsed: Ledger, prose: ReadonlySet<number> = new Set(), framed: readonly IdSpan[] = []): number[] {
   const bound = allocatedMax(parsed);
   // A bound beyond what an expunged marker can hold (a typo'd or sentinel id) is not a gap list.
   if (bound < 1 || bound > MISSING_IDS_BOUND_LIMIT) return [];

@@ -6,7 +6,7 @@ import {
 import { dirname, join } from "node:path";
 import { writeBufferSegmentsAtomically } from "./sidecar-write.js";
 
-export type ExpectedStat = Pick<Stats, "dev" | "ino" | "size" | "mtimeMs" | "ctimeMs">;
+type ExpectedStat = Pick<Stats, "dev" | "ino" | "size" | "mtimeMs" | "ctimeMs">;
 
 export type Document = {
   /** Source with BOM removed and CRLF normalised to LF. */

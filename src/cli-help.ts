@@ -58,7 +58,7 @@ export const COMMANDS = {
   unlock: { usage: "issuemd unlock  FILE (--dry-run | --confirm) [--legacy] [--json]", options: ["dry-run", "confirm", "legacy", "json"] },
 } as const satisfies Record<string, { usage: string; options: readonly string[] }>;
 
-export type Command = keyof typeof COMMANDS;
+type Command = keyof typeof COMMANDS;
 
 const EXIT_CODES =
   "Exit codes: 0 ok, 1 no such issue / empty result, 2 usage or I/O error, 3 ledger validation error,\n" +

@@ -7,14 +7,12 @@ import { noteProjection } from "./ledger-facts.js";
 
 export const ARCHIVE_HEADING = /^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)（已关闭，正文保留）(?:[ \t]+#+)?[ \t]*$/;
 
-export const KEPT_BODY_VERSION_V2 = "<!-- issuemd:kept-body:v2 -->";
+const KEPT_BODY_VERSION_V2 = "<!-- issuemd:kept-body:v2 -->";
 export const KEPT_BODY_VERSION_V3 = "<!-- issuemd:kept-body:v3 -->";
-/** Compatibility alias for the archive format emitted by the current writer until Task 3 switches it to v3. */
-export const KEPT_BODY_VERSION = KEPT_BODY_VERSION_V2;
 export const KEPT_BODY_START = "<!-- issuemd:kept-body:start -->";
-export const KEPT_BODY_LINES_PREFIX = "<!-- issuemd:kept-body:lines:";
+const KEPT_BODY_LINES_PREFIX = "<!-- issuemd:kept-body:lines:";
 export const keptBodyLinesMarker = (count: number) => `${KEPT_BODY_LINES_PREFIX}${count} -->`;
-export const KEPT_BODY_SEPARATOR = "<!-- issuemd:kept-body:separator -->";
+const KEPT_BODY_SEPARATOR = "<!-- issuemd:kept-body:separator -->";
 export const KEPT_BODY_END = "<!-- issuemd:kept-body:end -->";
 export const HIGH_WATER_MARKER = "<!-- issuemd:high-water:";
 /** Marks a 附录 that issuemd created, so the last archive leaving can take it along. */
@@ -38,7 +36,7 @@ export const ARCHIVED_POINTER = /^<!-- issuemd:archived kind=(body|evidence|sect
 export const LOST_RECORD = /^> 外移内容已丢失：kind=(\S+) key=(\S+) sha256=([0-9a-f]{16})（/u;
 
 /** Parse one lost-record line (round 41 E3). */
-export function parseLostRecord(line: string): { kind: string; key: string; sha256: string } | undefined {
+function parseLostRecord(line: string): { kind: string; key: string; sha256: string } | undefined {
   const match = LOST_RECORD.exec(line);
   return match ? { kind: match[1]!, key: match[2]!, sha256: match[3]! } : undefined;
 }
@@ -115,7 +113,7 @@ export function mergeTargetOf(row: Pick<LedgerRow, "status" | "criteria">): IdSp
  * It is not in `rows`, but its ids — when the first cell still parses — are
  * real and must not be reused or reported as missing (dogfood #36).
  */
-export type UnreadableRow = { line: number; table: TableKind | "stray" | "cited"; reason: string; ids?: IdSpan[] };
+type UnreadableRow = { line: number; table: TableKind | "stray" | "cited"; reason: string; ids?: IdSpan[] };
 
 /**
  * H2 titles whose tables are ledger data in the pre-canonical layouts (cafe
@@ -643,7 +641,7 @@ export function parseLedger(src: string) {
   return { lines, finalNewline, visible, sections, rows, unreadable, cited, blocks, errors, warnings };
 }
 
-export type HighWaterRecord = { line: number; value?: number };
+type HighWaterRecord = { line: number; value?: number };
 
 function preambleLines({ lines, sections }: { lines: string[]; sections: Section[] }): string[] {
   const firstH2 = sections.find((section) => section.level === 2);
@@ -701,9 +699,9 @@ export function formatIdRanges(ids: number[]): string {
   return parts.join(",");
 }
 
-export type IdMarkerKind = "expunged" | "skipped";
-export type IdMarkerRecord = { line: number; ids?: number[] };
-export type IdMarkerSet = { ids: Set<number>; problems: { line: number; message: string }[] };
+type IdMarkerKind = "expunged" | "skipped";
+type IdMarkerRecord = { line: number; ids?: number[] };
+type IdMarkerSet = { ids: Set<number>; problems: { line: number; message: string }[] };
 
 /**
  * Read the `<!-- issuemd:expunged: … -->` / `<!-- issuemd:skipped: … -->`
@@ -793,7 +791,7 @@ export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedg
   return out;
 }
 
-export type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlySet<number> };
+type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlySet<number> };
 const archiveMaskCache = new WeakMap<string[], ArchiveMasks>();
 
 /** One pass over Markdown blocks: comment syntax inside raw HTML stays raw text. */
@@ -859,9 +857,9 @@ export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks 
   return masks;
 }
 
-export type ArchiveSection = { appendix: Section; section: Section; id: string };
-export type HiddenArchive = { id: string; line: number; mask: "code fence" | "HTML comment" | "raw HTML" };
-export type ArchiveInventory = {
+type ArchiveSection = { appendix: Section; section: Section; id: string };
+type HiddenArchive = { id: string; line: number; mask: "code fence" | "HTML comment" | "raw HTML" };
+type ArchiveInventory = {
   appendices: Section[];
   archives: ArchiveSection[];
   hiddenArchives: HiddenArchive[];
@@ -872,7 +870,7 @@ export function hiddenArchiveReason({ mask }: HiddenArchive): string {
   return `kept-body archive heading is hidden by ${mask}`;
 }
 
-export function hiddenArchiveRefusal(inventory: ArchiveInventory, id: string): ArchivePruneRefusal | undefined {
+function hiddenArchiveRefusal(inventory: ArchiveInventory, id: string): ArchivePruneRefusal | undefined {
   const candidates = inventory.hiddenArchives.filter((candidate) => candidate.id === id);
   if (candidates.length === 0) return undefined;
   const reasons = [...new Set(candidates.map(hiddenArchiveReason))];
@@ -883,7 +881,7 @@ export function hiddenArchiveRefusal(inventory: ArchiveInventory, id: string): A
   };
 }
 
-export type ArchivedKind = "body" | "evidence" | "section" | "criteria";
+type ArchivedKind = "body" | "evidence" | "section" | "criteria";
 /** An archive marker. For `kind: "section"`, `id` holds the `s-…` key. */
 export type ArchivedPointer = { kind: ArchivedKind; id: string; sha16: string; line: number };
 
@@ -1032,7 +1030,7 @@ export function strayEvidenceMarkers(ledger: ReturnType<typeof parseLedger>): (A
 /** Ledger H2 sections no verb drops or moves as a whole (round 35 B §2). */
 export const CORE_SECTIONS: ReadonlySet<string> = new Set(["索引", "已关闭", "正文", "附录", "怎么用", "状态口径"]);
 
-export type OwnerHeading = { line: number; level: number; title: string };
+type OwnerHeading = { line: number; level: number; title: string };
 
 /**
  * Round 37 §4.2: the section a line belongs to, as `section --to-archive`
@@ -1188,8 +1186,8 @@ export function hiddenAppendixReason(ledger: ReturnType<typeof parseLedger>, lin
   return `## 附录 at L${line} is hidden inside a fence/comment/HTML block${lone ? " and the ledger has no visible ## 附录" : ""}`;
 }
 
-export type ArchivePayloadVersion = "v2" | "v3" | "legacy";
-export type ArchivePayloadRange = {
+type ArchivePayloadVersion = "v2" | "v3" | "legacy";
+type ArchivePayloadRange = {
   version: ArchivePayloadVersion;
   start: number;
   end: number;
@@ -1197,8 +1195,8 @@ export type ArchivePayloadRange = {
   payloadLineCount: number;
   framingEnd: number;
 };
-export type ArchivePayloadRefusal = { line: number; reason: string; recognized: boolean };
-export type ArchivePayloadResult = { range?: ArchivePayloadRange; refusal?: ArchivePayloadRefusal };
+type ArchivePayloadRefusal = { line: number; reason: string; recognized: boolean };
+type ArchivePayloadResult = { range?: ArchivePayloadRange; refusal?: ArchivePayloadRefusal };
 
 export function locateArchivePayload(
   ledger: { lines: string[]; finalNewline: boolean },
@@ -1389,7 +1387,7 @@ export function archiveEnvelopeDiagnostics(ledger: ReturnType<typeof parseLedger
 }
 
 
-export type ArchivePruneRefusal = { code: 1 | 2; reason: string; lines: number[] };
+type ArchivePruneRefusal = { code: 1 | 2; reason: string; lines: number[] };
 export type ArchivePruneTarget = {
   section: Section;
   /** The archive heading and envelope, reported back to the caller. */
@@ -1515,7 +1513,7 @@ export function prunableArchive(
 
 export const LIMITS_MARKER = "<!-- issuemd:limits:";
 /** W201 defaults. Kept here so `check`, the write verbs and the docs agree. */
-export const DEFAULT_LIMITS = { bodyBytes: 20 * 1024, bodyLines: 300 } as const;
+const DEFAULT_LIMITS = { bodyBytes: 20 * 1024, bodyLines: 300 } as const;
 
 /** Lines inside raw HTML blocks; fences are supplied by the caller. */
 export function htmlBlockLines(
@@ -1600,7 +1598,7 @@ export function htmlBlockLines(
 }
 
 /** Lines inside a multiline HTML comment; standalone markers are not hidden. */
-export function multilineCommentLines(lines: string[], fenced: boolean[]): boolean[] {
+function multilineCommentLines(lines: string[], fenced: boolean[]): boolean[] {
   const hidden = Array(lines.length).fill(false) as boolean[];
   const multilineCode = multilineInlineCodeRanges(lines, fenced);
   let inComment = false;
@@ -1630,7 +1628,7 @@ export function multilineCommentLines(lines: string[], fenced: boolean[]): boole
   return hidden;
 }
 
-export type LimitsRecord = { line: number; bodyBytes?: number; bodyLines?: number; problem?: string; unsafeToRewrite?: true };
+type LimitsRecord = { line: number; bodyBytes?: number; bodyLines?: number; problem?: string; unsafeToRewrite?: true };
 export type EffectiveLimits = { bodyBytes: number; bodyLines: number; source: "ledger" | "default" };
 
 /**

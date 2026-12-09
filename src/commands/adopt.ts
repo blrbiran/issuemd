@@ -24,7 +24,7 @@ export function cmdAdopt(context: RunContext, rest: string[], v: Values): CliRes
 }
 
 /** Why `--report` cannot take the report (lent to the planner as `snap.peek`), or null. */
-export function reportTargetProblem(ledgerPath: string, reportPath: string): string | null {
+function reportTargetProblem(ledgerPath: string, reportPath: string): string | null {
   const base = basename(reportPath).toLowerCase();
   if (base.startsWith(".") && base.endsWith(".issuemd-lock")) return "the path is reserved for an issuemd lock";
   const real = (path: string) => {

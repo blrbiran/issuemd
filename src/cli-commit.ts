@@ -234,7 +234,7 @@ type GatedCandidate = {
   introducedWarnings: Diagnostic[];
 };
 
-export type ParsedText = { content: string; parsed: ReturnType<typeof parseLedger> };
+type ParsedText = { content: string; parsed: ReturnType<typeof parseLedger> };
 
 /**
  * Every check `commit` runs before it touches the disk, split out so a write

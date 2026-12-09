@@ -23,7 +23,7 @@ export type SearchMatch = {
 };
 
 /** The archive file's frames handed to `find` (round 36 §9); lines are the file's own. */
-export type ArchiveSearch = { name: string; frames: readonly { kind: string; key: string; line: number; payload: readonly string[]; heading?: string }[] };
+type ArchiveSearch = { name: string; frames: readonly { kind: string; key: string; line: number; payload: readonly string[]; heading?: string }[] };
 
 function coverage(spans: IdSpan[]): (id: IdSpan) => number {
   const endpoints = new Map<string, { starts: number[]; ends: number[] }>();
@@ -252,7 +252,7 @@ function externalLedgerContext(text: string, column: number, inherited?: LedgerC
  * open on (round 38 §4.4: `check` reads them twice, and the compaction fast
  * path needs where the scanners carry state).
  */
-export type ProseScan = { references: ProseReference[]; literalHtml: boolean[]; tagOpen: Set<number> };
+type ProseScan = { references: ProseReference[]; literalHtml: boolean[]; tagOpen: Set<number> };
 const proseScans = new WeakMap<readonly string[], ProseScan>();
 
 export function proseScan(ledger: Ledger): ProseScan {
@@ -603,7 +603,7 @@ type SearchFrame = { kind: string; key: string; line: number; heading?: string }
 
 
 /** The owner side of a not-yet-numbered archive hit. */
-export type ArchiveHitOwner = Pick<SearchMatch, "id" | "section" | "table">;
+type ArchiveHitOwner = Pick<SearchMatch, "id" | "section" | "table">;
 
 /** The section frame's owner, once its heading is known. */
 export function sectionHitOwner(heading: string | undefined, key: string): ArchiveHitOwner {

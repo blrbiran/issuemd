@@ -43,7 +43,7 @@ function criteriaBlockProblem(lines: string[]): string | undefined {
   return undefined;
 }
 
-export function criteriaInput(context: RunContext, v: Values, verb: "criteria" | "narrow"): { lines: string[]; note?: string } | CliResult {
+function criteriaInput(context: RunContext, v: Values, verb: "criteria" | "narrow"): { lines: string[]; note?: string } | CliResult {
   if (v.criteria != null && v["criteria-file"] != null) {
     return err(`issuemd ${verb}: choose --criteria or --criteria-file\n`, 2);
   }

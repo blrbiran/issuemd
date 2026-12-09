@@ -80,7 +80,7 @@ interface InputPolicy { flag: InputFlag; verb: string }
 interface ManifestInput { manifest: true }
 type CapturedManifest = ReturnType<typeof captureManifest>;
 /** The criteria manifest the ledger was opened with (`ApplyPolicy.open` kind `criteria`). */
-export interface CriteriaManifestInput { criteriaManifest: true }
+interface CriteriaManifestInput { criteriaManifest: true }
 type CapturedCriteriaManifest = { manifest: Captured; items: CriteriaManifestItem[] };
 /** `compact`'s criteria manifest (`ApplyPolicy.open` kind `compact`). */
 interface CompactManifestInput { compactManifest: true }

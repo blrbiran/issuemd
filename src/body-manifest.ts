@@ -149,7 +149,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === "object" && !Array.isArray(value);
 }
 
-export type ManifestItem = {
+type ManifestItem = {
   id: string; path: string; parentIdentity: string; bytes: Buffer;
   dropCriteria?: true;
   allowRemove?: string[];

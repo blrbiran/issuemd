@@ -247,7 +247,7 @@ const COLUMN_HEADERS: Record<number, string> = {
   5: "# | 状态 | P | 摘要 | 判据",
 };
 
-export const foldWhitespace = (text: string) => text.trim().replace(/\s+/g, " ");
+const foldWhitespace = (text: string) => text.trim().replace(/\s+/g, " ");
 
 /** `notes` follow every result the commit makes. */
 const withNotes = (notes: string) => (result: CliResult): CliResult => notes ? { ...result, stderr: result.stderr + notes } : result;

@@ -54,7 +54,7 @@ export function rawHtmlBlockEnd(line: string, literalOnly = false): RegExp | "bl
 }
 
 /** Markdown indentation advances tabs to the next multiple of four columns. */
-export function indentWidth(line: string): number {
+function indentWidth(line: string): number {
   let width = 0;
   for (const char of line) {
     if (char === " ") width++;

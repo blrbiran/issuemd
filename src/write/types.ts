@@ -21,7 +21,7 @@ export type { WriteSnapshot } from "./snapshot.js";
 export type ArchivePreview = { name: string; created: boolean; frames: PublishedFrame[] };
 
 /** A planner's refusal: an ordinary result with `code !== 0`. */
-export type Refusal = CliResult;
+type Refusal = CliResult;
 /**
  * A planner's early result, returned exactly as it is: no `finish`, no
  * `--if-plan` wrapping (a hand-written no-op, or a usage refusal that must keep

@@ -5,7 +5,7 @@
  */
 import type { Diagnostic } from "./ledger.js";
 
-export const diagnosticKey = (d: Diagnostic) => `${d.code}|${d.id ?? ""}|${d.message}`;
+const diagnosticKey = (d: Diagnostic) => `${d.code}|${d.id ?? ""}|${d.message}`;
 
 /**
  * `list` minus `base` as multisets of keys, in `list` order. Count, don't set:

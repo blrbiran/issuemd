@@ -9,7 +9,8 @@
     "declaration": true,
     "newLine": "lf",
     "noEmitOnError": true,
-    "noUnusedLocals": true
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
   },
   "include": ["bin/**/*.ts", "src/**/*.ts"],
   "exclude": ["**/*.test.ts"]

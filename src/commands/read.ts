@@ -60,7 +60,7 @@ import { buildSections, countLines } from "../sections.js";
 import { visibleStamp } from "../round-stamps.js";
 
 /** The bin can stream output without changing the materialized `run` API. */
-export type BinResult = CliResult & { stdoutChunks?: Iterable<string> };
+type BinResult = CliResult & { stdoutChunks?: Iterable<string> };
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -130,7 +130,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
       },
       withSource: file === "-" ? undefined : (consume) => {
         try {
-          return withArchiveFacts(ledgerFilePath(file), loaded.parsed(), (source) => {
+          return withArchiveFacts(ledgerFilePath(file), (source) => {
             archiveMeta = archiveMetaOf(source, archiveNameHint(file));
             return consume(source);
           });

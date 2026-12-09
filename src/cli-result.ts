@@ -12,7 +12,7 @@ import type { Diagnostic } from "./ledger.js";
 import { parseId, parseIds } from "./issue-id.js";
 import { spanText } from "./ledger-read.js";
 
-export type WriteMeta = {
+type WriteMeta = {
   id?: string;
   /** Several ids changed by one write (priority/status batches, dogfood #198). */
   ids?: string[];
@@ -59,7 +59,7 @@ export type RetryDetail = {
 
 export type RetryMeta = RetryDetail & { reason: RetryReason; snapshot: string | null };
 
-export type ResultMeta = Partial<WriteMeta> & { retry?: RetryMeta };
+type ResultMeta = Partial<WriteMeta> & { retry?: RetryMeta };
 
 export type CliResult = { code: number; stdout: string; stderr: string; rawStdout?: true; meta?: ResultMeta; expungedTo?: string; prePublishLedgerRace?: true };
 

@@ -116,7 +116,7 @@ test("each extracted module exports the code it moved, not a re-export shell", (
     "document-index.ts": ["export function rowCovering", "export function bodyBlocksFor"],
     "cli-shared.ts": ["export function jsonReadFailure", "export function mergeListFilters", "export const OPTIONS", "export function loadFile", "export type Values", "export function statusCategory"],
     "ledger-facts.ts": ["export const PROJECTIONS", "export function noteProjection", "export function projectionStats"],
-    "cli-preview.ts": ["export type ApplyMode", "export function nextCommandFor", "export type RunContext", "export function withInputSnapshot"],
+    "cli-preview.ts": ["export type ApplyMode", "function nextCommandFor", "export type RunContext", "export function withInputSnapshot"],
     "cli-commit.ts": ["export function gateCandidate", "export function withLedgerLock"],
     "write/executor.ts": ["export function executeWrite", "function commitLedgerOnly", "function commitWithFrames"],
     "commands/close.ts": ["export function cmdClose", "export function cmdCompact", "export function cmdSection"],

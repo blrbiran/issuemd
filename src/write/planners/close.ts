@@ -570,7 +570,7 @@ export const planCloseCriteriaToArchive: Planner<CriteriaToArchiveInput> = (snap
   return criteriaMovesPlan(snap, [planned], planned.candidate, verb);
 };
 
-export type CriteriaManifestInput = { manifest: string };
+type CriteriaManifestInput = { manifest: string };
 
 /**
  * The plan token (round 37 §6.3): the ledger's snapshot and identity, the

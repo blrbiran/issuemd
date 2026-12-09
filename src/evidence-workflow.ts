@@ -193,7 +193,7 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
     }
     if (planned.runs.length > 0 || planned.skipped.length > 0 || planned.kept.some(({ reason }) => reason !== "stop label")) plans.push(planned);
   }
-  for (const [index, freed] of freeingPlans(ledger, file, plans, pending, archived)) {
+  for (const [index, freed] of freeingPlans(ledger, plans, pending, archived)) {
     const plan = plans[index]!;
     notes.push(`#${plan.id} skip: moving its older rounds would free ids they reserve by reference (${freed.join(", ")}); ` +
       `they stay in place (issuemd body ${shellQuote(file)} ${plan.id} --to-archive --block LABEL moves the others by name)`);
@@ -210,7 +210,7 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
  * mentions a freed id are re-checked one by one, in order, on top of the
  * others (all of them, if the others alone still free an id).
  */
-function freeingPlans(ledger: ReturnType<typeof parseLedger>, file: string, plans: EvidencePlan[], pending: FrameInput[], archived: ArchivedFrames): Map<number, string[]> {
+function freeingPlans(ledger: ReturnType<typeof parseLedger>, plans: EvidencePlan[], pending: FrameInput[], archived: ArchivedFrames): Map<number, string[]> {
   const result = new Map<number, string[]>();
   const moving = plans.flatMap((plan, index) => plan.runs.length > 0 ? [index] : []);
   if (moving.length === 0) return result;

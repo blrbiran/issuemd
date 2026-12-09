@@ -69,7 +69,7 @@ export type ListedIssue = {
   bodyUnavailable?: BodyUnavailable;
 };
 
-export type CriteriaArchived = { file: string; sha256: string };
+type CriteriaArchived = { file: string; sha256: string };
 
 /**
  * The items fields of a closed row from its criteria source (round 37 §6.3):
@@ -87,8 +87,8 @@ function closedCriteriaFields(source: ClosedCriteriaSource): { criteriaArchived?
  * then lines of that file, not of the ledger. Absent for in-ledger bodies, so
  * kept-body JSON is unchanged.
  */
-export type ArchiveFileSource = { source?: "archive-file"; archiveFile?: string; frameLine?: number; sha256?: string };
-export type BodyUnavailable = { source: "archive-file"; id: string; archiveFile?: string; pointerLine: number; problem: string };
+type ArchiveFileSource = { source?: "archive-file"; archiveFile?: string; frameLine?: number; sha256?: string };
+type BodyUnavailable = { source: "archive-file"; id: string; archiveFile?: string; pointerLine: number; problem: string };
 
 /** An archive-file frame in the shape of a kept-body payload. */
 function archiveFileBodyView(external: ArchiveFileBody) {
@@ -146,7 +146,7 @@ function mayBorrow(ledger: ReturnType<typeof parseLedger>, rowLine: number, cand
     row.line !== rowLine && row.ids.some((span) => spanText(span) === wanted));
 }
 
-export type WithBodyIndex = {
+type WithBodyIndex = {
   rowsById: Map<string, FoundRow>;
   exactBodiesById: Map<string, BodyBlock>;
   bodiesBySuffix: Map<string, BodyBlock[]>;
@@ -175,7 +175,7 @@ export function bodyContentLines(lines: string[]): string[] {
   return content;
 }
 
-export function bodyContentText(lines: string[]): string {
+function bodyContentText(lines: string[]): string {
   return bodyContentLines(lines).join("\n");
 }
 
@@ -677,7 +677,7 @@ export function withBody(
 export const SIZE_HINT_MIN_BYTES = 131072;
 export const SIZE_HINT_MIN_SHARE = 0.5;
 
-export type LedgerSize = {
+type LedgerSize = {
   bytes: number; lines: number; bodyLines: number; archivedLines: number; archivedBlocks: number;
   /** Live markers of content moved to the archive file (round 37 §7); a kept body's frozen copies do not count. */
   archivedOut: { evidence: number; section: number; criteria: number; closeNote: number };
@@ -693,7 +693,7 @@ export type LedgerSize = {
   /** Round 42 A4 (W286): blank lines inside the runs `sync --blank-lines` would collapse. */
   blankRunLines: number;
 };
-export type LedgerSizeReport = LedgerSize & {
+type LedgerSizeReport = LedgerSize & {
   rawBytes: number; preambleBytes: number; unsectionedBytes: number; unattributedBytes: number;
   sectionsComplete: boolean;
   sections: { title: string; lineStart: number; lineEnd: number; bytes: number }[];
@@ -847,7 +847,7 @@ export function findRow(
   return undefined;
 }
 
-export type LabeledParagraph = LabelBlock;
+type LabeledParagraph = LabelBlock;
 
 /**
  * Find a `**label**` block inside `lines[start-1..end]` (1-indexed). The block

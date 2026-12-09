@@ -25,7 +25,7 @@ function stored(bytes: Buffer | string) {
 test("check need not read detached body payloads back after verifying their frames", () => {
   const ledger = parseLedger(canonicalLedger());
   const ledgerPath = stored(makeArchive(...body("1000", ["older text"]), ...body("1001", ["other text"])));
-  const read = withArchiveFacts(ledgerPath, ledger, (source) => {
+  const read = withArchiveFacts(ledgerPath, (source) => {
     const loaded: string[] = [];
     const report = checkParsedLedger(ledger, ledgerPath, {
       archiveSource: { ...source, load(frame) { loaded.push(frame.key); return source.load(frame); } },
@@ -110,7 +110,7 @@ test("streamed facts match the materialized source on frames, claims and bytes",
   const ledgerPath = stored(bytes);
   const parsed = archive.parseArchive(bytes);
   const materialized = materializedSource({ name: "x.archive.md", parsed, bytes: bytes.length });
-  const read = withArchiveFacts(ledgerPath, ledger, (source) => ({
+  const read = withArchiveFacts(ledgerPath, (source) => ({
     frames: source.frames.map(({ kind, key, sha256, line, end, heading }) => [kind, key, sha256, line, end, heading]),
     claims: [...source.claims(ledger)].sort(),
     bytes: source.bytes,
@@ -179,7 +179,7 @@ test("a shared archive is refused before the probe decodes payloads", () => {
 
 test("streamed facts report a missing archive with sibling identities", () => {
   const ledgerPath = fixture();
-  const read = withArchiveFacts(ledgerPath, parseLedger(canonicalLedger()), () => "unreachable");
+  const read = withArchiveFacts(ledgerPath, () => "unreachable");
   expect(read).toMatchObject({ name: "x.archive.md", missing: true, problem: "'x.archive.md' is missing" });
 });
 
@@ -212,7 +212,7 @@ test("streamed and materialized check and reservation facts agree on 500 damaged
     const ledgerPath = stored(bytes);
     const parsed = archive.parseArchive(bytes);
     const materialized = materializedSource({ name: "x.archive.md", parsed, bytes: bytes.length });
-    const read = withArchiveFacts(ledgerPath, ledger, (source) => ({
+    const read = withArchiveFacts(ledgerPath, (source) => ({
       frames: source.frames.map(({ kind, key, sha256, line, end }) => [kind, key, sha256, line, end]),
       claims: [...source.claims(ledger)].sort(),
       problems: source.problems,

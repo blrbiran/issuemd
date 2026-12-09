@@ -1,7 +1,7 @@
 /** Round-order stamp grammar, independent of ledger and label policy. */
 import { inlineCodeRanges, isEscapedMarkdownChar } from "./scan.js";
 
-export type Stamp = { seq: number; date: string };
+type Stamp = { seq: number; date: string };
 
 // N is 1..999999999; the date has a real month (01–12) and day (01–31).
 const SEQ = "[1-9]\\d{0,8}";

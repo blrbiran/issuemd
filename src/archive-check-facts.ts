@@ -25,7 +25,7 @@ export const frameHeader = ({ kind, key, sha256, line, end, heading }: FrameHead
   ({ kind, key, sha256, line, end, ...((anyHeading || kind === "section") && heading !== undefined ? { heading } : {}) });
 
 /** The parts of a parsed ledger the claim fold needs. */
-export type ClaimLedger = { lines: readonly string[] };
+type ClaimLedger = { lines: readonly string[] };
 
 /** The archive-derived inputs of `check`, without the payload arrays that dominate RSS. */
 export type CheckFrameSource = {
@@ -57,7 +57,7 @@ export type CheckFrameSource = {
   claims(ledger: ClaimLedger): ReadonlySet<string>;
 };
 
-export type MaterializedArchiveRead = {
+type MaterializedArchiveRead = {
   name?: string;
   parsed?: ParsedArchive;
   bytes?: number;
@@ -77,7 +77,7 @@ const claimKey = (kind: string, id: string, sha16: string) => `${kind}\0${id}\0$
  * Fold the marker identities out of one payload line into `into`. Shared by
  * the materialized adapter and the streaming producer so both agree exactly.
  */
-export function foldClaimLine(line: string, into: Set<string>): void {
+function foldClaimLine(line: string, into: Set<string>): void {
   const marker = parseArchivedMarker(line);
   if (marker) into.add(claimKey(marker.kind, marker.id, marker.sha16));
   const pointer = parseCloseNotePointer(line);
@@ -176,7 +176,6 @@ function streamingSource(source: CheckFrameSource): CheckFrameSource {
  */
 export function withArchiveFacts<T>(
   ledgerPath: string,
-  ledger: ClaimLedger,
   consume: (source: CheckFrameSource) => T,
 ): { name: string; value: T; problem?: string; foreign?: true } | { name?: string; problem?: string; missing?: true; foreign?: true; ledgerName?: string; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string } {
   const payloadClaims = new Set<string>();

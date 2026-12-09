@@ -22,7 +22,7 @@ import { Loaded } from "./edit-plan.js";
 import { err } from "./cli-result.js";
 import { localDate } from "./local-date.js";
 
-export function materializedReservations(file: string) {
+function materializedReservations(file: string) {
   const { archive, warning } = archiveForReservations(file);
   return { facts: archiveReservationFactsOf(archive?.frames ?? [], (frame) => frame.payload), warning };
 }

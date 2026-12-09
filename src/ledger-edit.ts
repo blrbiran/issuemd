@@ -194,7 +194,7 @@ export function serializeKeptBodyV3(id: string, summary: string, payloadLines: s
 
 // ---- archive pointers (round 36 spec §3) --------------------------------
 
-export type AppendixPointerKind = "body" | "criteria";
+type AppendixPointerKind = "body" | "criteria";
 /** Any marker kind; only `body`/`criteria` belong in the appendix pointer block, `evidence`/`section` stay in place. */
 export const archivedPointerLine = (id: string, sha16: string, kind: AppendixPointerKind | "evidence" | "section" = "body") => `<!-- issuemd:archived kind=${kind} key=${id} sha256=${sha16} -->`;
 
@@ -386,7 +386,7 @@ export function* bodyLabels(lines: string[], start: number, end: number, fenced 
 }
 
 /** Suggest a correction without treating a loosely named block as criteria. */
-export function criteriaLabelHint(lines: string[], offset = 0, fenced?: boolean[]) {
+function criteriaLabelHint(lines: string[], offset = 0, fenced?: boolean[]) {
   const fenceMask = fenced ?? fencedLines(lines, true);
   const blocks = labelBlocksIn(lines, 1, lines.length, fenceMask);
   const emptyCanonical = blocks.find(({ label, text }) => label === "验收判据" && text === "");
@@ -438,7 +438,7 @@ export function bareLabelHint(lines: string[], offset = 0): { line: number; labe
  * read as a label, e.g. `**验收判据**（全局）说明文字`. W261 names it instead of
  * only saying the criteria are missing (round 39 §4.6, #239).
  */
-export function unreadableCriteriaLabelHint(
+function unreadableCriteriaLabelHint(
   lines: string[],
   offset = 0,
   fenced = fencedLines(lines, true),
@@ -490,7 +490,7 @@ export function missingCriteriaHint(
 }
 
 /** `issuemd body FILE ID --relabel "LABEL" --to 验收判据`, quoted for a shell. */
-export function relabelCommand(file: string, id: string, label: string): string {
+function relabelCommand(file: string, id: string, label: string): string {
   const word = (value: string) => /^[A-Za-z0-9_@%+:,./-][A-Za-z0-9_@%+=:,./-]*$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
   return `issuemd body ${word(file)} ${word(id)} --relabel "${label.replace(/(["\\$`])/g, "\\$1")}" --to 验收判据`;
 }
@@ -504,11 +504,11 @@ export function relabelAdvice(file: string, id: string, label: string): string {
 /** Whole-word synonyms authors use for 验收判据; renamed like 判据 aliases (dogfood #104). */
 const CRITERIA_SYNONYMS = ["判定标准", "完成标准", "验收标准", "必须满足"];
 
-export function isCriteriaAlias(label: string): boolean {
+function isCriteriaAlias(label: string): boolean {
   return label === "判据" || CRITERIA_SYNONYMS.includes(label) || label.endsWith("的判据") || ["验收判据", "追加判据", "修复判据", "判据（"].some((prefix) => label.startsWith(prefix));
 }
 
-export type CriteriaAliasRepair = {
+type CriteriaAliasRepair = {
   candidates: { label: string; line: number }[];
   eligible?: { label: string; line: number };
   reason?: string;
@@ -546,13 +546,6 @@ export function criteriaAliasRepair(lines: string[], offset = 0, fenced = fenced
     };
   }
   return { candidates, eligible: { label: eligible.label, line: eligible.line + offset } };
-}
-
-/** Every non-empty recognized supplement after the canonical block may hold unpromoted criteria. */
-export function criteriaSupplementHints(lines: string[], offset = 0, fenced?: boolean[]) {
-  return criteriaOccurrences(lines, offset, fenced)
-    .filter((occurrence) => occurrence.kind === "supplement" && !occurrence.alreadyCovered)
-    .map(({ label, line }) => ({ line, label, message: `L${line}: review **${label}**; it is not included in the canonical criteria` }));
 }
 
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
@@ -905,7 +898,7 @@ export function criteriaTextFromOccurrences(occurrences: CriteriaOccurrence[]): 
  * read view and the flat cell both treat it as its own item(s), and W268 asks
  * for review. One rule for criteriaItemsFromBlock and criteriaBoundaryHints.
  */
-export function trailingFenceAfterList(
+function trailingFenceAfterList(
   lines: string[],
   fenced = fencedLines(lines, true),
   visibility = bodyVisibility(lines, fenced),
@@ -1093,7 +1086,7 @@ const CRITERIA_POINTER_LABEL = /^(?:判据|验收判据)[（(](?:不变|同上|�
 const CRITERIA_POINTER_TEXT = /^(?:[^，,；;。]*[，,])?[ \t]*(?:判据)?(?:不变|未变|照旧|同上|同上所述|与上文一致|仍然成立|依旧成立|就是上面那条|见上文|参见上文|见前文)[。.!！]?$/u;
 
 /** `**判据（不变）**` and friends point at the canonical block instead of adding one. */
-export function isCriteriaPointerLabel(label: string): boolean {
+function isCriteriaPointerLabel(label: string): boolean {
   return CRITERIA_POINTER_LABEL.test(labelName(label));
 }
 
@@ -1221,7 +1214,7 @@ export function criteriaContinuation(
   return undefined;
 }
 
-export type CriteriaCandidate = { line: number; firstItemLine: number; reason: "prose" | "short-label" };
+type CriteriaCandidate = { line: number; firstItemLine: number; reason: "prose" | "short-label" };
 
 type CriteriaDiagnosticView = () => DiagnosticEntry;
 
