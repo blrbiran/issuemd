@@ -22,7 +22,7 @@ import { createReplay } from "../scripts/golden-replay.mjs";
 import { describeRanges, testRanges } from "../scripts/test-ranges.mjs";
 import { ledgerIdentityDigest } from "../src/body-manifest.js";
 import { run } from "../src/cli.js";
-import { harvestNextTest, harvestStart } from "./golden/harvest.js";
+import { currentTestHook, harvestNextTest, harvestStart } from "./golden/harvest.js";
 import { archiveWrites, canonical, pinnedDate, skipOnWin32, tempDir, WIN32 } from "./kit.js";
 
 const dir = tempDir("issuemd-golden-tools-");
@@ -1256,7 +1256,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("the harvest pins the replay's date p
   // in-process test hook (io.ts __setTestHook) the test left inert stays
   // inert; one the test turned on makes a case of its own.
   test("an inert in-process test hook stays inert while the date is pinned, and comes back after", async () => {
-    const { __setTestHook, __currentTestHook } = await import("../src/io.js");
+    const { __setTestHook } = await import("../src/io.js");
     let fired = 0;
     const hook = () => { fired++; };
     __setTestHook(hook);
@@ -1264,7 +1264,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("the harvest pins the replay's date p
       const { value: during, entries } = await once({});
       expect(during).toEqual({ date: "2026-12-08", hooks: "1" });
       expect(fired).toBe(0);
-      expect(__currentTestHook()).toBe(hook);
+      expect(currentTestHook()).toBe(hook);
       expect(entries[0].testHook).toBeUndefined();
       expect(entries[0].observed).toBeDefined();
     } finally {

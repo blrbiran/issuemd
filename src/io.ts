@@ -125,12 +125,11 @@ export function writeAtomically(
  */
 export type TestHook = (stage: string) => void;
 let testHook: TestHook | undefined;
-export function __setTestHook(hook: TestHook | undefined): void {
+/** Install `hook` (or none) and return the one it replaces (the golden harvest reads and sets it aside). */
+export function __setTestHook(hook: TestHook | undefined): TestHook | undefined {
+  const previous = testHook;
   testHook = hook;
-}
-/** The installed test hook (the golden harvest sets it aside while it pins the hooks on). */
-export function __currentTestHook(): TestHook | undefined {
-  return testHook;
+  return previous;
 }
 /**
  * Parse counts for the differential benchmark (round 45): incremented only

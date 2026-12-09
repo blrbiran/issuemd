@@ -155,3 +155,14 @@ test("the shared fixture helper stays out of the build", () => {
     importers: runtime.filter((name) => read(name).includes("tests/kit")),
   }).toEqual({ built: [], importers: [] });
 });
+
+test("only io.ts names the in-process test hook in runtime code", () => {
+  // Round 74 final review: the hook setter is for tests (and the golden
+  // harvest, which reads the installed hook through the value it returns);
+  // src/io.ts exports no other test-only accessor, and no runtime module
+  // outside io.ts may call it.
+  const walk = (dir: string): string[] => readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? walk(`${dir}/${entry.name}`) : entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [`${dir}/${entry.name}`.replace(/^\.\//, "")] : []);
+  expect(walk(".").filter((name) => name !== "io.ts" && /__setTestHook|__currentTestHook/.test(read(name)))).toEqual([]);
+  expect(read("io.ts")).not.toContain("__currentTestHook");
+});

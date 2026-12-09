@@ -17,11 +17,18 @@ import { appendFileSync, lstatSync, readdirSync, readFileSync, realpathSync, sta
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ledgerIdentityDigest } from "../../src/body-manifest.js";
-import { __currentTestHook, __setTestHook, type TestHook } from "../../src/io.js";
+import { __setTestHook, type TestHook } from "../../src/io.js";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { applyToken, extractToken, maskedFiles, maskRandom, normalizeIdentityTokens } from "../../scripts/golden-normalize.mjs";
 // @ts-ignore: as above
 import { PINNED_DATE } from "../../scripts/golden-replay.mjs";
+
+/** The installed in-process test hook. src/io.ts exports no getter: setting returns the previous hook. */
+export function currentTestHook(): TestHook | undefined {
+  const hook = __setTestHook(undefined);
+  __setTestHook(hook);
+  return hook;
+}
 
 const MAX_FILE = 2 * 1024 * 1024;
 /** Round 73 (spec §4.3): what one case may capture in all. */
@@ -61,8 +68,7 @@ function pinDate(): () => void {
     // are off: turning them on for the date must not make it fire, so it is
     // set aside for the call.
     if (hooks === undefined) {
-      aside = __currentTestHook();
-      if (aside) __setTestHook(undefined);
+      aside = __setTestHook(undefined);
     }
     hooksBefore = hooks;
     pins = 0;
@@ -74,7 +80,11 @@ function pinDate(): () => void {
   return () => {
     if (released) return;
     released = true;
-    if (aside && __currentTestHook() === undefined) __setTestHook(aside);
+    if (aside) {
+      // Put it back unless the test installed another meanwhile.
+      const current = __setTestHook(aside);
+      if (current !== undefined) __setTestHook(current);
+    }
     if (--pins > 0) return;
     delete process.env.ISSUEMD_TEST_DATE;
     if (hooksBefore === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
@@ -326,7 +336,7 @@ function record(argv: string[], stack: string | undefined, from?: { flag: string
   // and the replay runs without it. The case is its own (`testHook` is part
   // of its id), so it never shares an id with the plain call; record's
   // faithfulness check says whether the hook changed anything.
-  const testHook = !!__currentTestHook() && process.env.ISSUEMD_TEST_HOOKS === "1";
+  const testHook = !!currentTestHook() && process.env.ISSUEMD_TEST_HOOKS === "1";
   return [{ argv, cwd, dirs: [...dirs], files, identities, env, ...(testHook ? { testHook: true } : {}), frames: testFrames(stack), ...(relative ? { relative: true } : {}), ...(Object.keys(reals).length ? { reals } : {}), ...(tokens.length ? { tokens } : {}), ...(dropped.length ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}) }, own];
 }
 
