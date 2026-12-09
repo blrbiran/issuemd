@@ -136,7 +136,7 @@ test.skipIf(!archiveWrites)("item 2: a section marker without its label line is 
   const label = lines[lines.indexOf(marker) - 1]!;
   expect(label.startsWith("**外移记录**")).toBe(true);
   // A write that drops the label line is refused like any other marker loss.
-  const { __commitWithArchiveForTest } = await import("./cli.js");
+  const { __commitWithArchiveForTest } = await import("./cli-test-seam.js");
   const { result } = await __commitWithArchiveForTest(f.path, (_ledger, current) => ({
     candidate: current.filter((line) => line !== label), frames: [],
   }), false);
@@ -205,7 +205,7 @@ const movePointer = (lines: string[], marker: string, anchor: string) => {
 
 test.skipIf(!archiveWrites)("item 5: moving #2's pointer block into #3's body counts as lost for #2", async () => {
   const f = await movedLedger();
-  const { __commitWithArchiveForTest } = await import("./cli.js");
+  const { __commitWithArchiveForTest } = await import("./cli-test-seam.js");
   const { result } = await __commitWithArchiveForTest(f.path, (_ledger, current) => ({
     candidate: movePointer(current, f.marker, "**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。"), frames: [],
   }), false);
@@ -240,7 +240,7 @@ test.skipIf(!archiveWrites)("item 5: moving a section's pointer block under anot
   await applied(f.path, ["section", f.path, "复核记录", "--to-archive"]);
   const moved = read(f.path);
   const marker = moved.split("\n").find((line) => line.startsWith("<!-- issuemd:archived kind=section "))!;
-  const { __commitWithArchiveForTest } = await import("./cli.js");
+  const { __commitWithArchiveForTest } = await import("./cli-test-seam.js");
   const { result } = await __commitWithArchiveForTest(f.path, (_ledger, current) => ({
     candidate: movePointer(current, marker, "别的内容。"), frames: [],
   }), false);

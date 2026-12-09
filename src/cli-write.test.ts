@@ -558,7 +558,7 @@ describe("keep-body round trip", () => {
 
 describe("a read that races a concurrent rename is retryable", () => {
   test("io's E130 while reading maps to exit 4, other open failures stay exit 2", async () => {
-    const { openFailure } = await import("./cli.js");
+    const { openFailure } = await import("./cli-token.js");
     const raced = openFailure("l.md", new Error("E130 file changed while being read"));
     expect(raced.code).toBe(4);
     expect(raced.stderr).toContain("retry");

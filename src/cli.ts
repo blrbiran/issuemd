@@ -20,8 +20,6 @@
  */
 
 import { parseIfUnchanged } from "./cli-token.js";
-export { type ApplyMode, nextCommandFor } from "./cli-preview.js";
-export { __commitWithArchiveForTest } from "./cli-test-seam.js";
 
 /**
  * Write verbs load only when a write runs (round 67), and only their own
@@ -38,10 +36,6 @@ const closeVerbs = family(() => import("./commands/close.js"));
 const maintenanceVerbs = family(() => import("./commands/maintenance.js"));
 const adoptVerb = family(() => import("./commands/adopt.js"));
 
-export { renameCopyHint } from "./cli-shared.js";
-export { nextStampSeq } from "./stamp-advice.js";
-export { REOPEN_HISTORY_LABEL } from "./labels.js";
-export { parseIfUnchanged, inputDigest, openFailure } from "./cli-token.js";
 import { type RunContext, withInputSnapshot, withNextCommand } from "./cli-preview.js";
 import { findDashPatternHint } from "./cli-preview.js";
 
@@ -65,18 +59,10 @@ import { operationDigest } from "./preview-operation.js";
 
 import { acceptsJson, COMMANDS, commandHelp, HELP, WRITE_COMMANDS } from "./cli-help.js";
 
-// The command table stays reachable from the CLI entry: `cli.d.ts` is not in
-// the package-root declaration closure, but tools and tests import it here.
-export { COMMANDS } from "./cli-help.js";
-
 import { err, ok, type CliResult } from "./cli-result.js";
 
-export { lostArchiveMarkers, markerLossProblem } from "./marker-guard.js";
-export type { LostMarker, MarkerAllowance } from "./marker-guard.js";
 
-export type { CliResult, WriteMeta } from "./cli-result.js";
 
-export { snapshotOf } from "./ledger-document.js";
 
 /** Exit codes, shared by the global and per-command help. */
 

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { run, runForBin, type CliResult } from "./cli.js";
+import { run, runForBin } from "./cli.js";
+import type { CliResult } from "./cli-result.js";
 import { __setTestHook } from "./io.js";
 import { round42Fixtures } from "../tests/round42-fixtures.js";
 

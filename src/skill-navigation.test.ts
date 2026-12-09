@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { COMMANDS } from "./cli.js";
+import { COMMANDS } from "./cli-help.js";
 
 // Round 46 Task 5 (#296): the skill stays a short entry plus on-demand
 // references, navigated by one explicit anchor per command and per exact

@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { run, snapshotOf } from "./cli.js";
+import { run } from "./cli.js";
+import { snapshotOf } from "./ledger-document.js";
 import { tempDir } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-r42-limits-");

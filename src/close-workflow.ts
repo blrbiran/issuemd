@@ -1,7 +1,9 @@
 import { archiveNameOf, payloadSha, type FrameInput } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parsePlanToken, planTokenFor } from "./body-manifest.js";
-import type { ApplyMode, CliResult, MarkerAllowance } from "./cli.js";
+import type { ApplyMode } from "./cli-preview.js";
+import type { CliResult } from "./cli-result.js";
+import type { MarkerAllowance } from "./marker-guard.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "./criteria-items-record.js";
 import { bindWriteSource, finalizeCandidate, terminate, type EditSource, type Loaded } from "./edit-plan.js";

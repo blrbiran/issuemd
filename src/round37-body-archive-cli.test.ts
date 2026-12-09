@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { __commitWithArchiveForTest, run } from "./cli.js";
+import { run } from "./cli.js";
+import { __commitWithArchiveForTest } from "./cli-test-seam.js";
 import { ARCHIVE_HEADER, parseArchive } from "./archive-file.js";
 import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 

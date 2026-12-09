@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { inputDigest, run } from "./cli.js";
+import { run } from "./cli.js";
+import { inputDigest } from "./cli-token.js";
 import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
 
 // Round 42 B3 (#213): a preview token binds the file it was previewed on as

@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ledgerIdentityDigest } from "./body-manifest.js";
-import { inputDigest, run } from "./cli.js";
+import { run } from "./cli.js";
+import { inputDigest } from "./cli-token.js";
 import { tempDir } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-round42-drop-block-");

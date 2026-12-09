@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { ledgerIdentityDigest } from "./body-manifest.js";
-import { inputDigest, parseIfUnchanged, run } from "./cli.js";
+import { run } from "./cli.js";
+import { inputDigest, parseIfUnchanged } from "./cli-token.js";
 import { canonical, tempDir, writer, archiveWrites, pinnedDate } from "../tests/kit.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
