@@ -794,6 +794,19 @@ export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedg
 type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlySet<number> };
 const archiveMaskCache = new WeakMap<string[], ArchiveMasks>();
 
+/**
+ * Whether `line` leaves an HTML comment open. Every usable opener counts, but
+ * a later one only on a line that does not start a raw HTML block: there
+ * (`<div><!-- a --> <!-- b`) comment syntax stays raw text.
+ */
+function opensComment(line: string, skip: (at: number) => boolean): boolean {
+  const open = unclosedCommentOpener(line, skip);
+  if (open < 0) return false;
+  let first = line.indexOf("<!--");
+  while (first >= 0 && skip(first)) first = line.indexOf("<!--", first + 4);
+  return open === first || rawHtmlBlockEnd(line) === undefined;
+}
+
 /** One pass over Markdown blocks: comment syntax inside raw HTML stays raw text. */
 function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMasks, "fenced"> {
   const rawHtml = Array(lines.length).fill(false) as boolean[];
@@ -832,7 +845,7 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMas
     if (line.includes("<!--")) {
       const code = inlineCodeRanges(line);
       const inCode = (at: number) => code.some(([start, end]) => at >= start && at < end);
-      if (unclosedCommentOpener(line, inCode) >= 0) {
+      if (opensComment(line, inCode)) {
         comments[index] = true;
         commentOpeners.add(index);
         state = { kind: "comment" };
@@ -1619,7 +1632,7 @@ function multilineCommentLines(lines: string[], fenced: boolean[]): boolean[] {
       isEscapedMarkdownChar(line, open) ||
       codeRanges.some(([start, end]) => open >= start && open < end) ||
       crossLineRanges.some(([start, end]) => open >= start && open < end);
-    if (unclosedCommentOpener(line, skip) >= 0) {
+    if (opensComment(line, skip)) {
       hidden[index] = true;
       inComment = true;
     }
