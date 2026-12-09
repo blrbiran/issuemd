@@ -127,6 +127,13 @@ test("bug 6: a sibling 2. after a 1. item starts a new item, so backticks do not
 test("bug 6: a 2. that cannot start a list is paragraph text, and the code span still crosses it", async () => {
   expect(await codes(write(inBody2("\nsee `foo\n2. commit a1b2c3d4e bar` x\n")))).not.toContain("W202");
   expect(await codes(write(inBody2("\nsee foo\n2. run `foo\n3. commit a1b2c3d4e bar` x\n")))).not.toContain("W202");
-  expect(await codes(write(inBody2("\n- run `foo\n2. commit a1b2c3d4e bar` x\n")))).not.toContain("W202");
-  expect(await codes(write(inBody2("\n1) run `foo\n2. commit a1b2c3d4e bar` x\n")))).not.toContain("W202");
+  // Inside item 1's content margin a `2.` would interrupt its paragraph: text.
+  expect(await codes(write(inBody2("\n1. run `foo\n   2. commit a1b2c3d4e bar` x\n")))).not.toContain("W202");
+  expect(await codes(write(inBody2("\n10. run `foo\n    2. commit a1b2c3d4e bar` x\n")))).not.toContain("W202");
+});
+
+test("bug 6: a 2. left of the open item's content margin leaves that item and starts a new list", async () => {
+  expect(await codes(write(inBody2("\n- run `foo\n2. commit a1b2c3d4e bar` x\n")))).toContain("W202");
+  expect(await codes(write(inBody2("\n1) run `foo\n2. commit a1b2c3d4e bar` x\n")))).toContain("W202");
+  expect(await codes(write(inBody2("\n1. a\n   - b `foo\n2. commit a1b2c3d4e bar` x\n")))).toContain("W202");
 });

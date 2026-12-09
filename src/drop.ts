@@ -18,7 +18,7 @@ import { spanText } from "./ledger-read.js";
 import { rowHolder } from "./row-holder.js";
 import { archiveReservationFactsOf, proseScan, referenceCeiling, reservedProseReferences, reservesProseAt, type ArchivedFrames, type ArchiveReservationFacts, type ProseReference } from "./ledger-search.js";
 import { hasCloseNoteSignatures } from "./close-note-protection.js";
-import { continuesOrderedList, isEscapedMarkdownChar } from "./scan.js";
+import { isEscapedMarkdownChar, orderedItemStarts } from "./scan.js";
 import { parseId } from "./issue-id.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
@@ -176,10 +176,19 @@ function linkOpen(text: string): boolean {
  * ends at a blank or masked line, a heading or a thematic break, and starts
  * again at a list item).
  */
+/** Ordered item starts per lines array: closedCode asks once per walked line (round 74). */
+const orderedStartCache = new WeakMap<string[], Uint8Array>();
+const orderedStartsOf = (lines: string[], gap: (index: number) => boolean): Uint8Array => {
+  let starts = orderedStartCache.get(lines);
+  if (!starts) orderedStartCache.set(lines, starts = orderedItemStarts(lines, gap));
+  return starts;
+};
+
 function closedCode(lines: string[], last: number, gap: (index: number) => boolean): boolean {
   const flushes = (index: number) => gap(index) || /^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$)/.test(lines[index]!);
   let first = last;
-  const itemStart = (index: number) => /^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(lines[index]!) || continuesOrderedList(lines, index, gap);
+  const itemStart = (index: number) => /^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(lines[index]!) ||
+    (/^ {0,3}\d{1,9}[.)][ \t]+/.test(lines[index]!) && orderedStartsOf(lines, gap)[index] === 1);
   while (first > 0 && !itemStart(first) && !flushes(first - 1)) first--;
   const runs = lines.slice(first, last + 1).flatMap((text, offset) => [...text.matchAll(/`+/g)].map((tick) => ({ line: first + offset, start: tick.index!, length: tick[0].length })));
   for (let at = 0; at < runs.length;) {

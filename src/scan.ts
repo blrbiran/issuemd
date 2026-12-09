@@ -345,48 +345,55 @@ export function inlineCodeRanges(text: string): [number, number][] {
   return ranges;
 }
 
-const ORDERED_ITEM = /^ {0,3}\d{1,9}([.)])[ \t]+/;
-const BULLET_ITEM = /^ {0,3}[-+*][ \t]+/;
+const ORDERED_ITEM = /^ {0,3}\d{1,9}[.)][ \t]+/;
+const LIST_ITEM = /^[ \t]*(?:(\d{1,9})[.)]|[-+*])([ \t]+)(?=\S)/;
 const BLOCK_BREAK = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$)/;
 
 /**
- * Whether ordered-item line `at` (say `2.`) is a sibling item of an ordered
- * list that is still open with the same delimiter, rather than text that
- * continues a paragraph: only `1.` may interrupt a paragraph, but any number
- * continues a list. `gap(index)` marks lines that end a paragraph (blank,
- * fenced, masked). Rare (an ordered marker inside a paragraph with open
- * backticks), so it replays from the nearest point where no list can be open.
+ * Lines whose ordered marker (`2.`, `10)`, any number) starts a list item,
+ * in one forward pass over list containers. Only `1.` may interrupt a
+ * paragraph inside the innermost open item; a marker left of that item's
+ * content margin leaves it, so it starts an item whatever its number
+ * (`1. run` / `2. commit` are two items; `1. run` / `   2. commit` is one
+ * paragraph). `gap(index)` marks lines that end a paragraph (blank, fenced,
+ * masked). Approximates CommonMark containers by columns.
  */
-export function continuesOrderedList(lines: string[], at: number, gap: (index: number) => boolean): boolean {
-  const delimiter = ORDERED_ITEM.exec(lines[at]!)?.[1];
-  if (!delimiter) return false;
-  let start = at - 1;
-  while (start > 0 && !BLOCK_BREAK.test(lines[start]!) &&
-    !(/^\S/.test(lines[start]!) && !ORDERED_ITEM.test(lines[start]!) && !BULLET_ITEM.test(lines[start]!) && gap(start - 1))) start--;
-  let list: string | undefined;
-  let margin = 0;
+export function orderedItemStarts(lines: string[], gap: (index: number) => boolean): Uint8Array {
+  const starts = new Uint8Array(lines.length);
+  const margins: number[] = [];
   let paragraph = false;
-  for (let index = Math.max(start, 0); index < at; index++) {
+  for (let index = 0; index < lines.length; index++) {
     const text = lines[index]!;
     if (gap(index)) {
       paragraph = false;
       continue;
     }
+    const indent = indentWidth(text);
+    let matched = margins.length;
+    while (matched > 0 && indent < margins[matched - 1]!) matched--;
+    const item = LIST_ITEM.exec(text);
+    if (item && indent - (matched > 0 ? margins[matched - 1]! : 0) <= 3 && !BLOCK_BREAK.test(text)) {
+      const interrupts = paragraph && matched === margins.length;
+      if (!interrupts || item[1] === undefined || Number(item[1]) === 1) {
+        const marker = item[0].trimStart().length - item[2]!.length;
+        margins.length = matched;
+        margins.push(indent + marker + (item[2]!.length > 4 ? 1 : item[2]!.length));
+        if (item[1] !== undefined) starts[index] = 1;
+        paragraph = true;
+        continue;
+      }
+    }
     if (BLOCK_BREAK.test(text)) {
-      list = undefined;
+      margins.length = matched;
       paragraph = false;
       continue;
     }
-    const item = ORDERED_ITEM.exec(text);
-    if (item ? !paragraph || list === item[1] || /^ {0,3}1[.)]/.test(text) : BULLET_ITEM.test(text)) {
-      list = item ? item[1] : "bullet";
-      margin = (item ?? BULLET_ITEM.exec(text)!)[0].length;
-    } else if (!paragraph && text.length - text.trimStart().length < margin) {
-      list = undefined;
-    }
+    // A lazy line continues an open paragraph; after a break it leaves the
+    // items whose content margin it does not reach.
+    if (!paragraph) margins.length = matched;
     paragraph = true;
   }
-  return list === delimiter;
+  return starts;
 }
 
 type CodeSpanEnd = { line: number; end: number };
@@ -399,6 +406,7 @@ type CodeSpanEnd = { line: number; end: number };
 export function inlineCodeSpanEnds(lines: string[], fenced: boolean[]): Map<number, Map<number, CodeSpanEnd>> {
   const spans = new Map<number, Map<number, CodeSpanEnd>>();
   let paragraph: { line: number; start: number; length: number }[] = [];
+  let itemStarts: Uint8Array | undefined;
   const flush = () => {
     const next = new Map<number, CodeSpanEnd>();
     for (let at = paragraph.length - 1; at >= 0; at--) {
@@ -421,7 +429,8 @@ export function inlineCodeSpanEnds(lines: string[], fenced: boolean[]): Map<numb
     const heading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(text);
     const thematicBreak = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(text);
     const listItem = /^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(text) ||
-      (paragraph.length > 0 && continuesOrderedList(lines, line, (index) => fenced[index] || lines[index]!.trim() === ""));
+      (paragraph.length > 0 && ORDERED_ITEM.test(text) &&
+        (itemStarts ??= orderedItemStarts(lines, (index) => fenced[index] || lines[index]!.trim() === ""))[line] === 1);
     if (fenced[line] || text.trim() === "" || heading || thematicBreak) {
       flush();
       continue;
