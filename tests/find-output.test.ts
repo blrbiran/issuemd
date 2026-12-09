@@ -155,3 +155,20 @@ test("find finishes without error when the pipe closes during backpressure", asy
   expect(sawOutput).toBe(true);
   expect(stderr).toBe("");
 });
+
+test.each([["find (batched writes)", [...query, "--json"]], ["show (one write)", ["show", ledger, "1"]]])(
+  "%s exits cleanly when the socket stdout reports ENOTCONN (reader gone)", (_label, args) => {
+    // On macOS a child's piped stdout is a socket: once the reader closes it,
+    // a write can fail with ENOTCONN instead of EPIPE (the round-74 flake of
+    // the backpressure test above). This hook makes every write fail that way.
+    const gone = join(cwd, "stdout-gone.cjs");
+    writeFileSync(gone, `process.stdout.write = function(chunk, encoding, callback) {
+  const done = typeof encoding === "function" ? encoding : callback;
+  const error = Object.assign(new Error("write ENOTCONN"), { code: "ENOTCONN", errno: -57, syscall: "write" });
+  process.nextTick(() => { done?.(error); process.stdout.emit("error", error); });
+  return false;
+};\n`);
+    const result = spawnSync("node", ["--require", gone, bin, ...args], { cwd, encoding: "utf8" });
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  });

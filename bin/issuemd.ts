@@ -19,6 +19,12 @@ function* batches(parts: Iterable<string>): Iterable<string> {
   if (batch) yield batch;
 }
 
+/**
+ * A write error that means the reader is gone. A piped stdout is a socket on
+ * macOS, where a write after the reader closed fails with ENOTCONN, not EPIPE.
+ */
+const readerGone = (error?: NodeJS.ErrnoException | null) => error?.code === "EPIPE" || error?.code === "ENOTCONN";
+
 const result = await runForBin(process.argv.slice(2));
 const stdout = process.stdout;
 let stderr = result.stderr;
@@ -29,14 +35,14 @@ function writeStderr() {
 if (result.stdout || result.stdoutChunks) {
   // Readers such as `head` may close the pipe before the entire result is written.
   stdout.on("error", (error: NodeJS.ErrnoException) => {
-    if (error.code !== "EPIPE") throw error;
+    if (!readerGone(error)) throw error;
   });
   if (result.stdoutChunks) {
     for (const chunk of batches(result.stdoutChunks)) {
       // Wait for each batch's write callback before producing any more output.
       const pending = new Promise<boolean>((resolve, reject) => {
         stdout.write(chunk, (error?: NodeJS.ErrnoException | null) => {
-          if (error?.code === "EPIPE") resolve(false);
+          if (readerGone(error)) resolve(false);
           else if (error) reject(error);
           else resolve(true);
         });
