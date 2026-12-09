@@ -193,3 +193,16 @@ test("bug 2: a <div>x</div> line directly above an expunged-to record makes the 
   expect(report.warnings.map(({ code }: { code: string }) => code)).not.toContain("W287");
   expect(report.expunged ?? []).toEqual([]);
 });
+
+test("bug 4 is narrow: a bare <pre at end of line still opens no raw-text block in body diagnostics", () => {
+  // Before fa063ce the opener needed whitespace, `/` or `>` after the tag
+  // (`(?=[\s/>])`); only the `/` was dropped. A line ending at `<pre`
+  // (no trailing whitespace) kept its reading: not a raw-text opener.
+  for (const tag of ["<pre", "<script", "  <style", "<TEXTAREA"]) {
+    const lines = ["a", "", tag, "x", "", "b"];
+    expect(diagnosticVisibilityOf(lines).rawText).toEqual(lines.map(() => false));
+  }
+  // Whitespace after the tag still opens one, to the closing tag.
+  const lines = ["a", "", "<pre ", "x", "</pre>", "b"];
+  expect(diagnosticVisibilityOf(lines).rawText).toEqual([false, false, true, true, true, false]);
+});

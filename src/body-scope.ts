@@ -77,7 +77,9 @@ function computeDiagnosticVisibility(lines: string[]): DiagnosticEntry {
       if (rawText[index]) continue;
       const text = lines[index]!;
       if (!rawTag && !currentFenced[index] && !currentVisibility.hidden[index]) {
-        const open = /^ {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)/iu.exec(text);
+        // Round 74 9d: `/` no longer opens (`<pre/>` is a block tag); a bare
+        // `<pre` at end of line keeps its earlier reading and opens nothing.
+        const open = /^ {0,3}<(pre|script|style|textarea)(?=[\s>])/iu.exec(text);
         if (open) rawTag = open[1]!.toLowerCase();
       }
       if (!rawTag) continue;
