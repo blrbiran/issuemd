@@ -33,29 +33,6 @@ export function escapeCell(text: string): string {
 }
 
 /**
- * Split a table row into raw cells, keeping every character between the
- * unescaped pipes (so whitespace and padding survive a round trip).
- * `"| a | b |"` → `["", " a ", " b ", ""]`.
- */
-function rawCells(line: string): string[] {
-  const cells: string[] = [];
-  let cell = "";
-  let slashes = 0;
-  for (const char of line.trim()) {
-    if (char === "|" && slashes % 2 === 0) {
-      cells.push(cell);
-      cell = "";
-    } else {
-      if (char === "|") cell = cell.slice(0, -1);
-      cell += char;
-    }
-    slashes = char === "\\" ? slashes + 1 : 0;
-  }
-  cells.push(cell);
-  return cells;
-}
-
-/**
  * Inverse of `escapeCell`, matching how `splitCells` reads a cell: a pipe
  * after an odd number of backslashes loses one of them; `\\|` keeps both.
  */
@@ -69,7 +46,11 @@ export function rawCellAt(line: string, index: number, preservePadding = false):
   return preservePadding ? cell : cell.trim();
 }
 
-/** Like `rawCells`, but a `\|` keeps its backslash: the cell's source bytes. */
+/**
+ * Split a table row into raw cells, keeping every character between the
+ * unescaped pipes (a `\|` keeps its backslash: the cell's source bytes).
+ * `"| a | b |"` → `["", " a ", " b ", ""]`.
+ */
 function rawCellsEscaped(line: string): string[] {
   const cells: string[] = [];
   let cell = "";
@@ -85,12 +66,6 @@ function rawCellsEscaped(line: string): string[] {
   }
   cells.push(cell);
   return cells;
-}
-
-/** Unescaped text of data cell `index` (0 = `#`, 1 = `状态`, …). */
-export function cellAt(line: string, index: number): string {
-  const raw = rawCells(line)[index + 1];
-  return unescapeCell((raw ?? "").trim());
 }
 
 /** Offsets of the unescaped `|` characters in `text`. */

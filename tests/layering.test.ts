@@ -112,7 +112,7 @@ test("each extracted module exports the code it moved, not a re-export shell", (
     "cli-help.ts": ["export const COMMANDS", "export function acceptsJson", "export function commandHelp", "export const HELP"],
     "cli-format.ts": ["export function formatDiagnostics", "export function diagnosticsField", "export function receiptIds"],
     "cli-result.ts": ["export type CliResult", "export function ok", "export function err"],
-    "marker-guard.ts": ["export function lostArchiveMarkers", "export function markerLossProblem"],
+    "marker-guard.ts": ["export function lostArchiveMarkers", "export function markerLossRefusal"],
     "document-index.ts": ["export function rowCovering", "export function bodyBlocksFor"],
     "cli-shared.ts": ["export function jsonReadFailure", "export function mergeListFilters", "export const OPTIONS", "export function loadFile", "export type Values", "export function statusCategory"],
     "ledger-facts.ts": ["export const PROJECTIONS", "export function noteProjection", "export function projectionStats"],

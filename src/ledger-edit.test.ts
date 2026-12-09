@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { parseLedger } from "./ledger.js";
 import {
   bodySkeleton,
-  cellAt,
   escapeCell,
   extractCriteria,
   guideBlockLines,
@@ -13,6 +12,7 @@ import {
   rewriteBlock,
   statusBlockLines,
   tableRange,
+  unescapeCell,
 } from "./ledger-edit.js";
 
 const src = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
@@ -28,9 +28,9 @@ describe("cells", () => {
     expect(replaceCell("|2|未决|P1|x|", 3, "y")).toBe("|2|未决|P1|y|");
   });
 
-  test("cellAt decodes an escaped pipe", () => {
-    expect(cellAt("| 2 | a \\| b |", 1)).toBe("a | b");
-    expect(cellAt("| 2 | 未决 |", 1)).toBe("未决");
+  test("unescapeCell decodes an escaped pipe", () => {
+    expect(unescapeCell("a \\| b")).toBe("a | b");
+    expect(unescapeCell("未决")).toBe("未决");
   });
 
   test("escapeCell flattens newlines", () => {

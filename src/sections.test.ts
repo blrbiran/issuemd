@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildSections, countLines, pathOf } from "./sections.js";
+import { buildSections, countLines } from "./sections.js";
 
 describe("countLines", () => {
   test("empty string is 0 lines", () => {
@@ -102,19 +102,5 @@ describe("buildSections", () => {
     expect(secs[1].parent?.title).toBe("A");
     expect(secs[2].parent?.title).toBe("A");
     expect(secs[1].line_end).toBe(4); // Deep ends before Mid
-  });
-
-  test("pathOf returns titles of ancestors in order", () => {
-    const secs = buildSections(
-      [
-        { level: 1, title: "Guide", line: 1 },
-        { level: 2, title: "Install", line: 3 },
-        { level: 3, title: "MacOS", line: 5 },
-      ],
-      10,
-    );
-    expect(pathOf(secs[0])).toEqual([]);
-    expect(pathOf(secs[1])).toEqual(["Guide"]);
-    expect(pathOf(secs[2])).toEqual(["Guide", "Install"]);
   });
 });

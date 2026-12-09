@@ -57,19 +57,6 @@ export function buildSections(headings: Heading[], totalLines: number): Section[
   return out;
 }
 
-/**
- * Walk `sec` up to the root, collecting ancestor titles in top-down order.
- * Returns [] for a root section.
- */
-export function pathOf(sec: Section): string[] {
-  const path: string[] = [];
-  let cur = sec.parent;
-  while (cur) {
-    path.push(cur.title);
-    cur = cur.parent;
-  }
-  return path.reverse();
-}
 
 /**
  * Count lines in a source string. Empty string is 0; otherwise every line

@@ -127,20 +127,6 @@ export function unexcusedMarkers(lost: LostMarker[], allowDrop: MarkerAllowance[
   return typeof allowDrop === "function" ? lost.filter((marker) => !allowDrop(marker)) : lost;
 }
 
-/**
- * The marker guard's verdict (spec §15.6): undefined when nothing is lost
- * beyond what `allowed` excuses, else the lost markers, one per line.
- */
-export function markerLossProblem(
-  before: ReturnType<typeof parseLedger>,
-  after: ReturnType<typeof parseLedger>,
-  allowed: MarkerAllowance = {},
-): string | undefined {
-  if (allowed.allowDrop === true) return undefined;
-  const lost = unexcusedMarkers(lostArchiveMarkers(before, after, allowed.intoFrames), allowed.allowDrop);
-  return lost.length === 0 ? undefined : markerList(lost);
-}
-
 /** The manifest `allowRemove` token that lets an item drop evidence pointers. */
 export const ARCHIVED_REMOVE = "(archived)";
 
@@ -166,8 +152,10 @@ function archivedDropExits(file: string, lost: LostMarker[], before?: ReturnType
     "or a manifest item's allowRemove: [\"(archived)\"]\n";
 }
 
-/** The gate's refusal: exit 2, each lost marker named, then the exits. */
-/** `before` (the ledger as read) lets the default hint name each lost section marker's section. */
+/**
+ * The gate's refusal: exit 2, each lost marker named, then the exits. `before`
+ * (the ledger as read) lets the default hint name each lost section marker's section.
+ */
 export function markerLossRefusal(file: string, lost: LostMarker[], hint?: string, before?: ReturnType<typeof parseLedger>): CliResult {
   hint ??= archivedDropExits(file, lost, before);
   return err(

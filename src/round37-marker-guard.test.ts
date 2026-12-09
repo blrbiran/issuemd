@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { __commitWithArchiveForTest } from "../tests/commit-seam.js";
-import { markerLossProblem } from "./marker-guard.js";
+import { lostArchiveMarkers, markerLossRefusal, unexcusedMarkers, type MarkerAllowance } from "./marker-guard.js";
 import { parseArchive } from "./archive-file.js";
 import { parseLedger } from "./ledger.js";
 import { canonical, tempDir, archiveWrites, pinnedDate } from "../tests/kit.js";
@@ -119,6 +119,12 @@ test.skipIf(!archiveWrites)("--from-archive passes the guard", async () => {
 });
 
 // ---- the comparison itself ------------------------------------------------
+
+/** The gate's verdict (spec §15.6): undefined when nothing is lost beyond what `allowed` excuses. */
+function markerLossProblem(before: ReturnType<typeof parseLedger>, after: ReturnType<typeof parseLedger>, allowed: MarkerAllowance = {}) {
+  const lost = unexcusedMarkers(lostArchiveMarkers(before, after, allowed.intoFrames), allowed.allowDrop);
+  return lost.length === 0 ? undefined : markerLossRefusal("x.md", lost).stderr;
+}
 
 test.skipIf(!archiveWrites)("markerLossProblem compares the (kind, key, sha16) multiset over evidence and section markers", () => {
   const ledger = (extra: string) => parseLedger(moved.replace(CRITERIA2, CRITERIA2 + extra));
