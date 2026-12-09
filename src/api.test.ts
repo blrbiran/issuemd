@@ -66,7 +66,8 @@ test("a document comes with the CLI's stderr hints", async () => {
   // The unset priority only occurs in the closed table: the hint is stderr-only.
   const result = await query("list", clean, { priority: "" });
   expect(result).toMatchObject({ ok: true, code: 1, stderr: "'' only occurs in the closed table; add --closed to list it\n" });
-  expect((await query("list", clean)).ok && (await query("list", clean)).stderr).toBe("");
+  const plain = await query("list", clean);
+  expect(plain.ok && plain.stderr).toBe("");
 });
 
 test("an empty list exits 1 and is still a document", async () => {
@@ -136,6 +137,8 @@ test("ten concurrent queries each get their own result and leave process.exitCod
 });
 
 test("concurrent writes through run equal the same writes made one at a time", async () => {
+  // Promise.all starts the calls together; each run keeps its own state, so
+  // no write sees another's. This checks result equality, not true parallelism.
   // Each close publishes into its ledger's archive file; the third ledger
   // turns the archive index off, so only its archive gets no .idx (the
   // index decision is per call, round 74).

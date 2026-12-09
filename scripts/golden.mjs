@@ -7,7 +7,9 @@
  *
  *   node scripts/golden.mjs harvest            run the suite with harvesting on; merge the calls into golden/corpus.json.gz: the tests seen take their
  *                                              fresh line numbers, retired tests' cases (scripts/retirements.json) stay, other unseen cases are pruned
- *                                              (a non-default --tests subset prunes nothing)
+ *                                              (a non-default --tests subset prunes nothing, and cases it did not see keep their old `sources`
+ *                                              line numbers until the next full harvest, so `sources` can list a file:line that no longer
+ *                                              holds a test; golden-retire only judges tests found in the files, so it ignores those)
  *   node scripts/golden.mjs record BUILD       replay each unrecorded case (all with --all) twice with BUILD; keep the deterministic ones with their outputs.
  *                                              An intended behavior change is accepted by re-recording the affected cases (--only/--source) with the new build.
  *   node scripts/golden.mjs verify [BUILD]     replay with BUILD (default .dist-test); exit 1 on any difference

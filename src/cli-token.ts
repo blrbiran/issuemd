@@ -7,8 +7,8 @@ import { snapshotOf } from "./ledger-document.js";
 /**
  * The preview-token and I/O-failure helpers (#251, #242), split out of cli.ts
  * so the write engine can live in its own module (round 67). `cli.ts` keeps
- * re-exports, so the module's exported surface is unchanged: the api-probe
- * gate compares names, kinds and resolved signatures, not file layout.
+ * re-exports, so the module's exported surface is unchanged (the
+ * exported-surface gate compares names, kinds and resolved signatures, not file layout).
  */
 
 /** Bare S binds only content; the reviewed token adds identity, inputs and operation. */
