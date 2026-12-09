@@ -17,11 +17,12 @@ import { collapseBlankRuns } from "../../blank-lines.js";
 import { expungedIds, setIdMarker } from "../../ledger.js";
 import { checkParsedLedger, missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
 import { archivedCitations, missingProseReferences } from "../../ledger-search.js";
+import { needsPreview } from "../text.js";
 import type { NoInput, Planner, WriteSnapshot } from "../types.js";
 
 /** A mode with something to write previews with --dry-run and applies with --if-unchanged. */
 const previewFirst = (snap: WriteSnapshot, mode: string): CliResult | undefined => !snap.dryRun && snap.context.gate == null
-  ? err(`issuemd sync --${mode} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`, 2)
+  ? err(needsPreview(`issuemd sync --${mode}`), 2)
   : undefined;
 
 export const planSyncExpunged: Planner<NoInput> = (snap) => {

@@ -10,13 +10,13 @@
  */
 import { createdNote, editBaseline, gateCandidate, toArray, type ArchiveRefusalText, type CommitOptions } from "../../cli-commit.js";
 import { replayCommand, shellWord } from "../../cli-preview.js";
-import { err, missingIssue, type CliResult } from "../../cli-result.js";
+import { err, type CliResult } from "../../cli-result.js";
 import type { Values } from "../../cli-shared.js";
 import { planCloseBatchSteps } from "../../close-workflow.js";
 import { validateSerializedArchive, type Diagnostic } from "../../ledger.js";
 import { findRow } from "../../ledger-read.js";
 import type { PublishedFrame } from "../../archive-file.js";
-import { perIdRefusal } from "../refusals.js";
+import { perIdRow } from "../refusals.js";
 import type { Planner } from "../types.js";
 import { closeServices, type CloseNoteText } from "./close-open.js";
 
@@ -64,10 +64,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, note, s
 
   const { steps, refused, current, finalParse } = planCloseBatchSteps({
     opened: snap.source, ids, file, v, note, closeDate, services: closeServices(snap, archiveNameHint, stale),
-    find(ledger, id) {
-      const found = findRow(ledger, id);
-      return found ? perIdRefusal("close", id, found) ?? found : missingIssue("close", id);
-    },
+    find: (ledger, id) => perIdRow("close", ledger, id),
     gate: (source, lines, options) => gateCandidate(file, source.loaded, source.errors, lines, {
       ...options, baselineWarnings: editBaseline(source),
     }),

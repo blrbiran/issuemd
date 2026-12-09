@@ -18,10 +18,10 @@ export async function __commitWithArchiveForTest(
   dryRun: boolean,
   options: CommitWithArchiveOptions = {},
 ): Promise<{ result: CliResult; archive?: PublishedArchive }> {
-  const { executeWrite } = await import("./write/executor.js");
+  const { executeWrite, UNGUARDED } = await import("./write/executor.js");
   const context: RunContext = { argv: [], reads: [], file };
   let archive: PublishedArchive | undefined;
-  const result = executeWrite(context, file, dryRun, { guard: { kind: "none" } }, (snap) => {
+  const result = executeWrite(context, file, dryRun, UNGUARDED, (snap) => {
     const { candidate, frames } = build(snap.source.ledger, snap.source.loaded.lines);
     return { change: { candidate }, frames, gate: options, finish: (done, published) => (archive = published.archive, done) };
   }, {});

@@ -11,7 +11,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
-import { executeWrite } from "../write/executor.js";
+import { executeWrite, UNGUARDED } from "../write/executor.js";
 import { planAdopt } from "../write/planners/adopt.js";
 
 export function cmdAdopt(context: RunContext, rest: string[], v: Values): CliResult {
@@ -21,7 +21,7 @@ export function cmdAdopt(context: RunContext, rest: string[], v: Values): CliRes
   }
   // Round 73: planned by write/planners/adopt.ts, with no commit gate; the
   // executor writes --report after the ledger, and on a preview too.
-  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "none" }, loadOnly: true, peek: { reportTarget: reportTargetProblem } },
+  return executeWrite(context, file, !!v["dry-run"], { ...UNGUARDED, loadOnly: true, peek: { reportTarget: reportTargetProblem } },
     planAdopt, { ...(v.report != null ? { report: v.report } : {}) });
 }
 

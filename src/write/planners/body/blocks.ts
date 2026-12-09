@@ -5,14 +5,14 @@
  *
  * @internal
  */
-import { err, missingIssue, type CliResult } from "../../../cli-result.js";
+import { err, type CliResult } from "../../../cli-result.js";
 import { archiveNameHint, labelKey, trimBlank } from "../../../cli-shared.js";
 import { isPointerLabel } from "../../../compaction.js";
 import { bodyBlocksFor } from "../../../document-index.js";
 import { inPlaceMarkers, type Diagnostic, type parseLedger } from "../../../ledger.js";
 import { bodyInsertAt, bodyLabels, bodyVisibility, fencedLines, isCriteriaLabel, labelBlocksIn } from "../../../ledger-edit.js";
-import { findRow } from "../../../ledger-read.js";
-import { perIdRefusal } from "../../refusals.js";
+import type { findRow } from "../../../ledger-read.js";
+import { perIdRow } from "../../refusals.js";
 
 export function bodyInsertLine(ledger: ReturnType<typeof parseLedger>, found: NonNullable<ReturnType<typeof findRow>>): number {
   const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
@@ -271,10 +271,8 @@ export const REVIEW_FAMILY_LABEL = /^((?:复核|复测|复跑)记录（\d{4}-\d{
  * the refusal: missing, sharing a row, or closed.
  */
 export function writableIssue(ledger: ReturnType<typeof parseLedger>, file: string, idText: string): NonNullable<ReturnType<typeof findRow>> | CliResult {
-  const found = findRow(ledger, idText);
-  if (!found) return missingIssue("body", idText);
-  const refused = perIdRefusal("body", idText, found);
-  if (refused) return refused;
+  const found = perIdRow("body", ledger, idText);
+  if ("code" in found) return found;
   if (found.table === "closed") {
     return err(`issuemd body: #${idText} is closed; a closed issue has no body. ` +
       `To record a review or retest, append a note without reopening: issuemd close ${file} ${idText} --note TEXT (or --note-file PATH|-). ` +

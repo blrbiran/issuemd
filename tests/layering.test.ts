@@ -81,8 +81,10 @@ test("no write family module grows past its ceiling", () => {
   // Round 68 ceilings: measured size + ~5%. Lower one in the commit that
   // shrinks a module; raising one needs a reason in the commit message.
   const CEILINGS: Record<string, number> = {
-    "commands/body.ts": 1310, "commands/close.ts": 1165, "commands/maintenance.ts": 1175, "commands/issue-edit.ts": 780,
-    "commands/write-shared.ts": 385, "commands/criteria.ts": 325, "commands/adopt.ts": 235, "body-advice.ts": 155, // round 69: early archive probes, movesFreeNothing, adviceGate
+    // Round 73 Task 13: the planners moved to src/write/**; the ceilings follow the command modules down (measured + ~5%).
+    "commands/body.ts": 222, "commands/close.ts": 347, "commands/maintenance.ts": 185, "commands/issue-edit.ts": 170,
+    "commands/write-shared.ts": 42, "commands/criteria.ts": 165, "commands/adopt.ts": 50, "body-advice.ts": 152,
+    "write/executor.ts": 605, "cli-commit.ts": 795,
   };
   const over = Object.entries(CEILINGS).flatMap(([name, ceiling]) => {
     const text = read(name);

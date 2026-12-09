@@ -5,7 +5,8 @@
  * @internal
  */
 import { retryPreview } from "../cli-token.js";
-import { executeWrite } from "../write/executor.js";
+import { executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
+import { needsPreview } from "../write/text.js";
 import { planPrune } from "../write/planners/prune.js";
 import { planExpungeRows } from "../write/planners/expunge.js";
 import { planSyncFixTables, planSyncGuide, planSyncTitles } from "../write/planners/sync-structure.js";
@@ -117,7 +118,7 @@ export function cmdExpunge(context: RunContext, rest: string[], v: Values): CliR
   // Round 73: planned by write/planners/expunge.ts; the --to target is
   // published by the executor before the ledger (phase "before-ledger").
   return executeWrite(context, file, !!v["dry-run"], {
-    guard: { kind: "preview-required", message: () => `${verb} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n` },
+    ...previewRequired(needsPreview(verb)),
     peek: { expungeTarget: { prepare: prepareExpungeTarget, publish: publishExpungeTarget } },
   }, planExpungeRows, { ids, to, json: !!v.json });
 }
@@ -157,12 +158,11 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
   // Round 73: each mode is planned by write/planners/sync-*.ts; every mode
   // checks its own apply gate after the open (today's order).
   const dry = !!v["dry-run"];
-  const none = { guard: { kind: "none" as const } };
-  const sync = <I extends PlannerInput>(planner: Planner<I>, input: NoInfer<I>) => executeWrite(context, file, dry, none, planner, input);
+  const sync = <I extends PlannerInput>(planner: Planner<I>, input: NoInfer<I>) => executeWrite(context, file, dry, UNGUARDED, planner, input);
   if (v["fix-hashes"]) return sync(planSyncFixHashes, { requireComplete: !!v["require-complete"] });
   if (v["criteria-items"]) {
     // Without --confirm this is a preview, exactly like --dry-run (#212/#233).
-    return executeWrite(context, file, dry || !v.confirm, { ...none, apply: { kind: "confirm" } }, planSyncCriteriaItems, { confirm: !!v.confirm, dropRecord: v["drop-record"] });
+    return executeWrite(context, file, dry || !v.confirm, { ...UNGUARDED, apply: { kind: "confirm" } }, planSyncCriteriaItems, { confirm: !!v.confirm, dropRecord: v["drop-record"] });
   }
   if (v.expunged) return sync(planSyncExpunged, {});
   if (v["archive-lost"]) return sync(planSyncArchiveLost, {});

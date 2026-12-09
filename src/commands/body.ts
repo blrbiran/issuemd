@@ -4,7 +4,7 @@
  *
  * @internal
  */
-import { executeWrite } from "../write/executor.js";
+import { dryRunOrIfPlan, executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
 import { planBodyDropBlock } from "../write/planners/body/drop-block.js";
 import { planBodyFromArchive, type FromArchiveInput } from "../write/planners/body/from-archive.js";
 import { manifestPlanTokenOf, planBodyFromManifest } from "../write/planners/body/from-manifest.js";
@@ -20,7 +20,7 @@ import { labelName } from "../ledger-edit.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
 import { readBodyFile, extraArguments, labelArgument } from "./write-shared.js";
-import { planBound } from "../write/text.js";
+import { needsPreview, planBound } from "../write/text.js";
 
 export function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResult {
   const toArchive = !!v["to-archive"];
@@ -36,14 +36,12 @@ export function cmdBodyArchive(context: RunContext, rest: string[], v: Values): 
   ] as const).filter(([, given]) => given).map(([name]) => `--${name}`);
   if (mixed.length > 0) return err(`issuemd body: ${mode} is its own mode; do not combine it with ${mixed.join(", ")}\n`, 2);
   if (fromArchive) {
-    const guard = { kind: "preview-required" as const, message: () => previewRequired("--from-archive") };
     // The guard ranks before the usage refusal (today's order), so a missing
     // FILE reaches executeWrite as "": the usage input refusal returns before it is opened.
-    return executeWrite(context, rest[0] ?? "", !!v["dry-run"], { guard }, planBodyFromArchive, fromArchiveInput(rest, v));
+    return executeWrite(context, rest[0] ?? "", !!v["dry-run"], previewRequired(needsPreview("issuemd body: --from-archive")), planBodyFromArchive, fromArchiveInput(rest, v));
   }
-  const guard = { kind: "preview-required" as const, message: () => previewRequired(mode) };
   // As for --from-archive: "" only reaches the guard; the usage refusal comes before the open.
-  return executeWrite(context, rest[0] ?? "", !!v["dry-run"], { guard }, planBodyToArchive, toArchiveInput(rest, v));
+  return executeWrite(context, rest[0] ?? "", !!v["dry-run"], previewRequired(needsPreview(`issuemd body: ${mode}`)), planBodyToArchive, toArchiveInput(rest, v));
 }
 
 /** `--to-archive`'s argv after the guard, in today's order. */
@@ -77,8 +75,6 @@ function toArchiveInput(rest: string[], v: Values): ToArchiveInput | CliResult {
   }
   return { idText: allOpen ? undefined : rest[1]!, select, json: !!v.json };
 }
-
-const previewRequired = (mode: string) => `issuemd body: ${mode} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`;
 
 /** `--from-archive`'s argv after the guard, in today's order. */
 function fromArchiveInput(rest: string[], v: Values): FromArchiveInput | CliResult {
@@ -137,16 +133,15 @@ export function cmdBody(context: RunContext, rest: string[], v: Values): CliResu
   }
   const inputRefusal = checkPreviewInputs(context, file, "body", v, "body-file");
   if (inputRefusal) return inputRefusal;
-  const none = { guard: { kind: "none" as const } };
   if (moving) {
     // Same label spelling rules as show --label / --before: `**根因**`, `根因：`
     // and `根因` name one label (dogfood #194).
     const requested = labelName(v["move-evidence"]!.trim().replace(/^\*+|\*+$/g, "").trim());
-    return executeWrite(context, file, !!v["dry-run"], none, planBodyMoveEvidence, { idText, requested, occurrence });
+    return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planBodyMoveEvidence, { idText, requested, occurrence });
   }
   const read = readBodyFile(context, v["body-file"]!, "body");
   if ("code" in read) return read;
-  return executeWrite(context, file, !!v["dry-run"], none, planBodyReplace, {
+  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planBodyReplace, {
     idText, append: !!v.append, before: v.before, occurrence, lines: read.lines,
     dropCriteria: !!v["drop-criteria"], allowArchivedDrop: !!v["allow-archived-drop"],
   });
@@ -161,8 +156,7 @@ export function bodyRelabel(context: RunContext, rest: string[], v: Values): Cli
       v["drop-criteria"] || v["allow-archived-drop"]) {
     return err("issuemd body --relabel: it is its own mode; do not combine it with --body-file, --append, --before, --move-evidence, --drop-block, --drop-criteria or --allow-archived-drop\n", 2);
   }
-  const guard = { kind: "preview-required" as const, message: () => "issuemd body --relabel: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n" };
-  return executeWrite(context, file, !!v["dry-run"], { guard }, planBodyRelabel, relabelInput(idText, v.relabel, v.to, v));
+  return executeWrite(context, file, !!v["dry-run"], previewRequired(needsPreview("issuemd body --relabel:")), planBodyRelabel, relabelInput(idText, v.relabel, v.to, v));
 }
 
 /** `--relabel`'s argv after the guard, in today's order. */
@@ -205,7 +199,7 @@ export function cmdBodyFromManifest(context: RunContext, rest: string[], v: Valu
     ? err("issuemd body --from-manifest: --if-plan expects a token from the preview (v2:DATE:HASH, or v1:HASH)\n", 2)
     : { manifest };
   return executeWrite(context, file, dry, {
-    guard: { kind: "dry-run-xor-if-plan", message: "issuemd body --from-manifest: choose exactly one of --dry-run or --if-plan TOKEN\n" },
+    guard: dryRunOrIfPlan("issuemd body --from-manifest"),
     sourceGate: false,
     open: { manifest, verb: "issuemd body --from-manifest", kind: "body" },
     planToken: {

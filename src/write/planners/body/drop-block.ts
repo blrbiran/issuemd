@@ -4,13 +4,12 @@
  *
  * @internal
  */
-import { err, missingIssue } from "../../../cli-result.js";
+import { err } from "../../../cli-result.js";
 import { suggestLabel } from "../../../cli-shared.js";
 import { shellQuote } from "../../../cli-text.js";
 import { planBlockDrop } from "../../../drop.js";
 import { labelName } from "../../../ledger-edit.js";
-import { findRow } from "../../../ledger-read.js";
-import { perIdRefusal } from "../../refusals.js";
+import { perIdRow } from "../../refusals.js";
 import type { Planner } from "../../types.js";
 import { labelMissChoices, pointerBlockRefusal } from "./blocks.js";
 
@@ -25,10 +24,8 @@ export type DropBlockInput = {
 export const planBodyDropBlock: Planner<DropBlockInput> = (snap, { idText, block, occurrence }) => {
   const { file } = snap;
   const { ledger } = snap.source;
-  const found = findRow(ledger, idText);
-  if (!found) return missingIssue("body", idText);
-  const refused = perIdRefusal("body", idText, found);
-  if (refused) return refused;
+  const found = perIdRow("body", ledger, idText);
+  if ("code" in found) return found;
   if (found.table === "closed") return err(`issuemd body: #${idText} is closed; a closed issue has no body\n`, 2);
   const label = labelName(block.trim().replace(/^\*+|\*+$/g, "").trim());
   const pointer = pointerBlockRefusal(ledger, file, idText, label, "--drop-block", occurrence);

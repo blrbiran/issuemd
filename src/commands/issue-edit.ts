@@ -4,7 +4,7 @@
  *
  * @internal
  */
-import { executeWrite } from "../write/executor.js";
+import { executeWrite, UNGUARDED } from "../write/executor.js";
 import { planCell } from "../write/planners/cell.js";
 import { planRename } from "../write/planners/rename.js";
 import { planNew } from "../write/planners/new.js";
@@ -64,7 +64,7 @@ export function cmdLimits(context: RunContext, rest: string[], v: Values): CliRe
   if (!v.clear && bytes == null && linesOption == null) {
     return err(`issuemd limits: nothing to do; pass ${"`"}--body-bytes N${"`"}, ${"`"}--body-lines N${"`"} or ${"`"}--clear${"`"}\nusage: ${COMMANDS.limits.usage}\n`, 2);
   }
-  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "none" } }, planLimits, {
+  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planLimits, {
     clear: !!v.clear, bytes, lines: linesOption,
   });
 }
@@ -96,7 +96,7 @@ export function cmdNew(context: RunContext, rest: string[], v: Values): CliResul
 
   const inputRefusal = checkPreviewInputs(context, file, "new", v, "body-file");
   if (inputRefusal) return inputRefusal;
-  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "none" } }, planNew, {
+  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planNew, {
     title, status, priority, id: v.id, bodyFile: v["body-file"], allowDuplicateTitle: !!v["allow-duplicate-title"],
   });
 }
@@ -111,7 +111,7 @@ export function cmdReopen(context: RunContext, rest: string[], v: Values): CliRe
   if (statusCategory(reopenStatus) !== "open") {
     return err(`issuemd reopen: --status expects an open status (未决 / 部分解决 / 观察), got '${reopenStatus}'\n`, 2);
   }
-  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "none" } }, planReopen, {
+  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planReopen, {
     idText, reopenStatus, wanted: v.status, skeleton: v.skeleton === true, allowDuplicateTitle: !!v["allow-duplicate-title"],
     archiveHint: () => archiveNameHint(file),
   });
@@ -131,7 +131,7 @@ export function cmdRename(context: RunContext, rest: string[], v: Values): CliRe
   if (next === "") return err("issuemd rename: title must not be empty\n", 2);
   const badTitle = titleProblem(next);
   if (badTitle) return err(`issuemd rename: ${badTitle}\n`, 2);
-  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "none" } }, planRename, {
+  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planRename, {
     idText, next, allowDuplicateTitle: !!v["allow-duplicate-title"],
   });
 }
@@ -149,7 +149,7 @@ export function cmdCell(context: RunContext, verb: "priority" | "status", rest: 
     return err(`issuemd priority: expected one of ${PRIORITIES.filter(Boolean).join(", ")} or "", got '${next}'${hint}\n`, 2);
   }
   if (verb === "status" && !to) return err(`issuemd status: unknown status '${next}'${batch ? " (the last argument is the value)" : ""}\n`, 2);
-  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "none" } }, planCell, {
+  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planCell, {
     verb, ids, next, to,
   });
 }
@@ -157,5 +157,5 @@ export function cmdCell(context: RunContext, verb: "priority" | "status", rest: 
 export function cmdSplit(context: RunContext, rest: string[], v: Values): CliResult {
   const [file, idText] = rest;
   if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.split.usage}\n`, 2);
-  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "none" } }, planSplit, { idText });
+  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planSplit, { idText });
 }

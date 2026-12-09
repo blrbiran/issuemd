@@ -57,7 +57,14 @@ import {
 import { parsePlanToken } from "../body-manifest.js";
 import { noChanges } from "./noop.js";
 import { openWriteSnapshot, type OpenHow, type WriteSnapshot } from "./snapshot.js";
-import type { ApplyPolicy, ArchivePreview, ExpungeToTarget, FileTarget, InputThunk, NoGate, Planner, PlannerInput, WritePlan } from "./types.js";
+import type { ApplyPolicy, ArchivePreview, ExpungeToTarget, FileTarget, InputThunk, NoGate, Planner, PlannerInput, PreviewGuard, WritePlan } from "./types.js";
+
+/** No guard: the verb applies directly, or through `--if-unchanged`. */
+export const UNGUARDED: ApplyPolicy = { guard: { kind: "none" } };
+/** The apply needs a reviewed preview (`--dry-run`, then `--if-unchanged`); `message` is the verb's refusal (write/text.ts `needsPreview`). */
+export const previewRequired = (message: string): ApplyPolicy => ({ guard: { kind: "preview-required", message: () => message } });
+/** Exactly one of `--dry-run` and `--if-plan TOKEN` (the plan-token verbs). */
+export const dryRunOrIfPlan = (verb: string): PreviewGuard => ({ kind: "dry-run-xor-if-plan", message: `${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n` });
 
 /**
  * `input` may itself be a refusal: an argv problem the command found that
@@ -199,8 +206,7 @@ function guardRefusal({ guard, planToken }: ApplyPolicy, context: RunContext, fi
 
 /** The preview of a plan that never reached the gate: the plain diff, its report, the plan token and the snapshot. */
 function ungatedPreview(file: string, loaded: Loaded, candidate: readonly string[], token: string, { report, warnings }: NonNullable<WritePlan["ungatedPreview"]>): CliResult {
-  const { doc } = loaded;
-  const diff = unifiedDiff(loaded.lines, [...candidate], file, doc.finalNewline, doc.eol, doc.bom ? "\uFEFF" : "");
+  const diff = ledgerDiff(file, loaded, candidate);
   return {
     code: 0,
     stdout: diff || "(no changes)\n",
@@ -212,6 +218,45 @@ function ungatedPreview(file: string, loaded: Loaded, candidate: readonly string
 /** Planner inputs are plain records without a `code` field, so a CliResult is told apart by shape. */
 function isRefusal(input: unknown): input is CliResult {
   return typeof input === "object" && input !== null && "code" in input && "stdout" in input && "stderr" in input;
+}
+
+/** The plain diff of a candidate against the opened ledger, in the ledger's own line endings and BOM. */
+function ledgerDiff(file: string, loaded: Loaded, lines: readonly string[]): string {
+  return unifiedDiff(loaded.lines, [...lines], file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
+}
+
+/** An apply that found the ledger already as asked: "(no changes)" on stdout, so a retrying caller can tell it from a write. */
+function appliedNoChanges(loaded: Loaded, receipt: string | undefined, report: string | undefined): CliResult {
+  return { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, receipt, report, warnings: [] } };
+}
+
+/**
+ * The no-frame ledger write (the no-frame and ungated branches): the
+ * read-only check, then the atomic replace under the lock (E130 on a race).
+ * Returns the notes to print after the receipt, or the refusal.
+ */
+function writeLedger(context: RunContext, file: string, loaded: Loaded, content: string): string | CliResult {
+  const readOnly = readOnlyRefusal(file, loaded);
+  if (readOnly) return readOnly;
+  try {
+    const written = lockedWrite(context, loaded.path, content, loaded.doc.stat);
+    if ("locked" in written) return written.locked;
+    if (!written.result.ok) {
+      return retryPreview(context, `issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
+    }
+    return written.durabilityNote + written.releaseWarning;
+  } catch (error) {
+    return writeFailure(file, error);
+  }
+}
+
+/** What a locked publication returned, or its refusal (the lock's release warning appended); the target and frame branches. */
+function lockedValue<T extends object>(locked: { locked: CliResult } | { value: T | LockedRefusal; releaseWarning: string }): { value: T; releaseWarning: string } | CliResult {
+  if ("locked" in locked) return locked.locked;
+  const value = locked.value;
+  if (!("refusal" in value)) return { value, releaseWarning: locked.releaseWarning };
+  const refusal = value.refusal();
+  return { ...refusal, stderr: refusal.stderr + locked.releaseWarning };
 }
 
 /**
@@ -235,7 +280,7 @@ function commitLedgerOnly(
   const { receipt, writeWarnings = [] } = options;
   const extra = options.extra ? { extra: options.extra } : {};
   if (dryRun) {
-    const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "﻿" : "");
+    const diff = ledgerDiff(file, loaded, newLines);
     return {
       code: 0, stdout: diff || "(no changes)\n", stderr: (report ?? "") + snapshotNote(context, loaded, options.apply),
       meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt: previewReceipt(receipt), report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
@@ -246,24 +291,11 @@ function commitLedgerOnly(
   // with empty output, which a retrying caller could not tell from a write
   // (dogfood #66).
   if (unchanged) {
-    return {
-      ...ok("(no changes)\n"),
-      meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, receipt, report, warnings: [] },
-    };
+    return appliedNoChanges(loaded, receipt, report);
   }
-  const readOnly = readOnlyRefusal(file, loaded);
-  if (readOnly) return readOnly;
-  let releaseWarning = "";
-  try {
-    const written = lockedWrite(context, loaded.path, content, loaded.doc.stat);
-    if ("locked" in written) return written.locked;
-    releaseWarning = written.durabilityNote + written.releaseWarning;
-    if (!written.result.ok) {
-      return retryPreview(context, `issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
-    }
-  } catch (error) {
-    return writeFailure(file, error);
-  }
+  const written = writeLedger(context, file, loaded, content);
+  if (typeof written !== "string") return written;
+  const releaseWarning = written;
   // The caller learns what landed and which bytes to feed the next
   // --if-unchanged, without a second `show` (dogfood #122).
   const receiptLine = receipt ? writeReceipt(file, receipt, content) : "";
@@ -290,7 +322,7 @@ function commitWithTarget(
   const { receipt } = options;
   const extra = options.extra ? { extra: options.extra } : {};
   if (dryRun) {
-    const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "") + target.previewDiff;
+    const diff = ledgerDiff(file, loaded, newLines) + target.previewDiff;
     return {
       code: 0, stdout: diff, stderr: (gated.report ?? "") + snapshotNote(context, loaded, options.apply),
       meta: { dryRun: true, snapshot: loaded.snapshot, diff, receipt: previewReceipt(receipt), report: gated.report, warnings: introducedWarnings, ...extra },
@@ -328,16 +360,13 @@ function commitWithTarget(
     }
     return writeFailure(file, error);
   }
-  if ("locked" in locked) return locked.locked;
-  const value = locked.value;
-  if ("refusal" in value) {
-    const refusal = value.refusal();
-    return { ...refusal, stderr: refusal.stderr + locked.releaseWarning };
-  }
+  const unlocked = lockedValue(locked);
+  if ("code" in unlocked) return unlocked;
+  const { value, releaseWarning } = unlocked;
   const created = target.prepared.current ? "" : target.created;
   return {
     code: 0, stdout: "",
-    stderr: (gated.report ?? "") + (receipt ? writeReceipt(file, receipt, content) : "") + created + value.targetNote + value.ledgerNote + hardLinkNote(file, loaded) + locked.releaseWarning,
+    stderr: (gated.report ?? "") + (receipt ? writeReceipt(file, receipt, content) : "") + created + value.targetNote + value.ledgerNote + hardLinkNote(file, loaded) + releaseWarning,
     meta: { dryRun: false, snapshot: snapshotOf(content), snapshotBefore: loaded.snapshot, receipt, report: gated.report, warnings: introducedWarnings, ...extra },
   };
 }
@@ -368,7 +397,7 @@ function commitUngated(context: RunContext, file: string, loaded: Loaded, candid
   if (dryRun) {
     const failed = writeFiles(["preview-too"]);
     if (failed) return failed;
-    const diff = unifiedDiff(loaded.lines, candidate, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
+    const diff = ledgerDiff(file, loaded, candidate);
     return {
       code: 0, stdout: (diff || "(no changes)\n") + "\n" + report, stderr: snapshotNote(context, loaded),
       meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt: previewReceipt(receipt), report, warnings: [] },
@@ -380,16 +409,9 @@ function commitUngated(context: RunContext, file: string, loaded: Loaded, candid
   if (!unchanged) {
     const changedInputs = inputsRefusal(context, file, loaded.path);
     if (changedInputs) return changedInputs;
-    const readOnly = readOnlyRefusal(file, loaded);
-    if (readOnly) return readOnly;
-    try {
-      const written = lockedWrite(context, loaded.path, content, loaded.doc.stat);
-      if ("locked" in written) return written.locked;
-      releaseWarning = written.durabilityNote + written.releaseWarning;
-      if (!written.result.ok) return retryPreview(context, `issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
-    } catch (error) {
-      return writeFailure(file, error);
-    }
+    const written = writeLedger(context, file, loaded, content);
+    if (typeof written !== "string") return written;
+    releaseWarning = written;
   }
   const receiptLine = unchanged ? "" : writeReceipt(file, receipt, content) + hardLinkNote(file, loaded) + releaseWarning;
   const failed = writeFiles(["after-ledger", "preview-too"]);
@@ -464,7 +486,7 @@ function commitWithFrames(
   if (dryRun) {
     const refusal = options.beforePublish?.(loaded.lines, newLines);
     if (refusal) return { result: publishRefusal(file, loaded.snapshot, refusal) };
-    const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
+    const diff = ledgerDiff(file, loaded, newLines);
     const tail = options.archiveSummary ? archiveFrameSummary(prepared, frames, append.described) : archiveTailDiff(prepared, append);
     const shown = (diff + tail) || "(no changes)\n";
     return {
@@ -476,7 +498,7 @@ function commitWithFrames(
     };
   }
   if (unchangedLedger && append.text === "") {
-    return { result: { ...ok("(no changes)\n"), meta: { dryRun: false, snapshot: loaded.snapshot, snapshotBefore: loaded.snapshot, receipt, report, warnings: [] } } };
+    return { result: appliedNoChanges(loaded, receipt, report) };
   }
   const readOnly = readOnlyRefusal(file, loaded);
   if (readOnly) return { result: readOnly };
@@ -506,12 +528,9 @@ function commitWithFrames(
       if (unchangedLedger) return { archive: published, ledgerNote: "" };
       testStage("ledger-write");
       const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
-      if (!written.ok && "lockLost" in written) {
-        const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;
-        return { refusal: () => lockLost(context, file, `the ledger was not changed; ${frameState}`) };
-      }
       if (!written.ok) {
         const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;
+        if ("lockLost" in written) return { refusal: () => lockLost(context, file, `the ledger was not changed; ${frameState}`) };
         return { refusal: () => retryPreview(context, `issuemd: E130 '${file}' changed after it was read; ${frameState}. Re-read and retry\n`, "ledger-changed") };
       }
       faultPoint("ledger-renamed");
@@ -526,12 +545,9 @@ function commitWithFrames(
     }
     return { result: writeFailure(file, error) };
   }
-  if ("locked" in locked) return { result: locked.locked };
-  const value = locked.value;
-  if ("refusal" in value) {
-    const refusal = value.refusal();
-    return { result: { ...refusal, stderr: refusal.stderr + locked.releaseWarning } };
-  }
+  const unlocked = lockedValue(locked);
+  if ("code" in unlocked) return { result: unlocked };
+  const { value, releaseWarning } = unlocked;
   const archive = value.archive;
   const archiveNote = archive.durable ? "" : `note: written; durability not confirmed (directory fsync: ${archive.code ?? "unknown"})\n`;
   const finalContent = unchangedLedger ? source : content;
@@ -539,7 +555,7 @@ function commitWithFrames(
   return {
     result: {
       code: 0, stdout: "",
-      stderr: (report ?? "") + notes + receiptLine + archiveNote + value.ledgerNote + hardLinkNote(file, loaded) + locked.releaseWarning,
+      stderr: (report ?? "") + notes + receiptLine + archiveNote + value.ledgerNote + hardLinkNote(file, loaded) + releaseWarning,
       meta: { dryRun: false, snapshot: snapshotOf(finalContent), snapshotBefore: loaded.snapshot, receipt, report, warnings: [...introducedWarnings, ...writeWarnings] },
     },
     archive,

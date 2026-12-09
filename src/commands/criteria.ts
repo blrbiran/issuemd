@@ -4,7 +4,7 @@
  *
  * @internal
  */
-import { executeWrite } from "../write/executor.js";
+import { executeWrite, UNGUARDED } from "../write/executor.js";
 import { planCriteria } from "../write/planners/criteria.js";
 import { planNarrow } from "../write/planners/narrow.js";
 import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
@@ -104,7 +104,7 @@ export function cmdCriteria(context: RunContext, rest: string[], v: Values): Cli
   if (file == null || idText == null || rest.length !== 2) {
     return err(`usage: ${COMMANDS.criteria.usage}\n`, 2);
   }
-  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "none" } }, planCriteria, {
+  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planCriteria, {
     idText, lines: input.lines, ...(input.note ? { note: input.note } : {}),
   });
 }
@@ -149,7 +149,7 @@ export function cmdNarrow(context: RunContext, rest: string[], v: Values): CliRe
   if (firstNoteLabel && isCriteriaLabel(firstNoteLabel.label)) {
     return err(`issuemd narrow: --note may not open with the criteria label **${firstNoteLabel.label}**; use a review label such as **复核记录**\n`, 2);
   }
-  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "none" } }, planNarrow, {
+  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planNarrow, {
     idText, lines: input.lines, ...(input.note ? { note: input.note } : {}), noteLines,
     ...(firstNoteLabel ? { authorLabel: firstNoteLabel.label } : {}), ...(v.status != null ? { status: v.status } : {}),
   });

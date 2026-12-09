@@ -4,11 +4,11 @@
  *
  * @internal
  */
-import { err, missingIssue, type CliResult } from "../../cli-result.js";
+import { err, type CliResult } from "../../cli-result.js";
 import { renameEdits } from "../../edit-plan.js";
 import { summaryKey } from "../../ledger-check.js";
-import { findRow, spanText } from "../../ledger-read.js";
-import { perIdRefusal } from "../refusals.js";
+import { spanText } from "../../ledger-read.js";
+import { perIdRow } from "../refusals.js";
 import type { Planner } from "../types.js";
 
 export type RenameInput = {
@@ -20,10 +20,8 @@ export type RenameInput = {
 
 export const planRename: Planner<RenameInput> = (snap, { idText, next, allowDuplicateTitle }) => {
   const { ledger } = snap.source;
-  const found = findRow(ledger, idText);
-  if (!found) return missingIssue("rename", idText);
-  const refused = perIdRefusal("rename", idText, found);
-  if (refused) return refused;
+  const found = perIdRow("rename", ledger, idText);
+  if ("code" in found) return found;
   // The table summary may already match while the body or kept-body archive
   // has drifted. Only bypass duplicate detection here; let the full candidate
   // reach the gate, whose byte comparison decides whether this is a no-op.

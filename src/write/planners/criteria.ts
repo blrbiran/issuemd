@@ -4,14 +4,13 @@
  *
  * @internal
  */
-import { err, missingIssue } from "../../cli-result.js";
+import { err } from "../../cli-result.js";
 import { unreadableHolding } from "../../cli-format.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import type { Diagnostic } from "../../ledger.js";
 import { editOpenCriteria, escapeCell, unescapeCell } from "../../ledger-edit.js";
-import { findRow } from "../../ledger-read.js";
 import { criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, type CriteriaLoss } from "../text.js";
-import { perIdRefusal } from "../refusals.js";
+import { perIdRow } from "../refusals.js";
 import type { Planner } from "../types.js";
 
 export function withBackslashPipeNote<T extends { report?: string }>(id: string, items: string[], result: T): T {
@@ -35,10 +34,8 @@ export type CriteriaInput = { idText: string; lines: string[]; note?: string };
 
 export const planCriteria: Planner<CriteriaInput> = (snap, { idText, lines: items, note }) => {
   const { loaded, ledger } = snap.source;
-  const found = findRow(ledger, idText);
-  if (!found) return missingIssue("criteria", idText);
-  const refused = perIdRefusal("criteria", idText, found);
-  if (refused) return refused;
+  const found = perIdRow("criteria", ledger, idText);
+  if ("code" in found) return found;
   if (found.table === "closed") {
     return err(`issuemd criteria: #${idText} is closed; use 'issuemd close FILE ID --criteria TEXT' to correct its table cell\n`, 2);
   }

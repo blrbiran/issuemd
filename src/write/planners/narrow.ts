@@ -4,7 +4,7 @@
  *
  * @internal
  */
-import { err, missingIssue, type CliResult } from "../../cli-result.js";
+import { err, type CliResult } from "../../cli-result.js";
 import { unreadableHolding } from "../../cli-format.js";
 import { statusCategory } from "../../cli-shared.js";
 import { bodyBlocksFor } from "../../document-index.js";
@@ -13,7 +13,7 @@ import { checkParsedLedger } from "../../ledger-check.js";
 import { bodyLabels, criteriaItemsFromBlock, editOpenCriteria, insertBlock, replaceCell } from "../../ledger-edit.js";
 import { findRow, viewIssue } from "../../ledger-read.js";
 import { criteriaLoss, stampWrittenRound, unusedReviewLabel } from "../text.js";
-import { perIdRefusal } from "../refusals.js";
+import { perIdRow } from "../refusals.js";
 import type { Planner } from "../types.js";
 import { criteriaLossReport, withBackslashPipeNote } from "./criteria.js";
 
@@ -34,10 +34,8 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
   const { idText, noteLines, authorLabel, status } = input;
   const { file } = snap;
   const { loaded, ledger, warnings: baselineWarnings } = snap.source;
-  const found = findRow(ledger, idText);
-  if (!found) return missingIssue("narrow", idText);
-  const refused = perIdRefusal("narrow", idText, found);
-  if (refused) return refused;
+  const found = perIdRow("narrow", ledger, idText);
+  if ("code" in found) return found;
   if (found.table === "closed") {
     return err(`issuemd narrow: #${idText} is closed; use 'issuemd close FILE ID --criteria TEXT' to correct its table cell\n`, 2);
   }

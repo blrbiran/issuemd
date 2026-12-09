@@ -4,13 +4,12 @@
  *
  * @internal
  */
-import { err, missingIssue } from "../../../cli-result.js";
+import { err } from "../../../cli-result.js";
 import { suggestLabel } from "../../../cli-shared.js";
 import { shellQuote } from "../../../cli-text.js";
 import { bodyBlocksFor } from "../../../document-index.js";
 import { bodyLabels, isCriteriaLabel, relabelLine } from "../../../ledger-edit.js";
-import { findRow } from "../../../ledger-read.js";
-import { perIdRefusal } from "../../refusals.js";
+import { perIdRow } from "../../refusals.js";
 import type { Planner } from "../../types.js";
 import { labelListingDetail, labelMissChoices, occurrenceHint, pointerBlockRefusal } from "./blocks.js";
 
@@ -26,10 +25,8 @@ export type RelabelInput = {
 export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, next, occurrence }) => {
   const { file } = snap;
   const { loaded, ledger } = snap.source;
-  const found = findRow(ledger, idText);
-  if (!found) return missingIssue("body", idText);
-  const refused = perIdRefusal("body", idText, found);
-  if (refused) return refused;
+  const found = perIdRow("body", ledger, idText);
+  if ("code" in found) return found;
   if (found.table === "closed") {
     return err(`issuemd body --relabel: #${idText} is closed; a closed issue has no body. Reopen it first: issuemd reopen ${file} ${idText}\n`, 2);
   }

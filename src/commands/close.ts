@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { retryPreview } from "../cli-token.js";
-import { executeWrite } from "../write/executor.js";
+import { dryRunOrIfPlan, executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
 import type { ApplyPolicy } from "../write/types.js";
 import { planClose } from "../write/planners/close-open.js";
 import { planCloseBatch, type CloseBatchInput } from "../write/planners/close-batch.js";
@@ -23,7 +23,7 @@ import { COMMANDS } from "../cli-help.js";
 import { badIdText, err, CliResult } from "../cli-result.js";
 import { localDate } from "../local-date.js";
 import { readCriteriaFile, labelArgument } from "./write-shared.js";
-import { planBound } from "../write/text.js";
+import { needsPreview, planBound } from "../write/text.js";
 
 export function closeNoteInput(context: RunContext, v: Values): { lines: string[]; digest: string } | CliResult | undefined {
   if (v.note != null && v["note-file"] != null) return err("issuemd close: choose --note or --note-file\n", 2);
@@ -53,7 +53,7 @@ export function closeNoteInput(context: RunContext, v: Values): { lines: string[
 
 export function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
   // Round 73: planned by write/planners/close-batch.ts through the executor.
-  return executeWrite(context, rest[0]!, !!v["dry-run"], { guard: { kind: "none" } }, planCloseBatch, closeBatchInput(context, rest, v));
+  return executeWrite(context, rest[0]!, !!v["dry-run"], UNGUARDED, planCloseBatch, closeBatchInput(context, rest, v));
 }
 
 /** The batch's argv and inputs, in today's order (all before the ledger is opened). */
@@ -184,7 +184,7 @@ export function closeCommand(context: RunContext, rest: string[], v: Values): Cl
   // Round 73: planned by write/planners/close-open.ts through the executor,
   // which compares the --if-plan token and wraps a 2/3 refusal as 4.
   const policy: ApplyPolicy = {
-    guard: { kind: "none" },
+    ...UNGUARDED,
     planToken: v["if-plan"] != null ? { given: v["if-plan"] } : {},
     wrapIfPlanFailure: { lead: "issuemd close: --if-plan no longer matches a safe candidate\n", already: / --if-plan no longer matches/ },
   };
@@ -218,7 +218,7 @@ export function closeCriteriaArchive(context: RunContext, rest: string[], v: Val
       ? err(`${verb}: --if-plan expects a token from the preview (v2:DATE:HASH, or v1:HASH)\n`, 2)
       : { manifest };
     return executeWrite(context, file, dry, {
-      guard: { kind: "dry-run-xor-if-plan", message: `${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n` },
+      guard: dryRunOrIfPlan(verb),
       sourceGate: false,
       open: { manifest, verb, kind: "criteria" },
       planToken: {
@@ -232,9 +232,8 @@ export function closeCriteriaArchive(context: RunContext, rest: string[], v: Val
   if (file == null || rest.length !== 2) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
   if (v["if-plan"] != null) return err(`${verb}: one id is gated by --if-unchanged SNAPSHOT; --if-plan applies to --criteria-manifest\n`, 2);
   // Round 73: planned by write/planners/close-criteria.ts through the executor.
-  const message = `${verb}: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`;
   const summary = v.summary == null || v.summary === "auto" ? null : v.summary;
-  return executeWrite(context, file, dry, { guard: { kind: "preview-required", message: () => message } }, planCloseCriteriaToArchive, { idText: rest[1]!, summary });
+  return executeWrite(context, file, dry, previewRequired(needsPreview(`${verb}:`)), planCloseCriteriaToArchive, { idText: rest[1]!, summary });
 }
 
 export function closeNotesToArchive(context: RunContext, rest: string[], v: Values): CliResult {
@@ -252,9 +251,8 @@ export function closeNotesToArchive(context: RunContext, rest: string[], v: Valu
   if (typeof keepLatest !== "number") return keepLatest;
   // Round 73: planned by write/planners/close-notes.ts through the executor;
   // a bad id ranks after the preview guard, as before.
-  const message = `${verb} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`;
   const input = badIdText("close", idArg) ?? { idText: idArg, keepLatest, json: !!v.json };
-  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "preview-required", message: () => message } }, planCloseNotesToArchive, input);
+  return executeWrite(context, file, !!v["dry-run"], previewRequired(needsPreview(verb)), planCloseNotesToArchive, input);
 }
 
 export function closeNotesKeepLatest(value: string | undefined, missing: string): number | CliResult {
@@ -273,11 +271,11 @@ export function cmdSection(context: RunContext, rest: string[], v: Values): CliR
   const mode = modes[0]!;
   const message = mode === "drop"
     ? "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT\n"
-    : `issuemd section: --${mode} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`;
+    : needsPreview(`issuemd section: --${mode}`);
   const occurrence = parseOccurrence(v, "section");
   // The archive modes report a bad --occurrence before the ledger opens; --drop after (today's order).
   const input = mode !== "drop" && typeof occurrence === "object" ? occurrence : { mode, title, occurrence };
-  return executeWrite(context, file, !!v["dry-run"], { guard: { kind: "preview-required", message: () => message } }, planSection, input);
+  return executeWrite(context, file, !!v["dry-run"], previewRequired(message), planSection, input);
 }
 
 export function cmdCompact(context: RunContext, rest: string[], v: Values): CliResult {
@@ -291,7 +289,7 @@ export function cmdCompact(context: RunContext, rest: string[], v: Values): CliR
   const plan = v["if-plan"];
   const manifest = v["criteria-manifest"];
   return executeWrite(context, file, !!v["dry-run"], {
-    guard: { kind: "dry-run-xor-if-plan", message: `${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n` },
+    guard: dryRunOrIfPlan(verb),
     sourceGate: false,
     ...(manifest != null ? { open: { manifest, verb, kind: "compact" as const } } : {}),
     planToken: { ...(plan != null ? { given: plan } : {}), gatesApply: true },

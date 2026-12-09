@@ -6,9 +6,16 @@
  *
  * @internal
  */
-import { err, type CliResult } from "../cli-result.js";
-import { countSuffix } from "../ledger.js";
-import { spanText, type findRow } from "../ledger-read.js";
+import { err, missingIssue, type CliResult } from "../cli-result.js";
+import { countSuffix, type parseLedger } from "../ledger.js";
+import { findRow, spanText } from "../ledger-read.js";
+
+/** The row a per-id write edits, or its refusal: no such issue, or a row it shares (split it first). */
+export function perIdRow(verb: string, ledger: ReturnType<typeof parseLedger>, idText: string): NonNullable<ReturnType<typeof findRow>> | CliResult {
+  const found = findRow(ledger, idText);
+  if (!found) return missingIssue(verb, idText);
+  return perIdRefusal(verb, idText, found) ?? found;
+}
 
 /** An id that shares its row, or sits inside a range, must be split before a per-id edit. */
 export function perIdRefusal(verb: string, idText: string, found: NonNullable<ReturnType<typeof findRow>>): CliResult | null {
