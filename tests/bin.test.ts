@@ -225,9 +225,11 @@ test("parallel writers: every exit-0 write is in the file; the rest exit 4", asy
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const work = mkdtempSync(join(tmpdir(), "issuemd-parallel-"));
-  const exec = (args: string[]) => new Promise<number>((resolve) => {
-    const child = spawn("node", [bin, ...args], { stdio: "ignore" });
-    child.on("close", (code) => resolve(code ?? -1));
+  const exec = (args: string[]) => new Promise<{ code: number; stderr: string }>((resolve) => {
+    const child = spawn("node", [bin, ...args], { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
+    child.on("close", (code) => resolve({ code: code ?? -1, stderr }));
   });
   try {
     const ledger = join(work, "l.md");
@@ -239,10 +241,10 @@ test("parallel writers: every exit-0 write is in the file; the rest exit 4", asy
         expect(spawnSync("node", [bin, "new", ledger, "--title", title]).status).toBe(0);
       }
       const ids = ["1", "2", "3", "4", "5", "6"];
-      const codes = await Promise.all(ids.map((id) => exec(["priority", ledger, id, "P0"])));
+      const results = await Promise.all(ids.map((id) => exec(["priority", ledger, id, "P0"])));
       const text = readFileSync(ledger, "utf8");
-      codes.forEach((code, at) => {
-        expect([0, 4]).toContain(code);
+      results.forEach(({ code, stderr }, at) => {
+        expect([0, 4], stderr).toContain(code);
         if (code !== 0) return;
         applied++;
         if (!text.includes(`| ${ids[at]} | 未决 | P0 |`)) lost++;
@@ -284,8 +286,7 @@ test("live, old, empty and dead locks remain untouched while writers exit 4", as
   }
 }, 30_000);
 
-test("a FIFO at the lock path cannot hang a writer", async () => {
-  if (process.platform === "win32") return;
+test.skipIf(skipOnWin32(WIN32.fifo))("a FIFO at the lock path cannot hang a writer", async () => {
   const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -361,18 +362,15 @@ test("an unreadable lock path (a directory, a dangling link) gives exit 4 after 
     const ledger = join(work, "l.md");
     writeFileSync(ledger, readFileSync(new URL("../TEMPLATE.md", import.meta.url)));
     const { symlinkSync } = await import("node:fs");
-    const makers = [() => mkdirSync(join(work, ".l.md.issuemd-lock")), () => symlinkSync(join(work, "nowhere"), join(work, ".l.md.issuemd-lock"))];
-    // Round 74: an exclusive create on Windows follows a dangling link and
-    // creates its target, so the link is no obstacle there (exclusion still
-    // holds: the next writer finds the target).
-    if (skipOnWin32("an exclusive create through a dangling symbolic link creates its target on Windows")) makers.pop();
-    for (const make of makers) {
+    for (const make of [() => mkdirSync(join(work, ".l.md.issuemd-lock")), () => symlinkSync(join(work, "nowhere"), join(work, ".l.md.issuemd-lock"))]) {
       rmSync(join(work, ".l.md.issuemd-lock"), { recursive: true, force: true });
       make();
       const result = spawnSync("node", [bin, "new", ledger, "--title", "x"], { encoding: "utf8", timeout: 10_000 });
       expect(result.signal).toBeNull();
-      expect(result.status).toBe(4);
+      expect(result.status, result.stderr).toBe(4);
       expect(result.stderr).toContain("issuemd-lock");
+      // Nothing was created where a link pointed (round 74: Windows follows a link on an exclusive create).
+      expect(existsSync(join(work, "nowhere"))).toBe(false);
     }
   } finally {
     rmSync(work, { recursive: true, force: true });

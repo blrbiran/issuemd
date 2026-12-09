@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
   closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync,
-  readFileSync, renameSync, unlinkSync, writeFileSync, type Stats,
+  readFileSync, unlinkSync, writeFileSync, type Stats,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { writeBufferSegmentsAtomically } from "./sidecar-write.js";
+import { replaceFile, writeBufferSegmentsAtomically } from "./sidecar-write.js";
 
 type ExpectedStat = Pick<Stats, "dev" | "ino" | "size" | "mtimeMs" | "ctimeMs">;
 
@@ -97,7 +97,7 @@ export function writeAtomically(
     const now = currentFile(path);
     if (!now?.isFile() || !sameSnapshot(expected, now)) return { ok: false, stale: true };
     if (stillOwned && !stillOwned()) return { ok: false, lockLost: true };
-    renameSync(temp, path);
+    replaceFile(temp, path);
     renamed = true;
     return { ok: true };
   } finally {

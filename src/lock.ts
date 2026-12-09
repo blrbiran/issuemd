@@ -26,7 +26,7 @@
  * left to `unlock`, whose checks list the namespace.
  */
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readFileSync, readlinkSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { testStage } from "./io.js";
@@ -37,6 +37,60 @@ export const LEGACY_UNLOCK_MIN_AGE_MS = 10 * 60_000;
 
 export function lockPath(ledgerPath: string): string {
   return join(dirname(ledgerPath), `.${basename(ledgerPath)}.issuemd-lock`);
+}
+
+/**
+ * The exclusive create of a lock-like name (the ledger lock, the reclaim
+ * sentinel): `{ fd }`, or `{ taken }` when something already holds the name.
+ *
+ * POSIX: `open(O_CREAT|O_EXCL)`, which never follows a link (EEXIST).
+ *
+ * Windows (round 74) differs twice. An exclusive create follows a symbolic
+ * link at the name and creates its target, so a link (even a dangling one)
+ * would be no obstacle: the name is lstat'ed first and anything there means
+ * taken; a link planted between that lstat and the create is caught after
+ * it (the name must be the very file opened), and the file the create made
+ * at the link's target is removed. And a lock that is being deleted while a
+ * waiting writer still has it open refuses a new create (EPERM/EACCES) until
+ * the last handle closes: that is `{ taken, denied }`, a busy lock, unless it
+ * outlasts the wait with no lock there (the caller then reports the error).
+ */
+export function createLockFile(path: string): { fd: number } | { taken: true; denied?: NodeJS.ErrnoException } {
+  if (process.platform !== "win32") {
+    try {
+      return { fd: openSync(path, "wx", 0o600) };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") return { taken: true };
+      throw error;
+    }
+  }
+  const named = (): ReturnType<typeof lstatSync> | "unreadable" | undefined => {
+    try {
+      return lstatSync(path);
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : "unreadable";
+    }
+  };
+  if (named() !== undefined) return { taken: true };
+  let fd: number;
+  try {
+    fd = openSync(path, "wx", 0o600);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EEXIST") return { taken: true };
+    if (code === "EPERM" || code === "EACCES" || code === "EBUSY") return { taken: true, denied: error as NodeJS.ErrnoException };
+    throw error;
+  }
+  const opened = fstatSync(fd);
+  const now = named();
+  if (now !== undefined && now !== "unreadable" && now.isFile() && now.ino === opened.ino && now.dev === opened.dev) return { fd };
+  closeSync(fd);
+  try {
+    const target = realpathSync(path);
+    const made = statSync(target);
+    if (made.ino === opened.ino && made.dev === opened.dev && made.size === 0) unlinkSync(target);
+  } catch { /* nothing more to undo */ }
+  return { taken: true };
 }
 
 function readPidNamespace(): string | undefined {
@@ -409,14 +463,18 @@ function takeSentinel(ledgerPath: string): string | undefined {
   const mine = lockContent();
   let fd: number;
   try {
-    fd = openSync(path, "wx", 0o600);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-      try {
-        const left = readRegular(path);
-        if (left && sentinelClearable(sentinelOwner(left.raw), Date.now() - left.mtimeMs)) removeIfUnchanged(path, left.raw);
-      } catch { /* leave it */ }
+    const created = createLockFile(path);
+    if (!("fd" in created)) {
+      if (!created.denied) {
+        try {
+          const left = readRegular(path);
+          if (left && sentinelClearable(sentinelOwner(left.raw), Date.now() - left.mtimeMs)) removeIfUnchanged(path, left.raw);
+        } catch { /* leave it */ }
+      }
+      return undefined;
     }
+    fd = created.fd;
+  } catch {
     return undefined;
   }
   try {

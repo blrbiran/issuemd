@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { ApplyMode, inputsRefusal, type RunContext } from "./cli-preview.js";
 import { archiveFileRefusal, ledgerFilePath, unusableLedger } from "./cli-shared.js";
 
-import { accessSync, closeSync, constants as fsConstants, openSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { accessSync, closeSync, constants as fsConstants, lstatSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import { TextDecoder } from "node:util";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, Document } from "./io.js";
@@ -23,7 +23,7 @@ import { formatDiagnostics } from "./cli-format.js";
 import { err, CliResult, RetryDetail, RetryReason } from "./cli-result.js";
 import { lostArchiveMarkers, markerLossRefusal, orphanWarning, unexcusedMarkers, MarkerAllowance } from "./marker-guard.js";
 import { reliedPointers } from "./archive-edit-plans.js";
-import { describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock } from "./lock.js";
+import { createLockFile, describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock } from "./lock.js";
 
 /**
  * The write engine (round 67): the candidate gate, the ledger lock, and the
@@ -551,14 +551,24 @@ export function withLedgerLock<T>(context: RunContext, path: string, fn: (ownsLo
       ),
     };
   };
-  for (;;) {
-    if (performance.now() >= deadline) return timeout();
-    let fd: number | undefined;
-    try {
-      fd = openSync(lock, "wx", 0o600);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  // Windows only (createLockFile): a create refused while a released lock
+  // is still being deleted. If the wait ends with no lock there at all, the
+  // refusal was a real one and is reported as the error it is.
+  let denied: NodeJS.ErrnoException | undefined;
+  const expired = () => {
+    if (denied) {
+      let there = true;
+      try { there = lstatSync(lock, { throwIfNoEntry: false }) !== undefined; } catch { /* still being deleted */ }
+      if (!there) throw denied;
     }
+    return timeout();
+  };
+  for (;;) {
+    if (performance.now() >= deadline) return expired();
+    let fd: number | undefined;
+    const created = createLockFile(lock);
+    if ("fd" in created) fd = created.fd;
+    else if (created.denied) denied = created.denied;
     if (fd != null) {
       try {
         writeSync(fd, mine);
@@ -579,7 +589,7 @@ export function withLedgerLock<T>(context: RunContext, path: string, fn: (ownsLo
       reclaimed = reclaimStaleLock(path);
       if (reclaimed) continue;
     }
-    if (performance.now() >= deadline) return timeout();
+    if (performance.now() >= deadline) return expired();
     Atomics.wait(pause, 0, 0, 10);
   }
   // Round 38 (#222 review): a writer re-reads its own lock bytes right before

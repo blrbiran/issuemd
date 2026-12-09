@@ -2,6 +2,32 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, fchmodSync, openSync, readSync, renameSync, unlinkSync, writeSync, type Stats } from "node:fs";
 import { dirname, join } from "node:path";
 
+/**
+ * Rename `from` over `to`. POSIX: one rename(2). Windows (round 74): a
+ * replace fails with EPERM/EACCES/EBUSY while another process (a reader, a
+ * writer still waiting for the lock, a scanner) has `to` open; that is
+ * transient, so the rename is retried with a short backoff for up to two
+ * seconds before the error stands. The caller holds the ledger lock.
+ */
+export function replaceFile(from: string, to: string): void {
+  if (process.platform !== "win32") {
+    renameSync(from, to);
+    return;
+  }
+  const deadline = performance.now() + 2_000;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let wait = 5; ; wait = Math.min(wait * 2, 100)) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if ((code !== "EPERM" && code !== "EACCES" && code !== "EBUSY") || performance.now() >= deadline) throw error;
+      Atomics.wait(pause, 0, 0, wait);
+    }
+  }
+}
+
 type BufferWriteIO = {
   read: <T>(path: string, consume: (fd: number, stat: Stats) => T) => T | undefined;
   sidecarReadChanged: (error: unknown) => boolean;
@@ -94,7 +120,7 @@ export function writeBufferSegmentsAtomically(
     if (!matches(shaNow())) return { ok: false, stale: true };
     if (stillOwned && !stillOwned()) return { ok: false, lockLost: true };
     if (destinationStable && !destinationStable()) return { ok: false, stale: true };
-    renameSync(temp, path);
+    replaceFile(temp, path);
     renamed = true;
     io.testStage(renamedStage);
     return { ok: true, ...io.fsyncDir(dirname(path)) };
