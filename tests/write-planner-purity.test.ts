@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
+import ts from "typescript";
 
 /**
  * Round 73 (spec §6.3, §13 I7): a write planner reads only through its
@@ -52,8 +53,9 @@ const PURE_EXPORTS: [RegExp, Set<string>][] = [
 /**
  * IO functions a planner reaches only through its snapshot: those spec §13 I7
  * names, plus every IO function the snapshot wraps (the I7 list is not
- * exhaustive; Task 8 review). Matched as free identifiers, so the snapshot's
- * own methods (`snap.archive().nextStampSeq(…)`) stay allowed.
+ * exhaustive; Task 8 review). Matched by what an identifier resolves to
+ * (purityProblems), so the snapshot's own methods
+ * (`snap.archive().nextStampSeq(…)`) stay allowed.
  */
 const FORBIDDEN_CALLS = [
   // spec §13 I7
@@ -75,52 +77,111 @@ const FORBIDDEN_CALLS = [
   // Final review: the retryable refusal reads the current snapshot, the archive hint lstats the ledger (both snapshot methods now)
   "retryPreview", "currentSnapshot", "archiveNameHint",
 ];
-const freeIdentifier = (name: string) => new RegExp(`(?<![.\\w$])${name}(?![\\w$])`, "g");
-/** `{ reuseSnapshot: x }` names an option, not the function: a key after `{` or `,` followed by `:`. */
-const isObjectKey = (text: string, at: number, name: string) =>
-  /[{,]\s*$/.test(text.slice(Math.max(0, at - 200), at)) && /^\s*:/.test(text.slice(at + name.length));
-const FORBIDDEN_TEXT: [RegExp, string][] = [
-  [/\bprocess\s*(?:\?\.|\.|\[)/, "process"],
-  [/\bnew\s+Date\b/, "new Date"],
-  [/\bDate\s*\(/, "Date()"],
-  [/\bDate\s*\.\s*now\b/, "Date.now"],
-  [/\brequire\s*\(/, "require()"],
-  // Round 73 fix wave: no planner needs them; each reaches the host (locale,
-  // reflection, the global object, and through it process) past the rules above.
-  // (Not freeIdentifier's global regex: `test` on it would keep lastIndex between files.)
-  ...["Intl", "Reflect", "globalThis"].map((name): [RegExp, string] => [new RegExp(freeIdentifier(name).source), name]),
-];
+/** Host globals a planner may not touch (the clock, the process, require, locale, reflection, the global object). */
+const GLOBALS = new Set(["process", "Date", "require", "Intl", "Reflect", "globalThis"]);
+const USES = ["process", "new Date", "Date()", "Date.now", "require()", "Intl", "Reflect", "globalThis"];
 
-const STATIC_IMPORT = /(?:^|[;\n}])\s*(import|export)\s+(type\s+)?([^;'"]*?)\s*from\s*(["'])([^"']+)\4/g;
-const SIDE_EFFECT_IMPORT = /(?:^|[;\n])\s*import\s*(["'])([^"']+)\1/g;
-const DYNAMIC_IMPORT = /\bimport\s*\(\s*(["'`])([^"'`]+)\1/g;
+/**
+ * Round 74: the scan reads the TypeScript AST with a checker, not the text,
+ * so comments and strings never count. An identifier is an IO function when
+ * it resolves (through imports, re-exports, namespace members and
+ * destructuring) to a module-level declaration named in FORBIDDEN_CALLS, or
+ * when it is free (resolves to nothing) and so named; a local binding of
+ * that name (a parameter, the thunk a caller passes) is not. A global is a
+ * symbol declared only in declaration files (lib, @types) or not at all.
+ */
+const root = join(src, "..");
+const options = ts.parseJsonConfigFileContent(ts.readConfigFile(join(root, "tsconfig.json"), ts.sys.readFile).config, ts.sys, root).options;
+const parsed = new Map<string, ts.SourceFile | undefined>();
+/** A program over `files` plus virtual modules (path → text); parsed real files are shared between programs. */
+function program(files: string[], virtual = new Map<string, string>()): ts.Program {
+  const host = ts.createCompilerHost(options);
+  const { getSourceFile } = host;
+  host.getSourceFile = (name, language) => virtual.has(name) ? ts.createSourceFile(name, virtual.get(name)!, language, true)
+    : parsed.get(name) ?? parsed.set(name, getSourceFile(name, language)).get(name);
+  host.fileExists = (name) => virtual.has(name) || ts.sys.fileExists(name);
+  host.readFile = (name) => virtual.get(name) ?? ts.sys.readFile(name);
+  return ts.createProgram([...files, ...virtual.keys()], { ...options, noEmit: true }, host);
+}
 
-/** Every way the text breaks the rule, one line each. */
-export function purityProblems(text: string): string[] {
-  const problems: string[] = [];
-  for (const match of text.matchAll(STATIC_IMPORT)) {
-    const [, , typeOnly, bindings, , spec] = match as unknown as [string, string, string | undefined, string, string, string];
-    if (typeOnly || !FORBIDDEN_MODULES.test(spec)) continue;
+const nameOf = (node: ts.Node) => (node as { name?: ts.Node }).name;
+const moduleLevel = (decl: ts.Node) => !decl.getSourceFile().isDeclarationFile &&
+  ((ts.isFunctionDeclaration(decl) || ts.isClassDeclaration(decl)) && ts.isSourceFile(decl.parent) ||
+    ts.isVariableDeclaration(decl) && ts.isSourceFile(decl.parent.parent.parent));
+/** The FORBIDDEN_CALLS name a symbol resolves to, if any. */
+function ioName(checker: ts.TypeChecker, symbol: ts.Symbol | undefined): string | undefined {
+  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  const decl = symbol?.declarations?.find((decl) => moduleLevel(decl));
+  const name = decl && nameOf(decl)?.getText();
+  return name && FORBIDDEN_CALLS.includes(name) ? name : undefined;
+}
+/** A member or key name: never free, an IO function only when it resolves to one (`shared.loadFile`). */
+const memberName = (id: ts.Identifier) => {
+  const parent = id.parent;
+  return (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isPropertyDeclaration(parent) || ts.isMethodDeclaration(parent) ||
+      ts.isPropertySignature(parent) || ts.isMethodSignature(parent) || ts.isAccessor(parent) || ts.isEnumMember(parent)) && parent.name === id ||
+    ts.isBindingElement(parent) && parent.propertyName === id || ts.isLabeledStatement(parent) || ts.isBreakOrContinueStatement(parent);
+};
+
+/** Every way a source file breaks the rule, one line each. */
+export function purityProblems(file: ts.SourceFile, checker: ts.TypeChecker): string[] {
+  const imports = new Set<string>();
+  const names = new Set<string>();
+  const uses = new Set<string>();
+  const moduleProblem = (spec: string, typeOnly: boolean, named: readonly (ts.ImportSpecifier | ts.ExportSpecifier)[] | undefined, whole: boolean) => {
+    if (typeOnly || !FORBIDDEN_MODULES.test(spec)) return;
     const pure = PURE_EXPORTS.find(([module]) => module.test(spec))?.[1];
-    if (pure) {
-      const named = /^\{([\s\S]*)\}$/.exec(bindings.trim());
-      if (named) {
-        const values = named[1]!.split(",").map((part) => part.trim()).filter(Boolean)
-          .filter((part) => !/^type\s/.test(part)).map((part) => part.split(/\s+as\s+/)[0]!.trim());
-        const impure = values.filter((name) => !pure.has(name));
-        if (impure.length > 0) problems.push(`imports ${impure.join(", ")} from ${spec}`);
-        continue;
+    if (!pure || whole || !named) return void imports.add(`imports ${spec}`);
+    const impure = named.filter((element) => !element.isTypeOnly).map((element) => (element.propertyName ?? element.name).text).filter((name) => !pure.has(name));
+    if (impure.length > 0) imports.add(`imports ${impure.join(", ")} from ${spec}`);
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      const bindings = clause?.namedBindings;
+      moduleProblem(node.moduleSpecifier.text, !!clause?.isTypeOnly, bindings && ts.isNamedImports(bindings) ? bindings.elements : undefined, !clause || !!clause.name);
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      moduleProblem(node.moduleSpecifier.text, node.isTypeOnly, node.exportClause && ts.isNamedExports(node.exportClause) ? node.exportClause.elements : undefined, !node.exportClause);
+    } else if (ts.isExternalModuleReference(node) && ts.isStringLiteral(node.expression)) {
+      moduleProblem(node.expression.text, false, undefined, true);
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])) {
+      moduleProblem(node.arguments[0].text, false, undefined, true);
+    }
+    if ((ts.isImportSpecifier(node) || ts.isExportSpecifier(node)) && !node.isTypeOnly && !(ts.isImportSpecifier(node) && node.parent.parent.isTypeOnly)) {
+      const imported = (node.propertyName ?? node.name).text;
+      if (FORBIDDEN_CALLS.includes(imported)) names.add(imported);
+    } else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+      const key = node.propertyName ?? node.name;
+      const property = ts.isIdentifier(key) ? checker.getTypeAtLocation(node.parent).getProperty(key.text) : undefined;
+      const name = ioName(checker, property);
+      if (name) names.add(name);
+    } else if (ts.isIdentifier(node) && !ts.isPartOfTypeNode(node) && !ts.isImportSpecifier(node.parent) && !ts.isExportSpecifier(node.parent)) {
+      const symbol = ts.isShorthandPropertyAssignment(node.parent) ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
+      const member = memberName(node);
+      const name = symbol ? ioName(checker, symbol) : !member && FORBIDDEN_CALLS.includes(node.text) ? node.text : undefined;
+      if (name) names.add(name);
+      if (!member && GLOBALS.has(node.text) && (!symbol || symbol.declarations?.every((decl) => decl.getSourceFile().isDeclarationFile))) {
+        const parent = node.parent;
+        if (node.text === "Date") {
+          if (ts.isNewExpression(parent) && parent.expression === node) uses.add("new Date");
+          else if (ts.isCallExpression(parent) && parent.expression === node) uses.add("Date()");
+          else if (ts.isPropertyAccessExpression(parent) && parent.expression === node && parent.name.text === "now") uses.add("Date.now");
+        } else if (node.text === "require") {
+          if (ts.isCallExpression(parent) && parent.expression === node) uses.add("require()");
+        } else uses.add(node.text);
       }
     }
-    problems.push(`imports ${spec}`);
-  }
-  for (const match of text.matchAll(SIDE_EFFECT_IMPORT)) if (FORBIDDEN_MODULES.test(match[2]!)) problems.push(`imports ${match[2]}`);
-  for (const match of text.matchAll(DYNAMIC_IMPORT)) if (FORBIDDEN_MODULES.test(match[2]!)) problems.push(`imports ${match[2]}`);
-  for (const name of FORBIDDEN_CALLS) {
-    if ([...text.matchAll(freeIdentifier(name))].some((match) => !isObjectKey(text, match.index!, name))) problems.push(`names ${name}`);
-  }
-  for (const [pattern, what] of FORBIDDEN_TEXT) if (pattern.test(text)) problems.push(`uses ${what}`);
-  return problems;
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return [...imports, ...FORBIDDEN_CALLS.filter((name) => names.has(name)).map((name) => `names ${name}`),
+    ...USES.filter((what) => uses.has(what)).map((what) => `uses ${what}`)];
+}
+/** The problems of each text, as a module in src/write/planners/ (so `../../io.js` is the real one). */
+function problemsOf(texts: string[]): string[][] {
+  const paths = texts.map((_, at) => join(plannerDir, `__purity_probe_${at}.ts`));
+  const probes = program([], new Map(paths.map((path, at) => [path, `${texts[at]}\nexport {};\n`])));
+  return paths.map((path) => purityProblems(probes.getSourceFile(path)!, probes.getTypeChecker()));
 }
 
 test("the write planners exist", () => {
@@ -132,75 +193,97 @@ test("the write planners exist", () => {
 
 test("write planners do no IO of their own", () => {
   const files = [...walk(plannerDir), ...EXTRA.map((name) => join(src, name))];
-  const problems = files.flatMap((path) => purityProblems(readFileSync(path, "utf8"))
+  const planners = program(files);
+  const problems = files.flatMap((path) => purityProblems(planners.getSourceFile(path)!, planners.getTypeChecker())
     .filter((problem) => !ALLOWED[relative(src, path)]?.includes(problem)).map((problem) => `${relative(src, path)} ${problem}`));
   expect(problems).toEqual([]);
 });
 
 test("the purity scan catches what it forbids", () => {
-  const caught = (text: string) => purityProblems(text).length > 0;
+  const cases: [string, boolean][] = [];
+  const want = (text: string, caught: boolean) => void cases.push([text, caught]);
   // Modules, in every import form and both quote styles.
   for (const spec of ["node:fs", "fs", "fs/promises", "node:fs/promises", "node:process", "process", "node:child_process", "../../io.js", "../../lock.js", "../../archive-index.js"]) {
-    expect(caught(`import { x } from "${spec}";`), spec).toBe(true);
-    expect(caught(`import { x } from '${spec}';`), spec).toBe(true);
-    expect(caught(`import * as x from "${spec}";`), spec).toBe(true);
-    expect(caught(`import x from "${spec}";`), spec).toBe(true);
-    expect(caught(`import "${spec}";`), spec).toBe(true);
-    expect(caught(`const x = await import('${spec}');`), spec).toBe(true);
-    expect(caught(`export { x } from "${spec}";`), spec).toBe(true);
-    expect(caught(`import type { X } from "${spec}";`), spec).toBe(false);
+    want(`import { x } from "${spec}";`, true);
+    want(`import { x } from '${spec}';`, true);
+    want(`import * as x from "${spec}";`, true);
+    want(`import x from "${spec}";`, true);
+    want(`import "${spec}";`, true);
+    want(`const x = await import('${spec}');`, true);
+    want(`export { x } from "${spec}";`, true);
+    want(`import type { X } from "${spec}";`, false);
   }
-  expect(caught(`import {\n  readFileSync,\n} from "node:fs";`)).toBe(true);
-  expect(caught(`const fs = require("node:fs");`)).toBe(true);
-  expect(caught(`const fs = require('fs');`)).toBe(true);
+  want(`import {\n  readFileSync,\n} from "node:fs";`, true);
+  want(`const fs = require("node:fs");`, true);
+  want(`const fs = require('fs');`, true);
   // archive-file.js: types and the pure allowlist only.
-  expect(caught(`import { payloadSha, serializeArchiveFrame, archiveNameOf } from "../../archive-file.js";`)).toBe(false);
-  expect(caught(`import { payloadSha, type ParsedArchive } from "../../archive-file.js";`)).toBe(false);
-  expect(caught(`import type { ParsedArchive } from '../../archive-file.js';`)).toBe(false);
-  expect(caught(`import { payloadSha, readArchiveFor } from "../../archive-file.js";`)).toBe(true);
-  expect(caught(`import { readArchiveFor as pure } from '../../archive-file.js';`)).toBe(true);
-  expect(caught(`import * as archive from "../../archive-file.js";`)).toBe(true);
+  want(`import { payloadSha, serializeArchiveFrame, archiveNameOf } from "../../archive-file.js";`, false);
+  want(`import { payloadSha, type ParsedArchive } from "../../archive-file.js";`, false);
+  want(`import type { ParsedArchive } from '../../archive-file.js';`, false);
+  want(`import { payloadSha, readArchiveFor } from "../../archive-file.js";`, true);
+  want(`import { readArchiveFor as pure } from '../../archive-file.js';`, true);
+  want(`import * as archive from "../../archive-file.js";`, true);
   // io.js: joinDocument only.
-  expect(caught(`import { joinDocument } from "../../io.js";`)).toBe(false);
-  expect(caught(`import { joinDocument, readRaw } from "../../io.js";`)).toBe(true);
-  expect(caught(`import { testStage } from '../../io.js';`)).toBe(true);
+  want(`import { joinDocument } from "../../io.js";`, false);
+  want(`import { joinDocument, readRaw } from "../../io.js";`, true);
+  want(`import { testStage } from '../../io.js';`, true);
   // An option key that shares a forbidden name is not a call.
-  expect(caught(`const o = { reuseSnapshot: snapshot.prepared };`)).toBe(false);
-  expect(caught(`const o = { a, reuseSnapshot: x };`)).toBe(false);
-  expect(caught(`const o = { reuseSnapshot: reuseSnapshot(path, ledger) };`)).toBe(true);
-  expect(caught(`const o = x ? reuseSnapshot : y;`)).toBe(true);
+  want(`const o = { reuseSnapshot: snapshot.prepared };`, false);
+  want(`const o = { a, reuseSnapshot: x };`, false);
+  want(`const o = { reuseSnapshot: reuseSnapshot(path, ledger) };`, true);
+  want(`const o = x ? reuseSnapshot : y;`, true);
   // Modules that only share a name prefix are not forbidden.
-  expect(caught(`import { x } from "../../archive-index-config.js";`)).toBe(false);
-  expect(caught(`import { x } from "../../edit-plan.js";`)).toBe(false);
-  expect(caught(`import { x } from "../../fs-helpers.js";`)).toBe(false);
+  want(`import { x } from "../../archive-index-config.js";`, false);
+  want(`import { x } from "../../edit-plan.js";`, false);
+  want(`import { x } from "../../fs-helpers.js";`, false);
   // The IO functions, wherever they are imported from, as free identifiers
   // only: a snapshot method of the same name is the sanctioned path.
   for (const name of FORBIDDEN_CALLS) {
-    expect(caught(`import { ${name} } from "../../anything.js";`), name).toBe(true);
-    expect(caught(`import { ${name} as pure } from "../../anything.js";`), name).toBe(true);
-    expect(caught(`const y = ${name}(file);`), name).toBe(true);
-    expect(caught(`const y = [${name}][0];`), name).toBe(true);
-    expect(caught(`const y = snap.archive().${name}(ledger);`), name).toBe(false);
-    expect(caught(`const y = snap?.${name}(ledger);`), name).toBe(false);
-    expect(caught(`const y = $${name};`), name).toBe(false);
+    want(`import { ${name} } from "../../anything.js";`, true);
+    want(`import { ${name} as pure } from "../../anything.js";`, true);
+    want(`const y = ${name}(file);`, true);
+    want(`const y = [${name}][0];`, true);
+    want(`const y = snap.archive().${name}(ledger);`, false);
+    want(`const y = snap?.${name}(ledger);`, false);
+    want(`const y = $${name};`, false);
   }
-  expect(caught(`const y = ledgerIdentityDigestish;`)).toBe(false);
-  expect(caught(`const y = snap.identity();`)).toBe(false);
+  want(`const y = ledgerIdentityDigestish;`, false);
+  want(`const y = snap.identity();`, false);
   // The environment, the process and the clock.
-  expect(caught(`process.env.X`)).toBe(true);
-  expect(caught(`process["env"].X`)).toBe(true);
-  expect(caught(`process['env']`)).toBe(true);
-  expect(caught(`process?.env`)).toBe(true);
-  expect(caught(`process.cwd()`)).toBe(true);
-  expect(caught(`new Date()`)).toBe(true);
-  expect(caught(`new Date`)).toBe(true);
-  expect(caught(`const d = Date();`)).toBe(true);
-  expect(caught(`Date.now()`)).toBe(true);
-  expect(caught(`const d = snap.dates().today;`)).toBe(false);
-  expect(caught(`const { processed } = x; const toDate = 1;`)).toBe(false);
+  want(`process.env.X`, true);
+  want(`process["env"].X`, true);
+  want(`process['env']`, true);
+  want(`process?.env`, true);
+  want(`process.cwd()`, true);
+  want(`new Date()`, true);
+  want(`new Date`, true);
+  want(`const d = Date();`, true);
+  want(`Date.now()`, true);
+  want(`const d = snap.dates().today;`, false);
+  want(`const { processed } = x; const toDate = 1;`, false);
   // The host's locale, reflection and global object, as free identifiers only.
-  expect(caught(`new Intl.DateTimeFormat().format(x)`)).toBe(true);
-  expect(caught(`Reflect.get(x, "y")`)).toBe(true);
-  expect(caught(`globalThis["process"]`)).toBe(true);
-  expect(caught(`const y = snap.Intl; const myReflect = 1; const globalThisy = 2;`)).toBe(false);
+  want(`new Intl.DateTimeFormat().format(x)`, true);
+  want(`Reflect.get(x, "y")`, true);
+  want(`globalThis["process"]`, true);
+  want(`const y = snap.Intl; const myReflect = 1; const globalThisy = 2;`, false);
+  const found = problemsOf(cases.map(([text]) => text));
+  expect(cases.filter(([, caught], at) => found[at]!.length > 0 !== caught).map(([text, caught]) => `${caught ? "missed" : "flagged"}: ${text}`)).toEqual([]);
+});
+
+test("the scan reads code: comments, strings and local bindings are not IO; aliases of an IO function are", () => {
+  const [comment, property, renamed, dynamic, wrapped, thunk] = problemsOf([
+    `// loadFile(x), process.env and new Date() in a comment\nexport const s = "reuseSnapshot(x) process.env Date.now() require('fs')";`,
+    `import * as shared from "../../cli-shared.js";\nexport const read = (p: string) => shared.loadFile(p);`,
+    `import * as shared from "../../cli-shared.js";\nconst { loadFile: read } = shared;\nexport const r = read;`,
+    `export async function f() { const { loadFile: read } = await import("../../cli-shared.js"); return read; }`,
+    `import { loadFile as lf } from "../../cli-shared.js";\nexport const wrap = { go: (p: string) => lf(p) };`,
+    `export function plan(loadFile: (p: string) => string, localDate: string) { return loadFile(localDate); }`,
+  ]);
+  expect(comment).toEqual([]);
+  expect(property).toEqual(["names loadFile"]);
+  expect(renamed).toEqual(["names loadFile"]);
+  expect(dynamic).toEqual(["names loadFile"]);
+  expect(wrapped).toEqual(["names loadFile"]);
+  // A parameter is a thunk the caller passes (the sanctioned way in), not the IO function.
+  expect(thunk).toEqual([]);
 });
