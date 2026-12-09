@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-08（第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本仍为 `0.1.0`。
+更新于 2026-12-09（第七十三轮：#286 S73——全部写动词收敛到「纯规划器 + 单一写执行器」并与冻结基线逐字相同、黄金语料 v2（令牌身份绑定、cwd 模板化，9,124 例 / 7,838 保真）、分层变异检查并再退役 115 条测试、修复大台账 `compact` 栈溢出；第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本仍为 `0.1.0`。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -34,6 +34,19 @@
 第五十四轮将开放项 `close` 单条与批量规划接到同一个工作流模块，抽出 `compact` 尝试及逆序证明，去掉序列化原稿的 WeakMap。常规大归档关闭在证明无 ID 解除保留时省去提示读取，写入复核和新 fd 实际回读采用分块。#286 继续开放。
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
+
+## 第七十三轮（2026-12-09）
+
+- **决策与文档。** owner 批准顺序 P0 → P1（语料 v2）→ P2（变异检查与退役）→ S73（单一写执行器，形态 C：纯规划器 + 一个执行器），本轮末授权 push（仅本轮）。[设计](../superpowers/specs/2026-12-09-issuemd-286-round73-design.md)（§13 审阅裁定优先于正文）；[计划](../superpowers/plans/2026-12-09-issuemd-286-round73.md)（Task 1–18 + 13b）。第六十九轮及更早的轮次与审查 8/9 已原样移到 [history.md](history.md)。
+- **S73 写执行器（`src/write/`）。** `executeWrite(context, file, dryRun, policy, planner, input)`；`Planner<I> = (snap, input) => WritePlan | Refusal | Done`，规划器按动词族分在 `src/write/planners/`（body、close、sync、issue、criteria、maintenance、compact、adopt 等）。执行器统一负责守卫（preview-required、confirm、dry-run 与 `--if-plan` 互斥）、令牌比较（`planToken` 为 compute/stale/given/gatesApply 联合）、带输入 thunk 的重规划（重查日期窗口）和四条提交分支（仅台账、带帧、expunge 先写目标、adopt 不加门）。规划器纯度由 `tests/write-planner-purity.test.ts` 把守：快照包装过的 IO 函数（含 `retryPreview`/`currentSnapshot`/`archiveNameHint`）一律禁止作自由标识符，IO 只经快照闭包进入；`tests/layering.test.ts` 保证 `write/` 不 import `commands/` 并给每个规划器模块设行数上限。逐字相同由三层证明：`src/write/executor.test.ts` 对冻结基线构建（`.superpowers/sdd/round73-base/build`，git 忽略）逐字差分含会话/竞态、黄金语料、计数测试；`src/plan-token-pin.test.ts` 在子进程里固定台账身份，**不依赖基线构建**地钉住 close/compact 的 6 个令牌字面值。
+- **黄金语料 v2。** 采集钩子改为 bun preload（`tests/golden/preload.ts`，全局键 `Symbol.for("issuemd.harvest")`），运行时只剩钩子查找、包内无采集模块。用例新增 `tokenFrom`/`tokenMode`（bound 需预演后输入未变）、cwd 模板化、`observedConflict`；身份绑定段归一为 `<PLAN2>`/`<PLAN3>`/`<OPDIG>`；`settleRecord` 保护已退役用例的期望；`--tests` 子集采集不再剪掉未见用例。现 **9,124 例 / 7,838 保真**（第七十二轮 6,662 / 6,355），397 例带令牌。
+- **变异检查与退役。** `scripts/golden-mutants.mjs` 从当前源码生成分层变异（字面插入、退出码 ±1，按 lcov 覆盖分层，另有 6 个静态盲区变异含「令牌不再绑定某字段」），`golden-mutation-check.mjs` 的判定抽成纯函数 `judgeMutant`、worker 全部汇合后再清理。`tests/kit.ts` 新增 `pinnedDate(date)`，33 个文件钉日期后放开了大部分「日期相关」拒因。本轮再退役 **115 条**（153 个变异 0 缺口、6 个不可构建；`scripts/retirements.json` golden 条目 690 → 805）。两个语料盲区已关：相对台账路径（新增保真用例）、`ledgerIdentityDigest`（直接单测；重放归一使语料天然看不见它）。
+- **修复。** `compact --bodies keep-latest=2` 在 20 MB 且每条都有可搬轮次的台账上 `RangeError: Maximum call stack size exceeded`（`unifiedDiff` 的 `push(...)` 展开；冻结基线同样崩，非本轮回归）：所有随台账规模增长的 `push(...)`/`splice(..., ...)` 展开改为不展开的等序写法（`src/splice-lines.ts`），回归测试用 120 万行。
+- **其他收敛。** Task 17 帧 codec 合并评估为 NO-GO（全做净省约 123 行 <200 门槛，且碰冻结的 `parseArchive`/W277 字节与逐帧哈希性能），只做了低风险子集（共享帧围栏语法与索引读，−16 行）；删去 161 个无外部 importer 的 `export`；执行器对不可达的策略误配统一报内部错误并在任何写之前拒绝。
+- **性能（本机，负载 45–180，仅供参考）。** 编译缓存**未采用**：同构建配对 30 轮 `--version` 省 5.6 ms、`list` 省 8.5 ms，均未达 10 ms 门槛（且 bin 是静态 import，体内启用只会更少）。写命令冻结基线 → HEAD 中位数：5 MB `close` 预演 0.92×、`body --to-archive` 0.79×、`compact --dry-run` 1.00×；20 MB 1.04× / 0.85× / 0.99×；无 >10% 回退。峰值 RSS 297–739 MB（20 MB `close` +7%、`compact` +10%，单样本）。
+- **代码规模。** 运行时（src+bin 非测试 .ts，`git ls-files` 计）31,226 → **32,592 行（+1,366，约 +4.4%）**：S73 是重组不是减量，Task 13b 已压回约 330 行，余量卡在冻结声明面与执行器四条提交分支；见「等待用户决策」62。
+- **终审与修复。** 最强模型整分支终审：写路径（四条提交分支、守卫与令牌比较顺序、compact 重规划）与冻结基线一致，0 Critical；1 Important（纯度门禁漏掉 body/compact/maintenance 规划器里的 IO）已修并经限定复审确认，7 个 Minor 中 5 个已修。注意：`6dc9531..760cdc8` 这几笔单独检出时会过不了 15 份 `.d.ts` 字节门禁（`33a443a` 修正），bisect 时跳过。
+- **验收（合入前 HEAD，本人在本会话重跑）。** typecheck；`TZ=UTC npm test`  **2,732 通过 / 0 失败**、win32 模拟 2,195 通过 / 537 跳过 / 0 失败；`npm run golden` 7,838/7,838；`api-probe` 15 声明 0 失败；`parity` 254；`growth-gate` PASS；`real-ledger-probe` 对 round73 基线 4 份台账 **68/68 逐字相同**、SHA 与目录列表不变、无 `.idx`；离线 `npm pack` 安装可用、包内无采集模块。
 
 ## 第七十二轮（2026-12-08）
 
@@ -97,6 +110,8 @@
 - 「用户裁定」可能没想透：遇到冲突先摆事实、给推荐，让用户重新决定（第八轮就据此重开了 #18、#34、#21）。
 
 ## 等待用户决策 / 动作
+
+62. **第七十三轮（实施者代 owner 的裁定见第七十三轮与下列各项，待复核）。** ① push：本轮授权推送，已 ff 合入 `main` 并推 `origin main`（核对：`git rev-list --left-right --count origin/main...main` 应为 `0 0`；CI 结果见本轮末提交或现查 `gh run list -L 3`）。② **运行时 +4.4%（约 +1,366 行）需裁定**：S73 换来单一写执行器与纯规划器，但没有减量。继续减量的选项：(a) 下一次有意改冻结基线时收窄 15 份包根声明面（`__commitWithArchiveForTest`、`CommitOptions` 注释仍提已删的 `commitWithArchive`），释放被声明面锁住的旧入口；(b) 把执行器四条提交分支合成一条带可选阶段的流水线（风险在崩溃恢复顺序）；(c) 接受现状，把行数目标让位于结构。实施者推荐 (a)+(c)。③ **Windows**：仍不测（owner 本轮指示）；CI 的 Windows job 仍非阻塞，manifest 输入读取「降级 vs 按契约拒绝」仍是 61 的待裁定项。④ 验收数字（本人重跑，合入前 HEAD）：`TZ=UTC npm test` **2,732 通过 / 0 失败**（246 文件）；win32 模拟 2,195 通过 / 537 跳过 / 0 失败。⑤ 已知未做：采集仍依赖运行当天（未钉日期的测试跨天采集会被标「重放不同」而不能退役，只损失退役产出，不损害 oracle；钉日期会改用例 id，需整批重录）；36 条已退役测试没有任何变异触达（只靠静态规则与覆盖）；`body --from-manifest` 与 `close --criteria-manifest` 的令牌字节只有依赖基线构建的测试钉住；`golden-mutation-check` 不能单选变异，本机负载下整批约 44 分钟。⑥ 实施者代裁定的主要条目：令牌用例在绑定重放不保真时退回 unbound 模式；输入文件（`--body-file` 等）由命令层在打开台账前读、规划器保持纯；增设 Task 13b 压回行数；本机负载 >30 时全量测试允许 `--timeout 60000`（失败须重跑通过）；编译缓存门槛为两条命令配对中位数各省 ≥10 ms；Task 14 的两个语料盲区自行关闭；Task 17 只做低风险子集；令牌字节以提交的测试钉住（令牌格式有意变更时需同步更新该测试）。
 
 61. **第七十二轮（owner 在选项框裁定方案 B；以下为实施者代裁定，待复核）。** ① push：本轮授权推送，已推（见本轮末 `git rev-list --left-right --count origin/main...main` 应为 `0 0`）。② 设计 §10 的 6 个裁定：预演→应用对进语料（令牌身份重写）；测试↔语料用栈帧 + 静态 `test(` 解析映射，spawn-only 测试不退役；`--version` 构建路径可变、版本号不可变；符号链接/特殊权限/锁排除、`.idx` 不重放；记录与校验固定日期与时区；判据提示密集语料由采集的测试台账提供。③ 退役判定是「静态可观察性规则 + 覆盖」并以 5 个变异 + 对照抽检，而不是逐条变异——若 owner 要更强证据，可加变异再跑 `golden-mutation-check.mjs`。④ **待裁定**：Windows 上 `--from-manifest`/`--criteria-manifest` 的输入读取是「降级实现」还是「按契约拒绝 + 跳过测试」（第七十一轮遗留）。⑤ 是否接受「运行时代码减半」改为以 S73/S74 结构收敛为路径（本轮评估：无低垂果实）。
 
