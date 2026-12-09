@@ -888,7 +888,7 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
     unordered: { id: string; reason: string }[]; skipped: { id: string; reason: string; ids: string[] }[]; bytes: number; blocked?: string;
   } = { keepLatest: 1, candidates: [], unordered: [], skipped: [], bytes: 0 };
   if (unusableLedger(ledger)) return report;
-  const all = planAllOpenEvidence(ledger, file, 1, []);
+  const all = planAllOpenEvidence(ledger, file, 1, [], [], undefined, () => archiveForReservations(file).archive?.frames ?? []);
   if ("error" in all) return report;
   for (const plan of all.plans) {
     if (plan.unordered) {

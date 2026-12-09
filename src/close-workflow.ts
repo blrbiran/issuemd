@@ -204,20 +204,19 @@ export function planOpenClose(input: {
   closeDate: string;
   supersedes: string | undefined;
   withPlan: boolean;
-  /** The write snapshot (round 73): the note history, freed ids, the platform and the identity are read through it. */
+  /** The write snapshot (round 73): the note history, freed ids, the platform, the identity and the archive name hint are read through it. */
   snap: WriteSnapshot;
-  archiveNameHint: (file: string) => string;
   /** The plan no longer matches: nothing left to promote, or (`tokenMismatch`) the given token differs. */
   stalePlan: (tokenMismatch?: true) => CliResult;
 }): CliResult | OpenClosePlan {
-  const { file, v, idText, found, ledger, loaded, baselineWarnings, note, cellCriteria, closeDate, supersedes, withPlan, snap, archiveNameHint, stalePlan } = input;
+  const { file, v, idText, found, ledger, loaded, baselineWarnings, note, cellCriteria, closeDate, supersedes, withPlan, snap, stalePlan } = input;
   if (cellCriteria != null && v.status == null) {
     // Lead with the command that does what the caller asked for: close WITH
     // criteria, which needs an explicit status. Only then mention the
     // criteria-only verb (dogfood #188).
     return err(
       `issuemd close: #${idText} is open; to close it with supplied criteria pass --status S explicitly ` +
-        `(e.g. --status 已修); a body with prose is backed up to ${archiveNameHint(file)} by default (reopen restores it), ` +
+        `(e.g. --status 已修); a body with prose is backed up to ${snap.archiveNameHint()} by default (reopen restores it), ` +
         `--keep-body keeps it inline in 附录 instead, --drop-body deletes it without a backup. ` +
         `To edit its criteria without closing, use 'issuemd criteria FILE ID --criteria TEXT'.\n`,
       2,
@@ -333,7 +332,7 @@ export function planOpenClose(input: {
       `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **验收判据** in the body). ` +
         (bareText || (labelHint ? `${labelHint.message}. ` : "")) +
         "Pass --status S --criteria TEXT to record a conclusion, or --no-criteria to leave the cell empty " +
-        `(the body is backed up to ${archiveNameHint(file)}, and reopen restores it; add --drop-body to delete it without a backup (the file shrinks), ` +
+        `(the body is backed up to ${snap.archiveNameHint()}, and reopen restores it; add --drop-body to delete it without a backup (the file shrinks), ` +
         "or --keep-body to keep it inline in 附录 (the file grows; prune later when reopen is no longer needed))\n",
       2,
     );
@@ -351,7 +350,7 @@ export function planOpenClose(input: {
     return err(
       `issuemd close: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it; ` +
         "pass --status S --criteria with the text as it should read in the table, or close with --no-criteria: the body, criteria included, " +
-        `is then backed up verbatim to ${archiveNameHint(file)} (add --keep-body to keep it inline in 附录 instead)\n`,
+        `is then backed up verbatim to ${snap.archiveNameHint()} (add --keep-body to keep it inline in 附录 instead)\n`,
       2,
     );
   }
@@ -638,7 +637,7 @@ export function planCloseBatchSteps(input: {
   v: CloseFlags;
   note: { lines: string[]; digest: string } | undefined;
   closeDate: string;
-  services: Pick<Parameters<typeof planOpenClose>[0], "snap" | "archiveNameHint" | "stalePlan">;
+  services: Pick<Parameters<typeof planOpenClose>[0], "snap" | "stalePlan">;
   find: (ledger: Ledger, id: string) => FoundRow | CliResult;
   gate: (source: EditSource, lines: string[], options: OpenCloseOptions) => (ParsedText & {
     newLines: string[]; errors: Diagnostic[]; warnings: Diagnostic[];

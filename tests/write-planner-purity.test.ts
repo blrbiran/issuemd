@@ -22,7 +22,17 @@ const plannerDir = join(src, "write", "planners");
 // Task 13: archive-edit-plans.ts (planCriteriaBatch, planSectionCandidate, compactConservation) once reuseSnapshot
 // moved into write/snapshot.ts; write/text.ts, the planners' shared text helpers (moved from commands/write-shared.ts).
 const EXTRA: string[] = ["reopen-workflow.ts", "close-workflow.ts", "criteria-source.ts", "compaction.ts", "drop.ts", "compact-workflow.ts",
-  "archive-edit-plans.ts", "write/text.ts", "write/refusals.ts", "write/noop.ts"];
+  "archive-edit-plans.ts", "write/text.ts", "write/refusals.ts", "write/noop.ts",
+  // Final review: evidence-workflow.ts (planAllOpenEvidence) reads the archive only through the reader its caller passes.
+  "evidence-workflow.ts"];
+/**
+ * Exact problems one EXTRA module may keep. evidence-workflow.ts's
+ * `testStage("plan-evidence-candidate")` is a test observation seam (it acts
+ * only under ISSUEMD_TEST_HOOKS; round69-advice.test.ts counts candidates
+ * with it) and reads no ledger, archive or input bytes, like the stage
+ * checkParsedLedger names, which I7 allows transitively.
+ */
+const ALLOWED: Record<string, string[]> = { "evidence-workflow.ts": ["imports testStage from ./io.js"] };
 
 function walk(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -62,6 +72,8 @@ const FORBIDDEN_CALLS = [
   "prunableArchive", "applyToken", "ifUnchangedToken",
   // Task 12: expunge's --to target and adopt's --report probe, read through snap.peek
   "prepareExpungeTarget", "publishExpungeTarget", "resolveExpungeDestination", "reportTargetProblem",
+  // Final review: the retryable refusal reads the current snapshot, the archive hint lstats the ledger (both snapshot methods now)
+  "retryPreview", "currentSnapshot", "archiveNameHint",
 ];
 const freeIdentifier = (name: string) => new RegExp(`(?<![.\\w$])${name}(?![\\w$])`, "g");
 /** `{ reuseSnapshot: x }` names an option, not the function: a key after `{` or `,` followed by `:`. */
@@ -120,7 +132,8 @@ test("the write planners exist", () => {
 
 test("write planners do no IO of their own", () => {
   const files = [...walk(plannerDir), ...EXTRA.map((name) => join(src, name))];
-  const problems = files.flatMap((path) => purityProblems(readFileSync(path, "utf8")).map((problem) => `${relative(src, path)} ${problem}`));
+  const problems = files.flatMap((path) => purityProblems(readFileSync(path, "utf8"))
+    .filter((problem) => !ALLOWED[relative(src, path)]?.includes(problem)).map((problem) => `${relative(src, path)} ${problem}`));
   expect(problems).toEqual([]);
 });
 

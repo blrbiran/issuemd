@@ -24,7 +24,6 @@ import { checkParsedLedger } from "../../ledger-check.js";
 import { setArchivedPointer } from "../../ledger-edit.js";
 import { removeAppendixBlock } from "../../blank-lines.js";
 import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
-import { retryPreview } from "../../cli-token.js";
 import { expungedRefusal } from "../../cli-shared.js";
 import { receiptIds } from "../../cli-format.js";
 import { inventoryExpungeTo, setExpungeTo } from "../../expunge-to.js";
@@ -155,7 +154,7 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
   if ("code" in peeked) return peeked;
   const { prepared } = peeked;
   if ((dry || context.gate?.operation != null) && expungeOperationDestination(prepared.path, prepared.parent) !== context.destination) {
-    return retryPreview(context, `${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
+    return snap.retryPreview(`${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
   }
   const destination = { ids: plan.ids.map(Number), path: prepared.recordedPath };
   const destinations = inventoryExpungeTo(parseLedger(joinDocument(plan.lines, loaded.doc)));

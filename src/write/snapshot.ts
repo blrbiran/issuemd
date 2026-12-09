@@ -17,7 +17,7 @@
  */
 import { loadWritable, manifestRetryReason, openLedger, writeBlockReason, writeFailure } from "../cli-commit.js";
 import { applyToken, readInputBytes, type InputFlag, type RunContext } from "../cli-preview.js";
-import { err, type CliResult } from "../cli-result.js";
+import { err, type CliResult, type RetryDetail, type RetryReason } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
 import { bindWriteSource, type EditSource } from "../edit-plan.js";
 import { archiveWritesSupported, prepareArchive, prepareArchiveForSelection, readArchivedFrame, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
@@ -36,7 +36,7 @@ import type { Attachment, PreparedTarget, prepareExpungeTarget, publishExpungeTa
 import { nextStampSeq } from "../stamp-advice.js";
 import { archiveBodyAdvice, moveReservations, type ArchiveAdviceSource } from "../body-advice.js";
 import { localDate } from "../local-date.js";
-import { archiveForCheck, onceArchive, readArchiveOrProblem, unusableLedger } from "../cli-shared.js";
+import { archiveForCheck, archiveNameHint, onceArchive, readArchiveOrProblem, unusableLedger } from "../cli-shared.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type ArchivePointers = NonNullable<NonNullable<Parameters<typeof prepareArchive>[1]>["pointers"]>;
@@ -147,6 +147,10 @@ export interface WriteSnapshot {
   /** The S-I token a preview of this ledger and these inputs prints (it resolves the ledger identity), for a refusal that names it. */
   applyToken(): string;
   recapture(): Recaptured;
+  /** The archive file a default close would write for this ledger, for a hint; resolved on each call (it lstats the ledger). */
+  archiveNameHint(): string;
+  /** A retryable refusal (exit 4) with this wording; the ledger's current snapshot is read on each call. */
+  retryPreview(message: string, reason: RetryReason, detail?: RetryDetail): CliResult;
 }
 
 /** What one of the opens below produced: the ledger, and the manifest it was opened with. */
@@ -252,6 +256,8 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
       },
       identityKey: () => ledgerIdentity(ledgerPath),
     }),
+    archiveNameHint: () => archiveNameHint(file),
+    retryPreview: (message, reason, detail) => retryPreview(context, message, reason, detail),
   };
 }
 

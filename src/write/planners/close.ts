@@ -70,10 +70,6 @@ type CloseInput = {
   /** The line count of a `--criteria-file` with more than one line (refused once the body can be looked at). */
   criteriaFileLines: number | undefined;
   supersedes: string | undefined;
-  /** The archive file's name for the refusals, resolved when one is printed. Created by the command layer (commands/close.ts closeIO): it does the lstat. */
-  archiveNameHint: (file: string) => string;
-  /** A retryable "plan no longer matches" refusal (exit 4) with this wording. Created by the command layer (closeIO): retryPreview reads the current snapshot. */
-  stale: (message: string) => CliResult;
 };
 
 /**
@@ -84,9 +80,9 @@ type CloseInput = {
 const closeStaleWording = (file: string, bound?: true) =>
   `issuemd close: --if-plan no longer matches the candidate${bound ? ` ${planBound(file)}` : ""}\n`;
 
-/** What planOpenClose reads besides its input: the snapshot, and the command's archive hint and stale-plan refusal. */
-const closeServices = (snap: WriteSnapshot, archiveNameHint: (file: string) => string, stale: (message: string) => CliResult) =>
-  ({ snap, archiveNameHint, stalePlan: (tokenMismatch?: true) => stale(closeStaleWording(snap.file, tokenMismatch)) });
+/** What planOpenClose reads besides its input: the snapshot, and the stale-plan refusal (the snapshot's retryable refusal, in close's wording). */
+const closeServices = (snap: WriteSnapshot) =>
+  ({ snap, stalePlan: (tokenMismatch?: true) => snap.retryPreview(closeStaleWording(snap.file, tokenMismatch), "plan-changed") });
 
 /** One frame's published or previewed shape in `extra.archive`. */
 const archiveOf = (frame: { kind: string; key: string; sha256: string; lines: number; bytes: number; appended: boolean }) => ({
@@ -123,7 +119,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
   const { loaded, ledger } = snap.source;
   const { idText, v, note, cellCriteria, supersedes } = input;
   const found = findRow(ledger, idText);
-  if (!found) return v["if-plan"] ? input.stale("issuemd close: --if-plan no longer matches the ledger\n") : missingIssue("close", idText);
+  if (!found) return v["if-plan"] ? snap.retryPreview("issuemd close: --if-plan no longer matches the ledger\n", "plan-changed") : missingIssue("close", idText);
   // Same row, same diagnosis for every per-id verb: check the row shape
   // before "already closed", or a multi-id closed row reads as a state error.
   const refused = perIdRefusal("close", idText, found);
@@ -153,7 +149,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
     return err(`issuemd close: --replace-archived-criteria applies to an already closed id; #${idText} is open\n`, 2);
   }
   const planned = planOpenClose({
-    ...closeServices(snap, input.archiveNameHint, input.stale),
+    ...closeServices(snap),
     file, v, idText, found, ledger, loaded, baselineWarnings: snap.source.warnings, note, cellCriteria, closeDate, supersedes, withPlan: true,
   });
   if ("code" in planned) return planned;
@@ -406,13 +402,9 @@ export type CloseBatchInput = {
   status: string;
   /** Neither `--dry-run` nor `--if-unchanged`: a batch is never applied blind. */
   ungated: boolean;
-  /** Created by the command layer (commands/close.ts closeIO): it does the lstat. */
-  archiveNameHint: (file: string) => string;
-  /** Created by the command layer (closeIO): retryPreview reads the current snapshot. */
-  stale: (message: string) => CliResult;
 };
 
-export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, note, status, ungated, archiveNameHint, stale }) => {
+export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, note, status, ungated }) => {
   const { file } = snap;
   const { loaded, ledger } = snap.source;
   const today = snap.dates().today;
@@ -440,7 +432,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, note, s
   const closeDate = today;
 
   const { steps, refused, current, finalParse } = planCloseBatchSteps({
-    opened: snap.source, ids, file, v, note, closeDate, services: closeServices(snap, archiveNameHint, stale),
+    opened: snap.source, ids, file, v, note, closeDate, services: closeServices(snap),
     find: (ledger, id) => perIdRow("close", ledger, id),
     gate: (source, lines, options) => gateCandidate(file, source.loaded, source.errors, lines, {
       ...options, baselineWarnings: editBaseline(source),

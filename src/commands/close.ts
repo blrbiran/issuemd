@@ -13,7 +13,7 @@ import {
 } from "../write/planners/close.js";
 import { planCompact, type CompactInput } from "../write/planners/compact.js";
 import { type RunContext, readInputBytes, checkPreviewInputs } from "../cli-preview.js";
-import { archiveNameHint, parseOccurrence, statusCategory, Values } from "../cli-shared.js";
+import { parseOccurrence, statusCategory, Values } from "../cli-shared.js";
 import { TextDecoder } from "node:util";
 import { parsePlanToken } from "../body-manifest.js";
 import { decodeCompactIntent, intentDateCurrent } from "../compact-intent.js";
@@ -78,17 +78,7 @@ function closeBatchInput(context: RunContext, rest: string[], v: Values): CloseB
   if (inputRefusal) return inputRefusal;
   const note = closeNoteInput(context, v);
   if (note && "code" in note) return note;
-  return { ids, v, note, status, ungated, ...closeIO(context) };
-}
-
-/** The IO a close planner reaches only through its input: the archive name hint (lstat) and the retryable refusal (current snapshot). */
-function closeIO(context: RunContext) {
-  return {
-    // IO created here, in the command layer, and handed to the planner as a function: the lstat.
-    archiveNameHint,
-    // IO created here, in the command layer, and handed to the planner as a function: the current snapshot read.
-    stale: (message: string) => retryPreview(context, message, "plan-changed"),
-  };
+  return { ids, v, note, status, ungated };
 }
 
 export function cmdClose(context: RunContext, rest: string[], v: Values): CliResult {
@@ -188,7 +178,7 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
   };
   return executeWrite(context, file, !!v["dry-run"], policy, planClose, {
     idText, v, note, cellCriteria, criteriaFileLines: criteriaFile && criteriaFile.lines.length !== 1 ? criteriaFile.lines.length : undefined,
-    supersedes, ...closeIO(context),
+    supersedes,
   });
 }
 

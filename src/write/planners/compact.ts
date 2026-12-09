@@ -19,8 +19,6 @@ import { createdNote, manifestRetryReason } from "../../cli-commit.js";
 import { receiptIds } from "../../cli-format.js";
 import { err, type CliResult } from "../../cli-result.js";
 import { shellQuote } from "../../cli-text.js";
-import { retryPreview } from "../../cli-token.js";
-import type { RunContext } from "../../cli-preview.js";
 import { compactPlanToken, manifestPlanToken, parsePlanToken, type Captured } from "../../body-manifest.js";
 import {
   compareCompactIntent, encodeCompactIntent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, type CompactIntentChange, type DecodedCompactIntent,
@@ -32,7 +30,7 @@ import { shellQuoteTitle } from "../../marker-guard.js";
 import { planBound } from "../text.js";
 import { noChanges } from "../noop.js";
 import { closeNoteMoveLines, criteriaAlreadyNote, criteriaMoveItems, criteriaMoveLines, manifestHash, unserialisableCriteria } from "./close.js";
-import type { Planner } from "../types.js";
+import type { Planner, WriteSnapshot } from "../types.js";
 
 export type CompactInput = {
   /** The given token, when an apply was given one. */
@@ -50,10 +48,10 @@ export type CompactInput = {
   json: boolean;
 };
 
-function changedCompactPlan(context: RunContext, changed: CompactIntentChange[]): CliResult {
+function changedCompactPlan(snap: WriteSnapshot, changed: CompactIntentChange[]): CliResult {
   const summary = changed.slice(0, 5).map(({ id, label, why }) => `${id.startsWith("#") ? id : `#${id}`} ${label}: ${why}`).join("; ");
   const more = changed.length > 5 ? `; ${changed.length - 5} more` : "";
-  return retryPreview(context, `issuemd compact: the reviewed move changed (${summary}${more}); re-run --dry-run\n`, "plan-changed", { changed });
+  return snap.retryPreview(`issuemd compact: the reviewed move changed (${summary}${more}); re-run --dry-run\n`, "plan-changed", { changed });
 }
 
 const manifestDigest = (manifest: Captured) =>
@@ -77,7 +75,7 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
     manifest: captured ? manifestDigest(captured) : undefined,
   };
   if (intent && !verifyCompactIntent(intent, binding)) {
-    return retryPreview(context, `${verb}: the file, options or manifest differ from the preview ${planBound(file)}\n`, "plan-changed");
+    return snap.retryPreview(`${verb}: the file, options or manifest differ from the preview ${planBound(file)}\n`, "plan-changed");
   }
   const candidate = planCompactCandidate({
     opened, file, quotedFile: shellQuote(file), intent, date, dry, sections, keepLatest, keep, noteKeep, items: held?.items ?? [],
@@ -90,7 +88,7 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
 
   if (intent) {
     const changed = compareCompactIntent(intent.items, logical);
-    if (changed.length) return changedCompactPlan(context, changed);
+    if (changed.length) return changedCompactPlan(snap, changed);
   }
   if (refusals.length > 0) {
     // Any structural refusal (exit 3) wins; everything else is input (exit 2).
@@ -99,7 +97,7 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
   }
   const stale = `${verb}: the ledger, the options or the manifest changed since the preview ${planBound(file)}\n`;
   const legacy = compactPlanToken(loaded.snapshot, options, binding.manifest, binding.ledger, date, given != null ? parsePlanToken(given) : undefined);
-  if (given != null && !intent && given !== legacy) return retryPreview(context, stale, "plan-changed");
+  if (given != null && !intent && given !== legacy) return snap.retryPreview(stale, "plan-changed");
   const encoded = dry ? encodeCompactIntent(date, { snapshot: loaded.snapshot, items: logical }, binding) : undefined;
   const oversized = encoded !== undefined && encoded.length > MAX_COMPACT_INTENT_TOKEN;
   const token = intent ? given! : encoded && !oversized ? encoded : legacy;

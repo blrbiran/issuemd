@@ -13,7 +13,7 @@
  * @internal
  */
 import { err, type CliResult, missingIssue } from "../../cli-result.js";
-import { archiveNameHint, labelKey, trimBlank, bodyContentEnd, renameCopyHint, suggestLabel } from "../../cli-shared.js";
+import { labelKey, trimBlank, bodyContentEnd, renameCopyHint, suggestLabel } from "../../cli-shared.js";
 import { isPointerLabel, planEvidenceRestore, conservationProblem, planEvidenceMove, REVIEW_HEAD_WITHOUT_ORDER, type EvidencePlan, type EvidenceSelect } from "../../compaction.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { inPlaceMarkers, type Diagnostic, parseLedger, bodyBlocks, archivePayloadSnapshot, archiveFramingSnapshot } from "../../ledger.js";
@@ -302,13 +302,14 @@ const REVIEW_FAMILY_LABEL = /^((?:复核|复测|复跑)记录（\d{4}-\d{2}-\d{2
  * The row a `body --body-file`/`--append`/`--move-evidence` write edits, or
  * the refusal: missing, sharing a row, or closed.
  */
-function writableIssue(ledger: ReturnType<typeof parseLedger>, file: string, idText: string): NonNullable<ReturnType<typeof findRow>> | CliResult {
+function writableIssue(snap: WriteSnapshot, ledger: ReturnType<typeof parseLedger>, idText: string): NonNullable<ReturnType<typeof findRow>> | CliResult {
+  const { file } = snap;
   const found = perIdRow("body", ledger, idText);
   if ("code" in found) return found;
   if (found.table === "closed") {
     return err(`issuemd body: #${idText} is closed; a closed issue has no body. ` +
       `To record a review or retest, append a note without reopening: issuemd close ${file} ${idText} --note TEXT (or --note-file PATH|-). ` +
-      `To edit the body itself: issuemd reopen ${file} ${idText}, edit, then close again; the default close backs the body up to ${archiveNameHint(file)} ` +
+      `To edit the body itself: issuemd reopen ${file} ${idText}, edit, then close again; the default close backs the body up to ${snap.archiveNameHint()} ` +
       `(reopen restores it; --keep-body only if you want it inline in 附录)\n`, 2);
   }
   return found;
@@ -332,7 +333,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
   const today = () => snap.dates().today;
   let originalIncoming = read;
   let incoming = trimBlank(read);
-  const found = writableIssue(ledger, file, idText);
+  const found = writableIssue(snap, ledger, idText);
   if ("code" in found) return found;
   const block = bodyBlocksFor(ledger, idText)[0];
   // A hand-written unclosed fence at or before the write hides every heading
@@ -639,7 +640,7 @@ type MoveEvidenceInput = {
 export const planBodyMoveEvidence: Planner<MoveEvidenceInput> = (snap, { idText, requested, occurrence }) => {
   const { file } = snap;
   const { ledger, warnings } = snap.source;
-  const found = writableIssue(ledger, file, idText);
+  const found = writableIssue(snap, ledger, idText);
   if ("code" in found) return found;
   const pointer = pointerBlockRefusal(ledger, file, idText, requested, "--move-evidence", occurrence);
   if (pointer) return pointer;
@@ -836,7 +837,7 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
     const found = findRow(ledger, idText);
     if (!found) return missingIssue("body", idText);
     if (found.table === "closed") {
-      return err(`${verb}: #${idText} is closed; old rounds move out of open bodies only (a closed body is already in ${archiveNameHint(file)} or 附录)\n`, 2);
+      return err(`${verb}: #${idText} is closed; old rounds move out of open bodies only (a closed body is already in ${snap.archiveNameHint()} or 附录)\n`, 2);
     }
     const planned = planEvidenceMove(ledger, idText, select);
     if ("error" in planned) return err(`${planned.error}\n`, planned.code);

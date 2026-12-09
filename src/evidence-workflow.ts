@@ -1,6 +1,5 @@
 import { reuseAfter, reuseReport, uniqueArchiveClaims, type ReuseSnapshot } from "./archive-edit-plans.js";
-import { serializeArchiveFrame, type FrameInput } from "./archive-file.js";
-import { archiveForReservations } from "./archive-reservations.js";
+import { serializeArchiveFrame, type FrameInput, type ParsedArchive } from "./archive-file.js";
 import { clip, shellQuote } from "./cli-text.js";
 import {
   applyEvidencePlans, comparable, compareRoundOrder, conservationProblem, evidenceSwaps,
@@ -137,7 +136,7 @@ export function evidenceBatch(items: ReturnType<typeof evidenceItem>[]) {
 export const FREED_REASON = "would free referenced ids";
 
 /** The archive's frames, for the freed-id check. */
-type ArchivedFrames = () => NonNullable<ReturnType<typeof archiveForReservations>["archive"]>["frames"];
+type ArchivedFrames = () => ParsedArchive["frames"];
 
 /** 1-based marker line of each run's pointer block in the applied candidate, with the payload it replaced. */
 function pointerPositions(plans: EvidencePlan[], frames: Map<PlannedRun, FrameInput>): { pointerLine: number; payload: string[] }[] {
@@ -158,10 +157,10 @@ function pointerPositions(plans: EvidencePlan[], frames: Map<PlannedRun, FrameIn
  * plan order, so the accepted runs together never free an id. `pending`:
  * frames an earlier part of the same run (compact) will publish. `archived`
  * reads the archive's frames for that check, only when it needs them (a
- * write planner passes its snapshot's reader).
+ * write planner passes its snapshot's reader, `check` the archive file's).
  */
-export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: string, keepLatest: number, keep: string[], pending: FrameInput[] = [], selected?: ReadonlySet<string>,
-  archived: ArchivedFrames = () => archiveForReservations(file).archive?.frames ?? []):
+export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: string, keepLatest: number, keep: string[], pending: FrameInput[], selected: ReadonlySet<string> | undefined,
+  archived: ArchivedFrames):
   { plans: EvidencePlan[]; notes: string[] } | { error: string; code: number } {
   const plans: EvidencePlan[] = [];
   const notes: string[] = [];
