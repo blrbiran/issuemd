@@ -87,7 +87,7 @@ export function archiveNameHint(file: string): string {
   }
 }
 
-/** Options a token spells, for `findDashPatternHint`. */
+/** Whether a token spells one of `OPTIONS` (the `known` test cli.ts passes to cli-preview's dash-pattern hint). */
 export function knownOptionFor(OPTIONS: NonNullable<ParseArgsConfig["options"]>): (arg: string) => boolean {
   return (arg: string) => arg.startsWith("--")
     ? Object.hasOwn(OPTIONS, arg.slice(2).split("=")[0]!)
