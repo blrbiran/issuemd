@@ -298,6 +298,25 @@ export function isEscapedMarkdownChar(text: string, at: number): boolean {
   return slashes % 2 === 1;
 }
 
+/**
+ * The `<!--` on a line that stays open past the line end, or -1. Every usable
+ * opener counts, not only the first: `<!-- a --> b <!--` opens a comment.
+ * `skip` rejects openers that are text (escaped, inside code).
+ */
+export function unclosedCommentOpener(line: string, skip: (at: number) => boolean): number {
+  let open = line.indexOf("<!--");
+  while (open >= 0) {
+    if (skip(open)) {
+      open = line.indexOf("<!--", open + 4);
+      continue;
+    }
+    const close = line.indexOf("-->", open + 4);
+    if (close < 0) return open;
+    open = line.indexOf("<!--", close + 3);
+  }
+  return -1;
+}
+
 /** Same-line Markdown code spans delimited by equal backtick runs. */
 export function inlineCodeRanges(text: string): [number, number][] {
   const ranges: [number, number][] = [];

@@ -1,4 +1,4 @@
-import { bodyVisibility, fencedLines, scanFences, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS, rawHtmlBlockEnd } from "./scan.js";
+import { bodyVisibility, fencedLines, scanFences, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS, rawHtmlBlockEnd, unclosedCommentOpener } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { buildSections, type Section } from "./sections.js";
 import { idText, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
@@ -829,14 +829,15 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMas
       continue;
     }
 
-    const code = inlineCodeRanges(line);
-    let open = line.indexOf("<!--");
-    while (open >= 0 && code.some(([start, end]) => open >= start && open < end)) open = line.indexOf("<!--", open + 4);
-    if (open >= 0 && line.indexOf("-->", open + 4) < 0) {
-      comments[index] = true;
-      commentOpeners.add(index);
-      state = { kind: "comment" };
-      continue;
+    if (line.includes("<!--")) {
+      const code = inlineCodeRanges(line);
+      const inCode = (at: number) => code.some(([start, end]) => at >= start && at < end);
+      if (unclosedCommentOpener(line, inCode) >= 0) {
+        comments[index] = true;
+        commentOpeners.add(index);
+        state = { kind: "comment" };
+        continue;
+      }
     }
 
     const html = rawHtmlBlockEnd(line);
@@ -1612,15 +1613,11 @@ function multilineCommentLines(lines: string[], fenced: boolean[]): boolean[] {
     }
     const codeRanges = inlineCodeRanges(line);
     const crossLineRanges = multilineCode.get(index) ?? [];
-    let open = line.indexOf("<!--");
-    while (open >= 0 && (
+    const skip = (open: number) =>
       isEscapedMarkdownChar(line, open) ||
       codeRanges.some(([start, end]) => open >= start && open < end) ||
-      crossLineRanges.some(([start, end]) => open >= start && open < end)
-    )) {
-      open = line.indexOf("<!--", open + 4);
-    }
-    if (open >= 0 && line.indexOf("-->", open + 4) < 0) {
+      crossLineRanges.some(([start, end]) => open >= start && open < end);
+    if (unclosedCommentOpener(line, skip) >= 0) {
       hidden[index] = true;
       inComment = true;
     }
