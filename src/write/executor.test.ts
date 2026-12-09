@@ -847,6 +847,8 @@ test("every policy/plan misconfiguration stops before a write with an internal-e
     ["an ungated preview needs a plan token", true, { guard: { kind: "none" }, planToken: {} }, ungated],
     ["a plan token that gates the apply cannot come with an ungated preview", true,
       { guard: { kind: "none" }, planToken: { gatesApply: true, compute: () => "v1:t", stale: "x\n" } }, ungated],
+    ["an ungated plan takes no plan token", false, { guard: { kind: "none" }, planToken: {} },
+      () => ({ change: { edits: [] }, gate: { none: true, refuse: () => undefined, report: "", receipt: "" } })],
   ];
   for (const [what, dryRun, policy, planner] of cases) {
     expect(() => executeWrite(context, path, dryRun, policy, planner as never, {}), what).toThrow(internal + what);

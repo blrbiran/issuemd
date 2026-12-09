@@ -1099,7 +1099,10 @@ describe("per-mutant fast build (round 74)", () => {
   test("emits the full build's tree for a mutated module, and fails on a type error", async () => {
     const base = project();
     await prepareFastBuild(base);
-    for (const [find, replace, builds] of [['"hello "', '"hel~lo "', true], ['kind: Kind = "a"', 'kind: Kind = "a~"', false]] as const) {
+    // The third mutant type-checks in a.ts and breaks only its dependent b.ts (`greet(1)`):
+    // the incremental tsc must re-check b.ts because a.ts's declaration shape changed.
+    for (const [find, replace, builds] of [['"hello "', '"hel~lo "', true], ['kind: Kind = "a"', 'kind: Kind = "a~"', false],
+      ["(n: number)", "(n: string)", false]] as const) {
       const fast = tempDir("issuemd-fast-build-");
       cpSync(base, fast, { recursive: true, verbatimSymlinks: true });
       mutate(fast, find, replace);
