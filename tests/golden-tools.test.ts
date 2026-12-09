@@ -14,6 +14,8 @@ import { extractToken, maskedFiles, maskFileKeys, normalizeIdentityTokens } from
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant, mutantSites } from "../scripts/golden-mutants.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
+import { judgeMutant, runWorkers } from "../scripts/golden-mutation-check.mjs";
+// @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { createReplay } from "../scripts/golden-replay.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { describeRanges, testRanges } from "../scripts/test-ranges.mjs";
@@ -842,5 +844,50 @@ describe("generated mutants (spec 13 I11)", () => {
       expect(out.diagnostics ?? []).toEqual([]);
     }
     expect(() => locateMutant({ name: "x", edits: [{ find: "no such text anywhere \u0000", replace: "" }] }, sources)).toThrow("found in no source file");
+  });
+});
+
+describe("mutation check decision (spec 13 I11)", () => {
+  const retirable = [
+    { file: "src/round36-small.test.ts", source: "src/round36-small.test.ts:10", chain: ["group"], name: "prints %s for ${kind}", cases: ["c1", "c2"] },
+    { file: "src/round40-expunge.test.ts", source: "src/round40-expunge.test.ts:5", chain: [], name: "receipt", cases: ["c3"] },
+  ];
+  const failedFirst = [{ file: "/tmp/x/src/round36-small.test.ts", key: "group > prints text for open" }];
+
+  test("a test that fails while none of its cases does is a gap", () => {
+    expect(judgeMutant({ name: "m" }, retirable, failedFirst, [{ id: "c3" }])).toEqual({
+      caught: ["src/round36-small.test.ts:10 prints %s for ${kind}"],
+      missed: ["src/round36-small.test.ts:10 prints %s for ${kind}"],
+    });
+  });
+
+  test("a test whose own case also fails is covered, win32 twins included", () => {
+    expect(judgeMutant({ name: "m" }, retirable, failedFirst, [{ id: "c2 (win32)" }])).toEqual({
+      caught: ["src/round36-small.test.ts:10 prints %s for ${kind}"],
+      missed: [],
+    });
+    expect(judgeMutant({ name: "m" }, retirable, [], [{ id: "c1" }, { id: "c3" }])).toEqual({ caught: [], missed: [] });
+    // Same test name in another file is not this test.
+    expect(judgeMutant({ name: "m" }, retirable, [{ file: "src/other.test.ts", key: "receipt" }], [])).toEqual({ caught: [], missed: [] });
+  });
+
+  test("a test that fails under the control is a gap even if its cases fail", () => {
+    expect(judgeMutant({ name: "control", control: true }, retirable, [{ file: "src/round40-expunge.test.ts", key: "receipt" }], [{ id: "c3" }])).toEqual({
+      caught: ["src/round40-expunge.test.ts:5 receipt"],
+      missed: ["src/round40-expunge.test.ts:5 receipt"],
+    });
+  });
+
+  test("a worker that throws lets its siblings finish before the error surfaces", async () => {
+    const finished: number[] = [];
+    const items = [1, 2, 3, 4, 5];
+    const outcome = runWorkers(items, 2, async (item: number) => {
+      await new Promise((done) => setTimeout(done, item === 1 ? 1 : 20));
+      if (item === 1) throw new Error("boom");
+      finished.push(item);
+    });
+    await expect(outcome).rejects.toThrow("boom");
+    // The sibling running when 1 threw (2) finished; nothing new started after the throw.
+    expect(finished).toEqual([2]);
   });
 });

@@ -51,31 +51,6 @@ import { fileURLToPath } from "node:url";
 import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant } from "./golden-mutants.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const args = process.argv.slice(2);
-const option = (name, fallback) => {
-  const at = args.indexOf(name);
-  return at >= 0 ? args.splice(at, 2)[1] : fallback;
-};
-const flag = (name) => {
-  const at = args.indexOf(name);
-  return at >= 0 ? args.splice(at, 1).length > 0 : false;
-};
-const jobs = option("--jobs", "8");
-const perModule = Number(option("--per-module", "2"));
-const seed = option("--seed", "73");
-const modulesFilter = option("--modules", undefined);
-const rev = option("--rev", undefined);
-const outPath = option("--out", undefined);
-const parallel = Number(option("--parallel", "3"));
-const auto = flag("--auto");
-const noStatic = flag("--no-static");
-const [listArg] = args;
-if (!listArg || !(perModule >= 1)) {
-  console.error("usage: golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N≥1] [--seed S] [--modules REGEX] [--no-static] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]");
-  process.exit(2);
-}
-const retirable = JSON.parse(readFileSync(resolve(listArg), "utf8"));
-
 /** Each mutation changes observable CLI behavior in one family of commands. Located by text. */
 const RESIDENT = [
   { name: "diagnostic order", edits: [{ find: "const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);", replace: "const compare = (a: Diagnostic, b: Diagnostic) => b.line - a.line || a.code.localeCompare(b.code);" }] },
@@ -88,13 +63,53 @@ const RESIDENT = [
   { name: "manifest: unknown key", edits: [{ find: "throw new ManifestError(`${where}: unknown key '${unknown}' ${keys}`);", replace: "throw new ManifestError(`${where}: unknown key \"${unknown}\" ${keys}`);" }] },
 ];
 
-const files = [...new Set(retirable.map((test) => test.file))];
-const caseIds = [...new Set(retirable.flatMap((test) => test.cases))];
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const pattern = (test) => new RegExp("^" + escape([...test.chain, test.name].join(" > ")).replace(/%[sdjoip#]/g, ".*").replace(/\\\$\\\{[^}]*\\\}/g, ".*").replace(/\\\$[a-zA-Z_]\w*/g, ".*") + "$");
-const testKey = (test) => `${test.source} ${test.name}`;
-const seconds = (since) => Math.round((Date.now() - since) / 100) / 10;
+/** A JUnit `chain > name` key matcher for a listed test (printf and template placeholders match anything). */
+export const pattern = (test) => new RegExp("^" + escape([...test.chain, test.name].join(" > ")).replace(/%[sdjoip#]/g, ".*").replace(/\\\$\\\{[^}]*\\\}/g, ".*").replace(/\\\$[a-zA-Z_]\w*/g, ".*") + "$");
+export const testKey = (test) => `${test.source} ${test.name}`;
 
+/**
+ * The decision for one mutant, pure. `failedTests` are the JUnit failures
+ * ({ file, key }) of the retirable files under the mutant; `failures` the
+ * corpus verify report ({ id }). `caught`: the retirable tests that failed.
+ * `missed`: the gaps among them, i.e. every caught test under the control,
+ * otherwise a caught test none of whose own cases failed.
+ */
+export function judgeMutant(mutant, retirable, failedTests, failures) {
+  const failingCases = new Set(failures.map((failure) => failure.id.replace(/ \(win32\)$/, "")));
+  const caught = [];
+  const missed = [];
+  for (const test of retirable) {
+    const matcher = pattern(test);
+    if (!failedTests.some((failure) => basename(failure.file ?? "") === basename(test.file) && matcher.test(failure.key))) continue;
+    caught.push(testKey(test));
+    if (mutant.control || !test.cases.some((id) => failingCases.has(id))) missed.push(testKey(test));
+  }
+  return { caught, missed };
+}
+
+/**
+ * Runs `work` over `items`, `parallel` at a time. A worker that throws stops
+ * taking items; the error is rethrown only after every running sibling has
+ * finished, so the caller's cleanup never pulls a directory from under one.
+ */
+export async function runWorkers(items, parallel, work) {
+  const queue = [...items];
+  let failure;
+  await Promise.all(Array.from({ length: Math.max(1, parallel) }, async () => {
+    while (queue.length && !failure) {
+      const item = queue.shift();
+      try {
+        await work(item);
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+  }));
+  if (failure) throw failure.error;
+}
+
+const seconds = (since) => Math.round((Date.now() - since) / 100) / 10;
 /** spawn, resolved with the exit status. */
 const run = (command, argv, options) => new Promise((done, fail) => {
   const child = spawn(command, argv, { stdio: "ignore", ...options });
@@ -102,7 +117,7 @@ const run = (command, argv, options) => new Promise((done, fail) => {
   child.on("close", (status) => done(status));
 });
 
-async function failingTests(dir) {
+async function failingTests(dir, files) {
   const xml = join(dir, "junit.xml");
   await run("bun", ["test", ...files, "--reporter=junit", `--reporter-outfile=${xml}`], { cwd: dir, env: { ...process.env, TZ: "UTC" } });
   const failed = [];
@@ -126,7 +141,7 @@ async function failingTests(dir) {
 }
 
 /** The tree every mutant starts from: the work tree, or REV. */
-function snapshot(dir) {
+function snapshot(dir, rev) {
   const parts = ["src", "tests", "bin", "scripts", "fixtures", "golden", "package.json", "tsconfig.json", "tsconfig.test.json", "bunfig.toml"];
   if (rev) {
     const archive = spawnSync("git", ["archive", "--format=tar", rev, ...parts.filter((part) => spawnSync("git", ["cat-file", "-e", `${rev}:${part}`], { cwd: root }).status === 0)], { cwd: root, maxBuffer: 1 << 30 });
@@ -150,93 +165,116 @@ const sourcesOf = (dir) => readdirSync(join(dir, "src"), { recursive: true })
   .sort()
   .map((name) => ({ file: `src/${name.split("\\").join("/")}`, text: readFileSync(join(dir, "src", name), "utf8") }));
 
-const base = mkdtempSync(join(tmpdir(), "issuemd-golden-mutant-base-"));
-let exitCode = 0;
-try {
-  snapshot(base);
-  const sources = sourcesOf(base);
-  const mutants = [{ name: "control (no mutation)", control: true }];
-  if (!noStatic) {
-    for (const mutant of RESIDENT) mutants.push(locateMutant(mutant, sources));
-    for (const mutant of BLIND_SPOTS) mutants.push({ ...locateMutant(mutant, sources), blindSpot: true });
-  }
-  if (auto) {
-    const started = Date.now();
-    const coverage = join(base, ".coverage");
-    spawnSync("bun", ["test", ...files, "--coverage", "--coverage-reporter=lcov", `--coverage-dir=${coverage}`], { cwd: base, stdio: "ignore", env: { ...process.env, TZ: "UTC" } });
-    const touched = coveredModules(readFileSync(join(coverage, "lcov.info"), "utf8"), base);
-    const selected = modulesFilter ? touched.filter((file) => new RegExp(modulesFilter).test(file)) : touched;
-    const generated = generateMutants(sources, selected, perModule, seed);
-    console.log(JSON.stringify({ coverage: { seconds: seconds(started), touchedModules: touched.length, selectedModules: selected.length, generated: generated.length, perModule, seed } }));
-    mutants.push(...generated);
-  }
-
-  const caughtBy = new Map(retirable.map((test) => [testKey(test), []]));
-  const gapTests = new Map();
-  const blindSpots = [];
-  const check = async (mutant) => {
-    const started = Date.now();
-    const dir = mkdtempSync(join(tmpdir(), "issuemd-golden-mutant-"));
-    try {
-      cpSync(base, dir, { recursive: true, verbatimSymlinks: true, filter: (path) => basename(path) !== ".coverage" });
-      if (!mutant.control) {
-        const target = join(dir, mutant.file);
-        writeFileSync(target, applyMutant(readFileSync(target, "utf8"), mutant));
-      }
-      const build = await run(process.execPath, ["scripts/build.mjs", "--out", ".dist-test"], { cwd: dir });
-      if (build !== 0) {
-        if (mutant.control || mutant.blindSpot || !mutant.operator) throw new Error(`${mutant.name}: the tree does not build`);
-        console.log(JSON.stringify({ mutation: mutant.name, unbuildable: true }));
-        return;
-      }
-      const failed = await failingTests(dir);
-      const report = join(dir, "golden-report.json");
-      // A blind spot is judged against the whole corpus; the rest against the retirable tests' cases.
-      const only = mutant.blindSpot ? [] : ["--only", caseIds.join(",")];
-      await run(process.execPath, ["scripts/golden.mjs", "verify", join(dir, ".dist-test"), ...only, "--jobs", jobs, "--report", report], { cwd: dir });
-      const failures = JSON.parse(readFileSync(report, "utf8"));
-      const failingCases = new Set(failures.map((failure) => failure.id.replace(/ \(win32\)$/, "")));
-      const caught = [];
-      const missed = [];
-      for (const test of retirable) {
-        const matcher = pattern(test);
-        if (!failed.some((failure) => basename(failure.file ?? "") === basename(test.file) && matcher.test(failure.key))) continue;
-        caught.push(testKey(test));
-        if (!mutant.control) caughtBy.get(testKey(test)).push(mutant.name);
-        if (mutant.control || !test.cases.some((id) => failingCases.has(id))) {
-          missed.push(testKey(test));
-          gapTests.set(testKey(test), [...(gapTests.get(testKey(test)) ?? []), mutant.name]);
-        }
-      }
-      const line = { mutation: mutant.name, seconds: seconds(started), testsCaught: caught.length, corpusCasesCaught: failingCases.size, gaps: missed.length };
-      if (mutant.blindSpot) {
-        line.caughtByCorpus = failingCases.size > 0;
-        line.caughtByRetirableTests = caught;
-        if (!line.caughtByCorpus) blindSpots.push(mutant.name);
-      }
-      console.log([JSON.stringify(line), ...missed.slice(0, 20).map((key) => `  GAP ${key}`),
-        ...(mutant.blindSpot && !line.caughtByCorpus ? [`  CORPUS BLIND SPOT ${mutant.name}`] : [])].join("\n"));
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+async function main() {
+  const args = process.argv.slice(2);
+  const option = (name, fallback) => {
+    const at = args.indexOf(name);
+    return at >= 0 ? args.splice(at, 2)[1] : fallback;
   };
-  // The control runs alone first: a broken snapshot fails fast.
-  await check(mutants[0]);
-  const queue = mutants.slice(1);
-  await Promise.all(Array.from({ length: Math.max(1, parallel) }, async () => {
-    while (queue.length) await check(queue.shift());
-  }));
+  const flag = (name) => {
+    const at = args.indexOf(name);
+    return at >= 0 ? args.splice(at, 1).length > 0 : false;
+  };
+  const jobs = option("--jobs", "8");
+  const perModule = Number(option("--per-module", "2"));
+  const seed = option("--seed", "73");
+  const modulesFilter = option("--modules", undefined);
+  const rev = option("--rev", undefined);
+  const outPath = option("--out", undefined);
+  const parallel = Number(option("--parallel", "3"));
+  const auto = flag("--auto");
+  const noStatic = flag("--no-static");
+  const [listArg] = args;
+  if (!listArg || !(perModule >= 1)) {
+    console.error("usage: golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N≥1] [--seed S] [--modules REGEX] [--no-static] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]");
+    process.exit(2);
+  }
+  const retirable = JSON.parse(readFileSync(resolve(listArg), "utf8"));
 
-  const unreached = retirable.filter((test) => caughtBy.get(testKey(test)).length === 0);
-  console.log(JSON.stringify({
-    mutants: mutants.length, retirable: retirable.length, gapTests: gapTests.size,
-    retiredTestsNoMutantReaches: unreached.length, corpusBlindSpots: blindSpots,
-  }));
-  for (const [key, names] of [...gapTests].sort()) console.log(`  GAP ${key} (${names.length} mutant(s): ${names.sort()[0]}${names.length > 1 ? ", …" : ""})`);
-  for (const test of unreached) console.log(`  UNREACHED ${testKey(test)}`);
-  if (outPath) writeFileSync(resolve(outPath), JSON.stringify(retirable.filter((test) => !gapTests.has(testKey(test))), null, 2) + "\n");
-  if (gapTests.size) exitCode = 1;
-} finally {
-  rmSync(base, { recursive: true, force: true });
+  const files = [...new Set(retirable.map((test) => test.file))];
+  const caseIds = [...new Set(retirable.flatMap((test) => test.cases))];
+
+  const base = mkdtempSync(join(tmpdir(), "issuemd-golden-mutant-base-"));
+  let exitCode = 0;
+  try {
+    snapshot(base, rev);
+    const sources = sourcesOf(base);
+    const mutants = [{ name: "control (no mutation)", control: true }];
+    if (!noStatic) {
+      for (const mutant of RESIDENT) mutants.push(locateMutant(mutant, sources));
+      for (const mutant of BLIND_SPOTS) mutants.push({ ...locateMutant(mutant, sources), blindSpot: true });
+    }
+    if (auto) {
+      const started = Date.now();
+      const coverage = join(base, ".coverage");
+      spawnSync("bun", ["test", ...files, "--coverage", "--coverage-reporter=lcov", `--coverage-dir=${coverage}`], { cwd: base, stdio: "ignore", env: { ...process.env, TZ: "UTC" } });
+      const touched = coveredModules(readFileSync(join(coverage, "lcov.info"), "utf8"), base);
+      const selected = modulesFilter ? touched.filter((file) => new RegExp(modulesFilter).test(file)) : touched;
+      const generated = generateMutants(sources, selected, perModule, seed);
+      console.log(JSON.stringify({ coverage: { seconds: seconds(started), touchedModules: touched.length, selectedModules: selected.length, generated: generated.length, perModule, seed } }));
+      mutants.push(...generated);
+    }
+
+    const caughtBy = new Map(retirable.map((test) => [testKey(test), []]));
+    const gapTests = new Map();
+    const blindSpots = [];
+    const unbuildable = [];
+    const check = async (mutant) => {
+      const started = Date.now();
+      const dir = mkdtempSync(join(tmpdir(), "issuemd-golden-mutant-"));
+      try {
+        cpSync(base, dir, { recursive: true, verbatimSymlinks: true, filter: (path) => basename(path) !== ".coverage" });
+        if (!mutant.control) {
+          const target = join(dir, mutant.file);
+          writeFileSync(target, applyMutant(readFileSync(target, "utf8"), mutant));
+        }
+        const build = await run(process.execPath, ["scripts/build.mjs", "--out", ".dist-test"], { cwd: dir });
+        if (build !== 0) {
+          if (mutant.control || mutant.blindSpot || !mutant.operator) throw new Error(`${mutant.name}: the tree does not build`);
+          unbuildable.push(mutant.name);
+          console.log(JSON.stringify({ mutation: mutant.name, unbuildable: true }));
+          return;
+        }
+        const failed = await failingTests(dir, files);
+        const report = join(dir, "golden-report.json");
+        // A blind spot is judged against the whole corpus; the rest against the retirable tests' cases.
+        const only = mutant.blindSpot ? [] : ["--only", caseIds.join(",")];
+        await run(process.execPath, ["scripts/golden.mjs", "verify", join(dir, ".dist-test"), ...only, "--jobs", jobs, "--report", report], { cwd: dir });
+        const failures = JSON.parse(readFileSync(report, "utf8"));
+        const { caught, missed } = judgeMutant(mutant, retirable, failed, failures);
+        const failingCases = new Set(failures.map((failure) => failure.id.replace(/ \(win32\)$/, "")));
+        if (!mutant.control) for (const key of caught) caughtBy.get(key).push(mutant.name);
+        for (const key of missed) gapTests.set(key, [...(gapTests.get(key) ?? []), mutant.name]);
+        const line = { mutation: mutant.name, seconds: seconds(started), testsCaught: caught.length, corpusCasesCaught: failingCases.size, gaps: missed.length };
+        if (mutant.blindSpot) {
+          line.caughtByCorpus = failingCases.size > 0;
+          line.caughtByRetirableTests = caught;
+          if (!line.caughtByCorpus) blindSpots.push(mutant.name);
+        }
+        console.log([JSON.stringify(line), ...missed.slice(0, 20).map((key) => `  GAP ${key}`),
+          ...(mutant.blindSpot && !line.caughtByCorpus ? [`  CORPUS BLIND SPOT ${mutant.name}`] : [])].join("\n"));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    // The control runs alone first: a broken snapshot fails fast.
+    await check(mutants[0]);
+    await runWorkers(mutants.slice(1), parallel, check);
+
+    const unreached = retirable.filter((test) => caughtBy.get(testKey(test)).length === 0);
+    console.log(JSON.stringify({
+      mutants: mutants.length, retirable: retirable.length, gapTests: gapTests.size,
+      retiredTestsNoMutantReaches: unreached.length, corpusBlindSpots: blindSpots, unbuildable: unbuildable.length,
+    }));
+    for (const name of unbuildable.sort()) console.log(`  UNBUILDABLE ${name}`);
+    for (const [key, names] of [...gapTests].sort()) console.log(`  GAP ${key} (${names.length} mutant(s): ${names.sort()[0]}${names.length > 1 ? ", …" : ""})`);
+    for (const test of unreached) console.log(`  UNREACHED ${testKey(test)}`);
+    if (outPath) writeFileSync(resolve(outPath), JSON.stringify(retirable.filter((test) => !gapTests.has(testKey(test))), null, 2) + "\n");
+    if (gapTests.size) exitCode = 1;
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+  process.exit(exitCode);
 }
-process.exit(exitCode);
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
