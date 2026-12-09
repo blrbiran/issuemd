@@ -30,12 +30,22 @@ import { fenceFor, FRAME_MARKER, tildeRun, validDate, verifiedPayload } from "./
 /** A directory entry with the inode `lstat` reported for it. */
 export type DirEntry = { name: string; ino: number | bigint };
 
-/** List `dir` with each entry's inode. An entry that vanished mid-scan is skipped. */
+/**
+ * The exact inode of `path` (not followed), for telling one directory entry
+ * from another. Windows file ids are 64-bit and a plain `stat` returns them
+ * as a double, so two files created side by side can share one Number `ino`
+ * there; that made a ledger look hard-linked to its own archive (round 74).
+ */
+export function fileId(path: string): bigint {
+  return lstatSync(path, { bigint: true }).ino;
+}
+
+/** List `dir` with each entry's exact inode. An entry that vanished mid-scan is skipped. */
 export function directoryEntries(dir: string): DirEntry[] {
   const out: DirEntry[] = [];
   for (const name of readdirSync(dir)) {
     try {
-      out.push({ name, ino: lstatSync(join(dir, name)).ino });
+      out.push({ name, ino: fileId(join(dir, name)) });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -85,7 +95,7 @@ export function archiveNameFor(
 /** The archive file name for a ledger path, or undefined when it cannot be derived. */
 export function archiveNameOf(ledgerPath: string): string | undefined {
   try {
-    const named = archiveNameFor(basename(ledgerPath), directoryEntries(dirname(ledgerPath)), lstatSync(ledgerPath).ino);
+    const named = archiveNameFor(basename(ledgerPath), directoryEntries(dirname(ledgerPath)), fileId(ledgerPath));
     return "name" in named ? named.name : undefined;
   } catch {
     return undefined;
@@ -725,7 +735,7 @@ function readArchiveAndSiblings<T extends SiblingIdentity>(
 
 function archiveLocation(ledgerPath: string) {
   const dir = dirname(ledgerPath);
-  const { ino } = lstatSync(ledgerPath);
+  const ino = fileId(ledgerPath);
   const entries = directoryEntries(dir);
   const named = archiveNameFor(basename(ledgerPath), entries, ino);
   return "refusal" in named ? { problem: named.refusal } : { ...named, dir, entries, ino };
@@ -1034,9 +1044,10 @@ function archiveWriteLocation(ledgerPath: string) {
     return { refusal: `'${basename(ledgerPath)}' has ${ledger.nlink - 1} other hard link(s); one ledger lock would not cover every writer of its archive file`, code: 3 as const };
   }
   const entries = directoryEntries(dir);
-  const named = archiveNameFor(basename(ledgerPath), entries, ledger.ino);
+  const ledgerIno = fileId(ledgerPath);
+  const named = archiveNameFor(basename(ledgerPath), entries, ledgerIno);
   if ("refusal" in named) return named;
-  const ledgerName = entries.find((entry) => entry.ino === ledger.ino)!.name;
+  const ledgerName = entries.find((entry) => entry.ino === ledgerIno)!.name;
   return { name: named.name, path: join(dir, named.name), ledgerName, dir, ledger, entries };
 }
 
@@ -1057,7 +1068,8 @@ function archiveWriteFileChecks({ name, path, ledger, dir, entries }: ArchiveWri
   let recoverTmp: string | undefined;
   if (stat.nlink === 2) {
     // A crash after link() and before unlink(tmp) leaves exactly this shape.
-    const twins = entries.filter((entry) => entry.ino === stat.ino && entry.name !== name);
+    const ino = fileId(path);
+    const twins = entries.filter((entry) => entry.ino === ino && entry.name !== name);
     if (twins.length === 1 && ISSUEMD_TMP.test(twins[0]!.name)) recoverTmp = join(dir, twins[0]!.name);
   }
   if (stat.nlink !== 1 && !recoverTmp) {

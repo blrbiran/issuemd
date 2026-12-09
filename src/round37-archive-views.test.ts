@@ -187,6 +187,39 @@ test("criteria frames: open id or rewritten cell is not an orphan", async () => 
   expect(codes(json.warnings, "W279")).toHaveLength(1);
 });
 
+// Round 74: the test above failed twice on real Windows. NTFS file ids are
+// 64-bit and a plain stat returns them as a double, so x.md and x.archive.md,
+// created side by side, could share one Number `ino`; the ledger then looked
+// hard-linked to its own archive and check silently read no frames. This
+// preload models that: Number inodes keep only bits a double cannot tell
+// apart, bigint inodes stay exact.
+const LOSSY_INO = "data:text/javascript," + encodeURIComponent([
+  `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";`,
+  `const lossy = (s) => { if (s && typeof s.ino === "number") s.ino = Number((0x7ff0n << 48n) | (BigInt(s.ino) & 0x3ffn)); return s; };`,
+  `for (const name of ["lstatSync", "statSync", "fstatSync"]) { const real = fs[name]; fs[name] = function (target, options) { const s = real.call(this, target, options); return options?.bigint ? s : lossy(s); }; }`,
+  `syncBuiltinESMExports();`,
+].join("\n"));
+const lossyRun = (...args: string[]) => spawnSync("node", ["--import", LOSSY_INO, built("bin/issuemd.js"), ...args], { encoding: "utf8" });
+
+test("criteria frames: an orphan is found when the ledger and archive share a lossy Number inode", () => {
+  const moved = canonical.replace("| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |", "| 5 | 决定不改 | | 支持 IE11 | 1 条判据（全文已外移） |");
+  const f = fresh(moved);
+  writeFileSync(f.archive, archiveText([{ kind: "criteria", key: "5", date: "2026-12-01", payload: ["产品裁决：只支持常青浏览器"] }]));
+  const result = lossyRun("check", f.path, "--json");
+  const json = JSON.parse(result.stdout);
+  expect(json.archive.orphanFrames, result.stderr).toEqual([{ kind: "criteria", key: "5", sha16: payloadSha(["产品裁决：只支持常青浏览器"]).slice(0, 16) }]);
+  expect(codes(json.warnings, "W279")).toHaveLength(1);
+});
+
+test.skipIf(!archiveWrites)("a backed-up body is restored when the ledger and archive share a lossy Number inode", () => {
+  const f = fresh(canonical);
+  expect(lossyRun("close", f.path, "2", "--status", "已修", "--criteria", "ok").status).toBe(0);
+  const reopen = lossyRun("reopen", f.path, "2");
+  expect(reopen.stderr).not.toContain("several names");
+  expect(reopen.status).toBe(0);
+  expect(read(f.path)).toContain("### Issue 2:");
+});
+
 test("W278 for evidence marker outside open bodies", async () => {
   const stray = "<!-- issuemd:archived kind=evidence key=2 sha256=0123456789abcdef -->";
   const text = canonical.replace("## 附录\n", `## 附录\n\n${stray}\n`);

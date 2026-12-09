@@ -28,7 +28,7 @@ export { resolveExpungeDestination };
 import { randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-import { archiveHeaderLedger, directoryEntries } from "./archive-file.js";
+import { archiveHeaderLedger, directoryEntries, fileId } from "./archive-file.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { expungedDestination } from "./expunge-to.js";
@@ -407,7 +407,8 @@ export function prepareExpungeTarget(
   if (stat.dev !== ledger.dev) return { refusal: `--to '${target}' is on another device than the ledger`, code: 3 };
   let recoverTmp: string | undefined;
   if (stat.nlink === 2) {
-    const twins = directoryEntries(dir).filter((entry) => entry.ino === stat.ino && entry.name !== basename(path));
+    const ino = fileId(path);
+    const twins = directoryEntries(dir).filter((entry) => entry.ino === ino && entry.name !== basename(path));
     if (twins.length === 1 && /^\.issuemd-[^/]*\.tmp$/.test(twins[0]!.name)) recoverTmp = join(dir, twins[0]!.name);
   }
   if (stat.nlink !== 1 && !recoverTmp) {
