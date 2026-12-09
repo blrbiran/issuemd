@@ -33,7 +33,11 @@ import { describeLock, describeSentinel, lockContent, lockPath, readLock, reclai
  * loads. Nothing here imports cli.ts or the executor.
  */
 
-/** How a reviewed preview is applied (#242). */
+/**
+ * Why these ledger bytes cannot be written back faithfully, if they cannot:
+ * `utf8` when they are not valid UTF-8, `eol` when CRLF and LF lines are
+ * mixed, or a bare CR sits in a ledger with close-note signatures.
+ */
 export function writeBlockReason(raw: Buffer): "utf8" | "eol" | undefined {
   try {
     new TextDecoder("utf-8", { fatal: true }).decode(raw);
