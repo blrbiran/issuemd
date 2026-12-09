@@ -591,7 +591,7 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 
 **持久性**：rename 或 link 已成功、而目录 fsync 返回 EINVAL/ENOTSUP/EISDIR 时，退出码不变，回执多一行 `note: written; durability not confirmed (directory fsync: <code>)`，`--json` 带 `durable:false`。这与「平台不支持」（exit 2，什么都没写）是两回事。
 
-**平台**：Linux / macOS 支持（macOS 上 libuv 的 fsync 已用 `F_FULLFSYNC`）。**Windows 上会写归档文件的操作 exit 2**（`archive file writes are not supported on this platform; use --keep-body or --drop-body`）；读路径（check / find / reopen）照常。不支持硬链接的文件系统（`link` 返回 EPERM/ENOTSUP/EXDEV）在新建时 exit 2，尚未发布任何东西。归档文件只读（EACCES/EPERM）时追加 exit 2。NFS 与共享盘上的原子性取决于服务器，不作保证。
+**平台**：Linux / macOS 支持（macOS 上 libuv 的 fsync 已用 `F_FULLFSYNC`）。**Windows 上会写归档文件的操作 exit 2**（`archive file writes are not supported on this platform; use --keep-body or --drop-body`）；读路径（check / find / reopen）照常。Windows 没有目录 fsync（第七十四轮）：文件数据照常 fsync，改名后的目录项靠 NTFS 日志，按「已持久」报告（不打 durability 提示），断电时改名仍可能回滚到旧内容（不会损坏）；改名覆盖时若另一进程正开着目标（EPERM/EACCES/EBUSY）重试至多 2 秒；锁与回收哨兵的排他创建先 lstat 名字（Windows 的排他创建会穿过符号链接在其目标处建文件），名字上有任何东西都算被占。不支持硬链接的文件系统（`link` 返回 EPERM/ENOTSUP/EXDEV）在新建时 exit 2，尚未发布任何东西。归档文件只读（EACCES/EPERM）时追加 exit 2。NFS 与共享盘上的原子性取决于服务器，不作保证。
 
 **退出码**：2 = 把归档文件当台账、平台/文件系统不支持、归档文件只读；3 = 不属于本台账、名字歧义、尾部不完整、BOM/CRLF、符号链接或硬链接、台账 nlink>1、有指针但归档文件缺失（「…but that file is missing; <复制/改名提示，同 W278>; then retry. issuemd will not create a new one」）、回读核对失败、帧缺失；4 = 锁内字节变化、锁超时、发布时 EEXIST。
 

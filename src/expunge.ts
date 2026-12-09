@@ -27,7 +27,7 @@ export { resolveExpungeDestination };
  */
 import { createHash, randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { archiveHeaderLedger, directoryEntries } from "./archive-file.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
@@ -379,8 +379,11 @@ export function prepareExpungeTarget(
     if (code === "EACCES" || code === "EPERM") return { refusal: `cannot read --to '${target}': ${code}`, code: 2 };
     throw error;
   }
-  const recordedPath = relative(dirname(ledgerReal), path);
-  if (isAbsolute(recordedPath)) return { refusal: "--to must be expressible relative to the ledger's directory", code: 2 };
+  const relativePath = relative(dirname(ledgerReal), path);
+  if (isAbsolute(relativePath)) return { refusal: "--to must be expressible relative to the ledger's directory", code: 2 };
+  // The record is ledger text, read on every platform: "/"-separated, as on
+  // POSIX (where sep is "/" and this changes nothing), never "..\\x" (round 74).
+  const recordedPath = relativePath.split(sep).join("/");
   const mode = ledger.mode & 0o7777;
   const rowBlock = rows.join("\n") + "\n";
   const sections = attachments.map(attachmentSection);

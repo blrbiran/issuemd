@@ -49,7 +49,7 @@ test("create: header + frame, ledger mode, no tmp left, read back", () => {
   const result = publishFrames(prep, [body("1", ["", "**现象**：散文"])]);
   expect(result).toMatchObject({ created: true, appended: true, durable: true });
   expect(readFileSync(archivePath, "utf8")).toBe(text(body("1", ["", "**现象**：散文"])));
-  expect(statSync(archivePath).mode & 0o7777).toBe(0o640);
+  if (!skipOnWin32(WIN32.posixModes)) expect(statSync(archivePath).mode & 0o7777).toBe(0o640);
   expect(statSync(archivePath).nlink).toBe(1);
   expect(leftovers(dir)).toEqual([]);
   expect("frames" in result && result.frames[0]).toMatchObject({ key: "1", sha256: payloadSha(["", "**现象**：散文"]), lines: 2, appended: true });
@@ -92,7 +92,7 @@ for (const change of ["same size", "shorter"] as const) {
   });
 }
 
-test.skipIf(skipOnWin32(WIN32.readOnlyFsync))("reuse: an existing frame is not written again, but the file and the directory are fsynced", () => {
+test("reuse: an existing frame is not written again, but the file and the directory are fsynced", () => {
   const old = text(body("1", ["a"]));
   const { archivePath, ledger } = setup(old);
   const prep = prepared(ledger);

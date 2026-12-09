@@ -101,7 +101,8 @@ test("a range loads an interior owner's moved note", async () => {
   const frame = serializeArchiveFrame({ kind: "close-note", key: "9.1", date, payload });
   const path = fixture(source, [...ARCHIVE_HEADER("ledger.md"), "", ...frame]);
   const view = await show(path);
-  expect(view.closeNotesComplete).toBe(true);
+  // The diagnostics name why, should a platform read the archive differently (round 74: failed once on Windows).
+  expect(view.closeNotesComplete, JSON.stringify(view.diagnostics)).toBe(true);
   expect(view.closeNotes).toEqual([expect.objectContaining({ id: "9", key: "9.1", text: "archived review", archived: true })]);
 });
 

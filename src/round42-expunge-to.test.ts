@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, skipOnWin32 } from "../tests/kit.js";
 
 const root = tempDir("issuemd-round42-expunge-to-");
 const row5 = "| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n";
@@ -84,7 +84,7 @@ test("every expunged-id refusal reports the recorded destination", async () => {
   }
 });
 
-test("a destination with comment delimiters and controls round-trips on one record line without W202", async () => {
+test.skipIf(skipOnWin32("Windows file names cannot hold <, >, \", newline or other control characters"))("a destination with comment delimiters and controls round-trips on one record line without W202", async () => {
   const file = fixture();
   const path = '中文 a1b2c3d <!--%"-->\n\t\u0085.md';
   await expunge(file, join(dirname(file), path), "5");

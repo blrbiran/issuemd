@@ -1325,7 +1325,10 @@ export function publishFrames(
     if (!written.ok) return changed;
     sync = written;
   } else {
-    const fd = openSync(prepared.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    // Windows cannot flush a read-only handle (EPERM): open for writing there,
+    // as expunge does for its target; nothing is written through it (round 74).
+    const access = process.platform === "win32" ? constants.O_RDWR : constants.O_RDONLY;
+    const fd = openSync(prepared.path, access | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || !sameIdentity(prepared, stat)) return changed;
