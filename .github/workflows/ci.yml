@@ -43,13 +43,11 @@ jobs:
           TZ: UTC
           ISSUEMD_TEST_PLATFORM: win32
 
-  # Round 70: the real Windows runner. Non-blocking until its first green run
-  # (no Windows machine was available to the rounds so far); then drop
-  # continue-on-error so it gates like the Linux job.
+  # The real Windows runner gates like the Linux job (green since round 74).
+  # Platform skips go through tests/kit.ts skipOnWin32(reason).
   windows:
     runs-on: windows-latest
     timeout-minutes: 40
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
