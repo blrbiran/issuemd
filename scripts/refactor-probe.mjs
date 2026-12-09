@@ -144,7 +144,48 @@ if (mode === "parity") {
   // The public API is gated by its committed declaration snapshot
   // (tests/bin.test.ts), not here: the baseline may predate the 0.2.0 façade.
   let comparisons = 0;
+  // Intentional differences are data, scoped by argv like golden-normalize's
+  // <OPDIG>. Spec §10 and the 2026-12-09 owner ruling: since 9db94fe the
+  // `expunge … --to` token's operation segment binds the target's state, so
+  // the two builds print different tokens and each refuses the other's. For
+  // that argv only, the token is masked in preview and stderr, each build
+  // applies its OWN token, and HEAD refusing the frozen token is pinned.
+  const ownTokenOnly = (args) => args[0] === "expunge" && args.includes("--to");
+  const maskToken = (text) => String(text)
+    .replace(/"(ifUnchanged|plan)":"[^"]*"/g, '"$1":"<TOKEN>"')
+    .replace(/--if-(unchanged|plan) [^\s"'\\]+/g, "--if-$1 <TOKEN>");
+  const masked = ({ status, stdout, stderr }) => ({ status, stdout: maskToken(stdout), stderr: maskToken(stderr) });
+  function replayOwnToken(args, source, afterPreview, archiveBytes) {
+    reset(source, archiveBytes);
+    const preview = [...args, "--dry-run", "--json"];
+    const plans = builds.map((dir) => cli(dir, preview, "utf8"));
+    assert.equal(plans[0].status, 0, plans[0].stderr);
+    assert.deepEqual(masked(plans[1]), masked(plans[0]), `${preview.join(" ")} (token masked)`);
+    comparisons++;
+    const tokens = plans.map((plan) => JSON.parse(plan.stdout).ifUnchanged);
+    assert.ok(tokens.every((token) => typeof token === "string"), preview.join(" "));
+    assert.notEqual(tokens[1], tokens[0], "the expunge --to token change is intentional; update this table if it reverts");
+    const results = builds.map((dir, index) => {
+      reset(afterPreview, archiveBytes);
+      const result = cli(dir, [...args, "--if-unchanged", tokens[index], "--json"]);
+      return { result, written: disk() };
+    });
+    assert.equal(results[0].result.status, 0, String(results[0].result.stderr));
+    assert.deepEqual(masked(results[1].result), masked(results[0].result), `${args.join(" ")} (own tokens)`);
+    assert.deepEqual(results[1].written, results[0].written, `published bytes: ${args.join(" ")} (own tokens)`);
+    comparisons++;
+    // Candidate only: the frozen build's token is refused (E132, exit 4)
+    // and nothing is written.
+    reset(afterPreview, archiveBytes);
+    const untouched = disk();
+    const refused = cli(builds[1], [...args, "--if-unchanged", tokens[0], "--json"], "utf8");
+    assert.equal(refused.status, 4, refused.stderr);
+    assert.match(refused.stdout + refused.stderr, /E132/);
+    assert.deepEqual(disk(), untouched, `frozen token must write nothing: ${args.join(" ")}`);
+    comparisons++;
+  }
   function replay(args, source, afterPreview = source, tokenIsValid = () => true, archiveBytes) {
+    if (ownTokenOnly(args)) return replayOwnToken(args, source, afterPreview, archiveBytes);
     reset(source, archiveBytes);
     const preview = [...args, "--dry-run", "--json"];
     const plans = builds.map((dir) => cli(dir, preview, "utf8"));
