@@ -35,3 +35,18 @@ test("bug 1: a line whose last <!-- is closed opens no comment", async () => {
   const path = write(aroundAppendix("<!-- a --> b <!-- c -->\n\n"));
   expect(await codes(path)).not.toContain("W266");
 });
+
+test("bug 2: a block tag closed on its own line still runs to the next blank line and hides ## 附录 below it", async () => {
+  const path = write(aroundAppendix("<div>note</div>\n"));
+  expect(await codes(path)).toContain("W266");
+  const before = readFileSync(path, "utf8");
+  const closed = await run(["close", path, "2", "--keep-body"]);
+  expect(closed.code).toBe(3);
+  expect(closed.stderr).toContain("is hidden inside a fence/comment/HTML block");
+  expect(readFileSync(path, "utf8")).toBe(before);
+});
+
+test("bug 2: a blank line after the same-line block keeps ## 附录 visible", async () => {
+  const path = write(aroundAppendix("<div>note</div>\n\n"));
+  expect(await codes(path)).not.toContain("W266");
+});

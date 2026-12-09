@@ -36,7 +36,7 @@ export const HTML_BLOCK_TAGS = new Set([
   "tfoot", "th", "thead", "title", "tr", "track", "ul",
 ]);
 
-/** Raw HTML block openers other than comments. `null` means it ends on this line. */
+/** Raw HTML block openers other than comments. `null` means it ends on this line (types 1-5 only). */
 export function rawHtmlBlockEnd(line: string, literalOnly = false): RegExp | "blank" | null | undefined {
   const literal = /^ {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)/i.exec(line);
   const end = literal ? new RegExp(`</${literal[1]}\\s*>`, "i")
@@ -49,7 +49,9 @@ export function rawHtmlBlockEnd(line: string, literalOnly = false): RegExp | "bl
   const tag = /^ {0,3}<(\/)?([a-z][a-z0-9-]*)(?=[ \t/>]|$)/i.exec(line);
   if (!tag) return undefined;
   const name = tag[2]!.toLowerCase();
-  if (HTML_BLOCK_TAGS.has(name)) return !tag[1] && new RegExp(`</${name}\\s*>`, "i").test(line) ? null : "blank";
+  // CommonMark type 6: a block tag runs to the next blank line, even when its
+  // own closing tag is on the same line (`<div>x</div>` then `## 附录` is raw).
+  if (HTML_BLOCK_TAGS.has(name)) return "blank";
   return name.includes("-") || /^ {0,3}<\/?[a-z][a-z0-9:-]*(?:[ \t]+[^<>]*)?\/?>[ \t]*$/i.test(line) ? "blank" : undefined;
 }
 
