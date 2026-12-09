@@ -207,11 +207,17 @@ export function withRegularFileNoFollow<T>(path: string, read: (fd: number, stat
  * filesystems cannot sync a directory (EINVAL/ENOTSUP, or EISDIR where a
  * directory cannot be opened): the entry is already published, so that is
  * reported as "durability not confirmed" rather than as a failed write.
+ *
+ * Windows has no directory fsync (opening a directory for it is EPERM); the
+ * rename is already durable there as far as the platform can say, so the
+ * call is skipped on the real platform (not ISSUEMD_TEST_PLATFORM) after the
+ * stage, and reported durable (round 74, spec §10 M5).
  */
 export function fsyncDir(dir: string): { durable: boolean; code?: string } {
   let fd: number | undefined;
   try {
     testStage("fsync-dir");
+    if (process.platform === "win32") return { durable: true };
     fd = openSync(dir, "r");
     fsyncSync(fd);
     return { durable: true };

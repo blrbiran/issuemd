@@ -593,7 +593,10 @@ export function publishExpungeTarget(
     published = { created: false, durable: written.durable, ...(written.code ? { code: written.code } : {}) };
   } else {
     // A crashed earlier run may have left the rows only in the page cache.
-    const fd = openSync(prepared.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    // Windows cannot flush a read-only handle (EPERM), so it opens for
+    // writing there; nothing is written through it (round 74).
+    const access = process.platform === "win32" ? constants.O_RDWR : constants.O_RDONLY;
+    const fd = openSync(prepared.path, access | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || stat.ino !== prepared.current.ino || stat.dev !== prepared.current.dev) return changed;
