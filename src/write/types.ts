@@ -18,7 +18,7 @@ import type { PeekReaders, PeekedExpungeTarget, WriteSnapshot } from "./snapshot
 
 export type { WriteSnapshot } from "./snapshot.js";
 
-/** What a `--dry-run` with frames would publish (commitWithFrames' `preview`). */
+/** What a `--dry-run` with frames would publish (the frame branch's `preview`). */
 export type ArchivePreview = { name: string; created: boolean; frames: PublishedFrame[] };
 
 /** A planner's refusal: an ordinary result with `code !== 0`. */

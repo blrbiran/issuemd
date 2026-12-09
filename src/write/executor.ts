@@ -36,14 +36,14 @@
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import {
-  archivePointersAfterPublishing, editBaseline, gateCandidate, hardLinkNote, lockedLedgerChange, lockedWrite, lockLost, openLedger, previewReceipt,
+  archivePointersAfterPublishing, editBaseline, gateCandidate, hardLinkNote, lockedLedgerChange, lockedWrite, lockLost, previewReceipt,
   publicationRefusal, publishRefusal, readOnlyRefusal, withLedgerLock, writeFailure, writeReceipt, durabilityNote, syncDirectoryAfterWrite,
   type CommitOptions, type CommitWithArchiveOptions, type LockedRefusal,
 } from "../cli-commit.js";
 import { inputsRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
 import { retryPreview } from "../cli-token.js";
 import { err, ok, type CliResult } from "../cli-result.js";
-import { materializeEdits, type EditSource, type Loaded } from "../edit-plan.js";
+import { materializeEdits, type Loaded } from "../edit-plan.js";
 import { parseLedger, type Diagnostic } from "../ledger.js";
 import { snapshotOf } from "../ledger-document.js";
 import { unifiedDiff } from "../write.js";
@@ -214,7 +214,7 @@ function isRefusal(input: unknown): input is CliResult {
  * The no-frame commit branch: gate the candidate, then preview, report an
  * unchanged ledger, or replace it atomically under the lock (E130 on a race).
  */
-export function commitLedgerOnly(
+function commitLedgerOnly(
   context: RunContext,
   file: string,
   loaded: Loaded,
@@ -419,7 +419,7 @@ function prepareArchiveForFrames(path: string, ledger: ReturnType<typeof parseLe
  * frames, and only then replace the ledger. A crash anywhere leaves either
  * nothing, or frames the next run of the same command finds and reuses.
  */
-export function commitWithFrames(
+function commitWithFrames(
   context: RunContext,
   file: string,
   loaded: Loaded,
@@ -551,39 +551,4 @@ function archiveFrameSummary(prepared: PreparedPublication, frames: FrameInput[]
     lines.push(`  ${archiveFrameHeading(frame.kind, frame.key, frame)} — ${shown.lines} lines, ${shown.bytes.toLocaleString("en-US")} bytes, sha256 ${shown.sha256.slice(0, 16)}`);
   }
   return lines.join("\n") + "\n";
-}
-
-// ---- transitional entry points (removed when the last caller migrates, Task 13) ----
-// They moved here from cli-commit.ts so the one no-frame implementation has
-// no copy and cli-commit.ts does not import the executor back (the emitted
-// graph must stay acyclic: tests/runtime-dependencies.test.ts).
-
-/** The old `commit`: the no-frame branch itself. */
-export const commit = commitLedgerOnly;
-
-/** `commit` with the caller's already-computed baseline warnings. */
-export function commitWithBaseline(context: RunContext, file: string, loaded: Loaded, errors: Diagnostic[], baseline: NonNullable<CommitOptions["baselineWarnings"]>, candidate: string[], dryRun: boolean, options: CommitOptions = {}): CliResult {
-  return commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, { ...options, baselineWarnings: baseline });
-}
-
-/** `commit` for a command that already holds its opened source: reuse its baseline warnings. */
-export function commitFrom(context: RunContext, file: string, opened: EditSource, candidate: string[], dryRun: boolean, options: CommitOptions = {}): CliResult {
-  return commitLedgerOnly(context, file, opened.loaded, opened.errors, candidate, dryRun, { ...options, baselineWarnings: editBaseline(opened) });
-}
-
-/** The old `commitWithArchive`: the frame branch itself. */
-export const commitWithArchive = commitWithFrames;
-
-/** Test-only entry to the frame branch; see cli-test-seam.ts for the lazy wrapper. */
-export async function __commitWithArchiveForTest(
-  file: string,
-  build: (ledger: ReturnType<typeof parseLedger>, lines: string[]) => { candidate: string[]; frames: FrameInput[] },
-  dryRun: boolean,
-  options: CommitWithArchiveOptions = {},
-): Promise<{ result: CliResult; archive?: PublishedArchive }> {
-  const context: RunContext = { argv: [], reads: [], file };
-  const opened = openLedger(context, file);
-  if ("code" in opened) return { result: opened };
-  const { candidate, frames } = build(opened.ledger, opened.loaded.lines);
-  return commitWithFrames(context, file, opened.loaded, opened.errors, candidate, dryRun, frames, options);
 }

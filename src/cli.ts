@@ -370,7 +370,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   // Round 60: the archive index is on unless the ledger or the environment
   // turns it off. Only a publishing write can create it, so this flag is read
   // once per command here and consulted under the publish path.
-  // The publish path re-decides from the ledger's parsed lines (commitWithArchive);
+  // The publish path re-decides from the ledger's parsed lines (the executor's frame branch);
   // this default only covers work that runs before the ledger is read.
   setArchiveIndexWrite(true);
   let dispatched: BinResult;

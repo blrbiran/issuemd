@@ -103,7 +103,7 @@ test("each extracted module exports the code it moved, not a re-export shell", (
     "ledger-facts.ts": ["export const PROJECTIONS", "export function noteProjection", "export function projectionStats"],
     "cli-preview.ts": ["export type ApplyMode", "export function nextCommandFor", "export type RunContext", "export function withInputSnapshot"],
     "cli-commit.ts": ["export function gateCandidate", "export function withLedgerLock"],
-    "write/executor.ts": ["export function executeWrite", "export function commitLedgerOnly", "export function commitWithFrames"],
+    "write/executor.ts": ["export function executeWrite", "function commitLedgerOnly", "function commitWithFrames"],
     "commands/close.ts": ["export function cmdClose", "export function cmdCompact", "export function cmdSection"],
     "commands/body.ts": ["export function cmdBody"],
     "commands/criteria.ts": ["export function cmdCriteria", "export function cmdNarrow"],

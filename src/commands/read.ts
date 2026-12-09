@@ -918,7 +918,7 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
 
 /**
  * Why an archive write next to `file` would be refused before any planning
- * (the file-level checks commitWithArchive runs: platform, hard links, a
+ * (the file-level checks the executor's frame branch runs: platform, hard links, a
  * missing archive the ledger points into, a damaged or foreign archive), or
  * undefined. Read-only.
  */

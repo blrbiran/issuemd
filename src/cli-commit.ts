@@ -110,7 +110,7 @@ export function loadWritable(context: RunContext, file: string, expected?: strin
  * message said only "history would change"; a user quoting a frame example or
  * editing the wrong line had no line to look at (dogfood #187).
  */
-export function closeNoteRefusal(source: string[], candidate: string[]): CliResult {
+function closeNoteRefusal(source: string[], candidate: string[]): CliResult {
   // Name damage that already exists at its source line (stable across verbs,
   // dogfood #202); only a problem this write would introduce is located in
   // the candidate.
@@ -187,7 +187,7 @@ export const toArray = <T,>(value: T | T[] | undefined): T[] => value == null ? 
  * frames this write adds must be exactly the planned ones, each once. No
  * combined blank-line stripping is attempted.
  */
-export function batchFramesRefusal(
+function batchFramesRefusal(
   loaded: Pick<Loaded, "lines">,
   newLines: string[],
   source: ReturnType<typeof parseLedger>,
@@ -218,7 +218,7 @@ export function batchFramesRefusal(
 }
 
 /** Validated output consumed by both the preview and application paths. */
-export type GatedCandidate = {
+type GatedCandidate = {
   unchanged: boolean;
   newLines: string[];
   content: string;
@@ -511,7 +511,7 @@ export function createdNote(written: PublishedArchive | undefined): string {
 }
 
 /** Report a ledger change when the snapshot confirms it, or retain the known cause. */
-export function publicationRetry(file: string, before: string, message: string, reason: RetryReason = "plan-changed"): CliResult {
+function publicationRetry(file: string, before: string, message: string, reason: RetryReason = "plan-changed"): CliResult {
   const snapshot = currentSnapshot(file);
   return retryResult(message, { snapshot, reason: snapshot !== null && snapshot !== before ? "ledger-changed" : reason });
 }
@@ -541,7 +541,7 @@ export function writeReceipt(file: string, description: string, content: string)
   return `wrote ${oneLine(file)} ${oneLine(description)} (snapshot ${snapshotOf(content)})\n`;
 }
 
-export const LOCK_WAIT_MS = 2000;
+const LOCK_WAIT_MS = 2000;
 
 /** Exit 4 when a writer finds its own lock gone or replaced right before committing. */
 export function lockLost(context: RunContext, file: string, what: string): CliResult {
