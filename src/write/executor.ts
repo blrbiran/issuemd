@@ -114,6 +114,16 @@ function writeOnce<I extends PlannerInput>(
   return { result: commitPlan(context, file, dryRun, policy, snap, plan, wrap), ...(plan.replan ? { replan: plan.replan } : {}) };
 }
 
+/**
+ * A policy and a plan that do not fit together: a bug in a verb's wiring,
+ * never a user error. The types cannot rule these out (the token may come
+ * from the policy or the plan), so the executor stops before any write with
+ * a message that says so.
+ */
+function misconfigured(what: string): never {
+  throw new Error(`issuemd internal error: the write policy does not fit the plan: ${what}`);
+}
+
 /** The token check, the no-op, the ungated preview and the commit branch for one plan. */
 function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, snap: WriteSnapshot, plan: WritePlan, wrap: (result: CliResult) => CliResult): CliResult {
   const finish = (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview } = {}) =>
@@ -124,34 +134,35 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
   // adopt (spec §13 B3/I10): no commit gate, no token, no frames; its
   // report files are written after the ledger and on a preview.
   if ("none" in plan.gate) {
-    if (before.length > 0 || plan.frames || "unchanged" in plan.change || policy.planToken) throw new Error("an ungated plan has only a candidate and file targets");
+    if (before.length > 0 || plan.frames || "unchanged" in plan.change || policy.planToken) misconfigured("an ungated plan has only a candidate and file targets");
     // Before reading `errors`: a loadOnly source checks the ledger only when they are read.
     const { loaded } = snap.source;
     return finish(commitUngated(context, file, loaded, materializeEdits({ source: snap.source, ...plan.change }), dryRun, plan.gate, files));
   }
-  if (files.length > 0 || before.length > 1 || before.length > 0 && plan.frames) throw new Error("a gated plan takes at most one before-ledger target, without frames");
+  if (files.length > 0 || before.length > 1 || before.length > 0 && plan.frames) misconfigured("a gated plan takes at most one before-ledger target, without frames");
   const { loaded, errors } = snap.source;
   const candidate = "unchanged" in plan.change ? loaded.lines : materializeEdits({ source: snap.source, ...plan.change });
   const tokens = policy.planToken;
+  if (tokens?.gatesApply && plan.ungatedPreview) misconfigured("a plan token that gates the apply cannot come with an ungated preview");
   const token = plan.token ? plan.token.value : tokens?.compute?.(snap, candidate);
   const stale = plan.token ? plan.token.stale : tokens?.stale;
   // The plan binds the exact inputs; a mismatch means something changed
   // after review: exit 4 (retryable), never a partial write.
   if (!dryRun && tokens?.given != null) {
-    if (token == null) throw new Error("a given plan token needs a token to compare (WritePlan.token or planToken.compute)");
+    if (token == null) misconfigured("a given plan token needs a token to compare (WritePlan.token or planToken.compute)");
     if (token !== tokens.given) return finish(retryPreview(context, stale!, "plan-changed"));
   }
   const late = plan.afterToken?.();
   if (late) return finish(late);
   const gatesApply = tokens?.gatesApply ? token : undefined;
-  if (tokens?.gatesApply && gatesApply == null) throw new Error("a plan token that gates the apply needs a token");
+  if (tokens?.gatesApply && gatesApply == null) misconfigured("a plan token that gates the apply needs a token");
   const apply = gatesApply != null ? { kind: "if-plan" as const, token: gatesApply } : policy.apply;
   if ("unchanged" in plan.change) {
     const shownPlan = gatesApply ?? (dryRun ? token : undefined);
     return finish(noChanges({ ...plan.change.unchanged, ...(shownPlan != null ? { plan: shownPlan } : {}) }, context, loaded, apply));
   }
   if (dryRun && plan.ungatedPreview) {
-    if (token == null) throw new Error("an ungated preview needs a plan token");
+    if (token == null) misconfigured("an ungated preview needs a plan token");
     return finish(ungatedPreview(file, loaded, candidate, token, plan.ungatedPreview));
   }
   const report = gatesApply != null && dryRun ? { report: `${plan.gate.report ?? ""}plan: ${gatesApply}\n` } : {};
@@ -172,7 +183,7 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
   }
   if (before[0]) {
     const publish = policy.peek?.expungeTarget?.publish;
-    if (!publish) throw new Error("a before-ledger target needs the publisher the command lent (ApplyPolicy.peek.expungeTarget)");
+    if (!publish) misconfigured("a before-ledger target needs the publisher the command lent (ApplyPolicy.peek.expungeTarget)");
     return shown(finish(planned(commitWithTarget(context, file, loaded, errors, candidate, dryRun, before[0], publish, options))));
   }
   return shown(finish(planned(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, options))));

@@ -834,6 +834,25 @@ test("an apply with a given token but nothing to compare it with is a misconfigu
   expect(Buffer.compare(readFileSync(path), fixture("canonical-clean.md"))).toBe(0);
 });
 
+test("every policy/plan misconfiguration stops before a write with an internal-error message", () => {
+  const { path } = fresh("canonical-clean.md");
+  const context: RunContext = { argv: [], reads: [], file: path };
+  const internal = "issuemd internal error: the write policy does not fit the plan: ";
+  const plain = () => ({ change: { edits: [] }, gate: {} });
+  const ungated = () => ({ change: { edits: [] }, gate: {}, ungatedPreview: { report: "", warnings: [] } });
+  const cases: [string, boolean, ApplyPolicy, () => object][] = [
+    ["a given plan token needs a token to compare", false, { guard: { kind: "none" }, planToken: { given: "v1:x" } }, plain],
+    ["a plan token that gates the apply needs a token", true, { guard: { kind: "none" }, planToken: { gatesApply: true } }, plain],
+    ["an ungated preview needs a plan token", true, { guard: { kind: "none" }, planToken: {} }, ungated],
+    ["a plan token that gates the apply cannot come with an ungated preview", true,
+      { guard: { kind: "none" }, planToken: { gatesApply: true, compute: () => "v1:t", stale: "x\n" } }, ungated],
+  ];
+  for (const [what, dryRun, policy, planner] of cases) {
+    expect(() => executeWrite(context, path, dryRun, policy, planner as never, {}), what).toThrow(internal + what);
+  }
+  expect(Buffer.compare(readFileSync(path), fixture("canonical-clean.md"))).toBe(0);
+});
+
 test("a computed plan token comes with its stale wording (checked statically)", () => {
   const compute = () => "t";
   // @ts-expect-error compute without stale
