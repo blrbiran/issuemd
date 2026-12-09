@@ -2,7 +2,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { __commitWithArchiveForTest } from "./cli-test-seam.js";
+import { __commitWithArchiveForTest } from "../tests/commit-seam.js";
 import { markerLossProblem } from "./marker-guard.js";
 import { parseArchive } from "./archive-file.js";
 import { parseLedger } from "./ledger.js";

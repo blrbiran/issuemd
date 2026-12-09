@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { __commitWithArchiveForTest } from "./cli-test-seam.js";
+import { __commitWithArchiveForTest } from "../tests/commit-seam.js";
 import { parseArchive } from "./archive-file.js";
 import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
 

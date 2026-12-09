@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { __commitWithArchiveForTest } from "./cli-test-seam.js";
+import { __commitWithArchiveForTest } from "../tests/commit-seam.js";
 import { inputDigest } from "./cli-token.js";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type FrameInput } from "./archive-file.js";
 import { __setTestHook } from "./io.js";

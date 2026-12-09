@@ -1,16 +1,15 @@
-import { type FrameInput, type PublishedArchive } from "./archive-file.js";
-import { type CliResult } from "./cli-result.js";
-import { type CommitWithArchiveOptions } from "./cli-commit.js";
-import { type RunContext } from "./cli-preview.js";
-import { parseLedger } from "./ledger.js";
+import { type FrameInput, type PublishedArchive } from "../src/archive-file.js";
+import { type CliResult } from "../src/cli-result.js";
+import { type CommitWithArchiveOptions } from "../src/cli-commit.js";
+import { type RunContext } from "../src/cli-preview.js";
+import { parseLedger } from "../src/ledger.js";
+import { executeWrite, UNGUARDED } from "../src/write/executor.js";
 
 /**
- * Test-only entry to the frame commit branch (round 36 T5; options since round 37
- * T4), through the write executor since round 73: one plan with the built
- * candidate and frames, no guard. It lives in its own leaf that *lazily*
- * loads the executor: cli.ts has to export it, and a static re-export would
- * put the whole commit path — and with it every write planner — back on
- * `--version` (round 67).
+ * Test-only entry to the frame commit branch (round 36 T5; options since round
+ * 37 T4), through the write executor since round 73: one plan with the built
+ * candidate and frames, no guard. A test helper since round 74: with the
+ * package exporting only the façade, nothing in src/ has to carry it.
  */
 export async function __commitWithArchiveForTest(
   file: string,
@@ -18,7 +17,6 @@ export async function __commitWithArchiveForTest(
   dryRun: boolean,
   options: CommitWithArchiveOptions = {},
 ): Promise<{ result: CliResult; archive?: PublishedArchive }> {
-  const { executeWrite, UNGUARDED } = await import("./write/executor.js");
   const context: RunContext = { argv: [], reads: [], file };
   let archive: PublishedArchive | undefined;
   const result = executeWrite(context, file, dryRun, UNGUARDED, (snap) => {
