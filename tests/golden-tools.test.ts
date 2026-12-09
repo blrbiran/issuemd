@@ -361,9 +361,12 @@ describe("normalizeIdentityTokens", () => {
   test("masks the version of `--version` and nothing else (round 74 I7)", () => {
     expect(normalizeIdentityTokens("0.2.0 (build: $BUILD/src)\n", ["--version"])).toBe("<VERSION> (build: $BUILD/src)\n");
     expect(normalizeIdentityTokens("0.1.0 (build: $BUILD/src)\n", ["--json", "--version"])).toBe("<VERSION> (build: $BUILD/src)\n");
-    // A command word: `--version` is not the version flag's output.
-    expect(normalizeIdentityTokens("0.1.0 (build: x)\n", ["list", "--version"])).toBe("0.1.0 (build: x)\n");
+    // An option value before the flag: the CLI still prints the version line.
+    expect(normalizeIdentityTokens("0.1.0 (build: x)\n", ["--title", "x", "--version"])).toBe("<VERSION> (build: x)\n");
+    // Other output of a call with --version, and calls without it, stay.
+    expect(normalizeIdentityTokens("issuemd list: …\n", ["list", "--version", "--bogus"])).toBe("issuemd list: …\n");
     expect(normalizeIdentityTokens("see 0.1.0 (build: x)\n", ["--version"])).toBe("see 0.1.0 (build: x)\n");
+    expect(normalizeIdentityTokens("0.1.0 (build: x)\n", ["--help"])).toBe("0.1.0 (build: x)\n");
   });
 });
 

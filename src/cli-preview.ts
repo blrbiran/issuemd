@@ -114,7 +114,9 @@ export function findDashPatternHint(argv: string[], error: Error, known: (arg: s
 
 // ---- shared write plumbing --------------------------------------------
 
-export type InputFlag = "body-file" | "criteria-file" | "note-file";
+/** The options that read an input file, or stdin when the value is `-` (the public API refuses those). */
+export const INPUT_FLAGS = ["body-file", "criteria-file", "note-file"] as const;
+export type InputFlag = typeof INPUT_FLAGS[number];
 type InputRead = { flag: string; spec: string; bytes: Buffer };
 
 /** State owned by one CLI invocation, including any of its write attempts. */
@@ -286,8 +288,7 @@ export function withNextCommand(context: RunContext, result: CliResult): CliResu
   const nextCommand = nextCommandFor(argv, apply, meta.ifUnchanged ?? meta.snapshot);
   const end = argv.indexOf("--");
   const options = end < 0 ? argv : argv.slice(0, end);
-  const stdin = options.some((word, index) => /^--(?:body|criteria|note)-file=-$/.test(word) ||
-    (word === "-" && /^--(?:body|criteria|note)-file$/.test(options[index - 1] ?? "")));
+  const stdin = options.some((word, index) => INPUT_FLAGS.some((flag) => word === `--${flag}=-` || (word === "-" && options[index - 1] === `--${flag}`)));
   const pipeNote = stdin ? "note: the command reads stdin again; pipe the same bytes\n" : "";
   return { ...result, stderr: result.stderr + pipeNote + `next: ${nextCommand}\n`, meta: { ...meta, nextCommand } };
 }

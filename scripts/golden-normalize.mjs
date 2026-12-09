@@ -68,12 +68,14 @@ export function normalizeIdentityTokens(text, argv = []) {
 
 /**
  * Round 74 (spec §10 I7): the one CLI byte allowed to change is the version
- * `issuemd --version` prints (0.1.0 → 0.2.0). Only that call's version line
- * is masked; src/api.test.ts pins the number to package.json.
+ * `issuemd --version` prints (0.1.0 → 0.2.0). Only that line is masked, in
+ * any call that passes `--version`; src/api.test.ts pins the number to
+ * package.json.
  */
 export function maskVersion(text, argv = []) {
-  // `--version` prints the version only without a command word.
-  if (!argv.includes("--version") || argv.some((token) => !token.startsWith("-"))) return text;
+  // The flag prints its line wherever it sits (`--title x --version`); the
+  // line itself is the anchor, so any other output is left alone.
+  if (!argv.includes("--version")) return text;
   return text.replace(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?= \(build: )/, "<VERSION>");
 }
 

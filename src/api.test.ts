@@ -1,10 +1,13 @@
 // Round 74 (spec §4.1, §10 I1–I3, I7, M1): the package's public API is a
 // small façade over the CLI's `--json` contract.
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { run as cliRun } from "./cli.js";
 import { query, run, VERSION } from "./index.js";
-import { makeFixture, tempDir } from "../tests/kit.js";
+import { archiveWrites, makeFixture, pinnedDate, tempDir } from "../tests/kit.js";
+
+pinnedDate("2026-12-09");
 
 const dir = tempDir("issuemd-api-");
 const fixtureText = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
@@ -57,6 +60,13 @@ test("query check on a ledger with errors exits 3 but is a complete report", asy
   if (!result.ok) return;
   expect(result.data.ok).toBe(false);
   expect(result.data.errors.length).toBeGreaterThan(0);
+});
+
+test("a document comes with the CLI's stderr hints", async () => {
+  // The unset priority only occurs in the closed table: the hint is stderr-only.
+  const result = await query("list", clean, { priority: "" });
+  expect(result).toMatchObject({ ok: true, code: 1, stderr: "'' only occurs in the closed table; add --closed to list it\n" });
+  expect((await query("list", clean)).ok && (await query("list", clean)).stderr).toBe("");
 });
 
 test("an empty list exits 1 and is still a document", async () => {
@@ -123,4 +133,43 @@ test("ten concurrent queries each get their own result and leave process.exitCod
   const concurrent = await Promise.all(calls.map((call) => call()));
   expect(concurrent).toEqual(sequential);
   expect(process.exitCode).toBe(before);
+});
+
+test("concurrent writes through run equal the same writes made one at a time", async () => {
+  // Each close publishes into its ledger's archive file; the third ledger
+  // turns the archive index off, so only its archive gets no .idx (the
+  // index decision is per call, round 74).
+  const ledgers = ["a", "b", "c", "d", "e"];
+  const text = (name: string) => name === "c"
+    ? fixtureText("canonical-clean.md").replace("\n", "\n<!-- issuemd:config archive-index=off -->\n")
+    : fixtureText("canonical-clean.md");
+  const argvFor = (path: string, index: number) => index % 2 === 0
+    ? ["close", path, "3", "--note", "复核通过", "--status", "已修"]
+    : ["status", path, "2", "观察"];
+  const runAll = async (root: string, concurrently: boolean) => {
+    mkdirSync(root);
+    const paths = ledgers.map((name) => {
+      mkdirSync(join(root, name));
+      return makeFixture(join(root, name), "ledger.md", text(name));
+    });
+    const calls = paths.map((path, index) => () => run(argvFor(path, index)));
+    const results: Awaited<ReturnType<typeof run>>[] = [];
+    if (concurrently) results.push(...await Promise.all(calls.map((call) => call())));
+    else for (const call of calls) results.push(await call());
+    return ledgers.map((name, index) => {
+      const at = join(root, name);
+      const plain = (value: string) => value.replaceAll(at, "<DIR>");
+      const files = Object.fromEntries(readdirSync(at).sort().map((file) =>
+        [file, file.endsWith(".idx") ? "index" : plain(readFileSync(join(at, file), "utf8"))]));
+      const { code, stdout, stderr } = results[index]!;
+      return { code, stdout: plain(stdout), stderr: plain(stderr), files };
+    });
+  };
+  const sequential = await runAll(join(dir, "sequential"), false);
+  const concurrent = await runAll(join(dir, "concurrent"), true);
+  expect(concurrent).toEqual(sequential);
+  expect(sequential.map(({ code }) => code)).toEqual([archiveWrites ? 0 : 2, 0, archiveWrites ? 0 : 2, 0, archiveWrites ? 0 : 2]);
+  if (archiveWrites && process.env.ISSUEMD_ARCHIVE_INDEX === undefined) {
+    expect(sequential.map(({ files }) => "ledger.archive.md.idx" in files)).toEqual([true, false, false, false, true]);
+  }
 });

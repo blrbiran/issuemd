@@ -8,10 +8,13 @@
  * exported: the parser, checker and writers are internal.
  *
  * Paths are resolved against the host's working directory. The façade never
- * reads the host's stdin: a `-` input is refused (exit 2).
+ * reads the host's stdin: any `-` input argument (FILE, or an input file
+ * option) is refused with exit 2 before the CLI runs, even where the CLI
+ * itself would have refused it differently or not read stdin at all.
  */
 import { parseArgs } from "node:util";
 import { run as runCli, VERSION as CLI_VERSION } from "./cli.js";
+import { INPUT_FLAGS } from "./cli-preview.js";
 import { OPTIONS } from "./cli-shared.js";
 import type { FailureJson, QueryData } from "./api-types.js";
 
@@ -31,7 +34,7 @@ export interface RunResult {
 }
 
 const STDIN_REFUSAL = "issuemd: the library API does not read stdin; pass a file path instead of '-'\n";
-const STDIN_FLAGS = new Set(["body-file", "criteria-file", "note-file"]);
+const STDIN_FLAGS: ReadonlySet<string> = new Set(INPUT_FLAGS);
 
 /** Whether the CLI would read stdin for `argv`: FILE is `-`, or an input file option is `-`. */
 function readsStdin(argv: readonly string[]): boolean {
@@ -81,9 +84,10 @@ export interface QueryFailure {
 /**
  * A query's outcome. `ok` says whether a document came back, not whether the
  * ledger is clean: `check` exits 3 with a full report, and an empty `list`
- * exits 1 with an empty one.
+ * exits 1 with an empty one. `stderr` keeps the CLI's hints that are not in
+ * the document (e.g. list's "only occurs in the closed table; add --closed").
  */
-export type QueryResult<C extends QueryCommand> = { ok: true; code: number; data: QueryData[C] } | QueryFailure;
+export type QueryResult<C extends QueryCommand> = { ok: true; code: number; data: QueryData[C]; stderr: string } | QueryFailure;
 
 /** The options argument: required when the command has a required option. */
 export type QueryArgs<C extends QueryCommand> = Record<string, never> extends QueryOptions[C]
@@ -126,5 +130,5 @@ export async function query<C extends QueryCommand>(command: C, file: string, ..
   }
   if (isFailure(parsed)) return { ok: false, code, stderr, error: parsed };
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { ok: false, code, stderr };
-  return { ok: true, code, data: parsed as QueryData[C] };
+  return { ok: true, code, data: parsed as QueryData[C], stderr };
 }

@@ -96,8 +96,12 @@ export interface ShowJson {
   criteria?: string;
   criteriaSource?: "table" | "body";
   criteriaItems?: string[];
-  /** The body block shown for this id; `id` names the issue it belongs to. */
-  body?: { line: number; end: number; text: string; content: string; id: string; [key: string]: unknown };
+  /**
+   * The body block shown for this id; `id` names the issue it belongs to.
+   * `line`/`end` are ledger lines; a body read from the archive file has none
+   * (`source: "archive-file"`, with its frame's place instead).
+   */
+  body?: { line?: number; end?: number; text: string; content: string; id: string; [key: string]: unknown };
   labels?: Record<string, string>;
   labelBlocks?: Record<string, string[]>;
   closeNotes: CloseNoteJson[];
