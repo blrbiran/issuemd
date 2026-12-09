@@ -126,14 +126,30 @@ test("the package resolves as a library entry; its declarations are the committe
     if (closure.includes(file)) continue;
     closure.push(file);
     if (!file.startsWith("src/")) continue; // a package: in the list, never read
-    const { importedFiles, referencedFiles, typeReferenceDirectives } = ts.preProcessFile(readFileSync(built(file), "utf8"), true);
-    for (const { fileName } of [...importedFiles, ...referencedFiles, ...typeReferenceDirectives]) {
-      pending.push(fileName.startsWith(".") ? posix.join(posix.dirname(file), fileName.replace(/\.js$/, ".d.ts")) : fileName);
+    // The AST, not ts.preProcessFile: that one misses `export * as ns from "./x.js"`.
+    const source = ts.createSourceFile(file, readFileSync(built(file), "utf8"), ts.ScriptTarget.Latest, true);
+    const specifiers = [...source.referencedFiles, ...source.typeReferenceDirectives].map(({ fileName }) => fileName);
+    const visit = (node: ts.Node): void => {
+      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+        specifiers.push(node.moduleSpecifier.text);
+      } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+        specifiers.push(node.argument.literal.text);
+      } else if (ts.isExternalModuleReference(node) && ts.isStringLiteral(node.expression)) {
+        specifiers.push(node.expression.text);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    for (const name of specifiers) {
+      pending.push(name.startsWith(".") ? posix.join(posix.dirname(file), name.replace(/\.js$/, ".d.ts")) : name);
     }
   }
   expect(closure).toEqual(["src/index.d.ts", "src/api-types.d.ts"]);
   const text = closure.map((file) => `// ${file}\n${readFileSync(built(file), "utf8")}`).join("\n");
   const snapshot = new URL("../api/issuemd.d.ts.snap", import.meta.url);
+  // No CRLF normalisation on purpose: tsconfig.json's `newLine: "lf"` makes
+  // tsc emit LF on Windows too, so a CRLF here is a real change to the
+  // shipped declarations and should fail.
   if (process.env.ISSUEMD_UPDATE_API_SNAPSHOT === "1") writeFileSync(snapshot, text);
   expect(text).toBe(readFileSync(snapshot, "utf8"));
 });
