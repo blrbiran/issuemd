@@ -865,11 +865,11 @@ describe("generated mutants (spec 13 I11)", () => {
     expect(coveredModules(lcov, root)).toEqual(["src/cli.ts", "src/write/plan.ts"]);
   });
 
-  test("the five blind-spot mutants exist and apply to the current source", () => {
+  test("the six blind-spot mutants exist and apply to the current source", () => {
     const sources = (readdirSync(join(import.meta.dir, "../src"), { recursive: true }) as string[])
       .filter((name) => name.endsWith(".ts") && !/\.(test|d)\.ts$/.test(name))
       .map((name) => ({ file: `src/${name}`, text: readFileSync(join(import.meta.dir, "../src", name), "utf8") }));
-    expect(BLIND_SPOTS).toHaveLength(5);
+    expect(BLIND_SPOTS).toHaveLength(6);
     for (const spot of BLIND_SPOTS) {
       const mutant = locateMutant(spot, sources);
       const text = sources.find((source) => source.file === mutant.file)!.text;

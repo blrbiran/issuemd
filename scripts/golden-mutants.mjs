@@ -16,7 +16,8 @@
  * The static blind-spot mutants (BLIND_SPOTS) aim at what the corpus
  * normalizes or reconstructs on replay, where it could be blind: the ledger
  * identity digest, the date source, a printed absolute path, the operation
- * digest under the token placeholder, and cwd resolution of a relative path.
+ * digest under the token placeholder, cwd resolution of a relative path, and
+ * a plan token that stops binding a field.
  */
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -253,5 +254,18 @@ export const BLIND_SPOTS = [
     // A relative ledger path resolved against the launching shell ($PWD), not the process cwd.
     name: "blind spot: relative ledger path resolved against $PWD",
     edits: [{ find: "export function readRaw(path: string): { raw: Buffer; stat: ExpectedStat } {\n  const fd = openSync(path, \"r\");", replace: "export function readRaw(path: string): { raw: Buffer; stat: ExpectedStat } {\n  const fd = openSync(path.startsWith(\"/\") ? path : join(process.env.PWD ?? \"/\", path), \"r\");" }],
+  },  {
+    // A plan token that stops binding one field (final review, Minor 2). The
+    // corpus normalizes every v2/v3 digest, so it is expected to be a CORPUS
+    // BLIND SPOT: the closed-note candidate is also bound by the note digest,
+    // so no behaviour changes, only the token's bytes. The live tests that
+    // catch it compare those bytes with the base build's ("close --if-plan: a
+    // closed id's note [--supersedes] applies a base-build token",
+    // src/write/executor.test.ts; they skip without the base build).
+    name: "blind spot: closed-note plan token drops the candidate",
+    edits: [{
+      find: 'noteSource: v.note != null ? "note" : "note-file", candidate: createHash("sha256").update(candidateText, "utf8").digest("hex") }, date,',
+      replace: 'noteSource: v.note != null ? "note" : "note-file" }, date,',
+    }],
   },
 ];
