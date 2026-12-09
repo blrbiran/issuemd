@@ -231,7 +231,7 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
     // non-blank line, keeping the document's trailing blank lines after it.
     let last = lines.length;
     while (last > 0 && lines[last - 1] === "") last--;
-    if (endsInFence(lines.slice(0, last))) throw new Error("Ledger ends inside an unclosed fence; a new ## 附录 would be swallowed");
+    if (endsInFence(lines.slice(0, last)) || endsInFence(lines.slice(0, last), true)) throw new Error("Ledger ends inside an unclosed fence; a new ## 附录 would be swallowed");
     return insertLines(lines, last + 1, ["", "## 附录", APPENDIX_AUTO, "", archivedPointerLine(id, sha16, kind)]);
   }
 

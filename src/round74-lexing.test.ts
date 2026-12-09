@@ -95,3 +95,25 @@ test("bug 4: body diagnostics end a <pre/> or <script/> block at the blank line,
   const lines = ["a", "", "<pre>", "x", "</pre>", "b"];
   expect(diagnosticVisibilityOf(lines).rawText).toEqual([false, false, true, true, true, false]);
 });
+
+const listFence = "\n- 复现：\n  ```sh\n  npm run export\n```\n";
+
+test("bug 5: close --keep-body refuses a ledger whose list fence an outdented ``` reopens, naming the fence", async () => {
+  const noAppendix = canonical.slice(0, appendixAt).trimEnd() + "\n";
+  const path = write(noAppendix.replace("仍为 3 行。\n", `仍为 3 行。\n${listFence}`));
+  const before = readFileSync(path, "utf8");
+  const closed = await run(["close", path, "2", "--keep-body"]);
+  expect(closed.code).toBe(3);
+  expect(closed.stderr).toContain("ends inside an unclosed code fence");
+  expect(closed.stderr).not.toContain("is hidden inside");
+  expect(readFileSync(path, "utf8")).toBe(before);
+});
+
+test("bug 5: body --body-file refuses a body that ends inside a list fence reopened by an outdented ```", async () => {
+  const path = write(canonical);
+  const body = join(dir, "b5.body");
+  writeFileSync(body, `**现象**：x\n${listFence}\n**验收判据**：重启后保持上次宽度。\n`);
+  const result = await run(["body", path, "2", "--body-file", body, "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("ends inside an unclosed code fence");
+});

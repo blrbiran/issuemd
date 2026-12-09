@@ -428,8 +428,11 @@ export function planOpenClose(input: {
     while (last > scopeStart && lines[last - 1] === "") last--;
     const insertAt = last + 1;
     // An archive inserted after an unclosed fence is code to every reader:
-    // check and reopen would never see it (the body is gone for good).
-    if (endsInFence(lines.slice(0, insertAt - 1))) {
+    // check and reopen would never see it (the body is gone for good). Both
+    // fence readings must be closed: the structure (document) and bodies
+    // (list margins, where an outdent can reopen a fence) (S75 bug 5).
+    const head = lines.slice(0, insertAt - 1);
+    if (endsInFence(head) || endsInFence(head, true)) {
       return err(
         `issuemd close: 附录 ends inside an unclosed code fence; close the fence first, ` +
           "or the kept body would be swallowed by it\n",

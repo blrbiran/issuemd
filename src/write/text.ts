@@ -32,8 +32,9 @@ export function normaliseBody(raw: string, verb: string, where = "--body-file"):
   // otherwise pile up on every edit.
   while (lines.length > 0 && lines[0]!.trim() === "") lines.shift();
   // An unclosed fence would swallow every heading after the body — including
-  // `## 附录` — and `check` would still pass, so refuse it up front.
-  if (endsInFence(lines)) {
+  // `## 附录` — and `check` would still pass, so refuse it up front, under
+  // both the document and the body (list-margin) fence readings.
+  if (endsInFence(lines) || endsInFence(lines, true)) {
     return err(`issuemd ${verb}: ${where} ends inside an unclosed code fence\n`, 2);
   }
   // The most common slip: piping `show --json` body.text (which includes the
