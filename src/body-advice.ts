@@ -6,23 +6,23 @@
  *
  * @internal
  */
-import { writeBlockReason, adviceGate, archivePointersAfterPublishing } from "../cli-commit.js";
-import { reliedPointers } from "../archive-edit-plans.js";
-import { ledgerFilePath } from "../cli-shared.js";
+import { writeBlockReason, adviceGate, archivePointersAfterPublishing } from "./cli-commit.js";
+import { reliedPointers } from "./archive-edit-plans.js";
+import { ledgerFilePath } from "./cli-shared.js";
 import { statSync } from "node:fs";
-import { decodeDocument, joinDocument } from "../io.js";
-import { SiblingScan, archiveWritesSupported, probeArchive } from "../archive-file.js";
-import { freedIdsWithArchiveFacts, movesFreeNothing } from "../drop.js";
-import { archiveForReservations, readArchiveReservationFacts } from "../archive-reservations.js";
-import { shellQuote } from "../cli-text.js";
-import { planEvidenceCandidate, EvidenceCandidate } from "../evidence-workflow.js";
-import { conservationProblem, planEvidenceMove } from "../compaction.js";
-import { parseLedger, Diagnostic } from "../ledger.js";
-import { AdviceBaseline } from "../ledger-check.js";
-import { archiveReservationFactsOf } from "../ledger-search.js";
-import { Loaded } from "../edit-plan.js";
-import { err } from "../cli-result.js";
-import { localDate } from "../local-date.js";
+import { decodeDocument, joinDocument } from "./io.js";
+import { SiblingScan, archiveWritesSupported, probeArchive } from "./archive-file.js";
+import { freedIdsWithArchiveFacts, movesFreeNothing } from "./drop.js";
+import { archiveForReservations, readArchiveReservationFacts } from "./archive-reservations.js";
+import { shellQuote } from "./cli-text.js";
+import { planEvidenceCandidate, EvidenceCandidate } from "./evidence-workflow.js";
+import { conservationProblem, planEvidenceMove } from "./compaction.js";
+import { parseLedger, Diagnostic } from "./ledger.js";
+import { AdviceBaseline } from "./ledger-check.js";
+import { archiveReservationFactsOf } from "./ledger-search.js";
+import { Loaded } from "./edit-plan.js";
+import { err } from "./cli-result.js";
+import { localDate } from "./local-date.js";
 
 export function materializedReservations(file: string) {
   const { archive, warning } = archiveForReservations(file);

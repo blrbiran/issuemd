@@ -19,7 +19,10 @@ const plannerDir = join(src, "write", "planners");
 // Task 10c: criteria-source.ts (planCriteriaMove) reads the archive only through the thunk the planner passes;
 // compaction.ts (planCloseNoteArchive, closeNoteMoveProblem) and drop.ts (freedIds) do no IO.
 // Task 10d: compact-workflow.ts (planCompactCandidate) reads the archive only through the compact planner's snapshot.
-const EXTRA: string[] = ["reopen-workflow.ts", "close-workflow.ts", "criteria-source.ts", "compaction.ts", "drop.ts", "compact-workflow.ts"];
+// Task 13: archive-edit-plans.ts (planCriteriaBatch, planSectionCandidate, compactConservation) once reuseSnapshot
+// moved into write/snapshot.ts; write/text.ts, the planners' shared text helpers (moved from commands/write-shared.ts).
+const EXTRA: string[] = ["reopen-workflow.ts", "close-workflow.ts", "criteria-source.ts", "compaction.ts", "drop.ts", "compact-workflow.ts",
+  "archive-edit-plans.ts", "write/text.ts", "write/refusals.ts", "write/noop.ts"];
 
 function walk(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -33,7 +36,7 @@ function walk(dir: string): string[] {
 const FORBIDDEN_MODULES = /^(?:node:)?(?:fs(?:\/promises)?|process|child_process)$|(?:^|\/)(?:io|lock|archive-file|archive-index)\.js$/;
 /** The pure exports of a forbidden module a planner may import by value (I7 forbids only the IO). */
 const PURE_EXPORTS: [RegExp, Set<string>][] = [
-  [/(?:^|\/)archive-file\.js$/, new Set(["serializeArchiveFrame", "payloadSha", "archiveNameOf", "findFrame", "sectionFrameTitle", "archiveHolders", "archiveCopyFix"])],
+  [/(?:^|\/)archive-file\.js$/, new Set(["serializeArchiveFrame", "payloadSha", "archiveNameOf", "findFrame", "sectionFrameTitle", "archiveHolders", "archiveCopyFix", "framesAfterAppend"])],
   [/(?:^|\/)io\.js$/, new Set(["joinDocument"])],
 ];
 /**

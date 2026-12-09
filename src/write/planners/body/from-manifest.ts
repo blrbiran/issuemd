@@ -19,7 +19,7 @@ import { spanText } from "../../../ledger-read.js";
 import { ARCHIVED_REMOVE, lostArchiveMarkers, markerLossRefusal, orphanWarning, unexcusedMarkers, type LostMarker } from "../../../marker-guard.js";
 import { parsePlanToken, planTokenFor } from "../../../body-manifest.js";
 import { reconcileStamps, stampCountsLine, type StampCounts } from "../../../round-stamps.js";
-import { normaliseBody, withStampCounts, criteriaLoss, criteriaChangedLine, shownItems, criteriaLossLine, criteriaLossDiagnostic } from "../../../commands/write-shared.js";
+import { normaliseBody, withStampCounts, criteriaLoss, criteriaChangedLine, shownItems, criteriaLossLine, criteriaLossDiagnostic } from "../../text.js";
 import type { CliResult } from "../../../cli-result.js";
 import type { WriteSnapshot } from "../../snapshot.js";
 import type { Planner } from "../../types.js";

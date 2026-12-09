@@ -19,7 +19,8 @@ import type { EvidenceSelect } from "../compaction.js";
 import { labelName } from "../ledger-edit.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
-import { readBodyFile, planBound, extraArguments, labelArgument } from "./write-shared.js";
+import { readBodyFile, extraArguments, labelArgument } from "./write-shared.js";
+import { planBound } from "../write/text.js";
 
 export function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResult {
   const toArchive = !!v["to-archive"];

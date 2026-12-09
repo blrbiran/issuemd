@@ -215,4 +215,6 @@ export type WritePlan = {
  * field, so the type forbids it.
  */
 export type PlannerInput = object & { readonly code?: never };
+/** The input of a planner that takes nothing beyond the ledger (most `sync` modes). */
+export type NoInput = Record<string, never>;
 export type Planner<I extends PlannerInput> = (snap: WriteSnapshot, input: I) => WritePlan | Refusal | Done;

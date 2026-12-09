@@ -17,8 +17,7 @@ import { collapseBlankRuns } from "../../blank-lines.js";
 import { expungedIds, setIdMarker } from "../../ledger.js";
 import { checkParsedLedger, missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
 import { archivedCitations, missingProseReferences } from "../../ledger-search.js";
-import type { Planner, WriteSnapshot } from "../types.js";
-import type { NoInput } from "./sync-structure.js";
+import type { NoInput, Planner, WriteSnapshot } from "../types.js";
 
 /** A mode with something to write previews with --dry-run and applies with --if-unchanged. */
 const previewFirst = (snap: WriteSnapshot, mode: string): CliResult | undefined => !snap.dryRun && snap.context.gate == null

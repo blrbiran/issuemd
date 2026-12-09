@@ -29,7 +29,7 @@ import { planCompactCandidate, sectionSelector } from "../../compact-workflow.js
 import { freedIds } from "../../drop.js";
 import { structuralView } from "../../ledger.js";
 import { shellQuoteTitle } from "../../marker-guard.js";
-import { planBound } from "../../commands/write-shared.js";
+import { planBound } from "../text.js";
 import { noChanges } from "../noop.js";
 import { criteriaAlreadyNote, criteriaMoveItems, criteriaMoveLines, manifestHash, unserialisableCriteria } from "./close-criteria.js";
 import { closeNoteMoveLines } from "./close-notes.js";

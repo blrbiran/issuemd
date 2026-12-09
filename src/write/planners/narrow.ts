@@ -12,7 +12,7 @@ import { parseLedger, type Diagnostic } from "../../ledger.js";
 import { checkParsedLedger } from "../../ledger-check.js";
 import { bodyLabels, criteriaItemsFromBlock, editOpenCriteria, insertBlock, replaceCell } from "../../ledger-edit.js";
 import { findRow, viewIssue } from "../../ledger-read.js";
-import { criteriaLoss, stampWrittenRound, unusedReviewLabel } from "../../commands/write-shared.js";
+import { criteriaLoss, stampWrittenRound, unusedReviewLabel } from "../text.js";
 import { perIdRefusal } from "../refusals.js";
 import type { Planner } from "../types.js";
 import { criteriaLossReport, withBackslashPipeNote } from "./criteria.js";

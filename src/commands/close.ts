@@ -22,7 +22,8 @@ import { decodeCompactIntent, intentDateCurrent } from "../compact-intent.js";
 import { COMMANDS } from "../cli-help.js";
 import { badIdText, err, CliResult } from "../cli-result.js";
 import { localDate } from "../local-date.js";
-import { readCriteriaFile, planBound, labelArgument } from "./write-shared.js";
+import { readCriteriaFile, labelArgument } from "./write-shared.js";
+import { planBound } from "../write/text.js";
 
 export function closeNoteInput(context: RunContext, v: Values): { lines: string[]; digest: string } | CliResult | undefined {
   if (v.note != null && v["note-file"] != null) return err("issuemd close: choose --note or --note-file\n", 2);

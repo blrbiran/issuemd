@@ -25,7 +25,7 @@ import { bodyBlocksFor } from "../../document-index.js";
 import { freedIdsNote } from "../../drop.js";
 import { criteriaOccurrences, criteriaTextFromOccurrences } from "../../ledger-edit.js";
 import { findRow } from "../../ledger-read.js";
-import { planBound } from "../../commands/write-shared.js";
+import { planBound } from "../text.js";
 import { perIdRefusal } from "../refusals.js";
 import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
 import { planClosedNote, planClosedRow } from "./close-closed.js";

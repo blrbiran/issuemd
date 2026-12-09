@@ -20,8 +20,7 @@ import { blockHasListItems, criteriaAliasRepair, endsInFence, insertBlock, label
 import { spanText } from "../../ledger-read.js";
 import { appendixIntroEnd } from "../../stray-appendix.js";
 import { removeAppendixBlock } from "../../blank-lines.js";
-import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
-import type { NoInput } from "./sync-structure.js";
+import type { NoInput, Planner, WritePlan, WriteSnapshot } from "../types.js";
 
 /** `notes` follow every result the commit makes. */
 const withNotes = (notes: string) => (result: CliResult): CliResult => notes ? { ...result, stderr: result.stderr + notes } : result;

@@ -12,10 +12,7 @@ import { parseLedger, type Diagnostic } from "../../ledger.js";
 import { formatRow, guideBlockLines, insertLines, markerPair, removeLines, replaceCell, rewriteBlock, statusBlockLines, tableRange, unescapeCell } from "../../ledger-edit.js";
 import { spanText } from "../../ledger-read.js";
 import { matchProgressCue } from "../../progress-matcher.js";
-import type { Planner } from "../types.js";
-
-/** A sync mode that takes nothing beyond the ledger. */
-export type NoInput = Record<string, never>;
+import type { NoInput, Planner } from "../types.js";
 
 export const planSyncGuide: Planner<NoInput> = (snap) => {
   let lines = snap.source.loaded.lines;

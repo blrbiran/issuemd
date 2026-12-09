@@ -10,7 +10,7 @@ import { bodyBlocksFor } from "../../document-index.js";
 import type { Diagnostic } from "../../ledger.js";
 import { editOpenCriteria, escapeCell, unescapeCell } from "../../ledger-edit.js";
 import { findRow } from "../../ledger-read.js";
-import { criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, type CriteriaLoss } from "../../commands/write-shared.js";
+import { criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, type CriteriaLoss } from "../text.js";
 import { perIdRefusal } from "../refusals.js";
 import type { Planner } from "../types.js";
 

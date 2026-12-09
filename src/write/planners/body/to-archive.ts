@@ -14,7 +14,7 @@ import { conservationProblem, planEvidenceMove, REVIEW_HEAD_WITHOUT_ORDER, type 
 import { archiveNameOf } from "../../../archive-file.js";
 import { evidenceBatch, orderLine, planAllOpenEvidence, planEvidenceCandidate, unorderedPair } from "../../../evidence-workflow.js";
 import { findRow } from "../../../ledger-read.js";
-import { validateEvidenceMove } from "../../../commands/body-advice.js";
+import { validateEvidenceMove } from "../../../body-advice.js";
 import { noChanges } from "../../noop.js";
 import type { Planner } from "../../types.js";
 

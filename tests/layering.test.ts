@@ -53,6 +53,15 @@ test("the extracted CLI modules are leaves: no import of cli.ts, no file writes"
   expect({ writesLedgerIo: /sidecar-write|writeAtomically|publishFrames/.test(indexText) }).toEqual({ writesLedgerIo: false });
 });
 
+test("the write executor and its planners import nothing from the command layer", () => {
+  // Round 73 Task 13: src/write/** is below src/commands/**; the commands lend
+  // what a planner needs (ApplyPolicy.peek, inputs), never the reverse.
+  const walk = (dir: string): string[] => readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? walk(`${dir}/${entry.name}`) : entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [`${dir}/${entry.name}`] : []);
+  const offenders = walk("write").filter((name) => /from "(?:\.\.\/)+commands\/|import\("(?:\.\.\/)+commands\//.test(read(name)));
+  expect(offenders).toEqual([]);
+});
+
 test("cli.ts only shrinks (lower the ceiling in the commit that moves code out)", () => {
   // `split` leaves a trailing empty element; count real lines so the number
   // here matches `wc -l`.
@@ -73,7 +82,7 @@ test("no write family module grows past its ceiling", () => {
   // shrinks a module; raising one needs a reason in the commit message.
   const CEILINGS: Record<string, number> = {
     "commands/body.ts": 1310, "commands/close.ts": 1165, "commands/maintenance.ts": 1175, "commands/issue-edit.ts": 780,
-    "commands/write-shared.ts": 385, "commands/criteria.ts": 325, "commands/adopt.ts": 235, "commands/body-advice.ts": 155, // round 69: early archive probes, movesFreeNothing, adviceGate
+    "commands/write-shared.ts": 385, "commands/criteria.ts": 325, "commands/adopt.ts": 235, "body-advice.ts": 155, // round 69: early archive probes, movesFreeNothing, adviceGate
   };
   const over = Object.entries(CEILINGS).flatMap(([name, ceiling]) => {
     const text = read(name);
@@ -110,7 +119,7 @@ test("each extracted module exports the code it moved, not a re-export shell", (
     "commands/issue-edit.ts": ["export function cmdNew", "export function cmdRename", "export function cmdCell", "export function cmdLimits", "export function cmdReopen", "export function cmdSplit"],
     "commands/maintenance.ts": ["export function cmdSync", "export function cmdPrune", "export function cmdExpunge", "export function cmdUnlock"],
     "commands/adopt.ts": ["export function cmdAdopt"],
-    "commands/body-advice.ts": ["export function checkBodyAdvice", "export function archiveBodyAdvice", "export function validateEvidenceMove"],
+    "body-advice.ts": ["export function checkBodyAdvice", "export function archiveBodyAdvice", "export function validateEvidenceMove"],
     "local-date.ts": ["export function localDate"],
     "body-scope.ts": ["export function fencesOf", "export function visibilityOf"],
     "archive-index.ts": ["export function writeArchiveIndex", "export function readIndexedFrame"],

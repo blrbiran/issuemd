@@ -18,7 +18,7 @@ import { joinDocument } from "../../io.js";
 import { APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, parseLedger, structuralView } from "../../ledger.js";
 import { endsInFence, escapeCell, reclaimEmptyAutoAppendix, removeArchivedPointer, replaceCell, unescapeCell } from "../../ledger-edit.js";
 import { spanText, type FoundRow } from "../../ledger-read.js";
-import { planBound } from "../../commands/write-shared.js";
+import { planBound } from "../text.js";
 import type { WritePlan, WriteSnapshot } from "../types.js";
 import type { CloseInput, CloseNoteText } from "./close-open.js";
 

@@ -14,7 +14,7 @@ import { bodyBlocks, parseLedger, type Diagnostic } from "../../../ledger.js";
 import { bodyInsertAt, bodyLabels, criteriaBoundaryHints, criteriaCandidates, criteriaOccurrences, criteriaTextFromOccurrences, insertBlock, isCriteriaLabel, isSentenceLikeLabel, labelName, removeLines } from "../../../ledger-edit.js";
 import { spanText } from "../../../ledger-read.js";
 import { reconcileStamps, visibleStamp, type StampCounts } from "../../../round-stamps.js";
-import { criteriaAliasWriteHint, criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, introducedDuplicateNote, shownItems, stampWrittenRound, unusedReviewLabel, withBodyBudget, withStampCounts } from "../../../commands/write-shared.js";
+import { criteriaAliasWriteHint, criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, introducedDuplicateNote, shownItems, stampWrittenRound, unusedReviewLabel, withBodyBudget, withStampCounts } from "../../text.js";
 import type { Planner } from "../../types.js";
 import { appendedDuplicate, blockReport, bodyInsertLine, duplicateLabelNotice, labelListingDetail, labelMissChoices, occurrenceHint, removedTextNotice, REVIEW_FAMILY_LABEL, unclosedFenceBefore, writableIssue } from "./blocks.js";
 

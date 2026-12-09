@@ -20,21 +20,21 @@ import { applyToken, readInputBytes, type InputFlag, type RunContext } from "../
 import { err, type CliResult } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
 import { bindWriteSource, type EditSource } from "../edit-plan.js";
-import { archiveWritesSupported, prepareArchive, readArchivedFrame, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
+import { archiveWritesSupported, prepareArchive, prepareArchiveForSelection, readArchivedFrame, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
 import { noteHistory, type CloseNote, type CloseNoteInventory } from "../close-notes.js";
 import { decodeDocument, joinDocument, type Document } from "../io.js";
 import { parseLedger, prunableArchive } from "../ledger.js";
-import { checkParsedLedger } from "../ledger-check.js";
+import { checkParsedLedger, claimedFrameIdentities, claimedFrameIdentitiesFrom } from "../ledger-check.js";
 import { snapshotOf } from "../ledger-document.js";
 import {
   captureJsonManifest, captureManifest, capturePlanManifestBytes, criteriaManifestItems, ledgerIdentity, ledgerIdentityDigest, type Captured, type CriteriaManifestItem,
 } from "../body-manifest.js";
 import { archiveForReservations } from "../archive-reservations.js";
-import { reuseSnapshot, type ReuseSnapshot } from "../archive-edit-plans.js";
+import type { ReuseSnapshot } from "../archive-edit-plans.js";
 import type { ManifestOpenKind } from "./types.js";
 import type { Attachment, PreparedTarget, prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
 import { nextStampSeq } from "../stamp-advice.js";
-import { archiveBodyAdvice, moveReservations, type ArchiveAdviceSource } from "../commands/body-advice.js";
+import { archiveBodyAdvice, moveReservations, type ArchiveAdviceSource } from "../body-advice.js";
 import { localDate } from "../local-date.js";
 import { archiveForCheck, onceArchive, readArchiveOrProblem, unusableLedger } from "../cli-shared.js";
 
@@ -254,6 +254,22 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
       identityKey: () => ledgerIdentity(ledgerPath),
     }),
   };
+}
+
+/** The archive as read early, for choosing frames to reuse (moved from archive-edit-plans.ts so that module is pure). */
+export function reuseSnapshot(path: string, ledger: ReturnType<typeof parseLedger>, includeAll = false): ReuseSnapshot | undefined {
+  try {
+    // The final prepare still validates all relied-on pointers. Only use this
+    // early snapshot for choosing possible reuse and proving the split.
+    const selection = prepareArchiveForSelection(path);
+    if ("refusal" in selection) return;
+    const { prepared, claimLines } = selection;
+    const frames = prepared.current?.parsed.frames ?? [];
+    if (!includeAll && !frames.some(({ kind }) => kind === "evidence" || kind === "section")) return;
+    const claimed = claimLines ? claimedFrameIdentitiesFrom(ledger, frames, claimLines) : claimedFrameIdentities(ledger, frames);
+    return { prepared, frames, claimed };
+  } catch { /* the final prepare reports the original archive failure */ }
+  return undefined;
 }
 
 /**

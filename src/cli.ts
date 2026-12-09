@@ -314,7 +314,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   const dispatch = async (): Promise<BinResult> => {
   switch (head) {
     case "check":
-      return (await readModule()).readCommands.check(positionals.slice(1), values, (await import("./commands/body-advice.js")).checkBodyAdvice);
+      return (await readModule()).readCommands.check(positionals.slice(1), values, (await import("./body-advice.js")).checkBodyAdvice);
     case "find":
       return (await readModule()).readCommands.find(positionals.slice(1), values, streamOutput);
     case "list":

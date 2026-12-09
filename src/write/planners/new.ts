@@ -19,7 +19,7 @@ import { bodyInsertAt, bodySkeleton, formatRow, insertBlock, insertLines, remove
 import { findRow, spanText } from "../../ledger-read.js";
 import { archivedCitations, reservedProseReferences } from "../../ledger-search.js";
 import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
-import { criteriaAliasWriteHint, introducedDuplicateNote, normaliseBody, withBodyBudget, withStampCounts } from "../../commands/write-shared.js";
+import { criteriaAliasWriteHint, introducedDuplicateNote, normaliseBody, withBodyBudget, withStampCounts } from "../text.js";
 import type { Planner } from "../types.js";
 
 /** The skipped marker holds at most this many ids (E133); `new --id N` records a jump only within it. */
