@@ -4,7 +4,7 @@
  * the corpus catches whatever those tests catch (round 72; round 73 §5/§13 I11).
  *
  *   node scripts/golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N] [--seed S]
- *     [--modules REGEX] [--no-static] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]
+ *     [--modules REGEX] [--no-static] [--only ID[,ID]…] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]
  *
  * RETIRABLE.json comes from `golden-retire.mjs --list`. The tree (the work
  * tree, or `git archive REV` with --rev) is snapshotted once; every mutant
@@ -32,6 +32,13 @@
  * and it is not retired. --out writes the list without the gaps. Reported:
  * per mutant one JSON line; at the end the gaps, the corpus blind spots and
  * the retirable tests no (non-control) mutant reached. Exit 1 on any gap.
+ *
+ * --only ID (repeatable, or a comma list) runs just the named mutants instead
+ * of the batch: an ID is a mutant's name as printed in its JSON line (a
+ * RESIDENT or BLIND_SPOTS name, or with --auto a generated one; the control is
+ * "control (no mutation)" and is skipped unless named). An ID that matches no
+ * mutant is a usage error (exit 2) reported before anything runs. A static
+ * blind-spot ID needs no --auto and no coverage run.
  *
  * Cost (measured 2026-12-09 on the 10-core dev machine, 14 retirable tests
  * in 8 files, --jobs 8, rev 8fcfd09/7d753a8): one mutant alone ≈ 4.6 s
@@ -111,6 +118,19 @@ export async function runWorkers(items, parallel, work) {
   if (failure) throw failure.error;
 }
 
+/** Splits repeated / comma-listed --only values into ids. */
+export const parseOnly = (values) => values.flatMap((value) => value.split(",")).map((id) => id.trim()).filter(Boolean);
+
+/**
+ * The mutants an --only list selects, in the order of `mutants`; `unknown` the
+ * ids that name none. No ids selects everything.
+ */
+export function selectMutants(mutants, ids) {
+  if (!ids.length) return { selected: mutants, unknown: [] };
+  const names = new Set(mutants.map((mutant) => mutant.name));
+  return { selected: mutants.filter((mutant) => ids.includes(mutant.name)), unknown: ids.filter((id) => !names.has(id)) };
+}
+
 const seconds = (since) => Math.round((Date.now() - since) / 100) / 10;
 /** spawn, resolved with the exit status. */
 const run = (command, argv, options) => new Promise((done, fail) => {
@@ -173,6 +193,9 @@ async function main() {
     const at = args.indexOf(name);
     return at >= 0 ? args.splice(at, 2)[1] : fallback;
   };
+  const onlyValues = [];
+  for (let at = args.indexOf("--only"); at >= 0; at = args.indexOf("--only")) onlyValues.push(args.splice(at, 2)[1] ?? "");
+  const only = parseOnly(onlyValues);
   const flag = (name) => {
     const at = args.indexOf(name);
     return at >= 0 ? args.splice(at, 1).length > 0 : false;
@@ -187,8 +210,8 @@ async function main() {
   const auto = flag("--auto");
   const noStatic = flag("--no-static");
   const [listArg] = args;
-  if (!listArg || !(perModule >= 1)) {
-    console.error("usage: golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N≥1] [--seed S] [--modules REGEX] [--no-static] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]");
+  if (!listArg || !(perModule >= 1) || (onlyValues.length && !only.length)) {
+    console.error("usage: golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N≥1] [--seed S] [--modules REGEX] [--no-static] [--only ID[,ID]…] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]");
     process.exit(2);
   }
   const retirable = JSON.parse(readFileSync(resolve(listArg), "utf8"));
@@ -217,6 +240,15 @@ async function main() {
       mutants.push(...generated);
     }
 
+    if (only.length) {
+      const { selected, unknown } = selectMutants(mutants, only);
+      if (unknown.length) {
+        console.error(`unknown mutant id(s): ${unknown.join(" | ")}; nothing was run (ids are mutant names; static ones need no --auto)`);
+        process.exitCode = 2; // the finally below removes the snapshot; process.exit would skip it
+        return;
+      }
+      mutants.splice(0, mutants.length, ...selected);
+    }
     const caughtBy = new Map(retirable.map((test) => [testKey(test), []]));
     const gapTests = new Map();
     const blindSpots = [];
@@ -259,8 +291,9 @@ async function main() {
       }
     };
     // The control runs alone first: a broken snapshot fails fast.
-    await check(mutants[0]);
-    await runWorkers(mutants.slice(1), parallel, check);
+    const [first, ...rest] = mutants;
+    if (first.control) await check(first);
+    await runWorkers(first.control ? rest : mutants, parallel, check);
 
     const unreached = retirable.filter((test) => caughtBy.get(testKey(test)).length === 0);
     console.log(JSON.stringify({

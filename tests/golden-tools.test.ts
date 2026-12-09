@@ -2,6 +2,7 @@
 // what a test's body is (scripts/test-ranges.mjs). A wrong range would
 // attribute a call to the wrong test or retire too much code.
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -14,7 +15,7 @@ import { extractToken, maskedFiles, maskFileKeys, normalizeIdentityTokens } from
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant, mutantSites } from "../scripts/golden-mutants.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { failingCaseIds, judgeMutant, runWorkers } from "../scripts/golden-mutation-check.mjs";
+import { failingCaseIds, judgeMutant, parseOnly, runWorkers, selectMutants } from "../scripts/golden-mutation-check.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { createReplay } from "../scripts/golden-replay.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
@@ -919,6 +920,25 @@ describe("mutation check decision (spec 13 I11)", () => {
       caught: ["src/round40-expunge.test.ts:5 receipt"],
       missed: ["src/round40-expunge.test.ts:5 receipt"],
     });
+  });
+
+  test("--only selects named mutants (repeat or comma list) and reports unknown ids", () => {
+    const mutants = [{ name: "control (no mutation)", control: true }, ...BLIND_SPOTS.map((mutant: { name: string }) => ({ ...mutant, blindSpot: true }))];
+    const [a, b] = BLIND_SPOTS.map((mutant: { name: string }) => mutant.name);
+    expect(parseOnly([`${a},${b}`, " x ", ""])).toEqual([a, b, "x"]);
+    expect(selectMutants(mutants, []).selected).toBe(mutants);
+    expect(selectMutants(mutants, [b]).selected.map((mutant: { name: string }) => mutant.name)).toEqual([b]);
+    expect(selectMutants(mutants, [b, a]).selected.map((mutant: { name: string }) => mutant.name)).toEqual([a, b]);
+    expect(selectMutants(mutants, [a, "nope"])).toMatchObject({ unknown: ["nope"] });
+  });
+
+  test("--only with an unknown id exits 2 before running anything", () => {
+    const list = join(tempDir("issuemd-only-"), "retirable.json");
+    writeFileSync(list, "[]");
+    const result = spawnSync(process.execPath, ["scripts/golden-mutation-check.mjs", list, "--only", "no such mutant"], { cwd: join(import.meta.dir, ".."), encoding: "utf8" });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("nothing was run");
+    expect(result.stdout).toBe("");
   });
 
   test("a worker that throws lets its siblings finish before the error surfaces", async () => {
