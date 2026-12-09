@@ -122,3 +122,23 @@ test("#243 show --json miss gives an envelope", async () => {
   expect(await run(["show", f.path, "9999"])).toMatchObject({ code: 1, stdout: "(no such issue: 9999)\n" });
 });
 
+
+// Round 73 fix wave: the golden corpus had no faithful case that names the
+// ledger by a path relative to the cwd (Task 14 blind spot). The calls run
+// from the ledger's own directory so the harvest can replay them there.
+test("a relative ledger path resolves against the process cwd (write and read)", async () => {
+  const f = fresh();
+  const cwd = process.cwd();
+  process.chdir(f.dir);
+  try {
+    const wrote = await run(["close", "x.md", "1", "--note", "relative path note"]);
+    expect(wrote.code).toBe(0);
+    expect(wrote.stderr).toContain("wrote x.md #1 note 1.1");
+    const shown = await run(["show", "x.md", "1", "--json"]);
+    expect(shown.code).toBe(0);
+    expect(JSON.parse(shown.stdout).closeNotes.map(({ text }: { text: string }) => text)).toContain("relative path note");
+  } finally {
+    process.chdir(cwd);
+  }
+  expect(read(f.path)).toContain("关闭复核记录 #1（2026-12-08）");
+});

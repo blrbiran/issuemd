@@ -1,9 +1,10 @@
 import { afterAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { constants, existsSync, linkSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { constants, existsSync, linkSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { captureManifest, manifestPlanToken } from "./body-manifest.js";
+import { dirname, join, relative } from "node:path";
+import { captureManifest, ledgerIdentityDigest, manifestPlanToken } from "./body-manifest.js";
 
 const root = mkdtempSync(join(tmpdir(), "issuemd-manifest-"));
 afterAll(() => rmSync(root, {recursive: true, force: true}));
@@ -130,4 +131,17 @@ test("plan tokens are canonical and bind the captured contents", () => {
   expect(manifestPlanToken({b: 2, a: 1})).toBe(manifestPlanToken({a: 1, b: 2}));
   expect(manifestPlanToken({a: 1})).not.toBe(manifestPlanToken({a: 2}));
   expect(manifestPlanToken({a: 1})).toMatch(/^v1:[0-9a-f]{64}$/);
+});
+
+// Round 73 fix wave: the golden replay rewrites every identity digest into its
+// own sandbox's (scripts/golden-replay.mjs), so the corpus cannot see a change
+// to this value. Pin it here: it is half of every --if-unchanged token.
+test("ledgerIdentityDigest is pinned: 16 hex of sha256(real path NUL dev:ino of its directory)", () => {
+  expect(ledgerIdentityDigest("/nonexistent-issuemd-fixture/ledger.md")).toBe("2bfd7737690478a2");
+  const f = inputs();
+  const real = realpathSync(f.ledger);
+  const parent = statSync(dirname(real));
+  const expected = createHash("sha256").update(`${real}\0${parent.dev}:${parent.ino}`, "utf8").digest("hex").slice(0, 16);
+  expect(ledgerIdentityDigest(f.ledger)).toBe(expected);
+  expect(ledgerIdentityDigest(relative(process.cwd(), f.ledger))).toBe(expected);
 });
