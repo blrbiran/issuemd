@@ -60,6 +60,8 @@ test("inCommentSpan tests the column against the line's comments", () => {
   expect(inCommentSpan(line, line.indexOf("seq") + 1)).toBe(true);
   expect(inCommentSpan(line, line.length)).toBe(false);
   expect(inCommentSpan("x <!-- open 1a2b3c4d", 12)).toBe(true);
-  expect(inCommentSpan("tail 1a2b3c4d --> after", 6)).toBe(true);
+  expect(inCommentSpan("tail 1a2b3c4d --> after", 6, true)).toBe(true);
+  // Round 74: with no comment open above, a stray --> is text (S75 bug 3).
+  expect(inCommentSpan("tail 1a2b3c4d --> after", 6)).toBe(false);
 });
 

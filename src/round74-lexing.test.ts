@@ -50,3 +50,28 @@ test("bug 2: a blank line after the same-line block keeps ## 附录 visible", as
   const path = write(aroundAppendix("<div>note</div>\n\n"));
   expect(await codes(path)).not.toContain("W266");
 });
+
+const inBody2 = (line: string) => canonical.replace("**根因**：宽度写死在 CSS 变量。\n", `**根因**：宽度写死在 CSS 变量。\n${line}\n`);
+
+test("bug 3: text before a stray --> is prose, so sync --fix-hashes wraps the hash check reports", async () => {
+  const path = write(inBody2("状态迁移 a1b2c3d4e --> 已修复"));
+  expect(await codes(path)).toContain("W202");
+  const fixed = await run(["sync", path, "--fix-hashes"]);
+  expect(fixed.code).toBe(0);
+  expect(fixed.stderr).toContain("W202: wrapped 1, skipped 0, remaining 0");
+  expect(readFileSync(path, "utf8")).toContain("状态迁移 `a1b2c3d4e` --> 已修复");
+});
+
+test("bug 3: a hash before the --> that closes a real multi-line comment is still skipped as comment text", async () => {
+  const path = write(inBody2("<!-- 草稿\n状态迁移 a1b2c3d4e --> 已修复"));
+  const before = readFileSync(path, "utf8");
+  const fixed = await run(["sync", path, "--fix-hashes"]);
+  expect(fixed.stderr).toContain("skipped W202 at L59:6: HTML comment text");
+  expect(readFileSync(path, "utf8")).toBe(before);
+});
+
+test("bug 3: find reads a #N before a stray --> as a prose reference", async () => {
+  const path = write(inBody2("依赖 #3 --> 已修复"));
+  const found = await run(["find", path, "3"]);
+  expect(found.stdout).toContain("L58\t#2\topen\treference\t依赖 #3 --> 已修复");
+});

@@ -536,6 +536,11 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   const fenced = fencedLines(lines, true);
   const visibility = bodyVisibility(lines, fenced);
   const rawHtml = htmlBlockLines(lines, fenced);
+  // Whether a comment opened above is still open where line `index` starts:
+  // only then is text before a `-->` comment text. Asked of the same scanner
+  // by probing a placeholder line; rare (lines holding a `-->`) so not cached.
+  const continuesComment = (index: number) => lines[index]!.includes("-->") &&
+    bodyVisibility([...lines.slice(0, index), "x"], [...fenced.slice(0, index), false]).hidden[index] === true;
   const repairRanges = hashRepairRanges(lines, fenced);
   const tableLines = new Set<number>();
   for (const block of ledger.blocks) {
@@ -591,7 +596,7 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
     }
     else if (rawHtml[warning.line - 1]) reason = "raw HTML block";
     else if (fenced[warning.line - 1]) reason = "fenced code";
-    else if (visibility.hidden[warning.line - 1] || inCommentSpan(line, span.start + 1)) reason = "HTML comment text";
+    else if (visibility.hidden[warning.line - 1] || inCommentSpan(line, span.start + 1, continuesComment(warning.line - 1))) reason = "HTML comment text";
     else if (!editableBodyLines.has(warning.line) && !appendixLines.has(warning.line)) {
       reason = allBodyLines.has(warning.line) ? "body is not open" : "outside open bodies and appendix prose";
     } else {
