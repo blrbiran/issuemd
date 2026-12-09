@@ -135,7 +135,12 @@ test("each extracted module exports the code it moved, not a re-export shell", (
   for (const [name, needles] of Object.entries(expected)) {
     const text = read(name);
     for (const needle of needles) {
-      expect({ name, needle, present: text.includes(needle) }).toEqual({ name, needle, present: true });
+      // A needle without `export` names module-private code (de-exported in
+      // round 74): it must start a line, so an exported declaration of the
+      // same name does not satisfy it.
+      const present = needle.startsWith("export ") ? text.includes(needle)
+        : new RegExp(`^${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "m").test(text);
+      expect({ name, needle, present }).toEqual({ name, needle, present: true });
     }
   }
 });
