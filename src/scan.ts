@@ -345,6 +345,50 @@ export function inlineCodeRanges(text: string): [number, number][] {
   return ranges;
 }
 
+const ORDERED_ITEM = /^ {0,3}\d{1,9}([.)])[ \t]+/;
+const BULLET_ITEM = /^ {0,3}[-+*][ \t]+/;
+const BLOCK_BREAK = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$)/;
+
+/**
+ * Whether ordered-item line `at` (say `2.`) is a sibling item of an ordered
+ * list that is still open with the same delimiter, rather than text that
+ * continues a paragraph: only `1.` may interrupt a paragraph, but any number
+ * continues a list. `gap(index)` marks lines that end a paragraph (blank,
+ * fenced, masked). Rare (an ordered marker inside a paragraph with open
+ * backticks), so it replays from the nearest point where no list can be open.
+ */
+export function continuesOrderedList(lines: string[], at: number, gap: (index: number) => boolean): boolean {
+  const delimiter = ORDERED_ITEM.exec(lines[at]!)?.[1];
+  if (!delimiter) return false;
+  let start = at - 1;
+  while (start > 0 && !BLOCK_BREAK.test(lines[start]!) &&
+    !(/^\S/.test(lines[start]!) && !ORDERED_ITEM.test(lines[start]!) && !BULLET_ITEM.test(lines[start]!) && gap(start - 1))) start--;
+  let list: string | undefined;
+  let margin = 0;
+  let paragraph = false;
+  for (let index = Math.max(start, 0); index < at; index++) {
+    const text = lines[index]!;
+    if (gap(index)) {
+      paragraph = false;
+      continue;
+    }
+    if (BLOCK_BREAK.test(text)) {
+      list = undefined;
+      paragraph = false;
+      continue;
+    }
+    const item = ORDERED_ITEM.exec(text);
+    if (item ? !paragraph || list === item[1] || /^ {0,3}1[.)]/.test(text) : BULLET_ITEM.test(text)) {
+      list = item ? item[1] : "bullet";
+      margin = (item ?? BULLET_ITEM.exec(text)!)[0].length;
+    } else if (!paragraph && text.length - text.trimStart().length < margin) {
+      list = undefined;
+    }
+    paragraph = true;
+  }
+  return list === delimiter;
+}
+
 type CodeSpanEnd = { line: number; end: number };
 
 /**
@@ -376,7 +420,8 @@ export function inlineCodeSpanEnds(lines: string[], fenced: boolean[]): Map<numb
     if (paragraph.length === 0 && !text.includes("`")) continue;
     const heading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(text);
     const thematicBreak = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(text);
-    const listItem = /^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(text);
+    const listItem = /^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(text) ||
+      (paragraph.length > 0 && continuesOrderedList(lines, line, (index) => fenced[index] || lines[index]!.trim() === ""));
     if (fenced[line] || text.trim() === "" || heading || thematicBreak) {
       flush();
       continue;

@@ -18,7 +18,7 @@ import { spanText } from "./ledger-read.js";
 import { rowHolder } from "./row-holder.js";
 import { archiveReservationFactsOf, proseScan, referenceCeiling, reservedProseReferences, reservesProseAt, type ArchivedFrames, type ArchiveReservationFacts, type ProseReference } from "./ledger-search.js";
 import { hasCloseNoteSignatures } from "./close-note-protection.js";
-import { isEscapedMarkdownChar } from "./scan.js";
+import { continuesOrderedList, isEscapedMarkdownChar } from "./scan.js";
 import { parseId } from "./issue-id.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
@@ -179,7 +179,8 @@ function linkOpen(text: string): boolean {
 function closedCode(lines: string[], last: number, gap: (index: number) => boolean): boolean {
   const flushes = (index: number) => gap(index) || /^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$)/.test(lines[index]!);
   let first = last;
-  while (first > 0 && !/^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(lines[first]!) && !flushes(first - 1)) first--;
+  const itemStart = (index: number) => /^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(lines[index]!) || continuesOrderedList(lines, index, gap);
+  while (first > 0 && !itemStart(first) && !flushes(first - 1)) first--;
   const runs = lines.slice(first, last + 1).flatMap((text, offset) => [...text.matchAll(/`+/g)].map((tick) => ({ line: first + offset, start: tick.index!, length: tick[0].length })));
   for (let at = 0; at < runs.length;) {
     const opening = runs[at]!;
