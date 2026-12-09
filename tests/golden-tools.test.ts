@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import ts from "typescript";
@@ -15,7 +15,7 @@ import { extractToken, maskedFiles, maskFileKeys, normalizeIdentityTokens } from
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant, mutantSites, RETIRED_REACH } from "../scripts/golden-mutants.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { failingCaseIds, judgeMutant, junitFailures, junitUnrun, parseOnly, runWorkers, selectMutants } from "../scripts/golden-mutation-check.mjs";
+import { failingCaseIds, fastBuild, judgeMutant, junitFailures, junitUnrun, parseOnly, prepareFastBuild, runWorkers, selectMutants } from "../scripts/golden-mutation-check.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { createReplay } from "../scripts/golden-replay.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
@@ -1068,4 +1068,49 @@ test("golden-retire --list names a test and its describe as the runner prints th
   expect(out.status).toBe(0);
   expect(JSON.parse(readFileSync(join(dir, "list.json"), "utf8")).map(({ name, chain }: { name: string; chain: string[] }) => [chain, name]))
     .toEqual([[['a "quoted" group'], 'shows "(archived)"']]);
+});
+
+describe("per-mutant fast build (round 74)", () => {
+  // A scratch project with this checkout's build script and tsconfig: the fast
+  // build (one incremental tsc run per batch, then per mutant an incremental
+  // tsc and `build.mjs --from`) must emit what a full build emits, and fail
+  // where a full build fails.
+  const project = () => {
+    const work = tempDir("issuemd-fast-build-");
+    mkdirSync(join(work, "scripts"));
+    mkdirSync(join(work, "src"));
+    mkdirSync(join(work, "bin"));
+    const repo = join(import.meta.dir, "..");
+    copyFileSync(join(repo, "scripts", "build.mjs"), join(work, "scripts", "build.mjs"));
+    copyFileSync(join(repo, "tsconfig.json"), join(work, "tsconfig.json"));
+    symlinkSync(join(repo, "node_modules"), join(work, "node_modules"));
+    writeFileSync(join(work, "src", "a.ts"), 'export type Kind = "a" | "b";\nexport const kind: Kind = "a";\nexport const greet = (n: number): string => "hello " + n;\n');
+    writeFileSync(join(work, "src", "b.ts"), 'import { greet, kind } from "./a.js";\nexport const line = (): string => `${greet(1)} ${kind}`;\n');
+    writeFileSync(join(work, "bin", "issuemd.ts"), 'import { line } from "../src/b.js";\nconsole.log(line());\n');
+    return work;
+  };
+  const tree = (root: string) => Object.fromEntries((readdirSync(root, { recursive: true }) as string[]).sort()
+    .filter((name) => statSync(join(root, name)).isFile()).map((name) => [name, readFileSync(join(root, name), "latin1")]));
+  const mutate = (work: string, find: string, replace: string) => {
+    const path = join(work, "src", "a.ts");
+    writeFileSync(path, readFileSync(path, "utf8").replace(find, replace));
+  };
+
+  test("emits the full build's tree for a mutated module, and fails on a type error", async () => {
+    const base = project();
+    await prepareFastBuild(base);
+    for (const [find, replace, builds] of [['"hello "', '"hel~lo "', true], ['kind: Kind = "a"', 'kind: Kind = "a~"', false]] as const) {
+      const fast = tempDir("issuemd-fast-build-");
+      cpSync(base, fast, { recursive: true, verbatimSymlinks: true });
+      mutate(fast, find, replace);
+      const full = project();
+      mutate(full, find, replace);
+      const fullStatus = spawnSync(process.execPath, ["scripts/build.mjs", "--out", ".dist-test"], { cwd: full, encoding: "utf8" }).status;
+      expect([await fastBuild(fast), fullStatus === 0]).toEqual([builds, builds]);
+      if (builds) {
+        expect(tree(join(fast, ".dist-test"))).toEqual(tree(join(full, ".dist-test")));
+        expect(readFileSync(join(fast, ".dist-test", "src", "a.js"), "utf8")).toContain('"hel~lo "');
+      }
+    }
+  }, 60000);
 });

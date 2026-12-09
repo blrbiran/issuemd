@@ -4,7 +4,7 @@
  * the corpus catches whatever those tests catch (round 72; round 73 §5/§13 I11).
  *
  *   node scripts/golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N] [--seed S]
- *     [--modules REGEX] [--no-static] [--only ID] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]
+ *     [--modules REGEX] [--no-static] [--only ID] [--rev REV] [--parallel P] [--jobs N] [--full-build] [--out KEPT.json]
  *
  * RETIRABLE.json comes from `golden-retire.mjs --list`. The tree (the work
  * tree, or `git archive REV` with --rev) is snapshotted once; every mutant
@@ -58,10 +58,17 @@
  * an idle machine: ≈ 140 × 2.3 s + 5 × 65 s + 8 × 4.6 s ≈ 11–12 min, so the
  * default is 2 (--per-module 3 would be ≈ 15 min). The wall time depends on
  * machine load: the round-73 Task 15 batch took 44 min at load 30–130.
+ * Round 74 (prepareFastBuild/fastBuild; measured 2026-12-09 at load ≈ 17,
+ * 5 mutants): a mutant's build takes 2.1–4.6 s instead of 3.0–5.8 s (the
+ * incremental tsc re-checks the mutated file; bundling ≈ 0.15 s), and its
+ * whole .dist-test is byte-identical to the full build's. The batch pays one
+ * full tsc (≈ 5–8 s) up front. The rest of a mutant's time (its tests and
+ * the verify) is unchanged and dominates.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant, RETIRED_REACH } from "./golden-mutants.mjs";
@@ -210,6 +217,30 @@ function snapshot(dir, rev) {
   symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
 }
 
+/**
+ * Round 74: the per-mutant build without a full tsc run. The batch runs tsc
+ * once, incrementally, into TSC_OUT (prepareFastBuild); a mutant's copy of
+ * the snapshot carries that output and its build info, so fastBuild's
+ * incremental tsc re-checks and re-emits only what the mutated file affects
+ * (tsc's own incremental rule: the file, and its dependents when its
+ * declaration shape changed), then `build.mjs --from` bundles the bin as a
+ * full build does. Every module is still tsc's emit, and a mutant that tsc
+ * rejects (a type, syntax or declaration error) fails here as it fails a
+ * full build. --full-build restores the full per-mutant build.
+ */
+const TSC_OUT = ".mutant-tsc";
+const TSC_INFO = ".mutant-tsc.tsbuildinfo";
+const tscIncremental = (dir) => run(process.execPath, [createRequire(import.meta.url).resolve("typescript/bin/tsc"), "--outDir", TSC_OUT, "--incremental", "--tsBuildInfoFile", TSC_INFO], { cwd: dir });
+/** One full incremental tsc run in the snapshot; throws when it does not build. */
+export async function prepareFastBuild(base) {
+  if (await tscIncremental(base) !== 0) throw new Error("the snapshot does not build (tsc)");
+}
+/** The mutant's `.dist-test`, built from the prepared copy; false where a full build would fail. */
+export async function fastBuild(dir) {
+  if (await tscIncremental(dir) !== 0) return false;
+  return await run(process.execPath, ["scripts/build.mjs", "--out", ".dist-test", "--from", TSC_OUT], { cwd: dir }) === 0;
+}
+
 const sourcesOf = (dir) => readdirSync(join(dir, "src"), { recursive: true })
   .filter((name) => name.endsWith(".ts") && !/\.(test|d)\.ts$/.test(name))
   .sort()
@@ -237,9 +268,10 @@ async function main() {
   const parallel = Number(option("--parallel", "3"));
   const auto = flag("--auto");
   const noStatic = flag("--no-static");
+  const fullBuild = flag("--full-build");
   const [listArg] = args;
   if (!listArg || !(perModule >= 1) || (onlyValues.length && !only.length)) {
-    console.error("usage: golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N≥1] [--seed S] [--modules REGEX] [--no-static] [--only ID] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]");
+    console.error("usage: golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N≥1] [--seed S] [--modules REGEX] [--no-static] [--only ID] [--rev REV] [--parallel P] [--jobs N] [--full-build] [--out KEPT.json]");
     process.exit(2);
   }
   const retirable = JSON.parse(readFileSync(resolve(listArg), "utf8"));
@@ -278,6 +310,11 @@ async function main() {
       }
       mutants.splice(0, mutants.length, ...selected);
     }
+    if (!fullBuild) {
+      const started = Date.now();
+      await prepareFastBuild(base);
+      console.log(JSON.stringify({ baseBuild: { seconds: seconds(started) } }));
+    }
     const caughtBy = new Map(retirable.map((test) => [testKey(test), []]));
     const gapTests = new Map();
     const blindSpots = [];
@@ -291,8 +328,8 @@ async function main() {
           const target = join(dir, mutant.file);
           writeFileSync(target, applyMutant(readFileSync(target, "utf8"), mutant));
         }
-        const build = await run(process.execPath, ["scripts/build.mjs", "--out", ".dist-test"], { cwd: dir });
-        if (build !== 0) {
+        const built = fullBuild ? await run(process.execPath, ["scripts/build.mjs", "--out", ".dist-test"], { cwd: dir }) === 0 : await fastBuild(dir);
+        if (!built) {
           if (mutant.control || mutant.blindSpot || !mutant.operator) throw new Error(`${mutant.name}: the tree does not build`);
           unbuildable.push(mutant.name);
           console.log(JSON.stringify({ mutation: mutant.name, unbuildable: true }));

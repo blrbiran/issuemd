@@ -12,9 +12,13 @@
  * leaves the current `dist/` untouched. On success the bin is made
  * executable and the two directories are swapped with renames, so `dist/`
  * is missing only between two rename(2) calls.
+ *
+ * `--from DIR` (round 74, golden-mutation-check's per-mutant build) bundles
+ * an existing tsc output tree instead of running tsc: DIR is copied to the
+ * staging directory and everything after tsc is the same.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, renameSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,18 +34,27 @@ if (!/^\.?dist(?:-[a-z0-9]+)*$/.test(out ?? "")) {
   console.error(`build: --out expects 'dist' or a '.dist-…' name such as .dist-test, got '${out ?? ""}'`);
   process.exit(2);
 }
+const fromFlag = process.argv.indexOf("--from");
+const from = fromFlag >= 0 ? process.argv[fromFlag + 1] : undefined;
+if (fromFlag >= 0 && !(from && existsSync(join(root, from)))) {
+  console.error(`build: --from expects an existing tsc output directory, got '${from ?? ""}'`);
+  process.exit(2);
+}
 const name = out.replace(/^\./, "");
 const staging = join(root, `.${name}-staging`);
 const dist = join(root, out);
 const retired = join(root, `.${name}-retired-${process.pid}`);
 
 rmSync(staging, { recursive: true, force: true });
-const tsc = createRequire(import.meta.url).resolve("typescript/bin/tsc");
-const result = spawnSync(process.execPath, [tsc, "--outDir", staging], { cwd: root, stdio: "inherit" });
-if (result.status !== 0) {
-  rmSync(staging, { recursive: true, force: true });
-  console.error(`build: tsc failed; the existing ${out}/ was left untouched`);
-  process.exit(result.status ?? 1);
+if (from) cpSync(join(root, from), staging, { recursive: true });
+else {
+  const tsc = createRequire(import.meta.url).resolve("typescript/bin/tsc");
+  const result = spawnSync(process.execPath, [tsc, "--outDir", staging], { cwd: root, stdio: "inherit" });
+  if (result.status !== 0) {
+    rmSync(staging, { recursive: true, force: true });
+    console.error(`build: tsc failed; the existing ${out}/ was left untouched`);
+    process.exit(result.status ?? 1);
+  }
 }
 
 // Round 72: the bin is one ESM bundle with lazily loaded chunks per command
