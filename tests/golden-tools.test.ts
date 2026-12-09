@@ -23,7 +23,7 @@ import { describeRanges, testRanges } from "../scripts/test-ranges.mjs";
 import { ledgerIdentityDigest } from "../src/body-manifest.js";
 import { run } from "../src/cli.js";
 import { harvestNextTest, harvestStart } from "./golden/harvest.js";
-import { archiveWrites, canonical, pinnedDate, tempDir } from "./kit.js";
+import { archiveWrites, canonical, pinnedDate, skipOnWin32, tempDir, WIN32 } from "./kit.js";
 
 const dir = tempDir("issuemd-golden-tools-");
 
@@ -352,7 +352,7 @@ describe("normalizeIdentityTokens", () => {
     ["expunge --to", (d, f) => ["expunge", f, "5", "--to", join(d, "rows.md"), "--dry-run", "--json"], /[0-9a-f]{16}-<ID:0>[0-9a-f]{16}<OPDIG>/],
   ];
   for (const [name, args, placeholder] of producers) {
-    test.skipIf(!archiveWrites && name !== "expunge --to")(`${name}: two directories print the same normalized preview`, async () => {
+    test.skipIf(!archiveWrites && name !== "expunge --to" || skipOnWin32(WIN32.golden))(`${name}: two directories print the same normalized preview`, async () => {
       const [a, b] = await twice(args);
       expect(a.text).not.toBe(b.text);
       expect(a.normalized).toMatch(placeholder);
@@ -360,7 +360,7 @@ describe("normalizeIdentityTokens", () => {
     });
   }
 
-  test("an operation without a path keeps its S-I token whole: it is the same in every directory", async () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("an operation without a path keeps its S-I token whole: it is the same in every directory", async () => {
     const [a, b] = await twice((_, f) => ["status", f, "2", "观察", "--dry-run", "--json"]);
     expect(a.text).toMatch(/"ifUnchanged":"[0-9a-f]{16}-<ID:0>[0-9a-f]{32}"/);
     expect(a.text).toBe(b.text);
@@ -398,7 +398,7 @@ describe("normalizeIdentityTokens", () => {
 // Round 73 §4.4, §13 I1/I2: a token apply is replayed after its test's own
 // preview (the producer), rerun in the consumer's sandbox, with the token
 // rebound to what the rerun printed.
-describe("session replay", () => {
+describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
   const hash = "ab".repeat(32);
   const v2 = `v2:2026-12-08:${hash}`;
   const si = `9982ff0f21b60ba4-${"1".repeat(48)}`;
@@ -1063,7 +1063,7 @@ describe("pinnedDate (spec 13 I4)", () => {
 // Round 73 fix wave (Task 6 deferred): golden-retire wires dateKeepers in. Two
 // statically clean tests, both pinned and date-dependent for close: the first
 // by name is kept as the date witness, the other is retirable.
-test("golden-retire keeps the first pinned date-dependent test per verb as the date witness", async () => {
+test.skipIf(skipOnWin32(WIN32.golden))("golden-retire keeps the first pinned date-dependent test per verb as the date witness", async () => {
   const { spawnSync } = await import("node:child_process");
   const dir = tempDir("issuemd-golden-witness-");
   const file = "tests/golden-retire-witness.fixture.ts";
@@ -1081,7 +1081,7 @@ test("golden-retire keeps the first pinned date-dependent test per verb as the d
 
 // Round 74: --list gives names as the test runner prints them (escapes
 // resolved), the way golden-mutation-check matches them against JUnit.
-test("golden-retire --list names a test and its describe as the runner prints them", async () => {
+test.skipIf(skipOnWin32(WIN32.golden))("golden-retire --list names a test and its describe as the runner prints them", async () => {
   const { spawnSync } = await import("node:child_process");
   const dir = tempDir("issuemd-golden-escape-");
   const file = "tests/golden-retire-escape.fixture.ts";
@@ -1095,7 +1095,7 @@ test("golden-retire --list names a test and its describe as the runner prints th
     .toEqual([[['a "quoted" group'], 'shows "(archived)"']]);
 });
 
-describe("per-mutant fast build (round 74)", () => {
+describe.skipIf(skipOnWin32(WIN32.golden))("per-mutant fast build (round 74)", () => {
   // A scratch project with this checkout's build script and tsconfig: the fast
   // build (one incremental tsc run per batch, then per mutant an incremental
   // tsc and `build.mjs --from`) must emit what a full build emits, and fail
@@ -1161,11 +1161,15 @@ test("golden-retire refuses --list and --apply while the corpus sources are stal
 // with the replay's date, which its case records, so a harvest on any day
 // makes the same case; the test's own date, or a call the replay cannot
 // reproduce anyway, is left alone. The environment comes back after the call.
-describe("the harvest pins the replay's date per call", () => {
+describe.skipIf(skipOnWin32(WIN32.golden))("the harvest pins the replay's date per call", () => {
   const HOOK = Symbol.for("issuemd.harvest");
   const KEYS = ["ISSUEMD_GOLDEN_HARVEST", "ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_TEST_LOCK_AGE_MS"];
   const global = globalThis as Record<symbol, unknown>;
   const envNow = () => ({ date: process.env.ISSUEMD_TEST_DATE, hooks: process.env.ISSUEMD_TEST_HOOKS });
+  // A case records the platform it ran as (the win32-simulation step of CI
+  // sets it for the whole suite): that is how a win32-only case is told from
+  // one that also gets its expectedWin32 replay. The harvest keeps it as is.
+  const ambient: Record<string, string> = process.env.ISSUEMD_TEST_PLATFORM ? { ISSUEMD_TEST_PLATFORM: process.env.ISSUEMD_TEST_PLATFORM } : {};
 
   /** `body(file)` runs with exactly `env` (and the harvest on); what it returned and the entries written. */
   async function harvesting<T>(env: Record<string, string>, body: (file: string) => Promise<T>) {
@@ -1203,27 +1207,27 @@ describe("the harvest pins the replay's date per call", () => {
     expect(during).toEqual({ date: "2026-12-08", hooks: "1" });
     expect(after).toEqual({ date: undefined, hooks: undefined });
     expect(entries).toHaveLength(1);
-    expect(entries[0].env).toEqual({ ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1" });
+    expect(entries[0].env).toEqual({ ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1", ...ambient });
   });
 
   test("hooks the test turned on stay on; only the date is added and taken away", async () => {
     const { value: during, after, entries } = await once({ ISSUEMD_TEST_HOOKS: "1" });
     expect(during).toEqual({ date: "2026-12-08", hooks: "1" });
     expect(after).toEqual({ date: undefined, hooks: "1" });
-    expect(entries[0].env).toEqual({ ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1" });
+    expect(entries[0].env).toEqual({ ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1", ...ambient });
   });
 
   test("the test's own date is not rewritten", async () => {
     const { value: during, after, entries } = await once({ ISSUEMD_TEST_HOOKS: "1", ISSUEMD_TEST_DATE: "2025-02-03" });
     expect(during).toEqual({ date: "2025-02-03", hooks: "1" });
     expect(after).toEqual({ date: "2025-02-03", hooks: "1" });
-    expect(entries[0].env).toEqual({ ISSUEMD_TEST_DATE: "2025-02-03", ISSUEMD_TEST_HOOKS: "1" });
+    expect(entries[0].env).toEqual({ ISSUEMD_TEST_DATE: "2025-02-03", ISSUEMD_TEST_HOOKS: "1", ...ambient });
   });
 
   test("hooks the test turned off are not turned on", async () => {
     const { value: during, entries } = await once({ ISSUEMD_TEST_HOOKS: "0" });
     expect(during).toEqual({ date: undefined, hooks: "0" });
-    expect(entries[0].env).toEqual({ ISSUEMD_TEST_HOOKS: "0" });
+    expect(entries[0].env).toEqual({ ISSUEMD_TEST_HOOKS: "0", ...ambient });
   });
 
   test("a call with an unreplayable variable is not rewritten (and is skipped as before)", async () => {
@@ -1245,7 +1249,7 @@ describe("the harvest pins the replay's date per call", () => {
     });
     expect(value).toEqual({ both: { date: "2026-12-08", hooks: "1" }, one: { date: "2026-12-08", hooks: "1" } });
     expect(after).toEqual({ date: undefined, hooks: undefined });
-    expect(entries.map((entry) => entry.env)).toEqual([{ ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1" }, { ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1" }]);
+    expect(entries.map((entry) => entry.env)).toEqual([{ ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1", ...ambient }, { ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1", ...ambient }]);
   });
 
   // Controller ruling: the pinned hooks must not change what a call does. An
