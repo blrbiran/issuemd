@@ -7,6 +7,7 @@
  *
  *   node scripts/golden.mjs harvest            run the suite with harvesting on; merge the calls into golden/corpus.json.gz: the tests seen take their
  *                                              fresh line numbers, retired tests' cases (scripts/retirements.json) stay, other unseen cases are pruned
+ *                                              (a non-default --tests subset prunes nothing)
  *   node scripts/golden.mjs record BUILD       replay each unrecorded case (all with --all) twice with BUILD; keep the deterministic ones with their outputs.
  *                                              An intended behavior change is accepted by re-recording the affected cases (--only/--source) with the new build.
  *   node scripts/golden.mjs verify [BUILD]     replay with BUILD (default .dist-test); exit 1 on any difference
@@ -45,7 +46,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { chooseTokenMode, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, same, settleRecord } from "./golden-lib.mjs";
+import { chooseTokenMode, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, partialHarvest, same, settleRecord } from "./golden-lib.mjs";
 import { testRanges } from "./test-ranges.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,7 +59,8 @@ const corpusPath = resolve(option("--corpus", join(root, "golden/corpus.json.gz"
 const jobs = Number(option("--jobs", String(availableParallelism())));
 const only = option("--only", undefined)?.split(",");
 const sourceFilter = option("--source", undefined)?.split(",");
-const testPaths = option("--tests", "src tests").split(" ");
+const testsOption = option("--tests", undefined);
+const testPaths = (testsOption ?? "src tests").split(" ");
 const reportPath = option("--report", undefined);
 const [mode, buildArg] = args;
 
@@ -101,8 +103,9 @@ function harvest() {
   }
   // Merge into the existing corpus (spec §13 B1): the tests seen now take
   // their fresh line numbers; the cases of retired tests live only here and
-  // stay; every other case this run did not see is pruned. A case keeps its
-  // recorded outputs; new cases need `record`.
+  // stay; every other case this run did not see is pruned, unless `--tests`
+  // ran a subset (then they all stay). A case keeps its recorded outputs;
+  // new cases need `record`.
   const previous = existsSync(corpusPath) ? loadCorpus() : { version: 2, blobs: {}, cases: [] };
   const skips = {};
   const skippedSources = {};
@@ -127,10 +130,12 @@ function harvest() {
     }
   }
   rmSync(dir, { recursive: true, force: true });
-  const { corpus: merged, stats } = mergeHarvest(previous, entries, retiredIds(), liveSources());
+  const partial = partialHarvest(testsOption);
+  if (partial) console.error(`harvest: --tests ${testsOption} is a subset; cases it did not see are kept (the default harvest prunes them)`);
+  const { corpus: merged, stats } = mergeHarvest(previous, entries, retiredIds(), liveSources(), { partial });
   const corpus = { ...merged, version: 2, skippedSources };
   saveCorpus(corpus);
-  const added = corpus.cases.length - stats.kept;
+  const added = corpus.cases.length - stats.kept - stats.unseen;
   console.log(JSON.stringify({ calls, cases: corpus.cases.length, added, ...stats, unrecorded: corpus.cases.filter((c) => !c.expected && !c.nondeterministic).length, skips, unattributed: corpus.cases.filter((c) => c.sources.length === 0).length, tokenFrom: corpus.cases.filter((c) => c.tokenFrom).length }));
 }
 

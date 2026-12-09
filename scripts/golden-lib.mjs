@@ -229,11 +229,16 @@ export const faithfulTo = (item, result) => !!item.observed && !item.observedCon
  *    retirement names it (it is the only oracle left for a deleted test);
  *    otherwise it is pruned.
  *  - A new case enters unrecorded.
+ *  - `partial` (a `--tests` subset ran): a previous case not observed now is
+ *    kept untouched (`unseen`), and only the tests of files this harvest
+ *    observed count as live, so a seen case keeps its other files' sources.
  *
  * Blobs no kept case references are dropped. The previous corpus is not
  * modified.
  */
-export function mergeHarvest(previous, entries, retired, liveSources) {
+export function mergeHarvest(previous, entries, retired, allLiveSources, { partial = false } = {}) {
+  const ran = new Set(entries.flatMap((entry) => [entry.source, entry.site].filter(Boolean).map(fileOf)));
+  const liveSources = partial ? new Set([...allLiveSources].filter((source) => ran.has(fileOf(source)))) : allLiveSources;
   const liveFiles = new Set([...liveSources].map(fileOf));
   const old = new Map(previous.cases.map((item) => [item.id, item]));
   const fresh = new Map();
@@ -258,6 +263,7 @@ export function mergeHarvest(previous, entries, retired, liveSources) {
   const cases = [];
   let kept = 0;
   let pruned = 0;
+  let unseen = 0;
   let reattributed = 0;
   for (const [id, item] of fresh) {
     const before = old.get(id);
@@ -284,13 +290,19 @@ export function mergeHarvest(previous, entries, retired, liveSources) {
     if (retired.has(id)) {
       kept++;
       cases.push(item);
+    } else if (partial) {
+      unseen++;
+      cases.push(item);
     } else pruned++;
   }
   cases.sort((a, b) => a.id.localeCompare(b.id));
   const used = new Set(cases.flatMap((item) => Object.values(item.files)));
   for (const key of Object.keys(blobs)) if (!used.has(key)) delete blobs[key];
-  return { corpus: { ...previous, blobs, cases }, stats: { kept, pruned, reattributed } };
+  return { corpus: { ...previous, blobs, cases }, stats: { kept, pruned, unseen, reattributed } };
 }
+
+/** Whether `harvest --tests <value>` runs less than the whole suite (anything but the default `src tests`): it then prunes nothing. */
+export const partialHarvest = (tests) => tests !== undefined && tests !== "src tests";
 
 /**
  * Rewrite one harvested call onto $CASE/d0…dN, adding the contents of its

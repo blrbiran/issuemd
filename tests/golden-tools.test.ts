@@ -8,7 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import ts from "typescript";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { caseId, chooseTokenMode, faithfulTo, harvestId, dateKeepers, dateReasons, laterDate, mergeHarvest, normalizeEntry, settleRecord, staleToken } from "../scripts/golden-lib.mjs";
+import { caseId, chooseTokenMode, faithfulTo, harvestId, dateKeepers, dateReasons, laterDate, mergeHarvest, normalizeEntry, partialHarvest, settleRecord, staleToken } from "../scripts/golden-lib.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { extractToken, maskedFiles, maskFileKeys, normalizeIdentityTokens } from "../scripts/golden-normalize.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
@@ -102,7 +102,7 @@ describe("mergeHarvest", () => {
   test("an unobserved case no retirement names is pruned, with its blobs", () => {
     expect(byName("stale")).toBeUndefined();
     expect(Object.keys(corpus.blobs).sort()).toEqual(["blob-live", "blob-new", "blob-retired"]);
-    expect(stats).toEqual({ kept: 2, pruned: 1, reattributed: 1 });
+    expect(stats).toEqual({ kept: 2, pruned: 1, unseen: 0, reattributed: 1 });
   });
 
   test("a new case enters unrecorded", () => {
@@ -157,6 +157,41 @@ describe("mergeHarvest", () => {
   test("a changed observation recomputes faithful", () => {
     const changed = { ...entries[0]!, observed: { ...observed, stdout: "other" } };
     expect(mergeHarvest(previous, [changed], new Set(), live).corpus.cases.find((item: { id: string }) => item.id === caseId(inputs("live"))).faithful).toBe(false);
+  });
+
+  // Round 73 final review (Minor 1): `harvest --tests <subset>` saw only some
+  // test files, so it must not delete what the other files observed.
+  describe("a partial harvest prunes nothing it did not see", () => {
+    const other = recorded("other", ["src/b.test.ts:7"], ["src/b.test.ts:8"]);
+    const both = { ...previous, cases: [...previous.cases, other, recorded("shared", ["src/a.test.ts:10", "src/b.test.ts:7"], ["src/a.test.ts:12", "src/b.test.ts:8"])] };
+    const liveBoth = new Set([...live, "src/b.test.ts:7"]);
+    const seen = [...entries, { normalized: inputs("shared"), source: "src/a.test.ts:30", site: "src/a.test.ts:33", observed }];
+    const { corpus: partial, stats: partialStats } = mergeHarvest(both, seen, new Set([caseId(inputs("retired"))]), liveBoth, { partial: true });
+    const find = (name: string) => partial.cases.find((item: { id: string }) => item.id === caseId(inputs(name)));
+
+    test("unseen cases stay untouched, with their blobs", () => {
+      expect(find("stale")).toEqual(previous.cases[2]);
+      expect(find("other")).toEqual(other);
+      expect(Object.keys(partial.blobs)).toContain("blob-stale");
+      expect(partialStats).toEqual({ kept: 3, pruned: 0, unseen: 2, reattributed: 2 });
+    });
+
+    test("a seen case keeps the sources of files the run did not observe", () => {
+      expect(find("shared").sources).toEqual(["src/a.test.ts:30", "src/b.test.ts:7"]);
+      expect(find("shared").sites).toEqual(["src/a.test.ts:33", "src/b.test.ts:8"]);
+    });
+
+    test("the same corpus harvested in full prunes them", () => {
+      const full = mergeHarvest(both, seen, new Set([caseId(inputs("retired"))]), liveBoth).corpus;
+      expect(full.cases.map((item: { id: string }) => item.id)).not.toContain(caseId(inputs("other")));
+      expect(full.cases.find((item: { id: string }) => item.id === caseId(inputs("shared"))).sources).toEqual(["src/a.test.ts:30"]);
+    });
+
+    test("only the default --tests is a full harvest", () => {
+      expect(partialHarvest(undefined)).toBe(false);
+      expect(partialHarvest("src tests")).toBe(false);
+      for (const subset of ["src", "tests", "src/write", "tests src", "src tests extra"]) expect(partialHarvest(subset), subset).toBe(true);
+    });
   });
 });
 
