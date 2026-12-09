@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
 import { setPidNamespaceReaderForTest } from "./lock.js";
@@ -20,7 +20,7 @@ afterAll(() => { rmSync(dir, { recursive: true, force: true }); __setTestHook(un
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 let seq = 0;
 const ledger = () => { const p = join(dir, `${++seq}.md`); writeFileSync(p, template); return p; };
-const lockOf = (path: string) => join(dir, `.${path.split("/").at(-1)}.issuemd-lock`);
+const lockOf = (path: string) => join(dir, `.${basename(path)}.issuemd-lock`);
 const dead = 999_999;
 
 test("a stale lock older than the threshold with a dead pid is reclaimed and the write succeeds", async () => {

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { built } from "./built.js";
 
 /**
@@ -47,7 +47,7 @@ function importGraph(entry: string): Map<string, Set<string>> {
 
 test("the read command module never reaches the write transaction", () => {
   const graph = importGraph(built("src/commands/read.js"));
-  const reached = [...graph.keys()].map((path) => path.slice(path.lastIndexOf("/") + 1));
+  const reached = [...graph.keys()].map((path) => basename(path));
   for (const name of FORBIDDEN) {
     expect({ name, reached: reached.includes(name) }).toEqual({ name, reached: false });
   }

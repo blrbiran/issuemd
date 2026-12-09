@@ -8,6 +8,7 @@ import { closeNotePointerLabel, inventoryCloseNotes, serializeCloseNote } from "
 import { closeNotesPreserved } from "./close-note-protection.js";
 import { parseLedger } from "./ledger.js";
 import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { fileURLToPath } from "node:url";
 
 // Round 40 C Task 4 (spec §4, §11 S1/S2; dogfood #235): older close-note
 // frames move into `<stem>.archive.md`, a pointer block stays in 附录, and
@@ -236,7 +237,7 @@ test.skipIf(!archiveWrites)("a crash after the frames landed: re-running reuses 
   const f = await withNotes();
   const before = sha(f.path);
   const preview = await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "1", "--dry-run"]);
-  const repo = new URL("..", import.meta.url).pathname;
+  const repo = fileURLToPath(new URL("..", import.meta.url));
   const child = Bun.spawn(["bun", "run", `${repo}bin/issuemd.ts`, "close", f.path, "1", "--notes-to-archive", "--keep-latest", "1", "--if-unchanged", gateOf(preview.stderr)], {
     stdout: "pipe", stderr: "pipe",
     env: { ...process.env, ISSUEMD_TEST_HOOKS: "1", ISSUEMD_TEST_FAULT: "ledger-write" },

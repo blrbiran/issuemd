@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { run } from "./cli.js";
 import { currentPidNamespace, lockContent, setPidNamespaceReaderForTest } from "./lock.js";
 
@@ -17,7 +17,7 @@ afterEach(() => { setPidNamespaceReaderForTest(undefined); });
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 let seq = 0;
 const ledger = () => { const p = join(dir, `${++seq}.md`); writeFileSync(p, template); return p; };
-const lockOf = (path: string) => join(dir, `.${path.split("/").at(-1)}.issuemd-lock`);
+const lockOf = (path: string) => join(dir, `.${basename(path)}.issuemd-lock`);
 const dead = 999_999;
 const stale = (token: string, pidns?: string) =>
   `${dead}\nhost=${hostname()}\n${pidns ? `pidns=${pidns}\n` : ""}started=2026-01-01T00:00:00.000Z\ntoken=${token}\n`;

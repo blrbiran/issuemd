@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook, type TestHook } from "./io.js";
 import { lockPath } from "./lock.js";
-import { archiveWrites } from "../tests/kit.js";
+import { archiveWrites, skipOnWin32, WIN32 } from "../tests/kit.js";
+import { shellWord } from "./cli-preview.js";
 
 const root = fs.mkdtempSync(join(tmpdir(), "issuemd-retry-"));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -117,7 +118,7 @@ test("a close --if-plan mismatch reports plan-changed after a ledger edit", asyn
   const dry = await preview(args);
   fs.appendFileSync(path, "\n<!-- edited -->\n");
   await expectRetry([...args, "--if-plan", dry.plan], "plan-changed", diskSnapshot(path),
-    `issuemd close: --if-plan no longer matches the candidate (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ${path})`, { id: "2" });
+    `issuemd close: --if-plan no longer matches the candidate (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ${shellWord(path)})`, { id: "2" });
 });
 
 test.skipIf(!archiveWrites).each([false, true])("a manifest edit after the plan check reports the right reason (ledger edited: %s)", async (editLedger) => {
@@ -268,7 +269,7 @@ test.each(["busy", "changed"] as const)("unlock keeps its checks when removal is
 const captureCases = (["close", "body", "compact"] as const).flatMap((verb) =>
   (["input-unstable", "ledger-changed"] as const).map((reason) => [verb, reason] as const));
 
-test.each(captureCases)("%s manifest capture reports %s", async (verb, reason) => {
+test.skipIf(skipOnWin32(WIN32.manifest)).each(captureCases)("%s manifest capture reports %s", async (verb, reason) => {
   const { dir, path } = fixture();
   const manifest = join(dir, "m.json");
   const body = join(dir, "body.md");

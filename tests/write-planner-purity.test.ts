@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import ts from "typescript";
+import { fileURLToPath } from "node:url";
 
 /**
  * Round 73 (spec §6.3, §13 I7): a write planner reads only through its
@@ -13,8 +14,10 @@ import ts from "typescript";
  * and io.js may lend their pure helpers (PURE_EXPORTS). Modules a task migrates into
  * a planner's direct imports are added to EXTRA below in that task.
  */
-const src = new URL("../src/", import.meta.url).pathname;
+const src = fileURLToPath(new URL("../src/", import.meta.url));
 const plannerDir = join(src, "write", "planners");
+/** A path under src/, spelled with "/" on every platform (the keys below). */
+const fromSrc = (path: string) => relative(src, path).split(sep).join("/");
 // Task 10a: reopen-workflow.ts reads the archive only through thunks the reopen planner passes.
 // Task 10b: close-workflow.ts (planOpenClose, planCloseBatchSteps) reads only through its services.
 // Task 10c: criteria-source.ts (planCriteriaMove) reads the archive only through the thunk the planner passes;
@@ -207,13 +210,14 @@ export function purityProblems(file: ts.SourceFile, checker: ts.TypeChecker): st
 }
 /** The problems of each text, as a module in src/write/planners/ (so `../../io.js` is the real one). */
 function problemsOf(texts: string[]): string[][] {
-  const paths = texts.map((_, at) => join(plannerDir, `__purity_probe_${at}.ts`));
+  // Spelled the way TypeScript asks the host for files: with "/" on every platform.
+  const paths = texts.map((_, at) => join(plannerDir, `__purity_probe_${at}.ts`).split(sep).join("/"));
   const probes = program([], new Map(paths.map((path, at) => [path, `${texts[at]}\nexport {};\n`])));
   return paths.map((path) => purityProblems(probes.getSourceFile(path)!, probes.getTypeChecker()));
 }
 
 test("the write planners exist", () => {
-  expect(walk(plannerDir).map((path) => relative(src, path)).sort()).toEqual(expect.arrayContaining([
+  expect(walk(plannerDir).map(fromSrc).sort()).toEqual(expect.arrayContaining([
     "write/planners/body.ts", "write/planners/issue.ts", "write/planners/criteria.ts", "write/planners/close.ts",
     "write/planners/compact.ts", "write/planners/sync.ts", "write/planners/maintenance.ts", "write/planners/adopt.ts",
   ]));
@@ -223,7 +227,7 @@ test("write planners do no IO of their own", () => {
   const files = [...walk(plannerDir), ...EXTRA.map((name) => join(src, name))];
   const planners = program(files);
   const problems = files.flatMap((path) => purityProblems(planners.getSourceFile(path)!, planners.getTypeChecker())
-    .filter((problem) => !ALLOWED[relative(src, path)]?.includes(problem)).map((problem) => `${relative(src, path)} ${problem}`));
+    .filter((problem) => !ALLOWED[fromSrc(path)]?.includes(problem)).map((problem) => `${fromSrc(path)} ${problem}`));
   expect(problems).toEqual([]);
 });
 

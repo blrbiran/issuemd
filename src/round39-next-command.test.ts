@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir, writerInDirs, archiveWrites, pinnedDate } from "../tests/kit.js";
+import { canonical, tempDir, writerInDirs, archiveWrites, pinnedDate, skipOnWin32, WIN32 } from "../tests/kit.js";
+import { fileURLToPath } from "node:url";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -102,10 +103,10 @@ test("--body-file=- also gets the stdin note", async () => {
 /** A shim `issuemd` on PATH, so a real shell can run the printed command. */
 const shimDir = join(root, "bin");
 mkdirSync(shimDir);
-const repo = new URL("..", import.meta.url).pathname;
+const repo = fileURLToPath(new URL("..", import.meta.url));
 writeFileSync(join(shimDir, "issuemd"), `#!/bin/sh\nexec bun run '${repo}bin/issuemd.ts' "$@"\n`);
 chmodSync(join(shimDir, "issuemd"), 0o755);
-const shells = ["/bin/sh", Bun.which("zsh"), Bun.which("bash")].filter((shell): shell is string => shell != null);
+const shells = [skipOnWin32(WIN32.binSh) ? undefined : "/bin/sh", Bun.which("zsh"), Bun.which("bash")].filter((shell): shell is string => shell != null);
 
 for (const shell of shells) {
   test(`the printed command round-trips through ${shell}`, async () => {

@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir, archiveWrites, pinnedDate } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, pinnedDate, skipOnWin32, WIN32 } from "../tests/kit.js";
+import { shellWord } from "./cli-preview.js";
 
 // Round 40 §4 / §12 R1 (dogfood #259): every --if-plan token binds the
 // ledger's identity (real path + parent directory identity) as well as its
@@ -49,20 +50,20 @@ const cwd = process.cwd();
 pinnedDate("2026-12-01");
 afterEach(() => { process.chdir(cwd); });
 
-type Verb = { name: string; text: string; args: (file: string, base: string) => string[]; setup?: (base: string) => void; archive?: true };
+type Verb = { name: string; text: string; args: (file: string, base: string) => string[]; setup?: (base: string) => void; archive?: true; manifest?: true };
 const verbs: Verb[] = [
   { name: "close --note (open row)", text: PROSE, archive: true, args: (file) => ["close", file, "2", "--status", "已修", "--note", "reviewed"] },
   { name: "close --note (closed row)", text: canonical, args: (file) => ["close", file, "1", "--note", "late review"] },
   { name: "compact --bodies keep-latest=1", text: ROUNDS, archive: true, args: (file) => ["compact", file, "--bodies", "keep-latest=1"] },
   {
-    name: "close --criteria-manifest", text: canonical, archive: true,
+    name: "close --criteria-manifest", text: canonical, archive: true, manifest: true,
     // One shared manifest, so only the ledger differs between A and B.
     setup: (base) => writeFileSync(join(base, "m.json"), JSON.stringify([{ id: "5", summary: null }])),
     args: (file, base) => ["close", file, "--criteria-manifest", join(base, "m.json")],
   },
   {
     // Fix wave: the body manifest's plan mismatch carries the same clause.
-    name: "body --from-manifest", text: canonical,
+    name: "body --from-manifest", text: canonical, manifest: true,
     setup: (base) => {
       writeFileSync(join(base, "b2.md"), "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n");
       writeFileSync(join(base, "bm.json"), JSON.stringify({ version: 1, items: [{ id: "2", file: join(base, "b2.md"), allowRemove: ["根因", "期望"] }] }));
@@ -72,7 +73,7 @@ const verbs: Verb[] = [
 ];
 
 for (const verb of verbs) {
-  test.skipIf(!archiveWrites && verb.archive === true)(`#259 ${verb.name}: the token binds the ledger it was previewed on`, async () => {
+  test.skipIf(!archiveWrites && verb.archive === true || verb.manifest === true && skipOnWin32(WIN32.manifest))(`#259 ${verb.name}: the token binds the ledger it was previewed on`, async () => {
     const f = pair(verb.text);
     verb.setup?.(f.base);
     const preview = await run([...verb.args(f.A, f.base), "--dry-run"]);
@@ -83,7 +84,7 @@ for (const verb of verbs) {
     const beforeB = sha(f.B);
     const other = await run([...verb.args(f.B, f.base), "--if-plan", token]);
     expect(other.code).toBe(4);
-    expect(other.stderr).toContain(`${BOUND}${f.B})`);
+    expect(other.stderr).toContain(`${BOUND}${shellWord(f.B)})`);
     expect(other.stderr.split("\n")[0]).toContain(BOUND);
     expect(sha(f.B)).toBe(beforeB);
     expect(existsSync(f.archiveB)).toBe(false);
@@ -107,7 +108,7 @@ for (const verb of verbs) {
     expect(sha(f.A)).not.toBe(beforeB);
   });
 
-  test.skipIf(!archiveWrites && verb.archive === true)(`#259 ${verb.name}: relative preview, absolute apply is the same ledger`, async () => {
+  test.skipIf(!archiveWrites && verb.archive === true || verb.manifest === true && skipOnWin32(WIN32.manifest))(`#259 ${verb.name}: relative preview, absolute apply is the same ledger`, async () => {
     const f = pair(verb.text);
     verb.setup?.(f.base);
     process.chdir(f.dirA);
@@ -127,7 +128,7 @@ test.skipIf(!archiveWrites)("#259 a byte-identical copy in the same directory is
   const token = planOf((await run([...args(f.A), "--dry-run"])).stderr);
   const result = await run([...args(C), "--if-plan", token]);
   expect(result.code).toBe(4);
-  expect(result.stderr).toContain(`${BOUND}${C})`);
+  expect(result.stderr).toContain(`${BOUND}${shellWord(C)})`);
   expect(readFileSync(C, "utf8")).toBe(PROSE);
   expect(existsSync(join(f.dirA, "y.archive.md"))).toBe(false);
 });

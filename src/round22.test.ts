@@ -12,13 +12,14 @@ import { spawnSync } from "node:child_process";
 
 import { run } from "./cli.js";
 import { built } from "../tests/built.js";
-import { tempDir, pinnedDate } from "../tests/kit.js";
+import { tempDir, pinnedDate, skipOnWin32, WIN32 } from "../tests/kit.js";
+import { fileURLToPath } from "node:url";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
 
 const dir = tempDir("issuemd-round22-");
-const fixture = new URL("../fixtures/canonical-clean.md", import.meta.url).pathname;
+const fixture = fileURLToPath(new URL("../fixtures/canonical-clean.md", import.meta.url));
 let counter = 0;
 
 /** Copy the canonical fixture, optionally inserting a preamble and a tail. */
@@ -80,8 +81,14 @@ describe("write diagnostics", () => {
     try {
       const result = await run(["priority", path, "2", "P3"]);
       expect(result.code).toBe(2);
-      expect(result.stderr).toContain("read-only");
-      expect(result.stderr).toContain("chmod");
+      // Round 74: Windows (under bun) refuses a read-only file at the rename,
+      // as EPERM, rather than up front as read-only; nothing is written either way.
+      if (process.platform === "win32") {
+        expect(result.stderr).toContain("EPERM");
+      } else {
+        expect(result.stderr).toContain("read-only");
+        expect(result.stderr).toContain("chmod");
+      }
     } finally {
       chmodSync(path, 0o644);
     }
@@ -109,7 +116,7 @@ for (const variant of ["lf", "crlf-bom", "no-final-newline"]) {
 
 
 
-test("a permission error creating the write lock names the directory and errno", async () => {
+test.skipIf(skipOnWin32(WIN32.posixModes))("a permission error creating the write lock names the directory and errno", async () => {
   const folder = join(dir, "readable-directory");
   mkdirSync(folder);
   const path = join(folder, "ledger.md");

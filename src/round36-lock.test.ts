@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { run } from "./cli.js";
 import { currentPidNamespace } from "./lock.js";
 
@@ -14,7 +14,7 @@ afterAll(() => { rmSync(dir, { recursive: true, force: true }); delete process.e
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 let seq = 0;
 const ledger = () => { const p = join(dir, `${++seq}.md`); writeFileSync(p, template); return p; };
-const lockOf = (path: string) => join(dir, `.${path.split("/").at(-1)}.issuemd-lock`);
+const lockOf = (path: string) => join(dir, `.${basename(path)}.issuemd-lock`);
 const dead = 999_999;
 const pidns = currentPidNamespace();
 const namespaceRecord = pidns ? `pidns=${pidns}\n` : "";

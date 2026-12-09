@@ -6,6 +6,8 @@ import { __setTestHook } from "./io.js";
 import { run } from "./cli.js";
 import { archiveInventory, parseLedger } from "./ledger.js";
 import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { fileURLToPath } from "node:url";
+import { shellWord } from "./cli-preview.js";
 
 // Round 40 §5 + §12 R2–R7, N1, N2 (dogfood #261): `close FILE ID ID…`
 // closes several open ids in one atomic write.
@@ -212,8 +214,8 @@ test("--note without --status names the first id and replays the whole batch", a
   const result = await run(["close", f.path, "2", "3", "4", "--note", "复核 通过", "--dry-run"]);
   expect(result.code).toBe(2);
   expect(result.stderr).toStartWith("issuemd close: #2 is open; --note on an open issue closes it, so name the closed status explicitly.");
-  expect(result.stderr).toContain(`  to close it:            issuemd close ${f.path} 2 3 4 --note '复核 通过' --dry-run --status 已修\n`);
-  expect(result.stderr).toContain(`issuemd body ${f.path} 2 --append --body-file -`);
+  expect(result.stderr).toContain(`  to close it:            issuemd close ${shellWord(f.path)} 2 3 4 --note '复核 通过' --dry-run --status 已修\n`);
+  expect(result.stderr).toContain(`issuemd body ${shellWord(f.path)} 2 --append --body-file -`);
   expect(sha(f.path)).toBe(before);
 });
 
@@ -223,7 +225,7 @@ test.skipIf(!archiveWrites)("fix wave: with no gate, the missing --status is nam
   const result = await run(["close", f.path, "2", "3", "--note", "复核"]);
   expect(result.code).toBe(2);
   expect(result.stderr).toStartWith("issuemd close: #2 is open; --note on an open issue closes it, so name the closed status explicitly.");
-  expect(result.stderr).toContain(`  to close it:            issuemd close ${f.path} 2 3 --note '复核' --status 已修 --dry-run\n`);
+  expect(result.stderr).toContain(`  to close it:            issuemd close ${shellWord(f.path)} 2 3 --note '复核' --status 已修 --dry-run\n`);
   expect(sha(f.path)).toBe(before);
   // The replayed command is a valid preview.
   const replay = await run(["close", f.path, "2", "3", "--note", "复核", "--status", "已修", "--dry-run"]);
@@ -310,7 +312,7 @@ test.skipIf(!archiveWrites)("a crash after the frames landed: re-running the bat
   const f = fresh();
   const before = sha(f.path);
   const gate = gateOf((await run(["close", f.path, "2", "3", "4", "--dry-run"])).stderr);
-  const repo = new URL("..", import.meta.url).pathname;
+  const repo = fileURLToPath(new URL("..", import.meta.url));
   const child = Bun.spawn(["bun", "run", `${repo}bin/issuemd.ts`, "close", f.path, "2", "3", "4", "--if-unchanged", gate], {
     stdout: "pipe", stderr: "pipe",
     env: { ...process.env, ISSUEMD_TEST_HOOKS: "1", ISSUEMD_TEST_FAULT: "ledger-write" },

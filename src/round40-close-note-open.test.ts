@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32 } from "../tests/kit.js";
+import { fileURLToPath } from "node:url";
+import { shellWord } from "./cli-preview.js";
 
 // Round 40 §3 + §12 R10/R11 (dogfood #265): `close --note` on an open issue
 // closes it, so it needs an explicit --status; earlier notes of a reopened
@@ -25,7 +27,7 @@ const show = async (path: string, id: string) => JSON.parse((await run(["show", 
 /** A shim `issuemd` on PATH, so a real shell can run the printed commands. */
 const shimDir = join(root, "bin");
 mkdirSync(shimDir);
-const repo = new URL("..", import.meta.url).pathname;
+const repo = fileURLToPath(new URL("..", import.meta.url));
 writeFileSync(join(shimDir, "issuemd"), `#!/bin/sh\nexec bun run '${repo}bin/issuemd.ts' "$@"\n`);
 chmodSync(join(shimDir, "issuemd"), 0o755);
 async function sh(command: string) {
@@ -55,9 +57,9 @@ test("open close --note without --status exits 2", async () => {
     const result = await run(["close", f.path, "2", ...args]);
     expect({ args, code: result.code }).toEqual({ args, code: 2 });
     expect(result.stderr).toContain("issuemd close: #2 is open; --note on an open issue closes it, so name the closed status explicitly.");
-    expect(result.stderr).toContain(`issuemd close ${f.path} 2`);
+    expect(result.stderr).toContain(`issuemd close ${shellWord(f.path)} 2`);
     expect(result.stderr).toContain("--status 已修");
-    expect(result.stderr).toContain(`issuemd body ${f.path} 2 --append --body-file -`);
+    expect(result.stderr).toContain(`issuemd body ${shellWord(f.path)} 2 --append --body-file -`);
     expect(result.stderr).toMatch(/printf '%s\\n' '\*\*复核记录（\d{4}-\d{2}-\d{2}）\*\*：…'/);
     expect(result.stderr).not.toContain("next:");
     expect(sha(f.path)).toBe(before);
@@ -81,7 +83,7 @@ test("--if-plan without --status on an open row is refused the same way", async 
   expect(sha(f.path)).toBe(before);
 });
 
-test("both printed commands run as printed", async () => {
+test.skipIf(skipOnWin32(WIN32.binSh))("both printed commands run as printed", async () => {
   // A path that needs quoting proves the shellWord quoting.
   const f = fresh("it's a ledger.md");
   const refused = await run(["close", f.path, "2", "--note", "复核 通过", "--drop-body"]);

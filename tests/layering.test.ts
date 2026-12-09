@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /**
  * Layering ratchet for the #286 split (docs/superpowers/specs/
@@ -15,7 +16,7 @@ import { join } from "node:path";
  * 2. `cli.ts` only shrinks. The ceiling is the size right after the current
  *    slice; a slice that moves code out must lower it in the same commit.
  */
-const root = new URL("../src/", import.meta.url).pathname;
+const root = fileURLToPath(new URL("../src/", import.meta.url));
 
 function read(name: string): string {
   return readFileSync(join(root, name), "utf8");

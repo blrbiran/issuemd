@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync, unlinkSync } from "node:fs";
 import { __setTestHook } from "./io.js";
 import { join } from "node:path";
 import { run } from "./cli.js";
@@ -145,8 +145,10 @@ test("new destination spelling through a different resolved parent is rejected",
   const token = await plan(args);
   const before = "write must not touch this existing destination\n";
   writeFileSync(join(b, "target.md"), before);
-  // The synthetic alias is recreated with the same path spelling.
-  rmSync(link);
+  // The synthetic alias is recreated with the same path spelling. unlink
+  // removes the link itself on every platform (bun's rmSync is EFAULT on a
+  // Windows directory link).
+  unlinkSync(link);
   symlinkSync(b, link, "dir");
   const result = await json([...args, "--if-unchanged", token]);
   expect(result.code).toBe(4);

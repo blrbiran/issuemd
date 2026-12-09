@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32 } from "../tests/kit.js";
+import { fileURLToPath } from "node:url";
 
 // Round 40 C Task 2 (spec §3.1, §3.2, §11 B1/B2/S1/S5; dogfood #246):
 // `expunge` moves closed single-id rows into a plain Markdown file and records
@@ -114,7 +115,7 @@ test("a crash after the target landed: rerunning finishes without duplicating ro
   const f = fresh();
   const before = sha(f.path);
   const preview = await run(["expunge", f.path, "1", "5", "--to", f.target, "--dry-run"]);
-  const repo = new URL("..", import.meta.url).pathname;
+  const repo = fileURLToPath(new URL("..", import.meta.url));
   const child = Bun.spawn(["bun", "run", `${repo}bin/issuemd.ts`, "expunge", f.path, "1", "5", "--to", f.target, "--if-unchanged", gateOf(preview.stderr)], {
     stdout: "pipe", stderr: "pipe",
     env: { ...process.env, ISSUEMD_TEST_HOOKS: "1", ISSUEMD_TEST_FAULT: "ledger-write" },
@@ -302,7 +303,7 @@ test("a crash after the target landed with attachments: the rerun does not dupli
   const before = sha(f.path);
   const preview = await run(["expunge", f.path, "1", "--to", f.target, "--dry-run"]);
   expect(preview.code).toBe(0);
-  const repo = new URL("..", import.meta.url).pathname;
+  const repo = fileURLToPath(new URL("..", import.meta.url));
   const child = Bun.spawn(["bun", "run", `${repo}bin/issuemd.ts`, "expunge", f.path, "1", "--to", f.target, "--if-unchanged", gateOf(preview.stderr)], {
     stdout: "pipe", stderr: "pipe",
     env: { ...process.env, ISSUEMD_TEST_HOOKS: "1", ISSUEMD_TEST_FAULT: "ledger-write" },
@@ -401,6 +402,7 @@ test("whitespace-only lines next to an attachment stay in the ledger; an unwrita
   writeFileSync(f.path, text);
   expect((await expunge(f.path, f.target, ["1"])).applied.code).toBe(0);
   expect(read(f.path)).toContain("\n  \n");
+  if (skipOnWin32(WIN32.posixModes)) return;
   const locked = join(f.dir, "locked");
   mkdirSync(locked);
   chmodSync(locked, 0o500);

@@ -68,6 +68,7 @@ test("version flag reports the package version and appears in help", async () =>
   const version = await run(["--version"]);
   expect(version.code).toBe(0);
   expect(version.stderr).toBe("");
-  expect(version.stdout).toMatch(new RegExp(`^${pkg.version.replace(/\./g, "\\.")} \\(build: /.*\\)\\n$`));
+  // The build path is absolute: "/…" on POSIX, "D:\…" on Windows.
+  expect(version.stdout).toMatch(new RegExp(`^${pkg.version.replace(/\./g, "\\.")} \\(build: (?:/|[A-Za-z]:\\\\).*\\)\\n$`));
   expect((await run(["--help"])).stdout).toContain("issuemd --version");
 });
