@@ -31,7 +31,7 @@ import {
 import { archivedCitations, reservedProseReferences } from "../../ledger-search.js";
 import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
 import { criteriaAliasWriteHint, introducedDuplicateNote, normaliseBody, withBodyBudget, withStampCounts } from "../text.js";
-import { diagnosticKey } from "../../diagnostic-key.js";
+import { diagnosticsBeyond } from "../../diagnostic-key.js";
 import { bodyIdsOf } from "../../document-index.js";
 import { planReopenCandidate, REOPEN_HISTORY_LABEL } from "../../reopen-workflow.js";
 
@@ -460,11 +460,6 @@ export const planSplit: Planner<SplitInput> = (snap, { idText }) => {
     : [];
   const rowIds = new Set(spans.map(spanText));
   const priorW212 = checkParsedLedger(ledger, file).warnings.filter(({ code }) => code === "W212");
-  const priorCounts = new Map<string, number>();
-  for (const diagnostic of priorW212) {
-    const key = diagnosticKey(diagnostic);
-    priorCounts.set(key, (priorCounts.get(key) ?? 0) + 1);
-  }
   const addedW212: Diagnostic[] = [];
   return {
     change: { candidate: lines },
@@ -473,15 +468,7 @@ export const planSplit: Planner<SplitInput> = (snap, { idText }) => {
     gate: {
       receipt: `#${idText} split into ${rowIds.size} rows`,
       tolerate: (diagnostic) => diagnostic.code === "E102" && diagnostic.id != null && rowIds.has(diagnostic.id),
-      observeCheck: (report) => {
-        const remaining = new Map(priorCounts);
-        for (const diagnostic of report.warnings.filter(({ code }) => code === "W212")) {
-          const key = diagnosticKey(diagnostic);
-          const count = remaining.get(key) ?? 0;
-          if (count > 0) remaining.set(key, count - 1);
-          else addedW212.push(diagnostic);
-        }
-      },
+      observeCheck: (report) => void addedW212.push(...diagnosticsBeyond(report.warnings.filter(({ code }) => code === "W212"), priorW212)),
     },
     finish: (result: CliResult) => {
       if (result.code !== 0) return result;

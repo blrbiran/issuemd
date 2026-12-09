@@ -13,7 +13,7 @@ import { ManifestError } from "./body-manifest.js";
 import { closeNotesPreserved, hasCloseNoteSignatures } from "./close-note-protection.js";
 
 import { structuralView, parseLedger, Diagnostic } from "./ledger.js";
-import { diagnosticKey } from "./diagnostic-key.js";
+import { diagnosticsBeyond } from "./diagnostic-key.js";
 import { checkLedger, checkLedgerWithIndex, checkParsedLedger, CheckScope } from "./ledger-check.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 
@@ -366,43 +366,18 @@ function gateCandidateIn(
   }
   const after = checked.errors;
   observeCheck?.(checked, parsed);
-  // Count, don't set: several codes (E110, E108, E122, …) carry no id, so a
-  // second copy of an error that already exists must still be refused. One
-  // baseline error buys exactly one identical candidate error, no more.
-  const budget = new Map<string, number>();
-  for (const diagnostic of before) {
-    const key = diagnosticKey(diagnostic);
-    budget.set(key, (budget.get(key) ?? 0) + 1);
-  }
-  const introduced = after.filter((diagnostic) => {
-    const key = diagnosticKey(diagnostic);
-    const remaining = budget.get(key) ?? 0;
-    if (remaining === 0) return true;
-    budget.set(key, remaining - 1);
-    return false;
-  });
+  // A second copy of an error that already exists must still be refused.
+  const introduced = diagnosticsBeyond(after, before);
   const refused = tolerate ? introduced.filter((diagnostic) => !tolerate(diagnostic)) : introduced;
   // Warnings the candidate adds, for the --json receipt: existing noise (W274
   // on every write, W202 on old text) must not be re-reported each time. The
   // baseline is the same ledger re-checked before the change, counted like
   // errors so one pre-existing copy buys exactly one identical candidate copy.
-  const warnBudget = new Map<string, number>();
   // The errors scope has no candidate warnings to compare, so it does not
   // re-check the source for a baseline either.
   const sourceWarnings = scope === "errors" ? [] : baselineWarnings?.parsed === source ? baselineWarnings.warnings : checkParsedLedger(source, file).warnings;
-  for (const diagnostic of sourceWarnings) {
-    const key = diagnosticKey(diagnostic);
-    warnBudget.set(key, (warnBudget.get(key) ?? 0) + 1);
-  }
-  const introducedWarnings = checked.warnings.filter((diagnostic) => {
-    // W289 is reported by the next check, even when this edit drops the last link.
-    if (diagnostic.code === "W289") return false;
-    const key = diagnosticKey(diagnostic);
-    const remaining = warnBudget.get(key) ?? 0;
-    if (remaining === 0) return true;
-    warnBudget.set(key, remaining - 1);
-    return false;
-  });
+  // W289 is reported by the next check, even when this edit drops the last link.
+  const introducedWarnings = diagnosticsBeyond(checked.warnings.filter((diagnostic) => diagnostic.code !== "W289"), sourceWarnings);
   if (refused.length > 0) {
     return err(
       `issuemd: refusing to write; the change would introduce ${refused.length} error(s):\n` +
@@ -411,20 +386,7 @@ function gateCandidateIn(
     );
   }
   if (allowLost) {
-    const remaining = new Map<string, number>();
-    for (const diagnostic of after) {
-      const key = diagnosticKey(diagnostic);
-      remaining.set(key, (remaining.get(key) ?? 0) + 1);
-    }
-    const lost = before.filter((diagnostic) => {
-      const key = diagnosticKey(diagnostic);
-      const count = remaining.get(key) ?? 0;
-      if (count > 0) {
-        remaining.set(key, count - 1);
-        return false;
-      }
-      return !allowLost(diagnostic);
-    });
+    const lost = diagnosticsBeyond(before, after).filter((diagnostic) => !allowLost(diagnostic));
     if (lost.length > 0) {
       const detail = lost.map((diagnostic) => {
         const fix = diagnostic.code === "E106" && diagnostic.id
