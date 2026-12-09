@@ -44,7 +44,7 @@ function walk(dir: string): string[] {
   });
 }
 
-const FORBIDDEN_MODULES = /^(?:node:)?(?:fs(?:\/promises)?|process|child_process)$|(?:^|\/)(?:io|lock|archive-file|archive-index)\.js$/;
+const FORBIDDEN_MODULES = /^(?:node:)?(?:fs(?:\/promises)?|process|child_process|module)$|(?:^|\/)(?:io|lock|archive-file|archive-index)\.js$/;
 /** The pure exports of a forbidden module a planner may import by value (I7 forbids only the IO). */
 const PURE_EXPORTS: [RegExp, Set<string>][] = [
   [/(?:^|\/)archive-file\.js$/, new Set(["serializeArchiveFrame", "payloadSha", "archiveNameOf", "findFrame", "sectionFrameTitle", "archiveHolders", "archiveCopyFix", "framesAfterAppend"])],
@@ -78,8 +78,8 @@ const FORBIDDEN_CALLS = [
   "retryPreview", "currentSnapshot", "archiveNameHint",
 ];
 /** Host globals a planner may not touch (the clock, the process, require, locale, reflection, the global object). */
-const GLOBALS = new Set(["process", "Date", "require", "Intl", "Reflect", "globalThis"]);
-const USES = ["process", "new Date", "Date()", "Date.now", "require()", "Intl", "Reflect", "globalThis"];
+const GLOBALS = new Set(["process", "Date", "require", "Intl", "Reflect", "globalThis", "global", "eval", "Function"]);
+const USES = ["process", "new Date", "Date()", "Date.now", "Date", "require()", "require", "Intl", "Reflect", "globalThis", "global", "eval", "Function"];
 
 /**
  * Round 74: the scan reads the TypeScript AST with a checker, not the text,
@@ -115,6 +115,14 @@ function ioName(checker: ts.TypeChecker, symbol: ts.Symbol | undefined): string 
   const name = decl && nameOf(decl)?.getText();
   return name && FORBIDDEN_CALLS.includes(name) ? name : undefined;
 }
+/** The members of a module object (a namespace import, an `await import(…)` value), or undefined. */
+function moduleMembers(checker: ts.TypeChecker, node: ts.Expression): ts.Symbol[] | undefined {
+  let symbol = checker.getSymbolAtLocation(node);
+  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  if (symbol && symbol.flags & ts.SymbolFlags.ValueModule) return checker.getExportsOfModule(symbol);
+  const type = checker.getTypeAtLocation(node).symbol;
+  return type && type.flags & ts.SymbolFlags.ValueModule ? checker.getExportsOfModule(type) : undefined;
+}
 /** A member or key name: never free, an IO function only when it resolves to one (`shared.loadFile`). */
 const memberName = (id: ts.Identifier) => {
   const parent = id.parent;
@@ -147,6 +155,12 @@ export function purityProblems(file: ts.SourceFile, checker: ts.TypeChecker): st
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])) {
       moduleProblem(node.arguments[0].text, false, undefined, true);
     }
+    // `ns["loadFile"]`, `m[k]` with a literal-typed key: the member it names.
+    if (ts.isElementAccessExpression(node)) {
+      const key = checker.getTypeAtLocation(node.argumentExpression);
+      const name = ioName(checker, key.isStringLiteral() ? checker.getTypeAtLocation(node.expression).getProperty(key.value) : undefined);
+      if (name) names.add(name);
+    }
     if ((ts.isImportSpecifier(node) || ts.isExportSpecifier(node)) && !node.isTypeOnly && !(ts.isImportSpecifier(node) && node.parent.parent.isTypeOnly)) {
       const imported = (node.propertyName ?? node.name).text;
       if (FORBIDDEN_CALLS.includes(imported)) names.add(imported);
@@ -160,14 +174,28 @@ export function purityProblems(file: ts.SourceFile, checker: ts.TypeChecker): st
       const member = memberName(node);
       const name = symbol ? ioName(checker, symbol) : !member && FORBIDDEN_CALLS.includes(node.text) ? node.text : undefined;
       if (name) names.add(name);
+      // A module object used whole (`Object.values(ns)`, `f(ns)`, `ns[k]` with an open key) hands out its IO functions.
+      const parent = node.parent;
+      const named = (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent) && checker.getTypeAtLocation(parent.argumentExpression).isStringLiteral()) &&
+        parent.expression === node;
+      // Destructuring by key names members too (the binding rule resolves each); a `...rest` takes them all.
+      const destructured = ts.isVariableDeclaration(parent) && parent.initializer === node && ts.isObjectBindingPattern(parent.name) &&
+        parent.name.elements.every((element) => !element.dotDotDotToken);
+      if (!member && !named && !destructured && !(ts.isVariableDeclaration(parent) && parent.name === node) && !ts.isNamespaceImport(parent)) {
+        for (const io of moduleMembers(checker, node)?.map((symbol) => ioName(checker, symbol)) ?? []) if (io) names.add(io);
+      }
       if (!member && GLOBALS.has(node.text) && (!symbol || symbol.declarations?.every((decl) => decl.getSourceFile().isDeclarationFile))) {
-        const parent = node.parent;
+        // Date: its pure statics (`Date.parse`, `Date.UTC`) and `instanceof Date` stay allowed; every other use reads the clock or hands it on.
+        const key = ts.isPropertyAccessExpression(parent) ? parent.name.text
+          : ts.isElementAccessExpression(parent) && ts.isStringLiteralLike(parent.argumentExpression) ? parent.argumentExpression.text : undefined;
         if (node.text === "Date") {
           if (ts.isNewExpression(parent) && parent.expression === node) uses.add("new Date");
           else if (ts.isCallExpression(parent) && parent.expression === node) uses.add("Date()");
-          else if (ts.isPropertyAccessExpression(parent) && parent.expression === node && parent.name.text === "now") uses.add("Date.now");
+          else if ((ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === node) {
+            if (key === undefined || key === "now") uses.add("Date.now");
+          } else if (!(ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword && parent.right === node)) uses.add("Date");
         } else if (node.text === "require") {
-          if (ts.isCallExpression(parent) && parent.expression === node) uses.add("require()");
+          uses.add(ts.isCallExpression(parent) && parent.expression === node ? "require()" : "require");
         } else uses.add(node.text);
       }
     }
@@ -286,4 +314,26 @@ test("the scan reads code: comments, strings and local bindings are not IO; alia
   expect(wrapped).toEqual(["names loadFile"]);
   // A parameter is a thunk the caller passes (the sanctioned way in), not the IO function.
   expect(thunk).toEqual([]);
+});
+
+test("element access, global.*, eval, createRequire and aliases of the host are caught (round 74 review)", () => {
+  const cases: [string, string[]][] = [
+    [`import * as shared from "../../cli-shared.js";\nexport const r = (p: string) => shared["loadFile"](p);`, ["names loadFile"]],
+    [`export async function f() { const m = await import("../../cli-shared.js"); return m["loadFile"]; }`, ["names loadFile"]],
+    [`export const e = global.process.env;`, ["uses global"]],
+    [`export const t = global.Date.now();`, ["uses global"]],
+    [`import { createRequire } from "node:module";\nexport const req = createRequire(import.meta.url);`, ["imports node:module"]],
+    [`export const e = eval("process.env");`, ["uses eval"]],
+    [`const D = Date;\nexport const d = new D();`, ["uses Date"]],
+    [`const req = require;\nexport const fs = req("node:fs");`, ["uses require"]],
+    [`export const t = Date["now"]();`, ["uses Date.now"]],
+    [`import * as shared from "../../cli-shared.js";\nexport const all = Object.values(shared);`, ["names loadFile"]],
+    [`import * as shared from "../../cli-shared.js";\nconst k = "loadFile" as const;\nexport const r = shared[k];`, ["names loadFile"]],
+    // Still allowed: pure Date statics, instanceof, a member of an IO module that is not IO, a local named global.
+    [`export const d = Date.parse("2026-01-01") + Date.UTC(2026, 0); export const isDate = (x: unknown) => x instanceof Date;`, []],
+    [`import * as shared from "../../cli-shared.js";\nexport const o = shared.OPTIONS;`, []],
+    [`export function f(global: { x: number }) { return global.x; }`, []],
+  ];
+  const found = problemsOf(cases.map(([text]) => text));
+  expect(cases.map(([text], at) => [text, found[at]!.filter((problem) => !/^names (?!loadFile)/.test(problem))])).toEqual(cases);
 });
