@@ -50,7 +50,7 @@ export type CompactInput = {
   json: boolean;
 };
 
-export function changedCompactPlan(context: RunContext, changed: CompactIntentChange[]): CliResult {
+function changedCompactPlan(context: RunContext, changed: CompactIntentChange[]): CliResult {
   const summary = changed.slice(0, 5).map(({ id, label, why }) => `${id.startsWith("#") ? id : `#${id}`} ${label}: ${why}`).join("; ");
   const more = changed.length > 5 ? `; ${changed.length - 5} more` : "";
   return retryPreview(context, `issuemd compact: the reviewed move changed (${summary}${more}); re-run --dry-run\n`, "plan-changed", { changed });

@@ -31,7 +31,7 @@ import { inventoryExpungeTo, setExpungeTo } from "../../expunge-to.js";
 import { expungeConservationProblem, planExpunge, targetTailDiff } from "../../expunge.js";
 import { expungeOperationDestination } from "../../expunge-destination.js";
 
-export type PruneInput = { idText: string; toArchive: boolean };
+type PruneInput = { idText: string; toArchive: boolean };
 
 const errorIdentity = (diagnostics: Diagnostic[]) => diagnostics
   .map(({ code, id, message, expected, actual }) => `${code}|${id ?? ""}|${message}|${expected ?? ""}|${actual ?? ""}`)
@@ -137,7 +137,7 @@ function planToArchive(snap: WriteSnapshot, idText: string, target: ArchivePrune
   };
 }
 
-export type ExpungeInput = { ids: readonly string[]; to: string; json: boolean };
+type ExpungeInput = { ids: readonly string[]; to: string; json: boolean };
 
 const verb = "issuemd expunge";
 

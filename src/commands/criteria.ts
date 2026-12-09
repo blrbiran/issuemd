@@ -14,9 +14,9 @@ import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
 import { readBodyFile, readCriteriaFile } from "./write-shared.js";
 
-export const CRITERIA_ONE_LINE_HINT = "pass the criteria as a list with --criteria-file PATH|-";
+const CRITERIA_ONE_LINE_HINT = "pass the criteria as a list with --criteria-file PATH|-";
 
-export function criteriaBlockProblem(lines: string[]): string | undefined {
+function criteriaBlockProblem(lines: string[]): string | undefined {
   if (lines.some((line) => /<!--|-->/.test(line))) return "it contains an HTML comment delimiter";
   // Interior blank lines change how the block reads as a list and would be
   // filtered out on the way in; refuse rather than silently drop them
@@ -82,9 +82,9 @@ export function criteriaInput(context: RunContext, v: Values, verb: "criteria" |
   return { lines, ...(note ? { note } : {}) };
 }
 
-export const LIST_ITEM_ANY = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
+const LIST_ITEM_ANY = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
 
-export function parseLabelLineSafe(line: string): boolean {
+function parseLabelLineSafe(line: string): boolean {
   // Mirrors the reader's label grammar closely enough to refuse a label line
   // that would split the criteria block; `bodyLabels` is the authority. Read
   // it under a criteria label: a colon-less `**X**（…）` there is content

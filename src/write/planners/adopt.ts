@@ -18,7 +18,7 @@ import { lostArchiveMarkers, markerLossRefusal } from "../../marker-guard.js";
 import { adopt, type Decision } from "../../adopt.js";
 import type { Planner } from "../types.js";
 
-export type AdoptInput = { report?: string };
+type AdoptInput = { report?: string };
 
 export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath }) => {
   const { file } = snap;
@@ -128,7 +128,7 @@ function convertedErrors(converted: readonly string[], source: readonly string[]
 
 const KEPT_KINDS = new Set<Decision["kind"]>(["cited-table", "kept-row", "foreign-section", "preamble", "orphan-body", "section-prose", "kept-section-text"]);
 
-export function renderAdoptReport(file: string, changes: string[], decisions: Decision[], dryRun = false): string {
+function renderAdoptReport(file: string, changes: string[], decisions: Decision[], dryRun = false): string {
   const out = [`adopt: ${file}`, ""];
   out.push("机械改动：");
   out.push(...(changes.length ? changes.map((change) => `  - ${change}`) : ["  （无）"]));

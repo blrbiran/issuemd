@@ -129,7 +129,7 @@ export const planBound = (file: string) =>
   `(a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ${shellWord(file)})`;
 
 /** Whether `body --to-archive` would take an oversized body (the W201 advisor in body-advice.ts, or a planner's snapshot). */
-export type BodyAdvisor = (candidate: ReturnType<typeof parseLedger>, loadSource: () => ArchiveAdviceSource | undefined) => string | undefined;
+type BodyAdvisor = (candidate: ReturnType<typeof parseLedger>, loadSource: () => ArchiveAdviceSource | undefined) => string | undefined;
 
 /** Add W201 and the over-limit JSON to a result; the archive is consulted only through `advise`. */
 export function withBodyBudget(

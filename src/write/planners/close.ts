@@ -58,9 +58,9 @@ import { noChanges } from "../noop.js";
 import { checkLedger, checkParsedLedger } from "../../ledger-check.js";
 
 /** The `--note`/`--note-file` text as the command read it: its lines and their digest. */
-export type CloseNoteText = { lines: string[]; digest: string };
+type CloseNoteText = { lines: string[]; digest: string };
 
-export type CloseInput = {
+type CloseInput = {
   idText: string;
   /** The command's flags, read only. */
   v: Values;
@@ -81,7 +81,7 @@ export type CloseInput = {
  * compare (`bound`, at the point the token is made) and the executor's
  * (`WritePlan.token.stale`) print the same text.
  */
-export const closeStaleWording = (file: string, bound?: true) =>
+const closeStaleWording = (file: string, bound?: true) =>
   `issuemd close: --if-plan no longer matches the candidate${bound ? ` ${planBound(file)}` : ""}\n`;
 
 /** What planOpenClose reads besides its input: the snapshot, and the command's archive hint and stale-plan refusal. */
@@ -218,7 +218,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
  * delete-on-reclose hazard, dogfood #183) is needed. Only --note/--note-file
  * apply; every other write flag would mean "change the row" and is refused.
  */
-export function planClosedNote(snap: WriteSnapshot, input: CloseInput & { note: CloseNoteText }, found: FoundRow, closeDate: string): WritePlan | CliResult {
+function planClosedNote(snap: WriteSnapshot, input: CloseInput & { note: CloseNoteText }, found: FoundRow, closeDate: string): WritePlan | CliResult {
   const { file, dryRun } = snap;
   const { loaded, ledger } = snap.source;
   const { idText, v, note, supersedes } = input;
@@ -307,7 +307,7 @@ export function planClosedNote(snap: WriteSnapshot, input: CloseInput & { note: 
 }
 
 /** A closed row without a note: the resumed close (no changes), or a criteria cell update. */
-export function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow): WritePlan | CliResult {
+function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow): WritePlan | CliResult {
   const { file } = snap;
   const { loaded, ledger } = snap.source;
   const { idText, v, cellCriteria } = input;
@@ -566,7 +566,7 @@ export function unserialisableCriteria(moves: PlannedCriteriaMove[]): string | u
   return undefined;
 }
 
-export type CriteriaToArchiveInput = { idText: string; summary: string | null };
+type CriteriaToArchiveInput = { idText: string; summary: string | null };
 
 export const planCloseCriteriaToArchive: Planner<CriteriaToArchiveInput> = (snap, { idText, summary }) => {
   const verb = "issuemd close --criteria-to-archive";
@@ -679,7 +679,7 @@ export function closeNoteMoveLines(moves: readonly CloseNoteMove[], archiveName:
   return moves.map(({ id, keys, kept }) => `#${id} close note${keys.length === 1 ? "" : "s"} ${keys.join(", ")} ${dry ? "would move" : "moved"} to ${archiveName} (kept in 附录: ${kept.join(", ")})`);
 }
 
-export type NotesToArchiveInput = { idText: string; keepLatest: number; json: boolean };
+type NotesToArchiveInput = { idText: string; keepLatest: number; json: boolean };
 
 export const planCloseNotesToArchive: Planner<NotesToArchiveInput> = (snap, { idText, keepLatest, json }) => {
   const verb = "issuemd close --notes-to-archive";
@@ -731,7 +731,7 @@ export const planCloseNotesToArchive: Planner<NotesToArchiveInput> = (snap, { id
   };
 };
 
-export type SectionInput = {
+type SectionInput = {
   mode: "drop" | "to-archive" | "from-archive";
   title: string;
   /** `--occurrence`; `--drop` reports a bad value after the ledger opens (today's order). */

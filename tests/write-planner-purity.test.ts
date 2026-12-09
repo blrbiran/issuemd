@@ -73,6 +73,10 @@ const FORBIDDEN_TEXT: [RegExp, string][] = [
   [/\bDate\s*\(/, "Date()"],
   [/\bDate\s*\.\s*now\b/, "Date.now"],
   [/\brequire\s*\(/, "require()"],
+  // Round 73 fix wave: no planner needs them; each reaches the host (locale,
+  // reflection, the global object, and through it process) past the rules above.
+  // (Not freeIdentifier's global regex: `test` on it would keep lastIndex between files.)
+  ...["Intl", "Reflect", "globalThis"].map((name): [RegExp, string] => [new RegExp(freeIdentifier(name).source), name]),
 ];
 
 const STATIC_IMPORT = /(?:^|[;\n}])\s*(import|export)\s+(type\s+)?([^;'"]*?)\s*from\s*(["'])([^"']+)\4/g;
@@ -181,4 +185,9 @@ test("the purity scan catches what it forbids", () => {
   expect(caught(`Date.now()`)).toBe(true);
   expect(caught(`const d = snap.dates().today;`)).toBe(false);
   expect(caught(`const { processed } = x; const toDate = 1;`)).toBe(false);
+  // The host's locale, reflection and global object, as free identifiers only.
+  expect(caught(`new Intl.DateTimeFormat().format(x)`)).toBe(true);
+  expect(caught(`Reflect.get(x, "y")`)).toBe(true);
+  expect(caught(`globalThis["process"]`)).toBe(true);
+  expect(caught(`const y = snap.Intl; const myReflect = 1; const globalThisy = 2;`)).toBe(false);
 });

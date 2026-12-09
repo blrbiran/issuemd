@@ -29,7 +29,7 @@ export type Refusal = CliResult;
  * `--if-plan` wrapping (a hand-written no-op, or a usage refusal that must keep
  * its own exit code).
  */
-export type Done = { done: CliResult };
+type Done = { done: CliResult };
 
 /** Checked before the ledger is opened; each variant carries the verb's own wording (spec §13 I8). */
 export type PreviewGuard =
@@ -101,7 +101,7 @@ export type ManifestOpenKind = "body" | "criteria" | "compact";
  * the `stale` wording a mismatch is refused with), or made by the planner
  * (`WritePlan.token`, which carries its own wording).
  */
-export type PlanTokenPolicy = (
+type PlanTokenPolicy = (
   | { compute: (snap: WriteSnapshot, candidate: readonly string[]) => string; stale: string }
   | { compute?: never; stale?: never }
 ) & {
@@ -120,7 +120,7 @@ export type PlanTokenPolicy = (
  * A file other than the ledger and its archive that the write produces (spec
  * §13 B3/I10). Each target says when it is written and carries its own words.
  */
-export type ExtraTarget = ExpungeToTarget | FileTarget;
+type ExtraTarget = ExpungeToTarget | FileTarget;
 
 /**
  * `expunge --to` (phase "before-ledger"): published under the ledger lock

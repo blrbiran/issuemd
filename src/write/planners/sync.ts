@@ -90,7 +90,7 @@ export const planSyncFixTables: Planner<NoInput> = (snap) => ({
   gate: { receipt: "sync --fix-tables" },
 });
 
-export type SyncTitlesInput = {
+type SyncTitlesInput = {
   prefer: "body" | "table";
   /** `--prefer` as given (undefined when absent: the body is preferred, but not chosen). */
   preferGiven: string | undefined;
@@ -209,7 +209,7 @@ export const planSyncTitles: Planner<SyncTitlesInput> = (snap, { prefer, preferG
   };
 };
 
-export function fixTables(lines: string[], ledger: ReturnType<typeof parseLedger>): string[] {
+function fixTables(lines: string[], ledger: ReturnType<typeof parseLedger>): string[] {
   const missing = ledger.blocks.filter((block) => !block.separator);
   let result = [...lines];
   for (const block of [...missing].sort((a, b) => b.line - a.line)) {
@@ -239,11 +239,11 @@ export function fixTables(lines: string[], ledger: ReturnType<typeof parseLedger
   return result;
 }
 
-export function canonicalHeaderLine(width: number): string {
+function canonicalHeaderLine(width: number): string {
   return width === 4 ? formatRow(["#", "状态", "P", "摘要"]) : formatRow(["#", "状态", "P", "摘要", "判据"]);
 }
 
-export const COLUMN_HEADERS: Record<number, string> = {
+const COLUMN_HEADERS: Record<number, string> = {
   4: "# | 状态 | P | 摘要",
   5: "# | 状态 | P | 摘要 | 判据",
 };
@@ -303,7 +303,7 @@ export const planSyncMergeNearby: Planner<NoInput> = (snap) => {
   };
 };
 
-export type SyncCriteriaLabelsInput = { force: boolean };
+type SyncCriteriaLabelsInput = { force: boolean };
 
 export const planSyncCriteriaLabels: Planner<SyncCriteriaLabelsInput> = (snap, { force }) => {
   const { file } = snap;
@@ -360,7 +360,7 @@ export const planSyncCriteriaLabels: Planner<SyncCriteriaLabelsInput> = (snap, {
   };
 };
 
-export type SyncCriteriaItemsInput = { confirm: boolean; dropRecord: string | undefined };
+type SyncCriteriaItemsInput = { confirm: boolean; dropRecord: string | undefined };
 
 /**
  * Heuristic splits describe what the cell *could* have been, not what it
@@ -526,7 +526,7 @@ function planDropRecord(
   };
 }
 
-export type SyncFixHashesInput = { requireComplete: boolean };
+type SyncFixHashesInput = { requireComplete: boolean };
 
 export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireComplete }) => {
   const { loaded, ledger, warnings } = snap.source;

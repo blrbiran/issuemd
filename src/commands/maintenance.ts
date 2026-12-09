@@ -87,7 +87,7 @@ export function cmdUnlock(context: RunContext, rest: string[], v: Values): CliRe
   return envelope(0, true) ?? { code: 0, stdout: "", stderr: lines.join("\n") + `\nremoved ${info.path}\n` };
 }
 
-export function unlockReceipt(file: string, present: boolean, dryRun: boolean): string {
+function unlockReceipt(file: string, present: boolean, dryRun: boolean): string {
   if (!present) return dryRun ? `preview: no lock for ${file}` : `no lock for ${file}`;
   return dryRun ? `preview: would remove the lock for ${file}` : `removed the lock for ${file}`;
 }

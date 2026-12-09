@@ -46,17 +46,17 @@ import { ARCHIVED_REMOVE, lostArchiveMarkers, markerLossRefusal, orphanWarning, 
 import { parsePlanToken, planTokenFor } from "../../body-manifest.js";
 import type { WriteSnapshot } from "../snapshot.js";
 
-export function bodyInsertLine(ledger: ReturnType<typeof parseLedger>, found: NonNullable<ReturnType<typeof findRow>>): number {
+function bodyInsertLine(ledger: ReturnType<typeof parseLedger>, found: NonNullable<ReturnType<typeof findRow>>): number {
   const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
   return section ? bodyInsertAt(ledger, found.span, section.line_end) - 1 : ledger.lines.length;
 }
 
-export function unclosedFenceBefore(warnings: readonly Diagnostic[], limit: number): string | undefined {
+function unclosedFenceBefore(warnings: readonly Diagnostic[], limit: number): string | undefined {
   const fence = warnings.find(({ code, line }) => code === "W270" && line <= limit);
   return fence ? `L${fence.line} (${fence.id ? `in the body of #${fence.id}` : "in 附录"})` : undefined;
 }
 
-export function visibleBlocks(body: string[]): { label: string; lines: string[] }[] {
+function visibleBlocks(body: string[]): { label: string; lines: string[] }[] {
   const fenced = fencedLines(body, true);
   const visibility = bodyVisibility(body, fenced);
   return labelBlocksIn(body, 1, body.length, fenced, visibility)
@@ -64,7 +64,7 @@ export function visibleBlocks(body: string[]): { label: string; lines: string[] 
     .map((block) => ({ label: block.label, lines: block.lines }));
 }
 
-export function appendedDuplicate(before: string[], after: string[], idText: string, offset = 0): string {
+function appendedDuplicate(before: string[], after: string[], idText: string, offset = 0): string {
   const count = (body: string[]) => {
     const map = new Map<string, number[]>();
     for (const { label, line } of bodyLabels(body, 1, body.length)) {
@@ -92,7 +92,7 @@ export function appendedDuplicate(before: string[], after: string[], idText: str
   return "";
 }
 
-export function formatLabelChoices(available: string[], more: string, detail?: Map<string, string>): string {
+function formatLabelChoices(available: string[], more: string, detail?: Map<string, string>): string {
   if (available.length === 0) return "no labels";
   const shown = available.slice(0, 6);
   const lines = [`available (${available.length}):`, ...shown.map((label) => `  **${label}**${detail?.get(label) ?? ""}`)];
@@ -100,25 +100,25 @@ export function formatLabelChoices(available: string[], more: string, detail?: M
   return lines.join("\n");
 }
 
-export function labelMissChoices(suggestion: string, available: string[], more: string, detail?: Map<string, string>): string {
+function labelMissChoices(suggestion: string, available: string[], more: string, detail?: Map<string, string>): string {
   // The command ends the line and is never wrapped in quotes, so it pastes
   // back into a shell as is (the path is shell-quoted, as describeLock does).
   return suggestion ? `all ${available.length} labels (the labels field): ${more}` : formatLabelChoices(available, more, detail);
 }
 
-export function occurrenceHint(count: number): string {
+function occurrenceHint(count: number): string {
   return `pick one copy with --occurrence N (1–${count}), or `;
 }
 
-export function blockContent(block: { label: string; lines: string[] }): string {
+function blockContent(block: { label: string; lines: string[] }): string {
   const [first = "", ...rest] = block.lines;
   const inline = first.replace(/^\s{0,3}\*\*[^*]+\*\*[ \t]*[:：]?/u, "");
   return [inline, ...rest].join("\n").trim();
 }
 
-export const PREAMBLE_BLOCK = "(preamble)";
+const PREAMBLE_BLOCK = "(preamble)";
 
-export function contentBlocks(block: string[]): { label: string; lines: string[] }[] {
+function contentBlocks(block: string[]): { label: string; lines: string[] }[] {
   const body = block.slice(1);
   const fenced = fencedLines(body, true);
   const visibility = bodyVisibility(body, fenced);
@@ -129,23 +129,23 @@ export function contentBlocks(block: string[]): { label: string; lines: string[]
   return [...head, ...visibleBlocks(block)];
 }
 
-export function removedTextNotice(id: string, removed: { label: string; emptied?: true }[]): string {
+function removedTextNotice(id: string, removed: { label: string; emptied?: true }[]): string {
   const extra = removed.filter((block) => block.emptied || block.label === PREAMBLE_BLOCK);
   return extra.length === 0 ? "" :
     `warning: #${id} loses text in ${extra.map((block) => block.label === PREAMBLE_BLOCK ? PREAMBLE_BLOCK : `**${block.label}** (emptied)`).join(", ")}\n`;
 }
 
-export type TextBlock = { label: string; lines: string[] };
+type TextBlock = { label: string; lines: string[] };
 
-export type BlockPair = { before: TextBlock; after: TextBlock; occurrence?: number };
+type BlockPair = { before: TextBlock; after: TextBlock; occurrence?: number };
 
-export type BlockComparison = { pairs: BlockPair[]; removed: (TextBlock & { occurrence?: number })[]; added: TextBlock[] };
+type BlockComparison = { pairs: BlockPair[]; removed: (TextBlock & { occurrence?: number })[]; added: TextBlock[] };
 
-export const nonEmptyLines = (block: TextBlock) => block.lines.filter((line) => line.trim() !== "").length;
+const nonEmptyLines = (block: TextBlock) => block.lines.filter((line) => line.trim() !== "").length;
 
-export const trimmedBytes = (block: TextBlock) => Buffer.byteLength(trimBlank(block.lines).join("\n"), "utf8");
+const trimmedBytes = (block: TextBlock) => Buffer.byteLength(trimBlank(block.lines).join("\n"), "utf8");
 
-export function compareBlocks(before: TextBlock[], after: TextBlock[]): BlockComparison {
+function compareBlocks(before: TextBlock[], after: TextBlock[]): BlockComparison {
   const counts = new Map<string, number>();
   for (const block of before) counts.set(block.label, (counts.get(block.label) ?? 0) + 1);
   const seen = new Map<string, number>();
@@ -195,7 +195,7 @@ export function compareBlocks(before: TextBlock[], after: TextBlock[]): BlockCom
   return { pairs, removed, added: after.filter((_, at) => !taken.has(at)) };
 }
 
-export function blockReport(id: string, line: number, beforeBody: string[], afterBody: string[], { criteriaWiped = false } = {}) {
+function blockReport(id: string, line: number, beforeBody: string[], afterBody: string[], { criteriaWiped = false } = {}) {
   const comparison = compareBlocks(contentBlocks(beforeBody), contentBlocks(afterBody));
   const labelled = <T extends TextBlock>(blocks: T[]) => blocks.filter((block) => block.label !== PREAMBLE_BLOCK);
   const removed = labelled(comparison.removed);
@@ -254,7 +254,7 @@ export function blockReport(id: string, line: number, beforeBody: string[], afte
   return { delta, changes, added: added.map((block) => block.label), renamed, lost, warnings, shrinkNotice, wipedCriteria };
 }
 
-export function duplicateLabelNotice(id: string, body: string[], offset: number): string {
+function duplicateLabelNotice(id: string, body: string[], offset: number): string {
   const fenced = fencedLines(body, true);
   const visibility = bodyVisibility(body, fenced);
   const seen = new Map<string, number[]>();
@@ -266,7 +266,7 @@ export function duplicateLabelNotice(id: string, body: string[], offset: number)
     "--before, --drop-block and --move-evidence refuse it until one copy is renamed in a body rewrite\n").join("");
 }
 
-export function pointerBlockRefusal(ledger: ReturnType<typeof parseLedger>, file: string, idText: string, label: string, flag: string, occurrence?: number): CliResult | undefined {
+function pointerBlockRefusal(ledger: ReturnType<typeof parseLedger>, file: string, idText: string, label: string, flag: string, occurrence?: number): CliResult | undefined {
   if (!isPointerLabel(label)) return undefined;
   let chosen: number | undefined;
   if (occurrence !== undefined) {
@@ -286,7 +286,7 @@ export function pointerBlockRefusal(ledger: ReturnType<typeof parseLedger>, file
     `这是外移指针，用 \`--from-archive\`: put the archived rounds back with 'issuemd body ${file} ${idText} --from-archive', then edit them\n`, 2);
 }
 
-export function labelListingDetail(labels: { label: string; line: number }[], blockLine: number, available: string[]): Map<string, string> {
+function labelListingDetail(labels: { label: string; line: number }[], blockLine: number, available: string[]): Map<string, string> {
   const detail = new Map<string, string>();
   for (const name of available) {
     const at = labels.filter(({ label }) => label === name).map(({ line }) => `L${blockLine + line - 1}`);
@@ -296,13 +296,13 @@ export function labelListingDetail(labels: { label: string; line: number }[], bl
   return detail;
 }
 
-export const REVIEW_FAMILY_LABEL = /^((?:复核|复测|复跑)记录（\d{4}-\d{2}-\d{2}）)(?: \d+)?$/u;
+const REVIEW_FAMILY_LABEL = /^((?:复核|复测|复跑)记录（\d{4}-\d{2}-\d{2}）)(?: \d+)?$/u;
 
 /**
  * The row a `body --body-file`/`--append`/`--move-evidence` write edits, or
  * the refusal: missing, sharing a row, or closed.
  */
-export function writableIssue(ledger: ReturnType<typeof parseLedger>, file: string, idText: string): NonNullable<ReturnType<typeof findRow>> | CliResult {
+function writableIssue(ledger: ReturnType<typeof parseLedger>, file: string, idText: string): NonNullable<ReturnType<typeof findRow>> | CliResult {
   const found = perIdRow("body", ledger, idText);
   if ("code" in found) return found;
   if (found.table === "closed") {
@@ -314,7 +314,7 @@ export function writableIssue(ledger: ReturnType<typeof parseLedger>, file: stri
   return found;
 }
 
-export type ReplaceInput = {
+type ReplaceInput = {
   idText: string;
   append: boolean;
   /** `--before`, as given (append only). */
@@ -629,7 +629,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
   };
 };
 
-export type MoveEvidenceInput = {
+type MoveEvidenceInput = {
   idText: string;
   /** `--move-evidence`, as a label name. */
   requested: string;
@@ -741,7 +741,7 @@ export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, n
   };
 };
 
-export type DropBlockInput = {
+type DropBlockInput = {
   idText: string;
   /** `--drop-block`, as given. */
   block: string;
@@ -814,7 +814,7 @@ export type ToArchiveInput = {
   json: boolean;
 };
 
-export function reviewHeadsNote(plans: EvidencePlan[], file: string): string {
+function reviewHeadsNote(plans: EvidencePlan[], file: string): string {
   return plans.flatMap((plan) => {
     const labels = plan.skipped.filter(({ reason }) => reason === REVIEW_HEAD_WITHOUT_ORDER).map(({ label }) => label);
     const count = labels.length;
@@ -901,7 +901,7 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
   };
 };
 
-export type FromManifestInput = { manifest: string };
+type FromManifestInput = { manifest: string };
 
 /**
  * The plan token (round 39): the ledger's identity and bytes, the manifest's

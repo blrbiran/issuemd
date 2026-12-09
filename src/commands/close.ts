@@ -23,7 +23,7 @@ import { localDate } from "../local-date.js";
 import { ifUnchangedNotHere, labelArgument, manifestInput, readCriteriaFile } from "./write-shared.js";
 import { needsPreview, planBound } from "../write/text.js";
 
-export function closeNoteInput(context: RunContext, v: Values): { lines: string[]; digest: string } | CliResult | undefined {
+function closeNoteInput(context: RunContext, v: Values): { lines: string[]; digest: string } | CliResult | undefined {
   if (v.note != null && v["note-file"] != null) return err("issuemd close: choose --note or --note-file\n", 2);
   if (v.note == null && v["note-file"] == null) return undefined;
   let text: string;
@@ -49,7 +49,7 @@ export function closeNoteInput(context: RunContext, v: Values): { lines: string[
   return { lines, digest: createHash("sha256").update(text).digest("hex") };
 }
 
-export function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
+function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
   // Round 73: planned by write/planners/close.ts through the executor.
   return executeWrite(context, rest[0]!, !!v["dry-run"], UNGUARDED, planCloseBatch, closeBatchInput(context, rest, v));
 }
@@ -100,7 +100,7 @@ export function cmdClose(context: RunContext, rest: string[], v: Values): CliRes
   return { ...result, meta: { ...meta, ids: rest.slice(1) } };
 }
 
-export function closeCommand(context: RunContext, rest: string[], v: Values): CliResult {
+function closeCommand(context: RunContext, rest: string[], v: Values): CliResult {
   // Round 40 §5 (#249): the flag only qualifies a closed id's --criteria rewrite.
   if (v["replace-archived-criteria"] && v.criteria == null && v["criteria-file"] == null) {
     return err("issuemd close: --replace-archived-criteria qualifies --criteria or --criteria-file on a closed id; pass one of them\n", 2);
@@ -192,7 +192,7 @@ export function closeCommand(context: RunContext, rest: string[], v: Values): Cl
   });
 }
 
-export function closeCriteriaArchive(context: RunContext, rest: string[], v: Values): CliResult {
+function closeCriteriaArchive(context: RunContext, rest: string[], v: Values): CliResult {
   const manifest = v["criteria-manifest"];
   const verb = manifest != null ? "issuemd close --criteria-manifest" : "issuemd close --criteria-to-archive";
   if (manifest != null && v["criteria-to-archive"]) return err("issuemd close: --criteria-to-archive moves one id; --criteria-manifest moves a batch. Choose one\n", 2);
@@ -232,7 +232,7 @@ export function closeCriteriaArchive(context: RunContext, rest: string[], v: Val
   return executeWrite(context, file, dry, previewRequired(needsPreview(`${verb}:`)), planCloseCriteriaToArchive, { idText: rest[1]!, summary });
 }
 
-export function closeNotesToArchive(context: RunContext, rest: string[], v: Values): CliResult {
+function closeNotesToArchive(context: RunContext, rest: string[], v: Values): CliResult {
   const verb = "issuemd close --notes-to-archive";
   const mixed = ([
     "status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file",
@@ -251,7 +251,7 @@ export function closeNotesToArchive(context: RunContext, rest: string[], v: Valu
   return executeWrite(context, file, !!v["dry-run"], previewRequired(needsPreview(verb)), planCloseNotesToArchive, input);
 }
 
-export function closeNotesKeepLatest(value: string | undefined, missing: string): number | CliResult {
+function closeNotesKeepLatest(value: string | undefined, missing: string): number | CliResult {
   if (value == null) return err(`${missing} (N ≥ 1): the newest N close notes of each id stay in 附录; there is no default\n`, 2);
   if (!/^\d{1,6}$/.test(value)) return err(`issuemd: --keep-latest expects a whole number, got '${value}'\n`, 2);
   const keepLatest = Number(value);

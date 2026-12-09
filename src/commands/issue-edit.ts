@@ -19,7 +19,7 @@ import { badIdText, err, ok, CliResult } from "../cli-result.js";
 import { titleProblem } from "../write/refusals.js";
 import { extraArguments } from "./write-shared.js";
 
-export function cmdLimitsForId(file: string, id: string, v: Values): CliResult {
+function cmdLimitsForId(file: string, id: string, v: Values): CliResult {
   const conflicting = (["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged"] as const)
     .filter((name) => v[name] != null).map((name) => `--${name}`);
   if (conflicting.length > 0) return err(`issuemd limits: --id cannot be combined with ${conflicting.join(", ")}\n`, 2);

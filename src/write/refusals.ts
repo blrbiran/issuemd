@@ -41,7 +41,7 @@ export function titleProblem(title: string): string | null {
   return titleEndsWithHash(title);
 }
 
-export function titleEndsWithHash(title: string): string | null {
+function titleEndsWithHash(title: string): string | null {
   const hashes = /#+\s*$/.exec(title);
   if (!hashes) return null;
   const before = title.slice(0, hashes.index);

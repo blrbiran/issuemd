@@ -18,7 +18,7 @@ import { err, CliResult } from "../cli-result.js";
 import { readBodyFile, extraArguments, ifUnchangedNotHere, labelArgument, manifestInput } from "./write-shared.js";
 import { needsPreview, planBound } from "../write/text.js";
 
-export function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResult {
+function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResult {
   const toArchive = !!v["to-archive"];
   const fromArchive = !!v["from-archive"];
   if (toArchive && fromArchive) return err("issuemd body: --to-archive and --from-archive are mutually exclusive\n", 2);
@@ -143,7 +143,7 @@ export function cmdBody(context: RunContext, rest: string[], v: Values): CliResu
   });
 }
 
-export function bodyRelabel(context: RunContext, rest: string[], v: Values): CliResult {
+function bodyRelabel(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];
   if (v.relabel == null || v.to == null) return err("issuemd body: --relabel OLD and --to NEW go together\n", 2);
@@ -171,7 +171,7 @@ function relabelInput(idText: string, relabel: string, to: string, v: Values): R
   return { idText, wanted, next, occurrence };
 }
 
-export function cmdBodyFromManifest(context: RunContext, rest: string[], v: Values): CliResult {
+function cmdBodyFromManifest(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0];
   const manifest = v["from-manifest"]!;
   if (file == null || rest.length !== 1) {

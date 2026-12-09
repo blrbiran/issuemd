@@ -77,29 +77,29 @@ export interface ArchiveView {
   prepareArchive(pointers: ArchivePointers): ReturnType<typeof prepareArchive>;
 }
 /** How an input file is read: the flag that names it and the verb that reports problems. */
-export interface InputPolicy { flag: InputFlag; verb: string }
+interface InputPolicy { flag: InputFlag; verb: string }
 /** The manifest the ledger was opened with (`ApplyPolicy.open`): captured once, with the ledger and the item files. */
-export interface ManifestInput { manifest: true }
-export type CapturedManifest = ReturnType<typeof captureManifest>;
+interface ManifestInput { manifest: true }
+type CapturedManifest = ReturnType<typeof captureManifest>;
 /** The criteria manifest the ledger was opened with (`ApplyPolicy.open` kind `criteria`). */
 export interface CriteriaManifestInput { criteriaManifest: true }
-export type CapturedCriteriaManifest = { manifest: Captured; items: CriteriaManifestItem[] };
+type CapturedCriteriaManifest = { manifest: Captured; items: CriteriaManifestItem[] };
 /** `compact`'s criteria manifest (`ApplyPolicy.open` kind `compact`). */
-export interface CompactManifestInput { compactManifest: true }
+interface CompactManifestInput { compactManifest: true }
 /**
  * What the compact open captured: the manifest when its bytes were read, its
  * items when they were valid, and otherwise the refusal line compact reports
  * among its others (exit 2).
  */
-export type CapturedCompactManifest = { manifest?: Captured; items: CriteriaManifestItem[]; refusal?: { line: string; code: number } };
+type CapturedCompactManifest = { manifest?: Captured; items: CriteriaManifestItem[]; refusal?: { line: string; code: number } };
 /** An input file's bytes, or the refusal for a path that cannot be read. */
-export type InputFile = Buffer | CliResult;
+type InputFile = Buffer | CliResult;
 /** The rows `expunge` moves to its `--to` file, which `peek` plans the target for. */
-export interface ExpungeTargetPeek { expungeTarget: { header: readonly string[]; rows: readonly string[]; attachments: readonly Attachment[] } }
+interface ExpungeTargetPeek { expungeTarget: { header: readonly string[]; rows: readonly string[]; attachments: readonly Attachment[] } }
 /** `adopt --report`: why the path cannot take the report, or null. */
-export interface ReportTargetPeek { reportTarget: true }
+interface ReportTargetPeek { reportTarget: true }
 /** A prepared `expunge --to` target: data only. The executor publishes it under the ledger lock with the reader the command lent. */
-export type PeekedExpungeTarget = { prepared: PreparedTarget };
+type PeekedExpungeTarget = { prepared: PreparedTarget };
 /**
  * The verb's readers behind `peek` (ApplyPolicy.peek): the command lends
  * them, so the shared executor never loads the verb's modules.
@@ -109,7 +109,7 @@ export type PeekReaders = {
   reportTarget?: (ledgerPath: string, reportPath: string) => string | null;
 };
 /** What an in-lock hook reads again, never memoized: each call reads anew. */
-export interface Recaptured {
+interface Recaptured {
   /** The manifest the snapshot was opened with, captured again the way the open captured it; throws as that capture does. */
   manifest(): Captured;
   /** The manifest's bytes alone, captured again (`compact`, which also compares their inode); throws as the capture does. */
@@ -149,6 +149,9 @@ export interface WriteSnapshot {
   recapture(): Recaptured;
 }
 
+/** What one of the opens below produced: the ledger, and the manifest it was opened with. */
+type Opened = { source: EditSource | CliResult; captured?: CapturedManifest; criteria?: CapturedCriteriaManifest; compact?: CapturedCompactManifest };
+
 /** How executeWrite opens the snapshot. */
 export type OpenHow = {
   /** The `--if-unchanged` source gate's snapshot. */
@@ -165,14 +168,12 @@ export type OpenHow = {
 
 export function openWriteSnapshot(context: RunContext, file: string, dryRun: boolean, how: OpenHow = {}): WriteSnapshot | CliResult {
   const manifest = how.manifest;
-  const opened = manifest?.kind === "body" ? openWithManifest(context, file, manifest.path, manifest.verb)
+  const opened: Opened | CliResult = manifest?.kind === "body" ? openWithManifest(context, file, manifest.path, manifest.verb)
     : manifest ? openWithItemsManifest(context, file, manifest.path, manifest.verb, manifest.kind === "compact")
     : how.loadOnly ? { source: loadOnly(context, file, how.ifUnchanged) }
     : { source: openLedger(context, file, how.ifUnchanged) };
   if ("code" in opened) return opened;
-  const { source, captured, criteria, compact } = opened as {
-    source: EditSource | CliResult; captured?: CapturedManifest; criteria?: CapturedCriteriaManifest; compact?: CapturedCompactManifest;
-  };
+  const { source, captured, criteria, compact } = opened;
   if ("code" in source) return source;
   let identity: string | undefined;
   let identityKey: { real: string; parent: string } | undefined;
@@ -312,19 +313,22 @@ function capturedOr<T>(context: RunContext, capture: () => T, message: (detail: 
  * the planner (compact reports it with its other refusals); only a retry
  * returns here.
  */
-function openWithItemsManifest(context: RunContext, file: string, manifest: string, verb: string, compact: boolean):
-  { source: EditSource | CliResult; criteria?: CapturedCriteriaManifest; compact?: CapturedCompactManifest } | CliResult {
+function openWithItemsManifest(context: RunContext, file: string, manifest: string, verb: string, compact: boolean): Opened | CliResult {
   let read: Captured | undefined;
   const line = (detail: string) => `--criteria-manifest: ${detail}`;
-  const held = capturedOr<CapturedCompactManifest>(context, () => {
+  const capture = (): CapturedCriteriaManifest => {
     const captured = captureJsonManifest(manifest, file);
     read = captured.manifest;
     return { manifest: read, items: criteriaManifestItems(captured.parsed) };
-  }, (detail) => compact ? `${verb}: nothing written:\n  ${line(detail)}\n` : `${verb}: ${detail}; nothing written\n`,
-  // Bytes that were read stay bound into the plan even when their items are not valid.
-  compact ? (detail) => ({ ...(read ? { manifest: read } : {}), items: [], refusal: { line: line(detail), code: 2 } }) : undefined);
-  if ("code" in held) return held;
-  return { source: openLedger(context, file), ...(compact ? { compact: held } : { criteria: held as CapturedCriteriaManifest }) };
+  };
+  if (!compact) {
+    const criteria = capturedOr(context, capture, (detail) => `${verb}: ${detail}; nothing written\n`);
+    return "code" in criteria ? criteria : { source: openLedger(context, file), criteria };
+  }
+  const held = capturedOr<CapturedCompactManifest>(context, capture, (detail) => `${verb}: nothing written:\n  ${line(detail)}\n`,
+    // Bytes that were read stay bound into the plan even when their items are not valid.
+    (detail) => ({ ...(read ? { manifest: read } : {}), items: [], refusal: { line: line(detail), code: 2 } }));
+  return "code" in held ? held : { source: openLedger(context, file), compact: held };
 }
 
 /**

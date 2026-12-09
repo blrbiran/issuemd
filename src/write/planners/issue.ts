@@ -37,7 +37,7 @@ import { diagnosticKey } from "../../diagnostic-key.js";
 import { bodyIdsOf } from "../../document-index.js";
 import { planReopenCandidate, REOPEN_HISTORY_LABEL } from "../../reopen-workflow.js";
 
-export type CellInput = {
+type CellInput = {
   verb: "priority" | "status";
   ids: string[];
   next: string;
@@ -91,7 +91,7 @@ export const planCell: Planner<CellInput> = (snap, { verb, ids, next, to }) => {
   };
 };
 
-export type RenameInput = {
+type RenameInput = {
   idText: string;
   /** The normalized, already validated title. */
   next: string;
@@ -135,9 +135,9 @@ export const planRename: Planner<RenameInput> = (snap, { idText, next, allowDupl
 };
 
 /** The skipped marker holds at most this many ids (E133); `new --id N` records a jump only within it. */
-export const MAX_JUMPED_IDS = 100_000;
+const MAX_JUMPED_IDS = 100_000;
 
-export function writeHighWaterMark(lines: string[], ledger: ReturnType<typeof parseLedger>, value: number): string[] {
+function writeHighWaterMark(lines: string[], ledger: ReturnType<typeof parseLedger>, value: number): string[] {
   const marker = `${HIGH_WATER_MARKER} ${value} -->`;
   const records = highWaterRecords(ledger);
   if (records.length > 0) {
@@ -151,7 +151,7 @@ export function writeHighWaterMark(lines: string[], ledger: ReturnType<typeof pa
   return insertLines(lines, at, [marker]);
 }
 
-export type NewInput = {
+type NewInput = {
   /** The normalized, already validated title. */
   title: string;
   status: string;
@@ -428,7 +428,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status, priority, id: 
   };
 };
 
-export type SplitInput = { idText: string };
+type SplitInput = { idText: string };
 
 export const planSplit: Planner<SplitInput> = (snap, { idText }) => {
   const { file } = snap;
@@ -509,7 +509,7 @@ export const planSplit: Planner<SplitInput> = (snap, { idText }) => {
   };
 };
 
-export function writeLimitsMarker(lines: string[], ledger: ReturnType<typeof parseLedger>, values: { bodyBytes: number; bodyLines: number } | null): string[] {
+function writeLimitsMarker(lines: string[], ledger: ReturnType<typeof parseLedger>, values: { bodyBytes: number; bodyLines: number } | null): string[] {
   const records = limitsRecords(ledger);
   if (values == null) {
     let updated = [...lines];
@@ -528,7 +528,7 @@ export function writeLimitsMarker(lines: string[], ledger: ReturnType<typeof par
   return insertLines(lines, at, [marker]);
 }
 
-export type LimitsInput = {
+type LimitsInput = {
   clear: boolean;
   /** The raw `--body-bytes` / `--body-lines` values, validated after the marker check. */
   bytes: string | undefined;
@@ -569,7 +569,7 @@ export const planLimits: Planner<LimitsInput> = (snap, { clear, bytes, lines: li
   return { change: { candidate }, gate: { receipt } };
 };
 
-export type ReopenInput = {
+type ReopenInput = {
   idText: string;
   /** The open status the row reopens as (`--status`, default 未决). */
   reopenStatus: string;

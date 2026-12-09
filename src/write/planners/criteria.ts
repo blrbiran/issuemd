@@ -16,7 +16,7 @@ import { statusCategory } from "../../cli-shared.js";
 import { checkParsedLedger } from "../../ledger-check.js";
 import { findRow, viewIssue } from "../../ledger-read.js";
 
-export function withBackslashPipeNote<T extends { report?: string }>(id: string, items: string[], result: T): T {
+function withBackslashPipeNote<T extends { report?: string }>(id: string, items: string[], result: T): T {
   const notes = items.flatMap((item, index) => unescapeCell(escapeCell(item)) === item ? [] : [
     `warning: #${id} criteria item ${index + 1} contains '\\|' (a backslash directly before a pipe); a later ` +
       "'close --criteria-from-body' will refuse it because a table cell cannot store it. Write the pipe without the backslash, " +
@@ -25,7 +25,7 @@ export function withBackslashPipeNote<T extends { report?: string }>(id: string,
   return notes.length ? { ...result, report: (result.report ?? "") + notes.join("") } : result;
 }
 
-export function criteriaLossReport(id: string, line: number, loss: CriteriaLoss): { report?: string; writeWarnings: Diagnostic[]; extra?: Record<string, unknown> } {
+function criteriaLossReport(id: string, line: number, loss: CriteriaLoss): { report?: string; writeWarnings: Diagnostic[]; extra?: Record<string, unknown> } {
   const counts = loss.before.length !== loss.after.length ? `criteria items: ${loss.before.length} → ${loss.after.length}\n` : "";
   const changed = criteriaChangedLine(id, loss);
   const extra = loss.changed.length > 0 ? { extra: { criteriaChanged: criteriaChangedJson(id, loss) } } : {};
@@ -33,7 +33,7 @@ export function criteriaLossReport(id: string, line: number, loss: CriteriaLoss)
   return { report: counts + changed + criteriaLossLine(id, loss), writeWarnings: [criteriaLossDiagnostic(id, line, loss)], ...extra };
 }
 
-export type CriteriaInput = { idText: string; lines: string[]; note?: string };
+type CriteriaInput = { idText: string; lines: string[]; note?: string };
 
 export const planCriteria: Planner<CriteriaInput> = (snap, { idText, lines: items, note }) => {
   const { loaded, ledger } = snap.source;
@@ -66,7 +66,7 @@ export const planCriteria: Planner<CriteriaInput> = (snap, { idText, lines: item
   };
 };
 
-export type NarrowInput = {
+type NarrowInput = {
   idText: string;
   /** The criteria items, already validated. */
   lines: string[];
