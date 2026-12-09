@@ -5,13 +5,10 @@
  * @internal
  */
 import { dryRunOrIfPlan, executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
-import { planBodyDropBlock } from "../write/planners/body/drop-block.js";
-import { planBodyFromArchive, type FromArchiveInput } from "../write/planners/body/from-archive.js";
-import { manifestPlanTokenOf, planBodyFromManifest } from "../write/planners/body/from-manifest.js";
-import { planBodyMoveEvidence } from "../write/planners/body/move-evidence.js";
-import { planBodyRelabel, type RelabelInput } from "../write/planners/body/relabel.js";
-import { planBodyReplace } from "../write/planners/body/replace.js";
-import { planBodyToArchive, type ToArchiveInput } from "../write/planners/body/to-archive.js";
+import {
+  manifestPlanTokenOf, planBodyDropBlock, planBodyFromArchive, planBodyFromManifest, planBodyMoveEvidence, planBodyRelabel, planBodyReplace, planBodyToArchive,
+  type FromArchiveInput, type RelabelInput, type ToArchiveInput,
+} from "../write/planners/body.js";
 import { type RunContext, checkPreviewInputs, replayCommand } from "../cli-preview.js";
 import { parseOccurrence, Values } from "../cli-shared.js";
 import { parsePlanToken } from "../body-manifest.js";

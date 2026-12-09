@@ -5,12 +5,7 @@
  * @internal
  */
 import { executeWrite, UNGUARDED } from "../write/executor.js";
-import { planCell } from "../write/planners/cell.js";
-import { planRename } from "../write/planners/rename.js";
-import { planNew } from "../write/planners/new.js";
-import { planLimits } from "../write/planners/limits.js";
-import { planSplit } from "../write/planners/split.js";
-import { planReopen } from "../write/planners/reopen.js";
+import { planCell, planLimits, planNew, planRename, planReopen, planSplit } from "../write/planners/issue.js";
 import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
 import { bodyBlocksFor } from "../document-index.js";
 import { archiveNameHint, loadFile, statusCategory, unusableLedger, Values } from "../cli-shared.js";

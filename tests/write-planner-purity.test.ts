@@ -109,18 +109,8 @@ export function purityProblems(text: string): string[] {
 
 test("the write planners exist", () => {
   expect(walk(plannerDir).map((path) => relative(src, path)).sort()).toEqual(expect.arrayContaining([
-    "write/planners/cell.ts", "write/planners/rename.ts",
-    "write/planners/new.ts", "write/planners/split.ts", "write/planners/limits.ts",
-    "write/planners/criteria.ts", "write/planners/narrow.ts",
-    "write/planners/body/replace.ts", "write/planners/body/move-evidence.ts", "write/planners/body/relabel.ts",
-    "write/planners/body/drop-block.ts", "write/planners/body/from-archive.ts",
-    "write/planners/body/to-archive.ts", "write/planners/body/from-manifest.ts",
-    "write/planners/reopen.ts", "write/planners/section.ts",
-    "write/planners/close-open.ts", "write/planners/close-closed.ts", "write/planners/close-batch.ts",
-    "write/planners/close-criteria.ts", "write/planners/close-notes.ts", "write/planners/compact.ts",
-    "write/planners/prune.ts", "write/planners/sync-structure.ts", "write/planners/sync-criteria.ts",
-    "write/planners/sync-hashes.ts", "write/planners/sync-markers.ts",
-    "write/planners/expunge.ts", "write/planners/adopt.ts",
+    "write/planners/body.ts", "write/planners/issue.ts", "write/planners/criteria.ts", "write/planners/close.ts",
+    "write/planners/compact.ts", "write/planners/sync.ts", "write/planners/maintenance.ts", "write/planners/adopt.ts",
   ]));
 });
 

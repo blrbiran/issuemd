@@ -7,12 +7,11 @@
 import { retryPreview } from "../cli-token.js";
 import { executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
 import { needsPreview } from "../write/text.js";
-import { planPrune } from "../write/planners/prune.js";
-import { planExpungeRows } from "../write/planners/expunge.js";
-import { planSyncFixTables, planSyncGuide, planSyncTitles } from "../write/planners/sync-structure.js";
-import { planSyncCriteriaItems, planSyncCriteriaLabels, planSyncMergeNearby } from "../write/planners/sync-criteria.js";
-import { planSyncFixHashes } from "../write/planners/sync-hashes.js";
-import { planSyncArchiveLost, planSyncBlankLines, planSyncExpunged } from "../write/planners/sync-markers.js";
+import { planExpungeRows, planPrune } from "../write/planners/maintenance.js";
+import {
+  planSyncArchiveLost, planSyncBlankLines, planSyncCriteriaItems, planSyncCriteriaLabels, planSyncExpunged, planSyncFixHashes, planSyncFixTables, planSyncGuide,
+  planSyncMergeNearby, planSyncTitles,
+} from "../write/planners/sync.js";
 import type { Planner, PlannerInput } from "../write/types.js";
 import type { RunContext } from "../cli-preview.js";
 import { Values } from "../cli-shared.js";
@@ -97,7 +96,7 @@ export function cmdPrune(context: RunContext, rest: string[], v: Values): CliRes
   const [file, idText] = rest;
   if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.prune.usage}\n`, 2);
   const dry = !!v["dry-run"];
-  // Round 73: planned by write/planners/prune.ts; the guard is the executor's.
+  // Round 73: planned by write/planners/maintenance.ts; the guard is the executor's.
   return executeWrite(context, file, dry, {
     guard: {
       kind: "confirm", confirm: !!v.confirm,
@@ -115,7 +114,7 @@ export function cmdExpunge(context: RunContext, rest: string[], v: Values): CliR
   if (file == null || ids.length === 0) return err(`usage: ${COMMANDS.expunge.usage}\n`, 2);
   const to = v.to;
   if (to == null || to === "") return err(`${verb}: needs --to PATH, the plain Markdown file the rows move to\n`, 2);
-  // Round 73: planned by write/planners/expunge.ts; the --to target is
+  // Round 73: planned by write/planners/maintenance.ts; the --to target is
   // published by the executor before the ledger (phase "before-ledger").
   return executeWrite(context, file, !!v["dry-run"], {
     ...previewRequired(needsPreview(verb)),
@@ -155,7 +154,7 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
     return err(`issuemd sync: --prefer expects body or table, got '${prefer}'\n`, 2);
   }
 
-  // Round 73: each mode is planned by write/planners/sync-*.ts; every mode
+  // Round 73: each mode is planned by write/planners/sync.ts; every mode
   // checks its own apply gate after the open (today's order).
   const dry = !!v["dry-run"];
   const sync = <I extends PlannerInput>(planner: Planner<I>, input: NoInfer<I>) => executeWrite(context, file, dry, UNGUARDED, planner, input);

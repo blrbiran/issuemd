@@ -8,11 +8,9 @@ import { createHash } from "node:crypto";
 import { retryPreview } from "../cli-token.js";
 import { dryRunOrIfPlan, executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
 import type { ApplyPolicy } from "../write/types.js";
-import { planClose } from "../write/planners/close-open.js";
-import { planCloseBatch, type CloseBatchInput } from "../write/planners/close-batch.js";
-import { planSection } from "../write/planners/section.js";
-import { criteriaManifestTokenOf, planCloseCriteriaManifest, planCloseCriteriaToArchive } from "../write/planners/close-criteria.js";
-import { planCloseNotesToArchive } from "../write/planners/close-notes.js";
+import {
+  criteriaManifestTokenOf, planClose, planCloseBatch, planCloseCriteriaManifest, planCloseCriteriaToArchive, planCloseNotesToArchive, planSection, type CloseBatchInput,
+} from "../write/planners/close.js";
 import { planCompact, type CompactInput } from "../write/planners/compact.js";
 import { type RunContext, readInputBytes, checkPreviewInputs } from "../cli-preview.js";
 import { archiveNameHint, parseOccurrence, statusCategory, Values } from "../cli-shared.js";
@@ -52,7 +50,7 @@ export function closeNoteInput(context: RunContext, v: Values): { lines: string[
 }
 
 export function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
-  // Round 73: planned by write/planners/close-batch.ts through the executor.
+  // Round 73: planned by write/planners/close.ts through the executor.
   return executeWrite(context, rest[0]!, !!v["dry-run"], UNGUARDED, planCloseBatch, closeBatchInput(context, rest, v));
 }
 
@@ -181,7 +179,7 @@ export function closeCommand(context: RunContext, rest: string[], v: Values): Cl
   if (criteriaFlags > 1) {
     return err("issuemd close: choose one of --criteria, --criteria-file, --criteria-from-body, --no-criteria\n", 2);
   }
-  // Round 73: planned by write/planners/close-open.ts through the executor,
+  // Round 73: planned by write/planners/close.ts through the executor,
   // which compares the --if-plan token and wraps a 2/3 refusal as 4.
   const policy: ApplyPolicy = {
     ...UNGUARDED,
@@ -210,7 +208,7 @@ export function closeCriteriaArchive(context: RunContext, rest: string[], v: Val
     if (file == null || rest.length !== 1) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
     if (v.summary != null) return err(`${verb}: each item carries its own "summary"; --summary applies to --criteria-to-archive\n`, 2);
     if (v["if-unchanged"] != null) return err(`${verb}: --if-unchanged does not apply here; the --if-plan token from --dry-run binds the ledger and the manifest\n`, 2);
-    // Round 73: planned by write/planners/close-criteria.ts. The executor
+    // Round 73: planned by write/planners/close.ts. The executor
     // opens the ledger with the manifest, computes, compares and prints the
     // plan token, and puts it on every result.
     const plan = v["if-plan"];
@@ -231,7 +229,7 @@ export function closeCriteriaArchive(context: RunContext, rest: string[], v: Val
   }
   if (file == null || rest.length !== 2) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
   if (v["if-plan"] != null) return err(`${verb}: one id is gated by --if-unchanged SNAPSHOT; --if-plan applies to --criteria-manifest\n`, 2);
-  // Round 73: planned by write/planners/close-criteria.ts through the executor.
+  // Round 73: planned by write/planners/close.ts through the executor.
   const summary = v.summary == null || v.summary === "auto" ? null : v.summary;
   return executeWrite(context, file, dry, previewRequired(needsPreview(`${verb}:`)), planCloseCriteriaToArchive, { idText: rest[1]!, summary });
 }
@@ -249,7 +247,7 @@ export function closeNotesToArchive(context: RunContext, rest: string[], v: Valu
   if (file == null || idArg == null) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
   const keepLatest = closeNotesKeepLatest(v["keep-latest"], `${verb}: needs --keep-latest N`);
   if (typeof keepLatest !== "number") return keepLatest;
-  // Round 73: planned by write/planners/close-notes.ts through the executor;
+  // Round 73: planned by write/planners/close.ts through the executor;
   // a bad id ranks after the preview guard, as before.
   const input = badIdText("close", idArg) ?? { idText: idArg, keepLatest, json: !!v.json };
   return executeWrite(context, file, !!v["dry-run"], previewRequired(needsPreview(verb)), planCloseNotesToArchive, input);

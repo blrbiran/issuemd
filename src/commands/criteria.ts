@@ -5,8 +5,7 @@
  * @internal
  */
 import { executeWrite, UNGUARDED } from "../write/executor.js";
-import { planCriteria } from "../write/planners/criteria.js";
-import { planNarrow } from "../write/planners/narrow.js";
+import { planCriteria, planNarrow } from "../write/planners/criteria.js";
 import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
 import { trimBlank, Values } from "../cli-shared.js";
 import { provenCellParts } from "../criteria-items-record.js";

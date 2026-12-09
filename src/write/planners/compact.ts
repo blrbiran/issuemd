@@ -31,8 +31,7 @@ import { structuralView } from "../../ledger.js";
 import { shellQuoteTitle } from "../../marker-guard.js";
 import { planBound } from "../text.js";
 import { noChanges } from "../noop.js";
-import { criteriaAlreadyNote, criteriaMoveItems, criteriaMoveLines, manifestHash, unserialisableCriteria } from "./close-criteria.js";
-import { closeNoteMoveLines } from "./close-notes.js";
+import { closeNoteMoveLines, criteriaAlreadyNote, criteriaMoveItems, criteriaMoveLines, manifestHash, unserialisableCriteria } from "./close.js";
 import type { Planner } from "../types.js";
 
 export type CompactInput = {
