@@ -160,3 +160,15 @@ test("escaped \\<!-- is text everywhere: no W262/W266 and close --keep-body proc
   }
   expect(await codes(write(inBody2("literal \\<!-- marker")))).not.toContain("W262");
 });
+
+test("an unclosed <!-- on a <div> line hides what follows whether it is the first or a later opener", async () => {
+  for (const line of ["<div><!-- b\n\n", "<div><!-- a --> <!-- b\n\n"]) {
+    const path = write(aroundAppendix(line, "-->\n"));
+    expect(await codes(path)).toContain("W266");
+    const before = readFileSync(path, "utf8");
+    const closed = await run(["close", path, "2", "--keep-body"]);
+    expect(closed.code).toBe(3);
+    expect(closed.stderr).toContain("is hidden inside a fence/comment/HTML block");
+    expect(readFileSync(path, "utf8")).toBe(before);
+  }
+});

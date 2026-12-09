@@ -798,32 +798,27 @@ export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedg
 type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlySet<number> };
 const archiveMaskCache = new WeakMap<string[], ArchiveMasks>();
 
-/**
- * Whether `line` leaves an HTML comment open. Every usable opener counts, but
- * a later one only on a line that does not start a raw HTML block: there
- * (`<div><!-- a --> <!-- b`) comment syntax stays raw text.
- */
-function opensComment(line: string, skip: (at: number) => boolean): boolean {
-  const open = unclosedCommentOpener(line, skip);
-  if (open < 0) return false;
-  let first = line.indexOf("<!--");
-  while (first >= 0 && skip(first)) first = line.indexOf("<!--", first + 4);
-  return open === first || rawHtmlBlockEnd(line) === undefined;
-}
-
 /** One pass over Markdown blocks: comment syntax inside raw HTML stays raw text. */
 function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMasks, "fenced"> {
   const rawHtml = Array(lines.length).fill(false) as boolean[];
   const comments = Array(lines.length).fill(false) as boolean[];
   const commentOpeners = new Set<number>();
   let state: { kind: "comment" } | { kind: "raw"; end: RegExp } | { kind: "blank" } | undefined;
+  // A raw HTML block whose line also left a comment open: it stays raw to the
+  // next blank line while the comment runs on to its `-->`.
+  let rawUntilBlank = false;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
+    if (rawUntilBlank) {
+      if (/^[ \t]*$/.test(line)) rawUntilBlank = false;
+      else rawHtml[index] = true;
+    }
     if (state?.kind === "comment") {
       comments[index] = true;
       if (line.includes("-->")) state = undefined;
       continue;
     }
+    if (rawUntilBlank) continue;
     if (state?.kind === "raw") {
       rawHtml[index] = true;
       if (state.end.test(line)) state = undefined;
@@ -850,10 +845,22 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMas
       const code = inlineCodeRanges(line);
       // An escaped `\<!--` is text, as in every other comment scanner.
       const skip = (at: number) => isEscapedMarkdownChar(line, at) || code.some(([start, end]) => at >= start && at < end);
-      if (opensComment(line, skip)) {
+      const open = unclosedCommentOpener(line, skip);
+      if (open >= 0) {
+        // The unclosed `<!--` reaches the rendered HTML and hides what
+        // follows, whichever opener it is on the line (rendered view, not
+        // the CommonMark AST: `<!-- a --> b <!--` is a type-2 block there).
         comments[index] = true;
         commentOpeners.add(index);
         state = { kind: "comment" };
+        // A later opener on a line that starts a raw HTML block (`<div><!--
+        // a --> <!-- b`): the line and the block stay raw HTML as well.
+        let first = line.indexOf("<!--");
+        while (first >= 0 && skip(first)) first = line.indexOf("<!--", first + 4);
+        if (open !== first && rawHtmlBlockEnd(line) === "blank") {
+          rawHtml[index] = true;
+          rawUntilBlank = true;
+        }
         continue;
       }
     }
@@ -1637,7 +1644,7 @@ function multilineCommentLines(lines: string[], fenced: boolean[]): boolean[] {
       isEscapedMarkdownChar(line, open) ||
       codeRanges.some(([start, end]) => open >= start && open < end) ||
       crossLineRanges.some(([start, end]) => open >= start && open < end);
-    if (opensComment(line, skip)) {
+    if (unclosedCommentOpener(line, skip) >= 0) {
       hidden[index] = true;
       inComment = true;
     }
