@@ -19,7 +19,7 @@
 
 import { basename } from "node:path";
 import type { CheckFrameSource, FrameHeader } from "./archive-check-facts.js";
-import { ledgerClaims } from "./archive-check-facts.js";
+import { frameHeader, ledgerClaims } from "./archive-check-facts.js";
 import { indexMatches, readArchiveIndex, readIndexedFrame, readIndexedFrameHeader, type ArchiveIndexFrame } from "./archive-index.js";
 
 /** The index cannot prove this answer; rerun on the verified scan. */
@@ -50,10 +50,7 @@ export function indexedCheckSource(archivePath: string, expectedLedgerName?: str
   for (const frame of index.frames) {
     if (frame.kind === "section" && !readIndexedFrameHeader(archivePath, frame)) return undefined;
   }
-  const frames: FrameHeader[] = index.frames.map(({ kind, key, sha256, line, end, heading }) => ({
-    kind, key, sha256, line, end,
-    ...(kind === "section" && heading !== undefined ? { heading } : {}),
-  }));
+  const frames: FrameHeader[] = index.frames.map((frame) => frameHeader(frame));
   const byIdentity = new Map<string, ArchiveIndexFrame>(index.frames.map((frame) => [identity(frame), frame]));
   return {
     name: index.archive.name,

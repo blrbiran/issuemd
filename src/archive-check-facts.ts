@@ -17,6 +17,14 @@ export type FrameHeader = {
   heading?: string;
 };
 
+/**
+ * A frame's header fields. The heading is kept for a section frame, or for
+ * any frame that has one with `anyHeading` (the manifest scan's frames).
+ * @internal
+ */
+export const frameHeader = ({ kind, key, sha256, line, end, heading }: FrameHeader, anyHeading = false): FrameHeader =>
+  ({ kind, key, sha256, line, end, ...((anyHeading || kind === "section") && heading !== undefined ? { heading } : {}) });
+
 /** The parts of a parsed ledger the claim fold needs. */
 export type ClaimLedger = { lines: readonly string[] };
 
@@ -118,10 +126,7 @@ export function ledgerClaims(ledger: ClaimLedger, payloadClaims: Iterable<string
  */
 export function materializedSource(read: MaterializedArchiveRead): CheckFrameSource {
   const parsed = read.parsed;
-  const frames: FrameHeader[] = (parsed?.frames ?? []).map(({ kind, key, sha256, line, end, heading }) => ({
-    kind, key, sha256, line, end,
-    ...(kind === "section" && heading !== undefined ? { heading } : {}),
-  }));
+  const frames: FrameHeader[] = (parsed?.frames ?? []).map((frame) => frameHeader(frame));
   const payloads = new Map<string, readonly string[]>();
   for (const frame of parsed?.frames ?? []) payloads.set(identity(frame), frame.payload);
   let claims: { ledger: ClaimLedger; value: Set<string> } | undefined;
@@ -194,10 +199,7 @@ export function withArchiveFacts<T>(
     const frames: FrameHeader[] = manifest.frames.map((meta) => {
       const key = `${meta.kind}\0${meta.key}\0${meta.sha256}`;
       metaByIdentity.set(key, meta);
-      return {
-        kind: meta.kind, key: meta.key, sha256: meta.sha256, line: meta.line, end: meta.end,
-        ...(meta.heading !== undefined ? { heading: meta.heading } : {}),
-      };
+      return frameHeader(meta, true);
     });
     let claims: ReadonlySet<string> | undefined;
     const source: CheckFrameSource = streamingSource({
@@ -238,7 +240,7 @@ export function withArchiveFacts<T>(
       problems: manifest.problems,
       ...(manifest.tornTail !== undefined ? { tornTail: manifest.tornTail } : {}),
       duplicates: manifest.duplicates,
-      frames: manifest.frames.map(({ kind, key, sha256, line, end, heading }) => ({ kind, key, sha256, line, end, ...(heading !== undefined ? { heading } : {}) })),
+      frames: manifest.frames.map((frame) => frameHeader(frame, true)),
       load: () => undefined,
       claims: () => new Set<string>(),
     };

@@ -22,9 +22,9 @@
  * @internal
  */
 
-import { createHash } from "node:crypto";
-import { closeSync, constants, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { isUtf8 } from "node:buffer";
+import { closeSync, constants, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readArchiveBytes } from "./archive-file-lines.js";
+import { FRAME_MARKER, verifiedPayload } from "./frame-grammar.js";
 
 const FORMAT = "issuemd-archive-index";
 const VERSION = 1;
@@ -217,7 +217,7 @@ export type IndexedFrameRead =
  * to the full scan) or a `problem` only when the confirmed payload disagrees
  * with what the frame marker promised.
  */
-export function readIndexedFrame(archivePath: string, frame: ArchiveIndexFrame): IndexedFrameRead {
+export function readIndexedFrame(archivePath: string, frame: ArchiveIndexFrame, headerOnly = false): IndexedFrameRead {
   let fd: number;
   try {
     fd = openSync(archivePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -232,18 +232,11 @@ export function readIndexedFrame(archivePath: string, frame: ArchiveIndexFrame):
     if (!frameFits(frame, stat.size)) return { stale: true };
     // The frame heading is followed by the marker line; its own length is not
     // recorded, so read a window that stops at the first payload line.
-    const header = readRange(fd, frame.offset, Math.max(frame.payloadOffset - frame.offset, 0));
-    if (header === undefined) return { stale: true };
-    if (!headerMatches(header, frame)) return { stale: true };
-    const payloadBytes = frame.payloadBytes;
-    if (payloadBytes === 0) return { frame, payload: [] };
-    const payload = readRange(fd, frame.payloadOffset, payloadBytes);
-    if (payload === undefined) return { stale: true };
-    const digest = createHash("sha256").update(isUtf8(payload) ? payload : Buffer.from(payload.toString("utf8"), "utf8")).digest("hex");
-    if (digest !== frame.sha256) {
-      return { stale: true };
-    }
-    return { frame, payload: payload.toString("utf8").split("\n") };
+    // A short read throws E130, caught below: the index is stale, never an error.
+    if (!headerMatches(readArchiveBytes(fd, frame.offset, Math.max(frame.payloadOffset - frame.offset, 0)), frame)) return { stale: true };
+    if (headerOnly || frame.payloadBytes === 0) return { frame, payload: [] };
+    const payload = verifiedPayload(readArchiveBytes(fd, frame.payloadOffset, frame.payloadBytes), frame.sha256);
+    return payload ? { frame, payload } : { stale: true };
   } catch {
     return { stale: true };
   } finally {
@@ -258,22 +251,7 @@ export function readIndexedFrame(archivePath: string, frame: ArchiveIndexFrame):
  * @internal
  */
 export function readIndexedFrameHeader(archivePath: string, frame: ArchiveIndexFrame): boolean {
-  let fd: number;
-  try {
-    fd = openSync(archivePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  } catch {
-    return false;
-  }
-  try {
-    const stat = statSync(archivePath);
-    if (!stat.isFile() || !frameFits(frame, stat.size)) return false;
-    const header = readRange(fd, frame.offset, Math.max(frame.payloadOffset - frame.offset, 0));
-    return header !== undefined && headerMatches(header, frame);
-  } catch {
-    return false;
-  } finally {
-    closeSync(fd);
-  }
+  return "frame" in readIndexedFrame(archivePath, frame, true);
 }
 
 function frameFits(frame: ArchiveIndexFrame, size: number): boolean {
@@ -285,22 +263,10 @@ function headerMatches(header: Buffer, frame: ArchiveIndexFrame): boolean {
   // A section frame's heading is user-visible through W278; compare it to the
   // bytes the index was built from before anyone trusts it.
   if (frame.heading !== undefined && lines[0] !== frame.heading) return false;
-  const marker = /^<!-- issuemd:archive:v1 kind=([a-z][a-z0-9-]*) key=(\S+) sha256=([0-9a-f]{64}) lines=([1-9]\d*) date=\d{4}-\d{2}-\d{2} -->$/.exec(lines[1] ?? "");
+  const marker = FRAME_MARKER.exec(lines[1] ?? "");
   if (!marker) return false;
   return marker[1] === frame.kind && marker[2] === frame.key && marker[3] === frame.sha256 &&
     Number(marker[4]) === frame.lines;
-}
-
-function readRange(fd: number, start: number, length: number): Buffer | undefined {
-  if (length === 0) return Buffer.alloc(0);
-  const bytes = Buffer.allocUnsafe(length);
-  let filled = 0;
-  while (filled < length) {
-    const read = readSync(fd, bytes, filled, length - filled, start + filled);
-    if (read === 0) return undefined;
-    filled += read;
-  }
-  return bytes;
 }
 
 /** `foo.md.archive.md` → the index's own name, for messages and tests. */

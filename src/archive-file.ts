@@ -23,6 +23,7 @@ import { fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, 
 import { writeIndexFromManifest, type ManifestFacts } from "./archive-index-bridge.js";
 import { envAllowsArchiveIndex } from "./archive-index-config.js";
 import { idText, parseId } from "./issue-id.js";
+import { fenceFor, FRAME_MARKER, tildeRun, validDate, verifiedPayload } from "./frame-grammar.js";
 
 // ---- names -------------------------------------------------------------
 
@@ -189,7 +190,6 @@ export type ParsedArchive = {
   encoding: "ok" | "bom" | "crlf" | "invalid-utf8";
 };
 
-const FRAME_MARKER = /^<!-- issuemd:archive:v1 kind=([a-z][a-z0-9-]*) key=(\S+) sha256=([0-9a-f]{64}) lines=([1-9]\d*) date=(\d{4}-\d{2}-\d{2}) -->$/;
 const END_MARKER = "<!-- issuemd:archive:end -->";
 const bodyHeading = (key: string) => `### #${key} 关闭正文（issuemd 外置，勿手改）`;
 const SECTION_KEY = /^s-[0-9a-f]{12}$/;
@@ -197,16 +197,6 @@ const SECTION_KEY = /^s-[0-9a-f]{12}$/;
 /** sha256 of the payload's UTF-8 bytes: lines joined by LF, no trailing newline, no BOM. */
 export function payloadSha(payload: readonly string[]): string {
   return createHash("sha256").update(payload.join("\n"), "utf8").digest("hex");
-}
-
-function validDate(date: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
-  const parsed = new Date(`${date}T00:00:00Z`);
-  return Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === date;
-}
-
-function tildeRun(line: string): number {
-  return /^ {0,3}(~{3,})/.exec(line)?.[1]?.length ?? 0;
 }
 
 /** `tildeRun` on the bytes of one LF-terminated line (0-3 spaces then a tilde run). */
@@ -278,7 +268,7 @@ export function serializeArchiveFrame({ kind, key, date, payload, label, title, 
   if (!payload.some((line) => line.trim() !== "") || payload.some((line) => /[\r\n]/.test(line))) {
     throw new Error("Archive frame payload must be non-empty LF-only lines");
   }
-  const fence = "~".repeat(payload.reduce((length, line) => Math.max(length, tildeRun(line) + 1), 3));
+  const fence = fenceFor(payload);
   return [
     heading,
     `<!-- issuemd:archive:v1 kind=${kind} key=${key} sha256=${payloadSha(payload)} lines=${payload.length} date=${date} -->`,
@@ -792,8 +782,8 @@ export function withArchiveManifestOffsets<T>(
       try {
         const value = consume(manifest, (frame) => {
           if (!active) throw new Error("archive payload read outside its descriptor scope");
-          const payload = readArchiveBytes(fd, frame.payloadStart, frame.payloadEnd - frame.payloadStart).toString("utf8").split("\n");
-          if (payloadSha(payload) !== frame.sha256) throw unstableArchiveRead();
+          const payload = verifiedPayload(readArchiveBytes(fd, frame.payloadStart, frame.payloadEnd - frame.payloadStart), frame.sha256);
+          if (!payload) throw unstableArchiveRead();
           return payload;
         });
         return { read: { name, value } as ManifestRead<T>, headingOffsets };

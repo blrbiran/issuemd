@@ -4,6 +4,7 @@ import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, loca
 import { idText, parseId } from "./issue-id.js";
 import { endsInFence } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
+import { fenceFor, readFencedPayload, validDate } from "./frame-grammar.js";
 
 /**
  * `supersedes` (round 40 §6, dogfood #264): the earlier key of the same id this
@@ -65,18 +66,8 @@ function owner(value: string | undefined): string | undefined {
   return parsed && idText(parsed);
 }
 
-function validDate(date: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
-  const parsed = new Date(`${date}T00:00:00Z`);
-  return Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === date;
-}
-
 function hasPayload(lines: string[]): boolean {
   return lines.some((line) => line.trim() !== "") && lines.every((line) => !/[\r\n]/.test(line));
-}
-
-function tildeRun(line: string): number {
-  return /^ {0,3}(~{3,})/.exec(line)?.[1]?.length ?? 0;
 }
 
 export function serializeCloseNote(id: string, date: string, sequence: number, lines: string[], supersedes?: string): string[] {
@@ -87,7 +78,7 @@ export function serializeCloseNote(id: string, date: string, sequence: number, l
   if (supersedes != null && (!earlier || earlier[1] !== id || Number(earlier[2]) >= sequence)) {
     throw new Error("A close note can only supersede an earlier note of the same id");
   }
-  const fence = "~".repeat(lines.reduce((length, line) => Math.max(length, tildeRun(line) + 1), 3));
+  const fence = fenceFor(lines);
   return [
     `### 关闭复核记录 #${id}（${date}）`,
     `<!-- issuemd:close-note:v1 key=${id}.${sequence}${supersedes == null ? "" : ` supersedes=${supersedes}`} lines=${lines.length} -->`,
@@ -95,17 +86,7 @@ export function serializeCloseNote(id: string, date: string, sequence: number, l
   ];
 }
 
-// A canonical body fence and tail must be at the exact offsets claimed by the
-// count. Never search forward for a replacement closing fence or tail marker.
-function readFrame(lines: readonly string[], line: number, count: number): { end: number; lines: string[] } | undefined {
-  const fence = lines[line + 1] ?? "";
-  if (!/^~{3,}$/.test(fence) || !Number.isSafeInteger(count) || count > lines.length - line - 4) return undefined;
-  const close = line + 2 + count;
-  if (lines[close] !== fence || lines[close + 1] !== endMarker) return undefined;
-  const payload = lines.slice(line + 2, close);
-  if (!hasPayload(payload) || payload.some((item) => tildeRun(item) >= fence.length)) return undefined;
-  return { end: close + 2, lines: payload };
-}
+const readFrame = (lines: readonly string[], line: number, count: number) => readFencedPayload(lines, line, count, endMarker, hasPayload);
 
 export type CloseNoteInventory = {
   /** Frames in the ledger. */
@@ -294,7 +275,7 @@ function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?:
     // block. Check that the Markdown scan covers both delimiters and the payload.
     const frameIsFenced = frame && !hidden(line) && !hidden(line + 1) && !hidden(frame.end) &&
       masks.fenced[line + 1] && masks.fenced[frame.end - 2] &&
-      frame.lines.every((_, index) => masks.fenced[line + 2 + index]);
+      frame.payload.every((_, index) => masks.fenced[line + 2 + index]);
     const appendix = appendices.find((section) => line > section.line_start && line <= section.line_end);
     if (disputed) {
       problem(line, ids, "Close note signature has an ambiguous v3 archive boundary");
@@ -306,7 +287,7 @@ function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?:
     } else if (!appendix || frame.end > appendix.line_end || appendices.length !== 1 || uncertainAfter.has(line)) {
       problem(line, ids, "Close note frame has no unambiguous appendix boundary");
     } else {
-      notes.push({ id: head[1]!, key: `${head[1]}.${meta[2]}`, date: head[2]!, line, start: line, ...frame, ...(meta[3] ? { supersedes: meta[3] } : {}) });
+      notes.push({ id: head[1]!, key: `${head[1]}.${meta[2]}`, date: head[2]!, line, start: line, end: frame.end, lines: frame.payload, ...(meta[3] ? { supersedes: meta[3] } : {}) });
     }
     // Skip only a proven literal payload, or the already classified adjacent marker.
     if (frameIsFenced) line = frame.end;
@@ -420,7 +401,7 @@ function readMovedNote(archive: NoteFrameSource, pointer: CloseNotePointer): { n
   return {
     note: {
       id: head[1]!, key: pointer.key, date: head[2]!, line: pointer.line, start: pointer.line, end: pointer.line,
-      lines: frame.lines, archived: true, ...(meta[3] ? { supersedes: meta[3] } : {}),
+      lines: frame.payload, archived: true, ...(meta[3] ? { supersedes: meta[3] } : {}),
     },
   };
 }

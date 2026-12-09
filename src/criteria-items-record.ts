@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { archiveInventory, archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
+import { fenceFor, readFencedPayload } from "./frame-grammar.js";
 
 /**
  * Closed tables store criteria as one `；`-joined cell. That text cannot prove
@@ -250,10 +251,6 @@ export function criteriaCellFingerprint(cell: string): string {
   return createHash("sha256").update(cell, "utf8").digest("hex").slice(0, 16);
 }
 
-function tildeRun(line: string): number {
-  return /^ {0,3}(~{3,})/.exec(line)?.[1]?.length ?? 0;
-}
-
 function payloadValid(items: string[]): boolean {
   return items.length > 0 && items.length <= MAX_ITEMS &&
     items.every((item) => item.trim() !== "" && !/[\r\n]/.test(item)) &&
@@ -274,7 +271,7 @@ export function serializeCriteriaItemsRecord(id: string, date: string, cell: str
   if (!parsed || idText(parsed) !== id) throw new Error("Invalid criteria items id");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid criteria items date");
   if (!payloadValid(items)) throw new Error("Invalid criteria items payload");
-  const fence = "~".repeat(items.reduce((length, item) => Math.max(length, tildeRun(item) + 1), 3));
+  const fence = fenceFor(items);
   return [
     `### 关闭判据记录 #${id}（${date}）`,
     `<!-- issuemd:criteria-items:v1 id=${id} cell=${criteriaCellFingerprint(cell)} lines=${items.length} -->`,
@@ -282,15 +279,7 @@ export function serializeCriteriaItemsRecord(id: string, date: string, cell: str
   ];
 }
 
-function readFrame(lines: string[], line: number, count: number): { end: number; items: string[] } | undefined {
-  const fence = lines[line + 1] ?? "";
-  if (!/^~{3,}$/.test(fence) || !Number.isSafeInteger(count) || count > lines.length - line - 4) return undefined;
-  const close = line + 2 + count;
-  if (lines[close] !== fence || lines[close + 1] !== endMarker) return undefined;
-  const items = lines.slice(line + 2, close);
-  if (!payloadValid(items) || items.some((item) => tildeRun(item) >= fence.length)) return undefined;
-  return { end: close + 2, items };
-}
+const readFrame = (lines: string[], line: number, count: number) => readFencedPayload(lines, line, count, endMarker, payloadValid);
 
 /**
  * Every well-formed record in the visible appendix. Malformed or hidden
@@ -351,7 +340,7 @@ export function inventoryCriteriaItemsRecords(ledger: ReturnType<typeof parseLed
       const trailing = lines[frame.end] === "" ? frame.end + 1 : frame.end;
       const removeStart = lineNo > 1 && lines[lineNo - 2] === "" ? lineNo - 1 : lineNo;
       records.push({
-        id, cell: match[2]!, lines: frame.items.length, items: frame.items,
+        id, cell: match[2]!, lines: frame.payload.length, items: frame.payload,
         start: lineNo, end: frame.end, removeStart, removeEnd: trailing,
       });
       index = frame.end - 1;
@@ -375,7 +364,7 @@ export function criteriaItemsRecordFromLines(lines: string[]): { id: string; cel
   if (!head || !match || match[1] !== head[1]) return undefined;
   const frame = readFrame(lines, 1, Number(match[3]));
   if (!frame || frame.end !== lines.length) return undefined;
-  return { id: head[1]!, cell: match[2]!, items: frame.items };
+  return { id: head[1]!, cell: match[2]!, items: frame.payload };
 }
 
 /** The record that describes this exact closed cell, if any. */
