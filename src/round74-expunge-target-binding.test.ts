@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "./cli.js";
+import { __setTestHook } from "./io.js";
 import { lockPath } from "./lock.js";
 import { canonical, tempDir } from "../tests/kit.js";
 
@@ -101,4 +102,29 @@ test("an unchanged target applies as before: created when absent, appended when 
   await applied(file, target, "5");
   expect(fileOrNull(target)).toContain("| 5 |");
   expect(readFileSync(file, "utf8")).toContain("<!-- issuemd:expunged: 1,5 -->");
+});
+
+test("a target edited while the preview plans is named as such, not as a different destination", async () => {
+  const { file, target } = ledger();
+  await applied(file, target, "1");
+  let fired = false;
+  __setTestHook((stage) => {
+    if (stage !== "parse-ledger" || fired) return;
+    fired = true;
+    writeFileSync(target, `${readFileSync(target, "utf8")}edited mid-run\n`);
+  });
+  const previous = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  let result;
+  try {
+    result = await run([...expungeArgs(file, target, "5"), "--dry-run"]);
+  } finally {
+    __setTestHook(undefined);
+    if (previous === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = previous;
+  }
+  expect(fired).toBe(true);
+  expect(result.code).toBe(4);
+  expect(result.stderr).toContain("expunge: --to target changed while planning; re-run --dry-run\n");
+  expect(result.stderr).not.toContain("different destination");
 });

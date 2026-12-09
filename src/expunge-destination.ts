@@ -53,3 +53,10 @@ export function expungeTargetState(path: string): ExpungeTargetState {
 export function expungeOperationDestination(path: string, parent: { dev: number; ino: number }, state: ExpungeTargetState): string {
   return JSON.stringify([path, parent.dev, parent.ino, state]);
 }
+
+/** Whether two operation destinations name the same path and directory (their target states may differ). */
+export function sameExpungePlace(a: string, b: string | undefined): boolean {
+  if (b === undefined) return false;
+  const place = (destination: string) => JSON.stringify((JSON.parse(destination) as unknown[]).slice(0, 3));
+  return place(a) === place(b);
+}

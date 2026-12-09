@@ -26,7 +26,7 @@ import { expungedRefusal } from "../../cli-shared.js";
 import { receiptIds } from "../../cli-format.js";
 import { inventoryExpungeTo, setExpungeTo } from "../../expunge-to.js";
 import { expungeConservationProblem, planExpunge, targetTailDiff } from "../../expunge.js";
-import { expungeOperationDestination } from "../../expunge-destination.js";
+import { expungeOperationDestination, sameExpungePlace } from "../../expunge-destination.js";
 
 type PruneInput = { idText: string; toArchive: boolean };
 
@@ -151,8 +151,14 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
   if ("refusal" in peeked) return err(`${verb}: ${peeked.refusal}; nothing written\n`, peeked.code);
   if ("code" in peeked) return peeked;
   const { prepared } = peeked;
-  if ((dry || context.gate?.operation != null) && expungeOperationDestination(prepared.path, prepared.parent, prepared.current ? [prepared.current.dev, prepared.current.ino, prepared.sha] : "absent") !== context.destination) {
-    return snap.retryPreview(`${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
+  const planned = expungeOperationDestination(prepared.path, prepared.parent, prepared.current ? [prepared.current.dev, prepared.current.ino, prepared.sha] : "absent");
+  if ((dry || context.gate?.operation != null) && planned !== context.destination) {
+    // Same path and directory: only the target's state moved (round 74 9c
+    // binds it), so say so; a path that resolved elsewhere keeps the wording
+    // the frozen build prints.
+    return snap.retryPreview(sameExpungePlace(planned, context.destination)
+      ? `${verb}: --to target changed while planning; re-run --dry-run\n`
+      : `${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
   }
   const destination = { ids: plan.ids.map(Number), path: prepared.recordedPath };
   const destinations = inventoryExpungeTo(parseLedger(joinDocument(plan.lines, loaded.doc)));
