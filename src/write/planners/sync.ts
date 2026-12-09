@@ -38,6 +38,7 @@ import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../../close-not
 import { inventoryCloseNotes } from "../../close-notes.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "../../hash-scan.js";
 import { inCommentSpan } from "../../round-stamps.js";
+import { commentOpenAtLineStart } from "../../scan.js";
 import { basename } from "node:path";
 import { archiveCopyFix, archiveHolders } from "../../archive-file.js";
 import { reliedPointers } from "../../archive-edit-plans.js";
@@ -536,11 +537,11 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   const fenced = fencedLines(lines, true);
   const visibility = bodyVisibility(lines, fenced);
   const rawHtml = htmlBlockLines(lines, fenced);
-  // Whether a comment opened above is still open where line `index` starts:
-  // only then is text before a `-->` comment text. Asked of the same scanner
-  // by probing a placeholder line; rare (lines holding a `-->`) so not cached.
+  // Whether a comment opened above is still open where a line starts: only
+  // then is text before a `-->` comment text. One pass, on first need.
+  let openAtStart: boolean[] | undefined;
   const continuesComment = (index: number) => lines[index]!.includes("-->") &&
-    bodyVisibility([...lines.slice(0, index), "x"], [...fenced.slice(0, index), false]).hidden[index] === true;
+    (openAtStart ??= commentOpenAtLineStart(lines, fenced))[index] === true;
   const repairRanges = hashRepairRanges(lines, fenced);
   const tableLines = new Set<number>();
   for (const block of ledger.blocks) {

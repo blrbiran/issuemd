@@ -486,6 +486,21 @@ export function multilineInlineCodeRanges(lines: string[], fenced: boolean[]): M
 /** A line-level view of comments in one issue body; raw lines are never changed. */
 export type BodyVisibility = { hidden: boolean[]; text: string[] };
 export function bodyVisibility(lines: string[], fenced: boolean[]): BodyVisibility {
+  return visibilityPass(lines, fenced);
+}
+
+/**
+ * Per line, whether a comment opened on an earlier line is still open where
+ * the line starts: the same pass as bodyVisibility, so `sync --fix-hashes`
+ * reads text before a `-->` as comment text exactly where check hides it.
+ */
+export function commentOpenAtLineStart(lines: string[], fenced: boolean[]): boolean[] {
+  const open = Array(lines.length).fill(false) as boolean[];
+  visibilityPass(lines, fenced, open);
+  return open;
+}
+
+function visibilityPass(lines: string[], fenced: boolean[], openAtStart?: boolean[]): BodyVisibility {
   const hidden = Array(lines.length).fill(false) as boolean[];
   const text = [...lines];
   if (!lines.some((line) => line?.includes("<!--"))) return { hidden, text };
@@ -493,6 +508,7 @@ export function bodyVisibility(lines: string[], fenced: boolean[]): BodyVisibili
   let inComment = false;
   for (let index = 0; index < lines.length; index++) {
     const raw = lines[index]!;
+    if (openAtStart) openAtStart[index] = inComment;
     // The issue heading is a structural boundary, not body prose. A literal
     // HTML opener in its title must not hide the body's labels (dogfood #100).
     if (index === 0 && /^ {0,3}#{1,3}[ \t]+/.test(raw)) continue;
