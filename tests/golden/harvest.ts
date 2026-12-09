@@ -17,6 +17,7 @@ import { appendFileSync, lstatSync, readdirSync, readFileSync, realpathSync, sta
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ledgerIdentityDigest } from "../../src/body-manifest.js";
+import { __currentTestHook, __setTestHook, type TestHook } from "../../src/io.js";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { applyToken, extractToken, maskedFiles, maskRandom, normalizeIdentityTokens } from "../../scripts/golden-normalize.mjs";
 // @ts-ignore: as above
@@ -52,9 +53,17 @@ function pinDate(): () => void {
   const date = process.env.ISSUEMD_TEST_DATE;
   const hooks = process.env.ISSUEMD_TEST_HOOKS;
   const ours = pins > 0 && date === PINNED_DATE && hooks === "1";
+  let aside: TestHook | undefined;
   if (!ours) {
     if (date !== undefined || (hooks !== undefined && hooks !== "1")) return () => undefined;
     if (UNREPLAYABLE_ENV.some((key) => process.env[key] != null && process.env[key] !== "")) return () => undefined;
+    // An in-process test hook (io.ts __setTestHook) is inert while the hooks
+    // are off: turning them on for the date must not make it fire, so it is
+    // set aside for the call.
+    if (hooks === undefined) {
+      aside = __currentTestHook();
+      if (aside) __setTestHook(undefined);
+    }
     hooksBefore = hooks;
     pins = 0;
     process.env.ISSUEMD_TEST_DATE = PINNED_DATE;
@@ -65,6 +74,7 @@ function pinDate(): () => void {
   return () => {
     if (released) return;
     released = true;
+    if (aside && __currentTestHook() === undefined) __setTestHook(aside);
     if (--pins > 0) return;
     delete process.env.ISSUEMD_TEST_DATE;
     if (hooksBefore === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
@@ -312,7 +322,12 @@ function record(argv: string[], stack: string | undefined, from?: { flag: string
   for (const key of KEPT_ENV) if (process.env[key] != null) env[key] = process.env[key]!;
   const tokens = tokenOrigins(argv);
   const tokenFrom = from && { flag: from.flag, producer: { argv: from.call.argv, cwd: from.call.cwd, named: from.call.named } };
-  return [{ argv, cwd, dirs: [...dirs], files, identities, env, frames: testFrames(stack), ...(relative ? { relative: true } : {}), ...(Object.keys(reals).length ? { reals } : {}), ...(tokens.length ? { tokens } : {}), ...(dropped.length ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}) }, own];
+  // Round 74: an active in-process test hook may change what the call does,
+  // and the replay runs without it. The case is its own (`testHook` is part
+  // of its id), so it never shares an id with the plain call; record's
+  // faithfulness check says whether the hook changed anything.
+  const testHook = !!__currentTestHook() && process.env.ISSUEMD_TEST_HOOKS === "1";
+  return [{ argv, cwd, dirs: [...dirs], files, identities, env, ...(testHook ? { testHook: true } : {}), frames: testFrames(stack), ...(relative ? { relative: true } : {}), ...(Object.keys(reals).length ? { reals } : {}), ...(tokens.length ? { tokens } : {}), ...(dropped.length ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}) }, own];
 }
 
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");

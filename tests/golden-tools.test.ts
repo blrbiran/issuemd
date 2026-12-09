@@ -100,6 +100,22 @@ describe("mergeHarvest", () => {
     expect(byName("retired")).toEqual(previous.cases[1]);
   });
 
+  // Round 74 (spec §10 M8, controller ruling): a retired test no longer
+  // exists, so whatever a live call adds to its case is noise or loss.
+  test("a retired case observed again by a live test stays byte-identical", () => {
+    const conflicting = { ...observed, stderr: "other" };
+    const again = [
+      { normalized: inputs("retired"), source: "src/a.test.ts:30", site: "src/a.test.ts:31", observed, blobs: { "blob-retired": "Y2hhbmdlZA==" } },
+      { normalized: inputs("retired"), source: "src/a.test.ts:40", site: "src/a.test.ts:41", observed: conflicting },
+    ];
+    for (const partial of [false, true]) {
+      const merged = mergeHarvest(previous, again, new Set([caseId(inputs("retired"))]), live, { partial });
+      expect(merged.corpus.cases.find((item: { id: string }) => item.id === caseId(inputs("retired")))).toEqual(previous.cases[1]);
+      expect(merged.corpus.blobs["blob-retired"]).toBe(previous.blobs["blob-retired"]);
+      expect(merged.stats.reattributed).toBe(0);
+    }
+  });
+
   test("an unobserved case no retirement names is pruned, with its blobs", () => {
     expect(byName("stale")).toBeUndefined();
     expect(Object.keys(corpus.blobs).sort()).toEqual(["blob-live", "blob-new", "blob-retired"]);
@@ -1232,20 +1248,78 @@ describe("the harvest pins the replay's date per call", () => {
     expect(entries.map((entry) => entry.env)).toEqual([{ ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1" }, { ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1" }]);
   });
 
-  test("run() restores the environment when the call throws", async () => {
+  // Controller ruling: the pinned hooks must not change what a call does. An
+  // in-process test hook (io.ts __setTestHook) the test left inert stays
+  // inert; one the test turned on makes a case of its own.
+  test("an inert in-process test hook stays inert while the date is pinned, and comes back after", async () => {
+    const { __setTestHook, __currentTestHook } = await import("../src/io.js");
+    let fired = 0;
+    const hook = () => { fired++; };
+    __setTestHook(hook);
+    try {
+      const { value: during, entries } = await once({});
+      expect(during).toEqual({ date: "2026-12-08", hooks: "1" });
+      expect(fired).toBe(0);
+      expect(__currentTestHook()).toBe(hook);
+      expect(entries[0].testHook).toBeUndefined();
+      expect(entries[0].observed).toBeDefined();
+    } finally {
+      __setTestHook(undefined);
+    }
+  });
+
+  test("a call with an active in-process test hook is recorded as a case of its own", async () => {
     const { __setTestHook } = await import("../src/io.js");
-    const { value: error, after } = await harvesting({}, async (file) => {
-      global[HOOK] = harvestStart;
-      // The pinned hooks reach the in-process test hook, which throws.
-      __setTestHook(() => { throw new Error("boom"); });
-      try {
-        return await run(["list", file]).then(() => undefined, (thrown: Error) => thrown.message);
-      } finally {
-        __setTestHook(undefined);
-        delete global[HOOK];
-      }
+    let fired = 0;
+    __setTestHook(() => { fired++; });
+    let hooked: Record<string, any>;
+    try {
+      const { value: during, entries } = await once({ ISSUEMD_TEST_HOOKS: "1" });
+      expect(during).toEqual({ date: "2026-12-08", hooks: "1" });
+      expect(fired).toBeGreaterThan(0);
+      hooked = entries[0];
+    } finally {
+      __setTestHook(undefined);
+    }
+    expect(hooked.testHook).toBe(true);
+    expect(normalizeEntry(hooked, {}).testHook).toBe(true);
+    const { testHook: _marker, ...plain } = hooked;
+    expect(caseId(normalizeEntry(hooked, {}))).not.toBe(caseId(normalizeEntry(plain, {})));
+    expect((await once({ ISSUEMD_TEST_HOOKS: "1" })).entries[0].testHook).toBeUndefined();
+  });
+
+  test("a finisher called without a result (the call threw) restores the environment and records nothing", async () => {
+    const { value: during, after, entries } = await harvesting({}, async (file) => {
+      const done = harvestStart(["list", file], new Error().stack);
+      const pinned = envNow();
+      done();
+      return pinned;
     });
-    expect(error).toBe("boom");
+    expect(during).toEqual({ date: "2026-12-08", hooks: "1" });
     expect(after).toEqual({ date: undefined, hooks: undefined });
+    expect(entries).toEqual([]);
+  });
+
+  test("run() ends the hook without a result when the call throws", async () => {
+    const { __setTestHook } = await import("../src/io.js");
+    const ends: unknown[] = [];
+    const saved = [global[HOOK], process.env.ISSUEMD_TEST_HOOKS] as const;
+    const work = tempDir("issuemd-golden-throw-");
+    writeFileSync(join(work, "x.md"), canonical);
+    global[HOOK] = () => (result?: unknown) => { ends.push(result); };
+    process.env.ISSUEMD_TEST_HOOKS = "1";
+    __setTestHook(() => { throw new Error("boom"); });
+    let error: string | undefined;
+    try {
+      error = await run(["list", join(work, "x.md")]).then(() => undefined, (thrown: Error) => thrown.message);
+    } finally {
+      __setTestHook(undefined);
+      if (saved[0]) global[HOOK] = saved[0];
+      else delete global[HOOK];
+      if (saved[1] === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+      else process.env.ISSUEMD_TEST_HOOKS = saved[1];
+    }
+    expect(error).toBe("boom");
+    expect(ends).toEqual([undefined]);
   });
 });

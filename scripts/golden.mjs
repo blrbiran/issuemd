@@ -96,7 +96,9 @@ function harvest() {
   const dir = mkdtempSync(join(tmpdir(), "issuemd-golden-harvest-"));
   const build = spawnSync(process.execPath, [join(root, "scripts/build.mjs"), "--out", ".dist-test"], { cwd: root, stdio: "inherit" });
   if (build.status !== 0) process.exit(1);
-  const suite = spawnSync("bun", ["test", "--preload", "./tests/golden/preload.ts", ...testPaths], {
+  // The repository's long timeout (global constraints): a loaded machine must
+  // not fail the harvest.
+  const suite = spawnSync("bun", ["test", "--timeout", "60000", "--preload", "./tests/golden/preload.ts", ...testPaths], {
     cwd: root, stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, TZ: "UTC", ISSUEMD_GOLDEN_HARVEST: dir },
   });
   if (suite.status !== 0) {

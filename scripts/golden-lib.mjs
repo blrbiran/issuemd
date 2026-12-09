@@ -21,7 +21,9 @@ export const caseId = (normalized) => {
   // Task 5: where a relative argv runs, and which captured files hold
   // templated paths (a case without either keeps its id).
   const place = normalized.cwd || normalized.templated ? [{ cwd: normalized.cwd, templated: normalized.templated }] : [];
-  return sha(JSON.stringify([normalized.argv, normalized.files, normalized.env, normalized.dirs, ...(normalized.tokenFrom ? [normalized.tokenFrom] : []), ...place])).slice(0, 16);
+  // Round 74: a call made with an active in-process test hook (a case without one keeps its id).
+  const hooked = normalized.testHook ? [{ testHook: true }] : [];
+  return sha(JSON.stringify([normalized.argv, normalized.files, normalized.env, normalized.dirs, ...(normalized.tokenFrom ? [normalized.tokenFrom] : []), ...place, ...hooked])).slice(0, 16);
 };
 
 /**
@@ -244,8 +246,11 @@ export function mergeHarvest(previous, entries, retired, allLiveSources, { parti
   const fresh = new Map();
   const blobs = { ...previous.blobs };
   for (const entry of entries) {
-    for (const [key, value] of Object.entries(entry.blobs ?? {})) blobs[key] ??= value;
     const id = entry.id ?? caseId(entry.normalized);
+    // Round 74 (spec §10 M8): a retired case is frozen. Its test is gone; a
+    // live call with the same inputs neither re-attributes nor re-observes it.
+    if (retired.has(id)) continue;
+    for (const [key, value] of Object.entries(entry.blobs ?? {})) blobs[key] ??= value;
     let item = fresh.get(id);
     if (!item) {
       item = { id, ...entry.normalized, ...(entry.volatile ? { volatile: true } : {}), sources: [], sites: [] };
@@ -418,7 +423,7 @@ export function normalizeEntry(entry, blobs) {
   }
   return {
     argv, ...(relative ? { cwd: place } : {}), dirs: dirs.length, files, ...(templated.length ? { templated } : {}), identities, env: entry.env,
-    ...(entry.idxDropped ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}),
+    ...(entry.idxDropped ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}), ...(entry.testHook ? { testHook: true } : {}),
   };
 }
 

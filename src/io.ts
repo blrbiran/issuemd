@@ -124,6 +124,10 @@ let testHook: TestHook | undefined;
 export function __setTestHook(hook: TestHook | undefined): void {
   testHook = hook;
 }
+/** The installed test hook (the golden harvest sets it aside while it pins the hooks on). */
+export function __currentTestHook(): TestHook | undefined {
+  return testHook;
+}
 /**
  * Parse counts for the differential benchmark (round 45): incremented only
  * under `ISSUEMD_TEST_HOOKS=1`, so a normal command does not touch it.
