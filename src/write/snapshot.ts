@@ -8,12 +8,14 @@
  * manifest (as opened, or its bytes alone) and the ledger identity again,
  * for in-lock hooks.
  *
- * Capabilities no migrated planner needs yet throw; the task that migrates
- * their first user implements them (no speculative readers).
+ * `adopt` opens with `loadOnly` (no unusable-ledger refusal, a lazy check).
+ * `peek()` reads what a write names but does not bind, through readers the
+ * command lends (`ApplyPolicy.peek`), so this shared module never loads a
+ * verb's own modules.
  *
  * @internal
  */
-import { manifestRetryReason, openLedger, writeBlockReason } from "../cli-commit.js";
+import { loadWritable, manifestRetryReason, openLedger, writeBlockReason, writeFailure } from "../cli-commit.js";
 import { applyToken, readInputBytes, type InputFlag, type RunContext } from "../cli-preview.js";
 import { err, type CliResult } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
@@ -30,6 +32,7 @@ import {
 import { archiveForReservations } from "../archive-reservations.js";
 import { reuseSnapshot, type ReuseSnapshot } from "../archive-edit-plans.js";
 import type { ManifestOpenKind } from "./types.js";
+import type { Attachment, PreparedTarget, prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
 import { nextStampSeq } from "../stamp-advice.js";
 import { archiveBodyAdvice, moveReservations, type ArchiveAdviceSource } from "../commands/body-advice.js";
 import { localDate } from "../local-date.js";
@@ -91,8 +94,20 @@ export interface CompactManifestInput { compactManifest: true }
 export type CapturedCompactManifest = { manifest?: Captured; items: CriteriaManifestItem[]; refusal?: { line: string; code: number } };
 /** An input file's bytes, or the refusal for a path that cannot be read. */
 export type InputFile = Buffer | CliResult;
-/** A non-token probe of a path (Task 12). */
-export interface PeekResult {}
+/** The rows `expunge` moves to its `--to` file, which `peek` plans the target for. */
+export interface ExpungeTargetPeek { expungeTarget: { header: readonly string[]; rows: readonly string[]; attachments: readonly Attachment[] } }
+/** `adopt --report`: why the path cannot take the report, or null. */
+export interface ReportTargetPeek { reportTarget: true }
+/** A prepared `expunge --to` target, and its publication under the ledger lock. */
+export type PeekedExpungeTarget = { prepared: PreparedTarget; publish: (stillOwned: () => boolean) => ReturnType<typeof publishExpungeTarget> };
+/**
+ * The verb's readers behind `peek` (ApplyPolicy.peek): the command lends
+ * them, so the shared executor never loads the verb's modules.
+ */
+export type PeekReaders = {
+  expungeTarget?: { prepare: typeof prepareExpungeTarget; publish: typeof publishExpungeTarget };
+  reportTarget?: (ledgerPath: string, reportPath: string) => string | null;
+};
 /** What an in-lock hook reads again, never memoized: each call reads anew. */
 export interface Recaptured {
   /** The manifest the snapshot was opened with, captured again the way the open captured it; throws as that capture does. */
@@ -114,7 +129,13 @@ export interface WriteSnapshot {
   input(path: string, how: ManifestInput): CapturedManifest;
   input(path: string, how: CriteriaManifestInput): CapturedCriteriaManifest;
   input(path: string, how: CompactManifestInput): CapturedCompactManifest;
-  peek(path: string): PeekResult;
+  /**
+   * A non-token read of a path the write names but does not bind (spec §13
+   * I7): `expunge --to` (the target planned for these rows; its refusal; or
+   * the read's failure as a write failure on the path), `adopt --report`.
+   */
+  peek(path: string, how: ExpungeTargetPeek): PeekedExpungeTarget | { refusal: string; code: 2 | 3 } | CliResult;
+  peek(path: string, how: ReportTargetPeek): string | null;
   /** The ledger identity digest bound into preview tokens. */
   identity(): string;
   /** The ledger identity plan tokens bind: its real path and its directory's `<dev>:<ino>`. */
@@ -128,10 +149,6 @@ export interface WriteSnapshot {
   recapture(): Recaptured;
 }
 
-const notYet = (task: string) => (): never => {
-  throw new Error(`not implemented until ${task}`);
-};
-
 /** How executeWrite opens the snapshot. */
 export type OpenHow = {
   /** The `--if-unchanged` source gate's snapshot. */
@@ -140,6 +157,10 @@ export type OpenHow = {
   manifest?: { path: string; verb: string; kind: ManifestOpenKind };
   /** The given plan token's date (v2). */
   givenDate?: string;
+  /** Load and parse without the unusable-ledger refusal; check lazily (`ApplyPolicy.loadOnly`). */
+  loadOnly?: true;
+  /** The verb's readers behind `peek` (`ApplyPolicy.peek`). */
+  peek?: PeekReaders;
 };
 
 export function openWriteSnapshot(context: RunContext, file: string, dryRun: boolean, how: OpenHow = {}): WriteSnapshot | CliResult {
@@ -147,6 +168,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
   const opened = manifest?.kind === "body" ? openWithManifest(context, file, manifest.path, manifest.verb)
     : manifest?.kind === "criteria" ? openWithCriteriaManifest(context, file, manifest.path, manifest.verb)
     : manifest?.kind === "compact" ? openWithCompactManifest(context, file, manifest.path, manifest.verb)
+    : how.loadOnly ? { source: loadOnly(context, file, how.ifUnchanged) }
     : { source: openLedger(context, file, how.ifUnchanged) };
   if ("code" in opened) return opened;
   const { source, captured, criteria, compact } = opened as {
@@ -184,6 +206,27 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     if (!held || path !== manifest?.path) throw new Error(`the snapshot was not opened with the manifest '${path}'`);
     return held;
   }
+  const openedPath = source.loaded.path;
+  function peek(path: string, what: ExpungeTargetPeek): PeekedExpungeTarget | { refusal: string; code: 2 | 3 } | CliResult;
+  function peek(path: string, what: ReportTargetPeek): string | null;
+  function peek(path: string, what: ExpungeTargetPeek | ReportTargetPeek): PeekedExpungeTarget | { refusal: string; code: 2 | 3 } | CliResult | string | null {
+    if ("reportTarget" in what) {
+      if (!how.peek?.reportTarget) throw new Error("the command lent no report-target reader");
+      return how.peek.reportTarget(file, path);
+    }
+    const readers = how.peek?.expungeTarget;
+    if (!readers) throw new Error("the command lent no expunge-target reader");
+    const { header, rows, attachments } = what.expungeTarget;
+    let prepared: ReturnType<typeof prepareExpungeTarget>;
+    try {
+      prepared = readers.prepare(openedPath, path, header, rows, attachments);
+    } catch (error) {
+      return writeFailure(path, error);
+    }
+    if ("refusal" in prepared) return prepared;
+    const target = prepared;
+    return { prepared: target, publish: (stillOwned) => readers.publish(target, stillOwned) };
+  }
   const ledgerPath = captured ? captured.ledger.path : file;
   return {
     context,
@@ -192,7 +235,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     dryRun,
     archive: () => archive,
     input,
-    peek: notYet("Task 12"),
+    peek,
     identity: () => identity ??= ledgerIdentityDigest(file),
     identityKey: () => identityKey ??= ledgerIdentity(ledgerPath),
     openedIdentityKey: () => openedIdentityKey ??= ledgerIdentity(source.loaded.path),
@@ -210,6 +253,24 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
       },
       identityKey: () => ledgerIdentity(ledgerPath),
     }),
+  };
+}
+
+/**
+ * `adopt`'s open (moved from commands/adopt.ts): `loadWritable`, then one
+ * parse of the decoded text and no unusable-ledger refusal; the check runs
+ * at most once, when the planner first reads the errors or warnings.
+ */
+function loadOnly(context: RunContext, file: string, expected?: string): EditSource | CliResult {
+  const loaded = loadWritable(context, file, expected);
+  if ("code" in loaded) return loaded;
+  const ledger = parseLedger(loaded.doc.text);
+  let checked: ReturnType<typeof checkParsedLedger> | undefined;
+  const check = () => checked ??= checkParsedLedger(ledger, file);
+  return {
+    loaded, ledger,
+    get errors() { return check().errors; },
+    get warnings() { return check().warnings; },
   };
 }
 

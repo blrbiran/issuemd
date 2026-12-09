@@ -25,11 +25,16 @@
  * frame branch (the old `commitWithArchive` body, moved verbatim: the
  * platform refusal before the gate, `beforeLock`/`beforePublish` on a
  * preview too, the SHA-based `lockedLedgerChange`, its own stderr order and
- * crash wording). The adopt branch (`gate.none`) arrives with Task 12.
+ * crash wording). Two more carry a verb's extra target (spec §13 B3/I10):
+ * the before-ledger target branch (`expunge --to`, the old cmdExpunge engine:
+ * the target published under the lock before the ledger, its crash wording)
+ * and the ungated branch (`gate.none`, the old cmdAdopt engine: no gate,
+ * the report on stdout, its file written after the ledger and on a preview).
  *
  * @internal
  */
 import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import {
   archivePointersAfterPublishing, editBaseline, gateCandidate, hardLinkNote, lockedLedgerChange, lockedWrite, lockLost, openLedger, previewReceipt,
   publicationRefusal, publishRefusal, readOnlyRefusal, withLedgerLock, writeFailure, writeReceipt, durabilityNote, syncDirectoryAfterWrite,
@@ -51,7 +56,7 @@ import {
 import { parsePlanToken } from "../body-manifest.js";
 import { noChanges } from "./noop.js";
 import { openWriteSnapshot, type OpenHow, type WriteSnapshot } from "./snapshot.js";
-import type { ApplyPolicy, ArchivePreview, Planner, PlannerInput, WritePlan } from "./types.js";
+import type { ApplyPolicy, ArchivePreview, BeforeLedgerTarget, FileTarget, NoGate, Planner, PlannerInput, WritePlan } from "./types.js";
 
 /**
  * `input` may itself be a refusal: an argv problem the command found that
@@ -72,6 +77,8 @@ export function executeWrite<I extends PlannerInput>(
     ...(policy.sourceGate === false ? {} : { ifUnchanged: context.gate?.ledger }),
     ...(policy.open ? { manifest: { path: policy.open.manifest, verb: policy.open.verb, kind: policy.open.kind } } : {}),
     ...(given?.version === 2 ? { givenDate: given.date } : {}),
+    ...(policy.loadOnly ? { loadOnly: true as const } : {}),
+    ...(policy.peek ? { peek: policy.peek } : {}),
   };
   // A plan with `replan` that meets a ledger race before publishing is
   // planned again from a fresh snapshot (spec §6.2 step 7): at most
@@ -102,10 +109,20 @@ function writeOnce<I extends PlannerInput>(
 
 /** The token check, the no-op, the ungated preview and the commit branch for one plan. */
 function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, snap: WriteSnapshot, plan: WritePlan, wrap: (result: CliResult) => CliResult): CliResult {
-  if (plan.extraTargets) throw new Error("extra targets are not implemented until Tasks 11-12");
-  if ("none" in plan.gate) throw new Error("the ungated branch is not implemented until Task 12");
   const finish = (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview } = {}) =>
     wrap(plan.finish ? plan.finish(result, published) : result);
+  const targets = plan.extraTargets ?? [];
+  const before = targets.filter((target): target is BeforeLedgerTarget => target.phase === "before-ledger");
+  const files = targets.filter((target): target is FileTarget => target.phase !== "before-ledger");
+  // adopt (spec §13 B3/I10): no commit gate, no token, no frames; its
+  // report files are written after the ledger and on a preview.
+  if ("none" in plan.gate) {
+    if (before.length > 0 || plan.frames || "unchanged" in plan.change || policy.planToken) throw new Error("an ungated plan has only a candidate and file targets");
+    // Before reading `errors`: a loadOnly source checks the ledger only when they are read.
+    const { loaded } = snap.source;
+    return finish(commitUngated(context, file, loaded, materializeEdits({ source: snap.source, ...plan.change }), dryRun, plan.gate, files));
+  }
+  if (files.length > 0 || before.length > 1 || before.length > 0 && plan.frames) throw new Error("a gated plan takes at most one before-ledger target, without frames");
   const { loaded, errors } = snap.source;
   const candidate = "unchanged" in plan.change ? loaded.lines : materializeEdits({ source: snap.source, ...plan.change });
   const tokens = policy.planToken;
@@ -146,6 +163,7 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     const { result, archive, preview } = commitWithFrames(context, file, loaded, errors, candidate, dryRun, plan.frames, options);
     return shown(finish(planned(result), { ...(archive ? { archive } : {}), ...(preview ? { preview } : {}) }));
   }
+  if (before[0]) return shown(finish(planned(commitWithTarget(context, file, loaded, errors, candidate, dryRun, before[0], options))));
   return shown(finish(planned(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, options))));
 }
 
@@ -248,6 +266,137 @@ export function commitLedgerOnly(
   return {
     code: 0, stdout: "", stderr: (report ?? "") + receiptLine + hardLinkNote(file, loaded) + releaseWarning,
     meta: { dryRun: false, snapshot: snapshotOf(content), snapshotBefore: loaded.snapshot, receipt, report, warnings: [...introducedWarnings, ...writeWarnings], ...extra },
+  };
+}
+
+/**
+ * The before-ledger target branch (moved verbatim from commands/maintenance.ts
+ * `cmdExpunge`, round 73): the ledger passes the gate; then, under one lock,
+ * its bytes are proved unchanged, the target is published (a crash leaves
+ * rows a rerun finds and does not append again), and only then the ledger is
+ * replaced. A preview shows the target's diff after the ledger's.
+ */
+function commitWithTarget(
+  context: RunContext, file: string, loaded: Loaded, before: Diagnostic[], candidate: string[], dryRun: boolean,
+  target: BeforeLedgerTarget, options: CommitOptions,
+): CliResult {
+  const gated = gateCandidate(file, loaded, before, candidate, options);
+  if ("code" in gated) return gated;
+  const { newLines, content, introducedWarnings } = gated;
+  const { receipt } = options;
+  const extra = options.extra ? { extra: options.extra } : {};
+  if (dryRun) {
+    const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "") + target.previewDiff;
+    return {
+      code: 0, stdout: diff, stderr: (gated.report ?? "") + snapshotNote(context, loaded, options.apply),
+      meta: { dryRun: true, snapshot: loaded.snapshot, diff, receipt: previewReceipt(receipt), report: gated.report, warnings: introducedWarnings, ...extra },
+    };
+  }
+  const changedInputs = inputsRefusal(context, file, loaded.path);
+  if (changedInputs) return changedInputs;
+  const readOnly = readOnlyRefusal(file, loaded);
+  if (readOnly) return readOnly;
+  const source = joinDocument(loaded.lines, loaded.doc);
+  const sourceSha = createHash("sha256").update(source, "utf8").digest("hex");
+  let landed = false;
+  let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { targetNote: string; ledgerNote: string }>>;
+  try {
+    locked = withLedgerLock(context, loaded.path, (ownsLock) => {
+      testStage(target.stage);
+      const changed = lockedLedgerChange(context, file, loaded.path, sourceSha);
+      if (changed) return changed;
+      if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
+      const published = target.target.publish(ownsLock);
+      if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
+      if ("refusal" in published) return { refusal: () => publicationRefusal(file, loaded.snapshot, published.code, { stderr: target.refused(published.refusal) }) };
+      landed = true;
+      const targetNote = published.durable ? "" : target.notDurable(published.code ?? "unknown");
+      testStage("ledger-write");
+      const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
+      if (!written.ok && "lockLost" in written) return { refusal: () => lockLost(context, file, `the ledger was not changed; ${target.kept}`) };
+      if (!written.ok) return { refusal: () => retryPreview(context, `issuemd: E130 '${file}' changed after it was read; the ledger was not changed; ${target.kept}. Re-read and retry\n`, "ledger-changed") };
+      return { targetNote, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
+    });
+  } catch (error) {
+    if (landed) {
+      const { code, message } = error as NodeJS.ErrnoException;
+      return target.crashed(`${code ? `${code}: ` : ""}${message}`);
+    }
+    return writeFailure(file, error);
+  }
+  if ("locked" in locked) return locked.locked;
+  const value = locked.value;
+  if ("refusal" in value) {
+    const refusal = value.refusal();
+    return { ...refusal, stderr: refusal.stderr + locked.releaseWarning };
+  }
+  const created = target.target.prepared.current ? "" : target.created;
+  return {
+    code: 0, stdout: "",
+    stderr: (gated.report ?? "") + (receipt ? writeReceipt(file, receipt, content) : "") + created + value.targetNote + value.ledgerNote + hardLinkNote(file, loaded) + locked.releaseWarning,
+    meta: { dryRun: false, snapshot: snapshotOf(content), snapshotBefore: loaded.snapshot, receipt, report: gated.report, warnings: introducedWarnings, ...extra },
+  };
+}
+
+/**
+ * The ungated branch (moved verbatim from commands/adopt.ts `cmdAdopt`,
+ * round 73): the planner's own refusal, then a preview that writes its
+ * preview-too files and prints the report on stdout after the diff, or an
+ * apply that writes the ledger unless it is unchanged (then without the input
+ * and read-only checks) and its files after it, so a failed write never
+ * leaves a report describing a write that did not happen.
+ */
+function commitUngated(context: RunContext, file: string, loaded: Loaded, candidate: string[], dryRun: boolean, gate: NoGate, files: FileTarget[]): CliResult {
+  const refused = gate.refuse(candidate);
+  if (refused) return refused;
+  const { report, receipt } = gate;
+  const writeFiles = (phases: readonly FileTarget["phase"][]): CliResult | undefined => {
+    for (const target of files) {
+      if (!phases.includes(target.phase)) continue;
+      try {
+        writeFileSync(target.path, target.content, { flag: "wx" });
+      } catch (error) {
+        return target.failure(error);
+      }
+    }
+    return undefined;
+  };
+  if (dryRun) {
+    const failed = writeFiles(["preview-too"]);
+    if (failed) return failed;
+    const diff = unifiedDiff(loaded.lines, candidate, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
+    return {
+      code: 0, stdout: (diff || "(no changes)\n") + "\n" + report, stderr: snapshotNote(context, loaded),
+      meta: { dryRun: true, snapshot: loaded.snapshot, diff: diff || "(no changes)", receipt: previewReceipt(receipt), report, warnings: [] },
+    };
+  }
+  const content = joinDocument(candidate, loaded.doc);
+  const unchanged = candidate.length === loaded.lines.length && candidate.every((line, index) => line === loaded.lines[index]);
+  let releaseWarning = "";
+  if (!unchanged) {
+    const changedInputs = inputsRefusal(context, file, loaded.path);
+    if (changedInputs) return changedInputs;
+    const readOnly = readOnlyRefusal(file, loaded);
+    if (readOnly) return readOnly;
+    try {
+      const written = lockedWrite(context, loaded.path, content, loaded.doc.stat);
+      if ("locked" in written) return written.locked;
+      releaseWarning = written.durabilityNote + written.releaseWarning;
+      if (!written.result.ok) return retryPreview(context, `issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
+    } catch (error) {
+      return writeFailure(file, error);
+    }
+  }
+  const receiptLine = unchanged ? "" : writeReceipt(file, receipt, content) + hardLinkNote(file, loaded) + releaseWarning;
+  const failed = writeFiles(["after-ledger", "preview-too"]);
+  if (failed) return { ...failed, stderr: receiptLine + failed.stderr };
+  // Same words as every other no-op write, and as the preview: a retrying
+  // caller can tell "already done" from "just done".
+  return {
+    code: 0,
+    stdout: (unchanged ? "(no changes)\n\n" : "") + report,
+    stderr: receiptLine,
+    meta: { dryRun: false, snapshot: snapshotOf(content), snapshotBefore: loaded.snapshot, receipt, report, warnings: [] },
   };
 }
 

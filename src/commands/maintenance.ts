@@ -4,32 +4,23 @@
  *
  * @internal
  */
-import { createHash } from "node:crypto";
 import { retryPreview } from "../cli-token.js";
 import { executeWrite } from "../write/executor.js";
 import { planPrune } from "../write/planners/prune.js";
+import { planExpungeRows } from "../write/planners/expunge.js";
 import { planSyncFixTables, planSyncGuide, planSyncTitles } from "../write/planners/sync-structure.js";
 import { planSyncCriteriaItems, planSyncCriteriaLabels, planSyncMergeNearby } from "../write/planners/sync-criteria.js";
 import { planSyncFixHashes } from "../write/planners/sync-hashes.js";
 import { planSyncArchiveLost, planSyncBlankLines, planSyncExpunged } from "../write/planners/sync-markers.js";
 import type { Planner, PlannerInput } from "../write/types.js";
-import { gateCandidate, previewReceipt, LockedRefusal, lockedLedgerChange, publicationRefusal, writeReceipt, lockLost, withLedgerLock, syncDirectoryAfterWrite, durabilityNote, readOnlyRefusal, writeFailure, hardLinkNote, openLedger } from "../cli-commit.js";
-import { type RunContext, inputsRefusal, snapshotNote } from "../cli-preview.js";
-import { expungedRefusal, Values } from "../cli-shared.js";
+import type { RunContext } from "../cli-preview.js";
+import { Values } from "../cli-shared.js";
 import { existsSync } from "node:fs";
-import { joinDocument, testStage, writeAtomically } from "../io.js";
-import { freedIdList } from "../drop.js";
-import { archiveForReservations } from "../archive-reservations.js";
-import { inventoryExpungeTo, setExpungeTo } from "../expunge-to.js";
-import { expungeConservationProblem, planExpunge, prepareExpungeTarget, publishExpungeTarget, targetTailDiff } from "../expunge.js";
-import { parseLedger } from "../ledger.js";
-import { unifiedDiff } from "../write.js";
-import { snapshotOf } from "../ledger-document.js";
+import { testStage } from "../io.js";
+import { prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
 import { COMMANDS } from "../cli-help.js";
-import { receiptIds } from "../cli-format.js";
 import { err, ok, CliResult, RetryMeta } from "../cli-result.js";
 import { youngDeadHolderWaitMs, describeSentinel, readLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "../lock.js";
-import { expungeOperationDestination } from "../expunge-destination.js";
 
 export function cmdUnlock(context: RunContext, rest: string[], v: Values): CliResult {
   const [file] = rest;
@@ -123,112 +114,12 @@ export function cmdExpunge(context: RunContext, rest: string[], v: Values): CliR
   if (file == null || ids.length === 0) return err(`usage: ${COMMANDS.expunge.usage}\n`, 2);
   const to = v.to;
   if (to == null || to === "") return err(`${verb}: needs --to PATH, the plain Markdown file the rows move to\n`, 2);
-  const dry = !!v["dry-run"];
-  if (!dry && v["if-unchanged"] == null) {
-    return err(`${verb} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`, 2);
-  }
-  const opened = openLedger(context, file, v["if-unchanged"]);
-  if ("code" in opened) return opened;
-  const { loaded, ledger, errors } = opened;
-  const plan = planExpunge(ledger, file, ids);
-  if ("error" in plan) {
-    return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } :
-      expungedRefusal(`${verb}: ${plan.error}; nothing written`, plan.code, plan.expungedTo, plan.notes);
-  }
-  let prepared: ReturnType<typeof prepareExpungeTarget>;
-  try {
-    prepared = prepareExpungeTarget(loaded.path, to, plan.header, plan.rows, plan.attachments);
-  } catch (error) {
-    return writeFailure(to, error);
-  }
-  if ("refusal" in prepared) return err(`${verb}: ${prepared.refusal}; nothing written\n`, prepared.code);
-  if ((dry || context.gate?.operation != null) && expungeOperationDestination(prepared.path, prepared.parent) !== context.destination) {
-    return retryPreview(context, `${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
-  }
-  const destination = { ids: plan.ids.map(Number), path: prepared.recordedPath };
-  const destinations = inventoryExpungeTo(parseLedger(joinDocument(plan.lines, loaded.doc)));
-  const lines = setExpungeTo(plan.lines, destinations, destination);
-  const after = parseLedger(joinDocument(lines, loaded.doc));
-  const expungedSet = new Set(plan.ids);
-  // The expunged ids themselves stay reserved by the marker; anything else freed is refused.
-  const freed = freedIdList(ledger, after, archiveForReservations(file).archive).filter((entry) => !expungedSet.has(entry.replace(/^#/, "")));
-  if (freed.length > 0) return err(`${verb}: removing the row(s) and their attachments would free ids they reserve by reference (${freed.join(", ")}); nothing written\n`, 3);
-  const conservation = expungeConservationProblem(ledger, after, plan);
-  if (conservation) return err(`${verb}: refusing to write; ${conservation}; nothing written\n`, 3);
-  const named = plan.ids.map((id) => `#${id}`);
-  const receipt = `expunged ${receiptIds(named, !!v.json)} → ${to} (destination recorded in issuemd:expunged-to)`;
-  const how = !prepared.current ? "creates the file" : prepared.appendedRows === plan.rows.length ? "appends" : `appends ${prepared.appendedRows}; ${plan.rows.length - prepared.appendedRows} already there`;
-  const carried = plan.attachments.map(({ id, chunks }) => `  #${id} attachments: ${chunks.reduce((total, chunk) => total + chunk.length, 0)} line(s) in ${chunks.length} block(s) → '## Attachments of #${id}'\n`).join("");
-  const report = `${dry ? "preview: " : ""}expunge ${receiptIds(named, !!v.json)}: ${plan.rows.length} row(s) → ${to} (+${prepared.addedBytes} bytes, ${how})\n` +
-    plan.rows.map((row) => `  ${row}\n`).join("") + carried +
-    `  ${dry ? "records" : "recorded"} the destination relative to the ledger's directory\n`;
-  const removedLine = (line: number) => plan.removed.some(({ start, end }) => line >= start && line <= end);
-  const gated = gateCandidate(file, loaded, errors, lines, {
-    report,
-    expunged: expungedSet,
-    // Only markers on the removed attachment lines (the expunged ids' pointers, and markers inside their kept bodies) may go.
-    archivedMarkers: { allowDrop: (marker) => removedLine(marker.line) },
-  });
-  if ("code" in gated) return gated;
-  const { newLines, content, introducedWarnings } = gated;
-  const extra = {
-    expunged: plan.ids,
-    attachments: plan.attachments.map(({ id, chunks }) => ({ id, blocks: chunks.length, lines: chunks.reduce((total, chunk) => total + chunk.length, 0) })),
-    target: { file: to, appendedRows: prepared.appendedRows, appendedAttachments: prepared.appendedAttachments, created: !prepared.current },
-  };
-  if (dry) {
-    const diff = unifiedDiff(loaded.lines, newLines, file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "﻿" : "") + targetTailDiff(prepared);
-    return {
-      code: 0, stdout: diff, stderr: (gated.report ?? "") + snapshotNote(context, loaded),
-      meta: { dryRun: true, snapshot: loaded.snapshot, diff, receipt: previewReceipt(receipt), report: gated.report, warnings: introducedWarnings, ids: plan.ids, extra },
-    };
-  }
-  const changedInputs = inputsRefusal(context, file, loaded.path);
-  if (changedInputs) return changedInputs;
-  const readOnly = readOnlyRefusal(file, loaded);
-  if (readOnly) return readOnly;
-  const target = prepared;
-  const source = joinDocument(loaded.lines, loaded.doc);
-  const sourceSha = createHash("sha256").update(source, "utf8").digest("hex");
-  let landed = false;
-  let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { targetNote: string; ledgerNote: string }>>;
-  try {
-    locked = withLedgerLock(context, loaded.path, (ownsLock) => {
-      testStage("expunge-locked");
-      const changed = lockedLedgerChange(context, file, loaded.path, sourceSha);
-      if (changed) return changed;
-      if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
-      const published = publishExpungeTarget(target, ownsLock);
-      if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
-      if ("refusal" in published) return { refusal: () => publicationRefusal(file, loaded.snapshot, published.code, { stderr: `${verb}: ${published.refusal}\n` }) };
-      landed = true;
-      const targetNote = published.durable ? "" : `note: ${to} written; durability not confirmed (directory fsync: ${published.code ?? "unknown"})\n`;
-      testStage("ledger-write");
-      const kept = `the rows are in '${to}' (harmless; a rerun finds them and does not append them again)`;
-      const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
-      if (!written.ok && "lockLost" in written) return { refusal: () => lockLost(context, file, `the ledger was not changed; ${kept}`) };
-      if (!written.ok) return { refusal: () => retryPreview(context, `issuemd: E130 '${file}' changed after it was read; the ledger was not changed; ${kept}. Re-read and retry\n`, "ledger-changed") };
-      return { targetNote, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
-    });
-  } catch (error) {
-    if (landed) {
-      const { code, message } = error as NodeJS.ErrnoException;
-      return err(`${verb}: the rows were written to '${to}' (a rerun does not append them again); the ledger was not changed: ${code ? `${code}: ` : ""}${message}\n`, 2);
-    }
-    return writeFailure(file, error);
-  }
-  if ("locked" in locked) return locked.locked;
-  const value = locked.value;
-  if ("refusal" in value) {
-    const refusal = value.refusal();
-    return { ...refusal, stderr: refusal.stderr + locked.releaseWarning };
-  }
-  const created = target.current ? "" : `note: created ${to} — commit it together with the ledger\n`;
-  return {
-    code: 0, stdout: "",
-    stderr: (gated.report ?? "") + writeReceipt(file, receipt, content) + created + value.targetNote + value.ledgerNote + hardLinkNote(file, loaded) + locked.releaseWarning,
-    meta: { dryRun: false, snapshot: snapshotOf(content), snapshotBefore: loaded.snapshot, receipt, report: gated.report, warnings: introducedWarnings, ids: plan.ids, extra },
-  };
+  // Round 73: planned by write/planners/expunge.ts; the --to target is
+  // published by the executor before the ledger (phase "before-ledger").
+  return executeWrite(context, file, !!v["dry-run"], {
+    guard: { kind: "preview-required", message: () => `${verb} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n` },
+    peek: { expungeTarget: { prepare: prepareExpungeTarget, publish: publishExpungeTarget } },
+  }, planExpungeRows, { ids, to, json: !!v.json });
 }
 
 export function cmdSync(context: RunContext, rest: string[], v: Values): CliResult {

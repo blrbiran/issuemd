@@ -57,6 +57,8 @@ const FORBIDDEN_CALLS = [
   "capturePlanManifestBytes",
   // Task 11: prune's archive lookup, and the S-I token a refusal names (it resolves the ledger identity)
   "prunableArchive", "applyToken", "ifUnchangedToken",
+  // Task 12: expunge's --to target and adopt's --report probe, read through snap.peek
+  "prepareExpungeTarget", "publishExpungeTarget", "resolveExpungeDestination", "reportTargetProblem",
 ];
 const freeIdentifier = (name: string) => new RegExp(`(?<![.\\w$])${name}(?![\\w$])`, "g");
 /** `{ reuseSnapshot: x }` names an option, not the function: a key after `{` or `,` followed by `:`. */
@@ -115,6 +117,7 @@ test("the write planners exist", () => {
     "write/planners/close-criteria.ts", "write/planners/close-notes.ts", "write/planners/compact.ts",
     "write/planners/prune.ts", "write/planners/sync-structure.ts", "write/planners/sync-criteria.ts",
     "write/planners/sync-hashes.ts", "write/planners/sync-markers.ts",
+    "write/planners/expunge.ts", "write/planners/adopt.ts",
   ]));
 });
 

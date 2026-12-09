@@ -444,7 +444,7 @@ const SYNC_CASES: [string, (path: string) => string[], Setup?, string[]?, boolea
   ["sync --fix-hashes --require-complete (refusal)", (path) => ["sync", path, "--fix-hashes", "--require-complete"], edited(["**根因**：宽度写死在 CSS 变量。", "**根因**：宽度写死在 CSS 变量，见 a1b2c3d4e5f6。"], ["| `npm test` | 128/128 |", "| `npm test` | 128/128 deadbeef1234 |"])],
   ["sync --expunged (no changes)", (path) => ["sync", path, "--expunged"]],
   ["sync --expunged retiring a deleted row", (path) => ["sync", path, "--expunged"], edited(["| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n", ""])],
-  ["sync --blank-lines (no changes)", (path) => ["sync", path, "--blank-lines", "--dry-run"]],
+  ["sync --blank-lines (no changes)", (path) => ["sync", path, "--blank-lines"]],
   ["sync --blank-lines collapsing a run", (path) => ["sync", path, "--blank-lines"], edited(["## 附录\n\n", "## 附录\n\n说明一。\n\n\n\n说明二。\n\n"])],
   ["sync --archive-lost (no changes)", (path) => ["sync", path, "--archive-lost"]],
   ["sync --criteria-items (no changes)", (path) => ["sync", path, "--criteria-items"], undefined, ["--confirm"]],
@@ -484,6 +484,11 @@ for (const [label, argv, setup, flags] of SYNC_ARCHIVE_CASES) {
     await sameAsBase("canonical-clean.md", argv, setup, false, flags ?? []);
   });
 }
+// Task 11 review: #2's evidence pointer sits in its kept body and the archive
+// is gone, so nothing is recorded as lost and the next command is the reopen.
+test.skipIf(!hasBase || !archiveWrites)("sync --archive-lost with only a kept body left (reopen nextCommand) matches the round-73 base build", async () => {
+  await sameAsBase("review-round.md", (path) => ["sync", path, "--archive-lost"], then(archivedEvidence, closed("2", "--keep-body", true)));
+});
 test.skipIf(!hasBase || !archiveWrites)("sync --criteria-items --drop-record retried after it landed (no changes) matches the round-73 base build", async () => {
   const base = await loadBase();
   const session = async (runner: Run) => {
@@ -1091,4 +1096,179 @@ test("compact's identity binding comes from the opened path, as before", () => {
   rmSync(link);
   expect(snap.openedIdentityKey().real).toBe(realpathSync(path));
   expect(snap.identityKey().real).toBe(resolve(link));
+});
+
+// Task 12: expunge publishes its --to target before the ledger (phase
+// "before-ledger"); adopt has no commit gate and writes its --report after the
+// ledger and on a preview. Each session also compares the target or report file.
+const toOf = (path: string) => join(dirname(path), "gone.md");
+const reportPathOf = (path: string, name = "report.txt") => join(dirname(path), name);
+const fileText = (path: string) => existsSync(path) ? readFileSync(path, "utf8") : null;
+/** `normalize`, plus an S-I token's operation part: expunge's binds the --to directory, which differs per copy. */
+const normalizeOp = (value: unknown, dir: string, path: string) =>
+  JSON.parse(JSON.stringify(normalize(value, dir, path)).replace(/(-<ID>[0-9a-f]{16})[0-9a-f]{16}(?![0-9a-f])/g, "$1<OP>"));
+/** Run `steps` on fresh copies with each build; the ledger, archive, `--to` target and report files are compared too. */
+async function sameFilesAsBase(fixtureName: string, steps: (runner: Run, path: string) => Promise<CliResult[]>, setup?: Setup, copies = 1) {
+  const base = await loadBase();
+  const session = async (runner: Run) => {
+    const out: unknown[] = [];
+    for (let copy = 0; copy < copies; copy++) {
+      const { dir, path } = fresh(fixtureName);
+      if (setup) await setup(base, path);
+      const results = await steps(runner, path);
+      out.push(...results.map((result) => normalizeOp(result, dir, path)));
+      out.push(normalizeOp([readFileSync(path, "utf8"), archiveText(path), fileText(toOf(path)), fileText(reportPathOf(path)), fileText(reportPathOf(path, "r2.txt"))], dir, path));
+    }
+    return out;
+  };
+  const expected = await session(base);
+  expect(await session(run)).toEqual(expected);
+}
+/** Preview (plain and --json), then apply with the preview's token (plain, then --json on a second preview's token). */
+const previewThenApply = (argv: (path: string) => string[]) => async (runner: Run, path: string) => {
+  const dry = await runner([...argv(path), "--dry-run"]);
+  const json = await runner([...argv(path), "--dry-run", "--json"]);
+  const token = tokenOf(dry.stderr);
+  if (!token) return [dry, json];
+  return [dry, json, await runner([...argv(path), "--if-unchanged", token])];
+};
+const expungeOf = (...ids: string[]) => (path: string) => ["expunge", path, ...ids, "--to", toOf(path)];
+const expunged = (...ids: string[]): Setup => async (runner, path) => applied(runner, expungeOf(...ids)(path));
+const EXPUNGE_CASES: [string, (path: string) => string[], Setup?][] = [
+  ["expunge creating the --to file", expungeOf("1")],
+  ["expunge of two ids", expungeOf("1", "5")],
+  ["expunge appending to the --to file", expungeOf("5"), expunged("1")],
+  ["expunge with its rows already in the --to file (a rerun after a crash)", expungeOf("1"), async (runner, path) => {
+    const before = readFileSync(path);
+    await expunged("1")(runner, path);
+    writeFileSync(path, before);
+  }],
+  ["expunge of a closed id with a kept body (attachments)", expungeOf("2"), closed("2", "--keep-body")],
+  ["expunge of an open id (refusal)", expungeOf("2")],
+  ["expunge of a missing id (refusal)", expungeOf("99")],
+  ["expunge of an expunged id (refusal)", expungeOf("1"), then(expunged("1"), async (_runner, path) => rmSync(toOf(path)))],
+  ["expunge --to the ledger itself (refusal)", (path) => ["expunge", path, "1", "--to", path]],
+  ["expunge --to an archive file (refusal)", (path) => ["expunge", path, "1", "--to", join(dirname(path), "x.archive.md")]],
+  ["expunge --to a ledger (refusal)", (path) => ["expunge", path, "1", "--to", beside(path, "other.md", fixture("canonical-clean.md").toString("utf8"))]],
+  ["expunge --to a file with another table (refusal)", (path) => ["expunge", path, "1", "--to", beside(path, "gone.md", "# x\n\n| a | b |\n|---|---|\n")]],
+  ["expunge --to in a missing directory (refusal)", (path) => ["expunge", path, "1", "--to", join(dirname(path), "nope", "gone.md")]],
+];
+for (const [label, argv, setup] of EXPUNGE_CASES) {
+  test.skipIf(!hasBase || setup != null && !archiveWrites)(`${label} matches the round-73 base build`, async () => {
+    await sameFilesAsBase("canonical-clean.md", previewThenApply(argv), setup);
+  });
+}
+test.skipIf(!hasBase)("expunge's pre-open refusals and --json apply match the round-73 base build", async () => {
+  await sameFilesAsBase("canonical-clean.md", async (runner, path) => {
+    const token = tokenOf((await runner([...expungeOf("1")(path), "--dry-run"])).stderr)!;
+    return [
+      await runner(["expunge", path]), await runner(["expunge", path, "1"]), await runner(["expunge", path, "1", "--to", ""]),
+      await runner(expungeOf("1")(path)), await runner([...expungeOf("1")(path), "--json"]),
+      await runner([...expungeOf("1")(path), "--if-unchanged", token, "--json"]),
+    ];
+  });
+  await sameFilesAsBase("crlf-bom.md", previewThenApply(expungeOf("5")));
+});
+// The ledger write failing after the rows landed keeps the crash wording: the
+// rows stay in the --to file and a rerun does not append them again.
+const BASE_IO_12 = new URL("../../.superpowers/sdd/round73-base/build/src/io.js", import.meta.url);
+for (const [label, stage, act] of [
+  ["throws", "ledger-write", () => { throw Object.assign(new Error("disk on fire"), { code: "EIO" }); }],
+  ["meets a changed ledger", "ledger-write", (path: string) => writeFileSync(path, readFileSync(path, "utf8") + "\n")],
+  ["meets a ledger changed before the target", "expunge-locked", (path: string) => writeFileSync(path, readFileSync(path, "utf8") + "\n")],
+] as const) {
+  test.skipIf(!hasBase)(`expunge whose ledger write ${label} matches the round-73 base build`, async () => {
+    const baseHook = ((await import(BASE_IO_12.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
+    const hooked = (setHook: typeof __setTestHook): Run => async (argv) => {
+      const path = argv[1]!;
+      process.env.ISSUEMD_TEST_HOOKS = "1";
+      setHook((at) => { if (at === stage) act(path); });
+      try {
+        return await (setHook === __setTestHook ? run : (await loadBase()))(argv);
+      } finally {
+        setHook(undefined);
+        delete process.env.ISSUEMD_TEST_HOOKS;
+      }
+    };
+    const steps = (runner: Run) => async (_ignored: Run, path: string) => {
+      const token = tokenOf((await runner([...expungeOf("1")(path), "--dry-run"])).stderr)!;
+      const failed = await hooked(runner === run ? __setTestHook : baseHook)([...expungeOf("1")(path), "--if-unchanged", token]);
+      // A rerun from a fresh preview finds the rows and does not append them again.
+      const again = tokenOf((await runner([...expungeOf("1")(path), "--dry-run"])).stderr);
+      return [failed, ...(again ? [await runner([...expungeOf("1")(path), "--if-unchanged", again])] : [])];
+    };
+    const base = await loadBase();
+    const session = async (runner: Run) => {
+      const { dir, path } = fresh("canonical-clean.md");
+      const results = await steps(runner)(runner, path);
+      return [...results.map((result) => normalizeOp(result, dir, path)), normalizeOp([readFileSync(path, "utf8"), fileText(toOf(path))], dir, path)];
+    };
+    const expected = await session(base);
+    if (label === "throws") expect((expected[0] as CliResult).stderr).toContain("(a rerun does not append them again); the ledger was not changed: EIO: disk on fire");
+    expect(await session(run)).toEqual(expected);
+  });
+}
+
+const DUPLICATED = (text: string) => text.replace("| 22 | 输入框焦点丢失 |", "| 1 | 输入框焦点丢失 |");
+const ADOPT_FIXTURES = ["orca-shaped.md", "cafe-shaped.md", "canonical-clean.md", "crlf-bom.md"];
+for (const name of ADOPT_FIXTURES) {
+  test.skipIf(!hasBase)(`adopt (${name}) matches the round-73 base build, its report files included`, async () => {
+    await sameFilesAsBase(name, async (runner, path) => {
+      const dry = await runner(["adopt", path, "--dry-run"]);
+      const out = [dry, await runner(["adopt", path, "--dry-run", "--json"]),
+        // The preview writes its report; a second preview may not overwrite it.
+        await runner(["adopt", path, "--dry-run", "--report", reportPathOf(path)]),
+        await runner(["adopt", path, "--dry-run", "--report", reportPathOf(path)]),
+        await runner(["adopt", path, "--dry-run", "--report", path])];
+      const token = tokenOf(dry.stderr);
+      if (token) out.push(await runner(["adopt", path, "--if-unchanged", token]));
+      // Applied (or already canonical): a rerun changes nothing and still writes its report.
+      out.push(await runner(["adopt", path, "--report", reportPathOf(path, "r2.txt")]), await runner(["adopt", path, "--json"]));
+      return out;
+    });
+    await sameFilesAsBase(name, async (runner, path) => [await runner(["adopt", path, "--json", "--report", reportPathOf(path, "r2.txt")]), await runner(["adopt", path])]);
+  });
+}
+test.skipIf(!hasBase)("adopt refusing a converted ledger with errors (source lines mapped back) matches the round-73 base build", async () => {
+  await sameFilesAsBase("orca-shaped.md", async (runner, path) => {
+    writeFileSync(path, DUPLICATED(readFileSync(path, "utf8")));
+    return [await runner(["adopt", path, "--dry-run", "--report", reportPathOf(path)]), await runner(["adopt", path]), await runner(["adopt", path, "--json"])];
+  });
+});
+test.skipIf(!hasBase)("adopt's report written after a failed apply's receipt matches the round-73 base build", async () => {
+  await sameFilesAsBase("orca-shaped.md", async (runner, path) => {
+    // The report's directory does not exist: the ledger is written, then the report fails after the receipt.
+    const report = join(dirname(path), "nope", "r.txt");
+    return [await runner(["adopt", path, "--report", report]), await runner(["adopt", path, "--dry-run", "--report", report])];
+  });
+});
+
+test("an ungated plan writes a preview-too target on a preview, and an after-ledger one after the apply", () => {
+  const { dir, path } = fresh("canonical-clean.md");
+  const context: RunContext = { argv: [], reads: [], file: path };
+  const report = join(dir, "r.txt");
+  const planner = (snap: import("./snapshot.js").WriteSnapshot) => ({
+    change: { candidate: [...snap.source.loaded.lines.slice(0, -1)] },
+    gate: { none: true as const, refuse: () => undefined, reportOnStdout: true as const, report: "R\n", receipt: "adopted ledger" },
+    extraTargets: [{ phase: snap.dryRun ? "preview-too" as const : "after-ledger" as const, path: report, content: "R\n", failure: () => ({ code: 2, stdout: "", stderr: "no\n" }) }],
+  });
+  const preview = executeWrite(context, path, true, { guard: { kind: "none" }, loadOnly: true }, planner, {});
+  expect({ code: preview.code, report: fileText(report), ledger: readFileSync(path, "utf8") === fixture("canonical-clean.md").toString("utf8") }).toEqual({ code: 0, report: "R\n", ledger: true });
+  rmSync(report);
+  const applied = executeWrite(context, path, false, { guard: { kind: "none" }, loadOnly: true }, planner, {});
+  expect({ code: applied.code, stdout: applied.stdout, report: fileText(report) }).toEqual({ code: 0, stdout: "R\n", report: "R\n" });
+  // A second write finds the report there: the receipt line leads the failure.
+  const again = executeWrite(context, path, false, { guard: { kind: "none" }, loadOnly: true }, planner, {});
+  expect({ code: again.code, stderr: again.stderr.replace(/snapshot \w+/, "snapshot S") }).toEqual({ code: 2, stderr: `wrote ${path} adopted ledger (snapshot S)\nno\n` });
+});
+
+test("snap.peek reads through the readers the command lent", () => {
+  const { path } = fresh("canonical-clean.md");
+  const context: RunContext = { argv: [], reads: [], file: path };
+  const seen: string[] = [];
+  const snap = openWriteSnapshot(context, path, true, { peek: { reportTarget: (ledger, report) => (seen.push(`${ledger} ${report}`), "taken") } });
+  if ("code" in snap) throw new Error(snap.stderr);
+  expect(snap.peek("r.txt", { reportTarget: true })).toBe("taken");
+  expect(seen).toEqual([`${path} r.txt`]);
+  expect(() => snap.peek("gone.md", { expungeTarget: { header: [], rows: [], attachments: [] } })).toThrow("the command lent no expunge-target reader");
 });

@@ -14,7 +14,7 @@ import type { LineEdit } from "../edit-plan.js";
 import type { Diagnostic } from "../ledger.js";
 import type { NoChangesVariant } from "./noop.js";
 import type { FrameInput, PublishedArchive, PublishedFrame } from "../archive-file.js";
-import type { WriteSnapshot } from "./snapshot.js";
+import type { PeekReaders, PeekedExpungeTarget, WriteSnapshot } from "./snapshot.js";
 
 export type { WriteSnapshot } from "./snapshot.js";
 
@@ -77,6 +77,19 @@ export type ApplyPolicy = {
    * is kept for the planner, which reports it with its other refusals.
    */
   open?: { manifest: string; verb: string; kind: ManifestOpenKind };
+  /**
+   * `adopt`: the ledger is loaded (`loadWritable`) and its text parsed once,
+   * with no unusable-ledger refusal (it migrates ledgers the other verbs
+   * refuse); it is checked only if the planner reads `source.errors` or
+   * `source.warnings`.
+   */
+  loadOnly?: true;
+  /**
+   * The verb's own non-token readers behind `snap.peek` (`expunge --to`,
+   * `adopt --report`), lent by the command so the shared executor never
+   * loads the verb's modules (round 68: one chunk per verb family).
+   */
+  peek?: PeekReaders;
 };
 
 /** How `ApplyPolicy.open` captures its manifest (see there). */
@@ -102,12 +115,61 @@ export type PlanTokenPolicy = (
   gatesApply?: true;
 };
 
-/** A file other than the ledger and its archive that the write produces (spec §13 B3/I10). */
-export type ExtraTarget = {
+/**
+ * A file other than the ledger and its archive that the write produces (spec
+ * §13 B3/I10). Each target says when it is written and carries its own words.
+ */
+export type ExtraTarget = BeforeLedgerTarget | FileTarget;
+
+/**
+ * `expunge --to` (phase "before-ledger"): published under the ledger lock
+ * after the ledger's bytes are proved unchanged and before the ledger is
+ * written; never on a preview, which shows `previewDiff` after the ledger's
+ * diff. A ledger write that fails after it landed keeps it (a rerun reuses it).
+ */
+export type BeforeLedgerTarget = {
+  phase: "before-ledger";
+  /** What `snap.peek` prepared (its `publish` writes it). */
+  target: PeekedExpungeTarget;
+  previewDiff: string;
+  /** Under the lock, before anything else (a test stage name). */
+  stage: string;
+  /** The stderr of a refusal to publish it. */
+  refused: (reason: string) => string;
+  /** What a failed ledger write (lost lock, E130) says about it. */
+  kept: string;
+  /** The result when the ledger write throws after it landed. */
+  crashed: (detail: string) => CliResult;
+  /** Notes on success: it was created, and its directory fsync could not be confirmed. */
+  created: string;
+  notDurable: (code: string) => string;
+};
+
+/**
+ * A new file written with `wx` (`adopt --report`): "after-ledger", after a
+ * successful apply; "preview-too", on a preview as well. Its failure follows
+ * the apply's receipt line.
+ */
+export type FileTarget = {
+  phase: "after-ledger" | "preview-too";
   path: string;
   content: string;
-  phase: "before-ledger" | "after-ledger" | "preview-too";
   failure: (error: unknown) => CliResult;
+};
+
+/**
+ * No commit gate (`adopt`, spec §13 B3/I10): the planner proved the
+ * candidate itself; `refuse` is its last word on it (adopt: every error of
+ * the converted ledger, with line numbers mapped back to the source). The
+ * report is printed on stdout after the diff (or after "(no changes)"); an
+ * unchanged apply writes nothing and skips the input and read-only checks.
+ */
+export type NoGate = {
+  none: true;
+  refuse: (candidate: readonly string[]) => CliResult | undefined;
+  reportOnStdout: true;
+  report: string;
+  receipt: string;
 };
 
 export type WritePlan = {
@@ -115,7 +177,7 @@ export type WritePlan = {
   change: { edits: readonly LineEdit[] } | { candidate: string[] } | { unchanged: Omit<NoChangesVariant, "plan"> };
   frames?: FrameInput[];
   extraTargets?: ExtraTarget[];
-  gate: CommitWithArchiveOptions | { none: true; refuse: (candidate: string[]) => CliResult | undefined; reportOnStdout?: boolean };
+  gate: CommitWithArchiveOptions | NoGate;
   /**
    * A ledger race before publishing (the frame branch with
    * `gate.allowPrePublishReplan`) opens the snapshot again and plans again,
