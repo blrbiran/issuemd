@@ -94,7 +94,7 @@ export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath }) => 
     // failed conversion never leaves a report describing a write that did
     // not happen. It is never the ledger nor someone else's file (peeked above).
     ...(reportPath != null ? {
-      extraTargets: [{
+      files: [{
         phase: snap.dryRun ? "preview-too" as const : "after-ledger" as const,
         path: reportPath,
         content: report,

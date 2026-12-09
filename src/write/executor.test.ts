@@ -9,7 +9,7 @@ import type { CliResult } from "../cli-result.js";
 import type { RunContext } from "../cli-preview.js";
 import { executeWrite } from "./executor.js";
 import { openWriteSnapshot } from "./snapshot.js";
-import type { ApplyPolicy } from "./types.js";
+import type { ApplyPolicy, ExpungeToTarget, FileTarget, WritePlan } from "./types.js";
 import { payloadSha, type FrameInput } from "../archive-file.js";
 import { setArchivedPointer } from "../ledger-edit.js";
 import { archiveWrites, tempDir } from "../../tests/kit.js";
@@ -1282,7 +1282,7 @@ test("an ungated plan writes a preview-too target on a preview, and an after-led
   const planner = (snap: import("./snapshot.js").WriteSnapshot) => ({
     change: { candidate: [...snap.source.loaded.lines.slice(0, -1)] },
     gate: { none: true as const, refuse: () => undefined, report: "R\n", receipt: "adopted ledger" },
-    extraTargets: [{ phase: snap.dryRun ? "preview-too" as const : "after-ledger" as const, path: report, content: "R\n", failure: () => ({ code: 2, stdout: "", stderr: "no\n" }) }],
+    files: [{ phase: snap.dryRun ? "preview-too" as const : "after-ledger" as const, path: report, content: "R\n", failure: () => ({ code: 2, stdout: "", stderr: "no\n" }) }],
   });
   const preview = executeWrite(context, path, true, { guard: { kind: "none" }, loadOnly: true }, planner, {});
   expect({ code: preview.code, report: fileText(report), ledger: readFileSync(path, "utf8") === fixture("canonical-clean.md").toString("utf8") }).toEqual({ code: 0, report: "R\n", ledger: true });
@@ -1467,3 +1467,32 @@ for (const [label, fixtureName, argv, named] of [
     expect(seen[1]!.stderr).toMatch(new RegExp(`lost its lock on '[^']*/${named.replace(".", "\\.")}'`));
   });
 }
+
+test("a plan's commit branch admits only its own parts (checked statically)", () => {
+  const gate = {};
+  const none = { none: true as const, refuse: () => undefined, report: "", receipt: "" };
+  const frames: FrameInput[] = [];
+  const target = {} as ExpungeToTarget;
+  const files: FileTarget[] = [];
+  const change = { candidate: [] };
+  const fits: WritePlan[] = [{ change, gate }, { change, gate, frames, replan: { attempts: 3 } }, { change, gate, target }, { change, gate: none, files }];
+  // @ts-expect-error a before-ledger target never comes with frames
+  const targetAndFrames: WritePlan = { change, gate, target, frames };
+  // @ts-expect-error only the frame branch replans
+  const targetReplans: WritePlan = { change, gate, target, replan: { attempts: 3 } };
+  // @ts-expect-error file targets belong to the ungated branch
+  const gatedFiles: WritePlan = { change, gate, files };
+  // @ts-expect-error the ungated branch has no frames
+  const ungatedFrames: WritePlan = { change, gate: none, frames };
+  // @ts-expect-error nor a before-ledger target
+  const ungatedTarget: WritePlan = { change, gate: none, target };
+  // @ts-expect-error nor an unchanged plan
+  const ungatedUnchanged: WritePlan = { change: { unchanged: { preview: false, diff: false, snapshotNote: false } }, gate: none };
+  // @ts-expect-error nor a planner token
+  const ungatedToken: WritePlan = { change, gate: none, token: { value: "t", stale: "x\n" } };
+  // @ts-expect-error nor a late refusal
+  const ungatedLate: WritePlan = { change, gate: none, afterToken: () => undefined };
+  // @ts-expect-error nor an ungated preview
+  const ungatedPreview: WritePlan = { change, gate: none, ungatedPreview: { report: "", warnings: [] } };
+  expect([...fits, targetAndFrames, targetReplans, gatedFiles, ungatedFrames, ungatedTarget, ungatedUnchanged, ungatedToken, ungatedLate, ungatedPreview].length).toBe(13);
+});

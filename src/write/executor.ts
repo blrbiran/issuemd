@@ -114,30 +114,28 @@ function writeOnce<I extends PlannerInput>(
 
 /**
  * A policy and a plan that do not fit together: a bug in a verb's wiring,
- * never a user error. The types cannot rule these out (the token may come
- * from the policy or the plan), so the executor stops before any write with
- * a message that says so.
+ * never a user error. The types rule out a plan's impossible branch parts
+ * (WritePlan); these remain because the token may come from the policy or
+ * the plan, so the executor stops before any write with a message that says so.
  */
 function misconfigured(what: string): never {
   throw new Error(`issuemd internal error: the write policy does not fit the plan: ${what}`);
 }
 
+const ungated = (plan: WritePlan): plan is Extract<WritePlan, { gate: NoGate }> => "none" in plan.gate;
+
 /** The token check, the no-op, the ungated preview and the commit branch for one plan. */
 function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, snap: WriteSnapshot, plan: WritePlan, wrap: (result: CliResult) => CliResult): CliResult {
   const finish = (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview } = {}) =>
     wrap(plan.finish ? plan.finish(result, published) : result);
-  const targets = plan.extraTargets ?? [];
-  const before = targets.filter((target): target is ExpungeToTarget => target.phase === "before-ledger");
-  const files = targets.filter((target): target is FileTarget => target.phase !== "before-ledger");
   // adopt (spec §13 B3/I10): no commit gate, no token, no frames; its
   // report files are written after the ledger and on a preview.
-  if ("none" in plan.gate) {
-    if (before.length > 0 || plan.frames || "unchanged" in plan.change || policy.planToken) misconfigured("an ungated plan has only a candidate and file targets");
+  if (ungated(plan)) {
+    if (policy.planToken) misconfigured("an ungated plan takes no plan token");
     // Before reading `errors`: a loadOnly source checks the ledger only when they are read.
     const { loaded } = snap.source;
-    return finish(commitUngated(context, file, loaded, materializeEdits({ source: snap.source, ...plan.change }), dryRun, plan.gate, files));
+    return finish(commitUngated(context, file, loaded, materializeEdits({ source: snap.source, ...plan.change }), dryRun, plan.gate, plan.files ?? []));
   }
-  if (files.length > 0 || before.length > 1 || before.length > 0 && plan.frames) misconfigured("a gated plan takes at most one before-ledger target, without frames");
   const { loaded, errors } = snap.source;
   const candidate = "unchanged" in plan.change ? loaded.lines : materializeEdits({ source: snap.source, ...plan.change });
   const tokens = policy.planToken;
@@ -179,10 +177,10 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     const { result, archive, preview } = commitWithFrames(context, file, loaded, errors, candidate, dryRun, plan.frames, options);
     return shown(finish(planned(result), { ...(archive ? { archive } : {}), ...(preview ? { preview } : {}) }));
   }
-  if (before[0]) {
+  if (plan.target) {
     const publish = policy.peek?.expungeTarget?.publish;
     if (!publish) misconfigured("a before-ledger target needs the publisher the command lent (ApplyPolicy.peek.expungeTarget)");
-    return shown(finish(planned(commitWithTarget(context, file, loaded, errors, candidate, dryRun, before[0], publish, options))));
+    return shown(finish(planned(commitWithTarget(context, file, loaded, errors, candidate, dryRun, plan.target, publish, options))));
   }
   return shown(finish(planned(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, options))));
 }

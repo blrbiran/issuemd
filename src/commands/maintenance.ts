@@ -113,7 +113,7 @@ export function cmdExpunge(context: RunContext, rest: string[], v: Values): CliR
   const to = v.to;
   if (to == null || to === "") return err(`${verb}: needs --to PATH, the plain Markdown file the rows move to\n`, 2);
   // Round 73: planned by write/planners/maintenance.ts; the --to target is
-  // published by the executor before the ledger (phase "before-ledger").
+  // published by the executor before the ledger (`WritePlan.target`).
   return executeWrite(context, file, !!v["dry-run"], {
     ...previewRequired(needsPreview(verb)),
     peek: { expungeTarget: { prepare: prepareExpungeTarget, publish: publishExpungeTarget } },

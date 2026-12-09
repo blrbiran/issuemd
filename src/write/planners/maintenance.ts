@@ -6,7 +6,7 @@
  *
  * `expunge`: remove closed rows (and their attachments) and move them to the plain Markdown file `--to` names.
  * The target is read through `snap.peek` and published by the executor under the ledger lock before the ledger
- * is written (phase "before-ledger"), with its own words for a crash after it landed. The preview-required guard
+ * is written (`WritePlan.target`), with its own words for a crash after it landed. The preview-required guard
  * is the executor's.
  */
 import { createdNote } from "../../cli-commit.js";
@@ -187,8 +187,7 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
       archivedMarkers: { allowDrop: (marker) => removedLine(marker.line) },
       extra,
     },
-    extraTargets: [{
-      phase: "before-ledger",
+    target: {
       prepared,
       previewDiff: targetTailDiff(prepared),
       stage: "expunge-locked",
@@ -197,7 +196,7 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
       crashed: (detail) => err(`${verb}: the rows were written to '${to}' (a rerun does not append them again); the ledger was not changed: ${detail}\n`, 2),
       created: `note: created ${to} — commit it together with the ledger\n`,
       notDurable: (code) => `note: ${to} written; durability not confirmed (directory fsync: ${code})\n`,
-    }],
+    },
     // `ids` sits between `warnings` and `extra` in a successful result's meta.
     finish: (result) => withIds(result, plan.ids),
   };

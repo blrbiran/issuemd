@@ -115,13 +115,7 @@ type PlanTokenPolicy = (
 };
 
 /**
- * A file other than the ledger and its archive that the write produces (spec
- * §13 B3/I10). Each target says when it is written and carries its own words.
- */
-type ExtraTarget = ExpungeToTarget | FileTarget;
-
-/**
- * `expunge --to` (phase "before-ledger"): published under the ledger lock
+ * `expunge --to`, a before-ledger target (spec §13 B3/I10): published under the ledger lock
  * after the ledger's bytes are proved unchanged and before the ledger is
  * written; never on a preview, which shows `previewDiff` after the ledger's
  * diff. A ledger write that fails after it landed keeps it (a rerun reuses it).
@@ -129,7 +123,6 @@ type ExtraTarget = ExpungeToTarget | FileTarget;
  * command lent (`ApplyPolicy.peek.expungeTarget.publish`), so no planner can write.
  */
 export type ExpungeToTarget = {
-  phase: "before-ledger";
   /** What `snap.peek` prepared. */
   prepared: PreparedTarget;
   previewDiff: string;
@@ -172,12 +165,31 @@ export type NoGate = {
   receipt: string;
 };
 
-export type WritePlan = {
+/** The ledger's new text: edits on the source, or the whole candidate. */
+type Change = { edits: readonly LineEdit[] } | { candidate: string[] };
+
+/**
+ * A plan, in one of the executor's commit branches (round 74: the types admit
+ * only the parts each branch reads): ledger only, or with archive `frames`,
+ * or with a before-ledger `target` (expunge --to); or ungated (adopt) with
+ * its `files`, no plan token and nothing unchanged.
+ */
+export type WritePlan = GatedPlan & ({ frames?: FrameInput[]; target?: never } | { target: ExpungeToTarget; frames?: never; replan?: never }) | UngatedPlan;
+
+type UngatedPlan = {
+  change: Change;
+  gate: NoGate;
+  /** Files other than the ledger and its archive that the write produces. */
+  files?: FileTarget[];
+  frames?: never; target?: never; replan?: never; afterToken?: never; ungatedPreview?: never; token?: never;
+  finish?: GatedPlan["finish"];
+};
+
+type GatedPlan = {
   /** `unchanged`: nothing to write; after the token check the executor returns `noChanges(variant)` (the token on a preview). */
-  change: { edits: readonly LineEdit[] } | { candidate: string[] } | { unchanged: Omit<NoChangesVariant, "plan"> };
-  frames?: FrameInput[];
-  extraTargets?: ExtraTarget[];
-  gate: CommitWithArchiveOptions | NoGate;
+  change: Change | { unchanged: Omit<NoChangesVariant, "plan"> };
+  gate: CommitWithArchiveOptions & { none?: never };
+  files?: never;
   /**
    * A ledger race before publishing (the frame branch with
    * `gate.allowPrePublishReplan`) opens the snapshot again and plans again,
