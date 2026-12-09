@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { statSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { readBytesNoFollow } from "./io.js";
 
 /**
  * Resolve `expunge --to PATH` to a path plus the identity of its directory.
@@ -22,7 +24,32 @@ export function resolveExpungeDestination(target: string): { path: string; dir: 
   return { path: join(dir, basename(requested)), dir, dirStat };
 }
 
-/** The operation identity of an expunge destination: its path plus its directory identity. */
-export function expungeOperationDestination(path: string, parent: { dev: number; ino: number }): string {
-  return JSON.stringify([path, parent.dev, parent.ino]);
+/**
+ * What a run saw at the destination (round 74 Task 9c, owner decision
+ * 2026-12-09): "absent"; or the regular file there, by identity (dev/ino) and
+ * by the SHA-256 of its bytes; or "unreadable" (a symbolic link, a special
+ * file, a read error), which `prepareExpungeTarget` refuses on its own.
+ */
+export type ExpungeTargetState = "absent" | "unreadable" | [dev: number, ino: number, sha256: string];
+
+export const targetSha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+
+/** Read the destination as `prepareExpungeTarget` does (no symlinks) and name its state. */
+export function expungeTargetState(path: string): ExpungeTargetState {
+  try {
+    const read = readBytesNoFollow(path);
+    return read ? [read.stat.dev, read.stat.ino, targetSha256(read.raw)] : "absent";
+  } catch {
+    return "unreadable";
+  }
+}
+
+/**
+ * The operation identity of an expunge destination: its path, its directory
+ * identity and the target's state. The state binds the preview token to the
+ * target the reviewer saw: deleted, replaced, edited or created in between,
+ * the apply is refused as a stale preview (E132, exit 4) before the lock.
+ */
+export function expungeOperationDestination(path: string, parent: { dev: number; ino: number }, state: ExpungeTargetState): string {
+  return JSON.stringify([path, parent.dev, parent.ino, state]);
 }

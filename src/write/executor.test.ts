@@ -1387,17 +1387,32 @@ test.skipIf(!hasBase)("expunge --to applied with another operation's token is re
   expect(seen).toHaveLength(2);
   for (const result of seen) expect({ code: result.code, refusal: result.stderr.includes("E132 operation or target changed since the preview") }).toEqual({ code: 4, refusal: true });
 });
-// The --to target is read again under the lock, not bound by the token: a
-// target removed after the preview is created again on the apply.
-test.skipIf(!hasBase || !archiveWrites)("expunge --to whose target was removed after the preview creates it again, like the base build", async () => {
-  const seen: CliResult[] = [];
-  await sameFilesAsBase("canonical-clean.md", baseResults(seen, async (runner, path) => {
+// Round 74 Task 9c (owner decision 2026-12-09), an INTENTIONAL difference
+// from the base build: the preview token binds the --to target as the preview
+// saw it. The base build re-created a target removed after the preview; HEAD
+// refuses the apply as a stale preview (exit 4, E132) and writes nothing.
+// Every other expunge session here is still compared with the base build;
+// src/round74-expunge-target-binding.test.ts covers created, replaced and
+// edited targets.
+test.skipIf(!hasBase || !archiveWrites)("expunge --to whose target was removed after the preview: the base build re-creates it, HEAD refuses the apply (intentional)", async () => {
+  const session = async (runner: Run) => {
+    const { path } = fresh("canonical-clean.md");
+    await expunged("1")(await loadBase(), path);
     const token = tokenOf((await runner([...expungeOf("5")(path), "--dry-run"])).stderr)!;
     rmSync(toOf(path));
-    return [await runner([...expungeOf("5")(path), "--if-unchanged", token])];
-  }), expunged("1"));
-  expect(seen[0]!.code).toBe(0);
-  expect(seen[0]!.stderr).toContain("creates the file");
+    const before = readFileSync(path, "utf8");
+    const result = await runner([...expungeOf("5")(path), "--if-unchanged", token]);
+    return { result, before, after: readFileSync(path, "utf8"), target: fileText(toOf(path)) };
+  };
+  const base = await session(await loadBase());
+  expect(base.result.code).toBe(0);
+  expect(base.result.stderr).toContain("creates the file");
+  expect(base.target).toContain("| 5 |");
+  const head = await session(run);
+  expect({ code: head.result.code, stdout: head.result.stdout }).toEqual({ code: 4, stdout: "" });
+  expect(head.result.stderr).toContain("issuemd: E132 operation or target changed since the preview; re-run --dry-run\n");
+  expect(head.result.meta?.retry?.reason).toBe("plan-changed");
+  expect({ ledger: head.after, target: head.target }).toEqual({ ledger: head.before, target: null });
 });
 for (const [label, fixtureName, codes] of [
   ["an unchanged adopt skips the read-only check", "canonical-clean.md", [0, 0]],

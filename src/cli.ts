@@ -26,7 +26,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseId } from "./issue-id.js";
-import { expungeOperationDestination, resolveExpungeDestination } from "./expunge-destination.js";
+import { expungeOperationDestination, expungeTargetState, resolveExpungeDestination } from "./expunge-destination.js";
 import { operationDigest } from "./preview-operation.js";
 import { acceptsJson, COMMANDS, commandHelp, HELP, WRITE_COMMANDS } from "./cli-help.js";
 import { err, ok, type CliResult } from "./cli-result.js";
@@ -268,7 +268,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   if (gate) values["if-unchanged"] = gate.ledger;
   const expungeDestination = head === "expunge" && typeof values.to === "string" ? resolveExpungeDestination(values.to) : undefined;
   const destination = expungeDestination && !("refusal" in expungeDestination) ? expungeDestination : undefined;
-  const canonicalTo = destination && expungeOperationDestination(destination.path, destination.dirStat);
+  const canonicalTo = destination && expungeOperationDestination(destination.path, destination.dirStat, expungeTargetState(destination.path));
   const context: RunContext = {
     argv, reads: [], gate, file: positionals[1], destination: canonicalTo,
     operation: isWrite ? operationDigest(head, positionals.slice(2), canonicalTo === undefined ? values : { ...values, to: canonicalTo }) : undefined,

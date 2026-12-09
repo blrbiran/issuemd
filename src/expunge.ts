@@ -1,6 +1,6 @@
 import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
 import { bodyBlocksFor } from "./document-index.js";
-import { resolveExpungeDestination } from "./expunge-destination.js";
+import { resolveExpungeDestination, targetSha256 } from "./expunge-destination.js";
 export { resolveExpungeDestination };
 /**
  * Round 40 C (spec §3.1, §3.2, §11 B1/B2/S1/S5; dogfood #246): `expunge`
@@ -25,7 +25,7 @@ export { resolveExpungeDestination };
  * file's protections (no symlinks, one link, the ledger's device, whole-file
  * atomic replace guarded by the bytes read, read-back).
  */
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { archiveHeaderLedger, directoryEntries } from "./archive-file.js";
@@ -338,7 +338,8 @@ export type PreparedTarget = {
   mode: number;
 };
 
-const sha256Hex = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+// The same digest the preview token binds (expunge-destination.ts).
+const sha256Hex = targetSha256;
 
 /** Resolve the destination independently of whether its final file exists. */
 

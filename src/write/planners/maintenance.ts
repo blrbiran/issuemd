@@ -151,7 +151,7 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
   if ("refusal" in peeked) return err(`${verb}: ${peeked.refusal}; nothing written\n`, peeked.code);
   if ("code" in peeked) return peeked;
   const { prepared } = peeked;
-  if ((dry || context.gate?.operation != null) && expungeOperationDestination(prepared.path, prepared.parent) !== context.destination) {
+  if ((dry || context.gate?.operation != null) && expungeOperationDestination(prepared.path, prepared.parent, prepared.current ? [prepared.current.dev, prepared.current.ino, prepared.sha] : "absent") !== context.destination) {
     return snap.retryPreview(`${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
   }
   const destination = { ids: plan.ids.map(Number), path: prepared.recordedPath };
