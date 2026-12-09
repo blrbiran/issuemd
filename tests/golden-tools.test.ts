@@ -925,10 +925,15 @@ describe("mutation check decision (spec 13 I11)", () => {
   test("--only selects named mutants (repeat or comma list) and reports unknown ids", () => {
     const mutants = [{ name: "control (no mutation)", control: true }, ...BLIND_SPOTS.map((mutant: { name: string }) => ({ ...mutant, blindSpot: true }))];
     const [a, b] = BLIND_SPOTS.map((mutant: { name: string }) => mutant.name);
-    expect(parseOnly([`${a},${b}`, " x ", ""])).toEqual([a, b, "x"]);
+    const comma = "mutate-literal src/x.ts:3 f(a, b) -> f(a, c)";
+    expect(parseOnly([a, comma, " ", ""])).toEqual([a, comma]);
+    expect(selectMutants([{ name: comma }, { name: "other" }], [comma])).toEqual({ selected: [{ name: comma }], unknown: [] });
     expect(selectMutants(mutants, []).selected).toBe(mutants);
     expect(selectMutants(mutants, [b]).selected.map((mutant: { name: string }) => mutant.name)).toEqual([b]);
     expect(selectMutants(mutants, [b, a]).selected.map((mutant: { name: string }) => mutant.name)).toEqual([a, b]);
+    // The control runs only when named.
+    expect(selectMutants(mutants, [a]).selected.some((mutant: { control?: boolean }) => mutant.control)).toBe(false);
+    expect(selectMutants(mutants, [a, "control (no mutation)"]).selected[0]).toMatchObject({ control: true });
     expect(selectMutants(mutants, [a, "nope"])).toMatchObject({ unknown: ["nope"] });
   });
 

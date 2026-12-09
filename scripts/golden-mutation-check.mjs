@@ -4,7 +4,7 @@
  * the corpus catches whatever those tests catch (round 72; round 73 §5/§13 I11).
  *
  *   node scripts/golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N] [--seed S]
- *     [--modules REGEX] [--no-static] [--only ID[,ID]…] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]
+ *     [--modules REGEX] [--no-static] [--only ID] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]
  *
  * RETIRABLE.json comes from `golden-retire.mjs --list`. The tree (the work
  * tree, or `git archive REV` with --rev) is snapshotted once; every mutant
@@ -33,12 +33,18 @@
  * per mutant one JSON line; at the end the gaps, the corpus blind spots and
  * the retirable tests no (non-control) mutant reached. Exit 1 on any gap.
  *
- * --only ID (repeatable, or a comma list) runs just the named mutants instead
- * of the batch: an ID is a mutant's name as printed in its JSON line (a
- * RESIDENT or BLIND_SPOTS name, or with --auto a generated one; the control is
- * "control (no mutation)" and is skipped unless named). An ID that matches no
- * mutant is a usage error (exit 2) reported before anything runs. A static
- * blind-spot ID needs no --auto and no coverage run.
+ * --only ID runs just the named mutant instead of the batch; repeat the flag
+ * for several. An ID is one mutant name exactly as printed in its JSON line
+ * (never split on commas: generated names contain them): a RESIDENT or
+ * BLIND_SPOTS name, a generated name with --auto, or "control (no mutation)".
+ * A static blind-spot ID needs no --auto and no coverage run. An ID that
+ * matches no mutant is a usage error (exit 2) before any mutant runs; with
+ * --auto, generated names can only be checked after generation, so a typo
+ * there costs the coverage run (it is skipped when every ID is static).
+ * Without the control named, the control is skipped: no broken-snapshot
+ * fail-fast and no screen for tests that fail unmutated (such a test is then
+ * "caught" by any mutant). The final summary's retiredTestsNoMutantReaches is
+ * null on a subset run (it would be meaningless).
  *
  * Cost (measured 2026-12-09 on the 10-core dev machine, 14 retirable tests
  * in 8 files, --jobs 8, rev 8fcfd09/7d753a8): one mutant alone ≈ 4.6 s
@@ -118,8 +124,8 @@ export async function runWorkers(items, parallel, work) {
   if (failure) throw failure.error;
 }
 
-/** Splits repeated / comma-listed --only values into ids. */
-export const parseOnly = (values) => values.flatMap((value) => value.split(",")).map((id) => id.trim()).filter(Boolean);
+/** The --only ids: one mutant name per flag, never split (generated names contain commas). */
+export const parseOnly = (values) => values.filter((id) => id.trim() !== "");
 
 /**
  * The mutants an --only list selects, in the order of `mutants`; `unknown` the
@@ -211,7 +217,7 @@ async function main() {
   const noStatic = flag("--no-static");
   const [listArg] = args;
   if (!listArg || !(perModule >= 1) || (onlyValues.length && !only.length)) {
-    console.error("usage: golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N≥1] [--seed S] [--modules REGEX] [--no-static] [--only ID[,ID]…] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]");
+    console.error("usage: golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N≥1] [--seed S] [--modules REGEX] [--no-static] [--only ID] [--rev REV] [--parallel P] [--jobs N] [--out KEPT.json]");
     process.exit(2);
   }
   const retirable = JSON.parse(readFileSync(resolve(listArg), "utf8"));
@@ -229,7 +235,8 @@ async function main() {
       for (const mutant of RESIDENT) mutants.push(locateMutant(mutant, sources));
       for (const mutant of BLIND_SPOTS) mutants.push({ ...locateMutant(mutant, sources), blindSpot: true });
     }
-    if (auto) {
+    const staticNames = new Set(mutants.map((mutant) => mutant.name));
+    if (auto && !(only.length && only.every((id) => staticNames.has(id)))) {
       const started = Date.now();
       const coverage = join(base, ".coverage");
       spawnSync("bun", ["test", ...files, "--coverage", "--coverage-reporter=lcov", `--coverage-dir=${coverage}`], { cwd: base, stdio: "ignore", env: { ...process.env, TZ: "UTC" } });
@@ -298,11 +305,11 @@ async function main() {
     const unreached = retirable.filter((test) => caughtBy.get(testKey(test)).length === 0);
     console.log(JSON.stringify({
       mutants: mutants.length, retirable: retirable.length, gapTests: gapTests.size,
-      retiredTestsNoMutantReaches: unreached.length, corpusBlindSpots: blindSpots, unbuildable: unbuildable.length,
+      retiredTestsNoMutantReaches: only.length ? null : unreached.length, corpusBlindSpots: blindSpots, unbuildable: unbuildable.length,
     }));
     for (const name of unbuildable.sort()) console.log(`  UNBUILDABLE ${name}`);
     for (const [key, names] of [...gapTests].sort()) console.log(`  GAP ${key} (${names.length} mutant(s): ${names.sort()[0]}${names.length > 1 ? ", …" : ""})`);
-    for (const test of unreached) console.log(`  UNREACHED ${testKey(test)}`);
+    if (!only.length) for (const test of unreached) console.log(`  UNREACHED ${testKey(test)}`);
     if (outPath) writeFileSync(resolve(outPath), JSON.stringify(retirable.filter((test) => !gapTests.has(testKey(test))), null, 2) + "\n");
     if (gapTests.size) exitCode = 1;
   } finally {
