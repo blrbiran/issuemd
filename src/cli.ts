@@ -87,7 +87,8 @@ function withRetrySnapshot(result: CliResult): CliResult {
 }
 
 const BUILD_DIR = dirname(fileURLToPath(import.meta.url));
-const VERSION = (() => {
+/** The package version `--version` prints (the public API re-exports it). */
+export const VERSION = (() => {
   for (const path of [resolve(BUILD_DIR, "../package.json"), resolve(BUILD_DIR, "../../package.json")]) {
     try {
       const pkg = JSON.parse(readFileSync(path, "utf8")) as { name?: string; version?: string };

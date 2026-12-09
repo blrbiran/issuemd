@@ -75,13 +75,26 @@ With Bun available, run `npm test` to compile into `.dist-test/` and run the tes
 
 ### As a library
 
-The same package exposes its parser, checker and reader with TypeScript declarations — `scan`, `parseLedger`, `bodyBlocks`, `checkLedger`, `findRow`, `viewIssue`, `readDocument`, `writeAtomically`, the id helpers and their types:
+The package exports a small API over the CLI's own contract, with TypeScript declarations:
 
 ```ts
-import { checkLedger, parseLedger } from "@blrbiran/issuemd";
-const report = checkLedger(source, "ledger.md");
-const ledger = parseLedger(source);
+import { query, run, VERSION } from "@blrbiran/issuemd";
+
+const listed = await query("list", "docs/issues.md", { closed: true });
+if (listed.ok) for (const issue of listed.data.issues) console.log(issue.id, issue.summary);
+else console.error(listed.stderr);
+
+const result = await run(["status", "docs/issues.md", "7", "已修", "--dry-run"]);
+// { code, stdout, stderr }: the same bytes and exit code as the binary
 ```
+
+- `run(argv)` runs one CLI command in process: the same previews, apply tokens, exit codes and messages as `issuemd`; stdout ends with a newline whenever the binary prints one.
+- `query(command, file, options)` runs `list`, `show`, `counts`, `check` or `find` with `--json` and returns the parsed document (types `ListJson`, `ShowJson`, `CountsJson`, `CheckJson`, `FindJson`). `ok` says whether a document came back, not whether the ledger is clean: `check` exits 3 with a complete report and an empty `list` exits 1. A failure carries `stderr` and, when the CLI printed one, its `{ ok: false, command, error }` envelope as `error`. The options are the ones that keep the document's shape (`list`: `closed`, `all`, `status`, `priority`; `show`: `id`; `check`: `strict`; `find`: `pattern`); other flags (`--ids-only`, `--with-body`, `--label`, …) go through `run`.
+- Relative paths resolve against the host process's working directory; there is no `cwd` option.
+- The API never reads the host's stdin: a `-` ledger or `--body-file -`/`--criteria-file -`/`--note-file -` is refused with exit 2.
+- The `ISSUEMD_TEST_*` variables are hooks for issuemd's own tests; keep them out of the host's environment.
+
+0.2.0 replaced the 0.1.0 exports (`parseLedger`, `checkLedger`, `scan`, `viewIssue`, `writeAtomically`, the id helpers, …) with this API: use `query("list" | "show" | "check", …)` for what they read, and `run` for writes.
 
 ## Design
 

@@ -356,6 +356,14 @@ describe("normalizeIdentityTokens", () => {
     expect((normalizeIdentityTokens(text, ["status", "$CASE/d0/x.md", "2", "观察"]) as string).split("\n")[6]).toBe(`S-I 9982ff0f21b60ba4-<ID:0>${"1".repeat(16)}${"2".repeat(16)}`);
     expect(normalizeIdentityTokens(`v2:2026-12-08:${hash}0`)).toBe(`v2:2026-12-08:${hash}0`);
   });
+
+  test("masks the version of `--version` and nothing else (round 74 I7)", () => {
+    expect(normalizeIdentityTokens("0.2.0 (build: $BUILD/src)\n", ["--version"])).toBe("<VERSION> (build: $BUILD/src)\n");
+    expect(normalizeIdentityTokens("0.1.0 (build: $BUILD/src)\n", ["--json", "--version"])).toBe("<VERSION> (build: $BUILD/src)\n");
+    // A command word: `--version` is not the version flag's output.
+    expect(normalizeIdentityTokens("0.1.0 (build: x)\n", ["list", "--version"])).toBe("0.1.0 (build: x)\n");
+    expect(normalizeIdentityTokens("see 0.1.0 (build: x)\n", ["--version"])).toBe("see 0.1.0 (build: x)\n");
+  });
 });
 
 // Round 73 §4.4, §13 I1/I2: a token apply is replayed after its test's own

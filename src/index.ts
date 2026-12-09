@@ -1,38 +1,130 @@
 /**
- * Library entry for programmatic use.
+ * The package's public API (round 74, 0.2.0): a small façade over the CLI.
  *
- * The CLI composes these pieces in src/cli.ts; importing from here lets other
- * tools parse a ledger or scan headings without spawning the binary.
+ * `run` is the CLI itself, in process: the same arguments, exit codes, stdout
+ * and stderr as the `issuemd` binary. `query` runs one read command with
+ * `--json` and parses its document, so the library and the CLI share one
+ * contract (the `--json` shapes, typed in api-types.ts). Nothing else is
+ * exported: the parser, checker and writers are internal.
+ *
+ * Paths are resolved against the host's working directory. The façade never
+ * reads the host's stdin: a `-` input is refused (exit 2).
  */
+import { parseArgs } from "node:util";
+import { run as runCli, VERSION as CLI_VERSION } from "./cli.js";
+import { OPTIONS } from "./cli-shared.js";
+import type { FailureJson, QueryData } from "./api-types.js";
 
-export { scan, type Heading } from "./scan.js";
-export { buildSections, countLines, pathOf, type Section } from "./sections.js";
-export {
-  bodyBlocks,
-  isLedger,
-  maxIssueId,
-  parseLedger,
-  type BodyBlock,
-  type Diagnostic,
-  type LedgerRow,
-  type TableKind,
-} from "./ledger.js";
-export { checkLedger, STATUS_CLASSES } from "./ledger-check.js";
-export {
-  IdSet,
-  compareIds,
-  idText,
-  parseId,
-  parseIds,
-  type IdSpan,
-} from "./issue-id.js";
-export {
-  findRow,
-  formatIssueRow,
-  spanText,
-  summaryLine,
-  viewIssue,
-  type IssueView,
-  type ListedIssue,
-} from "./ledger-read.js";
-export { joinDocument, readDocument, writeAtomically, type Document } from "./io.js";
+export type {
+  CheckJson, CitedRowJson, CloseNoteJson, CountsData, CountsJson, DiagnosticJson, DiagnosticsJson, FailureJson,
+  FindJson, FindMatchJson, ListedIssueJson, ListJson, QueryData, ShowJson,
+} from "./api-types.js";
+
+/** The package version (what `issuemd --version` prints first). */
+export const VERSION: string = CLI_VERSION;
+
+/** What one CLI run printed and its exit code (0 ok, 1 nothing found, 2 usage or I/O, 3 invalid ledger, 4 retry). */
+export interface RunResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+const STDIN_REFUSAL = "issuemd: the library API does not read stdin; pass a file path instead of '-'\n";
+const STDIN_FLAGS = new Set(["body-file", "criteria-file", "note-file"]);
+
+/** Whether the CLI would read stdin for `argv`: FILE is `-`, or an input file option is `-`. */
+function readsStdin(argv: readonly string[]): boolean {
+  const { positionals, tokens } = parseArgs({ args: [...argv], options: OPTIONS, allowPositionals: true, strict: false, tokens: true });
+  return positionals[1] === "-" || tokens.some((token) => token.kind === "option" && STDIN_FLAGS.has(token.name) && token.value === "-");
+}
+
+/**
+ * Run one CLI command in process (`run(["list", "ledger.md"])`), with the same
+ * contract as the binary: previews, apply tokens, exit codes and messages.
+ * stdout ends with a newline whenever the binary would print one.
+ */
+export async function run(argv: readonly string[]): Promise<RunResult> {
+  if (readsStdin(argv)) return { code: 2, stdout: "", stderr: STDIN_REFUSAL };
+  const result = await runCli([...argv]);
+  const stdout = result.stdout === "" || result.rawStdout || result.stdout.endsWith("\n") ? result.stdout : result.stdout + "\n";
+  return { code: result.code, stdout, stderr: result.stderr };
+}
+
+/** The read commands `query` runs. */
+export type QueryCommand = "list" | "show" | "counts" | "check" | "find";
+
+/**
+ * Each command's options. Only options that keep the `--json` document's
+ * shape are here; the others (`--ids-only`, `--with-body`, `--label`, …) are
+ * available through `run`.
+ */
+export interface QueryOptions {
+  /** `status` / `priority` filter rows (several values: any of them); `closed` / `all` pick the table. */
+  list: { closed?: boolean; all?: boolean; status?: string | readonly string[]; priority?: string | readonly string[] };
+  show: { id: string };
+  counts: Record<string, never>;
+  /** `strict`: strict warnings also fail the check (`ok: false`, exit 3). */
+  check: { strict?: boolean };
+  /** A literal, single-line pattern. */
+  find: { pattern: string };
+}
+
+/** A failed query: no document. `error` is the envelope the CLI printed, when it printed one. */
+export interface QueryFailure {
+  ok: false;
+  code: number;
+  stderr: string;
+  error?: FailureJson;
+}
+
+/**
+ * A query's outcome. `ok` says whether a document came back, not whether the
+ * ledger is clean: `check` exits 3 with a full report, and an empty `list`
+ * exits 1 with an empty one.
+ */
+export type QueryResult<C extends QueryCommand> = { ok: true; code: number; data: QueryData[C] } | QueryFailure;
+
+/** The options argument: required when the command has a required option. */
+export type QueryArgs<C extends QueryCommand> = Record<string, never> extends QueryOptions[C]
+  ? [options?: QueryOptions[C]]
+  : [options: QueryOptions[C]];
+
+function queryArgv(command: QueryCommand, file: string, options: Record<string, unknown>): string[] {
+  const flags: string[] = [];
+  const operands: string[] = [];
+  const list = (value: unknown) => Array.isArray(value) ? value.join(",") : String(value);
+  if (command === "list") {
+    if (options.closed === true) flags.push("--closed");
+    if (options.all === true) flags.push("--all");
+    if (options.status !== undefined) flags.push(`--status=${list(options.status)}`);
+    if (options.priority !== undefined) flags.push(`--priority=${list(options.priority)}`);
+  }
+  if (command === "check" && options.strict === true) flags.push("--strict");
+  if (command === "show" && typeof options.id === "string") operands.push(options.id);
+  if (command === "find" && typeof options.pattern === "string") operands.push(options.pattern);
+  return [command, "--json", ...flags, "--", file, ...operands];
+}
+
+function isFailure(value: unknown): value is FailureJson {
+  if (typeof value !== "object" || value === null) return false;
+  const envelope = value as Record<string, unknown>;
+  return envelope.ok === false && typeof envelope.command === "string" && typeof envelope.error === "string";
+}
+
+/**
+ * Run a read command with `--json` and parse its document:
+ * `query("list", "ledger.md", { closed: true })`, `query("show", "ledger.md", { id: "7" })`.
+ */
+export async function query<C extends QueryCommand>(command: C, file: string, ...args: QueryArgs<C>): Promise<QueryResult<C>> {
+  const { code, stdout, stderr } = await run(queryArgv(command, file, (args[0] ?? {}) as Record<string, unknown>));
+  let parsed: unknown;
+  try {
+    parsed = stdout === "" ? undefined : JSON.parse(stdout);
+  } catch {
+    parsed = undefined;
+  }
+  if (isFailure(parsed)) return { ok: false, code, stderr, error: parsed };
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { ok: false, code, stderr };
+  return { ok: true, code, data: parsed as QueryData[C] };
+}

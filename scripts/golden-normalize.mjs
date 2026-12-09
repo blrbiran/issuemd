@@ -63,7 +63,18 @@ export function operationHasPath(argv) {
 export function normalizeIdentityTokens(text, argv = []) {
   let out = text.replace(V2_TEXT, "$1<PLAN2>").replace(V3_TEXT, "$1<PLAN3>");
   if (operationHasPath(argv)) out = out.replace(SI_TEXT, "$1<OPDIG>");
-  return out;
+  return maskVersion(out, argv);
+}
+
+/**
+ * Round 74 (spec §10 I7): the one CLI byte allowed to change is the version
+ * `issuemd --version` prints (0.1.0 → 0.2.0). Only that call's version line
+ * is masked; src/api.test.ts pins the number to package.json.
+ */
+export function maskVersion(text, argv = []) {
+  // `--version` prints the version only without a command word.
+  if (!argv.includes("--version") || argv.some((token) => !token.startsWith("-"))) return text;
+  return text.replace(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?= \(build: )/, "<VERSION>");
 }
 
 // Names a test makes random: `${Date.now()}-${Math.random()…}`, or a trailing
