@@ -1,12 +1,16 @@
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { diagnosticVisibilityOf } from "./body-scope.js";
 import { canonical, tempDir } from "../tests/kit.js";
 
 // Round 74 Task 9d: six latent Markdown-lexing disagreements found by the S75
-// assessment. Each test pins the CommonMark reading every recogniser now shares.
+// assessment. Each test pins the reading every recogniser now shares: the
+// CommonMark one, except for comments, where an unclosed `<!--` hides what
+// follows because it reaches the rendered HTML unclosed (bug 1's
+// `<!-- note --> draft <!--` is a type-2 block in the CommonMark AST, and
+// `## 附录` below it a heading there; GitHub's page does not show it).
 
 const dir = tempDir("issuemd-round74-lexing-");
 let n = 0;
@@ -171,4 +175,21 @@ test("an unclosed <!-- on a <div> line hides what follows whether it is the firs
     expect(closed.stderr).toContain("is hidden inside a fence/comment/HTML block");
     expect(readFileSync(path, "utf8")).toBe(before);
   }
+});
+
+test("bug 2: a <div>x</div> line directly above an expunged-to record makes the record raw HTML (no W287)", async () => {
+  const sub = join(dir, `expto-${++n}`);
+  mkdirSync(sub);
+  const file = join(sub, "issues.md");
+  writeFileSync(file, canonical);
+  const args = ["expunge", file, "1", "--to", join(sub, "closed.md"), "--json"];
+  const preview = JSON.parse((await run([...args, "--dry-run"])).stdout);
+  expect((await run([...args, "--if-unchanged", preview.ifUnchanged ?? preview.snapshot])).code).toBe(0);
+  renameSync(join(sub, "closed.md"), join(sub, "renamed.md"));
+  expect(await codes(file)).toContain("W287");
+  const record = '<!-- issuemd:expunged-to: 1 path="closed.md" -->';
+  writeFileSync(file, readFileSync(file, "utf8").replace(record, `<div>x</div>\n${record}`));
+  const report = JSON.parse((await run(["check", file, "--json"])).stdout);
+  expect(report.warnings.map(({ code }: { code: string }) => code)).not.toContain("W287");
+  expect(report.expunged ?? []).toEqual([]);
 });

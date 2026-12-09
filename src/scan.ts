@@ -313,7 +313,9 @@ export function isEscapedMarkdownChar(text: string, at: number): boolean {
 
 /**
  * The `<!--` on a line that stays open past the line end, or -1. Every usable
- * opener counts, not only the first: `<!-- a --> b <!--` opens a comment.
+ * opener counts, not only the first: `<!-- a --> b <!--` leaves a comment
+ * open in the rendered HTML (CommonMark's AST ends that type-2 block on its
+ * own line; the raw `<!--` it emits still hides what follows on the page).
  * `skip` rejects openers that are text (escaped, inside code).
  */
 export function unclosedCommentOpener(line: string, skip: (at: number) => boolean): number {
