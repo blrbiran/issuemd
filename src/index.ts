@@ -10,8 +10,15 @@
  * Paths are resolved against the host's working directory. The façade never
  * reads the host's stdin: any `-` input argument (FILE, or an input file
  * option) is refused with exit 2 before the CLI runs, even where the CLI
- * itself would have refused it differently or not read stdin at all.
+ * itself would have refused it differently or not read stdin at all. So are
+ * the paths that name stdin (`/dev/stdin`, `/dev/fd/0`, `/proc/self/fd/0`,
+ * and on Windows `CON` and `CONIN$`); a link of the host's own to one of
+ * them is not detected.
+ *
+ * `run` and `query` are async but can block the host's event loop: a write
+ * waits for another process's ledger lock synchronously, for up to about 2 s.
  */
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { run as runCli, VERSION as CLI_VERSION } from "./cli.js";
 import { INPUT_FLAGS } from "./cli-preview.js";
@@ -33,13 +40,27 @@ export interface RunResult {
   stderr: string;
 }
 
-const STDIN_REFUSAL = "issuemd: the library API does not read stdin; pass a file path instead of '-'\n";
+const stdinRefusal = (path: string) => `issuemd: the library API does not read stdin; pass a file path instead of '${path}'\n`;
 const STDIN_FLAGS: ReadonlySet<string> = new Set(INPUT_FLAGS);
+const STDIN_DEVICES: ReadonlySet<string> = new Set(["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"]);
+const WIN32_STDIN_DEVICES: ReadonlySet<string> = new Set(["con", "conin$", "\\\\.\\con", "\\\\.\\conin$"]);
 
-/** Whether the CLI would read stdin for `argv`: FILE is `-`, or an input file option is `-`. */
-function readsStdin(argv: readonly string[]): boolean {
+/** Whether `path` names stdin: `-`, or a stdin device path. */
+function isStdin(path: string): boolean {
+  if (path === "-") return true;
+  if (process.platform === "win32") return WIN32_STDIN_DEVICES.has(path.toLowerCase());
+  return STDIN_DEVICES.has(resolve(path));
+}
+
+/** The input argument the CLI would read stdin for (FILE, or an input file option's value), if any. */
+function stdinInput(argv: readonly string[]): string | undefined {
   const { positionals, tokens } = parseArgs({ args: [...argv], options: OPTIONS, allowPositionals: true, strict: false, tokens: true });
-  return positionals[1] === "-" || tokens.some((token) => token.kind === "option" && STDIN_FLAGS.has(token.name) && token.value === "-");
+  const file = positionals[1];
+  if (file !== undefined && isStdin(file)) return file;
+  for (const token of tokens) {
+    if (token.kind === "option" && STDIN_FLAGS.has(token.name) && token.value !== undefined && isStdin(token.value)) return token.value;
+  }
+  return undefined;
 }
 
 /**
@@ -48,7 +69,8 @@ function readsStdin(argv: readonly string[]): boolean {
  * stdout ends with a newline whenever the binary would print one.
  */
 export async function run(argv: readonly string[]): Promise<RunResult> {
-  if (readsStdin(argv)) return { code: 2, stdout: "", stderr: STDIN_REFUSAL };
+  const stdin = stdinInput(argv);
+  if (stdin !== undefined) return { code: 2, stdout: "", stderr: stdinRefusal(stdin) };
   const result = await runCli([...argv]);
   const stdout = result.stdout === "" || result.rawStdout || result.stdout.endsWith("\n") ? result.stdout : result.stdout + "\n";
   return { code: result.code, stdout, stderr: result.stderr };

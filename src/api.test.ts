@@ -121,6 +121,20 @@ test("the façade never reads the host's stdin", async () => {
   expect((await query("find", clean, { pattern: "-" })).code).toBe(0);
 });
 
+test("the façade refuses the stdin device paths like '-'", async () => {
+  const refusal = (path: string) => ({ code: 2, stdout: "", stderr: `issuemd: the library API does not read stdin; pass a file path instead of '${path}'\n` });
+  const devices = process.platform === "win32" ? ["CON", "con", "CONIN$", "\\\\.\\CON"] : ["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0", "/dev/../dev/stdin"];
+  for (const path of devices) {
+    expect(await run(["show", path, "3"])).toEqual(refusal(path));
+    expect(await run(["list", "--", path])).toEqual(refusal(path));
+    expect(await run(["body", clean, "3", "--append", "--body-file", path])).toEqual(refusal(path));
+    expect(await run(["new", clean, "--title", "t", `--body-file=${path}`])).toEqual(refusal(path));
+    expect(await query("list", path)).toEqual({ ok: false, code: 2, stderr: refusal(path).stderr });
+  }
+  // A device path that is not an input is passed on: a find pattern.
+  expect((await query("find", clean, { pattern: "/dev/stdin" })).ok).toBe(true);
+});
+
 test("ten concurrent queries each get their own result and leave process.exitCode alone", async () => {
   const before = process.exitCode;
   const calls = [
