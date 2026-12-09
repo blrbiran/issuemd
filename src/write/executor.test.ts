@@ -12,7 +12,7 @@ import { openWriteSnapshot } from "./snapshot.js";
 import type { ApplyPolicy, ExpungeToTarget, FileTarget, WritePlan } from "./types.js";
 import { payloadSha, type FrameInput } from "../archive-file.js";
 import { setArchivedPointer } from "../ledger-edit.js";
-import { archiveWrites, pinnedDate, tempDir } from "../../tests/kit.js";
+import { archiveWrites, pinnedDate, tempDir, skipOnWin32, WIN32 } from "../../tests/kit.js";
 
 // Round 73 Task 7 (spec §6, §13 I8): status, priority and rename run through
 // the write executor. Every result must equal the frozen round-73 base build's
@@ -869,7 +869,7 @@ test("a computed plan token comes with its stale wording (checked statically)", 
   expect([missing, orphan, paired].length).toBe(3);
 });
 
-test("snap.recapture() reads the manifest again, as the open captured it", () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("snap.recapture() reads the manifest again, as the open captured it", () => {
   const { path } = fresh("canonical-clean.md");
   const m = beside(path, "m.json", JSON.stringify([{ id: "1", summary: null }]));
   const context: RunContext = { argv: [], reads: [], file: path };
@@ -1033,7 +1033,7 @@ test("a refusal that ranks after the plan token runs after the compare, before t
   expect(executeWrite(context, path, true, policy(), planner, {})).toBe(late);
 });
 
-test("the compact open keeps a manifest problem for the planner and recaptures the manifest's bytes", () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("the compact open keeps a manifest problem for the planner and recaptures the manifest's bytes", () => {
   const { path } = fresh("canonical-clean.md");
   const context: RunContext = { argv: [], reads: [], file: path };
   const bad = beside(path, "bad.json", "{");

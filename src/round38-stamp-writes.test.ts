@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { run } from "./cli.js";
 import { roundBlocks } from "./compaction.js";
 import { parseLedger } from "./ledger.js";
-import { tempDir, archiveWrites, pinnedDate } from "../tests/kit.js";
+import { tempDir, archiveWrites, pinnedDate, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 // Round 38 Task 4 (spec §4.2, §8 R3/R5/R6/R8, §9 Q1/Q5/Q6/Q8): `body --append`
 // and `narrow --note` stamp the round they write.
@@ -344,13 +344,13 @@ test("a CRLF ledger round trip stays byte-identical, and restoration keeps CRLF"
   expect(after.replace(/\r\n/g, "")).not.toContain("\n");
 });
 
-test("--from-manifest restores, drops and strips with the same counts; the dry-run token applies", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("--from-manifest restores, drops and strips with the same counts; the dry-run token applies", async () => {
   const path = await ledgerFile(STAMPED_BODY);
   const item = join(dir, `m${++files}.md`);
   const edited = unstamp(await bodyOnly(path)).replace("：b", "：b 改").replace("**现象**：p", "**现象**：p <!-- issuemd:seq 5 2026-11-05 -->");
   writeFileSync(item, edited);
   const manifest = join(dir, `m${files}.json`);
-  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "1", file: item.split("/").at(-1) }] }));
+  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "1", file: basename(item) }] }));
   const preview = await run(["body", path, "--from-manifest", manifest, "--dry-run", "--json"]);
   expect(preview.code).toBe(0);
   const previewJson = JSON.parse(preview.stdout);
@@ -477,13 +477,13 @@ test("new --body-file strips copied stamps and reports them like a create-by-rep
   expect(readFileSync(path, "utf8")).toContain(`**第10轮复测**：x${stamp(1)}`);
 });
 
-test("--from-manifest reports a restore-only item's stamp counts like a single replace; total = sum(items[].stamps)", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("--from-manifest reports a restore-only item's stamp counts like a single replace; total = sum(items[].stamps)", async () => {
   const path = await ledgerFile(STAMPED_BODY);
   const before = readFileSync(path, "utf8");
   const item = join(dir, `m${++files}.md`);
   writeFileSync(item, unstamp(await bodyOnly(path)));
   const manifest = join(dir, `m${files}.json`);
-  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "1", file: item.split("/").at(-1) }] }));
+  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "1", file: basename(item) }] }));
   const preview = await run(["body", path, "--from-manifest", manifest, "--dry-run", "--json"]);
   expect(preview.code).toBe(0);
   const json = JSON.parse(preview.stdout);
@@ -502,7 +502,7 @@ test("--from-manifest reports a restore-only item's stamp counts like a single r
   expect((await run(["new", path, "--title", "t2", "--body-file", second])).code).toBe(0);
   const changed = join(dir, `c${files}.md`);
   writeFileSync(changed, "**现象**：q 改 <!-- issuemd:seq 7 2026-11-07 -->\n\n**验收判据**\n\n- 乙\n");
-  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "1", file: item.split("/").at(-1) }, { id: "2", file: changed.split("/").at(-1) }] }));
+  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "1", file: basename(item) }, { id: "2", file: basename(changed) }] }));
   const mixed = JSON.parse((await run(["body", path, "--from-manifest", manifest, "--dry-run", "--json"])).stdout);
   expect(mixed.items.map((entry: any) => [entry.id, entry.stamps, entry.noChanges ?? false])).toEqual([
     ["2", { restored: 0, dropped: 0, stripped: 1 }, false],

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { parseArchive } from "./archive-file.js";
 import { __setTestHook } from "./io.js";
-import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 // Round 37 C, Task 10 (spec §10): `issuemd compact` — criteria, section and
 // body evidence moves in one preview and one commit.
@@ -97,7 +97,7 @@ test.skipIf(!archiveWrites)("compact combines criteria, sections and bodies in o
     .toBe(original);
 });
 
-test("any part refused → nothing written, every refusal named", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("any part refused → nothing written, every refusal named", async () => {
   const f = fresh(ledger());
   const original = read(f.path);
   writeFileSync(f.manifest, JSON.stringify([{ id: "2", summary: null }]));

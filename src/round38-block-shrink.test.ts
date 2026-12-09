@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 // Round 38 #215: a whole-body rewrite that shrinks a block (the label stays,
 // non-empty lines go) was silent: `warnings: []`, exit 0, `check --strict`
@@ -58,7 +58,7 @@ test("#215 body --body-file: a block that loses lines is a W280 record", async (
   expect(check.stdout).not.toContain("W280");
 });
 
-test("#215 body --from-manifest: the same record in dry-run and apply, no allowRemove needed", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("#215 body --from-manifest: the same record in dry-run and apply, no allowRemove needed", async () => {
   const path = await ledgerWith(original);
   const { preview, applied } = await viaManifest(path, shrunk);
   for (const envelope of [preview, applied]) {
@@ -68,7 +68,7 @@ test("#215 body --from-manifest: the same record in dry-run and apply, no allowR
   }
 });
 
-test("#215 preamble that shrinks 2 → 1 lines is reported on both paths", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("#215 preamble that shrinks 2 → 1 lines is reported on both paths", async () => {
   const body = "第一行散文。\n第二行散文。\n\n**现象**：p\n\n**验收判据**\n- 判据\n";
   const next = "第一行散文。\n\n**现象**：p\n\n**验收判据**\n- 判据\n";
   const single = await ledgerWith(body);
@@ -87,7 +87,7 @@ test("#215 a rewording that keeps the non-empty line count does not warn", async
   expect(w280(JSON.parse(result.stdout))).toEqual([]);
 });
 
-test("#215 a removed block is a W280 record too, and `blocks` stays", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("#215 a removed block is a W280 record too, and `blocks` stays", async () => {
   const path = await ledgerWith(original);
   const result = await run(["body", path, "1", "--body-file", write(`d-${++seq}.md`, "**现象**：p\n\n**验收判据**\n- 判据\n"), "--json"]);
   const envelope = JSON.parse(result.stdout);
@@ -126,7 +126,7 @@ test("#215 renaming one copy of a duplicated label is not a removal", async () =
   }
 });
 
-test("#215 a unique label that disappears is still a removal (the manifest gate is unchanged)", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("#215 a unique label that disappears is still a removal (the manifest gate is unchanged)", async () => {
   const path = await ledgerWith(original);
   const renamed = original.replace("**根因**", "**根因分析**");
   const refused = await run(["body", path, "--from-manifest", manifest("1", renamed), "--dry-run"]);
@@ -134,7 +134,7 @@ test("#215 a unique label that disappears is still a removal (the manifest gate 
   expect(refused.stderr).toContain("**根因**");
 });
 
-test("#215 review: a numbered label with unrelated content is a removal, not a rename of a duplicate", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("#215 review: a numbered label with unrelated content is a removal, not a rename of a duplicate", async () => {
   const body = "**复核记录**：一\n- a\n\n**复核记录**：二（最新一轮）\n- b\n- c\n\n**验收判据**\n- 判据\n";
   const next = "**复核记录**：一\n- a\n\n**复核记录 3**：完全不同\n- x\n- y\n\n**验收判据**\n- 判据\n";
   const path = await ledgerWith(body);

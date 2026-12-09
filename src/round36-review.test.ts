@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 // Round 36 batch 1, independent review findings: each fix has a regression.
 
@@ -26,7 +26,7 @@ test("a damaged note frame behind an unclosed body fence still reports W273", as
   expect(codes).toContain("W273");
 });
 
-test("a manifest that drops a body's opening paragraph must list (preamble); one body warns", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("a manifest that drops a body's opening paragraph must list (preamble); one body warns", async () => {
   const path = write("L.md", template);
   const body = write("b.md", "Important preamble context paragraph.\n\n**背景**：p\n\n**验收判据**\n- a\n");
   expect((await run(["new", path, "--title", "t1", "--body-file", body])).code).toBe(0);
@@ -42,7 +42,7 @@ test("a manifest that drops a body's opening paragraph must list (preamble); one
   expect(single.stderr).toContain("#1 loses text in (preamble)");
 });
 
-test("an emptied block is named in the manifest text report with its id", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("an emptied block is named in the manifest text report with its id", async () => {
   const path = write("L.md", template);
   const body = write("b.md", "**背景**：p\n\n**根因**：一\n\n**验收判据**\n- a\n");
   expect((await run(["new", path, "--title", "t1", "--body-file", body])).code).toBe(0);

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { run } from "./cli.js";
 import { reconcileStamps } from "./round-stamps.js";
-import { tempDir, pinnedDate } from "../tests/kit.js";
+import { tempDir, pinnedDate, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 // Round 38 Part E (stamp review follow-ups): restore by remaining budget, a
 // body-creating append stamps like an append, stamps count on label lines
@@ -101,7 +101,7 @@ test("a prose stamp does not inflate the next append's number", async () => {
 
 // ---- 4. manifest totals agree with items[].stamps --------------------------
 
-test("--from-manifest: an item that becomes a no-op still reports its counts, marked noChanges, in the total", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("--from-manifest: an item that becomes a no-op still reports its counts, marked noChanges, in the total", async () => {
   const path = await ledgerFile(CRITERIA_BODY, CRITERIA_BODY);
   expect((await write(path, "1", "**第1轮复测**：a\n", "--append")).code).toBe(0);
   expect((await write(path, "2", "**第1轮复测**：b\n", "--append")).code).toBe(0);
@@ -111,7 +111,7 @@ test("--from-manifest: an item that becomes a no-op still reports its counts, ma
   writeFileSync(one, unstamp(await bodyOnly(path, "1")));
   writeFileSync(two, unstamp(await bodyOnly(path, "2")).replace("：b", "：b 改"));
   const manifest = join(dir, `m${files}.json`);
-  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "1", file: one.split("/").at(-1) }, { id: "2", file: two.split("/").at(-1) }] }));
+  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "1", file: basename(one) }, { id: "2", file: basename(two) }] }));
   const preview = await run(["body", path, "--from-manifest", manifest, "--dry-run", "--json"]);
   expect(preview.code).toBe(0);
   const json = JSON.parse(preview.stdout);

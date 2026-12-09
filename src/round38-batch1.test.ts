@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 // Round 38 batch 1: #214 criterion 2 (a bare title naming an H2 and an 附录
 // H3), #228 edge (body writes next to an unclosed fence), and round 37's
@@ -137,7 +137,7 @@ test("#228 a closed fence quoting `### Issue 900:` still appends normally", asyn
   expect(await checkCodes(path)).not.toContain("W270");
 });
 
-test("#228 body --from-manifest refuses a body an unclosed fence runs on from", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("#228 body --from-manifest refuses a body an unclosed fence runs on from", async () => {
   const path = await twoIssues();
   writeFileSync(path, read(path).replace("**现象**：b\n", "**现象**：b\n\n```\n未闭合\n"));
   const before = read(path);

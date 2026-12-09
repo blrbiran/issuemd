@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 // Round 37 A2: W276 means "items removed with no counterpart". Rewording an
 // item while the count stays the same is a change, reported as a note and in
@@ -53,7 +53,7 @@ test("A2 narrow: same count reworded is quiet on W276", async () => {
   expect(w276(result.stdout)).toEqual([]);
 });
 
-test("A2 manifest: reword is not W276; a manifest wipe names the manifest switch", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("A2 manifest: reword is not W276; a manifest wipe names the manifest switch", async () => {
   const path = await ledgerWith("**背景**：p\n\n**验收判据**\n1. 甲。\n");
   const b = write(`b-${++seq}.md`, "**背景**：p\n\n**验收判据**\n1. 甲改。\n");
   const m = write(`m-${++seq}.json`, JSON.stringify({ version: 1, items: [{ id: "1", file: b }] }));

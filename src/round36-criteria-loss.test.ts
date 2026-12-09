@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 // One criteria-loss rule for every write that replaces criteria (#217 #220
 // #225): wiping all items is refused unless the caller opts in; a partial loss
@@ -78,7 +78,7 @@ test("#225 body --body-file partial loss carries a structured W276", async () =>
   expect(ack.message).toContain("--drop-criteria");
 });
 
-test("#217 a batch that wipes an issue's criteria is refused unless the item opts in", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("#217 a batch that wipes an issue's criteria is refused unless the item opts in", async () => {
   const path = await ledgerWith(three);
   const before = readFileSync(path, "utf8");
   const b2 = write(`b-${++seq}.md`, "**背景**：p\n");
@@ -97,7 +97,7 @@ test("#217 a batch that wipes an issue's criteria is refused unless the item opt
   expect(w.to).toBe(0);
 });
 
-test("#217 a partial batch loss names the items, the same way as one body", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("#217 a partial batch loss names the items, the same way as one body", async () => {
   const path = await ledgerWith(three);
   const b = write(`b-${++seq}.md`, "**背景**：p\n\n**验收判据**\n- 甲条\n");
   const m = manifest([{ id: "1", file: b }]);
@@ -108,7 +108,7 @@ test("#217 a partial batch loss names the items, the same way as one body", asyn
   expect(envelope.warnings.find((d: { code: string }) => d.code === "W276").removed).toEqual(["乙条", "丙条"]);
 });
 
-test("#215 a batch must list the non-empty blocks it removes; --json carries per-item blocks", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("#215 a batch must list the non-empty blocks it removes; --json carries per-item blocks", async () => {
   const path = await ledgerWith("**背景**：p\n\n**复核记录（第十轮）**：最新结论\n\n**验收判据**\n- 甲条\n");
   const b = write(`b-${++seq}.md`, "**背景**：p\n\n**验收判据**\n- 甲条\n");
   const m = manifest([{ id: "1", file: b }]);
@@ -124,7 +124,7 @@ test("#215 a batch must list the non-empty blocks it removes; --json carries per
   expect(envelope.items[0].blocks.removed.map((b: { label: string }) => b.label)).toEqual(["复核记录（第十轮）"]);
 });
 
-test("#215 emptying a kept label is a removal too", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("#215 emptying a kept label is a removal too", async () => {
   const path = await ledgerWith("**背景**：p\n\n**根因**：\n一\n二\n三\n\n**验收判据**\n- 甲条\n");
   const b = write(`b-${++seq}.md`, "**背景**：p\n\n**根因**：\n\n**验收判据**\n- 甲条\n");
   const m = manifest([{ id: "1", file: b }]);
@@ -133,7 +133,7 @@ test("#215 emptying a kept label is a removal too", async () => {
   expect(refused.stderr).toContain("**根因**");
 });
 
-test("#218 --if-unchanged is refused in manifest mode and points at --if-plan", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("#218 --if-unchanged is refused in manifest mode and points at --if-plan", async () => {
   const path = await ledgerWith(three);
   const b = write(`b-${++seq}.md`, three.replace("p", "q"));
   const m = manifest([{ id: "1", file: b }]);

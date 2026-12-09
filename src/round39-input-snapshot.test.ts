@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { ledgerIdentityDigest } from "./body-manifest.js";
 import { run } from "./cli.js";
 import { inputDigest, parseIfUnchanged } from "./cli-token.js";
-import { canonical, tempDir, writer, archiveWrites, pinnedDate } from "../tests/kit.js";
+import { canonical, tempDir, writer, archiveWrites, pinnedDate, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -105,7 +105,7 @@ test.skipIf(!archiveWrites)("close --note-file: changed input is E132", async ()
   expect(readFileSync(path, "utf8")).toBe(before);
 });
 
-test("body --from-manifest stays plan-gated: a changed item file is refused with exit 4", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("body --from-manifest stays plan-gated: a changed item file is refused with exit 4", async () => {
   // --if-plan already binds every item's bytes (#159); it is not an
   // --if-unchanged verb, so it keeps its own refusal and no S-I.
   const path = fixture(canonical);

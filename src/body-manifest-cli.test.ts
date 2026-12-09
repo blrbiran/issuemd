@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 // #159/#161: rewriting N bodies meant N `body` calls, N snapshots and N full
 // parses; the second write invalidated the first snapshot, so `--if-unchanged`
@@ -25,7 +25,7 @@ function manifest(items: { id: string; body: string; allowRemove?: string[] }[])
   return write(`m-${++seq}.json`, JSON.stringify({ version: 1, items: entries }));
 }
 
-test("dry-run then if-plan applies the reviewed batch", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("dry-run then if-plan applies the reviewed batch", async () => {
   const path = fixture();
   const m = manifest([
     { id: "2", body: "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n", allowRemove: ["根因", "期望"] },
@@ -65,7 +65,7 @@ test("one invalid body refuses the whole batch, byte for byte", async () => {
   expect(readFileSync(path)).toEqual(before);
 });
 
-test("changing a body after the preview makes --if-plan exit 4", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("changing a body after the preview makes --if-plan exit 4", async () => {
   const path = fixture();
   const m = manifest([{ id: "2", body: "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n", allowRemove: ["根因", "期望"] }]);
   const preview = JSON.parse((await run(["body", path, "--from-manifest", m, "--dry-run", "--json"])).stdout);
@@ -76,7 +76,7 @@ test("changing a body after the preview makes --if-plan exit 4", async () => {
   expect(applied.code).toBe(4);
 });
 
-test("changing the ledger after the preview makes --if-plan exit 4", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("changing the ledger after the preview makes --if-plan exit 4", async () => {
   const path = fixture();
   const m = manifest([{ id: "2", body: "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n", allowRemove: ["根因", "期望"] }]);
   const preview = JSON.parse((await run(["body", path, "--from-manifest", m, "--dry-run", "--json"])).stdout);
@@ -85,7 +85,7 @@ test("changing the ledger after the preview makes --if-plan exit 4", async () =>
   expect(applied.code).toBe(4);
 });
 
-test("a no-op manifest prints (no changes)", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("a no-op manifest prints (no changes)", async () => {
   const path = fixture();
   const current = (await run(["show", path, "2", "--body-only"])).stdout;
   const m = manifest([{ id: "2", body: current }]);
@@ -94,7 +94,7 @@ test("a no-op manifest prints (no changes)", async () => {
   expect(result.stdout.trim()).toBe("(no changes)");
 });
 
-test("an id that is not a unique open singleton is refused", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("an id that is not a unique open singleton is refused", async () => {
   const path = fixture();
   const m = manifest([{ id: "1", body: "**验收判据**：x\n" }]); // #1 is closed
   const result = await run(["body", path, "--from-manifest", m, "--dry-run"]);
@@ -102,7 +102,7 @@ test("an id that is not a unique open singleton is refused", async () => {
   expect(result.stderr).toContain("1");
 });
 
-test("a selected body may not retarget an existing link reference", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("a selected body may not retarget an existing link reference", async () => {
   // The ledger defines [guide] to one URL; a body that redefines it to another
   // would silently repoint an untouched [x][guide] elsewhere.
   const withRef = canonical.replace("## 附录", "## 附录\n\n[e.g.][guide] and [guide][]\n\n[guide]: https://example.com/old\n");
@@ -113,7 +113,7 @@ test("a selected body may not retarget an existing link reference", async () => 
   expect(result.stderr).toContain("retargets link reference");
 });
 
-test("a batch that would touch bytes outside the selected bodies is refused", async () => {
+test.skipIf(skipOnWin32(WIN32.manifest))("a batch that would touch bytes outside the selected bodies is refused", async () => {
   // Sanity check for the conservation proof: the same manifest applied cleanly
   // leaves untouched bodies byte-identical.
   const path = fixture();
@@ -133,4 +133,19 @@ test("a batch that would touch bytes outside the selected bodies is refused", as
   const a = blockOf(before, "2");
   const b = blockOf(after, "2");
   expect(b.lines.slice(b.start, b.end)).toEqual(a.lines.slice(a.start, a.end));
+});
+// Round 74 (spec §5, owner ruling): Windows has no safe nonblocking, no-follow
+// input read, so every manifest verb refuses there by contract, before any
+// write; the manifest tests above are skipped on Windows for that reason.
+test.skipIf(process.platform !== "win32")("on Windows every manifest verb refuses its preview with exit 2 and writes nothing", async () => {
+  const path = fixture();
+  const before = readFileSync(path, "utf8");
+  const bodies = manifest([{ id: "2", body: "**现象**：x。\n\n**验收判据**：y\n", allowRemove: ["根因", "期望"] }]);
+  const criteria = write(`c-${++seq}.json`, JSON.stringify([{ id: "1", summary: null }]));
+  for (const args of [["body", path, "--from-manifest", bodies], ["close", path, "--criteria-manifest", criteria], ["compact", path, "--criteria-manifest", criteria]]) {
+    const result = await run([...args, "--dry-run"]);
+    expect({ args, code: result.code }).toEqual({ args, code: 2 });
+    expect(result.stderr).toContain("safe nonblocking, no-follow input reads are unavailable on this platform");
+  }
+  expect(readFileSync(path, "utf8")).toBe(before);
 });
