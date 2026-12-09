@@ -12,11 +12,18 @@ import { openWriteSnapshot } from "./snapshot.js";
 import type { ApplyPolicy, ExpungeToTarget, FileTarget, WritePlan } from "./types.js";
 import { payloadSha, type FrameInput } from "../archive-file.js";
 import { setArchivedPointer } from "../ledger-edit.js";
-import { archiveWrites, tempDir } from "../../tests/kit.js";
+import { archiveWrites, pinnedDate, tempDir } from "../../tests/kit.js";
 
 // Round 73 Task 7 (spec §6, §13 I8): status, priority and rename run through
 // the write executor. Every result must equal the frozen round-73 base build's
 // byte for byte (code, stdout, stderr, meta, resulting file).
+
+// Round 74 (spec §6): both builds write the same pinned date, with the test
+// hooks on for every call of a test (they were turned on only around the
+// call a test hook watches, and off again after it). The golden harvest pins
+// the date of every call it records, and the base build's calls are not
+// among them.
+pinnedDate("2026-12-08");
 
 const BASE = new URL("../../.superpowers/sdd/round73-base/build/src/cli.js", import.meta.url);
 const hasBase = existsSync(BASE);
@@ -532,7 +539,6 @@ test("the confirm guard refuses before the ledger opens, with the policy's wordi
 test("a ledger changed between read and write is refused with the no-frame wording", async () => {
   const { path } = fresh("canonical-clean.md");
   let changed = false;
-  process.env.ISSUEMD_TEST_HOOKS = "1";
   __setTestHook((stage) => {
     if (stage === "parse-ledger" && !changed) {
       changed = true;
@@ -546,7 +552,6 @@ test("a ledger changed between read and write is refused with the no-frame wordi
     expect(result.meta?.retry?.reason).toBe("ledger-changed");
   } finally {
     __setTestHook(undefined);
-    delete process.env.ISSUEMD_TEST_HOOKS;
   }
   expect(readFileSync(path, "utf8")).toBe(fixture("canonical-clean.md").toString("utf8") + "\n");
 });
@@ -808,14 +813,12 @@ for (const [label, change] of [
       const at = ["close", copy.path, "--criteria-manifest", m];
       const planned = planOf((await runner([...at, "--dry-run"])).stderr);
       expect(planned).toBeDefined();
-      process.env.ISSUEMD_TEST_HOOKS = "1";
       setHook((stage) => { if (stage === "ledger-locked") change(m); });
       try {
         const out = await runner([...at, "--if-plan", planned!]);
         return [normalize(out, copy.dir, copy.path), readFileSync(copy.path, "utf8"), archiveText(copy.path)];
       } finally {
         setHook(undefined);
-        delete process.env.ISSUEMD_TEST_HOOKS;
       }
     };
     const expected = await session(base, baseHook);
@@ -975,14 +978,12 @@ for (const [label, race] of [
       const planned = planOf((await runner([...at, "--dry-run"])).stderr);
       expect(planned).toMatch(/^v3:/);
       let attempts = 0;
-      process.env.ISSUEMD_TEST_HOOKS = "1";
       setHook((stage) => { if (stage === "ledger-locked") race(copy.path, ++attempts); });
       try {
         const out = await runner([...at, "--if-plan", planned!, ...(json ? ["--json"] : [])]);
         return [attempts, normalize(out, copy.dir, copy.path), readFileSync(copy.path, "utf8"), archiveText(copy.path)];
       } finally {
         setHook(undefined);
-        delete process.env.ISSUEMD_TEST_HOOKS;
       }
     };
     for (const json of [false, true]) {
@@ -999,7 +1000,6 @@ test.skipIf(!archiveWrites)("a pre-publish race replans a plan that asks to, up 
     const { path } = fresh("canonical-clean.md");
     const context: RunContext = { argv: [], reads: [], file: path };
     let planned = 0, locked = 0;
-    process.env.ISSUEMD_TEST_HOOKS = "1";
     __setTestHook((stage) => { if (stage === "ledger-locked" && ++locked <= races) unrelated(path, locked); });
     try {
       const result = executeWrite(context, path, false, { guard: { kind: "none" }, sourceGate: false }, (snap) => {
@@ -1014,7 +1014,6 @@ test.skipIf(!archiveWrites)("a pre-publish race replans a plan that asks to, up 
       return { code: result.code, reason: result.meta?.retry?.reason, planned, locked, landed: readFileSync(path, "utf8").includes(`sha256=${sha16}`) };
     } finally {
       __setTestHook(undefined);
-      delete process.env.ISSUEMD_TEST_HOOKS;
     }
   };
   expect(attempt(1, { attempts: 3 })).toEqual({ code: 0, reason: undefined, planned: 2, locked: 2, landed: true });
@@ -1066,7 +1065,6 @@ test.skipIf(!hasBase || !archiveWrites)("compact: a replan rechecks the v3 date 
   const session = async (runner: Run, setHook: typeof __setTestHook) => {
     const copy = fresh("two-rounds.md");
     const at = ["compact", copy.path, "--bodies", "keep-latest=1"];
-    process.env.ISSUEMD_TEST_HOOKS = "1";
     process.env.ISSUEMD_TEST_DATE = "2026-12-01";
     try {
       const planned = planOf((await runner([...at, "--dry-run"])).stderr);
@@ -1081,7 +1079,6 @@ test.skipIf(!hasBase || !archiveWrites)("compact: a replan rechecks the v3 date 
       return [attempts, normalize(out, copy.dir, copy.path), readFileSync(copy.path, "utf8"), archiveText(copy.path)];
     } finally {
       setHook(undefined);
-      delete process.env.ISSUEMD_TEST_HOOKS;
       delete process.env.ISSUEMD_TEST_DATE;
     }
   };
@@ -1098,7 +1095,6 @@ test.skipIf(!archiveWrites)("a thunk input is built again for every replanned at
   const context: RunContext = { argv: [], reads: [], file: path };
   const late = { code: 4, stdout: "", stderr: "issuemd x: the preview date is outside the accepted window\n" };
   let built = 0, locked = 0;
-  process.env.ISSUEMD_TEST_HOOKS = "1";
   __setTestHook((stage) => { if (stage === "ledger-locked") unrelated(path, ++locked); });
   try {
     const result = executeWrite(context, path, false, { guard: { kind: "none" }, sourceGate: false }, (snap) => ({
@@ -1108,7 +1104,6 @@ test.skipIf(!archiveWrites)("a thunk input is built again for every replanned at
     expect({ result, built, locked }).toEqual({ result: late, built: 2, locked: 1 });
   } finally {
     __setTestHook(undefined);
-    delete process.env.ISSUEMD_TEST_HOOKS;
   }
 });
 
@@ -1213,13 +1208,11 @@ for (const [label, stage, act] of [
     const baseHook = ((await import(BASE_IO_12.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
     const hooked = (setHook: typeof __setTestHook): Run => async (argv) => {
       const path = argv[1]!;
-      process.env.ISSUEMD_TEST_HOOKS = "1";
       setHook((at) => { if (at === stage) act(path); });
       try {
         return await (setHook === __setTestHook ? run : (await loadBase()))(argv);
       } finally {
         setHook(undefined);
-        delete process.env.ISSUEMD_TEST_HOOKS;
       }
     };
     const steps = (runner: Run) => async (_ignored: Run, path: string) => {
@@ -1328,13 +1321,11 @@ test("snap.peek hands a planner the prepared --to target only; the executor publ
 const hookedRun = async (runner: Run, hook: TestHook): Promise<Run> => {
   const setHook = runner === run ? __setTestHook : ((await import(BASE_IO_12.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
   return async (argv) => {
-    process.env.ISSUEMD_TEST_HOOKS = "1";
     setHook(hook);
     try {
       return await runner(argv);
     } finally {
       setHook(undefined);
-      delete process.env.ISSUEMD_TEST_HOOKS;
     }
   };
 };

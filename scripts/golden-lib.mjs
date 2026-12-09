@@ -298,7 +298,11 @@ export function mergeHarvest(previous, entries, retired, allLiveSources, { parti
   cases.sort((a, b) => a.id.localeCompare(b.id));
   const used = new Set(cases.flatMap((item) => Object.values(item.files)));
   for (const key of Object.keys(blobs)) if (!used.has(key)) delete blobs[key];
-  return { corpus: { ...previous, blobs, cases }, stats: { kept, pruned, unseen, reattributed } };
+  // Round 74 (Task 6 ruling): the tests a subset harvest did not run keep
+  // sources that may have moved; golden-retire refuses to judge by them
+  // until a full harvest makes them true again.
+  const { sourcesStale: _stale, ...rest } = previous;
+  return { corpus: { ...rest, blobs, cases, ...(partial ? { sourcesStale: true } : {}) }, stats: { kept, pruned, unseen, reattributed } };
 }
 
 /** Whether `harvest --tests <value>` runs less than the whole suite (anything but the default `src tests`): it then prunes nothing. */

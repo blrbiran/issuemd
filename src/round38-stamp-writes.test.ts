@@ -4,16 +4,17 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { roundBlocks } from "./compaction.js";
 import { parseLedger } from "./ledger.js";
-import { tempDir, archiveWrites } from "../tests/kit.js";
+import { tempDir, archiveWrites, pinnedDate } from "../tests/kit.js";
 
 // Round 38 Task 4 (spec §4.2, §8 R3/R5/R6/R8, §9 Q1/Q5/Q6/Q8): `body --append`
 // and `narrow --note` stamp the round they write.
 
 const dir = tempDir("issuemd-r38-stamp-writes-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
-const pad = (value: number) => String(value).padStart(2, "0");
-const now = new Date();
-const D = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+// Round 74 (spec §6): the date the stamps carry is pinned, so a golden
+// harvest on any day records the same cases.
+const D = "2026-12-08";
+pinnedDate(D);
 const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} ${D} -->`;
 const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
 

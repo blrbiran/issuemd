@@ -54,6 +54,12 @@ const FORBIDDEN = /\b(?:spawn|spawnSync|execFile|execFileSync|execSync|fork|Work
 const unescape = (name) => name.replace(/\\(.)/g, (_, char) => ({ n: "\n", t: "\t" })[char] ?? char);
 
 const corpus = JSON.parse(gunzipSync(readFileSync(corpusPath)).toString("utf8"));
+// Round 74 (Task 6 ruling): after a `harvest --tests` subset the sources of
+// the tests it did not run may name lines that moved.
+if (corpus.sourcesStale && (apply || listPath)) {
+  console.error("golden-retire: the corpus sources are stale (a `golden.mjs harvest --tests` subset ran last); run the full `node scripts/golden.mjs harvest` before --list or --apply");
+  process.exit(2);
+}
 const bySource = new Map();
 for (const item of corpus.cases) {
   for (const source of item.sources) {

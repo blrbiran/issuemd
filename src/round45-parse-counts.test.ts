@@ -9,7 +9,8 @@ const dir = tempDir("issuemd-r45-counts-");
 async function measure(args: string[], enabled = true) {
   const previous = process.env.ISSUEMD_TEST_HOOKS;
   if (enabled) process.env.ISSUEMD_TEST_HOOKS = "1";
-  else delete process.env.ISSUEMD_TEST_HOOKS;
+  // Off, not unset: the golden harvest turns unset hooks on to pin the date.
+  else process.env.ISSUEMD_TEST_HOOKS = "0";
   try {
     __resetTestParseCounts();
     const result = await run(args);

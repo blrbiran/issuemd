@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, pinnedDate } from "../tests/kit.js";
 
 // Round 40 §4 / §12 R1 (dogfood #259): every --if-plan token binds the
 // ledger's identity (real path + parent directory identity) as well as its
@@ -43,8 +43,11 @@ const planOf = (stderr: string) => /plan: (v[123]:\S+)/.exec(stderr)![1]!;
 const BOUND = "(a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ";
 
 const cwd = process.cwd();
-beforeEach(() => { process.env.ISSUEMD_TEST_DATE = "2026-12-01"; });
-afterEach(() => { delete process.env.ISSUEMD_TEST_DATE; process.chdir(cwd); });
+// Round 74 (spec §6): the date pins only with the hooks on (it was inert
+// before, so these tests wrote the day they ran, and their golden cases
+// changed every day).
+pinnedDate("2026-12-01");
+afterEach(() => { process.chdir(cwd); });
 
 type Verb = { name: string; text: string; args: (file: string, base: string) => string[]; setup?: (base: string) => void; archive?: true };
 const verbs: Verb[] = [

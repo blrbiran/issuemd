@@ -2,13 +2,16 @@ import { expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { tempDir, archiveWrites } from "../tests/kit.js";
+import { tempDir, archiveWrites, pinnedDate } from "../tests/kit.js";
 
 // Round 41 B3/E3: `sync FILE --archive-lost` turns every pointer into a
 // missing <stem>.archive.md into a visible lost-record line, so archive
 // writes work again and W278 stops reporting what is gone for good.
 
 const root = tempDir("issuemd-r41-lost-");
+// Round 74 (spec §6): the date the lost-record lines carry is pinned, so a
+// golden harvest on any day records the same cases.
+pinnedDate("2026-12-08");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} 2026-12-02 -->`;
 const rounds = [1, 2, 3].map((n) => `**复测记录（2026-11-0${n}）**${stamp(n)}\n第${n}轮\n`).join("\n");
@@ -106,8 +109,7 @@ test.skipIf(!archiveWrites)("applied: no missing-archive W278 but the kept body'
   const beforeCodes = new Set(JSON.parse((await run(["check", path, "--json"])).stdout).warnings.map(({ code }: { code: string }) => code));
   await applied(["sync", path, "--archive-lost"]);
   const after = readFileSync(path, "utf8").split("\n");
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const today = "2026-12-08";
   const lostLines = after.filter((line) => line.startsWith(LOST));
   expect(lostLines).toHaveLength(5);
   for (const line of lostLines) {

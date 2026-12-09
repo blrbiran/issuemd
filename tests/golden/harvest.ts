@@ -19,6 +19,8 @@ import { fileURLToPath } from "node:url";
 import { ledgerIdentityDigest } from "../../src/body-manifest.js";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { applyToken, extractToken, maskedFiles, maskRandom, normalizeIdentityTokens } from "../../scripts/golden-normalize.mjs";
+// @ts-ignore: as above
+import { PINNED_DATE } from "../../scripts/golden-replay.mjs";
 
 const MAX_FILE = 2 * 1024 * 1024;
 /** Round 73 (spec §4.3): what one case may capture in all. */
@@ -34,6 +36,41 @@ const KEPT_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_ARCHIVE_IN
 const UNREPLAYABLE_ENV = ["ISSUEMD_TEST_FAULT", "ISSUEMD_TEST_HOLD", "ISSUEMD_TEST_LOCK_AGE_MS", "ISSUEMD_TMP", "ISSUEMD_TEST_TRACE_IMPORTS"];
 
 type Skip = { skip: string };
+
+/**
+ * Round 74 (spec §6, §10 B1): a call the test gave no date runs with the
+ * date the replay pins (scripts/golden-replay.mjs), and its case records it,
+ * so a harvest on any day makes the same case. Only for this call, and never
+ * when the test chose a date or turned the hooks off, or set a variable the
+ * replay cannot reproduce (the call is skipped then anyway). Returns what
+ * puts the environment back; calls that overlap share one pin, which the
+ * last of them to end takes away.
+ */
+let pins = 0;
+let hooksBefore: string | undefined;
+function pinDate(): () => void {
+  const date = process.env.ISSUEMD_TEST_DATE;
+  const hooks = process.env.ISSUEMD_TEST_HOOKS;
+  const ours = pins > 0 && date === PINNED_DATE && hooks === "1";
+  if (!ours) {
+    if (date !== undefined || (hooks !== undefined && hooks !== "1")) return () => undefined;
+    if (UNREPLAYABLE_ENV.some((key) => process.env[key] != null && process.env[key] !== "")) return () => undefined;
+    hooksBefore = hooks;
+    pins = 0;
+    process.env.ISSUEMD_TEST_DATE = PINNED_DATE;
+    process.env.ISSUEMD_TEST_HOOKS = "1";
+  }
+  pins++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--pins > 0) return;
+    delete process.env.ISSUEMD_TEST_DATE;
+    if (hooksBefore === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = hooksBefore;
+  };
+}
 
 /**
  * Round 73: apply tokens bind the ledger's path, which is a fresh temporary
@@ -337,11 +374,33 @@ function observe(entry: Entry, before: Map<string, Set<string>>, result: { code:
   return JSON.stringify(masked) === JSON.stringify(observed) ? observed : { ...observed, masked };
 }
 
+type Result = { code: number; stdout: string; stderr: string; meta?: unknown };
+
 /**
  * Record a call's inputs before it runs; the returned function records what
- * the call returned. Every failure becomes a skip; nothing ever throws.
+ * the call returned, or, called without a result (the call threw), only
+ * puts back the environment pinDate changed. Every failure becomes a skip;
+ * nothing ever throws.
  */
-export function harvestStart(argv: readonly string[], stack: string | undefined): (result: { code: number; stdout: string; stderr: string; meta?: unknown }) => void {
+export function harvestStart(argv: readonly string[], stack: string | undefined): (result?: Result) => void {
+  if (!process.env.ISSUEMD_GOLDEN_HARVEST) return () => undefined;
+  let restore: () => void = () => undefined;
+  try {
+    restore = pinDate();
+  } catch {
+    // Unpinned: recorded with whatever date it has.
+  }
+  const finish = recordCall(argv, stack);
+  return (result) => {
+    try {
+      if (result) finish(result);
+    } finally {
+      restore();
+    }
+  };
+}
+
+function recordCall(argv: readonly string[], stack: string | undefined): (result: Result) => void {
   const dir = process.env.ISSUEMD_GOLDEN_HARVEST;
   const write = (entry: object) => {
     try {

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { reconcileStamps } from "./round-stamps.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, pinnedDate } from "../tests/kit.js";
 
 // Round 38 Part E (stamp review follow-ups): restore by remaining budget, a
 // body-creating append stamps like an append, stamps count on label lines
@@ -11,9 +11,10 @@ import { tempDir } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-r38-stamp-reconcile-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
-const pad = (value: number) => String(value).padStart(2, "0");
-const now = new Date();
-const D = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+// Round 74 (spec §6): the date the stamps carry is pinned, so a golden
+// harvest on any day records the same cases.
+const D = "2026-12-08";
+pinnedDate(D);
 const stamp = (seq: number, date = D) => ` <!-- issuemd:seq ${seq} ${date} -->`;
 const unstamp = (text: string) => text.replace(/ <!-- issuemd:seq \d+ \d{4}-\d{2}-\d{2} -->/gu, "");
 const CRITERIA_BODY = "**现象**：p\n\n**验收判据**\n\n- 甲\n";

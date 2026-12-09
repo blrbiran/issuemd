@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import ts from "typescript";
@@ -192,6 +192,15 @@ describe("mergeHarvest", () => {
       expect(partialHarvest(undefined)).toBe(false);
       expect(partialHarvest("src tests")).toBe(false);
       for (const subset of ["src", "tests", "src/write", "tests src", "src tests extra"]) expect(partialHarvest(subset), subset).toBe(true);
+    });
+
+    // Round 74 (Task 6 ruling): a subset harvest leaves the sources of the
+    // tests it did not run as they were; only a full harvest makes them true again.
+    test("a partial harvest marks the corpus sources stale; a full harvest clears the mark", () => {
+      expect(partial.sourcesStale).toBe(true);
+      expect(mergeHarvest(partial, seen, new Set(), liveBoth, { partial: true }).corpus.sourcesStale).toBe(true);
+      expect("sourcesStale" in mergeHarvest(partial, seen, new Set(), liveBoth).corpus).toBe(false);
+      expect("sourcesStale" in mergeHarvest(both, seen, new Set(), liveBoth).corpus).toBe(false);
     });
   });
 });
@@ -1116,4 +1125,127 @@ describe("per-mutant fast build (round 74)", () => {
       }
     }
   }, 60000);
+});
+
+// Round 74 (Task 6 ruling): golden-retire does not judge tests by the
+// sources of a corpus a subset harvest left stale.
+test("golden-retire refuses --list and --apply while the corpus sources are stale", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const dir = tempDir("issuemd-golden-stale-");
+  writeFileSync(join(dir, "corpus.json.gz"), gzipSync(JSON.stringify({ version: 2, blobs: {}, cases: [], skippedSources: {}, sourcesStale: true })));
+  for (const flags of [["--list", join(dir, "list.json")], ["--apply"]]) {
+    const out = spawnSync("node", ["scripts/golden-retire.mjs", "--corpus", join(dir, "corpus.json.gz"), "--files", "^none$", ...flags], { cwd: join(import.meta.dir, ".."), encoding: "utf8" });
+    expect(out.status, flags[0]).toBe(2);
+    expect(out.stderr).toContain("golden.mjs harvest");
+  }
+  expect(existsSync(join(dir, "list.json"))).toBe(false);
+});
+
+// Round 74 (spec §6, §10 B1): a harvested call the test gave no date runs
+// with the replay's date, which its case records, so a harvest on any day
+// makes the same case; the test's own date, or a call the replay cannot
+// reproduce anyway, is left alone. The environment comes back after the call.
+describe("the harvest pins the replay's date per call", () => {
+  const HOOK = Symbol.for("issuemd.harvest");
+  const KEYS = ["ISSUEMD_GOLDEN_HARVEST", "ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_TEST_LOCK_AGE_MS"];
+  const global = globalThis as Record<symbol, unknown>;
+  const envNow = () => ({ date: process.env.ISSUEMD_TEST_DATE, hooks: process.env.ISSUEMD_TEST_HOOKS });
+
+  /** `body(file)` runs with exactly `env` (and the harvest on); what it returned and the entries written. */
+  async function harvesting<T>(env: Record<string, string>, body: (file: string) => Promise<T>) {
+    const work = tempDir("issuemd-golden-pin-");
+    const out = tempDir("issuemd-golden-pin-out-");
+    const file = join(work, "x.md");
+    writeFileSync(file, canonical);
+    const saved = KEYS.map((key) => process.env[key]);
+    const hook = global[HOOK];
+    delete global[HOOK];
+    for (const key of KEYS) delete process.env[key];
+    Object.assign(process.env, env, { ISSUEMD_GOLDEN_HARVEST: out });
+    harvestNextTest();
+    try {
+      const value = await body(file);
+      return { value, after: envNow(), entries: existsSync(join(out, `${process.pid}.jsonl`)) ? readFileSync(join(out, `${process.pid}.jsonl`), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [] };
+    } finally {
+      KEYS.forEach((key, index) => {
+        if (saved[index] === undefined) delete process.env[key];
+        else process.env[key] = saved[index];
+      });
+      if (hook) global[HOOK] = hook;
+      else delete global[HOOK];
+    }
+  }
+  const once = (env: Record<string, string>) => harvesting(env, async (file) => {
+    const done = harvestStart(["list", file], new Error().stack);
+    const during = envNow();
+    done(await run(["list", file]));
+    return during;
+  });
+
+  test("a call without a date runs with the replay's date and hooks, records them, and restores the environment", async () => {
+    const { value: during, after, entries } = await once({});
+    expect(during).toEqual({ date: "2026-12-08", hooks: "1" });
+    expect(after).toEqual({ date: undefined, hooks: undefined });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].env).toEqual({ ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1" });
+  });
+
+  test("hooks the test turned on stay on; only the date is added and taken away", async () => {
+    const { value: during, after, entries } = await once({ ISSUEMD_TEST_HOOKS: "1" });
+    expect(during).toEqual({ date: "2026-12-08", hooks: "1" });
+    expect(after).toEqual({ date: undefined, hooks: "1" });
+    expect(entries[0].env).toEqual({ ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1" });
+  });
+
+  test("the test's own date is not rewritten", async () => {
+    const { value: during, after, entries } = await once({ ISSUEMD_TEST_HOOKS: "1", ISSUEMD_TEST_DATE: "2025-02-03" });
+    expect(during).toEqual({ date: "2025-02-03", hooks: "1" });
+    expect(after).toEqual({ date: "2025-02-03", hooks: "1" });
+    expect(entries[0].env).toEqual({ ISSUEMD_TEST_DATE: "2025-02-03", ISSUEMD_TEST_HOOKS: "1" });
+  });
+
+  test("hooks the test turned off are not turned on", async () => {
+    const { value: during, entries } = await once({ ISSUEMD_TEST_HOOKS: "0" });
+    expect(during).toEqual({ date: undefined, hooks: "0" });
+    expect(entries[0].env).toEqual({ ISSUEMD_TEST_HOOKS: "0" });
+  });
+
+  test("a call with an unreplayable variable is not rewritten (and is skipped as before)", async () => {
+    const { value: during, after, entries } = await once({ ISSUEMD_TEST_LOCK_AGE_MS: "5" });
+    expect(during).toEqual({ date: undefined, hooks: undefined });
+    expect(after).toEqual({ date: undefined, hooks: undefined });
+    expect(entries.map((entry) => entry.skip)).toEqual(["env:ISSUEMD_TEST_LOCK_AGE_MS"]);
+  });
+
+  test("overlapping calls share the pin; the last to end takes it away", async () => {
+    const { value, after, entries } = await harvesting({}, async (file) => {
+      const first = harvestStart(["list", file], new Error().stack);
+      const second = harvestStart(["show", file, "1"], new Error().stack);
+      const both = envNow();
+      first(await run(["list", file]));
+      const one = envNow();
+      second(await run(["show", file, "1"]));
+      return { both, one };
+    });
+    expect(value).toEqual({ both: { date: "2026-12-08", hooks: "1" }, one: { date: "2026-12-08", hooks: "1" } });
+    expect(after).toEqual({ date: undefined, hooks: undefined });
+    expect(entries.map((entry) => entry.env)).toEqual([{ ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1" }, { ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1" }]);
+  });
+
+  test("run() restores the environment when the call throws", async () => {
+    const { __setTestHook } = await import("../src/io.js");
+    const { value: error, after } = await harvesting({}, async (file) => {
+      global[HOOK] = harvestStart;
+      // The pinned hooks reach the in-process test hook, which throws.
+      __setTestHook(() => { throw new Error("boom"); });
+      try {
+        return await run(["list", file]).then(() => undefined, (thrown: Error) => thrown.message);
+      } finally {
+        __setTestHook(undefined);
+        delete global[HOOK];
+      }
+    });
+    expect(error).toBe("boom");
+    expect(after).toEqual({ date: undefined, hooks: undefined });
+  });
 });

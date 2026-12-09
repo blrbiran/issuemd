@@ -146,25 +146,36 @@ function readModule(): Promise<typeof import("./commands/read.js")> {
   return readCommandsModule ??= import("./commands/read.js");
 }
 
-type HarvestHook = (argv: readonly string[], stack: string | undefined) => (result: CliResult) => void;
+/** The hook's finisher gets the result, or nothing when the call threw. */
+type HarvestHook = (argv: readonly string[], stack: string | undefined) => (result?: CliResult) => void;
 
 export async function run(argv: string[]): Promise<CliResult> {
   // Round 73: the golden-corpus harvest (scripts/golden.mjs) installs this
   // hook from a bun test preload; nothing in the package knows how it works.
   const hook = (globalThis as Record<symbol, unknown>)[Symbol.for("issuemd.harvest")] as HarvestHook | undefined;
   if (!hook) return runCommand(argv, false);
-  let finish: (result: CliResult) => void = () => undefined;
+  let finish: (result?: CliResult) => void = () => undefined;
   try {
     finish = hook(argv, new Error().stack);
   } catch {
     // Best effort: the harvest never changes a call.
   }
-  const result = await runCommand(argv, false);
+  const end = (result?: CliResult) => {
+    try {
+      finish(result);
+    } catch {
+      // Same.
+    }
+  };
+  let result: CliResult;
   try {
-    finish(result);
-  } catch {
-    // Same.
+    result = await runCommand(argv, false);
+  } catch (error) {
+    // A call that throws still ends: the hook puts back what it set.
+    end();
+    throw error;
   }
+  end(result);
   return result;
 }
 
