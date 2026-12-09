@@ -258,10 +258,9 @@ export const BLIND_SPOTS = [
     // A plan token that stops binding one field (final review, Minor 2). The
     // corpus normalizes every v2/v3 digest, so it is expected to be a CORPUS
     // BLIND SPOT: the closed-note candidate is also bound by the note digest,
-    // so no behaviour changes, only the token's bytes. The live tests that
-    // catch it compare those bytes with the base build's ("close --if-plan: a
-    // closed id's note [--supersedes] applies a base-build token",
-    // src/write/executor.test.ts; they skip without the base build).
+    // so no behaviour changes, only the token's bytes. src/plan-token-pin.test.ts
+    // pins those bytes and catches it (as do the base-build token tests in
+    // src/write/executor.test.ts, which skip without the base build).
     name: "blind spot: closed-note plan token drops the candidate",
     edits: [{
       find: 'noteSource: v.note != null ? "note" : "note-file", candidate: createHash("sha256").update(candidateText, "utf8").digest("hex") }, date,',
