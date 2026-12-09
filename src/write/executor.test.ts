@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { run } from "../cli.js";
 import { ledgerIdentityDigest } from "../body-manifest.js";
@@ -13,10 +13,18 @@ import type { ApplyPolicy, ExpungeToTarget, FileTarget, WritePlan } from "./type
 import { payloadSha, type FrameInput } from "../archive-file.js";
 import { setArchivedPointer } from "../ledger-edit.js";
 import { archiveWrites, pinnedDate, tempDir, skipOnWin32, WIN32 } from "../../tests/kit.js";
+import { BASE_PINS } from "../../tests/oracles/executor-base-pins-r74.js";
 
 // Round 73 Task 7 (spec §6, §13 I8): status, priority and rename run through
 // the write executor. Every result must equal the frozen round-73 base build's
 // byte for byte (code, stdout, stderr, meta, resulting file).
+//
+// The frozen build (.superpowers/sdd/round73-base/build) is gitignored: its
+// comparisons skip where it is missing (CI, a fresh clone) unless
+// ISSUEMD_REQUIRE_BASE=1, which makes each of them fail instead. Round-closing
+// gates run `ISSUEMD_REQUIRE_BASE=1 TZ=UTC bun test src/write/executor.test.ts`.
+// The round-74 executor branch pins (BASE_PINS) need no build: they hold the
+// base build's sessions as literals.
 
 // Round 74 (spec §6): both builds write the same pinned date, with the test
 // hooks on for every call of a test (they were turned on only around the
@@ -27,12 +35,24 @@ pinnedDate("2026-12-08");
 
 const BASE = new URL("../../.superpowers/sdd/round73-base/build/src/cli.js", import.meta.url);
 const hasBase = existsSync(BASE);
+// The frozen build is gitignored, so on CI and on a fresh clone every test
+// that compares with it skips. ISSUEMD_REQUIRE_BASE=1 (the round-closing
+// local gate sets it) turns that skip into a failure: the tests run and fail
+// on the missing build, as does the check below.
+const requireBase = process.env.ISSUEMD_REQUIRE_BASE === "1";
+const noBase = !hasBase && !requireBase;
+test.skipIf(!requireBase)("ISSUEMD_REQUIRE_BASE=1: the frozen round-73 base build is present", () => {
+  expect(existsSync(BASE), `ISSUEMD_REQUIRE_BASE=1 but the frozen build is missing: ${BASE.pathname}`).toBe(true);
+});
 const root = tempDir("issuemd-write-executor-");
 let seq = 0;
 
 type Run = (argv: string[]) => Promise<CliResult>;
 let baseRun: Run | undefined;
-const loadBase = async (): Promise<Run> => baseRun ??= ((await import(BASE.href)) as { run: Run }).run;
+const loadBase = async (): Promise<Run> => {
+  if (!hasBase) throw new Error(`the frozen round-73 base build is missing: ${BASE.pathname} (ISSUEMD_REQUIRE_BASE=1 makes this a failure, not a skip)`);
+  return baseRun ??= ((await import(BASE.href)) as { run: Run }).run;
+};
 
 const FIXTURES = ["canonical-clean.md", "crlf-bom.md"];
 const fileFixture = (name: string) => readFileSync(new URL(`../../fixtures/${name}`, import.meta.url));
@@ -70,7 +90,11 @@ function fresh(name: string) {
 function normalize(value: unknown, dir: string, path: string): unknown {
   const digest = ledgerIdentityDigest(path);
   // Task 10b: a close plan token binds the ledger's identity (its real path), so it differs per copy.
-  return JSON.parse(JSON.stringify(value ?? null).split(dir).join("$DIR").split(digest).join("<ID>")
+  // The real directory first: on macOS a temp directory's real path adds a
+  // /private prefix, which an opened path names and the pinned sessions must not.
+  const real = realpathSync(dir);
+  const text = JSON.stringify(value ?? null);
+  return JSON.parse((real === dir ? text : text.split(real).join("$DIR")).split(dir).join("$DIR").split(digest).join("<ID>")
     .replace(/v[12]:(?:\d{4}-\d{2}-\d{2}:)?[0-9a-f]{64}/g, "<PLAN>")
     // Task 10d: a compact v3 intent's checksum binds the ledger's identity too.
     .replace(/v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}/g, "<PLAN3>"));
@@ -358,14 +382,14 @@ const OWN_CASES: [string, string, (path: string) => string[], Setup?, boolean?][
 ];
 for (const [label, name, argv, setup, writesFrames] of OWN_CASES) {
   // A setup or a case that archives needs archive writes (round 70: not on win32).
-  test.skipIf(!hasBase || ((setup != null || writesFrames === true) && !archiveWrites))(`${label} (${name}) matches the round-73 base build`, async () => {
+  test.skipIf(noBase || ((setup != null || writesFrames === true) && !archiveWrites))(`${label} (${name}) matches the round-73 base build`, async () => {
     await sameAsBase(name, argv, setup, writesFrames ?? false);
   });
 }
 
 for (const name of FIXTURES) {
   for (const [label, argv] of CASES) {
-    test.skipIf(!hasBase)(`${label} (${name}) matches the round-73 base build`, async () => {
+    test.skipIf(noBase)(`${label} (${name}) matches the round-73 base build`, async () => {
       await sameAsBase(name, argv);
     });
   }
@@ -395,11 +419,11 @@ const PRUNE_CASES: [string, (path: string) => string[], Setup?, boolean?][] = [
   ["prune of an id without a kept body (refusal)", (path) => ["prune", path, "1"]],
 ];
 for (const [label, argv, setup, writesFrames] of PRUNE_CASES) {
-  test.skipIf(!hasBase || (setup != null || writesFrames === true) && !archiveWrites)(`${label} matches the round-73 base build`, async () => {
+  test.skipIf(noBase || (setup != null || writesFrames === true) && !archiveWrites)(`${label} matches the round-73 base build`, async () => {
     await sameAsBase("canonical-clean.md", argv, setup, writesFrames ?? false, ["--confirm"]);
   });
 }
-test.skipIf(!hasBase)("prune's guard refusals match the round-73 base build", async () => {
+test.skipIf(noBase)("prune's guard refusals match the round-73 base build", async () => {
   const base = await loadBase();
   const session = async (runner: Run) => {
     const { path } = fresh("canonical-clean.md");
@@ -483,19 +507,19 @@ const SYNC_ARCHIVE_CASES: [string, (path: string) => string[], Setup?, string[]?
 for (const [label, argv, setup, flags] of SYNC_CASES) {
   // A setup edits LF text, so it runs on the LF fixture only.
   for (const name of setup ? ["canonical-clean.md"] : FIXTURES) {
-    test.skipIf(!hasBase)(`${label} (${name}) matches the round-73 base build`, async () => {
+    test.skipIf(noBase)(`${label} (${name}) matches the round-73 base build`, async () => {
       await sameAsBase(name, argv, setup, false, flags ?? []);
     });
   }
 }
 for (const [label, argv, setup, flags] of SYNC_ARCHIVE_CASES) {
-  test.skipIf(!hasBase || !archiveWrites)(`${label} matches the round-73 base build`, async () => {
+  test.skipIf(noBase || !archiveWrites)(`${label} matches the round-73 base build`, async () => {
     await sameAsBase("canonical-clean.md", argv, setup, false, flags ?? []);
   });
 }
 // Task 11 review: #2's evidence pointer sits in its kept body and the archive
 // is gone, so nothing is recorded as lost and the next command is the reopen.
-test.skipIf(!hasBase || !archiveWrites)("sync --archive-lost with only a kept body left (reopen nextCommand) matches the round-73 base build", async () => {
+test.skipIf(noBase || !archiveWrites)("sync --archive-lost with only a kept body left (reopen nextCommand) matches the round-73 base build", async () => {
   await sameAsBase("review-round.md", (path) => ["sync", path, "--archive-lost"], then(archivedEvidence, closed("2", "--keep-body", true)));
   // Task 12 review: the case must reach the reopen branch, not only match.
   const { path } = fresh("review-round.md");
@@ -503,7 +527,7 @@ test.skipIf(!hasBase || !archiveWrites)("sync --archive-lost with only a kept bo
   const preview = await run(["sync", path, "--archive-lost", "--dry-run", "--json"]);
   expect((JSON.parse(preview.stdout) as { nextCommand?: string }).nextCommand).toBe(`issuemd reopen '${path}' 2`);
 });
-test.skipIf(!hasBase || !archiveWrites)("sync --criteria-items --drop-record retried after it landed (no changes) matches the round-73 base build", async () => {
+test.skipIf(noBase || !archiveWrites)("sync --criteria-items --drop-record retried after it landed (no changes) matches the round-73 base build", async () => {
   const base = await loadBase();
   const session = async (runner: Run) => {
     const { dir, path } = fresh("canonical-clean.md");
@@ -616,7 +640,7 @@ const planOf = (stderr: string) => /^plan: (\S+)$/m.exec(stderr)?.[1];
 
 for (const name of FIXTURES) {
   for (const [label, items] of Object.entries(MANIFEST_ITEMS)) {
-    test.skipIf(!hasBase)(`body --from-manifest: ${label} (${name}) matches the round-73 base build`, async () => {
+    test.skipIf(noBase)(`body --from-manifest: ${label} (${name}) matches the round-73 base build`, async () => {
       const base = await loadBase();
       const shared = fresh(name);
       const m = manifestBeside(shared.path, items);
@@ -678,7 +702,7 @@ const CLOSE_PLANS: [string, (path: string) => string[], Setup?][] = [
   ["a closed id's note --supersedes", (path) => ["close", path, "1", "--note", "更正", "--supersedes", "1.1"], noted("1", "复核一")],
 ];
 for (const [label, argv, setup] of CLOSE_PLANS) {
-  test.skipIf(!hasBase || !archiveWrites)(`close --if-plan: ${label} matches the round-73 base build`, async () => {
+  test.skipIf(noBase || !archiveWrites)(`close --if-plan: ${label} matches the round-73 base build`, async () => {
     const base = await loadBase();
     const apply = async (runner: Run, json: boolean) => {
       const copy = fresh("canonical-clean.md");
@@ -725,7 +749,7 @@ test("close --if-plan wraps a 2/3 refusal as a retryable 4 with its lead line, a
 // Task 10b review → 10c: the plan token's bytes are the base build's. A token
 // one build previews applies with the other on the same copy.
 for (const [label, argv, setup] of CLOSE_PLANS) {
-  test.skipIf(!hasBase || !archiveWrites)(`close --if-plan: ${label} applies a base-build token`, async () => {
+  test.skipIf(noBase || !archiveWrites)(`close --if-plan: ${label} applies a base-build token`, async () => {
     const base = await loadBase();
     const copy = fresh("canonical-clean.md");
     if (setup) await setup(base, copy.path);
@@ -753,7 +777,7 @@ const CRITERIA_MANIFESTS: [string, unknown, Setup?][] = [
 ];
 for (const name of FIXTURES) {
   for (const [label, manifest, setup] of CRITERIA_MANIFESTS) {
-    test.skipIf(!hasBase || !archiveWrites)(`close --criteria-manifest: ${label} (${name}) matches the round-73 base build`, async () => {
+    test.skipIf(noBase || !archiveWrites)(`close --criteria-manifest: ${label} (${name}) matches the round-73 base build`, async () => {
       const base = await loadBase();
       const shared = fresh(name);
       if (setup) await setup(base, shared.path);
@@ -804,7 +828,7 @@ for (const [label, change] of [
   ["edited", (m: string) => writeFileSync(m, JSON.stringify([{ id: "1", summary: "改了" }]))],
   ["removed", (m: string) => rmSync(m)],
 ] as const) {
-  test.skipIf(!hasBase || !archiveWrites)(`close --criteria-manifest: a manifest ${label} under the lock is refused like the base build`, async () => {
+  test.skipIf(noBase || !archiveWrites)(`close --criteria-manifest: a manifest ${label} under the lock is refused like the base build`, async () => {
     const base = await loadBase();
     const baseHook = ((await import(BASE_IO.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
     const session = async (runner: Run, setHook: typeof __setTestHook) => {
@@ -908,7 +932,7 @@ const COMPACT_CASES: [string, string, (path: string) => string[], Setup?][] = [
   ["a missing manifest (refusal)", "canonical-clean.md", (path) => ["compact", path, "--criteria-manifest", join(dirname(path), "absent.json")]],
 ];
 for (const [label, name, argv, setup] of COMPACT_CASES) {
-  test.skipIf(!hasBase || !archiveWrites)(`compact: ${label} (${name}) matches the round-73 base build`, async () => {
+  test.skipIf(noBase || !archiveWrites)(`compact: ${label} (${name}) matches the round-73 base build`, async () => {
     const base = await loadBase();
     const shared = fresh(name);
     if (setup) await setup(base, shared.path);
@@ -969,7 +993,7 @@ for (const [label, race] of [
     if (attempt === 1) writeFileSync(path, readFileSync(path, "utf8").replace("初测失败。", "初测失败，已改写。"));
   }],
 ] as const) {
-  test.skipIf(!hasBase || !archiveWrites)(`compact: a pre-publish race (${label}) replans like the base build`, async () => {
+  test.skipIf(noBase || !archiveWrites)(`compact: a pre-publish race (${label}) replans like the base build`, async () => {
     const base = await loadBase();
     const baseHook = ((await import(BASE_IO.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
     const session = async (runner: Run, setHook: typeof __setTestHook, json: boolean) => {
@@ -1059,7 +1083,7 @@ test.skipIf(skipOnWin32(WIN32.manifest))("the compact open keeps a manifest prob
 // Task 10d fix: a replan re-runs compact's argv checks, the v3 date window
 // included, exactly as runCompactAttempts re-ran compactAttempt. The date
 // moves two days at the first lock, so the replanned attempt refuses.
-test.skipIf(!hasBase || !archiveWrites)("compact: a replan rechecks the v3 date window like the base build", async () => {
+test.skipIf(noBase || !archiveWrites)("compact: a replan rechecks the v3 date window like the base build", async () => {
   const base = await loadBase();
   const baseHook = ((await import(BASE_IO.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
   const session = async (runner: Run, setHook: typeof __setTestHook) => {
@@ -1131,21 +1155,21 @@ const fileText = (path: string) => existsSync(path) ? readFileSync(path, "utf8")
 const normalizeOp = (value: unknown, dir: string, path: string) =>
   JSON.parse(JSON.stringify(normalize(value, dir, path)).replace(/(-<ID>[0-9a-f]{16})[0-9a-f]{16}(?![0-9a-f])/g, "$1<OP>"));
 /** Run `steps` on fresh copies with each build; the ledger, archive, `--to` target and report files are compared too. */
+async function filesSession(runner: Run, setupRunner: Run, fixtureName: string, steps: (runner: Run, path: string) => Promise<CliResult[]>, setup?: Setup, copies = 1) {
+  const out: unknown[] = [];
+  for (let copy = 0; copy < copies; copy++) {
+    const { dir, path } = fresh(fixtureName);
+    if (setup) await setup(setupRunner, path);
+    const results = await steps(runner, path);
+    out.push(...results.map((result) => normalizeOp(result, dir, path)));
+    out.push(normalizeOp([readFileSync(path, "utf8"), archiveText(path), fileText(toOf(path)), fileText(reportPathOf(path)), fileText(reportPathOf(path, "r2.txt"))], dir, path));
+  }
+  return out;
+}
 async function sameFilesAsBase(fixtureName: string, steps: (runner: Run, path: string) => Promise<CliResult[]>, setup?: Setup, copies = 1) {
   const base = await loadBase();
-  const session = async (runner: Run) => {
-    const out: unknown[] = [];
-    for (let copy = 0; copy < copies; copy++) {
-      const { dir, path } = fresh(fixtureName);
-      if (setup) await setup(base, path);
-      const results = await steps(runner, path);
-      out.push(...results.map((result) => normalizeOp(result, dir, path)));
-      out.push(normalizeOp([readFileSync(path, "utf8"), archiveText(path), fileText(toOf(path)), fileText(reportPathOf(path)), fileText(reportPathOf(path, "r2.txt"))], dir, path));
-    }
-    return out;
-  };
-  const expected = await session(base);
-  expect(await session(run)).toEqual(expected);
+  const expected = await filesSession(base, base, fixtureName, steps, setup, copies);
+  expect(await filesSession(run, base, fixtureName, steps, setup, copies)).toEqual(expected);
 }
 /** Preview (plain and --json), then apply with the preview's token (plain, then --json on a second preview's token). */
 const previewThenApply = (argv: (path: string) => string[]) => async (runner: Run, path: string) => {
@@ -1177,11 +1201,11 @@ const EXPUNGE_CASES: [string, (path: string) => string[], Setup?][] = [
   ["expunge --to in a missing directory (refusal)", (path) => ["expunge", path, "1", "--to", join(dirname(path), "nope", "gone.md")]],
 ];
 for (const [label, argv, setup] of EXPUNGE_CASES) {
-  test.skipIf(!hasBase || setup != null && !archiveWrites)(`${label} matches the round-73 base build`, async () => {
+  test.skipIf(noBase || setup != null && !archiveWrites)(`${label} matches the round-73 base build`, async () => {
     await sameFilesAsBase("canonical-clean.md", previewThenApply(argv), setup);
   });
 }
-test.skipIf(!hasBase)("expunge's pre-open refusals and --json apply match the round-73 base build", async () => {
+test.skipIf(noBase)("expunge's pre-open refusals and --json apply match the round-73 base build", async () => {
   await sameFilesAsBase("canonical-clean.md", async (runner, path) => {
     const token = tokenOf((await runner([...expungeOf("1")(path), "--dry-run"])).stderr)!;
     return [
@@ -1204,7 +1228,7 @@ for (const [label, stage, act] of [
   ["loses its lock before the target", "expunge-locked", (path: string) => rmSync(lockPath(path))],
   ["loses its lock after the target landed", "ledger-write", (path: string) => rmSync(lockPath(path))],
 ] as const) {
-  test.skipIf(!hasBase)(`expunge whose ledger write ${label} matches the round-73 base build`, async () => {
+  test.skipIf(noBase)(`expunge whose ledger write ${label} matches the round-73 base build`, async () => {
     const baseHook = ((await import(BASE_IO_12.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
     const hooked = (setHook: typeof __setTestHook): Run => async (argv) => {
       const path = argv[1]!;
@@ -1239,7 +1263,7 @@ for (const [label, stage, act] of [
 const DUPLICATED = (text: string) => text.replace("| 22 | 输入框焦点丢失 |", "| 1 | 输入框焦点丢失 |");
 const ADOPT_FIXTURES = ["orca-shaped.md", "cafe-shaped.md", "canonical-clean.md", "crlf-bom.md"];
 for (const name of ADOPT_FIXTURES) {
-  test.skipIf(!hasBase)(`adopt (${name}) matches the round-73 base build, its report files included`, async () => {
+  test.skipIf(noBase)(`adopt (${name}) matches the round-73 base build, its report files included`, async () => {
     await sameFilesAsBase(name, async (runner, path) => {
       const dry = await runner(["adopt", path, "--dry-run"]);
       const out = [dry, await runner(["adopt", path, "--dry-run", "--json"]),
@@ -1256,13 +1280,13 @@ for (const name of ADOPT_FIXTURES) {
     await sameFilesAsBase(name, async (runner, path) => [await runner(["adopt", path, "--json", "--report", reportPathOf(path, "r2.txt")]), await runner(["adopt", path])]);
   });
 }
-test.skipIf(!hasBase)("adopt refusing a converted ledger with errors (source lines mapped back) matches the round-73 base build", async () => {
+test.skipIf(noBase)("adopt refusing a converted ledger with errors (source lines mapped back) matches the round-73 base build", async () => {
   await sameFilesAsBase("orca-shaped.md", async (runner, path) => {
     writeFileSync(path, DUPLICATED(readFileSync(path, "utf8")));
     return [await runner(["adopt", path, "--dry-run", "--report", reportPathOf(path)]), await runner(["adopt", path]), await runner(["adopt", path, "--json"])];
   });
 });
-test.skipIf(!hasBase)("adopt's report written after a failed apply's receipt matches the round-73 base build", async () => {
+test.skipIf(noBase)("adopt's report written after a failed apply's receipt matches the round-73 base build", async () => {
   await sameFilesAsBase("orca-shaped.md", async (runner, path) => {
     // The report's directory does not exist: the ledger is written, then the report fails after the receipt.
     const report = join(dirname(path), "nope", "r.txt");
@@ -1315,8 +1339,31 @@ test("snap.peek hands a planner the prepared --to target only; the executor publ
 });
 
 // Round 74 Task 7a: per-branch behaviours the executor merge assessment found
-// no test for (executor-merge-assessment.md R1-R4), pinned against the base
-// build so a later fold of the commit branches cannot move them unnoticed.
+// no test for (executor-merge-assessment.md R1-R4), pinned so a later fold of
+// the commit branches cannot move them unnoticed. The round-74 final review
+// turned them into literal expectations (BASE_PINS, in
+// tests/oracles/executor-base-pins-r74.ts),
+// so they run without the frozen build, in CI too. Generator: with the base
+// build present, `ISSUEMD_RECORD_BASE_PINS=<file> TZ=UTC bun test
+// src/write/executor.test.ts -t <name>` runs each session with the base build
+// as well, checks HEAD against it, and appends `{"<test name>": <session>}`
+// lines to <file>; the oracle's header says how they become BASE_PINS.
+const recordPins = process.env.ISSUEMD_RECORD_BASE_PINS;
+/** Why the pins below do not run on real Windows (they were base-build comparisons, never run there). */
+const POSIX_PINS = "the pinned sessions were recorded on POSIX: they use symlinks, hard links, chmod 0o444 and POSIX lock-file paths, which Windows treats differently";
+/** `filesSession` with HEAD, compared with the base build's session recorded as BASE_PINS[name]. */
+async function sameFilesAsPinned(name: string, fixtureName: string, steps: (runner: Run, path: string) => Promise<CliResult[]>, setup?: Setup) {
+  const actual = await filesSession(run, run, fixtureName, steps, setup);
+  if (recordPins) {
+    const base = await loadBase();
+    const recorded = await filesSession(base, base, fixtureName, steps, setup);
+    expect(actual).toEqual(recorded);
+    appendFileSync(recordPins, `${JSON.stringify({ [name]: recorded })}\n`);
+    return;
+  }
+  expect(BASE_PINS[name], `no BASE_PINS entry for "${name}"`).toBeDefined();
+  expect(actual).toEqual(BASE_PINS[name]);
+}
 /** `runner` with `hook` installed in its own build (HEAD or base) for each call. */
 const hookedRun = async (runner: Run, hook: TestHook): Promise<Run> => {
   const setHook = runner === run ? __setTestHook : ((await import(BASE_IO_12.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
@@ -1334,10 +1381,10 @@ const einval: TestHook = (stage) => {
 };
 const twinned: Setup = async (_runner, path) => linkSync(path, join(dirname(path), "twin.md"));
 const readOnly: Setup = async (_runner, path) => chmodSync(path, 0o444);
-/** The base session's results, kept so a test can check its scenario is not vacuous. */
+/** HEAD's results, kept so a test can check its scenario is not vacuous (HEAD's session equals the pinned base session). */
 const baseResults = (into: CliResult[], steps: (runner: Run, path: string) => Promise<CliResult[]>) => async (runner: Run, path: string) => {
   const results = await steps(runner, path);
-  if (runner !== run) into.push(...results);
+  if (runner === run) into.push(...results);
   return results;
 };
 
@@ -1356,30 +1403,31 @@ for (const [label, fixtureName, argv, twin, frames] of [
   ["ungated (adopt)", "orca-shaped.md", (path: string) => ["adopt", path], true, false],
   ["frames (close publishing #2's body)", "canonical-clean.md", (path: string) => ["close", path, "2", "--criteria-from-body"], false, true],
 ] as const) {
-  test.skipIf(!hasBase || frames && !archiveWrites)(`${label}: ${twin ? "a hard-linked ledger whose " : "a "}directory fsync fails; the notes come in the base build's order`, async () => {
+  const name = `${label}: ${twin ? "a hard-linked ledger whose " : "a "}directory fsync fails; the notes come in the base build's order`;
+  test.skipIf(skipOnWin32(POSIX_PINS) || frames && !archiveWrites)(name, async () => {
     const seen: CliResult[] = [];
-    await sameFilesAsBase(fixtureName, baseResults(seen, applyHooked(argv, einval)), twin ? twinned : undefined);
+    await sameFilesAsPinned(name, fixtureName, baseResults(seen, applyHooked(argv, einval)), twin ? twinned : undefined);
     expect(seen.map((result) => result.code)).toEqual([0, 0]);
     if (twin) expect(seen[1]!.stderr).toContain("other hard link(s)");
     expect(seen[1]!.stderr).toContain("durability not confirmed (directory fsync: EINVAL)");
   });
 }
-test.skipIf(!hasBase || !archiveWrites)("a frame-writing close refuses a hard-linked ledger like the base build", async () => {
+test.skipIf(skipOnWin32(POSIX_PINS) || !archiveWrites)("a frame-writing close refuses a hard-linked ledger like the base build", async () => {
   const seen: CliResult[] = [];
-  await sameFilesAsBase("canonical-clean.md", baseResults(seen, applyHooked((path) => ["close", path, "2", "--criteria-from-body"], einval)), twinned);
+  await sameFilesAsPinned("a frame-writing close refuses a hard-linked ledger like the base build", "canonical-clean.md", baseResults(seen, applyHooked((path) => ["close", path, "2", "--criteria-from-body"], einval)), twinned);
   expect(seen[1]!.stderr).toContain("has 1 other hard link(s); one ledger lock would not cover every writer of its archive file");
 });
 
 // R2: where the input and read-only checks sit. expunge --to checks them on
 // the apply only, after its gate; adopt skips both when nothing changes.
-test.skipIf(!hasBase)("expunge --to on a read-only ledger previews, then refuses the apply, like the base build", async () => {
+test.skipIf(process.getuid?.() === 0 /* root ignores the mode */ || skipOnWin32(POSIX_PINS))("expunge --to on a read-only ledger previews, then refuses the apply, like the base build", async () => {
   const seen: CliResult[] = [];
-  await sameFilesAsBase("canonical-clean.md", baseResults(seen, async (runner, path) => [...await previewThenApply(expungeOf("1"))(runner, path), await runner(expungeOf("1")(path))]), readOnly);
+  await sameFilesAsPinned("expunge --to on a read-only ledger previews, then refuses the apply, like the base build", "canonical-clean.md", baseResults(seen, async (runner, path) => [...await previewThenApply(expungeOf("1"))(runner, path), await runner(expungeOf("1")(path))]), readOnly);
   expect(seen.map((result) => result.code)).toEqual([0, 0, 2, 2]);
 });
-test.skipIf(!hasBase)("expunge --to applied with another operation's token is refused like the base build", async () => {
+test.skipIf(skipOnWin32(POSIX_PINS))("expunge --to applied with another operation's token is refused like the base build", async () => {
   const seen: CliResult[] = [];
-  await sameFilesAsBase("canonical-clean.md", baseResults(seen, async (runner, path) => {
+  await sameFilesAsPinned("expunge --to applied with another operation's token is refused like the base build", "canonical-clean.md", baseResults(seen, async (runner, path) => {
     const token = tokenOf((await runner([...expungeOf("1")(path), "--dry-run"])).stderr);
     expect(token).toBeDefined();
     return [await runner([...expungeOf("5")(path), "--if-unchanged", token!]), await runner([...expungeOf("1", "5")(path), "--if-unchanged", token!, "--json"])];
@@ -1394,33 +1442,35 @@ test.skipIf(!hasBase)("expunge --to applied with another operation's token is re
 // Every other expunge session here is still compared with the base build;
 // src/round74-expunge-target-binding.test.ts covers created, replaced and
 // edited targets.
-test.skipIf(!hasBase || !archiveWrites)("expunge --to whose target was removed after the preview: the base build re-creates it, HEAD refuses the apply (intentional)", async () => {
-  const session = async (runner: Run) => {
-    const { path } = fresh("canonical-clean.md");
-    await expunged("1")(await loadBase(), path);
-    const token = tokenOf((await runner([...expungeOf("5")(path), "--dry-run"])).stderr)!;
-    rmSync(toOf(path));
-    const before = readFileSync(path, "utf8");
-    const result = await runner([...expungeOf("5")(path), "--if-unchanged", token]);
-    return { result, before, after: readFileSync(path, "utf8"), target: fileText(toOf(path)) };
-  };
-  const base = await session(await loadBase());
+/** Expunge #1 with the given build, preview #5, remove the target, then apply #5 with the preview's token. */
+const removedTargetSession = async (runner: Run) => {
+  const { path } = fresh("canonical-clean.md");
+  await expunged("1")(runner, path);
+  const token = tokenOf((await runner([...expungeOf("5")(path), "--dry-run"])).stderr)!;
+  rmSync(toOf(path));
+  const before = readFileSync(path, "utf8");
+  const result = await runner([...expungeOf("5")(path), "--if-unchanged", token]);
+  return { result, before, after: readFileSync(path, "utf8"), target: fileText(toOf(path)) };
+};
+test.skipIf(!archiveWrites)("expunge --to whose target was removed after the preview: HEAD refuses the apply (intentional)", async () => {
+  const head = await removedTargetSession(run);
+  expect({ code: head.result.code, stdout: head.result.stdout, stderr: head.result.stderr }).toEqual({ code: 4, stdout: "", stderr: "issuemd: E132 operation or target changed since the preview; re-run --dry-run\nsnapshot: f3b8dfe9e2f3f309 (current; re-run the preview)\n" });
+  expect(head.result.meta?.retry?.reason).toBe("plan-changed");
+  expect({ ledger: head.after, target: head.target }).toEqual({ ledger: head.before, target: null });
+});
+test.skipIf(noBase || !archiveWrites)("expunge --to whose target was removed after the preview: the base build re-creates it", async () => {
+  const base = await removedTargetSession(await loadBase());
   expect(base.result.code).toBe(0);
   expect(base.result.stderr).toContain("creates the file");
   expect(base.target).toContain("| 5 |");
-  const head = await session(run);
-  expect({ code: head.result.code, stdout: head.result.stdout }).toEqual({ code: 4, stdout: "" });
-  expect(head.result.stderr).toContain("issuemd: E132 operation or target changed since the preview; re-run --dry-run\n");
-  expect(head.result.meta?.retry?.reason).toBe("plan-changed");
-  expect({ ledger: head.after, target: head.target }).toEqual({ ledger: head.before, target: null });
 });
 for (const [label, fixtureName, codes] of [
   ["an unchanged adopt skips the read-only check", "canonical-clean.md", [0, 0]],
   ["a converting adopt refuses the read-only ledger on the apply only", "orca-shaped.md", [0, 2]],
 ] as const) {
-  test.skipIf(!hasBase)(`${label}, like the base build`, async () => {
+  test.skipIf(process.getuid?.() === 0 /* root ignores the mode */ || skipOnWin32(POSIX_PINS))(`${label}, like the base build`, async () => {
     const seen: CliResult[] = [];
-    await sameFilesAsBase(fixtureName, baseResults(seen, applyHooked((path) => ["adopt", path], () => {})), readOnly);
+    await sameFilesAsPinned(`${label}, like the base build`, fixtureName, baseResults(seen, applyHooked((path) => ["adopt", path], () => {})), readOnly);
     expect(seen.map((result) => result.code)).toEqual([...codes]);
   });
 }
@@ -1448,9 +1498,9 @@ for (const [label, fixtureName] of [
   ["an unchanged adopt", "canonical-clean.md"],
   ["a converting adopt", "orca-shaped.md"],
 ] as const) {
-  test.skipIf(!hasBase)(`${label} refuses another operation's token like the base build`, async () => {
+  test.skipIf(skipOnWin32(POSIX_PINS))(`${label} refuses another operation's token like the base build`, async () => {
     const seen: CliResult[] = [];
-    await sameFilesAsBase(fixtureName, baseResults(seen, async (runner, path) => [await runner(["adopt", path, "--if-unchanged", await foreignToken(runner, path)])]));
+    await sameFilesAsPinned(`${label} refuses another operation's token like the base build`, fixtureName, baseResults(seen, async (runner, path) => [await runner(["adopt", path, "--if-unchanged", await foreignToken(runner, path)])]));
     expect(seen).toHaveLength(1);
     expect({ code: seen[0]!.code, refusal: seen[0]!.stderr.includes("E132 operation or target changed since the preview") }).toEqual({ code: 4, refusal: true });
   });
@@ -1464,9 +1514,9 @@ for (const [label, fixtureName, argv, named] of [
   ["ungated (adopt)", "orca-shaped.md", (path: string) => ["adopt", path], "x.md"],
   ["before-ledger target (expunge --to)", "canonical-clean.md", expungeOf("1"), "link.md"],
 ] as const) {
-  test.skipIf(!hasBase)(`${label}: a lock lost through a symlinked ledger is reported like the base build`, async () => {
+  test.skipIf(skipOnWin32(POSIX_PINS))(`${label}: a lock lost through a symlinked ledger is reported like the base build`, async () => {
     const seen: CliResult[] = [];
-    await sameFilesAsBase(fixtureName, baseResults(seen, async (runner, path) => {
+    await sameFilesAsPinned(`${label}: a lock lost through a symlinked ledger is reported like the base build`, fixtureName, baseResults(seen, async (runner, path) => {
       const link = join(dirname(path), "link.md");
       symlinkSync(path, link);
       const lose: TestHook = (stage) => { if (stage === "commit-check") rmSync(lockPath(path), { force: true }); };
@@ -1504,3 +1554,4 @@ test("a plan's commit branch admits only its own parts (checked statically)", ()
   const ungatedPreview: WritePlan = { change, gate: none, ungatedPreview: { report: "", warnings: [] } };
   expect([...fits, targetAndFrames, targetReplans, gatedFiles, ungatedFrames, ungatedTarget, ungatedUnchanged, ungatedToken, ungatedLate, ungatedPreview].length).toBe(13);
 });
+
