@@ -26,8 +26,9 @@ import { envAllowsArchiveIndex } from "../src/archive-index-config.js";
 export const archiveWrites = process.env.ISSUEMD_TEST_FORCE_GATES === "1" || archiveWritesSupported();
 
 /**
- * Whether this run lets a write leave `<archive>.idx` (false under
- * ISSUEMD_ARCHIVE_INDEX=off, which CI and the differential tests use). A test
+ * Whether this run lets a write leave `<archive>.idx` (false when the suite
+ * is run by hand under ISSUEMD_ARCHIVE_INDEX=off, the switch paired-bench
+ * and the operator use; neither CI nor `npm test` sets it). A test
  * that asserts the index exists says what it expects under off, or, when it
  * measures reads through the index, skips with `test.skipIf(!archiveIndexOn)`.
  */

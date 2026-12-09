@@ -1324,7 +1324,7 @@ test("snap.peek hands a planner the prepared --to target only; the executor publ
 // build so a later fold of the commit branches cannot move them unnoticed.
 /** `runner` with `hook` installed in its own build (HEAD or base) for each call. */
 const hookedRun = async (runner: Run, hook: TestHook): Promise<Run> => {
-  const setHook = runner === run ? __setTestHook : ((await import(BASE_IO.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
+  const setHook = runner === run ? __setTestHook : ((await import(BASE_IO_12.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
   return async (argv) => {
     process.env.ISSUEMD_TEST_HOOKS = "1";
     setHook(hook);
@@ -1387,10 +1387,12 @@ test.skipIf(!hasBase)("expunge --to on a read-only ledger previews, then refuses
 test.skipIf(!hasBase)("expunge --to applied with another operation's token is refused like the base build", async () => {
   const seen: CliResult[] = [];
   await sameFilesAsBase("canonical-clean.md", baseResults(seen, async (runner, path) => {
-    const token = tokenOf((await runner([...expungeOf("1")(path), "--dry-run"])).stderr)!;
-    return [await runner([...expungeOf("5")(path), "--if-unchanged", token]), await runner([...expungeOf("1", "5")(path), "--if-unchanged", token, "--json"])];
+    const token = tokenOf((await runner([...expungeOf("1")(path), "--dry-run"])).stderr);
+    expect(token).toBeDefined();
+    return [await runner([...expungeOf("5")(path), "--if-unchanged", token!]), await runner([...expungeOf("1", "5")(path), "--if-unchanged", token!, "--json"])];
   }));
-  expect(seen.every((result) => result.code !== 0)).toBe(true);
+  expect(seen).toHaveLength(2);
+  for (const result of seen) expect({ code: result.code, refusal: result.stderr.includes("E132 operation or target changed since the preview") }).toEqual({ code: 4, refusal: true });
 });
 // The --to target is read again under the lock, not bound by the token: a
 // target removed after the preview is created again on the apply.
@@ -1414,15 +1416,35 @@ for (const [label, fixtureName, codes] of [
     expect(seen.map((result) => result.code)).toEqual([...codes]);
   });
 }
+/**
+ * A token for this ledger as it stands that another operation made: the
+ * snapshot and identity of adopt's own preview (or, when an unchanged adopt
+ * previews no token, of a status preview on the same ledger), with the
+ * operation segment of `priority 3 P1` previewed on a canonical copy (the
+ * operation digest does not bind the file). Only the operation differs.
+ */
+const foreignToken = async (runner: Run, path: string) => {
+  const own = tokenOf((await runner(["adopt", path, "--dry-run"])).stderr) ?? tokenOf((await runner(["status", path, "2", "观察", "--dry-run"])).stderr);
+  const other = join(dirname(path), "other.md");
+  writeFileSync(other, fixture("canonical-clean.md"));
+  const operation = tokenOf((await runner(["priority", other, "3", "P1", "--dry-run"])).stderr);
+  rmSync(other);
+  expect(own).toMatch(/^[0-9a-f]{16}-[0-9a-f]{48}$/);
+  expect(operation).toMatch(/^[0-9a-f]{16}-[0-9a-f]{48}$/);
+  expect(own!.slice(-16)).not.toBe(operation!.slice(-16));
+  return own!.slice(0, -16) + operation!.slice(-16);
+};
+// The operation check runs before adopt's own unchanged short-circuit: an
+// unchanged adopt refuses another operation's token too.
 for (const [label, fixtureName] of [
   ["an unchanged adopt", "canonical-clean.md"],
   ["a converting adopt", "orca-shaped.md"],
 ] as const) {
-  test.skipIf(!hasBase)(`${label} applied with another operation's token matches the base build`, async () => {
-    await sameFilesAsBase(fixtureName, async (runner, path) => {
-      const token = tokenOf((await runner(["status", path, "2", "观察", "--dry-run"])).stderr);
-      return token ? [await runner(["adopt", path, "--if-unchanged", token])] : [];
-    });
+  test.skipIf(!hasBase)(`${label} refuses another operation's token like the base build`, async () => {
+    const seen: CliResult[] = [];
+    await sameFilesAsBase(fixtureName, baseResults(seen, async (runner, path) => [await runner(["adopt", path, "--if-unchanged", await foreignToken(runner, path)])]));
+    expect(seen).toHaveLength(1);
+    expect({ code: seen[0]!.code, refusal: seen[0]!.stderr.includes("E132 operation or target changed since the preview") }).toEqual({ code: 4, refusal: true });
   });
 }
 
