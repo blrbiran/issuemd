@@ -6,7 +6,7 @@ import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame, type FrameInput } fr
 import { freedIds } from "./drop.js";
 import { parseLedger } from "./ledger.js";
 import { reservedProseReferences } from "./ledger-search.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 // Round 37 C, Task 5 (spec §15.2): a `#N` cited only inside an archived
 // evidence/section/criteria frame stays reserved, so `new` never reissues it.
@@ -88,7 +88,7 @@ test("reservedProseReferences reads frame payloads with the prose rules", () => 
 });
 
 // root reads a mode-000 file anyway, so the refusal cannot be staged there.
-test.skipIf(process.getuid?.() === 0)("unreadable archive file: new warns and still allocates", async () => {
+test.skipIf(process.getuid?.() === 0 || skipOnWin32(WIN32.posixModes))("unreadable archive file: new warns and still allocates", async () => {
   const f = moved();
   chmodSync(f.archive, 0o000);
   try {

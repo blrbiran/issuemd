@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { __setTestHook, fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, withRegularFileNoFollow, writeBufferAtomically } from "./io.js";
 
 import { writeBufferSegmentsAtomically } from "./sidecar-write.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 // Round 36 T0: the byte-level primitives the archive file is written with.
 // The archive must keep its bytes exactly (no decode/re-encode), refuse
@@ -46,7 +46,7 @@ test("writes ordered segments with an empty segment and a split UTF-8 code point
   expect(readFileSync(path, "utf8")).toBe("中\n");
 });
 
-test("an existing file keeps its mode; a new file takes the given mode", () => {
+test.skipIf(skipOnWin32(WIN32.posixModes))("an existing file keeps its mode; a new file takes the given mode", () => {
   const dir = freshDir();
   const existing = join(dir, "existing.md");
   writeFileSync(existing, "x");
@@ -125,7 +125,7 @@ test("symbolic links are refused by both the reader and the writer", () => {
   expect(leftovers(dir)).toEqual([]);
 });
 
-test("a FIFO is refused without blocking", () => {
+test.skipIf(skipOnWin32(WIN32.fifo))("a FIFO is refused without blocking", () => {
   const dir = freshDir();
   const fifo = join(dir, "pipe.md");
   const made = spawnSync("mkfifo", [fifo]);
@@ -139,5 +139,6 @@ test("a FIFO is refused without blocking", () => {
 
 test("fsyncDir reports a durable sync on an ordinary directory", () => {
   expect(fsyncDir(freshDir())).toEqual({ durable: true });
-  expect(() => fsyncDir(join(root, "no-such-dir"))).toThrow();
+  // Windows has no directory fsync: fsyncDir does not open the directory there (round 74, spec §10 M5).
+  if (!skipOnWin32("fsyncDir skips the directory open on Windows")) expect(() => fsyncDir(join(root, "no-such-dir"))).toThrow();
 });

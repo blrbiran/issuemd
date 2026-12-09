@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { ledgerIdentityDigest } from "./body-manifest.js";
 import { run } from "./cli.js";
 import { inputDigest } from "./cli-token.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-round42-drop-block-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
@@ -26,7 +26,7 @@ function printedArgs(command: string): string[] {
   return execFileSync("/bin/sh", ["-c", `issuemd() { printf '%s\\0' "$@"; }\n${command}`], { encoding: "utf8" }).split("\0").slice(0, -1);
 }
 
-test("bare --drop-block refuses without touching bytes and gives a runnable preview", async () => {
+test.skipIf(skipOnWin32(WIN32.binSh))("bare --drop-block refuses without touching bytes and gives a runnable preview", async () => {
   const path = fixture();
   const before = readFileSync(path);
   const r = await run(["body", path, "1", "--drop-block", "根因"]);
@@ -38,7 +38,7 @@ test("bare --drop-block refuses without touching bytes and gives a runnable prev
   expect(readFileSync(path)).toEqual(before);
 });
 
-test("preview gives nextCommand and the apply drops only the block", async () => {
+test.skipIf(skipOnWin32(WIN32.binSh))("preview gives nextCommand and the apply drops only the block", async () => {
   const path = fixture();
   const before = readFileSync(path, "utf8");
   const result = await run(["body", path, "1", "--drop-block", "根因", "--dry-run", "--json"]);

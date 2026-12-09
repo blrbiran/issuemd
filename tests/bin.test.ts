@@ -6,6 +6,7 @@ import { posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 import { built } from "./built.js";
+import { skipOnWin32, WIN32 } from "./kit.js";
 
 const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 // The manifest's bin lives under dist/; the tests run the same file from the
@@ -159,14 +160,14 @@ test("the omitted pretty formatter is reported as an unknown option", () => {
   expect(result.status).toBe(2);
   expect(result.stderr).toContain("--pretty");
 });
-test("the built bin is executable, so npm link keeps working after a rebuild (#20)", () => {
+test.skipIf(skipOnWin32("Windows runs a script through its file association, not a shebang and an exec bit"))("the built bin is executable, so npm link keeps working after a rebuild (#20)", () => {
   expect(statSync(bin).mode & 0o111).toBe(0o111);
   // Executed directly, not through `node`: the shebang plus the mode bit.
   const result = spawnSync(bin, ["--help"], { cwd, encoding: "utf8" });
   expect(result.status).toBe(0);
 });
 
-test("a concurrent change is exit 4 (E130, retryable), distinct from usage errors (#18)", async () => {
+test.skipIf(skipOnWin32(WIN32.fifo))("a concurrent change is exit 4 (E130, retryable), distinct from usage errors (#18)", async () => {
   const { mkdtempSync, writeFileSync, appendFileSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -360,7 +361,12 @@ test("an unreadable lock path (a directory, a dangling link) gives exit 4 after 
     const ledger = join(work, "l.md");
     writeFileSync(ledger, readFileSync(new URL("../TEMPLATE.md", import.meta.url)));
     const { symlinkSync } = await import("node:fs");
-    for (const make of [() => mkdirSync(join(work, ".l.md.issuemd-lock")), () => symlinkSync(join(work, "nowhere"), join(work, ".l.md.issuemd-lock"))]) {
+    const makers = [() => mkdirSync(join(work, ".l.md.issuemd-lock")), () => symlinkSync(join(work, "nowhere"), join(work, ".l.md.issuemd-lock"))];
+    // Round 74: an exclusive create on Windows follows a dangling link and
+    // creates its target, so the link is no obstacle there (exclusion still
+    // holds: the next writer finds the target).
+    if (skipOnWin32("an exclusive create through a dangling symbolic link creates its target on Windows")) makers.pop();
+    for (const make of makers) {
       rmSync(join(work, ".l.md.issuemd-lock"), { recursive: true, force: true });
       make();
       const result = spawnSync("node", [bin, "new", ledger, "--title", "x"], { encoding: "utf8", timeout: 10_000 });

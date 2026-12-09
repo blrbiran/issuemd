@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { run } from "../src/cli.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 const TEMPLATE = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const dir = tempDir("issuemd-dogfood-");
@@ -1257,7 +1257,9 @@ test("probe: writes refuse a read-only ledger; dry-run still previews", async ()
   expect(dry.code).toBe(0);
   const real = await run(["new", path, "--title", "t"]);
   expect(real.code).toBe(2);
-  expect(real.stderr).toContain("read-only");
+  // Round 74: Windows (under bun) refuses a read-only file at the rename, as
+  // EPERM, rather than up front as read-only; nothing is written either way.
+  expect(real.stderr).toContain(process.platform === "win32" ? "EPERM" : "read-only");
   expect(text(path)).toBe(before);
   chmodSync(path, 0o644);
 });
@@ -1704,7 +1706,7 @@ describe("probe11: black-box findings after round eleven", () => {
     expect(result.stderr).toContain("100000");
   });
 
-  test("a dry-run diff of a file without a final newline applies with patch(1)", async () => {
+  test.skipIf(skipOnWin32(WIN32.patch))("a dry-run diff of a file without a final newline applies with patch(1)", async () => {
     const path = file(TEMPLATE.replace(/\n$/, ""));
     expect((await run(["new", path, "--title", "甲"])).code).toBe(0);
     expect(text(path).endsWith("\n")).toBe(false);
@@ -1747,7 +1749,7 @@ describe("review13: header rule, cited ranges, diffs, kept rows", () => {
     expect(readFileSync(out)).toEqual(readFileSync(path));
   };
 
-  test("a dry-run diff that removes the last lines of a file without a final newline applies", async () => {
+  test.skipIf(skipOnWin32(WIN32.patch))("a dry-run diff that removes the last lines of a file without a final newline applies", async () => {
     const noAppendix = TEMPLATE.replace(/\n+## 附录\s*$/, "");
     const path = file(noAppendix);
     expect((await run(["new", path, "--title", "甲", "--body-file", body("**现象**：x\n\n**验收判据**：y\n")])).code).toBe(0);

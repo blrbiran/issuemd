@@ -13,7 +13,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { run } from "../src/cli.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 const TEMPLATE = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
 const CANONICAL = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
@@ -238,7 +238,7 @@ describe("W261: a criteria block holding only an HTML comment is not criteria", 
   });
 });
 describe("review 14: follow-ups found by the independent review", () => {
-  test("a BOM followed by a blank first line: the diff still applies when H1 becomes first", async () => {
+  test.skipIf(skipOnWin32(WIN32.patch))("a BOM followed by a blank first line: the diff still applies when H1 becomes first", async () => {
     const legacy = readFileSync(new URL("../fixtures/orca-shaped.md", import.meta.url), "utf8");
     const path = file("﻿\n" + legacy);
     const dry = await run(["adopt", path, "--dry-run"]);

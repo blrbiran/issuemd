@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { captureManifest, ledgerIdentityDigest, manifestPlanToken } from "./body-manifest.js";
+import { skipOnWin32 } from "../tests/kit.js";
 
 const root = mkdtempSync(join(tmpdir(), "issuemd-manifest-"));
 afterAll(() => rmSync(root, {recursive: true, force: true}));
@@ -137,7 +138,9 @@ test("plan tokens are canonical and bind the captured contents", () => {
 // own sandbox's (scripts/golden-replay.mjs), so the corpus cannot see a change
 // to this value. Pin it here: it is half of every --if-unchanged token.
 test("ledgerIdentityDigest is pinned: 16 hex of sha256(real path NUL dev:ino of its directory)", () => {
-  expect(ledgerIdentityDigest("/nonexistent-issuemd-fixture/ledger.md")).toBe("2bfd7737690478a2");
+  if (!skipOnWin32("the pinned value is of a POSIX path; on Windows the same spelling resolves under a drive letter")) {
+    expect(ledgerIdentityDigest("/nonexistent-issuemd-fixture/ledger.md")).toBe("2bfd7737690478a2");
+  }
   const f = inputs();
   const real = realpathSync(f.ledger);
   const parent = statSync(dirname(real));

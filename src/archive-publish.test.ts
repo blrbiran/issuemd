@@ -7,7 +7,7 @@ import {
   type ArchiveRefusal, type FrameInput, type PreparedArchive,
 } from "./archive-file.js";
 import { __setTestHook } from "./io.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 // Round 36 T3: publishing frames into the archive file (spec §4, §5). These
 // call the primitives directly; the lock and the ledger write are the CLI's.
@@ -92,7 +92,7 @@ for (const change of ["same size", "shorter"] as const) {
   });
 }
 
-test("reuse: an existing frame is not written again, but the file and the directory are fsynced", () => {
+test.skipIf(skipOnWin32(WIN32.readOnlyFsync))("reuse: an existing frame is not written again, but the file and the directory are fsynced", () => {
   const old = text(body("1", ["a"]));
   const { archivePath, ledger } = setup(old);
   const prep = prepared(ledger);
@@ -128,7 +128,7 @@ test("any other hard link, a symlink or a FIFO archive is refused with 3", () =>
   expect(refusal(prepareArchive(sym.ledger)).code).toBe(3);
 
   const fifo = setup();
-  if (spawnSync("mkfifo", [fifo.archivePath]).status === 0) expect(refusal(prepareArchive(fifo.ledger)).code).toBe(3);
+  if (!skipOnWin32(WIN32.fifo) && spawnSync("mkfifo", [fifo.archivePath]).status === 0) expect(refusal(prepareArchive(fifo.ledger)).code).toBe(3);
 });
 
 test("a hard-linked ledger is refused with 3", () => {

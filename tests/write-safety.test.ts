@@ -18,6 +18,7 @@ import { built } from "./built.js";
 
 import { readDocument, joinDocument, writeAtomically } from "../src/io.js";
 import { scan } from "../src/scan.js";
+import { skipOnWin32, WIN32 } from "./kit.js";
 
 let dir: string;
 function file(name: string, bytes: string | Buffer): string {
@@ -90,7 +91,7 @@ describe("D4 — line endings and the trailing-newline flag", () => {
 });
 
 describe("write safety", () => {
-  test("a successful atomic write replaces the content and keeps the mode", () => {
+  test.skipIf(skipOnWin32(WIN32.posixModes))("a successful atomic write replaces the content and keeps the mode", () => {
     const path = file("mode.md", "# T\n");
     chmodSync(path, 0o600);
     expect(writeAtomically(path, "# U\n", readDocument(path).stat)).toEqual({ ok: true });
