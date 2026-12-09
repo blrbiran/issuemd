@@ -15,6 +15,7 @@ import { STATUS_CLASSES } from "./statuses.js";
 import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 import { hashSpans } from "./hash-scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
+import { spliceLines } from "./splice-lines.js";
 import { bodyVisibility, type BodyVisibility, endsInFence, fencedLines } from "./scan.js";
 import { diagnosticVisibilityOf, type DiagnosticEntry } from "./body-scope.js";
 export { endsInFence, fencedLines } from "./scan.js";
@@ -165,17 +166,6 @@ export function insertBlock(lines: string[], at: number, block: string[]): strin
 /** Remove `count` lines starting at 1-indexed `at`. */
 export function removeLines(lines: string[], at: number, count: number): string[] {
   return [...lines.slice(0, at - 1), ...lines.slice(at - 1 + count)];
-}
-
-/**
- * `array.splice(start, deleteCount, ...items)` in place, in order, without
- * spreading `items` into arguments: a spread past ~120k elements overflows
- * the call stack, and one archived payload can be that long.
- */
-export function spliceLines<T>(array: T[], start: number, deleteCount: number, items: readonly T[]): void {
-  const tail = array.splice(start);
-  for (const item of items) array.push(item);
-  for (let at = deleteCount; at < tail.length; at++) array.push(tail[at]!);
 }
 
 // ---- tables ------------------------------------------------------------

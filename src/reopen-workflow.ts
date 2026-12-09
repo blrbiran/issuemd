@@ -15,8 +15,9 @@ import {
   bodyInsertAt, bodySkeleton, bodyVisibility, criteriaItemsFromOccurrences, criteriaOccurrences,
   duplicateAppendixProblem, extractCriteria, fencedLines, formatRow, insertBlock, insertLines,
   isCriteriaLabel, labelBlocksIn, normalizedCriteriaItems, reclaimEmptyAutoAppendix,
-  removeArchivedPointer, removeLines, spliceLines, tableRange,
+  removeArchivedPointer, removeLines, tableRange,
 } from "./ledger-edit.js";
+import { spliceLines } from "./splice-lines.js";
 import { spanText, type FoundRow } from "./ledger-read.js";
 import { inlineCodeRanges } from "./scan.js";
 

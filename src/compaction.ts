@@ -9,7 +9,8 @@ import { idText, parseId, spanCovers } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
 import { archiveInventory, inPlaceMarkers, parseLedger, POINTER_LABEL_LINE, sectionOwners } from "./ledger.js";
 import { bodyBlocksFor, rowCovering } from "./document-index.js";
-import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock, spliceLines } from "./ledger-edit.js";
+import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
+import { spliceLines } from "./splice-lines.js";
 import { scanFences } from "./scan.js";
 
 // Round 37 C: which bold-label blocks of an open body are review rounds

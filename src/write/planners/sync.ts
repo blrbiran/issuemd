@@ -20,8 +20,9 @@ import {
 } from "../../ledger.js";
 import {
   formatRow, guideBlockLines, insertLines, markerPair, removeLines, replaceCell, rewriteBlock, statusBlockLines, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
-  endsInFence, insertBlock, labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility, fencedLines, spliceLines,
+  endsInFence, insertBlock, labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility, fencedLines,
 } from "../../ledger-edit.js";
+import { spliceLines } from "../../splice-lines.js";
 import { spanText } from "../../ledger-read.js";
 import { matchProgressCue } from "../../progress-matcher.js";
 import type { NoInput, Planner, WritePlan, WriteSnapshot } from "../types.js";

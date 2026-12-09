@@ -8,7 +8,8 @@ import {
   type EvidencePlan,
 } from "./compaction.js";
 import { parseLedger } from "./ledger.js";
-import { archivedPointerLine, spliceLines } from "./ledger-edit.js";
+import { archivedPointerLine } from "./ledger-edit.js";
+import { spliceLines } from "./splice-lines.js";
 import { tempDir } from "../tests/kit.js";
 
 // Round 37 C (spec §4.1, §5.2, §5.3, §5.6, §15.4, §15.6, §15.9, §15.10):
