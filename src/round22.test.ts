@@ -5,8 +5,8 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { spawnSync } from "node:child_process";
 
@@ -85,6 +85,7 @@ describe("write diagnostics", () => {
       // as EPERM, rather than up front as read-only; nothing is written either way.
       if (process.platform === "win32") {
         expect(result.stderr).toContain("EPERM");
+        expect(readdirSync(dirname(path)).filter((name) => /^\.issuemd-.*\.tmp$/.test(name))).toEqual([]);
       } else {
         expect(result.stderr).toContain("read-only");
         expect(result.stderr).toContain("chmod");

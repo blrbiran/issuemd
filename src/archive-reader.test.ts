@@ -235,11 +235,9 @@ test("read --archived retains missing, foreign, and non-regular sidecar refusals
   writeFileSync(join(foreign, "..", "x.archive.md"), makeArchive(...sectionFrame("selected")).replace("ledger=x.md", "ledger=other.md"));
   expect((await archivedRead(foreign)).stderr).toContain("records ledger 'other.md'");
 
-  if (process.platform !== "win32") {
-    const linked = sectionLedger(blocks);
-    symlinkSync("absent.md", join(linked, "..", "x.archive.md"));
-    const refused = await archivedRead(linked);
-    expect(refused.code).toBe(3);
-    expect(refused.stderr).toContain("'x.archive.md' is not a regular file");
-  }
+  const linked = sectionLedger(blocks);
+  symlinkSync("absent.md", join(linked, "..", "x.archive.md"));
+  const refused = await archivedRead(linked);
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain("'x.archive.md' is not a regular file");
 });

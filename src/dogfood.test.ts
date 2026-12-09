@@ -5,8 +5,8 @@
 
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { run } from "../src/cli.js";
 import { tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
@@ -1260,6 +1260,7 @@ test("probe: writes refuse a read-only ledger; dry-run still previews", async ()
   // Round 74: Windows (under bun) refuses a read-only file at the rename, as
   // EPERM, rather than up front as read-only; nothing is written either way.
   expect(real.stderr).toContain(process.platform === "win32" ? "EPERM" : "read-only");
+  expect(readdirSync(dirname(path)).filter((name) => /^\.issuemd-.*\.tmp$/.test(name))).toEqual([]);
   expect(text(path)).toBe(before);
   chmodSync(path, 0o644);
 });

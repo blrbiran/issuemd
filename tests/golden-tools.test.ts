@@ -398,7 +398,7 @@ describe("normalizeIdentityTokens", () => {
 // Round 73 §4.4, §13 I1/I2: a token apply is replayed after its test's own
 // preview (the producer), rerun in the consumer's sandbox, with the token
 // rebound to what the rerun printed.
-describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
+describe("session replay", () => {
   const hash = "ab".repeat(32);
   const v2 = `v2:2026-12-08:${hash}`;
   const si = `9982ff0f21b60ba4-${"1".repeat(48)}`;
@@ -506,7 +506,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
     expect(JSON.stringify({ ...(await replayed(consumer)), excerpt: undefined })).toBe(JSON.stringify({ ...result, excerpt: undefined }));
   });
 
-  test("a tampered token and a token no preview of this test printed bind to nothing", async () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("a tampered token and a token no preview of this test printed bind to nothing", async () => {
     const cases = await session(async (call, _d, f) => {
       const preview = await call(["status", f, "2", "观察", "--dry-run"]);
       const token = /--if-unchanged (\S+)$/m.exec(preview.stderr)![1]!;
@@ -517,7 +517,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
     expect(cases.map(({ item }) => item.tokenFrom)).toEqual([undefined, undefined, undefined]);
   });
 
-  test("a status --if-unchanged apply binds to its preview and replays faithfully on every platform", async () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("a status --if-unchanged apply binds to its preview and replays faithfully on every platform", async () => {
     const cases = await session(async (call, _d, f) => {
       const preview = await call(["status", f, "2", "观察", "--dry-run", "--json"]);
       await call(["status", f, "2", "观察", "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
@@ -559,7 +559,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
     expect(staleToken(consumer.item)).toBe(true);
   });
 
-  test("an input edited after the preview whose apply is refused either way (another file) binds to nothing", async () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("an input edited after the preview whose apply is refused either way (another file) binds to nothing", async () => {
     const cases = await session(async (call, d, f) => {
       const body = join(d, "b.md");
       const copy = join(d, "copy.md");
@@ -578,7 +578,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
     expect(faithfulTo(consumer.item, await replayed(consumer))).toBe(true);
   });
 
-  test("the literal token wins: an unbound replay that is faithful and rebindable is chosen over the bound one", async () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("the literal token wins: an unbound replay that is faithful and rebindable is chosen over the bound one", async () => {
     const cases = await session(async (call, _d, f) => {
       const preview = await call(["status", f, "2", "观察", "--dry-run", "--json"]);
       await call(["status", f, "2", "观察", "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
@@ -612,7 +612,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
   });
 
   // Task 4 review MINOR 1: no rerun outside the sandbox.
-  test("a preview path the templating leaves absolute drops the binding", () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("a preview path the templating leaves absolute drops the binding", () => {
     const entry = {
       argv: ["status", "/tmp/AAAAAA/x.md", "2", "观察", "--if-unchanged", si], cwd: "/tmp/AAAAAA", dirs: ["/tmp/AAAAAA"],
       files: { "/tmp/AAAAAA/x.md": Buffer.from("# x\n").toString("base64") }, identities: {}, env: {},
@@ -656,7 +656,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
     }
   });
 
-  test("a producer that prints no token is a producer-failed result, never a skip", async () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("a producer that prints no token is a producer-failed result, never a skip", async () => {
     const cases = await session(async (call, _d, f) => {
       const preview = await call(["status", f, "2", "观察", "--dry-run", "--json"]);
       await call(["status", f, "2", "观察", "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
@@ -673,7 +673,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
   const body2 = "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n";
   const manifestCall = (f: string, m: string) => ["body", f, "--from-manifest", m, "--dry-run", "--json"];
 
-  test("body --from-manifest: the item files next to the manifest are captured and the preview replays faithfully", async () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("body --from-manifest: the item files next to the manifest are captured and the preview replays faithfully", async () => {
     const cases = await session(async (call, d, f) => {
       writeFileSync(join(d, "body-1.md"), body2);
       writeFileSync(join(d, "m.json"), JSON.stringify({ version: 1, items: [{ id: "2", file: "body-1.md", allowRemove: ["根因", "期望"] }] }));
@@ -686,7 +686,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
     expect(faithfulTo(preview.item, result)).toBe(true);
   });
 
-  test("a manifest naming its items by absolute temporary path replays faithfully, from the templated copy", async () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("a manifest naming its items by absolute temporary path replays faithfully, from the templated copy", async () => {
     let caseDir = "";
     const cases = await session(async (call, d, f) => {
       caseDir = d;
@@ -705,7 +705,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
     expect(faithfulTo(preview.item, result)).toBe(true);
   });
 
-  test("absolute argv with the cwd outside every captured directory is recorded as before, without a cwd", async () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("absolute argv with the cwd outside every captured directory is recorded as before, without a cwd", async () => {
     const cases = await session(async (call, _d, f) => {
       expect(process.cwd()).not.toBe(dirname(f));
       await call(["check", f]);
@@ -729,7 +729,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
     expect(cases.map(({ skip }) => skip)).toEqual(["cwd-outside"]);
   });
 
-  test("a relative path with the cwd in a captured directory replays there, as the test spelled it", async () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("a relative path with the cwd in a captured directory replays there, as the test spelled it", async () => {
     const home = process.cwd();
     const cases = await session(async (call, d) => {
       process.chdir(d);
@@ -746,7 +746,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
     expect(result.excerpt.stdout).toContain("file: x.md\n");
     expect(faithfulTo(checked.item, result)).toBe(true);
   });
-  test("a manifest directory over 8 MiB in all is skipped as case-large", async () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("a manifest directory over 8 MiB in all is skipped as case-large", async () => {
     const cases = await session(async (call, d, f) => {
       for (let index = 0; index < 5; index++) writeFileSync(join(d, `big-${index}.txt`), "x".repeat(1900 * 1024));
       writeFileSync(join(d, "body-1.md"), body2);
@@ -756,7 +756,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("session replay", () => {
     expect(cases.map(({ skip }) => skip)).toEqual(["case-large"]);
   });
 
-  test("a relative path that leaves its directory from the cwd is rewritten absolute, without a cwd", () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("a relative path that leaves its directory from the cwd is rewritten absolute, without a cwd", () => {
     const entry = {
       argv: ["check", "../BBBBBB/x.md"], cwd: "/tmp/AAAAAA", dirs: ["/tmp/AAAAAA", "/tmp/BBBBBB"], relative: true,
       files: { "/tmp/BBBBBB/x.md": Buffer.from("# x\n").toString("base64") }, identities: {}, env: {},

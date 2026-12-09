@@ -48,9 +48,8 @@ export function skipOnWin32(reason: string): boolean {
 export const WIN32 = {
   manifest: "manifest reads are refused on Windows by contract (no O_NOFOLLOW/O_NONBLOCK); src/body-manifest-cli.test.ts pins the refusal",
   posixModes: "Windows has no POSIX permission bits: chmod cannot make a file or directory unreadable or unwritable, and modes read back as 0o666",
-  fifo: "Windows has no FIFOs (MSYS mkfifo makes a file node cannot see as one)",
+  fifo: "Windows has no FIFOs (MSYS mkfifo makes an emulated one that node does not see as a FIFO)",
   binSh: "no /bin/sh on Windows",
-  readOnlyFsync: "Windows cannot fsync a read-only handle (EPERM), and archive writes, the only callers of this path there, are refused on Windows",
   golden: "the golden corpus tooling is POSIX-only (the harvest takes only 0o644/0o755 files, templates POSIX paths, and the fast build pins POSIX-relative bundle paths); the Linux job runs golden",
   patch: "MSYS patch(1) writes its -o output in text mode (CRLF)",
 } as const;

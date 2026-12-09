@@ -55,7 +55,6 @@ test("find reads each archive payload once, during the verification scan", async
 });
 
 test("find falls back to the ledger when the archive changes after the scan", async () => {
-  if (process.platform === "win32") return;
   const path = join(dir, "race.md");
   writeFileSync(path, canonical.replace("ledger.md", "race.md"));
   const archivePath = join(dir, "race.archive.md");

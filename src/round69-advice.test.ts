@@ -40,7 +40,6 @@ test.skipIf(!archiveWrites)("a movable body gets the move advice after one candi
 });
 
 test("a blocked archive gives the trimmed advice without building a candidate check", async () => {
-  if (process.platform === "win32") return;
   const path = join(dir, "blocked.md");
   writeFileSync(path, ledger);
   // A second hard link blocks archive writes (one lock would not cover both names).

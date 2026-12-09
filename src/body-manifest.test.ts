@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { captureManifest, ledgerIdentityDigest, manifestPlanToken } from "./body-manifest.js";
-import { skipOnWin32 } from "../tests/kit.js";
+import { skipOnWin32, WIN32 } from "../tests/kit.js";
 
 const root = mkdtempSync(join(tmpdir(), "issuemd-manifest-"));
 afterAll(() => rmSync(root, {recursive: true, force: true}));
@@ -92,7 +92,7 @@ test("rejects symlinks, FIFOs and hard-link aliases without modifying inputs", (
   linkSync(f.ledger, alias);
   writeFileSync(f.manifest, JSON.stringify({version: 1, items: [{id: "1", file: alias}]}));
   expect(() => captureManifest(f.manifest, f.ledger)).toThrow();
-  if (process.platform !== "win32") {
+  if (!skipOnWin32(WIN32.fifo)) {
     const fifo = join(root, `fifo-${++sequence}`);
     expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
     writeFileSync(f.manifest, JSON.stringify({version: 1, items: [{id: "1", file: fifo}]}));

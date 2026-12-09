@@ -159,7 +159,6 @@ test("metadata append probes and buffered preparation agree on refusal and recov
 });
 
 test("a shared archive is refused before the probe decodes payloads", () => {
-  if (process.platform === "win32") return;
   const path = stored(makeArchive(...body("1", ["text"]), ""));
   const archivePath = join(path, "..", "x.archive.md");
   linkSync(archivePath, join(path, "..", "ordinary-twin.md"));
