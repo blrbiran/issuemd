@@ -1844,7 +1844,6 @@ export function structuralView(lines: string[], finalNewline: boolean) {
   };
 }
 
-/** @internal */
 export function hiddenArchiveNote(inventory: ArchiveInventory, id: string, ledger: ReturnType<typeof parseLedger>): string | undefined {
   const visible = inventory.archives.filter((archive) => archive.id === id);
   const malformed = visible

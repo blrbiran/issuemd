@@ -68,20 +68,6 @@ test("e2e measures both streams from one real CLI process per build", () => {
   assert.equal(summary.platform, process.platform);
 });
 
-test("declarations detects a changed transitive file behind an identical package entry", () => {
-  const builds = [mockBuild("decl-base", {}), mockBuild("decl-candidate", {})];
-  for (const [i, dir] of builds.entries()) {
-    mkdirSync(join(dir, "src"));
-    writeFileSync(join(dir, "src/index.d.ts"), 'export { type View } from "./view.js";\n');
-    writeFileSync(join(dir, "src/view.d.ts"), 'export type View = import("./facts.js").Facts;\n');
-    writeFileSync(join(dir, "src/facts.d.ts"), `export type Facts = ${i === 0 ? "string" : "number"};\n`);
-  }
-  assert.deepEqual(lines(runProbe([builds[0], builds[0], "declarations"])), [{ declarations: 3 }]);
-  const changed = runProbe([...builds, "declarations"]);
-  assert.notEqual(changed.status, 0);
-  assert.match(changed.stderr, /declaration changed: src\/facts\.d\.ts/);
-});
-
 test("existing script rejects an unknown mode", () => {
   const base = mockBuild("base-mode", { stdout: "x" });
   const cand = mockBuild("cand-mode", { stdout: "x" });

@@ -4,8 +4,6 @@
  * body normalisation, criteria-loss reports, review-round stamps, the
  * W201 body budget and the plan-binding wording. No IO: the archive is
  * consulted only through the advisor a planner passes.
- *
- * @internal
  */
 import { shellWord } from "../cli-preview.js";
 import { bodyBlocksFor } from "../document-index.js";

@@ -748,7 +748,7 @@ export function withArchiveManifest<T>(
 }
 
 /**
- * @internal The `withArchiveManifest` scan, also reporting each retained
+ * The `withArchiveManifest` scan, also reporting each retained
  * frame's heading byte offset (same order as `manifest.frames`). A publish
  * turns these into `<archive>.idx` rows; nothing else needs them.
  */
@@ -845,7 +845,6 @@ type PreparedProjection<T extends PublicationArchive> = Omit<PreparedArchive, "c
   current?: Omit<NonNullable<PreparedArchive["current"]>, "parsed"> & { parsed: T };
 };
 
-/** @internal */
 export type PreparedPublication = PreparedProjection<PublicationArchive>;
 
 export type PublishedFrame = { kind: string; key: string; sha256: string; lines: number; bytes: number; appended: boolean };
@@ -952,7 +951,7 @@ function scanCleanArchive<T>(raw: Buffer, project: (frame: ScannedFrame) => T) {
 
 const archiveClaimPrefix = Buffer.from("<!-- issuemd:archived ");
 
-/** @internal A selection owns exact bytes and decodes only the payloads its planners use. */
+/** A selection owns exact bytes and decodes only the payloads its planners use. */
 export function prepareArchiveForSelection(ledgerPath: string): { prepared: PreparedArchive; claimLines?: string[] } | ArchiveRefusal {
   let claimLines: string[] | undefined;
   const prepared = prepareArchiveWith(ledgerPath, (raw): ParsedArchive => {
@@ -981,7 +980,7 @@ export function prepareArchiveForSelection(ledgerPath: string): { prepared: Prep
   return "refusal" in prepared ? prepared : { prepared, claimLines };
 }
 
-/** @internal Retain only identities when the rest of the write needs no historical payloads. */
+/** Retain only identities when the rest of the write needs no historical payloads. */
 export function prepareArchiveForPublish(ledgerPath: string, options?: Parameters<typeof prepareArchive>[1]): PreparedPublication | ArchiveRefusal {
   return prepareArchiveWith(ledgerPath, (raw) => scanCleanArchive(raw, frameIdentityOf) ?? scanBufferedArchive(raw, frameIdentityOf), options, true);
 }
@@ -1147,7 +1146,6 @@ function planFrames(prepared: PreparedPublication, frames: readonly FrameInput[]
 type ArchiveAppend = { text: string; described: PublishedFrame[] };
 
 export function planArchiveAppend(prepared: PreparedArchive, frames: readonly FrameInput[]): ArchiveAppend;
-/** @internal */
 export function planArchiveAppend(prepared: PreparedPublication, frames: readonly FrameInput[]): ArchiveAppend;
 export function planArchiveAppend(prepared: PreparedPublication, frames: readonly FrameInput[]): ArchiveAppend {
   const { fresh, described } = planFrames(prepared, frames);
@@ -1176,7 +1174,7 @@ export function archiveBytesAfter(prepared: PreparedArchive, frames: readonly Fr
   return text === "" ? undefined : appendArchiveBytes(prepared.current?.raw, Buffer.from(text));
 }
 
-/** @internal Prove the virtual append using the validated prefix and the actual encoded tail. */
+/** Prove the virtual append using the validated prefix and the actual encoded tail. */
 export function framesAfterAppend(prepared: PreparedArchive, frames: readonly FrameInput[]): Frame[] {
   const { text } = planArchiveAppend(prepared, frames);
   const current = prepared.current;
@@ -1198,7 +1196,6 @@ export function framesAfterAppend(prepared: PreparedArchive, frames: readonly Fr
 
 /** The archive part of a `--dry-run`: only the lines this write adds. */
 export function archiveTailDiff(prepared: PreparedArchive, { text }: ArchiveAppend): string;
-/** @internal */
 export function archiveTailDiff(prepared: PreparedPublication, { text }: ArchiveAppend): string;
 export function archiveTailDiff(prepared: PreparedPublication, { text }: ArchiveAppend): string {
   if (text === "") return "";
@@ -1294,7 +1291,6 @@ export function publishFrames(
    */
   indexWrite?: boolean,
 ): PublishedArchive | ArchiveRefusal | { lockLost: true };
-/** @internal */
 export function publishFrames(prepared: PreparedPublication, frames: readonly FrameInput[], stillOwned?: () => boolean, indexWrite?: boolean): PublishedArchive | ArchiveRefusal | { lockLost: true };
 export function publishFrames(
   prepared: PreparedPublication,

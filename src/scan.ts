@@ -228,17 +228,15 @@ export type FenceScan = { fenced: boolean[]; unclosed?: { line: number } };
 
 const leadingFence = /^[ \t]*(?:```|~~~)/;
 
-/** @internal */
 export function mayContainFence(lines: readonly string[]): boolean {
   return lines.some((line) => leadingFence.test(line));
 }
 
 let fenceLinesScanned = 0;
-/** @internal Test-only: lines visited by `scanFences` since the last reset. */
+/** Test-only: lines visited by `scanFences` since the last reset. */
 export function __testFenceLines(): number {
   return fenceLinesScanned;
 }
-/** @internal */
 export function __resetTestFenceLines(): void {
   fenceLinesScanned = 0;
 }

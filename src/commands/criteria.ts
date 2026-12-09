@@ -1,8 +1,6 @@
 /**
  * `criteria` and `narrow`: replace an issue's criteria, and record a review round.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
- *
- * @internal
  */
 import { executeWrite, UNGUARDED } from "../write/executor.js";
 import { planCriteria, planNarrow } from "../write/planners/criteria.js";

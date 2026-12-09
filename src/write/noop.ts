@@ -5,8 +5,6 @@
  * snapshot line, prints the snapshot line at all, names a plan token, and
  * carries `meta.report` and `meta.extra`.
  * A no-op the gate detects after materializing stays with the executor.
- *
- * @internal
  */
 import { snapshotNote, type ApplyMode, type RunContext } from "../cli-preview.js";
 import type { CliResult } from "../cli-result.js";

@@ -31,8 +31,6 @@
  * the target published under the lock before the ledger, its crash wording)
  * and the ungated branch (`gate.none`, the old cmdAdopt engine: no gate,
  * the report on stdout, its file written after the ledger and on a preview).
- *
- * @internal
  */
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";

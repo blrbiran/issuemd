@@ -8,8 +8,6 @@
  * The target is read through `snap.peek` and published by the executor under the ledger lock before the ledger
  * is written (phase "before-ledger"), with its own words for a crash after it landed. The preview-required guard
  * is the executor's.
- *
- * @internal
  */
 import { createdNote } from "../../cli-commit.js";
 import { err, type CliResult } from "../../cli-result.js";

@@ -10,8 +10,6 @@
  *
  * Every verb here takes its already-parsed `values` and the remaining
  * positionals; `cli.ts` owns argument parsing, dispatch and the envelope.
- *
- * @internal
  */
 
 // A test can prove this module did not load for `--version`/`--help` without

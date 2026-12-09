@@ -570,7 +570,6 @@ export function toListedIssue(row: LedgerRow, table: TableKind): ListedIssue {
   return issue;
 }
 
-/** @internal */
 export function listedBodyScans(issues: readonly ListedIssue[], index: WithBodyIndex, parseIndex: ParseIndex) {
   const selected = new Set<BodyBlock>();
   for (const issue of issues) {
@@ -591,7 +590,6 @@ export function listedBodyScans(issues: readonly ListedIssue[], index: WithBodyI
  * body the row owns; `bodyFrom` says when it is a sibling's.
  */
 export function withBody(ledger: ReturnType<typeof parseLedger>, issue: ListedIssue, index?: WithBodyIndex, archiveFile?: ArchiveBodyResolver): ListedIssue;
-/** @internal */
 export function withBody(ledger: ReturnType<typeof parseLedger>, issue: ListedIssue, index: WithBodyIndex, archiveFile: ArchiveBodyResolver | undefined, parseIndex: ParseIndex | undefined): ListedIssue;
 export function withBody(
   ledger: ReturnType<typeof parseLedger>,
@@ -963,7 +961,6 @@ function indexCloseNotes(inventory: CloseNoteInventory) {
 }
 
 function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: ArchiveBodyResolver): (scope: readonly IdSpan[], table: TableKind) => CloseNotesView;
-/** @internal */
 function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile: ArchiveBodyResolver | undefined, index: ParseIndex | undefined): (scope: readonly IdSpan[], table: TableKind) => CloseNotesView;
 function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: ArchiveBodyResolver, index?: ParseIndex) {
   const inventory = index ? index.closeNotes() : inventoryCloseNotes(ledger);
@@ -1073,7 +1070,6 @@ export type IssueView = CloseNotesView & {
   criteriaBlocks?: { line: number; label: string; kind: "canonical" | "supplement"; lines: string[] }[];
 };
 
-/** @internal */
 export function bodyForIssue(ledger: ReturnType<typeof parseLedger>, found: FoundRow, blocks: readonly BodyBlock[] = bodyBlocks(ledger)) {
   const exact = blocks.find((candidate) => idText(candidate.id) === found.id);
   // An interior or sibling ID can supply the body of a range or comma row.
@@ -1083,7 +1079,6 @@ export function bodyForIssue(ledger: ReturnType<typeof parseLedger>, found: Foun
 
 /** The full view `show` renders: table row plus the body block when one exists. */
 export function viewIssue(ledger: ReturnType<typeof parseLedger>, id: string, archiveFile?: ArchiveBodyResolver): IssueView | undefined;
-/** @internal */
 export function viewIssue(ledger: ReturnType<typeof parseLedger>, id: string, archiveFile: ArchiveBodyResolver | undefined, index: ParseIndex): IssueView | undefined;
 export function viewIssue(
   ledger: ReturnType<typeof parseLedger>,

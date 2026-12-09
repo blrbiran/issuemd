@@ -18,8 +18,6 @@
  *    the archive refreshes the index, so `check`/`show`/`find` on someone
  *    else's ledger leave the directory untouched.
  * 4. It is a plain JSON file; deleting it costs one full scan and nothing else.
- *
- * @internal
  */
 
 import { closeSync, constants, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -248,7 +246,6 @@ export function readIndexedFrame(archivePath: string, frame: ArchiveIndexFrame, 
  * Verify one frame's heading and marker without reading its payload. Section
  * frames are consumed by W278 for their heading before any `load`, so the
  * index source checks those headings once at construction.
- * @internal
  */
 export function readIndexedFrameHeader(archivePath: string, frame: ArchiveIndexFrame): boolean {
   return "frame" in readIndexedFrame(archivePath, frame, true);

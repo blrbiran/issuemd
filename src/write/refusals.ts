@@ -3,8 +3,6 @@
  * their own edits (round 73 Task 8: moved below commands/ so planners do not
  * import a command module). Task 10a: the heading-title checks new, rename
  * and reopen share.
- *
- * @internal
  */
 import { err, missingIssue, type CliResult } from "../cli-result.js";
 import { countSuffix, type parseLedger } from "../ledger.js";

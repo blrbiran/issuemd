@@ -5,8 +5,6 @@
  * `indexFromScan` turns that one pass into index rows; `writeContractIndex`
  * and `readContractIndex` are the only places a publish or a sparse read
  * touch the file. Nothing here parses the archive on its own.
- *
- * @internal
  */
 
 import type { FrameMeta } from "./archive-file.js";

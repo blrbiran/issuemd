@@ -4,8 +4,6 @@
  * returns a WritePlan; executeWrite owns every IO step.
  *
  * Internal: not part of the package-root declarations.
- *
- * @internal
  */
 import type { ApplyMode } from "../cli-preview.js";
 import type { CommitWithArchiveOptions } from "../cli-commit.js";

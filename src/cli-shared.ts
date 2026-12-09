@@ -8,8 +8,6 @@
  * transaction (round 60, #288). Round 62 added the option table and the
  * helpers the read commands and the write verbs share: opening a ledger, the
  * archive path it implies, label near-matches, and the expunged-issue refusal.
- *
- * @internal
  */
 
 import { lstatSync, realpathSync, statSync } from "node:fs";

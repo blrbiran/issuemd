@@ -1,5 +1,5 @@
 // Round 72: one-time row index for callers that test every `#N` of a ledger.
-// Kept out of ledger-read.ts, whose declaration is a frozen package-root file.
+// Kept out of ledger-read.ts, whose declaration was a frozen package-root file until 0.2.0.
 import type { IdSpan } from "./issue-id.js";
 import type { parseLedger } from "./ledger.js";
 import { spanText } from "./ledger-read.js";

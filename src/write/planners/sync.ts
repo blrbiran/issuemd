@@ -9,8 +9,6 @@
  * - `--expunged | --archive-lost | --blank-lines`: retire ids whose rows are gone, record pointers into a missing
  *   archive file as lost, and collapse blank runs in 附录. Each previews with `--dry-run` and applies with
  *   `--if-unchanged` once there is something to write (checked after the open, in the old order).
- *
- * @internal
  */
 import { err, type CliResult } from "../../cli-result.js";
 import { formatDiagnostics } from "../../cli-format.js";

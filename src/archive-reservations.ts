@@ -3,7 +3,7 @@ import { inventoryCloseNotes } from "./close-notes.js";
 import { archivedPointers, inPlaceMarkers, type parseLedger } from "./ledger.js";
 import { archiveReservationFactsOf, type ArchiveReservationFacts } from "./ledger-search.js";
 
-/** @internal Independent advisory read. Undefined asks the caller to use its legacy read. */
+/** Independent advisory read. Undefined asks the caller to use its legacy read. */
 export function readArchiveReservationFacts(file: string): ArchiveReservationFacts | undefined {
   try {
     const read = withArchiveManifest(file, (manifest, load) => archiveReservationFactsOf(manifest.frames, load));

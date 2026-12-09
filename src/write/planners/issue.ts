@@ -8,8 +8,6 @@
  * - `limits`: write, update or clear the body-limits marker.
  * - `reopen`: move a closed row back to the open table and rebuild its body (from a backup frame, a kept body in 附录,
  *   or a skeleton). An id already open is a no-op, or a plain status update when `--status` names another open status.
- *
- * @internal
  */
 import { statusCategory, expungedRefusal, isExpunged } from "../../cli-shared.js";
 import { err, missingIssue, type CliResult } from "../../cli-result.js";

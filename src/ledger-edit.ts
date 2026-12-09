@@ -1251,14 +1251,13 @@ export type CriteriaCandidate = { line: number; firstItemLine: number; reason: "
 
 type CriteriaDiagnosticView = () => DiagnosticEntry;
 
-/** @internal One raw-text-aware diagnostic projection for one stable body. */
+/** One raw-text-aware diagnostic projection for one stable body. */
 export function criteriaDiagnosticView(lines: string[]): CriteriaDiagnosticView {
   return () => diagnosticVisibilityOf(lines);
 }
 
 /** Lists after an uncertain criteria boundary are candidates, not criteria. */
 export function criteriaCandidates(lines: string[], offset?: number): CriteriaCandidate[];
-/** @internal */
 export function criteriaCandidates(lines: string[], offset: number, fenced: boolean[], visibility: BodyVisibility, diagnosticView: CriteriaDiagnosticView, blocks?: LabelBlock[]): CriteriaCandidate[];
 export function criteriaCandidates(
   lines: string[], offset = 0, fenced = fencedLines(lines, true),
@@ -1300,7 +1299,6 @@ export function criteriaCandidates(
 export function criteriaBoundaryHints(
   lines: string[], offset?: number, fenced?: boolean[], visibility?: BodyVisibility, blocks?: LabelBlock[],
 ): { line: number; detail: string; numbered?: true }[];
-/** @internal */
 export function criteriaBoundaryHints(
   lines: string[], offset: number, fenced: boolean[], visibility: BodyVisibility, blocks: LabelBlock[], diagnosticView: CriteriaDiagnosticView,
 ): { line: number; detail: string; numbered?: true }[];
@@ -1849,7 +1847,6 @@ export function relabelLine(line: string, from: string, to: string): string | un
  * Where a new body block for `id` belongs: before the first body whose id is
  * larger, else just past the last body. Bodies must stay strictly ascending
  * (E105), so appending blindly would fail for an explicitly low `--id`.
- * @internal
  */
 export function bodyInsertAt(
   ledger: ReturnType<typeof parseLedger>,
@@ -1867,7 +1864,6 @@ export function bodyInsertAt(
  * Drop a 附录 that issuemd created (it holds APPENDIX_AUTO) once nothing but
  * that marker and blank lines is left in it, with the blank line before it.
  * A user's own 附录, or one with any other line, stays.
- * @internal
  */
 export function reclaimEmptyAutoAppendix(lines: string[]): string[] {
   // The historical parse joined without a final newline, so the appendix
@@ -1882,7 +1878,6 @@ export function reclaimEmptyAutoAppendix(lines: string[]): string[] {
   return removeLines(lines, start, appendix.line_end - start + 1);
 }
 
-/** @internal */
 export function duplicateAppendixProblem(appendices: readonly { line_start: number }[]): string | undefined {
   if (appendices.length <= 1) return undefined;
   const locations = appendices.map(({ line_start }) => `L${line_start}`).join(", ");

@@ -390,7 +390,6 @@ export function reservedProseReferences(
   return [...proseReferences(ledger).filter(reserves), ...archivedReferences(archive).filter(reserves)];
 }
 
-/** @internal */
 export function reservesProseAt(reference: ProseReference, ceiling: number): boolean {
   if (reference.external) return false;
   if (reference.local) return true;
@@ -424,9 +423,7 @@ function framePseudo(kind: string, payload: readonly string[]): { ledger: Ledger
   return pseudo;
 }
 
-/** @internal */
 type ArchiveIdentity = { kind: string; key: string };
-/** @internal */
 type ArchivedCitation = { ids: IdSpan[]; archived: ArchiveIdentity };
 
 function hasArchivedProse(kind: string): boolean {
@@ -483,14 +480,13 @@ export function archivedCitationsOf<F extends { kind: string; key: string }>(
   return found;
 }
 
-/** @internal */
 export type ArchiveReservationFacts = {
   cited: ArchivedCitation[];
   notes: ArchiveIdentity[];
   prose: ProseReference[];
 };
 
-/** @internal Ordered facts for a reservation proof, without holding any frame payload. */
+/** Ordered facts for a reservation proof, without holding any frame payload. */
 export function archiveReservationFactsOf<F extends ArchiveIdentity>(
   frames: Iterable<F>, load: (frame: F) => readonly string[],
 ): ArchiveReservationFacts {
@@ -522,7 +518,6 @@ export function missingProseReferences(ledger: Ledger, alsoKnown: readonly IdSpa
 }
 
 /** Non-overlapping matches mapped to 1-based Unicode code-point columns. */
-/** @internal */
 export function findColumns(text: string, pattern: string, source: string, offsets?: number[], all = true): number[] {
   if (pattern === "") return [];
   const columns: number[] = [];
@@ -607,15 +602,15 @@ export function findLedgerText(ledger: Ledger, pattern: string, allPositions = t
 type SearchFrame = { kind: string; key: string; line: number; heading?: string };
 
 
-/** @internal The owner side of a not-yet-numbered archive hit. */
+/** The owner side of a not-yet-numbered archive hit. */
 export type ArchiveHitOwner = Pick<SearchMatch, "id" | "section" | "table">;
 
-/** @internal The section frame's owner, once its heading is known. */
+/** The section frame's owner, once its heading is known. */
 export function sectionHitOwner(heading: string | undefined, key: string): ArchiveHitOwner {
   return { id: null, section: sectionFrameTitle(heading) ?? key };
 }
 
-/** @internal Owners for one `find` call; the expunged set and open ids are built once. */
+/** Owners for one `find` call; the expunged set and open ids are built once. */
 export function ownerResolver(ledger: Ledger): (frame: { kind: string; key: string }) => ArchiveHitOwner {
   let expunged: ReturnType<typeof expungedIds>["ids"] | undefined;
   let open: IdSet | undefined;

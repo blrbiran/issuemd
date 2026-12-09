@@ -1,8 +1,6 @@
 /**
  * `criteria` and `narrow` (round 73 Task 8): replace an open issue's 验收判据 block; `narrow` can also record a
  * review note under it and change the open status, in one write. Both share the criteria-loss report.
- *
- * @internal
  */
 import { err, type CliResult } from "../../cli-result.js";
 import { unreadableHolding } from "../../cli-format.js";

@@ -12,8 +12,6 @@
  * snapshot line and puts it on every result (`planToken.gatesApply`); with a
  * v3 intent it replans after a pre-publication ledger race (`replan`, the old
  * `runCompactAttempts`).
- *
- * @internal
  */
 import { createdNote, manifestRetryReason } from "../../cli-commit.js";
 import { receiptIds } from "../../cli-format.js";

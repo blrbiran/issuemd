@@ -13,8 +13,6 @@
  * the ledger, marker lines inside payloads cannot change any emitted warning
  * (body frames never produce W279/W288 text), so the payload fold can be
  * skipped. Any unnamed non-body frame throws and takes the full scan.
- *
- * @internal
  */
 
 import { basename } from "node:path";

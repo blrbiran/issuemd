@@ -3,8 +3,6 @@
  * family (body and criteria files, inline-text refusals, label arguments).
  * The pure text helpers the planners share live in write/text.ts.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
- *
- * @internal
  */
 import { type RunContext, InputFlag, readInputBytes } from "../cli-preview.js";
 import { trimBlank } from "../cli-shared.js";

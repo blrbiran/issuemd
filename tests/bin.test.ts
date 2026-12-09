@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import ts from "typescript";
 import { built } from "./built.js";
 
 const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -104,15 +106,36 @@ test("the manifest carries the metadata npm needs to render the package page", (
   expect(manifest.publishConfig?.access).toBe("public");
 });
 
-test("the package resolves as a library entry, with type declarations", async () => {
-  const entry = manifest.exports["."];
-  expect(entry.import).toBe("./dist/src/index.js");
-  expect(entry.types).toBe("./dist/src/index.d.ts");
+/**
+ * The façade's declarations (spec §4.2, §10 I5): the closure reachable from
+ * src/index.d.ts, verbatim, against the committed api/issuemd.d.ts.snap. The
+ * closure is the façade's own two files and nothing else: no internal module,
+ * no package. Changing the public API means updating the snapshot on purpose:
+ * `ISSUEMD_UPDATE_API_SNAPSHOT=1 npm test`.
+ */
+test("the package resolves as a library entry; its declarations are the committed façade snapshot", async () => {
+  expect(manifest.exports).toEqual({
+    ".": { types: "./dist/src/index.d.ts", import: "./dist/src/index.js" },
+    "./package.json": "./package.json",
+  });
   const api = await import(pathToFileURL(built("src/index.js")).href);
-  expect(typeof api.checkLedger).toBe("function");
-  expect(typeof api.parseLedger).toBe("function");
-  expect(typeof api.writeAtomically).toBe("function");
-  expect(existsSync(built("src/index.d.ts"))).toBe(true);
+  expect(Object.keys(api).sort()).toEqual(["VERSION", "query", "run"]);
+  const closure: string[] = [];
+  for (const pending = ["src/index.d.ts"]; pending.length > 0;) {
+    const file = pending.shift()!;
+    if (closure.includes(file)) continue;
+    closure.push(file);
+    if (!file.startsWith("src/")) continue; // a package: in the list, never read
+    const { importedFiles, referencedFiles, typeReferenceDirectives } = ts.preProcessFile(readFileSync(built(file), "utf8"), true);
+    for (const { fileName } of [...importedFiles, ...referencedFiles, ...typeReferenceDirectives]) {
+      pending.push(fileName.startsWith(".") ? posix.join(posix.dirname(file), fileName.replace(/\.js$/, ".d.ts")) : fileName);
+    }
+  }
+  expect(closure).toEqual(["src/index.d.ts", "src/api-types.d.ts"]);
+  const text = closure.map((file) => `// ${file}\n${readFileSync(built(file), "utf8")}`).join("\n");
+  const snapshot = new URL("../api/issuemd.d.ts.snap", import.meta.url);
+  if (process.env.ISSUEMD_UPDATE_API_SNAPSHOT === "1") writeFileSync(snapshot, text);
+  expect(text).toBe(readFileSync(snapshot, "utf8"));
 });
 
 test("the omitted pretty formatter is reported as an unknown option", () => {

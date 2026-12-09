@@ -15,8 +15,6 @@
  *
  * This module only imports `scan.ts`, so `ledger-edit.ts` can use it without
  * a cycle.
- *
- * @internal
  */
 
 import { scanFences, bodyVisibility, type FenceScan, type BodyVisibility } from "./scan.js";

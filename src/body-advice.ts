@@ -3,8 +3,6 @@
  * accepted for an oversized body. Its own module so `check` loads only this
  * and the commit gate, never the write verbs (round 68). The write verbs
  * import the shared pieces from here, never the other way.
- *
- * @internal
  */
 import { writeBlockReason, adviceGate, archivePointersAfterPublishing } from "./cli-commit.js";
 import { reliedPointers } from "./archive-edit-plans.js";

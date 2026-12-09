@@ -23,8 +23,6 @@
  *
  * `section --drop | --to-archive | --from-archive`: delete a custom section, move it to a frame (leaving pointer
  * blocks), or put its pointer blocks back from the frames. The executor publishes every frame.
- *
- * @internal
  */
 import { createdNote, editBaseline, gateCandidate, toArray, type ArchiveRefusalText, type CommitOptions, manifestRetryReason, type StalePlan } from "../../cli-commit.js";
 import { replayCommand, shellWord } from "../../cli-preview.js";

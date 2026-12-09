@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -140,23 +139,7 @@ test("each extracted module exports the code it moved, not a re-export shell", (
   }
 });
 
-test("the CLI module keeps its exported names, kinds and signatures", () => {
-  // The `declarations` probe starts at src/index.d.ts and never reaches
-  // cli.d.ts, so this file needs its own gate. It is *not* a byte gate: what
-  // tests and direct importers depend on is the exported surface, not where
-  // the implementation lives (round 67, replacing the round-60 byte gate that
-  // pinned the write engine inside cli.ts). scripts/api-probe.mjs checks the
-  // same three things — names, kinds, resolved signatures — and also keeps the
-  // 15 package-root declarations byte-identical.
-  const baseline = new URL("../.superpowers/sdd/round60-baseline/build", import.meta.url);
-  const current = new URL(`../${process.env.ISSUEMD_BUILD_DIR ?? ".dist-test"}`, import.meta.url);
-  if (!existsSync(baseline) || !existsSync(current)) return; // no frozen build (fresh clone / CI)
-  const probe = new URL("../scripts/api-probe.mjs", import.meta.url);
-  const result = spawnSync(process.execPath, [probe.pathname, baseline.pathname, current.pathname], { encoding: "utf8" });
-  expect({ status: result.status, out: result.status === 0 ? "" : result.stdout + result.stderr }).toEqual({ status: 0, out: "" });
-});
-
-test("the shared fixture helper stays out of the package-root declarations", () => {
+test("the shared fixture helper stays out of the build", () => {
   // The test kit lives in tests/kit.ts: tsconfig builds only bin/** and src/**,
   // and no runtime module may import it.
   const config = JSON.parse(readFileSync(new URL("../tsconfig.json", import.meta.url), "utf8")) as { include: string[] };

@@ -1,8 +1,6 @@
 /**
  * `new`, `rename`, `status`/`priority`, `limits`, `reopen` and `split`: single-issue edits.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
- *
- * @internal
  */
 import { executeWrite, UNGUARDED } from "../write/executor.js";
 import { planCell, planLimits, planNew, planRename, planReopen, planSplit } from "../write/planners/issue.js";

@@ -20,7 +20,6 @@ export type FrameHeader = {
 /**
  * A frame's header fields. The heading is kept for a section frame, or for
  * any frame that has one with `anyHeading` (the manifest scan's frames).
- * @internal
  */
 export const frameHeader = ({ kind, key, sha256, line, end, heading }: FrameHeader, anyHeading = false): FrameHeader =>
   ({ kind, key, sha256, line, end, ...((anyHeading || kind === "section") && heading !== undefined ? { heading } : {}) });
@@ -161,7 +160,6 @@ export function materializedSource(read: MaterializedArchiveRead): CheckFrameSou
  * such guarantee, so only these may be proven by hash.
  */
 const streamingSources = new WeakSet<object>();
-/** @internal */
 export function isStreamingSource(source: CheckFrameSource): boolean {
   return streamingSources.has(source);
 }

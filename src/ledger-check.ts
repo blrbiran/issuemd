@@ -56,17 +56,15 @@ type Options = {
   /**
    * The deferred variant used by the CLI (round 61): resolved after the whole
    * report is final, so it may reuse this run's errors/warnings instead of
-   * re-checking the source ledger. Stripped from the published declarations.
-   * @internal
+   * re-checking the source ledger.
    */
   bodySizeAdviceWithBaseline?: (id: string, baseline: AdviceBaseline) => string | undefined;
 };
-/** @internal */
 export type AdviceBaseline = { errors: Diagnostic[]; warnings: Diagnostic[] };
 type ParsedCheckOptions = Omit<Options, "archive"> & { archive?: ArchiveCheckRead; archiveSource?: CheckFrameSource };
 type RowId = { span: IdSpan; row: LedgerRow };
 /**
- * @internal "errors" computes only the errors (see checkLedgerWithIndex);
+ * "errors" computes only the errors (see checkLedgerWithIndex);
  * `criteriaFor` also computes the per-body pass for the given body ids, so a
  * read view can print their W268/W281/W290 notes (round 72).
  */
@@ -872,7 +870,7 @@ export function claimedFrameIdentities(ledger: Ledger, frames: readonly Frame[])
   })());
 }
 
-/** @internal Same claim scope, with the accepted archive marker lines supplied separately. */
+/** Same claim scope, with the accepted archive marker lines supplied separately. */
 export function claimedFrameIdentitiesFrom(ledger: Ledger, frames: readonly Pick<Frame, "kind">[], payloadLines: Iterable<string>): Set<string> {
   const named = new Set<string>();
   const note = (text: string) => {
@@ -1247,7 +1245,6 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedC
   return checkLedgerWithIndex(parsed, file, options);
 }
 
-/** @internal */
 export function checkLedgerWithIndex(parsed: Ledger, file: string, options: ParsedCheckOptions, scanBody?: ReadBodyScan, scope: CheckScope = "full") {
   testStage("check-parsed-ledger");
   // Round 69: the "errors" scope (W201 advice, which reads only the

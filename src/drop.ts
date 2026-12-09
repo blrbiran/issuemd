@@ -76,7 +76,7 @@ function freedEntries(before: Ledger, after: Ledger, archive?: ArchivedFrames, a
   return freedEntriesOf(before, after, original, archiveAfter === archive ? original : facts(archiveAfter));
 }
 
-/** @internal Compare a move against the verified original archive and its pending append. */
+/** Compare a move against the verified original archive and its pending append. */
 export function freedIdsWithArchiveFacts(before: Ledger, after: Ledger, original: ArchiveReservationFacts, appended?: ArchiveReservationFacts): string {
   return renderFreed(freedEntriesOf(before, after, [original], appended ? [original, appended] : [original]), false);
 }

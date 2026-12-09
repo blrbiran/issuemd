@@ -14,7 +14,7 @@
  * reproduce. The fast path and the fallback return the same kind of object,
  * so no caller can tell which one ran.
  *
- * Every export is `@internal`: these are implementation seams, not API.
+ * These are implementation seams, not API.
  */
 import { bodyBlocks, type BodyBlock, type LedgerRow, type parseLedger } from "./ledger.js";
 import { idText, parseId, spanCovers, type IdSpan } from "./issue-id.js";
@@ -78,7 +78,6 @@ function indexFor(rows: readonly LedgerRow[]): RowIndex | null {
  * which every planner used to run per issue. `id` must already be valid
  * (`parseId(id)` non-null and `idText` equal to `id`).
  */
-/** @internal */
 export function rowCovering(rows: readonly LedgerRow[], id: string): LedgerRow | undefined {
   const parsed = parseId(id);
   if (parsed === undefined) return undefined;
@@ -129,13 +128,11 @@ function bodyMap(ledger: Ledger): Map<string, BodyBlock[]> {
  * as `bodyBlocks(ledger).filter((block) => idText(block.id) === id)`, without
  * copying the full block list on each call.
  */
-/** @internal */
 export function bodyBlocksFor(ledger: Ledger, id: string): readonly BodyBlock[] {
   return bodyMap(ledger).get(id) ?? [];
 }
 
 /** The set of body ids, for "does this id have a body" checks. */
-/** @internal */
 export function bodyIdsOf(ledger: Ledger): ReadonlyMap<string, BodyBlock[]> {
   return bodyMap(ledger);
 }

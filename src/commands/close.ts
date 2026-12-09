@@ -1,8 +1,6 @@
 /**
  * `close` (single, batch, criteria-to-archive), `compact` and `section`: the archive-publishing closes.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
- *
- * @internal
  */
 import { createHash } from "node:crypto";
 import { retryPreview } from "../cli-token.js";

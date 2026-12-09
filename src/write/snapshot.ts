@@ -12,8 +12,6 @@
  * `peek()` reads what a write names but does not bind, through readers the
  * command lends (`ApplyPolicy.peek`), so this shared module never loads a
  * verb's own modules.
- *
- * @internal
  */
 import { loadWritable, manifestRetryReason, openLedger, writeBlockReason, writeFailure } from "../cli-commit.js";
 import { applyToken, readInputBytes, type InputFlag, type RunContext } from "../cli-preview.js";

@@ -1,4 +1,4 @@
-/** Today's date for written stamps and frames, pinned by a test hook. @internal */
+/** Today's date for written stamps and frames, pinned by a test hook. */
 
 
 export function localDate(): string {

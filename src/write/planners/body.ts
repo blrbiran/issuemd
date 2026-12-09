@@ -9,8 +9,6 @@
  * - `--from-manifest`: replace several open bodies in one reviewed batch. The executor opens the ledger with the
  *   manifest (`ApplyPolicy.open`), computes and compares the plan token (`manifestPlanTokenOf`), and previews
  *   without the gate, as before.
- *
- * @internal
  */
 import { err, type CliResult, missingIssue } from "../../cli-result.js";
 import { labelKey, trimBlank, bodyContentEnd, renameCopyHint, suggestLabel } from "../../cli-shared.js";

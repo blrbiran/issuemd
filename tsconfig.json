@@ -7,7 +7,6 @@
     "rootDir": ".",
     "outDir": "dist",
     "declaration": true,
-    "stripInternal": true,
     "noEmitOnError": true,
     "noUnusedLocals": true
   },

@@ -22,8 +22,6 @@
  *
  * Counters are only kept when `ISSUEMD_TEST_HOOKS=1`, so a normal run pays one
  * environment lookup for the whole process, not one per derivation.
- *
- * @internal
  */
 
 /** Where each projection cache lives; the file is the owner, not this module. */

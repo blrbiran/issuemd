@@ -1,8 +1,6 @@
 /**
  * `sync`, `prune`, `expunge` and `unlock`: ledger-wide repairs and removals.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
- *
- * @internal
  */
 import { retryPreview } from "../cli-token.js";
 import { executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";

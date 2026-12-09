@@ -18,8 +18,18 @@
  *   2  usage or I/O error
  *   3  ledger validation failed
  */
-
 import { parseIfUnchanged } from "./cli-token.js";
+import { findDashPatternHint, type RunContext, withInputSnapshot, withNextCommand } from "./cli-preview.js";
+import { jsonReadFailure, knownOptionFor, mergeListFilters, OPTIONS, PER_ID_WRITES } from "./cli-shared.js";
+import { parseArgs } from "node:util";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseId } from "./issue-id.js";
+import { expungeOperationDestination, resolveExpungeDestination } from "./expunge-destination.js";
+import { operationDigest } from "./preview-operation.js";
+import { acceptsJson, COMMANDS, commandHelp, HELP, WRITE_COMMANDS } from "./cli-help.js";
+import { err, ok, type CliResult } from "./cli-result.js";
 
 /**
  * Write verbs load only when a write runs (round 67), and only their own
@@ -36,47 +46,7 @@ const closeVerbs = family(() => import("./commands/close.js"));
 const maintenanceVerbs = family(() => import("./commands/maintenance.js"));
 const adoptVerb = family(() => import("./commands/adopt.js"));
 
-import { type RunContext, withInputSnapshot, withNextCommand } from "./cli-preview.js";
-import { findDashPatternHint } from "./cli-preview.js";
-
-import { jsonReadFailure, knownOptionFor, mergeListFilters, OPTIONS, PER_ID_WRITES } from "./cli-shared.js";
-
-import { parseArgs } from "node:util";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-
-import { fileURLToPath } from "node:url";
-
-
-import { parseId } from "./issue-id.js";
-
-import { expungeOperationDestination, resolveExpungeDestination } from "./expunge-destination.js";
-import { operationDigest } from "./preview-operation.js";
-
-
-
-
-import { acceptsJson, COMMANDS, commandHelp, HELP, WRITE_COMMANDS } from "./cli-help.js";
-
-import { err, ok, type CliResult } from "./cli-result.js";
-
-
-
-
-/** Exit codes, shared by the global and per-command help. */
-
-/**
- * Every command, its usage line and the options it accepts. `run` refuses any
- * other option (exit 2) instead of silently ignoring it (dogfood #13/#14):
- * `list --title x` or `new --json` used to "work" and do nothing.
- */
 type Command = keyof typeof COMMANDS;
-
-/** Option help, one entry per flag; continuation lines start with spaces. */
-
-/** Option lines that read differently in one command's own --help. */
-
-/** Hash the bytes on disk at refusal time; the helper lives in cli-token.ts. */
 
 function withRetrySnapshot(result: CliResult): CliResult {
   const detail = result.meta?.retry;
@@ -99,8 +69,6 @@ export const VERSION = (() => {
   return "unknown";
 })();
 
-/** Commands that change the ledger; the only ones that accept `--json` receipts. */
-/** Write commands whose second positional (after FILE) is one issue id. */
 /**
  * One JSON object per write, so a script can read `snapshot`, `warnings` and
  * the failure code without scraping stderr (dogfood #164). Text mode never

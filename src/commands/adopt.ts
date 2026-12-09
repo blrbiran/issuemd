@@ -2,8 +2,6 @@
  * `adopt`: migrate an old ledger to the canonical format. The only importer of
  * `write/planners/adopt.js`, and through it of `../adopt.js`.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
- *
- * @internal
  */
 import type { RunContext } from "../cli-preview.js";
 import { Values } from "../cli-shared.js";

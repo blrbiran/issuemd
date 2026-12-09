@@ -11,8 +11,6 @@
  * `check` already treats as tool data), so it adds no diagnostic. An env var
  * `ISSUEMD_ARCHIVE_INDEX=off|0|false|no` wins over the ledger, which is what
  * CI and the differential tests use.
- *
- * @internal
  */
 
 const OFF = /^ {0,3}<!-- issuemd:config archive-index=(off|false|0) -->[ \t]*$/;

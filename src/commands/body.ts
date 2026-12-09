@@ -1,8 +1,6 @@
 /**
  * `body`: append, replace, relabel, drop a block, manifests, and the evidence/close-note archive moves.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
- *
- * @internal
  */
 import { dryRunOrIfPlan, executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
 import {

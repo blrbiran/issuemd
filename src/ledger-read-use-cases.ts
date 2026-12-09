@@ -19,7 +19,7 @@ type CheckInput = Pick<CheckOptions, "strict" | "verifyCommits"> & {
   /** Streamed facts for the CLI check path; when present it replaces readArchive. */
   withSource?: <T>(consume: (source: CheckFrameSource) => T) => { name: string; value: T; problem?: string; foreign?: true } | { name?: string; problem?: string; missing?: true; foreign?: true; ledgerName?: string; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string };
   bodySizeAdvice?: (ledger: Ledger, raw: Buffer, siblings?: SiblingScan) => CheckOptions["bodySizeAdvice"];
-  /** @internal The deferred variant; see `Options.bodySizeAdviceWithBaseline`. */
+  /** The deferred variant; see `Options.bodySizeAdviceWithBaseline`. */
   bodySizeAdviceWithBaseline?: (ledger: Ledger, raw: Buffer, siblings?: SiblingScan) => CheckOptions["bodySizeAdviceWithBaseline"];
 };
 

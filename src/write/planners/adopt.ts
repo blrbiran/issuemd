@@ -4,8 +4,6 @@
  * ledger itself and refuses on any error it still has, with line numbers
  * mapped back to the source. The executor prints the report on stdout and
  * writes `--report` after the ledger, and on a preview too.
- *
- * @internal
  */
 import { err, type CliResult } from "../../cli-result.js";
 import { joinDocument } from "../../io.js";
