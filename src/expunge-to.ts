@@ -63,16 +63,16 @@ function preambleVisibility(ledger: Ledger, end: number): { visible: boolean[]; 
   insertable[end] = !inComment && rawEnd === undefined;
   return { visible, insertable };
 }
-export type ExpungeRecord = { ids: number[]; path: string };
+type ExpungeRecord = { ids: number[]; path: string };
 const PREFIX = /^ {0,3}<!-- issuemd:expunged-to:/;
 const RECORD = /^ {0,3}<!-- issuemd:expunged-to: (\S+) path="([^"<>\p{Cc}\u2028\u2029]+)" -->[ \t]*$/u;
 
-export function encodeExpungeTo({ ids, path }: ExpungeRecord): string {
+function encodeExpungeTo({ ids, path }: ExpungeRecord): string {
   const encoded = path.replace(/[%"<>\p{Cc}\u2028\u2029]/gu, (character) => encodeURIComponent(character));
   return `<!-- issuemd:expunged-to: ${formatIdRanges(ids)} path="${encoded}" -->`;
 }
 
-export function decodeExpungeTo(line: string): ExpungeRecord | undefined {
+function decodeExpungeTo(line: string): ExpungeRecord | undefined {
   const match = RECORD.exec(line);
   if (!match) return undefined;
   const ids = parseIdRanges(match[1]!);

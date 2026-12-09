@@ -22,8 +22,8 @@ import { isEscapedMarkdownChar } from "./scan.js";
 import { parseId } from "./issue-id.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
-export type DropPlan = { lines: string[]; from: number; to: number; removed: string[] };
-export type DropRefusal = { error: string; code: 1 | 2 | 3; candidates?: string[] };
+type DropPlan = { lines: string[]; from: number; to: number; removed: string[] };
+type DropRefusal = { error: string; code: 1 | 2 | 3; candidates?: string[] };
 
 const ISSUE_HEADING = /^ {0,3}#{1,6}[ \t]+Issue\s+\S+?\s*:/;
 const H1_H2 = /^ {0,3}(#{1,2})[ \t]+(.*?)[ \t]*#*[ \t]*$/;

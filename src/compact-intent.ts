@@ -2,12 +2,12 @@ import { isCalendarDate, manifestPlanToken } from "./body-manifest.js";
 import { idText, parseId } from "./issue-id.js";
 
 export const MAX_COMPACT_INTENT_TOKEN = 16 * 1024;
-export type CompactIntentKind = "evidence" | "section" | "criteria" | "close-note";
-export type IntentPointer = { key: string; sha16: string };
+type CompactIntentKind = "evidence" | "section" | "criteria" | "close-note";
+type IntentPointer = { key: string; sha16: string };
 export type CompactIntentItem = { kind: CompactIntentKind; selector: string; labels: string[]; sha256: string; pointers: IntentPointer[] };
-export type CompactIntent = { snapshot: string; items: CompactIntentItem[] };
+type CompactIntent = { snapshot: string; items: CompactIntentItem[] };
 export type DecodedCompactIntent = CompactIntent & { date: string; payload: string; hash: string };
-export type CompactIntentBindings = { ledger: { real: string; parent: string }; options: object; manifest?: string };
+type CompactIntentBindings = { ledger: { real: string; parent: string }; options: object; manifest?: string };
 export type CompactIntentChange = { id: string; label: string; why: "changed" | "gone" | "added" };
 
 const HEX16 = /^[0-9a-f]{16}$/;

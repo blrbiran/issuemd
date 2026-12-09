@@ -28,9 +28,9 @@ export type CloseNote = {
  * `<!-- issuemd:archived kind=close-note key=ID.N sha256=<16 hex> -->`, one
  * per moved frame, under one `**外移记录**：…` label line per id.
  */
-export type CloseNotePointer = { id: string; key: string; sha16: string; line: number; labelled: boolean };
+type CloseNotePointer = { id: string; key: string; sha16: string; line: number; labelled: boolean };
 /** A pointer whose frame could not be read back (missing file or frame, or a frame that is not that note). */
-export type UnreadableNote = { id: string; key: string; line: number; reason: string };
+type UnreadableNote = { id: string; key: string; line: number; reason: string };
 type Problem = { line: number; id?: string; message: string };
 
 const heading = /^### 关闭复核记录 #([1-9]\d*[a-z]?)（(\d{4}-\d{2}-\d{2})）$/;

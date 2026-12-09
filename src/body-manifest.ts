@@ -177,7 +177,7 @@ function manifestItemProblem(item: unknown): string | undefined {
 }
 
 /** A manifest file captured safely beside its ledger, parsed but not yet validated. */
-export type CapturedJson = { ledger: Captured; manifest: Captured; parsed: unknown };
+type CapturedJson = { ledger: Captured; manifest: Captured; parsed: unknown };
 
 /** Re-read a captured manifest without parsing JSON or re-reading the locked ledger. */
 export function capturePlanManifestBytes(path: string): Captured {
@@ -328,7 +328,7 @@ export function planToken(value: unknown, date: string): string {
   return `v2:${date}:${planDigest({ date, plan: value })}`;
 }
 
-export type ParsedPlanToken = { version: 1; hash: string } | { version: 2; date: string; hash: string };
+type ParsedPlanToken = { version: 1; hash: string } | { version: 2; date: string; hash: string };
 
 export function isCalendarDate(date: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);

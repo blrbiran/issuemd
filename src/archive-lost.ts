@@ -33,11 +33,11 @@ import { criteriaBoundaryHints, criteriaItemsFromOccurrences, criteriaOccurrence
 type Ledger = ReturnType<typeof parseLedger>;
 
 /** One pointer recorded as lost; `line` is its line in the ledger as read. */
-export type LostPointer = { id?: string; kind: string; key: string; sha256: string; line: number };
+type LostPointer = { id?: string; kind: string; key: string; sha256: string; line: number };
 /** One pointer left as it is, and why. */
-export type LeftPointer = { id?: string; kind: string; key: string; sha256: string; line: number; reason: string; keptId?: string };
+type LeftPointer = { id?: string; kind: string; key: string; sha256: string; line: number; reason: string; keptId?: string };
 
-export type ArchiveLostPlan = {
+type ArchiveLostPlan = {
   lines: string[];
   lost: LostPointer[];
   left: LeftPointer[];
@@ -53,7 +53,7 @@ const rows = (ledger: Ledger, id: string, table: "open" | "closed") => {
 };
 
 /** The left reason for a marker frozen in a kept body (round 41 J1): only reopen gets it out. */
-export function keptBodyLeftReason(quotedFile: string, id: string): string {
+function keptBodyLeftReason(quotedFile: string, id: string): string {
   return `inside kept body #${id} (reopen it first: issuemd reopen ${quotedFile} ${id}, rerun --archive-lost, then close ${id} --keep-body again if you still want it kept)`;
 }
 

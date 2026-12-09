@@ -18,7 +18,7 @@
 const OFF = /^ {0,3}<!-- issuemd:config archive-index=(off|false|0) -->[ \t]*$/;
 
 /** The ledger's own marker. `checked` is passed to avoid rescanning a big file. */
-export function ledgerAllowsArchiveIndex(lines: readonly string[]): boolean {
+function ledgerAllowsArchiveIndex(lines: readonly string[]): boolean {
   for (const line of lines) {
     if (OFF.test(line)) return false;
   }

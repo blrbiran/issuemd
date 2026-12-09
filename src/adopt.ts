@@ -27,7 +27,7 @@ import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { checkLedger, STATUS_CLASSES } from "./ledger-check.js";
 
 
-export type DecisionKind =
+type DecisionKind =
   | "open-title-conflict"
   | "summary-count-stripped"
   | "closed-title-conflict"
@@ -66,7 +66,7 @@ export type Decision = {
   body?: string;
 };
 
-export type AdoptResult = {
+type AdoptResult = {
   lines: string[];
   decisions: Decision[];
   /** Payload records for v3 archives emitted by this conversion, for write-time validation. */

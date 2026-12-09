@@ -58,7 +58,7 @@ export type ClosedCriteriaSource = {
 };
 
 /** Precomputed indexes for callers that resolve many ids from one parse. */
-export type CriteriaSourceIndex = {
+type CriteriaSourceIndex = {
   pointers?: Map<string, ArchivedPointer[]>;
   records?: CriteriaItemsRecord[];
 };

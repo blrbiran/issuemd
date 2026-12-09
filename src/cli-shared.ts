@@ -332,7 +332,7 @@ export function bodyContentEnd(lines: string[], heading: number, end: number): n
 export const labelKey = (value: string) => labelName(value).normalize("NFKC").replace(/\s+/gu, "").toLowerCase();
 
 /** Levenshtein distance, bounded: callers only care about 0/1/2. */
-export function editDistance(a: string, b: string): number {
+function editDistance(a: string, b: string): number {
   if (Math.abs(a.length - b.length) > 2) return 3;
   let prev = Array.from({ length: b.length + 1 }, (_, index) => index);
   for (let i = 1; i <= a.length; i++) {

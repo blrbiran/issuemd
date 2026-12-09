@@ -137,7 +137,7 @@ export function archiveBodyAdvice(
   }
 }
 
-export const bodyFileArgument = (file: string) => shellQuote(file.startsWith("-") ? `./${file}` : file);
+const bodyFileArgument = (file: string) => shellQuote(file.startsWith("-") ? `./${file}` : file);
 
 export function trimmedBodyAdvice(file: string, id: string): string {
   return `save the original evidence, then review a trimmed copy with: issuemd body ${bodyFileArgument(file)} ${id} --body-file REVIEWED.md --dry-run`;

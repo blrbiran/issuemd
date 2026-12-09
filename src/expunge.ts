@@ -43,10 +43,10 @@ import { unifiedDiff } from "./write.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type Range = { start: number; end: number };
-export type ExpungeRefusal = { error: string; code: 1 | 2 | 3; expungedTo?: string; notes?: string[] };
+type ExpungeRefusal = { error: string; code: 1 | 2 | 3; expungedTo?: string; notes?: string[] };
 /** One id's removed ledger lines: each chunk is one contiguous run, verbatim. */
 export type Attachment = { id: string; chunks: string[][] };
-export type ExpungePlan = {
+type ExpungePlan = {
   /** The candidate ledger: rows and attachments deleted, expunged marker updated (high-water written if absent). */
   lines: string[];
   /** The ids, ascending, as the receipt names them. */
@@ -310,7 +310,7 @@ function fenceFor(chunk: readonly string[]): string {
 }
 
 /** One id's section in the target, without the separating blank line before it; ends with `\n`. */
-export function attachmentSection({ id, chunks }: Attachment): string {
+function attachmentSection({ id, chunks }: Attachment): string {
   return `## Attachments of #${id}\n\n` + chunks.map((chunk) => {
     const fence = fenceFor(chunk);
     return `${fence}\n${chunk.join("\n")}\n${fence}`;
@@ -510,7 +510,7 @@ export function targetTailDiff(prepared: PreparedTarget): string {
   return unifiedDiff(split(prepared.current.raw), split(prepared.next), prepared.shown, true);
 }
 
-export type PublishedTarget = { created: boolean; durable: boolean; code?: string };
+type PublishedTarget = { created: boolean; durable: boolean; code?: string };
 
 function targetParentMatches(prepared: PreparedTarget): boolean {
   try {

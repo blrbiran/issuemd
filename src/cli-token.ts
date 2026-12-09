@@ -58,7 +58,7 @@ export function retryResult(message: string, detail: RetryDetail & { reason: Ret
 }
 
 /** The minimum a refusable operation carries: the file and this run's preview gate. */
-export type PreviewContext = { readonly file?: string };
+type PreviewContext = { readonly file?: string };
 
 /** A retryable refusal (exit 4) with the current snapshot of the named file. */
 export function retryPreview(context: PreviewContext, message: string, reason: RetryReason, detail: RetryDetail = {}): CliResult {

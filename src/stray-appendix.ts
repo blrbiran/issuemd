@@ -6,7 +6,7 @@ import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
  * One run of text in 附录 that follows a block issuemd manages and sits under
  * no heading of its own (round 40 spec §6, §11 S4; dogfood #247).
  */
-export type StrayRun = {
+type StrayRun = {
   /** First and last visible non-blank line of the run (1-based). */
   start: number;
   end: number;

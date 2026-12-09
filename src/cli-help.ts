@@ -60,7 +60,7 @@ export const COMMANDS = {
 
 export type Command = keyof typeof COMMANDS;
 
-export const EXIT_CODES =
+const EXIT_CODES =
   "Exit codes: 0 ok, 1 no such issue / empty result, 2 usage or I/O error, 3 ledger validation error,\n" +
   "            4 ledger content changed (E130), or the preview token, file or inputs no longer match (E132)\n" +
   "              — re-read or re-run the dry-run, and retry.";
@@ -73,7 +73,7 @@ export function acceptsJson(command: string): boolean {
 
 const statusesOf = (kind: "open" | "closed") => Object.entries(STATUS_CLASSES).filter(([, k]) => k === kind).map(([status]) => status);
 
-export const OPTION_HELP: Record<string, string> = {
+const OPTION_HELP: Record<string, string> = {
   json: "--json                    machine-readable JSON: read views, and a one-line receipt envelope for write commands",
   positions: "--positions               find: include source column numbers in text output",
   version: "--version                 print the installed package version and the running build directory",
@@ -265,7 +265,7 @@ export const OPTION_HELP: Record<string, string> = {
     "                            snapshotBefore (applied writes, --json) is what the write read.",
 };
 
-export const READ_COMMANDS: Command[] = ["check", "list", "show", "find", "counts", "read"];
+const READ_COMMANDS: Command[] = ["check", "list", "show", "find", "counts", "read"];
 
 
 export const HELP = [
@@ -288,7 +288,7 @@ export const HELP = [
   "",
 ].join("\n");
 
-export const COMMAND_OPTION_HELP: Partial<Record<Command, Partial<Record<keyof typeof OPTION_HELP, string>>>> = {
+const COMMAND_OPTION_HELP: Partial<Record<Command, Partial<Record<keyof typeof OPTION_HELP, string>>>> = {
   close: {
     note: "--note <TEXT>             close: a review note; on an open issue it closes it (requires --status), on a closed issue it appends a note",
   },

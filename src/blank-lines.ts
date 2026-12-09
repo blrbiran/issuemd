@@ -3,7 +3,7 @@ import { noteProjection } from "./ledger-facts.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
-export type BlankRun = { start: number; end: number; lines: number };
+type BlankRun = { start: number; end: number; lines: number };
 
 const isBlank = (text: string | undefined) => text !== undefined && text.trim() === "";
 

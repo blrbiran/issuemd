@@ -114,7 +114,7 @@ export function lostArchiveMarkers(
 }
 
 /** `L62 #2 evidence 53adff4de1f7c3eb` (a section key is printed as is). */
-export function describeMarker(marker: LostMarker): string {
+function describeMarker(marker: LostMarker): string {
   return `L${marker.line} ${marker.kind === "section" ? marker.id : `#${marker.id}`} ${marker.kind} ${marker.sha16}`;
 }
 
@@ -148,7 +148,7 @@ export const ARCHIVED_REMOVE = "(archived)";
  * The exits a marker refusal names, `--from-archive` first (spec §15.6). A
  * lost section marker names its section, found by position in `before`.
  */
-export function archivedDropExits(file: string, lost: LostMarker[], before?: ReturnType<typeof parseLedger>): string {
+function archivedDropExits(file: string, lost: LostMarker[], before?: ReturnType<typeof parseLedger>): string {
   const owner = before && lost.some((marker) => marker.kind === "section") ? sectionOwners(before) : undefined;
   const sections = [...new Set(lost.filter((marker) => marker.kind === "section").map((marker) => {
     const heading = owner?.(marker.line);

@@ -31,7 +31,7 @@ import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { testStage } from "./io.js";
 
-export const UNLOCK_MIN_AGE_MS = 60_000;
+const UNLOCK_MIN_AGE_MS = 60_000;
 /** A pid-only lock has no host or start time, so it must be much older (round 37 B3). */
 export const LEGACY_UNLOCK_MIN_AGE_MS = 10 * 60_000;
 
@@ -69,7 +69,7 @@ export function lockContent(): string {
   return `${process.pid}\nhost=${hostname()}\n${pidns ? `pidns=${pidns}\n` : ""}started=${new Date().toISOString()}\ntoken=${randomBytes(8).toString("hex")}\n`;
 }
 
-export type LockInfo = {
+type LockInfo = {
   /** The recorded start time is later than this clock; the age came from the mtime. */
   clockSkew?: boolean;
   path: string;
@@ -154,7 +154,7 @@ export function readLock(ledgerPath: string, now = Date.now()): LockInfo {
  * lock has none but this process has one (an older build's lock); "other"
  * when the lock has one and it is not this process's.
  */
-export function pidNamespaceMatch(info: Pick<LockInfo, "pidns">): "same" | "none" | "unrecorded" | "other" {
+function pidNamespaceMatch(info: Pick<LockInfo, "pidns">): "same" | "none" | "unrecorded" | "other" {
   const mine = currentPidNamespace();
   if (info.pidns == null) return mine == null ? "none" : "unrecorded";
   return info.pidns === mine ? "same" : "other";
@@ -209,7 +209,7 @@ export function youngDeadHolderWaitMs(info: LockInfo): number | undefined {
   return Math.max(0, UNLOCK_MIN_AGE_MS - Math.max(0, info.ageMs ?? 0));
 }
 
-export type UnlockCheck = { name: string; ok: boolean; detail: string };
+type UnlockCheck = { name: string; ok: boolean; detail: string };
 
 /**
  * The opt-in checks for a pid-only lock (round 37 B3): it records no host, so
@@ -254,12 +254,12 @@ function pidNamespaceCheck(info: LockInfo): UnlockCheck {
 }
 
 /** Where removers of a stale lock serialize: `.<name>.issuemd-lock.reclaim`. */
-export function reclaimSentinelPath(ledgerPath: string): string {
+function reclaimSentinelPath(ledgerPath: string): string {
   return `${lockPath(ledgerPath)}.reclaim`;
 }
 
 /** A sentinel older than this whose pid is gone on this host, or that records no pid/host, was left by a killed remover. */
-export const RECLAIM_SENTINEL_MAX_AGE_MS = 10_000;
+const RECLAIM_SENTINEL_MAX_AGE_MS = 10_000;
 
 /** Read a small regular file without following links or blocking on a FIFO. */
 function readRegular(path: string): { raw: string; mtimeMs: number } | undefined {

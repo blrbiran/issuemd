@@ -354,7 +354,7 @@ export function compareRoundOrder(a: RoundOrder, b: RoundOrder): number {
 
 // ---- ranking (round 38 spec §4.3 as revised by §8 R2/R12 and §9 Q1–Q2) ----
 
-export type OrderSource = "stamps" | "parsed" | "inferred-forward" | "inferred-reverse" | "unordered";
+type OrderSource = "stamps" | "parsed" | "inferred-forward" | "inferred-reverse" | "unordered";
 type Direction = "forward" | "reverse";
 type Evidence = Direction | "conflicting" | "none";
 
@@ -807,14 +807,14 @@ export function applyEvidencePlans(lines: string[], plans: EvidencePlan[]): stri
 
 type FrameIdentity = Pick<Frame, "kind" | "key" | "sha256">;
 
-export type PointerSwap<T extends FrameIdentity = Frame> = {
+type PointerSwap<T extends FrameIdentity = Frame> = {
   /** 0-based ledger index of the `**外移记录[ k]**` line; the marker is the next line. */
   label: number;
   marker: number;
   sha16: string;
   frame: T;
 };
-export type EvidenceSwap = PointerSwap;
+type EvidenceSwap = PointerSwap;
 
 type FoundPointer = { label: number; marker: number; sha16: string; k?: number };
 
@@ -904,10 +904,10 @@ export function conservationProblem(
 
 // ---- section runs: plan, apply, restore (spec §4.2, §6.1, §15.7) ----
 
-export type SectionPointer = FoundPointer & { key: string };
+type SectionPointer = FoundPointer & { key: string };
 /** Code 1: no such section (with `candidates`); 2: bad input; 3: managed content or a missing frame. */
-export type SectionError = { error: string; code: 1 | 2 | 3; candidates?: string[] };
-export type SectionRun = {
+type SectionError = { error: string; code: 1 | 2 | 3; candidates?: string[] };
+type SectionRun = {
   /** `s-` + 12 hex: the first move's key, reused by later moves of the same section. */
   key: string;
   /** 0-based half-open range in `ledger.lines` the two pointer lines replace. */
@@ -922,7 +922,7 @@ export type SectionRun = {
   k: number;
   reused?: true;
 };
-export type SectionMove = {
+type SectionMove = {
   section: SectionRange;
   /** undefined when only pointer blocks (or nothing) follow the heading: `(no changes)`. */
   run?: SectionRun;
@@ -953,7 +953,7 @@ export function sectionPointers(ledger: Ledger, section: SectionRange): SectionP
 }
 
 /** How `read` names the section: `TITLE` for an H2, `### TITLE` for a 附录 H3. */
-export const sectionArgument = (section: SectionRange) => section.level === 3 ? `### ${section.title}` : section.title;
+const sectionArgument = (section: SectionRange) => section.level === 3 ? `### ${section.title}` : section.title;
 
 const thousands = (value: number) => value.toLocaleString("en-US");
 
@@ -1086,7 +1086,7 @@ export function planSectionRestore(ledger: Ledger, title: string, occurrence: nu
 
 /** One id's move: the keys that leave 附录 (file order) and the keys that stay. */
 export type CloseNoteMove = { id: string; keys: string[]; kept: string[] };
-export type CloseNotePlan = { candidate: string[]; frames: FrameInput[]; moves: CloseNoteMove[] };
+type CloseNotePlan = { candidate: string[]; frames: FrameInput[]; moves: CloseNoteMove[] };
 
 const noteSequence = (key: string) => Number(key.split(".").at(-1));
 

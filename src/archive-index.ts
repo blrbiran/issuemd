@@ -57,7 +57,7 @@ export type ArchiveIndexFrame = {
   lines: number;
 };
 
-export type ArchiveIndex = {
+type ArchiveIndex = {
   format: typeof FORMAT;
   version: number;
   parser: string;
@@ -69,7 +69,7 @@ export type ArchiveIndex = {
   duplicates: number;
 };
 
-export type ArchiveIndexIdentity = ArchiveIndex["archive"];
+type ArchiveIndexIdentity = ArchiveIndex["archive"];
 
 /** A parse for which an index is safe to write (every frame verified). */
 export type IndexSource = {
@@ -205,7 +205,7 @@ export function indexMatches(index: ArchiveIndex, archivePath: string): boolean 
   }
 }
 
-export type IndexedFrameRead =
+type IndexedFrameRead =
   | { frame: ArchiveIndexFrame; payload: string[] }
   | { problem: string }
   | { stale: true };

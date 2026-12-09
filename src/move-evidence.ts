@@ -16,7 +16,7 @@ type Move = {
   heading: string;
 };
 
-export type MoveEvidenceResult = { move: Move } | { error: string; code: 2 | 3 };
+type MoveEvidenceResult = { move: Move } | { error: string; code: 2 | 3 };
 
 const fail = (error: string, code: 2 | 3 = 2): MoveEvidenceResult => ({ error, code });
 

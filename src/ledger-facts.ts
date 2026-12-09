@@ -43,7 +43,7 @@ export const PROJECTIONS = {
   fencedLines: "scan.ts",
 } as const satisfies Record<string, string>;
 
-export type Projection = keyof typeof PROJECTIONS;
+type Projection = keyof typeof PROJECTIONS;
 
 let counters: Map<string, number> | undefined;
 

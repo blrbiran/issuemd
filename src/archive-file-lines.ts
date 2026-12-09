@@ -7,7 +7,7 @@ const CR = 13;
 const NL = Buffer.from([LF]);
 const CHUNK_BYTES = 256 * 1024;
 
-export type ArchiveEncoding = "ok" | "bom" | "crlf" | "invalid-utf8";
+type ArchiveEncoding = "ok" | "bom" | "crlf" | "invalid-utf8";
 export type ArchiveLine = { text: string; start: number; end: number };
 export type ArchiveCursor = {
   offset: number;

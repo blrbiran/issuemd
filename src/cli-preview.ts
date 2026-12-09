@@ -12,8 +12,8 @@ import { type Values } from "./cli-shared.js";
 export type ApplyMode = { kind: "if-unchanged" } | { kind: "confirm" } | { kind: "if-plan"; token: string };
 
 /** The flags that gate an apply: they are replaced, never carried over from the preview's argv. */
-export const APPLY_GATE_VALUES = new Set(["--if-unchanged", "--if-plan", "--report"]);
-export const APPLY_GATE_SWITCHES = new Set(["--dry-run", "--json", "--confirm", "--archive-patch"]);
+const APPLY_GATE_VALUES = new Set(["--if-unchanged", "--if-plan", "--report"]);
+const APPLY_GATE_SWITCHES = new Set(["--dry-run", "--json", "--confirm", "--archive-patch"]);
 
 /**
  * A word that pastes back unchanged in sh, bash and zsh stays bare; anything
@@ -115,7 +115,7 @@ export function findDashPatternHint(argv: string[], error: Error, known: (arg: s
 // ---- shared write plumbing --------------------------------------------
 
 export type InputFlag = "body-file" | "criteria-file" | "note-file";
-export type InputRead = { flag: string; spec: string; bytes: Buffer };
+type InputRead = { flag: string; spec: string; bytes: Buffer };
 
 /** State owned by one CLI invocation, including any of its write attempts. */
 export type RunContext = {
@@ -151,12 +151,12 @@ export function readInputBytes(context: RunContext, flag: InputFlag, spec: strin
  * The inputs sorted by flag name (stable for a repeated flag), so the same
  * bytes give the same I however the flags are ordered on the command line.
  */
-export function orderedInputs(context: RunContext): InputRead[] {
+function orderedInputs(context: RunContext): InputRead[] {
   return [...context.reads].sort((a, b) => (a.flag < b.flag ? -1 : a.flag > b.flag ? 1 : 0));
 }
 
 /** The input digest for this run, or undefined when it read no inputs. */
-export function currentInputs(context: RunContext): string | undefined {
+function currentInputs(context: RunContext): string | undefined {
   return context.reads.length === 0 ? undefined : inputDigest(orderedInputs(context));
 }
 
@@ -171,7 +171,7 @@ export function applyToken(context: RunContext, loaded: Loaded): string {
   return ifUnchangedToken(context, loaded.snapshot, loaded.path, currentInputs(context));
 }
 
-export function previewIdentityRefusal(context: RunContext, file: string, path: string): CliResult | undefined {
+function previewIdentityRefusal(context: RunContext, file: string, path: string): CliResult | undefined {
   const gate = context.gate;
   if (gate?.legacy) {
     return retryPreview(context, "issuemd: E132 this preview came from an older build; re-run --dry-run\n", "plan-changed");
@@ -182,7 +182,7 @@ export function previewIdentityRefusal(context: RunContext, file: string, path: 
   return undefined;
 }
 
-export function operationRefusal(context: RunContext): CliResult | undefined {
+function operationRefusal(context: RunContext): CliResult | undefined {
   const gate = context.gate;
   if (gate?.operation == null) return;
   if (context.rejectOperation) return retryPreview(context, `issuemd: E132 ${context.rejectOperation}; re-run --dry-run\n`, "plan-changed");
@@ -191,7 +191,7 @@ export function operationRefusal(context: RunContext): CliResult | undefined {
   }
 }
 
-export function inputDigestRefusal(context: RunContext): CliResult | undefined {
+function inputDigestRefusal(context: RunContext): CliResult | undefined {
   const gate = context.gate;
   if (gate?.inputs == null) return undefined;
   const actual = currentInputs(context) ?? inputDigest([]);

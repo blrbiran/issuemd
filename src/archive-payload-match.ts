@@ -57,7 +57,7 @@ export function indexPayloads(patterns: readonly (readonly string[])[], stateLim
 }
 
 /** Exact contiguous search for small scans and the bounded-index fallback. */
-export function verbatimPayloadIn(text: readonly string[]): (payload: readonly string[]) => boolean {
+function verbatimPayloadIn(text: readonly string[]): (payload: readonly string[]) => boolean {
   let index: Map<string, number[]> | undefined;
   return (payload) => {
     if (!index) {

@@ -1,7 +1,7 @@
 import { inCommentSpan } from "./markdown-comments.js";
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 
-export type HashSpan = { hash: string; start: number; end: number };
+type HashSpan = { hash: string; start: number; end: number };
 
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
@@ -25,7 +25,7 @@ export function hashSpans(text: string): HashSpan[] {
   return spans;
 }
 
-export type HashRepairContext = {
+type HashRepairContext = {
   links: Map<number, [number, number][]>;
   tags: Map<number, [number, number][]>;
   multilineCode: Map<number, [number, number][]>;
@@ -196,7 +196,7 @@ function inlineLinkClose(source: string, from: number): number {
   return source.length;
 }
 
-export function markdownLinkDestinationRanges(lines: string[]): Map<number, [number, number][]> {
+function markdownLinkDestinationRanges(lines: string[]): Map<number, [number, number][]> {
   const source = lines.join("\n");
   const lineStarts: number[] = [];
   let offset = 0;
