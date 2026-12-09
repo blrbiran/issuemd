@@ -1,14 +1,14 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { payloadSha, type Frame } from "./archive-file.js";
 import { run } from "./cli.js";
 import {
-  applyEvidencePlans, conservationProblem, planEvidenceMove, planEvidenceRestore, roundBlocks,
+  applyEvidencePlans, applyEvidenceSwaps, conservationProblem, planEvidenceMove, planEvidenceRestore, roundBlocks,
   type EvidencePlan,
 } from "./compaction.js";
 import { parseLedger } from "./ledger.js";
-import { archivedPointerLine } from "./ledger-edit.js";
+import { archivedPointerLine, spliceLines } from "./ledger-edit.js";
 import { tempDir } from "../tests/kit.js";
 
 // Round 37 C (spec §4.1, §5.2, §5.3, §5.6, §15.4, §15.6, §15.9, §15.10):
@@ -396,4 +396,30 @@ test("a setext underline stays with its block; only a break after a blank line i
   expect(blocks[1]!.to).toBe(at("**第二轮复核**：b") + 1);
   // Four spaces is indented code, not a break: it stays.
   expect(blocks[2]!.to).toBe(at("    ***") + 1);
+});
+
+describe("splices of a whole payload (round 73 final review)", () => {
+  test("a 1.2M-line archived payload swaps in for its pointer without overflowing the stack", () => {
+    // `out.splice(at, 2, ...payload)` spread the payload into arguments: past
+    // ~120k lines (node; bun near 1M) that threw RangeError (call stack).
+    const size = 1_200_000;
+    const payload = Array.from({ length: size }, (_, index) => `line ${index}`);
+    const lines = ["# t", "**外移记录**：", "<!-- issuemd:archived kind=evidence -->", "tail"];
+    const swapped = applyEvidenceSwaps(lines, [{ label: 1, marker: 2, sha16: "x", frame: { payload } as unknown as Frame }]);
+    expect(swapped.length).toBe(size + 2);
+    expect(swapped[0]).toBe("# t");
+    expect(swapped[1]).toBe("line 0");
+    expect(swapped[size]).toBe(`line ${size - 1}`);
+    expect(swapped[size + 1]).toBe("tail");
+  }, 60000);
+
+  test("spliceLines matches Array#splice", () => {
+    for (const [start, count, items] of [[0, 0, ["a"]], [1, 2, ["x", "y", "z"]], [3, 5, []], [5, 0, ["end"]], [2, 1, ["q"]]] as const) {
+      const native = ["0", "1", "2", "3", "4"];
+      native.splice(start, count, ...items);
+      const ours = ["0", "1", "2", "3", "4"];
+      spliceLines(ours, start, count, items);
+      expect(ours).toEqual(native);
+    }
+  });
 });

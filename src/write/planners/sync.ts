@@ -20,7 +20,7 @@ import {
 } from "../../ledger.js";
 import {
   formatRow, guideBlockLines, insertLines, markerPair, removeLines, replaceCell, rewriteBlock, statusBlockLines, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
-  endsInFence, insertBlock, labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility, fencedLines,
+  endsInFence, insertBlock, labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility, fencedLines, spliceLines,
 } from "../../ledger-edit.js";
 import { spanText } from "../../ledger-read.js";
 import { matchProgressCue } from "../../progress-matcher.js";
@@ -287,7 +287,7 @@ export const planSyncMergeNearby: Planner<NoInput> = (snap) => {
       // Collapse the separator the removed block left behind.
       if (body[line - 2]?.trim() === "" && body[line - 1]?.trim() === "") body.splice(line - 2, 1);
     }
-    if (edit.canonical) body.splice(edit.canonical.line - 1, edit.canonical.count, ...edit.canonical.lines);
+    if (edit.canonical) spliceLines(body, edit.canonical.line - 1, edit.canonical.count, edit.canonical.lines);
     lines = [...lines.slice(0, block.line - 1), ...body, ...lines.slice(block.end)];
     const id = idTextOf(block.id);
     for (const { line, label, reason } of edit.removals) {

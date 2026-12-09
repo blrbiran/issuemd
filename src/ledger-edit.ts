@@ -167,6 +167,17 @@ export function removeLines(lines: string[], at: number, count: number): string[
   return [...lines.slice(0, at - 1), ...lines.slice(at - 1 + count)];
 }
 
+/**
+ * `array.splice(start, deleteCount, ...items)` in place, in order, without
+ * spreading `items` into arguments: a spread past ~120k elements overflows
+ * the call stack, and one archived payload can be that long.
+ */
+export function spliceLines<T>(array: T[], start: number, deleteCount: number, items: readonly T[]): void {
+  const tail = array.splice(start);
+  for (const item of items) array.push(item);
+  for (let at = deleteCount; at < tail.length; at++) array.push(tail[at]!);
+}
+
 // ---- tables ------------------------------------------------------------
 
 /** The physical range of a table, header and separator included. */
@@ -1804,7 +1815,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     // canonical block shifts its line, so recompute where it will land.
     const candidate = [...body];
     for (const { line, count } of [...removals].sort((a, b) => b.line - a.line)) candidate.splice(line - 1, count);
-    candidate.splice(canonicalAt - 1, canonical.lines.length, ...canonicalLines);
+    spliceLines(candidate, canonicalAt - 1, canonical.lines.length, canonicalLines);
     const after = labelBlocksIn(candidate, 1, candidate.length, fencedLines(candidate, true), bodyVisibility(candidate, fencedLines(candidate, true)));
     const merged = after.find(({ label }) => label === "验收判据");
     const actual = merged ? criteriaItemsFromBlock(merged.lines) : [];

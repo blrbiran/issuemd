@@ -15,7 +15,7 @@ import {
   bodyInsertAt, bodySkeleton, bodyVisibility, criteriaItemsFromOccurrences, criteriaOccurrences,
   duplicateAppendixProblem, extractCriteria, fencedLines, formatRow, insertBlock, insertLines,
   isCriteriaLabel, labelBlocksIn, normalizedCriteriaItems, reclaimEmptyAutoAppendix,
-  removeArchivedPointer, removeLines, tableRange,
+  removeArchivedPointer, removeLines, spliceLines, tableRange,
 } from "./ledger-edit.js";
 import { spanText, type FoundRow } from "./ledger-read.js";
 import { inlineCodeRanges } from "./scan.js";
@@ -194,7 +194,7 @@ function promoteTableCriteria(restored: string[], items: string[]): string[] | u
   const canonical = items.length > 1
     ? ["**验收判据**：", ...items.map((item, index) => `${index + 1}. ${item}`)]
     : [`**验收判据**：${items[0]!}`];
-  lines.splice(first.line - 1, first.lines.length, ...canonical, "", ...history);
+  spliceLines(lines, first.line - 1, first.lines.length, [...canonical, "", ...history]);
   // Post-condition: the parser must see one criteria block with these items.
   const after = labelBlocksIn(lines).filter(({ label }) => isCriteriaLabel(label));
   const readBack = criteriaItemsFromOccurrences(criteriaOccurrences(lines)) ?? [];
@@ -452,9 +452,9 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     const label = found.row.status === "已修" ? "验收判据" : "关闭理由";
     const criteriaAt = bodyLines.findIndex((line) => /^\*\*验收判据\*\*/.test(line));
     if (criteriaAt >= 0 && closedCell.trim() !== "") {
-      bodyLines.splice(criteriaAt, 1, ...(items.length > 1
+      spliceLines(bodyLines, criteriaAt, 1, items.length > 1
         ? [`**${label}**：`, ...items.map((item, index) => `${index + 1}. ${item}`)]
-        : [`**${label}**：${closedCell}`]));
+        : [`**${label}**：${closedCell}`]);
     }
   }
   const restoreAtEof = appendToEnd;

@@ -9,7 +9,7 @@ import { idText, parseId, spanCovers } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
 import { archiveInventory, inPlaceMarkers, parseLedger, POINTER_LABEL_LINE, sectionOwners } from "./ledger.js";
 import { bodyBlocksFor, rowCovering } from "./document-index.js";
-import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
+import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock, spliceLines } from "./ledger-edit.js";
 import { scanFences } from "./scan.js";
 
 // Round 37 C: which bold-label blocks of an open body are review rounds
@@ -800,7 +800,7 @@ export function applyEvidencePlans(lines: string[], plans: EvidencePlan[]): stri
     if (runs[at]!.to > runs[at - 1]!.from) throw new Error("applyEvidencePlans: overlapping runs");
   }
   const out = [...lines];
-  for (const run of runs) out.splice(run.from, run.to - run.from, ...run.pointer);
+  for (const run of runs) spliceLines(out, run.from, run.to - run.from, run.pointer);
   return out;
 }
 
@@ -857,7 +857,7 @@ export function evidenceSwaps(ledger: Ledger, id: string, frames: readonly Frame
 /** `lines` with each swap's two pointer lines replaced by its frame payload. */
 export function applyEvidenceSwaps(lines: readonly string[], swaps: readonly PointerSwap[]): string[] {
   const out = [...lines];
-  for (const swap of [...swaps].sort((a, b) => b.label - a.label)) out.splice(swap.label, 2, ...swap.frame.payload);
+  for (const swap of [...swaps].sort((a, b) => b.label - a.label)) spliceLines(out, swap.label, 2, swap.frame.payload);
   return out;
 }
 
@@ -894,7 +894,7 @@ export function conservationProblem(
     }
     if (pointerLine >= previous) return `two pointer blocks restored at L${pointerLine}`;
     previous = pointerLine - 1;
-    out.splice(marker - 1, 2, ...payload);
+    spliceLines(out, marker - 1, 2, payload);
   }
   if (out.length !== original.length) return `restored ledger has ${out.length} lines, original has ${original.length}`;
   const at = out.findIndex((line, index) => line !== original[index]);
