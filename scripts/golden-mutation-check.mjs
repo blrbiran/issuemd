@@ -39,9 +39,10 @@
  * --parallel 3 ≈ 2.3 s of wall time per mutant (6 generated in 14 s). A
  * blind-spot mutant verifies the whole corpus (6810 cases): ≈ 65 s alone.
  * The coverage run ≈ 1.1 s and touches 93 runtime modules; --per-module 2
- * generates ≤ 140 mutants. Batch estimate at --per-module 2, --parallel 3:
- * ≈ 140 × 2.3 s + 5 × 65 s + 8 × 4.6 s ≈ 11–12 min, inside the 20-minute
- * budget, so the default is the target, 2 (--per-module 3 would be ≈ 15 min).
+ * generates ≤ 140 mutants. Batch estimate at --per-module 2, --parallel 3 on
+ * an idle machine: ≈ 140 × 2.3 s + 5 × 65 s + 8 × 4.6 s ≈ 11–12 min, so the
+ * default is 2 (--per-module 3 would be ≈ 15 min). The wall time depends on
+ * machine load: the round-73 Task 15 batch took 44 min at load 30–130.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -67,16 +68,17 @@ const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A JUnit `chain > name` key matcher for a listed test (printf and template placeholders match anything). */
 export const pattern = (test) => new RegExp("^" + escape([...test.chain, test.name].join(" > ")).replace(/%[sdjoip#]/g, ".*").replace(/\\\$\\\{[^}]*\\\}/g, ".*").replace(/\\\$[a-zA-Z_]\w*/g, ".*") + "$");
 export const testKey = (test) => `${test.source} ${test.name}`;
+/** The case ids of a verify report ({ id }), a win32 twin counted as its case. */
+export const failingCaseIds = (failures) => new Set(failures.map((failure) => failure.id.replace(/ \(win32\)$/, "")));
 
 /**
  * The decision for one mutant, pure. `failedTests` are the JUnit failures
- * ({ file, key }) of the retirable files under the mutant; `failures` the
- * corpus verify report ({ id }). `caught`: the retirable tests that failed.
- * `missed`: the gaps among them, i.e. every caught test under the control,
- * otherwise a caught test none of whose own cases failed.
+ * ({ file, key }) of the retirable files under the mutant; `failingCases` the
+ * corpus case ids that failed (failingCaseIds). `caught`: the retirable tests
+ * that failed. `missed`: the gaps among them, i.e. every caught test under
+ * the control, otherwise a caught test none of whose own cases failed.
  */
-export function judgeMutant(mutant, retirable, failedTests, failures) {
-  const failingCases = new Set(failures.map((failure) => failure.id.replace(/ \(win32\)$/, "")));
+export function judgeMutant(mutant, retirable, failedTests, failingCases) {
   const caught = [];
   const missed = [];
   for (const test of retirable) {
@@ -240,9 +242,8 @@ async function main() {
         // A blind spot is judged against the whole corpus; the rest against the retirable tests' cases.
         const only = mutant.blindSpot ? [] : ["--only", caseIds.join(",")];
         await run(process.execPath, ["scripts/golden.mjs", "verify", join(dir, ".dist-test"), ...only, "--jobs", jobs, "--report", report], { cwd: dir });
-        const failures = JSON.parse(readFileSync(report, "utf8"));
-        const { caught, missed } = judgeMutant(mutant, retirable, failed, failures);
-        const failingCases = new Set(failures.map((failure) => failure.id.replace(/ \(win32\)$/, "")));
+        const failingCases = failingCaseIds(JSON.parse(readFileSync(report, "utf8")));
+        const { caught, missed } = judgeMutant(mutant, retirable, failed, failingCases);
         if (!mutant.control) for (const key of caught) caughtBy.get(key).push(mutant.name);
         for (const key of missed) gapTests.set(key, [...(gapTests.get(key) ?? []), mutant.name]);
         const line = { mutation: mutant.name, seconds: seconds(started), testsCaught: caught.length, corpusCasesCaught: failingCases.size, gaps: missed.length };

@@ -52,7 +52,7 @@ test("body append moves unlabelled retest notes outside the criteria block", asy
   expect(appended.code).toBe(0);
   const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
   expect(shown.criteria).toBe("1. 重新启动成功。");
-  const injected = Object.keys(shown.labels).find((key) => /^复测记录（\d{4}-\d{2}-\d{2}）$/u.test(key));
+  const injected = Object.keys(shown.labels).find((key) => /^复测记录（2026-12-08）$/u.test(key));
   expect(shown.labels[injected!]).toContain("复测：重新启动仍然失败。");
 
   const skeleton = fixture("append-empty-criteria.md", readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8"));

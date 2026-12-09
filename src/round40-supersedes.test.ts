@@ -128,8 +128,8 @@ test("fix wave: a reopened row shows 重开前 before the supersede marks", asyn
   expect((await run(["reopen", f.path, "1"])).code).toBe(0);
   const shown = await run(["show", f.path, "1"]);
   expect(shown.code).toBe(0);
-  expect(shown.stdout).toMatch(/关闭复核记录 1\.1（\d{4}-\d{2}-\d{2}，L\d+，重开前，已被 1\.2 取代）/);
-  expect(shown.stdout).toMatch(/关闭复核记录 1\.2（\d{4}-\d{2}-\d{2}，L\d+，重开前，取代 1\.1）/);
+  expect(shown.stdout).toMatch(/关闭复核记录 1\.1（2026-12-08，L\d+，重开前，已被 1\.2 取代）/);
+  expect(shown.stdout).toMatch(/关闭复核记录 1\.2（2026-12-08，L\d+，重开前，取代 1\.1）/);
 });
 
 test("fix wave: a --dry-run replay of an applied --supersedes is (no changes) without a plan", async () => {

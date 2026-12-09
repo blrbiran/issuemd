@@ -240,4 +240,4 @@ test("streamed and materialized check and reservation facts agree on 500 damaged
     }
     expect(readArchiveReservationFacts(ledgerPath)).toEqual(expected);
   }
-});
+}, 60000); // 500 archives on disk: 3.9 s alone, past 5 s under load (win32 run, round 73 Task 13b).

@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import ts from "typescript";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { caseId, chooseTokenMode, faithfulTo, harvestId, dateKeepers, dateReasons, laterDate, mergeHarvest, normalizeEntry, settleRecord, staleToken } from "../scripts/golden-lib.mjs";
@@ -14,7 +14,7 @@ import { extractToken, maskedFiles, maskFileKeys, normalizeIdentityTokens } from
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant, mutantSites } from "../scripts/golden-mutants.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { judgeMutant, runWorkers } from "../scripts/golden-mutation-check.mjs";
+import { failingCaseIds, judgeMutant, runWorkers } from "../scripts/golden-mutation-check.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { createReplay } from "../scripts/golden-replay.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
@@ -855,24 +855,24 @@ describe("mutation check decision (spec 13 I11)", () => {
   const failedFirst = [{ file: "/tmp/x/src/round36-small.test.ts", key: "group > prints text for open" }];
 
   test("a test that fails while none of its cases does is a gap", () => {
-    expect(judgeMutant({ name: "m" }, retirable, failedFirst, [{ id: "c3" }])).toEqual({
+    expect(judgeMutant({ name: "m" }, retirable, failedFirst, failingCaseIds([{ id: "c3" }]))).toEqual({
       caught: ["src/round36-small.test.ts:10 prints %s for ${kind}"],
       missed: ["src/round36-small.test.ts:10 prints %s for ${kind}"],
     });
   });
 
   test("a test whose own case also fails is covered, win32 twins included", () => {
-    expect(judgeMutant({ name: "m" }, retirable, failedFirst, [{ id: "c2 (win32)" }])).toEqual({
+    expect(judgeMutant({ name: "m" }, retirable, failedFirst, failingCaseIds([{ id: "c2 (win32)" }]))).toEqual({
       caught: ["src/round36-small.test.ts:10 prints %s for ${kind}"],
       missed: [],
     });
-    expect(judgeMutant({ name: "m" }, retirable, [], [{ id: "c1" }, { id: "c3" }])).toEqual({ caught: [], missed: [] });
+    expect(judgeMutant({ name: "m" }, retirable, [], failingCaseIds([{ id: "c1" }, { id: "c3" }]))).toEqual({ caught: [], missed: [] });
     // Same test name in another file is not this test.
-    expect(judgeMutant({ name: "m" }, retirable, [{ file: "src/other.test.ts", key: "receipt" }], [])).toEqual({ caught: [], missed: [] });
+    expect(judgeMutant({ name: "m" }, retirable, [{ file: "src/other.test.ts", key: "receipt" }], failingCaseIds([]))).toEqual({ caught: [], missed: [] });
   });
 
   test("a test that fails under the control is a gap even if its cases fail", () => {
-    expect(judgeMutant({ name: "control", control: true }, retirable, [{ file: "src/round40-expunge.test.ts", key: "receipt" }], [{ id: "c3" }])).toEqual({
+    expect(judgeMutant({ name: "control", control: true }, retirable, [{ file: "src/round40-expunge.test.ts", key: "receipt" }], failingCaseIds([{ id: "c3" }]))).toEqual({
       caught: ["src/round40-expunge.test.ts:5 receipt"],
       missed: ["src/round40-expunge.test.ts:5 receipt"],
     });
@@ -909,4 +909,23 @@ describe("pinnedDate (spec 13 I4)", () => {
   test("outside it the earlier values are back", () => {
     expect([process.env.ISSUEMD_TEST_HOOKS, process.env.ISSUEMD_TEST_DATE]).toEqual(before);
   });
+});
+
+// Round 73 fix wave (Task 6 deferred): golden-retire wires dateKeepers in. Two
+// statically clean tests, both pinned and date-dependent for close: the first
+// by name is kept as the date witness, the other is retirable.
+test("golden-retire keeps the first pinned date-dependent test per verb as the date witness", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const dir = tempDir("issuemd-golden-witness-");
+  const file = "tests/golden-retire-witness.fixture.ts";
+  const item = (id: string, start: number) => ({
+    id, argv: ["close", "x.md", "1"], dirs: 1, files: {}, identities: {}, env: { ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1" },
+    sources: [`${file}:${start}`], sites: [`${file}:${start + 1}`], expected: { code: 0 }, faithful: true, dateDependent: true,
+  });
+  writeFileSync(join(dir, "corpus.json.gz"), gzipSync(JSON.stringify({ version: 2, blobs: {}, cases: [item("w1", 5), item("w2", 9)], skippedSources: {} })));
+  const out = spawnSync("node", ["scripts/golden-retire.mjs", "--corpus", join(dir, "corpus.json.gz"),
+    "--files", "^tests/golden-retire-witness\\.fixture\\.ts$", "--list", join(dir, "list.json")], { cwd: join(import.meta.dir, ".."), encoding: "utf8" });
+  expect(out.status).toBe(0);
+  expect(JSON.parse(out.stdout.slice(0, out.stdout.lastIndexOf("}") + 1)).reasons).toEqual({ "kept as the date witness for close": 1 });
+  expect(JSON.parse(readFileSync(join(dir, "list.json"), "utf8")).map(({ name, cases }: { name: string; cases: string[] }) => [name, cases])).toEqual([["b closes", ["w2"]]]);
 });
