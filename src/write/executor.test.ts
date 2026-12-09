@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { run } from "../cli.js";
 import { ledgerIdentityDigest } from "../body-manifest.js";
-import { __setTestHook } from "../io.js";
+import { __setTestHook, type TestHook } from "../io.js";
+import { lockPath } from "../lock.js";
 import type { CliResult } from "../cli-result.js";
 import type { RunContext } from "../cli-preview.js";
 import { executeWrite } from "./executor.js";
@@ -1201,6 +1202,10 @@ for (const [label, stage, act] of [
   ["throws", "ledger-write", () => { throw Object.assign(new Error("disk on fire"), { code: "EIO" }); }],
   ["meets a changed ledger", "ledger-write", (path: string) => writeFileSync(path, readFileSync(path, "utf8") + "\n")],
   ["meets a ledger changed before the target", "expunge-locked", (path: string) => writeFileSync(path, readFileSync(path, "utf8") + "\n")],
+  // Round 74 (executor merge assessment R4): a lost lock before the target
+  // writes nothing; after the target landed it names where the rows are.
+  ["loses its lock before the target", "expunge-locked", (path: string) => rmSync(lockPath(path))],
+  ["loses its lock after the target landed", "ledger-write", (path: string) => rmSync(lockPath(path))],
 ] as const) {
   test.skipIf(!hasBase)(`expunge whose ledger write ${label} matches the round-73 base build`, async () => {
     const baseHook = ((await import(BASE_IO_12.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
@@ -1230,6 +1235,8 @@ for (const [label, stage, act] of [
     };
     const expected = await session(base);
     if (label === "throws") expect((expected[0] as CliResult).stderr).toContain("(a rerun does not append them again); the ledger was not changed: EIO: disk on fire");
+    if (label === "loses its lock before the target") expect((expected[0] as CliResult).stderr).toContain("lost its lock on '$DIR/x.md' (removed or replaced by another process); nothing written.");
+    if (label === "loses its lock after the target landed") expect((expected[0] as CliResult).stderr).toContain("the ledger was not changed; the rows are in '$DIR/gone.md' (harmless; a rerun finds them and does not append them again). Re-read and retry");
     expect(await session(run)).toEqual(expected);
   });
 }
@@ -1311,3 +1318,130 @@ test("snap.peek hands a planner the prepared --to target only; the executor publ
   expect(peeked).toEqual({ prepared } as never);
   expect(published).toBe(0);
 });
+
+// Round 74 Task 7a: per-branch behaviours the executor merge assessment found
+// no test for (executor-merge-assessment.md R1-R4), pinned against the base
+// build so a later fold of the commit branches cannot move them unnoticed.
+/** `runner` with `hook` installed in its own build (HEAD or base) for each call. */
+const hookedRun = async (runner: Run, hook: TestHook): Promise<Run> => {
+  const setHook = runner === run ? __setTestHook : ((await import(BASE_IO.href)) as { __setTestHook: typeof __setTestHook }).__setTestHook;
+  return async (argv) => {
+    process.env.ISSUEMD_TEST_HOOKS = "1";
+    setHook(hook);
+    try {
+      return await runner(argv);
+    } finally {
+      setHook(undefined);
+      delete process.env.ISSUEMD_TEST_HOOKS;
+    }
+  };
+};
+const einval: TestHook = (stage) => {
+  if (stage === "fsync-dir") throw Object.assign(new Error("injected"), { code: "EINVAL" });
+};
+const twinned: Setup = async (_runner, path) => linkSync(path, join(dirname(path), "twin.md"));
+const readOnly: Setup = async (_runner, path) => chmodSync(path, 0o444);
+/** The base session's results, kept so a test can check its scenario is not vacuous. */
+const baseResults = (into: CliResult[], steps: (runner: Run, path: string) => Promise<CliResult[]>) => async (runner: Run, path: string) => {
+  const results = await steps(runner, path);
+  if (runner !== run) into.push(...results);
+  return results;
+};
+
+// R3: ledger-only and ungated print the hard-link warning before the
+// durability note; the target branch prints it after. A frame-writing close
+// refuses a hard-linked ledger, so its durability note is pinned without one.
+/** Preview, then apply with the preview's token (or plainly when it has none) under `hook`. */
+const applyHooked = (argv: (path: string) => string[], hook: TestHook) => async (runner: Run, path: string) => {
+  const dry = await runner([...argv(path), "--dry-run"]);
+  const token = tokenOf(dry.stderr);
+  return [dry, await (await hookedRun(runner, hook))([...argv(path), ...(token ? ["--if-unchanged", token] : [])])];
+};
+for (const [label, fixtureName, argv, twin, frames] of [
+  ["ledger-only (status)", "canonical-clean.md", (path: string) => ["status", path, "2", "观察"], true, false],
+  ["before-ledger target (expunge --to)", "canonical-clean.md", expungeOf("1"), true, false],
+  ["ungated (adopt)", "orca-shaped.md", (path: string) => ["adopt", path], true, false],
+  ["frames (close publishing #2's body)", "canonical-clean.md", (path: string) => ["close", path, "2", "--criteria-from-body"], false, true],
+] as const) {
+  test.skipIf(!hasBase || frames && !archiveWrites)(`${label}: ${twin ? "a hard-linked ledger whose " : "a "}directory fsync fails; the notes come in the base build's order`, async () => {
+    const seen: CliResult[] = [];
+    await sameFilesAsBase(fixtureName, baseResults(seen, applyHooked(argv, einval)), twin ? twinned : undefined);
+    expect(seen.map((result) => result.code)).toEqual([0, 0]);
+    if (twin) expect(seen[1]!.stderr).toContain("other hard link(s)");
+    expect(seen[1]!.stderr).toContain("durability not confirmed (directory fsync: EINVAL)");
+  });
+}
+test.skipIf(!hasBase || !archiveWrites)("a frame-writing close refuses a hard-linked ledger like the base build", async () => {
+  const seen: CliResult[] = [];
+  await sameFilesAsBase("canonical-clean.md", baseResults(seen, applyHooked((path) => ["close", path, "2", "--criteria-from-body"], einval)), twinned);
+  expect(seen[1]!.stderr).toContain("has 1 other hard link(s); one ledger lock would not cover every writer of its archive file");
+});
+
+// R2: where the input and read-only checks sit. expunge --to checks them on
+// the apply only, after its gate; adopt skips both when nothing changes.
+test.skipIf(!hasBase)("expunge --to on a read-only ledger previews, then refuses the apply, like the base build", async () => {
+  const seen: CliResult[] = [];
+  await sameFilesAsBase("canonical-clean.md", baseResults(seen, async (runner, path) => [...await previewThenApply(expungeOf("1"))(runner, path), await runner(expungeOf("1")(path))]), readOnly);
+  expect(seen.map((result) => result.code)).toEqual([0, 0, 2, 2]);
+});
+test.skipIf(!hasBase)("expunge --to applied with another operation's token is refused like the base build", async () => {
+  const seen: CliResult[] = [];
+  await sameFilesAsBase("canonical-clean.md", baseResults(seen, async (runner, path) => {
+    const token = tokenOf((await runner([...expungeOf("1")(path), "--dry-run"])).stderr)!;
+    return [await runner([...expungeOf("5")(path), "--if-unchanged", token]), await runner([...expungeOf("1", "5")(path), "--if-unchanged", token, "--json"])];
+  }));
+  expect(seen.every((result) => result.code !== 0)).toBe(true);
+});
+// The --to target is read again under the lock, not bound by the token: a
+// target removed after the preview is created again on the apply.
+test.skipIf(!hasBase || !archiveWrites)("expunge --to whose target was removed after the preview creates it again, like the base build", async () => {
+  const seen: CliResult[] = [];
+  await sameFilesAsBase("canonical-clean.md", baseResults(seen, async (runner, path) => {
+    const token = tokenOf((await runner([...expungeOf("5")(path), "--dry-run"])).stderr)!;
+    rmSync(toOf(path));
+    return [await runner([...expungeOf("5")(path), "--if-unchanged", token])];
+  }), expunged("1"));
+  expect(seen[0]!.code).toBe(0);
+  expect(seen[0]!.stderr).toContain("creates the file");
+});
+for (const [label, fixtureName, codes] of [
+  ["an unchanged adopt skips the read-only check", "canonical-clean.md", [0, 0]],
+  ["a converting adopt refuses the read-only ledger on the apply only", "orca-shaped.md", [0, 2]],
+] as const) {
+  test.skipIf(!hasBase)(`${label}, like the base build`, async () => {
+    const seen: CliResult[] = [];
+    await sameFilesAsBase(fixtureName, baseResults(seen, applyHooked((path) => ["adopt", path], () => {})), readOnly);
+    expect(seen.map((result) => result.code)).toEqual([...codes]);
+  });
+}
+for (const [label, fixtureName] of [
+  ["an unchanged adopt", "canonical-clean.md"],
+  ["a converting adopt", "orca-shaped.md"],
+] as const) {
+  test.skipIf(!hasBase)(`${label} applied with another operation's token matches the base build`, async () => {
+    await sameFilesAsBase(fixtureName, async (runner, path) => {
+      const token = tokenOf((await runner(["status", path, "2", "观察", "--dry-run"])).stderr);
+      return token ? [await runner(["adopt", path, "--if-unchanged", token])] : [];
+    });
+  });
+}
+
+// R1: the ledger-only and ungated branches name the opened (real) path when
+// their lock is lost, the target branch the path it was given; a symlinked
+// ledger makes the two differ.
+for (const [label, fixtureName, argv, named] of [
+  ["ledger-only (status)", "canonical-clean.md", (path: string) => ["status", path, "2", "观察"], "x.md"],
+  ["ungated (adopt)", "orca-shaped.md", (path: string) => ["adopt", path], "x.md"],
+  ["before-ledger target (expunge --to)", "canonical-clean.md", expungeOf("1"), "link.md"],
+] as const) {
+  test.skipIf(!hasBase)(`${label}: a lock lost through a symlinked ledger is reported like the base build`, async () => {
+    const seen: CliResult[] = [];
+    await sameFilesAsBase(fixtureName, baseResults(seen, async (runner, path) => {
+      const link = join(dirname(path), "link.md");
+      symlinkSync(path, link);
+      const lose: TestHook = (stage) => { if (stage === "commit-check") rmSync(lockPath(path), { force: true }); };
+      return applyHooked(argv, lose)(runner, link);
+    }));
+    expect(seen[1]!.stderr).toMatch(new RegExp(`lost its lock on '[^']*/${named.replace(".", "\\.")}'`));
+  });
+}
