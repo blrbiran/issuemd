@@ -309,6 +309,10 @@ function commentSpans(lines: string[], visible: Set<number>, boundaries: Map<num
         cursor = code[range]![1] + codeOffset;
         continue;
       }
+      if (isEscapedMarkdownChar(text, open)) {
+        cursor = open + 4;
+        continue;
+      }
       const close = text.indexOf("-->", open + 4);
       if (close < 0) {
         opener = line;
@@ -844,8 +848,9 @@ function markdownBlockMasks(lines: string[], fenced: boolean[]): Omit<ArchiveMas
 
     if (line.includes("<!--")) {
       const code = inlineCodeRanges(line);
-      const inCode = (at: number) => code.some(([start, end]) => at >= start && at < end);
-      if (opensComment(line, inCode)) {
+      // An escaped `\<!--` is text, as in every other comment scanner.
+      const skip = (at: number) => isEscapedMarkdownChar(line, at) || code.some(([start, end]) => at >= start && at < end);
+      if (opensComment(line, skip)) {
         comments[index] = true;
         commentOpeners.add(index);
         state = { kind: "comment" };

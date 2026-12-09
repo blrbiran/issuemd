@@ -149,3 +149,14 @@ test("bug 5: a list fence that the appended heading itself closes swallows nothi
   expect((await run(["reopen", path, "2"])).code).toBe(0);
   expect(readFileSync(path, "utf8")).toBe(before);
 });
+
+test("escaped \\<!-- is text everywhere: no W262/W266 and close --keep-body proceeds", async () => {
+  for (const line of ["literal \\<!-- marker\n\n", "<!-- a --> b \\<!--\n\n"]) {
+    const path = write(aroundAppendix(line));
+    const found = await codes(path);
+    expect(found).not.toContain("W262");
+    expect(found).not.toContain("W266");
+    expect((await run(["close", path, "2", "--keep-body"])).code).toBe(0);
+  }
+  expect(await codes(write(inBody2("literal \\<!-- marker")))).not.toContain("W262");
+});
