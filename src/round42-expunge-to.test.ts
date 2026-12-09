@@ -139,20 +139,6 @@ test("a historical expunged marker without a destination still reserves the id w
   expect((await checkJson(invalid)).errors).toContainEqual(expect.objectContaining({ code: "E133" }));
 });
 
-test("malformed destination metadata gives a note and survives a successful expunge", async () => {
-  const broken = '<!-- issuemd:expunged-to: 5 path="invalid%ZZ.md" -->';
-  const file = fixture(withPreamble(`<!-- issuemd:expunged: 5 -->\n${broken}`, without5));
-  const shown = await run(["show", file, "5"]);
-  expect(shown.stderr).toContain("(destination not recorded)");
-  expect(shown.stderr).toMatch(/note: .*expunged-to.*malformed/);
-  const checked = await checkJson(file);
-  expect(checked.warnings).toEqual([]);
-  expect(checked.notes).toEqual([expect.stringMatching(/expunged-to.*malformed/)]);
-  const { receipt } = await expunge(file, join(dirname(file), "closed.md"), "1");
-  expect(receipt.report).toMatch(/note: .*expunged-to.*malformed/);
-  expect(recordLines(file)).toContain(broken);
-});
-
 test("a destination record in an HTML example is ignored and preserved", async () => {
   const example = '<!-- issuemd:expunged-to: 5 path="example.md" -->';
   const file = fixture(withPreamble(`<pre>\n${example}\n</pre>`, canonical));

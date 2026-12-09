@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { ARCHIVE_HEADER, parseArchive } from "./archive-file.js";
 import { bodyBlocks, parseLedger } from "./ledger.js";
-import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, pinnedDate } from "../tests/kit.js";
+
+// Round 73: a pinned date lets the golden corpus replay these tests faithfully.
+pinnedDate("2026-12-08");
 
 // Round 36 T9 (spec §8): prune FILE ID --to-archive moves one kept body from
 // 附录 into the archive file and leaves a pointer; reopen then restores exactly
@@ -73,15 +76,6 @@ test.skipIf(!archiveWrites)("running it again finds the frame and the pointer: (
   expect(again.code).toBe(0);
   expect(again.stdout).toBe("(no changes)\n");
   expect(read(archive)).toBe(archiveBytes);
-});
-
-test("a body that reserved an id by reference: 3, naming it", async () => {
-  const { path } = await kept("v3", canonical.replace("**根因**：宽度写死在 CSS 变量。", "**根因**：宽度写死在 CSS 变量，见 #21。"));
-  const before = read(path);
-  const result = await run(["prune", path, "2", "--to-archive", "--dry-run"]);
-  expect(result.code).toBe(3);
-  expect(result.stderr).toContain("#21");
-  expect(read(path)).toBe(before);
 });
 
 test.skipIf(!archiveWrites)("a torn archive tail: 3, nothing written", async () => {

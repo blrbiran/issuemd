@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, pinnedDate } from "../tests/kit.js";
+
+// Round 73: a pinned date lets the golden corpus replay these tests faithfully.
+pinnedDate("2026-12-08");
 
 // Round 40 C Task 3 (spec §3.3, §11 S3/S5; dogfood #245): W282 lists ids
 // missing from the tables (advisory), and `sync --expunged` records them once.
@@ -89,12 +92,5 @@ test.skipIf(!archiveWrites)("an id held only by a moved round's table in the arc
   expect((await report(path)).w282[0]!.missingIds).toEqual([2, 3, 5, 6]);
   expect((await syncExpunged(path)).code).toBe(0);
   expect(read(path)).toContain("<!-- issuemd:expunged: 2-3,5-6 -->");
-});
-
-test("an id a close note reserves is not W282", async () => {
-  const path = fresh(canonical);
-  expect((await run(["close", path, "5", "--note", "五号备注"])).code).toBe(0);
-  writeFileSync(path, read(path).replace("| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n", "").replace("| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n", ""));
-  expect((await report(path)).w282[0]!.missingIds).toEqual([6]);
 });
 

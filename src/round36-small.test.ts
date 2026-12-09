@@ -147,24 +147,6 @@ test("#212 the unconfirmed sync --criteria-items preview carries snapshot and ne
   expect(applied.code).toBe(0);
 });
 
-test("#209 manifest body errors carry one prefix and name the item file; inner issue headings are refused", async () => {
-  const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-  const path = write("C.md", canonical);
-  const bad = write("item2.md", "**现象**：x\n\n## heading not allowed\n");
-  const m = write("m.json", JSON.stringify({ version: 1, items: [{ id: "2", file: bad }] }));
-  const result = await run(["body", path, "--from-manifest", m, "--dry-run"]);
-  expect(result.code).toBe(2);
-  expect(result.stderr.match(/issuemd body --from-manifest/g)?.length).toBe(1);
-  expect(result.stderr).not.toContain("--body-file");
-  expect(result.stderr).toContain("item file");
-  const single = await run(["body", path, "2", "--body-file", bad]);
-  expect(single.stderr).toContain("issuemd body: --body-file may not contain a top-level heading");
-  const inner = write("inner.md", "**现象**：x\n\n### Issue 9: other\n\ny\n");
-  const refused = await run(["body", path, "2", "--body-file", inner]);
-  expect(refused.code).toBe(2);
-  expect(refused.stderr).toContain("contains an issue heading at input L3");
-});
-
 test("#208 find rebuilds the whole single-dash pattern", async () => {
   const path = ledger();
   const result = await run(["find", path, "-file"]);

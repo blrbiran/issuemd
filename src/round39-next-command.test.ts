@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir, writerInDirs, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, writerInDirs, archiveWrites, pinnedDate } from "../tests/kit.js";
+
+// Round 73: a pinned date lets the golden corpus replay these tests faithfully.
+pinnedDate("2026-12-08");
 
 // #242: every preview prints one command that applies exactly that preview.
 // `--json` carries it as `nextCommand`; the text preview ends with it.
@@ -62,41 +65,10 @@ async function previewThenApply(argv: string[], expected: RegExp): Promise<strin
   return next;
 }
 
-test("prune --dry-run applies with --confirm --if-unchanged S-I", async () => {
-  const path = fixture(canonical);
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria-from-body", "--keep-body"])).code).toBe(0);
-  await previewThenApply(["prune", path, "2"], / --confirm --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}$/);
-});
-
-test.skipIf(!archiveWrites)("close --note --dry-run applies with --if-plan", async () => {
-  const path = fixture(canonical);
-  const next = await previewThenApply(["close", path, "2", "--status", "已修", "--criteria-from-body", "--note", "复核：重启后宽度保持"],
-    / --if-plan v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
-  expect(next).not.toContain("--if-unchanged");
-});
-
 test.skipIf(!archiveWrites)("close --note on a closed row applies with --if-plan", async () => {
   const path = fixture(canonical);
   expect((await run(["close", path, "2", "--status", "已修", "--criteria-from-body"])).code).toBe(0);
   await previewThenApply(["close", path, "2", "--note", "补充复核"], / --if-plan v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64}$/);
-});
-
-test("sync --criteria-items --dry-run applies with --confirm --if-unchanged S-I", async () => {
-  const path = fixture(canonical);
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
-  await previewThenApply(["sync", path, "--criteria-items"], / --confirm --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}$/);
-});
-
-test.skipIf(!archiveWrites)("compact --dry-run applies with --if-plan", async () => {
-  const rounds = [
-    "",
-    "**第一轮复核（2026-11-01）**：仍可复现。",
-    "",
-    "**第二轮复核（2026-11-10）**：仍可复现，换了浏览器。",
-  ];
-  const criteria = "**验收判据**：重启后保持上次宽度。\n";
-  const path = fixture(canonical.replace(criteria, criteria + rounds.join("\n") + "\n"));
-  await previewThenApply(["compact", path, "--bodies", "keep-latest=1"], / --if-plan v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}$/);
 });
 
 async function cliWithStdin(args: string[], input: string) {

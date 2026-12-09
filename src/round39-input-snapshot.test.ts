@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { ledgerIdentityDigest } from "./body-manifest.js";
 import { inputDigest, parseIfUnchanged, run } from "./cli.js";
-import { canonical, tempDir, writer, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, writer, archiveWrites, pinnedDate } from "../tests/kit.js";
+
+// Round 73: a pinned date lets the golden corpus replay these tests faithfully.
+pinnedDate("2026-12-08");
 
 // #251: `--if-unchanged S` only compared the ledger bytes. Editing the
 // --body-file/--criteria-file/--note-file between the preview and the apply
@@ -85,18 +88,6 @@ test("bare S still applies with a note", async () => {
   );
 });
 
-test.skipIf(!archiveWrites)("close --criteria-file: changed input is E132", async () => {
-  const path = fixture(canonical);
-  const criteria = fixture("重启后保持上次宽度。\n");
-  const token = await preview(["close", path, "2", "--status", "已修", "--criteria-file", criteria]);
-  writeFileSync(criteria, "别的判据。\n");
-  const before = readFileSync(path, "utf8");
-  const applied = await run(["close", path, "2", "--status", "已修", "--criteria-file", criteria, "--if-unchanged", token]);
-  expect(applied.code).toBe(4);
-  expect(applied.stderr).toContain(`E132 inputs changed since the preview (--criteria-file ${criteria})`);
-  expect(readFileSync(path, "utf8")).toBe(before);
-});
-
 test.skipIf(!archiveWrites)("close --note-file: changed input is E132", async () => {
   const path = fixture(canonical);
   const note = fixture("复测通过。\n");
@@ -111,30 +102,6 @@ test.skipIf(!archiveWrites)("close --note-file: changed input is E132", async ()
   expect(applied.code).toBe(4);
   expect(applied.stderr).toContain(`E132 inputs changed since the preview (--note-file ${note})`);
   expect(readFileSync(path, "utf8")).toBe(before);
-});
-
-test("narrow --note-file and --criteria-file: changed input is E132", async () => {
-  const path = fixture(canonical);
-  const note = fixture("复测通过。\n");
-  const criteria = fixture("1. 新判据甲。\n2. 新判据乙。\n");
-  const argv = ["narrow", path, "2", "--note-file", note, "--criteria-file", criteria];
-  const token = await preview(argv);
-  writeFileSync(note, "改过的复核。\n");
-  const before = readFileSync(path, "utf8");
-  const applied = await run([...argv, "--if-unchanged", token]);
-  expect(applied.code).toBe(4);
-  expect(applied.stderr).toContain(`E132 inputs changed since the preview (--criteria-file ${criteria}, --note-file ${note})`);
-  expect(readFileSync(path, "utf8")).toBe(before);
-});
-
-test("swapping input flags between preview and apply still applies", async () => {
-  const path = fixture(canonical);
-  const note = fixture("复测通过。\n");
-  const criteria = fixture("1. 新判据甲。\n2. 新判据乙。\n");
-  const token = await preview(["narrow", path, "2", "--note-file", note, "--criteria-file", criteria]);
-  const applied = await run(["narrow", path, "2", "--criteria-file", criteria, "--note-file", note, "--if-unchanged", token]);
-  expect(applied.code).toBe(0);
-  expect(readFileSync(path, "utf8")).toContain("新判据甲");
 });
 
 test("body --from-manifest stays plan-gated: a changed item file is refused with exit 4", async () => {

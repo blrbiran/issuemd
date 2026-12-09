@@ -6881,5 +6881,1198 @@
     "cases": [
       "e6c5e9dadde54997"
     ]
+  },
+  {
+    "old": "round15 > an indented code example does not hide subsequent body labels",
+    "oracle": "golden",
+    "source": "src/round15.test.ts:37",
+    "cases": [
+      "0b6fdb7f37a2a935",
+      "2d0dd4684dcf752d",
+      "c969b52929be43ea"
+    ]
+  },
+  {
+    "old": "round15 > an exact criteria label takes precedence over a descriptive label",
+    "oracle": "golden",
+    "source": "src/round15.test.ts:48",
+    "cases": [
+      "4889aa7e49afb59b",
+      "82661dd0ff0d7f8b",
+      "979ce0a42d04e446"
+    ]
+  },
+  {
+    "old": "round17 > rename with the closed summary repairs a drifted kept-body archive",
+    "oracle": "golden",
+    "source": "src/round17.test.ts:26",
+    "cases": [
+      "099da8c2f2ed670a",
+      "15e43046631475f9",
+      "237080d0e1ddb2f2",
+      "e4a3f056f84127aa"
+    ]
+  },
+  {
+    "old": "round17 > check treats escaped archive pipes as the same summary",
+    "oracle": "golden",
+    "source": "src/round17.test.ts:42",
+    "cases": [
+      "0ccebc5197c554c5",
+      "c88e403d45f67738",
+      "cdc1485dbf446434"
+    ]
+  },
+  {
+    "old": "round17 > close --keep-body does not release IDs from a body table into the appendix",
+    "oracle": "golden",
+    "source": "src/round17.test.ts:55",
+    "cases": [
+      "7819167b47dafd99",
+      "784276504bd0825d",
+      "897b80ea1c0fb18d",
+      "bd5c0825189a2c23",
+      "e6f30ea76b8b1d27"
+    ]
+  },
+  {
+    "old": "round19 > #100 an archive's end marker isolates an unfinished comment from later citations",
+    "oracle": "golden",
+    "source": "src/round19.test.ts:70",
+    "cases": [
+      "3b20b99faa5febf1",
+      "fe7760f6c1c6a24e"
+    ]
+  },
+  {
+    "old": "round20 > close/reopen preserves existing EOF blanks after an appendix",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:37",
+    "cases": [
+      "c28bbd672a9c818e",
+      "ead29807d1291ed3"
+    ]
+  },
+  {
+    "old": "round20 > check reports kept-body archives in every appendix section",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:45",
+    "cases": [
+      "0c63c48bdd7e5e38",
+      "8d34613381687689",
+      "bf2285cb25996f56"
+    ]
+  },
+  {
+    "old": "round20 > reopen and check agree on tab-separated archive IDs",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:58",
+    "cases": [
+      "02dd57193e4af9d1",
+      "79da735a7975c96b",
+      "bf56779bb1d3a257"
+    ]
+  },
+  {
+    "old": "round20 > check and rename agree on archive headings with closing ATX hashes",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:71",
+    "cases": [
+      "4447dc89f41c4e06",
+      "701499c9deaf3803",
+      "83840d1b679f8946",
+      "cc788f14889686d7"
+    ]
+  },
+  {
+    "old": "round20 > check and rename recognize archive summaries containing U+2028",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:115",
+    "cases": [
+      "36a4b1bd00bae7cf",
+      "97abab04163bc4c6",
+      "f2389cedd183cac6"
+    ]
+  },
+  {
+    "old": "round20 > reopen restores an archive summary containing U+2028",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:130",
+    "cases": [
+      "76df09015e5a971c",
+      "d3a516f54da6a705",
+      "d8f36f97a8f5cd05"
+    ]
+  },
+  {
+    "old": "round20 > reopen accepts U+2028 in both closed summary copies",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:142",
+    "cases": [
+      "1fb6641e26a638e9",
+      "2be0e7f02db59a7c",
+      "5a5bebe605ca2a09",
+      "f157c228c10a3f2e"
+    ]
+  },
+  {
+    "old": "round20 > rename recognizes archives after a fence info string containing U+2028",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:157",
+    "cases": [
+      "86eb0801c9152936",
+      "90433892faa7d3a9",
+      "b5519cc24d36619d"
+    ]
+  },
+  {
+    "old": "round20 > close ignores archive-shaped headings outside appendix sections",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:170",
+    "cases": [
+      "5f13b5380362fd90",
+      "87474d4bcaa43d15"
+    ]
+  },
+  {
+    "old": "round20 > close preserves unfenced archive marker text in a v3 payload",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:182",
+    "cases": [
+      "49edbada74a2e6da",
+      "53189bf6fb63e207",
+      "591b36183a06ef05",
+      "af4a5a9e701856fc",
+      "b121721e95e38421",
+      "ea85d021940ac96a"
+    ]
+  },
+  {
+    "old": "round20 > rename updates archive headings in every appendix section",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:198",
+    "cases": [
+      "b3e4f2d52c247d07",
+      "e884afbe8195e1eb"
+    ]
+  },
+  {
+    "old": "round20 > reopen refuses multiple archives across appendix sections without changing the ledger",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:208",
+    "cases": [
+      "2bd18a24489121a8",
+      "5740352f0cbd8e2f"
+    ]
+  },
+  {
+    "old": "round20 > close --keep-body and reopen preserve whitespace-only body edge lines",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:219",
+    "cases": [
+      "03754f2e64297e16",
+      "93a3c25c83db7071"
+    ]
+  },
+  {
+    "old": "round20 > close/reopen preserves marked archive body edge whitespace",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:233",
+    "cases": [
+      "244937476380b139",
+      "cc1165dae64d8049"
+    ]
+  },
+  {
+    "old": "round20 > close/reopen preserves provenance-shaped blockquotes in the body",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:246",
+    "cases": [
+      "03e1da27e53ca746",
+      "40cc6c6d3a37a09f"
+    ]
+  },
+  {
+    "old": "round20 > close/reopen preserves a body block shaped like the old archive envelope",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:256",
+    "cases": [
+      "46c907f3ef1b9abc",
+      "a1eb14d24ef48f32",
+      "f62b211181377709"
+    ]
+  },
+  {
+    "old": "round20 > new archives use explicit payload boundaries without a provenance line",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:280",
+    "cases": [
+      "0bcbcefb337088e5",
+      "1218f2250418d3fe",
+      "84222916a48d0497"
+    ]
+  },
+  {
+    "old": "round20 > reopen refuses a new-format archive missing its end marker",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:294",
+    "cases": [
+      "c24d5f7934b340a8",
+      "e313a4da77d2d021"
+    ]
+  },
+  {
+    "old": "round20 > reopen handles a legacy archive heading at EOF",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:306",
+    "cases": [
+      "5a1ed9167b9d28fe",
+      "ed62f19d085b0bce"
+    ]
+  },
+  {
+    "old": "round20 > reopen preserves a start-marker literal inside a legacy payload",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:316",
+    "cases": [
+      "001070faabf6345c",
+      "78f15dae83a413f4",
+      "e5c5f905ecf2233b"
+    ]
+  },
+  {
+    "old": "round20 > reopen does not truncate a legacy payload at a literal end marker",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:327",
+    "cases": [
+      "017e18ec1d8cef7f",
+      "21d1e85048eda67b",
+      "889ce5cd458c6458"
+    ]
+  },
+  {
+    "old": "round20 > reopen preserves edge whitespace from a legacy markerless archive",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:345",
+    "cases": [
+      "679b8d7ae76a9f73",
+      "79219e035fb758cb"
+    ]
+  },
+  {
+    "old": "round20 > reopen keeps a whitespace-only separator before a legacy markerless archive",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:368",
+    "cases": [
+      "10fb00ad302bbde6",
+      "67621cf4a1fd2967",
+      "a93c05507e68c573"
+    ]
+  },
+  {
+    "old": "round20 > reopen does not preserve appendix blanks as new terminal lines",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:385",
+    "cases": [
+      "3c84a2dbd85a4baa",
+      "3dabbe6e0b0ff78d"
+    ]
+  },
+  {
+    "old": "round20 > reopen restores four blank separator lines before the final issue",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:398",
+    "cases": [
+      "22342436a8aff6fb",
+      "862260b4cfdf8e48"
+    ]
+  },
+  {
+    "old": "round20 > reopen inserts the final body before a later H1",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:416",
+    "cases": [
+      "350913e7efda1a31",
+      "4769c6bd6c1f4444",
+      "9eb53bc1b132db14"
+    ]
+  },
+  {
+    "old": "round20 > reopen keeps one separator for a final issue in a no-final-newline file",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:439",
+    "cases": [
+      "4421c3714f1a165f",
+      "69bec7793f3a6482"
+    ]
+  },
+  {
+    "old": "round20 > reopen restores terminal blank lines from the final archived issue body",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:459",
+    "cases": [
+      "0e794965dbaed1c5",
+      "68610397f5dad04a",
+      "dc400ead14199c46"
+    ]
+  },
+  {
+    "old": "round20 > reopen preserves archived final-body trailing blank lines",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:473",
+    "cases": [
+      "10c0bc75fab947c5",
+      "68698634357b6284"
+    ]
+  },
+  {
+    "old": "round20 > a unique archive is readable across duplicate appendices but reopen refuses",
+    "oracle": "golden",
+    "source": "src/round20.test.ts:486",
+    "cases": [
+      "01318d59c6e8019f",
+      "343fc023d7b1751d",
+      "38555c1fe57117e6",
+      "4b56ff6025a3813f"
+    ]
+  },
+  {
+    "old": "round21 > closed keep-body archives are readable by show and list",
+    "oracle": "golden",
+    "source": "src/round21.test.ts:19",
+    "cases": [
+      "3388e0872225190f",
+      "6a39b392baae8a5e",
+      "9372e243dad9a550",
+      "a782bb8e9a0c1394",
+      "c1b7975614f6f09f"
+    ]
+  },
+  {
+    "old": "round21 > archive reads refuse duplicate copies across appendix sections",
+    "oracle": "golden",
+    "source": "src/round21.test.ts:38",
+    "cases": [
+      "4df84dcd6e82c98b",
+      "7b5712e3dc604a23",
+      "d4d4c164f180663a",
+      "f61bcb544f2302b8"
+    ]
+  },
+  {
+    "old": "round21 > archive reads withhold malformed v2 payload boundaries",
+    "oracle": "golden",
+    "source": "src/round21.test.ts:58",
+    "cases": [
+      "12e9a282a6d71184",
+      "53d5710df31a4473",
+      "d15a0a4bc4125160"
+    ]
+  },
+  {
+    "old": "round21 > criteria ends after its final list before ordinary status prose",
+    "oracle": "golden",
+    "source": "src/round21.test.ts:94",
+    "cases": [
+      "8a6b29de410eafd4",
+      "9cb5610f857a1f3f",
+      "c47ef3ca5b40d6c6"
+    ]
+  },
+  {
+    "old": "round21 > criteria keeps bullet-list continuations at their marker content column",
+    "oracle": "golden",
+    "source": "src/round21.test.ts:119",
+    "cases": [
+      "2279b3c1623885a8",
+      "5074cd19e6449d8d",
+      "54fee656915bcc6e"
+    ]
+  },
+  {
+    "old": "round21 > criteria keeps parent-list continuations after nested list items",
+    "oracle": "golden",
+    "source": "src/round21.test.ts:139",
+    "cases": [
+      "1bea5dedb0fb10d6",
+      "d3d7aaf072292d92",
+      "f791dcd983da11a6"
+    ]
+  },
+  {
+    "old": "round22 > write-time W201 hint > body --append warns when it pushes an issue over the limits",
+    "oracle": "golden",
+    "source": "src/round22.test.ts:65",
+    "cases": [
+      "07deaea206ba77ef"
+    ]
+  },
+  {
+    "old": "round22 > write receipts > body, close, reopen, new, split and limits all report",
+    "oracle": "golden",
+    "source": "src/round22.test.ts:85",
+    "cases": [
+      "098235fabf61e6a1",
+      "4dc0eb7a8e3e53bc",
+      "53e69399cd32b8bd",
+      "6fa890964c1508eb",
+      "bbc49fe5d617ccbb"
+    ]
+  },
+  {
+    "old": "round22 > reopen keeps a generated appendix with a user's HTML comment",
+    "oracle": "golden",
+    "source": "src/round22.test.ts:135",
+    "cases": [
+      "2e9e7dd35c51aa72",
+      "fbb4e5da0a9b483d"
+    ]
+  },
+  {
+    "old": "round22 > check measures only the archive payload, leaving unrelated trailing notes outside W201",
+    "oracle": "golden",
+    "source": "src/round22.test.ts:146",
+    "cases": [
+      "2b5169b8e3cb9477",
+      "782b03a150d262e8",
+      "e832019e1f42eaa6"
+    ]
+  },
+  {
+    "old": "round23 > comment-only supplemental criteria do not block close",
+    "oracle": "golden",
+    "source": "src/round23.test.ts:18",
+    "cases": [
+      "675b4aa3ca3f5d0e",
+      "7aa1b6048a9357b9",
+      "c7ec8101ef448261"
+    ]
+  },
+  {
+    "old": "round23 > closed show and batch list expose criteria blocks from the same unique archive",
+    "oracle": "golden",
+    "source": "src/round23.test.ts:57",
+    "cases": [
+      "117026d19b5b1c51",
+      "232d7564a8591017",
+      "626f5ca11c072a8d",
+      "7d2db70b57f32add",
+      "95c8d843abca4cd3"
+    ]
+  },
+  {
+    "old": "round24 > valid v2 and duplicate archive payloads are excluded from W202",
+    "oracle": "golden",
+    "source": "src/round24.test.ts:79",
+    "cases": [
+      "1f8a5e3604e1167c",
+      "2be5fe8f46ceb53b",
+      "72161f8db27fa67e",
+      "f1ee66ec4a3fd122"
+    ]
+  },
+  {
+    "old": "round24 > malformed v2 archive payloads stay visible to W202",
+    "oracle": "golden",
+    "source": "src/round24.test.ts:97",
+    "cases": [
+      "2dfcad364f48a3f5",
+      "56236335ab851419",
+      "69c08de850276204",
+      "92a9a74d89a28cd1"
+    ]
+  },
+  {
+    "old": "round24 > post-end marker-shaped appendix text is outside the v3 payload and remains readable",
+    "oracle": "golden",
+    "source": "src/round24.test.ts:111",
+    "cases": [
+      "207ae1d6ac237a4d",
+      "52ff73d667c7ffa2",
+      "94e2f8e800b26d39",
+      "a94624007071c745",
+      "d6372659f5c929de"
+    ]
+  },
+  {
+    "old": "round35-batch > check --json exposes the reference ceiling W271 uses",
+    "oracle": "golden",
+    "source": "src/round35-batch.test.ts:17",
+    "cases": [
+      "20a334e06712aa25",
+      "53c605e7aec9796e",
+      "efb7644f81a0ded5"
+    ]
+  },
+  {
+    "old": "round35-batch > repeated close notes for one id are stored and listed in key order",
+    "oracle": "golden",
+    "source": "src/round35-batch.test.ts:27",
+    "cases": [
+      "15acc57d6a2954d6",
+      "339e5664bf6df788",
+      "566056fb7bcd026a",
+      "b0ba730d7b6b43e1",
+      "c405d0b32f2519bb"
+    ]
+  },
+  {
+    "old": "round35-batch > a note for another id still goes to the top of 附录",
+    "oracle": "golden",
+    "source": "src/round35-batch.test.ts:41",
+    "cases": [
+      "451c305cf8da472c",
+      "d78daec4ea1779a8"
+    ]
+  },
+  {
+    "old": "round35-batch1 > body --from-manifest leaves the same bytes as the equivalent single body writes",
+    "oracle": "golden",
+    "source": "src/round35-batch1.test.ts:18",
+    "cases": [
+      "356df9fac5be17a3",
+      "777c10c647d63c21",
+      "83d048b2918bb358",
+      "a4e6ae715563f74e"
+    ]
+  },
+  {
+    "old": "round35-batch1 > #202 an existing W273 does not block close paths that write the appendix",
+    "oracle": "golden",
+    "source": "src/round35-batch1.test.ts:44",
+    "cases": [
+      "05d004abf610fbda",
+      "096f17c979bc1727",
+      "536f7f6e4614772f",
+      "5d4b1d03de08d8f4",
+      "5ee465a5b8d78b3b",
+      "c5c3942d0aa0b925",
+      "c7ba51f8bd79205b",
+      "d867c692138d57e2",
+      "f459915a32f11fdb"
+    ]
+  },
+  {
+    "old": "round35-batch1 > #204 close --note --json reports the removal and the note key once",
+    "oracle": "golden",
+    "source": "src/round35-batch1.test.ts:95",
+    "cases": [
+      "55fc32444b94592b"
+    ]
+  },
+  {
+    "old": "round35-batch1 > #194 close --keep-body --note reports the archive heading line",
+    "oracle": "golden",
+    "source": "src/round35-batch1.test.ts:104",
+    "cases": [
+      "f052ae00f6ca5d61"
+    ]
+  },
+  {
+    "old": "round35-batch1 > #201 the duplicate-label refusal uses file line numbers",
+    "oracle": "golden",
+    "source": "src/round35-batch1.test.ts:121",
+    "cases": [
+      "273fa718bc2926cd",
+      "924c9da4bdf73101"
+    ]
+  },
+  {
+    "old": "round35-batch1 > #176 an empty canonical plus **判据（不变）** list merges and then closes",
+    "oracle": "golden",
+    "source": "src/round35-batch1.test.ts:131",
+    "cases": [
+      "283eb2127e339362",
+      "a85f83653002299b",
+      "a8e2c84557d7a227",
+      "b62bdfb20ff253a7"
+    ]
+  },
+  {
+    "old": "round35-batch1 > #171 W271's 'register the id' works: new --id registers a prose-reserved number",
+    "oracle": "golden",
+    "source": "src/round35-batch1.test.ts:143",
+    "cases": [
+      "0c3e9d810e6d1c83",
+      "50a607761a758a40",
+      "9428ab7af7b820f8",
+      "d05663e58e91609b"
+    ]
+  },
+  {
+    "old": "round35-batch1 > #104 standard synonyms (验收标准/完成标准/判定标准/必须满足) get a hint and a mechanical rename",
+    "oracle": "golden",
+    "source": "src/round35-batch1.test.ts:153",
+    "cases": [
+      "1b699760148e075c",
+      "2a4302097215936b",
+      "6632bdea435bdf20",
+      "7a3553853ae51931",
+      "8843081db0a97fbf",
+      "95994b0a7fb43c8a",
+      "acbccf70b1b4908b",
+      "ad014fb9031a7cc1",
+      "b55b3fa908b901b2",
+      "c2af45bb9378d6ea",
+      "c477594a79a691f8",
+      "c4d89e763f636a1e",
+      "c8030d6bb71a220d",
+      "d11057c692e856e5",
+      "d56fbeea0c7399d3",
+      "efbb10b07348b0f2"
+    ]
+  },
+  {
+    "old": "round36-prune-archive > a body that reserved an id by reference: 3, naming it",
+    "oracle": "golden",
+    "source": "src/round36-prune-archive.test.ts:81",
+    "cases": [
+      "5e513ebb659307d3",
+      "fd1333d17ebef623"
+    ]
+  },
+  {
+    "old": "round36-reopen-archive > neither kept body nor pointer (e.g. after --drop-body): skeleton, as before",
+    "oracle": "golden",
+    "source": "src/round36-reopen-archive.test.ts:110",
+    "cases": [
+      "7a0692c6e1dd2a9e",
+      "a5d10f7e1b376dfa"
+    ]
+  },
+  {
+    "old": "round36-small > #209 manifest body errors carry one prefix and name the item file; inner issue headings are refused",
+    "oracle": "golden",
+    "source": "src/round36-small.test.ts:150",
+    "cases": [
+      "10a0528c8c44a08a",
+      "a8ffd32e7da2cac3",
+      "a93b24c3437cdbb7"
+    ]
+  },
+  {
+    "old": "round37-archive-edge > a pointer next to a kept body: the kept body is shown and the conflict named",
+    "oracle": "golden",
+    "source": "src/round37-archive-edge.test.ts:100",
+    "cases": [
+      "0e57f3560c9a0ffb",
+      "797c175cb1b460ec",
+      "c7d16eff2b1f319a"
+    ]
+  },
+  {
+    "old": "round37-manifest > a bare CR in an item file uses the #ID: item file prefix",
+    "oracle": "golden",
+    "source": "src/round37-manifest.test.ts:19",
+    "cases": [
+      "671abd52a3778651",
+      "c049ed6d77b3c302"
+    ]
+  },
+  {
+    "old": "round37-marker-guard > body --from-manifest: refused without \"(archived)\", allowed with it",
+    "oracle": "golden",
+    "source": "src/round37-marker-guard.test.ts:82",
+    "cases": [
+      "8ce6de985dad8ef5",
+      "c54abfe24f0da022",
+      "ef94850ffe2da84e"
+    ]
+  },
+  {
+    "old": "round37-marker-guard > plain prune of a kept body holding a marker is refused; prune --to-archive moves it into a frame",
+    "oracle": "golden",
+    "source": "src/round37-marker-guard.test.ts:118",
+    "cases": [
+      "0008e593cdbd77d3",
+      "577865850e33d56b",
+      "90ab8adae54807e4"
+    ]
+  },
+  {
+    "old": "round39-docs-text > #193: W250 on a range row says split first",
+    "oracle": "golden",
+    "source": "src/round39-docs-text.test.ts:105",
+    "cases": [
+      "0e57f3560c9a0ffb",
+      "3beb8bafdb56e9b1",
+      "af129ae7bf60a473"
+    ]
+  },
+  {
+    "old": "round39-input-snapshot > close --criteria-file: changed input is E132",
+    "oracle": "golden",
+    "source": "src/round39-input-snapshot.test.ts:91",
+    "cases": [
+      "17a78d6de45a1afc",
+      "b588b816d46bc461"
+    ]
+  },
+  {
+    "old": "round39-input-snapshot > narrow --note-file and --criteria-file: changed input is E132",
+    "oracle": "golden",
+    "source": "src/round39-input-snapshot.test.ts:119",
+    "cases": [
+      "9bd3783605cb462d",
+      "d71fd258ddef1730"
+    ]
+  },
+  {
+    "old": "round39-input-snapshot > swapping input flags between preview and apply still applies",
+    "oracle": "golden",
+    "source": "src/round39-input-snapshot.test.ts:133",
+    "cases": [
+      "0854526ecbd1e85d",
+      "2cf66bf2eac84366"
+    ]
+  },
+  {
+    "old": "round39-next-command > prune --dry-run applies with --confirm --if-unchanged S-I",
+    "oracle": "golden",
+    "source": "src/round39-next-command.test.ts:68",
+    "cases": [
+      "02b1adc500d1f5e9",
+      "2d04b2c58328c697",
+      "97a0607db4077118",
+      "9fa7a694566f98de"
+    ]
+  },
+  {
+    "old": "round39-next-command > close --note --dry-run applies with --if-plan",
+    "oracle": "golden",
+    "source": "src/round39-next-command.test.ts:74",
+    "cases": [
+      "1f2d421855b2c1e0",
+      "a8d1067cc60401b9",
+      "f83f8465e95a9ed4"
+    ]
+  },
+  {
+    "old": "round39-next-command > sync --criteria-items --dry-run applies with --confirm --if-unchanged S-I",
+    "oracle": "golden",
+    "source": "src/round39-next-command.test.ts:87",
+    "cases": [
+      "2ac5a2fe44aebfdf",
+      "58e8b4f34bcd4f10",
+      "8f47ebbc2b417224",
+      "a48b67ba69ed06b5"
+    ]
+  },
+  {
+    "old": "round39-next-command > compact --dry-run applies with --if-plan",
+    "oracle": "golden",
+    "source": "src/round39-next-command.test.ts:93",
+    "cases": [
+      "177eb23a7193b2e2",
+      "3abd60fdeabfbe19",
+      "f0fa09b5347b258a"
+    ]
+  },
+  {
+    "old": "round39-paren-label > paren label without colon anchors --label and --before",
+    "oracle": "golden",
+    "source": "src/round39-paren-label.test.ts:29",
+    "cases": [
+      "47d385cf834a3f4c",
+      "9725b629f4a2bbd7"
+    ]
+  },
+  {
+    "old": "round39-paren-label > W261 receipt and check name the same line and the unreadable line",
+    "oracle": "golden",
+    "source": "src/round39-paren-label.test.ts:53",
+    "cases": [
+      "3a1a7f3555184e3e",
+      "6ee7cdaea056383d",
+      "c77863e28347a76c",
+      "e7cbdb267861b596"
+    ]
+  },
+  {
+    "old": "round39-paren-label > an unreadable-looking line inside another criteria block is not named",
+    "oracle": "golden",
+    "source": "src/round39-paren-label.test.ts:72",
+    "cases": [
+      "1ced0565f465d190",
+      "f8bc86d6bdd79a3b"
+    ]
+  },
+  {
+    "old": "round39-small-fixes > #234 an open-row close --note is never deduplicated (close → reopen → same note closes)",
+    "oracle": "golden",
+    "source": "src/round39-small-fixes.test.ts:71",
+    "cases": [
+      "093c07506744cd06",
+      "45693592fc2d8ff3",
+      "9ba2ab1070866f0c",
+      "b9a0c6ec62fe774c",
+      "ef987d7ea5c7a065"
+    ]
+  },
+  {
+    "old": "round39-small-fixes > #124 cell and criteriaItems agree when a fence follows the criteria list",
+    "oracle": "golden",
+    "source": "src/round39-small-fixes.test.ts:140",
+    "cases": [
+      "09805d1a0dd87bcd",
+      "0ddf4ae9593798b2",
+      "1fcecc1a63c94aa2",
+      "465192f673cd0dfc",
+      "47cef4405ea0720b",
+      "51205612e7ea07c1",
+      "61ec003d2f6acf48",
+      "63c9ca4eff9cbf35",
+      "832081e7f1fea0a5",
+      "9c3b8b534aaf1809",
+      "de049865bcbf91c7",
+      "f896fb1cf90adba8"
+    ]
+  },
+  {
+    "old": "round40-appendix-intro > sync --criteria-items records go under the intro",
+    "oracle": "golden",
+    "source": "src/round40-appendix-intro.test.ts:97",
+    "cases": [
+      "08a55c935c1b22cb",
+      "1c1f0903a2f49718",
+      "2927c0bfa701fa2e",
+      "4448f4e8eb63c0d6",
+      "9b58f0f513071f4e",
+      "f7193f8f9fbceb94"
+    ]
+  },
+  {
+    "old": "round40-expunge > --json receipt carries expunged ids and the target",
+    "oracle": "golden",
+    "source": "src/round40-expunge.test.ts:95",
+    "cases": [
+      "ac637f920c3d521b",
+      "d9d88cb41ccfee4a"
+    ]
+  },
+  {
+    "old": "round40-expunge > a second expunge appends rows only, under the same header",
+    "oracle": "golden",
+    "source": "src/round40-expunge.test.ts:109",
+    "cases": [
+      "d9d88cb41ccfee4a",
+      "ec5a332e41c44945",
+      "f1cf6c87a348e810",
+      "f4c29c88fd2da9c6"
+    ]
+  },
+  {
+    "old": "round40-missing-ids > an id a close note reserves is not W282",
+    "oracle": "golden",
+    "source": "src/round40-missing-ids.test.ts:97",
+    "cases": [
+      "824e750dbe9be293",
+      "d49ccc88c430ce76"
+    ]
+  },
+  {
+    "old": "round40-refusal-copy > round 41 E2: a stamped sentence-form round with a list appends without W268",
+    "oracle": "golden",
+    "source": "src/round40-refusal-copy.test.ts:41",
+    "cases": [
+      "38d4b3d75086af32",
+      "7377b4b0b0db3f15",
+      "91dcf5cfd6aad7d4",
+      "b9d1bc270c135562"
+    ]
+  },
+  {
+    "old": "round40-refusal-copy > append dry-run prints the W281 note like the real write",
+    "oracle": "golden",
+    "source": "src/round40-refusal-copy.test.ts:51",
+    "cases": [
+      "43976cad55f25556",
+      "91dcf5cfd6aad7d4",
+      "94c5a5f01a9fd97a",
+      "9aa29eac6ce55439"
+    ]
+  },
+  {
+    "old": "round40-relabel > a closed issue is refused",
+    "oracle": "golden",
+    "source": "src/round40-relabel.test.ts:115",
+    "cases": [
+      "b179735c69ece660",
+      "c8a12e96a18c2431",
+      "f552a220e5dbc7b9"
+    ]
+  },
+  {
+    "old": "round40-supersedes > --supersedes writes a new frame with the attribute; the old frame stays",
+    "oracle": "golden",
+    "source": "src/round40-supersedes.test.ts:35",
+    "cases": [
+      "10b35c714c1c20d4",
+      "22b9095eba1a52a2",
+      "934b86ae93993563",
+      "b78c1ea5365ef3cd",
+      "bd224ccfc0c2ab3d"
+    ]
+  },
+  {
+    "old": "round40-supersedes > --supersedes always writes, even with the same text as the latest note",
+    "oracle": "golden",
+    "source": "src/round40-supersedes.test.ts:96",
+    "cases": [
+      "2a55d2588323ebaa",
+      "934b86ae93993563",
+      "e04c24e98febed7f"
+    ]
+  },
+  {
+    "old": "round40-supersedes > an open (reopened) row can close with --supersedes an earlier key",
+    "oracle": "golden",
+    "source": "src/round40-supersedes.test.ts:119",
+    "cases": [
+      "0ab4fd8fb378a313",
+      "3dcb919089459acd",
+      "409da1981231d9c7",
+      "934b86ae93993563",
+      "bdd75a44a9c4a6c2",
+      "ce1c2d20115544b8",
+      "e139e724dab95604"
+    ]
+  },
+  {
+    "old": "round40-supersedes > a hand-edited dangling, cross-id, later or twice-superseded marker is W273",
+    "oracle": "golden",
+    "source": "src/round40-supersedes.test.ts:155",
+    "cases": [
+      "0ab650f37818cbbd",
+      "22a1b62978c69742",
+      "4b0738d76188026d",
+      "50410a24a9cea374",
+      "716eedd869a3adf2",
+      "73e2d3acd06e590b",
+      "77e7a7c53b93172e",
+      "934b86ae93993563",
+      "a063c254d24dd080",
+      "b288dc5d059e43c0",
+      "b4162a8a38e40f42",
+      "b52018783baf31fe",
+      "b78c1ea5365ef3cd",
+      "d3e337c9a92dfe13",
+      "ef7cab6015c79603"
+    ]
+  },
+  {
+    "old": "round40-supersedes > fix wave: show never presents an invalid relation (W273) as a link",
+    "oracle": "golden",
+    "source": "src/round40-supersedes.test.ts:196",
+    "cases": [
+      "1fbaaa7daac3cdf5",
+      "261e4c22363360ce",
+      "314f5e82b34f137c",
+      "53dbab34dd447c37",
+      "6e69367ad34afad7",
+      "752db74199a7538b",
+      "8210af56ea6f2fe0",
+      "934b86ae93993563",
+      "979f5ffa7e483cb3",
+      "b1012d07ba1638f1",
+      "fef98ea278f60fc6"
+    ]
+  },
+  {
+    "old": "round40-supersedes > fix wave: --note-file works with --supersedes",
+    "oracle": "golden",
+    "source": "src/round40-supersedes.test.ts:230",
+    "cases": [
+      "267242d32b7ae5e1",
+      "934b86ae93993563",
+      "f93f24dc33298015"
+    ]
+  },
+  {
+    "old": "round41-append-review-label > three same-day review appends become the label, 2 and 3, each stamped",
+    "oracle": "golden",
+    "source": "src/round41-append-review-label.test.ts:32",
+    "cases": [
+      "1b5a8bcc92e38dfb",
+      "53a8cd1c7c568317",
+      "564301f91f3ede71",
+      "7883ba48073cee40"
+    ]
+  },
+  {
+    "old": "round41-closing-criteria > a body whose **关闭时判据** matches 验收判据 (or is empty) has no W285",
+    "oracle": "golden",
+    "source": "src/round41-closing-criteria.test.ts:162",
+    "cases": [
+      "34dc21463e4be0e1",
+      "94aa8d24f6995e57",
+      "c91eb1b17b70619f"
+    ]
+  },
+  {
+    "old": "round41-criteria-copy > A11: close --keep-body numbers two criteria blocks like the read view",
+    "oracle": "golden",
+    "source": "src/round41-criteria-copy.test.ts:60",
+    "cases": [
+      "734bd38a562d0ecf",
+      "7ed11c4a20b37f5e",
+      "d4d031a37cf5c852"
+    ]
+  },
+  {
+    "old": "round41-hidden-appendix > a closed fence example under ## 怎么用 is not reported as W266",
+    "oracle": "golden",
+    "source": "src/round41-hidden-appendix.test.ts:70",
+    "cases": [
+      "42c09da5f67e8286",
+      "d3819dff8c7b2b7e"
+    ]
+  },
+  {
+    "old": "round41-ids > a close-note-held id cited in prose is not retired by sync --expunged",
+    "oracle": "golden",
+    "source": "src/round41-ids.test.ts:45",
+    "cases": [
+      "66e282f9220300a2",
+      "82389aee5a425181",
+      "f53513036ae4daa4"
+    ]
+  },
+  {
+    "old": "round41-preview-hashes > a preview with changes keeps its apply hint and next:",
+    "oracle": "golden",
+    "source": "src/round41-preview-hashes.test.ts:56",
+    "cases": [
+      "7102ed3092116336"
+    ]
+  },
+  {
+    "old": "round41-preview-verbs > prune preview receipt",
+    "oracle": "golden",
+    "source": "src/round41-preview-verbs.test.ts:35",
+    "cases": [
+      "02b1adc500d1f5e9",
+      "97a0607db4077118"
+    ]
+  },
+  {
+    "old": "round41-preview-verbs > compact preview receipt",
+    "oracle": "golden",
+    "source": "src/round41-preview-verbs.test.ts:40",
+    "cases": [
+      "f0fa09b5347b258a"
+    ]
+  },
+  {
+    "old": "round41-preview-verbs > body --append preview receipt",
+    "oracle": "golden",
+    "source": "src/round41-preview-verbs.test.ts:55",
+    "cases": [
+      "373a0a60aa927891"
+    ]
+  },
+  {
+    "old": "round41-preview-verbs > expunge preview receipt",
+    "oracle": "golden",
+    "source": "src/round41-preview-verbs.test.ts:58",
+    "cases": [
+      "209b0f507a3347a8"
+    ]
+  },
+  {
+    "old": "round41-tails > manifest: an item differing from the current body only by trailing blank lines is (no changes), no replaced receipt",
+    "oracle": "golden",
+    "source": "src/round41-tails.test.ts:73",
+    "cases": [
+      "235f20d022849b99",
+      "eaa9cfd7f5f7bc91"
+    ]
+  },
+  {
+    "old": "round41-tails > manifest: changing one word in the middle is still replaced",
+    "oracle": "golden",
+    "source": "src/round41-tails.test.ts:89",
+    "cases": [
+      "235f20d022849b99",
+      "e32afa155480d6d1"
+    ]
+  },
+  {
+    "old": "round42-batch-summary > batch preview and apply report matching totals before the final next line",
+    "oracle": "golden",
+    "source": "src/round42-batch-summary.test.ts:26",
+    "cases": [
+      "070cc89f093304fe",
+      "a440bdcdec0af763",
+      "ff8b62c87a3d13b1"
+    ]
+  },
+  {
+    "old": "round42-expunge-merge > a suffixed merge target is a different id: #98a is not covered by #98",
+    "oracle": "golden",
+    "source": "src/round42-expunge-merge.test.ts:58",
+    "cases": [
+      "0e07bed7187a7672",
+      "d8c2b4f48aed22dd",
+      "e5e09c78cec93b5f"
+    ]
+  },
+  {
+    "old": "round42-expunge-merge > a remaining range row still covers the target: no refusal",
+    "oracle": "golden",
+    "source": "src/round42-expunge-merge.test.ts:88",
+    "cases": [
+      "069e6b0e569f0a88",
+      "3c5bf345f1902b20",
+      "bd51d7d0bb1bcee1"
+    ]
+  },
+  {
+    "old": "round42-expunge-to > malformed destination metadata gives a note and survives a successful expunge",
+    "oracle": "golden",
+    "source": "src/round42-expunge-to.test.ts:142",
+    "cases": [
+      "3ac57b48f47b1b04",
+      "6bbc92c3c648a43c",
+      "8ec15262be464c28",
+      "e7330369a5552988"
+    ]
+  },
+  {
+    "old": "round42-token-identity > a same-content copy is another file: exit 4 with no bytes written to the copy",
+    "oracle": "golden",
+    "source": "src/round42-token-identity.test.ts:36",
+    "cases": [
+      "1d6e0d91264f32f6",
+      "651181e977f807c3",
+      "e9454a00c563bce1"
+    ]
+  },
+  {
+    "old": "round42-token-identity > body --drop-block rejects the wrong-file token and writes nothing",
+    "oracle": "golden",
+    "source": "src/round42-token-identity.test.ts:110",
+    "cases": [
+      "422cbcdd5093ef2b",
+      "6b52db4638c3db5a"
+    ]
+  },
+  {
+    "old": "round42-token-identity > expunge rejects the wrong-file token and writes nothing",
+    "oracle": "golden",
+    "source": "src/round42-token-identity.test.ts:122",
+    "cases": [
+      "362075bd1f673783",
+      "45648f796b779c3a"
+    ]
+  },
+  {
+    "old": "round42-token-identity > an already-open issue still rejects a preview token for another file",
+    "oracle": "golden",
+    "source": "src/round42-token-identity.test.ts:152",
+    "cases": [
+      "ce7f466512d52452",
+      "e9454a00c563bce1"
+    ]
   }
 ]

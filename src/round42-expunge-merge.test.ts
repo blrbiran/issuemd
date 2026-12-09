@@ -55,25 +55,6 @@ test("expunging only the dependent leaves the target and succeeds", async () => 
   expect(checked.stdout).not.toContain("W210");
 });
 
-test("a suffixed merge target is a different id: #98a is not covered by #98", async () => {
-  // #98a exists: expunging #98 cannot dangle #91, which merges into #98a.
-  const with98a = fixture(mergedLedger("| 91 | 并入 | | 重复的导出器 | 并入 #98a |\n| 98a | 已修 | | 新导出器 | 已替换 |\n| 98 | 已修 | | 旧导出器 | 已替换 |\n"));
-  const target = targetOf(with98a);
-  const r = await run(["expunge", with98a, "98", "--to", target, "--dry-run"]);
-  expect(r.code).toBe(0);
-  expect(r.stderr).not.toContain("would leave it dangling");
-  expect(existsSync(target)).toBe(false);
-
-  // Only #98 exists: #91 merges into the missing #98a, which check already
-  // reports as W210. Expunging #98 is not what made it dangle, so it applies.
-  const only98 = fixture(mergedLedger("| 91 | 并入 | | 重复的导出器 | 并入 #98a |\n| 98 | 已修 | | 旧导出器 | 已替换 |\n"));
-  const w210 = JSON.parse((await run(["check", only98, "--json"])).stdout).warnings.filter((w: { code: string }) => w.code === "W210");
-  expect(w210.map((w: { id: string }) => w.id)).toEqual(["91"]);
-  const other = await run(["expunge", only98, "98", "--to", targetOf(only98), "--dry-run"]);
-  expect(other.code).toBe(0);
-  expect(other.stderr).not.toContain("would leave it dangling");
-});
-
 test("more than five dangling relationships: the first five, then the count", async () => {
   const rows = [91, 92, 93, 94, 95, 96].map((id) => `| ${id} | 并入 | | 重复 ${id} | 并入 #98 |\n`).join("") +
     "| 98 | 已修 | | 旧导出器 | 已替换 |\n";
@@ -85,11 +66,3 @@ test("more than five dangling relationships: the first five, then the count", as
   expect(r.stderr).toContain("… and 1 more");
 });
 
-test("a remaining range row still covers the target: no refusal", async () => {
-  // #99 is held by the range row 99–100, which stays; expunging #98 cannot
-  // dangle #91, and the check must not enumerate the range to decide.
-  const path = fixture(mergedLedger("| 91 | 并入 | | 重复的导出器 | 并入 #99 |\n| 99–100 | 撤回 | | 无记录 | 早期关闭 |\n| 98 | 已修 | | 旧导出器 | 已替换 |\n"));
-  const r = await run(["expunge", path, "98", "--to", targetOf(path), "--dry-run"]);
-  expect(r.code).toBe(0);
-  expect(r.stderr).not.toContain("would leave it dangling");
-});

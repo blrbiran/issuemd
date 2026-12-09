@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { __commitWithArchiveForTest, markerLossProblem, run } from "./cli.js";
 import { parseArchive } from "./archive-file.js";
 import { parseLedger } from "./ledger.js";
-import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, pinnedDate } from "../tests/kit.js";
+
+// Round 73: a pinned date lets the golden corpus replay these tests faithfully.
+pinnedDate("2026-12-08");
 
 // Round 37 Task 6 (spec §15.6, replacing the per-verb list in §8): a write
 // that loses an evidence or section marker is refused unless it moves the
@@ -76,27 +79,6 @@ function expectGuardRefusal(stderr: string, line: number) {
 
 // ---- refused --------------------------------------------------------------
 
-test.skipIf(!archiveWrites)("body --from-manifest: refused without \"(archived)\", allowed with it", async () => {
-  const f = fresh();
-  const body = join(f.dir, "2.md");
-  writeFileSync(body, "**现象**：侧栏固定 240px，无法拖拽。\n\n**验收判据**：重启后保持上次宽度。\n");
-  const manifest = join(f.dir, "m.json");
-  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "2", file: "2.md", allowRemove: ["根因", "期望", "第二轮复核（2026-11-10）"] }] }));
-  const refused = await run(["body", f.path, "--from-manifest", manifest, "--dry-run"]);
-  expect(refused.code).toBe(2);
-  expectGuardRefusal(refused.stderr, markerLine(moved));
-  expectUnchanged(f);
-
-  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ id: "2", file: "2.md", allowRemove: ["根因", "期望", "第二轮复核（2026-11-10）", "(archived)"] }] }));
-  const preview = await run(["body", f.path, "--from-manifest", manifest, "--dry-run"]);
-  expect(preview.code).toBe(0);
-  const token = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
-  const applied = await run(["body", f.path, "--from-manifest", manifest, "--if-plan", token]);
-  expect(applied.code).toBe(0);
-  expect(read(f.path)).not.toContain(marker);
-  expect(applied.stderr).toContain(`#2 evidence ${sha16}`);
-});
-
 // Regression tests (parked item 12): the three below passed before the
 // guard existed — these verbs already refuse or keep the marker for reasons
 // of their own — so they pin today's behaviour rather than prove the guard.
@@ -110,21 +92,6 @@ test.skipIf(!archiveWrites)("the shared gate refuses any write that loses a mark
   expect(result.code).toBe(2);
   expectGuardRefusal(result.stderr, markerLine(moved));
   expectUnchanged(f);
-});
-
-test.skipIf(!archiveWrites)("plain prune of a kept body holding a marker is refused; prune --to-archive moves it into a frame", async () => {
-  const f = fresh();
-  const closed = await run(["close", f.path, "2", "--status", "已修", "--criteria", "ok", "--keep-body"]);
-  expect(closed.code).toBe(0);
-  const kept = read(f.path);
-  expect(kept).toContain(marker);
-  const preview = await run(["prune", f.path, "2", "--dry-run"]);
-  expect(preview.code).toBe(2);
-  expect(preview.stderr).toContain(`#2 evidence ${sha16}`);
-  expect(preview.stderr).toContain("--to-archive");
-  expect(read(f.path)).toBe(kept);
-  const toArchive = await run(["prune", f.path, "2", "--to-archive", "--dry-run"]);
-  expect(toArchive.code).toBe(0);
 });
 
 // ---- allowed --------------------------------------------------------------

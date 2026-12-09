@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, pinnedDate } from "../tests/kit.js";
+
+// Round 73: a pinned date lets the golden corpus replay these tests faithfully.
+pinnedDate("2026-12-08");
 
 // Round 40 fix wave (whole-branch review, W284): a managed block written at
 // the top of 附录 goes after the appendix's intro prose, so the intro is not
@@ -89,19 +92,6 @@ test.skipIf(!archiveWrites)("close --keep-body, then prune --to-archive: the poi
       expect((await run(["prune", path, "3", "--to-archive", "--confirm", "--if-unchanged", gateOf(preview.stderr)])).code).toBe(0);
     },
   ]));
-});
-
-test("sync --criteria-items records go under the intro", async () => {
-  const flattened = (text: string) => text.replace("| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |", "| 5 | 决定不改 | | 支持 IE11 | - 甲；- 乙 |");
-  const plain = fresh(flattened(canonical));
-  const intro = fresh(withIntro(flattened(canonical)));
-  for (const path of [plain, intro]) {
-    const preview = await run(["sync", path, "--criteria-items"]);
-    expect(preview.code).toBe(0);
-    expect((await run(["sync", path, "--criteria-items", "--confirm", "--if-unchanged", gateOf(preview.stderr)])).code).toBe(0);
-  }
-  expect(read(intro)).toContain(`## 附录\n\n${INTRO}\n### 关闭判据记录 #5`);
-  await expectIntroKept({ plain: read(plain), intro: read(intro), introPath: intro });
 });
 
 test("intro text already displaced below a managed block stays W284, with the intro hint", async () => {

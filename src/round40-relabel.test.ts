@@ -3,7 +3,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { relabelLine } from "./ledger-edit.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, pinnedDate } from "../tests/kit.js";
+
+// Round 73: a pinned date lets the golden corpus replay these tests faithfully.
+pinnedDate("2026-12-08");
 
 // Round 40 §8 (#216): body --relabel renames one label line.
 
@@ -107,15 +110,5 @@ test("refusals write nothing and exit 2", async () => {
   expect(miss.stderr).toContain("  **名称** (");
   expect(miss.stderr).toContain("×2, add --occurrence N");
   expect(miss.stderr).toContain("(criteria)");
-});
-
-test("a closed issue is refused", async () => {
-  const f = await seeded();
-  expect((await run(["close", f.path, f.id, "--status", "已修", "--drop-body"])).code).toBe(0);
-  const before = read(f.path);
-  const r = await run(["body", f.path, f.id, "--relabel", "名称", "--to", "X", "--dry-run"]);
-  expect(r.code).toBe(2);
-  expect(r.stderr).toContain("closed");
-  expect(read(f.path)).toBe(before);
 });
 

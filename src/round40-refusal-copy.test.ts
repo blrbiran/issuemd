@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, pinnedDate } from "../tests/kit.js";
+
+// Round 73: a pinned date lets the golden corpus replay these tests faithfully.
+pinnedDate("2026-12-08");
 
 // Round 40 §8/§9 (#262, #260): actionable refusal copy; W281 in previews.
 
@@ -33,30 +36,6 @@ test("sentence-form bold first line gets the label-or-before guidance", async ()
   expect(r.stderr).toContain("reads as a sentence, not a label");
   expect(r.stderr).toContain("--before 验收判据");
   expect(sha(f.path)).toBe(before);
-});
-
-test("round 41 E2: a stamped sentence-form round with a list appends without W268", async () => {
-  const f = await fresh(withList);
-  const r = await run(["body", f.path, "2", "--append", "--body-file", bf(f, "**r78 补记（2026-12-02）：字段本身没问题。**\n\n- 证据一")]);
-  expect(r.code).toBe(0);
-  expect(readFileSync(f.path, "utf8")).toContain("**r78 补记（2026-12-02）：字段本身没问题。** <!-- issuemd:seq ");
-  expect(JSON.parse((await run(["show", f.path, "2", "--json"])).stdout).criteriaItems).toEqual(["甲", "乙"]);
-  const warnings = JSON.parse((await run(["check", f.path, "--json"])).stdout).warnings as { code: string }[];
-  expect(warnings.map(({ code }) => code)).not.toContain("W268");
-});
-
-test("append dry-run prints the W281 note like the real write", async () => {
-  const f = await fresh(withList);
-  const dry = await run(["body", f.path, "2", "--append", "--body-file", bf(f, "**现场**：说明\n\n3. 丙"), "--dry-run"]);
-  expect(dry.code).toBe(0);
-  expect(dry.stderr).toContain("(W281)");
-  const json = await run(["body", f.path, "2", "--append", "--body-file", bf(f, "**现场**：说明\n\n3. 丙"), "--dry-run", "--json"]);
-  expect(JSON.parse(json.stdout).warnings.map((w: { code: string }) => w.code)).toContain("W281");
-  const real = await run(["body", f.path, "2", "--append", "--body-file", bf(f, "**现场**：说明\n\n3. 丙")]);
-  expect(real.stderr).toContain("(W281)");
-  // Fix wave: the real write prints the note exactly once (as the preview does).
-  expect(real.stderr.split("(W281)").length - 1).toBe(1);
-  expect(dry.stderr.split("(W281)").length - 1).toBe(1);
 });
 
 test("close --criteria-file multi-line: body criteria vs none", async () => {

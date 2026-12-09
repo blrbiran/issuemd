@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseLedger } from "./ledger.js";
 import { indexWithBody } from "./ledger-read.js";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, pinnedDate } from "../tests/kit.js";
+
+// Round 73: a pinned date lets the golden corpus replay these tests faithfully.
+pinnedDate("2026-12-08");
 
 const dir = tempDir("issuemd-round17-");
 
@@ -19,51 +22,6 @@ function ledgerFile(name: string, text: string): string {
   writeFileSync(file, text);
   return file;
 }
-
-test("rename with the closed summary repairs a drifted kept-body archive", async () => {
-  const file = ledgerFile("rename-archive.md", canonical);
-  expect((await run(["close", file, "3", "--keep-body"])).code).toBe(0);
-  const archived = readFileSync(file, "utf8").replace(
-    "### #3 导出 CSV 丢空行（已关闭，正文保留）",
-    "### #3 旧摘要（已关闭，正文保留）",
-  );
-  writeFileSync(file, archived);
-  expect((await run(["check", file, "--json"])).stdout).toContain("W251");
-
-  const renamed = await run(["rename", file, "3", "导出 CSV 丢空行"]);
-  expect(renamed.code).toBe(0);
-  expect(readFileSync(file, "utf8")).toContain("### #3 导出 CSV 丢空行（已关闭，正文保留）");
-  expect((await run(["check", file])).code).toBe(0);
-});
-
-test("check treats escaped archive pipes as the same summary", async () => {
-  const file = ledgerFile("rename-escaped-archive.md", canonical);
-  expect((await run(["rename", file, "3", "导出 CSV | 丢空行"])).code).toBe(0);
-  expect((await run(["close", file, "3", "--keep-body"])).code).toBe(0);
-  const escaped = readFileSync(file, "utf8").replace(
-    "### #3 导出 CSV | 丢空行（已关闭，正文保留）",
-    "### #3 导出 CSV \\| 丢空行（已关闭，正文保留）",
-  );
-  writeFileSync(file, escaped);
-  const check = JSON.parse((await run(["check", file, "--json"])).stdout);
-  expect(check.warnings.some(({ code, id }: { code: string; id?: string }) => code === "W251" && id === "3")).toBe(false);
-});
-
-test("close --keep-body does not release IDs from a body table into the appendix", async () => {
-  const file = ledgerFile("archive-table.md", canonical);
-  const bodyFile = join(dir, "body-table.txt");
-  writeFileSync(bodyFile, [
-    "**现象**：引用列表如下。", "", "| # | 状态 | P | 摘要 |", "|---|---|---|---|",
-    "| 21 | 未决 | P2 | 正文归档引用 |", "", "**验收判据**：编号 21 不会被重新分配。", "",
-  ].join("\n"));
-  expect((await run(["body", file, "2", "--body-file", bodyFile])).code).toBe(0);
-  expect((await run(["close", file, "2", "--keep-body"])).code).toBe(0);
-  const listed = JSON.parse((await run(["list", file, "--json"])).stdout);
-  expect(listed.citedRows).toEqual([expect.objectContaining({ ids: ["21"] })]);
-  expect((await run(["new", file, "--id", "21", "--title", "撞号"])).code).toBe(2);
-  const next = await run(["new", ledgerFile("archive-next.md", readFileSync(file, "utf8")), "--title", "默认取号"]);
-  expect(next.stdout.trim()).toBe("22");
-});
 
 test("with-body reuses a sparse range fallback across expanded IDs", async () => {
   const count = 12_800;

@@ -92,28 +92,10 @@ test("success: rows leave the ledger, the marker records them, the target holds 
   expect(read(f.target)).not.toContain("## 索引");
 });
 
-test("--json receipt carries expunged ids and the target", async () => {
-  const f = fresh();
-  const { applied } = await expunge(f.path, f.target, ["5"], "--json");
-  expect(applied.code).toBe(0);
-  const json = JSON.parse(applied.stdout);
-  expect(json).toMatchObject({ ok: true, command: "expunge", dryRun: false, expunged: ["5"], target: { file: f.target, appendedRows: 1, created: true } });
-});
-
 test("rerunning the same command with a fresh preview: already expunged, exit 2", async () => {
   const f = fresh();
   expect((await expunge(f.path, f.target, ["5"])).applied.code).toBe(0);
   await refused(f, ["5", "--to", f.target, "--dry-run"], 2, "already expunged");
-});
-
-test("a second expunge appends rows only, under the same header", async () => {
-  const f = fresh();
-  expect((await expunge(f.path, f.target, ["5"])).applied.code).toBe(0);
-  const { applied } = await expunge(f.path, f.target, ["6"], "--json");
-  expect(applied.code).toBe(0);
-  expect(JSON.parse(applied.stdout).target).toMatchObject({ appendedRows: 1, created: false });
-  expect(read(f.target)).toBe(`# Expunged rows from x.md\n\n${HEADER}${ROW5}\n${ROW6}\n`);
-  expect(read(f.path)).toContain("<!-- issuemd:expunged: 5-6 -->");
 });
 
 test("a crash between link and unlink on creation: the leftover tmp name is removed, other links refuse", async () => {

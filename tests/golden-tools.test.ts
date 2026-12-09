@@ -22,7 +22,7 @@ import { describeRanges, testRanges } from "../scripts/test-ranges.mjs";
 import { ledgerIdentityDigest } from "../src/body-manifest.js";
 import { run } from "../src/cli.js";
 import { harvestNextTest, harvestStart } from "./golden/harvest.js";
-import { archiveWrites, canonical, tempDir } from "./kit.js";
+import { archiveWrites, canonical, pinnedDate, tempDir } from "./kit.js";
 
 const dir = tempDir("issuemd-golden-tools-");
 
@@ -889,5 +889,24 @@ describe("mutation check decision (spec 13 I11)", () => {
     await expect(outcome).rejects.toThrow("boom");
     // The sibling running when 1 threw (2) finished; nothing new started after the throw.
     expect(finished).toEqual([2]);
+  });
+});
+
+describe("pinnedDate (spec 13 I4)", () => {
+  const before = [process.env.ISSUEMD_TEST_HOOKS, process.env.ISSUEMD_TEST_DATE];
+  describe("inside a pinned scope", () => {
+    pinnedDate("2026-12-08");
+    test("each test sees hooks on and the pinned date, and the CLI writes it", async () => {
+      expect([process.env.ISSUEMD_TEST_HOOKS, process.env.ISSUEMD_TEST_DATE]).toEqual(["1", "2026-12-08"]);
+      const dir = tempDir("issuemd-pinned-date-");
+      const path = join(dir, "x.md");
+      writeFileSync(path, canonical);
+      const result = await run(["close", path, "2", "--keep-body"]);
+      expect(result.code).toBe(0);
+      expect(readFileSync(path, "utf8")).toContain("2026-12-08");
+    });
+  });
+  test("outside it the earlier values are back", () => {
+    expect([process.env.ISSUEMD_TEST_HOOKS, process.env.ISSUEMD_TEST_DATE]).toEqual(before);
   });
 });

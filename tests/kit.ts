@@ -5,7 +5,7 @@
 // `fixture()` writer with its own counter). Isolation stays per file: each
 // call makes its own directory and counter; only the code is shared. Not
 // built or shipped (tsconfig includes only `bin/**` and `src/**`).
-import { afterAll } from "bun:test";
+import { afterAll, afterEach, beforeEach } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +23,29 @@ import { archiveWritesSupported } from "../src/archive-file.js";
  * need an archive write — the way the gated set was derived (round 70).
  */
 export const archiveWrites = process.env.ISSUEMD_TEST_FORCE_GATES === "1" || archiveWritesSupported();
+
+/**
+ * Pin the date every test of this file writes (`ISSUEMD_TEST_HOOKS=1` and
+ * `ISSUEMD_TEST_DATE=date` around each test; earlier values come back after
+ * it). Call it at module top level. The harvested cases then carry the pinned
+ * date, so a test whose output only depends on the date replays faithfully
+ * and can be retired into the golden corpus (round 73, spec §13 I4).
+ */
+export function pinnedDate(date: string): void {
+  const names = ["ISSUEMD_TEST_HOOKS", "ISSUEMD_TEST_DATE"] as const;
+  let saved: (string | undefined)[] = [];
+  beforeEach(() => {
+    saved = names.map((name) => process.env[name]);
+    process.env.ISSUEMD_TEST_HOOKS = "1";
+    process.env.ISSUEMD_TEST_DATE = date;
+  });
+  afterEach(() => {
+    names.forEach((name, index) => {
+      if (saved[index] === undefined) delete process.env[name];
+      else process.env[name] = saved[index];
+    });
+  });
+}
 
 /** The canonical-clean ledger text. */
 export const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");

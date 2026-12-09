@@ -5,7 +5,10 @@ import { run } from "./cli.js";
 import { STATUS_CLASSES } from "./ledger-check.js";
 import { directoryEntries, prepareArchive, siblingArchives } from "./archive-file.js";
 import { archivedPointers, parseLedger } from "./ledger.js";
-import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, pinnedDate } from "../tests/kit.js";
+
+// Round 73: a pinned date lets the golden corpus replay these tests faithfully.
+pinnedDate("2026-12-08");
 
 // Round 39 Task 13: help and reference text match the contract (#232 #254
 // #257 #193), and a copied or renamed ledger is told how to bring its
@@ -98,20 +101,6 @@ test("#257: --drop-criteria prints one criteria receipt, not a second block rece
 });
 
 // ---- #193 ---------------------------------------------------------------
-
-test("#193: W250 on a range row says split first", async () => {
-  const path = fixture();
-  expect((await run(["close", path, "2", "--criteria-from-body", "--keep-body"])).code).toBe(0);
-  expect((await run(["close", path, "3", "--criteria-from-body", "--keep-body"])).code).toBe(0);
-  const merged = readFileSync(path, "utf8")
-    .replace(/^\| 2 \| 已修 \|/m, "| 2–3 | 已修 |")
-    .replace(/^\| 3 \| 已修 \|.*\n/m, "");
-  writeFileSync(path, merged);
-  const w250 = JSON.parse((await run(["check", path, "--json"])).stdout).warnings
-    .filter((warning: { code: string }) => warning.code === "W250");
-  expect(w250).toHaveLength(2);
-  for (const warning of w250) expect(warning.message).toContain("issuemd split FILE ID");
-});
 
 // ---- #258 ---------------------------------------------------------------
 

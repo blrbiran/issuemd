@@ -3,7 +3,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { inCommentSpan } from "./round-stamps.js";
-import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, pinnedDate } from "../tests/kit.js";
+
+// Round 73: a pinned date lets the golden corpus replay these tests faithfully.
+pinnedDate("2026-12-08");
 
 // Round 41 A13 + A5: a preview with nothing to apply does not ask to apply it;
 // --fix-hashes sees past a round stamp on the same line.
@@ -48,15 +51,6 @@ test.skipIf(!archiveWrites)("prune --to-archive of a default-closed id: nothing 
   expect(result.stdout.startsWith("(no changes)")).toBe(true);
   expect(result.stderr).not.toContain("apply this reviewed operation");
   expect(result.stderr).not.toContain("next:");
-});
-
-test.skipIf(!archiveWrites)("a preview with changes keeps its apply hint and next:", async () => {
-  const path = fixture();
-  const result = await run(["close", path, "2", "--dry-run"]);
-  expect(result.code).toBe(0);
-  expect(result.stdout).not.toStartWith("(no changes)");
-  expect(result.stderr).toContain("apply this reviewed operation");
-  expect(result.stderr).toContain("next: ");
 });
 
 test("inCommentSpan tests the column against the line's comments", () => {

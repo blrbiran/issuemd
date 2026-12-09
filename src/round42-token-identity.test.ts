@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { copyFileSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { inputDigest, run } from "./cli.js";
 import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
@@ -31,26 +31,6 @@ test("a preview token binds the file and the inputs; nextCommand carries it", as
   const status = await preview(["status", path, "2", "观察"]);
   expect(status.ifUnchanged.slice(33, 49)).toBe(inputDigest([]));
   expect(status.inputs).toBeUndefined();
-});
-
-test("a same-content copy is another file: exit 4 with no bytes written to the copy", async () => {
-  const path = fixture();
-  const copy = join(dirname(path), "copy.md");
-  copyFileSync(path, copy);
-  const dry = await preview(["status", path, "2", "观察"]);
-  const originalBefore = readFileSync(path);
-  const copyBefore = readFileSync(copy);
-  const refused = await run(["status", copy, "2", "观察", "--if-unchanged", dry.ifUnchanged, "--json"]);
-  expect(refused.code).toBe(4);
-  expect(refused.stderr).toContain("E132");
-  expect(refused.stderr).toContain("another file");
-  expect(refused.stderr).toContain(copy);
-  expect(refused.stderr).toContain("re-run with --dry-run");
-  expect(refused.stderr).not.toContain("inputs changed");
-  expect(readFileSync(copy)).toEqual(copyBefore);
-  expect(readFileSync(path)).toEqual(originalBefore);
-  // The original still applies with the same token.
-  expect((await run(["status", path, "2", "观察", "--if-unchanged", dry.ifUnchanged])).code).toBe(0);
 });
 
 test("a symlink and a different spelling of the same path are the same file", async () => {
@@ -107,32 +87,6 @@ test("a round-41 S-I (16+16) is from an older build: exit 4, not an input mismat
   expect(readFileSync(path, "utf8")).toBe(before);
 });
 
-test("body --drop-block rejects the wrong-file token and writes nothing", async () => {
-  const a = fixture();
-  const b = join(dirname(a), "b.md");
-  copyFileSync(a, b);
-  const dry = await preview(["body", a, "2", "--drop-block", "根因"]);
-  const before = readFileSync(b);
-  const refused = await run(["body", b, "2", "--drop-block", "根因", "--if-unchanged", dry.ifUnchanged]);
-  expect(refused.code).toBe(4);
-  expect(refused.stderr).toContain("another file");
-  expect(readFileSync(b)).toEqual(before);
-});
-
-test("expunge rejects the wrong-file token and writes nothing", async () => {
-  const a = fixture();
-  const b = join(dirname(a), "b.md");
-  copyFileSync(a, b);
-  const target = join(dirname(a), "expunged.md");
-  const dry = await preview(["expunge", a, "5", "--to", target]);
-  const before = readFileSync(b);
-  const refused = await run(["expunge", b, "5", "--to", target, "--if-unchanged", dry.ifUnchanged]);
-  expect(refused.code).toBe(4);
-  expect(refused.stderr).toContain("another file");
-  expect(readFileSync(b)).toEqual(before);
-  expect(existsSync(target)).toBe(false);
-});
-
 test("identity is checked before inputs, and inputs before ledger bytes", async () => {
   const path = fixture();
   const copy = fixture();
@@ -147,15 +101,6 @@ test("identity is checked before inputs, and inputs before ledger bytes", async 
   const changedInputs = await apply(path);
   expect(changedInputs.code).toBe(4);
   expect(changedInputs.stderr).toContain("inputs changed since the preview");
-});
-
-test("an already-open issue still rejects a preview token for another file", async () => {
-  const original = fixture();
-  const copy = fixture();
-  const dry = await preview(["status", original, "2", "观察"]);
-  const refused = await run(["reopen", copy, "2", "--if-unchanged", dry.ifUnchanged]);
-  expect(refused.code).toBe(4);
-  expect(refused.stderr).toContain("another file");
 });
 
 test.each(["new", "narrow"] as const)("%s checks preview inputs before validating their contents", async (verb) => {

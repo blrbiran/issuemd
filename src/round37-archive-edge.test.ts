@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir, archiveWrites } from "../tests/kit.js";
+import { canonical, tempDir, archiveWrites, pinnedDate } from "../tests/kit.js";
+
+// Round 73: a pinned date lets the golden corpus replay these tests faithfully.
+pinnedDate("2026-12-08");
 
 // Round 37 A1 review: edge cases of reading a body from `<stem>.archive.md`.
 
@@ -92,20 +95,6 @@ test.skipIf(!archiveWrites)("a torn archive tail does not hide a complete frame 
   const shown = await run(["show", path, "2", "--body-only"]);
   expect(shown.code).toBe(0);
   expect(shown.stdout).toContain(PHENOMENON);
-});
-
-test.skipIf(!archiveWrites)("a pointer next to a kept body: the kept body is shown and the conflict named", async () => {
-  const framed = await closed();
-  const kept = fresh();
-  expect((await run(["close", kept.path, "2", "--criteria-from-body", "--keep-body"])).code).toBe(0);
-  const pointer = readFileSync(framed.path, "utf8").split("\n").find((line) => line.startsWith("<!-- issuemd:archived kind=body key=2 "))!;
-  writeFileSync(kept.archive, readFileSync(framed.archive));
-  writeFileSync(kept.path, readFileSync(kept.path, "utf8").replace("## 附录\n", `## 附录\n\n${pointer}\n`));
-  const shown = await run(["show", kept.path, "2", "--json"]);
-  const view = JSON.parse(shown.stdout);
-  expect(view.body.source).toBeUndefined();
-  expect(view.body.archived).toBe(true);
-  expect(shown.stderr).toMatch(/#2 also has an archive pointer \(L\d+\).*W278/);
 });
 
 test.skipIf(!archiveWrites)("label line numbers in an archive-file body are archive-file lines", async () => {
