@@ -9572,5 +9572,15 @@
     "kind": "move",
     "old": "src/round72-scaling.test.ts > rowHolder answers exactly what findRow answers",
     "new": "src/row-holder-contract.test.ts > rowHolder answers exactly what findRow answers"
+  },
+  {
+    "kind": "move",
+    "old": "src/archive-check-facts.test.ts > materialized claims equal the existing claim fold",
+    "new": "src/archive-check-facts.test.ts > raw close-note markers are recognized by check but only payload markers are reused"
+  },
+  {
+    "kind": "move",
+    "old": "tests/golden-tools.test.ts > golden-retire refuses --list and --apply while the corpus sources are stale",
+    "new": "tests/golden-tools.test.ts > golden-retire refuses --list while the corpus sources are stale"
   }
 ]

@@ -35,6 +35,17 @@
  * per mutant one JSON line; at the end the gaps, the corpus blind spots and
  * the retirable tests no (non-control) mutant reached. Exit 1 on any gap.
  *
+ * --approve-out FILE (round 78, S78-1) writes the retirement approval instead
+ * of KEPT.json: the exact treeDigest and corpus sha256 of the snapshot the
+ * proof ran on, and for every retirable test the executed, passing control
+ * JUnit instance plus the non-control mutants that failed that exact instance
+ * and one of the test's own cases. It refuses (exit 1, no file) on any gap,
+ * any test no mutant reaches, an absent/skipped/failed control instance, or a
+ * parameterized name; it needs --auto and no --only. `--json-out FILE` also
+ * writes the KEPT-compatible list, but neither file is read back: the approval
+ * is the in-memory evidence. `golden-retire.mjs --apply-approved` is the only
+ * consumer, and the only way a test is deleted.
+ *
  * --only ID runs just the named mutant instead of the batch; repeat the flag
  * for several. An ID is one mutant name exactly as printed in its JSON line
  * (never split on commas: generated names contain them): a RESIDENT,
@@ -71,21 +82,10 @@ import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant, RETIRED_REACH } from "./golden-mutants.mjs";
+import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant, RESIDENT, RETIRED_REACH } from "./golden-mutants.mjs";
+import { APPROVAL_KIND, APPROVAL_VERSION, corpusSha256, isParameterized, isTestPath, judgeEvidence, junitCases, sameFile, SNAPSHOT_PARTS, snapshotSymlinks, treeDigest, unescapeName } from "./golden-approval.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-/** Each mutation changes observable CLI behavior in one family of commands. Located by text. */
-const RESIDENT = [
-  { name: "diagnostic order", edits: [{ find: "const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);", replace: "const compare = (a: Diagnostic, b: Diagnostic) => b.line - a.line || a.code.localeCompare(b.code);" }] },
-  { name: "W290 read note", edits: [{ find: "has possible criteria at L${line} outside", replace: "has maybe criteria at L${line} outside" }] },
-  { name: "cell escaping", edits: [{ find: "slashes.length % 2 === 1 ? `${slashes}|` : `${slashes}\\\\|`", replace: "slashes.length % 2 === 0 ? `${slashes}|` : `${slashes}\\\\|`" }] },
-  { name: "closed table title on write", edits: [{ find: "const title = kind === \"open\" ? \"索引\" : \"已关闭\";", replace: "const title = kind === \"open\" ? \"索引\" : \"已关闭 \";" }] },
-  { name: "show miss text", edits: [{ find: "noMatch(`(no such issue: ${id})\\n`)", replace: "noMatch(`(no such issue ${id})\\n`)" }] },
-  // Round 72 final review: the manifest path (body --from-manifest) had no mutation.
-  { name: "manifest: not an open issue", edits: [{ find: "is not an open issue\\n`, 2);", replace: "is not an open issue\\n`, 3);" }] },
-  { name: "manifest: unknown key", edits: [{ find: "throw new ManifestError(`${where}: unknown key '${unknown}' ${keys}`);", replace: "throw new ManifestError(`${where}: unknown key \"${unknown}\" ${keys}`);" }] },
-];
-
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A JUnit `chain > name` key matcher for a listed test (printf and template placeholders match anything). */
 export const pattern = (test) => new RegExp("^" + escape([...test.chain, test.name].join(" > ")).replace(/%[sdjoip#]/g, ".*").replace(/\\\$\\\{[^}]*\\\}/g, ".*").replace(/\\\$[a-zA-Z_]\w*/g, ".*") + "$");
@@ -100,12 +100,17 @@ export const failingCaseIds = (failures) => new Set(failures.map((failure) => fa
  * that failed. `missed`: the gaps among them, i.e. every caught test under
  * the control, otherwise a caught test none of whose own cases failed.
  */
-export function judgeMutant(mutant, retirable, failedTests, failingCases) {
+export function judgeMutant(mutant, retirable, failedTests, failingCases, root) {
   const caught = [];
   const missed = [];
+  // Exact full-path identity when the snapshot root is known (a basename match
+  // could attribute another file's failure); the older callers pass no root.
+  const fileMatches = (failure, test) => root
+    ? sameFile(failure.file, test.file, root)
+    : basename(failure.file ?? "") === basename(test.file);
   for (const test of retirable) {
     const matcher = pattern(test);
-    if (!failedTests.some((failure) => basename(failure.file ?? "") === basename(test.file) && matcher.test(failure.key))) continue;
+    if (!failedTests.some((failure) => fileMatches(failure, test) && matcher.test(failure.key))) continue;
     caught.push(testKey(test));
     if (mutant.control || !test.cases.some((id) => failingCases.has(id))) missed.push(testKey(test));
   }
@@ -154,29 +159,9 @@ const run = (command, argv, options) => new Promise((done, fail) => {
   child.on("close", (status) => done(status));
 });
 
-/**
- * The failing test cases of a bun JUnit report: `{ file, key }`, the key being
- * `describe > … > name`. bun puts `file=` on the file's suite and on every
- * describe, so the outermost suite (the file) is the one left out of the key.
- */
+/** The failing test cases of a bun JUnit report: `{ file, key }` (see junitCases). */
 export function junitFailures(text) {
-  const failed = [];
-  const stack = [];
-  const decode = (value) => value?.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  for (const match of text.matchAll(/<(\/?)(testsuite|testcase)\b([^>]*?)(\/?)>/g)) {
-    const [, closing, kind, attrs, selfClosing] = match;
-    if (kind === "testsuite") {
-      if (closing) stack.pop();
-      else stack.push({ name: decode(/\sname="([^"]*)"/.exec(attrs)?.[1]), file: /\sfile="([^"]*)"/.exec(attrs)?.[1] });
-      continue;
-    }
-    if (closing || selfClosing) continue;
-    const body = text.slice(match.index + match[0].length, text.indexOf("</testcase>", match.index));
-    if (!body.includes("<failure")) continue;
-    const file = /\sfile="([^"]*)"/.exec(attrs)?.[1] ?? stack.find((suite) => suite.file)?.file;
-    failed.push({ file, key: [...stack.slice(1).map((suite) => suite.name), decode(/\sname="([^"]*)"/.exec(attrs)?.[1])].join(" > ") });
-  }
-  return failed;
+  return junitCases(text).filter((item) => item.failed).map(({ file, key }) => ({ file, key }));
 }
 
 /**
@@ -191,15 +176,14 @@ export function junitUnrun(text, files) {
 
 async function failingTests(dir, files) {
   const xml = join(dir, "junit.xml");
-  await run("bun", ["test", ...files, "--reporter=junit", `--reporter-outfile=${xml}`], { cwd: dir, env: { ...process.env, TZ: "UTC" } });
+  const status = await run("bun", ["test", ...files, "--reporter=junit", `--reporter-outfile=${xml}`], { cwd: dir, env: { ...process.env, TZ: "UTC" } });
   const text = readFileSync(xml, "utf8");
-  return { failed: junitFailures(text), unrun: junitUnrun(text, files) };
+  return { cases: junitCases(text), failed: junitFailures(text), unrun: junitUnrun(text, files), status };
 }
 
-/** The tree every mutant starts from: the work tree, or REV. */
+/** The tree every mutant starts from: the work tree, or REV. Same parts as the approval digest. */
 function snapshot(dir, rev) {
-  // TEMPLATE.md: test files read it at module scope.
-  const parts = ["src", "tests", "bin", "scripts", "fixtures", "golden", "TEMPLATE.md", "package.json", "tsconfig.json", "tsconfig.test.json", "bunfig.toml"];
+  const parts = SNAPSHOT_PARTS;
   if (rev) {
     const archive = spawnSync("git", ["archive", "--format=tar", rev, ...parts.filter((part) => spawnSync("git", ["cat-file", "-e", `${rev}:${part}`], { cwd: root }).status === 0)], { cwd: root, maxBuffer: 1 << 30 });
     if (archive.status !== 0) throw new Error(`git archive ${rev} failed: ${archive.stderr}`);
@@ -269,12 +253,38 @@ async function main() {
   const auto = flag("--auto");
   const noStatic = flag("--no-static");
   const fullBuild = flag("--full-build");
+  const approvePath = option("--approve-out", undefined);
+  const jsonOutPath = option("--json-out", undefined);
+  const corpusPath = resolve(option("--corpus", join(root, "golden/corpus.json.gz")));
+  // Retirement approval is bound to the default corpus only: the re-proof on
+  // apply replays golden/corpus.json.gz, and two corpora would be two proofs.
+  const approveCorpusProblem = approvePath && corpusPath !== resolve(join(root, "golden/corpus.json.gz"))
+    ? ["--approve-out approves against the default golden/corpus.json.gz only"] : [];
   const [listArg] = args;
-  if (!listArg || !(perModule >= 1) || (onlyValues.length && !only.length)) {
-    console.error("usage: golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N≥1] [--seed S] [--modules REGEX] [--no-static] [--only ID] [--rev REV] [--parallel P] [--jobs N] [--full-build] [--out KEPT.json]");
+  const approveProblems = !approvePath ? (jsonOutPath ? ["--json-out needs --approve-out"] : []) : [
+    ...(auto ? [] : ["--approve-out needs --auto (a subset generates no evidence of a full run)"]),
+    ...(only.length ? ["--approve-out cannot be combined with --only (a subset never approves)"] : []),
+    ...(noStatic ? ["--approve-out cannot be combined with --no-static (the resident mutants are part of the proof)"] : []),
+    ...(modulesFilter ? ["--approve-out cannot be combined with --modules (a narrowed module set is a subset)"] : []),
+    ...(rev ? ["--approve-out is bound to the work tree, not --rev"] : []),
+    ...(outPath ? ["--approve-out and --out are different files"] : []),
+    ...(jsonOutPath && !approvePath ? ["--json-out needs --approve-out"] : []),
+    ...approveCorpusProblem,
+  ];
+  if (!listArg || !(perModule >= 1) || (onlyValues.length && !only.length) || approveProblems.length) {
+    for (const problem of approveProblems) console.error(`golden-mutation-check: ${problem}`);
+    console.error("usage: golden-mutation-check.mjs RETIRABLE.json [--auto] [--per-module N≥1] [--seed S] [--modules REGEX] [--no-static] [--only ID] [--rev REV] [--parallel P] [--jobs N] [--full-build] [--out KEPT.json] [--approve-out APPROVAL.json]");
     process.exit(2);
   }
   const retirable = JSON.parse(readFileSync(resolve(listArg), "utf8"));
+  if (approvePath && (!Array.isArray(retirable) || !retirable.length || retirable.some((test) => !isTestPath(test?.file)))) {
+    console.error("golden-mutation-check: approval requires a nonempty list of repository test files");
+    process.exit(2);
+  }
+  // The approval binds the exact bytes of the snapshot the proof runs on
+  // (without --rev that is the work tree); computed before anything runs.
+  const treeDigestBefore = approvePath ? treeDigest(root) : undefined;
+  const corpusDigestBefore = approvePath ? corpusSha256(corpusPath) : undefined;
 
   const files = [...new Set(retirable.map((test) => test.file))];
   const caseIds = [...new Set(retirable.flatMap((test) => test.cases))];
@@ -283,6 +293,7 @@ async function main() {
   let exitCode = 0;
   try {
     snapshot(base, rev);
+    if (snapshotSymlinks(base).length) throw new Error("a symlink in the mutation snapshot can escape isolation");
     const sources = sourcesOf(base);
     const mutants = [{ name: "control (no mutation)", control: true }];
     if (!noStatic) {
@@ -319,6 +330,10 @@ async function main() {
     const gapTests = new Map();
     const blindSpots = [];
     const unbuildable = [];
+    // The approval's per-test evidence: the control's JUnit cases and, per
+    // mutant, the JUnit failures and corpus cases that failed.
+    let controlCases;
+    const evidence = [];
     const check = async (mutant) => {
       const started = Date.now();
       const dir = mkdtempSync(join(tmpdir(), "issuemd-golden-mutant-"));
@@ -333,17 +348,23 @@ async function main() {
           if (mutant.control || mutant.blindSpot || !mutant.operator) throw new Error(`${mutant.name}: the tree does not build`);
           unbuildable.push(mutant.name);
           console.log(JSON.stringify({ mutation: mutant.name, unbuildable: true }));
+          if (approvePath) evidence.push({ name: mutant.name, unbuildable: true, failures: [], failingCases: [] });
           return;
         }
-        const { failed, unrun } = await failingTests(dir, files);
+        const { cases, failed, unrun, status } = await failingTests(dir, retirable.map((test) => test.file));
         // Unmutated, every retirable file must run: one that does not load could never be caught.
         if (mutant.control && unrun.length) throw new Error(`control: no test ran in ${unrun.join(", ")} (the file failed to load in the snapshot)`);
+        // The control is a healthy tree: its test run exits 0 (a test failing
+        // under no mutation is a gap, not a control).
+        if (mutant.control && status !== 0) throw new Error(`control: the test run exited ${status}, not 0`);
+        if (mutant.control) controlCases = cases;
         const report = join(dir, "golden-report.json");
         // A blind spot is judged against the whole corpus; the rest against the retirable tests' cases.
         const only = mutant.blindSpot ? [] : ["--only", caseIds.join(",")];
         await run(process.execPath, ["scripts/golden.mjs", "verify", join(dir, ".dist-test"), ...only, "--jobs", jobs, "--report", report], { cwd: dir });
         const failingCases = failingCaseIds(JSON.parse(readFileSync(report, "utf8")));
-        const { caught, missed } = judgeMutant(mutant, retirable, failed, failingCases);
+        if (approvePath && !mutant.control) evidence.push({ name: mutant.name, edits: mutant.edits, blindSpot: mutant.blindSpot ?? false, unbuildable: false, failures: failed, failingCases: [...failingCases] });
+        const { caught, missed } = judgeMutant(mutant, retirable, failed, failingCases, dir);
         if (!mutant.control) for (const key of caught) caughtBy.get(key).push(mutant.name);
         for (const key of missed) gapTests.set(key, [...(gapTests.get(key) ?? []), mutant.name]);
         const line = { mutation: mutant.name, seconds: seconds(started), testsCaught: caught.length, corpusCasesCaught: failingCases.size, gaps: missed.length };
@@ -364,6 +385,48 @@ async function main() {
     await runWorkers(first.control ? rest : mutants, parallel, check);
 
     const unreached = retirable.filter((test) => caughtBy.get(testKey(test)).length === 0);
+    if (approvePath && exitCode === 0) {
+      // Write only in-memory evidence, and only when nothing was a gap. The
+      // approval is bound to the bytes the proof ran on: a snapshot that
+      // cannot be tied to the tree on disk is refused.
+      const control = { name: "control (no mutation)", cases: controlCases ?? [] };
+      const judged = judgeEvidence({
+        retirable: retirable.map((test) => ({ ...test, name: unescapeName(test.name), chain: (test.chain ?? []).map(unescapeName), mutating: evidence.some((mutant) => !mutant.unbuildable) })),
+        control, mutants: evidence, root: rev ? undefined : root,
+      });
+      const problems = [...judged.errors, ...judged.gaps.map((gap) => `GAP ${gap}`), ...judged.unreached.map((key) => `UNREACHED ${key}`)];
+      if (judged.tests.length !== retirable.length) problems.push("the approval would cover fewer tests than the list");
+      const parameterized = retirable.filter((test) => isParameterized(unescapeName(test.name)));
+      for (const test of parameterized) problems.push(`parameterized ${test.source} ${test.name} cannot name one instance`);
+      for (const test of judged.tests) if (test.chain.length !== (retirable.find((item) => item.source === test.source && unescapeName(item.name) === test.name)?.chain ?? []).length) {
+        problems.push(`${test.source}: describe chain differs from the retirable list`);
+      }
+      if (problems.length === 0) {
+        const now = treeDigest(root);
+        if (now !== treeDigestBefore) problems.push("the tree changed while the mutants ran (a write inside the snapshot scope)");
+        if (corpusSha256(corpusPath) !== corpusDigestBefore) problems.push("the corpus changed while the mutants ran");
+      }
+      if (problems.length) {
+        for (const problem of problems) console.error(`  APPROVAL REFUSED ${problem}`);
+        console.error("golden-mutation-check: no approval written (fix the gap, or drop the test; never re-record)");
+        exitCode = 1;
+      } else {
+        writeFileSync(resolve(approvePath), JSON.stringify({
+          kind: APPROVAL_KIND,
+          version: APPROVAL_VERSION,
+          fullRun: true,
+          snapshotParts: [...SNAPSHOT_PARTS],
+          treeDigest: treeDigestBefore,
+          corpusSha256: corpusDigestBefore,
+          control,
+          mutants: evidence.map(({ name }) => name),
+          gaps: [],
+          unreached: [],
+          tests: judged.tests,
+        }, null, 2) + "\n");
+        console.log(JSON.stringify({ approval: judged.tests.length, treeDigest: treeDigestBefore, corpusSha256: corpusDigestBefore }));
+      }
+    }
     console.log(JSON.stringify({
       mutants: mutants.length, retirable: retirable.length, gapTests: gapTests.size,
       retiredTestsNoMutantReaches: only.length ? null : unreached.length, corpusBlindSpots: blindSpots, unbuildable: unbuildable.length,
@@ -372,6 +435,7 @@ async function main() {
     for (const [key, names] of [...gapTests].sort()) console.log(`  GAP ${key} (${names.length} mutant(s): ${names.sort()[0]}${names.length > 1 ? ", …" : ""})`);
     if (!only.length) for (const test of unreached) console.log(`  UNREACHED ${testKey(test)}`);
     if (outPath) writeFileSync(resolve(outPath), JSON.stringify(retirable.filter((test) => !gapTests.has(testKey(test))), null, 2) + "\n");
+    if (jsonOutPath) writeFileSync(resolve(jsonOutPath), JSON.stringify(retirable.filter((test) => !gapTests.has(testKey(test))), null, 2) + "\n");
     if (gapTests.size) exitCode = 1;
   } finally {
     rmSync(base, { recursive: true, force: true });

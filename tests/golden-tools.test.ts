@@ -1036,6 +1036,11 @@ describe("mutation check decision (spec 13 I11)", () => {
     expect(judgeMutant({ name: "m" }, retirable, [], failingCaseIds([{ id: "c1" }, { id: "c3" }]))).toEqual({ caught: [], missed: [] });
     // Same test name in another file is not this test.
     expect(judgeMutant({ name: "m" }, retirable, [{ file: "src/other.test.ts", key: "receipt" }], failingCaseIds([]))).toEqual({ caught: [], missed: [] });
+    // With the snapshot root, a basename in another directory is not this test either.
+    expect(judgeMutant({ name: "m" }, retirable, [{ file: "/snap/tests/receipt.test.ts", key: "receipt" }], failingCaseIds([]), "/snap"))
+      .toEqual({ caught: [], missed: [] });
+    expect(judgeMutant({ name: "m" }, retirable, [{ file: "/snap/src/round40-expunge.test.ts", key: "receipt" }], failingCaseIds([{ id: "c3" }]), "/snap"))
+      .toEqual({ caught: ["src/round40-expunge.test.ts:5 receipt"], missed: [] });
   });
 
   test("a test that fails under the control is a gap even if its cases fail", () => {
@@ -1185,17 +1190,40 @@ describe.skipIf(skipOnWin32(WIN32.golden))("per-mutant fast build (round 74)", (
   }, 60000);
 });
 
+// Round 78 (S78-1): --all enumerates every test file under src/ and tests/,
+// nested ones too (the mutation proof needs them all); without it only the
+// explicit --files pattern is scanned.
+test("golden-retire --all enumerates nested test files, a --files filter does not", () => {
+  const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
+  const run = (argv: string[]) => spawnSync("node", ["scripts/golden-retire.mjs", "--corpus", join(import.meta.dir, "../golden/corpus.json.gz"), ...argv], { cwd: join(import.meta.dir, ".."), encoding: "utf8" });
+  const all = run(["--all"]);
+  expect(all.status).toBe(0);
+  const allFiles = JSON.parse(all.stdout.slice(0, all.stdout.lastIndexOf("}") + 1)).files;
+  const narrow = run([]);
+  const narrowFiles = JSON.parse(narrow.stdout.slice(0, narrow.stdout.lastIndexOf("}") + 1)).files;
+  // Every test file under src/ and tests/, recursively (the corpus tooling is POSIX-only).
+  const { readdirSync } = require("node:fs") as typeof import("node:fs");
+  const total = ["src", "tests"].flatMap((directory) => (readdirSync(join(import.meta.dir, "..", directory), { recursive: true }) as string[])
+    .filter((name) => /\.test\.[cm]?[tj]s$/.test(name))).length;
+  expect(allFiles).toBe(total);
+  expect(narrowFiles).toBeLessThan(allFiles);
+});
+
 // Round 74 (Task 6 ruling): golden-retire does not judge tests by the
 // sources of a corpus a subset harvest left stale.
-test("golden-retire refuses --list and --apply while the corpus sources are stale", async () => {
+test("golden-retire refuses --list while the corpus sources are stale", async () => {
   const { spawnSync } = await import("node:child_process");
   const dir = tempDir("issuemd-golden-stale-");
   writeFileSync(join(dir, "corpus.json.gz"), gzipSync(JSON.stringify({ version: 2, blobs: {}, cases: [], skippedSources: {}, sourcesStale: true })));
-  for (const flags of [["--list", join(dir, "list.json")], ["--apply"]]) {
+  for (const flags of [["--list", join(dir, "list.json")]]) {
     const out = spawnSync("node", ["scripts/golden-retire.mjs", "--corpus", join(dir, "corpus.json.gz"), "--files", "^none$", ...flags], { cwd: join(import.meta.dir, ".."), encoding: "utf8" });
     expect(out.status, flags[0]).toBe(2);
     expect(out.stderr).toContain("golden.mjs harvest");
   }
+  // Round 78: --apply is gone (disabled before any corpus is read).
+  const apply = spawnSync("node", ["scripts/golden-retire.mjs", "--corpus", join(dir, "corpus.json.gz"), "--files", "^none$", "--apply"], { cwd: join(import.meta.dir, ".."), encoding: "utf8" });
+  expect(apply.status).toBe(2);
+  expect(apply.stderr).toContain("--apply is disabled");
   expect(existsSync(join(dir, "list.json"))).toBe(false);
 });
 

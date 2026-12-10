@@ -24,6 +24,18 @@ import { createRequire } from "node:module";
 
 const ts = createRequire(import.meta.url)("typescript");
 
+/** Each mutation changes observable CLI behavior in one family of commands. Located by text. */
+export const RESIDENT = [
+  { name: "diagnostic order", edits: [{ find: "const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);", replace: "const compare = (a: Diagnostic, b: Diagnostic) => b.line - a.line || a.code.localeCompare(b.code);" }] },
+  { name: "W290 read note", edits: [{ find: "has possible criteria at L${line} outside", replace: "has maybe criteria at L${line} outside" }] },
+  { name: "cell escaping", edits: [{ find: "slashes.length % 2 === 1 ? `${slashes}|` : `${slashes}\\\\|`", replace: "slashes.length % 2 === 0 ? `${slashes}|` : `${slashes}\\\\|`" }] },
+  { name: "closed table title on write", edits: [{ find: "const title = kind === \"open\" ? \"索引\" : \"已关闭\";", replace: "const title = kind === \"open\" ? \"索引\" : \"已关闭 \";" }] },
+  { name: "show miss text", edits: [{ find: "noMatch(`(no such issue: ${id})\\n`)", replace: "noMatch(`(no such issue ${id})\\n`)" }] },
+  // Round 72 final review: the manifest path (body --from-manifest) had no mutation.
+  { name: "manifest: not an open issue", edits: [{ find: "is not an open issue\\n`, 2);", replace: "is not an open issue\\n`, 3);" }] },
+  { name: "manifest: unknown key", edits: [{ find: "throw new ManifestError(`${where}: unknown key '${unknown}' ${keys}`);", replace: "throw new ManifestError(`${where}: unknown key \"${unknown}\" ${keys}`);" }] },
+];
+
 /** What a `literal-insert` mutant inserts. ASCII, inert in every literal kind. */
 const INSERTED = "~";
 

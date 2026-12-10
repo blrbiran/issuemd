@@ -2,7 +2,20 @@
 /**
  * Retire tests the golden corpus fully covers (round 72).
  *
- *   node scripts/golden-retire.mjs [--apply] [--files REGEX] [--corpus PATH] [--list OUT.json]
+ *   node scripts/golden-retire.mjs [--files REGEX] [--corpus PATH] [--list OUT.json] [--all]
+ *   node scripts/golden-retire.mjs --apply-approved APPROVAL.json [--files REGEX] [--corpus PATH]
+ *
+ * Round 78 (S78-1): a test is deleted only by `--apply-approved`, and only
+ * from an approval `golden-mutation-check.mjs --approve-out` wrote from a full
+ * run (scripts/golden-approval.mjs). It re-derives the candidate list and the
+ * tree/corpus digests from the current checkout and refuses on any difference;
+ * then it re-runs the control and every evidence mutant itself, requires the
+ * same exact JUnit instance to fail with the same own cases, plans every
+ * removal in memory, proves the bytes of every statement it keeps are
+ * unchanged, and writes only if all of that held. The approval JSON is a
+ * description of what to re-prove, never proof by itself. The old `--apply`
+ * is disabled: it deleted whatever its static judgement accepted without any
+ * executed-control or mutation evidence.
  *
  * A test is retirable when its pass/fail is a function of data the corpus
  * checks byte for byte:
@@ -21,15 +34,19 @@
  *
  * Then the inputs the test feeds the CLI are the corpus inputs, and every
  * output it can assert on is compared exactly by `golden.mjs verify`.
- * `--apply` deletes the statements, records each in scripts/retirements.json
- * (`oracle: "golden"`, the test's rendered-name pattern and its case ids),
- * and deletes a file left without tests. Unused imports and helpers are left
- * for the type checker (noUnusedLocals) to point at.
+ * `--apply-approved` deletes the statements, records each in
+ * scripts/retirements.json (`oracle: "golden"`, the test's rendered-name
+ * pattern and its case ids), and deletes a file left without tests. Unused
+ * imports and helpers are left for the type checker (noUnusedLocals) to point
+ * at.
  */
-import { lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, cpSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { applyApproved, junitCases, locateEvidence, snapshotSymlinks, validateApproval, corpusSha256, SNAPSHOT_PARTS, treeDigest } from "./golden-approval.mjs";
 import { dateKeepers, dateReasons, staleToken } from "./golden-lib.mjs";
 import { describeRanges, testRanges } from "./test-ranges.mjs";
 
@@ -39,10 +56,19 @@ const option = (name, fallback) => {
   const at = args.indexOf(name);
   return at >= 0 ? args.splice(at, 2)[1] : fallback;
 };
+// S78-1: the old --apply is disabled, named or not, before anything is read.
+if (args.includes("--apply")) {
+  console.error("golden-retire: --apply is disabled (round 78): it deleted tests without an executed-control and mutation proof. Run `golden-mutation-check.mjs RETIRABLE.json --auto --approve-out APPROVAL.json` and then `golden-retire.mjs --apply-approved APPROVAL.json`.");
+  process.exit(2);
+}
 const corpusPath = resolve(option("--corpus", join(root, "golden/corpus.json.gz")));
+// --all enumerates every test file under src/ and tests/ (recursively); it is
+// what the mutation proof needs. Without it only the explicit --files pattern
+// (default: src/round*) is scanned.
 const filesPattern = new RegExp(option("--files", "^src/round\\d+[^/]*\\.test\\.ts$"));
-const apply = args.includes("--apply");
+const all = args.includes("--all");
 const listPath = option("--list", undefined);
+const approvalPath = option("--apply-approved", undefined);
 
 const ALLOWED_MODULES = new Set(["bun:test", "node:fs", "node:path", "node:os", "../tests/kit.js", "./kit.js", "../tests/round42-fixtures.js", "./round42-fixtures.js", "./cli.js", "../src/cli.js"]);
 const CLI_NAMES = new Set(["run"]);
@@ -56,7 +82,7 @@ const unescape = (name) => name.replace(/\\(.)/g, (_, char) => ({ n: "\n", t: "\
 const corpus = JSON.parse(gunzipSync(readFileSync(corpusPath)).toString("utf8"));
 // Round 74 (Task 6 ruling): after a `harvest --tests` subset the sources of
 // the tests it did not run may name lines that moved.
-if (corpus.sourcesStale && (apply || listPath)) {
+if (corpus.sourcesStale && (approvalPath || listPath || all)) {
   console.error("golden-retire: the corpus sources are stale (a `golden.mjs harvest --tests` subset ran last); run the full `node scripts/golden.mjs harvest` before --list or --apply");
   process.exit(2);
 }
@@ -181,64 +207,139 @@ function judge(file) {
   return { text, results };
 }
 
-const files = readdirSync(join(root, "src")).map((name) => join(root, "src", name))
-  .concat(readdirSync(join(root, "tests")).map((name) => join(root, "tests", name)))
-  .filter((path) => filesPattern.test(relative(root, path)))
-  // A --files pattern may select a directory (src/write); it has no tests.
-  .filter((path) => { try { return lstatSync(path).isFile(); } catch { return false; } });
-const retirable = [];
-const reasonCounts = {};
-let total = 0;
-const judged = files.map((file) => ({ file, ...judge(file) }));
-const keepers = dateKeepers(judged.flatMap(({ results }) => results.map((result) => ({ key: `${result.file}\u0000${result.name}`, cases: result.items }))));
-for (const { results } of judged) for (const result of results) {
-  const verbs = keepers.get(`${result.file}\u0000${result.name}`);
-  if (verbs) result.reasons.push(`kept as the date witness for ${verbs.join(", ")}`);
-}
-for (const { text, results } of judged) {
-  const file = results[0] ? join(root, results[0].file) : undefined;
-  total += results.length;
-  const ok = results.filter((result) => result.reasons.length === 0);
-  if (!file) continue;
-  for (const result of results) for (const reason of result.reasons) {
-    const key = reason.replace(/L\d+/, "L*").replace(/\d+ skipped/, "N skipped").replace(/imports \w+ from/, "imports * from").replace(/uses .*/, (m) => m);
-    reasonCounts[key] = (reasonCounts[key] ?? 0) + 1;
+/**
+ * The retirement judgement over the current tree: every test statement that
+ * passes the static rules and corpus coverage, with the reasons it does not
+ * (never lossy: a reason keeps a test).
+ */
+export function retirableCandidates() {
+  if (corpus.sourcesStale) return { stale: true, candidates: [], total: 0, files: 0, reasonCounts: {} };
+  // --all: every test file under src/ and tests/, recursively. Otherwise the
+  // explicit --files pattern decides (it may name a fixture or one directory).
+  const files = [join(root, "src"), join(root, "tests")].flatMap((directory) => readdirSync(directory, { recursive: true })
+    .map((name) => join(directory, name)))
+    .filter((path) => all ? /\.test\.[cm]?[tj]s$/.test(basename(path)) : filesPattern.test(relative(root, path)))
+    // A --files pattern may select a directory (src/write); it has no tests.
+    .filter((path) => { try { return lstatSync(path).isFile(); } catch { return false; } });
+  const retirable = [];
+  const reasonCounts = {};
+  let total = 0;
+  const judged = files.map((file) => ({ file, ...judge(file) }));
+  const keepers = dateKeepers(judged.flatMap(({ results }) => results.map((result) => ({ key: `${result.file}\u0000${result.name}`, cases: result.items }))));
+  for (const { results } of judged) for (const result of results) {
+    const verbs = keepers.get(`${result.file}\u0000${result.name}`);
+    if (verbs) result.reasons.push(`kept as the date witness for ${verbs.join(", ")}`);
   }
-  retirable.push(...ok);
-  if (!apply || ok.length === 0) continue;
-  // Delete from the end so earlier offsets stay valid; take the statement's
-  // trailing newline and one blank line after it.
-  let next = text;
-  for (const result of [...ok].sort((a, b) => b.range.offset - a.range.offset)) {
-    let end = result.range.endOffset;
-    while (next[end] === ";" ) end++;
-    if (next[end] === "\n") end++;
-    if (next[end] === "\n" && (result.range.offset === 0 || next[result.range.offset - 1] === "\n") && next[result.range.offset - 2] === "\n") end++;
-    next = next.slice(0, result.range.offset) + next.slice(end);
+  for (const { results } of judged) {
+    total += results.length;
+    const ok = results.filter((result) => result.reasons.length === 0);
+    for (const result of results) for (const reason of result.reasons) {
+      const key = reason.replace(/L\d+/, "L*").replace(/\d+ skipped/, "N skipped").replace(/imports \w+ from/, "imports * from").replace(/uses .*/, (m) => m);
+      reasonCounts[key] = (reasonCounts[key] ?? 0) + 1;
+    }
+    retirable.push(...ok);
   }
-  if (testRangesOfText(next) === 0) rmSync(file);
-  else writeFileSync(file, next);
+  return { stale: false, candidates: retirable, total, files: files.length, reasonCounts };
 }
 
-function testRangesOfText(text) {
-  return (text.match(/^[ \t]*(?:test|it)\b(?:\.\w+(?:\([^]*?\))?)*[ \t]*\(/gm) ?? []).length;
+const spawnStatus = (command, argv, options) => new Promise((done, fail) => {
+  const child = spawn(command, argv, { stdio: "ignore", ...options });
+  child.on("error", fail);
+  child.on("close", (status) => done(status));
+});
+
+/** The digest-bound proof context: the current tree, corpus and candidate list. */
+const proofContext = () => {
+  const current = retirableCandidates();
+  if (current.stale) {
+    console.error("golden-retire: the corpus sources are stale; run the full `node scripts/golden.mjs harvest` before --apply-approved");
+    process.exit(2);
+  }
+  return { current, context: { treeDigest: treeDigest(root), corpusSha256: corpusSha256(corpusPath), candidates: current.candidates, corpus } };
+};
+
+if (approvalPath) {
+  // Re-derive every fact from the current checkout, then re-prove it by
+  // running the control and every evidence mutant here. The JSON says what
+  // to check; it is not evidence by itself.
+  const approval = JSON.parse(readFileSync(resolve(approvalPath), "utf8"));
+  const { context } = proofContext();
+  if (corpusPath !== resolve(join(root, "golden/corpus.json.gz"))) {
+    console.error("golden-retire: --apply-approved verifies golden/corpus.json.gz only; --corpus is not accepted here");
+    process.exit(2);
+  }
+  const { errors } = validateApproval(approval, context);
+  if (errors.length) {
+    for (const refusal of errors) console.error(`  REFUSED ${refusal}`);
+    console.error("golden-retire: nothing was written (fix the tree, or re-run the full proof)");
+    process.exit(1);
+  }
+  const catalog = locateEvidence(root, approval);
+  const unresolved = [...catalog].filter(([, mutant]) => mutant === undefined).map(([name]) => name);
+  if (unresolved.length) {
+    for (const name of unresolved) console.error(`  REFUSED evidence mutant ${name} is not a static mutant in scripts/golden-mutants.mjs`);
+    console.error("golden-retire: nothing was written (the proof was not made from the reviewed static catalog)");
+    process.exit(1);
+  }
+  const result = await applyApproved(root, approval, {
+    snapshot: (dir) => {
+      // A copied symlink could be written through to the live tree: refuse the
+      // snapshot if one exists under the parts, and copy node_modules by link
+      // only because no mutant path goes through it.
+      if (snapshotSymlinks(root).length) throw new Error(`a symlink under ${SNAPSHOT_PARTS.join(", ")} makes the snapshot unsafe`);
+      for (const part of SNAPSHOT_PARTS) {
+        try {
+          cpSync(join(root, part), join(dir, part), { recursive: true, dereference: false, verbatimSymlinks: true });
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+      }
+      symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
+    },
+    fresh: () => mkdtempSync(join(tmpdir(), "issuemd-golden-approve-")),
+    prepare: async (dir) => await spawnStatus(process.execPath, ["scripts/build.mjs", "--out", ".dist-test"], { cwd: dir }) === 0,
+    replicate: async (dir) => await spawnStatus(process.execPath, ["scripts/build.mjs", "--out", ".dist-test"], { cwd: dir }) === 0,
+    runTests: async (dir, files) => {
+      const xml = join(dir, "junit.xml");
+      const status = await spawnStatus("bun", ["test", ...files, "--reporter=junit", `--reporter-outfile=${xml}`], { cwd: dir, env: { ...process.env, TZ: "UTC" } });
+      return { cases: junitCases(readFileSync(xml, "utf8")), status };
+    },
+    verify: async (dir, caseIds) => {
+      const report = join(dir, "golden-report.json");
+      const only = caseIds.length ? ["--only", caseIds.join(",")] : [];
+      await spawnStatus(process.execPath, ["scripts/golden.mjs", "verify", join(dir, ".dist-test"), ...only, "--jobs", "8", "--report", report], { cwd: dir });
+      return JSON.parse(readFileSync(report, "utf8")).map((failure) => failure.id.replace(/ \(win32\)$/, ""));
+    },
+    write: (path, text) => writeFileSync(path, text),
+    remove: (path) => rmSync(path, { force: true }),
+    mutants: catalog,
+    symlinks: () => snapshotSymlinks(root),
+    corpusPath,
+    registryText: () => readFileSync(join(root, "scripts/retirements.json"), "utf8"),
+    saveRegistry: (entries, expected) => {
+      // Refuse to overwrite a registry that moved while re-proving.
+      if (readFileSync(join(root, "scripts/retirements.json"), "utf8") !== expected) throw new Error("the retirement registry changed while re-proving");
+      writeFileSync(join(root, "scripts/retirements.json"), JSON.stringify(entries, null, 2) + "\n");
+    },
+  });
+  if (result.errors.length) {
+    for (const refusal of result.errors) console.error(`  REFUSED ${refusal}`);
+    console.error("golden-retire: nothing was written (fix the tree, or re-run the full proof)");
+    process.exit(1);
+  }
+  console.log(JSON.stringify({ applied: approval.tests.length, files: result.changes.length, deleted: result.changes.filter((change) => change.delete).length, treeDigest: treeDigest(root) }));
+  process.exit(0);
 }
 
-if (apply && retirable.length) {
-  const registry = join(root, "scripts/retirements.json");
-  const entries = JSON.parse(readFileSync(registry, "utf8"));
-  for (const result of retirable) {
-    entries.push({
-      old: [basename(result.file).replace(/\.test\.ts$/, ""), ...result.chain, unescape(result.name)].join(" > "),
-      oracle: "golden",
-      source: result.source,
-      cases: result.cases,
-    });
-  }
-  writeFileSync(registry, JSON.stringify(entries, null, 2) + "\n");
+const current = retirableCandidates();
+if (current.stale) {
+  console.error("golden-retire: the corpus sources are stale (a `golden.mjs harvest --tests` subset ran last); run the full `node scripts/golden.mjs harvest` before --list");
+  process.exit(2);
 }
 // Names as the runner prints them (escapes resolved): golden-mutation-check matches them against JUnit.
-if (listPath) writeFileSync(listPath, JSON.stringify(retirable.map(({ file, source, name, chain, cases }) => ({ file, source, name: unescape(name), chain: chain.map(unescape), cases }))) + "\n");
-const top = Object.entries(reasonCounts).sort((a, b) => b[1] - a[1]).slice(0, 25);
-console.log(JSON.stringify({ files: files.length, tests: total, retirable: retirable.length, applied: apply, reasons: Object.fromEntries(top) }, null, 1));
-if (!apply) for (const result of retirable.slice(0, 40)) console.log(`  ${result.source}  ${result.name.slice(0, 70)}`);
+if (listPath) {
+  writeFileSync(listPath, JSON.stringify(current.candidates.map(({ file, source, name, chain, cases }) => ({ file, source, name: unescape(name), chain: chain.map(unescape), cases }))) + "\n");
+}
+const top = Object.entries(current.reasonCounts).sort((a, b) => b[1] - a[1]).slice(0, 25);
+console.log(JSON.stringify({ files: current.files, tests: current.total, retirable: current.candidates.length, applied: false, reasons: Object.fromEntries(top) }, null, 1));
+for (const result of current.candidates.slice(0, 40)) console.log(`  ${result.source}  ${result.name.slice(0, 70)}`);

@@ -87,8 +87,8 @@ jobs:
         env:
           TZ: UTC
 
-  # Round 75: the proof that retiring a test lost no coverage. Every mutant is
-  # built from a snapshot of this checkout, so no frozen build is needed.
+  # Exercise current retirement candidates, not the already-retired tests.
+  # Each mutant starts from this checkout, so no frozen build is needed.
   nightly:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -106,9 +106,10 @@ jobs:
       - run: npm test
         env:
           TZ: UTC
-      - name: mutation check (the oracle for the retired tests)
+      - name: mutation check for current retirement candidates
         run: |
-          node scripts/golden-retire.mjs --files '^(?:src|tests)/[^/]+\.test\.ts$' --list .retirable.json
+          node scripts/golden-retire.mjs --all --list .retirable.json
+          # Candidate reachability is reported, not assumed; this job does not apply retirements.
           node scripts/golden-mutation-check.mjs .retirable.json --auto --per-module 2
         env:
           TZ: UTC
