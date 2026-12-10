@@ -13,7 +13,7 @@
  * v3 intent it replans after a pre-publication ledger race (`replan`, the old
  * `runCompactAttempts`).
  */
-import { createdNote, manifestRetryReason } from "../../cli-commit.js";
+import { manifestRetryReason } from "../../cli-commit.js";
 import { receiptIds } from "../../cli-format.js";
 import { err, type CliResult } from "../../cli-result.js";
 import { shellQuote } from "../../cli-text.js";
@@ -159,16 +159,6 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
     // Already compared above (the intent, or the legacy token); the executor's compare cannot differ.
     token: { value: token, stale },
     ...(intent ? { replan: { attempts: 3 } } : {}),
-    finish(result, { archive: written, preview }) {
-      if (result.code !== 0 || !result.meta) return result;
-      const archive = written
-        ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
-        : preview ? { file: preview.name, created: preview.created, frames: preview.frames } : undefined;
-      return {
-        ...result,
-        stderr: result.stderr + createdNote(written),
-        meta: { ...result.meta, plan: token, extra: { ...result.meta.extra, items: jsonItems, ...(archive ? { archive } : {}) } },
-      };
-    },
+    archiveReceipt: { plan: token, extra: { items: jsonItems } },
   };
 };

@@ -1527,6 +1527,55 @@ for (const [label, fixtureName, argv, named] of [
   });
 }
 
+test.skipIf(!archiveWrites)("body archive receipts preserve JSON order and durability on an apply that reuses every frame", async () => {
+  const { path } = fresh("two-rounds.md");
+  const argv = ["body", path, "--to-archive", "--all-open", "--keep-latest", "1"];
+  const preview = await run([...argv, "--dry-run"]);
+  const previewJson = JSON.parse((await run([...argv, "--dry-run", "--json"])).stdout);
+  expect(preview.code).toBe(0);
+  expect(preview.stderr).toEndWith(`${preview.meta!.batchLine}next: ${preview.meta!.nextCommand}\n`);
+  expect(Object.keys(previewJson).slice(-4)).toEqual(["items", "batch", "archive", "warnings"]);
+  expect(Object.keys(previewJson.archive)).toEqual(["file", "created", "frames"]);
+  expect(previewJson.archive.created).toBe(true);
+
+  const created = await run([...argv, "--if-unchanged", tokenOf(preview.stderr)!]);
+  expect(created.code).toBe(0);
+  expect(created.stderr).toEndWith("note: created x.archive.md — commit it together with the ledger\n" + created.meta!.batchLine!);
+  const archived = archiveText(path);
+  expect(archived).not.toBeNull();
+  await applied(run, ["body", path, "2", "--from-archive"]);
+  const reusePreview = await run([...argv, "--dry-run"]);
+  const reused = await (await hookedRun(run, einval))([...argv, "--if-unchanged", tokenOf(reusePreview.stderr)!, "--json"]);
+  expect(reused.code).toBe(0);
+  expect(reused.stderr).toBe("");
+  const json = JSON.parse(reused.stdout);
+  expect(Object.keys(json).slice(-4)).toEqual(["items", "batch", "archive", "warnings"]);
+  expect(Object.keys(json.archive)).toEqual(["file", "created", "durable", "frames"]);
+  expect(json.archive).toEqual({ file: "x.archive.md", created: false, durable: false,
+    frames: previewJson.archive.frames.map((frame: object) => ({ ...frame, appended: false })),
+  });
+  expect(json.report).toContain("note: written; durability not confirmed (directory fsync: EINVAL)\n");
+  expect(json.report).toContain("note: x.archive.md holds only frames this command wrote; if it is not committed yet, commit it together with the ledger\n");
+  expect(archiveText(path)).toBe(archived);
+});
+
+test.skipIf(!archiveWrites)("an unchanged frame plan that skips publication retains only its command extras", () => {
+  const { path } = fresh("canonical-clean.md");
+  const context: RunContext = { argv: [], reads: [], file: path };
+  const frame: FrameInput = { kind: "body", key: "2", date: "2026-12-01", payload: ["**现象**：侧栏固定 240px，无法拖拽。"] };
+  const apply = () => executeWrite(context, path, false, { guard: { kind: "none" } }, () => ({
+    change: { edits: [] }, frames: [frame], gate: {}, archiveReceipt: { extra: { items: ["2"] } },
+  }), {});
+  const written = apply();
+  expect(written.code).toBe(0);
+  expect(written.meta?.extra?.archive).toMatchObject({ created: true });
+  const archived = archiveText(path);
+  const unchanged = apply();
+  expect(unchanged).toMatchObject({ code: 0, stdout: "(no changes)\n", stderr: "" });
+  expect(unchanged.meta?.extra).toEqual({ items: ["2"] });
+  expect(archiveText(path)).toBe(archived);
+});
+
 test("a plan's commit branch admits only its own parts (checked statically)", () => {
   const gate = {};
   const none = { none: true as const, refuse: () => undefined, report: "", receipt: "" };
@@ -1534,7 +1583,12 @@ test("a plan's commit branch admits only its own parts (checked statically)", ()
   const target = {} as ExpungeToTarget;
   const files: FileTarget[] = [];
   const change = { candidate: [] };
-  const fits: WritePlan[] = [{ change, gate }, { change, gate, frames, replan: { attempts: 3 } }, { change, gate, target }, { change, gate: none, files }];
+  const archiveReceipt = { extra: { items: [] } };
+  const receiptFacts = { verb: "status" as const, next: "观察", changes: [], skipped: [] };
+  const fits: WritePlan[] = [
+    { change, gate }, { change, gate, frames, archiveReceipt, replan: { attempts: 3 } },
+    { change, gate, target }, { change, gate: none, files }, { change, gate, receiptFacts },
+  ];
   // @ts-expect-error a before-ledger target never comes with frames
   const targetAndFrames: WritePlan = { change, gate, target, frames };
   // @ts-expect-error only the frame branch replans
@@ -1553,7 +1607,16 @@ test("a plan's commit branch admits only its own parts (checked statically)", ()
   const ungatedLate: WritePlan = { change, gate: none, afterToken: () => undefined };
   // @ts-expect-error nor an ungated preview
   const ungatedPreview: WritePlan = { change, gate: none, ungatedPreview: { report: "", warnings: [] } };
-  expect([...fits, targetAndFrames, targetReplans, gatedFiles, ungatedFrames, ungatedTarget, ungatedUnchanged, ungatedToken, ungatedLate, ungatedPreview].length).toBe(13);
+  // @ts-expect-error only the frame branch accepts archive receipt facts
+  const receiptWithoutFrames: WritePlan = { change, gate, archiveReceipt };
+  // @ts-expect-error an explicit no-op skips cell receipt rendering
+  const unchangedCell: WritePlan = { change: { unchanged: { preview: false, diff: false, snapshotNote: false } }, gate, receiptFacts };
+  // @ts-expect-error an ungated preview skips cell receipt rendering
+  const ungatedCell: WritePlan = { change, gate, receiptFacts, ungatedPreview: { report: "", warnings: [] } };
+  expect([
+    ...fits, targetAndFrames, targetReplans, gatedFiles, ungatedFrames, ungatedTarget, ungatedUnchanged, ungatedToken,
+    ungatedLate, ungatedPreview, receiptWithoutFrames, unchangedCell, ungatedCell,
+  ]).toHaveLength(17);
 });
 
 test("cell changes stay structured in the plan and the executor renders the batch", () => {

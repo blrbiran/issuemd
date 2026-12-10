@@ -651,17 +651,7 @@ function criteriaMovesPlan(
       archiveSummary: true,
       ...(batch ? { beforePublish: () => batch.recheck() } : {}),
     },
-    finish(result, { archive: written, preview }) {
-      if (result.code !== 0 || !result.meta) return result;
-      const archive = written
-        ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
-        : preview ? { file: preview.name, created: preview.created, frames: preview.frames } : undefined;
-      return {
-        ...result,
-        stderr: result.stderr + createdNote(written),
-        meta: { ...result.meta, extra: { ...result.meta.extra, items: criteriaMoveItems(moves), ...(archive ? { archive } : {}) } },
-      };
-    },
+    archiveReceipt: { get extra() { return { items: criteriaMoveItems(moves) }; } },
   };
 }
 
@@ -707,17 +697,7 @@ export const planCloseNotesToArchive: Planner<NotesToArchiveInput> = (snap, { id
       },
       archiveSummary: true,
     },
-    finish(result, { archive: written, preview }) {
-      if (result.code !== 0 || !result.meta) return result;
-      const archive = written
-        ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
-        : preview ? { file: preview.name, created: preview.created, frames: preview.frames } : undefined;
-      return {
-        ...result,
-        stderr: result.stderr + createdNote(written),
-        meta: { ...result.meta, extra: { ...result.meta.extra, moved: moves, ...(archive ? { archive } : {}) } },
-      };
-    },
+    archiveReceipt: { extra: { moved: moves } },
   };
 };
 
@@ -835,16 +815,6 @@ function planToArchive(snap: WriteSnapshot, title: string, occurrence: number | 
       archivedMarkers: { allowDrop: false },
       archiveSummary: true,
     },
-    finish(result, { archive: written, preview: planned }) {
-      if (result.code !== 0 || !result.meta) return result;
-      const archive = written
-        ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
-        : planned ? { file: planned.name, created: planned.created, frames: planned.frames } : undefined;
-      return {
-        ...result,
-        stderr: result.stderr + createdNote(written),
-        meta: { ...result.meta, extra: { ...result.meta.extra, section: item, ...(archive ? { archive } : {}) } },
-      };
-    },
+    archiveReceipt: { extra: { section: item } },
   };
 }

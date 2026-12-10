@@ -32,7 +32,6 @@ import type { Planner } from "../types.js";
 import { buildMoveEvidence, validateMoveEvidence } from "../../move-evidence.js";
 import { planBlockDrop } from "../../drop.js";
 import { noChanges } from "../noop.js";
-import { createdNote } from "../../cli-commit.js";
 import { archiveNameOf } from "../../archive-file.js";
 import { evidenceBatch, orderLine, planAllOpenEvidence, planEvidenceCandidate, unorderedPair } from "../../evidence-workflow.js";
 import { validateEvidenceMove } from "../../body-advice.js";
@@ -885,18 +884,7 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
       },
       archiveSummary: true,
     },
-    finish(result, { archive: written, preview: planned }) {
-      if (result.code !== 0 || !result.meta) return result;
-      const archive = written
-        ? { file: written.name, created: written.created, durable: written.durable, frames: written.frames }
-        : planned ? { file: planned.name, created: planned.created, frames: planned.frames } : undefined;
-      const created = createdNote(written);
-      return {
-        ...result,
-        stderr: result.stderr + created,
-        meta: { ...result.meta, ...(batchLine ? { batchLine } : {}), extra: { ...result.meta.extra, ...extra, ...(archive ? { archive } : {}) } },
-      };
-    },
+    archiveReceipt: { extra, batchLine },
   };
 };
 

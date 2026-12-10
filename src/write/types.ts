@@ -174,15 +174,26 @@ type Change = { edits: readonly LineEdit[] } | { candidate: string[] };
  * or with a before-ledger `target` (expunge --to); or ungated (adopt) with
  * its `files`, no plan token and nothing unchanged.
  */
-export type WritePlan = GatedPlan & ({ frames?: FrameInput[]; target?: never } | { target: ExpungeToTarget; frames?: never; replan?: never }) | UngatedPlan;
+export type WritePlan = GatedPlan & (
+  | { frames: FrameInput[]; archiveReceipt?: ArchiveReceiptFacts; target?: never }
+  | { frames?: never; archiveReceipt?: never; target?: never }
+  | { target: ExpungeToTarget; frames?: never; archiveReceipt?: never; replan?: never }
+) | UngatedPlan;
 
 type UngatedPlan = {
   change: Change;
   gate: NoGate;
   /** Files other than the ledger and its archive that the write produces. */
   files?: FileTarget[];
-  frames?: never; target?: never; replan?: never; afterToken?: never; ungatedPreview?: never; token?: never;
+  frames?: never; archiveReceipt?: never; target?: never; replan?: never; afterToken?: never; ungatedPreview?: never; token?: never;
   finish?: GatedPlan["finish"];
+};
+
+/** Command-specific fields for the frame branch's `extra.archive` receipt. */
+export type ArchiveReceiptFacts = {
+  extra: Record<string, unknown>;
+  batchLine?: string;
+  plan?: string;
 };
 
 /** Facts shared by status/priority changes and a status change on an already-open issue. */
@@ -195,12 +206,22 @@ export type CellReceiptFacts = {
 
 type GatedOptions = CommitWithArchiveOptions & { none?: never };
 type GatedReceipt =
-  | { gate: GatedOptions; receiptFacts?: never }
-  | { gate: GatedOptions & { report?: never; receipt?: never }; receiptFacts: CellReceiptFacts };
+  | {
+    gate: GatedOptions;
+    receiptFacts?: never;
+    /** `unchanged`: after checking the token, the executor returns `noChanges(variant)`. */
+    change: Change | { unchanged: Omit<NoChangesVariant, "plan"> };
+    /** With a plan token, a preview can skip the gate (`body --from-manifest`). */
+    ungatedPreview?: { report: string; warnings: Diagnostic[] };
+  }
+  | {
+    gate: GatedOptions & { report?: never; receipt?: never };
+    receiptFacts: CellReceiptFacts;
+    change: Change;
+    ungatedPreview?: never;
+  };
 
 type GatedPlan = GatedReceipt & {
-  /** `unchanged`: nothing to write; after the token check the executor returns `noChanges(variant)` (the token on a preview). */
-  change: Change | { unchanged: Omit<NoChangesVariant, "plan"> };
   files?: never;
   /**
    * A ledger race before publishing (the frame branch with
@@ -215,12 +236,6 @@ type GatedPlan = GatedReceipt & {
    * Like every other result it goes through `finish` and the `--if-plan` wrapper.
    */
   afterToken?: () => Refusal | undefined;
-  /**
-   * `--dry-run` skips the gate and prints the plain diff, `report`, the plan
-   * token and the snapshot (`body --from-manifest`: its preview never reached
-   * the gate). Needs a `planToken` policy.
-   */
-  ungatedPreview?: { report: string; warnings: Diagnostic[] };
   /**
    * A plan token the planner computed itself, because it binds more than the
    * final candidate (`close --note`: the note candidate and the options).

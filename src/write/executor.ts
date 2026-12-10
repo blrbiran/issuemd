@@ -36,7 +36,7 @@ import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import {
   archivePointersAfterPublishing, gateCandidate, hardLinkNote, lockedLedgerChange, lockedWrite, lockLost,
-  publicationRefusal, publishRefusal, readOnlyRefusal, withLedgerLock, writeFailure, writeReceipt, durabilityNote, syncDirectoryAfterWrite,
+  publicationRefusal, publishRefusal, readOnlyRefusal, withLedgerLock, writeFailure, writeReceipt, createdNote, durabilityNote, syncDirectoryAfterWrite,
   type CommitOptions, type CommitWithArchiveOptions, type LockedRefusal,
 } from "../cli-commit.js";
 import { inputsRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
@@ -55,7 +55,7 @@ import {
 import { parsePlanToken } from "../body-manifest.js";
 import { noChanges } from "./noop.js";
 import { openWriteSnapshot, type OpenHow, type WriteSnapshot } from "./snapshot.js";
-import type { ApplyPolicy, ArchivePreview, CellReceiptFacts, ExpungeToTarget, FileTarget, InputThunk, NoGate, Planner, PlannerInput, PreviewGuard, WritePlan } from "./types.js";
+import type { ApplyPolicy, ArchivePreview, ArchiveReceiptFacts, CellReceiptFacts, ExpungeToTarget, FileTarget, InputThunk, NoGate, Planner, PlannerInput, PreviewGuard, WritePlan } from "./types.js";
 
 /** No guard: the verb applies directly, or through `--if-unchanged`. */
 export const UNGUARDED: ApplyPolicy = { guard: { kind: "none" } };
@@ -185,7 +185,9 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     : result;
   if (plan.frames) {
     const { result, archive, preview } = commitWithFrames(context, file, loaded, errors, candidate, dryRun, plan.frames, options);
-    return shown(finish(planned(result), { ...(archive ? { archive } : {}), ...(preview ? { preview } : {}) }));
+    const withPlan = planned(result);
+    const completed = plan.archiveReceipt ? renderArchiveReceipt(withPlan, plan.archiveReceipt, archive, preview) : withPlan;
+    return shown(finish(completed, { ...(archive ? { archive } : {}), ...(preview ? { preview } : {}) }));
   }
   if (plan.target) {
     const publish = policy.peek?.expungeTarget?.publish;
@@ -193,6 +195,25 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     return shown(finish(planned(commitWithTarget(context, file, loaded, errors, candidate, dryRun, plan.target, publish, options))));
   }
   return shown(finish(planned(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, options))));
+}
+
+/** A completed frame commit can reuse every frame. An unchanged apply may skip publication entirely. */
+function renderArchiveReceipt(result: CliResult, facts: ArchiveReceiptFacts, written?: PublishedArchive, preview?: ArchivePreview): CliResult {
+  if (result.code !== 0 || !result.meta) return result;
+  const publication = written ?? preview;
+  const archive = publication && {
+    file: publication.name, created: publication.created, ...(written ? { durable: written.durable } : {}), frames: publication.frames,
+  };
+  return {
+    ...result,
+    stderr: result.stderr + createdNote(written),
+    meta: {
+      ...result.meta,
+      ...(facts.plan != null ? { plan: facts.plan } : {}),
+      ...(facts.batchLine ? { batchLine: facts.batchLine } : {}),
+      extra: { ...result.meta.extra, ...facts.extra, ...(archive ? { archive } : {}) },
+    },
+  };
 }
 
 /**
