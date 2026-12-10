@@ -9,7 +9,7 @@
  */
 
 import type { TableKind } from "./ledger.js";
-import { bodyBlocks, structuralView, KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, APPENDIX_AUTO, archiveInventory, archivedPointers, LOST_RECORD, type parseLedger } from "./ledger.js";
+import { bodyBlocks, ledgerTableSection, lineInSection, structuralView, KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, APPENDIX_AUTO, archiveInventory, archivedPointers, LOST_RECORD, type parseLedger } from "./ledger.js";
 import { compareIds, idText, parseId, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
 import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
@@ -150,12 +150,9 @@ export function tableRange(
   ledger: ReturnType<typeof import("./ledger.js").parseLedger>,
   kind: TableKind,
 ): { start: number; end: number } | undefined {
-  const title = kind === "open" ? "索引" : "已关闭";
-  const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === title);
+  const section = ledgerTableSection(ledger.sections, kind);
   if (!section) return undefined;
-  const block = ledger.blocks.find(
-    (candidate) => candidate.line > section.line_start && candidate.line <= section.line_end,
-  );
+  const block = ledger.blocks.find((candidate) => lineInSection(section, candidate.line));
   if (!block) return undefined;
   return { start: block.line, end: block.line + block.rows.length - 1 };
 }

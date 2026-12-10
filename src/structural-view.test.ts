@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
+import { tableRange } from "./ledger-edit.js";
 import {
   archiveFramingSnapshot, archiveInventory, archivePayloadSnapshot, parseLedger, structuralView,
 } from "./ledger.js";
@@ -119,3 +120,26 @@ for (const [name, text] of [
     expect(frameFacts(structural)).toBe(frameFacts(full));
   });
 }
+
+test("both views read all blocks of the first table section and edits locate only its first block", () => {
+  const canonical = readFileSync(fixtures[0]!, "utf8");
+  const text = canonical.replace("## 已关闭", `| 81 | 未决 | P2 | 二块 |
+| bad | 未决 | P2 | 坏编号 |
+
+## 索引
+
+| 82 | 未决 | P2 | 重复节 |
+
+## 已关闭`);
+  const { full, structural } = views(text);
+  const extraLine = text.split("\n").findIndex((line) => line.startsWith("| 81")) + 1;
+  expect(full.rows.open).toEqual(structural.rows.open);
+  expect(full.rows.open.map((row) => row.ids[0]?.start)).toContain(81);
+  expect(full.rows.open.map((row) => row.ids[0]?.start)).not.toContain(82);
+  expect(tableRange(full, "open")).toEqual(tableRange(structural, "open"));
+  expect(tableRange(full, "open")?.end).toBeLessThan(extraLine);
+  expect(full.errors.findIndex(({ code }) => code === "E122")).toBeLessThan(
+    full.errors.findIndex(({ message }) => message === "索引 must contain one table"),
+  );
+  expect(structural.errors.map(({ code }) => code)).toContain("E109");
+});

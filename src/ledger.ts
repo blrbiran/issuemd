@@ -545,6 +545,32 @@ function readRows(
   return rows;
 }
 
+export function ledgerTableSection(sections: readonly Section[], kind: TableKind): Section | undefined {
+  const title = kind === "open" ? "索引" : "已关闭";
+  return sections.find((section) => section.level === 2 && section.title === title);
+}
+
+export function lineInSection(section: Section, line: number): boolean {
+  return line > section.line_start && line <= section.line_end;
+}
+
+function readLedgerTables(
+  sections: readonly Section[], blocks: readonly PipeBlock[], errors: Diagnostic[], warnings: Diagnostic[],
+  unreadable: UnreadableRow[], validateBlockCount: boolean,
+): Record<TableKind, LedgerRow[]> {
+  const rows: Record<TableKind, LedgerRow[]> = { open: [], closed: [] };
+  for (const kind of ["open", "closed"] as const) {
+    const section = ledgerTableSection(sections, kind);
+    if (!section) continue;
+    const tables = blocks.filter((block) => lineInSection(section, block.line));
+    if (validateBlockCount && tables.length !== 1) {
+      errors.push({ code: "E112", line: section.line_start, message: `${section.title} must contain one table` });
+    }
+    rows[kind] = tables.flatMap((table) => readRows(table, kind, errors, warnings, unreadable));
+  }
+  return rows;
+}
+
 /** Parse the canonical layout into source-referenced sections and table rows. */
 export function parseLedger(src: string) {
   noteParseLedger();
@@ -555,14 +581,13 @@ export function parseLedger(src: string) {
   const h2s = sections.filter((section) => section.level === 2);
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
-  const rows: Record<TableKind, LedgerRow[]> = { open: [], closed: [] };
   const unreadable: UnreadableRow[] = [];
   /** IDs cited by external tables and reserved for allocation. */
   const cited: UnreadableRow[] = [];
   const missing = CORE.filter((title) => !h2s.some((section) => section.title === title));
   if (missing.length > 0) {
     errors.push({ code: "E120", line: 1, message: `Canonical ledger sections missing: ${missing.join(", ")}` });
-    return { lines, finalNewline, visible, sections, rows, unreadable, cited, blocks: [] as PipeBlock[], errors, warnings };
+    return { lines, finalNewline, visible, sections, rows: { open: [] as LedgerRow[], closed: [] as LedgerRow[] }, unreadable, cited, blocks: [] as PipeBlock[], errors, warnings };
   }
 
   const roots = sections.filter((section) => section.level === 1);
@@ -600,8 +625,7 @@ export function parseLedger(src: string) {
 
   const blocks = pipeBlocks(lines, visible);
   const tableSections = h2s.filter((section) => section.title === "索引" || section.title === "已关闭");
-  const inTableSection = (line: number) =>
-    tableSections.some((section) => line > section.line_start && line <= section.line_end);
+  const inTableSection = (line: number) => tableSections.some((section) => lineInSection(section, line));
   for (const block of blocks) {
     // A lone `|`-line outside the two tables is a prose paragraph in GFM, not
     // a table: `| 符号表示绝对值` starts a sentence. Inside 索引/已关闭 the
@@ -620,12 +644,7 @@ export function parseLedger(src: string) {
       });
     }
   }
-  for (const [kind, title] of [["open", "索引"], ["closed", "已关闭"]] as const) {
-    const section = h2s.find((candidate) => candidate.title === title)!;
-    const tables = blocks.filter((block) => block.line > section.line_start && block.line <= section.line_end);
-    if (tables.length !== 1) errors.push({ code: "E112", line: section.line_start, message: `${title} must contain one table` });
-    rows[kind] = tables.flatMap((table) => readRows(table, kind, errors, warnings, unreadable));
-  }
+  const rows = readLedgerTables(h2s, blocks, errors, warnings, unreadable, true);
   const commentBoundaries = new Map<number, boolean>();
   const masks = archiveMasks(lines);
   const hiddenHeading = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1];
@@ -1828,11 +1847,10 @@ export function maxIssueId(rows: { open: LedgerRow[]; closed: LedgerRow[] }, unr
 }
 
 /**
- * A structural-only view of candidate lines: sections and visibility from one
- * heading scan, no table parsing. The write planner uses it to locate 附录,
- * pointers and rows after a local edit without re-parsing the whole ledger;
- * the final candidate still passes the full parser and the write gate.
- * Table-dependent fields are empty, so this view must never feed `check`.
+ * A structural-only view of candidate lines, with sections, visibility and
+ * table rows but without the full parser's validation or cited rows. The write
+ * planner uses it to locate pointers and rows after a local edit; the final
+ * candidate still passes the full parser and write gate.
  */
 export function structuralView(lines: string[], finalNewline: boolean) {
   const visible = new Set<number>();
@@ -1840,24 +1858,13 @@ export function structuralView(lines: string[], finalNewline: boolean) {
   // document without a final newline has one fewer line than the array when
   // the array ends with a blank. Match that extent exactly.
   const text = lines.join("\n") + (finalNewline ? "\n" : "");
-  const extent = text.replace(/^\uFEFF/, "").split(/\r?\n/);
-  if (extent.at(-1) === "") extent.pop();
-  // The inventory and every line-indexed consumer use `lines`; keep the same
-  // extent the full parser would have produced for this text.
-  lines = extent;
+  lines = ledgerLines(text);
   const sections = scanSections(text, lines.length, (line) => visible.add(line));
   const blocks = pipeBlocks(lines, visible);
-  const h2s = sections.filter((section) => section.level === 2);
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
   const unreadable: UnreadableRow[] = [];
-  const rows: Record<TableKind, LedgerRow[]> = { open: [], closed: [] };
-  for (const [kind, title] of [["open", "索引"], ["closed", "已关闭"]] as const) {
-    const section = h2s.find((candidate) => candidate.title === title);
-    if (!section) continue;
-    const tables = blocks.filter((block) => block.line > section.line_start && block.line <= section.line_end);
-    rows[kind] = tables.flatMap((table) => readRows(table, kind, errors, warnings, unreadable));
-  }
+  const rows = readLedgerTables(sections, blocks, errors, warnings, unreadable, false);
   return {
     lines, finalNewline, visible, sections, rows, unreadable,
     cited: [] as UnreadableRow[], blocks, errors, warnings,
