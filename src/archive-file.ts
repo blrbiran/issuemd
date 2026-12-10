@@ -174,10 +174,17 @@ type FrameKind = typeof FRAME_KINDS[number];
  * no new field, so older clients still parse it.
  */
 export type FrameInput = { kind: FrameKind; key: string; date: string; payload: string[]; label?: string; title?: string; blocks?: number };
-export type Frame = {
+/**
+ * What identifies a frame: the same triple the marker line records and every
+ * scan verifies. The scan, manifest, header and index views all carry it
+ * (round 76: one definition, never a fourth copy of the three fields).
+ */
+export type FrameIdentity = {
   kind: string;
   key: string;
   sha256: string;
+};
+export type Frame = FrameIdentity & {
   date: string;
   payload: string[];
   /** 1-indexed line of the frame heading. */
@@ -514,10 +521,7 @@ const frameKey = (kind: string, key: string) => `${kind}\0${key}`;
 
 // Use only for a sequence of lookups against one unchanged frame array, e.g.
 // validation of all pointers. Single lookups on mutable archives stay live.
-/** A frame identity any lookup can match: materialized frames and manifest headers alike. */
-type FrameIdentityLike = { kind: string; key: string; sha256: string };
-
-export function indexFrameLookup<T extends FrameIdentityLike>(archive: { frames: readonly T[] }) {
+export function indexFrameLookup<T extends FrameIdentity>(archive: { frames: readonly T[] }) {
   let index: Map<string, T[]> | undefined;
   return (kind: string, key: string, shaPrefix: string): { frame: T } | { missing: true } | { ambiguous: T[] } => {
     index ??= indexFrames(archive.frames);
@@ -525,7 +529,7 @@ export function indexFrameLookup<T extends FrameIdentityLike>(archive: { frames:
   };
 }
 
-function indexFrames<T extends FrameIdentityLike>(frames: readonly T[]): Map<string, T[]> {
+function indexFrames<T extends FrameIdentity>(frames: readonly T[]): Map<string, T[]> {
   const index = new Map<string, T[]>();
   for (const frame of frames) {
     const key = frameKey(frame.kind, frame.key);
@@ -543,7 +547,7 @@ export function findFrame(archive: Pick<ParsedArchive, "frames">, kind: string, 
   return matchFrames(archive.frames, kind, key, shaPrefix);
 }
 
-function matchFrames<T extends FrameIdentityLike>(candidates: readonly T[], kind: string, key: string, shaPrefix: string): { frame: T } | { missing: true } | { ambiguous: T[] } {
+function matchFrames<T extends FrameIdentity>(candidates: readonly T[], kind: string, key: string, shaPrefix: string): { frame: T } | { missing: true } | { ambiguous: T[] } {
   const matches = candidates.filter((frame) => frame.kind === kind && frame.key === key && frame.sha256.startsWith(shaPrefix));
   if (matches.length === 0) return { missing: true };
   if (matches.length > 1) return { ambiguous: matches };
@@ -557,7 +561,6 @@ const SIBLING_SCAN_LIMIT = 16;
 /** A sibling larger than this is not read: a hint is not worth parsing a huge file. */
 const SIBLING_BYTES_LIMIT = 64 * 1024 * 1024;
 
-type FrameIdentity = Pick<Frame, "kind" | "key" | "sha256">;
 type NamedSibling<T> = { name: string; parsed: T };
 type SiblingArchive = NamedSibling<ParsedArchive>;
 type SiblingIdentity = NamedSibling<{ frames: readonly FrameIdentity[] }>;
@@ -850,7 +853,7 @@ export type PreparedArchive = {
   notes: string[];
 };
 
-type PublicationArchive = Omit<ParsedArchive, "frames"> & { frames: FrameIdentityLike[] };
+type PublicationArchive = Omit<ParsedArchive, "frames"> & { frames: FrameIdentity[] };
 type PreparedProjection<T extends PublicationArchive> = Omit<PreparedArchive, "current"> & {
   current?: Omit<NonNullable<PreparedArchive["current"]>, "parsed"> & { parsed: T };
 };
@@ -913,7 +916,7 @@ export function prepareArchive(
   return prepareArchiveWith(ledgerPath, parseArchive, { pointers, siblings, selected });
 }
 
-const frameIdentityOf = ({ kind, key, sha256 }: FrameIdentityLike): FrameIdentityLike => ({ kind, key, sha256 });
+const frameIdentityOf = ({ kind, key, sha256 }: FrameIdentity): FrameIdentity => ({ kind, key, sha256 });
 
 /** Line-at-a-time over an immutable, already validated UTF-8 witness. */
 function publicationCursor(raw: Buffer): ArchiveCursor {
@@ -1086,7 +1089,7 @@ function archiveWriteFileChecks({ name, path, ledger, dir, entries }: ArchiveWri
 
 function archiveWriteContentRefusal(
   { name, ledgerName }: ArchiveWriteLocation,
-  parsed: Pick<ParsedArchive, "encoding" | "ledger" | "tornTail"> & { frames: readonly FrameIdentityLike[] },
+  parsed: Pick<ParsedArchive, "encoding" | "ledger" | "tornTail"> & { frames: readonly FrameIdentity[] },
   pointers: readonly PointerLike[],
 ): ArchiveRefusal | undefined {
   if (parsed.encoding !== "ok") {
@@ -1368,7 +1371,7 @@ export function publishFrames(
   const { offsets, ...parsed } = scanned;
   if (archiveOwnerProblem(parsed, prepared.ledgerName, prepared.name)) return verifyFailed("header");
   // The published scan keeps only identities; `indexFrameLookup` needs that much.
-  const find = indexFrameLookup({ frames: parsed.frames as FrameIdentityLike[] });
+  const find = indexFrameLookup({ frames: parsed.frames as FrameIdentity[] });
   for (const frame of described) {
     if (!("frame" in find(frame.kind, frame.key, frame.sha256))) return verifyFailed(`frame #${frame.key}`);
   }

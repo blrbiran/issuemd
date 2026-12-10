@@ -1,4 +1,4 @@
-import { indexFrameLookup, withArchiveCheckManifest, type ArchiveCheckRead, type ArchiveProblem, type FrameMeta, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
+import { indexFrameLookup, withArchiveCheckManifest, type FrameIdentity, type ArchiveCheckRead, type ArchiveProblem, type FrameMeta, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
 import { archivedPointers, parseArchivedMarker } from "./ledger.js";
 import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
 
@@ -7,10 +7,7 @@ import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
  * Payloads are fetched on demand through `CheckFrameSource.load`, so a caller
  * can stream a large archive without retaining frame bodies.
  */
-export type FrameHeader = {
-  kind: string;
-  key: string;
-  sha256: string;
+export type FrameHeader = FrameIdentity & {
   line: number;
   end: number;
   /** Only section frames keep their heading: W278 checks where a section moved from. */
