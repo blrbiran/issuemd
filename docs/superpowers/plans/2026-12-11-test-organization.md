@@ -28,7 +28,7 @@
 - [x] 完成 `src/cli-commit.ts` 的 async-local 测试轮询作用域、回归测试和 4,000 次散文差分去重复。五文件定向前后测量；实锁超时和 bin 黑盒保留。
 - [x] 将 `src/round36-lock-fsync.test.ts`、`src/round38-reclaim.test.ts`、`src/round39-lock-pidns.test.ts` 分别迁成 `tests/write-lock-durability.test.ts`、`tests/write-lock-reclaim.test.ts`、`tests/write-lock-pid-namespace.test.ts`。修改相对 import 与活引用；以迁前 31 键为基线，登记 `scripts/retirements.json` 的 move 条目。
 - [x] 重定位 `golden/corpus.json.gz` 中实际来源与 skippedSources；三个记录无 date-dependent，pidns 行号因一条 import 加一；测试启动行与调用点逐个核对。去来源投影逐项相同，指定三个 ID 的定向 replay 验证唯一 faithful 例，零失败；三个文件 inventory 31→31、零损失。
-- [ ] 定向验收后提交并快进 `main`，重建 dist，按本地规则只跑一次全量；补实测与未完成范围至 handoff，按本轮授权推送、核对 CI。
+- [x] 定向验收后快进 `main`，只跑一次本地全量，2,768 过 / 3 跳过 / 0 失败，126.58 s。交接记载实测、未完成范围与动态 CI 查询方式。
 
 ## 接续批次（本轮不承诺全做）
 
