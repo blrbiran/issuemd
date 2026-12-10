@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { tempDir, writer } from "../tests/kit.js";
 
 // #196: `body --body-file` replaced the whole body silently. Dropping a whole
 // `**根因**` block was indistinguishable from an intentional trim — no receipt,
@@ -11,7 +11,7 @@ import { canonical, tempDir } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-body-block-receipt-");
 let seq = 0;
-const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
+const fixture = writer(dir);
 const body = (text: string) => { const p = join(dir, `b-${++seq}.md`); writeFileSync(p, text); return p; };
 
 test("the dry-run diff shows the block receipt too", async () => {
@@ -33,4 +33,3 @@ test("the dry-run diff shows the block receipt too", async () => {
     else process.env.ISSUEMD_TEST_HOOKS = saved;
   }
 });
-

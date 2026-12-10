@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { tempDir, writer } from "../tests/kit.js";
 
 // #201: `body --append` wrote a second copy of an existing label without a
 // word, but `--before` then refused to target a label that occurs twice — one
@@ -11,7 +11,7 @@ import { canonical, tempDir } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-append-duplicate-");
 let seq = 0;
-const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
+const fixture = writer(dir);
 const body = (text: string) => { const p = join(dir, `b-${++seq}.md`); writeFileSync(p, text); return p; };
 
 async function issueWith(label: string): Promise<string> {

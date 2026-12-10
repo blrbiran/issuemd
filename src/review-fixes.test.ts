@@ -2,11 +2,10 @@ import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { tempDir, writer } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-review-fixes-");
-let seq = 0;
-const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
+const fixture = writer(dir);
 
 // 1. new --id self-reference must not index the pre-write ledger with a candidate line.
 // Round 35 (#171): a body citing its own new id is accepted with --id, as it

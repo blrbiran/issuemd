@@ -264,7 +264,10 @@ export const BLIND_SPOTS = [
     name: "blind spot: closed-note plan token drops the candidate",
     edits: [{
       find: 'noteSource: v.note != null ? "note" : "note-file", candidate: createHash("sha256").update(candidateText, "utf8").digest("hex") }, date,',
-      replace: 'noteSource: v.note != null ? "note" : "note-file" }, date,',
+      // Keep `candidateText` read: the tree builds with noUnusedLocals, and a
+      // mutant that stops building would abort the batch instead of being
+      // judged (round 75).
+      replace: 'noteSource: v.note != null ? "note" : "note-file", candidate: candidateText.slice(0, 8) }, date,',
     }],
   },
 ];

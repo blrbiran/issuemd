@@ -2,11 +2,10 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, writer } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-w202-meta-");
-let seq = 0;
-const fixture = (text: string) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
+const fixture = writer(dir);
 
 test("a criteria-items record fingerprint is not a pinned commit hash", async () => {
   const path = fixture(canonical);

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
-import { canonical, tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
+import { canonical, tempDir, skipOnWin32, WIN32, writer } from "../tests/kit.js";
 
 // #159/#161: rewriting N bodies meant N `body` calls, N snapshots and N full
 // parses; the second write invalidated the first snapshot, so `--if-unchanged`
@@ -12,7 +12,7 @@ import { canonical, tempDir, skipOnWin32, WIN32 } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-body-manifest-cli-");
 let seq = 0;
-const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
+const fixture = writer(dir);
 const write = (name: string, text: string) => { const p = join(dir, name); writeFileSync(p, text); return p; };
 
 /** A manifest with body files next to it, in `dir`. */

@@ -2,14 +2,14 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { tempDir, writer } from "../tests/kit.js";
 
 // Round 35 D2′ (#155): only duplicate criteria labels are a structural
 // warning; a repeated ordinary label only affects addressing (W275).
 
 const dir = tempDir("issuemd-round35-labels-");
 let seq = 0;
-const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
+const fixture = writer(dir);
 const file = (text: string) => { const p = join(dir, `${++seq}-b.md`); writeFileSync(p, text); return p; };
 const warnings = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout).warnings as { code: string; id?: string; message: string }[];
 
@@ -24,4 +24,3 @@ test("narrow still refuses an edit that would create a duplicate ordinary label"
     expect(readFileSync(path)).toEqual(before);
   }
 });
-

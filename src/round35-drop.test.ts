@@ -1,15 +1,14 @@
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+
 import { run } from "./cli.js";
-import { canonical, tempDir } from "../tests/kit.js";
+import { canonical, tempDir, writer } from "../tests/kit.js";
 
 // Round 35 (#159, #196): delete a custom section or one body block, with the
 // same safety the ledger verbs give — never managed data, never occupancy.
 
 const dir = tempDir("issuemd-round35-drop-");
-let seq = 0;
-const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
+const fixture = writer(dir);
 /** A ledger with a custom H2 between 正文 and 附录. */
 const withSection = (section: string) => fixture(canonical.replace("## 附录\n", `${section}\n## 附录\n`));
 const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
@@ -42,4 +41,3 @@ test("section --drop of the last section before EOF leaves the file well formed"
   expect(applied.code).toBe(0);
   expect(readFileSync(path, "utf8")).toBe(`${canonical.trimEnd()}\n`);
 });
-

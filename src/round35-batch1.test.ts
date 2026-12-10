@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
-import { canonical, tempDir, pinnedDate } from "../tests/kit.js";
+import { canonical, tempDir, pinnedDate, writer } from "../tests/kit.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -12,7 +12,7 @@ pinnedDate("2026-12-08");
 
 const dir = tempDir("issuemd-round35-");
 let seq = 0;
-const fixture = (text = canonical) => { const p = join(dir, `${++seq}.md`); writeFileSync(p, text); return p; };
+const fixture = writer(dir);
 const write = (name: string, text: string) => { const p = join(dir, `${++seq}-${name}`); writeFileSync(p, text); return p; };
 
 // #202: one hand-written `### 关闭复核记录 #N` heading with no marker frame
