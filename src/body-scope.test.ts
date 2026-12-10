@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { __setTestHook } from "./io.js";
 import { run } from "./cli.js";
-import { diagnosticVisibilityOf } from "./body-scope.js";
+import { diagnosticVisibilityOf, fencesOf, visibilityOf } from "./body-scope.js";
 import { criteriaDiagnosticView } from "./ledger-edit.js";
 import { tempDir } from "../tests/kit.js";
 
@@ -49,6 +49,16 @@ function canonicalWithBodies(n: number): string {
 test("the criteria diagnostic view is the body-scope projection", () => {
   const lines = ["**验收判据**", "1. 甲", "<pre>", "**现象**：x", "</pre>"];
   expect(criteriaDiagnosticView(lines)()).toEqual(diagnosticVisibilityOf(lines));
+});
+
+test("diagnostic visibility reuses the original body projection when it contains no raw-text opener", () => {
+  const lines = ["- item", "  ```", "  <pre/>", "  ```", "<!-- note -->"];
+  const fenced = fencesOf(lines).fenced;
+  const visible = visibilityOf(lines, fenced);
+  const diagnostic = diagnosticVisibilityOf(lines);
+  expect(diagnostic.diagnosticFenced).toBe(fenced);
+  expect(diagnostic.diagnosticVisibility).toBe(visible);
+  expect(diagnostic.rawText).toEqual(lines.map(() => false));
 });
 
 test("check derives each body's fence state through one shared pass, not once per analysis", async () => {

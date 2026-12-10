@@ -64,8 +64,15 @@ export function diagnosticVisibilityOf(lines: string[]): DiagnosticEntry {
   return view;
 }
 
+const RAW_TEXT_OPEN = /^ {0,3}<(pre|script|style|textarea)(?=[\s>])/iu;
+
 function computeDiagnosticVisibility(lines: string[]): DiagnosticEntry {
   const rawText = Array(lines.length).fill(false) as boolean[];
+  if (!lines.some((line) => RAW_TEXT_OPEN.test(line))) {
+    const diagnosticFenced = fencesOf(lines).fenced;
+    const diagnosticVisibility = visibilityOf(lines, diagnosticFenced);
+    return { rawText, unresolvedRawText: false, diagnosticFenced, diagnosticVisibility, html: htmlBlockLines(lines, diagnosticFenced) };
+  }
   let unresolvedRawText = false;
   for (let pass = 0; pass < 8; pass++) {
     const currentFenced = scanFences(lines, true, rawText).fenced;
@@ -79,7 +86,7 @@ function computeDiagnosticVisibility(lines: string[]): DiagnosticEntry {
       if (!rawTag && !currentFenced[index] && !currentVisibility.hidden[index]) {
         // Round 74 9d: `/` no longer opens (`<pre/>` is a block tag); a bare
         // `<pre` at end of line keeps its earlier reading and opens nothing.
-        const open = /^ {0,3}<(pre|script|style|textarea)(?=[\s>])/iu.exec(text);
+        const open = RAW_TEXT_OPEN.exec(text);
         if (open) rawTag = open[1]!.toLowerCase();
       }
       if (!rawTag) continue;
