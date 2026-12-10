@@ -23,6 +23,7 @@
 import { closeSync, constants, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { readArchiveBytes } from "./archive-file-lines.js";
 import { FRAME_MARKER, verifiedPayload } from "./frame-grammar.js";
+import type { FrameIdentity } from "./archive-file.js";
 
 const FORMAT = "issuemd-archive-index";
 const VERSION = 1;
@@ -34,11 +35,8 @@ const VERSION = 1;
  */
 const PARSER = "archive-frame-v1";
 
-export type ArchiveIndexFrame = {
-  kind: string;
-  key: string;
-  /** Full 64-hex payload sha256, as the frame marker records it. */
-  sha256: string;
+/** One index row: the frame's identity (with the full 64-hex payload sha256) plus where it sits. */
+export type ArchiveIndexFrame = FrameIdentity & {
   /** 1-based archive-file line of the frame heading. */
   line: number;
   /** 1-based archive-file line of the end marker. */
