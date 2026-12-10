@@ -3,7 +3,7 @@ import { IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { allocatedMax, archiveInventory, expungedIds, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
-import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason } from "./hash-scan.js";
+import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts, type LineRepairFacts } from "./hash-scan.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
 
@@ -351,6 +351,10 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
     return text.replace(/<!--(?:.*?-->|.*$)/g, (comment) => " ".repeat(comment.length));
   });
   const context = hashRepairRanges(searchable, masks.fenced, tagOpen);
+  // Round 78: rebuild a line's repair facts only when its text changes, so a
+  // dense line pays one line scan, not one per reference. `searchable` is
+  // rebuilt per index, so the stored line is the identity check.
+  const lineFacts = new Map<number, LineRepairFacts>();
   const references = candidates.filter(({ id, line, start, end }) => {
     const index = line - 1;
     const source = searchable[index]!;
@@ -358,7 +362,13 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
     // code span fails the "#" test (round 68 removed the second scan).
     if (source[start] !== "#") return false;
     const span = { hash: id, start, end };
-    return !hashRepairContextSkipReason(source, index, span, context) && !hashRepairSkipReason(source, span);
+    if (hashRepairContextSkipReason(source, index, span, context)) return false;
+    let facts = lineFacts.get(index);
+    if (!facts || facts.line !== source) {
+      facts = lineRepairFacts(source);
+      lineFacts.set(index, facts);
+    }
+    return !hashRepairSkipReasonFromFacts(facts, span);
   }).sort((a, b) => a.line - b.line || a.start - b.start);
   return { references, literalHtml, tagOpen };
 }

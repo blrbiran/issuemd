@@ -1,5 +1,5 @@
-import { inCommentSpan } from "./markdown-comments.js";
-import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
+import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
+import { testStage } from "./io.js";
 
 type HashSpan = { hash: string; start: number; end: number };
 
@@ -137,35 +137,86 @@ function identifierAround(line: string, span: HashSpan): string | undefined {
 
 /** Why an otherwise-W202 source span is unsafe to wrap in inline code. */
 export function hashRepairSkipReason(line: string, span: HashSpan): string | undefined {
-  // Only a hash inside a comment is comment text; a stamp elsewhere on the line is not (round 41 A5).
-  if (inCommentSpan(line, span.start + 1)) return "HTML comment syntax";
+  return hashRepairSkipReasonFromFacts(lineRepairFacts(line), span);
+}
 
+type Range = { start: number; end: number };
+
+/**
+ * Everything `hashRepairSkipReason` decides about one line, computed once.
+ * The prose scan asks about every `#N` on a line; before this each span
+ * re-ran the email, URL, tag and link matchers over the whole line, which is
+ * O(references × line length) on a dense line (round 78). The reasons and
+ * their priority are unchanged.
+ */
+export type LineRepairFacts = {
+  line: string;
+  commentSpans: Range[];
+  codeRanges: [number, number][];
+  unmatchedCodeDelimiter: boolean;
+  destinations: Range[];
+  referenceDefinition: boolean;
+  tags: Range[];
+  unterminatedTag: boolean;
+  emails: Range[];
+  urls: Range[];
+};
+
+function commentSpans(line: string, code: [number, number][]): Range[] {
+  const inCode = (at: number) => code.some(([start, end]) => start <= at && at < end);
+  const spans: Range[] = [];
+  let cursor = 0;
+  for (;;) {
+    const open = line.indexOf("<!--", cursor);
+    if (open < 0) return spans;
+    if (inCode(open) || isEscapedMarkdownChar(line, open)) { cursor = open + 4; continue; }
+    const close = line.indexOf("-->", open + 4);
+    const end = close < 0 ? line.length : close + 3;
+    spans.push({ start: open, end });
+    if (close < 0) return spans;
+    cursor = end;
+  }
+}
+
+/** Build one line's facts. Stages `hash-line-scan` so tests can pin the count. */
+export function lineRepairFacts(line: string): LineRepairFacts {
+  testStage("hash-line-scan");
   const codeRanges = inlineCodeRanges(line);
+  const inCode = (at: number) => codeRanges.some(([start, end]) => start <= at && at < end);
+  let unmatchedCodeDelimiter = false;
   for (const marker of line.matchAll(/`+/g)) {
-    const at = marker.index!;
-    if (!codeRanges.some(([start, end]) => start <= at && at < end)) return "unmatched inline-code delimiter";
+    if (!inCode(marker.index!)) { unmatchedCodeDelimiter = true; break; }
   }
+  const spanOf = (match: RegExpMatchArray) => ({ start: match.index!, end: match.index! + match[0].length });
+  return {
+    line,
+    commentSpans: commentSpans(line, codeRanges),
+    codeRanges,
+    unmatchedCodeDelimiter,
+    destinations: markdownLinkDestinations(line),
+    referenceDefinition: /^\s*\[[^\]]+\]:/.test(line),
+    tags: htmlTagSpans(line),
+    unterminatedTag: /<[A-Za-z][^>]*$/.test(line),
+    emails: Array.from(line.matchAll(/<?[A-Z0-9.!#$%&'*+\/?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z0-9-]+>?/gi), spanOf),
+    urls: Array.from(line.matchAll(/(?:\b[a-z][a-z0-9+.-]{0,31}:\/\/|\bwww\.)[^\s<>]+/gi), spanOf),
+  };
+}
 
-  for (const destination of markdownLinkDestinations(line)) {
-    if (span.start >= destination.start && span.end <= destination.end) return "Markdown link destination";
-  }
-  if (/^\s*\[[^\]]+\]:/.test(line)) return "Markdown reference definition";
+const within = (ranges: readonly Range[], span: HashSpan) =>
+  ranges.some(({ start, end }) => span.start >= start && span.end <= end);
 
-  for (const tag of htmlTagSpans(line)) {
-    if (span.start >= tag.start && span.end <= tag.end) return "raw HTML tag or attribute";
-  }
-  if (/<[A-Za-z][^>]*$/.test(line)) return "unterminated raw HTML tag";
-
-  for (const email of line.matchAll(/<?[A-Z0-9.!#$%&'*+\/?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z0-9-]+>?/gi)) {
-    const start = email.index!;
-    const end = start + email[0].length;
-    if (span.start >= start && span.end <= end) return "email autolink";
-  }
-  for (const url of line.matchAll(/(?:\b[a-z][a-z0-9+.-]{0,31}:\/\/|\bwww\.)[^\s<>]+/gi)) {
-    const start = url.index!;
-    const end = start + url[0].length;
-    if (span.start >= start && span.end <= end) return "bare URL";
-  }
+/** `hashRepairSkipReason` against precomputed facts: same reasons, same order. */
+export function hashRepairSkipReasonFromFacts(facts: LineRepairFacts, span: HashSpan): string | undefined {
+  const { line } = facts;
+  // Only a hash inside a comment is comment text; a stamp elsewhere on the line is not (round 41 A5).
+  if (facts.commentSpans.some(({ start, end }) => span.start + 1 > start && span.start + 1 < end)) return "HTML comment syntax";
+  if (facts.unmatchedCodeDelimiter) return "unmatched inline-code delimiter";
+  if (within(facts.destinations, span)) return "Markdown link destination";
+  if (facts.referenceDefinition) return "Markdown reference definition";
+  if (within(facts.tags, span)) return "raw HTML tag or attribute";
+  if (facts.unterminatedTag) return "unterminated raw HTML tag";
+  if (within(facts.emails, span)) return "email autolink";
+  if (within(facts.urls, span)) return "bare URL";
   // A hash-shaped run inside a longer identifier is not a hash: `g-a4533921`,
   // `orca/g-7bc46b3e`, `v1.2.3-abcdef1`, `src/abc1234.ts`, `sha256:deadbeef`.
   // Wrapping half of it makes the id unusable, so skip the whole token and
