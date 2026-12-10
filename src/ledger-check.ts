@@ -1277,6 +1277,7 @@ function checkAppendixAdvice(parsed: Ledger, warnings: Diagnostic[]) {
 function checkCriteriaItemsRecords(parsed: Ledger, errors: Diagnostic[], warnings: Diagnostic[], full: boolean) {
   for (const problem of inventoryCriteriaItemsRecords(parsed).problems) errors.push({ code: "E131", ...problem });
   if (!full) return;
+  // errors-scope: skip
   for (const { id, line } of staleCriteriaItemsRecords(parsed)) {
     warnings.push({ code: "W274", id, line,
       message: "Closed criteria items record is stale: the cell was changed after the record was written. " +
@@ -1301,12 +1302,12 @@ function checkCriteriaItemsRecords(parsed: Ledger, errors: Diagnostic[], warning
         "item boundaries are guessed. Preview them with 'issuemd sync FILE --criteria-items', then apply with --confirm --if-unchanged",
     });
   }
+  // errors-scope: end
 }
-
 
 /**
  * Allocation markers (W265/W267/E133): an expunged id still counts as present
- * and a marker \`new\` cannot read is an error (E133); a malformed or
+ * and a marker `new` cannot read is an error (E133); a malformed or
  * duplicated high-water marker, a high-water above the highest id, an
  * expunged id that still has a row, and a malformed limits marker are W265
  * and W267. Runs in every scope for E133; the warnings need the full scope, as
@@ -1317,6 +1318,7 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
   const expunged = expungedIds(ledger);
   for (const problem of [...expunged.problems, ...skippedIds(ledger).problems]) errors.push({ code: "E133", ...problem });
   if (!full) return;
+  // errors-scope: skip
   const maximum = [...expunged.ids].reduce((top, id) => Math.max(top, id), maxIssueId(ledger.rows, ledger.unreadable));
   const highWater = highWaterRecords(ledger);
   if (highWater.length > 1 || highWater.some((record) => record.value == null)) {
@@ -1365,6 +1367,7 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
       message: "The ledger limits marker is malformed or duplicated; default limits (20 KiB / 300 lines) are in effect",
     });
   }
+  // errors-scope: end
 }
 /**
  * W271/W282: why a prose reference is reserved, and the ids below the
