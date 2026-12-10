@@ -24,6 +24,7 @@ import { err, CliResult, RetryDetail, RetryReason } from "./cli-result.js";
 import { lostArchiveMarkers, markerLossRefusal, orphanWarning, unexcusedMarkers, MarkerAllowance } from "./marker-guard.js";
 import { reliedPointers } from "./archive-edit-plans.js";
 import { createLockFile, describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock } from "./lock.js";
+import type { ArchivePreview, ArchiveReceiptFacts } from "./write/types.js";
 
 /**
  * The write engine (round 67): the candidate gate, the ledger lock, and the
@@ -465,6 +466,25 @@ export function createdNote(written: PublishedArchive | undefined): string {
   if (!written) return "";
   if (written.created) return `note: created ${written.name} — commit it together with the ledger\n`;
   return written.newFile ? `note: ${written.name} holds only frames this command wrote; if it is not committed yet, commit it together with the ledger\n` : "";
+}
+
+/** A completed frame commit can reuse every frame. An unchanged apply may skip publication entirely. */
+export function renderArchiveReceipt(result: CliResult, facts: ArchiveReceiptFacts, written?: PublishedArchive, preview?: ArchivePreview): CliResult {
+  if (result.code !== 0 || !result.meta) return result;
+  const publication = written ?? preview;
+  const archive = publication && {
+    file: publication.name, created: publication.created, ...(written ? { durable: written.durable } : {}), frames: publication.frames,
+  };
+  return {
+    ...result,
+    stderr: result.stderr + createdNote(written),
+    meta: {
+      ...result.meta,
+      ...(facts.plan != null ? { plan: facts.plan } : {}),
+      ...(facts.batchLine ? { batchLine: facts.batchLine } : {}),
+      extra: { ...result.meta.extra, ...facts.extra, ...(archive ? { archive } : {}) },
+    },
+  };
 }
 
 /** Report a ledger change when the snapshot confirms it, or retain the known cause. */
