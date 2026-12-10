@@ -6,6 +6,7 @@ import { allocatedMax, archiveInventory, expungedIds, bodyBlocks, highWaterRecor
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts, type LineRepairFacts } from "./hash-scan.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
+import { testStage } from "./io.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type SourceRange = { start: number; end: number; id?: string; table?: TableKind; where: "body" | "archive" | "evidence" | "close-note" };
@@ -193,125 +194,37 @@ function possessiveMentions(text: string): { index: number; name: string }[] {
   return mentions;
 }
 
-/**
- * Round 78: one line's mentions and sentence events, computed once. Every
- * reference used to rescan its prefix for `nearestMention` and its suffix for
- * `mentionInScope`, which is O(references × line length) on a dense line.
- *
- * - `mentions` holds what `nearestMention(prefix)` would consider, sorted by
- *   end index with the source order stable, so a binary search finds the
- *   nearest at or before a column (walking back over ties keeps `consider`'s
- *   first-seen rule).
- * - The three `last*` arrays hold, for each column, the greatest start of an
- *   event whose match ends at or before it. `mentionInScope` tests its `rest`
- *   suffix for those events, so an event is inside `rest` exactly when its
- *   start is at or after the mention's index.
- * - `lookalike` marks every column where `before` ends with a bare
- *   `ledger:`/`the current ledger` tail and no name, the no-mention branch's
- *   second test.
- */
-type MentionScan = {
-  mentions: Mention[];
-  lastReset: Int32Array;
-  lastPeriod: Int32Array;
-  lastDotSpace: Int32Array;
-  lookalike: Uint8Array;
-};
-
-const RESET_EVENT = /[；;][ \t]*(?:另|其他|另外|参见|见|also|see|cf\.)/giu;
-const PERIOD_EVENT = /[。]/gu;
-const DOT_SPACE_EVENT = /[.!?](?=\s)/gu;
-const LOOKALIKE_LEDGER = /(?:^|[ \t])ledger/giu;
-const NOT_SELF_LEDGER = /(?:this|the current)[ \t]+$/iu;
-
-/** Run `matcher` over `text`, recording each event's start at its end column. */
-function collectEvents(text: string, matcher: RegExp, record: (start: number, end: number) => void): void {
-  for (const match of text.matchAll(matcher)) record(match.index!, match.index! + match[0].length);
-}
-
-/** Prefix maxima: at each column, the greatest event start among events ending at or before it. */
-function prefixMax(events: Map<number, number>, length: number): Int32Array {
-  const out = new Int32Array(length + 1).fill(-1);
-  for (let column = 0; column <= length; column++) {
-    out[column] = Math.max(column === 0 ? -1 : out[column - 1]!, events.get(column) ?? -1);
-  }
-  return out;
-}
-
-function mentionScan(prose: string): MentionScan {
-  const mentions: Mention[] = [];
-  if (/台账|ledger/iu.test(prose)) {
-    for (const match of prose.matchAll(LEDGER_MENTION)) {
-      mentions.push({ kind: selfLedgerName(match[1]!) ? "local" : "external", index: match.index! + match[0].length, name: match[1] });
+/** The nearest ledger-ish mention in `before`, at or before its end. */
+function nearestMention(before: string): Mention | undefined {
+  let last: Mention | undefined;
+  const consider = (kind: Mention["kind"], index: number, name?: string) => {
+    if (!last || index > last.index) last = { kind, index, name };
+  };
+  if (/台账|ledger/iu.test(before)) {
+    for (const match of before.matchAll(LEDGER_MENTION)) {
+      consider(selfLedgerName(match[1]!) ? "local" : "external", match.index! + match[0].length, match[1]);
     }
   }
-  for (const { index, name } of fileMentionTokens(prose)) mentions.push({ kind: "external", index, name });
-  for (const { index, name } of possessiveMentions(prose)) {
-    mentions.push({ kind: selfLedgerName(name) ? "local" : "external", index, name });
+  for (const { index, name } of fileMentionTokens(before)) consider("external", index, name);
+  for (const { index, name } of possessiveMentions(before)) {
+    consider(selfLedgerName(name) ? "local" : "external", index, name);
   }
-  // Stable sort by end index: `consider` keeps the first-seen on a tie, and
-  // Array#sort is stable, so equal indexes keep the source order above.
-  mentions.sort((left, right) => left.index - right.index);
-  const length = prose.length;
-  const reset = new Map<number, number>();
-  const period = new Map<number, number>();
-  const dotSpace = new Map<number, number>();
-  collectEvents(prose, RESET_EVENT, (start, end) => reset.set(end, Math.max(start, reset.get(end) ?? -1)));
-  collectEvents(prose, PERIOD_EVENT, (start, end) => period.set(end, Math.max(start, period.get(end) ?? -1)));
-  collectEvents(prose, DOT_SPACE_EVENT, (start, end) => dotSpace.set(end, Math.max(start, dotSpace.get(end) ?? -1)));
-  // The bare-`ledger:` tail: after `ledger`, an optional colon and spaces may
-  // all end the prefix. Each is a lookalike unless `this `/`the current `
-  // precedes the word. Only a prefix with no mention can reach this test.
-  const lookalike = new Uint8Array(length + 1);
-  for (const match of prose.matchAll(LOOKALIKE_LEDGER)) {
-    const word = match.index! + match[0].length - "ledger".length;
-    if (NOT_SELF_LEDGER.test(prose.slice(Math.max(0, word - 16), word))) continue;
-    // `ledger`, then spaces, an optional colon, then spaces may each end the
-    // prefix: `(?:^|[ \t])ledger[ \t]*[:：]?[ \t]*$`.
-    let end = word + "ledger".length;
-    while (prose[end] === " " || prose[end] === "\t") end++;
-    if (prose[end] === ":" || prose[end] === "：") end++;
-    const minimal = end;
-    while (prose[end] === " " || prose[end] === "\t") end++;
-    for (let column = minimal; column <= end; column++) lookalike[column] = 1;
-  }
-  return { mentions, lastReset: prefixMax(reset, length), lastPeriod: prefixMax(period, length), lastDotSpace: prefixMax(dotSpace, length), lookalike };
+  return last;
 }
 
 /**
- * `nearestMention(prose.slice(0, column))`, from one precomputed scan. A
- * mention found only in its own tail (start before the column, end at it)
- * may have started its `rest` earlier than the column, so its scope is
- * resolved against its end; see `mentionInScopeAt`.
+ * Whether the mention is still in force at `column`. A sentence period ends a
+ * *local* declaration (`本台账已关闭。见 #999` is a historical/foreign id), but
+ * an external declaration survives its sentence: real evidence names the other
+ * ledger once and lists the readings next (`Orca 台账的体积分解如下。` then
+ * `- #446 21,970`), where `#446` is not a local dangling id (dogfood #153).
+ * The semicolon-and-verb reset and the English sentence break apply to both.
  */
-function nearestMentionAt(scan: MentionScan, column: number): Mention | undefined {
-  let low = 0;
-  let high = scan.mentions.length;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if (scan.mentions[mid]!.index <= column) low = mid + 1;
-    else high = mid;
-  }
-  if (low === 0) return undefined;
-  let at = low - 1;
-  // `consider` keeps the first-seen of equal indexes; the stable sort puts it first.
-  while (at > 0 && scan.mentions[at - 1]!.index === scan.mentions[at]!.index) at--;
-  return scan.mentions[at];
-}
-
-/**
- * `mentionInScope(kind, prose.slice(0, column), from)`, from one precomputed
- * scan. `from` is the mention's end index. Old implementation slices the
- * prefix at `column`; a mention ending exactly at `column` has an empty
- * `rest` there, but a mention that ends past `column` is not found at all.
- * So the events are asked at `column` (non-empty `rest`) and, for a mention
- * ending at `column`, the answer is trivially in scope.
- */
-function mentionInScopeAt(scan: MentionScan, kind: "external" | "local", column: number, from: number): boolean {
-  if (from === column) return true;
-  if (scan.lastReset[column]! >= from) return false;
-  if (kind === "local" && scan.lastPeriod[column]! >= from) return false;
-  if (scan.lastDotSpace[column]! >= from) return false;
+function mentionInScope(kind: "external" | "local", before: string, from: number): boolean {
+  const rest = before.slice(from);
+  if (/[；;][ \t]*(?:另|其他|另外|参见|见|also|see|cf\.)/iu.test(rest)) return false;
+  if (kind === "local" && /[。]/u.test(rest)) return false;
+  if (/[.!?](?=\s)/u.test(rest)) return false;
   return true;
 }
 
@@ -319,15 +232,30 @@ function contextOf(mention: Mention): LedgerContext {
   return mention.kind === "local" ? { kind: "local" } : { kind: "external", name: mention.name ?? "another ledger" };
 }
 
-/** Whether the nearest ledger mention before `column` belongs to another file. */
-function externalLedgerContext(scan: MentionScan, column: number, inherited?: LedgerContext): LedgerContext | undefined {
-  const last = nearestMentionAt(scan, column);
-  if (!last) {
-    if (scan.lookalike[column]) return { kind: "external", name: "another ledger" };
-    return inherited;
-  }
-  if (!mentionInScopeAt(scan, last.kind, column, last.index)) return inherited;
-  return contextOf(last);
+/** A resolved prefix can also cover the next reference after only an ID and spaces. */
+function referenceContext(prose: string, inherited: LedgerContext | undefined) {
+  let previous: { column: number; context: ReturnType<typeof contextOf> | undefined } | undefined;
+  return (column: number): LedgerContext | undefined => {
+    if (previous && /^[ \t]$/.test(prose[column - 1] ?? "") &&
+        /^#[1-9]\d*[a-z]?[ \t]+$/.test(prose.slice(previous.column, column))) {
+      previous.column = column;
+      return previous.context;
+    }
+    testStage("reference-prefix-scan");
+    const before = prose.slice(0, column);
+    const last = nearestMention(before);
+    const context = last && mentionInScope(last.kind, before, last.index) ? contextOf(last) : inherited;
+    // A space before the cut guarantees the preceding file token is complete.
+    // An ID and spaces cannot introduce a mention or a scope break. The bare
+    // `ledger:` answer applies only at the original cut, so cache `context`
+    // before applying that rule.
+    previous = /^[ \t]$/.test(prose[column - 1] ?? "") ? { column, context } : undefined;
+    if (!last && /(?:^|[ \t])ledger[ \t]*[:：]?[ \t]*$/iu.test(before) &&
+        !/(?:this|the current)[ \t]+ledger[ \t]*[:：]?[ \t]*$/iu.test(before)) {
+      return { kind: "external", name: "another ledger" };
+    }
+    return context;
+  };
 }
 
 /**
@@ -385,9 +313,6 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
         continue;
       }
       if (!proseLine(line)) continue;
-      // Round 78: the line's mentions and sentence events are computed once,
-      // then every reference asks the same scan (see `mentionScan`).
-      const mentions = mentionScan(prose);
       // Round 72: every mention source needs 台账/ledger, `.md` or 的 in the
       // text it scans, and a prefix holds none the line lacks; so on such a
       // line every hit takes the inherited context and the line declares none.
@@ -406,23 +331,24 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
         continue;
       }
       if (!text.includes("#")) {
-        const mention = nearestMentionAt(mentions, prose.length);
-        if (mention && mentionInScopeAt(mentions, mention.kind, prose.length, mention.index)) inherited = contextOf(mention);
+        const mention = nearestMention(prose);
+        if (mention && mentionInScope(mention.kind, prose, mention.index)) inherited = contextOf(mention);
         continue;
       }
+      const contextAt = referenceContext(prose, inherited);
       for (const match of text.matchAll(/#[1-9]\d*[a-z]?/g)) {
         const column = match.index!;
         const end = column + match[0].length;
         if (!parseId(match[0].slice(1)) || /[a-zA-Z0-9_#]/.test(text[end] ?? "") ||
             /[a-zA-Z0-9_#]/.test(text[column - 1] ?? "") || isEscapedMarkdownChar(text, column)) continue;
-        const context = externalLedgerContext(mentions, column, inherited);
+        const context = contextAt(column);
         candidates.push({
           id: match[0].slice(1), line, start: column, end,
           ...(context?.kind === "external" ? { external: context.name ?? "another ledger" } : context?.kind === "local" ? { local: true } : {}),
         });
       }
-      const mention = nearestMentionAt(mentions, prose.length);
-      if (mention && mentionInScopeAt(mentions, mention.kind, prose.length, mention.index)) inherited = contextOf(mention);
+      const mention = nearestMention(prose);
+      if (mention && mentionInScope(mention.kind, prose, mention.index)) inherited = contextOf(mention);
     }
   }
   const tagOpen = new Set<number>();
@@ -438,10 +364,10 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
     return text.replace(/<!--(?:.*?-->|.*$)/g, (comment) => " ".repeat(comment.length));
   });
   const context = hashRepairRanges(searchable, masks.fenced, tagOpen);
-  // Round 78: rebuild a line's repair facts only when its text changes, so a
-  // dense line pays one line scan, not one per reference. `searchable` is
-  // rebuilt per index, so the stored line is the identity check.
-  const lineFacts = new Map<number, LineRepairFacts>();
+  // Sort before filtering so repeated references share only the current line's facts.
+  let scannedLine = -1;
+  let facts: LineRepairFacts | undefined;
+  candidates.sort((a, b) => a.line - b.line || a.start - b.start);
   const references = candidates.filter(({ id, line, start, end }) => {
     const index = line - 1;
     const source = searchable[index]!;
@@ -450,13 +376,12 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
     if (source[start] !== "#") return false;
     const span = { hash: id, start, end };
     if (hashRepairContextSkipReason(source, index, span, context)) return false;
-    let facts = lineFacts.get(index);
-    if (!facts || facts.line !== source) {
+    if (scannedLine !== index) {
+      scannedLine = index;
       facts = lineRepairFacts(source);
-      lineFacts.set(index, facts);
     }
-    return !hashRepairSkipReasonFromFacts(facts, span);
-  }).sort((a, b) => a.line - b.line || a.start - b.start);
+    return !hashRepairSkipReasonFromFacts(facts!, span);
+  });
   return { references, literalHtml, tagOpen };
 }
 

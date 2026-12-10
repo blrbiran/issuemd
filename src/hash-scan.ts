@@ -152,14 +152,13 @@ type Range = { start: number; end: number };
 export type LineRepairFacts = {
   line: string;
   commentSpans: Range[];
-  codeRanges: [number, number][];
   unmatchedCodeDelimiter: boolean;
-  destinations: Range[];
+  destinations?: Range[];
   referenceDefinition: boolean;
-  tags: Range[];
+  tags?: Range[];
   unterminatedTag: boolean;
-  emails: Range[];
-  urls: Range[];
+  emails?: Range[];
+  urls?: Range[];
 };
 
 function commentSpans(line: string, code: [number, number][]): Range[] {
@@ -187,36 +186,54 @@ export function lineRepairFacts(line: string): LineRepairFacts {
   for (const marker of line.matchAll(/`+/g)) {
     if (!inCode(marker.index!)) { unmatchedCodeDelimiter = true; break; }
   }
-  const spanOf = (match: RegExpMatchArray) => ({ start: match.index!, end: match.index! + match[0].length });
   return {
     line,
-    commentSpans: commentSpans(line, codeRanges),
-    codeRanges,
+    commentSpans: line.includes("<!--") ? commentSpans(line, codeRanges) : [],
     unmatchedCodeDelimiter,
-    destinations: markdownLinkDestinations(line),
     referenceDefinition: /^\s*\[[^\]]+\]:/.test(line),
-    tags: htmlTagSpans(line),
     unterminatedTag: /<[A-Za-z][^>]*$/.test(line),
-    emails: Array.from(line.matchAll(/<?[A-Z0-9.!#$%&'*+\/?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z0-9-]+>?/gi), spanOf),
-    urls: Array.from(line.matchAll(/(?:\b[a-z][a-z0-9+.-]{0,31}:\/\/|\bwww\.)[^\s<>]+/gi), spanOf),
   };
 }
 
-const within = (ranges: readonly Range[], span: HashSpan) =>
-  ranges.some(({ start, end }) => span.start >= start && span.end <= end);
+/** The ranges arrive in start order. Keep the farthest end across nested links. */
+function coverRanges(ranges: Range[]): Range[] {
+  let farthest = 0;
+  for (const range of ranges) {
+    farthest = Math.max(range.end, farthest);
+    range.end = farthest;
+  }
+  return ranges;
+}
+
+function within(ranges: readonly Range[], start: number, end: number): boolean {
+  let low = 0;
+  let high = ranges.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (ranges[mid]!.start <= start) low = mid + 1;
+    else high = mid;
+  }
+  return low > 0 && ranges[low - 1]!.end >= end;
+}
+
+function matchRanges(line: string, pattern: RegExp): Range[] {
+  return Array.from(line.matchAll(pattern), (match) => ({ start: match.index!, end: match.index! + match[0].length }));
+}
 
 /** `hashRepairSkipReason` against precomputed facts: same reasons, same order. */
 export function hashRepairSkipReasonFromFacts(facts: LineRepairFacts, span: HashSpan): string | undefined {
   const { line } = facts;
   // Only a hash inside a comment is comment text; a stamp elsewhere on the line is not (round 41 A5).
-  if (facts.commentSpans.some(({ start, end }) => span.start + 1 > start && span.start + 1 < end)) return "HTML comment syntax";
+  const { start, end } = span;
+  if (within(facts.commentSpans, start, start + 1)) return "HTML comment syntax";
   if (facts.unmatchedCodeDelimiter) return "unmatched inline-code delimiter";
-  if (within(facts.destinations, span)) return "Markdown link destination";
+  if (within(facts.destinations ??= coverRanges(markdownLinkDestinations(line)), start, end)) return "Markdown link destination";
   if (facts.referenceDefinition) return "Markdown reference definition";
-  if (within(facts.tags, span)) return "raw HTML tag or attribute";
+  if (within(facts.tags ??= htmlTagSpans(line), start, end)) return "raw HTML tag or attribute";
   if (facts.unterminatedTag) return "unterminated raw HTML tag";
-  if (within(facts.emails, span)) return "email autolink";
-  if (within(facts.urls, span)) return "bare URL";
+  facts.emails ??= line.includes("@") ? matchRanges(line, /<?[A-Z0-9.!#$%&'*+\/?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z0-9-]+>?/gi) : [];
+  if (within(facts.emails, start, end)) return "email autolink";
+  if (within(facts.urls ??= matchRanges(line, /(?:\b[a-z][a-z0-9+.-]{0,31}:\/\/|\bwww\.)[^\s<>]+/gi), start, end)) return "bare URL";
   // A hash-shaped run inside a longer identifier is not a hash: `g-a4533921`,
   // `orca/g-7bc46b3e`, `v1.2.3-abcdef1`, `src/abc1234.ts`, `sha256:deadbeef`.
   // Wrapping half of it makes the id unusable, so skip the whole token and

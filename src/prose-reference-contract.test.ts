@@ -65,7 +65,7 @@ test("the prose fast path returns the round-71 references", () => {
   expect(references).toBeGreaterThan(5000);
 }, 120_000); // ~3 s locally, over bun's 5 s default on a CI runner
 
-test("a dense reference line scans each line once, not once per reference", async () => {
+test("dense reference lines share visibility and consecutive named references share prefix scans", async () => {
   const { __setTestHook } = await import("./io.js");
   const prior = process.env.ISSUEMD_TEST_HOOKS;
   process.env.ISSUEMD_TEST_HOOKS = "1";
@@ -76,28 +76,22 @@ test("a dense reference line scans each line once, not once per reference", asyn
     const line = Array.from({ length: 400 }, (_, n) => `#${n + 10} 见 \`#${n + 10}\` <https://example.com/${n}@${n}>`).join(" ");
     const text = canonical.replace("\n**现象**：", `\n${line}\n\n**现象**：`);
     const scan = proseScan(parseLedger(text));
-    expect(scan.references.length).toBeGreaterThan(0);
-    // One `hash-line-scan` per distinct line; the dense line counts once.
-    expect(stages.filter((stage) => stage === "hash-line-scan").length).toBeLessThanOrEqual(text.split("\n").length + 4);
+    expect(scan.references.length).toBeGreaterThanOrEqual(400);
+    const scans = stages.filter((stage) => stage === "hash-line-scan").length;
+    expect(scans).toBeGreaterThan(0);
+    expect(scans).toBeLessThanOrEqual(text.split("\n").length);
+
+    const ids = Array.from({ length: 1_024 }, (_, n) => `#${n + 10}`).join(" ");
+    const named = canonical.replace("\n**现象**：", `\nOrca ledger: ${ids}\n\n**现象**：`);
+    stages.length = 0;
+    const references = proseScan(parseLedger(named)).references;
+    expect(references.filter(({ external }) => external === "Orca")).toHaveLength(1_024);
+    const prefixes = stages.filter((stage) => stage === "reference-prefix-scan").length;
+    expect(prefixes).toBeGreaterThan(0);
+    expect(prefixes).toBeLessThanOrEqual(named.split("\n").length);
   } finally {
     __setTestHook(undefined);
     if (prior === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
     else process.env.ISSUEMD_TEST_HOOKS = prior;
   }
 });
-
-test("dense references stay linear as the line grows", () => {
-  const canonical = readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8");
-  const measure = (count: number) => {
-    const line = Array.from({ length: count }, (_, n) => `#${n + 10}`).join(" ");
-    const text = canonical.replace("\n**现象**：", `\nOrca ledger: ${line}\n\n**现象**：`);
-    const scan = proseScan(parseLedger(text));
-    return scan.references.length;
-  };
-  // Four times the references cannot produce a quadratic time wall here:
-  // 1,600 references on one line parses and scans well inside the test
-  // timeout, and the count is proportional.
-  const small = measure(200);
-  const large = measure(800);
-  expect(large).toBeGreaterThanOrEqual(small * 3);
-}, 30_000);

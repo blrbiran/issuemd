@@ -6,7 +6,7 @@ import { IdSet, idText, parseId, type IdSpan } from "../../src/issue-id.js";
 import { closeNoteProtectedLines } from "../../src/close-note-protection.js";
 import { inventoryCloseNotes } from "../../src/close-notes.js";
 import { allocatedMax, archiveInventory, expungedIds, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "../../src/ledger.js";
-import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason } from "../../src/hash-scan.js";
+import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason } from "./hash-scan-r77.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "../../src/scan.js";
 import { noteProjection } from "../../src/ledger-facts.js";
 
