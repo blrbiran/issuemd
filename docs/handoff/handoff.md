@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-更新于 2026-12-10（第七十五轮：#286 后继按路线 B 启动——独立审阅后收窄为「有序 CheckPipeline + LedgerView + FrameCatalog + 回执/信封」；Task 10 完成采集前提修复、全量采集 11,138 例 / 10,769 保真与退役；CI 分 PR / Windows / nightly / release 四层；第七十四轮：公开 API 换成小门面并升 0.2.0（未发版）、声明快照门禁取代 15 份包根逐字冻结、采集与日期解耦并全量重录语料、Windows CI 全绿并改为阻塞、`expunge --to` 令牌绑定目标、6 个 Markdown 词法潜在 bug 修复、变异工具 3 个 bug 修复且全部已退役测试被变异触达；#286 本轮收口，剩余拆为独立事项；第七十三轮：#286 S73——全部写动词收敛到「纯规划器 + 单一写执行器」并与冻结基线逐字相同、黄金语料 v2（令牌身份绑定、cwd 模板化，9,124 例 / 7,838 保真）、分层变异检查并再退役 115 条测试、修复大台账 `compact` 栈溢出；第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本仍为 `0.1.0`。
+更新于 2026-12-10（第七十六轮：纯重构——`check` 再抽出 5 个具名步骤（close-note 清点、归档事实、延迟 advice、附录/指南、表格/正文），`FrameIdentity` 统一 scan/manifest/header/index 四种视图；0 行为变化，独立复审 0 BLOCKER/IMPORTANT；第七十五轮：#286 后继按路线 B 启动——独立审阅后收窄为「有序 CheckPipeline + LedgerView + FrameCatalog + 回执/信封」；Task 10 完成采集前提修复、全量采集 11,138 例 / 10,769 保真与退役 122 条；CI 分 PR / Windows / nightly / release 四层；第七十四轮：公开 API 换成小门面并升 0.2.0（未发版）、声明快照门禁取代 15 份包根逐字冻结、采集与日期解耦并全量重录语料、Windows CI 全绿并改为阻塞、`expunge --to` 令牌绑定目标、6 个 Markdown 词法潜在 bug 修复、变异工具 3 个 bug 修复且全部已退役测试被变异触达；#286 本轮收口，剩余拆为独立事项；第七十三轮：#286 S73——全部写动词收敛到「纯规划器 + 单一写执行器」并与冻结基线逐字相同、黄金语料 v2（令牌身份绑定、cwd 模板化，9,124 例 / 7,838 保真）、分层变异检查并再退役 115 条测试、修复大台账 `compact` 栈溢出；第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本仍为 `0.1.0`。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -34,6 +34,15 @@
 第五十四轮将开放项 `close` 单条与批量规划接到同一个工作流模块，抽出 `compact` 尝试及逆序证明，去掉序列化原稿的 WeakMap。常规大归档关闭在证明无 ID 解除保留时省去提示读取，写入复核和新 fd 实际回读采用分块。#286 继续开放。
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
+
+## 第七十六轮（2026-12-10）
+
+- **范围。** 继续第七十五轮批准的设计（[spec](../superpowers/specs/2026-12-10-issuemd-286-round75-design.md) §5 W1 S1b、W2 S2a；[计划](../superpowers/plans/2026-12-10-issuemd-286-round76.md)），**纯重构，0 行为变化**。没有新增 owner 裁定。
+- **`CheckPipeline` 再抽出 5 个具名步骤。** close-note 清点（W273，`readCloseNotes` 返回后续归档步骤消费的清单）、归档标记与证据（`checkArchiveFacts`）、延迟 W201 advice（`applyDeferredAdvice`）、附录/指南（`checkAppendixAndGuide`）、表格/正文（`checkTablesAndBodies`，返回 full 块复用的 `limits`）。加上第七十五轮的 4 个，`checkLedgerWithIndex` 现在由具名步骤组成；调用位置、`full`/`errors` 作用域守卫、`// errors-scope` 块数（6）与求值顺序全部不变。
+- **`FrameIdentity`。** `Frame`/`FrameMeta`/`FrameHeader`/`ArchiveIndexFrame` 共用 `archive-file.ts` 导出的 `FrameIdentity`（kind/key/sha256）；删掉内部 `FrameIdentityLike` 与索引里的内联副本。纯类型，编译后擦除；`.idx` 的 `PARSER` 无需 bump（身份字段语义未变）。
+- **独立复审。** 子代理终审 0 BLOCKER / 0 IMPORTANT；1 条 MINOR 已修（索引行复用 `FrameIdentity`，本轮最后一笔提交），1 条 MINOR 记入 ledger 留后续（`checkTablesAndBodies` 的 10 个位置参数，`open`/`closed` 同型）。
+- **验收。** typecheck；`TZ=UTC npm test` **2,706 通过 / 3 跳过 / 0 失败**（238 文件）；win32 模拟 **2,170 / 539 跳过 / 0**；`npm run golden` **10,761/10,761**；`ISSUEMD_REQUIRE_BASE=1` 契约+执行器 **471/0**；`parity` 249 次 0 差异；`growth-gate` PASS；`real-ledger-probe` 3 份台账 51/51、SHA 不变、无 `.idx`；`pack-consumer-check` 通过；CI 第二查：**Linux 6m31s、Windows 3m13s 均全绿**（nightly/release 按设计跳过）。
+- **下一步（按 spec 顺序）。** ① `LedgerView`（S1a）：`ProjectionCache` 下推、读命令统一经 `LedgerDocument`，报告每命令投影执行次数；② W5 信封（命令表声明 + 单一渲染器）；③ S4e `round*` 搬家（先给 `test-inventory` 加 move 条目）；④ S3b 破坏性 apply 收紧仍等 owner。
 
 ## 第七十五轮（2026-12-10）
 
@@ -132,6 +141,8 @@
 - 「用户裁定」可能没想透：遇到冲突先摆事实、给推荐，让用户重新决定（第八轮就据此重开了 #18、#34、#21）。
 
 ## 等待用户决策 / 动作
+
+65. **第七十六轮。** ① push：沿用本轮会话 owner 的临时授权，已 ff 合入 `main` 并推送（推送后 `git rev-list --left-right --count origin/main...main` 为 `0 0`）；CI Linux 6m31s、Windows 3m13s 全绿；授权仅覆盖本轮。② **待裁定不变**：S3b 破坏性 apply 收紧（裸 `--if-unchanged S` 仍可 apply `expunge --to`）单列等 owner。③ **已知小项（review MINOR，未做）**：`checkTablesAndBodies` 的 10 个位置参数中 `open`/`closed` 同型，未来互换不会触发类型错误；建议改成 `{ open, closed }` 或 options 对象。④ 下一轮从 `LedgerView`（S1a）开始。
 
 64. **第七十五轮。** ① push：owner 在会话正文里临时授权「本轮全部做完后 push `origin main`」，已执行：`9402e92..3fd413a` 合入并推送，随后 `23b2230`（Windows 超时修复）再推一次；`git rev-list --left-right --count origin/main...main` 为 `0 0`，CI 第二跑 Linux 与 Windows 均全绿。授权仅覆盖本轮。② **待裁定：S3b 破坏性 apply 收紧**（裸 `--if-unchanged S` 仍可 apply `expunge --to`）。本轮按审阅裁定单列：它会给 `expunge`/`prune` 新增 `--if-plan` 并改变已发布 CLI 的选项面（registry 上已有 0.1.0），不能混在「0 差异」里；建议下一轮单独做，保留旧语义或走版本化。③ **旧 issue 收口**（与第七十四轮 63③ 一致）：建议测试者关闭 #288–#292、#294–#296；新立「退役流水线」「单变异成本」两个小项。④ **Task 10 结果**：全量采集 11,138 例 / 10,769 保真；退役 **122 条**；变异 **185 个、0 缺口**；`test-inventory` 0 未登记丢失。⑤ **未完成项**见「第七十五轮」末条：`CheckPipeline` 其余族、`LedgerView`、`FrameCatalog`、回执/信封、S4e 搬家。⑥ 已知小项：`golden-retire --list` 默认只扫 `src/round*`；全量退役要显式 `--files '^(?:src|tests)/[^/]+\.test\.ts$'`（本轮已按此跑）。
 
