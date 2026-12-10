@@ -1454,6 +1454,26 @@ function checkAppendixAndGuide(ledger: Ledger, limits: EffectiveLimits) {
   checkAppendix(ledger, limits);
   checkGuide(ledger);
 }
+/** The table/body checks under the E120 guard; returns the effective limits the full block reuses. */
+function checkTablesAndBodies(
+  ledger: Ledger, open: RowId[], closed: RowId[], ids: { open: IdSet; closed: IdSet }, errors: Diagnostic[],
+  pendingAdvice: { id: string; warning: Diagnostic }[], options: ParsedCheckOptions, scanBody: ReadBodyScan | undefined,
+  full: boolean, scope: CheckScope,
+): EffectiveLimits {
+  const limits = effectiveLimits(ledger);
+  checkStatusBlock(ledger);
+  checkDuplicateIds(open, "open", errors);
+  checkDuplicateIds(closed, "closed", errors);
+  for (const { span, row } of closed) {
+    const overlap = ids.open.firstOverlap(span);
+    if (overlap !== undefined) {
+      errors.push({ code: "E104", line: row.line, id: idText({ ...span, start: overlap }), message: "ID appears in both tables" });
+    }
+  }
+  for (const advice of checkBodies(ledger, open, ids, limits, options.bodySizeAdvice != null || options.bodySizeAdviceWithBaseline != null, scanBody, full, typeof scope === "object" ? scope.criteriaFor : undefined)) pendingAdvice.push(advice);
+  checkRows(ledger, ids);
+  return limits;
+}
 export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedCheckOptions = {}) {
   return checkLedgerWithIndex(parsed, file, options);
 }
@@ -1545,18 +1565,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
 
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   if (!errors.some(({ code }) => code === "E120")) {
-    const limits = effectiveLimits(ledger);
-    checkStatusBlock(ledger);
-    checkDuplicateIds(open, "open", errors);
-    checkDuplicateIds(closed, "closed", errors);
-    for (const { span, row } of closed) {
-      const overlap = ids.open.firstOverlap(span);
-      if (overlap !== undefined) {
-        errors.push({ code: "E104", line: row.line, id: idText({ ...span, start: overlap }), message: "ID appears in both tables" });
-      }
-    }
-    for (const advice of checkBodies(ledger, open, ids, limits, options.bodySizeAdvice != null || options.bodySizeAdviceWithBaseline != null, scanBody, full, typeof scope === "object" ? scope.criteriaFor : undefined)) pendingAdvice.push(advice);
-    checkRows(ledger, ids);
+    const limits = checkTablesAndBodies(ledger, open, closed, ids, errors, pendingAdvice, options, scanBody, full, scope);
     if (full) {
       // errors-scope: skip
       checkAppendixAndGuide(ledger, limits);
