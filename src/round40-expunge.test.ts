@@ -324,15 +324,6 @@ test("a crash after the target landed with attachments: the rerun does not dupli
   expect(read(f.path)).not.toContain("关闭复核记录 #1（");
 });
 
-test("later rows join the target's table; attachment sections stay after it", async () => {
-  const f = fresh();
-  expect((await run(["close", f.path, "1", "--note", "一号"])).code).toBe(0);
-  expect((await expunge(f.path, f.target, ["1"])).applied.code).toBe(0);
-  expect((await expunge(f.path, f.target, ["5"])).applied.code).toBe(0);
-  const text = read(f.target);
-  expect(text.startsWith(`# Expunged rows from x.md\n\n${HEADER}${ROW1}\n${ROW5}\n\n## Attachments of #1\n`)).toBe(true);
-});
-
 test("refusals: a symlink --to is exit 3, a damaged close-note history is exit 3", async () => {
   const f = fresh();
   const real = join(f.dir, "real.md");
@@ -341,26 +332,6 @@ test("refusals: a symlink --to is exit 3, a damaged close-note history is exit 3
   await refused(f, ["5", "--to", f.target, "--dry-run"], 3, "symbolic link");
   const g = fresh(`${canonical}\n### 关闭复核记录 #1（2026-11-30）\n<!-- issuemd:close-note:v1 key=1.1 lines=9 -->\n~~~\n坏\n~~~\n<!-- issuemd:close-note:end -->\n`);
   await refused(g, ["5", "--to", g.target, "--dry-run"], 3, "W273");
-});
-
-test("a row quoted inside an earlier attachment is still written to the table", async () => {
-  // Round 42 A2: row 6 merges into #3, so #3 cannot leave the ledger alone.
-  const f = fresh(canonical.replace(`${ROW6}\n`, ""));
-  const quote = join(f.dir, "q.md");
-  writeFileSync(quote, `**引用**：\n${ROW5}\n`);
-  expect((await run(["body", f.path, "3", "--append", "--body-file", quote])).code).toBe(0);
-  expect((await run(["close", f.path, "3", "--status", "已修", "--no-criteria", "--keep-body"])).code).toBe(0);
-  expect((await expunge(f.path, f.target, ["3"])).applied.code).toBe(0);
-  expect(read(f.target)).toContain(`${ROW5}\n`);
-  const { applied } = await expunge(f.path, f.target, ["5"], "--json");
-  expect(applied.code).toBe(0);
-  expect(JSON.parse(applied.stdout).target).toMatchObject({ appendedRows: 1 });
-  const text = read(f.target);
-  // The row joins the table, above the attachment section that quotes it.
-  const table = text.slice(0, text.indexOf("## Attachments of #3\n"));
-  expect(table.endsWith(`${ROW5}\n\n`)).toBe(true);
-  expect(table.split("\n").filter((line) => line === ROW5).length).toBe(1);
-  expect(read(f.path)).not.toContain(ROW5);
 });
 
 test("a section quoted inside another attachment's fence neither skips nor blocks the real one", async () => {
@@ -382,17 +353,6 @@ test("a section quoted inside another attachment's fence neither skips nor block
   const second = await expunge(h.path, h.target, ["5"], "--json");
   expect(second.applied.code).toBe(0);
   expect(JSON.parse(second.applied.stdout).target).toMatchObject({ appendedAttachments: 1 });
-});
-
-test("the whole ledger after expunging an id with a close note: the original minus the row, plus the markers", async () => {
-  const f = fresh();
-  expect((await run(["close", f.path, "1", "--note", "一号复核"])).code).toBe(0);
-  expect((await expunge(f.path, f.target, ["1"])).applied.code).toBe(0);
-  const expected = canonical
-    .replace(`${ROW1}\n`, "")
-    .replace("`issuemd check <file>`\n", "`issuemd check <file>`\n<!-- issuemd:high-water: 20 -->\n<!-- issuemd:expunged: 1 -->\n" +
-      '<!-- issuemd:expunged-to: 1 path="expunged.md" -->\n');
-  expect(read(f.path)).toBe(expected);
 });
 
 test("whitespace-only lines next to an attachment stay in the ledger; an unwritable --to directory names --to", async () => {

@@ -35,17 +35,6 @@ test("sync --criteria-items previews, then applies only with the previewed snaps
   expect((await run(["sync", path, "--criteria-items"])).stdout).toContain("(no changes)");
 });
 
-test("sync --criteria-items leaves recorded rows alone", async () => {
-  const path = fixture(canonical);
-  const body = fixture("**验收判据**\n\n1. 甲\n2. 乙\n");
-  expect((await run(["body", path, "2", "--body-file", body])).code).toBe(0);
-  expect((await run(["close", path, "2", "--criteria-from-body", "--drop-body"])).code).toBe(0);
-  const before = readFileSync(path, "utf8");
-  const result = await run(["sync", path, "--criteria-items"]);
-  expect(result.code).toBe(0);
-  expect(readFileSync(path, "utf8")).toBe(before);
-});
-
 async function upgrade(path: string): Promise<void> {
   const snapshot = JSON.parse((await run(["check", path, "--json"])).stdout).snapshot as string;
   expect((await run(["sync", path, "--criteria-items", "--confirm", "--if-unchanged", snapshot])).code).toBe(0);

@@ -122,20 +122,6 @@ test.skipIf(!archiveWrites)("a hard-linked ledger: 3", async () => {
   expect(result.stderr).toContain("hard link");
 });
 
-test.skipIf(!archiveWrites)("--dry-run prints the ledger diff and the archive summary and writes neither", async () => {
-  const { path, archive } = fresh();
-  const result = await run(["close", path, "2", "--dry-run"]);
-  expect(result.code).toBe(0);
-  expect(result.stdout).toContain("-### Issue 2: 侧栏宽度不可调");
-  expect(result.stdout).toContain("archive x.archive.md (new file): append 1 frame(s)");
-  expect(result.stdout).not.toContain("+++ b/x.archive.md");
-  expect(result.stderr).toContain("#2 body would be backed up to x.archive.md");
-  expect(result.stderr).toContain("reopen would restore it");
-  expect(result.stderr).not.toContain("body backed up to");
-  expect(read(path)).toBe(canonical);
-  expect(existsSync(archive)).toBe(false);
-});
-
 test.skipIf(!archiveWrites)("--note with the default backup writes the note frame and the archive frame", async () => {
   const { path, archive } = fresh();
   const result = await run(["close", path, "2", "--status", "已修", "--note", "复核：通过"]);
@@ -146,14 +132,6 @@ test.skipIf(!archiveWrites)("--note with the default backup writes the note fram
   const text = read(path);
   expect(text.indexOf("issuemd:archived kind=body key=2")).toBeGreaterThan(-1);
   expect(text.indexOf("issuemd:archived kind=body key=2")).toBeLessThan(text.indexOf("### 关闭复核记录 #2"));
-});
-
-test.skipIf(!archiveWrites)("ids the body reserved by reference are named when the body moves out", async () => {
-  const text = canonical.replace("**根因**：宽度写死在 CSS 变量。", "**根因**：宽度写死在 CSS 变量，见 #21。");
-  const { path } = fresh(text);
-  const result = await run(["close", path, "2"]);
-  expect(result.code).toBe(0);
-  expect(result.stderr).toContain("note: no longer reserved after the body moved out: #21");
 });
 
 test.skipIf(!archiveWrites)("a retried close on the closed id checks the frame: missing frame exits 3", async () => {

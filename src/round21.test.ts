@@ -42,27 +42,6 @@ test("open body-only output now ends with one EOL at EOF", async () => {
 });
 
 
-test("body append moves unlabelled retest notes outside the criteria block", async () => {
-  const ledger = fixture("append-criteria-note.md", readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8"));
-  const body = fixture("append-criteria-body.md", "**现象**：probe\n\n**验收判据**\n\n1. 重新启动成功。\n");
-  const retest = fixture("append-criteria-note.txt", "复测：重新启动仍然失败。\n");
-  expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
-
-  const appended = await run(["body", ledger, "2", "--append", "--body-file", retest]);
-  expect(appended.code).toBe(0);
-  const shown = JSON.parse((await run(["show", ledger, "2", "--json"])).stdout);
-  expect(shown.criteria).toBe("1. 重新启动成功。");
-  const injected = Object.keys(shown.labels).find((key) => /^复测记录（2026-12-08）$/u.test(key));
-  expect(shown.labels[injected!]).toContain("复测：重新启动仍然失败。");
-
-  const skeleton = fixture("append-empty-criteria.md", readFileSync(new URL("../fixtures/canonical-clean.md", import.meta.url), "utf8"));
-  expect((await run(["new", skeleton, "--title", "empty criteria append"])).code).toBe(0);
-  const emptyRetest = fixture("append-empty-criteria.txt", "复测：仍然失败。\n");
-  expect((await run(["body", skeleton, "21", "--append", "--body-file", emptyRetest])).code).toBe(0);
-  const report = JSON.parse((await run(["check", skeleton, "--json"])).stdout);
-  expect(report.warnings).toContainEqual(expect.objectContaining({ code: "W261", id: "21" }));
-});
-
 test("version flag reports the package version and appears in help", async () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   const version = await run(["--version"]);

@@ -155,18 +155,3 @@ test.skipIf(!archiveWrites)("#259 a symlinked ledger and its target are the same
   }
 });
 
-test.skipIf(!archiveWrites)("fix wave: the clause quotes FILE for the shell and says re-run once", async () => {
-  const f = pair(PROSE);
-  const spaced = join(f.base, "my ledger.md");
-  writeFileSync(spaced, PROSE);
-  const args = (file: string) => ["close", file, "2", "--status", "已修", "--note", "reviewed"];
-  const token = planOf((await run([...args(f.A), "--dry-run"])).stderr);
-  const result = await run([...args(spaced), "--if-plan", token]);
-  expect(result.code).toBe(4);
-  expect(result.stderr).toContain(`${BOUND}'${spaced}')`);
-  // Closed-row note: the old "re-run with --dry-run" tail is gone.
-  const closedToken = planOf((await run(["close", f.A, "1", "--note", "late", "--dry-run"])).stderr);
-  const closed = await run(["close", f.B, "1", "--note", "late", "--if-plan", closedToken]);
-  expect(closed.code).toBe(4);
-  expect(closed.stderr.split("\n")[0]!.match(/re-run/g)!.length).toBe(1);
-});

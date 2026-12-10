@@ -69,34 +69,6 @@ test("same relative expunge destination spelling cannot resolve to an unreviewed
   } finally { process.chdir(cwd); }
 });
 
-test("operation options ignore flag order and keep byte-identical input copies equivalent", async () => {
-  const f = fixture();
-  const token = await plan(["body", f.file, "2", "--append", "--body-file", f.body]);
-  const applied = await run(["body", f.file, "2", `--body-file=${f.twin}`, "--if-unchanged", token, "--append"]);
-  expect(applied.code, applied.stderr).toBe(0);
-  expect(readFileSync(f.file, "utf8")).toContain("审阅过的补充。");
-});
-
-test("wrong file, changed operation, and changed bytes retain distinct decisions", async () => {
-  const f = fixture(), g = fixture();
-  const args = ["body", f.file, "2", "--append", "--body-file", f.body];
-  const token = await plan(args);
-  const wrongFile = await json(["body", g.file, "3", ...args.slice(3), "--if-unchanged", token]);
-  expect(wrongFile.data.reason).toBe("wrong-file");
-  const operation = await json(["body", f.file, "3", "--append", "--body-file", join(f.dir, "no-such-input"), "--if-unchanged", token]);
-  expect(operation.code).toBe(4);
-  expect(operation.data.reason).toBe("plan-changed");
-  expect(operation.data).not.toHaveProperty("inputs");
-  writeFileSync(f.body, "changed bytes\n");
-  writeFileSync(f.file, canonical + "\n");
-  const input = await json([...args, "--if-unchanged", token]);
-  expect(input.data.reason).toBe("inputs-changed");
-  expect(input.data.inputs.read).toEqual([{ flag: "--body-file", path: f.body }]);
-  expect(input.data.snapshot).not.toBe(token.slice(0, 16));
-  expect(readFileSync(f.file, "utf8")).toBe(canonical + "\n");
-  expect(readFileSync(g.file, "utf8")).toBe(canonical);
-});
-
 test("full token cannot override another plan gate and both legacy suffixes ask for a new preview", async () => {
   const f = fixture();
   const args = ["close", f.file, "1", "--note-file", f.body];

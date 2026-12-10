@@ -96,25 +96,6 @@ describe("split", () => {
     return path;
   };
 
-  test("a multi-id row becomes one row per id, and per-id verbs then work", async () => {
-    const path = await multi();
-    const result = await run(["split", path, "24"]);
-    expect(result.code).toBe(0);
-    for (const id of ["20", "24", "29"]) expect(text(path)).toContain(`| ${id} | 决定不改 |  | 产品取舍 | 不是 bug |`);
-    expect(await clean(path)).toBe(true);
-    expect((await run(["status", path, "24", "延后"])).code).toBe(0);
-    expect((await run(["rename", path, "29", "另一个"])).code).toBe(0);
-    expect(await clean(path)).toBe(true);
-  });
-
-  test("a range row splits into each id", async () => {
-    const path = await multi();
-    writeFileSync(path, text(path).replace("| 20, 24, 29 |", "| 7–9 |"));
-    expect((await run(["split", path, "8"])).code).toBe(0);
-    for (const id of ["7", "8", "9"]) expect(text(path)).toContain(`| ${id} | 决定不改 |`);
-    expect(await clean(path)).toBe(true);
-  });
-
   test("open multi-id rows keep their bodies and invent none", async () => {
     const path = await ledgerWith("甲");
     writeFileSync(path, text(path).replace("| 1 | 未决 | P2 | 甲 |", "| 1, 2 | 未决 | P2 | 甲 |"));
@@ -137,14 +118,6 @@ describe("split", () => {
     expect((await run(["split", single, "1"])).code).toBe(2);
   });
 
-  test("per-id refusals point at the split command", async () => {
-    const path = await multi();
-    for (const args of [["close", path, "20", "--drop-body"], ["reopen", path, "20"], ["status", path, "20", "延后"], ["rename", path, "20", "x"]]) {
-      const result = await run(args);
-      expect(result.code).toBe(2);
-      expect(result.stderr).toContain("issuemd split");
-    }
-  });
 });
 
 describe("reopen --status", () => {

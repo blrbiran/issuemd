@@ -21,16 +21,6 @@ function fixture(name: string, third = latest) {
   return file;
 }
 
-const batchLine = (stderr: string) => stderr.split("\n").find((line) => line.startsWith("batch:"));
-
-test.skipIf(!archiveWrites)("a single issue preview keeps its per-issue output", async () => {
-  const file = fixture("single");
-  const args = ["body", file, "2", "--to-archive", "--keep-latest", "1", "--dry-run"];
-  expect((await run(args)).stderr).toContain("#2 total:");
-  expect(batchLine((await run(args)).stderr)).toBeUndefined();
-  expect(JSON.parse((await run([...args, "--json"])).stdout)).not.toHaveProperty("batch");
-});
-
 const jq = Bun.which("jq");
 test.skipIf(!archiveWrites)(jq ? "the documented jq example finds moving ids and bytes" : "the JSON mirror of the documented jq path finds moving ids and bytes", async () => {
   const docs = readFileSync(new URL("../skills/issuemd/references/compaction.md", import.meta.url), "utf8");

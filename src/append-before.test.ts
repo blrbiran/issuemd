@@ -26,10 +26,3 @@ test("--append --before puts a labelled note before the criteria", async () => {
   expect(checked.warnings.filter(({ code }: { code: string }) => code === "W268" || code === "W264")).toHaveLength(0);
 });
 
-test("--before accepts the bold spelling of a label", async () => {
-  const path = await ledger("**现象**：甲。\n\n**验收判据**：旧。\n");
-  const incoming = fixture("**复核记录**：note。\n");
-  expect((await run(["body", path, "2", "--body-file", incoming, "--append", "--before", "**验收判据**"])).code).toBe(0);
-  expect((await show(path)).criteria).toBe("旧。");
-});
-

@@ -55,14 +55,3 @@ test("expunging only the dependent leaves the target and succeeds", async () => 
   expect(checked.stdout).not.toContain("W210");
 });
 
-test("more than five dangling relationships: the first five, then the count", async () => {
-  const rows = [91, 92, 93, 94, 95, 96].map((id) => `| ${id} | 并入 | | 重复 ${id} | 并入 #98 |\n`).join("") +
-    "| 98 | 已修 | | 旧导出器 | 已替换 |\n";
-  const path = fixture(mergedLedger(rows));
-  const r = await run(["expunge", path, "98", "--to", targetOf(path), "--dry-run"]);
-  expect(r.code).toBe(2);
-  for (const id of [91, 92, 93, 94, 95]) expect(r.stderr).toContain(`#${id} is merged into #98`);
-  expect(r.stderr).not.toContain("#96 is merged into #98");
-  expect(r.stderr).toContain("… and 1 more");
-});
-

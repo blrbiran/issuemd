@@ -53,18 +53,6 @@ test.skipIf(skipOnWin32(WIN32.manifest))("dry-run then if-plan applies the revie
   expect((await run(["show", path, "4", "--body-only"])).stdout).toContain("滚动 60fps");
 });
 
-test("one invalid body refuses the whole batch, byte for byte", async () => {
-  const path = fixture();
-  const before = readFileSync(path);
-  const m = manifest([
-    { id: "2", body: "**现象**：ok。\n\n**验收判据**：x\n", allowRemove: ["根因", "期望"] },
-    { id: "3", body: "## a heading is not a body\n" },
-  ]);
-  const result = await run(["body", path, "--from-manifest", m, "--dry-run"]);
-  expect(result.code).not.toBe(0);
-  expect(readFileSync(path)).toEqual(before);
-});
-
 test.skipIf(skipOnWin32(WIN32.manifest))("changing a body after the preview makes --if-plan exit 4", async () => {
   const path = fixture();
   const m = manifest([{ id: "2", body: "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n", allowRemove: ["根因", "期望"] }]);

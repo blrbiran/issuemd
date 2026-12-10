@@ -8074,5 +8074,1423 @@
       "ce7f466512d52452",
       "e9454a00c563bce1"
     ]
+  },
+  {
+    "old": "append-before > --before accepts the bold spelling of a label",
+    "oracle": "golden",
+    "source": "src/append-before.test.ts:29",
+    "cases": [
+      "2ec4e4df0d806bfb",
+      "350dab1a243c1736",
+      "4599bb1068732ab1",
+      "585c3313c0253899"
+    ]
+  },
+  {
+    "old": "append-duplicate > appending the same label twice is refused with three ways out",
+    "oracle": "golden",
+    "source": "src/append-duplicate.test.ts:24",
+    "cases": [
+      "26feb10ddc3bebaa",
+      "b14cdd0c3d7e5bff"
+    ]
+  },
+  {
+    "old": "append-duplicate > a brand-new label appends once, and the auto review label stays unique",
+    "oracle": "golden",
+    "source": "src/append-duplicate.test.ts:36",
+    "cases": [
+      "320d8cce6aefffc8",
+      "63c85fcb45cf4785",
+      "989d6a2403e177da",
+      "abf66446cf4d9ac9"
+    ]
+  },
+  {
+    "old": "append-duplicate > Q/A dialogue may repeat (W206 exempts it)",
+    "oracle": "golden",
+    "source": "src/append-duplicate.test.ts:47",
+    "cases": [
+      "41e5dec8cab9830d",
+      "a4b70e2368b5eab2"
+    ]
+  },
+  {
+    "old": "append-injection > a bold heading with a parenthetical does not get an empty parent label",
+    "oracle": "golden",
+    "source": "src/append-injection.test.ts:20",
+    "cases": [
+      "3e5ef7123c448769",
+      "71ad99635ca787b8",
+      "fa98b813317a9083"
+    ]
+  },
+  {
+    "old": "append-injection > plain prose after criteria still gets the retest wrapper",
+    "oracle": "golden",
+    "source": "src/append-injection.test.ts:29",
+    "cases": [
+      "05ca3335fde57af4",
+      "44c500fed291993d",
+      "5456e4a41e6c4df2",
+      "8cfa5f728865b9ef",
+      "c37c499e97981561",
+      "d0baf9aca6e13320",
+      "e147b87d58562921"
+    ]
+  },
+  {
+    "old": "append-injection > appending a labelled block still keeps the criteria untouched",
+    "oracle": "golden",
+    "source": "src/append-injection.test.ts:41",
+    "cases": [
+      "6afd074f6134a5f2",
+      "70a759fcd6a9b852",
+      "9f709a974903530f",
+      "c177cc49d0a58e99"
+    ]
+  },
+  {
+    "old": "archive-volume > W272 fires when an archive holds >= 500 lines",
+    "oracle": "golden",
+    "source": "src/archive-volume.test.ts:24",
+    "cases": [
+      "2a672bb8204994ff",
+      "a5e019ff4c5996f6",
+      "b2dfc9fb8892f6d0"
+    ]
+  },
+  {
+    "old": "archive-volume > W272 stays off for a small archive in a big enough file (both arms below threshold)",
+    "oracle": "golden",
+    "source": "src/archive-volume.test.ts:30",
+    "cases": [
+      "1ea474fcba74d84a",
+      "379f9072a6131429",
+      "3a6d4b68f0e2bb00",
+      "8e0355b76c2e8898"
+    ]
+  },
+  {
+    "old": "archive-volume > W272 is advisory: check --strict still exits 0",
+    "oracle": "golden",
+    "source": "src/archive-volume.test.ts:45",
+    "cases": [
+      "4f342cf81099a684",
+      "8d676d932dc94799",
+      "c4ab79e66272a206"
+    ]
+  },
+  {
+    "old": "body-criteria-gate > --append is not gated",
+    "oracle": "golden",
+    "source": "src/body-criteria-gate.test.ts:20",
+    "cases": [
+      "417b0264ea2b6747",
+      "7c2b39833a5b15ae",
+      "9979b352f2b4174f"
+    ]
+  },
+  {
+    "old": "body-manifest-cli > one invalid body refuses the whole batch, byte for byte",
+    "oracle": "golden",
+    "source": "src/body-manifest-cli.test.ts:56",
+    "cases": [
+      "11ff5e5642566e36"
+    ]
+  },
+  {
+    "old": "cli-write > new > --dry-run prints a diff and leaves the file byte-identical",
+    "oracle": "golden",
+    "source": "src/cli-write.test.ts:50",
+    "cases": [
+      "1957cec22eef30a6",
+      "25f7212256066ca7",
+      "49f45e4a09d045bc"
+    ]
+  },
+  {
+    "old": "cli-write > close > moves the row, deletes the body and keeps check clean",
+    "oracle": "golden",
+    "source": "src/cli-write.test.ts:113",
+    "cases": [
+      "00c0fb41b6fcc648",
+      "d0e8555ffc6dbd3b"
+    ]
+  },
+  {
+    "old": "cli-write > close > --keep-body moves the body into 附录 and warns",
+    "oracle": "golden",
+    "source": "src/cli-write.test.ts:130",
+    "cases": [
+      "28ff71132ef17f21",
+      "cd511b8df30842c2"
+    ]
+  },
+  {
+    "old": "cli-write > close > --keep-body creates 附录 when the ledger has none",
+    "oracle": "golden",
+    "source": "src/cli-write.test.ts:145",
+    "cases": [
+      "7d1ab1c6fbd25ccb",
+      "a232eafb76f9798b"
+    ]
+  },
+  {
+    "old": "cli-write > close > a CRLF+BOM ledger stays CRLF+BOM after close",
+    "oracle": "golden",
+    "source": "src/cli-write.test.ts:179",
+    "cases": [
+      "2a1b12877cd641a6",
+      "c20b2b5f34f6ec81",
+      "dacc34634976b886"
+    ]
+  },
+  {
+    "old": "cli-write > regressions found in review > `2` and `2a` keep separate bodies",
+    "oracle": "golden",
+    "source": "src/cli-write.test.ts:352",
+    "cases": [
+      "191c276be8b36a6d",
+      "2038ce6e68c56a22",
+      "346d7e8cd02013d3",
+      "3613740850c5130f"
+    ]
+  },
+  {
+    "old": "cli-write > second review round > close --keep-body works when 附录 precedes 正文 and the body stays in place",
+    "oracle": "golden",
+    "source": "src/cli-write.test.ts:398",
+    "cases": [
+      "1abf6cf0bfb7f1ef",
+      "56ff2d7cd0317f97",
+      "b2da4f060f2ab262"
+    ]
+  },
+  {
+    "old": "cli-write > third review round > close --keep-body works when 附录 precedes 索引",
+    "oracle": "golden",
+    "source": "src/cli-write.test.ts:434",
+    "cases": [
+      "2ebabbb8c2ed1577",
+      "64c0c067082635de",
+      "ee2d8294d3a69989"
+    ]
+  },
+  {
+    "old": "cli-write > keep-body round trip > appendix text added after an archive is not pulled into the reopened body",
+    "oracle": "golden",
+    "source": "src/cli-write.test.ts:547",
+    "cases": [
+      "19786706b528e3ed",
+      "287a65472fad33d0",
+      "96fa696c757b0e0d",
+      "a8798dd256fd914d"
+    ]
+  },
+  {
+    "old": "close-body-receipt > close reports the body lines it removes",
+    "oracle": "golden",
+    "source": "src/close-body-receipt.test.ts:11",
+    "cases": [
+      "1a97f97a3cbc4666"
+    ]
+  },
+  {
+    "old": "close-body-receipt > close --keep-body reports what it kept instead",
+    "oracle": "golden",
+    "source": "src/close-body-receipt.test.ts:19",
+    "cases": [
+      "925c45bc35355e98"
+    ]
+  },
+  {
+    "old": "close-body-receipt > the notice also appears on the real write",
+    "oracle": "golden",
+    "source": "src/close-body-receipt.test.ts:26",
+    "cases": [
+      "1c3db2c06b279ab8"
+    ]
+  },
+  {
+    "old": "close-note-cli > close with note preserves criteria and exposes the review record",
+    "oracle": "golden",
+    "source": "src/close-note-cli.test.ts:11",
+    "cases": [
+      "3d25da4954b5d632",
+      "cae4936181102871"
+    ]
+  },
+  {
+    "old": "close-note-protection > hidden history is diagnosed even when canonical sections are missing",
+    "oracle": "golden",
+    "source": "src/close-note-protection.test.ts:16",
+    "cases": [
+      "2be0107d6538045d",
+      "76fcf83bd00a10e9"
+    ]
+  },
+  {
+    "old": "closed-note > a closed issue accepts an appendix note without touching row or criteria",
+    "oracle": "golden",
+    "source": "src/closed-note.test.ts:13",
+    "cases": [
+      "a332dd33f2db7c31",
+      "ad88db1f0d3cb467",
+      "d95113479c11cd21",
+      "dbc90e922942d9a5"
+    ]
+  },
+  {
+    "old": "closed-note > a second note gets the next key",
+    "oracle": "golden",
+    "source": "src/closed-note.test.ts:26",
+    "cases": [
+      "3d290a71b19c0dbc",
+      "f940025dda73a94c"
+    ]
+  },
+  {
+    "old": "closed-note > the same current --status alongside a note appends",
+    "oracle": "golden",
+    "source": "src/closed-note.test.ts:32",
+    "cases": [
+      "416b8d3711c1d7af",
+      "4ce3c684c3e117ec",
+      "e2007f14e74e4264"
+    ]
+  },
+  {
+    "old": "content-integrity > a reviewed override or preserved body can close with an overlooked criteria block",
+    "oracle": "golden",
+    "source": "src/content-integrity.test.ts:26",
+    "cases": [
+      "0100a50113edc3b6",
+      "01ada862d7b2b854",
+      "02353ef3eb3be8e5",
+      "02ffb6d7a2421f51",
+      "048178cda03f5c0b",
+      "062a6f3faa9ebb44",
+      "08a42a1992d2580a",
+      "08b48ab98bfb831f",
+      "138630f4d5f15c2b",
+      "147e7b14d0885a38",
+      "15457fe5d534f83e",
+      "161dd2e2eb8c22dd",
+      "1a4ee026e2e47f8b",
+      "20318e55bbc7f6c9",
+      "2385abf6321d3620",
+      "262a21bde22b1fbd",
+      "34651062dd91d79f",
+      "3cf861b00f4249dc",
+      "3d27916af5d5d335",
+      "45c28742a0e02422",
+      "462cbb4cffd75ce0",
+      "483b7dcb1c2d5a4b",
+      "54ae71498589d1eb",
+      "66c231b30ce15c1d",
+      "6ee0a14a6ade936e",
+      "720280d37c324abd",
+      "75f44a502269bcdb",
+      "7a40ee0e8caf0981",
+      "7ad7facc343a82cf",
+      "7fe20cf4ef276070",
+      "8060f2fc86170307",
+      "894e4eb9b7348b6c",
+      "91c5c9094e43f4dd",
+      "9593f4db7e652e0c",
+      "96539cb8dd2a35ab",
+      "972fd60e74a371f1",
+      "994da1aa22796dbd",
+      "a075ced835749e1a",
+      "a5a462e6c69d4de1",
+      "b010ceb123b60aed",
+      "bd2e94af24f32055",
+      "d06ad08a3281ef6b",
+      "d5e4424b970d780f",
+      "db147dbada63c284",
+      "dbd4b9011ca65f01",
+      "e5ff92dfad5a3f57",
+      "e7bc196b661e6c77",
+      "ed61ed74a092286c",
+      "f11e8c76852d336f"
+    ]
+  },
+  {
+    "old": "content-integrity > historical, earlier, and comment-only labels do not block automatic close",
+    "oracle": "golden",
+    "source": "src/content-integrity.test.ts:38",
+    "cases": [
+      "3ebc0c5abfa6917c",
+      "83367f0df0538a68",
+      "b96afe8a6912a7bc"
+    ]
+  },
+  {
+    "old": "content-integrity > a kept body hidden under %s cannot be mistaken for an absent archive",
+    "oracle": "golden",
+    "source": "src/content-integrity.test.ts:61",
+    "cases": [
+      "019b72ebf98d4ee5",
+      "0cce862dbc7ffda2",
+      "0eb187513e963cfc",
+      "10ac4edd659192e6",
+      "1d0f2ca9e577390c",
+      "23a07015f3c98d9d",
+      "2ad895f506e78558",
+      "30d009fe167fd30a",
+      "32afcc567b2032bc",
+      "392c15fe7f50f692",
+      "43721158c9133c71",
+      "5557c6b60145ea2e",
+      "7f38f4ab6b8bfc16",
+      "7f99a439ba559fd3",
+      "9635e9a358544589",
+      "97fbb4a1ee93e8ce",
+      "9b767cc2197af393",
+      "9c2f91011764e398",
+      "c64ac0ee619d3254",
+      "d09564f4d8178d63",
+      "e0fa356342865361"
+    ]
+  },
+  {
+    "old": "content-integrity > lookalikes without a corroborating prefix do not hide missing archives",
+    "oracle": "golden",
+    "source": "src/content-integrity.test.ts:92",
+    "cases": [
+      "2472e35334fd4345",
+      "2637ba4a2d872a3d",
+      "af9412694d263e9b",
+      "fdf7d8bde68affe9"
+    ]
+  },
+  {
+    "old": "content-integrity > markerless legacy fallback cannot hide a later masked archive",
+    "oracle": "golden",
+    "source": "src/content-integrity.test.ts:100",
+    "cases": [
+      "10cf33b550aed808",
+      "953a39b732a6d291",
+      "a01586a7048d5162",
+      "b1e4c19f5b974507"
+    ]
+  },
+  {
+    "old": "content-integrity > body-only does not substitute a sibling archive for a masked archive",
+    "oracle": "golden",
+    "source": "src/content-integrity.test.ts:113",
+    "cases": [
+      "037a7b8c9c50e3ad",
+      "265522f978ad3ccd",
+      "39165d6fe741d26b",
+      "5a72e31102d165e6",
+      "cb027730f200f342"
+    ]
+  },
+  {
+    "old": "content-integrity > an archive example inside a verified v3 payload remains ordinary payload",
+    "oracle": "golden",
+    "source": "src/content-integrity.test.ts:128",
+    "cases": [
+      "0efee29092df875e",
+      "1b4e169fffc3e061",
+      "39493206f846dfa5",
+      "a6eeeefbf6187667",
+      "d3603dfe9f095ecd"
+    ]
+  },
+  {
+    "old": "criteria-boundaries > review headings leave canonical criteria intact (%j)",
+    "oracle": "golden",
+    "source": "src/criteria-boundaries.test.ts:20",
+    "cases": [
+      "095cb5d1671b130e",
+      "12ddfc034b116fdd",
+      "7eefea68ba8ca038",
+      "a06018f28a8fa566",
+      "a539ad602cfd5567",
+      "b304561157b87a4f",
+      "cc32682a748a3bb8",
+      "e0a4d6a6e78695b5",
+      "e116945fb9a5535d",
+      "e9e481afaec57a7b",
+      "f66c358cef4aa72c",
+      "f6ac528cb18726c1"
+    ]
+  },
+  {
+    "old": "criteria-boundaries > the exact 非目标 section ends the criteria list without W268",
+    "oracle": "golden",
+    "source": "src/criteria-boundaries.test.ts:31",
+    "cases": [
+      "2a635f1af7c053f6",
+      "3c6fdef674e77143",
+      "7d405b1d8a23082d",
+      "eb83c32315017c15"
+    ]
+  },
+  {
+    "old": "criteria-boundaries > review section headings after criteria do not raise W268 (%j)",
+    "oracle": "golden",
+    "source": "src/criteria-boundaries.test.ts:38",
+    "cases": [
+      "08b282a28641b7f2",
+      "0ff7c1056564eff5",
+      "2d8a7c5d48746ea1",
+      "302354102aa108ec",
+      "3588cef9e4eb3510",
+      "48feef9325c2fc43",
+      "4e434fa67280638f",
+      "4fa3a6c2d5826fb4",
+      "5510337f658cf71c",
+      "566e5835594285a1",
+      "5acb41ccc668ad0f",
+      "6383c51b2d093237",
+      "726518416d6cb4db",
+      "76bb020e55e3a3b3",
+      "7e2e07b8953a842e",
+      "81307a6c8deefb15",
+      "99875e826fa83ab4",
+      "9d05855e8469ec6f",
+      "c95d6bfa71b61980",
+      "cc7cca739e3f8979",
+      "ce35874476d818dd",
+      "d93d42f14bf96eda",
+      "dd068b23b7af0bcd",
+      "de67bd38e4ab3d9e",
+      "df77b2399b03a5e9",
+      "e1399c6bd95fbb49",
+      "eb2eb28ac85bf7fb",
+      "ff532ad8631c6330"
+    ]
+  },
+  {
+    "old": "criteria-boundaries > a non-review heading followed by a different list kind stays quiet",
+    "oracle": "golden",
+    "source": "src/criteria-boundaries.test.ts:53",
+    "cases": [
+      "0f443ac0fd68b9e5",
+      "f9d9eb718657ae4d",
+      "fabfadcd1db0ad92"
+    ]
+  },
+  {
+    "old": "criteria-boundaries > append accepts literal criteria examples and chooses an unused review label",
+    "oracle": "golden",
+    "source": "src/criteria-boundaries.test.ts:59",
+    "cases": [
+      "162bb268bd4fbf1a",
+      "456ca70327ca375d",
+      "5b7f8bcb82dde70b",
+      "ba8159b626027d5b"
+    ]
+  },
+  {
+    "old": "criteria-boundaries > qualified review labels can have balanced nested parentheses",
+    "oracle": "golden",
+    "source": "src/criteria-boundaries.test.ts:71",
+    "cases": [
+      "03e08e74677b729e",
+      "28015b81072b69a7",
+      "2d57f49378f420f9",
+      "638e137876f42d0f",
+      "83c20ddbf0da9fa2",
+      "afe8ffce7b0a5fec",
+      "d6203bbffbbfa2d6"
+    ]
+  },
+  {
+    "old": "criteria-boundaries > only complete source-identical criteria repeats skip W264",
+    "oracle": "golden",
+    "source": "src/criteria-boundaries.test.ts:77",
+    "cases": [
+      "0b3d6214efe8194a",
+      "5ab02286b70ee1c3",
+      "5f2c29792cb4aece",
+      "7563ddee0a6326df",
+      "892057d0aca9bab1",
+      "9c1a9e73d3e27900",
+      "9df5592ab5200a3e",
+      "b459e3beb489b7b5",
+      "b563eb8350793db8",
+      "ba2a68181cd1a2be",
+      "bdff073b0268facc",
+      "f525956503f4e67c",
+      "f679e3fce5f5871d"
+    ]
+  },
+  {
+    "old": "criteria-items-sync > sync --criteria-items leaves recorded rows alone",
+    "oracle": "golden",
+    "source": "src/criteria-items-sync.test.ts:38",
+    "cases": [
+      "0e0fce55590f0fb6",
+      "3284aa3737b5b79e",
+      "b972ef69beae991f",
+      "e2c1d57d45217fc0",
+      "e57cb203124a4521"
+    ]
+  },
+  {
+    "old": "criteria-items > a closed archive with the same criteria recovers real items",
+    "oracle": "golden",
+    "source": "src/criteria-items.test.ts:17",
+    "cases": [
+      "5295d0a52cb658b7",
+      "7b584a67eeb3a71e",
+      "a99088670b98d488",
+      "c9b9adb75f9bccec",
+      "f13a93e14b9f2c33"
+    ]
+  },
+  {
+    "old": "criteria-pointers > a pure pointer %s / %s is already covered",
+    "oracle": "golden",
+    "source": "src/criteria-pointers.test.ts:18",
+    "cases": [
+      "15d0054d82202cec",
+      "2f0ce6c5c9871d2a",
+      "3d83a91e8aacbf71",
+      "404c4955a7410ed3",
+      "53d68022f5723af1",
+      "6eabb07cca216278",
+      "9155cc092db5b128",
+      "9cbbe8bcd61bc682",
+      "ada11ad5ff846216",
+      "b0dddbb96ef495f3",
+      "b42da67deae5cc82",
+      "b49ecdd7c584177d",
+      "c8140938766382fe",
+      "eb70611b121e9f46",
+      "ecf9a270957c55b8",
+      "f07881be17236219"
+    ]
+  },
+  {
+    "old": "criteria-pointers > a source-identical supplement remains covered",
+    "oracle": "golden",
+    "source": "src/criteria-pointers.test.ts:32",
+    "cases": [
+      "dbf5c6e0a50bd2cf",
+      "e8666858af5b737a",
+      "ea6e91d0d3284549"
+    ]
+  },
+  {
+    "old": "criteria-record-integrity > reopen keeps prose that sits immediately before the record (finding 1)",
+    "oracle": "golden",
+    "source": "src/criteria-record-integrity.test.ts:20",
+    "cases": [
+      "09109b1cc02e98ca",
+      "308a5568bddd9a20",
+      "ac1791c1ef09af59"
+    ]
+  },
+  {
+    "old": "criteria-record-integrity > reopen keeps prose that sits immediately after the record (finding 1)",
+    "oracle": "golden",
+    "source": "src/criteria-record-integrity.test.ts:32",
+    "cases": [
+      "459fc34736820df1",
+      "78751a19c9e2cc10",
+      "912443a5adae7b4a"
+    ]
+  },
+  {
+    "old": "criteria-record-integrity > a single criterion that looks like a list is recorded at close (finding 2)",
+    "oracle": "golden",
+    "source": "src/criteria-record-integrity.test.ts:44",
+    "cases": [
+      "6cc598e3f5eae491",
+      "7822d94c535ca8df",
+      "78ac5ccbc8cdde8a",
+      "8391ef9edf2eb064",
+      "d5cd0dee1d90034c"
+    ]
+  },
+  {
+    "old": "criteria-record-integrity > close with both --note and a multi-item record succeeds (finding 3)",
+    "oracle": "golden",
+    "source": "src/criteria-record-integrity.test.ts:59",
+    "cases": [
+      "031dd1dd323ecebd",
+      "8e42895355263730"
+    ]
+  },
+  {
+    "old": "criteria-record-integrity > a stale record can be re-recorded by the command W274 names (finding 4)",
+    "oracle": "golden",
+    "source": "src/criteria-record-integrity.test.ts:70",
+    "cases": [
+      "2766095fc079883d",
+      "a66b87b436c13cf4",
+      "d4f3e789d8c55b3d",
+      "e403fa3dee389480",
+      "e60885ac6744ad7f"
+    ]
+  },
+  {
+    "old": "criteria-record-integrity > A -> B -> A does not resurrect the old item record (finding 5)",
+    "oracle": "golden",
+    "source": "src/criteria-record-integrity.test.ts:84",
+    "cases": [
+      "3ec89e40826bcafb",
+      "4cf5bf23c1e20d5e",
+      "559486b355857e70",
+      "87ebb580ea78ed3a",
+      "b2e8065baa110664",
+      "f5c6f6e4666eb699"
+    ]
+  },
+  {
+    "old": "criteria-record-limits > reopen refuses when a record is duplicated",
+    "oracle": "golden",
+    "source": "src/criteria-record-limits.test.ts:18",
+    "cases": [
+      "4d0473415f63bfa0",
+      "4d48d3dd20efed35",
+      "4ecd7e59f0a1f354",
+      "b3f27cbce8a05be2",
+      "d06735d997e6e782",
+      "d2656ce1b7fa0bd2",
+      "d4f543d30362cf16",
+      "d7f20ce906df1b04"
+    ]
+  },
+  {
+    "old": "criteria-record-limits > reopen refuses when a record is malformed",
+    "oracle": "golden",
+    "source": "src/criteria-record-limits.test.ts:34",
+    "cases": [
+      "23fa5dbf291d656b",
+      "2465a71b10cae59b",
+      "9f5f773cc4bbc0d3",
+      "afa4346fc470ef5d",
+      "c468900bd72c3077"
+    ]
+  },
+  {
+    "old": "criteria-record-limits > close -> reopen -> close is byte-identical with a user appendix",
+    "oracle": "golden",
+    "source": "src/criteria-record-limits.test.ts:46",
+    "cases": [
+      "121026e630660d1b",
+      "16eda20b96fad82e",
+      "521a1de453ad58bc",
+      "5eb2c22830a4d537",
+      "7435a6277f798f30",
+      "a163b91b671ff67c"
+    ]
+  },
+  {
+    "old": "criteria-record-limits > sync --criteria-items previews the proposed items",
+    "oracle": "golden",
+    "source": "src/criteria-record-limits.test.ts:58",
+    "cases": [
+      "0176ab58c2f25c89",
+      "6a3866f3ee59d783"
+    ]
+  },
+  {
+    "old": "criteria-roundtrip > default close keeps three items and reopen restores the list",
+    "oracle": "golden",
+    "source": "src/criteria-roundtrip.test.ts:23",
+    "cases": [
+      "1c5b850078c356a7",
+      "6b484df4cb5ff934",
+      "71eba718d0696d2f",
+      "a01fd60ff185239d",
+      "c023c38826558904",
+      "f6f5f1a648ab7b7c",
+      "f82eb4f7919ed482"
+    ]
+  },
+  {
+    "old": "criteria-roundtrip > close → reopen → close leaves the cell byte-identical",
+    "oracle": "golden",
+    "source": "src/criteria-roundtrip.test.ts:41",
+    "cases": [
+      "1ea6cd56ddfb5493",
+      "71eba718d0696d2f",
+      "a01fd60ff185239d",
+      "c023c38826558904",
+      "f82eb4f7919ed482"
+    ]
+  },
+  {
+    "old": "criteria-roundtrip > a single criterion containing a semicolon is not 'joined'",
+    "oracle": "golden",
+    "source": "src/criteria-roundtrip.test.ts:50",
+    "cases": [
+      "667647ba8b3f8c04",
+      "90710cc469cf4d26",
+      "d48fc80ce838ef3c"
+    ]
+  },
+  {
+    "old": "criteria-roundtrip > an ambiguous cell is restored from the record, not the heuristic (#169)",
+    "oracle": "golden",
+    "source": "src/criteria-roundtrip.test.ts:62",
+    "cases": [
+      "34b49bb32319712b",
+      "96af743a4f848591",
+      "caca77d682831677",
+      "d9309a325ca19f31",
+      "fe1b8361a6b58cee"
+    ]
+  },
+  {
+    "old": "criteria-roundtrip > a criteria correction invalidates the stale record",
+    "oracle": "golden",
+    "source": "src/criteria-roundtrip.test.ts:74",
+    "cases": [
+      "166eefec785517ad",
+      "4f7b6761813263d5",
+      "96af743a4f848591",
+      "d4129c4601ea2dba"
+    ]
+  },
+  {
+    "old": "criteria-roundtrip > partial items (2 of 3) still separate",
+    "oracle": "golden",
+    "source": "src/criteria-roundtrip.test.ts:97",
+    "cases": [
+      "96af743a4f848591",
+      "caca77d682831677",
+      "fb8aae8418d4b1f0",
+      "fe1b8361a6b58cee"
+    ]
+  },
+  {
+    "old": "ledger-verbs > split > a multi-id row becomes one row per id, and per-id verbs then work",
+    "oracle": "golden",
+    "source": "src/ledger-verbs.test.ts:99",
+    "cases": [
+      "007fe46e1d9fc195",
+      "0bfa6381ad34c0d8",
+      "43bba6d302a9f0c3",
+      "6b0e22b6219a7697",
+      "6b36c82b31a6e05d",
+      "aad3d9dbd5fd1ef5",
+      "bec763ce43614eea",
+      "d77a9c59498ea994"
+    ]
+  },
+  {
+    "old": "ledger-verbs > split > a range row splits into each id",
+    "oracle": "golden",
+    "source": "src/ledger-verbs.test.ts:110",
+    "cases": [
+      "0c1fe82af8edc5d3",
+      "3b1e0c98d1bed1ae",
+      "3c874601b4a20220",
+      "7fbda232d885977f",
+      "ecb320d3b3206e66"
+    ]
+  },
+  {
+    "old": "ledger-verbs > split > per-id refusals point at the split command",
+    "oracle": "golden",
+    "source": "src/ledger-verbs.test.ts:140",
+    "cases": [
+      "12699e0b6df906fd",
+      "2808fe95ae1ed2df",
+      "745609a2addad286",
+      "a9d4c704a187e83a",
+      "cb9fe57e80dac724",
+      "d37765ded0f13c32",
+      "fad1f469a578bdca"
+    ]
+  },
+  {
+    "old": "narrow > narrow updates criteria, status, and a dated review note atomically",
+    "oracle": "golden",
+    "source": "src/narrow.test.ts:17",
+    "cases": [
+      "11f7c9859c42faa3",
+      "1c20a806682161b9",
+      "56ee211e1a905514",
+      "c20cfefb1cdb6b7a"
+    ]
+  },
+  {
+    "old": "narrow > narrow picks an unused review label",
+    "oracle": "golden",
+    "source": "src/narrow.test.ts:34",
+    "cases": [
+      "2e397cbb004b70de",
+      "3423488918c75bfe",
+      "4d3397442c4f2df6",
+      "cb433b2204655331",
+      "f1e86953e7ac5a80"
+    ]
+  },
+  {
+    "old": "narrow > narrow --dry-run previews without writing",
+    "oracle": "golden",
+    "source": "src/narrow.test.ts:42",
+    "cases": [
+      "4930ed04c1a0cd86",
+      "96be8e4523bfcbed",
+      "c8ad3c023c82bd95"
+    ]
+  },
+  {
+    "old": "note-rules > narrow --note accepts an author-written 复核记录 label",
+    "oracle": "golden",
+    "source": "src/note-rules.test.ts:22",
+    "cases": [
+      "115f9344ba458398",
+      "6abb6794cfff71fc",
+      "c2a4dccd98a22f1e"
+    ]
+  },
+  {
+    "old": "note-rules > narrow --note-file and --note agree",
+    "oracle": "golden",
+    "source": "src/note-rules.test.ts:32",
+    "cases": [
+      "08c7f4a60f959dae",
+      "091cb594f8b28b4b",
+      "33e957942b844d6e",
+      "8b16efcd62c49c94",
+      "92c88b1188d9c047",
+      "c82089803ae4d4f5"
+    ]
+  },
+  {
+    "old": "note-rules > a plain note still gets the dated 复核记录 wrapper, once",
+    "oracle": "golden",
+    "source": "src/note-rules.test.ts:41",
+    "cases": [
+      "734f18d09281046a",
+      "78561a1f9a3fd6e7",
+      "cfc60ce6aa9d9660"
+    ]
+  },
+  {
+    "old": "note-rules > a colliding author label is renamed and the receipt says so",
+    "oracle": "golden",
+    "source": "src/note-rules.test.ts:52",
+    "cases": [
+      "46eb0c26db3e0b69",
+      "54f9092159df25fc",
+      "7613ec010c584047",
+      "9f1ae609e2ff9379"
+    ]
+  },
+  {
+    "old": "note-rules > close --note accepts the same author label as narrow",
+    "oracle": "golden",
+    "source": "src/note-rules.test.ts:63",
+    "cases": [
+      "41868905e7670e33"
+    ]
+  },
+  {
+    "old": "preamble > a kept-body archive still exposes its preamble after close",
+    "oracle": "golden",
+    "source": "src/preamble.test.ts:18",
+    "cases": [
+      "066dcbc4a32375a4",
+      "3d2c55d43a81577a",
+      "4220812d67988c02",
+      "5e9f11de0e8cc252",
+      "f6df63674b17aaa1"
+    ]
+  },
+  {
+    "old": "prune-legacy > prune refuses a legacy payload that embeds another kept-body marker",
+    "oracle": "golden",
+    "source": "src/prune-legacy.test.ts:50",
+    "cases": [
+      "1d6291d2e00eef78",
+      "869ca41c6043ddfa",
+      "9b2ba766c10fbeab"
+    ]
+  },
+  {
+    "old": "prune-legacy > prune refuses a legacy boundary that swallows a hidden successor heading",
+    "oracle": "golden",
+    "source": "src/prune-legacy.test.ts:61",
+    "cases": [
+      "5052400aefa4fda3",
+      "7a1769810bd26cb0",
+      "7f74c8dcb0a032ce",
+      "9566ffbb339a54e2",
+      "de4449722f74aa30"
+    ]
+  },
+  {
+    "old": "prune-legacy > a legacy archive with its own visible end marker is not refused by it",
+    "oracle": "golden",
+    "source": "src/prune-legacy.test.ts:78",
+    "cases": [
+      "3b0fbdf67e387ba2",
+      "641fe9dc18f0c775",
+      "f550c038e8d7d73d"
+    ]
+  },
+  {
+    "old": "read-contract > #144 开放与归档 --body-only 逐字节相同",
+    "oracle": "golden",
+    "source": "src/read-contract.test.ts:19",
+    "cases": [
+      "4ccb1e244694a435",
+      "725a024b5aa57a2d",
+      "cea0ee6551544efb"
+    ]
+  },
+  {
+    "old": "read-contract > #108 body.content 开放/归档一致且 content + EOL == --body-only",
+    "oracle": "golden",
+    "source": "src/read-contract.test.ts:28",
+    "cases": [
+      "0929b27296841f1d",
+      "27a16ed013ca2cd0",
+      "42872b37fbcb1627",
+      "6e152d088cd7ce2c",
+      "a71ef116722ad4ac",
+      "d4ee2e81464d7090"
+    ]
+  },
+  {
+    "old": "review-regression > an inline-code HTML comment opener does not hide a valid archive end marker",
+    "oracle": "golden",
+    "source": "src/review-regression.test.ts:22",
+    "cases": [
+      "1410530f334baf54",
+      "2a92514e4b944f7e",
+      "c6d0f68b4effce9b",
+      "f807684905f0b234"
+    ]
+  },
+  {
+    "old": "review-regression > a comment ending mid-line does not hide later archive payload boundaries",
+    "oracle": "golden",
+    "source": "src/review-regression.test.ts:33",
+    "cases": [
+      "5022a02163805ece",
+      "7dcaabce93e6cae4",
+      "95b3ddc8d86dd65e",
+      "b548e296e501aae6",
+      "d6cdc5f723b7f1ce",
+      "eb53fc21881fd564"
+    ]
+  },
+  {
+    "old": "review-regression > close --keep-body leaves an end marker visible after raw HTML",
+    "oracle": "golden",
+    "source": "src/review-regression.test.ts:44",
+    "cases": [
+      "239a1e4c9d738ffa",
+      "5ebd0d3fab35dd3a",
+      "8470f7d778cc45c7",
+      "eed51c2fc7803e16"
+    ]
+  },
+  {
+    "old": "review-regression > inline comment syntax inside a multiline code span does not hide criteria or archive boundaries",
+    "oracle": "golden",
+    "source": "src/review-regression.test.ts:57",
+    "cases": [
+      "3f8a55f89526f0cd",
+      "4021d702550467ac",
+      "47337cb79848ad9b",
+      "8627d7b344213058"
+    ]
+  },
+  {
+    "old": "review-regression > escaped HTML comment openers remain visible prose",
+    "oracle": "golden",
+    "source": "src/review-regression.test.ts:69",
+    "cases": [
+      "40792a64632f2cdc",
+      "4aa99a2d76ce0cc0",
+      "74c75520eacc24fc",
+      "a2a6d02e5e269191"
+    ]
+  },
+  {
+    "old": "review-regression > v3 close/reopen preserves leading and trailing blank payload records",
+    "oracle": "golden",
+    "source": "src/review-regression.test.ts:80",
+    "cases": [
+      "07c96f220ebdabd8",
+      "82a0c41f4781f2ee",
+      "daa0849450c3e7fa"
+    ]
+  },
+  {
+    "old": "review-regression > close/reopen keeps W201 bytes equal at and above the v3 payload limit",
+    "oracle": "golden",
+    "source": "src/review-regression.test.ts:101",
+    "cases": [
+      "131d191b2fb723b5",
+      "25510108a3310275",
+      "27c1bcc08712887c",
+      "2e9cecf2817617db",
+      "407db5115e193bf8",
+      "4b6bbbafdb397c29",
+      "54518eaaf7b7a33e",
+      "611b82e6eafdbe0a",
+      "a7fdd855b4aab60d",
+      "f8e4ad05fad54aa0"
+    ]
+  },
+  {
+    "old": "review-regression > close stores literal archive marker text in a counted v3 payload",
+    "oracle": "golden",
+    "source": "src/review-regression.test.ts:132",
+    "cases": [
+      "6c1286815a253d07",
+      "7bbb68955765f13a",
+      "d81a901abdc3b016"
+    ]
+  },
+  {
+    "old": "round21 > body append moves unlabelled retest notes outside the criteria block",
+    "oracle": "golden",
+    "source": "src/round21.test.ts:45",
+    "cases": [
+      "0347a938ebcd56d7",
+      "819c21de8afd2a06",
+      "ad62cdc8038de5ad",
+      "b49819622199ee58",
+      "ca86cdfa5203643a",
+      "e895a531e95a8c4f"
+    ]
+  },
+  {
+    "old": "round35-batch1 > #202 move-evidence works next to an existing W273",
+    "oracle": "golden",
+    "source": "src/round35-batch1.test.ts:28",
+    "cases": [
+      "7a9f840b92961b0f",
+      "a77b70f6605968c7"
+    ]
+  },
+  {
+    "old": "round35-labels > narrow still refuses an edit that would create a duplicate ordinary label",
+    "oracle": "golden",
+    "source": "src/round35-labels.test.ts:16",
+    "cases": [
+      "0f25814cb85b3450",
+      "105f166673074ae7",
+      "21cce6e83710c2bc",
+      "719ac39f32c1e0cd",
+      "af3fa01f91fa07c8",
+      "e1994211fda520ea"
+    ]
+  },
+  {
+    "old": "round36-close-archive > --dry-run prints the ledger diff and the archive summary and writes neither",
+    "oracle": "golden",
+    "source": "src/round36-close-archive.test.ts:125",
+    "cases": [
+      "7102ed3092116336"
+    ]
+  },
+  {
+    "old": "round36-close-archive > ids the body reserved by reference are named when the body moves out",
+    "oracle": "golden",
+    "source": "src/round36-close-archive.test.ts:151",
+    "cases": [
+      "0d3733ad079b6e86"
+    ]
+  },
+  {
+    "old": "round36-small > #212 the unconfirmed sync --criteria-items preview carries snapshot and nextCommand",
+    "oracle": "golden",
+    "source": "src/round36-small.test.ts:131",
+    "cases": [
+      "28ef67ba36e3a6f4",
+      "52a84ebbb3d81770",
+      "d00af379fc807dec",
+      "d102371e6aaa042b"
+    ]
+  },
+  {
+    "old": "round37-compact > compact explains unordered skips in preview and names only moved ids in its receipt",
+    "oracle": "golden",
+    "source": "src/round37-compact.test.ts:237",
+    "cases": [
+      "0d684cfcdbb111de",
+      "9606fbfd55b485c2"
+    ]
+  },
+  {
+    "old": "round40-close-batch > --json apply reports closed ids and every frame",
+    "oracle": "golden",
+    "source": "src/round40-close-batch.test.ts:81",
+    "cases": [
+      "bd80194a87c3f68e",
+      "c1958ff8f772c250"
+    ]
+  },
+  {
+    "old": "round40-expunge > later rows join the target's table; attachment sections stay after it",
+    "oracle": "golden",
+    "source": "src/round40-expunge.test.ts:327",
+    "cases": [
+      "456a0314d9316a80",
+      "4bd493df347d4c50",
+      "888f95d68c0a14f0",
+      "89d081191516385a",
+      "c5a8ede1d406e438"
+    ]
+  },
+  {
+    "old": "round40-expunge > a row quoted inside an earlier attachment is still written to the table",
+    "oracle": "golden",
+    "source": "src/round40-expunge.test.ts:346",
+    "cases": [
+      "0cb0eb68a967846a",
+      "3cfa3194c01deb84",
+      "6617cde1cf218a49",
+      "81bb8b45a2b6f93d",
+      "93cb47b7d94150df",
+      "ef8099db6a2c1c19"
+    ]
+  },
+  {
+    "old": "round40-expunge > the whole ledger after expunging an id with a close note: the original minus the row, plus the markers",
+    "oracle": "golden",
+    "source": "src/round40-expunge.test.ts:387",
+    "cases": [
+      "13b9669137bfa484",
+      "aad41e159edcfb55",
+      "d416a647beae5db1"
+    ]
+  },
+  {
+    "old": "round40-plan-path > fix wave: the clause quotes FILE for the shell and says re-run once",
+    "oracle": "golden",
+    "source": "src/round40-plan-path.test.ts:158",
+    "cases": [
+      "54bf3d6044793145",
+      "c92e8e4266b7d398",
+      "e8d55921c1052752",
+      "f3537c38bdb4c3f1"
+    ]
+  },
+  {
+    "old": "round42-batch-summary > a single issue preview keeps its per-issue output",
+    "oracle": "golden",
+    "source": "src/round42-batch-summary.test.ts:26",
+    "cases": [
+      "070cc89f093304fe",
+      "25c704ccb407a668",
+      "a440bdcdec0af763",
+      "cf34cba8194e2082",
+      "ff8b62c87a3d13b1"
+    ]
+  },
+  {
+    "old": "round42-expunge-merge > more than five dangling relationships: the first five, then the count",
+    "oracle": "golden",
+    "source": "src/round42-expunge-merge.test.ts:58",
+    "cases": [
+      "0e07bed7187a7672",
+      "60e7d880eea2f7f4",
+      "d8c2b4f48aed22dd",
+      "e5e09c78cec93b5f"
+    ]
+  },
+  {
+    "old": "round43-preview-operation > operation options ignore flag order and keep byte-identical input copies equivalent",
+    "oracle": "golden",
+    "source": "src/round43-preview-operation.test.ts:72",
+    "cases": [
+      "6fab63bb5b6da7a6",
+      "b88f60925602c28d"
+    ]
+  },
+  {
+    "old": "round43-preview-operation > wrong file, changed operation, and changed bytes retain distinct decisions",
+    "oracle": "golden",
+    "source": "src/round43-preview-operation.test.ts:80",
+    "cases": [
+      "20c10ea503a1d24c",
+      "5e00ab7f3a604d73",
+      "694cf575ed798f2f",
+      "b88f60925602c28d",
+      "d5f852eb40232395",
+      "de6a0b8ca6a79e19",
+      "e86c406fa37532f6"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 1: a second <!-- on a line that closed a first comment still opens a comment that hides ## 附录",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:29",
+    "cases": [
+      "356c7ac7dbc4531a",
+      "ccea5f2ed2e17672"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 1: a line whose last <!-- is closed opens no comment",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:39",
+    "cases": [
+      "12172f4d043a767b"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 2: a block tag closed on its own line still runs to the next blank line and hides ## 附录 below it",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:44",
+    "cases": [
+      "42b8bb14e3bab67a",
+      "baf5c6ab7904cc70"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 2: a blank line after the same-line block keeps ## 附录 visible",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:54",
+    "cases": [
+      "bcf94d95e3220aec"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 3: text before a stray --> is prose, so sync --fix-hashes wraps the hash check reports",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:61",
+    "cases": [
+      "aa8d5be59d4257d8",
+      "f2ac537d73c4b6e5"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 3: a hash before the --> that closes a real multi-line comment is still skipped as comment text",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:70",
+    "cases": [
+      "1bf1b071449fcff7"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 3: find reads a #N before a stray --> as a prose reference",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:78",
+    "cases": [
+      "0e507d65efc2078f"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 4: <pre/> is not a raw-text opener, so check --json size still attributes every section",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:84",
+    "cases": [
+      "b542fe1dd8b1cf59"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 5: close --keep-body refuses a ledger whose list fence an outdented ``` reopens, naming the fence",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:105",
+    "cases": [
+      "e2d5b1ecda56d3b7"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 5: body --body-file refuses a body that ends inside a list fence reopened by an outdented ```",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:116",
+    "cases": [
+      "f0d601979765d63d"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 6: a sibling 2. after a 1. item starts a new item, so backticks do not pair across the two",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:125",
+    "cases": [
+      "57b1608acafe9ef0",
+      "a27acb317b0f11b1",
+      "a91dc9c1d8382898"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 6: a 2. that cannot start a list is paragraph text, and the code span still crosses it",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:131",
+    "cases": [
+      "16c4949f9d782b76",
+      "3bf70553b035cd43",
+      "a9bd44e9473cd22a",
+      "b135fffd2bae6155"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 6: a 2. left of the open item's content margin leaves that item and starts a new list",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:139",
+    "cases": [
+      "088db8bf29bc50b0",
+      "71751348a386fdf5",
+      "a786bdc55f50a402"
+    ]
+  },
+  {
+    "old": "round74-lexing > bug 5: a list fence that the appended heading itself closes swallows nothing: close and reopen round-trip",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:145",
+    "cases": [
+      "5121d8e8c652a458",
+      "7ca0af359e9c1f38",
+      "8d3da11ee5602dd5",
+      "dcb2c4b59a0b9482"
+    ]
+  },
+  {
+    "old": "round74-lexing > escaped \\<!-- is text everywhere: no W262/W266 and close --keep-body proceeds",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:157",
+    "cases": [
+      "797b80ab37a8ba63",
+      "85d9bfa59fc7aabf",
+      "a60b408499ed6a0f",
+      "ac509255757aefb1",
+      "bb690c9e16ece652"
+    ]
+  },
+  {
+    "old": "round74-lexing > an unclosed <!-- on a <div> line hides what follows whether it is the first or a later opener",
+    "oracle": "golden",
+    "source": "src/round74-lexing.test.ts:168",
+    "cases": [
+      "3300e4399edbd43c",
+      "799fc0882f0dfbea",
+      "90b2971b721de69d",
+      "9ae1321006c37824"
+    ]
+  },
+  {
+    "old": "show-label > show puts the close note before the archived body",
+    "oracle": "golden",
+    "source": "src/show-label.test.ts:13",
+    "cases": [
+      "0f8ade02eefbbe36",
+      "135e097a2942b785",
+      "245be73f434425ec",
+      "2dc7a2f2ffc4a94a",
+      "e6fbe649e6eb0df5",
+      "f64b497d53d136f5"
+    ]
+  },
+  {
+    "old": "write-json > a close-note dry run exposes the plan token",
+    "oracle": "golden",
+    "source": "src/write-json.test.ts:24",
+    "cases": [
+      "381331a3623c691e",
+      "38a332878f6ed29a",
+      "7a50419b36610d69",
+      "dd490da84ceba913"
+    ]
   }
 ]

@@ -13,14 +13,6 @@ function fixture(text: string) { const path = join(dir, `${++seq}.md`); writeFil
 const frame = (id: string, text = "reviewed #999") => `### 关闭复核记录 #${id}（2026-11-30）\n<!-- issuemd:close-note:v1 key=${id}.1 lines=1 -->\n~~~\n${text}\n~~~\n<!-- issuemd:close-note:end -->\n`;
 const withNote = (note: string) => `${canonical.trimEnd()}\n\n${note}`;
 
-test("hidden history is diagnosed even when canonical sections are missing", async () => {
-  const path = fixture(`# broken\n\n<!--\n${frame("1")}-->\n`);
-  const result = await run(["check", path, "--json"]);
-  const report = JSON.parse(result.stdout);
-  expect(report.errors.some((d: {code:string}) => d.code === "E120")).toBe(true);
-  expect(report.warnings).toContainEqual(expect.objectContaining({ code: "W273", id: "1" }));
-});
-
 test("automatic allocation skips an orphan note owner immediately above the maximum row", async () => {
   const path = fixture(withNote(frame("21")));
   const result = await run(["new", path, "--title", "next issue"]);

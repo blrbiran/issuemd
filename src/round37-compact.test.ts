@@ -234,20 +234,6 @@ test("no options or nothing to move → (no changes), exit 0; usage errors exit 
   expect(own.stdout).toContain("--bodies");
 });
 
-test.skipIf(!archiveWrites)("compact explains unordered skips in preview and names only moved ids in its receipt", async () => {
-  const text = ledger()
-    .replace("**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n", "**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n\n**第一轮复核**：仍可复现。\n\n**2026-11-05 复核**：仍可复现。\n");
-  const f = fresh(text);
-  const { preview, applied } = await compact(f.path, ["--bodies", "keep-latest=1"]);
-  expect(preview.stderr).toMatch(/#3 skip: unordered/);
-  expect(preview.stderr).toMatch(/#2 move /);
-  expect(applied.code).toBe(0);
-  const receipt = applied.stderr.split("\n").find((line) => line.startsWith("wrote "))!;
-  expect(receipt).toContain("compact: 1 frame(s) moved to x.archive.md (#2)");
-  expect(receipt).not.toContain("#3");
-  expect(receipt).not.toContain("#4");
-});
-
 test.skipIf(!archiveWrites)("review: plan-gated previews say --if-plan TOKEN, not --if-unchanged", async () => {
   const f = fresh(ledger());
   writeFileSync(f.manifest, MANIFEST);

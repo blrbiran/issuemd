@@ -25,13 +25,6 @@ const damagedLedger = () => fixture(
 const w273 = async (path: string) =>
   JSON.parse((await run(["check", path, "--json"])).stdout).warnings.filter((w: { code: string }) => w.code === "W273");
 
-test("#202 move-evidence works next to an existing W273", async () => {
-  const path = damagedLedger();
-  const result = await run(["body", path, "2", "--move-evidence", "现象"]);
-  expect(result.code).toBe(0);
-  expect((await w273(path)).length).toBe(1);
-});
-
 test("#202 editing the damaged history itself is still refused", async () => {
   const path = damagedLedger();
   const text = readFileSync(path, "utf8");
