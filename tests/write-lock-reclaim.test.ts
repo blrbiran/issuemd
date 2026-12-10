@@ -2,10 +2,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { run } from "./cli.js";
-import { __setTestHook } from "./io.js";
-import { setPidNamespaceReaderForTest } from "./lock.js";
-import { archiveWrites, withoutLockPoll } from "../tests/kit.js";
+import { run } from "../src/cli.js";
+import { __setTestHook } from "../src/io.js";
+import { setPidNamespaceReaderForTest } from "../src/lock.js";
+import { archiveWrites, withoutLockPoll } from "./kit.js";
 
 // Round 38 #222: a write that waits on a provably stale lock (same host, pid
 // gone, at least 60 s old, bytes unchanged) reclaims it and proceeds. Locks

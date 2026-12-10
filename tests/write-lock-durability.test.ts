@@ -1,10 +1,10 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { run } from "./cli.js";
-import { __setTestHook } from "./io.js";
-import { lockPath } from "./lock.js";
-import { tempDir, withoutLockPoll } from "../tests/kit.js";
+import { run } from "../src/cli.js";
+import { __setTestHook } from "../src/io.js";
+import { lockPath } from "../src/lock.js";
+import { tempDir, withoutLockPoll } from "./kit.js";
 
 // Round 36 T0b: every single-file write fsyncs the ledger's directory after
 // the rename, and a directory that cannot be synced never fails the write.

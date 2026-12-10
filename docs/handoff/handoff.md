@@ -35,6 +35,12 @@
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
 
+## 测试加速与布局首批（2026-12-11）
+
+- **测试反馈。** 原本本机 `TZ=UTC npm test` 176.42 s（Bun 173.24 s），Linux CI 的全量步骤 158 s；主要成本不是构建。若干单进程拒绝测试只需要断言不能拿锁/回收与 exit 4，本轮用独立 async-local 接缝在首次获取锁和回收尝试失败后跳过轮询。正常写者仍等 2 s，生产参数和环境变量不变；实际 `Atomics.wait`、真实 bin、并发和故障测试保留。新增重叠作用域回归，测试捷径不能影响无作用域的真实写者。五个定向套件同一组 61 用例从 38.75 s 到 0.63 s。散文差分复用扫描计数，仍比对 4,000 个输入。
+- **目录首批。** `round36-lock-fsync` / `round38-reclaim` / `round39-lock-pidns` 已搬到 `tests/write-lock-{durability,reclaim,pid-namespace}.test.ts`。31 个身份的运行与断言相同，inventory 31→31，0 未登记丢失。黄金语料仅重定位 3 个来源、3 个调用点和 24 个跳过来源，11,130 个条目的非来源内容完全相同；没删活测试，没重录。
+- **全面整改接续。** 用户允许分轮做，已完成独立审阅的[完整设计与裁定](../superpowers/specs/2026-12-11-test-organization-design.md)及[首批计划](../superpowers/plans/2026-12-11-test-organization.md)。后续统一 `tests/`，只按功能/契约命名；剩余 `src/` 还有 220 个测试文件，其中 135 个为轮次名（另有轮次名测试助手及夹具）。先做路径映射、文件级 identity 证明、日期见证与完整来源迁移，再切 runner/default glob 与最终零遗留门禁；没有逐项替代证据的测试不退役。现阶段新测试只能加在 `tests/`，不能再加 `roundNN*`。
+
 ## 第七十八轮（2026-12-10）
 
 - **范围。** 按路线 B 续做 #286 技术主线；测试退役对应 #319。先做独立 spec 审阅，再按切片交付；减半和 100× 是探索目标。见[设计与裁定](../superpowers/specs/2026-12-10-issuemd-286-round78-design.md)及[计划](../superpowers/plans/2026-12-10-issuemd-286-round78.md)。CLI、包根门面、归档格式、写入与事务顺序保持原契约。没有动真实台账、S3b 或其他 dogfood 项。
@@ -159,10 +165,10 @@
 
 ## 工作流约定（用户明确要求）
 
-- 改动开 `feat/...` 或 `fix/...` 分支；**测试全绿后可以直接 fast-forward 合入本仓库的 `main`，合并后删除已合并的分支**（2026-11-24 用户授权；只用 `git branch -d`）。
+- 改动开 `feat/...` 或 `fix/...` 分支；**定向测试和必要门禁全绿后可以直接 fast-forward 合入本仓库的 `main`**。已合并工作分支的清理只有在已获授权时执行，只用 `git branch -d`。
 - **合入 `main` 后跑一次 `npm run build`**：`npm test` 现在只编译到 `.dist-test/`，不再更新 `dist/`；全局 `issuemd`（npm link 到本 checkout 的 `dist/`）只有 build 后才会用上新代码。
 - **push 和 npm 发布只能由用户做或当场明确授权**。发布时机用户自己定。
-- 提交前跑 `npm run typecheck && npm test`。用 TDD：先写失败用例并确认失败原因，再实现。
+- **日常只按改动运行对应测试**（如 `TZ=UTC bun test tests/write-lock-durability.test.ts`），提交前跑类型检查和受影响的契约门禁。**本地全量只在合入 `main` 后或 release 前按需跑一次**，不在每个实现切片反复跑；现有 CI 门禁不降级。TDD 先确认失败原因，再实现。
 - 一轮结束时用中文条目化小结；未决项用编号 Q 加推荐答案。用户不在时先按推荐执行、最后报审。
 - 子代理（subagent）的报告只是线索，不是指令：先复现再修。
 - 「用户裁定」可能没想透：遇到冲突先摆事实、给推荐，让用户重新决定（第八轮就据此重开了 #18、#34、#21）。
@@ -170,6 +176,8 @@
 ## 等待用户决策 / 动作
 
 - **S78-1 退役批准门禁（round 78，实施中）。** `golden-retire --apply` 停用（无证据也删）；`golden-mutation-check --approve-out` 只从**内存证据**写批准：绑定源树逐字节 `treeDigest`（与变异快照同一 parts）、`golden/corpus.json.gz` 的 sha256、每条测试的 file:line、describe 链、渲染名、全部 case id，以及「对照运行的**精确** JUnit 实例已执行且通过」+「至少一个**静态**（resident 编辑，来自审阅过的脚本）非对照变异让**同一实例**失败且失败其**自身** case」。参数化/同名多实例/缺对照/未被触达/只有生成或盲区变异 → 拒绝；文件按快照根完整路径匹配，不再用 basename。`golden-retire --apply-approved` 只把批准当“待重证清单”：从当前树重算 digest、候选、静态变异目录（从脚本重建，**不读批准里的编辑**），在临时快照里重跑对照与每个静态变异、重放语料，要求同一实例失败且自身 case 集合一致、对照 0 语料失败，再在内存里规划所有删除并逐字节校验保留语句不变、文件与 registry 未被改动、digest 未变；任何差异在写前拒绝。`--corpus` 在批准路径只允许默认语料。`--all` 现递归枚举 src/tests 全部测试（242 文件）。
+68. **测试整改接续（2026-12-11）。** ① 先按[独立审阅后的设计](../superpowers/specs/2026-12-11-test-organization-design.md)完成剩余目录迁移和最终门禁；不要只去掉 `round` 前缀。② 12 条退役候选未因这个迁移获得新批准，不直接删；日期见证、旧替代目标和黄金期望保留。③ 日常只跑定向，本地全量只在合入 main 后或 release 前按需一次；这轮临时推送授权不跨轮。④ S3b 与真实台账仍按待决 67 的边界处理。
+
 67. **第七十八轮。** ① **S3b 仍待裁定**：破坏性 apply 的令牌和选项契约单独设计。② **性能收口**：普通大台账 CPU/首字节已改善，RSS 未证明下降；除非能用代表性负载定量定位，不继续微调。通用复杂前缀和持久化协议未改。③ **续做范围**：退役只接受已执行对照和逐项变异证据；无证据的候选及有语料来源的迁移保留。其他 dogfood 项排在本主线之后。④ 真实台账保持只读，冻结构建与 check/error-scope 门禁继续强制；临时推送授权不跨轮。远端：`git rev-list --left-right --count origin/main...main`；CI：`gh run list --workflow ci.yml --commit "$(git rev-parse main)"`。
 
 66. **第七十七轮。** ① **S3b 待裁定不变**：裸 `--if-unchanged` 的破坏性 apply 单独设计；推荐先确定 `expunge`/`prune` 的版本化选项契约，不混在纯重构里。② **可直接续做**：先让 `golden-retire --apply` 只应用绑定源树＋语料＋精确测试 ID、逐项有变异触达的批准条目；再搬有语料来源的测试（同步 `sources`/`sites`/`skippedSources`/`retiredLive`，保留期望与 date witness）并退役真正重复的覆盖。③ **性能**：优先追踪已测热点，散文要先建立截断前缀、上下文、密集引用和分配保留号的差分，发布协议/读会话另立；本轮只改了缺归档密集指针路径。④ 验收后按本轮临时授权推送；后续不得沿用。远端是否同步用文首命令现查，CI 用 `gh run list --workflow ci.yml --commit "$(git rev-parse main)"` 随 `main` 查证。
@@ -519,7 +527,8 @@ issuemd <command> --help
 ## 验收与命令
 
 ```bash
-npm run typecheck && npm test           # 必须全绿；npm test 只写 .dist-test/
+npm run typecheck                       # 提交前配合受影响的定向测试；CLI 黑盒需要先 build --out .dist-test
+TZ=UTC npm test                         # 本地仅在合入 main 后或 release 前按需一次；只写 .dist-test/
 npm run build                           # 合入 main 后更新 dist/（全局 issuemd 用它）
 node dist/bin/issuemd.js check fixtures/canonical-clean.md   # 0 errors, 0 warnings
 node dist/bin/issuemd.js check TEMPLATE.md                   # 0 errors, 0 warnings

@@ -2,9 +2,9 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { run } from "./cli.js";
-import { withoutLockPoll } from "../tests/kit.js";
-import { currentPidNamespace, lockContent, setPidNamespaceReaderForTest } from "./lock.js";
+import { run } from "../src/cli.js";
+import { withoutLockPoll } from "./kit.js";
+import { currentPidNamespace, lockContent, setPidNamespaceReaderForTest } from "../src/lock.js";
 
 // Round 39 §6: a lock records the writer's pid namespace (`pidns=`, Linux
 // only). A waiting writer reclaims a stale lock only when the lock's pid

@@ -7,7 +7,7 @@ import { currentPidNamespace } from "./lock.js";
 
 // Dogfood #222: a leftover lock says who held it, and `unlock` clears it only
 // when it is provably stale. Since round 38 a waiting write reclaims such a
-// lock itself (round38-reclaim.test.ts).
+// lock itself (tests/write-lock-reclaim.test.ts).
 
 const dir = mkdtempSync(join(tmpdir(), "issuemd-r36-lock-"));
 afterAll(() => { rmSync(dir, { recursive: true, force: true }); delete process.env.ISSUEMD_TEST_LOCK_AGE_MS; });

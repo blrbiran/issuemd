@@ -9582,5 +9582,160 @@
     "kind": "move",
     "old": "tests/golden-tools.test.ts > golden-retire refuses --list and --apply while the corpus sources are stale",
     "new": "tests/golden-tools.test.ts > golden-retire refuses --list while the corpus sources are stale"
+  },
+  {
+    "kind": "move",
+    "old": "src/round39-lock-pidns.test.ts > lockContent records pidns when the namespace is readable, and keeps the bare pid first",
+    "new": "tests/write-lock-pid-namespace.test.ts > lockContent records pidns when the namespace is readable, and keeps the bare pid first"
+  },
+  {
+    "kind": "move",
+    "old": "src/round39-lock-pidns.test.ts > currentPidNamespace reads /proc/self/ns/pid on Linux and is undefined elsewhere",
+    "new": "tests/write-lock-pid-namespace.test.ts > currentPidNamespace reads /proc/self/ns/pid on Linux and is undefined elsewhere"
+  },
+  {
+    "kind": "move",
+    "old": "src/round39-lock-pidns.test.ts > (a) a stale lock from the same pid namespace is reclaimed",
+    "new": "tests/write-lock-pid-namespace.test.ts > (a) a stale lock from the same pid namespace is reclaimed"
+  },
+  {
+    "kind": "move",
+    "old": "src/round39-lock-pidns.test.ts > (b) a stale lock from another pid namespace is not reclaimed: exit 4 naming the pid namespace",
+    "new": "tests/write-lock-pid-namespace.test.ts > (b) a stale lock from another pid namespace is not reclaimed: exit 4 naming the pid namespace"
+  },
+  {
+    "kind": "move",
+    "old": "src/round39-lock-pidns.test.ts > (b') a lock with a pid namespace is not reclaimed by a process that cannot read its own",
+    "new": "tests/write-lock-pid-namespace.test.ts > (b') a lock with a pid namespace is not reclaimed by a process that cannot read its own"
+  },
+  {
+    "kind": "move",
+    "old": "src/round39-lock-pidns.test.ts > (c) a lock without pidns is not reclaimed when this process has one; unlock still clears it",
+    "new": "tests/write-lock-pid-namespace.test.ts > (c) a lock without pidns is not reclaimed when this process has one; unlock still clears it"
+  },
+  {
+    "kind": "move",
+    "old": "src/round39-lock-pidns.test.ts > (d) neither side records a pid namespace: reclaimed as in round 38",
+    "new": "tests/write-lock-pid-namespace.test.ts > (d) neither side records a pid namespace: reclaimed as in round 38"
+  },
+  {
+    "kind": "move",
+    "old": "src/round39-lock-pidns.test.ts > unlock lists the pid namespace check and passes it for a matching lock",
+    "new": "tests/write-lock-pid-namespace.test.ts > unlock lists the pid namespace check and passes it for a matching lock"
+  },
+  {
+    "kind": "move",
+    "old": "src/round39-lock-pidns.test.ts > an old sentinel from the same pid namespace with a dead pid is cleared, then the lock reclaimed",
+    "new": "tests/write-lock-pid-namespace.test.ts > an old sentinel from the same pid namespace with a dead pid is cleared, then the lock reclaimed"
+  },
+  {
+    "kind": "move",
+    "old": "src/round39-lock-pidns.test.ts > an old sentinel with another pid namespace is not cleared; the exit 4 says why",
+    "new": "tests/write-lock-pid-namespace.test.ts > an old sentinel with another pid namespace is not cleared; the exit 4 says why"
+  },
+  {
+    "kind": "move",
+    "old": "src/round39-lock-pidns.test.ts > an old sentinel with no pid namespace recorded is not cleared; the exit 4 says why",
+    "new": "tests/write-lock-pid-namespace.test.ts > an old sentinel with no pid namespace recorded is not cleared; the exit 4 says why"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > a stale lock older than the threshold with a dead pid is reclaimed and the write succeeds",
+    "new": "tests/write-lock-reclaim.test.ts > a stale lock older than the threshold with a dead pid is reclaimed and the write succeeds"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > a young stale lock still exits 4 and says when it will be reclaimed",
+    "new": "tests/write-lock-reclaim.test.ts > a young stale lock still exits 4 and says when it will be reclaimed"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > a lock from another host, a pid-only lock and a live holder are never reclaimed",
+    "new": "tests/write-lock-reclaim.test.ts > a lock from another host, a pid-only lock and a live holder are never reclaimed"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > the test-only age override makes a fresh dead lock reclaimable only with the hook switch",
+    "new": "tests/write-lock-reclaim.test.ts > the test-only age override makes a fresh dead lock reclaimable only with the hook switch"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > a reclaim in progress (fresh sentinel held by a live process) blocks auto-reclaim",
+    "new": "tests/write-lock-reclaim.test.ts > a reclaim in progress (fresh sentinel held by a live process) blocks auto-reclaim"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > a sentinel left by a dead reclaimer is cleared once old, then the stale lock is reclaimed",
+    "new": "tests/write-lock-reclaim.test.ts > a sentinel left by a dead reclaimer is cleared once old, then the stale lock is reclaimed"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > a rename error while reclaiming means not reclaimed: the write waits and exits 4, no crash",
+    "new": "tests/write-lock-reclaim.test.ts > a rename error while reclaiming means not reclaimed: the write waits and exits 4, no crash"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > a writer whose lock token is gone before the commit rename writes nothing and exits 4",
+    "new": "tests/write-lock-reclaim.test.ts > a writer whose lock token is gone before the commit rename writes nothing and exits 4"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > a close whose lock token is gone at the ledger rename (archive frame already landed) leaves the ledger unchanged",
+    "new": "tests/write-lock-reclaim.test.ts > a close whose lock token is gone at the ledger rename (archive frame already landed) leaves the ledger unchanged"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > a close whose lock token is gone right before the archive rename writes nothing at all",
+    "new": "tests/write-lock-reclaim.test.ts > a close whose lock token is gone right before the archive rename writes nothing at all"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > an empty or garbled sentinel at least 10 s old is cleared and the stale lock reclaimed",
+    "new": "tests/write-lock-reclaim.test.ts > an empty or garbled sentinel at least 10 s old is cleared and the stale lock reclaimed"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > a young empty sentinel is kept, and the writer's exit 4 names it and its age",
+    "new": "tests/write-lock-reclaim.test.ts > a young empty sentinel is kept, and the writer's exit 4 names it and its age"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > a sentinel from another host is never cleared; writer and unlock name it with the manual-removal hint",
+    "new": "tests/write-lock-reclaim.test.ts > a sentinel from another host is never cleared; writer and unlock name it with the manual-removal hint"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > a sentinel whose pid is alive on this host (possibly reused) is named with wait-or-remove advice",
+    "new": "tests/write-lock-reclaim.test.ts > a sentinel whose pid is alive on this host (possibly reused) is named with wait-or-remove advice"
+  },
+  {
+    "kind": "move",
+    "old": "src/round38-reclaim.test.ts > a stale-sentinel clearer that finds someone else's bytes aside and cannot link them back leaves that copy",
+    "new": "tests/write-lock-reclaim.test.ts > a stale-sentinel clearer that finds someone else's bytes aside and cannot link them back leaves that copy"
+  },
+  {
+    "kind": "move",
+    "old": "src/round36-lock-fsync.test.ts > a write fsyncs the directory after the rename, inside the lock",
+    "new": "tests/write-lock-durability.test.ts > a write fsyncs the directory after the rename, inside the lock"
+  },
+  {
+    "kind": "move",
+    "old": "src/round36-lock-fsync.test.ts > a directory fsync that is unsupported keeps exit 0 and says durability is not confirmed",
+    "new": "tests/write-lock-durability.test.ts > a directory fsync that is unsupported keeps exit 0 and says durability is not confirmed"
+  },
+  {
+    "kind": "move",
+    "old": "src/round36-lock-fsync.test.ts > any other directory fsync failure after the rename is also only a note",
+    "new": "tests/write-lock-durability.test.ts > any other directory fsync failure after the rename is also only a note"
+  },
+  {
+    "kind": "move",
+    "old": "src/round36-lock-fsync.test.ts > a held lock still times out with exit 4 and writes nothing",
+    "new": "tests/write-lock-durability.test.ts > a held lock still times out with exit 4 and writes nothing"
+  },
+  {
+    "kind": "move",
+    "old": "src/round36-lock-fsync.test.ts > a blocked writer can skip polling without switching on the fault hooks",
+    "new": "tests/write-lock-durability.test.ts > a blocked writer can skip polling without switching on the fault hooks"
   }
 ]
