@@ -22,7 +22,8 @@ import { archiveWritesSupported, prepareArchive, prepareArchiveForSelection, rea
 import { noteHistory, type CloseNote, type CloseNoteInventory } from "../close-notes.js";
 import { decodeDocument, joinDocument, type Document } from "../io.js";
 import { parseLedger, prunableArchive } from "../ledger.js";
-import { checkParsedLedger, claimedFrameIdentities, claimedFrameIdentitiesFrom } from "../ledger-check.js";
+import { checkParsedLedger } from "../ledger-check.js";
+import { foldClaims } from "../archive-check-facts.js";
 import { snapshotOf } from "../ledger-document.js";
 import {
   captureJsonManifest, captureManifest, capturePlanManifestBytes, criteriaManifestItems, ledgerIdentity, ledgerIdentityDigest, type Captured, type CriteriaManifestItem,
@@ -269,7 +270,10 @@ export function reuseSnapshot(path: string, ledger: ReturnType<typeof parseLedge
     const { prepared, claimLines } = selection;
     const frames = prepared.current?.parsed.frames ?? [];
     if (!includeAll && !frames.some(({ kind }) => kind === "evidence" || kind === "section")) return;
-    const claimed = claimLines ? claimedFrameIdentitiesFrom(ledger, frames, claimLines) : claimedFrameIdentities(ledger, frames);
+    function* payloadLines() {
+      for (const frame of frames) yield* frame.payload;
+    }
+    const claimed = foldClaims(ledger, claimLines ?? payloadLines(), frames.some(({ kind }) => kind === "close-note"), "reuse");
     return { prepared, frames, claimed };
   } catch { /* the final prepare reports the original archive failure */ }
   return undefined;

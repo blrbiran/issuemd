@@ -7,7 +7,7 @@ import { __setTestHook } from "./io.js";
 import { readArchiveReservationFacts } from "./archive-reservations.js";
 import { archiveReservationFactsOf } from "./ledger-search.js";
 import { parseLedger } from "./ledger.js";
-import { checkParsedLedger, claimedFrameIdentities } from "./ledger-check.js";
+import { checkParsedLedger } from "./ledger-check.js";
 import { canonicalLedger, round42Fixtures } from "../tests/round42-fixtures.js";
 
 const { fixture } = round42Fixtures("check-facts");
@@ -36,16 +36,15 @@ test("check need not read detached body payloads back after verifying their fram
   expect(read).toEqual({ name: "x.archive.md", value: { loaded: [], unclaimed: [], orphan: [] } });
 });
 
-/** The materialized source must reproduce the claim set claimedFrameIdentities builds. */
-test("materialized claims equal the existing claim fold", () => {
-  const ledger = parseLedger(canonicalLedger());
-  const parsed = archive.parseArchive(Buffer.from(makeArchive(
-    ...evidence("2", ["原文😀", ""]),
-    ...body("3", ["正文", ""]),
-    ...archive.serializeArchiveFrame({ kind: "close-note", key: "2.1", date, payload: ["note"] }),
-  )));
-  const source = materializedSource({ name: "x.archive.md", parsed });
-  expect([...source.claims(ledger)].sort()).toEqual([...claimedFrameIdentities(ledger, parsed.frames)].sort());
+test("raw close-note markers are recognized by check but only payload markers are reused", () => {
+  const rawNote = "<!-- issuemd:archived kind=close-note key=2.1 sha256=fedcba9876543210 -->";
+  const payloadNote = "<!-- issuemd:archived kind=close-note key=2.2 sha256=fedcba9876543210 -->";
+  const ledger = parseLedger(canonicalLedger().replace("## 附录", `\n\`\`\`md\n${rawNote}\n\`\`\`\n\n## 附录`));
+  const parsed = archive.parseArchive(Buffer.from(makeArchive(...evidence("2", [payloadNote]))));
+  const rawKey = ["close-note", "2.1", "fedcba9876543210"].join("\0");
+  const payloadKey = ["close-note", "2.2", "fedcba9876543210"].join("\0");
+  expect([...materializedSource({ parsed }).claims(ledger)]).toEqual([rawKey, payloadKey]);
+  expect([...foldClaims(ledger, [payloadNote], true, "reuse")]).toEqual([payloadKey]);
 });
 
 test("a payload line carrying a close-note pointer contributes its identity", () => {

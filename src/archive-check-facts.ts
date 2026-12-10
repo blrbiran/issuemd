@@ -70,30 +70,35 @@ const identity = (frame: { kind: string; key: string; sha256: string }) =>
 
 const claimKey = (kind: string, id: string, sha16: string) => `${kind}\0${id}\0${sha16}`;
 
-/**
- * Fold the marker identities out of one payload line into `into`. Shared by
- * the materialized adapter and the streaming producer so both agree exactly.
- */
-function foldClaimLine(line: string, into: Set<string>): void {
+type ClaimScope = "check" | "reuse";
+
+function foldClaimLine(line: string, into: Set<string>, includeCloseNote = true): void {
+  if (!line.startsWith("<!-- issuemd:archived ")) return;
   const marker = parseArchivedMarker(line);
   if (marker) into.add(claimKey(marker.kind, marker.id, marker.sha16));
-  const pointer = parseCloseNotePointer(line);
-  if (pointer) into.add(claimKey("close-note", pointer.key, pointer.sha16));
+  if (includeCloseNote) {
+    const pointer = parseCloseNotePointer(line);
+    if (pointer) into.add(claimKey("close-note", pointer.key, pointer.sha16));
+  }
 }
 
-/**
- * The claim set `claimedFrameIdentities` builds (round 43): the ledger, its
- * 附录 pointers, and — only when a close-note frame exists — its note
- * pointers, then every payload line.
- */
-export function foldClaims(ledger: ClaimLedger, payloadLines: Iterable<string>, hasCloseNoteFrame: boolean): Set<string> {
-  const named = new Set<string>();
+function addLedgerClaims(ledger: ClaimLedger, named: Set<string>, hasCloseNoteFrame: boolean, scope: ClaimScope): void {
   const asLedger = ledger as Parameters<typeof archivedPointers>[0];
-  for (const line of ledger.lines) foldClaimLine(line, named);
+  // Checks recognize raw note markers even outside an appendix. Selection for
+  // writes only treats structurally inventoried note pointers as live.
+  for (const line of ledger.lines) foldClaimLine(line, named, scope === "check");
   for (const { kind, id, sha16 } of archivedPointers(asLedger)) named.add(claimKey(kind, id, sha16));
   if (hasCloseNoteFrame) {
     for (const pointer of inventoryCloseNotes(asLedger).pointers) named.add(claimKey("close-note", pointer.key, pointer.sha16));
   }
+}
+
+/** Fold live ledger markers and the marker lines from already accepted payloads. */
+export function foldClaims(
+  ledger: ClaimLedger, payloadLines: Iterable<string>, hasCloseNoteFrame: boolean, scope: ClaimScope = "check",
+): Set<string> {
+  const named = new Set<string>();
+  addLedgerClaims(ledger, named, hasCloseNoteFrame, scope);
   for (const line of payloadLines) foldClaimLine(line, named);
   return named;
 }
@@ -106,12 +111,7 @@ export function foldClaims(ledger: ClaimLedger, payloadLines: Iterable<string>, 
  */
 export function ledgerClaims(ledger: ClaimLedger, payloadClaims: Iterable<string>, hasCloseNoteFrame: boolean): Set<string> {
   const named = new Set<string>(payloadClaims);
-  const asLedger = ledger as Parameters<typeof archivedPointers>[0];
-  for (const line of ledger.lines) foldClaimLine(line, named);
-  for (const { kind, id, sha16 } of archivedPointers(asLedger)) named.add(claimKey(kind, id, sha16));
-  if (hasCloseNoteFrame) {
-    for (const pointer of inventoryCloseNotes(asLedger).pointers) named.add(claimKey("close-note", pointer.key, pointer.sha16));
-  }
+  addLedgerClaims(ledger, named, hasCloseNoteFrame, "check");
   return named;
 }
 

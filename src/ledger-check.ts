@@ -6,12 +6,12 @@ import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan
 import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead, type Frame } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
-import { ARCHIVE_HEADING, archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { ARCHIVE_HEADING, archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
 import { hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, archivedCitationsOf, missingProseReferences, type ProseReference } from "./ledger-search.js";
-import { inventoryCloseNotes, parseCloseNotePointer, type CloseNoteInventory } from "./close-notes.js";
+import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
@@ -866,34 +866,6 @@ export function misplacedSectionMarkers(ledger: Ledger) {
 
 /** Identity of an archive frame listed by check (W279/W288). */
 type OrphanFrame = { kind: string; key: string; sha16: string };
-
-/** Conservative shared claim set: a marker in backed-up text can still be live. */
-export function claimedFrameIdentities(ledger: Ledger, frames: readonly Frame[]): Set<string> {
-  return claimedFrameIdentitiesFrom(ledger, frames, (function* () {
-    for (const frame of frames) yield* frame.payload;
-  })());
-}
-
-/** Same claim scope, with the accepted archive marker lines supplied separately. */
-export function claimedFrameIdentitiesFrom(ledger: Ledger, frames: readonly Pick<Frame, "kind">[], payloadLines: Iterable<string>): Set<string> {
-  const named = new Set<string>();
-  const note = (text: string) => {
-    if (!text.startsWith("<!-- issuemd:archived ")) return;
-    const marker = parseArchivedMarker(text);
-    if (marker) named.add(`${marker.kind}\0${marker.id}\0${marker.sha16}`);
-  };
-  for (const line of ledger.lines) note(line);
-  for (const { kind, id, sha16 } of archivedPointers(ledger)) named.add(`${kind}\0${id}\0${sha16}`);
-  if (frames.some(({ kind }) => kind === "close-note")) {
-    for (const pointer of inventoryCloseNotes(ledger).pointers) named.add(`close-note\0${pointer.key}\0${pointer.sha16}`);
-  }
-  for (const line of payloadLines) {
-    note(line);
-    const pointer = parseCloseNotePointer(line);
-    if (pointer) named.add(`close-note\0${pointer.key}\0${pointer.sha16}`);
-  }
-  return named;
-}
 
 type FrameDiagnostics = { orphanFrames: OrphanFrame[]; unclaimedFrames?: OrphanFrame[] };
 
