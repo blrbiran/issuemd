@@ -1303,6 +1303,69 @@ function checkCriteriaItemsRecords(parsed: Ledger, errors: Diagnostic[], warning
   }
 }
 
+
+/**
+ * Allocation markers (W265/W267/E133): an expunged id still counts as present
+ * and a marker \`new\` cannot read is an error (E133); a malformed or
+ * duplicated high-water marker, a high-water above the highest id, an
+ * expunged id that still has a row, and a malformed limits marker are W265
+ * and W267. Runs in every scope for E133; the warnings need the full scope, as
+ * before the round-75 extraction.
+ */
+function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: Diagnostic[], file: string, options: ParsedCheckOptions, full: boolean) {
+  // Round 40 (spec §11 B2): it could let allocation hand out an expunged id again.
+  const expunged = expungedIds(ledger);
+  for (const problem of [...expunged.problems, ...skippedIds(ledger).problems]) errors.push({ code: "E133", ...problem });
+  if (!full) return;
+  const maximum = [...expunged.ids].reduce((top, id) => Math.max(top, id), maxIssueId(ledger.rows, ledger.unreadable));
+  const highWater = highWaterRecords(ledger);
+  if (highWater.length > 1 || highWater.some((record) => record.value == null)) {
+    warnings.push({
+      code: "W265",
+      line: highWater[0]?.line ?? 1,
+      message: "Allocation high-water metadata is malformed or duplicated; repair the preamble marker",
+    });
+  } else if (highWater[0] && highWater[0].value! > maximum) {
+    warnings.push({
+      code: "W265",
+      line: highWater[0].line,
+      id: String(highWater[0].value),
+      message: `Allocation high-water mark ${highWater[0].value} exceeds the current highest issue id ${maximum}; a historical row may have been removed`,
+    });
+  }
+  // Round 40 Task 2: an expunged id that still has a row is a half-finished
+  // expunge (a crash between the target write and the ledger write) or a
+  // hand edit. The row wins everywhere; rerunning expunge finishes the job.
+  if (expunged.ids.size > 0) {
+    for (const row of [...ledger.rows.open, ...ledger.rows.closed]) {
+      const held = row.ids.flatMap((span) => {
+        if (span.suffix !== "") return [];
+        if (span.end - span.start >= expunged.ids.size) return [...expunged.ids].filter((id) => span.start <= id && id <= span.end);
+        const out: number[] = [];
+        for (let id = span.start; id <= span.end; id++) if (expunged.ids.has(id)) out.push(id);
+        return out;
+      });
+      for (const id of held) {
+        warnings.push({
+          code: "W265",
+          line: row.line,
+          id: String(id),
+          message: `#${id} is in the expunged marker but still has a row; finish with 'issuemd expunge FILE ${id} --to PATH' ` +
+            "(the same PATH: rows already there are not appended again), or take it out of the marker by hand",
+        });
+      }
+    }
+  }
+  checkHashes(ledger, file, options.verifyCommits ?? false);
+  const limitsRecordsFound = limitsRecords(ledger);
+  if (limitsRecordsFound.length > 1 || limitsRecordsFound.some((record) => record.problem)) {
+    warnings.push({
+      code: "W267",
+      line: limitsRecordsFound[0]?.line ?? 1,
+      message: "The ledger limits marker is malformed or duplicated; default limits (20 KiB / 300 lines) are in effect",
+    });
+  }
+}
 export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedCheckOptions = {}) {
   return checkLedgerWithIndex(parsed, file, options);
 }
@@ -1466,63 +1529,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
       }
       // errors-scope: end
     }
-    // Round 40 (spec §11 B2): an expunged id still counts as present for
-    // W265, and a marker `new` cannot read is an error (E133): it could
-    // let allocation hand out an expunged id again.
-    const expunged = expungedIds(ledger);
-    for (const problem of [...expunged.problems, ...skippedIds(ledger).problems]) errors.push({ code: "E133", ...problem });
-    if (full) {
-      // errors-scope: skip
-      const maximum = [...expunged.ids].reduce((top, id) => Math.max(top, id), maxIssueId(ledger.rows, ledger.unreadable));
-      const highWater = highWaterRecords(ledger);
-      if (highWater.length > 1 || highWater.some((record) => record.value == null)) {
-        warnings.push({
-          code: "W265",
-          line: highWater[0]?.line ?? 1,
-          message: "Allocation high-water metadata is malformed or duplicated; repair the preamble marker",
-        });
-      } else if (highWater[0] && highWater[0].value! > maximum) {
-        warnings.push({
-          code: "W265",
-          line: highWater[0].line,
-          id: String(highWater[0].value),
-          message: `Allocation high-water mark ${highWater[0].value} exceeds the current highest issue id ${maximum}; a historical row may have been removed`,
-        });
-      }
-      // Round 40 Task 2: an expunged id that still has a row is a half-finished
-      // expunge (a crash between the target write and the ledger write) or a
-      // hand edit. The row wins everywhere; rerunning expunge finishes the job.
-      if (expunged.ids.size > 0) {
-        for (const row of [...ledger.rows.open, ...ledger.rows.closed]) {
-          const held = row.ids.flatMap((span) => {
-            if (span.suffix !== "") return [];
-            if (span.end - span.start >= expunged.ids.size) return [...expunged.ids].filter((id) => span.start <= id && id <= span.end);
-            const out: number[] = [];
-            for (let id = span.start; id <= span.end; id++) if (expunged.ids.has(id)) out.push(id);
-            return out;
-          });
-          for (const id of held) {
-            warnings.push({
-              code: "W265",
-              line: row.line,
-              id: String(id),
-              message: `#${id} is in the expunged marker but still has a row; finish with 'issuemd expunge FILE ${id} --to PATH' ` +
-                "(the same PATH: rows already there are not appended again), or take it out of the marker by hand",
-            });
-          }
-        }
-      }
-      checkHashes(ledger, file, options.verifyCommits ?? false);
-      const limitsRecordsFound = limitsRecords(ledger);
-      if (limitsRecordsFound.length > 1 || limitsRecordsFound.some((record) => record.problem)) {
-        warnings.push({
-          code: "W267",
-          line: limitsRecordsFound[0]?.line ?? 1,
-          message: "The ledger limits marker is malformed or duplicated; default limits (20 KiB / 300 lines) are in effect",
-        });
-      }
-      // errors-scope: end
-    }
+    checkAllocationMarkers(ledger, errors, warnings, file, options, full);
   }
   const { records: destinations, notes } = inventoryExpungeTo(ledger);
   const targetDir = options.expungeTargetDir;
