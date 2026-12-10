@@ -101,12 +101,15 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
   const token = intent ? given! : encoded && !oversized ? encoded : legacy;
   if (oversized) report.push("note: the reviewed intent exceeds 16 KiB; this preview uses a v2 whole-ledger token");
   if (intent && intent.snapshot !== loaded.snapshot) report.push(`applied on newer bytes (preview snapshot ${intent.snapshot} → ${loaded.snapshot})`);
+  const noParts = keepLatest === undefined && sections.length === 0 && manifest === undefined && noteKeep === undefined;
+  if (noParts) report.push("no part selected: pass --bodies keep-latest=N, --section TITLE, --criteria-manifest FILE, or --close-notes keep-latest=N");
   const shown = report.length > 0 ? report.join("\n") + "\n" : "";
   if (frames.length === 0) {
     // compact's own no-op: `report` before `plan`, `extra` after `warnings`.
     const none = noChanges({ preview: dry, diff: false, notesBeforeSnapshot: shown + already, snapshotNote: true }, context, loaded, { kind: "if-plan", token });
     const { warnings, ...head } = none.meta!;
-    return { done: { ...none, meta: { ...head, report: shown || undefined, plan: token, warnings, extra: { items: jsonItems } } } };
+    const extra = { items: jsonItems, ...(noParts ? { reason: "no-parts", selectedParts: [] } : {}) };
+    return { done: { ...none, meta: { ...head, report: shown || undefined, plan: token, warnings, extra } } };
   }
 
   // Ids cited only in the moved text stay reserved by the new frames (spec §15.2).

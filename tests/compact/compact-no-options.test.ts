@@ -271,3 +271,17 @@ test.skipIf(!archiveWrites)("review: nothing to move still carries plan in --jso
   expect(result.code).toBe(0);
   expect(result.stderr.split("\n").filter((line) => line === "#2 note: --keep **不存在** is not a round head here; ignored")).toHaveLength(1);
 });
+
+
+test("compact explains that nothing was selected, even if rounds are available", async () => {
+  const before = ledger();
+  const f = fresh(before);
+  const text = await run(["compact", f.path, "--dry-run"]);
+  expect(text.code).toBe(0);
+  expect(text.stderr).toContain("no part selected");
+  for (const flag of ["--bodies", "--section", "--criteria-manifest", "--close-notes"]) expect(text.stderr).toContain(flag);
+  const json = await run(["compact", f.path, "--dry-run", "--json"]);
+  expect(JSON.parse(json.stdout)).toMatchObject({ ok: true, dryRun: true, noChanges: true, reason: "no-parts", selectedParts: [], items: [] });
+  expect(read(f.path)).toBe(before);
+  expect(existsSync(f.archive)).toBe(false);
+});

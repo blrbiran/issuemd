@@ -241,7 +241,9 @@ function managedReason(lines: string[]): string | undefined {
  * heading line (§15.9), or the end of the body. Labels before the first round
  * head belong to no block.
  */
-export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[]; stops: { label: string; line: number }[]; unorderedHeads: { label: string; line: number }[] } {
+type StopBlock = { label: string; line: number; end?: number };
+
+export function roundBlocks(ledger: Ledger, id: string, stopSpans = false): { blocks: RoundBlock[]; stops: StopBlock[]; unorderedHeads: { label: string; line: number }[] } {
   const matches = bodyBlocksFor(ledger, id);
   if (matches.length !== 1) return { blocks: [], stops: [], unorderedHeads: [] };
   const body = matches[0]!;
@@ -252,7 +254,14 @@ export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[];
   const visibility = bodyVisibility(source, fenced);
 
   const blocks: RoundBlock[] = [];
-  const stops: { label: string; line: number }[] = [];
+  const stops: StopBlock[] = [];
+  let currentStop: StopBlock | undefined;
+  const closeStop = (end: number) => {
+    if (!currentStop) return;
+    while (end > currentStop.line && isTailSeparator(ledger.lines, end - 1)) end--;
+    currentStop.end = end;
+    currentStop = undefined;
+  };
   const unorderedHeads: { label: string; line: number }[] = [];
   let open: Omit<RoundBlock, "to" | "managed"> | undefined;
   const close = (end: number) => {
@@ -270,10 +279,12 @@ export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[];
     const at = offset + index;
     if (!fenced[index] && !visibility.hidden[index] && HEADING.test(visibility.text[index]!)) {
       close(at);
+      closeStop(at);
       continue;
     }
     const label = labels.get(index + 1);
     if (label == null) continue;
+    closeStop(at);
     const kind = classifyLabelLine(label, ledger.lines[at]!);
     // Round 39 §4.5: a review-family label with no stamp, date or round
     // number never rides on the round above it. With a narrow date after its
@@ -288,7 +299,9 @@ export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[];
       open = { label, line: at + 1, from: at, order: review, riding: [] };
     } else if (kind === "stop") {
       close(at);
-      stops.push({ label, line: at + 1 });
+      const stop = { label, line: at + 1 };
+      stops.push(stop);
+      if (stopSpans) currentStop = stop;
     } else if (kind === "round") {
       close(at);
       open = { label, line: at + 1, from: at, order: roundOrder(label), riding: [], ...headStamp(ledger.lines[at]!) };
@@ -297,6 +310,7 @@ export function roundBlocks(ledger: Ledger, id: string): { blocks: RoundBlock[];
     }
   }
   close(offset + source.length);
+  closeStop(offset + source.length);
   return { blocks, stops, unorderedHeads };
 }
 
@@ -324,6 +338,8 @@ export type EvidencePlan = {
   id: string;
   runs: PlannedRun[];
   kept: { label: string; reason: string }[];
+  /** Source spans of ranked keeps, in report order, for explicit-keep no-ops. */
+  retainedSpans?: { from: number; to: number }[];
   skipped: { label: string; reason: string }[];
   /** Set when `--keep-latest` cannot rank the blocks: the id moves nothing and is skipped. */
   unordered?: boolean;
@@ -639,7 +655,8 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
   const verb = "issuemd body --to-archive";
   const body = openBody(ledger, id, verb);
   if ("error" in body) return body;
-  const { blocks, stops, unorderedHeads } = roundBlocks(ledger, id);
+  const hasKeep = "keepLatest" in select && select.keep.length > 0;
+  const { blocks, stops, unorderedHeads } = roundBlocks(ledger, id, hasKeep);
   const heads = () => blocks.length > 0 ? blocks.map((block) => `**${block.label}**`).join(", ") : "(none)";
 
   if ("keepLatest" in select) {
@@ -670,7 +687,12 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
       else moving.push(block);
     }
     const built = buildRuns(ledger, body, moving);
+    const retainedSpans = hasKeep && built.runs.length === 0 ? [
+      ...stops.map(({ line, end }) => ({ from: line - 1, to: end ?? line })),
+      ...blocks.filter((block) => ranking.keep.has(block)).map(({ from, to }) => ({ from, to })),
+    ] : undefined;
     return { id, runs: built.runs, kept: [...kept, ...built.kept], skipped, order: ranking.order,
+      ...(retainedSpans ? { retainedSpans } : {}),
       ...(ranking.unorderedReason ? { orderReason: ranking.unorderedReason } : {}) };
   }
 

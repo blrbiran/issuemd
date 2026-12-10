@@ -77,3 +77,39 @@ test("known stamp direction retains its existing date comparison when stamp date
   const laterStamp = { ...datelessStamp, label: "日志 2", line: 3, from: 2, to: 3, stamp: 2 };
   expect(rankRoundBlocks([datedLegacy, datelessStamp, laterStamp], 1, new Set()).move).toEqual([datedLegacy, datelessStamp]);
 });
+
+
+test("a no-move preview with an explicit keep names retained blocks and their bytes", async () => {
+  const older = "**复测（2026-11-01）**：OLD";
+  const note = "**本轮裁定**：KEEP";
+  const recent = "**复测（2026-11-04）**：NEW";
+  const path = fixture(older, note, recent);
+  const before = readFileSync(path);
+  const result = await dryRun(path, "2", "--keep", "复测（2026-11-04）");
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain("no rounds moved: --keep protections are in addition to --keep-latest");
+  for (const [text, label, reason] of [
+    [older, "复测（2026-11-01）", "latest 1"],
+    [note, "本轮裁定", "stop label"],
+    [recent, "复测（2026-11-04）", "--keep"],
+  ] as const) {
+    expect(result.stderr.split("\n").find((line) => line.includes(`**${label}**`))).toContain(`(${Buffer.byteLength(text)} bytes)`);
+    expect(result.stderr).toContain(`**${label}** [${reason}]`);
+  }
+  const json = await dryRun(path, "2", "--keep", "复测（2026-11-04）", "--json");
+  expect(JSON.parse(json.stdout)).toMatchObject({ noChanges: true, report: expect.stringContaining("no rounds moved: --keep protections") });
+  expect(readFileSync(path)).toEqual(before);
+  expect(existsSync(path.replace(/\.md$/, ".archive.md"))).toBe(false);
+});
+
+
+test("retained bytes belong to the actual round when a skipped older round has the same label", async () => {
+  const older = `${head("日志", 1)}\n[archived evidence](#issuemd-evidence-10)`;
+  const recent = head("日志", 2);
+  const explicit = "复测（2026-12-04）";
+  const path = fixture(older, recent, head(explicit, 3));
+  const result = await dryRun(path, "2", "--keep", explicit);
+  expect(result.code).toBe(0);
+  expect(result.stderr.split("\n").find((line) => line.includes("**日志** [latest 1]"))).toContain(`(${Buffer.byteLength(recent)} bytes)`);
+  expect(result.stderr).toContain("**日志** [contains a --move-evidence link]");
+});

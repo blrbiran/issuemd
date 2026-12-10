@@ -45,7 +45,7 @@ export function orderLine(plan: EvidencePlan): string {
 
 /** Spec §5.5: one id's preview lines (moves with excerpts, keeps, skips, total). */
 function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan): string[] {
-  const { id } = plan;
+  const { id, retainedSpans } = plan;
   const { blocks, stops, unorderedHeads } = roundBlocks(ledger, id);
   // Round 39 §4.5: with no round block, only review heads that carry no order, there is nothing "parsed".
   const orderShown = blocks.length === 0 && unorderedHeads.length > 0 ? "unordered review heads" : orderLine(plan);
@@ -72,9 +72,17 @@ function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidenceP
       if (tail) out.push(`     | ${tail}`);
     }
   }
-  const usedBlocks = new Set<RoundBlock>();
+  const usedBlocks = new Set<number>();
   const usedStops = new Set<number>();
-  const where = (label: string, reason: string) => {
+  const location = (from: number, to: number) => to - from > 1 ? `L${from + 1}-L${to}` : `L${from + 1}`;
+  const where = (label: string, reason: string, span?: { from: number; to: number }) => {
+    if (span) {
+      const stop = reason === "stop label";
+      if (stop) usedStops.add(span.from + 1);
+      else usedBlocks.add(span.from);
+      const bytes = Buffer.byteLength(ledger.lines.slice(span.from, span.to).join("\n"));
+      return `${stop ? `L${span.from + 1}` : location(span.from, span.to)} (${thousands(bytes)} bytes)`;
+    }
     const single = reason === "stop label" ? stops : reason === REVIEW_HEAD_WITHOUT_ORDER ? unorderedHeads : undefined;
     if (single) {
       const found = single.find((candidate) => candidate.label === label && !usedStops.has(candidate.line));
@@ -83,15 +91,16 @@ function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidenceP
         return `L${found.line}`;
       }
     }
-    const found = blocks.find((candidate) => candidate.label === label && !usedBlocks.has(candidate));
+    const found = blocks.find((candidate) => candidate.label === label && !usedBlocks.has(candidate.from));
     if (!found) return "";
-    usedBlocks.add(found);
-    return found.to - found.from > 1 ? `L${found.from + 1}-L${found.to}` : `L${found.from + 1}`;
+    usedBlocks.add(found.from);
+    return location(found.from, found.to);
   };
-  for (const { label, reason } of plan.kept) out.push(`#${id} keep ${where(label, reason)} **${label}** [${reason}]`);
+  for (const [index, { label, reason }] of plan.kept.entries()) out.push(`#${id} keep ${where(label, reason, retainedSpans?.[index])} **${label}** [${reason}]`);
   for (const { label, reason } of plan.skipped) out.push(`#${id} skip ${where(label, reason)} **${label}** [${reason}]`);
   const moving = plan.runs.reduce((count, run) => count + run.blocks.length, 0);
   const bytes = plan.runs.reduce((sum, run) => sum + Buffer.byteLength(run.payload.join("\n")), 0);
+  if (retainedSpans) out.push(`#${id} no rounds moved: --keep protections are in addition to --keep-latest; see retained blocks above`);
   out.push(`#${id} total: move ${moving} blocks in ${plan.runs.length} runs, ${thousands(bytes)} bytes; keep ${plan.kept.length}; skip ${plan.skipped.length}`);
   return out;
 }
