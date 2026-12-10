@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { currentPidNamespace, describeLock, readLock } from "./lock.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, withoutLockPoll } from "../tests/kit.js";
 
 // Round 41 A4 (#222): a dead holder's young lock says when it is reclaimed, not "remove by hand";
 // lock ages are never negative. A7: a manifest that never existed is a usage error (exit 2).
@@ -29,7 +29,7 @@ function ledgerWithLock(started: string, mtimeSecondsAgo?: number): { path: stri
 
 test("A4 a dead holder's 3 s old lock: the write timeout says when it is reclaimed, never unlock or by hand", async () => {
   const { path } = ledgerWithLock(new Date(Date.now() - 3000).toISOString());
-  const result = await run(["new", path, "--title", "t"]);
+  const result = await withoutLockPoll(() => run(["new", path, "--title", "t"]));
   expect(result.code).toBe(4);
   expect(result.stderr).toContain("issuemd reclaims it automatically once it is 60 s old");
   expect(result.stderr).toContain("retry in about");

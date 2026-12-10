@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook, type TestHook } from "./io.js";
 import { lockPath } from "./lock.js";
-import { archiveWrites, skipOnWin32, WIN32 } from "../tests/kit.js";
+import { archiveWrites, skipOnWin32, WIN32, withoutLockPoll } from "../tests/kit.js";
 import { shellWord } from "./cli-preview.js";
 
 const root = fs.mkdtempSync(join(tmpdir(), "issuemd-retry-"));
@@ -213,9 +213,9 @@ test("a write blocked by a foreign lock reports its holder and current snapshot"
   const pid = 999_999;
   const host = "foreign-host";
   fs.writeFileSync(lock, `${pid}\nhost=${host}\nstarted=${new Date().toISOString()}\ntoken=aa\n`);
-  await expectRetry(["status", path, "2", "观察"], "lock-held", diskSnapshot(path),
+  await withoutLockPoll(() => expectRetry(["status", path, "2", "观察"], "lock-held", diskSnapshot(path),
     `issuemd: another issuemd write is in progress (lock '${lock}'); nothing written. Retry.`,
-    { id: "2", lock: { path: lock, pid, host, ageSeconds: expect.any(Number) } });
+    { id: "2", lock: { path: lock, pid, host, ageSeconds: expect.any(Number) } }));
 }, 10_000);
 
 test("losing the lock immediately before commit reports lock-lost", async () => {

@@ -13,10 +13,11 @@ let seed = 7801;
 const rand = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 0x100000000);
 const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)]!;
 
-function compare(text: string, where: string) {
+function compare(text: string, where: string): number {
   const mine = proseScan(parseLedger(text));
   const oracle = oracleScan(parseLedger(text));
   expect({ where, references: mine.references }).toEqual({ where, references: oracle.references });
+  return mine.references.length;
 }
 
 test("the mention-context lookup matches the round-71 prefix scan", () => {
@@ -88,9 +89,9 @@ function generatedLedger(): string {
 test("mention context matches the oracle on generated sentence mixes", () => {
   let references = 0;
   for (let n = 0; n < 4000; n++) {
-    const text = generatedLedger();
-    compare(text, `generated ${n}`);
-    references += proseScan(parseLedger(text)).references.length;
+    // The comparison already scanned the same text: count its result instead
+    // of parsing and scanning the identical ledger a third time (round 78).
+    references += compare(generatedLedger(), `generated ${n}`);
   }
   expect(references).toBeGreaterThan(1000);
 }, 120_000);

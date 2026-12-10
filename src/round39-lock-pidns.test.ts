@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync, utimesSync
 import { hostname, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { run } from "./cli.js";
+import { withoutLockPoll } from "../tests/kit.js";
 import { currentPidNamespace, lockContent, setPidNamespaceReaderForTest } from "./lock.js";
 
 // Round 39 §6: a lock records the writer's pid namespace (`pidns=`, Linux
@@ -53,7 +54,7 @@ test("(b) a stale lock from another pid namespace is not reclaimed: exit 4 namin
   const path = ledger();
   const content = stale("b1", theirs);
   writeFileSync(lockOf(path), content);
-  const result = await run(["new", path, "--title", "t"]);
+  const result = await withoutLockPoll(() => run(["new", path, "--title", "t"]));
   expect(result.code).toBe(4);
   expect(result.stderr).not.toContain("reclaimed");
   expect(result.stderr).toContain("pid namespace");
@@ -70,7 +71,7 @@ test("(b') a lock with a pid namespace is not reclaimed by a process that cannot
   const path = ledger();
   const content = stale("b2", theirs);
   writeFileSync(lockOf(path), content);
-  const result = await run(["new", path, "--title", "t"]);
+  const result = await withoutLockPoll(() => run(["new", path, "--title", "t"]));
   expect(result.code).toBe(4);
   expect(result.stderr).not.toContain("reclaimed");
   expect(result.stderr).toContain("pid namespace");
@@ -82,7 +83,7 @@ test("(c) a lock without pidns is not reclaimed when this process has one; unloc
   const path = ledger();
   const content = stale("c1");
   writeFileSync(lockOf(path), content);
-  const result = await run(["new", path, "--title", "t"]);
+  const result = await withoutLockPoll(() => run(["new", path, "--title", "t"]));
   expect(result.code).toBe(4);
   expect(result.stderr).not.toContain("reclaimed");
   expect(result.stderr).toContain("pid namespace");
@@ -144,7 +145,7 @@ for (const [name, pidns] of [["another pid namespace", theirs], ["no pid namespa
     writeFileSync(lockOf(path), stale("g1", ours));
     const sentinel = oldSentinel(path, pidns);
     const before = readFileSync(sentinel, "utf8");
-    const result = await run(["new", path, "--title", "t"]);
+    const result = await withoutLockPoll(() => run(["new", path, "--title", "t"]));
     expect(result.code).toBe(4);
     expect(result.stderr).not.toContain("reclaimed");
     expect(result.stderr).toContain(`reclaim sentinel '${sentinel}'`);

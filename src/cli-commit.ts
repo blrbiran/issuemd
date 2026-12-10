@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { currentSnapshot, openFailure, retryPreview, retryResult } from "./cli-token.js";
 import { createHash } from "node:crypto";
 import { ApplyMode, inputsRefusal, type RunContext } from "./cli-preview.js";
@@ -519,6 +520,12 @@ export function writeReceipt(file: string, description: string, content: string)
 }
 
 const LOCK_WAIT_MS = 2000;
+let noLockPollForTest: AsyncLocalStorage<true> | undefined;
+
+/** Skip only the poll, after acquisition and reclaim, for this test's async chain. */
+export function __withoutLockPollForTest<T>(body: () => T): T {
+  return (noLockPollForTest ??= new AsyncLocalStorage<true>()).run(true, body);
+}
 
 /** Exit 4 when a writer finds its own lock gone or replaced right before committing. */
 export function lockLost(context: RunContext, file: string, what: string): CliResult {
@@ -610,7 +617,7 @@ export function withLedgerLock<T>(context: RunContext, path: string, fn: (ownsLo
       reclaimed = reclaimStaleLock(path);
       if (reclaimed) continue;
     }
-    if (performance.now() >= deadline) return expired();
+    if (performance.now() >= deadline || noLockPollForTest?.getStore()) return expired();
     Atomics.wait(pause, 0, 0, 10);
   }
   // Round 38 (#222 review): a writer re-reads its own lock bytes right before

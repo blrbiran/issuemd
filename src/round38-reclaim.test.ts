@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
 import { setPidNamespaceReaderForTest } from "./lock.js";
-import { archiveWrites } from "../tests/kit.js";
+import { archiveWrites, withoutLockPoll } from "../tests/kit.js";
 
 // Round 38 #222: a write that waits on a provably stale lock (same host, pid
 // gone, at least 60 s old, bytes unchanged) reclaims it and proceeds. Locks
@@ -38,7 +38,7 @@ test("a young stale lock still exits 4 and says when it will be reclaimed", asyn
   const path = ledger();
   const content = `${dead}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=bb\n`;
   writeFileSync(lockOf(path), content);
-  const result = await run(["new", path, "--title", "t"]);
+  const result = await withoutLockPoll(() => run(["new", path, "--title", "t"]));
   expect(result.code).toBe(4);
   expect(result.stderr).toContain("not running on this host");
   expect(result.stderr).toContain("retry in about");
@@ -55,7 +55,7 @@ test("a lock from another host, a pid-only lock and a live holder are never recl
   for (const content of cases) {
     const path = ledger();
     writeFileSync(lockOf(path), content);
-    const result = await run(["new", path, "--title", "t"]);
+    const result = await withoutLockPoll(() => run(["new", path, "--title", "t"]));
     expect(result.code).toBe(4);
     expect(result.stderr).not.toContain("reclaimed");
     expect(readFileSync(lockOf(path), "utf8")).toBe(content);
@@ -67,7 +67,7 @@ test("the test-only age override makes a fresh dead lock reclaimable only with t
   writeFileSync(lockOf(path), `${dead}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=ee\n`);
   process.env.ISSUEMD_TEST_LOCK_AGE_MS = "120000";
   try {
-    expect((await run(["new", path, "--title", "t"])).code).toBe(4);
+    expect((await withoutLockPoll(() => run(["new", path, "--title", "t"]))).code).toBe(4);
     process.env.ISSUEMD_TEST_HOOKS = "1";
     const result = await run(["new", path, "--title", "t"]);
     expect(result.code).toBe(0);
@@ -96,7 +96,7 @@ test("a reclaim in progress (fresh sentinel held by a live process) blocks auto-
   writeFileSync(lockOf(path), content);
   const sentinel = `${lockOf(path)}.reclaim`;
   writeFileSync(sentinel, `${process.pid}\nhost=${hostname()}\nstarted=${new Date().toISOString()}\ntoken=s1\n`);
-  const result = await run(["new", path, "--title", "t"]);
+  const result = await withoutLockPoll(() => run(["new", path, "--title", "t"]));
   expect(result.code).toBe(4);
   expect(result.stderr).not.toContain("reclaimed");
   expect(readFileSync(lockOf(path), "utf8")).toBe(content);
@@ -123,7 +123,7 @@ test("a rename error while reclaiming means not reclaimed: the write waits and e
   writeFileSync(lockOf(path), content);
   const result = await withHook((stage) => {
     if (stage === "reclaim-rename") throw Object.assign(new Error("simulated EBUSY"), { code: "EBUSY" });
-  }, () => run(["new", path, "--title", "t"]));
+  }, () => withoutLockPoll(() => run(["new", path, "--title", "t"])));
   expect(result.code).toBe(4);
   expect(result.stderr).not.toContain("reclaimed");
   expect(readFileSync(lockOf(path), "utf8")).toBe(content);
@@ -221,7 +221,7 @@ test("a young empty sentinel is kept, and the writer's exit 4 names it and its a
   writeFileSync(lockOf(path), staleLock("jj"));
   const sentinel = `${lockOf(path)}.reclaim`;
   writeFileSync(sentinel, "");
-  const result = await run(["new", path, "--title", "t"]);
+  const result = await withoutLockPoll(() => run(["new", path, "--title", "t"]));
   expect(result.code).toBe(4);
   expect(result.stderr).toContain(`reclaim sentinel '${sentinel}'`);
   expect(result.stderr).toMatch(/no readable owner, \d+ s old/);
@@ -235,7 +235,7 @@ test("a sentinel from another host is never cleared; writer and unlock name it w
   writeFileSync(lockOf(path), lock);
   const content = `${dead}\nhost=some-other-host\nstarted=2026-01-01T00:00:00.000Z\ntoken=s3\n`;
   const sentinel = oldSentinel(path, content);
-  const written = await run(["new", path, "--title", "t"]);
+  const written = await withoutLockPoll(() => run(["new", path, "--title", "t"]));
   expect(written.code).toBe(4);
   expect(written.stderr).toContain(`reclaim sentinel '${sentinel}' (pid ${dead} on some-other-host, `);
   expect(written.stderr).toContain(`remove '${sentinel}' by hand`);
@@ -271,7 +271,7 @@ test("a stale-sentinel clearer that finds someone else's bytes aside and cannot 
     // Only the first sentinel clear is interfered with.
     if (stage === "reclaim-rename" && renames === 0) writeFileSync(sentinel, theirs);
     if (stage === "reclaim-renamed" && renames++ === 0) writeFileSync(sentinel, third);
-  }, () => run(["new", path, "--title", "t"]));
+  }, () => withoutLockPoll(() => run(["new", path, "--title", "t"])));
   const asides = readdirSync(dir).filter((name) => name.startsWith(".issuemd-unlock-"));
   expect(asides.map((name) => readFileSync(join(dir, name), "utf8"))).toEqual([theirs]);
   expect(readFileSync(sentinel, "utf8")).toBe(third);

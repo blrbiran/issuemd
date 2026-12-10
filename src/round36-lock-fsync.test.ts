@@ -1,10 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "./cli.js";
 import { __setTestHook } from "./io.js";
 import { lockPath } from "./lock.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, withoutLockPoll } from "../tests/kit.js";
 
 // Round 36 T0b: every single-file write fsyncs the ledger's directory after
 // the rename, and a directory that cannot be synced never fails the write.
@@ -64,9 +64,44 @@ test("a held lock still times out with exit 4 and writes nothing", async () => {
   const path = fixture();
   writeFileSync(lockPath(path), `${process.pid}\n`);
   const before = readFileSync(path, "utf8");
-  const result = await run(["new", path, "--title", "blocked"]);
-  expect(result.code).toBe(4);
-  expect(result.stderr).toContain("another issuemd write is in progress");
-  expect(readFileSync(path, "utf8")).toBe(before);
-  rmSync(lockPath(path));
+  // A different test scope is active but must not speed up this writer.
+  let entered!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>((resolve) => { entered = resolve; });
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const overlap = withoutLockPoll(async () => { entered(); await held; });
+  await started;
+  const sleep = spyOn(Atomics, "wait");
+  try {
+    const result = await run(["new", path, "--title", "blocked"]);
+    expect(result.code).toBe(4);
+    expect(result.stderr).toContain("another issuemd write is in progress");
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(sleep).toHaveBeenCalled();
+  } finally {
+    sleep.mockRestore();
+    release();
+    await overlap;
+    rmSync(lockPath(path));
+  }
+});
+
+test("a blocked writer can skip polling without switching on the fault hooks", async () => {
+  const path = fixture();
+  const holder = `${process.pid}\n`;
+  writeFileSync(lockPath(path), holder);
+  const before = readFileSync(path, "utf8");
+  const hooks = process.env.ISSUEMD_TEST_HOOKS;
+  const sleep = spyOn(Atomics, "wait");
+  try {
+    const result = await withoutLockPoll(() => run(["new", path, "--title", "blocked"]));
+    expect(result.code).toBe(4);
+    expect(result.stderr).toContain("another issuemd write is in progress");
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(readFileSync(lockPath(path), "utf8")).toBe(holder);
+    expect(process.env.ISSUEMD_TEST_HOOKS).toBe(hooks);
+    expect(sleep).not.toHaveBeenCalled();
+  } finally {
+    sleep.mockRestore();
+  }
 });

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { run } from "./cli.js";
-import { tempDir } from "../tests/kit.js";
+import { tempDir, withoutLockPoll } from "../tests/kit.js";
 
 const dir = tempDir("issuemd-round30-small-");
 const template = readFileSync(new URL("../TEMPLATE.md", import.meta.url), "utf8");
@@ -90,7 +90,7 @@ test("sync --guide does not report success hints if its write is locked", async 
   const path = ledger(input);
   const before = readFileSync(path);
   writeFileSync(join(dir, `.${basename(path)}.issuemd-lock`), `${process.pid}\n`);
-  const result = await run(["sync", path, "--guide"]);
+  const result = await withoutLockPoll(() => run(["sync", path, "--guide"]));
   expect(result.code).toBe(4);
   expect(result.stderr).not.toContain("W203 references need manual review");
   expect(readFileSync(path)).toEqual(before);

@@ -63,6 +63,12 @@ export const WIN32 = {
  */
 export const archiveIndexOn = envAllowsArchiveIndex();
 
+/** Use only around in-process lock-refusal tests that do not assert timing or a second attempt. */
+export async function withoutLockPoll<T>(run: () => Promise<T>): Promise<T> {
+  const { __withoutLockPollForTest } = await import("../src/cli-commit.js");
+  return __withoutLockPollForTest(run);
+}
+
 /**
  * Pin the date every test of this file writes (`ISSUEMD_TEST_HOOKS=1` and
  * `ISSUEMD_TEST_DATE=date` around each test; earlier values come back after
