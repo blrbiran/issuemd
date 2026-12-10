@@ -1431,6 +1431,23 @@ function readCloseNotes(parsed: Ledger, checkSource: CheckFrameSource | undefine
   checkCloseNoteKeys(closeNotes, warnings);
   return closeNotes;
 }
+/** Full-scope archive facts: archive markers and evidence entries. */
+function checkArchiveFacts(ledger: Ledger, file: string, options: ParsedCheckOptions, checkSource: CheckFrameSource | undefined) {
+  checkArchiveMarkers(ledger);
+  checkEvidenceEntries(ledger, file, options.archive, checkSource);
+}
+
+/** Round 61: resolve W201 advice once the report is final. */
+function applyDeferredAdvice(
+  pendingAdvice: { id: string; warning: Diagnostic }[], errors: Diagnostic[], warnings: Diagnostic[],
+  deferredAdvice: ParsedCheckOptions["bodySizeAdviceWithBaseline"], plainAdvice: ParsedCheckOptions["bodySizeAdvice"],
+) {
+  if (!deferredAdvice && !plainAdvice) return;
+  for (const { id, warning } of pendingAdvice) {
+    const advice = deferredAdvice ? deferredAdvice(id, { errors, warnings }) : plainAdvice!(id);
+    if (advice) warning.message += `; ${advice}`;
+  }
+}
 export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedCheckOptions = {}) {
   return checkLedgerWithIndex(parsed, file, options);
 }
@@ -1561,8 +1578,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   });
   if (full) {
     // errors-scope: skip
-    checkArchiveMarkers(ledger);
-    checkEvidenceEntries(ledger, file, options.archive, checkSource);
+    checkArchiveFacts(ledger, file, options, checkSource);
     // errors-scope: end
   }
   const archive = options.archive || options.archiveSource
@@ -1572,14 +1588,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   // checkParsedLedger on the same source and then built and checked a whole
   // candidate ledger from inside checkBodies; the advice only needs the
   // baseline and the gate's own candidate proof.
-  const deferredAdvice = options.bodySizeAdviceWithBaseline;
-  const plainAdvice = options.bodySizeAdvice;
-  if (deferredAdvice || plainAdvice) {
-    for (const { id, warning } of pendingAdvice) {
-      const advice = deferredAdvice ? deferredAdvice(id, { errors, warnings }) : plainAdvice!(id);
-      if (advice) warning.message += `; ${advice}`;
-    }
-  }
+  applyDeferredAdvice(pendingAdvice, errors, warnings, options.bodySizeAdviceWithBaseline, options.bodySizeAdvice);
   const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);
   errors.sort(compare);
   warnings.sort(compare);
