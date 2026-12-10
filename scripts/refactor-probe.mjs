@@ -164,7 +164,10 @@ if (mode === "parity") {
     comparisons++;
     const tokens = plans.map((plan) => JSON.parse(plan.stdout).ifUnchanged);
     assert.ok(tokens.every((token) => typeof token === "string"), preview.join(" "));
-    assert.notEqual(tokens[1], tokens[0], "the expunge --to token change is intentional; update this table if it reverts");
+    // Round 75: the frozen base now includes the 2026-12-09 change, so the two
+    // builds normally print the same token. A base that predates it still
+    // works: each build applies its own token below, and the candidate must
+    // refuse the older one.
     const results = builds.map((dir, index) => {
       reset(afterPreview, archiveBytes);
       const result = cli(dir, [...args, "--if-unchanged", tokens[index], "--json"]);
@@ -174,8 +177,9 @@ if (mode === "parity") {
     assert.deepEqual(masked(results[1].result), masked(results[0].result), `${args.join(" ")} (own tokens)`);
     assert.deepEqual(results[1].written, results[0].written, `published bytes: ${args.join(" ")} (own tokens)`);
     comparisons++;
-    // Candidate only: the frozen build's token is refused (E132, exit 4)
-    // and nothing is written.
+    // Candidate only: the frozen build's token is refused (E132, exit 4) only
+    // when the two builds bind different bytes (a base predating 2026-12-09).
+    if (tokens[0] === tokens[1]) return;
     reset(afterPreview, archiveBytes);
     const untouched = disk();
     const refused = cli(builds[1], [...args, "--if-unchanged", tokens[0], "--json"], "utf8");
