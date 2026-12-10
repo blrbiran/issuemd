@@ -8,7 +8,19 @@
  * its descendants. `--body-only` rendering is derived at render time.
  */
 
-import type { Heading } from "./scan.js";
+import { scan, type Heading } from "./scan.js";
+
+/** Physical text lines, preserving a bare CR and omitting the EOF sentinel. */
+export function ledgerLines(src: string): string[] {
+  const lines = src.replace(/^﻿/u, "").split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+
+/** Scan the original text. A parser may supply its line count and visible-line collector. */
+export function scanSections(src: string, totalLines?: number, outsideFence?: (line: number) => void): Section[] {
+  return buildSections(scan(src, outsideFence), totalLines ?? countLines(src));
+}
 
 export type Section = {
   level: number;

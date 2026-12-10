@@ -185,10 +185,22 @@ type UngatedPlan = {
   finish?: GatedPlan["finish"];
 };
 
-type GatedPlan = {
+/** Facts shared by status/priority changes and a status change on an already-open issue. */
+export type CellReceiptFacts = {
+  verb: "status" | "priority";
+  next: string;
+  changes: { id: string; from: string }[];
+  skipped: string[];
+};
+
+type GatedOptions = CommitWithArchiveOptions & { none?: never };
+type GatedReceipt =
+  | { gate: GatedOptions; receiptFacts?: never }
+  | { gate: GatedOptions & { report?: never; receipt?: never }; receiptFacts: CellReceiptFacts };
+
+type GatedPlan = GatedReceipt & {
   /** `unchanged`: nothing to write; after the token check the executor returns `noChanges(variant)` (the token on a preview). */
   change: Change | { unchanged: Omit<NoChangesVariant, "plan"> };
-  gate: CommitWithArchiveOptions & { none?: never };
   files?: never;
   /**
    * A ledger race before publishing (the frame branch with

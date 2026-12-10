@@ -1,6 +1,6 @@
 import { bodyVisibility, fencedLines, scanFences, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS, rawHtmlBlockEnd, unclosedCommentOpener } from "./scan.js";
 import { noteParseLedger } from "./io.js";
-import { buildSections, type Section } from "./sections.js";
+import { ledgerLines, scanSections, type Section } from "./sections.js";
 import { idText, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
 import { noteProjection } from "./ledger-facts.js";
@@ -549,10 +549,9 @@ function readRows(
 export function parseLedger(src: string) {
   noteParseLedger();
   const finalNewline = src.endsWith("\n");
-  const lines = src.replace(/^﻿/, "").split(/\r?\n/);
-  if (lines.at(-1) === "") lines.pop();
+  const lines = ledgerLines(src);
   const visible = new Set<number>();
-  const sections = buildSections(scan(src, (line) => visible.add(line)), lines.length);
+  const sections = scanSections(src, lines.length, (line) => visible.add(line));
   const h2s = sections.filter((section) => section.level === 2);
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
@@ -1846,7 +1845,7 @@ export function structuralView(lines: string[], finalNewline: boolean) {
   // The inventory and every line-indexed consumer use `lines`; keep the same
   // extent the full parser would have produced for this text.
   lines = extent;
-  const sections = buildSections(scan(text, (line) => visible.add(line)), lines.length);
+  const sections = scanSections(text, lines.length, (line) => visible.add(line));
   const blocks = pipeBlocks(lines, visible);
   const h2s = sections.filter((section) => section.level === 2);
   const errors: Diagnostic[] = [];

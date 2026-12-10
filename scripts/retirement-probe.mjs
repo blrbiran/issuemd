@@ -162,7 +162,7 @@ if (!existsSync(registryPath)) {
   process.stdout.write(JSON.stringify({ retirements: 0, verified: 0, note: "no registry yet" }) + "\n");
   process.exit(0);
 }
-const rows = JSON.parse(readFileSync(registryPath, "utf8"));
+const rows = JSON.parse(readFileSync(registryPath, "utf8")).filter((row) => row.kind !== "move" && row.oracle !== "golden");
 const only = process.argv.indexOf("--only");
 const selected = only >= 0 ? rows.filter((row) => row.old.includes(process.argv[only + 1] ?? "")) : rows;
 const problems = [...control(selected), ...selected.map(checkRow)].filter(Boolean);

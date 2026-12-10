@@ -1,5 +1,5 @@
 // Round 72 test oracle: src/ledger-search.ts as of round 71, before the prose
-// fast path. Only round72-prose-equivalence.test.ts imports it.
+// fast path. Only prose-reference-contract.test.ts imports it.
 
 import { sectionFrameTitle } from "../../src/archive-file.js";
 import { IdSet, idText, parseId, type IdSpan } from "../../src/issue-id.js";

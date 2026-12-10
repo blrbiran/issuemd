@@ -1,3 +1,4 @@
+import { jsonPayload } from "./cli-envelope.js";
 import { constants } from "node:buffer";
 import type { Diagnostic } from "./ledger.js";
 import type { FindScope, SearchMatch } from "./ledger-search.js";
@@ -60,5 +61,5 @@ function* renderChunks({ matches, scope }: FindOutput, positions: boolean, jsonH
 
 /** Materialized API callers still get the full stdout string. */
 export function renderFindOutput(output: FindOutput, json: boolean, positions: boolean): string {
-  return json ? JSON.stringify(output, null, 2) + "\n" : [...renderChunks(output, positions)].join("");
+  return json ? jsonPayload(output, "pretty") : [...renderChunks(output, positions)].join("");
 }

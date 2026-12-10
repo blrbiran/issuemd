@@ -25,6 +25,7 @@ import { archiveForReservations } from "../archive-reservations.js";
 import { archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, expandEvidence } from "../archive-body.js";
 import { lostRecordsFor } from "../archive-lost.js";
 import { citedRowsField, criteriaCutNote, diagnosticsField, framesByKind, structureNote, unreadableHolding, unreadableNote } from "../cli-format.js";
+import { jsonPayload } from "../cli-envelope.js";
 import { COMMANDS } from "../cli-help.js";
 import { badIdText, err, missingIssue, noMatch, ok, type CliResult } from "../cli-result.js";
 import {
@@ -55,8 +56,7 @@ import {
 import { inspectLedger, issueReadDiagnostics } from "../ledger-read-use-cases.js";
 import { archivedCitations, findColumns, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
 import type { LedgerDocument } from "../ledger-document.js";
-import { scan, mayContainFence } from "../scan.js";
-import { buildSections, countLines } from "../sections.js";
+import { mayContainFence } from "../scan.js";
 import { visibleStamp } from "../round-stamps.js";
 
 /** The bin can stream output without changing the materialized `run` API. */
@@ -154,7 +154,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
       const compaction = compactionReport(ledger, file, probe);
       return {
         code,
-        stdout: JSON.stringify({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: loaded.textSnapshot(), compaction, ...(notes.length ? { notes } : {}), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n",
+        stdout: jsonPayload({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: loaded.textSnapshot(), compaction, ...(notes.length ? { notes } : {}), ...diagnosticsField(report.errors, report.warnings) }, "pretty"),
         stderr: "",
       };
     }
@@ -175,7 +175,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
           const advice = rolled[0]![MISSING_ARCHIVE_ADVICE]!;
           lines.push(`  L${Math.min(...rolled.map(({ line }) => line))}: ${rolled.length} archive pointer(s)/marker(s) lead into ${archive!.name}, which is missing; ${advice}`);
         }
-        const group = rolled.length > 0 ? all.filter((diagnostic) => !rolled.includes(diagnostic)) : all;
+        const group = rolled.length > 0 ? all.filter((diagnostic) => diagnostic[MISSING_ARCHIVE_ADVICE] === undefined) : all;
         const displayed = groupCode === "W202" ? group : group.slice(0, 3);
         for (const { line, column, id, message, expected, actual } of displayed) {
           const details = expected === undefined
@@ -433,7 +433,7 @@ function cmdList(rest: string[], v: Values): CliResult {
     wrongPriority + undeclaredStatus + unreadableNote(ledger);
   if (v["ids-only"]) {
     const body = { file, snapshot: loaded.textSnapshot(), ids: rows.map(rowIds) };
-    return { code: rows.length === 0 ? 1 : 0, stdout: JSON.stringify(body, null, 2) + "\n", stderr };
+    return { code: rows.length === 0 ? 1 : 0, stdout: jsonPayload(body, "pretty"), stderr };
   }
   let cutNote = "";
   if (bodyIndex && index) {
@@ -462,7 +462,7 @@ function cmdList(rest: string[], v: Values): CliResult {
       .filter((row) => table === "all" || row.table === table || row.table === "stray")
       .map(({ line, reason, ids }) => ({ line, reason, ...(ids ? { ids: ids.map(spanText) } : {}) }));
     // IDs reserved by external tables are exposed separately from unreadable rows.
-    const body = JSON.stringify(
+    const body = jsonPayload(
       {
         file,
         snapshot: loaded.textSnapshot(),
@@ -474,10 +474,9 @@ function cmdList(rest: string[], v: Values): CliResult {
         ...citedRowsField(ledger),
         ...diagnosticsField(report.errors, report.warnings),
       },
-      null,
-      2,
+      "pretty",
     );
-    return { code: rows.length === 0 ? 1 : 0, stdout: body + "\n", stderr: stderr + cutNote };
+    return { code: rows.length === 0 ? 1 : 0, stdout: body, stderr: stderr + cutNote };
   }
   if (rows.length === 0) return { code: 1, stdout: "(no issues)\n", stderr: stderr + cutNote };
   const text = (list: ListedIssue[]) => list.map(formatListedIssue).join("\n") + "\n";
@@ -505,7 +504,7 @@ function cmdCounts(rest: string[], v: Values): CliResult {
   if (unusable) return unusable;
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
     unreadableNote(ledger);
-  if (v.json) return { code: 0, stdout: JSON.stringify({ file, snapshot: loaded.textSnapshot(), counts: report.counts, ...citedRowsField(ledger), ...diagnosticsField(report.errors, report.warnings) }, null, 2) + "\n", stderr };
+  if (v.json) return { code: 0, stdout: jsonPayload({ file, snapshot: loaded.textSnapshot(), counts: report.counts, ...citedRowsField(ledger), ...diagnosticsField(report.errors, report.warnings) }, "pretty"), stderr };
   const summary = summaryLine(report.counts, openStatusCounts(ledger.rows.open));
   // `summaryLine` separates the halves with several spaces; any run works.
   return { code: 0, stdout: (v.markdown ? `- ${summary.replace(/\s{2,}/, " · ")}` : summary) + "\n", stderr };
@@ -558,7 +557,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
       const error = `issuemd show: #${id} was expunged${suffix}`;
       const gone = expungedRefusal(error, 1, path, notes);
       return v.json
-        ? { ...gone, stdout: JSON.stringify({ ok: false, code: 1, command: "show", id, error, snapshot: loaded.textSnapshot(), expungedTo: path, ...(notes.length ? { notes } : {}) }) + "\n" }
+        ? { ...gone, stdout: jsonPayload({ ok: false, code: 1, command: "show", id, error, snapshot: loaded.textSnapshot(), expungedTo: path, ...(notes.length ? { notes } : {}) }) }
         : gone;
     }
     // Cited by a W225 table: not tracked, but say where the number is used.
@@ -703,7 +702,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const labelMiss = (head: string, detail: string, extra: Record<string, unknown> = {}): CliResult => withNote(v.json
       ? {
         code: 1,
-        stdout: JSON.stringify({ ok: false, code: 1, command: "show", id: view.id, label: v.label, error: (head + detail).trimEnd(), ...extra, snapshot: loaded.textSnapshot() }) + "\n",
+        stdout: jsonPayload({ ok: false, code: 1, command: "show", id: view.id, label: v.label, error: (head + detail).trimEnd(), ...extra, snapshot: loaded.textSnapshot() }),
         stderr: head + detail,
       }
       : { code: 1, stdout: head, stderr: detail });
@@ -715,7 +714,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
       // One line equal to the cell, so `--label` minus the label line is
       // byte-identical to `.criteria` (spec §4 acceptance 2).
       const paragraphLines = [`**验收判据**：`, cell];
-      if (v.json) return withNote(ok(JSON.stringify({ ...withJsonBody(view), paragraph: cell, paragraphLines, snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
+      if (v.json) return withNote(ok(jsonPayload({ ...withJsonBody(view), paragraph: cell, paragraphLines, snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, "pretty-fragment")));
       return withNote(ok(paragraphLines.join("\n")));
     }
     const copyLines = [...bodyLabels(sourceLines, range.line, range.end)].filter(({ label }) => label === wantedLabel).map(({ line }) => line);
@@ -754,7 +753,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const sentenceNote = visibleStamp(sourceLines[found.line - 1] ?? "") ? "" : sentenceAnchorNote(wantedLabel, "--label");
     const archivedResult = (result: CliResult): CliResult =>
       archivedNote === "" && duplicateNote === "" && sentenceNote === "" ? result : { ...result, stderr: archivedNote + duplicateNote + sentenceNote + result.stderr };
-    if (v.json) return archivedResult(withNote(ok(JSON.stringify({ ...withJsonBody(view), paragraph: found.text, paragraphLines: found.lines, ...(copies.length > 1 ? { labelOccurrences: copies } : {}), snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, null, 2))));
+    if (v.json) return archivedResult(withNote(ok(jsonPayload({ ...withJsonBody(view), paragraph: found.text, paragraphLines: found.lines, ...(copies.length > 1 ? { labelOccurrences: copies } : {}), snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, "pretty-fragment"))));
     return archivedResult(withNote(ok(found.lines.join("\n"))));
   }
 
@@ -763,7 +762,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const evidence = view.table === "open" && view.body && !view.body.inherited && loaded.src.includes("<!-- issuemd:archived kind=evidence ")
       ? archivedEvidence(ledger, file === "-" ? undefined : archiveForCheck(file), view.body.id)
       : [];
-    return withNote(ok(JSON.stringify({ ...withJsonBody(view), ...(evidence.length ? { archivedEvidence: evidence } : {}), snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, null, 2)));
+    return withNote(ok(jsonPayload({ ...withJsonBody(view), ...(evidence.length ? { archivedEvidence: evidence } : {}), snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, "pretty-fragment")));
   }
 
   const lines = [`#${view.id}  ${view.status}  ${view.priority || "-"}  ${view.summary}`];
@@ -810,10 +809,8 @@ function cmdRead(rest: string[], v: Values): CliResult {
   if (v.occurrence != null && !v.archived) return err("issuemd read: --occurrence applies to --archived\n", 2);
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
-  const { src } = loaded;
   if (v.archived) return readArchivedSection(file, loaded, title, v);
-  const sections = buildSections(scan(src), countLines(src));
-  const h2s = sections.filter((section) => section.level === 2);
+  const h2s = loaded.sections().filter((section) => section.level === 2);
   const matches = h2s.filter((section) => section.title === title);
   const candidates = h2s.map(({ line_start, title: name }) => `  L${line_start}  ## ${name}`).join("\n");
   if (matches.length === 0) {
@@ -824,10 +821,7 @@ function cmdRead(rest: string[], v: Values): CliResult {
     const code = title === "附录" ? "W266 " : "";
     return err(`issuemd read: ${code}'${title}' matches ${matches.length} headings; nothing printed\n${listed}\n`, 2);
   }
-  const section = matches[0]!;
-  const lines = src.replace(/^﻿/, "").split(/\r?\n/);
-  if (lines.at(-1) === "") lines.pop();
-  return ok(lines.slice(section.line_start - 1, section.line_end).join("\n"));
+  return ok(loaded.sectionText(matches[0]!));
 }
 
 /**

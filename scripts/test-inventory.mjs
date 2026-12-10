@@ -10,7 +10,9 @@
  * count (`expect()` calls that ran). `compare` passes when every baseline test
  * is still present with at least as many assertions, except tests retired in
  * `scripts/retirements.json` (`old`, written `stem > name`), whose `new`
- * replacement must be present instead. New tests are listed, not failed.
+ * replacement must be present instead. A `kind: "move"` entry uses exact
+ * `old` and `new` keys (including the repository-relative file) and preserves
+ * assertion and execution counts. New tests are listed, not failed.
  *
  * `--tolerate REGEX` lets a matching test's assertion count drop: benchmark
  * tests add assertions only when they re-sample a slow measurement, so their
@@ -42,13 +44,19 @@ function parse(xml) {
       continue;
     }
     if (closing) continue;
-    const file = attr(body, "file") ?? stack.find((s) => s.file)?.file ?? "?";
+    const file = (attr(body, "file") ?? stack.find((s) => s.file)?.file ?? "?").replaceAll("\\", "/");
     const describes = stack.filter((s) => !s.file).map((s) => s.name);
     const key = [file, ...describes, attr(body, "name")].join(" > ");
     const assertions = Number(attr(body, "assertions") ?? 0);
+    const skipped = !selfClosing && /^\s*<skipped\b/.test(xml.slice(match.index + match[0].length));
     // test.each rows can share a rendered name; keep the weakest so a lost row still counts.
-    tests[key] = key in tests ? { assertions: Math.min(tests[key].assertions, assertions), count: tests[key].count + 1 } : { assertions, count: 1 };
-    void selfClosing;
+    const previous = tests[key];
+    tests[key] = {
+      assertions: Math.min(previous?.assertions ?? assertions, assertions),
+      count: (previous?.count ?? 0) + 1,
+      executed: (previous?.executed ?? 0) + (skipped ? 0 : 1),
+      executedAssertions: skipped ? previous?.executedAssertions : Math.min(previous?.executedAssertions ?? assertions, assertions),
+    };
   }
   return tests;
 }
@@ -69,7 +77,8 @@ if (mode === "capture" && rest.length >= 1) {
     const [file, ...names] = key.split(" > ");
     return [basename(file).replace(/\.test\.[cm]?[tj]s$/, ""), ...names].join(" > ");
   };
-  const retired = new Map(retirements.filter((r) => r.oracle !== "golden").map((r) => [r.old, r.new]));
+  const replacements = retirements.filter((r) => r.kind !== "move" && r.oracle !== "golden");
+  const retired = new Map(replacements.map((r) => [r.old, r.new]));
   // Round 72: a test retired to the golden corpus is covered when every case
   // it recorded is still in the corpus with recorded outputs. Its `old` is
   // the rendered name, where a test.each pattern (`%s`) matches any row.
@@ -90,10 +99,56 @@ if (mode === "capture" && rest.length >= 1) {
   const candStems = new Set(Object.keys(cand).map(stemKey));
   const candFiles = new Set(Object.keys(cand));
   const losses = [];
+  const renderedKey = (key) => stemKey(key).replace(/&#10;/g, "\n").replace(/ > \s+/g, " > ");
+  const replacementTargets = replacements.map(({ new: key }) => namePattern(stemKey(key)));
+  const overlapsRetirement = (key) => retired.has(stemKey(key)) || replacementTargets.some((pattern) => pattern.test(stemKey(key))) ||
+    golden.some((r) => r.patterns.some((pattern) => pattern.test(renderedKey(key))));
+  const moves = new Map();
+  const movedTo = new Set();
+  const validKey = (key) => typeof key === "string" && /^(?:src|tests)\/(?!\.{1,2}\/)[\w.-]+(?:\/(?!\.{1,2}\/)[\w.-]+)*\.test\.[cm]?[tj]s > \S/.test(key);
+  for (const { old, new: target, oracle } of retirements.filter((r) => r.kind === "move")) {
+    if (!validKey(old) || !validKey(target) || oracle !== undefined) {
+      losses.push(`${old} → ${target}: invalid move key or mixed oracle`);
+      continue;
+    }
+    if (moves.has(old)) losses.push(`${old}: duplicate move source`);
+    if (movedTo.has(target)) losses.push(`${target}: duplicate move destination`);
+    if (overlapsRetirement(old) || overlapsRetirement(target)) losses.push(`${old} → ${target}: move overlaps a retirement`);
+    moves.set(old, target);
+    movedTo.add(target);
+  }
+  for (const [old, target] of moves) {
+    if (moves.has(target)) losses.push(`${old} → ${target}: move chain or cycle`);
+    if (!Object.hasOwn(base, old)) continue; // historical move (or an inventory subset)
+    if (Object.hasOwn(base, target)) losses.push(`${target}: move destination exists in baseline`);
+    if (Object.hasOwn(cand, old)) losses.push(`${old}: move source still exists`);
+    const before = base[old];
+    const after = cand[target];
+    // A positive minimum from an old capture proves all rows ran. Otherwise
+    // the baseline could have run all rows; require that many at the target
+    // or ask for a fresh capture instead of counting unknown runs as zero.
+    const executed = (entry) => entry.executed ?? (entry.assertions > 0 ? entry.count : undefined);
+    if (!after) {
+      losses.push(`${old}: move destination '${target}' is missing`);
+      continue;
+    }
+    const baselineRan = executed(before);
+    const candidateRan = executed(after);
+    if (after.count < before.count || (after.executedAssertions ?? after.assertions) < (before.executedAssertions ?? before.assertions)) {
+      losses.push(`${old} → ${target}: weaker move (test count or assertions)`);
+    } else if ((candidateRan ?? 0) < (baselineRan ?? before.count)) {
+      losses.push(baselineRan === undefined
+        ? `${old} → ${target}: recapture the baseline inventory to verify its execution count`
+        : candidateRan === undefined
+          ? `${old} → ${target}: recapture the candidate inventory to verify its execution count`
+          : `${old} → ${target}: weaker move (execution count)`);
+    }
+  }
   for (const [key, { assertions, count }] of Object.entries(base)) {
+    if (moves.has(key)) continue; // exact move was accounted for above
     const now = cand[key];
     if (now && now.count >= count && (now.assertions >= assertions || tolerate?.test(key))) continue;
-    const rendered = stemKey(key).replace(/&#10;/g, "\n").replace(/ > \s+/g, " > ");
+    const rendered = renderedKey(key);
     const goldenRetirement = now ? undefined : golden.find((r) => r.patterns.some((pattern) => pattern.test(rendered)));
     if (goldenRetirement) {
       const missing = goldenRetirement.cases.filter((id) => !recorded.has(id));
@@ -113,7 +168,8 @@ if (mode === "capture" && rest.length >= 1) {
     }
     losses.push(now ? `${key}: weaker (${count}×${assertions} → ${now.count}×${now.assertions} assertions)` : `${key}: missing`);
   }
-  const added = Object.keys(cand).filter((key) => !(key in base));
+  const activeTargets = new Set([...moves].filter(([old]) => Object.hasOwn(base, old)).map(([, target]) => target));
+  const added = Object.keys(cand).filter((key) => !(key in base) && !activeTargets.has(key));
   for (const loss of losses) process.stdout.write(`LOSS ${loss}\n`);
   process.stdout.write(`${JSON.stringify({ base: Object.keys(base).length, cand: Object.keys(cand).length, added: added.length, losses: losses.length })}\n`);
   process.exit(losses.length ? 1 : 0);

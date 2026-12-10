@@ -19,6 +19,29 @@ test("ledger read and write views retain their distinct representations", () => 
   expect(doc.textSnapshot()).not.toBe(doc.byteSnapshot());
 });
 
+test("arbitrary Markdown sections retain source lines without parsing a ledger", () => {
+  const prior = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  const stages: string[] = [];
+  const hook = __setTestHook((stage) => stages.push(stage));
+  try {
+    const document = ledgerDocument(Buffer.from("﻿# Notes\r\n## First\r\ntext\n```md\r\n## hidden\n```\r\n## Last\r\nkept\r"));
+    expect(typeof document.sections).toBe("function");
+    const sections = document.sections().filter((section) => section.level === 2);
+    expect(sections.map(({ title, line_start, line_end }) => [title, line_start, line_end])).toEqual([
+      ["First", 2, 6], ["Last", 7, 8],
+    ]);
+    expect(document.sectionText(sections[0]!)).toBe("## First\ntext\n```md\n## hidden\n```");
+    expect(document.sectionText(sections[1]!)).toBe("## Last\nkept\r");
+    expect(stages).not.toContain("parse-ledger");
+    expect(ledgerDocument(Buffer.from("﻿")).sections()).toEqual([]);
+  } finally {
+    __setTestHook(hook);
+    if (prior === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = prior;
+  }
+});
+
 test("document indexes defer parsing and share body facts only within a snapshot", () => {
   const prior = process.env.ISSUEMD_TEST_HOOKS;
   process.env.ISSUEMD_TEST_HOOKS = "1";

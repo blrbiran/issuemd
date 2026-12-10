@@ -20,15 +20,15 @@
  */
 import { parseIfUnchanged } from "./cli-token.js";
 import { findDashPatternHint, type RunContext, withInputSnapshot, withNextCommand } from "./cli-preview.js";
-import { jsonReadFailure, knownOptionFor, mergeListFilters, OPTIONS, PER_ID_WRITES } from "./cli-shared.js";
+import { knownOptionFor, mergeListFilters, OPTIONS } from "./cli-shared.js";
+import { renderEnvelope } from "./cli-envelope.js";
 import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseId } from "./issue-id.js";
 import { expungeOperationDestination, expungeTargetState, resolveExpungeDestination } from "./expunge-destination.js";
 import { operationDigest } from "./preview-operation.js";
-import { acceptsJson, COMMANDS, commandHelp, HELP, WRITE_COMMANDS } from "./cli-help.js";
+import { acceptsJson, COMMANDS, commandHelp, commandMode, envelopeId, HELP } from "./cli-help.js";
 import { err, ok, type CliResult } from "./cli-result.js";
 
 /**
@@ -68,75 +68,6 @@ export const VERSION = (() => {
   }
   return "unknown";
 })();
-
-/**
- * One JSON object per write, so a script can read `snapshot`, `warnings` and
- * the failure code without scraping stderr (dogfood #164). Text mode never
- * reaches this function. On failure stdout still carries the envelope and
- * stderr keeps the human text; the exit code is unchanged.
- */
-function jsonWriteResult(command: string, result: CliResult): CliResult {
-  if (result.code !== 0) {
-    const body: Record<string, unknown> = { ok: false, code: result.code, command, error: result.stderr.trimEnd() };
-    if (result.meta?.id) body.id = result.meta.id;
-    if (result.meta?.ids) body.ids = result.meta.ids;
-    if (result.meta?.prose) body.prose = result.meta.prose;
-    if (result.meta?.existing) {
-      const { ids, summary } = result.meta.existing;
-      if (ids.length === 1 && parseId(ids[0]!)) body.existingId = ids[0];
-      else body.existingIds = ids;
-      body.existingSummary = summary;
-    }
-    if (result.meta?.snapshot) body.snapshot = result.meta.snapshot;
-    if (result.meta?.dryRun != null) body.dryRun = result.meta.dryRun;
-    if (result.meta?.report) body.report = result.meta.report;
-    if (result.meta?.nextCommand) body.nextCommand = result.meta.nextCommand;
-    if (result.meta?.order) body.order = result.meta.order;
-    if (result.meta?.orderReason) body.orderReason = result.meta.orderReason;
-    if (result.expungedTo !== undefined) body.expungedTo = result.expungedTo;
-    if (result.code === 4) Object.assign(body, result.meta?.retry);
-    return { code: result.code, stdout: JSON.stringify(body) + "\n", stderr: result.stderr };
-  }
-  const meta = result.meta;
-  const body: Record<string, unknown> = { ok: true, code: 0, command };
-  if (meta?.id) body.id = meta.id;
-  if (meta?.ids) body.ids = meta.ids;
-  body.dryRun = meta?.dryRun ?? false;
-  if (meta?.snapshot) body.snapshot = meta.snapshot;
-  if (meta?.snapshotBefore) body.snapshotBefore = meta.snapshotBefore;
-  if (meta?.inputs) body.inputs = meta.inputs;
-  if (meta?.ifUnchanged) body.ifUnchanged = meta.ifUnchanged;
-  if (meta?.receipt) body.receipt = meta.receipt;
-  // Text mode carries notices on stderr (W250, skip notes, drop receipts,
-  // W201 hints). A --json caller must still see them; fold every non-receipt
-  // line into `report` so nothing a text user learns is lost (review finding 2).
-  // `commit` prints meta.report on stderr too; subtract it line by line (as a
-  // multiset) so each notice appears once in `report` (dogfood #204).
-  const reported = new Map<string, number>();
-  for (const line of (meta?.report ?? "").split("\n")) if (line) reported.set(line, (reported.get(line) ?? 0) + 1);
-  const stray = result.stderr.split("\n")
-    .filter((line) => {
-      if (line === "" || line.startsWith("wrote ") || line.startsWith("snapshot: ") || line.startsWith("next: ")) return false;
-      const left = reported.get(line) ?? 0;
-      if (left === 0) return true;
-      reported.set(line, left - 1);
-      return false;
-    })
-    .join("\n");
-  const report = [meta?.report?.trimEnd(), stray].filter(Boolean).join("\n");
-  if (report) body.report = report + "\n";
-  if (meta?.plan) body.plan = meta.plan;
-  if (meta?.nextCommand) body.nextCommand = meta.nextCommand;
-  if (meta?.diff) body.diff = meta.diff;
-  if (meta?.extra) Object.assign(body, meta.extra);
-  body.warnings = meta?.warnings ?? [];
-  // `new` prints only the id on stdout; keep it reachable for scripts.
-  const printed = result.stdout.trim();
-  // A dry run prints the diff on stdout; `diff` already carries it (dogfood #212).
-  if (printed && printed !== "(no changes)" && printed !== meta?.diff?.trim()) body.stdout = printed;
-  if (printed === "(no changes)") body.noChanges = true;
-  return { code: 0, stdout: JSON.stringify(body) + "\n", stderr: "" };
-}
 
 type BinResult = CliResult & { stdoutChunks?: Iterable<string> };
 
@@ -224,9 +155,9 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
     if (word == null || !acceptsJson(word) || flags.json !== true) return refusal;
     // `--help` / `--version` suppress the envelope only for read commands; a
     // write command that produced one before round 42 still does (#282 fix wave).
-    const write = WRITE_COMMANDS.has(word) && !(word === "limits" && flags.id !== undefined);
+    const write = commandMode(word, flags.id !== undefined) === "write";
     if ((flags.help !== undefined || flags.version !== undefined) && !write) return refusal;
-    return jsonReadFailure(word, refusal);
+    return renderEnvelope(word, refusal, "read");
   }
 
   const { values, positionals } = parsed;
@@ -246,22 +177,22 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
           `not supported by '${command}'\nusage: ${COMMANDS[command].usage}\n`,
         2,
       );
-      return values.json && allowed.includes("json") ? jsonReadFailure(command, refusal) : refusal;
+      return values.json && allowed.includes("json") ? renderEnvelope(command, refusal, "read") : refusal;
     }
   }
-  const limitsRead = head === "limits" && values.id != null;
-  const isWrite = WRITE_COMMANDS.has(head) && !limitsRead;
+  const mode = commandMode(head, values.id != null);
+  const isWrite = mode === "write";
   // Hex is case-insensitive; snapshots are printed (and compared) in lower case.
   if (typeof values["if-unchanged"] === "string") values["if-unchanged"] = values["if-unchanged"].toLowerCase();
   // The read mode rejects the flag itself, regardless of its value.
-  const expected = limitsRead ? undefined : values["if-unchanged"];
+  const expected = head === "limits" && mode === "read" ? undefined : values["if-unchanged"];
   const gate = expected == null ? undefined : parseIfUnchanged(expected);
   if (expected != null && !gate) {
     const refusal = err(
       `issuemd: --if-unchanged expects a 16-hex-digit content snapshot or the S-I token printed by the preview, got '${expected}'\n`,
       2,
     );
-    return isWrite && values.json ? jsonWriteResult(head, refusal) : refusal;
+    return isWrite && values.json ? renderEnvelope(head, refusal, "write") : refusal;
   }
   // Keep the snapshot available for verbs that require a gate. The full
   // token is checked when the target ledger is opened (round 42 B3, #213).
@@ -337,14 +268,8 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   const reported = batchLine ? { ...dispatched, stderr: dispatched.stderr + batchLine } : dispatched;
   const result = isWrite ? withNextCommand(context, reported) : reported;
   if (!values.json) return withRetrySnapshot(result);
-  if (!isWrite) return acceptsJson(head) ? jsonReadFailure(head, result) : result;
-  // Every per-id write names its id in the envelope, even when the verb did
-  // not set meta.id itself (reopen did not, dogfood #204).
-  const id = PER_ID_WRITES.has(head) ? positionals[2] : undefined;
-  const tagged = id != null && /^[0-9]+[a-z]?$/i.test(id) && !result.meta?.id && !result.meta?.ids
-    ? { ...result, meta: { ...(result.meta ?? {}), id } } as CliResult
-    : result;
-  return jsonWriteResult(head, tagged);
+  if (!isWrite && !acceptsJson(head)) return result;
+  return renderEnvelope(head, result, isWrite ? "write" : "read", envelopeId(head, positionals[2]));
 }
 
 // ---- write commands ---------------------------------------------------

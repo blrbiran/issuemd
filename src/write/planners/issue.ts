@@ -16,7 +16,7 @@ import { replaceCell, bodyInsertAt, bodySkeleton, formatRow, insertBlock, insert
 import { findRow, spanText } from "../../ledger-read.js";
 import { createParseIndex } from "../../parse-index.js";
 import { perIdRefusal, perIdRow, titleProblem } from "../refusals.js";
-import type { Planner } from "../types.js";
+import type { CellReceiptFacts, Planner } from "../types.js";
 import { summaryKey, checkParsedLedger } from "../../ledger-check.js";
 import { replayCommand } from "../../cli-preview.js";
 import { shellQuote } from "../../cli-text.js";
@@ -49,9 +49,8 @@ export const planCell: Planner<CellInput> = (snap, { verb, ids, next, to }) => {
   const index = batch ? createParseIndex(() => ledger) : undefined;
   const problems: CliResult[] = [];
   const edits: LineEdit[] = [];
-  const receipts: string[] = [];
+  const changes: CellReceiptFacts["changes"] = [];
   const skipped: string[] = [];
-  const describe = (value: string) => verb === "priority" ? value || "(none)" : value;
   for (const id of ids) {
     const found = index ? index.findRow(id) : findRow(ledger, id);
     if (!found) { problems.push(missingIssue(verb, id)); continue; }
@@ -66,10 +65,10 @@ export const planCell: Planner<CellInput> = (snap, { verb, ids, next, to }) => {
       }
     }
     const from = found.row[verb];
-    if (batch && from === next) { skipped.push(`#${id} already ${describe(next)}`); continue; }
+    if (batch && from === next) { skipped.push(id); continue; }
     const line = found.row.line;
     edits.push({ line, text: replaceCell(loaded.lines[line - 1]!, verb === "priority" ? 2 : 1, next) });
-    receipts.push(`#${id} ${verb} ${describe(from)} → ${describe(next)}`);
+    changes.push({ id, from });
   }
   if (problems.length > 0) {
     if (!batch) return problems[0]!;
@@ -81,10 +80,8 @@ export const planCell: Planner<CellInput> = (snap, { verb, ids, next, to }) => {
   }
   return {
     change: { edits },
-    gate: {
-      ...(skipped.length ? { report: `${skipped.join("; ")}\n` } : {}),
-      receipt: receipts.join(", "),
-    },
+    gate: {},
+    receiptFacts: { verb, next, changes, skipped },
     ...(batch ? { finish: (result: CliResult) => result.meta ? { ...result, meta: { ...result.meta, ids } } : result } : {}),
   };
 };
@@ -587,7 +584,10 @@ export const planReopen: Planner<ReopenInput> = (snap, { idText, reopenStatus, w
       return { change: { unchanged: { preview: dryRun, diff: false, snapshotNote: true } }, gate: {} };
     }
     const edit = { line: found.row.line, text: replaceCell(loaded.lines[found.row.line - 1]!, 1, wanted) };
-    return { change: { edits: [edit] }, gate: { receipt: `#${idText} status ${found.row.status} → ${wanted}` } };
+    return {
+      change: { edits: [edit] }, gate: {},
+      receiptFacts: { verb: "status", next: wanted, changes: [{ id: idText, from: found.row.status }], skipped: [] },
+    };
   }
   // Closed rows may carry summaries that cannot be a body heading (older
   // ledgers); reopening needs one, so name the fix instead of failing the gate.

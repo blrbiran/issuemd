@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { normalizeDocument } from "./io.js";
 import { parseLedger } from "./ledger.js";
 import { createParseIndex, type ParseIndex } from "./parse-index.js";
+import { ledgerLines, scanSections, type Section } from "./sections.js";
 
 /** Short content hash. Callers choose bytes or decoded text by contract. */
 export function snapshotOf(source: string | Buffer): string {
@@ -14,12 +15,15 @@ export function ledgerDocument(raw: Buffer) {
   const src = raw.toString("utf8");
   let parsed: ReturnType<typeof parseLedger> | undefined;
   let index: ParseIndex | undefined;
+  let sections: Section[] | undefined;
   const parse = () => parsed ??= parseLedger(src);
   return {
     raw,
     src,
     parsed: parse,
     index: () => index ??= createParseIndex(parse),
+    sections: (): readonly Section[] => sections ??= scanSections(src),
+    sectionText: ({ line_start, line_end }: Section) => (parsed?.lines ?? ledgerLines(src)).slice(line_start - 1, line_end).join("\n"),
     writeDocument: () => normalizeDocument(src),
     textSnapshot: () => snapshotOf(src),
     byteSnapshot: () => snapshotOf(raw),

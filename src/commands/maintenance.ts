@@ -16,6 +16,7 @@ import { Values } from "../cli-shared.js";
 import { existsSync } from "node:fs";
 import { testStage } from "../io.js";
 import { prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
+import { jsonPayload } from "../cli-envelope.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, ok, CliResult, RetryMeta } from "../cli-result.js";
 import { youngDeadHolderWaitMs, describeSentinel, readLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "../lock.js";
@@ -40,12 +41,12 @@ export function cmdUnlock(context: RunContext, rest: string[], v: Values): CliRe
   const envelope = (code: number, removed: boolean, detail?: RetryMeta) => v.json
     ? {
       code,
-      stdout: JSON.stringify({
+      stdout: jsonPayload({
         ok: code === 0, code, command: "unlock", lock: { ...info, raw: undefined }, checks, removed,
         dryRun: !!v["dry-run"], ...(legacy ? { legacy: true } : {}),
         ...(code === 0 ? { receipt: unlockReceipt(file, info.kind !== "missing", !!v["dry-run"]) } : {}),
         ...(detail ? { reason: detail.reason, snapshot: detail.snapshot } : {}),
-      }) + "\n",
+      }),
       stderr: code === 0 ? "" : lines.join("\n") + "\n",
     }
     : undefined;

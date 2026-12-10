@@ -783,7 +783,7 @@ function evidenceReachableBodies(ledger: Ledger, archive: ArchiveCheckRead | und
  * evidence marker outside its own open body, a criteria pointer on an open id,
  * a marker without its label line, a moved-criteria cell without its pointer.
  */
-function checkArchiveMarkers(ledger: Ledger) {
+function checkArchiveMarkers(ledger: Ledger, openIds: IdSet) {
   const { warnings } = ledger;
   checkMovedCriteriaCells(ledger);
   if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived "))) return;
@@ -794,7 +794,9 @@ function checkArchiveMarkers(ledger: Ledger) {
   for (const marker of inPlaceMarkers(ledger)) {
     if (marker.inKeptBody) continue;
     const group = `${marker.kind}\0${marker.id}\0${marker.sha16}`;
-    inPlace.set(group, [...(inPlace.get(group) ?? []), marker]);
+    const entries = inPlace.get(group);
+    if (entries === undefined) inPlace.set(group, [marker]);
+    else entries.push(marker);
   }
   for (const own of inPlace.values()) {
     if (own.length < 2) continue;
@@ -840,7 +842,9 @@ function checkArchiveMarkers(ledger: Ledger) {
     });
   }
   for (const pointer of archivedPointers(ledger)) {
-    if (pointer.kind !== "criteria" || !openId(ledger, pointer.id)) continue;
+    if (pointer.kind !== "criteria") continue;
+    const id = parseId(pointer.id);
+    if (id === undefined || !openIds.has(id)) continue;
     warnings.push({
       code: "W278", id: pointer.id, line: pointer.line,
       message: `#${pointer.id} is open but 附录 has a criteria archive pointer for it (frame sha256 ${pointer.sha16}); criteria move out only from a closed row — restore the cell by hand or remove the pointer`,
@@ -1001,7 +1005,7 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
  * advisory summary of frames nothing leads to. All are reported against the
  * ledger line they concern; archive-file lines are named in the message.
  */
-function checkArchiveFile(ledger: Ledger, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean, source?: CheckFrameSource): FrameDiagnostics {
+function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean, source?: CheckFrameSource): FrameDiagnostics {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
   const inPlace = inPlaceMarkers(ledger);
@@ -1034,7 +1038,9 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveCheckRead, notes: Clos
   const byKindId = new Map<string, typeof pointers>();
   for (const pointer of pointers) {
     const group = `${pointer.kind}\0${pointer.id}`;
-    byKindId.set(group, [...(byKindId.get(group) ?? []), pointer]);
+    const entries = byKindId.get(group);
+    if (entries === undefined) byKindId.set(group, [pointer]);
+    else entries.push(pointer);
   }
   const kept = new Set(archiveInventory(ledger).archives.map(({ id }) => id));
   // A missing archive is usually a copied or renamed ledger (#258): say so,
@@ -1054,8 +1060,11 @@ function checkArchiveFile(ledger: Ledger, archive: ArchiveCheckRead, notes: Clos
       w278(`#${id} has ${own.length} ${what}s (${own.map(({ line }) => `L${line}`).join(", ")}); keep the one for the current frame`);
       continue;
     }
-    const closed = rowHolding(ledger.rows.closed, id) !== undefined;
-    const open = openId(ledger, id);
+    // The checker already indexed both tables for counts and diagnostics.
+    // This only needs membership, not whichever overlapping row came first.
+    const wanted = parseId(id);
+    const closed = wanted !== undefined && ids.closed.has(wanted);
+    const open = wanted !== undefined && ids.open.has(wanted);
     if (kind === "body" && open) {
       // The frame may hold text the open body no longer has (an older client
       // reopened it without restoring): never advise deleting it blind.
@@ -1432,8 +1441,8 @@ function readCloseNotes(parsed: Ledger, checkSource: CheckFrameSource | undefine
   return closeNotes;
 }
 /** Full-scope archive facts: archive markers and evidence entries. */
-function checkArchiveFacts(ledger: Ledger, file: string, options: ParsedCheckOptions, checkSource: CheckFrameSource | undefined) {
-  checkArchiveMarkers(ledger);
+function checkArchiveFacts(ledger: Ledger, file: string, options: ParsedCheckOptions, checkSource: CheckFrameSource | undefined, openIds: IdSet) {
+  checkArchiveMarkers(ledger, openIds);
   checkEvidenceEntries(ledger, file, options.archive, checkSource);
 }
 
@@ -1456,7 +1465,7 @@ function checkAppendixAndGuide(ledger: Ledger, limits: EffectiveLimits) {
 }
 /** The table/body checks under the E120 guard; returns the effective limits the full block reuses. */
 function checkTablesAndBodies(
-  ledger: Ledger, open: RowId[], closed: RowId[], ids: { open: IdSet; closed: IdSet }, errors: Diagnostic[],
+  ledger: Ledger, { open, closed }: { open: RowId[]; closed: RowId[] }, ids: { open: IdSet; closed: IdSet }, errors: Diagnostic[],
   pendingAdvice: { id: string; warning: Diagnostic }[], options: ParsedCheckOptions, scanBody: ReadBodyScan | undefined,
   full: boolean, scope: CheckScope,
 ): EffectiveLimits {
@@ -1565,7 +1574,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
 
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   if (!errors.some(({ code }) => code === "E120")) {
-    const limits = checkTablesAndBodies(ledger, open, closed, ids, errors, pendingAdvice, options, scanBody, full, scope);
+    const limits = checkTablesAndBodies(ledger, { open, closed }, ids, errors, pendingAdvice, options, scanBody, full, scope);
     if (full) {
       // errors-scope: skip
       checkAppendixAndGuide(ledger, limits);
@@ -1591,11 +1600,11 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   });
   if (full) {
     // errors-scope: skip
-    checkArchiveFacts(ledger, file, options, checkSource);
+    checkArchiveFacts(ledger, file, options, checkSource, ids.open);
     // errors-scope: end
   }
   const archive = options.archive || options.archiveSource
-    ? checkArchiveFile(ledger, options.archive ?? sourceAsCheckRead(options.archiveSource!), closeNotes, options.includeUnclaimedFrames === true, checkSource)
+    ? checkArchiveFile(ledger, ids, options.archive ?? sourceAsCheckRead(options.archiveSource!), closeNotes, options.includeUnclaimedFrames === true, checkSource)
     : undefined;
   // Round 61: resolve W201 advice once the report is final. The old path reran
   // checkParsedLedger on the same source and then built and checked a whole

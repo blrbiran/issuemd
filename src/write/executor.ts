@@ -55,7 +55,7 @@ import {
 import { parsePlanToken } from "../body-manifest.js";
 import { noChanges } from "./noop.js";
 import { openWriteSnapshot, type OpenHow, type WriteSnapshot } from "./snapshot.js";
-import type { ApplyPolicy, ArchivePreview, ExpungeToTarget, FileTarget, InputThunk, NoGate, Planner, PlannerInput, PreviewGuard, WritePlan } from "./types.js";
+import type { ApplyPolicy, ArchivePreview, CellReceiptFacts, ExpungeToTarget, FileTarget, InputThunk, NoGate, Planner, PlannerInput, PreviewGuard, WritePlan } from "./types.js";
 
 /** No guard: the verb applies directly, or through `--if-unchanged`. */
 export const UNGUARDED: ApplyPolicy = { guard: { kind: "none" } };
@@ -124,6 +124,15 @@ function misconfigured(what: string): never {
 
 const ungated = (plan: WritePlan): plan is Extract<WritePlan, { gate: NoGate }> => "none" in plan.gate;
 
+function renderCellReceipt({ verb, next, changes, skipped }: CellReceiptFacts): Pick<CommitOptions, "report" | "receipt"> {
+  const describe = (value: string) => verb === "priority" ? value || "(none)" : value;
+  const wanted = describe(next);
+  return {
+    ...(skipped.length ? { report: `${skipped.map((id) => `#${id} already ${wanted}`).join("; ")}\n` } : {}),
+    receipt: changes.map(({ id, from }) => `#${id} ${verb} ${describe(from)} → ${wanted}`).join(", "),
+  };
+}
+
 /** The token check, the no-op, the ungated preview and the commit branch for one plan. */
 function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, snap: WriteSnapshot, plan: WritePlan, wrap: (result: CliResult) => CliResult): CliResult {
   const finish = (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview } = {}) =>
@@ -161,8 +170,9 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     if (token == null) misconfigured("an ungated preview needs a plan token");
     return finish(ungatedPreview(file, loaded, candidate, token, plan.ungatedPreview));
   }
-  const report = gatesApply != null && dryRun ? { report: `${plan.gate.report ?? ""}plan: ${gatesApply}\n` } : {};
-  const options = { ...plan.gate, ...report, baselineWarnings: { parsed: snap.source.ledger, warnings: snap.source.warnings }, ...(apply ? { apply } : {}) };
+  const gate = plan.receiptFacts ? { ...plan.gate, ...renderCellReceipt(plan.receiptFacts) } : plan.gate;
+  const report = gatesApply != null && dryRun ? { report: `${gate.report ?? ""}plan: ${gatesApply}\n` } : {};
+  const options = { ...gate, ...report, baselineWarnings: { parsed: snap.source.ledger, warnings: snap.source.warnings }, ...(apply ? { apply } : {}) };
   // A token that gates the apply rides on every successful result, before
   // `finish` adds its `extra`.
   const planned = (result: CliResult): CliResult => gatesApply != null && result.code === 0 && result.meta

@@ -9,6 +9,7 @@ import type { CliResult } from "../cli-result.js";
 import type { RunContext } from "../cli-preview.js";
 import { executeWrite } from "./executor.js";
 import { openWriteSnapshot } from "./snapshot.js";
+import { planCell } from "./planners/issue.js";
 import type { ApplyPolicy, ExpungeToTarget, FileTarget, WritePlan } from "./types.js";
 import { payloadSha, type FrameInput } from "../archive-file.js";
 import { setArchivedPointer } from "../ledger-edit.js";
@@ -1553,5 +1554,19 @@ test("a plan's commit branch admits only its own parts (checked statically)", ()
   // @ts-expect-error nor an ungated preview
   const ungatedPreview: WritePlan = { change, gate: none, ungatedPreview: { report: "", warnings: [] } };
   expect([...fits, targetAndFrames, targetReplans, gatedFiles, ungatedFrames, ungatedTarget, ungatedUnchanged, ungatedToken, ungatedLate, ungatedPreview].length).toBe(13);
+});
+
+test("cell changes stay structured in the plan and the executor renders the batch", () => {
+  const { path } = fresh("canonical-clean.md");
+  const context: RunContext = { argv: [], reads: [], file: path };
+  const snap = openWriteSnapshot(context, path, true);
+  if ("code" in snap) throw new Error(snap.stderr);
+  const input = { verb: "priority" as const, ids: ["2", "3"], next: "", to: undefined };
+  const plan = planCell(snap, input);
+  expect(plan).toMatchObject({ receiptFacts: { verb: "priority", next: "", changes: [{ id: "2", from: "P1" }, { id: "3", from: "P2" }], skipped: [] } });
+  const result = executeWrite(context, path, true, { guard: { kind: "none" } }, planCell, input);
+  expect(result.code).toBe(0);
+  expect(result.meta?.receipt).toBe("preview: #2 priority P1 → (none), #3 priority P2 → (none)");
+  expect(result.meta?.ids).toEqual(["2", "3"]);
 });
 

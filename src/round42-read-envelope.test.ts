@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "./cli.js";
+import * as help from "./cli-help.js";
 import { tempDir } from "../tests/kit.js";
 
 const canonical = fileURLToPath(new URL("../fixtures/canonical-clean.md", import.meta.url));
@@ -112,6 +113,26 @@ test("show keeps the bytes of its id-miss envelope and text output", async () =>
   expect(await run(["show", canonical, "9999"])).toEqual({ code: 1, stdout: "(no such issue: 9999)\n", stderr: "" });
 });
 
+
+test("dispatch resolves the command table's output mode including conditional limits and unlock", () => {
+  expect(typeof help.commandMode).toBe("function");
+  expect(help.commandMode("limits")).toBe("write");
+  expect(help.commandMode("limits", true)).toBe("read");
+  expect(help.commandMode("show")).toBe("read");
+  expect(help.commandMode("unlock")).toBe("standalone");
+  expect(help.commandMode("toString")).toBeUndefined();
+});
+
+test("a preview-gate refusal does not add the id that a dispatched failure gets", async () => {
+  const [before, after] = await Promise.all([
+    run(["close", canonical, "9999", "--json", "--if-unchanged", "wrong"]),
+    run(["close", canonical, "9999", "--json"]),
+  ]);
+  expect(before.code).toBe(2);
+  expect(before.stdout).toBe(JSON.stringify({ ok: false, code: 2, command: "close", error: before.stderr.trimEnd() }) + "\n");
+  expect(after.code).toBe(1);
+  expect(after.stdout).toBe(JSON.stringify({ ok: false, code: 1, command: "close", error: after.stderr.trimEnd(), id: "9999" }) + "\n");
+});
 
 test("limits --id is a read command for help parse failures", async () => {
   const result = await run(["limits", canonical, "--id", "2", "--help", "--json", "--bogus"]);

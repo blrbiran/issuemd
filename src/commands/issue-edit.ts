@@ -13,6 +13,7 @@ import { measureBody, PRIORITIES } from "../ledger-check.js";
 import { unescapeCell } from "../ledger-edit.js";
 import { findRow } from "../ledger-read.js";
 import { COMMANDS } from "../cli-help.js";
+import { jsonPayload } from "../cli-envelope.js";
 import { badIdText, err, ok, CliResult } from "../cli-result.js";
 import { titleProblem } from "../write/refusals.js";
 import { extraArguments } from "./write-shared.js";
@@ -38,7 +39,7 @@ function cmdLimitsForId(file: string, id: string, v: Values): CliResult {
   const { bodyBytes: maxBytes, bodyLines: maxLines } = effectiveLimits(ledger);
   const limits = { bodyBytes: maxBytes, bodyLines: maxLines };
   const remaining = { bodyBytes: maxBytes - bodyBytes, bodyLines: maxLines - bodyLines };
-  if (v.json) return ok(JSON.stringify({ file, snapshot: loaded.byteSnapshot(), id, bodyBytes, bodyLines, limits, remaining }, null, 2) + "\n");
+  if (v.json) return ok(jsonPayload({ file, snapshot: loaded.byteSnapshot(), id, bodyBytes, bodyLines, limits, remaining }, "pretty"));
   return ok(`#${id} body: ${bodyBytes} bytes / limit ${maxBytes} (${remaining.bodyBytes} remaining), ` +
     `${bodyLines} lines / limit ${maxLines} (${remaining.bodyLines} remaining)\n`);
 }

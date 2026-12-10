@@ -1,7 +1,6 @@
 /**
  * Small, CLI-wide helpers that depend only on the standard library or on
- * modules outside `cli.ts`: argument merging, the JSON envelope for read
- * failures, archive-name hints and the two "this ledger cannot be used"
+ * modules outside `cli.ts`: argument merging, archive-name hints and the two "this ledger cannot be used"
  * refusals.
  *
  * They live here so `cli.ts` keeps only dispatch, command flow and the write
@@ -20,18 +19,6 @@ import { expungedIds, type parseLedger } from "./ledger.js";
 import { labelName } from "./ledger-edit.js";
 import { readLedgerDocument, type LedgerDocument } from "./ledger-document.js";
 import { STATUS_CLASSES } from "./statuses.js";
-
-/** Write commands whose second positional (after FILE) is one issue id. */
-export const PER_ID_WRITES = new Set<string>(["close", "reopen", "status", "rename", "body", "criteria", "narrow", "priority", "split", "prune"]);
-
-/** The `--json` failure envelope for a read command. */
-export function jsonReadFailure(command: string, result: CliResult): CliResult {
-  const { code, stderr, meta } = result;
-  if (code === 0 || result.stdout !== "") return result;
-  // `show` id misses already include the requested id and ledger snapshot.
-  const body = { ok: false, code, command, id: meta?.id, error: stderr.trimEnd(), snapshot: meta?.snapshot };
-  return { code, stdout: JSON.stringify(body) + "\n", stderr };
-}
 
 /**
  * `list` accepts the same filter more than once; parseArgs keeps only the

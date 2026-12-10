@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkLedgerWithIndex } from "./ledger-check.js";
-import { parseLedger } from "./ledger.js";
+import { MISSING_ARCHIVE_ADVICE, parseLedger } from "./ledger.js";
 import { built } from "../tests/built.js";
 import { canonical, tempDir } from "../tests/kit.js";
 
@@ -131,4 +131,46 @@ test.skipIf(!hasBase)("the CLI text, --json and --strict bytes are unchanged on 
       expect({ args, ...ours }).toEqual({ args, ...theirs });
     }
   }
+});
+
+const marker = (id: string, kind = "body") => `<!-- issuemd:archived kind=${kind} key=${id} sha256=0123456789abcdef -->`;
+
+function missingArchiveLedger(count: number): string {
+  const rows = Array.from({ length: count }, (_, n) => `| ${21 + n} | 已修 | | Closed ${n} | Done |`);
+  const markers = Array.from({ length: count }, (_, n) => marker(String(21 + n)));
+  return canonical.replace("\n## 正文\n", `${rows.join("\n")}\n\n## 正文\n`).trimEnd() + "\n\n" +
+    [...markers, marker("20"), marker("20a"), marker("99999999999999999"), marker("2", "criteria"), marker("3"), marker("3")].join("\n") + "\n";
+}
+
+test("archive pointer ownership handles ranges and misses without scanning the tables per pointer", () => {
+  const parsed = parseLedger(missingArchiveLedger(96));
+  let scans = 0;
+  for (const table of ["open", "closed"] as const) {
+    parsed.rows[table] = new Proxy(parsed.rows[table], {
+      get(rows, key, receiver) {
+        if (key === "find") scans++;
+        return Reflect.get(rows, key, receiver);
+      },
+    });
+  }
+  const report = checkLedgerWithIndex(parsed, "ledger.md", { archive: { name: "ledger.archive.md", missing: true } });
+  const missing = report.warnings.filter((warning) => warning[MISSING_ARCHIVE_ADVICE] !== undefined);
+  expect(missing.map(({ id }) => id)).toEqual([...Array.from({ length: 96 }, (_, n) => String(21 + n)), "20"]);
+  const w278 = report.warnings.filter(({ code }) => code === "W278");
+  expect(w278.filter((warning) => warning[MISSING_ARCHIVE_ADVICE] === undefined).map(({ id }) => id)).toEqual(["20a", "99999999999999999", "2", "3"]);
+  expect(scans).toBeLessThan(16);
+});
+
+test.skipIf(!hasBase)("text folds only missing archive pointers while JSON preserves the mixed W278 group", () => {
+  const dir = tempDir("issuemd-check-missing-group-");
+  const path = join(dir, "ledger.md");
+  writeFileSync(path, missingArchiveLedger(96));
+  const args = ["check", path];
+  const candidate = built("bin/issuemd.js");
+  const baseBin = join(BASE.pathname, "bin", "issuemd.js");
+  const text = cli(candidate, args);
+  expect(text.stdout).toContain("97 archive pointer(s)/marker(s)");
+  expect(text.stdout).toContain("… (1 more, use --json for all)");
+  expect(text).toEqual(cli(baseBin, args));
+  expect(cli(candidate, [...args, "--json"])).toEqual(cli(baseBin, [...args, "--json"]));
 });
