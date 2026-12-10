@@ -40,8 +40,8 @@
  * imports and helpers are left for the type checker (noUnusedLocals) to point
  * at.
  */
-import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { cpSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,19 +62,21 @@ if (args.includes("--apply")) {
   process.exit(2);
 }
 const corpusPath = resolve(option("--corpus", join(root, "golden/corpus.json.gz")));
-// --all enumerates every test file under src/ and tests/ (recursively); it is
-// what the mutation proof needs. Without it only the explicit --files pattern
-// (default: src/round*) is scanned.
-const filesPattern = new RegExp(option("--files", "^src/round\\d+[^/]*\\.test\\.ts$"));
+// Both the default and --all discover suites recursively. An explicit
+// --files may select a synthetic fixture for diagnostics, never for approval.
+const filesPattern = new RegExp(option("--files", "^tests/.+\\.test\\.[cm]?[tj]s$"));
 const all = args.includes("--all");
 const listPath = option("--list", undefined);
 const approvalPath = option("--apply-approved", undefined);
 
-const ALLOWED_MODULES = new Set(["bun:test", "node:fs", "node:path", "node:os", "../tests/kit.js", "./kit.js", "../tests/round42-fixtures.js", "./round42-fixtures.js", "./cli.js", "../src/cli.js"]);
+const pathOf = (file) => relative(root, file).replaceAll("\\", "/");
+const movesFile = join(root, "scripts/test-layout-moves.json");
+const oldPath = new Map(Object.entries(existsSync(movesFile) ? JSON.parse(readFileSync(movesFile, "utf8")) : {}).map(([old, live]) => [live, old]));
+const ALLOWED_MODULES = new Set(["bun:test", "node:fs", "node:path", "node:os"]);
 const CLI_NAMES = new Set(["run"]);
-const KIT_MODULES = new Set(["../tests/kit.js", "./kit.js", "../tests/round42-fixtures.js", "./round42-fixtures.js"]);
+const KIT_MODULES = new Set(["tests/kit.js", "tests/ledger-fixtures.js"]);
 const KIT_NAMES = new Set(["archiveWrites", "canonical", "canonicalLedger", "tempDir", "makeFixture", "writer", "writerInDirs", "round42Fixtures"]);
-const FORBIDDEN = /\b(?:spawn|spawnSync|execFile|execFileSync|execSync|fork|Worker|chdir|setTimeout|setInterval|performance|cpuUsage|hrtime|symlinkSync|linkSync|chmodSync|utimesSync|renameSync|watch|mock|Promise\.all|Promise\.race|readFileSync\(0|expungedTo|rawStdout|prePublishLedgerRace)\b|process\.env|process\.platform|__test|ISSUEMD_|built\(|import\.meta\.(?!url\b)\w+|new URL\((?!["'`]\.\.\/fixtures\/)/;
+const FORBIDDEN = /\b(?:spawn|spawnSync|execFile|execFileSync|execSync|fork|Worker|chdir|setTimeout|setInterval|performance|cpuUsage|hrtime|symlinkSync|linkSync|chmodSync|utimesSync|renameSync|watch|mock|Promise\.all|Promise\.race|readFileSync\(0|expungedTo|rawStdout|prePublishLedgerRace)\b|process\.env|process\.platform|__test|ISSUEMD_|built\(|import\.meta\.(?!url\b)\w+/;
 
 /** The name as the test runner prints it: JS string escapes resolved. */
 const unescape = (name) => name.replace(/\\(.)/g, (_, char) => ({ n: "\n", t: "\t" })[char] ?? char);
@@ -97,30 +99,28 @@ for (const item of corpus.cases) {
 // Round 75 (Task 10): a live test that makes exactly the call a frozen retired
 // case expects is judged against that case (mergeHarvest's `retiredLive`),
 // so retiring a test does not orphan a later test that repeats its scenario.
-const liveCase = new Map();
+const casesById = new Map(corpus.cases.map((item) => [item.id, item]));
 for (const [id, live] of Object.entries(corpus.retiredLive ?? {})) {
-  const item = corpus.cases.find((candidate) => candidate.id === id);
+  const item = casesById.get(id);
   if (!item) continue;
   for (const source of live.sources ?? []) {
     if (!bySource.has(source)) bySource.set(source, []);
     bySource.get(source).push(item);
   }
-  for (const site of live.sites ?? []) liveCase.set(site, item);
 }
 
-function imports(text) {
+function imports(text, file) {
   const names = new Map();
   for (const match of text.matchAll(/^import\s+(?:type\s+)?([^;]*?)\s+from\s+["']([^"']+)["'];?/gm)) {
-    const [, clause, module] = match;
-    const specs = [];
+    const [, clause, specifier] = match;
+    const module = specifier.startsWith(".") ? pathOf(resolve(dirname(file), specifier)) : specifier;
     const braces = /\{([^}]*)\}/.exec(clause);
     if (braces) for (const part of braces[1].split(",")) {
-      const name = part.trim().replace(/^type\s+/, "").split(/\s+as\s+/).pop();
-      if (name) specs.push(name);
+      const [exported, name = exported] = part.trim().replace(/^type\s+/, "").split(/\s+as\s+/);
+      if (name) names.set(name, { module, exported });
     }
     const head = clause.replace(/\{[^}]*\}/, "").replace(/,/g, " ").trim();
-    for (const word of head.split(/\s+/)) if (word && word !== "*" && word !== "as") specs.push(word);
-    for (const name of specs) names.set(name, module);
+    for (const name of head.split(/\s+/)) if (name && name !== "*" && name !== "as") names.set(name, { module });
   }
   return names;
 }
@@ -140,9 +140,9 @@ function helpers(text) {
 
 
 function judge(file) {
-  const rel = relative(root, file);
+  const rel = pathOf(file);
   const text = readFileSync(file, "utf8");
-  const imported = imports(text);
+  const imported = imports(text, file);
   const local = helpers(text);
   const describes = describeRanges(file);
   const results = [];
@@ -167,16 +167,24 @@ function judge(file) {
         if (seen.has(name)) continue;
         seen.add(name);
         if (local.has(name) && !CLI_NAMES.has(name)) code.push(local.get(name));
-        const module = imported.get(name);
-        if (module && !ALLOWED_MODULES.has(module)) reasons.push(`imports ${name} from ${module}`);
-        // Final review I3: only the kits' pure fixture writers.
-        if (module && KIT_MODULES.has(module) && !KIT_NAMES.has(name)) reasons.push(`kit ${name}`);
-        if (module && (module === "./cli.js" || module === "../src/cli.js") && !CLI_NAMES.has(name)) reasons.push(`cli ${name}`);
+        const binding = imported.get(name);
+        if (!binding) continue;
+        const { module, exported } = binding;
+        if (KIT_MODULES.has(module)) {
+          if (!KIT_NAMES.has(exported) || exported !== name) reasons.push(`kit ${name}`);
+        } else if (module === "src/cli.js") {
+          if (!CLI_NAMES.has(exported) || name !== exported) reasons.push(`cli ${name}`);
+        } else if (!ALLOWED_MODULES.has(module)) reasons.push(`imports ${name} from ${module}`);
       }
     }
     for (const piece of code) {
       const bad = FORBIDDEN.exec(piece.text);
       if (bad) reasons.push(`uses ${bad[0]}`);
+      // Only literal URLs of fixtures/ against this module's URL are allowed.
+      for (const call of piece.text.matchAll(/new URL\(/g)) {
+        const target = /^(["'`])((?:\.\.\/)+fixtures\/[^"'`$\\?#]+)\1,\s*import\.meta\.url\)/.exec(piece.text.slice(call.index + call[0].length));
+        if (!target || !pathOf(resolve(dirname(file), target[2])).startsWith("fixtures/")) reasons.push("uses new URL(");
+      }
     }
     const cases = bySource.get(source) ?? [];
     if (cases.length === 0) reasons.push("no corpus case");
@@ -191,14 +199,13 @@ function judge(file) {
     if (cases.some(staleToken)) reasons.push("apply token the replay cannot rebind");
     if (cases.some((item) => !item.expected && !item.nondeterministic)) reasons.push("unrecorded case");
     if (corpus.skippedSources?.[source]) reasons.push(`${corpus.skippedSources[source]} skipped call(s)`);
-    const sites = new Set(cases.flatMap((item) => item.sites ?? []));
-    // A call site of a live test that a retired case's frozen expectation
-    // covers counts as recorded too (retiredLive).
+    const sites = new Set(cases.flatMap((item) => [...(item.sites ?? []), ...(corpus.retiredLive?.[item.id]?.sites ?? [])]));
+    // A frozen case can prove a relocated call only for tests that own that case.
     for (const piece of code) {
       const lines = piece.text.split("\n");
       lines.forEach((line, offset) => {
         const site = `${rel}:${piece.start + offset}`;
-        if (/\b(?:run|runForBin)\(/.test(line) && !sites.has(site) && !liveCase.has(site)) reasons.push(`call site L${piece.start + offset} not in corpus`);
+        if (/\b(?:run|runForBin)\(/.test(line) && !sites.has(site)) reasons.push(`call site L${piece.start + offset} not in corpus`);
       });
     }
     const chain = describes.filter((d) => d.offset < range.offset && range.endOffset <= d.endOffset).map((d) => d.name);
@@ -214,18 +221,15 @@ function judge(file) {
  */
 export function retirableCandidates() {
   if (corpus.sourcesStale) return { stale: true, candidates: [], total: 0, files: 0, reasonCounts: {} };
-  // --all: every test file under src/ and tests/, recursively. Otherwise the
-  // explicit --files pattern decides (it may name a fixture or one directory).
-  const files = [join(root, "src"), join(root, "tests")].flatMap((directory) => readdirSync(directory, { recursive: true })
-    .map((name) => join(directory, name)))
-    .filter((path) => all ? /\.test\.[cm]?[tj]s$/.test(basename(path)) : filesPattern.test(relative(root, path)))
-    // A --files pattern may select a directory (src/write); it has no tests.
-    .filter((path) => { try { return lstatSync(path).isFile(); } catch { return false; } });
+  const directory = join(root, "tests");
+  const files = readdirSync(directory, { recursive: true }).map((name) => join(directory, name))
+    .filter((path) => all ? /\.test\.[cm]?[tj]s$/.test(basename(path)) : filesPattern.test(pathOf(path)))
+    .filter((path) => lstatSync(path).isFile());
   const retirable = [];
   const reasonCounts = {};
   let total = 0;
   const judged = files.map((file) => ({ file, ...judge(file) }));
-  const keepers = dateKeepers(judged.flatMap(({ results }) => results.map((result) => ({ key: `${result.file}\u0000${result.name}`, cases: result.items }))));
+  const keepers = dateKeepers(judged.flatMap(({ results }) => results.map((result) => ({ key: `${result.file}\u0000${result.name}`, sortKey: `${oldPath.get(result.file) ?? result.file}\u0000${result.name}`, cases: result.items }))));
   for (const { results } of judged) for (const result of results) {
     const verbs = keepers.get(`${result.file}\u0000${result.name}`);
     if (verbs) result.reasons.push(`kept as the date witness for ${verbs.join(", ")}`);

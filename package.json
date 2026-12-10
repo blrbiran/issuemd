@@ -48,7 +48,7 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
-    "test": "node scripts/build.mjs --out .dist-test && bun test src tests",
+    "test": "node scripts/build.mjs --out .dist-test && bun test tests",
     "golden": "node scripts/golden.mjs verify",
     "prepack": "npm run build"
   },

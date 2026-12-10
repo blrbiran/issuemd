@@ -333,8 +333,9 @@ export function mergeHarvest(previous, entries, retired, allLiveSources, { parti
   };
 }
 
-/** Whether `harvest --tests <value>` runs less than the whole suite (anything but the default `src tests`): it then prunes nothing. */
-export const partialHarvest = (tests) => tests !== undefined && tests !== "src tests";
+/** Whether `harvest --tests <value>` runs less than the whole suite (anything but the default `tests`): it then prunes nothing. */
+export const TEST_ROOT = "tests";
+export const partialHarvest = (tests) => tests !== undefined && tests !== TEST_ROOT;
 
 /**
  * Rewrite one harvested call onto $CASE/d0…dN, adding the contents of its
@@ -502,12 +503,13 @@ export function dateReasons(cases) {
  */
 export function dateKeepers(tests) {
   const first = new Map();
-  for (const { key, cases } of tests) {
+  for (const { key, cases, sortKey = key } of tests) {
     for (const verb of new Set(cases.filter((item) => item.dateDependent).map((item) => item.argv[0]))) {
-      if (first.get(verb) === undefined || key < first.get(verb)) first.set(verb, key);
+      const prior = first.get(verb);
+      if (prior === undefined || sortKey < prior.sortKey) first.set(verb, { key, sortKey });
     }
   }
   const kept = new Map();
-  for (const [verb, key] of first) kept.set(key, [...(kept.get(key) ?? []), verb].sort());
+  for (const [verb, { key }] of first) kept.set(key, [...(kept.get(key) ?? []), verb].sort());
   return kept;
 }

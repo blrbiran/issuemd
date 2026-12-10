@@ -1,0 +1,144 @@
+import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { run } from "../../src/cli.js";
+import { inventoryCloseNotes, serializeCloseNote } from "../../src/close-notes.js";
+import { closeNotesPreserved } from "../../src/close-note-protection.js";
+import { parseLedger } from "../../src/ledger.js";
+import { canonical, tempDir, pinnedDate } from "../kit.js";
+
+// Round 73: a pinned date lets the golden corpus replay these tests faithfully.
+pinnedDate("2026-12-08");
+
+// Round 40 §6 + §12 R8/N3 (dogfood #264): `close --note … --supersedes KEY`
+// appends a corrected note that marks an earlier one; the old frame stays.
+
+const root = tempDir("issuemd-round40-supersedes-");
+let seq = 0;
+const fresh = () => {
+  const dir = join(root, `${++seq}`);
+  mkdirSync(dir);
+  const path = join(dir, "x.md");
+  writeFileSync(path, canonical);
+  return { dir, path };
+};
+const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
+const show = async (path: string, id: string) => JSON.parse((await run(["show", path, id, "--json"])).stdout);
+/** #1 is closed in the fixture; give it note 1.1. */
+const withNote = async () => {
+  const f = fresh();
+  expect((await run(["close", f.path, "1", "--note", "原结论"])).code).toBe(0);
+  return f;
+};
+
+test("a bad KEY exits 2 and names the available keys", async () => {
+  const f = await withNote();
+  const before = sha(f.path);
+  const missing = await run(["close", f.path, "1", "--note", "更正", "--supersedes", "1.9"]);
+  expect(missing.code).toBe(2);
+  expect(missing.stderr).toContain("1.9");
+  expect(missing.stderr).toContain("available: 1.1");
+  const other = await run(["close", f.path, "1", "--note", "更正", "--supersedes", "2.1"]);
+  expect(other.code).toBe(2);
+  expect(other.stderr).toContain("available: 1.1");
+  const shape = await run(["close", f.path, "1", "--note", "更正", "--supersedes", "abc"]);
+  expect(shape.code).toBe(2);
+  expect(sha(f.path)).toBe(before);
+});
+
+test("a key already superseded exits 2; a replay is a no-op first (R8)", async () => {
+  const f = await withNote();
+  expect((await run(["close", f.path, "1", "--note", "更正", "--supersedes", "1.1"])).code).toBe(0);
+  const before = sha(f.path);
+  const replay = await run(["close", f.path, "1", "--note", "更正", "--supersedes", "1.1", "--json"]);
+  expect(replay.code).toBe(0);
+  const envelope = JSON.parse(replay.stdout);
+  expect(envelope.duplicate).toBe(true);
+  expect(sha(f.path)).toBe(before);
+  const text = await run(["close", f.path, "1", "--note", "更正", "--supersedes", "1.1"]);
+  expect(text.stdout).toBe("(no changes)\n");
+
+  const again = await run(["close", f.path, "1", "--note", "再更正", "--supersedes", "1.1"]);
+  expect(again.code).toBe(2);
+  expect(again.stderr).toContain("1.1 is already superseded by 1.2");
+  expect(again.stderr).toContain("available: 1.2");
+  expect(sha(f.path)).toBe(before);
+  // Superseding the correction is fine.
+  expect((await run(["close", f.path, "1", "--note", "再更正", "--supersedes", "1.2"])).code).toBe(0);
+  const keys = (await show(f.path, "1")).closeNotes.map((note: Record<string, unknown>) => [note.key, note.supersedes ?? null, note.supersededBy ?? null]);
+  expect(keys).toEqual([["1.1", null, "1.2"], ["1.2", "1.1", "1.3"], ["1.3", "1.2", null]]);
+});
+
+test("dry-run plan binds supersedes and applies", async () => {
+  const f = await withNote();
+  const before = sha(f.path);
+  const preview = await run(["close", f.path, "1", "--note", "更正", "--supersedes", "1.1", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(sha(f.path)).toBe(before);
+  const plan = /plan: (\S+)/.exec(preview.stderr)?.[1];
+  expect(plan).toBeDefined();
+  // A different (also valid) choice would not match this plan.
+  const plain = await run(["close", f.path, "1", "--note", "更正", "--dry-run"]);
+  expect(/plan: (\S+)/.exec(plain.stderr)?.[1]).not.toBe(plan);
+  const applied = await run(["close", f.path, "1", "--note", "更正", "--supersedes", "1.1", "--if-plan", plan!]);
+  expect(applied.code).toBe(0);
+  expect(readFileSync(f.path, "utf8")).toContain("key=1.2 supersedes=1.1 lines=1");
+});
+
+test("--supersedes needs a note and one id", async () => {
+  const f = await withNote();
+  const before = sha(f.path);
+  for (const args of [
+    ["close", f.path, "1", "--supersedes", "1.1"],
+    ["close", f.path, "1", "--no-criteria", "--supersedes", "1.1"],
+    ["close", f.path, "1", "2", "--note", "x", "--status", "已修", "--supersedes", "1.1"],
+    ["close", f.path, "1", "--note", "x", "--supersedes", "1.1", "--supersedes", "1.1"],
+    ["close", f.path, "1", "--criteria-to-archive", "--dry-run", "--supersedes", "1.1"],
+  ]) {
+    const result = await run(args);
+    expect({ args, code: result.code }).toEqual({ args, code: 2 });
+    expect(result.stderr).toContain("--supersedes");
+  }
+  expect(sha(f.path)).toBe(before);
+});
+
+test("old frames without supersedes parse and preserve as before", () => {
+  const frame = serializeCloseNote("1", "2026-12-01", 1, ["旧"]);
+  expect(frame[1]).toBe("<!-- issuemd:close-note:v1 key=1.1 lines=1 -->");
+  const next = serializeCloseNote("1", "2026-12-02", 2, ["新"], "1.1");
+  expect(next[1]).toBe("<!-- issuemd:close-note:v1 key=1.2 supersedes=1.1 lines=1 -->");
+  expect(() => serializeCloseNote("1", "2026-12-02", 2, ["新"], "2.1")).toThrow();
+  expect(() => serializeCloseNote("1", "2026-12-02", 2, ["新"], "1.2")).toThrow();
+  const base = canonical.replace(/## 附录\n/, `## 附录\n\n${frame.join("\n")}\n`);
+  const ledger = parseLedger(base);
+  const inventory = inventoryCloseNotes(ledger);
+  expect(inventory.problems).toEqual([]);
+  expect(inventory.notes.map((note) => [note.key, note.supersedes])).toEqual([["1.1", undefined]]);
+  expect(closeNotesPreserved(ledger, parseLedger(base))).toBe(true);
+  const both = parseLedger(base.replace(`${frame.join("\n")}\n`, `${frame.join("\n")}\n\n${next.join("\n")}\n`));
+  const pair = inventoryCloseNotes(both);
+  expect(pair.problems).toEqual([]);
+  expect(pair.notes.map((note) => [note.key, note.supersedes])).toEqual([["1.1", undefined], ["1.2", "1.1"]]);
+});
+
+test("fix wave: a reopened row shows 重开前 before the supersede marks", async () => {
+  const f = await withNote();
+  expect((await run(["close", f.path, "1", "--note", "更正", "--supersedes", "1.1"])).code).toBe(0);
+  expect((await run(["reopen", f.path, "1"])).code).toBe(0);
+  const shown = await run(["show", f.path, "1"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stdout).toMatch(/关闭复核记录 1\.1（2026-12-08，L\d+，重开前，已被 1\.2 取代）/);
+  expect(shown.stdout).toMatch(/关闭复核记录 1\.2（2026-12-08，L\d+，重开前，取代 1\.1）/);
+});
+
+test("fix wave: a --dry-run replay of an applied --supersedes is (no changes) without a plan", async () => {
+  const f = await withNote();
+  expect((await run(["close", f.path, "1", "--note", "更正", "--supersedes", "1.1"])).code).toBe(0);
+  const before = sha(f.path);
+  const replay = await run(["close", f.path, "1", "--note", "更正", "--supersedes", "1.1", "--dry-run"]);
+  expect(replay.code).toBe(0);
+  expect(replay.stdout).toBe("(no changes)\n");
+  expect(replay.stderr).not.toContain("plan:");
+  expect(sha(f.path)).toBe(before);
+});

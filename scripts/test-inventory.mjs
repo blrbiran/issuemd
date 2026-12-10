@@ -61,10 +61,21 @@ function parse(xml) {
   return tests;
 }
 
-if (mode === "capture" && rest.length >= 1) {
+const fileMovesFile = new URL("./test-layout-moves.json", import.meta.url);
+const fileMoves = existsSync(fileMovesFile) ? JSON.parse(readFileSync(fileMovesFile, "utf8")) : {};
+const fileKey = (key) => key.split(" > ", 1)[0];
+const relocate = (key) => {
+  const file = fileKey(key);
+  return Object.hasOwn(fileMoves, file) ? fileMoves[file] + key.slice(file.length) : key;
+};
+
+if (mode === "from-junit" && rest.length === 2) {
+  const [xml, out] = rest;
+  writeFileSync(out, JSON.stringify(parse(readFileSync(xml, "utf8")), null, 1) + "\n", { flag: "wx" });
+} else if (mode === "capture" && rest.length >= 1) {
   const [out, ...paths] = rest;
   const xml = join(mkdtempSync(join(tmpdir(), "issuemd-inventory-")), "junit.xml");
-  const res = spawnSync("bun", ["test", ...(paths.length ? paths : ["src", "tests"]), "--reporter=junit", `--reporter-outfile=${xml}`], { stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, TZ: "UTC" } });
+  const res = spawnSync("bun", ["test", ...(paths.length ? paths : ["tests"]), "--reporter=junit", `--reporter-outfile=${xml}`], { stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, TZ: "UTC" } });
   const tests = parse(readFileSync(xml, "utf8"));
   writeFileSync(out, JSON.stringify(tests, null, 1) + "\n");
   process.stdout.write(`${JSON.stringify({ tests: Object.keys(tests).length, cases: Object.values(tests).reduce((n, t) => n + t.count, 0), bunExit: res.status })}\n`);
@@ -98,10 +109,18 @@ if (mode === "capture" && rest.length >= 1) {
   });
   const candStems = new Set(Object.keys(cand).map(stemKey));
   const candFiles = new Set(Object.keys(cand));
+  const candPaths = new Set([...candFiles].map(fileKey));
   const losses = [];
+  const identity = new Set(Object.values(fileMoves));
+  if (identity.size !== Object.keys(fileMoves).length || [...identity].some((file) => Object.hasOwn(fileMoves, file))) {
+    losses.push("file-move map has duplicate destinations, a chain, or a cycle");
+  }
+  const wantedNow = (key) => {
+    const mapped = relocate(key);
+    return candPaths.has(fileKey(mapped)) ? mapped : key;
+  };
   const renderedKey = (key) => stemKey(key).replace(/&#10;/g, "\n").replace(/ > \s+/g, " > ");
-  const replacementTargets = replacements.map(({ new: key }) => namePattern(stemKey(key)));
-  const overlapsRetirement = (key) => retired.has(stemKey(key)) || replacementTargets.some((pattern) => pattern.test(stemKey(key))) ||
+  const overlapsRetirement = (key) => retired.has(stemKey(key)) ||
     golden.some((r) => r.patterns.some((pattern) => pattern.test(renderedKey(key))));
   const moves = new Map();
   const movedTo = new Set();
@@ -119,7 +138,20 @@ if (mode === "capture" && rest.length >= 1) {
   }
   for (const [old, target] of moves) {
     if (moves.has(target)) losses.push(`${old} → ${target}: move chain or cycle`);
-    if (!Object.hasOwn(base, old)) continue; // historical move (or an inventory subset)
+  }
+  // Expand one file relocation for each baseline instance only. A historical
+  // per-test move may lead to the pre-layout path; keep that historical edge
+  // intact and resolve the effective destination for this comparison.
+  const active = new Map();
+  for (const old of Object.keys(base)) {
+    const previous = moves.get(old) ?? old;
+    const target = wantedNow(previous);
+    if (moves.has(old) || target !== old) active.set(old, target);
+  }
+  const activeTargets = new Set();
+  for (const [old, target] of active) {
+    if (activeTargets.has(target)) losses.push(`${target}: duplicate move destination`);
+    activeTargets.add(target);
     if (Object.hasOwn(base, target)) losses.push(`${target}: move destination exists in baseline`);
     if (Object.hasOwn(cand, old)) losses.push(`${old}: move source still exists`);
     const before = base[old];
@@ -145,7 +177,7 @@ if (mode === "capture" && rest.length >= 1) {
     }
   }
   for (const [key, { assertions, count }] of Object.entries(base)) {
-    if (moves.has(key)) continue; // exact move was accounted for above
+    if (active.has(key)) continue; // already accounted for above
     const now = cand[key];
     if (now && now.count >= count && (now.assertions >= assertions || tolerate?.test(key))) continue;
     const rendered = renderedKey(key);
@@ -158,8 +190,7 @@ if (mode === "capture" && rest.length >= 1) {
     }
     const replacement = retired.get(stemKey(key));
     if (!now && replacement !== undefined) {
-      const [file, ...names] = replacement.split(" > ");
-      const wanted = [file, ...names].join(" > ");
+      const wanted = wantedNow(replacement);
       // `new` is written `path > name` where the name may keep its test.each pattern (`%s`).
       const pattern = new RegExp("^" + wanted.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%[sdjoip#]/g, ".*") + "$");
       if ([...candFiles].some((k) => pattern.test(k)) || [...candStems].some((k) => pattern.test(k))) continue;
@@ -168,12 +199,11 @@ if (mode === "capture" && rest.length >= 1) {
     }
     losses.push(now ? `${key}: weaker (${count}×${assertions} → ${now.count}×${now.assertions} assertions)` : `${key}: missing`);
   }
-  const activeTargets = new Set([...moves].filter(([old]) => Object.hasOwn(base, old)).map(([, target]) => target));
   const added = Object.keys(cand).filter((key) => !(key in base) && !activeTargets.has(key));
   for (const loss of losses) process.stdout.write(`LOSS ${loss}\n`);
   process.stdout.write(`${JSON.stringify({ base: Object.keys(base).length, cand: Object.keys(cand).length, added: added.length, losses: losses.length })}\n`);
   process.exit(losses.length ? 1 : 0);
 } else {
-  process.stderr.write("usage: test-inventory.mjs capture OUT.json [PATH…] | compare BASE.json CAND.json [--tolerate REGEX]\n");
+  process.stderr.write("usage: test-inventory.mjs capture OUT.json [PATH…] | from-junit REPORT.xml OUT.json | compare BASE.json CAND.json [--tolerate REGEX]\n");
   process.exit(2);
 }

@@ -1,0 +1,84 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { run } from "../../src/cli.js";
+import { canonical, tempDir, writer, archiveWrites } from "../kit.js";
+
+// #212/#233: a bare `sync --criteria-items` (no --dry-run, no --confirm) is a
+// preview, and must look exactly like `--dry-run`: exit 0, ok:true, the same
+// envelope. #253: a dry-run receipt is marked `preview: `.
+
+const dir = tempDir("issuemd-preview-envelope-");
+const fixture = writer(dir);
+
+/** A ledger whose closed #2 has a flattened cell with provable item boundaries. */
+async function flattened(): Promise<string> {
+  const path = fixture(canonical);
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
+  return path;
+}
+
+async function sameAsDryRun(argv: string[]): Promise<void> {
+  const path = argv[1]!;
+  const before = readFileSync(path, "utf8");
+  const bare = await run(argv);
+  const dry = await run([...argv, "--dry-run"]);
+  expect(bare.code).toBe(0);
+  expect(dry.code).toBe(0);
+  expect(bare.stdout).toBe(dry.stdout);
+  expect(bare.stderr).toBe(dry.stderr);
+  const bareJson = JSON.parse((await run([...argv, "--json"])).stdout);
+  const dryJson = JSON.parse((await run([...argv, "--dry-run", "--json"])).stdout);
+  expect(bareJson.ok).toBe(true);
+  expect(bareJson.dryRun).toBe(true);
+  expect(Object.keys(bareJson).sort()).toEqual(Object.keys(dryJson).sort());
+  expect(bareJson.snapshot).toBe(dryJson.snapshot);
+  expect(bareJson).toEqual(dryJson);
+  expect(readFileSync(path, "utf8")).toBe(before);
+}
+
+test("bare sync --criteria-items equals --dry-run", async () => {
+  const path = await flattened();
+  await sameAsDryRun(["sync", path, "--criteria-items"]);
+  // The preview still applies with --confirm --if-unchanged.
+  const snapshot = JSON.parse((await run(["sync", path, "--criteria-items", "--json"])).stdout).snapshot;
+  expect((await run(["sync", path, "--criteria-items", "--confirm", "--if-unchanged", snapshot])).code).toBe(0);
+});
+
+test("bare sync --criteria-items --drop-record equals --dry-run", async () => {
+  const path = await flattened();
+  const snapshot = JSON.parse((await run(["sync", path, "--criteria-items", "--json"])).stdout).snapshot;
+  expect((await run(["sync", path, "--criteria-items", "--confirm", "--if-unchanged", snapshot])).code).toBe(0);
+  await sameAsDryRun(["sync", path, "--criteria-items", "--drop-record", "2"]);
+});
+
+test.skipIf(!archiveWrites)("dry-run receipts say preview:; real receipts do not", async () => {
+  const body = fixture("**复测记录**：甲。\n");
+  const cases: string[][] = [
+    ["close", "2", "--status", "已修", "--criteria", "1. 甲；2. 乙"],
+    ["close", "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"],
+    ["rename", "2", "新标题"],
+    ["new", "--title", "新条目"],
+    ["body", "2", "--append", "--body-file", body],
+  ];
+  for (const [verb, ...rest] of cases) {
+    const path = fixture(canonical);
+    const dry = JSON.parse((await run([verb!, path, ...rest, "--dry-run", "--json"])).stdout);
+    expect(dry.ok).toBe(true);
+    expect(dry.receipt).toMatch(/^preview: /);
+    const real = JSON.parse((await run([verb!, path, ...rest, "--json"])).stdout);
+    expect(real.ok).toBe(true);
+    expect(real.receipt).toBe(dry.receipt.slice("preview: ".length));
+  }
+});
+
+test("sync --criteria-items with nothing to record: a dryRun envelope with snapshot, no nextCommand", async () => {
+  const path = fixture(canonical);
+  await sameAsDryRun(["sync", path, "--criteria-items"]);
+  const dry = JSON.parse((await run(["sync", path, "--criteria-items", "--dry-run", "--json"])).stdout);
+  expect(dry.ok).toBe(true);
+  expect(dry.dryRun).toBe(true);
+  expect(dry.noChanges).toBe(true);
+  expect(dry.snapshot).toMatch(/^[0-9a-f]{16}$/);
+  expect(dry.nextCommand).toBeUndefined();
+  expect((await run(["sync", path, "--criteria-items", "--dry-run"])).stderr).not.toContain("next: ");
+});

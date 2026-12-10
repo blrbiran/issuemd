@@ -137,10 +137,10 @@ function checkRow(row) {
 
 if (process.argv.includes("--self-test")) {
   // A known-good mutation: the input digest must keep 16 hex digits, and
-  // src/round39-input-snapshot.test.ts pins that.
+  // tests/write/input-snapshot.test.ts pins that.
   const row = {
     old: "self-test",
-    new: "src/round39-input-snapshot.test.ts > inputDigest and parseIfUnchanged",
+    new: "tests/write/input-snapshot.test.ts > inputDigest and parseIfUnchanged",
     mutation: { file: "src/cli-token.ts", find: 'return hash.digest("hex").slice(0, 16);', replace: 'return hash.digest("hex").slice(0, 8);' },
   };
   const problem = checkRow(row);

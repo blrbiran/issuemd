@@ -48,7 +48,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { chooseTokenMode, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, partialHarvest, same, settleRecord } from "./golden-lib.mjs";
+import { chooseTokenMode, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, partialHarvest, same, TEST_ROOT, settleRecord } from "./golden-lib.mjs";
 import { testRanges } from "./test-ranges.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -62,7 +62,7 @@ const jobs = Number(option("--jobs", String(availableParallelism())));
 const only = option("--only", undefined)?.split(",");
 const sourceFilter = option("--source", undefined)?.split(",");
 const testsOption = option("--tests", undefined);
-const testPaths = (testsOption ?? "src tests").split(" ");
+const testPaths = (testsOption ?? TEST_ROOT).split(" ");
 const reportPath = option("--report", undefined);
 const [mode, buildArg] = args;
 

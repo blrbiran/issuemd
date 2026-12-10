@@ -52,10 +52,10 @@ jobs:
       - run: npm run golden
       # Round 70: the suite again as a platform without archive writes. Tests
       # whose contract needs one are skipped (test.skipIf(!archiveWrites));
-      # src/archive-unsupported.test.ts pins the refusals; everything else
+      # tests/archive/archive-unsupported.test.ts pins the refusals; everything else
       # must pass unchanged.
       - name: test (archive writes unsupported, as on Windows)
-        run: bun test src tests
+        run: bun test tests
         env:
           TZ: UTC
           ISSUEMD_TEST_PLATFORM: win32
@@ -140,6 +140,6 @@ jobs:
         env:
           TZ: UTC
       # #296: the skill must be usable on its own, with commands that exist.
-      - run: bun test tests/skill-consistency.test.ts
+      - run: bun test tests/tools/skill-consistency.test.ts
         env:
           TZ: UTC

@@ -5,7 +5,7 @@
 //
 // Generated, never edited by hand. With .superpowers/sdd/round73-base/build
 // present:
-//   ISSUEMD_RECORD_BASE_PINS=/tmp/pins.jsonl TZ=UTC bun test src/write/executor.test.ts
+//   ISSUEMD_RECORD_BASE_PINS=/tmp/pins.jsonl TZ=UTC bun test tests/write/write-executor.test.ts
 // appends one {"<test name>": <session>} line per pinned test (and checks
 // HEAD's session equals the base build's); this file is
 //   `export const BASE_PINS: Record<string, unknown[]> = ` + the merged lines

@@ -1,7 +1,7 @@
 [
   {
     "old": "review-regression > sync --fix-hashes skips a hash escaped by a preceding backslash",
-    "new": "src/review-regression.test.ts > sync --fix-hashes skips %s",
+    "new": "tests/close/review-regression.test.ts > sync --fix-hashes skips %s",
     "mutation": {
       "file": "src/hash-scan.ts",
       "find": "if (span.start > 0 && line[span.start - 1] === \"\\\\\") return \"escaped by a preceding backslash\";",
@@ -10,7 +10,7 @@
   },
   {
     "old": "review-regression > sync --fix-hashes skips hashes in balanced-parenthesis link destinations",
-    "new": "src/review-regression.test.ts > sync --fix-hashes skips %s",
+    "new": "tests/close/review-regression.test.ts > sync --fix-hashes skips %s",
     "mutation": {
       "file": "src/hash-scan.ts",
       "find": "  if ((ranges.links.get(lineIndex) ?? []).some(([start, end]) => span.start >= start && span.end <= end)) {\n    return \"Markdown link destination\";",
@@ -19,7 +19,7 @@
   },
   {
     "old": "round28-small > --version prints the package version and the running build directory",
-    "new": "src/round21.test.ts > version flag reports the package version and appears in help",
+    "new": "tests/read/output-envelope.test.ts > version flag reports the package version and appears in help",
     "mutation": {
       "file": "src/cli.ts",
       "find": "(build: ${BUILD_DIR})",
@@ -28,7 +28,7 @@
   },
   {
     "old": "round13 > with-body attaches a body kept under an interior id of a range",
-    "new": "src/round17.test.ts > with-body keeps exact, sibling, range, and overlap ownership",
+    "new": "tests/read/with-body-ranges.test.ts > with-body keeps exact, sibling, range, and overlap ownership",
     "mutation": {
       "file": "src/ledger-read.ts",
       "find": "if (owner !== row.id) out.bodyFrom = owner;",
@@ -37,7 +37,7 @@
   },
   {
     "old": "round14 > list --with-body and show agree on the owner",
-    "new": "src/round17.test.ts > with-body keeps exact, sibling, range, and overlap ownership",
+    "new": "tests/read/with-body-ranges.test.ts > with-body keeps exact, sibling, range, and overlap ownership",
     "mutation": {
       "file": "src/ledger-read.ts",
       "find": "if (owner !== row.id) out.bodyFrom = owner;",
@@ -46,7 +46,7 @@
   },
   {
     "old": "round13 > a clean ledger still says it is canonical",
-    "new": "src/adopt.test.ts > an already-canonical ledger needs no semantic decisions",
+    "new": "tests/cli/adopt.test.ts > an already-canonical ledger needs no semantic decisions",
     "mutation": {
       "file": "src/adopt.ts",
       "find": "已是规范台账（check 0 error），无需转换",
@@ -55,7 +55,7 @@
   },
   {
     "old": "round13 > a real change keeps stdout empty",
-    "new": "src/round22.test.ts > every write verb reports what it did and the new snapshot",
+    "new": "tests/check/limits-markers.test.ts > every write verb reports what it did and the new snapshot",
     "mutation": {
       "file": "src/cli-commit.ts",
       "find": "code: 0, stdout: \"\", stderr: (report ?? \"\") + receiptLine + hardLinkNote",
@@ -64,7 +64,7 @@
   },
   {
     "old": "round18 > close keep-body then reopen remains byte-identical when criteria agree",
-    "new": "src/cli-write.test.ts > close --keep-body then reopen restores the file byte for byte",
+    "new": "tests/write/cli-write.test.ts > close --keep-body then reopen restores the file byte for byte",
     "mutation": {
       "file": "src/ledger-edit.ts",
       "find": "    ...payloadLines,",
@@ -82,7 +82,7 @@
   },
   {
     "old": "dogfood > probe10: show --json for a missing id prints the failure envelope (message also on stderr)",
-    "new": "src/round39-small-fixes.test.ts > #243 show --json miss gives an envelope",
+    "new": "tests/check/id-allocation-and-cli-guards.test.ts > #243 show --json miss gives an envelope",
     "mutation": {
       "file": "src/cli-result.ts",
       "find": "no such issue: ${id}\\n",
@@ -91,7 +91,7 @@
   },
   {
     "old": "round14 > a closed issue still reopens",
-    "new": "src/cli-write.test.ts > restores an open row with the criteria backfilled",
+    "new": "tests/write/cli-write.test.ts > restores an open row with the criteria backfilled",
     "mutation": {
       "file": "src/commands/issue-edit.ts",
       "find": "const reopenStatus = v.status ?? \"未决\";",
@@ -100,7 +100,7 @@
   },
   {
     "old": "round35-close > with a usable archive file the default close backs the body up instead of refusing",
-    "new": "src/round36-close-archive.test.ts > default close backs the body up, deletes it, and leaves a pointer",
+    "new": "tests/archive/close-archive.test.ts > default close backs the body up, deletes it, and leaves a pointer",
     "mutation": {
       "file": "src/close-workflow.ts",
       "find": "body backed up to ${archiveName}",
@@ -109,7 +109,7 @@
   },
   {
     "old": "round35-drop > section --drop names a guide reference that will become W203",
-    "new": "src/round38-batch1.test.ts > #214 the W203 note names only real guide references",
+    "new": "tests/close/guide-reference-note.test.ts > #214 the W203 note names only real guide references",
     "mutation": {
       "file": "src/commands/close.ts",
       "find": "(references.length ? `note: ${references.join(\", \")} refer to",
@@ -118,7 +118,7 @@
   },
   {
     "old": "round38-stamp-reconcile > maxStampSeq counts label lines only",
-    "new": "src/round38-stamps.test.ts > maxStampSeq ignores stamps inside fences and HTML comments",
+    "new": "tests/compact/stamps.test.ts > maxStampSeq ignores stamps inside fences and HTML comments",
     "mutation": {
       "file": "src/round-stamps.ts",
       "find": "for (const at of labelLines(all).keys()) {",
@@ -127,7 +127,7 @@
   },
   {
     "old": "round45-ledger-view > ledger-only close-note inventory is built once per lines array",
-    "new": "src/round45-ledger-view.test.ts > a derived ledger view shares the inventory of the same lines",
+    "new": "tests/read/ledger-view.test.ts > a derived ledger view shares the inventory of the same lines",
     "mutation": {
       "file": "src/close-notes.ts",
       "find": "  if (cached) return cached;",
@@ -136,7 +136,7 @@
   },
   {
     "old": "round40-list-all > list --all text: header, open section, one blank line, header, closed section",
-    "new": "src/round41-copy-bits.test.ts > G6: list --all prints ## 索引 before open rows and ## 已关闭 before closed rows",
+    "new": "tests/write/copy-bits.test.ts > G6: list --all prints ## 索引 before open rows and ## 已关闭 before closed rows",
     "mutation": {
       "file": "src/commands/read.ts",
       "find": "header + text(section)).join(\"\\n\")",
@@ -154,7 +154,7 @@
   },
   {
     "old": "round42-snapshot-before > the token the preview gives applies on the same file and exits 4 on a copy",
-    "new": "src/round42-token-identity.test.ts > a same-content copy is another file: exit 4 with no bytes written to the copy",
+    "new": "tests/write/token-identity.test.ts > a same-content copy is another file: exit 4 with no bytes written to the copy",
     "mutation": {
       "file": "src/cli-preview.ts",
       "find": "if (gate?.identity != null && ledgerIdentityDigest(path) !== gate.identity) {",
@@ -163,7 +163,7 @@
   },
   {
     "old": "cli-write > a piped title warns W205 on new as well",
-    "new": "src/cli-write.test.ts > a title with a pipe writes one escaped cell",
+    "new": "tests/write/cli-write.test.ts > a title with a pipe writes one escaped cell",
     "mutation": {
       "file": "src/commands/issue-edit.ts",
       "find": "warnings.push(\"W205: the title contains a pipe; it was escaped in the table cell\\n\");",
@@ -172,7 +172,7 @@
   },
   {
     "old": "cli-write > a piped title warns W205 on stderr but still writes",
-    "new": "src/cli-write.test.ts > a title with a pipe stays one escaped cell",
+    "new": "tests/write/cli-write.test.ts > a title with a pipe stays one escaped cell",
     "mutation": {
       "file": "src/commands/issue-edit.ts",
       "find": "next.includes(\"|\") ? \"W205",
@@ -181,7 +181,7 @@
   },
   {
     "old": "round41-criteria-copy > A2: W281 does not suggest renumbering",
-    "new": "src/round39-criteria-continuation.test.ts > W281 when a numbered item continues the criteria under another label",
+    "new": "tests/check/criteria-continuation.test.ts > W281 when a numbered item continues the criteria under another label",
     "mutation": {
       "file": "src/ledger-check.ts",
       "find": "(renumbering it only hides it from the criteria)",
@@ -190,7 +190,7 @@
   },
   {
     "old": "round44-workflow-output > a replayed close note returns the original key without writing",
-    "new": "src/round39-small-fixes.test.ts > #234 same note on a closed id twice is no change",
+    "new": "tests/check/id-allocation-and-cli-guards.test.ts > #234 same note on a closed id twice is no change",
     "mutation": {
       "file": "src/commands/close.ts",
       "find": "extra: { duplicate: true, noteKey: latest.key }",
@@ -199,7 +199,7 @@
   },
   {
     "old": "round36-criteria-split > check flags an existing record that came from an unproven split",
-    "new": "src/round37-criteria-record.test.ts > B2 W274 for a wrong-split record names the drop command",
+    "new": "tests/check/criteria-record.test.ts > B2 W274 for a wrong-split record names the drop command",
     "mutation": {
       "file": "src/ledger-check.ts",
       "find": "message: \"Closed criteria items record matches an unproven split of its cell",
@@ -208,7 +208,7 @@
   },
   {
     "old": "round13 > show for a missing id on a broken ledger still notes the check errors",
-    "new": "src/round14.test.ts > the note's N is every check error, not only the readable ones",
+    "new": "tests/close/cell-criteria-and-noops.test.ts > the note's N is every check error, not only the readable ones",
     "mutation": {
       "file": "src/cli-format.ts",
       "find": "(first: ${first.code} L${first.line}",
@@ -217,7 +217,7 @@
   },
   {
     "old": "round36-review > sync preview JSON keeps error short; the dry-run carries nextCommand",
-    "new": "src/round36-small.test.ts > #212 the unconfirmed sync --criteria-items preview carries snapshot and nextCommand",
+    "new": "tests/archive/close-note-frame-editing.test.ts > #212 the unconfirmed sync --criteria-items preview carries snapshot and nextCommand",
     "mutation": {
       "file": "src/cli-preview.ts",
       "find": "[\"--confirm\", \"--if-unchanged\", token]",
@@ -235,7 +235,7 @@
   },
   {
     "old": "round17 > rename with the table summary repairs a drifted body heading",
-    "new": "src/edit-plan.test.ts > rename with an unchanged summary still plans the managed title repair",
+    "new": "tests/write/edit-plan.test.ts > rename with an unchanged summary still plans the managed title repair",
     "mutation": {
       "file": "src/edit-plan.ts",
       "find": "if (old !== next) add(block.line,",
@@ -244,7 +244,7 @@
   },
   {
     "old": "cli-write > reopen restores the body kept by close --keep-body",
-    "new": "src/cli-write.test.ts > close --keep-body then reopen restores the file byte for byte",
+    "new": "tests/write/cli-write.test.ts > close --keep-body then reopen restores the file byte for byte",
     "mutation": {
       "file": "src/ledger-edit.ts",
       "find": "${summary}（已关闭，正文保留）`;",
@@ -253,7 +253,7 @@
   },
   {
     "old": "round40-refusal-copy > other append refusals end with both ways out",
-    "new": "src/round41-append-stamped.test.ts > B1: a refused append that opens with a non-sentence label is told to use a review label",
+    "new": "tests/compact/append-stamped.test.ts > B1: a refused append that opens with a non-sentence label is told to use a review label",
     "mutation": {
       "file": "src/commands/body.ts",
       "find": "or insert it before the criteria with --before 验收判据\\n\", 2);",
@@ -262,7 +262,7 @@
   },
   {
     "old": "round40-list-all > --all with --closed is exit 2 (error envelope under --json)",
-    "new": "src/round42-read-envelope.test.ts > list keeps the bytes of its existing failure envelope",
+    "new": "tests/read/read-envelope.test.ts > list keeps the bytes of its existing failure envelope",
     "mutation": {
       "file": "src/commands/read.ts",
       "find": "err(\"issuemd list: --all lists both tables; drop --closed\\n\", 2)",
@@ -271,7 +271,7 @@
   },
   {
     "old": "round41-preview-verbs > adopt preview receipt",
-    "new": "src/round42-receipts.test.ts > adopt --dry-run --json receipt is a preview; an apply receipt is the plain verb",
+    "new": "tests/write/receipts.test.ts > adopt --dry-run --json receipt is a preview; an apply receipt is the plain verb",
     "mutation": {
       "file": "src/cli-commit.ts",
       "find": "return receipt ? `preview: ${receipt}` : receipt;",
