@@ -1366,6 +1366,52 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
     });
   }
 }
+/**
+ * W271/W282: why a prose reference is reserved, and the ids below the
+ * allocation upper bound that nothing holds. Full scope only, as before the
+ * round-75 extraction; the order inside the step is unchanged.
+ */
+function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[]) {
+// Round 40 §11 S3: say why a number is taken. Expunged ids are not
+// reported; skipped ids and ids registered earlier (at or under the
+// allocation upper bound, no row) each get their own wording.
+const expungedHere = expungedIds(parsed).ids;
+const skippedHere = skippedIds(parsed).ids;
+const proseReferences = missingProseReferences(parsed, framed);
+const registeredRemoved = new Set(registeredRemovedIds(parsed, proseReferences));
+for (const { id, line, start } of proseReferences) {
+  const number = Number(id);
+  if (/^\d+$/.test(id) && expungedHere.has(number)) continue;
+  const column = Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1;
+  if (/^\d+$/.test(id) && skippedHere.has(number)) {
+    warnings.push({ code: "W271", id, line, column,
+      message: `#${id} was skipped by new (cited at L${line}); if it is meant to be filed, use new --id ${id}`,
+    });
+  } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
+    warnings.push({ code: "W271", id, line, column,
+      message: `#${id} was registered and its row was removed; if that was on purpose, 'issuemd sync FILE --expunged --dry-run' records it as retired; ` +
+        `if it belongs to another ledger, add a source prefix ('Orca 台账 #N' or 'Orca 的 #N')`,
+    });
+  } else {
+    warnings.push({ code: "W271", id, line, column,
+      message: `Prose references #${id}, which is not tracked in this ledger. This ID is reserved against reuse here. ` +
+        `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise file it with 'issuemd new FILE --id ${id} --title …'`,
+    });
+  }
+}
+// Round 40 Task 3 (spec §3.3, §11 S3): one advisory summary of the ids
+// below the upper bound that no table, marker, citation or note holds.
+const missing = missingTableIds(parsed, new Set(proseReferences.map(({ id }) => Number(id))), framed);
+if (missing.length > 0) {
+  const shown = missing.slice(0, MISSING_IDS_SHOWN).join(", ") + (missing.length > MISSING_IDS_SHOWN ? `, … ${missing.length - MISSING_IDS_SHOWN} more` : "");
+  warnings.push({
+    code: "W282", line: highWaterRecords(parsed)[0]?.line ?? 1, missingIds: missing,
+    ...(missing.length === 1 ? { id: String(missing[0]) } : {}),
+    message: `ids missing from the tables: ${shown} (not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps; ` +
+      `if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good`,
+  });
+}
+}
 export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedCheckOptions = {}) {
   return checkLedgerWithIndex(parsed, file, options);
 }
@@ -1488,45 +1534,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
       const framed = (checkSource
         ? archivedCitationsOf(checkSource.frames, (frame) => checkSource.load(frame))
         : archivedCitations(options.archive?.parsed)).flatMap(({ ids }) => ids);
-      // Round 40 §11 S3: say why a number is taken. Expunged ids are not
-      // reported; skipped ids and ids registered earlier (at or under the
-      // allocation upper bound, no row) each get their own wording.
-      const expungedHere = expungedIds(parsed).ids;
-      const skippedHere = skippedIds(parsed).ids;
-      const proseReferences = missingProseReferences(parsed, framed);
-      const registeredRemoved = new Set(registeredRemovedIds(parsed, proseReferences));
-      for (const { id, line, start } of proseReferences) {
-        const number = Number(id);
-        if (/^\d+$/.test(id) && expungedHere.has(number)) continue;
-        const column = Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1;
-        if (/^\d+$/.test(id) && skippedHere.has(number)) {
-          warnings.push({ code: "W271", id, line, column,
-            message: `#${id} was skipped by new (cited at L${line}); if it is meant to be filed, use new --id ${id}`,
-          });
-        } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
-          warnings.push({ code: "W271", id, line, column,
-            message: `#${id} was registered and its row was removed; if that was on purpose, 'issuemd sync FILE --expunged --dry-run' records it as retired; ` +
-              `if it belongs to another ledger, add a source prefix ('Orca 台账 #N' or 'Orca 的 #N')`,
-          });
-        } else {
-          warnings.push({ code: "W271", id, line, column,
-            message: `Prose references #${id}, which is not tracked in this ledger. This ID is reserved against reuse here. ` +
-              `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise file it with 'issuemd new FILE --id ${id} --title …'`,
-          });
-        }
-      }
-      // Round 40 Task 3 (spec §3.3, §11 S3): one advisory summary of the ids
-      // below the upper bound that no table, marker, citation or note holds.
-      const missing = missingTableIds(parsed, new Set(proseReferences.map(({ id }) => Number(id))), framed);
-      if (missing.length > 0) {
-        const shown = missing.slice(0, MISSING_IDS_SHOWN).join(", ") + (missing.length > MISSING_IDS_SHOWN ? `, … ${missing.length - MISSING_IDS_SHOWN} more` : "");
-        warnings.push({
-          code: "W282", line: highWaterRecords(parsed)[0]?.line ?? 1, missingIds: missing,
-          ...(missing.length === 1 ? { id: String(missing[0]) } : {}),
-          message: `ids missing from the tables: ${shown} (not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps; ` +
-            `if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good`,
-        });
-      }
+      checkProseReferences(parsed, framed, warnings);
       // errors-scope: end
     }
     checkAllocationMarkers(ledger, errors, warnings, file, options, full);
