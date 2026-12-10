@@ -56,11 +56,14 @@ type Skip = { skip: string };
  */
 let pins = 0;
 let hooksBefore: string | undefined;
+let dateBefore: string | undefined;
+/** Whether this pin set an in-process hook aside (it may have been `undefined`). */
+let held = false;
+let aside: TestHook | undefined;
 function pinDate(): () => void {
   const date = process.env.ISSUEMD_TEST_DATE;
   const hooks = process.env.ISSUEMD_TEST_HOOKS;
   const ours = pins > 0 && date === PINNED_DATE && hooks === "1";
-  let aside: TestHook | undefined;
   if (!ours) {
     if (date !== undefined || (hooks !== undefined && hooks !== "1")) return () => undefined;
     if (UNREPLAYABLE_ENV.some((key) => process.env[key] != null && process.env[key] !== "")) return () => undefined;
@@ -69,8 +72,10 @@ function pinDate(): () => void {
     // set aside for the call.
     if (hooks === undefined) {
       aside = __setTestHook(undefined);
+      held = true;
     }
     hooksBefore = hooks;
+    dateBefore = date;
     pins = 0;
     process.env.ISSUEMD_TEST_DATE = PINNED_DATE;
     process.env.ISSUEMD_TEST_HOOKS = "1";
@@ -80,15 +85,26 @@ function pinDate(): () => void {
   return () => {
     if (released) return;
     released = true;
-    if (aside) {
+    // Overlapping calls share the pin: the first to end must not put anything
+    // back while another call is still pinned (round 75, Task 10).
+    if (--pins > 0) return;
+    if (held) {
       // Put it back unless the test installed another meanwhile.
       const current = __setTestHook(aside);
       if (current !== undefined) __setTestHook(current);
+      held = false;
+      aside = undefined;
     }
-    if (--pins > 0) return;
-    delete process.env.ISSUEMD_TEST_DATE;
-    if (hooksBefore === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
-    else process.env.ISSUEMD_TEST_HOOKS = hooksBefore;
+    // Only undo what is still ours: a test that sets its own date (or turns
+    // the hooks off) during the call owns the environment now, and taking the
+    // hooks away would leave its own date inert (round 75, Task 10).
+    const stillOurs = process.env.ISSUEMD_TEST_DATE === PINNED_DATE && process.env.ISSUEMD_TEST_HOOKS === "1";
+    if (stillOurs) {
+      if (dateBefore === undefined) delete process.env.ISSUEMD_TEST_DATE;
+      else process.env.ISSUEMD_TEST_DATE = dateBefore;
+      if (hooksBefore === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+      else process.env.ISSUEMD_TEST_HOOKS = hooksBefore;
+    }
   };
 }
 
@@ -402,6 +418,19 @@ function observe(entry: Entry, before: Map<string, Set<string>>, result: { code:
 type Result = { code: number; stdout: string; stderr: string; meta?: unknown };
 
 /**
+ * Test seam (round 75, Task 10): `recordCall` in practice turns every failure
+ * into a skip, so its catching path has no natural trigger. A test replaces
+ * it to prove `harvestStart` still releases the date pin when recording
+ * throws. Returns the previous override.
+ */
+let recordOverride: typeof recordCall | undefined;
+export function __setRecordCallForTest(fn: typeof recordCall | undefined): typeof recordCall | undefined {
+  const previous = recordOverride;
+  recordOverride = fn;
+  return previous;
+}
+
+/**
  * Record a call's inputs before it runs; the returned function records what
  * the call returned, or, called without a result (the call threw), only
  * puts back the environment pinDate changed. Every failure becomes a skip;
@@ -415,7 +444,15 @@ export function harvestStart(argv: readonly string[], stack: string | undefined)
   } catch {
     // Unpinned: recorded with whatever date it has.
   }
-  const finish = recordCall(argv, stack);
+  let finish: (result: Result) => void;
+  try {
+    finish = (recordOverride ?? recordCall)(argv, stack);
+  } catch {
+    // A recording failure must not leave the date pinned for the rest of the
+    // test run (round 75, Task 10).
+    restore();
+    return () => undefined;
+  }
   return (result) => {
     try {
       if (result) finish(result);

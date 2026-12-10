@@ -22,7 +22,7 @@ import { createReplay } from "../scripts/golden-replay.mjs";
 import { describeRanges, testRanges } from "../scripts/test-ranges.mjs";
 import { ledgerIdentityDigest } from "../src/body-manifest.js";
 import { run } from "../src/cli.js";
-import { currentTestHook, harvestNextTest, harvestStart } from "./golden/harvest.js";
+import { __setRecordCallForTest, currentTestHook, harvestNextTest, harvestStart } from "./golden/harvest.js";
 import { archiveWrites, canonical, pinnedDate, skipOnWin32, tempDir, WIN32 } from "./kit.js";
 
 const dir = tempDir("issuemd-golden-tools-");
@@ -114,6 +114,32 @@ describe("mergeHarvest", () => {
       expect(merged.corpus.blobs["blob-retired"]).toBe(previous.blobs["blob-retired"]);
       expect(merged.stats.reattributed).toBe(0);
     }
+  });
+
+  // Round 75 (Task 10): a retired case stays byte-identical, but a live test
+  // that makes exactly its call is recorded as covered by it, so a later test
+  // repeating a retired scenario can be judged instead of orphaned.
+  test("a live test whose observation matches a retired case is recorded against it", () => {
+    const again = [{ normalized: inputs("retired"), source: "src/a.test.ts:30", site: "src/a.test.ts:31", observed }];
+    const merged = mergeHarvest(previous, again, new Set([caseId(inputs("retired"))]), live).corpus;
+    expect(merged.retiredLive[caseId(inputs("retired"))]).toEqual({ sources: ["src/a.test.ts:30"], sites: ["src/a.test.ts:31"] });
+    expect(merged.cases.find((item: { id: string }) => item.id === caseId(inputs("retired")))).toEqual(previous.cases[1]);
+  });
+
+  test("a live call that differs from the frozen expectation is not attributed to it", () => {
+    const other = { ...observed, stdout: "different" };
+    const merged = mergeHarvest(previous, [{ normalized: inputs("retired"), source: "src/a.test.ts:30", site: "src/a.test.ts:31", observed: other }], new Set([caseId(inputs("retired"))]), live).corpus;
+    expect(merged.retiredLive).toBeUndefined();
+  });
+
+  test("a full harvest drops the attribution; a partial one keeps it", () => {
+    const again = [{ normalized: inputs("retired"), source: "src/a.test.ts:30", site: "src/a.test.ts:31", observed }];
+    const first = mergeHarvest(previous, again, new Set([caseId(inputs("retired"))]), live).corpus;
+    expect(first.retiredLive).toBeDefined();
+    const partial = mergeHarvest(first, [], new Set([caseId(inputs("retired"))]), live, { partial: true }).corpus;
+    expect(partial.retiredLive).toEqual(first.retiredLive);
+    const full = mergeHarvest(first, [], new Set([caseId(inputs("retired"))]), live).corpus;
+    expect(full.retiredLive).toBeUndefined();
   });
 
   test("an unobserved case no retirement names is pruned, with its blobs", () => {
@@ -1252,6 +1278,23 @@ describe.skipIf(skipOnWin32(WIN32.golden))("the harvest pins the replay's date p
     expect(entries.map((entry) => entry.env)).toEqual([{ ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1", ...ambient }, { ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1", ...ambient }]);
   });
 
+  // Round 75 (Task 10 prerequisite): the finisher undoes only what it set. A
+  // test that pins its own date while a call is in flight keeps it.
+  test("a date the test sets during a call is not taken away by the finisher", async () => {
+    const { value, after, entries } = await harvesting({}, async (file) => {
+      const done = harvestStart(["list", file], new Error().stack);
+      const pinned = envNow();
+      process.env.ISSUEMD_TEST_DATE = "2025-02-03";
+      done(await run(["list", file]));
+      return { pinned, own: envNow() };
+    });
+    expect(value.pinned).toEqual({ date: "2026-12-08", hooks: "1" });
+    expect(value.own).toEqual({ date: "2025-02-03", hooks: "1" });
+    expect(after).toEqual({ date: "2025-02-03", hooks: "1" });
+    // The call itself still ran under the replay's date, which its case records.
+    expect(entries[0].env).toEqual({ ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1", ...ambient });
+  });
+
   // Controller ruling: the pinned hooks must not change what a call does. An
   // in-process test hook (io.ts __setTestHook) the test left inert stays
   // inert; one the test turned on makes a case of its own.
@@ -1302,6 +1345,22 @@ describe.skipIf(skipOnWin32(WIN32.golden))("the harvest pins the replay's date p
     expect(during).toEqual({ date: "2026-12-08", hooks: "1" });
     expect(after).toEqual({ date: undefined, hooks: undefined });
     expect(entries).toEqual([]);
+  });
+
+  // Round 75 (Task 10 prerequisite): a recording failure must not leave the
+  // replay's date pinned for the rest of the run.
+  test("a recording failure releases the date pin and records nothing", async () => {
+    const previous = __setRecordCallForTest(() => { throw new Error("recording failed"); });
+    try {
+      const { after, entries } = await harvesting({}, async (file) => {
+        const done = harvestStart(["list", file], new Error().stack);
+        done(await run(["list", file]));
+      });
+      expect(after).toEqual({ date: undefined, hooks: undefined });
+      expect(entries).toEqual([]);
+    } finally {
+      __setRecordCallForTest(previous);
+    }
   });
 
   test("run() ends the hook without a result when the call throws", async () => {

@@ -245,11 +245,26 @@ export function mergeHarvest(previous, entries, retired, allLiveSources, { parti
   const old = new Map(previous.cases.map((item) => [item.id, item]));
   const fresh = new Map();
   const blobs = { ...previous.blobs };
+  // Round 75 (Task 10): a retired case stays frozen, but a live test that
+  // makes the same call can still be judged against it: `retiredLive` maps
+  // the case to the live tests whose observation was a faithful replay of the
+  // frozen expectation. scripts/golden-retire.mjs reads it to attribute them.
+  const retiredLive = {};
   for (const entry of entries) {
     const id = entry.id ?? caseId(entry.normalized);
     // Round 74 (spec §10 M8): a retired case is frozen. Its test is gone; a
     // live call with the same inputs neither re-attributes nor re-observes it.
-    if (retired.has(id)) continue;
+    if (retired.has(id)) {
+      const before = old.get(id);
+      // Only a call whose observation matches what the frozen case expects is
+      // that case's scenario; anything else would retire against another.
+      if (before?.expected && entry.observed && faithfulTo(before, entry.observed) && !before.nondeterministic) {
+        const live = retiredLive[id] ??= { sources: [], sites: [] };
+        if (entry.source && !live.sources.includes(entry.source)) live.sources.push(entry.source);
+        if (entry.site && !live.sites.includes(entry.site)) live.sites.push(entry.site);
+      }
+      continue;
+    }
     for (const [key, value] of Object.entries(entry.blobs ?? {})) blobs[key] ??= value;
     let item = fresh.get(id);
     if (!item) {
@@ -306,8 +321,16 @@ export function mergeHarvest(previous, entries, retired, allLiveSources, { parti
   // Round 74 (Task 6 ruling): the tests a subset harvest did not run keep
   // sources that may have moved; golden-retire refuses to judge by them
   // until a full harvest makes them true again.
-  const { sourcesStale: _stale, ...rest } = previous;
-  return { corpus: { ...rest, blobs, cases, ...(partial ? { sourcesStale: true } : {}) }, stats: { kept, pruned, unseen, reattributed } };
+  const { sourcesStale: _stale, retiredLive: _retiredLive, ...rest } = previous;
+  const live = partial ? { ...(previous.retiredLive ?? {}), ...retiredLive } : retiredLive;
+  return {
+    corpus: {
+      ...rest, blobs, cases,
+      ...(partial ? { sourcesStale: true } : {}),
+      ...(Object.keys(live).length ? { retiredLive: live } : {}),
+    },
+    stats: { kept, pruned, unseen, reattributed },
+  };
 }
 
 /** Whether `harvest --tests <value>` runs less than the whole suite (anything but the default `src tests`): it then prunes nothing. */

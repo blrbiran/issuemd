@@ -68,6 +68,19 @@ for (const item of corpus.cases) {
     bySource.set(source, list);
   }
 }
+// Round 75 (Task 10): a live test that makes exactly the call a frozen retired
+// case expects is judged against that case (mergeHarvest's `retiredLive`),
+// so retiring a test does not orphan a later test that repeats its scenario.
+const liveCase = new Map();
+for (const [id, live] of Object.entries(corpus.retiredLive ?? {})) {
+  const item = corpus.cases.find((candidate) => candidate.id === id);
+  if (!item) continue;
+  for (const source of live.sources ?? []) {
+    if (!bySource.has(source)) bySource.set(source, []);
+    bySource.get(source).push(item);
+  }
+  for (const site of live.sites ?? []) liveCase.set(site, item);
+}
 
 function imports(text) {
   const names = new Map();
@@ -153,10 +166,13 @@ function judge(file) {
     if (cases.some((item) => !item.expected && !item.nondeterministic)) reasons.push("unrecorded case");
     if (corpus.skippedSources?.[source]) reasons.push(`${corpus.skippedSources[source]} skipped call(s)`);
     const sites = new Set(cases.flatMap((item) => item.sites ?? []));
+    // A call site of a live test that a retired case's frozen expectation
+    // covers counts as recorded too (retiredLive).
     for (const piece of code) {
       const lines = piece.text.split("\n");
       lines.forEach((line, offset) => {
-        if (/\b(?:run|runForBin)\(/.test(line) && !sites.has(`${rel}:${piece.start + offset}`)) reasons.push(`call site L${piece.start + offset} not in corpus`);
+        const site = `${rel}:${piece.start + offset}`;
+        if (/\b(?:run|runForBin)\(/.test(line) && !sites.has(site) && !liveCase.has(site)) reasons.push(`call site L${piece.start + offset} not in corpus`);
       });
     }
     const chain = describes.filter((d) => d.offset < range.offset && range.endOffset <= d.endOffset).map((d) => d.name);
