@@ -149,7 +149,7 @@ type Range = { start: number; end: number };
  * O(references × line length) on a dense line (round 78). The reasons and
  * their priority are unchanged.
  */
-export type LineRepairFacts = {
+export type LineRepairFacts = string | {
   line: string;
   commentSpans: Range[];
   unmatchedCodeDelimiter: boolean;
@@ -180,6 +180,9 @@ function commentSpans(line: string, code: [number, number][]): Range[] {
 /** Build one line's facts. Stages `hash-line-scan` so tests can pin the count. */
 export function lineRepairFacts(line: string): LineRepairFacts {
   testStage("hash-line-scan");
+  // Without one of these delimiters only adjacency to an identifier matters.
+  // Avoid allocating the position index for ordinary prose, even with many ids.
+  if (!/[<\[\]`@]|:\/\/|www\./i.test(line)) return line;
   const codeRanges = inlineCodeRanges(line);
   const inCode = (at: number) => codeRanges.some(([start, end]) => start <= at && at < end);
   let unmatchedCodeDelimiter = false;
@@ -221,10 +224,9 @@ function matchRanges(line: string, pattern: RegExp): Range[] {
 }
 
 /** `hashRepairSkipReason` against precomputed facts: same reasons, same order. */
-export function hashRepairSkipReasonFromFacts(facts: LineRepairFacts, span: HashSpan): string | undefined {
+function syntaxSkipReason(facts: Exclude<LineRepairFacts, string>, { start, end }: HashSpan): string | undefined {
   const { line } = facts;
   // Only a hash inside a comment is comment text; a stamp elsewhere on the line is not (round 41 A5).
-  const { start, end } = span;
   if (within(facts.commentSpans, start, start + 1)) return "HTML comment syntax";
   if (facts.unmatchedCodeDelimiter) return "unmatched inline-code delimiter";
   if (within(facts.destinations ??= coverRanges(markdownLinkDestinations(line)), start, end)) return "Markdown link destination";
@@ -234,12 +236,20 @@ export function hashRepairSkipReasonFromFacts(facts: LineRepairFacts, span: Hash
   facts.emails ??= line.includes("@") ? matchRanges(line, /<?[A-Z0-9.!#$%&'*+\/?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z0-9-]+>?/gi) : [];
   if (within(facts.emails, start, end)) return "email autolink";
   if (within(facts.urls ??= matchRanges(line, /(?:\b[a-z][a-z0-9+.-]{0,31}:\/\/|\bwww\.)[^\s<>]+/gi), start, end)) return "bare URL";
+  return undefined;
+}
+
+export function hashRepairSkipReasonFromFacts(facts: LineRepairFacts, span: HashSpan): string | undefined {
+  if (typeof facts !== "string") {
+    const reason = syntaxSkipReason(facts, span);
+    if (reason) return reason;
+  }
   // A hash-shaped run inside a longer identifier is not a hash: `g-a4533921`,
   // `orca/g-7bc46b3e`, `v1.2.3-abcdef1`, `src/abc1234.ts`, `sha256:deadbeef`.
   // Wrapping half of it makes the id unusable, so skip the whole token and
   // name it (dogfood #179). Specific reasons above win: a bare URL's reason
   // should not degrade to "part of a longer identifier".
-  const identifier = identifierAround(line, span);
+  const identifier = identifierAround(typeof facts === "string" ? facts : facts.line, span);
   if (identifier) return `part of a longer identifier: ${identifier}`;
   return undefined;
 }
