@@ -1241,6 +1241,68 @@ export function missingIdsNotes(parsed: Ledger): string[] {
 }
 
 /** Validate the same parsed snapshot a read command uses for its view. */
+/**
+ * Full-scope appendix advice: text after a managed block that belongs to no
+ * block (W284), and a blank run inside 附录 (W286). Same order as before the
+ * round-75 extraction; the caller runs it only in the full scope.
+ */
+function checkAppendixAdvice(parsed: Ledger, warnings: Diagnostic[]) {
+  // Round 40 Task 6 (spec §6, §11 S4, dogfood #247): not advisory — --strict fails on it.
+  for (const run of strayAppendixRuns(parsed)) {
+    warnings.push({
+      code: "W284", line: run.start,
+      message: `L${run.start}–L${run.end}: ${run.totalLines} line(s) (${run.textLines} with text), ${run.totalBytes} bytes after ${run.after} belong to no block; ` +
+        `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive; ` +
+        "or, if it introduces the appendix, move it directly under ## 附录",
+    });
+  }
+  // Round 42 A4 (#271): two or more blank lines inside 附录, outside every
+  // managed frame, fence, comment, raw HTML block and indented code block.
+  // Advisory; `sync FILE --blank-lines` collapses it with the same predicate.
+  for (const run of appendixBlankRuns(parsed)) {
+    warnings.push({
+      code: "W286", line: run.start, lines: run.lines,
+      message: `blank run L${run.start}–L${run.end} (${run.lines} lines) in ## 附录; collapse it with: issuemd sync FILE --blank-lines --dry-run`,
+    });
+  }
+}
+
+/**
+ * Criteria-items records: a malformed frame is an error (E131); a stale
+ * record and an unrecorded flattened cell are advisory (W274). The first read
+ * uses the record or the compatibility heuristic, both of which
+ * `sync --criteria-items` can settle. E131 runs in every scope, the W274s
+ * only in the full scope; the order is unchanged from round 74.
+ */
+function checkCriteriaItemsRecords(parsed: Ledger, errors: Diagnostic[], warnings: Diagnostic[], full: boolean) {
+  for (const problem of inventoryCriteriaItemsRecords(parsed).problems) errors.push({ code: "E131", ...problem });
+  if (!full) return;
+  for (const { id, line } of staleCriteriaItemsRecords(parsed)) {
+    warnings.push({ code: "W274", id, line,
+      message: "Closed criteria items record is stale: the cell was changed after the record was written. " +
+        "Preview a replacement with 'issuemd sync FILE --criteria-items' and apply it with --confirm --if-unchanged; " +
+        `if the corrected cell has no provable split, remove the record with 'issuemd sync FILE --criteria-items --drop-record ${id}'`,
+    });
+  }
+  for (const { id, line } of unprovenCriteriaItemsRecords(parsed)) {
+    warnings.push({ code: "W274", id, line,
+      message: "Closed criteria items record matches an unproven split of its cell (a `；` with a list marker inside quotes, code or prose was cut). " +
+        `Check the record against the cell; if the cell is one criterion, remove the record with 'issuemd sync FILE --criteria-items --drop-record ${id}' ` +
+        "(preview first, then --confirm --if-unchanged SNAPSHOT)",
+    });
+  }
+  // Flattened legacy cells are one upgrade task, not one finding per row:
+  // a ledger with 60 of them should say so once, not bury the rest of check.
+  const unrecorded = unrecordedSplitableCells(parsed);
+  if (unrecorded.length > 0) {
+    const ids = unrecorded.slice(0, 8).map(({ id }) => `#${id}`).join(", ") + (unrecorded.length > 8 ? ", …" : "");
+    warnings.push({ code: "W274", line: unrecorded[0]!.line,
+      message: `${unrecorded.length} closed criteria cell(s) look like a flattened list with no item record (${ids}); ` +
+        "item boundaries are guessed. Preview them with 'issuemd sync FILE --criteria-items', then apply with --confirm --if-unchanged",
+    });
+  }
+}
+
 export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedCheckOptions = {}) {
   return checkLedgerWithIndex(parsed, file, options);
 }
@@ -1334,61 +1396,10 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
       for (const problem of closeNotes.problems) warnings.push({ code: "W273", ...problem });
       checkCloseNoteKeys(closeNotes, warnings);
     }
-    // Round 40 Task 6 (spec §6, §11 S4, dogfood #247): text after a managed
-    // block that sits under no heading. Not advisory: --strict fails on it.
-    for (const run of strayAppendixRuns(parsed)) {
-      warnings.push({
-        code: "W284", line: run.start,
-        message: `L${run.start}–L${run.end}: ${run.totalLines} line(s) (${run.textLines} with text), ${run.totalBytes} bytes after ${run.after} belong to no block; ` +
-          `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive; ` +
-          "or, if it introduces the appendix, move it directly under ## 附录",
-      });
-    }
-    // Round 42 A4 (#271): a blank run of two or more lines inside 附录, outside
-    // every managed frame, fence, comment, raw HTML block and indented code
-    // block. Advisory; `sync FILE --blank-lines` collapses it with the same
-    // predicate.
-    for (const run of appendixBlankRuns(parsed)) {
-      warnings.push({
-        code: "W286", line: run.start, lines: run.lines,
-        message: `blank run L${run.start}–L${run.end} (${run.lines} lines) in ## 附录; collapse it with: issuemd sync FILE --blank-lines --dry-run`,
-      });
-    }
+    checkAppendixAdvice(parsed, warnings);
     // errors-scope: end
   }
-  // A malformed record frame is an error: a later close/reopen must not guess
-  // past it (E131). A stale record and an unrecorded flattened cell are
-  // advisory (W274): the first read uses the record or the compatibility
-  // heuristic, both of which `sync --criteria-items` can settle.
-  for (const problem of inventoryCriteriaItemsRecords(parsed).problems) errors.push({ code: "E131", ...problem });
-  if (full) {
-    // errors-scope: skip
-    for (const { id, line } of staleCriteriaItemsRecords(parsed)) {
-      warnings.push({ code: "W274", id, line,
-        message: "Closed criteria items record is stale: the cell was changed after the record was written. " +
-          "Preview a replacement with 'issuemd sync FILE --criteria-items' and apply it with --confirm --if-unchanged; " +
-          `if the corrected cell has no provable split, remove the record with 'issuemd sync FILE --criteria-items --drop-record ${id}'`,
-      });
-    }
-    for (const { id, line } of unprovenCriteriaItemsRecords(parsed)) {
-      warnings.push({ code: "W274", id, line,
-        message: "Closed criteria items record matches an unproven split of its cell (a `；` with a list marker inside quotes, code or prose was cut). " +
-          `Check the record against the cell; if the cell is one criterion, remove the record with 'issuemd sync FILE --criteria-items --drop-record ${id}' ` +
-          "(preview first, then --confirm --if-unchanged SNAPSHOT)",
-      });
-    }
-    // Flattened legacy cells are one upgrade task, not one finding per row:
-    // a ledger with 60 of them should say so once, not bury the rest of check.
-    const unrecorded = unrecordedSplitableCells(parsed);
-    if (unrecorded.length > 0) {
-      const ids = unrecorded.slice(0, 8).map(({ id }) => `#${id}`).join(", ") + (unrecorded.length > 8 ? ", …" : "");
-      warnings.push({ code: "W274", line: unrecorded[0]!.line,
-        message: `${unrecorded.length} closed criteria cell(s) look like a flattened list with no item record (${ids}); ` +
-          "item boundaries are guessed. Preview them with 'issuemd sync FILE --criteria-items', then apply with --confirm --if-unchanged",
-      });
-    }
-    // errors-scope: end
-  }
+  checkCriteriaItemsRecords(parsed, errors, warnings, full);
 
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   if (!errors.some(({ code }) => code === "E120")) {
