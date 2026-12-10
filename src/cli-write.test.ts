@@ -57,6 +57,8 @@ describe("new", () => {
     expect((await run(["new", path])).code).toBe(2);
   });
 
+  // `sh -c` starts a shell and a pipe; the Windows runner needs more than
+  // bun's 5 s default for that pair (round 75 CI: 7.4 s, otherwise green).
   test("--body-file - reads the body from stdin", () => {
     const path = ledger();
     const child = spawnSync("sh", ["-c",
@@ -64,7 +66,7 @@ describe("new", () => {
       { encoding: "utf8" });
     expect(child.status).toBe(0);
     expect(text(path)).toContain("**现象**：from-stdin");
-  });
+  }, 30_000);
 
   test("--id rejects a malformed value", async () => {
     const path = ledger();
