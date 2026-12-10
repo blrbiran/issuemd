@@ -12,6 +12,6 @@
 
 ## Tasks
 
-- [ ] Add a fixture with a protected latest round, an older retained round, and an intervening stop heading. Verify `--keep-latest 1 --keep TITLE` is rc=0, no bytes written, and text/JSON report name each reason and report the correct block sizes. Watch it fail before production edits.
-- [ ] Reuse the existing selection result; detect a kept reason of `--keep` and an empty run list in `evidencePreview`. Track stop bounds between consecutive visible blocks (paragraphs after a stop belong to it until the next label/heading). Print the reason that explicit protections are in addition to `--keep-latest`, and label/byte detail. Leave all nonzero moves byte-identical.
-- [ ] Run keep/latest and compaction contract tests and replay the two `body --to-archive --keep` corpus cases. If a non-retired case changes, verify expected fields and record only that case. No full-suite run before local merge.
+- [x] Add a fixture with a protected latest round, an older retained round, and an intervening stop heading. Verify `--keep-latest 1 --keep TITLE` is rc=0, no bytes written, and text/JSON report name each reason and report the correct block sizes. Watch it fail before production edits.
+- [x] Reuse the existing selection result; detect a kept reason of `--keep` and an empty run list in `evidencePreview`. Track stop bounds between consecutive visible blocks (paragraphs after a stop belong to it until the next label/heading). Print the reason that explicit protections are in addition to `--keep-latest`, and label/byte detail. Leave all nonzero moves byte-identical.
+- [x] Run keep/latest and compaction contract tests and replay the two `body --to-archive --keep` corpus cases. If a non-retired case changes, verify expected fields and record only that case. No full-suite run before local merge.

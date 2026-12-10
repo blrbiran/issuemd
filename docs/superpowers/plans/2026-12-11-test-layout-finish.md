@@ -26,8 +26,10 @@
 
 ## Tasks
 
-- [ ] Record the full old/new map; reject duplicates and ambiguous paths. Use the existing failing focused suite for RED. Rebuild only path changes from the original tree; cover static/dynamic imports, import types, directory URLs, relative URL templates and `import.meta.dir` joins. Run typecheck and the required frozen suites.
-- [ ] Add inventory file moves and report extraction; verify counts/skips/assertions against the best available comparable baseline. Update live replacement paths and preserve historical identities. Keep the prior date sort key while recording the current witness key.
-- [ ] Relocate live corpus sources and call sites, plus `retiredLive` / `skippedSources`, in a deterministic transform. Verify identical case IDs, observations, expected values and frozen inputs. Compare the candidates and date witnesses before and after; do not apply retirements.
-- [ ] Switch package, simulated CI and tooling defaults to `tests/`. Activate a recursive gate that prevents active suites outside the layout or round-number names under it. Test tools, Windows-specific path cases and the affected contract suites.
-- [ ] Review full staged diff, commit layout independently, integrate locally after passing targeted gates, and use one post-integration full run with JUnit. Keep changes and results in the handoff if verification or later work is blocked.
+- [x] Record the full old/new map; reject duplicates and ambiguous paths. Use the existing failing focused suite for RED. Rebuild only path changes from the original tree; cover static/dynamic imports, import types, directory URLs, relative URL templates and `import.meta.dir` joins. Run typecheck and the required frozen suites.
+- [x] Add inventory file moves and report extraction; verify counts/skips/assertions against the best available comparable baseline. Update live replacement paths and preserve historical identities. Keep the prior date sort key while recording the current witness key.
+- [x] Relocate live corpus sources and call sites, plus `retiredLive` / `skippedSources`, in a deterministic transform. Verify identical case IDs, observations, expected values and frozen inputs. Compare the candidates and date witnesses before and after; do not apply retirements.
+- [x] Switch package, simulated CI and tooling defaults to `tests/`. Activate a recursive gate that prevents active suites outside the layout or round-number names under it. Test tools, Windows-specific path cases and the affected contract suites.
+- [x] Review full staged diff, commit layout independently, integrate locally after passing targeted gates, and use one post-integration full run with JUnit. Keep changes and results in the handoff if verification or later work is blocked.
+
+Verification: 244 file/fixture moves audited; 12 candidate identities unchanged; 7 date witnesses unchanged. The single post-merge UTC run with required frozen baselines recorded 2,775 pass, one skip; historical inventory comparison had zero losses after normalizing four fixture names. Remote CI was not triggered.

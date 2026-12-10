@@ -24,6 +24,6 @@
 
 ## Task
 
-- [ ] In `tests/compact/compact-no-options.test.ts`, assert text report and JSON `reason`/`selectedParts` for a bare dry run on a movable fixture; assert no write. Run it and observe RED.
-- [ ] In `src/write/planners/compact.ts`, compute the no-selection predicate from existing normalized inputs and populate the no-frames report and extra fields. Do not skip the existing guard and token calculations.
-- [ ] Run targeted compact suite and typecheck. Replay the affected golden case with existing baseline and new build; if exactly the intended fields differ, record case `e0746a4ae8958906` only after confirming it is not retired. Verify the new bytes and check that other cases did not change.
+- [x] In `tests/compact/compact-no-options.test.ts`, assert text report and JSON `reason`/`selectedParts` for a bare dry run on a movable fixture; assert no write. Run it and observe RED.
+- [x] In `src/write/planners/compact.ts`, compute the no-selection predicate from existing normalized inputs and populate the no-frames report and extra fields. Do not skip the existing guard and token calculations.
+- [x] Run targeted compact suite and typecheck. Replay the affected golden case with existing baseline and new build; if exactly the intended fields differ, record case `e0746a4ae8958906` only after confirming it is not retired. Verify the new bytes and check that other cases did not change.
