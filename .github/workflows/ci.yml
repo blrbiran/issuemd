@@ -1,5 +1,16 @@
-# Acceptance on GitHub Actions (owner 2026-12-08: Linux now, Windows next).
-# The same gates a round closes with on macOS: typecheck and the full suite.
+# Acceptance on GitHub Actions.
+#
+# Round 75 tiers the jobs so a pull request stays under the suite's own wall
+# time while the expensive proofs still run:
+#   test     every push/PR: typecheck, the full suite, the golden corpus on
+#            Linux (the corpus tools are POSIX-only: `tests/kit.ts`
+#            WIN32.golden), the win32-simulated suite, growth gate;
+#   windows  every push/PR: typecheck and the full suite, blocking (green
+#            since round 74);
+#   nightly  scheduled: the mutation check (the oracle for every retired
+#            test) and the growth gate with more rounds;
+#   release  manual: the offline pack, its TypeScript consumer, and the
+#            skill's own examples.
 name: ci
 
 on:
@@ -7,9 +18,15 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "0 18 * * *"
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -42,9 +59,16 @@ jobs:
         env:
           TZ: UTC
           ISSUEMD_TEST_PLATFORM: win32
+      # Round 75: catch accidental quadratic behaviour on every PR. No
+      # --baseline build exists on a fresh runner, so the absolute ceilings and
+      # the per-tier ratio are the gate; the nightly job adds rounds.
+      - run: node scripts/growth-gate.mjs .dist-test --rounds 3
+        env:
+          TZ: UTC
 
   # The real Windows runner gates like the Linux job (green since round 74).
-  # Platform skips go through tests/kit.ts skipOnWin32(reason).
+  # Platform skips go through tests/kit.ts skipOnWin32(reason). The golden
+  # corpus is POSIX-only and runs on the Linux job instead.
   windows:
     runs-on: windows-latest
     timeout-minutes: 40
@@ -60,5 +84,61 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+        env:
+          TZ: UTC
+
+  # Round 75: the proof that retiring a test lost no coverage. Every mutant is
+  # built from a snapshot of this checkout, so no frozen build is needed.
+  nightly:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: npm ci
+      - run: npm test
+        env:
+          TZ: UTC
+      - name: mutation check (the oracle for the retired tests)
+        run: |
+          node scripts/golden-retire.mjs --files '^(?:src|tests)/[^/]+\.test\.ts$' --list .retirable.json
+          node scripts/golden-mutation-check.mjs .retirable.json --auto --per-module 2
+        env:
+          TZ: UTC
+      - run: node scripts/growth-gate.mjs .dist-test --rounds 5
+        env:
+          TZ: UTC
+
+  # Round 75: what a consumer gets from the packed library, offline.
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+        env:
+          TZ: UTC
+      - run: node scripts/pack-consumer-check.mjs
+        env:
+          TZ: UTC
+      # #296: the skill must be usable on its own, with commands that exist.
+      - run: bun test tests/skill-consistency.test.ts
         env:
           TZ: UTC
