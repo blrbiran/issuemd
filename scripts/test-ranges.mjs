@@ -26,6 +26,44 @@ export function statementEnd(text, from) {
   return -1;
 }
 
+/**
+ * The offset of the `(` that opens the call's argument list inside the
+ * statement head: the last top-level `(` of the call chain, before the body
+ * (`{`) begins. `test.skipIf(!archiveWrites)("name", …)` and
+ * `test.each([…])("row %s", …)` both end their chain there; a conditional
+ * name (`test.skipIf(x)(cond ? "a" : "b", …)`) leaves the name unknown
+ * instead of picking a string from the expression (round 75: the old code
+ * took the first `("` anywhere in the head, which named a test after a URL in
+ * its body).
+ */
+function argumentListStart(head) {
+  let depth = 0;
+  let quote = null;
+  let last = -1;
+  for (let index = 0; index < head.length; index++) {
+    const char = head[index];
+    if (quote) {
+      if (char === "\\") index++;
+      else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "/" && head[index + 1] === "/") { index = head.indexOf("\n", index); if (index < 0) break; continue; }
+    if (char === "/" && head[index + 1] === "*") { index = head.indexOf("*/", index) + 1; if (index < 1) break; continue; }
+    if (char === '"' || char === "'" || char === "`") { quote = char; continue; }
+    if (char === "(") {
+      if (depth === 0) last = index;
+      depth++;
+    } else if (char === ")") {
+      depth--;
+      // A `.each([…])`/`.skipIf(…)` chain continues with another call; the
+      // argument list is the last call of the chain.
+      if (depth === 0 && !/^\s*[(.]/.test(head.slice(index + 1, index + 200))) break;
+      if (depth < 0) break;
+    } else if (char === "{" && depth === 0) break;
+  }
+  return last;
+}
+
 function rangesOf(text, keyword) {
   const lineStarts = [0];
   for (let index = text.indexOf("\n"); index >= 0; index = text.indexOf("\n", index + 1)) lineStarts.push(index + 1);
@@ -44,7 +82,9 @@ function rangesOf(text, keyword) {
     const ended = statementEnd(text, match.index);
     if (ended < 0) continue;
     const head = text.slice(match.index, Math.min(ended, match.index + 4000));
-    const name = /\(\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/.exec(head.slice(head.indexOf("(", head.search(/\)\s*\(/) >= 0 && /\.each\b/.test(head) ? head.search(/\)\s*\(/) + 1 : 0)))?.[2] ?? "";
+    const open = argumentListStart(head);
+    const args = open < 0 ? "" : head.slice(open + 1);
+    const name = /^\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/.exec(args)?.[2] ?? "";
     ranges.push({ start: lineAt(match.index), end: lineAt(ended), name, offset: match.index, endOffset: ended + 1, head: head.slice(0, head.indexOf("(") + 1) });
   }
   return ranges;

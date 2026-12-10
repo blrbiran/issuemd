@@ -26,7 +26,7 @@
  * and deletes a file left without tests. Unused imports and helpers are left
  * for the type checker (noUnusedLocals) to point at.
  */
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
@@ -183,7 +183,9 @@ function judge(file) {
 
 const files = readdirSync(join(root, "src")).map((name) => join(root, "src", name))
   .concat(readdirSync(join(root, "tests")).map((name) => join(root, "tests", name)))
-  .filter((path) => filesPattern.test(relative(root, path)));
+  .filter((path) => filesPattern.test(relative(root, path)))
+  // A --files pattern may select a directory (src/write); it has no tests.
+  .filter((path) => { try { return lstatSync(path).isFile(); } catch { return false; } });
 const retirable = [];
 const reasonCounts = {};
 let total = 0;

@@ -51,6 +51,18 @@ test("test ranges cover test, test.each, skipIf and describe nesting, ignoring b
     "  }",
     "});",
     "",
+    // Round 75: the name is the last call of the chain, not the first `("`
+    // anywhere in the statement; a comment with an unbalanced bracket in the
+    // body must not move the chain off its argument list.
+    'test("a name with a { brace and ( paren", () => {',
+    "  // a lone ( in a comment",
+    "  expect(1).toBe(1);",
+    "});",
+    'test.skipIf(x)("chained name", () => {',
+    "  expect(1).toBe(1);",
+    "});",
+    "test.skipIf(x)(cond ? 'a' : 'b', () => {});",
+    "",
   ].join("\n"));
   const ranges = (testRanges(file) as { start: number; end: number; name: string; head: string }[])
     .map(({ start, end, name, head }) => ({ start, end, name, head: head.trim() }));
@@ -59,6 +71,10 @@ test("test ranges cover test, test.each, skipIf and describe nesting, ignoring b
     { start: 6, end: 11, name: "row %s", head: "test.each(" },
     { start: 14, end: 16, name: "gated", head: "test.skipIf(" },
     { start: 18, end: 18, name: "loop ${x}", head: "test(" },
+    { start: 22, end: 25, name: "a name with a { brace and ( paren", head: "test(" },
+    { start: 26, end: 28, name: "chained name", head: "test.skipIf(" },
+    // A conditional name is not a literal: unknown, never a string from the body.
+    { start: 29, end: 29, name: "", head: "test.skipIf(" },
   ]);
   expect((describeRanges(file) as { start: number; end: number; name: string }[]).map(({ start, end, name }) => ({ start, end, name })))
     .toEqual([{ start: 13, end: 20, name: "group" }]);
