@@ -1415,6 +1415,22 @@ if (missing.length > 0) {
   });
 }
 }
+/**
+ * The close-note inventory (W273), full scope only. With the archive read,
+ * moved notes join the inventory, so W273 also covers `supersedes` relations
+ * that involve them (round 40 §4 review: a second correction of a moved note
+ * written while the archive was away). Same order as before the round-76
+ * extraction.
+ */
+function readCloseNotes(parsed: Ledger, checkSource: CheckFrameSource | undefined, warnings: Diagnostic[]): CloseNoteInventory | undefined {
+  if (!hasCloseNoteSignatures(parsed.lines)) return undefined;
+  const ledgerOnly = inventoryCloseNotes(parsed);
+  const readable = checkSource && checkSource.problem === undefined ? noteFrameSource(checkSource) : undefined;
+  const closeNotes = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
+  for (const problem of closeNotes.problems) warnings.push({ code: "W273", ...problem });
+  checkCloseNoteKeys(closeNotes, warnings);
+  return closeNotes;
+}
 export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedCheckOptions = {}) {
   return checkLedgerWithIndex(parsed, file, options);
 }
@@ -1498,16 +1514,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   let closeNotes: CloseNoteInventory | undefined;
   if (full) {
     // errors-scope: skip
-    if (hasCloseNoteSignatures(parsed.lines)) {
-      // With the archive file read, moved notes join the inventory, so W273
-      // also covers `supersedes` relations that involve them (round 40 §4 review:
-      // a second correction of a moved note written while the archive was away).
-      const ledgerOnly = inventoryCloseNotes(parsed);
-      const readable = checkSource && checkSource.problem === undefined ? noteFrameSource(checkSource) : undefined;
-      closeNotes = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
-      for (const problem of closeNotes.problems) warnings.push({ code: "W273", ...problem });
-      checkCloseNoteKeys(closeNotes, warnings);
-    }
+    closeNotes = readCloseNotes(parsed, checkSource, warnings);
     checkAppendixAdvice(parsed, warnings);
     // errors-scope: end
   }
