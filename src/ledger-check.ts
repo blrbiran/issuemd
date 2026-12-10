@@ -1448,6 +1448,12 @@ function applyDeferredAdvice(
     if (advice) warning.message += `; ${advice}`;
   }
 }
+/** Full-scope table/appendix/guide checks, in the order they always ran. */
+function checkAppendixAndGuide(ledger: Ledger, limits: EffectiveLimits) {
+  checkDuplicateSummaries(ledger);
+  checkAppendix(ledger, limits);
+  checkGuide(ledger);
+}
 export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedCheckOptions = {}) {
   return checkLedgerWithIndex(parsed, file, options);
 }
@@ -1553,9 +1559,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     checkRows(ledger, ids);
     if (full) {
       // errors-scope: skip
-      checkDuplicateSummaries(ledger);
-      checkAppendix(ledger, limits);
-      checkGuide(ledger);
+      checkAppendixAndGuide(ledger, limits);
       // Round 39 #248: an id a moved round's table still holds is not untracked
       // (`new --id` refuses it), so W271 must not advise filing it.
       const framed = (checkSource
