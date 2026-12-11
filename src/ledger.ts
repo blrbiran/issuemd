@@ -422,10 +422,17 @@ function strayRows(
 type PipeBlock = { line: number; rows: string[][]; header: boolean; separator: boolean };
 export type BodyBlock = { id: IdSpan; title: string; line: number; end: number };
 export const ISSUE_HEADING = /^Issue\s+([^:\s]+)\s*:\s*([\s\S]*)$/;
-const COLUMNS = {
+export const COLUMNS = {
   open: ["#", "状态", "P", "摘要"],
   closed: ["#", "状态", "P", "摘要", "判据"],
 } as const;
+
+export function closedPhysicalRows(ledger: Pick<ReturnType<typeof parseLedger>, "rows" | "unreadable">): number {
+  if (ledger.unreadable.length === 0) return ledger.rows.closed.length;
+  const lines = new Set(ledger.rows.closed.map((row) => row.line));
+  for (const row of ledger.unreadable) if (row.table === "closed") lines.add(row.line);
+  return lines.size;
+}
 
 export function isLedger(src: string): boolean {
   const titles = new Set(scan(src).filter((heading) => heading.level === 2).map((heading) => heading.title));

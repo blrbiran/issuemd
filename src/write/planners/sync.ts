@@ -659,23 +659,24 @@ export type SyncExpungedInput = { selected?: number[] };
 export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected }) => {
   const { file } = snap;
   const { loaded, ledger } = snap.source;
-  const archive = snap.archive().archiveForCheck();
+  const archive = snap.archive().archiveForCheck(false);
+  if (archive && !archive.missing && (archive.problem || !archive.parsed || archive.parsed.problems.length > 0 || archive.parsed.tornTail != null)) {
+    return err(`issuemd sync --expunged: cannot prove the retirement set with an unreadable or damaged archive${archive.name ? ` '${archive.name}'` : ""}; restore it first; nothing written\n`, 3);
+  }
   const report = checkParsedLedger(ledger, file, archive ? { archive } : {});
   // Round 41 A9: ids W271 calls "registered, row removed" are retired too;
   // the same helper words them in check, so the two cannot disagree.
   const framed = archivedCitations(archive?.parsed).flatMap(({ ids }) => ids);
   const registeredRemoved = registeredRemovedIds(ledger, missingProseReferences(ledger, framed)).sort((a, b) => a - b);
   const missing = report.warnings.find(({ code }) => code === "W282")?.missingIds ?? [];
-  const candidates = [...new Set([...missing, ...registeredRemoved])].sort((a, b) => a - b);
-  // #326: `--ids` retires a reviewed subset; the rest stay gaps. A named id
-  // the scan did not find is a selection error, not a silent no-op.
-  let ids = candidates;
+  const candidates = new Set([...missing, ...registeredRemoved]);
+  const ids = selected ?? [...candidates].sort((a, b) => a - b);
+  // A named id the scan did not find is a selection error, not a silent no-op.
   if (selected != null) {
-    const outside = selected.filter((id) => !candidates.includes(id));
+    const outside = selected.filter((id) => !candidates.has(id));
     if (outside.length > 0) {
       return err(`issuemd sync --expunged: ${formatIdRanges(outside)} ${outside.length === 1 ? "is" : "are"} not a known gap (no W282 or registered row removed); nothing written\n`, 2);
     }
-    ids = selected.filter((id) => candidates.includes(id));
   }
   const notes = missingIdsNotes(ledger).map((note) => `note: ${note}\n`).join("");
   if (ids.length === 0) {
@@ -689,7 +690,9 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
   if (refused) return refused;
   const before = [...expungedIds(ledger).ids];
   const after = [...before, ...ids];
-  const retirement = { ids, missing, registeredRemoved, before: formatIdRanges(before), after: formatIdRanges(after) };
+  const chosen = selected == null ? candidates : new Set(ids);
+  const retirement = { ids, missing: missing.filter((id) => chosen.has(id)), registeredRemoved: registeredRemoved.filter((id) => chosen.has(id)),
+    before: formatIdRanges(before), after: formatIdRanges(after) };
   return {
     change: { candidate: setIdMarker(loaded.lines, ledger, "expunged", after) },
     gate: {

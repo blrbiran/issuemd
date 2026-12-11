@@ -12,7 +12,8 @@
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { archiveHeaderLedger, archiveNameOf, readArchiveFor, type ArchiveRead } from "./archive-file.js";
+import { archiveFileFor, archiveHeaderLedger, archiveNameOf, readArchiveFor, type ArchiveRead } from "./archive-file.js";
+import type { ReadSetEntry } from "./cli-preview.js";
 import { err, type CliResult } from "./cli-result.js";
 import { shellQuote } from "./cli-text.js";
 import { expungedIds, type parseLedger } from "./ledger.js";
@@ -241,6 +242,17 @@ export function ledgerFilePath(file: string, onMissingEntry?: () => void): strin
   }
   // ENOENT here means the link exists but its target is missing.
   return symlink ? realpathSync(file) : file;
+}
+
+export function archiveReadSet(file: string): ReadSetEntry[] {
+  try {
+    const ledger = ledgerFilePath(file);
+    const archive = archiveFileFor(ledger);
+    return [{ name: "archive", ...("path" in archive ? archive : { path: ledger, state: `lookup:${archive.problem}` }) }];
+  } catch (error) {
+    // Leave ledger-open diagnostics, including ENOENT, to the real open.
+    return [{ name: "archive", path: file, state: `unavailable:${(error as NodeJS.ErrnoException).code ?? "unknown"}` }];
+  }
 }
 
 export function archiveForCheck(file: string, siblings = true): ArchiveRead | undefined {

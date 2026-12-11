@@ -29,12 +29,11 @@ export function normaliseBody(raw: string, verb: string, where = "--body-file"):
   // up mid-document and breaks label matching on the first line.
   const src = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
   if (/\r(?!\n)/.test(src)) return err(`issuemd ${verb}: ${where} contains a bare CR\n`, 2);
-  const lines = src.replaceAll("\r\n", "\n").split("\n");
-  if (lines.at(-1) === "") lines.pop();
-  // The heading is followed by exactly one blank line; leading blanks in the
-  // input (`show --json` body.text minus its heading starts with one) would
-  // otherwise pile up on every edit.
-  while (lines.length > 0 && lines[0]!.trim() === "") lines.shift();
+  const sourceLines = src.replaceAll("\r\n", "\n").split("\n");
+  if (sourceLines.at(-1) === "") sourceLines.pop();
+  // Find the first content in one pass; repeated shifts are quadratic.
+  const first = sourceLines.findIndex((line) => line.trim() !== "");
+  const lines = first < 0 ? [] : first === 0 ? sourceLines : sourceLines.slice(first);
   // An unclosed fence would swallow every heading after the body — including
   // `## 附录` — and `check` would still pass, so refuse it up front when a
   // heading written after the body would be fenced (either fence reading).

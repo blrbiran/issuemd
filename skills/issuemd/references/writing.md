@@ -49,7 +49,8 @@ issuemd section FILE "### 旧小节" --drop --dry-run         # one H3 subsectio
 issuemd body    FILE 57 --drop-block 根因 --dry-run        # preview deleting one non-criteria block
 issuemd body    FILE 57 --drop-block 根因 --if-unchanged S # apply with the snapshot from the preview
 issuemd check   FILE --strict                              # after deleting evidence links, look for W289
-issuemd body    FILE --from-manifest m.json --dry-run      # several bodies, one plan (see below)
+issuemd body    FILE --from-manifest m.json --dry-run      # replace several bodies in one plan
+issuemd body    FILE --append --from-manifest m.json --dry-run # append to several existing bodies in one plan
 ```
 
 Every one of these is atomic and supports `--dry-run` (a unified diff, one hunk per changed region). Use `--dry-run` first whenever the file is not a scratch copy.
@@ -210,7 +211,7 @@ If `new --id N` is refused because a table in an archived evidence frame of an o
 <a id="expunge"></a>
 ## expunge: closed rows out of the ledger
 
-`issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S)` moves closed single-id rows, byte for byte, into a plain Markdown file and adds their ids to the preamble's `<!-- issuemd:expunged: … -->` marker (a high-water marker is written first if there is none). Expunged ids are never allocated again. The same write adds or updates a preamble `<!-- issuemd:expunged-to: 3,5-7 path="closed.md" -->` record with the target path relative to the ledger's directory. `show N`, `new --id N`, `reopen N`, and a second `expunge` name the recorded destination when refusing an expunged id. With `--json` the failure includes `expungedTo` when a destination is recorded. `check` reports a missing target as advisory W287. The target file is history for people, and git keeps the rest.
+`issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S)` moves closed single-id rows, byte for byte, into a plain Markdown file and adds their ids to the preamble's `<!-- issuemd:expunged: … -->` marker (a high-water marker is written first if there is none). Expunged ids are never allocated again. The same write adds or updates a preamble `<!-- issuemd:expunged-to: 3,5-7 path="closed.md" -->` record with the target path relative to the resolved ledger's directory. `--to` itself is relative to your current working directory; directory symlinks are resolved before processing `..`. A large export names the number of closed rows it removes and leaves behind. `show N`, `new --id N`, `reopen N`, and a second `expunge` name the recorded destination when refusing an expunged id. With `--json` the failure includes `expungedTo` when a destination is recorded. `check` reports a missing target as advisory W287. The target file is history for people, and git keeps the rest.
 
 - What the id still has in the ledger goes with it: its body/criteria pointer lines, its close-note frames and close-note pointer block, its criteria items record, its kept body in 附录, and evidence pointers outside any body. They land verbatim in the target under `## Attachments of #ID`, one fenced block per contiguous run (byte for byte except line endings: the target is LF-only). Frames in `<stem>.archive.md` stay there as history; `check` does not report them as W279 orphans once their id is expunged.
 - A new `PATH` starts with `# Expunged rows from <ledger>`, a blank line and the closed table's header; an existing one must have that same header in its first table. New rows join that table, new attachment sections go at the end. `--if-unchanged` binds the ledger only: the target is re-read and re-planned on every run, and a change under the lock exits 4.
@@ -219,6 +220,8 @@ If `new --id N` is refused because a table in an archived evidence frame of an o
 - A crash after the target was written leaves the rows and attachments there and the ledger unchanged; rerun the same command (fresh preview) and it finishes without writing them twice. `check` reports an id that is in the marker but still has a row as W265.
 
 ## Write cost grows with the file
+
+**Batch append:** `body FILE --append --from-manifest PATH --dry-run` reviews all items together. Supply only `id` and `file` per item, for existing open bodies. Apply the printed `--if-plan`; the preview date and input are bound, and an invalid or changed input prevents all writes. A replacement that changes the latest review round names it in the report.
 
 **Write cost grows with the file.** Every write re-parses, re-checks and rewrites the whole ledger: one `body --append` took 0.5–0.7 s on a synthetic 803 KiB ledger and on an 847 KiB real one (round 37, idle machine), about twice a full `check`; budget roughly 1 s per write on ~850 KiB ledgers. To change many bodies, use one `body FILE --from-manifest PATH` batch (10 bodies: 0.74 s, against 5.5 s for 10 single writes).
 

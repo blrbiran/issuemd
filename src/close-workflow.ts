@@ -647,7 +647,7 @@ export function planOpenClose(input: {
   // caller rewrites from the command line (a promoted body criteria cell is
   // already part of the bytes a bare S covers, so it is not one of them).
   const deletesBody = block != null && !keepBody && !!v["drop-body"];
-  const overridesCriteria = (cellCriteria != null || v["no-criteria"]) && criteria !== (found.row.criteria ?? "");
+  const overridesCriteria = cellCriteria != null || (!!v["no-criteria"] && fromBody != null);
   const requiresFullToken = deletesBody || overridesCriteria
     ? `issuemd close: #${idText}: this close ${deletesBody ? "deletes the body without a backup" : "replaces the recorded criteria cell"}; ` +
       "apply the S-I token the preview printed (a bare snapshot compares only the ledger's bytes), or re-run --dry-run and review\n"

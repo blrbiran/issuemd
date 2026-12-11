@@ -8,6 +8,8 @@ import { operationDigest } from "./preview-operation.js";
 import { inputDigest, retryPreview } from "./cli-token.js";
 import { err } from "./cli-result.js";
 import { type Values } from "./cli-shared.js";
+import { withRegularFileNoFollow } from "./io.js";
+import { digestFile } from "./sidecar-write.js";
 
 export type ApplyMode = { kind: "if-unchanged" } | { kind: "confirm" } | { kind: "if-plan"; token: string };
 
@@ -117,24 +119,23 @@ export function findDashPatternHint(argv: string[], error: Error, known: (arg: s
 /** The options that read an input file, or stdin when the value is `-` (the public API refuses those). */
 export const INPUT_FLAGS = ["body-file", "criteria-file", "note-file"] as const;
 export type InputFlag = typeof INPUT_FLAGS[number];
-type InputRead = { flag: string; spec: string; bytes: Buffer };
+type InputRead = { flag: string; spec: string; bytes: Buffer; stamp?: string };
 
 /** The pseudo-input flag a read-set witness uses (see CaptureReadSet). */
 export const READ_SET_PREFIX = "read:";
 
 /**
  * Record the reads `context.readSet` names as pseudo-inputs, so the token's
- * inputs digest covers them. Each read is captured once per name+path; the
- * identity is path-level (bigint dev/ino, size, mtime, ctime), never content:
- * the archive is an append-only file this process compares under its lock,
- * and a same-size replacement is the acknowledged #277 boundary.
+ * inputs digest covers their byte digests. The local stat stamp separately
+ * checks that planning read the same directory entry as this capture.
  */
 export function captureReadSet(context: RunContext): void {
   if (!context.readSet) return;
-  for (const { name, path: target } of context.readSet()) {
+  for (const { name, path: target, state } of context.readSet()) {
     const flag = `${READ_SET_PREFIX}${name}`;
-    if (context.reads.some((entry) => entry.flag === flag && entry.spec === target)) continue;
-    context.reads.push({ flag, spec: target, bytes: Buffer.from(readSetIdentity(target)) });
+    const stamp = state ?? readSetIdentity(target);
+    const bytes = Buffer.from(state ?? readSetContent(target));
+    context.reads.push({ flag, spec: target, bytes, stamp });
   }
 }
 
@@ -149,21 +150,28 @@ export function readSetIdentity(path: string): string {
   }
 }
 
-/**
- * Refuse (exit 4, retry) when a file the plan declared it depends on has
- * changed since the run captured its identity. Used at three points: before
- * a replan opens the ledger, after planning, and inside the lock before any
- * publish, so the token printed and the plan applied always see one state.
- */
-export function readSetRefusal(context: RunContext): CliResult | undefined {
-  for (const { name, path: target } of context.readSet?.() ?? []) {
-    const flag = `${READ_SET_PREFIX}${name}`;
-    const recorded = context.reads.find((entry) => entry.flag === flag && entry.spec === target);
-    if (recorded && recorded.bytes.toString("utf8") !== readSetIdentity(target)) {
-      return retryPreview(context, `issuemd: a file this operation reads changed since the preview (${name} '${target}'); re-run --dry-run and review again\n`, "plan-changed");
-    }
+function readSetContent(path: string): string {
+  try {
+    const read = withRegularFileNoFollow(path, digestFile);
+    return read ? `sha256:${read.sha}` : "absent";
+  } catch (error) {
+    return `unavailable:${(error as NodeJS.ErrnoException).code ?? "changed"}`;
   }
-  return undefined;
+}
+
+/** Compare local identity after planning, and actual bytes at publication. */
+export function readSetRefusal(context: RunContext, verifyContents = false): CliResult | undefined {
+  if (!context.readSet) return undefined;
+  const present = context.readSet();
+  const expected = new Map(context.reads.filter(({ flag }) => flag.startsWith(READ_SET_PREFIX)).map((entry) => [entry.flag, entry]));
+  const changed = present.find(({ name, path, state }) => {
+    const read = expected.get(`${READ_SET_PREFIX}${name}`);
+    return read?.spec !== path || read.stamp !== (state ?? readSetIdentity(path)) ||
+      (verifyContents && read.bytes.toString("utf8") !== (state ?? readSetContent(path)));
+  });
+  return changed || expected.size !== present.length
+    ? retryPreview(context, `issuemd: an operation dependency changed (${changed?.name ?? "read set"}); re-run --dry-run and review again\n`, "plan-changed", { snapshot: null })
+    : undefined;
 }
 
 
@@ -173,7 +181,7 @@ export type RunContext = {
   readonly reads: InputRead[];
   readonly gate?: ParsedIfUnchanged;
   readonly file?: string;
-  readonly operation?: string;
+  operation?: string;
   readonly destination?: string;
   readonly rejectOperation?: string;
   /**
@@ -192,7 +200,11 @@ export type RunContext = {
 };
 
 /** One read a plan depends on: a name for the token and the path to watch (a path to a missing file is expected). */
-export type ReadSetEntry = { name: string; path: string };
+export type ReadSetEntry = { name: string; path: string; state?: string };
+
+export function readSetDigest(context: RunContext): string {
+  return inputDigest(orderedInputs(context).filter(({ flag }) => flag.startsWith(READ_SET_PREFIX)));
+}
 
 /** Reuse the byte stream captured for the gate, including when the input was stdin. */
 export function readInputBytes(context: RunContext, flag: InputFlag, spec: string, verb: string): Buffer | CliResult {

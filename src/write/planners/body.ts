@@ -11,13 +11,13 @@
  *   without the gate, as before.
  */
 import { err, type CliResult, missingIssue } from "../../cli-result.js";
-import { labelKey, bodyContentEnd, renameCopyHint, suggestLabel } from "../../cli-shared.js";
+import { labelKey, renameCopyHint, suggestLabel } from "../../cli-shared.js";
 import { isPointerLabel, planEvidenceRestore, conservationProblem, planEvidenceMove, REVIEW_HEAD_WITHOUT_ORDER, type EvidencePlan, type EvidenceSelect } from "../../compaction.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { inPlaceMarkers, type Diagnostic, parseLedger, bodyBlocks, archivePayloadSnapshot, archiveFramingSnapshot } from "../../ledger.js";
 import {
   bodyInsertAt, bodyLabels, bodyVisibility, fencedLines, isCriteriaLabel, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaOccurrences,
-  criteriaTextFromOccurrences, insertBlock, isSentenceLikeLabel, labelName, removeLines, relabelLine, trimBlank,
+  criteriaTextFromOccurrences, insertBlock, insertLines, isSentenceLikeLabel, labelName, removeLines, relabelLine, trimBlank,
 } from "../../ledger-edit.js";
 import { findRow, spanText } from "../../ledger-read.js";
 import { perIdRow } from "../refusals.js";
@@ -26,7 +26,7 @@ import { criteriaCutNote, receiptIds } from "../../cli-format.js";
 import { reconcileStamps, visibleStamp, type StampCounts, stampCountsLine } from "../../round-stamps.js";
 import {
   criteriaAliasWriteHint, criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, introducedDuplicateNote, shownItems, stampWrittenRound,
-  unusedReviewLabel, withBodyBudget, withStampCounts, normaliseBody,
+  withBodyBudget, withStampCounts, normaliseBody,
 } from "../text.js";
 import type { Planner } from "../types.js";
 import { buildMoveEvidence, validateMoveEvidence } from "../../move-evidence.js";
@@ -42,6 +42,10 @@ import { joinDocument } from "../../io.js";
 import { ARCHIVED_REMOVE, lostArchiveMarkers, markerLossRefusal, orphanWarning, unexcusedMarkers, type LostMarker } from "../../marker-guard.js";
 import { parsePlanToken, planTokenFor } from "../../body-manifest.js";
 import type { WriteSnapshot } from "../snapshot.js";
+import { newestRoundRewrites } from "../newest-round.js";
+import { appendedDuplicate, planTailAppend, prepareAppend } from "../append-edit.js";
+import { readSetDigest } from "../../cli-preview.js";
+import { firstReferenceDefinitions, referenceDefinitions, referenceLabelsIn } from "../reference-definitions.js";
 
 function bodyInsertLine(ledger: ReturnType<typeof parseLedger>, found: NonNullable<ReturnType<typeof findRow>>): number {
   const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
@@ -59,34 +63,6 @@ function visibleBlocks(body: string[]): { label: string; lines: string[] }[] {
   return labelBlocksIn(body, 1, body.length, fenced, visibility)
     .filter((block) => block.lines.some((line) => line.trim() !== ""))
     .map((block) => ({ label: block.label, lines: block.lines }));
-}
-
-function appendedDuplicate(before: string[], after: string[], idText: string, offset = 0): string {
-  const count = (body: string[]) => {
-    const map = new Map<string, number[]>();
-    for (const { label, line } of bodyLabels(body, 1, body.length)) {
-      if (label === "Q" || label === "A") continue;
-      const lines = map.get(label) ?? [];
-      lines.push(line);
-      map.set(label, lines);
-    }
-    return map;
-  };
-  const old = count(before);
-  for (const [label, lines] of count(after)) {
-    const was = old.get(label)?.length ?? 0;
-    if (lines.length > Math.max(1, was)) {
-      const existing = old.get(label)?.map((line) => `L${line + offset}`).join(", ");
-      const added = lines.slice(was).map((line) => `L${line + offset}`).join(", ");
-      // A label new in both appended copies has no "existing" part (round 37).
-      const where = [existing ? `existing at ${existing}` : "", added ? `new at ${added}` : ""].filter(Boolean).join(", ");
-      return `issuemd body: append would create duplicate label **${label}** in #${idText}` +
-        `${where ? ` (${where})` : ""}; ` +
-        "rename it (e.g. a new label), insert before the existing block with --before **LABEL** (only when the appended text uses a different label), " +
-        "or replace the whole body with --body-file\n";
-    }
-  }
-  return "";
 }
 
 function formatLabelChoices(available: string[], more: string, detail?: Map<string, string>): string {
@@ -293,7 +269,6 @@ function labelListingDetail(labels: { label: string; line: number }[], blockLine
   return detail;
 }
 
-const REVIEW_FAMILY_LABEL = /^((?:复核|复测|复跑)记录（\d{4}-\d{2}-\d{2}）)(?: \d+)?$/u;
 
 /**
  * The row a `body --body-file`/`--append`/`--move-evidence` write edits, or
@@ -356,56 +331,10 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
   if (block) {
     if (append) {
       const currentBody = lines.slice(block.line - 1, block.end);
-      const incomingLabels = [...bodyLabels(incoming, 1, incoming.length)];
-      // A block that opens with its own bold heading needs no empty parent
-      // label: fold that heading into the injected label instead, so the text
-      // stays inside a block the reader can address (dogfood #172).
-      const firstContent = incoming.findIndex((line) => line.trim() !== "");
-      const boldOpen = firstContent >= 0 ? /^ {0,3}\*\*(.+?)\*\*(.*)$/u.exec(incoming[firstContent]!) : null;
-      const incomingCriteria = incomingLabels.find(({ label }) => isCriteriaLabel(label));
-      if (incomingCriteria) {
-        return err(`issuemd body: append contains criteria label **${incomingCriteria.label}** at input L${incomingCriteria.line}; ` +
-          "put quoted criteria inside a code fence or replace the body with reviewed criteria\n", 2);
-      }
-      const currentLabels = [...bodyLabels(currentBody, 1, currentBody.length)];
-      const lastLabel = currentLabels.at(-1)?.label;
-      const underCriteria = !!lastLabel && isCriteriaLabel(lastLabel);
-      // Appended under a criteria block, a colon-less `**X**（…）` is content
-      // there (round 39 §12 item 6), so it is folded into the injected label
-      // like any other bold heading the reader does not split on.
-      const placedLabels = underCriteria
-        ? [...bodyLabels(["**验收判据**：", ...incoming], 1, incoming.length + 1)].filter(({ line }) => line > 1).map(({ label, line }) => ({ label, line: line - 1 }))
-        : incomingLabels;
-      const opensWithLabel = boldOpen != null && placedLabels[0]?.line === firstContent + 1;
-      let addition = incoming;
-      if (underCriteria && placedLabels[0]?.line !== 1 && !opensWithLabel) {
-        const reserved = new Set([...currentLabels, ...incomingLabels].map(({ label }) => label));
-        // Dated (round 38 §8 R8): without its stamp the label still reads as
-        // a round head, so a lost stamp only weakens the order.
-        const dated = `复测记录（${today()}）`;
-        const reviewLabel = unusedReviewLabel(dated, reserved);
-        if (boldOpen) {
-          const heading = incoming[firstContent]!.trim();
-          addition = [`**${reviewLabel}**：${heading}`, ...incoming.slice(firstContent + 1)];
-        } else {
-          addition = [`**${reviewLabel}**：`, "", ...incoming];
-        }
-      }
-      // A repeated dated review label is renamed to the next free serial
-      // before stamping and the duplicate check (round 41 A3); any other
-      // repeated label still falls through to the refusal.
-      const firstLabel = [...bodyLabels(addition, 1, addition.length)][0];
-      const family = firstLabel ? REVIEW_FAMILY_LABEL.exec(firstLabel.label) : null;
-      if (firstLabel && family && currentLabels.some(({ label }) => label === firstLabel.label)) {
-        const used = new Set([...currentLabels, ...[...bodyLabels(addition, 1, addition.length)].slice(1)].map(({ label }) => label));
-        const renamed = unusedReviewLabel(family[1]!, used);
-        const rawLine = addition[firstLabel.line - 1]!;
-        if (rawLine.includes(`**${firstLabel.label}**`)) {
-          addition = addition.map((line, index) => index === firstLabel.line - 1 ? line.replace(`**${firstLabel.label}**`, `**${renamed}**`) : line);
-          relabeled = { from: firstLabel.label, to: renamed };
-        }
-      }
-      const end = bodyContentEnd(lines, block.line, block.end);
+      const prepared = prepareAppend(currentBody, incoming, today);
+      if ("code" in prepared) return prepared;
+      const { addition } = prepared;
+      relabeled = prepared.relabeled;
       if (before != null) {
         const wanted = labelName(before.trim().replace(/^\*+|\*+$/g, "").trim());
         const labels = [...bodyLabels(currentBody, 1, currentBody.length)];
@@ -473,38 +402,11 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
         if (stamped.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: stamped.stripped };
         lines = stamped.lines;
       } else {
-        const candidate = insertBlock(lines, end + 1, addition);
-        const candidateBody = candidate.slice(block.line - 1, block.end + candidate.length - lines.length);
-        const duplicate = appendedDuplicate(currentBody, candidateBody, idText, block.line - 1);
-        if (duplicate) return err(duplicate, 2);
-        // Judge the body as it will be written, stamps included (round 41
-        // E2): the stamp is what marks the appended text as its own round.
-        const stamped = stampWrittenRound(candidate, { from: block.line - 1, to: block.end + candidate.length - lines.length },
-          { from: end, to: end + candidate.length - lines.length }, () => snap.archive().nextStampSeq(ledger, idText), today);
-        const stampedBody = stamped.lines.slice(block.line - 1, block.end + candidate.length - lines.length);
-        const before = criteriaOccurrences(currentBody);
-        const after = criteriaOccurrences(stampedBody);
-        const previousHints = new Set(criteriaBoundaryHints(currentBody).map(({ line, detail }) => `${line}:${detail}`));
-        const newHint = criteriaBoundaryHints(stampedBody).find(({ line, detail }) => !previousHints.has(`${line}:${detail}`));
-        if (JSON.stringify(before) !== JSON.stringify(after) || newHint) {
-          const where = newHint ? ` at L${block.line + newHint.line - 1}` : "";
-          // The first line decides the advice: a sentence-form bold is not a
-          // label, so the list after it can continue the criteria (#262).
-          const openLabel = boldOpen ? labelName(boldOpen[1]!.trim()) : "";
-          const sentence = boldOpen && isSentenceLikeLabel(openLabel)
-            ? `the first line '**${openLabel}**' reads as a sentence, not a label, so the list after it could continue the criteria; `
-            : "";
-          // Already opening with a plain label, "any label" is no way out
-          // (round 41 B1 §2): only a review label or --before helps.
-          const way = opensWithLabel && !sentence
-            ? "start the text with a review label ('**复核记录（YYYY-MM-DD）**：…') "
-            : "start the text with a label line ('**复核记录（YYYY-MM-DD）**：…' or any '**名称**：…'), ";
-          return err(`issuemd body: append would change or obscure criteria for #${idText}${where}: ${sentence}` +
-            way + "or insert it before the criteria with --before 验收判据\n", 2);
-        }
-        roundStamp = stamped;
-        if (stamped.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: stamped.stripped };
-        lines = stamped.lines;
+        const edit = planTailAppend(lines, block, idText, prepared, () => snap.archive().nextStampSeq(ledger, idText), today);
+        if ("code" in edit) return edit;
+        roundStamp = edit.stamp;
+        if (edit.stamp.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: edit.stamp.stripped };
+        lines = insertLines(lines, edit.at + 1, edit.added);
       }
     } else {
       const current = trimBlank(lines.slice(block.line, block.end));
@@ -898,7 +800,7 @@ type FromManifestInput = { manifest: string };
  * and every item's path, parent and bytes, the candidate, dated by the given
  * v2 token or today; a given v1 token is compared as v1.
  */
-export function manifestPlanTokenOf(snap: WriteSnapshot, manifest: string, given: string | undefined, candidate: readonly string[]): string {
+export function manifestPlanTokenOf(snap: WriteSnapshot, manifest: string, given: string | undefined, candidate: readonly string[], append = false): string {
   const captured = snap.input(manifest, { manifest: true });
   const { doc, lines } = snap.source.loaded;
   const { today, given: givenDate } = snap.dates();
@@ -908,7 +810,7 @@ export function manifestPlanTokenOf(snap: WriteSnapshot, manifest: string, given
     manifest: { path: captured.manifestPath, parent: captured.manifestParentIdentity, hash: createHash("sha256").update(captured.manifestBytes).digest("hex") },
     items: captured.items.map((item) => ({ id: item.id, path: item.path, parent: item.parentIdentity, hash: createHash("sha256").update(item.bytes).digest("hex") })),
     candidate: createHash("sha256").update(joinDocument(terminate([...candidate], doc, lines), doc), "utf8").digest("hex"),
-    options: { apply: true },
+    options: append ? { apply: true, mode: "append", reads: readSetDigest(snap.context) } : { apply: true },
   }, givenDate ?? today, given != null ? parsePlanToken(given) : undefined);
 }
 
@@ -984,7 +886,7 @@ export const planBodyFromManifest: Planner<FromManifestInput> = (snap, { manifes
   const criteriaReports: string[] = [];
   const blockReports: string[] = [];
   const batchWarnings: Diagnostic[] = [];
-  const itemViews: Record<string, unknown>[] = [];
+  const itemViews: { id: string; blocks: Record<string, unknown>; [key: string]: unknown }[] = [];
   const refusals: string[] = [];
   for (const target of [...targets].sort((a, b) => b.block.line - a.block.line)) {
     const { block, incoming } = target;
@@ -1083,26 +985,25 @@ export const planBodyFromManifest: Planner<FromManifestInput> = (snap, { manifes
   if (JSON.stringify(oldRemainder) !== JSON.stringify(newRemainder)) {
     return err("issuemd body --from-manifest: the batch would change bytes outside the selected bodies; nothing written\n", 3);
   }
-  // Proof 2: a selected body must not (re)define a link reference that already
-// exists elsewhere in the ledger with a different target — an untouched
-// `[x][ref]` elsewhere would then silently follow the new definition. The body
-// being replaced does not carry that definition away, so comparing the whole
-// document's old/new maps misses it; compare selected-body definitions against
-// everything outside the selected bodies.
-  const refDefs = (source: string[]) => {
-    const map = new Map<string, string>();
-    for (const line of source) {
-      const match = /^\s{0,3}\[([^\]]+)\]:\s*(\S.*)$/.exec(line);
-      if (match) map.set(match[1]!.trim().toLowerCase(), match[2]!.trim());
-    }
-    return map;
-  };
-  const outsideRefs = refDefs(oldRemainder);
+  // Compare definitions from retained text as well as from the other new
+  // bodies. Markdown resolves the first visible definition, not the last.
+  const refs = firstReferenceDefinitions(oldRemainder);
   for (const target of targets) {
-    for (const [name, targetUrl] of refDefs([`### Issue ${target.id}: x`, "", ...target.incoming])) {
-      const existing = outsideRefs.get(name);
-      if (existing != null && existing !== targetUrl) {
-        return err(`issuemd body --from-manifest: #${target.id} retargets link reference [${name}] (already ${existing}); nothing written\n`, 3);
+    for (const { name, target: url } of referenceDefinitions(target.incoming)) {
+      const previous = refs.get(name);
+      if (previous != null && previous !== url) {
+        return err(`issuemd body --from-manifest: #${target.id} retargets link reference [${name}] (already ${previous}); nothing written\n`, 3);
+      }
+      refs.set(name, url);
+    }
+  }
+  const oldReferences = firstReferenceDefinitions(lines);
+  if (oldReferences.size > 0) {
+    const afterReferences = firstReferenceDefinitions(candidate);
+    for (const label of referenceLabelsIn(oldRemainder)) {
+      const previous = oldReferences.get(label);
+      if (previous !== undefined && afterReferences.get(label) !== previous) {
+        return err(`issuemd body --from-manifest: change would retarget or remove link reference [${label}] used outside the selected bodies; nothing written\n`, 3);
       }
     }
   }
@@ -1112,6 +1013,14 @@ export const planBodyFromManifest: Planner<FromManifestInput> = (snap, { manifes
     return err("issuemd body --from-manifest: the batch would change a kept-body archive; nothing written\n", 3);
   }
 
+  for (const item of itemViews) {
+    const replacedNewest = newestRoundRewrites(ledger, candidateDoc, item.id);
+    if (replacedNewest.length === 0) continue;
+    item.blocks = { ...item.blocks, replacedNewest };
+    for (const { label, lines, bytes, stampKept } of replacedNewest) {
+      blockReports.push(`#${item.id} replaced newest review round **${label}** (${lines.before} → ${lines.after} lines, ${bytes.before} → ${bytes.after} bytes)${stampKept ? "; stamp kept" : ""}`);
+    }
+  }
   const report = [
     ...targets.map((target) => `#${target.id} body replaced, ${Buffer.byteLength(target.incoming.join("\n"), "utf8")} bytes`),
     ...criteriaReports,

@@ -1,7 +1,35 @@
 import { createHash } from "node:crypto";
-import { statSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { lstatSync, statSync, realpathSync } from "node:fs";
+import { basename, dirname, join, parse, resolve, sep } from "node:path";
 import { readBytesNoFollow } from "./io.js";
+
+const separators = sep === "\\" ? /[/\\]+/ : /\/+/;
+
+/** Some runtimes normalize `link/..` before taking the real path. Walk only
+ * paths containing `..`; resolve each existing directory before advancing. */
+function realDestinationParent(requested: string): string {
+  const { root } = parse(requested);
+  const parts = requested.slice(root.length).split(separators);
+  const lastParent = parts.lastIndexOf("..");
+  if (lastParent < 0) return realpathSync(resolve(requested));
+  let parent = realpathSync(resolve(root || "."));
+  for (const [index, part] of parts.entries()) {
+    if (part === "" || part === ".") continue;
+    const next = part === ".." ? dirname(parent) : join(parent, part);
+    if (sep === "\\" && index < lastParent && lstatSync(next).isSymbolicLink()) throw new Error("ambiguous parent path");
+    parent = realpathSync(next);
+    if (!statSync(parent).isDirectory()) throw new Error("not a directory");
+  }
+  // On POSIX the OS can independently confirm the walk, including symlinks
+  // with unusual embedded targets. Do not guess if the runtime disagrees.
+  if (sep === "/") {
+    const actual = statSync(requested, { bigint: true });
+    const walked = statSync(parent, { bigint: true });
+    if (actual.dev !== walked.dev || actual.ino !== walked.ino) throw new Error("ambiguous parent path");
+  }
+  return parent;
+}
+
 
 /**
  * Resolve `expunge --to PATH` to a path plus the identity of its directory.
@@ -10,18 +38,24 @@ import { readBytesNoFollow } from "./io.js";
  * write engine back on the read path (round 67).
  */
 export function resolveExpungeDestination(target: string): { path: string; dir: string; dirStat: { dev: number; ino: number } } | { refusal: string; code: 2 } {
-  const requested = resolve(target);
-  const requestedDir = dirname(requested);
+  const requestedDir = dirname(target);
+  const leaf = basename(target);
+  if (!leaf || leaf === "." || leaf === ".." || (sep === "\\" ? /[/\\]$/ : /\/$/).test(target)) {
+    return { refusal: `--to '${target}': name a file, not a directory`, code: 2 };
+  }
   let dir: string;
   let dirStat: ReturnType<typeof statSync>;
   try {
-    dir = realpathSync(requestedDir);
+    dir = realDestinationParent(requestedDir);
     dirStat = statSync(dir);
-  } catch {
-    return { refusal: `--to '${target}': the directory '${requestedDir}' does not exist`, code: 2 as const };
+  } catch (error) {
+    if (error instanceof Error && error.message === "ambiguous parent path") {
+      return { refusal: `--to '${target}': the parent path is ambiguous; name the resolved directory explicitly`, code: 2 };
+    }
+    return { refusal: `--to '${target}': the directory '${resolve(requestedDir)}' does not exist`, code: 2 };
   }
-  if (!dirStat.isDirectory()) return { refusal: `--to '${target}': '${requestedDir}' is not a directory`, code: 2 as const };
-  return { path: join(dir, basename(requested)), dir, dirStat };
+  if (!dirStat.isDirectory()) return { refusal: `--to '${target}': '${resolve(requestedDir)}' is not a directory`, code: 2 };
+  return { path: join(dir, leaf), dir, dirStat };
 }
 
 /**

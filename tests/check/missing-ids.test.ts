@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
+import { __setTestHook } from "../../src/io.js";
 import { canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
@@ -159,13 +160,41 @@ test("sync --expunged refuses a bare snapshot and asks for the S-I the preview p
 
 // #326: a reviewed subset lets a maintainer confirm a few gaps at a time; the
 // rest stay reported by W282 instead of one irreversible all-or-nothing apply.
+test("sync --expunged does not infer gaps from an unreadable archive", async () => {
+  const path = fresh(gapped);
+  mkdirSync(path.replace(/\.md$/, ".archive.md"));
+  const result = await run(["sync", path, "--expunged", "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("cannot prove the retirement set");
+  expect(read(path)).toBe(gapped);
+});
+
+test("sync --expunged rechecks an absent archive under the ledger lock", async () => {
+  const path = fresh(gapped);
+  const preview = await run(["sync", path, "--expunged", "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  let reached = false;
+  const previous = __setTestHook((stage) => {
+    if (stage !== "ledger-only-locked") return;
+    reached = true;
+    writeFileSync(path.replace(/\.md$/, ".archive.md"), "archive appeared after planning\n");
+  });
+  try {
+    const result = await run(["sync", path, "--expunged", "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
+    expect(reached).toBe(true);
+    expect(result.code).toBe(4);
+    expect(result.stderr).toContain("dependency changed");
+    expect(read(path)).toBe(gapped);
+  } finally { __setTestHook(previous); }
+});
+
 test("sync --expunged --ids retires only the selected gaps and leaves the rest to W282", async () => {
   const path = fresh(withPreamble("<!-- issuemd:high-water: 22 -->\n<!-- issuemd:expunged: 21 -->"));
   const preview = await run(["sync", path, "--expunged", "--ids", "5-6", "--dry-run", "--json"]);
   expect(preview.code).toBe(0);
   const { retirement, ifUnchanged } = JSON.parse(preview.stdout) as { retirement: { ids: number[] }; ifUnchanged: string };
   expect(retirement.ids).toEqual([5, 6]);
-  expect((await run(["sync", path, "--expunged", "--ids", "5-6", "--if-unchanged", ifUnchanged])).code).toBe(0);
+  expect((await run(["sync", path, "--expunged", "--ids", "6", "--ids", "5", "--if-unchanged", ifUnchanged])).code).toBe(0);
   expect(read(path)).toContain("<!-- issuemd:expunged: 5-6,21 -->");
   // The unselected gap (22) is still reported.
   expect((await report(path)).w282[0]!.missingIds).toEqual([22]);

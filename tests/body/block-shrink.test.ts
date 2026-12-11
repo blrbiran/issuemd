@@ -102,6 +102,22 @@ test.skipIf(skipOnWin32(WIN32.manifest))("#215 a removed block is a W280 record 
   expect(w280(applied)).toEqual([expect.objectContaining({ label: "根因", change: "removed" })]);
 });
 
+test.skipIf(skipOnWin32(WIN32.manifest))("#215 a same-size rewrite inside the newest round names that round", async () => {
+  const path = await ledgerWith(original);
+  for (const [date, child, content] of [["2026-11-01", "本轮输出甲", "old evidence"], ["2026-11-02", "本轮输出乙", "new evidence"]]) {
+    const input = write(`a-${++seq}.md`, `**复核记录（${date}）**：\n\n**${child}**：${content}\n`);
+    expect((await run(["body", path, "1", "--append", "--body-file", input])).code).toBe(0);
+  }
+  const body = (await run(["show", path, "1", "--body-only"])).stdout;
+  const { preview, applied } = await viaManifest(path, body.replace("new evidence", "bad evidence"));
+  for (const envelope of [preview, applied]) {
+    expect(envelope.items[0].blocks.replacedNewest).toEqual([expect.objectContaining({ label: "复核记录（2026-11-02）" })]);
+    expect(envelope.report).toContain("replaced newest review round");
+  }
+  const justOld = await viaManifest(path, body.replace("new evidence", "bad evidence").replace("old evidence", "old corrected"));
+  expect(justOld.preview.items[0].blocks.replacedNewest).toBeUndefined();
+});
+
 test("#215 a shrunk copy of a duplicated label names its occurrence", async () => {
   const body = "**复核记录**：一\n- a\n- b\n\n**复核记录**：二\n- c\n- d\n\n**验收判据**\n- 判据\n";
   const path = await ledgerWith(body);

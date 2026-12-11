@@ -32,7 +32,7 @@ import { archiveForReservations } from "../archive-reservations.js";
 import type { ReuseSnapshot } from "../archive-edit-plans.js";
 import type { ManifestOpenKind } from "./types.js";
 import type { Attachment, PreparedTarget, prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
-import { nextStampSeq } from "../stamp-advice.js";
+import { nextStampSeq, stampSequenceLookup } from "../stamp-advice.js";
 import { archiveBodyAdvice, moveReservations, type ArchiveAdviceSource } from "../body-advice.js";
 import { localDate } from "../local-date.js";
 import { archiveForCheck, archiveNameHint, onceArchive, readArchiveOrProblem, unusableLedger } from "../cli-shared.js";
@@ -51,6 +51,7 @@ export interface ArchiveView {
   readOrProblem(): ArchiveRead;
   /** The next review-round stamp number for an issue, counting its archived rounds (`narrow`). */
   nextStampSeq(ledger: Ledger, id: string): { seq: number } | { skip: string };
+  stampSequences(ledger: Ledger): ReturnType<typeof stampSequenceLookup>;
   /** W201 advice: whether `body --to-archive --keep-latest 1` would take this body. */
   bodyAdvice(id: string, candidate: Ledger, loadSource: () => ArchiveAdviceSource | undefined): string | undefined;
   /**
@@ -61,7 +62,7 @@ export interface ArchiveView {
   /** The ids the archive reserves, as facts, for a move that must not free one (`body --to-archive`). */
   moveReservations(): ReturnType<typeof moveReservations>;
   /** The archive as `check` reads it, siblings included; for criteria moved out of a closed row (`reopen`). */
-  archiveForCheck(): ArchiveRead | undefined;
+  archiveForCheck(siblings?: boolean): ArchiveRead | undefined;
   /** The archive as `check` reads it, read at most once by the thunk returned (`close --criteria-to-archive`, `--criteria-manifest`). */
   onceArchive(): () => ArchiveRead | undefined;
   /** One frame of the ledger's archive by kind, key and short hash, or why it cannot be read (`reopen`). */
@@ -113,6 +114,8 @@ interface Recaptured {
   manifest(): Captured;
   /** The manifest's bytes alone, captured again (`compact`, which also compares their inode); throws as the capture does. */
   manifestBytes(): Captured;
+  /** Name the first changed input without parsing the ledger or the manifest again. */
+  changedBodyInput(): string | undefined;
   /** The ledger identity, resolved again. */
   identityKey(): { real: string; parent: string };
 }
@@ -186,10 +189,11 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     reservations: (ledger) => archiveForReservations(file, ledger),
     readOrProblem: () => readArchiveOrProblem(source.loaded.path),
     nextStampSeq: (ledger, id) => nextStampSeq(ledger, id, file),
+    stampSequences: (ledger) => stampSequenceLookup(ledger, () => readArchiveOrProblem(source.loaded.path)),
     bodyAdvice: (id, candidate, loadSource) => archiveBodyAdvice(file, id, candidate, loadSource),
     reuseSnapshot: (ledger, includeAll) => reuseSnapshot(source.loaded.path, ledger, includeAll),
     moveReservations: () => moveReservations(file),
-    archiveForCheck: () => archiveForCheck(source.loaded.path),
+    archiveForCheck: (siblings) => archiveForCheck(source.loaded.path, siblings),
     onceArchive: () => onceArchive(source.loaded.path),
     readArchivedFrame: (kind, key, sha16) => readArchivedFrame(source.loaded.path, kind, key, sha16),
     noteHistory: (ledger, inventory, idText) => noteHistory(source.loaded, ledger, inventory, idText, readArchiveOrProblem),
@@ -252,6 +256,17 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
       manifestBytes: () => {
         if (!manifest) throw new Error("the snapshot was not opened with a manifest");
         return capturePlanManifestBytes(manifest.path);
+      },
+      changedBodyInput: () => {
+        if (!manifest || !captured) throw new Error("the snapshot was not opened with body inputs");
+        const matches = (input: string, path: string, parent: string, bytes: Buffer): boolean => {
+          try {
+            const actual = capturePlanManifestBytes(input);
+            return actual.path === path && actual.parentIdentity === parent && actual.bytes.equals(bytes);
+          } catch { return false; }
+        };
+        if (!matches(manifest.path, captured.manifestPath, captured.manifestParentIdentity, captured.manifestBytes)) return manifest.path;
+        return captured.items.find((item) => !matches(item.inputPath, item.path, item.parentIdentity, item.bytes))?.path;
       },
       identityKey: () => ledgerIdentity(ledgerPath),
     }),

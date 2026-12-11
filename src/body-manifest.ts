@@ -150,7 +150,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 type ManifestItem = {
-  id: string; path: string; parentIdentity: string; bytes: Buffer;
+  id: string; path: string; inputPath: string; parentIdentity: string; bytes: Buffer;
   dropCriteria?: true;
   allowRemove?: string[];
 };
@@ -272,7 +272,7 @@ export function captureManifest(path: string, ledgerPath: string): {
     // Same prefix as every other per-item error (dogfood #209).
     if (/\r(?!\n)/u.test(body)) throw new ManifestError(`#${item.id}: item file '${basename(captured.path)}' contains a bare CR`);
     items.push({
-      id: item.id, path: captured.path, parentIdentity: captured.parentIdentity, bytes: captured.bytes,
+      id: item.id, path: captured.path, inputPath, parentIdentity: captured.parentIdentity, bytes: captured.bytes,
       ...(item.dropCriteria === true ? { dropCriteria: true as const } : {}),
       ...(Array.isArray(item.allowRemove) ? { allowRemove: (item.allowRemove as string[]).map((label) => label.trim().replace(/^\*\*(.*)\*\*$/u, "$1")) } : {}),
     });

@@ -310,7 +310,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
     case "section":
       return (await closeVerbs()).cmdSection(context, positionals.slice(1), values);
     case "sync":
-      return (await maintenanceVerbs()).cmdSync(context, positionals.slice(1), values);
+      return (await import("./commands/sync.js")).cmdSync(context, positionals.slice(1), values);
     case "compact":
       return (await closeVerbs()).cmdCompact(context, positionals.slice(1), values);
     case "adopt":

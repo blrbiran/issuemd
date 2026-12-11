@@ -265,7 +265,7 @@ export const BLIND_SPOTS = [
   {
     // A relative ledger path resolved against the launching shell ($PWD), not the process cwd.
     name: "blind spot: relative ledger path resolved against $PWD",
-    edits: [{ find: "export function readRaw(path: string): { raw: Buffer; stat: ExpectedStat } {\n  const fd = openSync(path, \"r\");", replace: "export function readRaw(path: string): { raw: Buffer; stat: ExpectedStat } {\n  const fd = openSync(path.startsWith(\"/\") ? path : join(process.env.PWD ?? \"/\", path), \"r\");" }],
+    edits: [{ find: 'const fd = openSync(path, "r");\n  let raw: Buffer;', replace: 'const fd = openSync(path.startsWith("/") ? path : join(process.env.PWD ?? "/", path), "r");\n  let raw: Buffer;' }],
   }, {
     // A plan token that stops binding one field (final review, Minor 2). The
     // corpus normalizes every v2/v3 digest, so it is expected to be a CORPUS

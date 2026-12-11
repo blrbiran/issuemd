@@ -1,7 +1,7 @@
 import { readSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { withRegularFileNoFollow } from "./io.js";
-import { formatIdRanges, idMarkerRecords, parseIdRanges, type parseLedger } from "./ledger.js";
+import { COLUMNS, formatIdRanges, idMarkerRecords, parseIdRanges, splitCells, type parseLedger } from "./ledger.js";
 import { fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, rawHtmlBlockEnd } from "./scan.js";
 
 type Ledger = Pick<ReturnType<typeof parseLedger>, "lines" | "sections">;
@@ -123,20 +123,50 @@ export function inventoryExpungeTo(ledger: Ledger): ExpungeToInventory {
 
 const EXPORT_HEADING = "# Expunged rows from ";
 
-/** Validate the file type and any generated owner heading with a bounded, no-follow read. Legacy plain-table exports may have no owner heading. */
-export function inspectExpungeTarget(path: string, ledgerName: string): { exists: boolean; problem?: string } {
+type ExportInspection = { exists: boolean; problem?: string; rows?: number };
+
+/** Only prove a count for the generated table, never for a look-alike farther down. */
+function generatedRows(lines: string[]): number | undefined {
+  const header = lines[2]?.startsWith("|") ? splitCells(lines[2]) : [];
+  const separator = lines[3]?.startsWith("|") ? splitCells(lines[3]) : [];
+  if (lines[1] !== "" || header.length !== COLUMNS.closed.length || header.some((cell, at) => cell !== COLUMNS.closed[at]) ||
+      separator.length !== header.length || !separator.every((cell) => /^:?-+:?$/.test(cell))) return undefined;
+  let rows = 0;
+  for (let at = 4; at < lines.length; at++) {
+    const line = lines[at]!;
+    if (line === "") return rows;
+    if (!/^\|\s*[1-9]\d*\s*\|/.test(line) || splitCells(line).length !== header.length) return undefined;
+    rows++;
+  }
+  // A prefix without a complete separator line is not a complete table.
+  return undefined;
+}
+
+/** Validate type and owner, with an optional bounded generated-table inventory. */
+export function inspectExpungeTarget(path: string, ledgerName: string, countRows = false): ExportInspection {
   try {
-    const owner = withRegularFileNoFollow(path, (fd) => {
-      const buf = Buffer.allocUnsafe(4096);
-      const count = readSync(fd, buf, 0, buf.length, 0);
-      const first = buf.subarray(0, count).toString("utf8").split(/\r?\n/, 1)[0]!;
-      return first.startsWith(EXPORT_HEADING) ? first.slice(EXPORT_HEADING.length) : null;
+    const result = withRegularFileNoFollow(path, (fd): ExportInspection => {
+      const buf = Buffer.allocUnsafe(countRows ? 256 * 1024 : 4096);
+      let used = 0;
+      while (used < buf.length) {
+        const read = readSync(fd, buf, used, buf.length - used, used);
+        if (read === 0) break;
+        used += read;
+      }
+      const lines = buf.subarray(0, used).toString("utf8").split(/\r?\n/);
+      const first = lines[0]!;
+      if (!first.startsWith(EXPORT_HEADING)) return { exists: true };
+      const owner = first.slice(EXPORT_HEADING.length);
+      if (owner !== ledgerName) return /[\r\n]/.test(ledgerName) ? { exists: true } :
+        { exists: true, problem: `names ledger '${owner}', not '${ledgerName}'` };
+      if (!countRows) return { exists: true };
+      // Drop the possibly incomplete final line, even if it happens to look
+      // like a row. At verified EOF an LF also terminates the generated table.
+      if (used === buf.length) lines.pop();
+      const rows = generatedRows(lines);
+      return { exists: true, ...(rows != null ? { rows } : {}) };
     });
-    if (owner === undefined) return { exists: false };
-    if (owner !== null && owner !== ledgerName && !/[\r\n]/.test(ledgerName)) {
-      return { exists: true, problem: `names ledger '${owner}', not '${ledgerName}'` };
-    }
-    return { exists: true };
+    return result ?? { exists: false };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ENOTDIR") return { exists: false };

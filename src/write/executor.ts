@@ -32,13 +32,13 @@
  * and the ungated branch (`gate.none`, the old cmdAdopt engine: no gate,
  * the report on stdout, its file written after the ledger and on a preview).
  */
-import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import {
   archivePointersAfterPublishing, gateCandidate, hardLinkNote, lockedLedgerChange, lockedWrite, lockLost,
   publicationRefusal, publishRefusal, readOnlyRefusal, withLedgerLock, writeFailure, writeReceipt, renderArchiveReceipt, durabilityNote, syncDirectoryAfterWrite,
   type CommitOptions, type CommitWithArchiveOptions, type LockedRefusal,
 } from "../cli-commit.js";
+import { guardRefusal, lenientGate, stalePlanning, wrapIfPlanFailure } from "./policy.js";
 import { captureReadSet, inputsRefusal, READ_SET_PREFIX, readSetRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
 import { retryPreview } from "../cli-token.js";
 import { err, ok, type CliResult } from "../cli-result.js";
@@ -111,15 +111,15 @@ function writeOnce<I extends PlannerInput>(
   context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, planner: Planner<I>, input: I, how: OpenHow,
 ): { result: CliResult; replan?: WritePlan["replan"] } {
   const snap = openWriteSnapshot(context, file, dryRun, how);
-  if ("code" in snap) return { result: snap };
+  if ("code" in snap) return { result: stalePlanning(context, policy, snap) };
   const plan = planner(snap, input);
   if ("done" in plan) return { result: plan.done };
   const wrap = (result: CliResult) => wrapIfPlanFailure(context, policy, result);
-  if ("code" in plan) return { result: wrap(plan) };
+  if ("code" in plan) return { result: stalePlanning(context, policy, wrap(plan)) };
   // A read the plan declared must not have moved between capture and planning:
   // otherwise the token about to be printed would bind a state the planner
   // never saw.
-  const readSetDrift = readSetRefusal(context);
+  const readSetDrift = readSetRefusal(context, dryRun);
   if (readSetDrift) return { result: wrap(readSetDrift) };
   return { result: commitPlan(context, file, dryRun, policy, snap, plan, wrap), ...(plan.replan ? { replan: plan.replan } : {}) };
 }
@@ -135,10 +135,6 @@ function misconfigured(what: string): never {
 }
 
 const ungated = (plan: WritePlan): plan is Extract<WritePlan, { gate: NoGate }> => "none" in plan.gate;
-
-/** A gate that compares only the ledger's bytes (a bare S): no identity/operation segments, not a legacy token. */
-const lenientGate = (gate: RunContext["gate"]): boolean =>
-  gate != null && gate.identity == null && gate.operation == null && !gate.legacy;
 
 function renderCellReceipt({ verb, next, changes, skipped }: CellReceiptFacts): Pick<CommitOptions, "report" | "receipt"> {
   const describe = (value: string) => verb === "priority" ? value || "(none)" : value;
@@ -166,7 +162,7 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
   // the destructive option and its input were the reviewed ones (a bare S
   // compares the ledger's bytes only). Refuse with a re-preview hint; a plan
   // token, a direct apply with no gate, and an unchanged plan are unaffected.
-  if (!dryRun && plan.requiresFullToken && !("unchanged" in plan.change) && lenientGate(context.gate)) {
+  if (!dryRun && plan.requiresFullToken && !("unchanged" in plan.change) && !policy.planToken?.given && lenientGate(context.gate)) {
     return finish(retryPreview(context, plan.requiresFullToken, "plan-changed"));
   }
   const candidate = "unchanged" in plan.change ? loaded.lines : materializeEdits({ source: snap.source, ...plan.change });
@@ -220,39 +216,6 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
   return shown(finish(planned(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, options))));
 }
 
-/**
- * `close --if-plan` (spec §13 I8): an apply whose plan no longer fits is
- * retryable, so its 2/3 refusals become exit 4, led by the policy's line
- * unless the message already says the plan no longer matches.
- */
-function wrapIfPlanFailure(context: RunContext, { planToken, wrapIfPlanFailure: wrapping }: ApplyPolicy, result: CliResult): CliResult {
-  if (!wrapping || planToken?.given == null || result.code === 0 || result.code === 1) return result;
-  const message = result.stderr.startsWith(wrapping.lead) || wrapping.already.test(result.stderr) ? result.stderr : wrapping.lead + result.stderr;
-  const detail = result.meta?.retry;
-  return retryPreview(context, message, detail?.reason ?? "plan-changed", detail);
-}
-
-/** The policy's guard, checked before the ledger is opened; the wording is the verb's own. */
-function guardRefusal({ guard, planToken }: ApplyPolicy, context: RunContext, file: string, dryRun: boolean): CliResult | undefined {
-  const wholeTokenRefusal = (message: string | undefined) => {
-    if (message === undefined || dryRun) return undefined;
-    const gate = context.gate;
-    // Preserve the old-build E132 path, which returns before identity lookup.
-    if (gate?.legacy) return inputsRefusal(context, file, file);
-    if (gate?.identity != null && gate.inputs != null && gate.operation != null) return undefined;
-    return retryPreview(context, message, "plan-changed");
-  };
-  switch (guard.kind) {
-    case "none": return undefined;
-    case "preview-required": return !dryRun && context.gate == null ? err(guard.message(file), 2) : wholeTokenRefusal(guard.requiresFullToken);
-    case "dry-run-xor-if-plan": return dryRun === (planToken?.given != null) ? err(guard.message, 2) : undefined;
-    case "confirm":
-      if (dryRun === guard.confirm) return err(guard.choose, 2);
-      if (guard.confirm && context.gate == null) return err(guard.needsToken, 2);
-      return !guard.confirm && context.gate != null ? err(guard.tokenWithoutConfirm, 2) : wholeTokenRefusal(guard.requiresFullToken);
-  }
-}
-
 /** The preview of a plan that never reached the gate: the plain diff, its report, the plan token and the snapshot. */
 function ungatedPreview(file: string, loaded: Loaded, candidate: readonly string[], token: string, { report, warnings }: NonNullable<WritePlan["ungatedPreview"]>): CliResult {
   const diff = ledgerDiff(file, loaded, candidate);
@@ -294,11 +257,12 @@ function appliedNoChanges(loaded: Loaded, receipt: string | undefined, report: s
  * read-only check, then the atomic replace under the lock (E130 on a race).
  * Returns the notes to print after the receipt, or the refusal.
  */
-function writeLedger(context: RunContext, file: string, loaded: Loaded, content: string): string | CliResult {
+function writeLedger(context: RunContext, file: string, loaded: Loaded, content: string, beforeWrite?: CommitOptions["beforeWrite"]): string | CliResult {
   const readOnly = readOnlyRefusal(file, loaded);
   if (readOnly) return readOnly;
   try {
-    const written = lockedWrite(context, loaded.path, content, loaded.doc.stat, () => readSetRefusal(context));
+    const check = context.readSet ? () => readSetRefusal(context, true) ?? beforeWrite?.() : beforeWrite;
+    const written = lockedWrite(context, loaded.path, content, loaded.doc.stat, check);
     if ("locked" in written) return written.locked;
     if (!written.result.ok) {
       return retryPreview(context, `issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
@@ -349,7 +313,7 @@ function commitLedgerOnly(
   if (unchanged) {
     return appliedNoChanges(loaded, receipt, report);
   }
-  const written = writeLedger(context, file, loaded, content);
+  const written = writeLedger(context, file, loaded, content, options.beforeWrite);
   if (typeof written !== "string") return written;
   const releaseWarning = written;
   // The caller learns what landed and which bytes to feed the next
@@ -382,8 +346,7 @@ function commitWithTarget(
   if (changedInputs) return changedInputs;
   const readOnly = readOnlyRefusal(file, loaded);
   if (readOnly) return readOnly;
-  const source = joinDocument(loaded.lines, loaded.doc);
-  const sourceSha = createHash("sha256").update(source, "utf8").digest("hex");
+  const sourceSha = loaded.doc.stat.sha256;
   let landed = false;
   let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { targetNote: string; ledgerNote: string }>>;
   try {
@@ -392,7 +355,7 @@ function commitWithTarget(
       const changed = lockedLedgerChange(context, file, loaded.path, sourceSha);
       if (changed) return changed;
       // Same read-set re-check as the frames branch, before the target publishes.
-      const drift = readSetRefusal(context);
+      const drift = readSetRefusal(context, true);
       if (drift) return { refusal: () => drift };
       if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
       const published = publish(target.prepared, ownsLock);
@@ -544,7 +507,7 @@ function commitWithFrames(
   const readOnly = readOnlyRefusal(file, loaded);
   if (readOnly) return { result: readOnly };
 
-  const sourceSha = createHash("sha256").update(source, "utf8").digest("hex");
+  const sourceSha = loaded.doc.stat.sha256;
   // The ledger's own marker is authoritative, wherever it sits in the file.
   const indexWrite = archiveIndexEnabled(loaded.lines);
   let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { archive: PublishedArchive; ledgerNote: string }>>;
@@ -560,7 +523,7 @@ function commitWithFrames(
       if (changed) return options.allowPrePublishReplan ? { refusal: () => ({ ...changed.refusal(), prePublishLedgerRace: true as const }) } : changed;
       // A file the plan declared it reads (the archive, a manifest) must still
       // be the one planning saw, before anything is published (#326).
-      const drift = readSetRefusal(context);
+      const drift = readSetRefusal(context, true);
       if (drift) return { refusal: () => drift };
       // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
       const refusal = options.beforePublish?.(loaded.lines, newLines);

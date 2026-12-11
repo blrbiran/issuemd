@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { currentSnapshot, openFailure, retryPreview, retryResult } from "./cli-token.js";
-import { createHash } from "node:crypto";
 import { ApplyMode, inputsRefusal, type RunContext } from "./cli-preview.js";
 import { archiveFileRefusal, ledgerFilePath, unusableLedger } from "./cli-shared.js";
 
@@ -140,6 +139,8 @@ function closeNoteRefusal(source: string[], candidate: string[]): CliResult {
 }
 
 export type CommitOptions = {
+  /** Last read-dependent check for a ledger-only operation, under its lock. */
+  beforeWrite?: () => CliResult | undefined;
     /** Split may name missing bodies individually instead of once per range. */
     tolerate?: (diagnostic: Diagnostic) => boolean;
     /** Existing errors a verb is allowed to resolve intentionally. */
@@ -412,15 +413,15 @@ export type ArchiveRefusalText = Pick<CliResult, "stderr" | "meta">;
 export type LockedRefusal = { refusal: () => CliResult };
 
 export function lockedLedgerChange(context: RunContext, file: string, path: string, sourceSha: string, expected?: Document["stat"]): LockedRefusal | undefined {
-  let raw: Buffer, stat: Document["stat"];
+  let stat: Document["stat"];
   try {
-    ({ raw, stat } = readRaw(path));
+    ({ stat } = readRaw(path));
   } catch (error) {
     if (!(error instanceof Error) || error.message !== "E130 file changed while being read") throw error;
     return { refusal: () => retryPreview(context, `issuemd: cannot write '${file}': ${error.message}\nRe-read and retry\n`, "ledger-changed") };
   }
   if ((!expected || (stat.ino === expected.ino && stat.dev === expected.dev && stat.mtimeMs === expected.mtimeMs && stat.ctimeMs === expected.ctimeMs)) &&
-      createHash("sha256").update(raw).digest("hex") === sourceSha) return undefined;
+      stat.sha256 === sourceSha) return undefined;
   return { refusal: () => retryPreview(context, `issuemd: E130 '${file}' changed after it was read; nothing written. Re-read and retry\n`, "ledger-changed") };
 }
 
@@ -684,15 +685,16 @@ export function lockedWrite(
   /** Runs inside the lock, before the rename: a refusal here writes nothing (`retryPreview`, #326's read set). */
   beforeWrite?: () => CliResult | undefined,
 ): { result: ReturnType<typeof writeAtomically>; releaseWarning: string; durabilityNote: string } | { locked: CliResult } {
-  const locked = withLedgerLock(context, path, (ownsLock): { result: ReturnType<typeof writeAtomically>; refused?: undefined; note?: string } | { refused: CliResult; result?: undefined } => {
+  const locked = withLedgerLock(context, path, (ownsLock): { result: ReturnType<typeof writeAtomically>; note: string } | { refused: CliResult } => {
+    if (beforeWrite) testStage("ledger-only-locked");
     const refused = beforeWrite?.();
     if (refused) return { refused };
     const result = writeAtomically(path, content, expected, ownsLock);
     return { result, note: result.ok ? durabilityNote(syncDirectoryAfterWrite(path)) : "" };
   });
   if ("locked" in locked) return locked;
-  if (locked.value.refused) return { locked: locked.value.refused };
-  const value = locked.value as { result: ReturnType<typeof writeAtomically>; note: string };
+  const value = locked.value;
+  if ("refused" in value) return { locked: { ...value.refused, stderr: value.refused.stderr + locked.releaseWarning } };
   if (!value.result.ok && "lockLost" in value.result) {
     const refusal = lockLost(context, path, "nothing written");
     return { locked: { ...refusal, stderr: refusal.stderr + locked.releaseWarning } };

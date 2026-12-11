@@ -2,19 +2,20 @@
  * `body`: append, replace, relabel, drop a block, manifests, and the evidence/close-note archive moves.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
  */
-import { dryRunOrIfPlan, executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
+import { executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
 import {
-  manifestPlanTokenOf, planBodyDropBlock, planBodyFromArchive, planBodyFromManifest, planBodyMoveEvidence, planBodyRelabel, planBodyReplace, planBodyToArchive,
+  planBodyDropBlock, planBodyFromArchive, planBodyMoveEvidence, planBodyRelabel, planBodyReplace, planBodyToArchive,
   type FromArchiveInput, type RelabelInput, type ToArchiveInput,
 } from "../write/planners/body.js";
 import { type RunContext, checkPreviewInputs, replayCommand } from "../cli-preview.js";
 import { parseOccurrence, Values } from "../cli-shared.js";
+import { cmdBodyFromManifest } from "./body-manifest.js";
 import type { EvidenceSelect } from "../compaction.js";
 import { labelName } from "../ledger-edit.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
-import { readBodyFile, extraArguments, ifUnchangedNotHere, labelArgument, manifestInput } from "./write-shared.js";
-import { needsFullToken, needsPreview, planBound } from "../write/text.js";
+import { readBodyFile, extraArguments, labelArgument } from "./write-shared.js";
+import { needsFullToken, needsPreview } from "../write/text.js";
 
 function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResult {
   const toArchive = !!v["to-archive"];
@@ -168,35 +169,4 @@ function relabelInput(idText: string, relabel: string, to: string, v: Values): R
     return err(`issuemd body --relabel: --to '${next}' ends with a colon; give the name only, the line keeps its own colon\n`, 2);
   }
   return { idText, wanted, next, occurrence };
-}
-
-function cmdBodyFromManifest(context: RunContext, rest: string[], v: Values): CliResult {
-  const file = rest[0];
-  const manifest = v["from-manifest"]!;
-  if (file == null || rest.length !== 1) {
-    return err(`usage: ${COMMANDS.body.usage}\n`, 2);
-  }
-  if (v["body-file"] != null || v.append || v.before != null || v["move-evidence"] != null || v["drop-criteria"] || v["allow-archived-drop"]) {
-    return err("issuemd body --from-manifest: use the manifest alone (no ID, --body-file, --append, --before, --move-evidence, --drop-criteria, --allow-archived-drop); " +
-      "opt in per item with \"dropCriteria\": true or \"allowRemove\": [labels, \"(archived)\"]\n", 2);
-  }
-  // The plan token binds the ledger bytes, path and every input, which is
-  // stronger than a snapshot; accepting --if-unchanged and ignoring it would
-  // promise a guard that is not there (dogfood #218).
-  if (v["if-unchanged"] != null) return ifUnchangedNotHere("issuemd body --from-manifest", "already binds the reviewed ledger");
-  const dry = !!v["dry-run"];
-  const plan = v["if-plan"];
-  // The manifest is read with the ledger when the executor opens it; the
-  // executor computes the plan token and compares it with --if-plan.
-  const input = manifestInput("issuemd body --from-manifest", plan, manifest);
-  return executeWrite(context, file, dry, {
-    guard: dryRunOrIfPlan("issuemd body --from-manifest"),
-    sourceGate: false,
-    open: { manifest, verb: "issuemd body --from-manifest", kind: "body" },
-    planToken: {
-      compute: (snap, candidate) => manifestPlanTokenOf(snap, manifest, plan, candidate),
-      ...(plan != null ? { given: plan } : {}),
-      stale: `issuemd body --from-manifest: the ledger, manifest or a body changed since the preview ${planBound(file)}\n`,
-    },
-  }, planBodyFromManifest, input);
 }

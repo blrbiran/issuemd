@@ -85,16 +85,10 @@ function currentFile(path: string): Stats | undefined {
 
 /** The sha256 at `path` read through an fd that never follows a link, or undefined when it is not a regular file. */
 function currentSha(path: string): string | undefined {
-  const noFollow = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-  let fd: number | undefined;
-  try {
-    fd = openSync(path, noFollow);
-    const stat = fstatSync(fd);
-    return stat.isFile() ? digestFile(fd, stat).sha : undefined;
-  } catch {
-    return undefined;
-  } finally {
-    if (fd != null) closeSync(fd);
+  try { return withRegularFileNoFollow(path, digestFile)?.sha; }
+  catch (error) {
+    if (sidecarReadChanged(error)) return undefined;
+    throw error;
   }
 }
 

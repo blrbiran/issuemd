@@ -102,22 +102,10 @@ export function archiveNameOf(ledgerPath: string): string | undefined {
   }
 }
 
-/**
- * The exact file the archive reads would open for `ledgerPath`, as a path a
- * read-set witness can watch (§3): the real directory entry, not a hint.
- * `problem` says the name could not be derived safely (ambiguous, hard-
- * linked, reserved) and `foreign` that the entry is a directory of another
- * ledger; both are part of the witness, so a preview taken in that state does
- * not silently apply once the name resolves differently.
- */
-export function archiveFileFor(ledgerPath: string): { path: string; problem?: string } {
-  try {
-    const location = archiveLocation(ledgerPath);
-    if ("problem" in location) return { path: join(dirname(ledgerPath), "<ambiguous>.archive.md"), problem: location.problem };
-    return { path: join(location.dir, location.name) };
-  } catch (error) {
-    return { path: join(dirname(ledgerPath), "<unreadable>.archive.md"), problem: (error as Error).message };
-  }
+/** Resolve exactly the archive name the readers use, or name the failed lookup. */
+export function archiveFileFor(ledgerPath: string): { path: string } | { problem: string } {
+  const location = archiveLocation(ledgerPath);
+  return location.problem !== undefined ? { problem: location.problem } : { path: join(location.dir, location.name) };
 }
 
 // ---- header ------------------------------------------------------------

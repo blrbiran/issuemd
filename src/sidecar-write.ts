@@ -18,9 +18,9 @@ import { dirname, join } from "node:path";
  * (a read-only file, say) is reported after those two seconds.
  */
 export function replaceFile<R>(from: string, to: string, guard: () => R | undefined): R | undefined {
-  const refused = guard();
-  if (refused !== undefined) return refused;
   if (process.platform !== "win32") {
+    const refused = guard();
+    if (refused !== undefined) return refused;
     renameSync(from, to);
     return undefined;
   }
@@ -28,14 +28,16 @@ export function replaceFile<R>(from: string, to: string, guard: () => R | undefi
   const pause = new Int32Array(new SharedArrayBuffer(4));
   for (let wait = 5; ; wait = Math.min(wait * 2, 100)) {
     try {
+      // Opening the current bytes for the guard can itself hit a Windows
+      // sharing conflict. Retry either step, always from a fresh guard.
+      const refused = guard();
+      if (refused !== undefined) return refused;
       renameSync(from, to);
       return undefined;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if ((code !== "EPERM" && code !== "EACCES" && code !== "EBUSY") || performance.now() >= deadline) throw error;
       Atomics.wait(pause, 0, 0, wait);
-      const again = guard();
-      if (again !== undefined) return again;
     }
   }
 }

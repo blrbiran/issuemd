@@ -3,19 +3,11 @@
  * Loaded on demand by cli.ts (round 68: one module per verb family).
  */
 import { retryPreview } from "../cli-token.js";
-import { executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
+import { executeWrite, previewRequired } from "../write/executor.js";
 import { needsFullToken, needsPreview } from "../write/text.js";
 import { planExpungeRows, planPrune } from "../write/planners/maintenance.js";
-import {
-  planSyncArchiveLost, planSyncBlankLines, planSyncCriteriaItems, planSyncCriteriaLabels, planSyncExpunged, planSyncFixHashes, planSyncFixTables, planSyncGuide,
-  planSyncMergeNearby, planSyncTitles,
-} from "../write/planners/sync.js";
-import type { Planner, PlannerInput } from "../write/types.js";
 import type { RunContext } from "../cli-preview.js";
-import { Values } from "../cli-shared.js";
-import { archiveFileFor } from "../archive-file.js";
-import { parseIdRanges } from "../ledger.js";
-import { ledgerFilePath } from "../cli-shared.js";
+import type { Values } from "../cli-shared.js";
 import { existsSync } from "node:fs";
 import { testStage } from "../io.js";
 import { prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
@@ -123,82 +115,4 @@ export function cmdExpunge(context: RunContext, rest: string[], v: Values): CliR
     ...previewRequired(needsPreview(verb), needsFullToken(verb)),
     peek: { expungeTarget: { prepare: prepareExpungeTarget, publish: publishExpungeTarget } },
   }, planExpungeRows, { ids, to, json: !!v.json });
-}
-
-/** `--ids` for `sync --expunged`: the reviewed subset, or undefined to retire every gap. */
-function expungedSelection(specs: readonly string[]): { selected?: number[] } | CliResult {
-  if (specs.length === 0) return {};
-  const ids = new Set<number>();
-  for (const spec of specs) {
-    const parsed = parseIdRanges(spec);
-    if (!parsed) return err(`issuemd sync --expunged: --ids '${spec}' is not a list of ids or ranges (for example 1-10,15)\n`, 2);
-    for (const id of parsed) ids.add(id);
-  }
-  if (ids.size === 0) return err("issuemd sync --expunged: --ids names no ids\n", 2);
-  return { selected: [...ids].sort((a, b) => a - b) };
-}
-
-export function cmdSync(context: RunContext, rest: string[], v: Values): CliResult {
-  const file = rest[0];
-  if (file == null || rest.length !== 1) {
-    return err(`usage: ${COMMANDS.sync.usage}\n`, 2);
-  }
-  if (v["drop-record"] != null && !v["criteria-items"]) {
-    return err("issuemd sync: --drop-record requires --criteria-items\n", 2);
-  }
-  if (v["require-complete"] && !v["fix-hashes"]) {
-    return err("issuemd sync: --require-complete requires --fix-hashes\n", 2);
-  }
-  const modes = [!!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["merge-nearby"], !!v["criteria-items"], !!v["fix-hashes"], !!v.expunged, !!v["archive-lost"], !!v["blank-lines"]].filter(Boolean).length;
-  if (modes === 0) return err("issuemd sync: choose --guide, --fix-tables, --titles, --criteria-labels, --merge-nearby, --criteria-items, --fix-hashes, --expunged or --archive-lost\n" +
-    "  --blank-lines is also available for appendix blank runs (W286)\n", 2);
-  if (modes > 1) return err("issuemd sync: run one mode at a time\n", 2);
-  if ((v["move-progress"] || v["drop-progress"]) && !v.titles) {
-    return err("issuemd sync: --move-progress/--drop-progress require --titles\n", 2);
-  }
-  if (v.prefer != null && !v.titles) {
-    return err("issuemd sync: --prefer only applies to --titles\n", 2);
-  }
-  if ((v["move-progress"] || v["drop-progress"]) && v.prefer === "table") {
-    return err("issuemd sync: --move-progress/--drop-progress apply to --prefer body (the table summary is replaced)\n", 2);
-  }
-  if (v["move-progress"] && v["drop-progress"]) {
-    return err("issuemd sync: choose --move-progress or --drop-progress, not both\n", 2);
-  }
-  const prefer = v.prefer ?? "body";
-  if (prefer !== "body" && prefer !== "table") {
-    return err(`issuemd sync: --prefer expects body or table, got '${prefer}'\n`, 2);
-  }
-
-  // Round 73: each mode is planned by write/planners/sync.ts; every mode
-  // checks its own apply gate after the open (today's order).
-  const dry = !!v["dry-run"];
-  const sync = <I extends PlannerInput>(planner: Planner<I>, input: NoInfer<I>) => executeWrite(context, file, dry, UNGUARDED, planner, input);
-  if (v["fix-hashes"]) return sync(planSyncFixHashes, { requireComplete: !!v["require-complete"] });
-  if (v["criteria-items"]) {
-    // Without --confirm this is a preview, exactly like --dry-run (#212/#233).
-    return executeWrite(context, file, dry || !v.confirm, { ...UNGUARDED, apply: { kind: "confirm" } }, planSyncCriteriaItems, { confirm: !!v.confirm, dropRecord: v["drop-record"] });
-  }
-  if (v.ids != null && !v.expunged) return err("issuemd sync: --ids applies to --expunged\n", 2);
-  if (v.expunged) {
-    const selected = expungedSelection(v.ids ?? []);
-    if ("code" in selected) return selected;
-    // #326: the retired id set is chosen partly from the archive (an id a
-    // moved round's table holds is not a gap). Bind the archive the planner
-    // actually reads into the S-I, so a preview taken against one archive
-    // cannot retire a different set after it changes.
-    const located = archiveFileFor(ledgerFilePath(file));
-    return executeWrite(context, file, dry, {
-      ...UNGUARDED,
-      readSet: () => [{ name: located.problem ? `archive:${located.problem}` : "archive", path: located.path }],
-    }, planSyncExpunged, selected.selected == null ? {} : { selected: selected.selected });
-  }
-
-  if (v["archive-lost"]) return sync(planSyncArchiveLost, {});
-  if (v["blank-lines"]) return sync(planSyncBlankLines, {});
-  if (v.guide) return sync(planSyncGuide, {});
-  if (v["fix-tables"]) return sync(planSyncFixTables, {});
-  if (v["criteria-labels"]) return sync(planSyncCriteriaLabels, { force: !!v.force });
-  if (v["merge-nearby"]) return sync(planSyncMergeNearby, {});
-  return sync(planSyncTitles, { prefer, preferGiven: v.prefer, moveProgress: !!v["move-progress"], dropProgress: !!v["drop-progress"] });
 }

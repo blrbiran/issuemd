@@ -69,6 +69,23 @@ test("win32 rename retry: a transient refusal is retried and the write lands", (
   expect(refusedOnce(() => {})).toEqual({ result: { ok: true }, calls: 2, text: "# U\n", left: [] });
 });
 
+test("win32 rename retry: a transient sharing refusal during content verification is retried", () => {
+  const path = join(fresh(), "shared.md");
+  fs.writeFileSync(path, "# Before\n");
+  const expected = readDocument(path).stat;
+  const original = fs.openSync;
+  let reads = 0;
+  const spy = spyOn(fs, "openSync").mockImplementation(((file: fs.PathLike, flags: fs.OpenMode, mode?: fs.Mode) => {
+    if (file === path && ++reads === 1) throw Object.assign(new Error("sharing violation"), { code: "EBUSY" });
+    return original(file, flags, mode);
+  }) as typeof fs.openSync);
+  try {
+    expect(asWin32(() => writeAtomically(path, "# After\n", expected))).toEqual({ ok: true });
+    expect(reads).toBe(2);
+    expect(fs.readFileSync(path, "utf8")).toBe("# After\n");
+  } finally { spy.mockRestore(); }
+});
+
 test("win32 rename retry: a ledger saved by someone else meanwhile is stale, never overwritten", () => {
   expect(refusedOnce((path) => fs.appendFileSync(path, "an editor's save\n"))).toEqual({
     result: { ok: false, stale: true }, calls: 1, text: "# T\nan editor's save\n", left: [],

@@ -16,7 +16,7 @@ import { freedIds, freedIdList } from "../../drop.js";
 import { terminate } from "../../edit-plan.js";
 import { joinDocument } from "../../io.js";
 import {
-  archivedPointers, archiveInventory, archiveFramingSnapshot, archivePayloadSnapshot, locateArchivePayload, parseLedger, type ArchivePruneTarget, type Diagnostic,
+  archivedPointers, archiveInventory, archiveFramingSnapshot, archivePayloadSnapshot, closedPhysicalRows, locateArchivePayload, parseLedger, type ArchivePruneTarget, type Diagnostic,
 } from "../../ledger.js";
 import { checkParsedLedger, unlinkedEvidence } from "../../ledger-check.js";
 import { setArchivedPointer } from "../../ledger-edit.js";
@@ -179,17 +179,23 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
   const conservation = expungeConservationProblem(ledger, after, plan);
   if (conservation) return err(`${verb}: refusing to write; ${conservation}; nothing written\n`, 3);
   const named = plan.ids.map((id) => `#${id}`);
-  const receipt = `expunged ${receiptIds(named, json)} → ${to} (destination recorded in issuemd:expunged-to)`;
+  const movedRows = plan.rows.length;
+  const closedRows = closedPhysicalRows(ledger);
+  const bulk = movedRows >= 10 || (movedRows > 1 && movedRows > closedRows / 2)
+    ? { closedRows, remaining: closedPhysicalRows(after), resolvedPath: prepared.path } : undefined;
+  const scale = bulk ? `${movedRows} of ${bulk.closedRows} closed rows` : `${movedRows} row(s)`;
+  const remaining = bulk ? `${bulk.remaining} remain in the ledger; ` : "";
+  const receipt = `expunged ${receiptIds(named, json)} → ${to} (${bulk ? `${scale}; ${remaining}` : ""}destination recorded in issuemd:expunged-to)`;
   const how = !prepared.current ? "creates the file" : prepared.appendedRows === plan.rows.length ? "appends" : `appends ${prepared.appendedRows}; ${plan.rows.length - prepared.appendedRows} already there`;
   const carried = plan.attachments.map(({ id, chunks }) => `  #${id} attachments: ${chunks.reduce((total, chunk) => total + chunk.length, 0)} line(s) in ${chunks.length} block(s) → '## Attachments of #${id}'\n`).join("");
-  const report = `${dry ? "preview: " : ""}expunge ${receiptIds(named, json)}: ${plan.rows.length} row(s) → ${to} (+${prepared.addedBytes} bytes, ${how})\n` +
+  const report = `${dry ? "preview: " : ""}expunge ${receiptIds(named, json)}: ${scale} → ${to} (${remaining}+${prepared.addedBytes} bytes, ${how})\n` +
     plan.rows.map((row) => `  ${row}\n`).join("") + carried +
     `  ${dry ? "records" : "recorded"} the destination relative to the ledger's directory\n`;
   const removedLine = (line: number) => plan.removed.some(({ start, end }) => line >= start && line <= end);
   const extra = {
     expunged: plan.ids,
     attachments: plan.attachments.map(({ id, chunks }) => ({ id, blocks: chunks.length, lines: chunks.reduce((total, chunk) => total + chunk.length, 0) })),
-    target: { file: to, appendedRows: prepared.appendedRows, appendedAttachments: prepared.appendedAttachments, created: !prepared.current },
+    target: { file: to, appendedRows: prepared.appendedRows, appendedAttachments: prepared.appendedAttachments, created: !prepared.current, ...bulk },
   };
   return {
     change: { candidate: lines },

@@ -62,6 +62,43 @@ test("expunge and check agree on the destination through a symlinked directory",
   expect(recordLines(file)).toEqual(['<!-- issuemd:expunged-to: 5-6 path="closed.md" -->']);
 });
 
+test.skipIf(skipOnWin32("POSIX walks a symlink before applying .."))("expunge resolves the destination's symlink before its parent segment", async () => {
+  const outside = join(root, "outside");
+  mkdirSync(join(outside, "inner"), { recursive: true });
+  const alias = join(root, "raw-link");
+  symlinkSync(join(outside, "inner"), alias, "dir");
+  const { plan } = await expunge(fixture(), `${alias}/../walked.md`, "5");
+  expect(plan.diff).toContain('path="../outside/walked.md"');
+  expect(existsSync(join(outside, "walked.md"))).toBe(true);
+  expect(existsSync(join(root, "walked.md"))).toBe(false);
+});
+
+test("expunge refuses a nonexistent parent component even if a later .. cancels it", async () => {
+  const path = fixture();
+  const before = readFileSync(path);
+  const result = await run(["expunge", path, "5", "--to", `${root}/missing-component/../out.md`, "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(readFileSync(path)).toEqual(before);
+  expect(existsSync(join(root, "out.md"))).toBe(false);
+});
+
+test("a complete bulk export names physical rows and check reports the verified target count", async () => {
+  const header = "| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n";
+  const { readFileSync } = await import("node:fs");
+  const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+  const rows = Array.from({ length: 63 }, (_, at) => `| ${at + 1} | 已修 | P3 | case ${at + 1} | verified |\n`).join("");
+  const file = fixture(template.replace(header, header + rows));
+  const target = join(dirname(file), "all.md");
+  const { plan, receipt } = await expunge(file, target, ...Array.from({ length: 63 }, (_, at) => String(at + 1)));
+  expect(plan.report).toContain("63 of 63 closed rows");
+  expect(receipt.receipt).toContain("0 remain");
+  expect(receipt.target).toMatchObject({ closedRows: 63, remaining: 0 });
+  const report = await checkJson(file);
+  expect(report.errors).toEqual([]);
+  expect(report.expunged[0]).toMatchObject({ rows: 63, exists: true });
+  expect(report.notes).toContain("the closed table is empty; verified expunged targets hold 63 rows");
+});
+
 test("every expunged-id refusal reports the recorded destination", async () => {
   const file = fixture();
   await expunge(file, join(dirname(file), "closed.md"), "5");

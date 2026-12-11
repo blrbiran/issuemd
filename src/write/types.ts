@@ -5,7 +5,7 @@
  *
  * Internal: not part of the package-root declarations.
  */
-import type { ApplyMode } from "../cli-preview.js";
+import type { ApplyMode, ReadSetEntry } from "../cli-preview.js";
 import type { CommitWithArchiveOptions } from "../cli-commit.js";
 import type { CliResult } from "../cli-result.js";
 import type { LineEdit } from "../edit-plan.js";
@@ -64,6 +64,8 @@ export type ApplyPolicy = {
    * (`already`). A planner's `done` result is never wrapped.
    */
   wrapIfPlanFailure?: { lead: string; already: RegExp };
+  /** Refuse a reviewed apply that cannot currently be replanned, without rewriting commit I/O errors. */
+  stalePlanning?: string;
   /** `false`: no `--if-unchanged` source gate (manifest, compact, criteria-manifest). */
   sourceGate?: false;
   /**
@@ -96,7 +98,7 @@ export type ApplyPolicy = {
    * before opening, binds it into the token's inputs segment, and re-checks
    * it after planning and inside the lock.
    */
-  readSet?: () => readonly { name: string; path: string }[];
+  readSet?: () => readonly ReadSetEntry[];
 };
 
 /** How `ApplyPolicy.open` captures its manifest (see there). */

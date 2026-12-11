@@ -6,7 +6,7 @@ import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan
 import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead, type Frame } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
-import { ARCHIVE_HEADING, archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { ARCHIVE_HEADING, archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { inspectExpungeTarget, inventoryExpungeTo } from "./expunge-to.js";
 import { hashInsideIdentifier, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
@@ -1573,17 +1573,24 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   const ledgerName = targetDir !== undefined && file !== "-" && destinations.length
     ? (() => { try { return basename(realpathSync(file)); } catch { return basename(file); } })()
     : basename(file);
+  const closedTableEmpty = destinations.length > 0 && closedPhysicalRows(ledger) === 0;
+  const countTargets = new Set(destinations.filter(({ ids }) => ids.length > 1 || closedTableEmpty).map(({ path }) => path));
   const expunged = targetDir === undefined || file === "-" ? [] : destinations.map(({ ids, path, line }) => {
     const target = resolve(targetDir, path);
     let checked = checkedTargets.get(target);
-    if (!checked) checkedTargets.set(target, checked = inspectExpungeTarget(target, ledgerName));
-    const { exists, problem } = checked;
+    if (!checked) checkedTargets.set(target, checked = inspectExpungeTarget(target, ledgerName, countTargets.has(path)));
+    const { exists, problem, rows } = checked;
     if (!exists || problem) {
       const range = formatIdRanges(ids).replaceAll("-", "–");
       warnings.push({ code: "W287", line, message: `expunged rows #${range} were moved to '${path}', which ${problem ?? "is missing"}; restore it (for example from git)` });
     }
-    return { ids, path, exists };
+    return { ids, path, exists, ...(rows != null ? { rows } : {}) };
   });
+  if (closedTableEmpty) {
+    let verifiedRows = 0;
+    for (const { rows } of checkedTargets.values()) verifiedRows += rows ?? 0;
+    if (verifiedRows > 0) notes.push(`the closed table is empty; verified expunged targets hold ${verifiedRows} rows`);
+  }
   if (full) {
     // errors-scope: skip
     checkArchiveFacts(ledger, file, options, checkSource, ids.open);
