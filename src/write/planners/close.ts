@@ -151,7 +151,8 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
     file, v, idText, found, ledger, loaded, baselineWarnings: snap.source.warnings, note, cellCriteria, closeDate, supersedes, withPlan: true,
   });
   if ("code" in planned) return planned;
-  const { lines, frame, backup, options, escapedNote, keepBody, overLimit: overLimitOf, plan } = planned;
+  const { lines, frame, backup, options, escapedNote, keepBody, overLimit: overLimitOf, plan, requiresFullToken } = planned;
+  const destructiveGate = requiresFullToken ? { requiresFullToken } : {};
   // planOpenClose already compared a given token where it made it; the
   // executor's compare of the same token then always passes.
   const token = plan ? { token: { value: plan, stale: closeStaleWording(file, true) } } : {};
@@ -161,6 +162,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
       frames: [frame],
       gate: { ...options, archiveRefusal: backup.refusal, archiveSummary: !v["archive-patch"] },
       ...token,
+      ...destructiveGate,
       finish(backedUp, { archive: written, preview }) {
         if (backedUp.code === 0 && preview && backedUp.meta) {
           const planned = preview.frames[0]!;
@@ -191,6 +193,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
     change: { candidate: lines },
     gate: options,
     ...token,
+    ...destructiveGate,
     finish(result) {
       if (keepBody && result.code === 0) {
         const overLimit = overLimitOf();
@@ -388,6 +391,11 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
         (pointer ? `note: #${idText} criteria were archived; the new cell replaces the short summary, the archived frame ${pointer.sha16} stays and is now an orphan (W279)\n` : ""),
       receipt: `#${idText} criteria`,
     },
+    // #308: the new cell came from the command line, so a bare snapshot (which
+    // binds only the ledger's bytes) cannot prove it was the reviewed text.
+    requiresFullToken:
+      `issuemd close: #${idText}: this close replaces the recorded criteria cell; ` +
+      "apply the S-I token the preview printed (a bare snapshot compares only the ledger's bytes), or re-run --dry-run and review\n",
   };
 }
 
@@ -483,11 +491,15 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, note, s
     `W250: kept the body of #${idText} by moving it into 附录; remove with 'issuemd prune FILE ID' when reopen is no longer needed\n`).join("") +
     overLimit.map(({ id, message }) => `W201: #${id} ${message}\n`).join("");
   const withIds = (result: CliResult): CliResult => ({ ...result, meta: { ...(result.meta ?? meta), ids } });
+  // #308: any step that deletes a body or rewrites a criteria cell makes the
+  // whole batch one a bare snapshot cannot vouch for; ONE message, once.
+  const destructive = steps.find(({ plan }) => plan.requiresFullToken)?.plan.requiresFullToken;
+  const guard = destructive ? { requiresFullToken: destructive } : {};
   const change = { candidate: current.loaded.lines };
   // §12 R7: no backup frame, no archive file: a plain commit.
   if (frames.length === 0) {
     return {
-      change, gate: options,
+      change, gate: options, ...guard,
       finish: (result) => withIds(result.code === 0 && kept.length > 0 ? { ...result, stderr: result.stderr + keptNotes() } : result),
     };
   }
@@ -507,7 +519,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, note, s
     file: name, created, frames: list.map(({ key, sha256, lines, bytes, appended }) => ({ key, sha256, lines, bytes, appended })),
   });
   return {
-    change, frames,
+    change, frames, ...guard,
     gate: { ...options, archiveRefusal, archiveSummary: !v["archive-patch"] },
     finish(result, { archive: written, preview }) {
       if (result.code !== 0 || !result.meta) return withIds(result);

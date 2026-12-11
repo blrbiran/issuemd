@@ -136,6 +136,10 @@ function misconfigured(what: string): never {
 
 const ungated = (plan: WritePlan): plan is Extract<WritePlan, { gate: NoGate }> => "none" in plan.gate;
 
+/** A gate that compares only the ledger's bytes (a bare S): no identity/operation segments, not a legacy token. */
+const lenientGate = (gate: RunContext["gate"]): boolean =>
+  gate != null && gate.identity == null && gate.operation == null && !gate.legacy;
+
 function renderCellReceipt({ verb, next, changes, skipped }: CellReceiptFacts): Pick<CommitOptions, "report" | "receipt"> {
   const describe = (value: string) => verb === "priority" ? value || "(none)" : value;
   const wanted = describe(next);
@@ -158,6 +162,13 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     return finish(commitUngated(context, file, loaded, materializeEdits({ source: snap.source, ...plan.change }), dryRun, plan.gate, plan.files ?? []));
   }
   const { loaded, errors } = snap.source;
+  // #308: a destructive plan applied from a bare snapshot cannot prove that
+  // the destructive option and its input were the reviewed ones (a bare S
+  // compares the ledger's bytes only). Refuse with a re-preview hint; a plan
+  // token, a direct apply with no gate, and an unchanged plan are unaffected.
+  if (!dryRun && plan.requiresFullToken && !("unchanged" in plan.change) && lenientGate(context.gate)) {
+    return finish(retryPreview(context, plan.requiresFullToken, "plan-changed"));
+  }
   const candidate = "unchanged" in plan.change ? loaded.lines : materializeEdits({ source: snap.source, ...plan.change });
   const tokens = policy.planToken;
   if (tokens?.gatesApply && plan.ungatedPreview) misconfigured("a plan token that gates the apply cannot come with an ungated preview");

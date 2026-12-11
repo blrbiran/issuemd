@@ -181,6 +181,15 @@ type OpenClosePlan = {
   overLimit: () => Diagnostic | undefined;
   /** The `--if-plan` token of a note close (`withPlan`); the executor compares it with the given one. */
   plan?: string;
+  /**
+   * Set when this close destroys something a bare snapshot cannot vouch for:
+   * it deletes the body without a backup (`--drop-body`), or it stores
+   * criteria bytes the caller supplied on the command line that differ from
+   * the cell (`--criteria`/`--criteria-file`/`--no-criteria`). A bare S binds
+   * only the ledger's bytes, so it cannot prove those options/inputs were the
+   * reviewed ones (#308); the executor refuses it (exit 4).
+   */
+  requiresFullToken?: string;
 };
 
 /**
@@ -632,10 +641,24 @@ export function planOpenClose(input: {
   // The single-id write appends the freed-ids note after the report; the
   // batch keeps it per id, in the same place.
   if (backup && frame) options.report = (options.report ?? "") + reservationNote;
-  return { lines, frame, backup, options, escapedNote, keepBody, keptPayload: archivedPayloadLines, overLimit: () => overLimit, ...(plan ? { plan } : {}) };
+  // #308: a bare snapshot binds only the ledger's bytes, so it cannot prove a
+  // destructive option or CLI-supplied criteria were the reviewed ones. The
+  // two such plans are a body deleted without a backup and a criteria cell the
+  // caller rewrites from the command line (a promoted body criteria cell is
+  // already part of the bytes a bare S covers, so it is not one of them).
+  const deletesBody = block != null && !keepBody && !!v["drop-body"];
+  const overridesCriteria = (cellCriteria != null || v["no-criteria"]) && criteria !== (found.row.criteria ?? "");
+  const requiresFullToken = deletesBody || overridesCriteria
+    ? `issuemd close: #${idText}: this close ${deletesBody ? "deletes the body without a backup" : "replaces the recorded criteria cell"}; ` +
+      "apply the S-I token the preview printed (a bare snapshot compares only the ledger's bytes), or re-run --dry-run and review\n"
+    : undefined;
+  return {
+    lines, frame, backup, options, escapedNote, keepBody, keptPayload: archivedPayloadLines, overLimit: () => overLimit,
+    ...(plan ? { plan } : {}), ...(requiresFullToken ? { requiresFullToken } : {}),
+  };
 }
 
-type BatchStep = { idText: string; plan: Pick<OpenClosePlan, "backup" | "frame" | "keptPayload" | "keepBody"> & { options: Pick<OpenCloseOptions, "appendedNote" | "appendedItems" | "report"> } };
+type BatchStep = { idText: string; plan: Pick<OpenClosePlan, "backup" | "frame" | "keptPayload" | "keepBody" | "requiresFullToken"> & { options: Pick<OpenCloseOptions, "appendedNote" | "appendedItems" | "report"> } };
 
 /** Plan each close on the previous step's validated bytes. Keep only its effects. */
 export function planCloseBatchSteps(input: {
@@ -681,8 +704,8 @@ export function planCloseBatchSteps(input: {
     });
     if ("code" in gated) { refuse(gated); continue; }
     // Keep the accumulated effects, not every intermediate ledger and parse.
-    const { backup, frame, keptPayload, keepBody, options: { appendedNote, appendedItems, report } } = plan;
-    steps.push({ idText, plan: { backup, frame, keptPayload, keepBody, options: { appendedNote, appendedItems, report } } });
+    const { backup, frame, keptPayload, keepBody, requiresFullToken, options: { appendedNote, appendedItems, report } } = plan;
+    steps.push({ idText, plan: { backup, frame, keptPayload, keepBody, ...(requiresFullToken ? { requiresFullToken } : {}), options: { appendedNote, appendedItems, report } } });
     const text = gated.newLines.join("\n") + (loaded.doc.finalNewline && gated.newLines.length > 0 ? "\n" : "");
     const next = bindWriteSource({ ...loaded, lines: gated.newLines, doc: { ...loaded.doc, text } }, gated);
     current = { loaded: next, ledger: gated.parsed, errors: gated.errors, warnings: gated.warnings };

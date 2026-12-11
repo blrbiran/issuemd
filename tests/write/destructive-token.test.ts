@@ -82,3 +82,60 @@ test("a non-destructive write still accepts the bare content snapshot", async ()
   const { bare } = tokenOf(preview.stdout + preview.stderr);
   expect((await run(["status", path, "2", "观察", "--if-unchanged", bare])).code).toBe(0);
 });
+// #308: a preview with --keep-body + criteria A, applied with --drop-body +
+// criteria B through the bare snapshot, wrote unreviewed options and deleted
+// the body with no backup. The destructive property is the plan's, not the
+// verb's, so close now demands the S-I the preview printed.
+test("close --drop-body refuses a bare snapshot and accepts the preview's S-I", async () => {
+  const path = ledger(canonical + "\n### Issue 2: 导出\n\n**现场**\nprose text\n\n**验收判据**\n1. A\n");
+  const before = bytes(path);
+  const preview = await run(["close", path, "2", "--status", "已修", "--drop-body", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const { full, bare } = tokenOf(preview.stdout + preview.stderr);
+  const refused = await run(["close", path, "2", "--status", "已修", "--drop-body", "--if-unchanged", bare]);
+  expect(refused.code).toBe(4);
+  expect(bytes(path)).toBe(before);
+  expect((await run(["close", path, "2", "--status", "已修", "--drop-body", "--if-unchanged", full])).code).toBe(0);
+});
+
+test("a --keep-body preview cannot be applied with --drop-body through a bare snapshot", async () => {
+  const path = ledger(canonical + "\n### Issue 2: 导出\n\n**现场**\nprose text\n\n**验收判据**\n1. A\n");
+  const before = bytes(path);
+  const preview = await run(["close", path, "2", "--status", "已修", "--keep-body", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const { bare } = tokenOf(preview.stdout + preview.stderr);
+  // The exact hole from the report: the preview reviewed keep-body + criteria
+  // A; the apply silently drops the body and stores criteria B.
+  const refused = await run(["close", path, "2", "--status", "已修", "--drop-body", "--criteria", "B", "--if-unchanged", bare]);
+  expect(refused.code).toBe(4);
+  expect(bytes(path)).toBe(before);
+});
+
+test("close --criteria that rewrites the cell refuses a bare snapshot", async () => {
+  const path = ledger();
+  const before = bytes(path);
+  const preview = await run(["close", path, "2", "--status", "已修", "--criteria", "reviewed", "--keep-body", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const { bare } = tokenOf(preview.stdout + preview.stderr);
+  const refused = await run(["close", path, "2", "--status", "已修", "--criteria", "UNREVIEWED", "--keep-body", "--if-unchanged", bare]);
+  expect(refused.code).toBe(4);
+  expect(bytes(path)).toBe(before);
+});
+
+test("a default close (criteria promoted from the body) keeps applying with no preview", async () => {
+  const path = ledger(canonical + "\n### Issue 2: 导出\n\n**现场**\nprose text\n\n**验收判据**\n1. A\n");
+  expect((await run(["close", path, "2", "--status", "已修", "--keep-body"])).code).toBe(0);
+});
+
+test("a criteria correction on an already closed row refuses a bare snapshot", async () => {
+  const path = ledger();
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "first", "--keep-body"])).code).toBe(0);
+  const preview = await run(["close", path, "2", "--criteria", "second", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const { full, bare } = tokenOf(preview.stdout + preview.stderr);
+  const before = bytes(path);
+  expect((await run(["close", path, "2", "--criteria", "second", "--if-unchanged", bare])).code).toBe(4);
+  expect(bytes(path)).toBe(before);
+  expect((await run(["close", path, "2", "--criteria", "second", "--if-unchanged", full])).code).toBe(0);
+  expect(bytes(path)).toContain("second");
+});

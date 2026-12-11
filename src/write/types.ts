@@ -252,6 +252,17 @@ type GatedPlan = GatedReceipt & {
    * puts it on a gated preview's `meta.plan`.
    */
   token?: { value: string; stale: string };
+  /**
+   * The plan destroys something that cannot be undone from the ledger alone:
+   * it deletes a body without a backup, or replaces recorded criteria. When
+   * the apply carries a bare snapshot (no S-I identity/operation segments),
+   * the executor refuses it (exit 4) with this message and a re-preview
+   * hint: a bare snapshot compares the ledger's bytes, not the operation, so
+   * it cannot prove the destructive option and its input were the reviewed
+   * ones (dogfood #308). A plan without it, a direct apply with no token, and
+   * an unchanged plan are unaffected.
+   */
+  requiresFullToken?: string;
   /** Called on every result the executor produces for this plan (preview, apply, unchanged, gate refusal). */
   finish?: (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview }) => CliResult;
 };

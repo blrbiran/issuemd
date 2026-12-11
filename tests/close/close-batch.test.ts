@@ -232,7 +232,8 @@ test("--keep-body batch keeps every body in 附录; --drop-body writes no frame"
   const dropped = fresh();
   const preview = JSON.parse((await run(["close", dropped.path, "2", "3", "4", "--drop-body", "--dry-run", "--json"])).stdout);
   expect(preview.archive).toBeUndefined();
-  const result = await run(["close", dropped.path, "2", "3", "4", "--drop-body", "--if-unchanged", preview.snapshot]);
+  // #308: --drop-body is destructive, so the apply takes the preview's S-I.
+  const result = await run(["close", dropped.path, "2", "3", "4", "--drop-body", "--if-unchanged", preview.ifUnchanged]);
   expect(result.code).toBe(0);
   expect(archives(dropped.dir)).toEqual([]);
   for (const id of ["2", "3", "4"]) expect((await show(dropped.path, id)).table).toBe("closed");
