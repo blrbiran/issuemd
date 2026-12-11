@@ -653,7 +653,10 @@ const previewFirst = (snap: WriteSnapshot, mode: string): CliResult | undefined 
   ? err(needsPreview(`issuemd sync --${mode}`), 2)
   : undefined;
 
-export const planSyncExpunged: Planner<NoInput> = (snap) => {
+/** `--ids` for `sync --expunged`: undefined retires every gap; a list retires only those ids (#326). */
+export type SyncExpungedInput = { selected?: number[] };
+
+export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected }) => {
   const { file } = snap;
   const { loaded, ledger } = snap.source;
   const archive = snap.archive().archiveForCheck();
@@ -663,7 +666,17 @@ export const planSyncExpunged: Planner<NoInput> = (snap) => {
   const framed = archivedCitations(archive?.parsed).flatMap(({ ids }) => ids);
   const registeredRemoved = registeredRemovedIds(ledger, missingProseReferences(ledger, framed)).sort((a, b) => a - b);
   const missing = report.warnings.find(({ code }) => code === "W282")?.missingIds ?? [];
-  const ids = [...new Set([...missing, ...registeredRemoved])].sort((a, b) => a - b);
+  const candidates = [...new Set([...missing, ...registeredRemoved])].sort((a, b) => a - b);
+  // #326: `--ids` retires a reviewed subset; the rest stay gaps. A named id
+  // the scan did not find is a selection error, not a silent no-op.
+  let ids = candidates;
+  if (selected != null) {
+    const outside = selected.filter((id) => !candidates.includes(id));
+    if (outside.length > 0) {
+      return err(`issuemd sync --expunged: ${formatIdRanges(outside)} ${outside.length === 1 ? "is" : "are"} not a known gap (no W282 or registered row removed); nothing written\n`, 2);
+    }
+    ids = selected.filter((id) => candidates.includes(id));
+  }
   const notes = missingIdsNotes(ledger).map((note) => `note: ${note}\n`).join("");
   if (ids.length === 0) {
     return {

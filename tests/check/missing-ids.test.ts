@@ -157,3 +157,28 @@ test("sync --expunged refuses a bare snapshot and asks for the S-I the preview p
   expect(read(path)).toBe(gapped);
 });
 
+// #326: a reviewed subset lets a maintainer confirm a few gaps at a time; the
+// rest stay reported by W282 instead of one irreversible all-or-nothing apply.
+test("sync --expunged --ids retires only the selected gaps and leaves the rest to W282", async () => {
+  const path = fresh(withPreamble("<!-- issuemd:high-water: 22 -->\n<!-- issuemd:expunged: 21 -->"));
+  const preview = await run(["sync", path, "--expunged", "--ids", "5-6", "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  const { retirement, ifUnchanged } = JSON.parse(preview.stdout) as { retirement: { ids: number[] }; ifUnchanged: string };
+  expect(retirement.ids).toEqual([5, 6]);
+  expect((await run(["sync", path, "--expunged", "--ids", "5-6", "--if-unchanged", ifUnchanged])).code).toBe(0);
+  expect(read(path)).toContain("<!-- issuemd:expunged: 5-6,21 -->");
+  // The unselected gap (22) is still reported.
+  expect((await report(path)).w282[0]!.missingIds).toEqual([22]);
+});
+
+test("sync --expunged --ids refuses a non-candidate id, an empty set, or use without --expunged", async () => {
+  const path = fresh(withPreamble("<!-- issuemd:high-water: 22 -->\n<!-- issuemd:expunged: 21 -->"));
+  const before = read(path);
+  const outside = await run(["sync", path, "--expunged", "--ids", "5,9", "--dry-run"]);
+  expect(outside.code).toBe(2);
+  expect(outside.stderr).toContain("9");
+  expect((await run(["sync", path, "--expunged", "--ids", "  ", "--dry-run"])).code).toBe(2);
+  expect((await run(["sync", path, "--ids", "5", "--dry-run"])).code).toBe(2);
+  expect(read(path)).toBe(before);
+});
+

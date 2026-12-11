@@ -171,6 +171,8 @@ export const OPTIONS = {
   "criteria-labels": { type: "boolean" },
   "merge-nearby": { type: "boolean" },
   "criteria-items": { type: "boolean" },
+  // #326: retire only the named gaps (`--ids '1-10,15'`, repeatable).
+  ids: { type: "string", multiple: true },
   "drop-record": { type: "string" },
   force: { type: "boolean" },
   "fix-hashes": { type: "boolean" },
