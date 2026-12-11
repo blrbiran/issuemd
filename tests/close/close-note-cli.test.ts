@@ -83,8 +83,9 @@ test("reopen and close again allocates a distinct key for identical notes", asyn
 test("prune removes the kept body but retains the close note", async () => {
   const path = fixture();
   expect((await run(["close", path, "2", "--status", "已修", "--note", "review", "--keep-body"])).code).toBe(0);
-  const view = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
-  expect((await run(["prune", path, "2", "--confirm", "--if-unchanged", view.snapshot])).code).toBe(0);
+  const preview = await run(["prune", path, "2", "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  expect((await run(["prune", path, "2", "--confirm", "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged])).code).toBe(0);
   const after = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
   expect(after.closeNotes).toEqual([expect.objectContaining({ key: "2.1", text: "review" })]);
   expect(after.body).toBeUndefined();

@@ -138,11 +138,10 @@ test.skipIf(!archiveWrites)("new --id: a CLOSED owner keeps the original wording
   expect(refused.stderr).not.toContain("--from-archive");
 });
 
-test.skipIf(!archiveWrites)("G4 fix: expunge with a forged S-I exits 4 and writes nothing; the real S still works", async () => {
+test.skipIf(!archiveWrites)("G4 fix: forged expunge S-I refuses without writes; the full preview token works", async () => {
   // Round 42 A2: row 6 merges into #3, so #3 cannot leave the ledger alone.
   const f = fresh(canonical.replace("| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n", ""));
   await applyWith(["close", f.path, "3", "--status", "已修", "--criteria", "ok"]);
-  const snapshot = await snapshotOf(f.path);
   const before = sha(f.path);
   const expunge = ["expunge", f.path, "3", "--to", f.target];
   const forged = await run([...expunge, "--if-unchanged", await forgedInput(expunge)]);
@@ -150,7 +149,7 @@ test.skipIf(!archiveWrites)("G4 fix: expunge with a forged S-I exits 4 and write
   expect(forged.stderr).toContain("E132");
   expect(sha(f.path)).toBe(before);
   expect(existsSync(f.target)).toBe(false);
-  const real = await run(["expunge", f.path, "3", "--to", f.target, "--if-unchanged", snapshot]);
+  const real = await applyWith(expunge);
   expect(real.code).toBe(0);
   expect(existsSync(f.target)).toBe(true);
 });

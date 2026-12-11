@@ -32,14 +32,14 @@ type Done = { done: CliResult };
 /** Checked before the ledger is opened; each variant carries the verb's own wording (spec §13 I8). */
 export type PreviewGuard =
   | { kind: "none" }
-  | { kind: "preview-required"; message: (file: string) => string }
+  | { kind: "preview-required"; message: (file: string) => string; requiresFullToken?: string }
   | { kind: "dry-run-xor-if-plan"; message: string }
   /**
    * `prune`: exactly one of `--dry-run` and `--confirm` (`choose`); `--confirm`
    * needs `--if-unchanged` (`needsToken`), which belongs with it alone
    * (`tokenWithoutConfirm`).
    */
-  | { kind: "confirm"; confirm: boolean; choose: string; needsToken: string; tokenWithoutConfirm: string };
+  | { kind: "confirm"; confirm: boolean; choose: string; needsToken: string; tokenWithoutConfirm: string; requiresFullToken?: string };
 
 export type ApplyPolicy = {
   /** Runs before the ledger is opened. */

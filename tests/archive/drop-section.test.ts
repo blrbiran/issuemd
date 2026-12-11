@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { run } from "../../src/cli.js";
-import { canonical, tempDir, writer } from "../kit.js";
+import { canonical, tempDir, writer, printedToken } from "../kit.js";
 
 // Round 35 (#159, #196): delete a custom section or one body block, with the
 // same safety the ledger verbs give — never managed data, never occupancy.
@@ -11,7 +11,7 @@ const dir = tempDir("issuemd-round35-drop-");
 const fixture = writer(dir);
 /** A ledger with a custom H2 between 正文 and 附录. */
 const withSection = (section: string) => fixture(canonical.replace("## 附录\n", `${section}\n## 附录\n`));
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = (stderr: string) => printedToken(stderr);
 
 test("section --drop previews, requires the snapshot, then deletes the whole section", async () => {
   const path = withSection("## 复核记录汇总\n\n第一轮：通过。\n\n第二轮：通过。\n");

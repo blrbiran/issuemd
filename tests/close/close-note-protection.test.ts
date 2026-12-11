@@ -5,7 +5,7 @@ import { run } from "../../src/cli.js";
 import { parseLedger } from "../../src/ledger.js";
 import { closeNotesPreserved, closeNoteProtectedLines } from "../../src/close-note-protection.js";
 import { checkParsedLedger } from "../../src/ledger-check.js";
-import { canonical, tempDir } from "../kit.js";
+import { canonical, tempDir, printedToken } from "../kit.js";
 
 const dir = tempDir("issuemd-note-protection-");
 let seq = 0;
@@ -107,8 +107,7 @@ test("reopen preserves an adjacent note and its bytes", async () => {
 test.each(["reopen", "prune"])("%s refuses a note adjacent to a legacy archive with no proven end", async (command) => {
   const path = fixture(withNote(`### #1 登录页闪烁（已关闭，正文保留）\nlegacy payload\n${frame("1")}`));
   const before = readFileSync(path, "utf8");
-  const snapshot = JSON.parse((await run(["show", path, "1", "--json"])).stdout).snapshot;
-  const args = command === "prune" ? [command, path, "1", "--confirm", "--if-unchanged", snapshot] : [command, path, "1"];
+  const args = command === "prune" ? [command, path, "1", "--dry-run"] : [command, path, "1"];
   expect((await run(args)).code).not.toBe(0);
   expect(readFileSync(path, "utf8")).toBe(before);
 });
@@ -257,8 +256,8 @@ test.each(["legacy", "v2", "v3"]) ("prune preserves notes on both sides of a %s 
     expect(reopenOutput).toContain(beforeNote);
     expect(reopenOutput).toContain(afterNote);
   }
-  const snapshot = JSON.parse((await run(["show", path, "1", "--json"])).stdout).snapshot;
-  const result = await run(["prune", path, "1", "--confirm", "--if-unchanged", snapshot]);
+  const preview = await run(["prune", path, "1", "--dry-run"]);
+  const result = preview.code === 0 ? await run(["prune", path, "1", "--confirm", "--if-unchanged", printedToken(preview.stderr)]) : preview;
   if (version !== "legacy") expect(result.code).toBe(0);
   if (result.code !== 0) {
     expect(readFileSync(path, "utf8")).toBe(before);

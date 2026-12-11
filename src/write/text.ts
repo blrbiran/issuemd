@@ -20,6 +20,10 @@ import { trimmedBodyAdvice, type ArchiveAdviceSource } from "../body-advice.js";
 /** The guard wording of a verb whose apply needs a reviewed preview: `SUBJECT needs --dry-run …`. */
 export const needsPreview = (subject: string) => `${subject} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`;
 
+/** A destructive apply must carry S-I: a bare S binds content only, not the reviewed operation (#308/S3b). */
+export const needsFullToken = (verb: string) =>
+  `${verb}: this delete needs the full S-I token printed by --dry-run; a bare content snapshot does not bind the file, its inputs or the reviewed operation. Re-run --dry-run and apply its next line\n`;
+
 export function normaliseBody(raw: string, verb: string, where = "--body-file"): { lines: string[] } | CliResult {
   // A UTF-8 BOM is an encoding marker, not body text. Left in place it ends
   // up mid-document and breaks label matching on the first line.

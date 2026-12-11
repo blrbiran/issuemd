@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { tempDir, archiveWrites, pinnedDate } from "../kit.js";
+import { tempDir, archiveWrites, pinnedDate, printedToken } from "../kit.js";
 
 // Round 41 B3/E3: `sync FILE --archive-lost` turns every pointer into a
 // missing <stem>.archive.md into a visible lost-record line, so archive
@@ -24,7 +24,7 @@ async function must(args: string[]) {
 }
 async function applied(args: string[]) {
   const preview = await must([...args, "--dry-run"]);
-  const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)![1]!;
+  const snapshot = printedToken(preview.stderr);
   return must([...args, "--if-unchanged", snapshot]);
 }
 

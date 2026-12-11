@@ -4,7 +4,7 @@
  */
 import { retryPreview } from "../cli-token.js";
 import { executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
-import { needsPreview } from "../write/text.js";
+import { needsFullToken, needsPreview } from "../write/text.js";
 import { planExpungeRows, planPrune } from "../write/planners/maintenance.js";
 import {
   planSyncArchiveLost, planSyncBlankLines, planSyncCriteriaItems, planSyncCriteriaLabels, planSyncExpunged, planSyncFixHashes, planSyncFixTables, planSyncGuide,
@@ -102,6 +102,7 @@ export function cmdPrune(context: RunContext, rest: string[], v: Values): CliRes
       choose: "issuemd prune: choose exactly one of --dry-run or --confirm\n",
       needsToken: "issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview\n",
       tokenWithoutConfirm: "issuemd prune: --if-unchanged belongs with --confirm\n",
+      requiresFullToken: needsFullToken("issuemd prune"),
     },
     apply: { kind: "confirm" },
   }, planPrune, { idText, toArchive: !!v["to-archive"] });
@@ -116,7 +117,7 @@ export function cmdExpunge(context: RunContext, rest: string[], v: Values): CliR
   // Round 73: planned by write/planners/maintenance.ts; the --to target is
   // published by the executor before the ledger (`WritePlan.target`).
   return executeWrite(context, file, !!v["dry-run"], {
-    ...previewRequired(needsPreview(verb)),
+    ...previewRequired(needsPreview(verb), needsFullToken(verb)),
     peek: { expungeTarget: { prepare: prepareExpungeTarget, publish: publishExpungeTarget } },
   }, planExpungeRows, { ids, to, json: !!v.json });
 }

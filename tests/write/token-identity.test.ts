@@ -67,13 +67,15 @@ test("changed input after preview exits 4 naming expected and actual digests", a
   expect(readFileSync(path, "utf8")).toBe(before);
 });
 
-test("a bare snapshot from a read view still applies", async () => {
+test("a bare snapshot still applies to a status change, but not to a block delete", async () => {
   const path = fixture();
   const snap = JSON.parse((await run(["list", path, "--json"])).stdout).snapshot;
   expect(snap).toMatch(/^[0-9a-f]{16}$/);
   expect((await run(["status", path, "2", "观察", "--if-unchanged", snap])).code).toBe(0);
   const shown = JSON.parse((await run(["show", path, "2", "--json"])).stdout).snapshot;
-  expect((await run(["body", path, "2", "--drop-block", "根因", "--if-unchanged", shown])).code).toBe(0);
+  const before = readFileSync(path, "utf8");
+  expect((await run(["body", path, "2", "--drop-block", "根因", "--if-unchanged", shown])).code).toBe(4);
+  expect(readFileSync(path, "utf8")).toBe(before);
 });
 
 test("a round-41 S-I (16+16) is from an older build: exit 4, not an input mismatch", async () => {

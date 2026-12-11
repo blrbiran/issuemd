@@ -64,13 +64,14 @@ test("stale snapshot refuses", async () => {
   expect(readFileSync(path, "utf8")).toBe(edited);
 });
 
-test("a show snapshot gates drop-block from that read view", async () => {
+test("a show snapshot does not gate a block delete", async () => {
   const path = fixture();
   const shown = await run(["show", path, "1", "--json"]);
   expect(shown.code).toBe(0);
   const { snapshot } = JSON.parse(shown.stdout);
   expect(snapshot).toMatch(/^[0-9a-f]{16}$/);
+  const before = readFileSync(path, "utf8");
   const result = await run(["body", path, "1", "--drop-block", "根因", "--if-unchanged", snapshot]);
-  expect(result.code).toBe(0);
-  expect(readFileSync(path, "utf8")).not.toContain("**根因**");
+  expect(result.code).toBe(4);
+  expect(readFileSync(path, "utf8")).toBe(before);
 });

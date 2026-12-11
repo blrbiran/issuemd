@@ -9,7 +9,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { built } from "../built.js";
-import { archiveWrites, canonical, tempDir } from "../kit.js";
+import { archiveWrites, canonical, tempDir, printedToken } from "../kit.js";
 
 const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 const bin = built((manifest.bin.issuemd as string).replace(/^dist\//, ""));
@@ -178,18 +178,18 @@ function keptFixture(withArchive: boolean): string {
 const pruneArgs = (dir: string) => {
   const preview = cli(dir, ["prune", "x.md", "2", "--to-archive", "--dry-run"]);
   expect(preview.status).toBe(0);
-  return ["prune", "x.md", "2", "--to-archive", "--confirm", "--if-unchanged", /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)![1]!];
+  return ["prune", "x.md", "2", "--to-archive", "--confirm", "--if-unchanged", printedToken(preview.stderr)];
 };
 
 for (const [stage, withArchive] of [["linked", false], ["archive-renamed", true], ["ledger-renamed", false]] as const) {
   test.skipIf(!archiveWrites)(`prune --to-archive killed at ${stage}: unlock, retry, same bytes`, () => {
     const fixture = keptFixture(withArchive);
-    const args = pruneArgs(fixture);
     const clean = workspace(fixture);
-    expect(cli(clean, args).status).toBe(0);
+    expect(cli(clean, pruneArgs(clean)).status).toBe(0);
     const after = state(clean);
 
     const dir = workspace(fixture);
+    const args = pruneArgs(dir);
     expect(cli(dir, args, { ISSUEMD_TEST_FAULT: stage }).signal).toBe("SIGKILL");
     expect(state(dir).lock).toBe(true);
     expect(cli(dir, ["unlock", "x.md", "--confirm"], LOCK_AGE).status).toBe(0);

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { tempDir, skipOnWin32, WIN32 } from "../kit.js";
+import { tempDir, skipOnWin32, WIN32, printedToken } from "../kit.js";
 
 // Round 36 batch 1, independent review findings: each fix has a regression.
 
@@ -57,7 +57,7 @@ test("an H3 that ends 附录 stops before the trailing issuemd marker", async ()
   const path = write("L.md", template.trimEnd() + "\n\n### 自定义\n\n内容\n\n<!-- issuemd:appendix:auto -->\n");
   const dry = await run(["section", path, "### 自定义", "--drop", "--dry-run"]);
   expect(dry.code).toBe(0);
-  const snapshot = /snapshot: ([0-9a-f]{16})/.exec(dry.stderr)![1]!;
+  const snapshot = printedToken(dry.stderr);
   expect((await run(["section", path, "### 自定义", "--drop", "--if-unchanged", snapshot])).code).toBe(0);
   expect(readFileSync(path, "utf8")).toContain("<!-- issuemd:appendix:auto -->");
 });

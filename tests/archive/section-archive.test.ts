@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { __commitWithArchiveForTest } from "../commit-seam.js";
 import { parseArchive } from "../../src/archive-file.js";
-import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { canonical, tempDir, archiveWrites, printedToken } from "../kit.js";
 
 // Round 37 C, Task 8 (spec §4.2, §6.1, §15.7): `section --to-archive`,
 // `section --from-archive` and `read --archived`.
@@ -20,7 +20,7 @@ const fresh = (text: string) => {
   return { dir, path, archive: join(dir, "x.archive.md") };
 };
 const read = (path: string) => readFileSync(path, "utf8");
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = (stderr: string) => printedToken(stderr);
 const frames = (path: string) => parseArchive(Buffer.from(read(path))).frames;
 const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 

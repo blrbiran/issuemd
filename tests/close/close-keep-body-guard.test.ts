@@ -6,7 +6,7 @@ import { payloadSha } from "../../src/archive-file.js";
 import { __setTestHook } from "../../src/io.js";
 import { parseLedger } from "../../src/ledger.js";
 import { setArchivedPointer } from "../../src/ledger-edit.js";
-import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { canonical, tempDir, archiveWrites, printedToken } from "../kit.js";
 
 // Round 36 branch review: one regression test per finding.
 
@@ -93,7 +93,7 @@ test.skipIf(!archiveWrites)("6: prune --to-archive names the archive file and sa
   expect((await run(["close", path, "2", "--keep-body"])).code).toBe(0);
   const preview = await run(["prune", path, "2", "--to-archive", "--dry-run"]);
   expect(preview.stderr).toContain("x.archive.md");
-  const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)![1]!;
+  const snapshot = printedToken(preview.stderr);
   const applied = await run(["prune", path, "2", "--to-archive", "--confirm", "--if-unchanged", snapshot]);
   expect(applied.code).toBe(0);
   expect(applied.stderr).toMatch(/wrote .* #2 kept body moved to x\.archive\.md/);

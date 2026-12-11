@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { tempDir } from "../kit.js";
+import { tempDir, printedToken } from "../kit.js";
 
 // Round 36: smaller dogfood fixes (issuemd_dogfooding/issue-20261124.md).
 
@@ -100,7 +100,7 @@ test("#214 section --drop takes '### TITLE' inside 附录 and refuses issuemd fr
   const dry = await run(["section", path, "### 小节甲", "--drop", "--dry-run"]);
   expect(dry.code).toBe(0);
   expect(dry.stderr).toMatch(/section "小节甲": L\d+–L\d+, \d+ lines, \d+ bytes/);
-  const snapshot = /snapshot: ([0-9a-f]{16})/.exec(dry.stderr)![1]!;
+  const snapshot = printedToken(dry.stderr);
   expect((await run(["section", path, "### 小节甲", "--drop", "--if-unchanged", snapshot])).code).toBe(0);
   const text = readFileSync(path, "utf8");
   expect(text).not.toContain("小节甲");

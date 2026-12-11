@@ -14,7 +14,7 @@ import { labelName } from "../ledger-edit.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
 import { readBodyFile, extraArguments, ifUnchangedNotHere, labelArgument, manifestInput } from "./write-shared.js";
-import { needsPreview, planBound } from "../write/text.js";
+import { needsFullToken, needsPreview, planBound } from "../write/text.js";
 
 function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResult {
   const toArchive = !!v["to-archive"];
@@ -104,6 +104,7 @@ export function cmdBody(context: RunContext, rest: string[], v: Values): CliResu
     if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.body.usage}\n`, 2);
     const guard = {
       kind: "preview-required" as const,
+      requiresFullToken: needsFullToken("issuemd body"),
       message: () => "issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT\n" +
         `${replayCommand(context.argv, new Set(), "--dry-run")}\n`,
     };

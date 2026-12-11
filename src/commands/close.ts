@@ -19,7 +19,7 @@ import { COMMANDS } from "../cli-help.js";
 import { badIdText, err, CliResult } from "../cli-result.js";
 import { localDate } from "../local-date.js";
 import { ifUnchangedNotHere, labelArgument, manifestInput, readCriteriaFile } from "./write-shared.js";
-import { needsPreview, planBound } from "../write/text.js";
+import { needsFullToken, needsPreview, planBound } from "../write/text.js";
 
 function closeNoteInput(context: RunContext, v: Values): { lines: string[]; digest: string } | CliResult | undefined {
   if (v.note != null && v["note-file"] != null) return err("issuemd close: choose --note or --note-file\n", 2);
@@ -259,7 +259,8 @@ export function cmdSection(context: RunContext, rest: string[], v: Values): CliR
   const occurrence = parseOccurrence(v, "section");
   // The archive modes report a bad --occurrence before the ledger opens; --drop after (today's order).
   const input = mode !== "drop" && typeof occurrence === "object" ? occurrence : { mode, title, occurrence };
-  return executeWrite(context, file, !!v["dry-run"], previewRequired(message), planSection, input);
+  return executeWrite(context, file, !!v["dry-run"],
+    previewRequired(message, mode === "drop" ? needsFullToken("issuemd section") : undefined), planSection, input);
 }
 
 export function cmdCompact(context: RunContext, rest: string[], v: Values): CliResult {

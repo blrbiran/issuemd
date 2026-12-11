@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { ARCHIVE_HEADER, parseArchive } from "../../src/archive-file.js";
 import { bodyBlocks, parseLedger } from "../../src/ledger.js";
-import { canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
+import { canonical, tempDir, archiveWrites, pinnedDate, printedToken } from "../kit.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -41,7 +41,7 @@ const kept = async (version: "v3" | "v2" | "legacy", body = canonical) => {
   }
   return { dir, path, archive: join(dir, "x.archive.md") };
 };
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = (stderr: string) => printedToken(stderr);
 const migrate = async (path: string, id = "2") => {
   const preview = await run(["prune", path, id, "--to-archive", "--dry-run"]);
   if (preview.code !== 0) return { preview, applied: preview };
@@ -97,11 +97,18 @@ test.skipIf(!archiveWrites)("plain prune on an id that only has a pointer: 2, fr
   expect(result.stderr).toContain("#2's kept body is in x.archive.md; frames there are never pruned (v1)");
 });
 
-test("a stale snapshot: 4, nothing written", async () => {
+test("a stale full prune token refuses by snapshot, independently of the token format guard", async () => {
   const { path, archive } = await kept("v3");
-  const result = await run(["prune", path, "2", "--to-archive", "--confirm", "--if-unchanged", "0000000000000000"]);
+  const args = ["prune", path, "2", ...(archiveWrites ? ["--to-archive"] : [])];
+  const preview = await run([...args, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const token = printedToken(preview.stderr);
+  const changed = read(path) + "\n";
+  writeFileSync(path, changed);
+  const result = await run([...args, "--confirm", "--if-unchanged", token]);
   expect(result.code).toBe(4);
-  expect(read(path)).toContain("（已关闭，正文保留）");
+  expect(result.stderr).toContain("E130");
+  expect(read(path)).toBe(changed);
   expect(() => readFileSync(archive)).toThrow();
 });
 

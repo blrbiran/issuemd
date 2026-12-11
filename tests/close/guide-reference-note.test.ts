@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32 } from "../kit.js";
+import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32, printedToken } from "../kit.js";
 
 // Round 38 batch 1: #214 criterion 2 (a bare title naming an H2 and an 附录
 // H3), #228 edge (body writes next to an unclosed fence), and round 37's
@@ -18,7 +18,7 @@ const fresh = (text: string) => {
   return { dir, path, archive: join(dir, "x.archive.md") };
 };
 const read = (path: string) => readFileSync(path, "utf8");
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = (stderr: string) => printedToken(stderr);
 const checkCodes = async (path: string, ...args: string[]) => {
   const json = JSON.parse((await run(["check", path, "--json", ...args])).stdout);
   return [...json.errors, ...json.warnings].map((diagnostic: { code: string }) => diagnostic.code);

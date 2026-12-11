@@ -25,16 +25,17 @@ const applyExpungePreview = async (path: string, ids: string[]) => {
   return run(["expunge", path, ...ids, "--to", target, "--if-unchanged", json.ifUnchanged ?? json.snapshot]);
 };
 
-test("applying with a bare snapshot still refuses the dangling merge", async () => {
+test("a dangling merge is refused at preview, and a bare snapshot never reaches the plan", async () => {
   const path = fixture(mergedLedger());
   const target = targetOf(path);
   const before = readFileSync(path);
-  // The preview itself is refused (the gate is in the plan), so take the
-  // content snapshot directly, as a read view would.
+  const preview = await run(["expunge", path, "98", "--to", target, "--dry-run", "--json"]);
+  expect(preview.code).toBe(2);
+  expect(preview.stderr).toContain("#91 is merged into #98");
+  // A read view's content snapshot is no longer a delete ticket (#308/S3b).
   const snapshot = createHash("sha256").update(before).digest("hex").slice(0, 16);
   const applied = await run(["expunge", path, "98", "--to", target, "--if-unchanged", snapshot]);
-  expect(applied.code).toBe(2);
-  expect(applied.stderr).toContain("#91 is merged into #98");
+  expect(applied.code).toBe(4);
   expect(readFileSync(path)).toEqual(before);
   expect(existsSync(target)).toBe(false);
 });

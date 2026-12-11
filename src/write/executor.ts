@@ -60,7 +60,7 @@ import type { ApplyPolicy, ArchivePreview, CellReceiptFacts, ExpungeToTarget, Fi
 /** No guard: the verb applies directly, or through `--if-unchanged`. */
 export const UNGUARDED: ApplyPolicy = { guard: { kind: "none" } };
 /** The apply needs a reviewed preview (`--dry-run`, then `--if-unchanged`); `message` is the verb's refusal (write/text.ts `needsPreview`). */
-export const previewRequired = (message: string): ApplyPolicy => ({ guard: { kind: "preview-required", message: () => message } });
+export const previewRequired = (message: string, requiresFullToken?: string): ApplyPolicy => ({ guard: { kind: "preview-required", message: () => message, requiresFullToken } });
 /** Exactly one of `--dry-run` and `--if-plan TOKEN` (the plan-token verbs). */
 export const dryRunOrIfPlan = (verb: string): PreviewGuard => ({ kind: "dry-run-xor-if-plan", message: `${verb}: choose exactly one of --dry-run or --if-plan TOKEN\n` });
 
@@ -211,15 +211,22 @@ function wrapIfPlanFailure(context: RunContext, { planToken, wrapIfPlanFailure: 
 
 /** The policy's guard, checked before the ledger is opened; the wording is the verb's own. */
 function guardRefusal({ guard, planToken }: ApplyPolicy, context: RunContext, file: string, dryRun: boolean): CliResult | undefined {
+  const wholeTokenRefusal = (message: string | undefined) => {
+    if (message === undefined || dryRun) return undefined;
+    const gate = context.gate;
+    // Preserve the old-build E132 path, which returns before identity lookup.
+    if (gate?.legacy) return inputsRefusal(context, file, file);
+    if (gate?.identity != null && gate.inputs != null && gate.operation != null) return undefined;
+    return retryPreview(context, message, "plan-changed");
+  };
   switch (guard.kind) {
     case "none": return undefined;
-    // `--if-unchanged` is present exactly when cli.ts set context.gate.
-    case "preview-required": return dryRun || context.gate != null ? undefined : err(guard.message(file), 2);
+    case "preview-required": return !dryRun && context.gate == null ? err(guard.message(file), 2) : wholeTokenRefusal(guard.requiresFullToken);
     case "dry-run-xor-if-plan": return dryRun === (planToken?.given != null) ? err(guard.message, 2) : undefined;
     case "confirm":
       if (dryRun === guard.confirm) return err(guard.choose, 2);
       if (guard.confirm && context.gate == null) return err(guard.needsToken, 2);
-      return !guard.confirm && context.gate != null ? err(guard.tokenWithoutConfirm, 2) : undefined;
+      return !guard.confirm && context.gate != null ? err(guard.tokenWithoutConfirm, 2) : wholeTokenRefusal(guard.requiresFullToken);
   }
 }
 

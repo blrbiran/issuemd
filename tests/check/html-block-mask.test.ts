@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { archiveMasks } from "../../src/ledger.js";
-import { canonical, tempDir as scratchDir, archiveWrites } from "../kit.js";
+import { canonical, tempDir as scratchDir, archiveWrites, printedToken } from "../kit.js";
 
 test("an inline comment pair does not unset the raw HTML block mask", () => {
   const masks = archiveMasks(["<div><!-- a --> <!-- b", "raw text", "", "visible again"]);
@@ -46,7 +46,7 @@ test("prune previews then deletes exactly the confirmed v3 archive", async () =>
   expect(preview.stdout).toContain("<!-- issuemd:kept-body:end -->");
   expect(preview.stderr).toContain("snapshot:");
   expect(readFileSync(ledger, "utf8")).toBe(before);
-  const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)?.[1];
+  const snapshot = printedToken(preview.stderr);
   expect(snapshot).toBeTruthy();
 
   const applied = await run(["prune", ledger, "2", "--confirm", "--if-unchanged", snapshot!]);
@@ -85,7 +85,7 @@ test("prune keeps rows, criteria, neighboring prose, and other archives unchange
 
   const preview = await run(["prune", ledger, "2", "--dry-run"]);
   expect(preview.code).toBe(0);
-  const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)?.[1]!;
+  const snapshot = printedToken(preview.stderr);
   expect((await run(["prune", ledger, "2", "--confirm", "--if-unchanged", snapshot])).code).toBe(0);
   const after = readFileSync(ledger, "utf8");
   expect(after).not.toContain("### #2 侧栏宽度不可调（已关闭，正文保留）");
@@ -180,7 +180,7 @@ test("prune preview applies with patch on BOM CRLF without a final newline", asy
   const patch = spawnSync("patch", ["-s", "-o", patched, ledger], { input: preview.stdout });
   expect(patch.status).toBe(0);
   expect(patch.stderr.toString() + patch.stdout.toString()).toBe("");
-  const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)?.[1]!;
+  const snapshot = printedToken(preview.stderr);
   expect((await run(["prune", ledger, "2", "--confirm", "--if-unchanged", snapshot])).code).toBe(0);
   expect(readFileSync(patched)).toEqual(readFileSync(ledger));
   expect(readFileSync(ledger, "utf8").endsWith("\n")).toBe(false);
@@ -233,7 +233,7 @@ test("prune keeps newline-terminated trailing blanks but trims only new terminal
   writeFileSync(terminated, atEnd);
   let preview = await run(["prune", terminated, "2", "--dry-run"]);
   expect(preview.code).toBe(0);
-  let snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)?.[1]!;
+  let snapshot = printedToken(preview.stderr);
   expect((await run(["prune", terminated, "2", "--confirm", "--if-unchanged", snapshot])).code).toBe(0);
   expect(readFileSync(terminated, "utf8").endsWith("\n")).toBe(true);
 
@@ -242,7 +242,7 @@ test("prune keeps newline-terminated trailing blanks but trims only new terminal
   writeFileSync(unterminated, unterminatedSource);
   preview = await run(["prune", unterminated, "2", "--dry-run"]);
   expect(preview.code).toBe(0);
-  snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)?.[1]!;
+  snapshot = printedToken(preview.stderr);
   expect((await run(["prune", unterminated, "2", "--confirm", "--if-unchanged", snapshot])).code).toBe(0);
   expect(readFileSync(unterminated, "utf8").endsWith("\n")).toBe(false);
 });
@@ -262,7 +262,7 @@ test("prune removes a middle archive while preserving neighboring archive framin
   const prune = async (id: string) => {
     const preview = await run(["prune", ledger, id, "--dry-run"]);
     expect(preview.code).toBe(0);
-    const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)?.[1]!;
+    const snapshot = printedToken(preview.stderr);
     return run(["prune", ledger, id, "--confirm", "--if-unchanged", snapshot]);
   };
 
@@ -292,7 +292,7 @@ test("prune now deletes a safe markerless legacy archive (dogfood #114)", async 
   expect(before).toContain("keep this evidence");
   const preview = await run(["prune", ledger, "2", "--dry-run"]);
   expect(preview.code).toBe(0);
-  const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)?.[1];
+  const snapshot = printedToken(preview.stderr);
   expect(snapshot).toBeTruthy();
   const applied = await run(["prune", ledger, "2", "--confirm", "--if-unchanged", snapshot!]);
   expect(applied.code).toBe(0);

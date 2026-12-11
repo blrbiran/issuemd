@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { canonical, tempDir } from "../kit.js";
+import { canonical, tempDir, printedToken } from "../kit.js";
 
 const dir = tempDir("issuemd-prune-legacy-");
 let n = 0;
@@ -26,7 +26,7 @@ function toLegacy(ledger: string, id: string): string {
 }
 async function confirmPrune(ledger: string, id: string) {
   const preview = await run(["prune", ledger, id, "--dry-run"]);
-  const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)?.[1];
+  const snapshot = preview.code === 0 ? printedToken(preview.stderr) : undefined;
   return { preview, applied: snapshot ? await run(["prune", ledger, id, "--confirm", "--if-unchanged", snapshot]) : preview };
 }
 

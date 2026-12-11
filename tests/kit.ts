@@ -12,6 +12,13 @@ import { join } from "node:path";
 import { archiveWritesSupported } from "../src/archive-file.js";
 import { envAllowsArchiveIndex } from "../src/archive-index-config.js";
 
+/** The token a preview printed for the next command: full S-I when present, else the bare snapshot. */
+export function printedToken(text: string): string {
+  const full = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{48})/.exec(text)?.[1];
+  if (full) return full;
+  return /snapshot: ([0-9a-f]{16})/.exec(text)![1]!;
+}
+
 /**
  * Whether this run can write archive files: false on Windows, and under
  * under ISSUEMD_TEST_PLATFORM=win32 on any OS (round 70). A

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { tempDir } from "../kit.js";
+import { tempDir, printedToken } from "../kit.js";
 
 const dir = tempDir("issuemd-prune-blanks-");
 const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
@@ -49,8 +49,9 @@ async function archivedLedger(): Promise<string> {
 }
 
 async function prune(path: string, id: string) {
-  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  return run(["prune", path, id, "--confirm", "--if-unchanged", checked.snapshot]);
+  const preview = await run(["prune", path, id, "--dry-run"]);
+  if (preview.code !== 0) return preview;
+  return run(["prune", path, id, "--confirm", "--if-unchanged", printedToken(preview.stderr)]);
 }
 
 // Every pruned block used to leave its own trailing blank line behind; the
@@ -94,8 +95,10 @@ test("prune refuses when user text follows the end marker", async () => {
   const marker = text.findIndex((line) => line === "<!-- issuemd:kept-body:end -->");
   text.splice(marker + 1, 0, "", "手写尾注，必须保留。");
   writeFileSync(path, text.join("\n"));
-  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  const result = await run(["prune", path, "1", "--confirm", "--if-unchanged", checked.snapshot]);
+  const preview = await run(["prune", path, "1", "--dry-run"]);
+  const result = preview.code === 0
+    ? await run(["prune", path, "1", "--confirm", "--if-unchanged", printedToken(preview.stderr)])
+    : preview;
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("user text after its end marker");
   expect(readFileSync(path, "utf8")).toBe(text.join("\n"));
