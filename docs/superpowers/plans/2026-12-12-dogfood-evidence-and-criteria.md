@@ -1,6 +1,6 @@
 # Evidence and Criteria Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Permit provably exclusive moved evidence to accompany an expunged row, and separate trailing example fences from current criteria without changing history.
 
@@ -28,20 +28,22 @@
 
 **Files:** `src/expunge.ts` (range integration and recovery), `src/expunge-evidence.ts` (pure ownership proof), `src/commands/maintenance.ts` (read set), `src/write/planners/maintenance.ts` (shared archive facts), `tests/archive/expunge-to.test.ts` and `tests/archive/expunge-evidence.test.ts`.
 
-- [ ] Write regressions: kept and default close → preview returns 0, attachment includes the exact anchor through close fence, apply returns 0 and removes the original definition with no W289. Extra anchor occurrence in retained text/frame, invalid evidence framing, missing relied-on archive and post-review or lock-time archive drift must return 3/4 with zero source and destination writes. Interrupt via `ledger-write` test hook after target publication. New preview reuses exact row and attachment; changed same-id row/section or foreign generated header refuses.
-- [ ] Run `TZ=UTC bun test tests/archive/expunge-evidence.test.ts tests/archive/expunge-to.test.ts`; verify the existing refusal and target reuse gap fail the new tests.
-- [ ] Implement `expungeEvidence(ledger, selected: ReadonlySet<string>, readArchive: () => ArchiveRead)` returning owner-indexed ranges or a named refusal. Use verified kept-body ranges and the uniquely matched owner body archive frame for proof of a visible generated link. Scan for competing raw mentions in the ledger and parsed payloads; unknown shapes fail closed. Add these ranges before final candidate assembly. One archive read for ownership and reservations; wire archive read-set capture, including locked recheck, in the existing executor policy. Reject same-ID conflicting or duplicate target rows on recovery, while preserving exact replay and legacy targets.
-- [ ] Re-run targeted tests, typecheck, frozen executor pins, and audit affected golden cases before committing.
+- [x] Write regressions: kept and default close → preview returns 0, attachment includes the exact anchor through close fence, apply returns 0 and removes the original definition with no W289. Extra anchor occurrence in retained text/frame, invalid evidence framing, missing relied-on archive and post-review or lock-time archive drift must return 3/4 with zero source and destination writes. Interrupt via `ledger-write` test hook after target publication. New preview reuses exact row and attachment; changed same-id row/section or foreign generated header refuses.
+- [x] Run `TZ=UTC bun test tests/archive/expunge-evidence.test.ts tests/archive/expunge-to.test.ts`; verify the existing refusal and target reuse gap fail the new tests.
+- [x] Implement `expungeEvidence(ledger, selected: ReadonlySet<string>, readArchive: () => ArchiveRead)` returning owner-indexed ranges or a named refusal. Use verified kept-body ranges and the uniquely matched owner body archive frame for proof of a visible generated link. Scan for competing raw mentions in the ledger and parsed payloads; unknown shapes fail closed. Add these ranges before final candidate assembly. One archive read for ownership and reservations; wire archive read-set capture, including locked recheck, in the existing executor policy. Reject same-ID conflicting or duplicate target rows on recovery, while preserving exact replay and legacy targets.
+- [x] Re-run targeted tests, typecheck, frozen executor pins, and audit affected golden cases before committing.
 
 ### Task 2: Current criteria projection
 
-**Files:** `src/ledger-edit.ts` (projection and shared boundary), `src/ledger-read.ts` (open show/list), `src/close-workflow.ts` (current promotion), `tests/check/fence-criteria.test.ts`.
+**Files:** `src/ledger-edit.ts` (projection and shared boundary), `src/ledger-read.ts` (open show/list), `src/close-workflow.ts` (current promotion), `src/reopen-workflow.ts` (exact record match for keeping the original body), `tests/check/fence-criteria.test.ts`.
 
-- [ ] Test that open show/list project `['甲。','乙。']` when a detached fence follows; `--keep-body` promotes the same list and retains the fenced bytes. Default close still refuses, an indented example and a fence followed by another list item still count, and a historical closed row keeps its old items. Test that the raw replacement guard still sees the removed fenced bytes.
-- [ ] Run the fence suite and observe the old open view and kept close include `code line`.
-- [ ] Add explicit `currentCriteriaOccurrences(occurrences)` that truncates a canonical block only at the existing detached-fence rule and derives its cell and items from the remaining lines. Call it only when projecting an open row or closing with a body-derived cell; don't change legacy extraction or the guard inputs. Keep the W268 signal and document the retained fence.
-- [ ] Re-run fence, show/list, close/reopen and write-guard tests. Verify and record authorized golden byte changes before committing.
+- [x] Test that open show/list project `['甲。','乙。']` when a detached fence follows; `--keep-body` promotes the same list and retains the fenced bytes. Default close still refuses, an indented example and a fence followed by another list item still count, and a historical closed row keeps its old items. Test that the raw replacement guard still sees the removed fenced bytes.
+- [x] Run the fence suite and observe the old open view and kept close include `code line`.
+- [x] Add explicit `currentCriteriaOccurrences(occurrences)` that truncates a canonical block only at the existing detached-fence rule and derives its cell and items from the remaining lines. Call it only when projecting an open row or closing with a body-derived cell; don't change legacy extraction or the guard inputs. Keep the W268 signal and document the retained fence.
+- [x] Re-run fence, show/list, close/reopen and write-guard tests. Verify and record authorized golden byte changes before committing.
 
 ### Integration
 
-- [ ] Run typecheck, test/layer gates, one full suite, golden and the final build in sequence. Review the code and reconcile failures. Fast-forward local `main`, rebuild installed `dist`, record handoff without a hard-coded HEAD, and push `main` only with this session's approval. Never write the testers' ledger.
+- [x] Run typecheck, test/layer gates, the full suite, golden and the final build. Review the code and reconcile failures. Fast-forward local `main`, rebuild installed `dist`, and record the evidence in `docs/handoff/handoff.md` without a hard-coded HEAD. Keep the testers' ledger read-only.
+
+Remote delivery uses this session's approval only; see the handoff's live Git and CI commands for status.
