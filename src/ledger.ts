@@ -1,4 +1,4 @@
-import { bodyVisibility, fencedLines, scanFences, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS, rawHtmlBlockEnd, unclosedCommentOpener } from "./scan.js";
+import { bodyVisibility, fencedLines, scanFences, inlineCodeRanges, inlineCodeRangesInDocument, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS, rawHtmlBlockEnd, unclosedCommentOpener } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { ledgerLines, scanSections, type Section } from "./sections.js";
 import { idText, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
@@ -1564,6 +1564,7 @@ export function htmlBlockLines(
   lines: string[],
   fenced: boolean[],
   comments = multilineCommentLines(lines, fenced),
+  includeInlineTags = true,
 ): boolean[] {
   const hidden = Array(lines.length).fill(false) as boolean[];
   let endTag: RegExp | undefined;
@@ -1610,10 +1611,11 @@ export function htmlBlockLines(
     if (!match) continue;
     const closing = match[1] != null;
     const tag = match[2]!.toLowerCase();
-    hidden[index] = true;
+    hidden[index] = includeInlineTags;
     if (!HTML_BLOCK_TAGS.has(tag)) {
       const standaloneTag = /^ {0,3}<\/?[a-z][a-z0-9:-]*(?:[ \t]+[^<>]*)?\/?>[ \t]*$/i.test(line);
       if (tag.includes("-") || standaloneTag) {
+        hidden[index] = true;
         // Unknown custom/standalone tags are treated conservatively as raw
         // blocks so archive-shaped examples cannot become prune targets.
         endTag = /$a/;
@@ -1621,6 +1623,7 @@ export function htmlBlockLines(
       }
       continue;
     }
+    hidden[index] = true;
     const closingTag = new RegExp(`</${tag}\\s*>`, "i");
     if (closing) {
       if (!rawTextTags.has(tag)) {
@@ -1740,32 +1743,61 @@ const EVIDENCE_DEFINITION = new RegExp(
   String.raw`\{#(${EVIDENCE_ANCHOR})\}|(?:^|[\s<])id\s*=\s*(?:"(${EVIDENCE_ANCHOR_START}[^"\r\n]*)"|'(${EVIDENCE_ANCHOR_START}[^'\r\n]*)'|(${EVIDENCE_ANCHOR})(?=[\s>]|$))`, "g",
 );
 
+// Same-line references to their own definitions must be explicit links, not
+// just a bare fragment beside the definition. Capture only the destination.
+const EVIDENCE_LINK_TARGET = /\([ \t]*(?:<([^<>\r\n]+)>|([^\s<>()]+))(?:[ \t]+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\)))?[ \t]*\)/y;
+
+function evidenceLinkTargets(text: string): Set<string> {
+  const targets = new Set<string>();
+  const opens: number[] = [];
+  let consumed = 0;
+  for (const token of text.matchAll(/[\[\]]/g)) {
+    const at = token.index!;
+    if (at < consumed || isEscapedMarkdownChar(text, at)) continue;
+    if (token[0] === "[") { opens.push(at); continue; }
+    const open = opens.pop();
+    if (open === undefined || text[at + 1] !== "(") continue;
+    EVIDENCE_LINK_TARGET.lastIndex = at + 1;
+    const target = EVIDENCE_LINK_TARGET.exec(text);
+    if (!target) continue;
+    consumed = EVIDENCE_LINK_TARGET.lastIndex;
+    if (text[open - 1] !== "!" || isEscapedMarkdownChar(text, open - 1)) targets.add((target[1] ?? target[2])!);
+  }
+  return targets;
+}
+
 /** W289 definitions use Markdown visibility. Mentions remain literal, including in examples. */
 export function evidenceAnchorsWithoutMentions(
   ledger: ReturnType<typeof parseLedger>,
   reachable: readonly { lines: string[]; pointerLine: number }[] = [],
   fileName?: string,
 ): { anchor: string; line: number; archived?: true }[] {
-  const mentions: string[] = [];
+  type Range = [start: number, end: number];
+  const mentions: { text: string; declarations: Set<string>; links?: Set<string> }[] = [];
   const definitions = new Map<string, { line: number; archived?: true }>();
-  const definitionOffsets = new Map<string, Set<number>>();
+  const anchorOf = (match: RegExpMatchArray) => (match[1] ?? match[2] ?? match[3] ?? match[4])!;
+  const covers = (ranges: readonly Range[], start: number) => ranges.some(([from, to]) => start >= from && start < to);
   const ownMarkdown = fileName && /\.md$/i.test(fileName) ? fileName : undefined;
   const encodedName = ownMarkdown && encodeURIComponent(ownMarkdown);
   for (const { lines, pointerLine } of [{ lines: ledger.lines, pointerLine: undefined }, ...reachable]) {
     if (!lines.some((line) => line.includes("issuemd-evidence-"))) continue;
     const { fenced, comments } = archiveMasks(lines);
     const visible = bodyVisibility(lines, fenced);
+    // Parse all code spans together, so a closer from the previous line
+    // cannot start another span. Backticks in raw HTML blocks are literal.
+    const raw = htmlBlockLines(visible.text, fenced, comments, false);
+    const code = inlineCodeRangesInDocument(visible.text, raw.map((html, index) => html || fenced[index]! || comments[index]!));
     for (const [index, text] of lines.entries()) {
       if (!text.includes("issuemd-evidence-")) continue;
-      const offset = mentions.push(text) - 1;
-      const names = (line: string) => [...line.matchAll(EVIDENCE_DEFINITION)].map((match) => (match[1] ?? match[2] ?? match[3] ?? match[4])!);
-      for (const anchor of names(text)) {
-        const offsets = definitionOffsets.get(anchor) ?? new Set<number>();
-        offsets.add(offset);
-        definitionOffsets.set(anchor, offsets);
+      if (text.includes("#issuemd-evidence-")) {
+        const declarations = new Set(Array.from(text.matchAll(EVIDENCE_DEFINITION), anchorOf));
+        const links = declarations.size > 0 && text.includes("](") ? evidenceLinkTargets(text) : undefined;
+        mentions.push({ text, declarations, ...(links ? { links } : {}) });
       }
       if (fenced[index] || comments[index] || visible.hidden[index]) continue;
-      for (const anchor of names(visible.text[index]!)) {
+      for (const match of visible.text[index]!.matchAll(EVIDENCE_DEFINITION)) {
+        if (covers(code.get(index) ?? [], match.index!)) continue;
+        const anchor = anchorOf(match);
         if (!definitions.has(anchor)) definitions.set(anchor, pointerLine === undefined
           ? { line: index + 1 }
           : { line: pointerLine, archived: true });
@@ -1775,9 +1807,12 @@ export function evidenceAnchorsWithoutMentions(
   const missing: { anchor: string; line: number; archived?: true }[] = [];
   for (const [anchor, at] of definitions) {
     const needle = `#${anchor}`;
-    const own = definitionOffsets.get(anchor);
-    const found = mentions.some((text, index) => {
-      if (own?.has(index)) return false;
+    const found = mentions.some(({ text, declarations, links }) => {
+      if (declarations.has(anchor)) {
+        return links !== undefined && (links.has(needle) ||
+          (ownMarkdown !== undefined && links.has(`${ownMarkdown}${needle}`)) ||
+          (encodedName !== undefined && links.has(`${encodedName}${needle}`)));
+      }
       for (let start = text.indexOf(needle); start >= 0; start = text.indexOf(needle, start + needle.length)) {
         if (/[A-Za-z0-9_-]/.test(text[start - 1] ?? "")) {
           // Only a bare same-file Markdown filename may run into the `#`.

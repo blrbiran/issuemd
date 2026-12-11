@@ -55,6 +55,35 @@ export function rawHtmlBlockEnd(line: string, literalOnly = false): RegExp | "bl
   return name.includes("-") || /^ {0,3}<\/?[a-z][a-z0-9:-]*(?:[ \t]+[^<>]*)?\/?>[ \t]*$/i.test(line) ? "blank" : undefined;
 }
 
+/** Ranges of inline tags, honoring quoted `>` in attributes. */
+export function htmlTagSpans(line: string, requireClosed = false): { start: number; end: number }[] {
+  const spans: { start: number; end: number }[] = [];
+  for (let at = 0; at < line.length; at++) {
+    at = line.indexOf("<", at);
+    if (at < 0) break;
+    if (!/[A-Za-z/]/.test(line[at + 1] ?? "")) continue;
+    let quote = "";
+    let end = at + 1;
+    for (; end < line.length; end++) {
+      const char = line[end]!;
+      if (quote) {
+        if (char === quote) quote = "";
+      } else if (char === "'" || char === '"') {
+        quote = char;
+      } else if (char === ">" || (requireClosed && char === "<")) {
+        break;
+      }
+    }
+    // Write guards can conservatively mask a broken tag to EOF, but an
+    // unterminated tag cannot own delimiters in Markdown prose.
+    if (requireClosed && line[end] !== ">") { at = end - 1; continue; }
+    spans.push({ start: at, end: Math.min(end + 1, line.length) });
+    if (end < line.length) at = end;
+    else break;
+  }
+  return spans;
+}
+
 /** Markdown indentation advances tabs to the next multiple of four columns. */
 function indentWidth(line: string): number {
   let width = 0;
@@ -416,7 +445,7 @@ type CodeSpanEnd = { line: number; end: number };
  * scanner can choose only visible openers, so backticks already inside a
  * comment or an HTML block never claim later lines as code.
  */
-export function inlineCodeSpanEnds(lines: string[], fenced: boolean[]): Map<number, Map<number, CodeSpanEnd>> {
+export function inlineCodeSpanEnds(lines: string[], fenced: boolean[], includeHeadings = false): Map<number, Map<number, CodeSpanEnd>> {
   const spans = new Map<number, Map<number, CodeSpanEnd>>();
   let paragraph: { line: number; start: number; length: number }[] = [];
   let itemStarts: Uint8Array | undefined;
@@ -444,12 +473,13 @@ export function inlineCodeSpanEnds(lines: string[], fenced: boolean[]): Map<numb
     const listItem = /^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(text) ||
       (paragraph.length > 0 && ORDERED_ITEM.test(text) &&
         (itemStarts ??= orderedItemStarts(lines, (index) => fenced[index] || lines[index]!.trim() === ""))[line] === 1);
-    if (fenced[line] || text.trim() === "" || heading || thematicBreak) {
+    if (fenced[line] || text.trim() === "" || thematicBreak || (heading && !includeHeadings)) {
       flush();
       continue;
     }
-    if (listItem) flush();
+    if (listItem || heading) flush();
     for (const tick of text.matchAll(/`+/g)) paragraph.push({ line, start: tick.index!, length: tick[0].length });
+    if (heading) flush();
   }
   flush();
   return spans;
@@ -457,7 +487,16 @@ export function inlineCodeSpanEnds(lines: string[], fenced: boolean[]): Map<numb
 
 /** Source ranges covered by inline code spans that cross one or more lines. */
 export function multilineInlineCodeRanges(lines: string[], fenced: boolean[]): Map<number, [number, number][]> {
-  const candidates = inlineCodeSpanEnds(lines, fenced);
+  return documentCodeSpanRanges(lines, fenced, false);
+}
+
+/** All spans in paragraph order; a cross-line closer cannot open a same-line span. */
+export function inlineCodeRangesInDocument(lines: string[], masked: boolean[]): Map<number, [number, number][]> {
+  return documentCodeSpanRanges(lines, masked, true);
+}
+
+function documentCodeSpanRanges(lines: string[], masked: boolean[], includeSameLine: boolean): Map<number, [number, number][]> {
+  const candidates = inlineCodeSpanEnds(lines, masked, includeSameLine);
   const ranges = new Map<number, [number, number][]>();
   const add = (line: number, start: number, end: number) => {
     const current = ranges.get(line) ?? [];
@@ -470,13 +509,21 @@ export function multilineInlineCodeRanges(lines: string[], fenced: boolean[]): M
   for (const line of [...candidates.keys()].sort((a, b) => a - b)) {
     const text = lines[line]!;
     if (through && line < through.line) continue;
+    let tags: ReturnType<typeof htmlTagSpans> | undefined;
     for (const tick of text.matchAll(/`+/g)) {
       const start = tick.index!;
       if (through && (line < through.line || (line === through.line && start < through.end))) continue;
       const end = candidates.get(line)!.get(start);
       if (!end) continue;
+      // A tag owns the backticks in its attributes, unless a span that
+      // started before the tag already consumed them as literal code.
+      if (includeSameLine && text.includes("<") &&
+        (tags ??= htmlTagSpans(text, true)).some((tag) => tag.start < start && start < tag.end)) continue;
       through = end;
-      if (end.line === line) continue;
+      if (end.line === line) {
+        if (includeSameLine) add(line, start, end.end);
+        continue;
+      }
       add(line, start, text.length);
       for (let inner = line + 1; inner < end.line; inner++) add(inner, 0, lines[inner]!.length);
       add(end.line, 0, end.end);

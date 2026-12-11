@@ -114,6 +114,47 @@ test.each(["prefix#issuemd-evidence-2", "#issuemd-evidence-2-extra", "#issuemd-e
   },
 );
 
+test.each([
+  `Example \`<a id="${anchor}"></a>\`.`,
+  `Example \`text\n<a id="${anchor}"></a>\ntext\`.`,
+  `Example \`<a id="${anchor}"></a>\` [证据](#${anchor}).`,
+  `<a id="${anchor}"></a> [证据](#${anchor})`,
+  `{#${anchor}} [证据](#${anchor})`,
+  `<a id="${anchor}"></a> [证据](#${anchor} "标题")`,
+  `<a id="${anchor}"></a> [证据](<#${anchor}> '标题')`,
+  `### 例子 \`<a id="${anchor}"></a>\``,
+  `### Example <tag \`<a id="${anchor}"></a>\``,
+  `<a id="${anchor}"></a> [See [details]](#${anchor})`,
+])("W289 accepts code examples and same-line links: %s", async (body) => {
+  const path = fixture(`${canonical.trimEnd()}\n\n${body}\n`);
+  expect(await w289(path)).toEqual([]);
+  expect((await run(["check", path, "--strict"])).code).toBe(0);
+});
+
+test.each([
+  `Example \`first\nlast\` <a id="${anchor}"></a> \`label\``,
+  `<pre>\n\` <a id="${anchor}"></a> \`\n</pre>`,
+  `An <a title='\`' id="${anchor}" data-x='\`'>anchor</a>.`,
+])("a visible definition outside Markdown code is checked: %s", async (body) => {
+  const path = fixture(`${canonical.trimEnd()}\n\n${body}\n`);
+  expect(await w289(path)).toHaveLength(1);
+});
+
+test("a different quoted id does not suppress a literal mention", async () => {
+  const path = fixture(`${canonical.trimEnd()}\n\n<a id="${anchor}"></a>\n<a id="issuemd-evidence-3/#${anchor}"></a>\n`);
+  expect(await w289(path)).toEqual([expect.objectContaining({ message: expect.stringContaining(`issuemd-evidence-3/#${anchor} has no link`) })]);
+});
+
+test.each([`#${anchor}`, `](#${anchor})`, `[bad](#${anchor} not-a-title)`, `![not a link](#${anchor})`])("an incomplete same-line mention does not count: %s", async (mention) => {
+  const path = fixture(`${canonical.trimEnd()}\n\n<a id="${anchor}"></a> ${mention}\n`);
+  expect(await w289(path)).toHaveLength(1);
+});
+
+test("an attribute-style definition is not its own reference", async () => {
+  const path = fixture(`${canonical.trimEnd()}\n\n{#${anchor}}\n`);
+  expect(await w289(path)).toHaveLength(1);
+});
+
 test("an anchor in an inline HTML comment is ignored", async () => {
   const path = fixture(`${canonical.trimEnd()}\n\nExample <!-- <a id="${anchor}"></a> -->\n`);
   expect(await w289(path)).toEqual([]);

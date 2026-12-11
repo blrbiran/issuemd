@@ -1,4 +1,4 @@
-import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
+import { htmlTagSpans, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 import { testStage } from "./io.js";
 
 type HashSpan = { hash: string; start: number; end: number };
@@ -439,29 +439,4 @@ function markdownLinkDestinations(line: string): { start: number; end: number }[
     }
   }
   return destinations;
-}
-
-function htmlTagSpans(line: string): { start: number; end: number }[] {
-  const spans: { start: number; end: number }[] = [];
-  for (let at = 0; at < line.length; at++) {
-    at = line.indexOf("<", at);
-    if (at < 0) break;
-    if (!/[A-Za-z/]/.test(line[at + 1] ?? "")) continue;
-    let quote = "";
-    let end = at + 1;
-    for (; end < line.length; end++) {
-      const char = line[end]!;
-      if (quote) {
-        if (char === quote) quote = "";
-      } else if (char === "'" || char === '"') {
-        quote = char;
-      } else if (char === ">") {
-        break;
-      }
-    }
-    spans.push({ start: at, end: Math.min(end + 1, line.length) });
-    if (end < line.length) at = end;
-    else break;
-  }
-  return spans;
 }
