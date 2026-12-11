@@ -274,7 +274,10 @@ export function planOpenClose(input: {
     ? closingCriteriaMismatch(bodyText, block.line - 1)
     : undefined;
   if (closingMismatch) {
-    return err(`issuemd close: #${idText}: L${closingMismatch.line}: ${closingCriteriaAdvice(shellQuote(file), idText)}; nothing written\n`, 2);
+    const advice = fromBody
+      ? closingCriteriaAdvice(shellQuote(file), idText)
+      : "**关闭时判据** is historical, not current **验收判据**. Add current criteria or use reviewed --criteria TEXT or --no-criteria";
+    return err(`issuemd close: #${idText}: L${closingMismatch.line}: ${advice}; nothing written\n`, 2);
   }
   const bare = block ? bareLabelHint(bodyText, block.line - 1) : undefined;
   const bareText = bare ? `L${bare.line}: make '${bare.label}' bold (**验收判据**) so close can promote it; ` : "";

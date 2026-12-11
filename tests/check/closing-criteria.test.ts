@@ -50,6 +50,20 @@ async function deferredReopened(criteria = "new-a；new-b") {
   return path;
 }
 
+test.each(["", "**验收判据**：\n\n"])("close treats historical criteria as history, not current criteria: %j", async (current) => {
+  const path = fresh(withCriteria(`${current}**关闭时判据**：历史结论`));
+  const before = read(path);
+  for (const mode of [[], ["--criteria-from-body"], ["--keep-body"]]) {
+    const refused = await run(["close", path, "2", "--status", "已修", ...mode, "--dry-run"]);
+    expect(refused.code).toBe(2);
+    expect(refused.stderr).toContain("historical");
+    expect(read(path)).toBe(before);
+  }
+  for (const mode of [["--criteria", "新判据"], ["--no-criteria"]]) {
+    expect((await run(["close", path, "2", "--status", "已修", "--keep-body", ...mode, "--dry-run"])).code).toBe(0);
+  }
+});
+
 test("normalizedCriteriaItems: cell escapes, hash wrapping, `；`, list markers and numbering, whitespace", () => {
   expect(normalizedCriteriaItems("1. new-a；2. new-b")).toEqual(["new-a", "new-b"]);
   expect(normalizedCriteriaItems("\n1. new-a\n2) new-b\n")).toEqual(["new-a", "new-b"]);
