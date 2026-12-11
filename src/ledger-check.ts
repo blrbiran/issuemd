@@ -1,14 +1,14 @@
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
 import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead, type Frame } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
 import { ARCHIVE_HEADING, archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
-import { inventoryExpungeTo } from "./expunge-to.js";
-import { hashSpans } from "./hash-scan.js";
+import { inspectExpungeTarget, inventoryExpungeTo } from "./expunge-to.js";
+import { hashInsideIdentifier, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, archivedCitationsOf, missingProseReferences, type ProseReference } from "./ledger-search.js";
 import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
@@ -328,14 +328,14 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
       }
       // Round 41 H1/I1: reopen's **关闭时判据** says something else than
       // 验收判据, which a close from the body would silently use (#237).
-      const closing = ids.open.has(span) ? closingCriteriaMismatch(bodyLines, line - 1) : undefined;
+      const closing = ids.open.has(span) && criteria ? closingCriteriaMismatch(bodyLines, line - 1) : undefined;
       if (closing) warnings.push({ code: "W285", line: closing.line, id, message: `L${closing.line}: ${CLOSING_CRITERIA_ADVICE}` });
       // errors-scope: end
     }
   }
   for (let line = body.line_start + 1; line <= body.line_end; line++) {
     if (visible.has(line) && /^ {0,3}\*\*状态\*\*/.test(lines[line - 1])) {
-      errors.push({ code: "E107", line, message: "Status belongs in the table" });
+      errors.push({ code: "E107", line, message: "Status belongs in the table; remove **状态** from the body or keep the evidence under **复核记录**" });
     }
   }
   const inOrder = [...bodies].sort((a, b) => compareIds(a.id, b.id));
@@ -662,7 +662,7 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
       const known = verification.get(span.hash);
       if (!known) verification.set(span.hash, { line: lineNo, pinned });
       else if (pinned && !known.pinned) verification.set(span.hash, { line: lineNo, pinned: true });
-      if (!pinned || inCode || fullFences[index] || archivePayloadLines.has(lineNo)) continue;
+      if (!pinned || fullFences[index] || archivePayloadLines.has(lineNo) || hashInsideIdentifier(line, span)) continue;
       const column = Array.from(line.slice(0, span.start)).length + 1;
       while (bodyOwnerIndex < bodyOwners.length && lineNo > bodyOwners[bodyOwnerIndex]!.end) bodyOwnerIndex++;
       const bodyOwner = bodyOwners[bodyOwnerIndex];
@@ -735,8 +735,12 @@ function checkMovedCriteriaCells(ledger: Ledger) {
   }
 }
 
+export function unlinkedEvidence(ledger: Ledger, file: string, archive?: ArchiveCheckRead, source?: CheckFrameSource) {
+  return evidenceAnchorsWithoutMentions(ledger, evidenceReachableBodies(ledger, archive, source), file === "-" ? undefined : basename(file));
+}
+
 function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveCheckRead, source?: CheckFrameSource) {
-  const missing = evidenceAnchorsWithoutMentions(ledger, evidenceReachableBodies(ledger, archive, source), file === "-" ? undefined : basename(file));
+  const missing = unlinkedEvidence(ledger, file, archive, source);
   if (missing.length === 0) return;
   const blocks = bodyBlocks(ledger);
   const { appendices } = archiveInventory(ledger);
@@ -1565,11 +1569,18 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   }
   const { records: destinations, notes } = inventoryExpungeTo(ledger);
   const targetDir = options.expungeTargetDir;
+  const checkedTargets = new Map<string, ReturnType<typeof inspectExpungeTarget>>();
+  const ledgerName = targetDir !== undefined && file !== "-" && destinations.length
+    ? (() => { try { return basename(realpathSync(file)); } catch { return basename(file); } })()
+    : basename(file);
   const expunged = targetDir === undefined || file === "-" ? [] : destinations.map(({ ids, path, line }) => {
-    const exists = existsSync(resolve(targetDir, path));
-    if (!exists) {
+    const target = resolve(targetDir, path);
+    let checked = checkedTargets.get(target);
+    if (!checked) checkedTargets.set(target, checked = inspectExpungeTarget(target, ledgerName));
+    const { exists, problem } = checked;
+    if (!exists || problem) {
       const range = formatIdRanges(ids).replaceAll("-", "–");
-      warnings.push({ code: "W287", line, message: `expunged rows #${range} were moved to '${path}', which is missing; restore it (for example from git)` });
+      warnings.push({ code: "W287", line, message: `expunged rows #${range} were moved to '${path}', which ${problem ?? "is missing"}; restore it (for example from git)` });
     }
     return { ids, path, exists };
   });

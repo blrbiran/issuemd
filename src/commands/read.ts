@@ -154,7 +154,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
       const compaction = compactionReport(ledger, file, probe);
       return {
         code,
-        stdout: jsonPayload({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: loaded.textSnapshot(), compaction, ...(notes.length ? { notes } : {}), ...diagnosticsField(report.errors, report.warnings) }, "pretty"),
+        stdout: jsonPayload({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: loaded.textSnapshot(), compaction, ...(notes.length ? { notes } : {}), diagnostics: { errors: report.errors, warnings: report.warnings } }, "pretty"),
         stderr: "",
       };
     }
@@ -320,7 +320,8 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
     }
   }
   const output = { file, snapshot: loaded.textSnapshot(), diagnostics: { errors, warnings }, scope, matches };
-  const stderr = structureNote(errors);
+  const stderr = structureNote(errors) + (!v.json && scope.expungedTargetsNotSearched
+    ? `note: ${scope.expungedTargetsNotSearched} recorded expunge destination(s) not searched; see issuemd check FILE --json\n` : "");
   const chunks = streamOutput ? findOutputChunks(output, !!v.json, !!v.positions) : undefined;
   return chunks
     ? { code: 0, stdout: "", stderr, stdoutChunks: chunks }
@@ -770,7 +771,9 @@ function cmdShow(rest: string[], v: Values): CliResult {
     ? `L${view.line}-${view.end}; body ${view.body.archiveFile} L${view.body.line}-${view.body.end}`
     : `L${view.body?.line ?? view.line}-${view.body?.end ?? view.end}`);
   if (view.body?.inherited) lines.push(`正文属于 #${view.body.id}（同一行；本号没有自己的正文块）`);
-  if (view.criteria) lines.push(`判据: ${view.criteria}`);
+  // An open issue's own body already displays its source criteria in full.
+  const ownOpenBody = view.table === "open" && view.body?.id === view.id && !view.body.archived && !view.body.inherited;
+  if (view.criteria && !ownOpenBody) lines.push(`判据: ${view.criteria}`);
   // The close note explains why the row is closed; put it before the body so a
   // long archived payload cannot push it off-screen (dogfood #194).
   for (const note of view.closeNotes) {

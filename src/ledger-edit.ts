@@ -383,26 +383,35 @@ export function* bodyLabels(lines: string[], start: number, end: number, fenced 
 }
 
 /** Suggest a correction without treating a loosely named block as criteria. */
-function criteriaLabelHint(lines: string[], offset = 0, fenced?: boolean[]) {
-  const fenceMask = fenced ?? fencedLines(lines, true);
-  const blocks = labelBlocksIn(lines, 1, lines.length, fenceMask);
+function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], repair?: CriteriaAliasRepair) {
+  const blocks = labelBlocksIn(lines, 1, lines.length, fenced);
   const emptyCanonical = blocks.find(({ label, text }) => label === "验收判据" && text === "");
-  if (emptyCanonical) {
-    const supplement = blocks.find(({ label, line, text }) =>
-      line > emptyCanonical.line && isCriteriaSupplement(label) && text !== "");
-    if (supplement) {
-      const at = supplement.line + offset;
-      return { line: at, message: `L${at}: merge **${supplement.label}** into the empty **验收判据** with 'issuemd sync FILE --merge-nearby'` };
+  if (emptyCanonical && blocks.some(({ label, line, text }) => line > emptyCanonical.line && isCriteriaSupplement(label) && text !== "")) {
+    const merged = mergeNearbyCriteria(lines, offset);
+    const usable = "edit" in merged && merged.edit?.canonical ? merged.edit.removals.find(({ reason }) => reason === "merged") : undefined;
+    if (usable) {
+      const at = usable.line + offset;
+      return { line: at, message: `L${at}: merge **${usable.label}** into the empty **验收判据** with 'issuemd sync FILE --merge-nearby'` };
     }
   }
-  for (const { label, line } of bodyLabels(lines, 1, lines.length, fenced)) {
-    // A sentence that merely mentions 判据 (`**第三十九轮复核（x）：主形态已修，
-    // 判据不变**`) is not a misspelt label; renaming it would make prose a
-    // second criteria label (dogfood #176).
-    const sentence = sentenceShaped(label);
-    if (label !== "验收判据" && (label.includes("判据") || CRITERIA_SYNONYMS.includes(label)) && !sentence) {
-      return { line: line + offset, message: `L${line + offset}: rename **${label}** to **验收判据** if this block contains acceptance criteria ('issuemd sync FILE --criteria-labels' renames a listed block)` };
-    }
+  const eligible = repair?.eligible;
+  if (eligible) {
+    const block = blocks.find(({ line }) => line + offset === eligible.line);
+    if (block && blockHasListItems(block)) return {
+      line: eligible.line,
+      message: `L${eligible.line}: rename **${eligible.label}** to **验收判据** if this block contains acceptance criteria ('issuemd sync FILE --criteria-labels' renames a listed block)`,
+    };
+  }
+  const likely = blocks.find(({ label }) => label !== "验收判据" && !historicalCriteriaLabel(label) &&
+    (label.includes("判据") || CRITERIA_SYNONYMS.includes(label)) && !sentenceShaped(label));
+  if (likely) {
+    const at = likely.line + offset;
+    return { line: at, message: `L${at}: review **${likely.label}** and write current **验收判据** explicitly; no automatic rename was proven` };
+  }
+  const historical = blocks.find(({ label, text }) => historicalCriteriaLabel(label) && text !== "");
+  if (historical) {
+    const at = historical.line + offset;
+    return { line: at, message: `L${at}: **${historical.label}** is historical; add current **验收判据** without renaming the history` };
   }
 }
 
@@ -472,11 +481,11 @@ export function missingCriteriaHint(
   target: { file: string; id: string } = { file: "FILE", id: "ID" },
 ): { line: number; message: string; unreadable?: { line: number; message: string } } | undefined {
   const unreadable = unreadableCriteriaLabelHint(lines, offset, fenced, visibility);
-  let label = criteriaLabelHint(lines, offset, fenced);
-  // A qualifier outside the bold label (`**验收判据**（全局）`) is not renamed
-  // by `sync --criteria-labels`; `body --relabel` is the way out (round 41 A6).
-  const repair = label ? criteriaAliasRepair(lines, offset, fenced) : undefined;
-  if (label && repair?.qualified) {
+  // Reuse the alias repair's eligibility rather than offering a command
+  // from a substring match (which can be history or prose).
+  const repair = criteriaAliasRepair(lines, offset, fenced);
+  let label = criteriaLabelHint(lines, offset, fenced, repair);
+  if (repair?.qualified) {
     label = { line: repair.qualified.line, message: `L${repair.qualified.line}: ${relabelAdvice(target.file, target.id, repair.qualified.label)}` };
   }
   if (!unreadable) return label;
@@ -501,7 +510,10 @@ export function relabelAdvice(file: string, id: string, label: string): string {
 /** Whole-word synonyms authors use for 验收判据; renamed like 判据 aliases (dogfood #104). */
 const CRITERIA_SYNONYMS = ["判定标准", "完成标准", "验收标准", "必须满足"];
 
+const historicalCriteriaLabel = (label: string) => label === "关闭时判据" || /(?:关闭历史|关闭时判据|仅供追溯|历史判据)/u.test(label);
+
 function isCriteriaAlias(label: string): boolean {
+  if (historicalCriteriaLabel(label)) return false;
   return label === "判据" || CRITERIA_SYNONYMS.includes(label) || label.endsWith("的判据") || ["验收判据", "追加判据", "修复判据", "判据（"].some((prefix) => label.startsWith(prefix));
 }
 
@@ -537,6 +549,10 @@ export function criteriaAliasRepair(lines: string[], offset = 0, fenced = fenced
   const eligible = nonEmpty[0]!;
   const visibility = bodyVisibility(lines, fenced);
   if (qualifiedLabelLine(visibility.text[eligible.line - 1]!, true)) {
+    if (visibility.text.some((line, index) => index !== eligible.line - 1 && !fenced[index] && !visibility.hidden[index] &&
+        qualifiedLabelLine(stripSeqStamp(line), true)?.label === eligible.label)) {
+      return { candidates, reason: "the qualified criteria label is repeated; review its occurrences" };
+    }
     return {
       candidates, reason: "a qualifier outside the bold label needs manual review",
       qualified: { label: eligible.label, line: eligible.line + offset },
@@ -1012,7 +1028,7 @@ export function criteriaItemsFromOccurrences(occurrences: CriteriaOccurrence[]):
 // Automatic rename is deliberately stricter than the set of blocks that
 // require review before deleting a body.
 function isCriteriaSupplement(label: string): boolean {
-  if (label === "关闭时判据") return false;
+  if (historicalCriteriaLabel(label)) return false;
   return isCriteriaAlias(label) || /判据(?:（[^）]*）|\([^)]*\))?$/.test(label) ||
     CRITERIA_SYNONYMS.includes(label);
 }

@@ -144,7 +144,28 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     return out;
   };
   const expected = await session(base);
-  const actual = await session(run);
+  // #326 adds a preview report, not a new write effect or a different gate.
+  // Assert that addition and compare every remaining byte to the old engine.
+  const candidate: Run = async (args) => {
+    const result = await run(args);
+    if (args[0] !== "sync" || !args.includes("--expunged") || !args.includes("--dry-run")) return result;
+    const jsonOutput = args.includes("--json") ? JSON.parse(result.stdout) : undefined;
+    const retirement = result.meta?.extra?.retirement ?? jsonOutput?.retirement;
+    if (!retirement) return result;
+    expect(retirement).toEqual({ ids: [5], missing: [5], registeredRemoved: [], before: "", after: "5" });
+    const report = "retire 1 id(s): 5\nsources: W282 5; registered row removed (none)\nexpunged marker: (none) → 5\n";
+    if (args.includes("--json")) {
+      const { retirement: shown, ...json } = JSON.parse(result.stdout);
+      expect(shown).toEqual(retirement);
+      expect(json.report.startsWith(report)).toBe(true);
+      return { ...result, stdout: JSON.stringify({ ...json, report: json.report.slice(report.length) }) + "\n" };
+    }
+    const { report: printed, extra, ...meta } = result.meta!;
+    expect(printed).toBe(report);
+    expect(Object.keys(extra!)).toEqual(["retirement"]);
+    return { ...result, stderr: result.stderr.replace(report, ""), meta };
+  };
+  const actual = await session(candidate);
   expect(actual).toEqual(expected);
 }
 

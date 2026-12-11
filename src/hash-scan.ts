@@ -104,20 +104,17 @@ export function hashRepairContextSkipReason(
 
 const IDENT_CHAR = /[A-Za-z0-9_\-/:]/;
 
-/**
- * The whole identifier a hash-shaped run sits inside, or undefined when the
- * run stands alone. A run is embedded when an identifier character (or a dot
- * that joins alphanumerics) touches it directly: `g-a4533921`, `v1.2.3-abcdef1`,
- * `src/abc1234.ts`, `sha256:deadbeef`, `file.a1b2c3d`.
- */
+/** Shared lexical boundary: an embedded hex span isn't a standalone hash. */
+export function hashInsideIdentifier(line: string, span: HashSpan): boolean {
+  const left = line[span.start - 1] ?? "";
+  const right = line[span.end] ?? "";
+  return IDENT_CHAR.test(left) || (left === "." && IDENT_CHAR.test(line[span.start - 2] ?? "")) ||
+    IDENT_CHAR.test(right) || (right === "." && /[A-Za-z0-9]/.test(line[span.end + 1] ?? ""));
+}
+
+/** Return the identifier for a repair-skip explanation, not for the check hot path. */
 function identifierAround(line: string, span: HashSpan): string | undefined {
-  const left = line[span.start - 1];
-  const right = line[span.end];
-  const leftJoined = left !== undefined &&
-    (IDENT_CHAR.test(left) || (left === "." && IDENT_CHAR.test(line[span.start - 2] ?? "")));
-  const rightJoined = right !== undefined &&
-    (IDENT_CHAR.test(right) || (right === "." && /[A-Za-z0-9]/.test(line[span.end + 1] ?? "")));
-  if (!leftJoined && !rightJoined) return undefined;
+  if (!hashInsideIdentifier(line, span)) return undefined;
   let start = span.start;
   while (start > 0) {
     const char = line[start - 1]!;

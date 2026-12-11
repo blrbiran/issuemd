@@ -32,6 +32,17 @@ test("sync --fix-hashes reports stable counts for empty and fully repaired candi
   expect(text(repair)).toContain("pinned `deadbee1`");
 });
 
+test("an embedded hex run is an identifier, so check and --fix-hashes agree it is not W202", async () => {
+  const source = canonical.replace("**现象**：侧栏固定 240px，无法拖拽。", "**现象**：run-a015c5cb 与 g-7bc46b3e 是标识符。");
+  const path = ledger(source);
+  const checked = await run(["check", path, "--json"]);
+  expect(JSON.parse(checked.stdout).warnings.filter(({ code }: { code: string }) => code === "W202")).toEqual([]);
+  const repair = await run(["sync", path, "--fix-hashes", "--require-complete", "--dry-run"]);
+  expect(repair.code).toBe(0);
+  expect(repair.stderr).toContain("W202: wrapped 0, skipped 0, remaining 0");
+  expect(text(path)).toBe(source);
+});
+
 test("--require-complete refuses an incomplete preview and write before changing bytes", async () => {
   const source = canonical
     .replace("**现象**：侧栏固定 240px，无法拖拽。", "**现象**：pinned deadbee1")
@@ -60,6 +71,14 @@ test("--require-complete refuses an incomplete preview and write before changing
 test("--require-complete is only valid with --fix-hashes", async () => {
   const path = ledger();
   expect((await run(["sync", path, "--titles", "--require-complete"])).code).toBe(2);
+});
+
+test("E107 identifies the offending label and how to keep the evidence without a body status", async () => {
+  const path = ledger(canonical.replace("**根因**：宽度写死在 CSS 变量。", "**状态**：复核已通过"));
+  const checked = await run(["check", path, "--json"]);
+  const status = JSON.parse(checked.stdout).errors.find(({ code }: { code: string }) => code === "E107");
+  expect(status.message).toContain("**状态**");
+  expect(status.message).toContain("**复核记录**");
 });
 
 test("W260 ignores quoted progress phrases and reports a real cue and decoded column", async () => {

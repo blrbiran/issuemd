@@ -33,6 +33,23 @@ const report = async (path: string, ...extra: string[]) => {
   return { code: result.code, w282: json.warnings.filter((w: { code: string }) => w.code === "W282") as { message: string; missingIds: number[] }[], json };
 };
 
+test("check JSON uses identical diagnostics for both field names", async () => {
+  const { json } = await report(fresh(gapped));
+  expect(json.warnings.some((w: { missingIds?: number[] }) => w.missingIds?.includes(5))).toBe(true);
+  expect(json.diagnostics).toEqual({ errors: json.errors, warnings: json.warnings });
+});
+
+test("sync --expunged previews exact retirement candidates and marker transition", async () => {
+  const path = fresh(withPreamble("<!-- issuemd:high-water: 22 -->\n<!-- issuemd:expunged: 21 -->"));
+  const before = read(path);
+  const preview = await run(["sync", path, "--expunged", "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  const json = JSON.parse(preview.stdout);
+  expect(json.retirement).toEqual({ ids: [5, 6, 22], missing: [5, 6, 22], registeredRemoved: [], before: "21", after: "5-6,21-22" });
+  expect(json.report).toContain("retire 3 id(s): 5-6,22");
+  expect(read(path)).toBe(before);
+});
+
 test("sync --expunged --dry-run previews the marker; applying it clears W282 and merges with the existing marker", async () => {
   const path = fresh(withPreamble("<!-- issuemd:high-water: 22 -->\n<!-- issuemd:expunged: 21 -->"));
   const before = read(path);

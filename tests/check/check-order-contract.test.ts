@@ -172,5 +172,10 @@ test.skipIf(!hasBase)("text folds only missing archive pointers while JSON prese
   expect(text.stdout).toContain("97 archive pointer(s)/marker(s)");
   expect(text.stdout).toContain("… (1 more, use --json for all)");
   expect(text).toEqual(cli(baseBin, args));
-  expect(cli(candidate, [...args, "--json"])).toEqual(cli(baseBin, [...args, "--json"]));
+  const currentJson = cli(candidate, [...args, "--json"]);
+  const baseJson = cli(baseBin, [...args, "--json"]);
+  const { diagnostics, ...current } = JSON.parse(currentJson.stdout);
+  const { diagnostics: _legacy, ...previous } = JSON.parse(baseJson.stdout);
+  expect(diagnostics).toEqual({ errors: current.errors, warnings: current.warnings });
+  expect({ ...currentJson, stdout: JSON.stringify(current) }).toEqual({ ...baseJson, stdout: JSON.stringify(previous) });
 });

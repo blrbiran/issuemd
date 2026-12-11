@@ -53,6 +53,10 @@ async function deferredReopened(criteria = "new-a；new-b") {
 test.each(["", "**验收判据**：\n\n"])("close treats historical criteria as history, not current criteria: %j", async (current) => {
   const path = fresh(withCriteria(`${current}**关闭时判据**：历史结论`));
   const before = read(path);
+  const { warnings } = JSON.parse((await run(["check", path, "--json"])).stdout) as { warnings: Warning[] };
+  expect(warnings.filter(({ id }) => id === "2").map(({ code }) => code)).toContain("W261");
+  expect(warnings.some(({ id, code }) => id === "2" && code === "W285")).toBe(false);
+  expect(warnings.find(({ id, code }) => id === "2" && code === "W261")?.message).toContain("historical");
   for (const mode of [[], ["--criteria-from-body"], ["--keep-body"]]) {
     const refused = await run(["close", path, "2", "--status", "已修", ...mode, "--dry-run"]);
     expect(refused.code).toBe(2);
@@ -61,6 +65,23 @@ test.each(["", "**验收判据**：\n\n"])("close treats historical criteria as 
   }
   for (const mode of [["--criteria", "新判据"], ["--no-criteria"]]) {
     expect((await run(["close", path, "2", "--status", "已修", "--keep-body", ...mode, "--dry-run"])).code).toBe(0);
+  }
+});
+
+test("W261 does not offer a mechanical rename for explicitly historical or repeated qualified labels", async () => {
+  for (const source of [
+    "**验收判据**：\n\n**验收判据（关闭历史，仅供追溯）**：\n\n- 历史结论",
+    "**验收判据**（本轮，局部）\n\n**验收判据**（本轮，局部）\n\n- 仅有一处非空",
+  ]) {
+    const path = fresh(withCriteria(source));
+    const before = read(path);
+    const warnings = JSON.parse((await run(["check", path, "--json"])).stdout).warnings as Warning[];
+    const hint = warnings.find(({ id, code }) => id === "2" && code === "W261");
+    expect(hint?.message).toBeDefined();
+    expect(hint?.message).not.toMatch(/--relabel|sync FILE --criteria-labels|sync FILE --merge-nearby/);
+    const rewrite = await run(["sync", path, "--criteria-labels", "--dry-run"]);
+    expect(rewrite.stdout).toBe("(no changes)\n");
+    expect(read(path)).toBe(before);
   }
 });
 

@@ -80,7 +80,12 @@ test.skipIf(!existsSync(base))("read verbs print the same bytes as the round-72 
     // find: text takes the errors scope; its references come from the cached prose scan.
     for (const needle of ["#3", "3", "说明", "验收判据"]) cases.push([["find", path, needle]], [["find", path, needle, "--json"]], [["find", path, needle, "--positions"]]);
     for (const [args, input] of cases) {
-      expect({ args, ...cli(built("bin/issuemd.js"), args, input) }).toEqual({ args, ...cli(base, args, input) });
+      const expected = cli(base, args, input);
+      // #325: the old fixture's open #2–4 print the same criteria again
+      // in the body. Drop only the retired text summary, not closed/JSON data.
+      if (args[0] === "show" && !args.includes("--json") && !args.includes("--body-only") &&
+          /\n### Issue [234]:/.test(expected.stdout)) expected.stdout = expected.stdout.replace(/^判据: .*\n/m, "");
+      expect({ args, ...cli(built("bin/issuemd.js"), args, input) }).toEqual({ args, ...expected });
     }
   }
 }, 120_000);

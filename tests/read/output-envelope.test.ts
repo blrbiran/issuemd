@@ -17,6 +17,15 @@ function fixture(name: string, content: string): string {
 }
 
 
+test("show prints current open criteria once but keeps closed criteria and the JSON field", async () => {
+  const path = fixture("show-criteria.md", readFileSync(new URL("../../fixtures/canonical-clean.md", import.meta.url), "utf8"));
+  const open = await run(["show", path, "2"]);
+  expect(open.code).toBe(0);
+  expect(open.stdout.split("重启后保持上次宽度。")).toHaveLength(2);
+  expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).criteria).toBe("重启后保持上次宽度。");
+  expect((await run(["show", path, "1"])).stdout).toContain("判据: ");
+});
+
 test.each(["\n", "\r\n"])("the CLI preserves an unterminated markerless body-only result with %j input", async (eol) => {
   const original = readFileSync(new URL("../../fixtures/canonical-clean.md", import.meta.url), "utf8");
   const beforeAppendix = original.slice(0, original.indexOf("## 附录\n")).trimEnd();

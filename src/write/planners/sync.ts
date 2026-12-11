@@ -14,7 +14,7 @@ import { err, type CliResult } from "../../cli-result.js";
 import { formatDiagnostics } from "../../cli-format.js";
 import { bodyIdsOf, bodyBlocksFor } from "../../document-index.js";
 import {
-  parseLedger, type Diagnostic, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory, bodyBlocks, archivePayloadRange, htmlBlockLines, expungedIds, setIdMarker,
+  parseLedger, type Diagnostic, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory, bodyBlocks, archivePayloadRange, htmlBlockLines, expungedIds, formatIdRanges, setIdMarker,
 } from "../../ledger.js";
 import {
   formatRow, guideBlockLines, insertLines, markerPair, removeLines, replaceCell, rewriteBlock, statusBlockLines, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
@@ -661,10 +661,11 @@ export const planSyncExpunged: Planner<NoInput> = (snap) => {
   // Round 41 A9: ids W271 calls "registered, row removed" are retired too;
   // the same helper words them in check, so the two cannot disagree.
   const framed = archivedCitations(archive?.parsed).flatMap(({ ids }) => ids);
-  const removed = registeredRemovedIds(ledger, missingProseReferences(ledger, framed));
-  const missing = [...new Set([...(report.warnings.find(({ code }) => code === "W282")?.missingIds ?? []), ...removed])].sort((a, b) => a - b);
+  const registeredRemoved = registeredRemovedIds(ledger, missingProseReferences(ledger, framed)).sort((a, b) => a - b);
+  const missing = report.warnings.find(({ code }) => code === "W282")?.missingIds ?? [];
+  const ids = [...new Set([...missing, ...registeredRemoved])].sort((a, b) => a - b);
   const notes = missingIdsNotes(ledger).map((note) => `note: ${note}\n`).join("");
-  if (missing.length === 0) {
+  if (ids.length === 0) {
     return {
       change: { candidate: loaded.lines },
       gate: { receipt: "sync --expunged" },
@@ -673,9 +674,20 @@ export const planSyncExpunged: Planner<NoInput> = (snap) => {
   }
   const refused = previewFirst(snap, "expunged");
   if (refused) return refused;
+  const before = [...expungedIds(ledger).ids];
+  const after = [...before, ...ids];
+  const retirement = { ids, missing, registeredRemoved, before: formatIdRanges(before), after: formatIdRanges(after) };
   return {
-    change: { candidate: setIdMarker(loaded.lines, ledger, "expunged", [...expungedIds(ledger).ids, ...missing]) },
-    gate: { receipt: "sync --expunged" },
+    change: { candidate: setIdMarker(loaded.lines, ledger, "expunged", after) },
+    gate: {
+      receipt: "sync --expunged",
+      ...(snap.dryRun ? {
+        extra: { retirement },
+        report: `retire ${ids.length} id(s): ${formatIdRanges(ids)}\n` +
+          `sources: W282 ${formatIdRanges(missing) || "(none)"}; registered row removed ${formatIdRanges(registeredRemoved) || "(none)"}\n` +
+          `expunged marker: ${retirement.before || "(none)"} → ${retirement.after}\n`,
+      } : {}),
+    },
     finish: (result) => snap.dryRun && result.code === 0
       ? { ...result, stderr: result.stderr + "note: if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good\n" }
       : result,
