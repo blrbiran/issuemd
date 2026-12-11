@@ -115,6 +115,9 @@ export function createReplay({ run, ledgerIdentityDigest, buildDir, home = proce
       result ??= await call(argv, cwd);
       const plain = (text) => {
         let out = text.replaceAll(real, "$CASE").replaceAll(caseRoot, "$CASE").replaceAll(buildDir, "$BUILD");
+        // `new`'s missing-ledger hint names the package asset beside the
+        // build. Harvest already substitutes the source package root.
+        if (item.argv[0] === "new") out = out.replaceAll(join(buildDir, "..", "TEMPLATE.md"), "$BUILD/TEMPLATE.md");
         digests.forEach(([, current], index) => { out = out.replaceAll(current, `<ID:${index}>`); });
         return out;
       };

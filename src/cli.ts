@@ -20,11 +20,13 @@
  */
 import { parseIfUnchanged } from "./cli-token.js";
 import { findDashPatternHint, type RunContext, withInputSnapshot, withNextCommand } from "./cli-preview.js";
-import { knownOptionFor, mergeListFilters, OPTIONS } from "./cli-shared.js";
-import { renderEnvelope } from "./cli-envelope.js";
+import { editDistance, knownOptionFor, mergeListFilters, OPTIONS } from "./cli-shared.js";
+import { jsonPayload, renderEnvelope } from "./cli-envelope.js";
+import { shellQuote } from "./cli-text.js";
+import { parseId } from "./issue-id.js";
 import { parseArgs } from "node:util";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { lstatSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expungeOperationDestination, expungeTargetState, resolveExpungeDestination } from "./expunge-destination.js";
 import { operationDigest } from "./preview-operation.js";
@@ -56,18 +58,71 @@ function withRetrySnapshot(result: CliResult): CliResult {
 }
 
 const BUILD_DIR = dirname(fileURLToPath(import.meta.url));
-/** The package version `--version` prints (the public API re-exports it). */
-export const VERSION = (() => {
-  for (const path of [resolve(BUILD_DIR, "../package.json"), resolve(BUILD_DIR, "../../package.json")]) {
+const installedPackage = (() => {
+  for (const root of [resolve(BUILD_DIR, ".."), resolve(BUILD_DIR, "../..")]) {
     try {
-      const pkg = JSON.parse(readFileSync(path, "utf8")) as { name?: string; version?: string };
-      if (pkg.name === "@blrbiran/issuemd" && pkg.version) return pkg.version;
+      const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as { name?: string; version?: string };
+      if (pkg.name === "@blrbiran/issuemd" && pkg.version) return { root, version: pkg.version };
     } catch {
       // Try the package root relative to the other supported runtime layout.
     }
   }
-  return "unknown";
 })();
+/** The package version `--version` prints (the public API re-exports it). */
+export const VERSION: string = installedPackage?.version ?? "unknown";
+
+function withTemplateHint(file: string, result: CliResult): CliResult {
+  if (!installedPackage) return result;
+  const windows = process.platform === "win32";
+  if (file.endsWith("/") || (windows && file.endsWith("\\"))) return result;
+  const template = resolve(installedPackage.root, "TEMPLATE.md");
+  // Anchor the destination without collapsing POSIX symlink/.. components.
+  const target = windows ? resolve(file) : isAbsolute(file) ? file : `${process.cwd()}/${file}`;
+  // POSIX shell quotes are not safe in cmd.exe. On Windows pass shell-neutral
+  // ASCII operands and decode them in Node, leaving the template path visible above the command.
+  const arg = windows ? (path: string) => Buffer.from(path, "utf8").toString("base64") : shellQuote;
+  const paths = windows
+    ? "...process.argv.slice(1).map(p => Buffer.from(p, 'base64').toString('utf8'))"
+    : "process.argv[1], process.argv[2]";
+  const copy = `const fs = require('node:fs'); fs.copyFileSync(${paths}, fs.constants.COPYFILE_EXCL)`;
+  const nextCommand = `node -e "${copy}" -- ${arg(template)} ${arg(target)}`;
+  return {
+    ...result,
+    stderr: result.stderr + `To start a new ledger, make sure its parent directory exists, copy the packaged template (${template}), then retry 'issuemd new'.\nnext: ${nextCommand}\n`,
+    meta: { ...result.meta, nextCommand },
+  };
+}
+
+function unknownCommand(word: string, json: boolean): CliResult {
+  let score = 3;
+  let suggestion: string | undefined;
+  for (const command of Object.keys(COMMANDS)) {
+    const distance = editDistance(word, command);
+    if (distance < score) {
+      score = distance;
+      suggestion = command;
+    } else if (distance === score) {
+      suggestion = undefined;
+    }
+  }
+  const hint = suggestion ? `did you mean '${suggestion}'? Try 'issuemd ${suggestion} --help'.` : "Try 'issuemd list FILE' or 'issuemd --help'";
+  const result = err(`issuemd: unknown command '${word}'. ${hint}\n`, 2);
+  return json
+    ? { ...result, stdout: jsonPayload({ ok: false, code: result.code, command: word, error: result.stderr.trimEnd(), ...(suggestion ? { suggestion } : {}) }) }
+    : result;
+}
+
+function reversedFileAndId(command: string, file: string | undefined, id: string | undefined): boolean {
+  if (file == null || !parseId(file) || id == null || !/[/\\]|\.md$/i.test(id)) return false;
+  if (!Object.hasOwn(COMMANDS, command) || !/^issuemd \S+\s+FILE ID\b/.test(COMMANDS[command as Command].usage)) return false;
+  // A numeric filename is valid. Preserve the command when that path exists.
+  try {
+    lstatSync(file);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
 
 type BinResult = CliResult & { stdoutChunks?: Iterable<string> };
 
@@ -197,6 +252,10 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   // Keep the snapshot available for verbs that require a gate. The full
   // token is checked when the target ledger is opened (round 42 B3, #213).
   if (gate) values["if-unchanged"] = gate.ledger;
+  if (reversedFileAndId(head, positionals[1], positionals[2])) {
+    const refusal = err(`issuemd ${head}: FILE is the first argument, followed by the issue ID. Use 'issuemd ${head} FILE ID ...'.\n`, 2);
+    return values.json && acceptsJson(head) ? renderEnvelope(head, refusal, isWrite ? "write" : "read") : refusal;
+  }
   const expungeDestination = head === "expunge" && typeof values.to === "string" ? resolveExpungeDestination(values.to) : undefined;
   const destination = expungeDestination && !("refusal" in expungeDestination) ? expungeDestination : undefined;
   const canonicalTo = destination && expungeOperationDestination(destination.path, destination.dirStat, expungeTargetState(destination.path));
@@ -223,8 +282,10 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
       return (await issueVerbs()).cmdLimits(context, positionals.slice(1), values);
     case "read":
       return (await readModule()).readCommands.read(positionals.slice(1), values);
-    case "new":
-      return (await issueVerbs()).cmdNew(context, positionals.slice(1), values);
+    case "new": {
+      const result = (await issueVerbs()).cmdNew(context, positionals.slice(1), values);
+      return context.ledgerMissing && context.file != null ? withTemplateHint(context.file, result) : result;
+    }
     case "close":
       return (await closeVerbs()).cmdClose(context, positionals.slice(1), values);
     case "reopen":
@@ -257,10 +318,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
     case "unlock":
       return (await maintenanceVerbs()).cmdUnlock(context, positionals.slice(1), values);
     default:
-      return err(
-        `issuemd: unknown command '${head}'. Try 'issuemd list FILE' or 'issuemd --help'\n`,
-        2,
-      );
+      return unknownCommand(head, values.json === true);
   }
   };
   const dispatched = withInputSnapshot(context, await dispatch());

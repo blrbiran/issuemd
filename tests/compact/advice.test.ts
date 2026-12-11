@@ -31,12 +31,13 @@ async function checked(path: string) {
   }
 }
 
-test.skipIf(!archiveWrites)("a movable body gets the move advice after one candidate check", async () => {
+test.skipIf(!archiveWrites)("a movable body gets the net-change advice with one candidate parse and check", async () => {
   const path = join(dir, "open.md");
   writeFileSync(path, ledger);
-  const { result, checks } = await checked(path);
+  const { result, checks, parses } = await checked(path);
+  expect(result.stdout).toMatch(/net body change: -[1-9]\d* UTF-8 bytes, -[1-9]\d* lines/);
   expect(result.stdout).toContain("move older rounds out with: issuemd body");
-  expect(checks).toBe(2);
+  expect({ checks, parses }).toEqual({ checks: 2, parses: 2 });
 });
 
 test("a blocked archive gives the trimmed advice without building a candidate check", async () => {

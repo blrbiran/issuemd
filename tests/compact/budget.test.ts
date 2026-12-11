@@ -48,7 +48,26 @@ test.skipIf(!archiveWrites)("append before a label previews an over-limit body a
   const compact = JSON.parse((await run(["body", file, "2", ...argvArchive, "--dry-run", "--json"])).stdout);
   expect(compact.items[0].runs).toHaveLength(1);
   expect((await run(["body", file, "2", ...argvArchive, "--if-unchanged", compact.ifUnchanged])).code).toBe(0);
+  const remaining = JSON.parse((await run(["limits", file, "--id", "2", "--json"])).stdout);
+  const netBytes = remaining.bodyBytes - bodyBytes;
+  const netLines = remaining.bodyLines - bodyLines;
+  expect(netBytes).toBeLessThan(0);
+  expect(-netBytes).toBeLessThan(compact.items[0].runs[0].bytes);
+  expect(netLines).toBe(1); // The pointer and following blank line take more space than the moved round.
+  const netChange = `net body change: ${netBytes} UTF-8 bytes, +${netLines} line;`;
+  for (const message of [preview.stderr, proposed.report, applied.report, checkWarning]) {
+    expect(message).toContain(netChange);
+  }
   expect(await warning(file, "2")).toBeUndefined();
+});
+
+test.skipIf(!archiveWrites)("line-only W201 shows growth when a short round costs less than its pointer", async () => {
+  const shortRound = "**第一轮复核（2026-11-01）**：旧。";
+  const file = fixture("line-only", 20480, 6, canonical.replace(criteria, `${shortRound}\n\n${newRound}\n\n${criteria}`));
+  const message = await warning(file, "2");
+  expect(message).toMatch(/Issue body exceeds limits: \d+ lines \(limit 6\);/);
+  expect(message).toContain(archiveHint(file));
+  expect(message).toMatch(/net body change: \+[1-9]\d* UTF-8 bytes, \+1 line;/);
 });
 
 for (const verb of ["new", "body"]) {

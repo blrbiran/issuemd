@@ -5,8 +5,8 @@
 
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 
 import { run } from "../../src/cli.js";
 import { tempDir, skipOnWin32, WIN32 } from "../kit.js";
@@ -32,6 +32,86 @@ async function closedCriteria(path: string, id = "1") {
   const listed = await run(["list", path, "--closed", "--json"]);
   return (JSON.parse(listed.stdout).issues as { id: string; criteria: string }[]).find((i) => i.id === id)?.criteria;
 }
+
+describe("#298 missing ledger discovery", () => {
+  test("new refuses and reports the template copy command in text and JSON", async () => {
+    const path = join(dir, "missing ledger.md");
+    const argv = ["new", path, "--title", "example"];
+    const result = await run(argv);
+    const json = await run([...argv, "--json"]);
+    expect(result.code).toBe(2);
+    expect(json.code).toBe(2);
+    expect(existsSync(path)).toBe(false);
+    expect(result.stderr).toContain("TEMPLATE.md");
+    const next = result.stderr.split("\n").find((line) => line.startsWith("next: "))?.slice(6);
+    expect(next).toBeDefined();
+    expect(JSON.parse(json.stdout)).toMatchObject({ ok: false, code: 2, command: "new", nextCommand: next });
+  });
+
+  test("the printed command copies the packaged bytes and refuses an existing destination", async () => {
+    const path = join(dir, "brand new & 'ledger'.md");
+    const result = await run(["new", relative(process.cwd(), path), "--title", "example", "--json"]);
+    const { nextCommand } = JSON.parse(result.stdout);
+    expect(typeof nextCommand).toBe("string");
+    if (process.platform !== "win32") expect(nextCommand).toMatch(/\.md' '\//);
+    const copy = () => spawnSync(nextCommand, { shell: true, cwd: dir }).status;
+    expect(copy()).toBe(0);
+    expect(text(path)).toBe(TEMPLATE);
+    expect((await run(["check", path, "--strict"])).code).toBe(0);
+    writeFileSync(path, "existing user bytes\n");
+    expect(copy()).not.toBe(0);
+    expect(text(path)).toBe("existing user bytes\n");
+  });
+
+  test("a directory-shaped missing new path is never offered as a file-copy destination", async () => {
+    const path = join(dir, "missing directory") + "/";
+    const result = await run(["new", path, "--title", "example", "--json"]);
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout)).not.toHaveProperty("nextCommand");
+    expect(existsSync(join(dir, "missing directory"))).toBe(false);
+  });
+
+  test("other missing-file failures never offer to create a ledger", async () => {
+    const path = join(dir, "missing read.md");
+    for (const argv of [["check", path], ["list", path], ["show", path, "1"], ["rename", path, "1", "title"]]) {
+      const result = await run(argv);
+      expect(result.code).toBe(2);
+      expect(result.stderr).not.toContain("TEMPLATE.md");
+      expect(existsSync(path)).toBe(false);
+    }
+  });
+});
+
+describe("#299 command and argument discovery", () => {
+  test.each([["bod", "body"], ["lsit", "list"]])("%s suggests %s without dispatching", async (typo, suggestion) => {
+    const result = await run([typo, "missing.md", "--json"]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain(`did you mean '${suggestion}'?`);
+    expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, code: 2, command: typo, suggestion });
+  });
+
+  test.each(["clow", "frobnicate"])("%s keeps the general hint for a tie or distant spelling", async (word) => {
+    const result = await run([word, "--json"]);
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, code: 2, command: word });
+    expect(JSON.parse(result.stdout)).not.toHaveProperty("suggestion");
+    expect(result.stderr).toContain("issuemd --help");
+    expect(result.stderr).not.toContain("did you mean");
+  });
+
+  test("an ID before a ledger path gets a FILE-first hint without changing the ledger", async () => {
+    const path = await withIssue("**验收判据**：x\n");
+    const before = text(path);
+    for (const command of ["show", "close", "body", "expunge"]) {
+      const result = await run([command, "1", path, "--json"]);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain("FILE is the first argument");
+      expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, code: 2, command });
+      expect(text(path)).toBe(before);
+    }
+    expect((await run(["show", path, "1"])).code).toBe(0);
+  });
+});
 
 describe("#35 adopt --report never clobbers files", () => {
   test("--report pointing at the ledger itself is refused, bytes unchanged", async () => {

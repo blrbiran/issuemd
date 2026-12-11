@@ -16,7 +16,8 @@ import { shellQuote } from "./cli-text.js";
 import { planEvidenceCandidate, EvidenceCandidate } from "./evidence-workflow.js";
 import { conservationProblem, planEvidenceMove } from "./compaction.js";
 import { parseLedger, Diagnostic } from "./ledger.js";
-import { AdviceBaseline } from "./ledger-check.js";
+import { measureBody, type AdviceBaseline } from "./ledger-check.js";
+import { bodyBlocksFor } from "./document-index.js";
 import { archiveReservationFactsOf } from "./ledger-search.js";
 import { Loaded } from "./edit-plan.js";
 import { err } from "./cli-result.js";
@@ -124,17 +125,26 @@ export function archiveBodyAdvice(
       if ("code" in validated) return;
       parsedCandidate = validated.parsedCandidate;
     }
-    // Round 69: the advice reads only whether the gate refuses, so the
-    // candidate is checked for errors only (adviceGate).
+    // Keep the error-only gate, then measure just this issue in its gated parse.
     const gated = adviceGate(file, loaded, errors, candidate, frames, parsedCandidate);
     if ("code" in gated || conservationProblem(loaded.lines, gated.newLines, restored)) return;
-    return `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run`;
+    const [before] = bodyBlocksFor(ledger, id);
+    const [after, another] = bodyBlocksFor(gated.parsed, id);
+    if (!before || !after || another) return;
+    const original = measureBody(ledger.lines, before.line, before.end);
+    const archived = measureBody(gated.parsed.lines, after.line, after.end);
+    const netBytes = signed(archived.bodyBytes - original.bodyBytes);
+    const netLines = archived.bodyLines - original.bodyLines;
+    const lineUnit = Math.abs(netLines) === 1 ? "line" : "lines";
+    return `archive net body change: ${netBytes} UTF-8 bytes, ${signed(netLines)} ${lineUnit}; ` +
+      `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run`;
   } catch {
     // An advisory must not turn a read or a successful write into a refusal.
     return undefined;
   }
 }
 
+const signed = (delta: number) => delta > 0 ? `+${delta}` : String(delta);
 const bodyFileArgument = (file: string) => shellQuote(file.startsWith("-") ? `./${file}` : file);
 
 export function trimmedBodyAdvice(file: string, id: string): string {

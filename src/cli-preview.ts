@@ -128,6 +128,7 @@ export type RunContext = {
   readonly operation?: string;
   readonly destination?: string;
   readonly rejectOperation?: string;
+  ledgerMissing?: true;
   target?: { file: string; path: string };
   preview?: ApplyMode;
   previewToken?: string;

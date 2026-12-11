@@ -99,6 +99,8 @@ export function loadWritable(context: RunContext, file: string, expected?: strin
     }
     return { doc, lines, path, links, snapshot };
   } catch (e) {
+    const { code, syscall } = e as NodeJS.ErrnoException;
+    if (code === "ENOENT" && syscall === "lstat" && !context.target) context.ledgerMissing = true;
     return openFailure(file, e);
   }
 }
@@ -255,9 +257,9 @@ export function gateCandidate(
 
 /**
  * The W201 advice's gate (round 69): the same refusals as
- * gateArchiveCandidate, but the candidate is checked for errors only (the
- * advice reads nothing else), so it returns only the gated lines. Kept apart
- * from CommitOptions so no write can lose its warnings by forwarding an option.
+ * gateArchiveCandidate, but the candidate is checked for errors only. The
+ * advice reuses its parse to measure the gated body. Kept apart from
+ * CommitOptions so no write can lose its warnings by forwarding an option.
  */
 export function adviceGate(
   file: string,
@@ -266,12 +268,12 @@ export function adviceGate(
   candidate: string[],
   frames: FrameInput[],
   candidateParse?: ParsedText,
-): { newLines: string[] } | CliResult {
+): Pick<GatedCandidate, "newLines" | "parsed"> | CliResult {
   const gated = gateCandidateIn("errors", file, loaded, before, candidate, {
     archivedMarkers: { intoFrames: frames.map((frame) => frame.payload) },
     ...(candidateParse ? { candidateParse } : {}),
   });
-  return "code" in gated ? gated : { newLines: gated.newLines };
+  return "code" in gated ? gated : { newLines: gated.newLines, parsed: gated.parsed };
 }
 
 function gateCandidateIn(
