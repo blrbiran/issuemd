@@ -7,7 +7,7 @@ import { executeWrite, previewRequired } from "../write/executor.js";
 import { needsFullToken, needsPreview } from "../write/text.js";
 import { planExpungeRows, planPrune } from "../write/planners/maintenance.js";
 import type { RunContext } from "../cli-preview.js";
-import type { Values } from "../cli-shared.js";
+import { archiveReadSet, type Values } from "../cli-shared.js";
 import { existsSync } from "node:fs";
 import { testStage } from "../io.js";
 import { prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
@@ -113,6 +113,7 @@ export function cmdExpunge(context: RunContext, rest: string[], v: Values): CliR
   // published by the executor before the ledger (`WritePlan.target`).
   return executeWrite(context, file, !!v["dry-run"], {
     ...previewRequired(needsPreview(verb), needsFullToken(verb)),
+    readSet: () => archiveReadSet(file),
     peek: { expungeTarget: { prepare: prepareExpungeTarget, publish: publishExpungeTarget } },
   }, planExpungeRows, { ids, to, json: !!v.json });
 }

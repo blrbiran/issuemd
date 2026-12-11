@@ -4,13 +4,17 @@ import { stripVisibleStamps } from "../round-stamps.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
-/** Report changed payloads, not the stamps reconciled by the replacement. */
-export function newestRoundRewrites(before: Ledger, after: Ledger, id: string) {
+export type RemovedBlock = { label: string; lines: number; bytes: number; emptied?: true };
+type CompareLosses = (before: string[], after: string[]) => RemovedBlock[];
+
+/** Report payload changes and losses within the same rounds compaction keeps. */
+export function newestRoundChanges(before: Ledger, after: Ledger, id: string, compareLosses?: CompareLosses) {
   const source = roundBlocks(before, id).blocks;
-  if (source.length === 0) return [];
+  if (source.length === 0) return { replacedNewest: [], removedNewest: [] as RemovedBlock[] };
   const { keep } = rankRoundBlocks(source, 1, new Set());
   const newest = source.filter((block) => keep.get(block) === "latest 1");
-  if (newest.length === 0) return [];
+  const removedNewest: RemovedBlock[] = [];
+  if (newest.length === 0) return { replacedNewest: [], removedNewest };
   const group = (blocks: readonly RoundBlock[]) => {
     const labels = new Map<string, RoundBlock[]>();
     for (const block of blocks) {
@@ -21,22 +25,30 @@ export function newestRoundRewrites(before: Ledger, after: Ledger, id: string) {
     return labels;
   };
   const sourceLabels = group(source);
-  const candidateLabels = group(roundBlocks(after, id).blocks);
-  const payload = (ledger: Ledger, block: RoundBlock) => {
-    const lines = ledger.lines.slice(block.from, block.to);
-    return stripVisibleStamps(lines, 0, lines.length).lines.join("\n");
-  };
-  return newest.flatMap((block) => {
+  const candidate = roundBlocks(after, id).blocks;
+  const candidateLabels = group(candidate);
+  const payload = (ledger: Ledger, block: RoundBlock) => ledger.lines.slice(block.from, block.to);
+  const replacedNewest = newest.flatMap((block) => {
     const candidates = candidateLabels.get(block.label) ?? [];
     const sameStamp = (other: RoundBlock) => other.stamp === block.stamp && other.stampDate === block.stampDate;
     const afterStamp = block.stamp == null ? [] : candidates.filter(sameStamp);
     const match = afterStamp.length === 1 && sourceLabels.get(block.label)!.filter(sameStamp).length === 1 ? afterStamp[0] :
       candidates.length === 1 && sourceLabels.get(block.label)!.length === 1 ? candidates[0] : undefined;
+    const oldLines = payload(before, block);
+    if (compareLosses) {
+      // Match the parent round before comparing its labels: equal riding blocks
+      // can occur in other rounds, and their order is not evidence of ownership.
+      const withStamp = block.stamp == null ? [] : candidate.filter(sameStamp);
+      const owner = withStamp.length === 1 && source.filter(sameStamp).length === 1 ? withStamp[0] : match;
+      if (owner || withStamp.length === 0) removedNewest.push(...compareLosses(oldLines, owner ? payload(after, owner) : []));
+    }
     if (!match) return [];
-    const oldText = payload(before, block);
-    const newText = payload(after, match);
+    const withoutStamps = (lines: string[]) => stripVisibleStamps(lines, 0, lines.length).lines.join("\n");
+    const oldText = withoutStamps(oldLines);
+    const newText = withoutStamps(payload(after, match));
     if (oldText === newText) return [];
     return [{ label: block.label, lines: { before: block.to - block.from, after: match.to - match.from },
       bytes: { before: Buffer.byteLength(oldText), after: Buffer.byteLength(newText) }, stampKept: block.stamp != null && sameStamp(match) }];
   });
+  return { replacedNewest, removedNewest };
 }

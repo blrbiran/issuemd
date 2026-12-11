@@ -13,12 +13,13 @@ import {
 } from "./ledger.js";
 import {
   bodyInsertAt, bodySkeleton, bodyVisibility, criteriaItemsFromOccurrences, criteriaOccurrences,
-  duplicateAppendixProblem, extractCriteria, fencedLines, formatRow, insertBlock, insertLines,
+  criteriaTextFromOccurrences, currentCriteriaOccurrences, duplicateAppendixProblem, extractCriteria, fencedLines,
+  formatRow, insertBlock, insertLines,
   isCriteriaLabel, labelBlocksIn, normalizedCriteriaItems, reclaimEmptyAutoAppendix,
   removeArchivedPointer, removeLines, tableRange,
 } from "./ledger-edit.js";
 import { spliceLines } from "./splice-lines.js";
-import { spanText, type FoundRow } from "./ledger-read.js";
+import { criteriaViewText, spanText, type FoundRow } from "./ledger-read.js";
 import { inlineCodeRanges } from "./scan.js";
 
 type ReopenCandidateInput = {
@@ -324,6 +325,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   let archiveSpan: { start: number; end: number } | undefined;
   let restored: string[] | undefined;
   let archivedPayloadLines: string[] | undefined;
+  let matchesProjectedKeep = false;
   if (archived) {
     const located = locateArchivePayload(ledger, archived, archiveIndex.masks);
     if (!located.range) {
@@ -343,9 +345,22 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
       // Legacy keeps its original H3 and provenance note as restored body text.
       restored = loaded.lines.slice(archived.line_start, range.end);
     }
-    const rebuilt = restoreArchivedBody(criteria, restored, criterionEvidence);
-    if (rebuilt.replaced != null && archivedPayloadLines) archivedPayloadLines[rebuilt.replaced] = rebuilt.lines[rebuilt.replaced]!;
-    restored = rebuilt.lines;
+    // A new kept close can leave a detached fence in the payload without
+    // recording it in the cell. Recognize only the exact projected cell and
+    // item record, never the old raw cell or a split guessed from text.
+    if (range.version === "v3" && criteriaSource.record && !criteriaSource.archived) {
+      const raw = criteriaOccurrences(restored);
+      const current = currentCriteriaOccurrences(raw);
+      matchesProjectedKeep = current !== raw &&
+        criteriaTextFromOccurrences(raw) !== closedCell &&
+        criteriaViewText(current) === closedCell &&
+        JSON.stringify(criteriaItemsFromOccurrences(current)) === JSON.stringify(criteriaSource.record);
+    }
+    if (!matchesProjectedKeep) {
+      const rebuilt = restoreArchivedBody(criteria, restored, criterionEvidence);
+      if (rebuilt.replaced != null && archivedPayloadLines) archivedPayloadLines[rebuilt.replaced] = rebuilt.lines[rebuilt.replaced]!;
+      restored = rebuilt.lines;
+    }
     const leadingBlank = loaded.lines[archived.line_start - 2] === "" && appendixBlankLines(ledger)[archived.line_start - 2];
     archiveSpan = { start: leadingBlank ? archived.line_start - 1 : archived.line_start, end: range.framingEnd };
   } else if (framePayload) {
@@ -481,7 +496,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   // Only a cell that holds criteria is promoted: the skeleton path's rule
   // (已修 → 验收判据, any other closed status → 关闭理由) decides, so a
   // closure reason never becomes acceptance criteria.
-  if (hasRestoredBody && criteria !== "" && found.row.status === "已修") {
+  if (hasRestoredBody && !matchesProjectedKeep && criteria !== "" && found.row.status === "已修") {
     const occurrences = criteriaOccurrences(restored!);
     const bodyItems = criteriaItemsFromOccurrences(occurrences) ?? [];
     const tableItems = closedCriteriaItems(criteriaSource, occurrences).criteriaItems ?? [];

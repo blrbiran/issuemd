@@ -131,12 +131,13 @@ test.skipIf(skipOnWin32("Windows file names cannot hold <, >, \", newline or oth
   expect(JSON.parse(shown.stdout)).toMatchObject({ expungedTo: path, error: expect.stringContaining(`(moved to ${path})`) });
 });
 
-test("expunge refuses before publishing when it cannot carry moved-evidence blocks", async () => {
+test("expunge refuses before publishing when a retained issue links to the selected owner's evidence", async () => {
   const file = fixture();
   const path = join(dirname(file), "target.md");
   expect((await run(["body", file, "2", "--move-evidence", "根因"])).code).toBe(0);
   expect((await run(["close", file, "2", "--status", "已修", "--keep-body"])).code).toBe(0);
-  const before = readFileSync(file, "utf8");
+  const before = readFileSync(file, "utf8") + "\n## 保留入口\n\n[共用取证](#issuemd-evidence-2)\n";
+  writeFileSync(file, before);
   const line = before.split("\n").findIndex(line => line === "### Evidence from Issue #2") + 1;
   expect(line).toBeGreaterThan(0);
   const result = await run(["expunge", file, "2", "--to", path, "--dry-run"]);

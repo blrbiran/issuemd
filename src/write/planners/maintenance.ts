@@ -142,7 +142,10 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
   const { file, context } = snap;
   const dry = snap.dryRun;
   const { loaded, ledger } = snap.source;
-  const plan = planExpunge(ledger, file, ids);
+  const { readOrProblem } = snap.archive();
+  let archived: ReturnType<typeof readOrProblem> | undefined;
+  const readArchive = () => archived ??= readOrProblem();
+  const plan = planExpunge(ledger, file, ids, readArchive);
   if ("error" in plan) {
     return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } :
       expungedRefusal(`${verb}: ${plan.error}; nothing written`, plan.code, plan.expungedTo, plan.notes);
@@ -166,7 +169,7 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
   const after = parseLedger(joinDocument(lines, loaded.doc));
   const expungedSet = new Set(plan.ids);
   // The expunged ids themselves stay reserved by the marker; anything else freed is refused.
-  const { archive } = snap.archive().reservations();
+  const { parsed: archive } = readArchive();
   const touchesEvidence = (line: string) => line.includes("issuemd-evidence-") || line.includes("<!-- issuemd:archived kind=body ");
   if (plan.rows.some(touchesEvidence) || plan.attachments.some(({ chunks }) => chunks.some((lines) => lines.some(touchesEvidence)))) {
     const source = archive ? { parsed: archive } : undefined;

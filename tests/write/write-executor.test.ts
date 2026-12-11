@@ -124,7 +124,6 @@ const archiveText = (path: string) => {
  */
 async function sameAsBase(fixtureName: string, argv: (path: string) => string[], setup?: (run: Run, path: string) => Promise<void>, tokenJson = false, applyFlags: string[] = []) {
   const base = await loadBase();
-  const expunged = argv("x").includes("--expunged");
   const session = async (runner: Run) => {
     const a = fresh(fixtureName);
     const b = fresh(fixtureName);
@@ -133,7 +132,11 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     // The setup always runs with the base build, so both sessions start from the same files.
     if (setup) for (const copy of [a, b, c]) if (copy) await setup(base, copy.path);
     const out: unknown[] = [];
-    const dry = await runner([...argv(a.path), "--dry-run"]);
+    // Some builders write input fixtures beside the ledger. Never call one
+    // with a dummy filename relative to the checkout just to inspect flags.
+    const previewArgs = argv(a.path);
+    const expunged = previewArgs.includes("--expunged");
+    const dry = await runner([...previewArgs, "--dry-run"]);
     out.push(normalize(dry, a.dir, a.path, expunged));
     out.push(normalize(await runner([...argv(a.path), "--dry-run", "--json"]), a.dir, a.path, expunged));
     const token = tokenOf(dry.stderr);
@@ -1182,9 +1185,15 @@ test("compact's identity binding comes from the opened path, as before", () => {
 const toOf = (path: string) => join(dirname(path), "gone.md");
 const reportPathOf = (path: string, name = "report.txt") => join(dirname(path), name);
 const fileText = (path: string) => existsSync(path) ? readFileSync(path, "utf8") : null;
-/** `normalize`, plus an S-I token's operation part: expunge's binds the --to directory, which differs per copy. */
-const normalizeOp = (value: unknown, dir: string, path: string) =>
-  JSON.parse(JSON.stringify(normalize(value, dir, path)).replace(/(-<ID>[0-9a-f]{16})[0-9a-f]{16}(?![0-9a-f])/g, "$1<OP>"));
+/** Ignore the explicitly migrated expunge witness, not the reviewed target or any file effect. */
+const normalizeOp = (value: unknown, dir: string, path: string) => {
+  let text = JSON.stringify(normalize(value, dir, path));
+  if (text.includes("preview: expunged ")) {
+    text = text.replace(/(-<ID>)[0-9a-f]{16}([0-9a-f]{16})(?![0-9a-f])/g, "$1e3b0c44298fc1c14$2")
+      .replace(/,\\?"inputs\\?":\\?"[0-9a-f]{16}\\?"/g, "");
+  }
+  return JSON.parse(text.replace(/(-<ID>[0-9a-f]{16})[0-9a-f]{16}(?![0-9a-f])/g, "$1<OP>"));
+};
 /** Run `steps` on fresh copies with each build; the ledger, archive, `--to` target and report files are compared too. */
 async function filesSession(runner: Run, setupRunner: Run, fixtureName: string, steps: (runner: Run, path: string) => Promise<CliResult[]>, setup?: Setup, copies = 1) {
   const out: unknown[] = [];

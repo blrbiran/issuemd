@@ -42,7 +42,8 @@ import { joinDocument } from "../../io.js";
 import { ARCHIVED_REMOVE, lostArchiveMarkers, markerLossRefusal, orphanWarning, unexcusedMarkers, type LostMarker } from "../../marker-guard.js";
 import { parsePlanToken, planTokenFor } from "../../body-manifest.js";
 import type { WriteSnapshot } from "../snapshot.js";
-import { newestRoundRewrites } from "../newest-round.js";
+import { newestRoundChanges, type RemovedBlock } from "../newest-round.js";
+import { stripSeqStamp } from "../../round-stamps.js";
 import { appendedDuplicate, planTailAppend, prepareAppend } from "../append-edit.js";
 import { readSetDigest } from "../../cli-preview.js";
 import { firstReferenceDefinitions, referenceDefinitions, referenceLabelsIn } from "../reference-definitions.js";
@@ -62,7 +63,7 @@ function visibleBlocks(body: string[]): { label: string; lines: string[] }[] {
   const visibility = bodyVisibility(body, fenced);
   return labelBlocksIn(body, 1, body.length, fenced, visibility)
     .filter((block) => block.lines.some((line) => line.trim() !== ""))
-    .map((block) => ({ label: block.label, lines: block.lines }));
+    .map(({ label, lines }) => ({ label, lines }));
 }
 
 function formatLabelChoices(available: string[], more: string, detail?: Map<string, string>): string {
@@ -85,13 +86,13 @@ function occurrenceHint(count: number): string {
 
 function blockContent(block: { label: string; lines: string[] }): string {
   const [first = "", ...rest] = block.lines;
-  const inline = first.replace(/^\s{0,3}\*\*[^*]+\*\*[ \t]*[:：]?/u, "");
+  const inline = (block.label === PREAMBLE_BLOCK ? first : stripSeqStamp(first)).replace(/^\s{0,3}\*\*[^*]+\*\*[ \t]*[:：]?/u, "");
   return [inline, ...rest].join("\n").trim();
 }
 
 const PREAMBLE_BLOCK = "(preamble)";
 
-function contentBlocks(block: string[]): { label: string; lines: string[] }[] {
+function contentBlocks(block: string[]): TextBlock[] {
   const body = block.slice(1);
   const fenced = fencedLines(body, true);
   const visibility = bodyVisibility(body, fenced);
@@ -886,6 +887,7 @@ export const planBodyFromManifest: Planner<FromManifestInput> = (snap, { manifes
   const criteriaReports: string[] = [];
   const blockReports: string[] = [];
   const batchWarnings: Diagnostic[] = [];
+  const lostBlocksById = new Map<string, Set<string>>();
   const itemViews: { id: string; blocks: Record<string, unknown>; [key: string]: unknown }[] = [];
   const refusals: string[] = [];
   for (const target of [...targets].sort((a, b) => b.block.line - a.block.line)) {
@@ -913,6 +915,7 @@ export const planBodyFromManifest: Planner<FromManifestInput> = (snap, { manifes
     // (round 38): one comparison, reported, never gated beyond allowRemove.
     const blocksReport = blockReport(target.id, block.line, [heading, "", ...beforeBody], [heading, "", ...incoming]);
     const removed = blocksReport.lost;
+    if (removed.length > 0) lostBlocksById.set(target.id, new Set(removed.map(({ label }) => label)));
     batchWarnings.push(...blocksReport.warnings);
     // A pointer block's removal is governed by the marker rule below:
     // "(archived)" covers both the marker and its **外移记录** label.
@@ -1014,9 +1017,15 @@ export const planBodyFromManifest: Planner<FromManifestInput> = (snap, { manifes
   }
 
   for (const item of itemViews) {
-    const replacedNewest = newestRoundRewrites(ledger, candidateDoc, item.id);
-    if (replacedNewest.length === 0) continue;
-    item.blocks = { ...item.blocks, replacedNewest };
+    const lost = lostBlocksById.get(item.id);
+    const { replacedNewest, removedNewest } = newestRoundChanges(ledger, candidateDoc, item.id, lost
+      ? (before, after): RemovedBlock[] => blockReport(item.id, 0, ["", ...before], ["", ...after]).lost.filter(({ label }) => lost.has(label))
+      : undefined);
+    if (replacedNewest.length > 0) item.blocks.replacedNewest = replacedNewest;
+    if (removedNewest.length > 0) item.blocks.removedNewest = removedNewest;
+    for (const { label, lines, bytes, emptied } of removedNewest) {
+      blockReports.push(`#${item.id} ${emptied ? "emptied" : "removed"} block from newest review round **${label}** (${lines} lines, ${bytes} bytes)`);
+    }
     for (const { label, lines, bytes, stampKept } of replacedNewest) {
       blockReports.push(`#${item.id} replaced newest review round **${label}** (${lines.before} → ${lines.after} lines, ${bytes.before} → ${bytes.after} bytes)${stampKept ? "; stamp kept" : ""}`);
     }

@@ -20,8 +20,10 @@ function cpuMsSince(start: NodeJS.CpuUsage): number {
 
 function freshListCpu(file: string): number {
   const cli = new URL("../../src/cli.ts", import.meta.url).href;
+  const read = new URL("../../src/commands/read.ts", import.meta.url).href;
   const worker = `
     const { run } = await import(${JSON.stringify(cli)});
+    await import(${JSON.stringify(read)});
     const start = process.cpuUsage();
     const result = await run(["list", process.argv.at(-1), "--json", "--with-body", "--fields", "all"]);
     const { user, system } = process.cpuUsage(start);

@@ -53,6 +53,67 @@ test.skipIf(skipOnWin32(WIN32.manifest))("dry-run then if-plan applies the revie
   expect((await run(["show", path, "4", "--body-only"])).stdout).toContain("滚动 60fps");
 });
 
+test.skipIf(skipOnWin32(WIN32.manifest))("an allowed batch deletion names the latest review and its removed blocks", async () => {
+  const path = fixture();
+  const older = "**复核记录（2026-12-01）**：早期观察。";
+  const newest = "**复核记录（2026-12-02）**：最新观察。";
+  const details = "**复核记录附件**：本轮证据。";
+  const labels = ["复核记录（2026-12-02）", "复核记录附件"];
+  for (const body of [older, `${newest}\n\n${details}`]) {
+    expect((await run(["body", path, "2", "--append", "--body-file", write(`review-${++seq}.md`, body)])).code).toBe(0);
+  }
+  const before = readFileSync(path, "utf8");
+  const current = (await run(["show", path, "2", "--body-only"])).stdout;
+  const replacement = current.split("\n").filter((line) => !line.startsWith(newest) && !line.startsWith(details)).join("\n");
+  const denied = await run(["body", path, "--from-manifest", manifest([{ id: "2", body: replacement }]), "--dry-run"]);
+  expect(denied.code).toBe(2);
+  const args = ["body", path, "--from-manifest", manifest([{ id: "2", body: replacement, allowRemove: labels }])];
+  const preview = await run([...args, "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before);
+  const plan = JSON.parse(preview.stdout);
+  expect(plan.items[0].blocks.removedNewest.map(({ label }: { label: string }) => label)).toEqual(labels);
+  expect(plan.report).toContain("removed block from newest review round");
+  const applied = await run([...args, "--if-plan", plan.plan, "--json"]);
+  expect(applied.code).toBe(0);
+  expect(JSON.parse(applied.stdout).items[0].blocks.removedNewest).toEqual(plan.items[0].blocks.removedNewest);
+  expect(readFileSync(path, "utf8")).toContain(older);
+  expect(readFileSync(path, "utf8")).not.toContain(newest);
+});
+
+test.skipIf(skipOnWin32(WIN32.manifest))("removing an identical attachment identifies its own stamped round", async () => {
+  const attachment = "**复核记录附件**：相同的取证。";
+  const older = `**复核记录（2026-12-01）**：旧。 <!-- issuemd:seq 1 2026-12-01 -->\n\n${attachment}`;
+  const newest = `**复核记录（2026-12-02）**：新。 <!-- issuemd:seq 2 2026-12-02 -->\n\n${attachment}`;
+  const source = canonical.replace("### Issue 3:", `${older}\n\n${newest}\n\n### Issue 3:`);
+  const path = fixture(source);
+  const body = (await run(["show", path, "2", "--body-only"])).stdout;
+  for (const [round, expected] of [[older, undefined], [newest, ["复核记录附件"]]] as const) {
+    const replacement = body.replace(round, round.split("\n")[0]!);
+    expect(replacement).not.toEqual(body);
+    const m = manifest([{ id: "2", body: replacement, allowRemove: ["复核记录附件"] }]);
+    const result = await run(["body", path, "--from-manifest", m, "--dry-run", "--json"]);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout).items[0].blocks.removedNewest?.map(({ label }: { label: string }) => label)).toEqual(expected);
+  }
+});
+
+test.skipIf(skipOnWin32(WIN32.manifest))("a restored stamp does not make an emptied review head count as evidence", async () => {
+  const label = "复核记录（2026-12-02）";
+  const source = canonical.replace("### Issue 3:", `**${label}**：取证。 <!-- issuemd:seq 1 2026-12-02 -->\n\n### Issue 3:`);
+  const path = fixture(source);
+  const body = (await run(["show", path, "2", "--body-only"])).stdout;
+  const replacement = body.replace(/^\*\*复核记录（2026-12-02）\*\*.*$/m, `**${label}**`);
+  expect(replacement).not.toEqual(body);
+  const denied = await run(["body", path, "--from-manifest", manifest([{ id: "2", body: replacement }]), "--dry-run"]);
+  expect(denied.code).toBe(2);
+  expect(denied.stderr).toContain("allowRemove");
+  const result = await run(["body", path, "--from-manifest", manifest([{ id: "2", body: replacement, allowRemove: [label] }]), "--dry-run", "--json"]);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout).items[0].blocks.removedNewest).toMatchObject([{ label, emptied: true }]);
+  expect(readFileSync(path, "utf8")).toBe(source);
+});
+
 test.skipIf(skipOnWin32(WIN32.manifest))("changing a body after the preview makes --if-plan exit 4", async () => {
   const path = fixture();
   const m = manifest([{ id: "2", body: "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n", allowRemove: ["根因", "期望"] }]);

@@ -16,7 +16,7 @@ import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 import { hashSpans } from "./hash-scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { spliceLines } from "./splice-lines.js";
-import { bodyVisibility, type BodyVisibility, fencedAfter, fencedLines } from "./scan.js";
+import { bodyVisibility, type BodyVisibility, fencedAfter, fencedLines, mayContainFence } from "./scan.js";
 import { diagnosticVisibilityOf, type DiagnosticEntry } from "./body-scope.js";
 export { endsInFence, fencedAfter, fencedLines } from "./scan.js";
 
@@ -652,6 +652,7 @@ export type LabelBlock = {
   inline: string;
   boundary?: { line: number; sawListItem: boolean };
   ambiguousProse?: number;
+  listResumes?: true;
 };
 
 /**
@@ -767,17 +768,6 @@ function labelBlockAt(
   const own = lines.slice(line - 1, stop - 1);
   while (own.length > 1 && own.at(-1)!.trim() === "") own.pop();
 
-  const segments: string[] = [];
-  let current: string[] = [];
-  let blank = false;
-  const flush = () => {
-    if (current.length) segments.push(current.join(" "));
-    current = [];
-  };
-  const first = match.rest.trim();
-  if (first) current.push(first);
-  // Inside the block, fences may be indented by a list item; they are still
-  // examples when extended.
   // A column-0 label proves the body scan's list margin is 0 at the block
   // start, so its fenced slice equals a fresh block scan. An indented label
   // keeps the local scan: the enclosing list's content column changes which
@@ -785,16 +775,41 @@ function labelBlockAt(
   const ownFenced = /^[^\s]/.test(visibility.text[line - 1]!)
     ? fenced.slice(line - 1, stop - 1)
     : fencedLines(own, true);
-  for (let index = 1; index < own.length; index++) {
-    const raw = own[index]!;
-    if (visibility.hidden[line + index - 1]) continue;
-    const visibleRaw = visibility.text[line + index - 1]!;
+  const text = labelBlockText(own, label, match.rest, ownFenced, visibility, line - 1);
+  // W268 and the current projection both exempt a fence when the list
+  // resumes across a later label boundary.
+  const listResumes = label === "验收判据" && boundary != null && mayContainFence(own) &&
+    continuesCriteriaList(own, line, boundary.line, visibility, fenced);
+  return { label, line, lines: own, text, inline: match.rest, boundary, ambiguousProse, ...(listResumes ? { listResumes: true } : {}) };
+}
+
+function labelBlockText(
+  lines: string[],
+  label: string,
+  inline: string,
+  fenced: boolean[],
+  visibility: BodyVisibility,
+  offset = 0,
+): string {
+  const segments: string[] = [];
+  let current: string[] = [];
+  let blank = false;
+  const flush = () => {
+    if (current.length) segments.push(current.join(" "));
+    current = [];
+  };
+  const first = inline.trim();
+  if (first) current.push(first);
+  for (let index = 1; index < lines.length; index++) {
+    const raw = lines[index]!;
+    if (visibility.hidden[offset + index]) continue;
+    const visibleRaw = visibility.text[offset + index]!;
     if (visibleRaw.trim() === "") {
       blank = true;
       continue;
     }
     // Fence delimiters are markup; the code inside is kept, one line each.
-    if (ownFenced[index] && /^[ \t]*(`{3,}|~{3,})/.test(raw)) {
+    if (fenced[index] && /^[ \t]*(`{3,}|~{3,})/.test(raw)) {
       flush();
       blank = false;
       continue;
@@ -804,19 +819,18 @@ function labelBlockAt(
     // promised this). Other bold-leading lines in the fence are content —
     // Gherkin steps (`**Given** …`) must survive (review 13).
     const fencedLabel = /^[ \t]*\*\*([^*]+)\*\*/.exec(raw);
-    if (ownFenced[index] && fencedLabel && labelName(fencedLabel[1]!) === label) {
+    if (fenced[index] && fencedLabel && labelName(fencedLabel[1]!) === label) {
       flush();
       blank = false;
       continue;
     }
-    if (blank || LIST_ITEM.test(visibleRaw) || ownFenced[index]) flush();
+    if (blank || LIST_ITEM.test(visibleRaw) || fenced[index]) flush();
     blank = false;
     current.push(visibleRaw.replace(UNORDERED_MARKER, "").trim());
-    if (ownFenced[index]) flush();
+    if (fenced[index]) flush();
   }
   flush();
-  const text = joinClauses(segments).replace(/[ \t]+/g, " ").trim();
-  return { label, line, lines: own, text, inline: match.rest, boundary, ambiguousProse };
+  return joinClauses(segments).replace(/[ \t]+/g, " ").trim();
 }
 
 export function labelBlocksIn(
@@ -891,6 +905,8 @@ export type CriteriaOccurrence = {
   kind: "canonical" | "supplement";
   lines: string[];
   text: string;
+  inline: string;
+  listResumes?: true;
   alreadyCovered?: true;
 };
 
@@ -908,9 +924,9 @@ export function criteriaTextFromOccurrences(occurrences: CriteriaOccurrence[]): 
  * The opening fence (index into the block's lines) of a code fence that
  * follows the block's list without being indented into the last item, when no
  * list item comes after it. Markdown ends the list there, so the fence is a
- * separate block that may or may not be a criterion (#124 criterion 4): the
- * read view and the flat cell both treat it as its own item(s), and W268 asks
- * for review. One rule for criteriaItemsFromBlock and criteriaBoundaryHints.
+ * separate block that may or may not be a criterion (#124 criterion 4).
+ * W268 asks for review, and the current criteria projection ends there.
+ * Historical extraction still reads each fenced line as its own item.
  */
 function trailingFenceAfterList(
   lines: string[],
@@ -952,6 +968,27 @@ function trailingFenceAfterList(
     }
   }
   return candidate;
+}
+
+/** Project current canonical criteria while retaining the fence in the source block. */
+export function currentCriteriaOccurrences(occurrences: CriteriaOccurrence[]): CriteriaOccurrence[] {
+  let projected: CriteriaOccurrence[] | undefined;
+  for (let index = 0; index < occurrences.length; index++) {
+    const occurrence = occurrences[index]!;
+    const { label, inline, lines: raw } = occurrence;
+    if (occurrence.kind !== "canonical" || occurrence.listResumes || !mayContainFence(raw)) continue;
+    const fenced = fencedLines(raw, true);
+    const visibility = bodyVisibility(raw, fenced);
+    const boundary = trailingFenceAfterList(raw, fenced, visibility);
+    if (boundary == null) continue;
+    const lines = raw.slice(0, boundary);
+    // The source label can follow a multiline comment's closing marker.
+    // Preserve its visible inline text when the item parser reads this slice.
+    if (parseLabelLine(visibility.text[0]!)?.rest !== inline) lines[0] = `**${label}**：${inline}`;
+    const text = labelBlockText(lines, label, inline, fenced, visibility);
+    (projected ??= occurrences.slice())[index] = { ...occurrence, lines, text };
+  }
+  return projected ?? occurrences;
 }
 
 /** Split one criteria block into list items; markers are stripped, semicolons stay inside. */
@@ -1131,7 +1168,8 @@ export function criteriaOccurrencesFromLabelBlocks(blocks: LabelBlock[], offset 
     if (kind === "supplement" && found.text === "") continue;
     const alreadyCovered = kind === "supplement" &&
       (canonicalSources.has(criteriaSourceKey(found)) || isCriteriaPointerBlock(found));
-    occurrences.push({ line: found.line + offset, label: found.label, kind, lines: found.lines, text: found.text,
+    occurrences.push({ line: found.line + offset, label: found.label, kind, lines: found.lines, text: found.text, inline: found.inline,
+      ...(found.listResumes ? { listResumes: true } : {}),
       ...(alreadyCovered ? { alreadyCovered: true } : {}),
     });
   }
@@ -1348,8 +1386,7 @@ export function criteriaBoundaryHints(
     // a later boundary, the fence sits inside it and that boundary's own
     // diagnostic is the one to review.
     const fence = trailingFenceAfterList(block.lines);
-    const resumes = block.boundary != null && continuesCriteriaList(block.lines, block.line, block.boundary.line, visibility, fenced);
-    if (fence != null && !resumes) {
+    if (fence != null && !block.listResumes) {
       hints.push({ line: block.line + fence + offset, detail: "code fence after the criteria list is outside the list; it may be a separate section" });
     }
   }

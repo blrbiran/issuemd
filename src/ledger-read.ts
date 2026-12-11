@@ -10,7 +10,7 @@ import { compareIds, idText, IdSet, parseId, parseIds, spanCovers, type IdSpan }
 import { archivedPointers, archiveInventory, archivePayloadRange, inPlaceMarkers, bodyBlocks, bodyBytesOf, parseLedger, type BodyBlock, type LedgerRow, type TableKind } from "./ledger.js";
 import { fencedLines } from "./scan.js";
 import { scanSizeHeadings } from "./size-scan.js";
-import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, isCriteriaLabel, isSentenceLikeLabel, joinClauses } from "./ledger-edit.js";
+import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, currentCriteriaOccurrences, isCriteriaLabel, isSentenceLikeLabel, joinClauses } from "./ledger-edit.js";
 import { visibleStamp } from "./round-stamps.js";
 import { STATUS_CLASSES } from "./statuses.js";
 import { inventoryCloseNotes, noteSourceOf, type CloseNote, type CloseNoteInventory } from "./close-notes.js";
@@ -662,11 +662,12 @@ export function withBody(
     },
   };
   if (owner !== row.id) out.bodyFrom = owner;
-  const criteria = criteriaViewText(occurrences);
+  const current = currentCriteriaOccurrences(occurrences);
+  const criteria = criteriaViewText(current);
   if (criteria) {
     out.criteria = criteria;
     out.criteriaSource = "body";
-    const items = criteriaItemsFromOccurrences(occurrences);
+    const items = criteriaItemsFromOccurrences(current);
     if (items) out.criteriaItems = items;
   }
   return out;
@@ -1146,18 +1147,21 @@ export function viewIssue(
     // a closed issue exposes its column, so consumers need not parse Markdown.
     // Same text `close` would promote (every non-empty 验收判据 block), except
     // that several canonical blocks are renumbered here (round 39 #123).
-    const promoted = found.table === "open" ? criteriaViewText(occurrences) : undefined;
-    if (promoted) {
-      view.criteria = promoted;
-      view.criteriaSource = "body";
-      if (owner !== found.id) view.criteriaFrom = owner;
-      const items = criteriaItemsFromOccurrences(occurrences);
-      if (items) view.criteriaItems = items;
-    } else if (found.table === "open") {
-      // An open issue without criteria says so explicitly: consumers must not
-      // have to tell "field absent" from "criteria empty" (dogfood #182).
-      view.criteria = "";
-      view.criteriaItems = [];
+    if (found.table === "open") {
+      const current = currentCriteriaOccurrences(occurrences);
+      const promoted = criteriaViewText(current);
+      if (promoted) {
+        view.criteria = promoted;
+        view.criteriaSource = "body";
+        if (owner !== found.id) view.criteriaFrom = owner;
+        const items = criteriaItemsFromOccurrences(current);
+        if (items) view.criteriaItems = items;
+      } else {
+        // An open issue without criteria says so explicitly: consumers must not
+        // have to tell "field absent" from "criteria empty" (dogfood #182).
+        view.criteria = "";
+        view.criteriaItems = [];
+      }
     }
     if (found.table === "closed" && archived) closedOccurrences = occurrences;
   }

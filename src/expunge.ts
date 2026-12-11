@@ -1,6 +1,7 @@
 import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { resolveExpungeDestination, targetSha256 } from "./expunge-destination.js";
+import { expungeEvidence } from "./expunge-evidence.js";
 export { resolveExpungeDestination };
 /**
  * Round 40 C (spec §3.1, §3.2, §11 B1/B2/S1/S5; dogfood #246): `expunge`
@@ -28,15 +29,15 @@ export { resolveExpungeDestination };
 import { randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-import { archiveHeaderLedger, directoryEntries, fileId } from "./archive-file.js";
+import { archiveHeaderLedger, directoryEntries, fileId, type ArchiveRead } from "./archive-file.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { expungedDestination } from "./expunge-to.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, testStage, writeBufferAtomically } from "./io.js";
-import { compareIds, idText, parseId, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
+import { compareIds, idText, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
 import {
-  archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, bodyBlocks, evidenceHeadingId, expungedIds, inPlaceMarkers, isLedger, lostRecordLines, lostRecordOwner,
-  mergeTargetOf, POINTER_LABEL_LINE, prunableArchive, setIdMarker, strayEvidenceMarkers, type LedgerRow, type parseLedger,
+  archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, bodyBlocks, expungedIds, inPlaceMarkers, isLedger, lostRecordLines, lostRecordOwner,
+  mergeTargetOf, POINTER_LABEL_LINE, prunableArchive, setIdMarker, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
 } from "./ledger.js";
 import { findRow, spanText } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
@@ -68,7 +69,7 @@ type ExpungePlan = {
  * marker stays as it is. An id with no row that the marker names is "already
  * expunged" (exit 2).
  */
-export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]): ExpungePlan | ExpungeRefusal {
+export function planExpunge(ledger: Ledger, file: string, ids: readonly string[], readArchive: () => ArchiveRead): ExpungePlan | ExpungeRefusal {
   const marker = expungedIds(ledger);
   if (marker.problems.length > 0) {
     const at = marker.problems.map(({ line }) => `L${line}`).join(", ");
@@ -104,15 +105,15 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
   const ordered = [...rows.values()].sort((left, right) => left.line - right.line);
   const mergeRefusal = danglingMergeRefusal(ledger, ordered);
   if (mergeRefusal) return { error: mergeRefusal, code: 2 };
-  const evidenceRefusal = movedEvidenceRefusal(ledger, ordered);
-  if (evidenceRefusal) return { error: evidenceRefusal, code: 3 };
+  const evidence = expungeEvidence(ledger, new Set(ordered.map(({ id }) => id)), readArchive);
+  if (typeof evidence === "string") return { error: evidence, code: 3 };
   const notes = inventoryCloseNotes(ledger);
   if (notes.problems.length > 0) {
     const at = notes.problems.slice(0, 3).map(({ line }) => `L${line}`).join(", ");
     return { error: `the close-note history is damaged (W273 at ${at}); repair it before expunging, so the move can be proven`, code: 3 };
   }
   // Each id's attachments: refusals first, then the line ranges.
-  const owned: { id: string; range: Range }[] = [];
+  const owned: { id: string; range: Range }[] = evidence;
   const blocked: string[] = [];
   for (const { id } of ordered) {
     const found = attachmentRanges(ledger, notes, id);
@@ -219,23 +220,6 @@ function danglingMergeRefusal(ledger: Ledger, removed: readonly { line: number }
 }
 
 /** One id's attachment line ranges, or why it cannot be expunged (spec §11 S1 as ruled for Task 2). */
-// A heading marks evidence the current attachment planner will not carry.
-// Refuse before target preparation rather than create an orphan (#301).
-function movedEvidenceRefusal(ledger: Ledger, rows: readonly { id: string }[]): string | undefined {
-  if (!ledger.lines.some((line) => line.includes("### Evidence from Issue #"))) return undefined;
-  const selected = new Set(rows.map(({ id }) => id));
-  const { appendices, masks } = archiveInventory(ledger);
-  for (const { line_start, line_end } of appendices) {
-    for (let index = line_start; index < line_end; index++) {
-      if (masks.fenced[index] || masks.comments[index] || masks.rawHtml[index]) continue;
-      const id = evidenceHeadingId(ledger.lines[index]!);
-      if (id !== undefined && selected.has(id)) {
-        return `#${id} has moved evidence at L${index + 1}; expunge cannot yet prove it can carry the evidence with the row. Keep the row and review its evidence; nothing written`;
-      }
-    }
-  }
-}
-
 function attachmentRanges(ledger: Ledger, notes: ReturnType<typeof inventoryCloseNotes>, id: string): { ranges: Range[] } | { refusal: string } {
   const at = (lines: number[]) => lines.map((line) => `L${line}`).join(", ");
   const body = bodyBlocksFor(ledger, id);
@@ -443,7 +427,11 @@ export function prepareExpungeTarget(
   }
   const finalNewline = text.endsWith("\n");
   const lines = (finalNewline ? text.slice(0, -1) : text).split("\n");
-  const headerAt = lines.findIndex((line) => line.trimStart().startsWith("|"));
+  const generatedOwner = /^# Expunged rows from (.+)$/.exec(lines[0] ?? "")?.[1];
+  if (generatedOwner !== undefined && generatedOwner !== basename(ledgerReal)) {
+    return { refusal: `--to '${target}' belongs to another ledger ('${generatedOwner}'); name a different file`, code: 3 };
+  }
+  const headerAt = generatedOwner !== undefined ? 2 : lines.findIndex((line) => line.trimStart().startsWith("|"));
   const found = headerAt < 0 || headerAt + 1 >= lines.length ? undefined : [lines[headerAt]!, lines[headerAt + 1]!];
   if (!found || found[0] !== header[0] || found[1] !== header[1]) {
     return {
@@ -454,11 +442,36 @@ export function prepareExpungeTarget(
   }
   let tableEnd = headerAt + 1;
   while (tableEnd + 1 < lines.length && lines[tableEnd + 1]!.trimStart().startsWith("|")) tableEnd++;
-  // A crash between the target write and the ledger write left these rows already (spec §11 B1).
-  // Only the table's own rows count: the same text quoted inside an attachment fence is not a row.
-  const present = new Set(lines.slice(headerAt + 2, tableEnd + 1));
+  // An interrupted publication can only be resumed from the exact planned row.
+  // A matching id in another row isn't a de-duplication key for different bytes.
+  const present = new Set<string>();
+  const wanted = new Map(rows.map((row) => [parseIds(splitCells(row)[0]!)![0]!.start, row]));
+  const sorted = [...wanted.keys()].sort((a, b) => a - b);
+  for (const line of lines.slice(headerAt + 2, tableEnd + 1)) {
+    for (const id of parseIds(splitCells(line)[0] ?? "") ?? []) {
+      if (id.suffix) continue;
+      let lo = 0, hi = sorted.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (sorted[mid]! < id.start) lo = mid + 1;
+        else hi = mid;
+      }
+      const first = sorted[lo];
+      if (first == null || first > id.end) continue;
+      if (wanted.get(first) !== line || present.has(line)) {
+        return { refusal: `--to '${target}' already has a conflicting or duplicate row for #${first}; name a different file`, code: 3 };
+      }
+      present.add(line);
+    }
+  }
   const fresh = rows.filter((row) => !present.has(row));
   const existing = attachmentSections(lines.slice(tableEnd + 1));
+  const hasAttachment = new Set(attachments.map(({ id }) => id));
+  for (const [id, row] of wanted) {
+    if (existing.has(String(id)) !== (present.has(row) && hasAttachment.has(String(id)))) {
+      return { refusal: `--to '${target}' has an incomplete row and attachment pair for #${id}; name a different file`, code: 3 };
+    }
+  }
   const withRows = fresh.length === 0 ? text
     : [...lines.slice(0, tableEnd + 1), ...fresh, ...lines.slice(tableEnd + 1)].join("\n") + (finalNewline || tableEnd + 1 >= lines.length ? "\n" : "");
   let next = withRows;

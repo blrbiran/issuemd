@@ -12,7 +12,8 @@ import { APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArch
 import { STATUS_CLASSES } from "./ledger-check.js";
 import {
   bareLabelHint, closingCriteriaAdvice, closingCriteriaMismatch, criteriaItemsFromOccurrences, criteriaOccurrences,
-  duplicateAppendixProblem, escapeCell, formatRow, insertBlock, insertLines, labelBlocksIn, missingCriteriaHint,
+  criteriaTextFromOccurrences, currentCriteriaOccurrences, duplicateAppendixProblem, escapeCell, formatRow,
+  insertBlock, insertLines, labelBlocksIn, missingCriteriaHint,
   removeArchivedPointer, removeLines, serializeKeptBodyV3, setArchivedPointer, tableRange, unescapeCell,
 } from "./ledger-edit.js";
 import { criteriaViewText, findRow, type FoundRow } from "./ledger-read.js";
@@ -267,7 +268,12 @@ export function planOpenClose(input: {
   // Several canonical blocks are numbered like the read view's `.criteria`, so
   // a --keep-body cell does not read `1. A；2. B；1. C` (round 41 A11).
   const bodyCriteria = criteriaOccurrences(bodyText, block ? block.line - 1 : 0);
-  const fromBody = criteriaViewText(bodyCriteria);
+  // A detached example stays in the kept body. Only a body-derived cell and
+  // its items record take the current projection.
+  const promotedCriteria = keepBody && cellCriteria == null && !v["no-criteria"]
+    ? currentCriteriaOccurrences(bodyCriteria)
+    : bodyCriteria;
+  const fromBody = criteriaViewText(promotedCriteria);
   const labelHint = block ? missingCriteriaHint(bodyText, block.line - 1, undefined, undefined, { file, id: idText }) : undefined;
   const hintText = labelHint ? `${labelHint.message}; ` : "";
   const multipleCanonical = block && bodyCriteria.filter((occurrence) => occurrence.kind === "canonical" && occurrence.text.trim() !== "").length > 1;
@@ -484,8 +490,20 @@ export function planOpenClose(input: {
   // `--keep-body` writes the record too: W274 reads only the cell and its
   // record, so a kept body alone left a fresh close flagged (round 38).
   const criteriaItems = block && fromBody != null && criteria === fromBody
-    ? criteriaItemsFromOccurrences(bodyCriteria)
+    ? criteriaItemsFromOccurrences(promotedCriteria)
     : undefined;
+  // Closed reads give an exact match from the kept body priority over the
+  // new record. A fence containing the label itself can change the legacy
+  // items without changing the flat cell, so that match would undo the cut.
+  if (promotedCriteria !== bodyCriteria &&
+      criteriaTextFromOccurrences(bodyCriteria) === criteria &&
+      JSON.stringify(criteriaItemsFromOccurrences(bodyCriteria)) !== JSON.stringify(criteriaItems)) {
+    return err(
+      `issuemd close: #${idText}: W268 the kept body and closed cell would disagree on the criteria items; ` +
+      "move the fence under its own label, or close with --status S and reviewed --criteria TEXT\n",
+      2,
+    );
+  }
   // Body criteria promoted as a `；`-joined cell lose their item boundaries in
   // a way no reader can prove (dogfood #169). Record the exact items beside
   // the row, keyed by a fingerprint of the cell, so reopen/read can restore
