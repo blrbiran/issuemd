@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseLedger } from "../../src/ledger.js";
@@ -15,6 +16,24 @@ const dir = tempDir("issuemd-round17-");
 function cpuMsSince(start: NodeJS.CpuUsage): number {
   const cpu = process.cpuUsage(start);
   return (cpu.user + cpu.system) / 1000;
+}
+
+function freshListCpu(file: string): number {
+  const cli = new URL("../../src/cli.ts", import.meta.url).href;
+  const worker = `
+    const { run } = await import(${JSON.stringify(cli)});
+    const start = process.cpuUsage();
+    const result = await run(["list", process.argv.at(-1), "--json", "--with-body", "--fields", "all"]);
+    const { user, system } = process.cpuUsage(start);
+    if (result.code !== 0) throw new Error(result.stderr);
+    console.log((user + system) / 1000);
+  `;
+  const result = spawnSync(process.execPath, ["-e", worker, "--", file], { encoding: "utf8", timeout: 10_000 });
+  if (result.error || result.status !== 0) throw new Error(`cannot measure ${file}: ${result.error ?? result.stderr}`);
+  const cpu = Number(result.stdout.trim());
+  expect(cpu).toBeGreaterThan(0);
+  expect(cpu).toBeLessThan(3_000);
+  return cpu;
 }
 
 function ledgerFile(name: string, text: string): string {
@@ -101,7 +120,7 @@ test("with-body batch benchmark covers larger single and paired rows", async () 
     { name: "paired-second/12800", issueCount: 12_800, paired: true, bodyAt: "second" },
   ];
   const cpuByCase = new Map<string, number>();
-  const measureByCase = new Map<string, () => Promise<number>>();
+  const fileByCase = new Map<string, string>();
   for (const { name, issueCount, paired, bodyAt } of cases) {
     const rowCount = paired ? issueCount / 2 : issueCount;
     const openRows = Array.from({ length: rowCount }, (_, index) => {
@@ -120,24 +139,21 @@ test("with-body batch benchmark covers larger single and paired rows", async () 
       "## 正文", "", ...bodies, "", "## 附录", "",
     ].join("\n");
     const file = ledgerFile(`${name.replaceAll("/", "-")}.md`, source);
-    const measure = async () => {
-      const cpuStarted = process.cpuUsage();
-      const result = await run(["list", file, "--json", "--with-body", "--fields", "all"]);
-      const cpuMs = cpuMsSince(cpuStarted);
-      expect(result.code).toBe(0);
-      expect(cpuMs).toBeLessThan(3_000);
-      const listed = JSON.parse(result.stdout);
-      expect(listed.issueCount).toBe(issueCount);
-      expect(listed.issues[0]).toMatchObject({
-        id: paired ? "1, 2" : "1",
-        criteria: `item ${paired && bodyAt === "second" ? 2 : 1} is retained.`,
-        ...(paired && bodyAt === "second" ? { bodyFrom: "2" } : {}),
-      });
-      console.log(`benchmark with-body ${name}: ${cpuMs.toFixed(1)} ms CPU`);
-      return cpuMs;
-    };
-    measureByCase.set(name, measure);
-    cpuByCase.set(name, await measure());
+    fileByCase.set(name, file);
+    const cpuStarted = process.cpuUsage();
+    const result = await run(["list", file, "--json", "--with-body", "--fields", "all"]);
+    const cpuMs = cpuMsSince(cpuStarted);
+    expect(result.code).toBe(0);
+    expect(cpuMs).toBeLessThan(3_000);
+    const listed = JSON.parse(result.stdout);
+    expect(listed.issueCount).toBe(issueCount);
+    expect(listed.issues[0]).toMatchObject({
+      id: paired ? "1, 2" : "1",
+      criteria: `item ${paired && bodyAt === "second" ? 2 : 1} is retained.`,
+      ...(paired && bodyAt === "second" ? { bodyFrom: "2" } : {}),
+    });
+    console.log(`benchmark with-body ${name}: ${cpuMs.toFixed(1)} ms CPU`);
+    cpuByCase.set(name, cpuMs);
   }
   // Doubling the rows must scale near-linearly (linear ~2x, quadratic ~4x).
   for (const kind of ["single", "paired-first", "paired-second"]) {
@@ -147,19 +163,18 @@ test("with-body batch benchmark covers larger single and paired rows", async () 
     console.log(`benchmark with-body ${kind} scaling 12800/6400: ${ratio.toFixed(2)}x (${small.toFixed(1)} -> ${large.toFixed(1)} ms CPU)`);
     if (small < 50) continue;
     if (ratio >= 3) {
-      // One unusually slow sample cannot establish a growth rate. Repeat only
-      // this pair, order alternated, and compare the fastest run of each size:
-      // load and GC only ever add time, so the minimum is the least noisy
-      // estimate of the work, and quadratic work still shows ~4x (round 68:
-      // the median of three ratios failed at 3.16x under load, then passed
-      // at 1.55x alone).
-      const measureSmall = measureByCase.get(`${kind}/6400`)!;
-      const measureLarge = measureByCase.get(`${kind}/12800`)!;
-      const larges = [large, await measureLarge()];
-      const smalls = [small, await measureSmall(), await measureSmall()];
-      larges.push(await measureLarge());
+      // The full suite leaves a different heap and GC history for each size.
+      // Repeat the pair in fresh processes, timing only run() inside each.
+      const smallFile = fileByCase.get(`${kind}/6400`)!;
+      const largeFile = fileByCase.get(`${kind}/12800`)!;
+      const smalls: number[] = [];
+      const larges: number[] = [];
+      for (let sample = 0; sample < 3; sample++) {
+        smalls.push(freshListCpu(smallFile));
+        larges.push(freshListCpu(largeFile));
+      }
       ratio = Math.min(...larges) / Math.min(...smalls);
-      console.log(`benchmark with-body ${kind} resampled (fastest of 3 each): ${ratio.toFixed(2)}x`);
+      console.log(`benchmark with-body ${kind} isolated (fastest of 3 each): ${ratio.toFixed(2)}x`);
     }
     expect(ratio).toBeLessThan(3);
   }
