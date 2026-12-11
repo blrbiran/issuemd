@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, pinnedDate } from "../kit.js";
@@ -55,5 +55,28 @@ test("A6: W261, new and sync --criteria-labels give the same relabel command", a
   expect(done.code).toBe(0);
   expect((await warningsOf(path)).filter(({ code }) => code === "W261")).toEqual([]);
   expect((await showJson(path)).criteriaItems).toEqual(["a", "b"]);
+});
+
+test.each(["new", "body"] as const)("a pending %s previews alias repair only after the write", async (verb) => {
+  const path = ledger("**现象**：x\n");
+  const source = join(dir, `body-${++sequence}.md`);
+  writeFileSync(source, "**验收标准**\n\n1. a\n");
+  const bytes = readFileSync(path);
+  const args = verb === "new" ? [verb, path, "--title", "preview target"] : [verb, path, "2"];
+  const preview = await run([...args, "--body-file", source, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stderr).toContain("After applying this preview: rename it with issuemd sync");
+  expect(readFileSync(path)).toEqual(bytes);
+});
+
+test("a qualified label in a pending write retains its repair and qualifier warning", async () => {
+  const path = ledger(continued);
+  const source = join(dir, `body-${++sequence}.md`);
+  writeFileSync(source, qualified);
+  const preview = await run(["new", path, "--title", "preview qualified", "--body-file", source, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stderr).toMatch(/After applying this preview: L\d+: run issuemd body/);
+  expect(preview.stderr).toContain(command);
+  expect(preview.stderr).toContain(dropped);
 });
 

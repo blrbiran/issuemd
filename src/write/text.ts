@@ -9,7 +9,7 @@ import { shellWord } from "../cli-preview.js";
 import { bodyBlocksFor } from "../document-index.js";
 import { MAX_STAMP_SEQ, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, type StampCounts } from "../round-stamps.js";
 import { clip, shortenNote } from "../cli-text.js";
-import { classifyLabel } from "../compaction.js";
+import { classifyLabel, roundOrder } from "../compaction.js";
 import { effectiveLimits, parseLedger, type Diagnostic } from "../ledger.js";
 import { measureBody } from "../ledger-check.js";
 import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, labelBlocksIn, fencedAfter, fencedLines } from "../ledger-edit.js";
@@ -74,7 +74,7 @@ export function introducedDuplicateNote(warnings: Diagnostic[] | undefined, id: 
     .map((warning) => `warning: W206 L${warning.line}: ${warning.message}\n`).join("");
 }
 
-export function criteriaAliasWriteHint(file: string, lines: string[], id: string): string {
+export function criteriaAliasWriteHint(file: string, lines: string[], id: string, pending: boolean): string {
   const candidate = parseLedger(lines.join("\n"));
   const block = bodyBlocksFor(candidate, id)[0];
   if (!block) return "";
@@ -95,10 +95,11 @@ export function criteriaAliasWriteHint(file: string, lines: string[], id: string
     const repair = criteriaAliasRepair(bodyLines, block.line - 1);
     const mapping = "闭表判据列只从正文 **验收判据** 标签提升";
     const base = `W261: #${id} has no non-empty **验收判据** at L${hint.line}; ${mapping}`;
+    const timing = pending ? "After applying this preview: " : "";
     // Same line and same unreadable-line hint as `check` (round 39 #239).
     const also = hint.unreadable ? `; also ${hint.unreadable.message}` : "";
     if (!repair?.eligible) {
-      if (repair?.qualified) return `${base}. ${hint.message}\n`;
+      if (repair?.qualified) return `${base}. ${timing}${hint.message}\n`;
       if (hint.unreadable) return `${base}. ${hint.unreadable.message}\n`;
       // Do not recommend a rename the verb would refuse (a canonical label
       // already exists, or several candidates compete).
@@ -110,9 +111,9 @@ export function criteriaAliasWriteHint(file: string, lines: string[], id: string
     // promote it as-is (dogfood #104), so ask for a real list instead.
     if (!blockHasListItems(aliasBlock)) {
       return `${base}. The **${repair.eligible.label}** block at L${repair.eligible.line} is prose, not a list of checks; ` +
-        `write real criteria with issuemd criteria ${quotedFile} ${id} --criteria-file - (one item per line)${also}\n`;
+        `${timing}write real criteria with issuemd criteria ${quotedFile} ${id} --criteria-file - (one item per line)${also}\n`;
     }
-    return `${base}. Rename it with issuemd sync ${quotedFile} --criteria-labels${also}\n`;
+    return `${base}. ${timing}${pending ? "rename" : "Rename"} it with issuemd sync ${quotedFile} --criteria-labels${also}\n`;
   }
   const uncovered = criteriaOccurrencesFromLabelBlocks(
     labelBlocksIn(bodyLines, 1, bodyLines.length), block.line - 1,
@@ -261,7 +262,7 @@ export function stampWrittenRound(
   written: { from: number; to: number },
   next: () => { seq: number } | { skip: string },
   today: () => string,
-): { lines: string[]; note?: string; stripped: number } {
+): { lines: string[]; note?: string; stripped: number; protectedHead?: { label: string; line: number } } {
   const cleaned = stripVisibleStamps(candidate.slice(body.from, body.to), written.from - body.from, written.to - body.from);
   const stripped = cleaned.stripped;
   const bodyLines = cleaned.lines;
@@ -270,10 +271,14 @@ export function stampWrittenRound(
   const visibility = bodyVisibility(bodyLines, fenced);
   const targets: number[] = [];
   let opened = false;
+  let seenFirst = false;
+  let protectedHead: { label: string; line: number } | undefined;
   for (const { label, line } of bodyLabels(bodyLines, 1, bodyLines.length, fenced, visibility)) {
     const at = body.from + line - 1;
     if (at < written.from || at >= written.to) continue;
     const base = classifyLabel(label, false);
+    if (!seenFirst && base === "stop" && roundOrder(label).date !== undefined) protectedHead = { label, line: at + 1 };
+    seenFirst = true;
     if (base === "stop") continue;
     if (!opened) {
       opened = true;
@@ -283,9 +288,10 @@ export function stampWrittenRound(
       targets.push(at);
     }
   }
-  if (targets.length === 0) return { lines: unstamped, stripped };
+  const report = { stripped, ...(protectedHead ? { protectedHead } : {}) };
+  if (targets.length === 0) return { lines: unstamped, ...report };
   const seq = next();
-  if ("skip" in seq) return { lines: unstamped, note: seq.skip, stripped };
+  if ("skip" in seq) return { lines: unstamped, note: seq.skip, ...report };
   const date = today();
   const lines = [...unstamped];
   let note: string | undefined;
@@ -298,7 +304,7 @@ export function stampWrittenRound(
     }
     lines[at] = stampLine(lines[at]!, stamp)!;
   }
-  return { lines, stripped, ...(note ? { note } : {}) };
+  return { lines, ...report, ...(note ? { note } : {}) };
 }
 
 export function unusedReviewLabel(base: string, used: ReadonlySet<string>): string {

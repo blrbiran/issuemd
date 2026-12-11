@@ -349,7 +349,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
   const bodyWarnings: Diagnostic[] = [];
   let blockDelta = "";
   let blockChange: ReturnType<typeof blockReport>["changes"];
-  let stampNote: string | undefined;
+  let roundStamp: ReturnType<typeof stampWrittenRound> | undefined;
   let stampCounts: StampCounts | undefined;
   let relabeled: { from: string; to: string } | undefined;
   if (incoming.length === 0) return { change: { candidate: lines }, gate: {} };
@@ -469,7 +469,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
         if (!sameCriteria || JSON.stringify(hints(currentBody)) !== JSON.stringify(hints(stampedBody))) {
           return err(`issuemd body: --before **${wanted}** would change or obscure criteria for #${idText}; choose another label\n`, 2);
         }
-        stampNote = stamped.note;
+        roundStamp = stamped;
         if (stamped.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: stamped.stripped };
         lines = stamped.lines;
       } else {
@@ -502,7 +502,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
           return err(`issuemd body: append would change or obscure criteria for #${idText}${where}: ${sentence}` +
             way + "or insert it before the criteria with --before 验收判据\n", 2);
         }
-        stampNote = stamped.note;
+        roundStamp = stamped;
         if (stamped.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: stamped.stripped };
         lines = stamped.lines;
       }
@@ -586,7 +586,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
       if (!created) return err("issuemd body: could not locate the body after inserting\n", 3);
       const stamped = stampWrittenRound(lines, { from: created.line - 1, to: created.end },
         { from: created.line + 1, to: created.end }, () => snap.archive().nextStampSeq(ledger, idText), today);
-      stampNote = stamped.note;
+      roundStamp = stamped;
       if (stamped.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: stamped.stripped };
       lines = stamped.lines;
     }
@@ -607,12 +607,15 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
     },
     finish(result) {
       if (result.code !== 0) return result;
-      const aliasHint = criteriaAliasWriteHint(file, written, idText);
-      const roundNote = stampNote ? `note: #${idText} round not stamped: ${stampNote}; its order falls back to the label\n` : "";
+      const aliasHint = criteriaAliasWriteHint(file, written, idText, snap.dryRun);
+      const roundNote = roundStamp?.note ? `note: #${idText} round not stamped: ${roundStamp.note}; its order falls back to the label\n` : "";
+      const stop = roundStamp?.protectedHead;
+      const stopNote = !stop ? "" : `note: #${idText} ${snap.dryRun ? "candidate " : ""}L${stop.line} **${stop.label}** is a protected stop label; no round stamp added. ` +
+        "Put evidence that should be eligible for archiving under a separate **复核记录** heading.\n";
       // A preview says what the write would say (round 40 §8, #262).
       const continuation = criteriaCutNote((result.meta?.warnings ?? []).filter(({ code }) => code === "W281"), new Set([idText]));
       const relabelNote = relabeled ? `note: renamed **${relabeled.from}** to **${relabeled.to}** (already used in #${idText})\n` : "";
-      const notes = `${relabelNote}${aliasHint}${continuation}${introducedDuplicateNote(result.meta?.warnings, idText)}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}`;
+      const notes = `${relabelNote}${aliasHint}${continuation}${introducedDuplicateNote(result.meta?.warnings, idText)}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}${stopNote}`;
       const extra = {
         ...(blockChange ? { blocks: blockChange } : {}),
         ...(criteriaChanged.length > 0 ? { criteriaChanged } : {}),

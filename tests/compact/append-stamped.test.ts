@@ -45,6 +45,26 @@ for (const label of ["现场", "r78 补记", "第 78 轮"]) {
   });
 }
 
+test.each([false, true])("a dated stop head is explained independently of later stamped heads: %s", async (alsoReview) => {
+  const path = ledger(criteria);
+  const head = "**口径订正（2026-12-04）**：保留裁定。";
+  const review = "**复核记录**：旧证据。";
+  const args = ["body", path, "2", "--append", "--before", "验收判据", "--body-file", input(alsoReview ? `${head}\n\n${review}` : head)];
+  const before = sha(path);
+  const preview = await run([...args, "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  const planned = JSON.parse(preview.stdout);
+  expect(planned.report ?? "").toMatch(/candidate L\d+ \*\*口径订正（2026-12-04）\*\* is a protected stop label; no round stamp added/);
+  expect(sha(path)).toBe(before);
+  const apply = await run([...args, "--if-unchanged", planned.ifUnchanged]);
+  expect(apply.code).toBe(0);
+  expect(apply.stderr).toMatch(/L\d+ \*\*口径订正（2026-12-04）\*\* is a protected stop label; no round stamp added/);
+  const content = readFileSync(path, "utf8");
+  expect(content.split("\n").find((line) => line.startsWith(head))).toBe(head);
+  expect(content.split("\n").filter((line) => line.includes("issuemd:seq"))).toHaveLength(alsoReview ? 1 : 0);
+  expect((await showJson(path)).criteriaItems).toEqual(["甲。", "乙。"]);
+});
+
 for (const list of ["- 丙。", "1. 丙。"]) {
   test(`E2: a hand-written unstamped **结论**：数据已失真。 then ${list} keeps W268 and the close refusal`, async () => {
     const path = ledger(`${criteria}\n**结论**：数据已失真。\n\n${list}\n`);

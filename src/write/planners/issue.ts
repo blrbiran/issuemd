@@ -411,7 +411,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status, priority, id: 
         warnings.push("W205: the title contains a pipe; it was escaped in the table cell\n");
       }
       if (result.code === 0) {
-        const aliasHint = criteriaAliasWriteHint(file, lines, idText);
+        const aliasHint = criteriaAliasWriteHint(file, lines, idText, dryRun);
         if (aliasHint) warnings.push(aliasHint);
         const duplicate = introducedDuplicateNote(committed.meta?.warnings, idText);
         if (duplicate) warnings.push(duplicate);
