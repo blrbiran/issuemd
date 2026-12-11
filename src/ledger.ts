@@ -1737,6 +1737,10 @@ export function effectiveLimits(ledger: { lines: string[]; sections: Section[] }
   return { ...DEFAULT_LIMITS, source: "default" };
 }
 
+/** Identifies the managed appendix heading shared by move-evidence readers and guards. */
+export const evidenceHeadingId = (text: string): string | undefined =>
+  /^ {0,3}### Evidence from Issue #([1-9]\d*[a-z]?)(?:[ \t]+#+)?[ \t]*$/.exec(text)?.[1];
+
 const EVIDENCE_ANCHOR_START = "issuemd-evidence-[A-Za-z0-9_.:-]";
 const EVIDENCE_ANCHOR = `${EVIDENCE_ANCHOR_START}+`;
 const EVIDENCE_DEFINITION = new RegExp(

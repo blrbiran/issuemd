@@ -18,7 +18,7 @@ import { joinDocument } from "../../io.js";
 import {
   archivedPointers, archiveInventory, archiveFramingSnapshot, archivePayloadSnapshot, locateArchivePayload, parseLedger, type ArchivePruneTarget, type Diagnostic,
 } from "../../ledger.js";
-import { checkParsedLedger } from "../../ledger-check.js";
+import { checkParsedLedger, unlinkedEvidence } from "../../ledger-check.js";
 import { setArchivedPointer } from "../../ledger-edit.js";
 import { removeAppendixBlock } from "../../blank-lines.js";
 import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
@@ -166,7 +166,15 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
   const after = parseLedger(joinDocument(lines, loaded.doc));
   const expungedSet = new Set(plan.ids);
   // The expunged ids themselves stay reserved by the marker; anything else freed is refused.
-  const freed = freedIdList(ledger, after, snap.archive().reservations().archive).filter((entry) => !expungedSet.has(entry.replace(/^#/, "")));
+  const { archive } = snap.archive().reservations();
+  const touchesEvidence = (line: string) => line.includes("issuemd-evidence-") || line.includes("<!-- issuemd:archived kind=body ");
+  if (plan.rows.some(touchesEvidence) || plan.attachments.some(({ chunks }) => chunks.some((lines) => lines.some(touchesEvidence)))) {
+    const source = archive ? { parsed: archive } : undefined;
+    const old = new Set(unlinkedEvidence(ledger, loaded.path, source).map(({ anchor }) => anchor));
+    const lost = unlinkedEvidence(after, loaded.path, source).find(({ anchor }) => !old.has(anchor));
+    if (lost) return err(`${verb}: the removal would leave #${lost.anchor} without an evidence entry; keep its row or restore a link first; nothing written\n`, 3);
+  }
+  const freed = freedIdList(ledger, after, archive).filter((entry) => !expungedSet.has(entry.replace(/^#/, "")));
   if (freed.length > 0) return err(`${verb}: removing the row(s) and their attachments would free ids they reserve by reference (${freed.join(", ")}); nothing written\n`, 3);
   const conservation = expungeConservationProblem(ledger, after, plan);
   if (conservation) return err(`${verb}: refusing to write; ${conservation}; nothing written\n`, 3);

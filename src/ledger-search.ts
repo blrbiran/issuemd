@@ -2,7 +2,8 @@ import { sectionFrameTitle } from "./archive-file.js";
 import { IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { allocatedMax, archiveInventory, expungedIds, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
+import { allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
+import { inventoryExpungeTo } from "./expunge-to.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts, type LineRepairFacts } from "./hash-scan.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
@@ -117,15 +118,15 @@ function toolFrames(ledger: Ledger, ranges: SourceRange[]): { ranges: SourceRang
   }
   const masks = archiveInventory(ledger).masks;
   for (let line = 1; line <= ledger.lines.length; line++) {
-    const heading = /^### Evidence from Issue #([1-9]\d*[a-z]?)$/.exec(ledger.lines[line - 1]!);
-    if (!heading || !inProse(line) || masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1]) continue;
+    const id = evidenceHeadingId(ledger.lines[line - 1]!);
+    if (!id || !inProse(line) || masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1]) continue;
     // Heading, blank, an opening tilde fence, payload, the same fence.
     let open = line + 1;
     while (open <= ledger.lines.length && ledger.lines[open - 1]!.trim() === "") open++;
     const fence = /^(~{3,})$/.exec(ledger.lines[open - 1] ?? "")?.[1];
     const close = fence ? ledger.lines.findIndex((text, index) => index >= open && text === fence) + 1 : 0;
-    const table = owner(heading[1]!);
-    if (close > 0 && table) out.push({ start: line, end: close, id: heading[1]!, table, where: "evidence" });
+    const table = owner(id);
+    if (close > 0 && table) out.push({ start: line, end: close, id, table, where: "evidence" });
     else skipped++;
   }
   return { ranges: out, skipped };
@@ -687,6 +688,8 @@ export type FindScope = {
   frames: number; framesSkipped: number;
   /** Frames searched in the archive file; skipped is true when it exists but could not be read. */
   archiveFrames: number; archiveFileSkipped: boolean;
+  /** Count of recorded expunge exports outside the search scope, when nonzero. */
+  expungedTargetsNotSearched?: number;
   complete: boolean;
 };
 
@@ -714,6 +717,7 @@ export function findScope(ledger: Ledger, archive: { frames: number; skipped: bo
   const tableParsed = (table: "open" | "closed") =>
     ledger.sections.some((section) => section.level === 2 && section.title === (table === "open" ? "索引" : "已关闭"));
   const errors = ledger.errors.filter(({ code }) => code.startsWith("E1")).length;
+  const expungedTargetsNotSearched = new Set(inventoryExpungeTo(ledger).records.map(({ path }) => path)).size;
   return {
     summaries: ledger.rows.open.length,
     criteria: ledger.rows.closed.length,
@@ -724,7 +728,8 @@ export function findScope(ledger: Ledger, archive: { frames: number; skipped: bo
     framesSkipped,
     archiveFrames: archive.frames,
     archiveFileSkipped: archive.skipped,
-    complete: ledger.unreadable.length === 0 && archivesSkipped === 0 && framesSkipped === 0 && errors === 0 && tableParsed("open") && tableParsed("closed") &&
+    ...(expungedTargetsNotSearched ? { expungedTargetsNotSearched } : {}),
+    complete: !expungedTargetsNotSearched && ledger.unreadable.length === 0 && archivesSkipped === 0 && framesSkipped === 0 && errors === 0 && tableParsed("open") && tableParsed("closed") &&
       !archive.skipped,
   };
 }

@@ -1,4 +1,6 @@
+import { readSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { withRegularFileNoFollow } from "./io.js";
 import { formatIdRanges, idMarkerRecords, parseIdRanges, type parseLedger } from "./ledger.js";
 import { fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, rawHtmlBlockEnd } from "./scan.js";
 
@@ -118,6 +120,29 @@ export function inventoryExpungeTo(ledger: Ledger): ExpungeToInventory {
   return { records, notes, insertion };
 }
 
+
+const EXPORT_HEADING = "# Expunged rows from ";
+
+/** Validate the file type and any generated owner heading with a bounded, no-follow read. Legacy plain-table exports may have no owner heading. */
+export function inspectExpungeTarget(path: string, ledgerName: string): { exists: boolean; problem?: string } {
+  try {
+    const owner = withRegularFileNoFollow(path, (fd) => {
+      const buf = Buffer.allocUnsafe(4096);
+      const count = readSync(fd, buf, 0, buf.length, 0);
+      const first = buf.subarray(0, count).toString("utf8").split(/\r?\n/, 1)[0]!;
+      return first.startsWith(EXPORT_HEADING) ? first.slice(EXPORT_HEADING.length) : null;
+    });
+    if (owner === undefined) return { exists: false };
+    if (owner !== null && owner !== ledgerName && !/[\r\n]/.test(ledgerName)) {
+      return { exists: true, problem: `names ledger '${owner}', not '${ledgerName}'` };
+    }
+    return { exists: true };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return { exists: false };
+    return { exists: true, problem: code === "ENOTREG" ? "is not a regular file" : "could not be verified as a readable regular file" };
+  }
+}
 
 export function expungedDestination(ledger: Ledger, id: number): { path?: string; suffix: string; notes: string[] } {
   const { records, notes } = inventoryExpungeTo(ledger);

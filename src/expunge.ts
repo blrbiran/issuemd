@@ -35,7 +35,7 @@ import { expungedDestination } from "./expunge-to.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, testStage, writeBufferAtomically } from "./io.js";
 import { compareIds, idText, parseId, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
 import {
-  archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, bodyBlocks, expungedIds, inPlaceMarkers, isLedger, lostRecordLines, lostRecordOwner,
+  archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, bodyBlocks, evidenceHeadingId, expungedIds, inPlaceMarkers, isLedger, lostRecordLines, lostRecordOwner,
   mergeTargetOf, POINTER_LABEL_LINE, prunableArchive, setIdMarker, strayEvidenceMarkers, type LedgerRow, type parseLedger,
 } from "./ledger.js";
 import { findRow, spanText } from "./ledger-read.js";
@@ -104,6 +104,8 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
   const ordered = [...rows.values()].sort((left, right) => left.line - right.line);
   const mergeRefusal = danglingMergeRefusal(ledger, ordered);
   if (mergeRefusal) return { error: mergeRefusal, code: 2 };
+  const evidenceRefusal = movedEvidenceRefusal(ledger, ordered);
+  if (evidenceRefusal) return { error: evidenceRefusal, code: 3 };
   const notes = inventoryCloseNotes(ledger);
   if (notes.problems.length > 0) {
     const at = notes.problems.slice(0, 3).map(({ line }) => `L${line}`).join(", ");
@@ -217,6 +219,23 @@ function danglingMergeRefusal(ledger: Ledger, removed: readonly { line: number }
 }
 
 /** One id's attachment line ranges, or why it cannot be expunged (spec §11 S1 as ruled for Task 2). */
+// A heading marks evidence the current attachment planner will not carry.
+// Refuse before target preparation rather than create an orphan (#301).
+function movedEvidenceRefusal(ledger: Ledger, rows: readonly { id: string }[]): string | undefined {
+  if (!ledger.lines.some((line) => line.includes("### Evidence from Issue #"))) return undefined;
+  const selected = new Set(rows.map(({ id }) => id));
+  const { appendices, masks } = archiveInventory(ledger);
+  for (const { line_start, line_end } of appendices) {
+    for (let index = line_start; index < line_end; index++) {
+      if (masks.fenced[index] || masks.comments[index] || masks.rawHtml[index]) continue;
+      const id = evidenceHeadingId(ledger.lines[index]!);
+      if (id !== undefined && selected.has(id)) {
+        return `#${id} has moved evidence at L${index + 1}; expunge cannot yet prove it can carry the evidence with the row. Keep the row and review its evidence; nothing written`;
+      }
+    }
+  }
+}
+
 function attachmentRanges(ledger: Ledger, notes: ReturnType<typeof inventoryCloseNotes>, id: string): { ranges: Range[] } | { refusal: string } {
   const at = (lines: number[]) => lines.map((line) => `L${line}`).join(", ");
   const body = bodyBlocksFor(ledger, id);

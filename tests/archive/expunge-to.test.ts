@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
@@ -92,6 +92,63 @@ test.skipIf(skipOnWin32("Windows file names cannot hold <, >, \", newline or oth
   expect((await checkJson(file)).warnings).toEqual([]);
   const shown = await run(["show", file, "5", "--json"]);
   expect(JSON.parse(shown.stdout)).toMatchObject({ expungedTo: path, error: expect.stringContaining(`(moved to ${path})`) });
+});
+
+test("expunge refuses before publishing when it cannot carry moved-evidence blocks", async () => {
+  const file = fixture();
+  const path = join(dirname(file), "target.md");
+  expect((await run(["body", file, "2", "--move-evidence", "根因"])).code).toBe(0);
+  expect((await run(["close", file, "2", "--status", "已修", "--keep-body"])).code).toBe(0);
+  const before = readFileSync(file, "utf8");
+  const line = before.split("\n").findIndex(line => line === "### Evidence from Issue #2") + 1;
+  expect(line).toBeGreaterThan(0);
+  const result = await run(["expunge", file, "2", "--to", path, "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain(`L${line}`);
+  expect(result.stderr).toContain("#2");
+  expect(result.stderr).toContain("evidence");
+  expect(readFileSync(file, "utf8")).toBe(before);
+  expect(existsSync(path)).toBe(false);
+});
+
+test("expunge refuses to remove another issue's final evidence entry", async () => {
+  const file = fixture(canonical.replace(row5, row5.replace("只支持常青浏览器", "[唯一链接](#issuemd-evidence-2)") ) +
+    '\n<a id="issuemd-evidence-2"></a>\n\n### Evidence from Issue #2\n\n~~~\nold evidence\n~~~\n');
+  const target = join(dirname(file), "closed.md");
+  expect((await checkJson(file)).warnings.some(({code}: {code: string}) => code === "W289")).toBe(false);
+  const before = readFileSync(file);
+  const denied = await run(["expunge", file, "5", "--to", target, "--dry-run"]);
+  expect(denied.code).toBe(3);
+  expect(denied.stderr).toContain("issuemd-evidence-2");
+  expect(readFileSync(file)).toEqual(before);
+  expect(existsSync(target)).toBe(false);
+});
+
+test("expunge refuses a managed evidence heading with trailing spaces", async () => {
+  const file = fixture(canonical + '\n<a id="issuemd-evidence-5"></a>\n\n### Evidence from Issue #5  \n\n~~~\nold evidence\n~~~\n');
+  const denied = await run(["expunge", file, "5", "--to", join(dirname(file), "closed.md"), "--dry-run"]);
+  expect(denied.code).toBe(3);
+  expect(denied.stderr).toContain("#5 has moved evidence");
+});
+
+test.each(["directory", "other ledger"])("check reports a bad expunge target: %s", async (kind) => {
+  const file = fixture(withPreamble('<!-- issuemd:expunged: 5 -->\n<!-- issuemd:expunged-to: 5 path="closed.md" -->', without5));
+  const path = join(dirname(file), "closed.md");
+  if (kind === "directory") mkdirSync(path);
+  else writeFileSync(path, "# Expunged rows from somebody-else.md\n\n");
+  const checked = await run(["check", file, "--strict", "--json"]);
+  expect(checked.code).toBe(0);
+  const report = JSON.parse(checked.stdout);
+  expect(report.warnings.find((entry: {code: string}) => entry.code === "W287")?.message).toContain(kind === "directory" ? "regular file" : "somebody-else.md");
+  expect(report.expunged[0].exists).toBe(true);
+});
+
+test("find says that recorded expunge destinations were not searched", async () => {
+  const file = fixture();
+  await expunge(file, join(dirname(file), "closed.md"), "5");
+  const result = await run(["find", file, "unlikely search term", "--json"]);
+  expect(JSON.parse(result.stdout).scope).toMatchObject({ complete: false, expungedTargetsNotSearched: 1 });
+  expect((await run(["find", file, "unlikely search term"])).stderr).toContain("expunge destination(s) not searched");
 });
 
 test("a missing target reports W287 at the record line and passes strict check", async () => {
