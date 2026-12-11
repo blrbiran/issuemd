@@ -680,13 +680,16 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
   if (!verify || verification.size === 0) return;
   const hashesToCheck = [...verification.keys()];
   const cwd = file === "-" ? process.cwd() : dirname(resolve(file));
-  const env = { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" };
+  // rev-parse uses the same exit status for a non-repository and real errors.
+  // Classify its diagnostic in a known locale without changing the caller's.
+  const env = { ...process.env, LC_ALL: "C", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" };
   const repository = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], {
     cwd, encoding: "utf8", env,
   });
   if (repository.error) throw new Error(`git rev-parse could not inspect the ledger directory: ${repository.error.message}`);
   if (repository.status !== 0 || repository.stdout.trim() !== "true") {
-    if (repository.status !== 0 && !/not a git repository/i.test(repository.stderr)) {
+    const undiscovered = /^fatal: not a git repository \((?:or any of the parent directories\): \.git|or any parent up to mount point [^\r\n]+\))\r?$/m;
+    if (repository.status !== 0 && !undiscovered.test(repository.stderr)) {
       throw new Error("git rev-parse could not determine whether the ledger directory is a Git worktree");
     }
     const firstLine = verification.get(hashesToCheck[0]!)!.line;
