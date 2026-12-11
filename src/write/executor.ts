@@ -380,6 +380,9 @@ function commitWithTarget(
       testStage(target.stage);
       const changed = lockedLedgerChange(context, file, loaded.path, sourceSha);
       if (changed) return changed;
+      // Same read-set re-check as the frames branch, before the target publishes.
+      const drift = readSetRefusal(context);
+      if (drift) return { refusal: () => drift };
       if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
       const published = publish(target.prepared, ownsLock);
       if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
@@ -544,6 +547,10 @@ function commitWithFrames(
       // what is on disk now, so it need not run again under the lock.
       const changed = lockedLedgerChange(context, file, loaded.path, sourceSha, options.allowPrePublishReplan ? loaded.doc.stat : undefined);
       if (changed) return options.allowPrePublishReplan ? { refusal: () => ({ ...changed.refusal(), prePublishLedgerRace: true as const }) } : changed;
+      // A file the plan declared it reads (the archive, a manifest) must still
+      // be the one planning saw, before anything is published (#326).
+      const drift = readSetRefusal(context);
+      if (drift) return { refusal: () => drift };
       // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
       const refusal = options.beforePublish?.(loaded.lines, newLines);
       if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
