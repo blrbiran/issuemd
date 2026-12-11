@@ -39,7 +39,7 @@ import {
   publicationRefusal, publishRefusal, readOnlyRefusal, withLedgerLock, writeFailure, writeReceipt, renderArchiveReceipt, durabilityNote, syncDirectoryAfterWrite,
   type CommitOptions, type CommitWithArchiveOptions, type LockedRefusal,
 } from "../cli-commit.js";
-import { inputsRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
+import { captureReadSet, inputsRefusal, READ_SET_PREFIX, readSetRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
 import { retryPreview } from "../cli-token.js";
 import { err, ok, type CliResult } from "../cli-result.js";
 import { materializeEdits, type Loaded } from "../edit-plan.js";
@@ -75,6 +75,7 @@ export function executeWrite<I extends PlannerInput>(
 ): CliResult {
   const guarded = guardRefusal(policy, context, file, dryRun);
   if (guarded) return guarded;
+  if (policy.readSet) context.readSet = policy.readSet;
   // `--if-unchanged` comes from context.gate, which cli.ts sets after
   // validating the token (it keeps the ledger part, and the full token is
   // checked on open); commands must not pass or rely on v["if-unchanged"].
@@ -94,6 +95,12 @@ export function executeWrite<I extends PlannerInput>(
     // (InputThunk), as compact's old attempt loop did.
     const value = "thunk" in input ? (input as InputThunk<I>).thunk() : input;
     if (isRefusal(value)) return value;
+    // Capture the read set BEFORE the ledger opens: `loadWritable` compares
+    // the token's inputs segment during the open, so a witness recorded after
+    // it would make a correct S-I read as changed. A replan re-captures; the
+    // real inputs captured by the command layer are kept.
+    for (let at = context.reads.length - 1; at >= 0; at--) if (context.reads[at]!.flag.startsWith(READ_SET_PREFIX)) context.reads.splice(at, 1);
+    captureReadSet(context);
     const { result, replan } = writeOnce(context, file, dryRun, policy, planner, value, how);
     if (!result.prePublishLedgerRace || !replan || attempt >= replan.attempts) return result;
   }
@@ -109,6 +116,11 @@ function writeOnce<I extends PlannerInput>(
   if ("done" in plan) return { result: plan.done };
   const wrap = (result: CliResult) => wrapIfPlanFailure(context, policy, result);
   if ("code" in plan) return { result: wrap(plan) };
+  // A read the plan declared must not have moved between capture and planning:
+  // otherwise the token about to be printed would bind a state the planner
+  // never saw.
+  const readSetDrift = readSetRefusal(context);
+  if (readSetDrift) return { result: wrap(readSetDrift) };
   return { result: commitPlan(context, file, dryRun, policy, snap, plan, wrap), ...(plan.replan ? { replan: plan.replan } : {}) };
 }
 
@@ -275,7 +287,7 @@ function writeLedger(context: RunContext, file: string, loaded: Loaded, content:
   const readOnly = readOnlyRefusal(file, loaded);
   if (readOnly) return readOnly;
   try {
-    const written = lockedWrite(context, loaded.path, content, loaded.doc.stat);
+    const written = lockedWrite(context, loaded.path, content, loaded.doc.stat, () => readSetRefusal(context));
     if ("locked" in written) return written.locked;
     if (!written.result.ok) {
       return retryPreview(context, `issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");

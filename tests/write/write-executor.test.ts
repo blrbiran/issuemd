@@ -88,17 +88,25 @@ function fresh(name: string) {
 }
 
 /** Replace what differs between two temp copies: the directory and the ledger identity digest. */
-function normalize(value: unknown, dir: string, path: string): unknown {
+function normalize(value: unknown, dir: string, path: string, maskTokenInputs = false): unknown {
   const digest = ledgerIdentityDigest(path);
   // Task 10b: a close plan token binds the ledger's identity (its real path), so it differs per copy.
   // The real directory first: on macOS a temp directory's real path adds a
   // /private prefix, which an opened path names and the pinned sessions must not.
   const real = realpathSync(dir);
   const text = JSON.stringify(value ?? null);
-  return JSON.parse((real === dir ? text : text.split(real).join("$DIR")).split(dir).join("$DIR").split(digest).join("<ID>")
+  let out = (real === dir ? text : text.split(real).join("$DIR")).split(dir).join("$DIR").split(digest).join("<ID>")
     .replace(/v[12]:(?:\d{4}-\d{2}-\d{2}:)?[0-9a-f]{64}/g, "<PLAN>")
     // Task 10d: a compact v3 intent's checksum binds the ledger's identity too.
-    .replace(/v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}/g, "<PLAN3>"));
+    .replace(/v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}/g, "<PLAN3>");
+  // #326: `sync --expunged` now binds the archive it read (§3), so its inputs
+  // segment is a witness digest the round-73 build never had, and the preview
+  // JSON gains an `inputs` field. Mask that one segment and drop the additive
+  // field for these cases only; every other byte still compares to the base.
+  if (maskTokenInputs) out = out
+    .replace(/([0-9a-f]{16}-<ID>)(?:[0-9a-f]{16})([0-9a-f]{16})/g, "$1<INPUTS>$2")
+    .replace(/,\\?"inputs\\?":\\?"[0-9a-f]{16}\\?"/g, "");
+  return JSON.parse(out);
 }
 
 const tokenOf = (stderr: string) => /add (?:--confirm )?--if-unchanged (\S+)\)/.exec(stderr)?.[1];
@@ -116,6 +124,7 @@ const archiveText = (path: string) => {
  */
 async function sameAsBase(fixtureName: string, argv: (path: string) => string[], setup?: (run: Run, path: string) => Promise<void>, tokenJson = false, applyFlags: string[] = []) {
   const base = await loadBase();
+  const expunged = argv("x").includes("--expunged");
   const session = async (runner: Run) => {
     const a = fresh(fixtureName);
     const b = fresh(fixtureName);
@@ -125,22 +134,22 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     if (setup) for (const copy of [a, b, c]) if (copy) await setup(base, copy.path);
     const out: unknown[] = [];
     const dry = await runner([...argv(a.path), "--dry-run"]);
-    out.push(normalize(dry, a.dir, a.path));
-    out.push(normalize(await runner([...argv(a.path), "--dry-run", "--json"]), a.dir, a.path));
+    out.push(normalize(dry, a.dir, a.path, expunged));
+    out.push(normalize(await runner([...argv(a.path), "--dry-run", "--json"]), a.dir, a.path, expunged));
     const token = tokenOf(dry.stderr);
     if (token) {
-      out.push(normalize(await runner([...argv(a.path), "--if-unchanged", token, ...applyFlags]), a.dir, a.path));
+      out.push(normalize(await runner([...argv(a.path), "--if-unchanged", token, ...applyFlags]), a.dir, a.path, expunged));
       out.push(readFileSync(a.path, "utf8"), archiveText(a.path));
     }
     if (c) {
       const again = tokenOf((await runner([...argv(c.path), "--dry-run"])).stderr);
       expect(again).toBeDefined();
-      out.push(normalize(await runner([...argv(c.path), "--if-unchanged", again!, "--json", ...applyFlags]), c.dir, c.path));
+      out.push(normalize(await runner([...argv(c.path), "--if-unchanged", again!, "--json", ...applyFlags]), c.dir, c.path, expunged));
       out.push(readFileSync(c.path, "utf8"), archiveText(c.path));
     }
-    out.push(normalize(await runner([...argv(b.path), "--json", ...applyFlags]), b.dir, b.path));
+    out.push(normalize(await runner([...argv(b.path), "--json", ...applyFlags]), b.dir, b.path, expunged));
     out.push(readFileSync(b.path, "utf8"), archiveText(b.path));
-    out.push(normalize(await runner([...argv(b.path), ...applyFlags]), b.dir, b.path));
+    out.push(normalize(await runner([...argv(b.path), ...applyFlags]), b.dir, b.path, expunged));
     return out;
   };
   const expected = await session(base);

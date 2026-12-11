@@ -89,6 +89,14 @@ export type ApplyPolicy = {
    * loads the verb's modules (round 68: one chunk per verb family).
    */
   peek?: PeekReaders;
+  /**
+   * Files this verb's *selection* depends on besides the ledger and the CLI
+   * inputs (#326): the archive the ids are judged against, a manifest's item
+   * bytes, another verb's read set. The executor captures their identity
+   * before opening, binds it into the token's inputs segment, and re-checks
+   * it after planning and inside the lock.
+   */
+  readSet?: () => readonly { name: string; path: string }[];
 };
 
 /** How `ApplyPolicy.open` captures its manifest (see there). */

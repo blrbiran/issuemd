@@ -681,17 +681,23 @@ export function lockedWrite(
   path: string,
   content: string,
   expected: Document["stat"],
+  /** Runs inside the lock, before the rename: a refusal here writes nothing (`retryPreview`, #326's read set). */
+  beforeWrite?: () => CliResult | undefined,
 ): { result: ReturnType<typeof writeAtomically>; releaseWarning: string; durabilityNote: string } | { locked: CliResult } {
-  const locked = withLedgerLock(context, path, (ownsLock) => {
+  const locked = withLedgerLock(context, path, (ownsLock): { result: ReturnType<typeof writeAtomically>; refused?: undefined; note?: string } | { refused: CliResult; result?: undefined } => {
+    const refused = beforeWrite?.();
+    if (refused) return { refused };
     const result = writeAtomically(path, content, expected, ownsLock);
     return { result, note: result.ok ? durabilityNote(syncDirectoryAfterWrite(path)) : "" };
   });
   if ("locked" in locked) return locked;
-  if (!locked.value.result.ok && "lockLost" in locked.value.result) {
+  if (locked.value.refused) return { locked: locked.value.refused };
+  const value = locked.value as { result: ReturnType<typeof writeAtomically>; note: string };
+  if (!value.result.ok && "lockLost" in value.result) {
     const refusal = lockLost(context, path, "nothing written");
     return { locked: { ...refusal, stderr: refusal.stderr + locked.releaseWarning } };
   }
-  return { result: locked.value.result, releaseWarning: locked.releaseWarning, durabilityNote: locked.value.note };
+  return { result: value.result, releaseWarning: locked.releaseWarning, durabilityNote: value.note };
 }
 
 /** Honor read-only files even when the parent directory permits replacement. */

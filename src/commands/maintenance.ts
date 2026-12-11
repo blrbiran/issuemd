@@ -13,6 +13,8 @@ import {
 import type { Planner, PlannerInput } from "../write/types.js";
 import type { RunContext } from "../cli-preview.js";
 import { Values } from "../cli-shared.js";
+import { archiveFileFor } from "../archive-file.js";
+import { ledgerFilePath } from "../cli-shared.js";
 import { existsSync } from "node:fs";
 import { testStage } from "../io.js";
 import { prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
@@ -126,8 +128,7 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
   const file = rest[0];
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.sync.usage}\n`, 2);
-  }
-  if (v["drop-record"] != null && !v["criteria-items"]) {
+  }  if (v["drop-record"] != null && !v["criteria-items"]) {
     return err("issuemd sync: --drop-record requires --criteria-items\n", 2);
   }
   if (v["require-complete"] && !v["fix-hashes"]) {
@@ -163,7 +164,18 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
     // Without --confirm this is a preview, exactly like --dry-run (#212/#233).
     return executeWrite(context, file, dry || !v.confirm, { ...UNGUARDED, apply: { kind: "confirm" } }, planSyncCriteriaItems, { confirm: !!v.confirm, dropRecord: v["drop-record"] });
   }
-  if (v.expunged) return sync(planSyncExpunged, {});
+  if (v.expunged) {
+    // #326: the retired id set is chosen partly from the archive (an id a
+    // moved round's table holds is not a gap). Bind the archive the planner
+    // actually reads into the S-I, so a preview taken against one archive
+    // cannot retire a different set after it changes.
+    const located = archiveFileFor(ledgerFilePath(file));
+    return executeWrite(context, file, dry, {
+      ...UNGUARDED,
+      readSet: () => [{ name: located.problem ? `archive:${located.problem}` : "archive", path: located.path }],
+    }, planSyncExpunged, {});
+  }
+
   if (v["archive-lost"]) return sync(planSyncArchiveLost, {});
   if (v["blank-lines"]) return sync(planSyncBlankLines, {});
   if (v.guide) return sync(planSyncGuide, {});

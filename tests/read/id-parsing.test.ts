@@ -23,7 +23,8 @@ const fresh = (text: string) => {
   return path;
 };
 const warnings = async (path: string, code: string) => JSON.parse((await run(["check", path, "--json"])).stdout).warnings.filter((w: { code: string }) => w.code === code) as { id?: string; message: string; missingIds?: number[] }[];
-const snapshotOf = (stdout: string) => /snapshot[: ]+(\S+)/.exec(stdout)?.[1] ?? JSON.parse(stdout).snapshot;
+const snapshotOf = (stdout: string) =>
+  /--if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{48})?)/.exec(stdout)?.[1] ?? /snapshot[: ]+(\S+)/.exec(stdout)?.[1] ?? JSON.parse(stdout).snapshot;
 
 test("A9: a cited removed row is retired by sync --expunged; W271 and W282 then stay quiet", async () => {
   const path = fresh(citing("见 #5 的后续。", dropped));

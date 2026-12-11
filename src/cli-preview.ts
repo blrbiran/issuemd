@@ -1,5 +1,5 @@
 import { shellQuote } from "./cli-text.js";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { type Loaded } from "./edit-plan.js";
 import { type ParsedIfUnchanged } from "./cli-token.js";
 import { type CliResult } from "./cli-result.js";
@@ -119,6 +119,54 @@ export const INPUT_FLAGS = ["body-file", "criteria-file", "note-file"] as const;
 export type InputFlag = typeof INPUT_FLAGS[number];
 type InputRead = { flag: string; spec: string; bytes: Buffer };
 
+/** The pseudo-input flag a read-set witness uses (see CaptureReadSet). */
+export const READ_SET_PREFIX = "read:";
+
+/**
+ * Record the reads `context.readSet` names as pseudo-inputs, so the token's
+ * inputs digest covers them. Each read is captured once per name+path; the
+ * identity is path-level (bigint dev/ino, size, mtime, ctime), never content:
+ * the archive is an append-only file this process compares under its lock,
+ * and a same-size replacement is the acknowledged #277 boundary.
+ */
+export function captureReadSet(context: RunContext): void {
+  if (!context.readSet) return;
+  for (const { name, path: target } of context.readSet()) {
+    const flag = `${READ_SET_PREFIX}${name}`;
+    if (context.reads.some((entry) => entry.flag === flag && entry.spec === target)) continue;
+    context.reads.push({ flag, spec: target, bytes: Buffer.from(readSetIdentity(target)) });
+  }
+}
+
+/** The identity of the file a read-set entry names: absent and unreadable are identities too. */
+export function readSetIdentity(path: string): string {
+  try {
+    const stat = lstatSync(path, { bigint: true });
+    return JSON.stringify([String(stat.dev), String(stat.ino), String(stat.size), String(stat.mtimeNs), String(stat.ctimeNs)]);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? "absent" : `unreadable:${code ?? "unknown"}`;
+  }
+}
+
+/**
+ * Refuse (exit 4, retry) when a file the plan declared it depends on has
+ * changed since the run captured its identity. Used at three points: before
+ * a replan opens the ledger, after planning, and inside the lock before any
+ * publish, so the token printed and the plan applied always see one state.
+ */
+export function readSetRefusal(context: RunContext): CliResult | undefined {
+  for (const { name, path: target } of context.readSet?.() ?? []) {
+    const flag = `${READ_SET_PREFIX}${name}`;
+    const recorded = context.reads.find((entry) => entry.flag === flag && entry.spec === target);
+    if (recorded && recorded.bytes.toString("utf8") !== readSetIdentity(target)) {
+      return retryPreview(context, `issuemd: a file this operation reads changed since the preview (${name} '${target}'); re-run --dry-run and review again\n`, "plan-changed");
+    }
+  }
+  return undefined;
+}
+
+
 /** State owned by one CLI invocation, including any of its write attempts. */
 export type RunContext = {
   readonly argv: string[];
@@ -128,11 +176,23 @@ export type RunContext = {
   readonly operation?: string;
   readonly destination?: string;
   readonly rejectOperation?: string;
+  /**
+   * The reads a plan's *selection* depends on besides the ledger and the CLI
+   * inputs: archive facts, a manifest's bytes, item files. A preview token
+   * binds their identity (as a `read:<name>` pseudo-input) and the apply
+   * re-checks it under the lock, so a plan reviewed against one archive
+   * state cannot retire against another. A command sets it from its
+   * `ApplyPolicy`; `executeWrite` installs that value on every attempt.
+   */
+  readSet?: () => readonly ReadSetEntry[];
   ledgerMissing?: true;
   target?: { file: string; path: string };
   preview?: ApplyMode;
   previewToken?: string;
 };
+
+/** One read a plan depends on: a name for the token and the path to watch (a path to a missing file is expected). */
+export type ReadSetEntry = { name: string; path: string };
 
 /** Reuse the byte stream captured for the gate, including when the input was stdin. */
 export function readInputBytes(context: RunContext, flag: InputFlag, spec: string, verb: string): Buffer | CliResult {
@@ -196,11 +256,20 @@ function operationRefusal(context: RunContext): CliResult | undefined {
 
 function inputDigestRefusal(context: RunContext): CliResult | undefined {
   const gate = context.gate;
-  if (gate?.inputs == null) return undefined;
+  if (gate?.inputs == null) {
+    // A verb that declares a read set binds it in the S-I it prints. A bare
+    // content snapshot (or an old token with no identity/inputs segments)
+    // cannot carry that binding, so it is never enough to apply one. A dry
+    // run has no gate and is unaffected.
+    if (context.readSet && gate != null && gate.identity == null && !gate.legacy) {
+      return retryPreview(context, "issuemd: this operation's preview binds the files it read; apply the S-I token the preview printed (re-run --dry-run)\n", "plan-changed");
+    }
+    return undefined;
+  }
   const actual = currentInputs(context) ?? inputDigest([]);
   if (actual === gate.inputs) return undefined;
   const read = orderedInputs(context).map(({ flag, spec }) => ({ flag, path: spec }));
-  const named = read.map(({ flag, path }) => `${flag} ${path}`).join(", ") || "no input files were read";
+  const named = read.map(({ flag, path }) => `${flag.startsWith(READ_SET_PREFIX) ? `${flag.slice(READ_SET_PREFIX.length)}: ` : `${flag} `}${path}`).join(", ") || "no input files were read";
   return retryPreview(
     context,
     `issuemd: E132 inputs changed since the preview (${named}) (expected ${gate.inputs}, now ${actual}); re-run with --dry-run\n`,

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
@@ -60,7 +60,7 @@ test("sync --expunged --dry-run previews the marker; applying it clears W282 and
   expect(preview.stderr).toContain("apply this reviewed operation:");
   expect(preview.stderr).toContain("next:");
   expect(read(path)).toBe(before);
-  const snapshot = /--if-unchanged ([0-9a-f]{16})/.exec(preview.stderr)?.[1];
+  const snapshot = /--if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{48})?)/.exec(preview.stderr)?.[1];
   expect(snapshot).toBeTruthy();
   const applied = await run(["sync", path, "--expunged", "--if-unchanged", snapshot!]);
   expect(applied.code).toBe(0);
@@ -70,7 +70,9 @@ test("sync --expunged --dry-run previews the marker; applying it clears W282 and
   expect(again.stdout).toBe("(no changes)\n");
 });
 
-const snapshotOf = (stderr: string) => /--if-unchanged ([0-9a-f]{16})/.exec(stderr)![1]!;
+// #326: the retired set depends on the archive, so apply takes the full S-I
+// the preview prints; a bare snapshot is refused (see the test below).
+const snapshotOf = (stderr: string) => /--if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{48})?)/.exec(stderr)![1]!;
 const syncExpunged = async (path: string) => {
   const preview = await run(["sync", path, "--expunged", "--dry-run"]);
   expect(preview.code).toBe(0);
@@ -109,5 +111,49 @@ test.skipIf(!archiveWrites)("an id held only by a moved round's table in the arc
   expect((await report(path)).w282[0]!.missingIds).toEqual([2, 3, 5, 6]);
   expect((await syncExpunged(path)).code).toBe(0);
   expect(read(path)).toContain("<!-- issuemd:expunged: 2-3,5-6 -->");
+});
+
+// dogfood #326: the ids `sync --expunged` retires are chosen partly from the
+// archive (an id a moved round's table holds is not a gap). The preview token
+// must bind that read: an archive that changes after the preview, with the
+// ledger untouched, must refuse the old token instead of retiring a different
+// set than the one reviewed.
+test.skipIf(!archiveWrites)("sync --expunged refuses an apply when the archive changed after the preview", async () => {
+  const dir = join(root, `readset${++seq}`);
+  mkdirSync(dir);
+  const path = join(dir, "ledger.md");
+  writeFileSync(path, readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8"));
+  const stamp = (n: number) => ` <!-- issuemd:seq ${n} 2026-12-02 -->`;
+  const body = ["**复测记录（2026-11-01）**" + stamp(1), "一轮", "", "| 编号 | 摘要 |", "|---|---|", "| 4 | 旧引用 |", "",
+    "**复测记录（2026-11-02）**" + stamp(2), "二轮", "", "**验收判据**", "- 甲", ""].join("\n");
+  writeFileSync(join(dir, "body.md"), body);
+  expect((await run(["new", path, "--title", "t1", "--body-file", join(dir, "body.md")])).code).toBe(0);
+  const dry = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
+  expect((await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--if-unchanged", /snapshot: ([0-9a-f]{16})/.exec(dry.stderr)![1]!])).code).toBe(0);
+  writeFileSync(path, read(path).replace("<!-- issuemd:high-water: 1 -->", "<!-- issuemd:high-water: 6 -->"));
+  const before = read(path);
+  const preview = await run(["sync", path, "--expunged", "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  const token = JSON.parse(preview.stdout).ifUnchanged as string;
+  expect(token).toMatch(/^[0-9a-f]{16}-[0-9a-f]{48}$/);
+  // The archive decides that #4 is not a gap; removing it changes the set to
+  // {2,3,4,5,6}, so the reviewed token must no longer apply.
+  renameSync(path.replace(/\.md$/, ".archive.md"), join(dir, "moved-away.archive.md"));
+  expect(read(path)).toBe(before);
+  const applied = await run(["sync", path, "--expunged", "--if-unchanged", token]);
+  expect(applied.code).toBe(4);
+  expect(read(path)).toBe(before);
+});
+
+test("sync --expunged refuses a bare snapshot and asks for the S-I the preview printed", async () => {
+  const path = fresh(gapped);
+  const preview = await run(["sync", path, "--expunged", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const bare = /snapshot: ([0-9a-f]{16})\b/.exec(preview.stderr)?.[1];
+  expect(bare).toBeTruthy();
+  const applied = await run(["sync", path, "--expunged", "--if-unchanged", bare!]);
+  expect(applied.code).toBe(4);
+  expect(applied.stderr).toContain("S-I");
+  expect(read(path)).toBe(gapped);
 });
 
