@@ -57,7 +57,9 @@ export function writeBlockReason(raw: Buffer): "utf8" | "eol" | undefined {
 export function loadWritable(context: RunContext, file: string, expected?: string): Loaded | CliResult {
   if (file === "-") return err("issuemd: write commands do not support stdin ('-')\n", 2);
   try {
-    const path = ledgerFilePath(file);
+    const path = ledgerFilePath(file, () => {
+      if (!context.target) context.ledgerMissing = true;
+    });
     context.target = { file, path };
     if (!statSync(path).isFile()) return err(`issuemd: cannot open '${file}': expected a regular file\n`, 2);
     const links = statSync(path).nlink;
@@ -99,8 +101,6 @@ export function loadWritable(context: RunContext, file: string, expected?: strin
     }
     return { doc, lines, path, links, snapshot };
   } catch (e) {
-    const { code, syscall } = e as NodeJS.ErrnoException;
-    if (code === "ENOENT" && syscall === "lstat" && !context.target) context.ledgerMissing = true;
     return openFailure(file, e);
   }
 }

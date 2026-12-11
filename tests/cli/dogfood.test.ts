@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
 import { run } from "../../src/cli.js";
@@ -69,6 +69,17 @@ describe("#298 missing ledger discovery", () => {
     expect(result.code).toBe(2);
     expect(JSON.parse(result.stdout)).not.toHaveProperty("nextCommand");
     expect(existsSync(join(dir, "missing directory"))).toBe(false);
+  });
+
+  test.skipIf(skipOnWin32("creating a file symlink may require privileges on Windows"))("a dangling ledger symlink is not a missing ledger entry", async () => {
+    const target = join(dir, "absent link target.md");
+    const path = join(dir, "dangling ledger.md");
+    symlinkSync(target, path);
+    const result = await run(["new", path, "--title", "example", "--json"]);
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout)).not.toHaveProperty("nextCommand");
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(existsSync(target)).toBe(false);
   });
 
   test("other missing-file failures never offer to create a ledger", async () => {
