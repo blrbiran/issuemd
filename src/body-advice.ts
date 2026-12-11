@@ -8,7 +8,7 @@ import { writeBlockReason, adviceGate, archivePointersAfterPublishing } from "./
 import { reliedPointers } from "./archive-edit-plans.js";
 import { ledgerFilePath } from "./cli-shared.js";
 import { statSync } from "node:fs";
-import { decodeDocument, joinDocument } from "./io.js";
+import { decodeDocument, joinDocument, sha256Hex } from "./io.js";
 import { SiblingScan, archiveWritesSupported, probeArchive } from "./archive-file.js";
 import { freedIdsWithArchiveFacts, movesFreeNothing } from "./drop.js";
 import { archiveForReservations, readArchiveReservationFacts } from "./archive-reservations.js";
@@ -71,7 +71,7 @@ export function checkBodyAdvice(file: string, ledger: ReturnType<typeof parseLed
       const path = ledgerFilePath(file);
       const stat = statSync(path);
       if (!stat.isFile()) return;
-      const doc = { ...decodeDocument(raw), stat };
+      const doc = { ...decodeDocument(raw), stat: { ...stat, sha256: sha256Hex(raw) } };
       // Round 61: the report is final, so its errors are the same ones the
       // old path recomputed; reuse them and let the gate reuse the parsed
       // source instead of parsing it a second time.

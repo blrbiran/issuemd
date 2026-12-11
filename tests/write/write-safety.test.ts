@@ -129,6 +129,22 @@ describe("write safety", () => {
     expect(readdirSync(dir).sort()).toEqual(entries);
   });
 
+  // On real Windows (CI run 48796360314) a same-size, same-mtime replacement
+  // passed the dev/ino/size/mtime/ctime comparison and was overwritten. The
+  // identity fields are not a trustworthy "same file" test there, so the
+  // decision must rest on the bytes. A forged identity that matches every
+  // stat field while the content differs must still be stale.
+  test("a stat identity that matches while the bytes changed is still stale", () => {
+    const path = file("forged.md", "# Old\n");
+    const snapshot = readDocument(path);
+    writeFileSync(path, "# New\n");
+    utimesSync(path, new Date(snapshot.stat.mtimeMs), new Date(snapshot.stat.mtimeMs));
+    const now = statSync(path);
+    const forged = { ...snapshot.stat, dev: now.dev, ino: now.ino, size: now.size, mtimeMs: now.mtimeMs, ctimeMs: now.ctimeMs };
+    expect(writeAtomically(path, "# Lost\n", forged)).toEqual({ ok: false, stale: true });
+    expect(read(path).toString()).toBe("# New\n");
+  });
+
   test("a change during temp-file fsync aborts the replacement and cleans up", () => {
     const path = file("publish-race.md", "# Original\n");
     const io = pathToFileURL(built("src/io.js")).href;

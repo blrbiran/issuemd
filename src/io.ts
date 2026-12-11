@@ -1,12 +1,21 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync,
   readFileSync, unlinkSync, writeFileSync, type Stats,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { replaceFile, writeBufferSegmentsAtomically } from "./sidecar-write.js";
+import { digestFile, replaceFile, writeBufferSegmentsAtomically } from "./sidecar-write.js";
 
 type ExpectedStat = Pick<Stats, "dev" | "ino" | "size" | "mtimeMs" | "ctimeMs">;
+/**
+ * The identity a reader hands a writer: the stat it saw, and the sha256 of
+ * the bytes it read. The bytes are the only platform-independent proof that
+ * the file is still the one that was read: on real Windows the stat fields
+ * can match a different file with the same size and mtime (CI run
+ * 48796360314), so `writeAtomically` decides on `sha256`, and uses `stat`
+ * only as a cheap pre-filter.
+ */
+type SnapshotIdentity = ExpectedStat & { sha256: string };
 
 export type Document = {
   /** Source with BOM removed and CRLF normalised to LF. */
@@ -14,7 +23,7 @@ export type Document = {
   bom: boolean;
   eol: "\n" | "\r\n";
   finalNewline: boolean;
-  stat: ExpectedStat;
+  stat: SnapshotIdentity;
 };
 
 function sameSnapshot(a: ExpectedStat, b: ExpectedStat): boolean {
@@ -22,7 +31,11 @@ function sameSnapshot(a: ExpectedStat, b: ExpectedStat): boolean {
     a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
 }
 
-export function readRaw(path: string): { raw: Buffer; stat: ExpectedStat } {
+export function sha256Hex(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+export function readRaw(path: string): { raw: Buffer; stat: SnapshotIdentity } {
   const fd = openSync(path, "r");
   let raw: Buffer;
   let stat: Stats;
@@ -35,7 +48,7 @@ export function readRaw(path: string): { raw: Buffer; stat: ExpectedStat } {
   } finally {
     closeSync(fd);
   }
-  return { raw, stat };
+  return { raw, stat: { ...stat, sha256: sha256Hex(raw) } };
 }
 
 export function decodeDocument(raw: Buffer): Omit<Document, "stat"> {
@@ -70,13 +83,33 @@ function currentFile(path: string): Stats | undefined {
   }
 }
 
+/** The sha256 at `path` read through an fd that never follows a link, or undefined when it is not a regular file. */
+function currentSha(path: string): string | undefined {
+  const noFollow = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, noFollow);
+    const stat = fstatSync(fd);
+    return stat.isFile() ? digestFile(fd, stat).sha : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd != null) closeSync(fd);
+  }
+}
+
 export function writeAtomically(
   path: string,
   content: string,
-  expected: ExpectedStat,
+  expected: SnapshotIdentity,
   /** Last check right before the rename (round 38: the writer still holds its lock). */
   stillOwned?: () => boolean,
 ): { ok: true } | { ok: false; stale: true } | { ok: false; lockLost: true } {
+  // The bytes, not the stat fields, decide: on real Windows the stat fields
+  // can match a different file of the same size and mtime (CI run
+  // 48796360314). stat stays as a cheap pre-filter; the digest is read once,
+  // right before the rename, where it is safety-relevant (the frames and
+  // target branches also hold the lock and have compared the bytes under it).
   const before = currentFile(path);
   if (before && !before.isFile()) throw new Error("expected a regular file (symbolic links are unsupported)");
   if (!before || !sameSnapshot(expected, before)) return { ok: false, stale: true };
@@ -92,12 +125,12 @@ export function writeAtomically(
     } finally {
       closeSync(fd);
     }
-    // An external writer can still run between lstat and rename. Check the
-    // path immediately before replacing it to keep that window as small as possible.
+    // An external writer can still run between the check above and rename.
+    // Check right before replacing it to keep that window as small as possible.
     // (On Windows the check runs again before every retry of the rename.)
     const refused = replaceFile(temp, path, () => {
       const now = currentFile(path);
-      if (!now?.isFile() || !sameSnapshot(expected, now)) return { ok: false as const, stale: true as const };
+      if (!now?.isFile() || !sameSnapshot(expected, now) || currentSha(path) !== expected.sha256) return { ok: false as const, stale: true as const };
       if (stillOwned && !stillOwned()) return { ok: false as const, lockLost: true as const };
       return undefined;
     });

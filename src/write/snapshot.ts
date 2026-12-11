@@ -20,7 +20,7 @@ import { retryPreview } from "../cli-token.js";
 import { bindWriteSource, type EditSource } from "../edit-plan.js";
 import { archiveWritesSupported, prepareArchive, prepareArchiveForSelection, readArchivedFrame, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
 import { noteHistory, type CloseNote, type CloseNoteInventory } from "../close-notes.js";
-import { decodeDocument, joinDocument, type Document } from "../io.js";
+import { decodeDocument, joinDocument, sha256Hex, type Document } from "../io.js";
 import { parseLedger, prunableArchive } from "../ledger.js";
 import { checkParsedLedger } from "../ledger-check.js";
 import { foldClaims } from "../archive-check-facts.js";
@@ -354,7 +354,7 @@ function openWithManifest(context: RunContext, file: string, manifest: string, v
   if (blocked === "utf8" || blocked === "eol" || captured.ledger.bytes.toString("latin1").includes("\r") && !captured.ledger.bytes.toString("latin1").includes("\r\n")) {
     return err(`${verb}: the ledger is not clean UTF-8 with one line-ending style; normalise it first\n`, 2);
   }
-  const doc: Document = { ...decodeDocument(captured.ledger.bytes), stat: captured.ledger.stat };
+  const doc: Document = { ...decodeDocument(captured.ledger.bytes), stat: { ...captured.ledger.stat, sha256: sha256Hex(captured.ledger.bytes) } };
   const lines = doc.text === "" ? [] : (doc.finalNewline ? doc.text.slice(0, -1) : doc.text).split("\n");
   const content = joinDocument(lines, doc);
   const ledger = parseLedger(content);
