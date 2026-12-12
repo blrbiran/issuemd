@@ -62,6 +62,7 @@ export const COMMANDS = {
     usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]",
     options: ["bodies", "keep", "section", "criteria-manifest", "close-notes", "dry-run", "if-plan", "json"],
   },
+  archive: { mode: "write", usage: "issuemd archive FILE --adopt SOURCE (--dry-run | --if-plan TOKEN) [--json]", options: ["adopt", "dry-run", "if-plan", "json"] },
   adopt: { mode: "write", usage: "issuemd adopt   FILE [--dry-run] [--report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
   unlock: { mode: "standalone", usage: "issuemd unlock  FILE (--dry-run | --confirm) [--legacy] [--json]", options: ["dry-run", "confirm", "legacy", "json"] },
 } as const satisfies Record<string, CommandSpec>;
@@ -258,6 +259,9 @@ const OPTION_HELP: Record<string, string> = {
   ids: "--ids <LIST>              sync --expunged: retire only these ids (a comma list and ranges, repeatable),\n" +
     "                            e.g. --ids '1-10,15'; the rest stay reported by W282.\n" +
     "                            sync --criteria-labels: preview only these open issues, e.g. --ids '2,4a'.",
+  adopt: "--adopt SOURCE            archive: verify the source archive's owner and the ledger's pointers, then\n" +
+    "                            create the missing <stem>.archive.md with the same frame bytes. Preview first,\n" +
+    "                            then run its next command. Archive writes are unavailable on Windows.",
   "archive-lost":
     "--archive-lost            sync: when <stem>.archive.md is missing for good, turn every pointer into it into a\n" +
     "                            visible '> 外移内容已丢失：…' line (lost criteria cells end in （全文已丢失）); irreversible.\n" +

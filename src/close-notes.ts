@@ -388,20 +388,20 @@ function readMovedNote(archive: NoteFrameSource, pointer: CloseNotePointer): { n
   const found = archive.find("close-note", pointer.key, pointer.sha16);
   if ("missing" in found) return { reason: `no close-note frame for ${pointer.key} with sha256 ${pointer.sha16}` };
   if ("ambiguous" in found) return { reason: `sha256 ${pointer.sha16} matches ${found.ambiguous.length} close-note frames for ${pointer.key}` };
-  const payload = found.frame.payload;
+  const parsed = parseMovedNotePayload(pointer.key, found.frame.payload);
+  if (!parsed) return { reason: `the close-note frame for ${pointer.key} is not a close note frame for that key` };
+  const { line } = pointer;
+  const { id, key, date, lines, supersedes } = parsed;
+  return { note: { id, key, date, line, start: line, end: line, lines, archived: true, ...(supersedes ? { supersedes } : {}) } };
+}
+
+export function parseMovedNotePayload(key: string, payload: readonly string[]) {
   const head = heading.exec(payload[0] ?? "");
   const meta = marker.exec(payload[1] ?? "");
   const frame = head && meta ? readFrame(payload, 1, Number(meta[4])) : undefined;
   if (!head || !meta || !frame || frame.end !== payload.length || owner(head[1]) !== head[1] || head[1] !== meta[1] ||
-      `${meta[1]}.${meta[2]}` !== pointer.key || !validDate(head[2]!)) {
-    return { reason: `the close-note frame for ${pointer.key} is not a close note frame for that key` };
-  }
-  return {
-    note: {
-      id: head[1]!, key: pointer.key, date: head[2]!, line: pointer.line, start: pointer.line, end: pointer.line,
-      lines: frame.payload, archived: true, ...(meta[3] ? { supersedes: meta[3] } : {}),
-    },
-  };
+      `${meta[1]}.${meta[2]}` !== key || !validDate(head[2]!)) return undefined;
+  return { id: head[1]!, key, date: head[2]!, lines: frame.payload, ...(meta[3] ? { supersedes: meta[3] } : {}) };
 }
 
 /**

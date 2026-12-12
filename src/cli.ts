@@ -313,6 +313,8 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
       return (await import("./commands/sync.js")).cmdSync(context, positionals.slice(1), values);
     case "compact":
       return (await closeVerbs()).cmdCompact(context, positionals.slice(1), values);
+    case "archive":
+      return (await import("./commands/archive.js")).cmdArchive(context, positionals.slice(1), values);
     case "adopt":
       return (await adoptVerb()).cmdAdopt(context, positionals.slice(1), values);
     case "unlock":

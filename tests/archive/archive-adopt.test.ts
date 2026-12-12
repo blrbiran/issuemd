@@ -1,0 +1,169 @@
+import { afterEach, expect, test } from "bun:test";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
+import { run } from "../../src/cli.js";
+import { __setTestHook } from "../../src/io.js";
+import { archiveWrites, canonical, tempDir } from "../kit.js";
+
+const root = tempDir("issuemd-archive-adopt-");
+let sequence = 0;
+
+async function copiedLedger() {
+  const dir = join(root, String(++sequence));
+  mkdirSync(dir);
+  const original = join(dir, "old.md");
+  const ledger = join(dir, "copied ledger.md");
+  const source = join(dir, "old.archive.md");
+  const destination = join(dir, "copied ledger.archive.md");
+  writeFileSync(original, canonical);
+  expect((await run(["close", original, "2"])).code).toBe(0);
+  renameSync(original, ledger);
+  const argv = ["archive", ledger, "--adopt", source];
+  const preview = async () => {
+    const result = await run([...argv, "--dry-run", "--json"]);
+    expect(result.code).toBe(0);
+    const receipt = JSON.parse(result.stdout);
+    expect(receipt.nextCommand).toContain("--if-plan");
+    return [...argv, "--if-plan", receipt.plan];
+  };
+  return { ledger, source, destination, argv, preview };
+}
+
+afterEach(() => {
+  __setTestHook(undefined);
+  delete process.env.ISSUEMD_TEST_HOOKS;
+});
+
+test.skipIf(!archiveWrites)("adopts a renamed ledger's archive and rewrites only the owner header", async () => {
+  const { ledger, source, destination, preview, argv } = await copiedLedger();
+  const ledgerBytes = readFileSync(ledger);
+  const sourceBytes = readFileSync(source);
+  const suffix = sourceBytes.subarray(sourceBytes.indexOf(10, sourceBytes.indexOf(10) + 1));
+  expect((await run(argv)).code).toBe(2);
+  const apply = await preview();
+  expect(existsSync(destination)).toBe(false);
+  expect((await run(apply)).code).toBe(0);
+  expect(readFileSync(destination)).toEqual(Buffer.concat([Buffer.from(ARCHIVE_HEADER("copied ledger.md").join("\n")), suffix]));
+  expect(readFileSync(ledger)).toEqual(ledgerBytes);
+  expect(readFileSync(source)).toEqual(sourceBytes);
+  expect((await run(["check", ledger, "--strict"])).code).toBe(0);
+  expect((await run([...argv, "--dry-run"])).code).toBe(3);
+});
+
+test.skipIf(!archiveWrites)("refuses an unverifiable owner, missing frame, damaged tail, and duplicate frame", async () => {
+  const { source, destination, argv } = await copiedLedger();
+  const valid = readFileSync(source, "utf8");
+  const header = ARCHIVE_HEADER("old.md").join("\n");
+  const unrelated = serializeArchiveFrame({ kind: "body", key: "2", date: "2026-12-01", payload: ["unrelated"] });
+  const badKey = serializeArchiveFrame({ kind: "criteria", key: "2", date: "2026-12-01", payload: ["criteria"] }).join("\n").replace("key=2", "key=invalid");
+  const badNote = serializeArchiveFrame({ kind: "close-note", key: "2.1", date: "2026-12-01", payload: ["not a close note"] }).join("\n");
+  for (const bad of [
+    valid.replace("ledger=old.md", "ledger=other.md"),
+    `${header}\n\n${unrelated.join("\n")}\n`,
+    `${valid}\n### torn\n`,
+    valid + valid.slice(header.length),
+    `${valid}\n${badKey}\n`,
+    `${valid}\n${badNote}\n`,
+  ]) {
+    writeFileSync(source, bad);
+    expect((await run([...argv, "--dry-run"])).code).toBe(3);
+    expect(existsSync(destination)).toBe(false);
+  }
+});
+
+test.skipIf(!archiveWrites)("verifies a nested evidence pointer and preserves inter-frame spacing and EOF", async () => {
+  const { ledger, source, destination, argv, preview } = await copiedLedger();
+  const evidence = ["历史证据"];
+  const evidenceSha = payloadSha(evidence).slice(0, 16);
+  const body = [
+    "**外移记录**：旧复核", `<!-- issuemd:archived kind=evidence key=2 sha256=${evidenceSha} -->`,
+    "```md", "<!-- issuemd:archived kind=evidence key=2 sha256=0000000000000000 -->", "```",
+  ];
+  const bodySha = payloadSha(body).slice(0, 16);
+  const oldSha = parseArchive(readFileSync(source)).frames[0]!.sha256.slice(0, 16);
+  const ledgerText = readFileSync(ledger, "utf8");
+  expect(ledgerText).toContain(oldSha);
+  writeFileSync(ledger, ledgerText.replace(oldSha, bodySha));
+  const header = ARCHIVE_HEADER("old.md").join("\n");
+  const bodyFrame = serializeArchiveFrame({ kind: "body", key: "2", date: "2026-12-01", payload: body }).join("\n");
+  writeFileSync(source, `${header}\n\n${bodyFrame}`);
+  const missing = await run([...argv, "--dry-run"]);
+  expect(missing.code).toBe(3);
+  expect(missing.stderr).toContain(`evidence 2 sha256 ${evidenceSha} has no matching frame`);
+  const evidenceFrame = serializeArchiveFrame({ kind: "evidence", key: "2", date: "2026-12-01", payload: evidence, label: "复核", blocks: 1 }).join("\n");
+  const suffix = `\n\n${bodyFrame}\n\n\n${evidenceFrame}`;
+  writeFileSync(source, header + suffix);
+  expect((await run(await preview())).code).toBe(0);
+  expect(readFileSync(destination, "utf8")).toBe(ARCHIVE_HEADER("copied ledger.md").join("\n") + suffix);
+});
+
+test.skipIf(!archiveWrites)("refuses an identical source or ledger replacement after preview", async () => {
+  const { ledger, source, destination, preview } = await copiedLedger();
+  for (const input of [source, ledger]) {
+    const apply = await preview();
+    renameSync(input, `${input}.before`);
+    copyFileSync(`${input}.before`, input);
+    expect((await run(apply)).code).toBe(4);
+    expect(existsSync(destination)).toBe(false);
+  }
+});
+
+test.skipIf(!archiveWrites)("checks the source again at publication and never replaces a competing destination", async () => {
+  const { source, destination, preview } = await copiedLedger();
+  const sourceBytes = readFileSync(source);
+  const apply = await preview();
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook((stage) => {
+    if (stage === "archive-link") writeFileSync(source, Buffer.concat([sourceBytes, Buffer.from("\n")]));
+  });
+  expect((await run(apply)).code).toBe(4);
+  expect(existsSync(destination)).toBe(false);
+  const afterSourceChange = await preview();
+  __setTestHook((stage) => { if (stage === "archive-link") writeFileSync(destination, "competing bytes"); });
+  expect((await run(afterSourceChange)).code).toBe(4);
+  expect(readFileSync(destination, "utf8")).toBe("competing bytes");
+});
+
+test.skipIf(!archiveWrites)("a replaced staging entry is neither published nor removed", async () => {
+  const { destination, preview } = await copiedLedger();
+  const apply = await preview();
+  const dir = dirname(destination);
+  let replacement: string | undefined;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook((stage) => {
+    if (stage !== "archive-link") return;
+    replacement = join(dir, readdirSync(dir).find((name) => /^\.issuemd-.*\.tmp$/.test(name))!);
+    renameSync(replacement, `${replacement}.original`);
+    writeFileSync(replacement, "unreviewed bytes");
+  });
+  expect((await run(apply)).code).toBe(4);
+  expect(existsSync(destination)).toBe(false);
+  expect(readFileSync(replacement!, "utf8")).toBe("unreviewed bytes");
+});
+
+test.skipIf(!archiveWrites)("directory fsync failure reports the published archive and uncertain durability", async () => {
+  const { destination, preview } = await copiedLedger();
+  const apply = await preview();
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook((stage) => {
+    if (stage === "fsync-dir") throw Object.assign(new Error("directory fsync denied"), { code: "EPERM" });
+  });
+  const result = await run(apply);
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain("durability not confirmed");
+  expect(existsSync(destination)).toBe(true);
+});
+
+test("archive adoption refuses writes under the Windows policy", async () => {
+  const previous = process.env.ISSUEMD_TEST_PLATFORM;
+  process.env.ISSUEMD_TEST_PLATFORM = "win32";
+  try {
+    const result = await run(["archive", "ledger.md", "--adopt", "old.archive.md", "--dry-run"]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("Windows");
+  } finally {
+    if (previous === undefined) delete process.env.ISSUEMD_TEST_PLATFORM;
+    else process.env.ISSUEMD_TEST_PLATFORM = previous;
+  }
+});

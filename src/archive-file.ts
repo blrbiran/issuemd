@@ -243,7 +243,7 @@ const closeNoteKey = (key: string) => {
 };
 
 /** A section key is `s-` + 12 hex, a close-note key `ID.N`; every other kind is keyed by a canonical issue id. */
-const validFrameKey = (kind: FrameKind, key: string) => FRAME_KINDS.includes(kind) &&
+export const validFrameKey = (kind: string, key: string) => (FRAME_KINDS as readonly string[]).includes(kind) &&
   (kind === "section" ? SECTION_KEY.test(key) : kind === "close-note" ? closeNoteKey(key) : canonicalKey(key));
 
 /** Heading text a person typed: one line, and never a comment terminator (round 36 spec §2). */
@@ -1237,12 +1237,37 @@ function sameIdentity(prepared: PreparedPublication, stat: { dev: number; ino: n
   return prepared.current !== undefined && stat.dev === prepared.current.dev && stat.ino === prepared.current.ino;
 }
 
+type NewArchive = Pick<PreparedArchive, "name" | "path" | "ledgerName" | "ledgerMode">;
+
+/** Prepare a create-only archive operation without opening an existing destination. */
+export function archiveAdoptionTarget(ledgerPath: string): NewArchive | ArchiveRefusal {
+  const location = archiveWriteLocation(ledgerPath);
+  if ("refusal" in location) return location;
+  const { name, path, ledgerName, ledger } = location;
+  if (lstatSync(path, { throwIfNoEntry: false })) {
+    return { refusal: `'${path}' already exists; adoption requires an absent destination`, code: 3 };
+  }
+  return { name, path, ledgerName, ledgerMode: ledger.mode & 0o7777 };
+}
+
+type ArchiveCreation = ReturnType<typeof fsyncDir> & { identity?: Stats; cleanupWarning?: string };
+const sameArchiveInode = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino;
+
 /** Create the archive file without ever overwriting one (S3): tmp → fsync → link → unlink. */
-function createArchive(prepared: PreparedPublication, data: Buffer, stillOwned?: () => boolean): ArchiveRefusal | { lockLost: true } | { durable: boolean; code?: string } {
+function createArchive(
+  prepared: NewArchive,
+  data: Buffer,
+  stillOwned?: () => boolean,
+  beforeLink?: () => ArchiveRefusal | undefined,
+): ArchiveRefusal | { lockLost: true } | ArchiveCreation {
   const temp = join(dirname(prepared.path), `.issuemd-${randomUUID()}.tmp`);
   const fd = openSync(temp, "wx", 0o600);
+  let staged: Stats | undefined;
+  let linked = false;
+  let cleanupWarning: string | undefined;
   try {
     try {
+      if (beforeLink) staged = fstatSync(fd);
       let written = 0;
       while (written < data.length) written += writeSync(fd, data, written, data.length - written);
       faultPoint("tmp-written");
@@ -1255,7 +1280,28 @@ function createArchive(prepared: PreparedPublication, data: Buffer, stillOwned?:
     if (stillOwned && !stillOwned()) return { lockLost: true };
     try {
       testStage("archive-link");
+      if (staged) {
+        const original = staged;
+        const changed = { refusal: "the staged archive was replaced or changed before publication", code: 4 as const };
+        let verified: Stats | undefined;
+        try {
+          verified = withRegularFileNoFollow(temp, (stageFd, stat) =>
+            sameArchiveInode(original, stat) && (stat.mode & 0o7777) === prepared.ledgerMode && stat.nlink === 1 &&
+            matchesFile(stageFd, stat.size, data, Buffer.alloc(0)) ? stat : undefined);
+        } catch (error) {
+          if (sidecarReadChanged(error)) return changed;
+          throw error;
+        }
+        if (!verified) return changed;
+        const refused = beforeLink?.();
+        if (refused) return refused;
+        if (stillOwned && !stillOwned()) return { lockLost: true };
+        const entry = lstatSync(temp, { throwIfNoEntry: false });
+        if (!entry || !sameArchiveInode(verified, entry) || entry.size !== verified.size ||
+            entry.mtimeMs !== verified.mtimeMs || entry.ctimeMs !== verified.ctimeMs) return changed;
+      }
       linkSync(temp, prepared.path);
+      linked = true;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "EEXIST") return { refusal: `'${prepared.name}' appeared while this write was running; nothing written. Retry`, code: 4 };
@@ -1268,10 +1314,36 @@ function createArchive(prepared: PreparedPublication, data: Buffer, stillOwned?:
   } finally {
     // Before the link the tmp is the only copy of nothing; after it, the
     // archive name holds the inode and the tmp name is just a second link.
-    unlinkSync(temp);
+    try {
+      const entry = staged && lstatSync(temp, { throwIfNoEntry: false });
+      if (!staged || (entry && sameArchiveInode(staged, entry))) unlinkSync(temp);
+    } catch (error) {
+      if (!linked || !staged) throw error;
+      cleanupWarning = `note: published '${prepared.name}'; could not remove staging file '${temp}' (${(error as Error).message})\n`;
+    }
   }
-  faultPoint("tmp-unlinked");
-  return fsyncDir(dirname(prepared.path));
+  try {
+    faultPoint("tmp-unlinked");
+    return { ...fsyncDir(dirname(prepared.path)), ...(staged && { identity: staged, cleanupWarning }) };
+  } catch (error) {
+    if (!staged) throw error;
+    return { durable: false, code: (error as NodeJS.ErrnoException).code, identity: staged, cleanupWarning };
+  }
+}
+
+/** Link the verified copy under the ledger lock, then read back its exact bytes. */
+export function publishAdoptedArchive(target: NewArchive, data: Buffer, ownsLock: () => boolean, beforeLink: () => ArchiveRefusal | undefined) {
+  const created = createArchive(target, data, ownsLock, beforeLink);
+  if ("refusal" in created || "lockLost" in created) return created;
+  try {
+    const equal = withRegularFileNoFollow(target.path, (fd, stat) =>
+      sameArchiveInode(created.identity!, stat) && matchesFile(fd, stat.size, data, Buffer.alloc(0)));
+    const entry = lstatSync(target.path, { throwIfNoEntry: false });
+    if (equal && entry && sameArchiveInode(created.identity!, entry)) return created;
+  } catch (error) {
+    return { refusal: `'${target.path}' was published but could not be verified: ${(error as Error).message}`, code: 3 as const };
+  }
+  return { refusal: `'${target.path}' did not read back as written; the ledger was not changed`, code: 3 as const };
 }
 
 /** Scan the proved bytes. Retain the indexed fence precheck on damaged history. */
