@@ -44,6 +44,7 @@
 - **诊断。** #334/#339 共享归档原因不再附 close 专用选项；只有可用的 close 分支提示保留或删除正文。EPERM 探测拒绝不等于文件只读，`compaction.probeDenied` 带 errno，写仍保守拒绝；整理后请在测试者原沙箱复测。#336 改用预演 `next:`，#337 不输出假冒可直接执行的 `--status S`，#312 给不冲突的轮次限定标签，#324 给无可重命名标签时的 `criteria` 出口。#330 保留 `--to` 相对 cwd、marker 相对台账 realpath 的规则，补帮助与预演。
 - **#278 / #27。** 单章加可比旧轮在完整夹具上实测 `check` 与预演同为 60 B，不可比同为 0 B；不猜排序。复用既有帧拆 run 时用 `items[].selectedBytes` 对照 `check.compaction.bytes`，`runs[].bytes` 仍是实际物理帧字节。裸短十六进制歧义继续按启发式，thread id 用行内代码，不加猜测规则。
 - **验收。** 两次独立审阅与后续终审，后者无 Critical/Important；本轮保留三项小边界：非法台账仍可先拒绝 `new`，`selectedBytes` 在有拆分的应用回执也给出，极小的归档竞态拒绝仍可能重复 `nothing written`。typecheck；冻结执行器与定向契约 **494 过**；Windows 策略模拟定向 **24 过 / 5 跳过**；本地 `main` 全量 **2,901 过 / 1 跳过 / 0 失败**（249 套件）。首跑两项失败均因旧回执变异定位，修复并复跑，未改门限。黄金 **10,761/10,761**；构建及 npm link 的 0.2.0 冒烟通过。
+- **远端首跑。** Linux 完整工作流绿；真实 Windows 唯一失败是 `archive-publish` 的措辞断言：Windows 只读属性的 access 探测返回 EPERM，按新契约只说明「无法确认写权限」，不能归因为 POSIX 模式位。补齐原生 Windows 与 POSIX 的断言分支，保留 exit 2、零落盘保护和平台门槛；第二次结果按当前 `main` 现查。
 - **兼容证据。** [设计与审阅裁定](../superpowers/specs/2026-12-12-dogfood-reviewed-contracts-design.md) · [计划](../superpowers/plans/2026-12-12-dogfood-reviewed-contracts.md) · [逐 ID 迁移](../superpowers/specs/2026-12-12-reviewed-contracts-golden-migration.json)。复核 3,069 个 ID、6,038 个平台差分（含 958 退役用例）；新拒绝没有文件变化，8,061 未涉及用例及所有夹具保持一致，不退役测试。
 - **后续。** 优先考虑 #332 的逻辑轮次合组及旧令牌版本迁移；不能只改排序。#340 历史孤儿清理与外部目标检索拆开定契约。#322 保留原位定位桩；不追 #27 裸片段消噪、#261 逐条 note manifest、#307 后缀迁移或 #308 通用 v4 除非有新用例证据。#262 如再优先做，先对照 W268 的真阳性守卫。#341 等项目状态确需扩展再定。
 

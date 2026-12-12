@@ -312,7 +312,16 @@ test("a read-only archive file is refused with 2", () => {
   if (process.getuid?.() === 0) return; // root ignores the mode
   const result = refusal(prepareArchive(ledger));
   expect(result.code).toBe(2);
-  expect(result.refusal).toContain("the archive is read-only");
+  if (process.platform === "win32") {
+    // Windows' read-only attribute makes access(W_OK) return EPERM, not
+    // POSIX EACCES. The probe cannot infer the cause from EPERM alone.
+    expect(result.probeDenied).toBe("EPERM");
+    expect(result.refusal).toContain("cannot verify write access");
+    expect(result.refusal).not.toContain("the archive is read-only");
+  } else {
+    expect(result.refusal).toContain("the archive is read-only");
+    expect(result.probeDenied).toBeUndefined();
+  }
   expect(result.refusal).not.toContain("--keep-body");
 });
 
