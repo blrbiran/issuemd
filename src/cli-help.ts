@@ -33,11 +33,11 @@ export const COMMANDS = {
   read: { mode: "read", usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\"|\"### TITLE\" --archived [--occurrence N]", options: ["archived", "occurrence"] },
   new: { mode: "write", usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-empty-body", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   close: { mode: "write", tagId: true, usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]\n" +
-    "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] (--dry-run | --if-unchanged S[-I]) [--json]\n" +
+    "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I]) [--json]\n" +
     "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto | --summary none] (--dry-run | --if-unchanged S-I) [--json]\n" +
     "                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
     "                or: issuemd close FILE ID --notes-to-archive --keep-latest N (--dry-run | --if-unchanged S-I) [--json]",
-  options: ["status", "criteria", "criteria-file", "replace-archived-criteria", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "notes-to-archive", "keep-latest", "if-plan", "dry-run", "archive-patch", "if-unchanged", "json"] },
+  options: ["status", "criteria", "criteria-file", "replace-archived-criteria", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "notes-manifest", "notes-dir", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "notes-to-archive", "keep-latest", "if-plan", "dry-run", "archive-patch", "if-unchanged", "json"] },
   reopen: { mode: "write", tagId: true, usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { mode: "write", tagId: true, usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { mode: "write", tagId: true, usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
@@ -133,6 +133,9 @@ const OPTION_HELP: Record<string, string> = {
   before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
   note: "--note <TEXT>             close/narrow: one-line review note; close on an open issue needs --status",
   "note-file": "--note-file <path|->      close/narrow: read the review note from a file or stdin",
+  "notes-manifest": "--notes-manifest <PATH>   batch close: optional per-ID notes from {\"version\":1,\"items\":[{\"id\":\"ID\",\"file\":\"PATH\"}]}\n" +
+    "                            file paths are relative to the manifest directory; apply the preview’s S-I token",
+  "notes-dir": "--notes-dir <DIR>         batch close: optional per-ID notes from <id>.md files; apply the preview’s S-I token",
   supersedes: "--supersedes <KEY>        close: the note corrects this earlier note of the same id (ID.N); the old\n" +
     "                            frame stays, show marks it superseded. One id, one key, needs --note/--note-file",
   "criteria-to-archive": "--criteria-to-archive     close: move a closed row's criteria cell (and its criteria items record) into\n" +

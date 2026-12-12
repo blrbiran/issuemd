@@ -686,7 +686,7 @@ export function planCloseBatchSteps(input: {
   ids: string[];
   file: string;
   v: CloseFlags;
-  note: { lines: string[]; digest: string } | undefined;
+  noteFor: (id: string) => { lines: string[]; digest: string } | undefined;
   closeDate: string;
   services: Pick<Parameters<typeof planOpenClose>[0], "snap" | "stalePlan">;
   find: (ledger: Ledger, id: string) => FoundRow | CliResult;
@@ -694,7 +694,7 @@ export function planCloseBatchSteps(input: {
     newLines: string[]; errors: Diagnostic[]; warnings: Diagnostic[];
   }) | CliResult;
 }) {
-  const { opened, ids, file, v, note, closeDate, services, find, gate } = input;
+  const { opened, ids, file, v, noteFor, closeDate, services, find, gate } = input;
   const { loaded, warnings: baselineWarnings } = opened;
   const steps: BatchStep[] = [];
   const refused: { idText: string; result: CliResult }[] = [];
@@ -713,7 +713,7 @@ export function planCloseBatchSteps(input: {
     }
     const plan = planOpenClose({ ...services,
       file, v, idText, found, ledger: current.ledger, loaded: current.loaded, baselineWarnings,
-      note, cellCriteria: undefined, closeDate, supersedes: undefined, withPlan: false,
+      note: noteFor(idText), cellCriteria: undefined, closeDate, supersedes: undefined, withPlan: false,
     });
     if ("code" in plan) { refuse(plan); continue; }
     // §12 R5: this id's frames are proved on its own step by the same gate a

@@ -145,6 +145,8 @@ export const OPTIONS = {
   "criteria-file": { type: "string" },
   note: { type: "string" },
   "note-file": { type: "string" },
+  "notes-manifest": { type: "string", multiple: true },
+  "notes-dir": { type: "string", multiple: true },
   supersedes: { type: "string", multiple: true },
   "archive-patch": { type: "boolean" },
   "criteria-from-body": { type: "boolean" },

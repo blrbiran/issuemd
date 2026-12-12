@@ -150,7 +150,7 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - KEY must be a note of the same id that nothing supersedes yet, else exit `2` naming the keys you can supersede (`available: 1.2`). It always writes a new frame, even with the latest note's text, except a replay: the latest frame already supersedes the same KEY with the same text → `(no changes)`, `duplicate: true` (checked before "already superseded"). The plan token binds the key.
   - A hand-edited `supersedes=` pointing to a missing key, another id or a later key, or a note superseded twice, is `W273` for that id; builds before round 40 read the new marker as `W273` too (the safe direction).
   - If a direct close without `--if-plan` loses its receipt, inspect `show --json` but do not claim which of several identical notes proves that call succeeded.
-- **Several ids in one write** (round 40, #261): `close FILE 3 5 7 [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] (--dry-run | --if-unchanged S[-I])`.
+- **Several ids in one write** (round 40, #261): `close FILE 3 5 7 [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I])`.
   - Each id is planned, in the order given, exactly as `close FILE ID` would plan it on the result of the ids before it (criteria from the body, body backup, W264/W268/W281 refusals, note frame, criteria items record); the result is byte for byte what closing them one at a time on the same day writes. The ledger is replaced once and every body backup frame is appended to `<stem>.archive.md` in id order.
   - The apply needs the preview's gate: `--dry-run` prints `next:` with the file- and input-bound `--if-unchanged S-I` token; without `--dry-run` or `--if-unchanged` the batch exits `2`. A single-id close still needs no gate.
   - Every id must be an open single-id row: a repeated id, a closed id or a merged/range row exits `2`. `--criteria`, `--criteria-file`, `--criteria-to-archive`, `--criteria-manifest`, `--if-plan` and `--supersedes` take one id and exit `2` with several.
@@ -159,6 +159,19 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
   - Receipt: `wrote FILE #3, #5, #7 closed as 已修 (snapshot …)`, with each id's body backup line. `--json` adds `closed: [ids]`, `archive: {file, created, frames: [{key, sha256, lines, bytes, appended}]}` (the single-id shape is unchanged) and `notes: [{id, key}]` with a note.
   - Frames go to the archive file before the ledger is replaced: if the ledger write fails or the process dies in between, the frames stay (harmless); re-run the same batch (a fresh `--dry-run`, then its `--if-unchanged`) and every frame is reused (`appended:false`). An archive file that changed while closing exits `4`: retry the same command, never `--drop-body`.
   - Frames are dated the day of the apply: a preview before midnight applied after it dates them the next day.
+
+To add different notes in one batch, choose `--notes-dir DIR` or `--notes-manifest PATH`.
+
+```bash
+issuemd close FILE 3 5 7 --status 已修 --notes-dir review-notes --dry-run
+issuemd close FILE 3 5 7 --status 已修 --notes-manifest notes.json --dry-run
+```
+
+- In a notes directory, use one `<id>.md` file per note, such as `3.md`. Every `.md` filename must match a batch ID. Other extensions are ignored.
+- A manifest has the shape `{"version":1,"items":[{"id":"3","file":"review-notes/3.md"}]}`. Relative note paths start at the manifest's directory. IDs are strings and each may appear once.
+- A batch ID with no entry closes without a note. Use one note source per batch and pass `--status` when it supplies a note.
+- Note files use UTF-8 and the usual close-note limit of 300 lines and 16 KiB. The per-ID sources require safe no-follow file reads, which are unavailable on Windows.
+- Run the preview's printed `next:` command with its full `--if-unchanged` token. If the manifest, directory's note list or any note file changes, the batch exits `4` before writing the ledger or archive.
 
 <a id="status"></a>
 ## status and reopen

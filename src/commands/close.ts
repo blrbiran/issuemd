@@ -2,7 +2,6 @@
  * `close` (single, batch, criteria-to-archive), `compact` and `section`: the archive-publishing closes.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
  */
-import { createHash } from "node:crypto";
 import { retryPreview } from "../cli-token.js";
 import { dryRunOrIfPlan, executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
 import type { ApplyPolicy } from "../write/types.js";
@@ -10,10 +9,10 @@ import {
   criteriaManifestTokenOf, planClose, planCloseBatch, planCloseCriteriaManifest, planCloseCriteriaToArchive, planCloseNotesToArchive, planSection, type CloseBatchInput,
 } from "../write/planners/close.js";
 import { planCompact, type CompactInput } from "../write/planners/compact.js";
-import { type RunContext, readInputBytes, checkPreviewInputs } from "../cli-preview.js";
+import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
 import { archiveReadSet, parseOccurrence, statusCategory, Values } from "../cli-shared.js";
-import { TextDecoder } from "node:util";
 import { parsePlanToken } from "../body-manifest.js";
+import { closeBatchNoteInput, closeNoteInput, type BatchNoteInput } from "../close-note-input.js";
 import { decodeCompactIntent, intentDateCurrent } from "../compact-intent.js";
 import { COMMANDS } from "../cli-help.js";
 import { badIdText, err, CliResult } from "../cli-result.js";
@@ -22,39 +21,14 @@ import { operationDigest } from "../preview-operation.js";
 import { ifUnchangedNotHere, labelArgument, manifestInput, readCriteriaFile } from "./write-shared.js";
 import { needsFullToken, needsPreview, planBound } from "../write/text.js";
 
-function closeNoteInput(context: RunContext, v: Values): { lines: string[]; digest: string } | CliResult | undefined {
-  if (v.note != null && v["note-file"] != null) return err("issuemd close: choose --note or --note-file\n", 2);
-  if (v.note == null && v["note-file"] == null) return undefined;
-  let text: string;
-  if (v.note != null) {
-    text = v.note;
-    if (/[\r\n]/.test(text) || Array.from(text).some((char) => char.codePointAt(0) === 0x2028 || char.codePointAt(0) === 0x2029)) return err("issuemd close: --note must be one line\n", 2);
-  } else {
-    const raw = readInputBytes(context, "note-file", v["note-file"]!, "close");
-    if (!Buffer.isBuffer(raw)) return raw;
-    if (raw.length > 16 * 1024 + 3) return err("issuemd close: note exceeds 16 KiB\n", 2);
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(raw);
-    } catch {
-      return err("issuemd close: cannot read --note-file as UTF-8\n", 2);
-    }
-    if (/\r(?!\n)/.test(text)) return err("issuemd close: note contains a bare CR\n", 2);
-    text = text.replaceAll("\r\n", "\n");
-  }
-  if (/[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(text)) return err("issuemd close: note contains a control character\n", 2);
-  text = text.trim();
-  const lines = text.split("\n");
-  if (!text || lines.length > 300 || Buffer.byteLength(text) > 16 * 1024) return err("issuemd close: note must be nonempty and at most 300 lines / 16 KiB\n", 2);
-  return { lines, digest: createHash("sha256").update(text).digest("hex") };
-}
-
 function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
-  // Round 73: planned by write/planners/close.ts through the executor.
-  return executeWrite(context, rest[0]!, !!v["dry-run"], UNGUARDED, planCloseBatch, closeBatchInput(context, rest, v));
+  const input = closeBatchInput(context, rest, v);
+  const policy = "code" in input || !input.readSet ? UNGUARDED : { ...UNGUARDED, readSet: input.readSet };
+  return executeWrite(context, rest[0]!, !!v["dry-run"], policy, planCloseBatch, input);
 }
 
 /** The batch's argv and inputs, in today's order (all before the ledger is opened). */
-function closeBatchInput(context: RunContext, rest: string[], v: Values): CloseBatchInput | CliResult {
+function closeBatchInput(context: RunContext, rest: string[], v: Values): (CloseBatchInput & BatchNoteInput) | CliResult {
   const file = rest[0]!;
   const ids = rest.slice(1);
   const several = ids.join(" ");
@@ -73,11 +47,13 @@ function closeBatchInput(context: RunContext, rest: string[], v: Values): CloseB
   const status = v.status ?? "已修";
   if (statusCategory(status) !== "closed") return err(`issuemd close: '${status}' is not a closed status\n`, 2);
   const ungated = !v["dry-run"] && v["if-unchanged"] == null;
-  const inputRefusal = checkPreviewInputs(context, file, "close", v, "note-file");
-  if (inputRefusal) return inputRefusal;
-  const note = closeNoteInput(context, v);
-  if (note && "code" in note) return note;
-  return { ids, v, note, status, ungated };
+  // Per-ID inputs join the read set before the executor compares the token.
+  if (v["notes-manifest"] == null && v["notes-dir"] == null) {
+    const inputRefusal = checkPreviewInputs(context, file, "close", v, "note-file");
+    if (inputRefusal) return inputRefusal;
+  }
+  const notes = closeBatchNoteInput(context, v, ids);
+  return "code" in notes ? notes : { ids, v, ...notes, status, ungated };
 }
 
 export function cmdClose(context: RunContext, rest: string[], v: Values): CliResult {
@@ -90,6 +66,15 @@ export function cmdClose(context: RunContext, rest: string[], v: Values): CliRes
 }
 
 function closeCommand(context: RunContext, rest: string[], v: Values): CliResult {
+  if (v["notes-dir"] != null || v["notes-manifest"] != null) {
+    const sources = [v.note, v["note-file"], ...(v["notes-dir"] ?? []), ...(v["notes-manifest"] ?? [])];
+    if (sources.filter((source) => source != null).length > 1) {
+      return err("issuemd close: choose one of --note, --note-file, --notes-manifest, --notes-dir\n", 2);
+    }
+    if (rest.length <= 2 || v["criteria-to-archive"] || v["criteria-manifest"] != null || v["notes-to-archive"] || v.supersedes?.length) {
+      return err("issuemd close: --notes-manifest and --notes-dir apply only when closing several open IDs\n", 2);
+    }
+  }
   // Round 40 §5 (#249): the flag only qualifies a closed id's --criteria rewrite.
   if (v["replace-archived-criteria"] && v.criteria == null && v["criteria-file"] == null) {
     return err("issuemd close: --replace-archived-criteria qualifies --criteria or --criteria-file on a closed id; pass one of them\n", 2);

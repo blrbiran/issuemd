@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, statSync, type Stats } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, readSync, realpathSync, statSync, type Stats } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import { idText, parseId } from "./issue-id.js";
@@ -43,20 +43,46 @@ export function ledgerIdentityDigest(path: string): string {
   return createHash("sha256").update(`${real}\0${parent}`, "utf8").digest("hex").slice(0, 16);
 }
 
+function requireSafeInputPath(input: string): void {
+  if (Buffer.from(input, "utf8").toString("utf8") !== input || input.includes("\0")) {
+    throw new ManifestError("input path is not losslessly representable as UTF-8");
+  }
+  if (process.platform === "win32" || typeof constants.O_NOFOLLOW !== "number" || typeof constants.O_NONBLOCK !== "number" || typeof constants.O_DIRECTORY !== "number") {
+    throw new ManifestError("safe nonblocking, no-follow input reads are unavailable on this platform");
+  }
+}
+
+/** Recheck an earlier observation after reading the other entries in a dependency set. */
+export function verifyCapturedInput(input: string, captured: Pick<Captured, "path" | "stat"> & { parentIdentity?: string }): void {
+  try {
+    if (sameFile(captured.stat, lstatSync(input)) && realpathSync(input) === captured.path &&
+        (captured.parentIdentity == null || identity(lstatSync(dirname(captured.path))) === captured.parentIdentity)) return;
+  } catch {
+    // A previously readable entry has changed or disappeared.
+  }
+  throw new ManifestError(`input changed while reading batch notes: ${input}`, 4);
+}
+
+function readObservedSize(fd: number, size: number): Buffer {
+  const bytes = Buffer.alloc(size + 1);
+  let length = 0;
+  while (length < bytes.length) {
+    const count = readSync(fd, bytes, length, bytes.length - length, null);
+    if (count === 0) break;
+    length += count;
+  }
+  return bytes.subarray(0, length);
+}
+
 /** Capture exactly one stable regular file, without following its final link. */
-function captureRegular(input: string, source: CaptureSource = "input"): Captured {
+function captureRegular(input: string, source: CaptureSource = "input", maxBytes?: number): Captured {
   const original = resolve(input);
   let fd: number | undefined;
   let directoryFd: number | undefined;
   let observed = false;
   let primary: ManifestError | undefined;
   try {
-    if (Buffer.from(input, "utf8").toString("utf8") !== input || input.includes("\0")) {
-      throw new ManifestError("input path is not losslessly representable as UTF-8");
-    }
-    if (process.platform === "win32" || typeof constants.O_NOFOLLOW !== "number" || typeof constants.O_NONBLOCK !== "number" || typeof constants.O_DIRECTORY !== "number") {
-      throw new ManifestError("safe nonblocking, no-follow input reads are unavailable on this platform");
-    }
+    requireSafeInputPath(input);
     let parent: string;
     try {
       parent = realpathSync(dirname(original));
@@ -84,7 +110,8 @@ function captureRegular(input: string, source: CaptureSource = "input"): Capture
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const before = fstatSync(fd);
     if (!before.isFile() || !sameFile(initial, before)) throw new ManifestError(`input changed while opening: ${input}`, 4, source);
-    const bytes = readFileSync(fd);
+    if (maxBytes != null && before.size > maxBytes) throw new ManifestError(`input exceeds ${maxBytes} bytes: ${input}`);
+    const bytes = maxBytes == null ? readFileSync(fd) : readObservedSize(fd, before.size);
     const after = fstatSync(fd);
     const final = lstatSync(path);
     if (!sameFile(before, after) || !sameFile(before, final) || bytes.length !== before.size ||
@@ -180,8 +207,30 @@ function manifestItemProblem(item: unknown): string | undefined {
 type CapturedJson = { ledger: Captured; manifest: Captured; parsed: unknown };
 
 /** Re-read a captured manifest without parsing JSON or re-reading the locked ledger. */
-export function capturePlanManifestBytes(path: string): Captured {
-  return captureRegular(path);
+export function capturePlanManifestBytes(path: string, maxBytes?: number): Captured {
+  return captureRegular(path, "input", maxBytes);
+}
+
+/** Capture the entries of a directory without accepting a final symlink. */
+export function capturePlanInputDirectory(input: string): { path: string; stat: Stats; identity: string; entries: string[] } {
+  requireSafeInputPath(input);
+  const original = resolve(input);
+  const initial = lstatSync(original);
+  if (!initial.isDirectory()) throw new ManifestError(`not a non-symlink directory: ${input}`);
+  const path = realpathSync(original);
+  const fd = openSync(original, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    const before = fstatSync(fd);
+    if (!sameFile(initial, before)) throw new ManifestError(`directory changed while opening: ${input}`, 4);
+    const entries = readdirSync(path);
+    if (!sameFile(before, fstatSync(fd)) || !sameFile(before, lstatSync(original)) ||
+        !sameFile(before, lstatSync(path)) || realpathSync(original) !== path) {
+      throw new ManifestError(`directory changed while being read: ${input}`, 4);
+    }
+    return { path, stat: before, identity: identity(before), entries };
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
@@ -193,11 +242,15 @@ export function captureJsonManifest(path: string, ledgerPath: string): CapturedJ
   const ledger = captureRegular(ledgerPath, "ledger");
   const manifest = captureRegular(path);
   if (ledger.path === manifest.path || identity(ledger.stat) === identity(manifest.stat)) throw new ManifestError("manifest aliases the ledger");
-  const source = decode(manifest.bytes, path);
+  return { ledger, manifest, parsed: parseManifestJson(manifest.bytes, path) };
+}
+
+export function parseManifestJson(bytes: Buffer, path: string): unknown {
+  const source = decode(bytes, path);
   let parsed: unknown;
   try { parsed = JSON.parse(source); } catch { throw new ManifestError(`invalid JSON in '${path}'`); }
   rejectDuplicateKeys(source);
-  return { ledger, manifest, parsed };
+  return parsed;
 }
 
 /** One `close --criteria-manifest` item (round 37 §6.3): `summary` null is auto. */

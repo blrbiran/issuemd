@@ -403,14 +403,14 @@ export type CloseBatchInput = {
   ids: string[];
   /** The command's flags, read only. */
   v: Values;
-  note: CloseNoteText | undefined;
+  noteFor: (id: string) => CloseNoteText | undefined;
   /** The closed status every id takes (`--status`, default 已修). */
   status: string;
   /** Neither `--dry-run` nor `--if-unchanged`: a batch is never applied blind. */
   ungated: boolean;
 };
 
-export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, note, status, ungated }) => {
+export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor, status, ungated }) => {
   const { file } = snap;
   const { loaded, ledger } = snap.source;
   const today = snap.dates().today;
@@ -418,11 +418,12 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, note, s
   // the refusal names the first open id and replays the whole batch. It comes
   // before the gate check (fix wave) so one retry fixes both: with no gate the
   // replay also adds --dry-run.
-  if (note && v.status == null) {
-    const first = ids.find((id) => findRow(ledger, id)?.table === "open");
+  if (v.status == null) {
+    const first = ids.find((id) => noteFor(id) != null && findRow(ledger, id)?.table === "open");
     if (first != null) {
+      const noteFlag = v["notes-manifest"] != null ? "--notes-manifest" : v["notes-dir"] != null ? "--notes-dir" : "--note";
       return err(
-        `issuemd close: #${first} is open; --note on an open issue closes it, so name the closed status explicitly.\n` +
+        `issuemd close: #${first} is open; ${noteFlag} on an open issue closes it, so name the closed status explicitly.\n` +
           `  to close it:            ${replayCommand(snap.context.argv, new Set(["--if-plan"]), ungated ? "--status 已修 --dry-run" : "--status 已修")}\n` +
           `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${today}）**：…`)} | ` +
           `issuemd body ${shellWord(file)} ${shellWord(first)} --append --body-file -\n`,
@@ -438,7 +439,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, note, s
   const closeDate = today;
 
   const { steps, refused, current, finalParse } = planCloseBatchSteps({
-    opened: snap.source, ids, file, v, note, closeDate, services: closeServices(snap),
+    opened: snap.source, ids, file, v, noteFor, closeDate, services: closeServices(snap),
     find: (ledger, id) => perIdRow("close", ledger, id),
     gate: (source, lines, options) => gateCandidate(file, source.loaded, source.errors, lines, {
       ...options, baselineWarnings: { parsed: source.ledger, warnings: source.warnings },

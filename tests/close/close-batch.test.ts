@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { __setTestHook } from "../../src/io.js";
 import { run } from "../../src/cli.js";
 import { archiveInventory, parseLedger } from "../../src/ledger.js";
-import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32 } from "../kit.js";
 import { fileURLToPath } from "node:url";
 import { shellWord } from "../../src/cli-preview.js";
 
@@ -192,6 +192,127 @@ test.skipIf(!archiveWrites)("--note-file: the preview gives S-I; changed note ex
     expect(view.closeNotes.map((note: { key: string; text: string }) => [note.key, note.text])).toEqual([[`${id}.1`, "复核：三条一起关"]]);
   }
   expect((await run(["check", f.path])).code).toBe(0);
+});
+
+for (const mode of ["notes-manifest", "notes-dir"] as const) {
+  test.skipIf(!archiveWrites || skipOnWin32(WIN32.manifest))(`--${mode} applies only notes for listed IDs and refuses stale input`, async () => {
+    const f = fresh();
+    const dir = join(f.dir, "note files");
+    mkdirSync(dir);
+    const first = join(dir, "2.md");
+    const last = join(dir, "4.md");
+    writeFileSync(first, "\uFEFFFirst note\r\nsecond line\r\n");
+    writeFileSync(last, "Last note\n");
+    const manifest = join(f.dir, "notes.json");
+    writeFileSync(manifest, JSON.stringify({ version: 1, items: [
+      { id: "4", file: "note files/4.md" }, { id: "2", file: "note files/2.md" },
+    ] }));
+    const source = mode === "notes-manifest" ? manifest : dir;
+    const args = ["close", f.path, "2", "3", "4", `--${mode}`, source, "--status", "已修"];
+    const before = sha(f.path);
+    const preview = await run([...args, "--dry-run", "--json"]);
+    expect(preview.code).toBe(0);
+    const reviewed = JSON.parse(preview.stdout);
+    expect(reviewed.notes).toEqual([{ id: "2", key: "2.1" }, { id: "4", key: "4.1" }]);
+    expect(reviewed.nextCommand).toContain(`--${mode} ${shellWord(source)}`);
+    expect(reviewed.nextCommand).toContain(`--if-unchanged ${reviewed.ifUnchanged}`);
+    const apply = [...args, "--if-unchanged", reviewed.ifUnchanged];
+    expect((await run([...args, "--if-unchanged", reviewed.snapshot])).code).toBe(4);
+    // A source change and an invalid edit to a referenced note must both be stale.
+    const changed = mode === "notes-dir" ? join(dir, "3.md") : manifest;
+    if (mode === "notes-dir") {
+      writeFileSync(changed, "New note\n");
+    } else {
+      appendFileSync(changed, "\n");
+    }
+    expect((await run(apply)).code).toBe(4);
+    expect(sha(f.path)).toBe(before);
+    expect(archives(f.dir)).toEqual([]);
+    const updated = JSON.parse((await run([...args, "--dry-run", "--json"])).stdout);
+    const updatedApply = [...args, "--if-unchanged", updated.ifUnchanged];
+    writeFileSync(last, "\0 invalid");
+    expect((await run(updatedApply)).code).toBe(4);
+    expect(sha(f.path)).toBe(before);
+    expect(archives(f.dir)).toEqual([]);
+    writeFileSync(last, "Last note\n");
+    expect((await run(updatedApply)).code).toBe(0);
+    expect((await show(f.path, "2")).closeNotes[0].text).toBe("First note\nsecond line");
+    expect((await show(f.path, "3")).closeNotes?.[0]?.text).toBe(mode === "notes-dir" ? "New note" : undefined);
+    expect((await show(f.path, "4")).closeNotes[0].text).toBe("Last note");
+  });
+}
+
+test("per-ID note sources require batch close and are mutually exclusive", async () => {
+  const f = fresh();
+  const before = sha(f.path);
+  for (const flags of [
+    ["2", "--notes-dir", f.dir],
+    ["2", "3", "--notes-dir", f.dir, "--note", "shared note"],
+    ["2", "3", "--notes-dir", f.dir, "--notes-manifest", "notes.json"],
+    ["2", "3", "--notes-dir", f.dir, "--notes-dir", f.dir],
+    ["2", "3", "--notes-to-archive", "--notes-manifest", "notes.json"],
+  ]) {
+    const result = await run(["close", f.path, ...flags, "--dry-run"]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(/choose one|several open IDs/);
+  }
+  expect(sha(f.path)).toBe(before);
+  expect(archives(f.dir)).toEqual([]);
+});
+
+test.skipIf(skipOnWin32(WIN32.manifest))("per-ID note sources reject foreign IDs, duplicate IDs and symlinked notes", async () => {
+  const f = fresh();
+  const before = sha(f.path);
+  const dir = join(f.dir, "notes");
+  mkdirSync(dir);
+  const manifest = join(f.dir, "notes.json");
+  const manifestArgs = ["close", f.path, "2", "3", "--notes-manifest", manifest, "--dry-run"];
+  const dirArgs = ["close", f.path, "2", "3", "--notes-dir", dir, "--dry-run"];
+  for (const [ids, problem] of [[["4"], /#4 is not in/], [["2", "2"], /duplicate note ID #2/]] as const) {
+    writeFileSync(manifest, JSON.stringify({ version: 1, items: ids.map((id) => ({ id, file: "note.md" })) }));
+    const result = await run(manifestArgs);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(problem);
+  }
+  symlinkSync(f.path, join(dir, "2.md"));
+  expect((await run(dirArgs)).stderr).toContain("not a regular non-symlink file");
+  writeFileSync(join(dir, "4.md"), "Foreign note");
+  const result = await run(dirArgs);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("#4 is not in");
+  expect(sha(f.path)).toBe(before);
+  expect(archives(f.dir)).toEqual([]);
+});
+
+test.skipIf(!archiveWrites || skipOnWin32(WIN32.manifest))("per-ID notes are checked under the lock before publishing the batch archive", async () => {
+  const f = fresh();
+  const dir = join(f.dir, "notes");
+  mkdirSync(dir);
+  const note = join(dir, "3.md");
+  writeFileSync(note, "Third note");
+  const args = ["close", f.path, "2", "3", "--notes-dir", dir];
+  const before = sha(f.path);
+  const noStatus = await run([...args, "--dry-run"]);
+  expect(noStatus.code).toBe(2);
+  expect(noStatus.stderr).toContain("#3 is open; --notes-dir");
+  args.push("--status", "已修");
+  const preview = await run([...args, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook((stage) => { if (stage === "ledger-locked") writeFileSync(note, "Changed under the lock"); });
+  const result = await run([...args, "--if-unchanged", gateOf(preview.stderr)]);
+  expect(result.code).toBe(4);
+  expect(sha(f.path)).toBe(before);
+  expect(archives(f.dir)).toEqual([]);
+});
+
+test.skipIf(process.platform !== "win32")("per-ID note sources retain Windows safe-read refusal", async () => {
+  const f = fresh();
+  for (const flag of ["--notes-dir", "--notes-manifest"]) {
+    const result = await run(["close", f.path, "2", "3", flag, f.dir, "--dry-run"]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("safe nonblocking, no-follow input reads are unavailable on this platform");
+  }
 });
 
 test("--note without --status names the first id and replays the whole batch", async () => {
