@@ -550,6 +550,16 @@ export function criteriaAliasRepair(lines: string[], offset = 0, fenced = fenced
   const eligible = nonEmpty[0]!;
   const visibility = bodyVisibility(lines, fenced);
   if (qualifiedLabelLine(visibility.text[eligible.line - 1]!, true)) {
+    // #239/#324: a single qualified block already supplies the current
+    // criteria; renaming it is optional, not a repair.
+    const elected = criteriaOccurrencesFromLabelBlocks(labelBlocksIn(lines, 1, lines.length, fenced, visibility), offset)
+      .some((occurrence) => occurrence.kind === "canonical" && occurrence.line === eligible.line + offset);
+    if (elected) {
+      return {
+        candidates,
+        reason: "the qualified label already provides the current criteria; rename it only if you want the exact label",
+      };
+    }
     if (visibility.text.some((line, index) => index !== eligible.line - 1 && !fenced[index] && !visibility.hidden[index] &&
         qualifiedLabelLine(stripSeqStamp(line), true)?.label === eligible.label)) {
       return { candidates, reason: "the qualified criteria label is repeated; review its occurrences" };
@@ -1156,14 +1166,28 @@ function criteriaSourceKey(block: LabelBlock): string {
   return first < 0 ? "" : JSON.stringify([block.text, ...content.slice(first)]);
 }
 
+/**
+ * A qualified spelling of the canonical criteria label: `验收判据（全局）`
+ * (the label keeps its qualifier; it is not a bare alias). #239: when no
+ * exact **验收判据** exists, one non-empty block of this shape is the current
+ * criteria.
+ */
+function isQualifiedCanonicalCriteria(label: string): boolean {
+  return /^验收判据[（(][^）)]*[）)]$/u.test(label) && !historicalCriteriaLabel(label);
+}
+
 export function criteriaOccurrencesFromLabelBlocks(blocks: LabelBlock[], offset = 0): CriteriaOccurrence[] {
-  const firstCanonical = blocks.findIndex(({ label }) => label === "验收判据");
-  if (firstCanonical < 0) return [];
-  const canonicalSources = new Set(blocks.filter(({ label, text }) => label === "验收判据" && text !== "").map(criteriaSourceKey));
+  const exact = blocks.findIndex(({ label }) => label === "验收判据");
+  // One unambiguous qualified block stands in for the missing exact label;
+  // several stay ambiguous (W261 asks for a review).
+  const qualified = blocks.flatMap((block, index) => isQualifiedCanonicalCriteria(block.label) && block.text !== "" ? [index] : []);
+  const canonicalIndex = exact >= 0 ? exact : qualified.length === 1 ? qualified[0]! : -1;
+  if (canonicalIndex < 0) return [];
+  const canonicalSources = new Set(blocks.filter(({ label, text }, index) => (label === "验收判据" || index === canonicalIndex) && text !== "").map(criteriaSourceKey));
   const occurrences: CriteriaOccurrence[] = [];
-  for (let index = firstCanonical; index < blocks.length; index++) {
+  for (let index = canonicalIndex; index < blocks.length; index++) {
     const found = blocks[index]!;
-    const kind = found.label === "验收判据" ? "canonical" : "supplement";
+    const kind = found.label === "验收判据" || index === canonicalIndex ? "canonical" : "supplement";
     if (kind === "supplement" && !isCriteriaSupplement(found.label)) continue;
     if (kind === "supplement" && found.text === "") continue;
     const alreadyCovered = kind === "supplement" &&

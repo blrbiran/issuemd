@@ -27,32 +27,25 @@ const showJson = async (path: string) => JSON.parse((await run(["show", path, "2
 
 const continued = "**验收判据**\n\n1. 甲。\n2. 乙。\n\n**复核记录**：说明。\n\n3. 丙。\n";
 const qualified = "**现象**：x\n\n**验收判据**（全局）\n\n1. a\n2. b\n";
-const command = '--relabel "验收判据（全局）" --to 验收判据';
-const dropped = "the qualifier （全局） is dropped";
 
-test("A6: W261, new and sync --criteria-labels give the same relabel command", async () => {
-  const path = ledger(qualified);
+const aliasBody = "**现象**：x\n\n**验收标准**\n\n1. a\n2. b\n";
+
+test("A6: W261, new and sync --criteria-labels agree on an alias rename", async () => {
+  const path = ledger(aliasBody);
   const w261 = (await warningsOf(path)).find(({ code }) => code === "W261")!;
-  expect(w261.message).toContain(command);
-  expect(w261.message).toContain(dropped);
+  expect(w261.message).toContain("sync FILE --criteria-labels");
 
   const bodyFile = join(dir, `body-${++sequence}.md`);
-  writeFileSync(bodyFile, qualified);
-  const made = await run(["new", ledger(continued), "--title", "x", "--body-file", bodyFile]);
+  writeFileSync(bodyFile, aliasBody);
+  const made = await run(["new", ledger(continued), "--title", "x", "--body-file", bodyFile, "--dry-run"]);
   expect(made.code).toBe(0);
-  expect(made.stderr).toContain(command);
-  expect(made.stderr).toContain(dropped);
-  expect(made.stderr).not.toContain("manually");
+  expect(made.stderr).toContain("After applying this preview: rename it with issuemd sync");
 
-  const sync = await run(["sync", path, "--criteria-labels"]);
-  expect(sync.stderr).toContain(command);
-  expect(sync.stderr).toContain(dropped);
-
-  const preview = await run(["body", path, "2", "--relabel", "验收判据（全局）", "--to", "验收判据", "--dry-run"]);
-  const snapshot = /--if-unchanged ([0-9a-f]{16})/.exec(preview.stdout + preview.stderr)?.[1];
-  expect(snapshot).toBeDefined();
-  const done = await run(["body", path, "2", "--relabel", "验收判据（全局）", "--to", "验收判据", "--if-unchanged", snapshot!]);
-  expect(done.code).toBe(0);
+  const sync = await run(["sync", path, "--criteria-labels", "--dry-run"]);
+  expect(sync.code).toBe(0);
+  expect(sync.stdout).toContain("-**验收标准**");
+  expect(sync.stdout).toContain("+**验收判据**");
+  expect((await run(["sync", path, "--criteria-labels"])).code).toBe(0);
   expect((await warningsOf(path)).filter(({ code }) => code === "W261")).toEqual([]);
   expect((await showJson(path)).criteriaItems).toEqual(["a", "b"]);
 });
@@ -69,14 +62,42 @@ test.each(["new", "body"] as const)("a pending %s previews alias repair only aft
   expect(readFileSync(path)).toEqual(bytes);
 });
 
-test("a qualified label in a pending write retains its repair and qualifier warning", async () => {
+test("a qualified criteria label in a pending write is already current", async () => {
   const path = ledger(continued);
   const source = join(dir, `body-${++sequence}.md`);
   writeFileSync(source, qualified);
   const preview = await run(["new", path, "--title", "preview qualified", "--body-file", source, "--dry-run"]);
   expect(preview.code).toBe(0);
-  expect(preview.stderr).toMatch(/After applying this preview: L\d+: run issuemd body/);
-  expect(preview.stderr).toContain(command);
-  expect(preview.stderr).toContain(dropped);
+  expect(preview.stderr).not.toContain("W261");
+  const made = await run(["new", path, "--title", "preview qualified", "--body-file", source]);
+  expect(made.code).toBe(0);
+  const id = made.stdout.trim();
+  expect((await warningsOf(path)).filter(({ code }) => code === "W261")).toEqual([]);
+  const shown = JSON.parse((await run(["show", path, id, "--json"])).stdout);
+  expect(shown.criteriaItems).toEqual(["a", "b"]);
 });
+
+// #239: a single qualified 验收判据（…） block is the current criteria when no
+// exact **验收判据** exists; two qualified blocks stay ambiguous.
+test("a unique qualified criteria label provides the current criteria", async () => {
+  const path = ledger("**现象**：x\n\n**验收判据**（全局）\n\n1. 甲。\n2. 乙。\n");
+  expect((await showJson(path)).criteriaItems).toEqual(["甲。", "乙。"]);
+  expect(await warningsOf(path)).toEqual([]);
+  expect((await run(["check", path, "--strict"])).code).toBe(0);
+  const close = await run(["close", path, "2", "--criteria-from-body", "--dry-run"]);
+  expect(close.code).toBe(0);
+  expect(close.stdout).toContain("1. 甲。；2. 乙。");
+  const sync = await run(["sync", path, "--criteria-labels", "--dry-run"]);
+  expect(sync.code).toBe(0);
+  expect(sync.stdout).toContain("(no changes)");
+  expect(sync.stderr).toContain("already provides the current criteria");
+});
+
+test("two qualified criteria labels stay ambiguous", async () => {
+  const path = ledger("**背景**：p\n\n**验收判据**（全局）：\n\n1. 甲。\n\n**验收判据**（本轮）：\n\n1. 乙。\n");
+  expect((await showJson(path)).criteriaItems).toEqual([]);
+  expect((await warningsOf(path)).some(({ code }) => code === "W261")).toBe(true);
+  expect((await run(["check", path, "--strict"])).code).toBe(3);
+});
+
 
