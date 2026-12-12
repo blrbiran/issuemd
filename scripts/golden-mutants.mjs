@@ -341,7 +341,7 @@ export const RETIRED_REACH = [
   // round41-append-review-label "three same-day review appends become the label, 2 and 3, each stamped"
   { name: "reach: relabel note wording", edits: [{ find: "`note: renamed **${relabeled.from}** to **${relabeled.to}**", replace: "`note: relabeled **${relabeled.from}** to **${relabeled.to}**" }] },
   // round41-preview-verbs "compact / body --append / expunge preview receipt"
-  { name: "reach: preview receipt prefix", edits: [{ find: "`preview: ${receipt}` : receipt", replace: "`previewing: ${receipt}` : receipt" }] },
+  { name: "reach: preview receipt prefix", edits: [{ find: 'receipt: receipt ? `preview: ${diff ===', replace: 'receipt: receipt ? `previewing: ${diff ===' }] },
   // round41-tails "manifest: an item differing … only by trailing blank lines is (no changes)"
   { name: "reach: manifest compares trailing blank lines", edits: [{ find: "const wanted = trimBlank(reconciled.lines);", replace: "const wanted = reconciled.lines;" }] },
   // round41-tails "manifest: changing one word in the middle is still replaced"

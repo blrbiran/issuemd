@@ -109,3 +109,30 @@ test.skipIf(!archiveWrites)("close-note selection tolerates unrelated archive st
   expect(applied.code).toBe(0);
   expect(output(applied).moved).toMatchObject([{ id: "1", keys: ["1.1"] }]);
 });
+
+test.skipIf(!archiveWrites)("section and closed-criteria selections bind their archive dependencies", async () => {
+  for (const mode of ["section", "criteria"] as const) {
+    const path = fixture(mode === "section"
+      ? canonical.replace("## 附录\n", "## 实验节\n\n旧取证。\n\n## 附录\n")
+      : canonical);
+    if (mode === "criteria") expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
+    const argv = mode === "section"
+      ? ["section", path, "实验节", "--to-archive", "--json"]
+      : ["close", path, "2", "--criteria-to-archive", "--json"];
+    const extraBody = fixture("**现象**：独立记录。\n\n**验收判据**：已验证。\n");
+    const filed = await run(["new", path, "--title", "独立归档", "--body-file", extraBody]);
+    expect(filed.code).toBe(0);
+    const source = readFileSync(path);
+    const preview = await run([...argv, "--dry-run"]);
+    expect(preview.code).toBe(0);
+    const close = await run(["close", path, filed.stdout.trim(), "--criteria-from-body"]);
+    expect(close.code).toBe(0);
+    const archive = readFileSync(path.replace(/\.md$/, ".archive.md"));
+    writeFileSync(path, source);
+    const stale = await run([...argv, "--if-unchanged", output(preview).ifUnchanged]);
+    expect(stale.code).toBe(4);
+    expect(output(stale).reason).toBe("inputs-changed");
+    expect(readFileSync(path)).toEqual(source);
+    expect(readFileSync(path.replace(/\.md$/, ".archive.md"))).toEqual(archive);
+  }
+});
