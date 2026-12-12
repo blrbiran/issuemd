@@ -1,9 +1,4 @@
-/**
- * W201 advice for `check`: whether `body --to-archive --keep-latest 1` would be
- * accepted for an oversized body. Its own module so `check` loads only this
- * and the commit gate, never the write verbs (round 68). The write verbs
- * import the shared pieces from here, never the other way.
- */
+// W201 uses the same archive planning as writes, without loading write verbs.
 import { writeBlockReason, adviceGate, archivePointersAfterPublishing } from "./cli-commit.js";
 import { reliedPointers } from "./archive-edit-plans.js";
 import { ledgerFilePath } from "./cli-shared.js";
@@ -15,8 +10,8 @@ import { archiveForReservations, readArchiveReservationFacts } from "./archive-r
 import { shellQuote } from "./cli-text.js";
 import { planEvidenceCandidate, EvidenceCandidate } from "./evidence-workflow.js";
 import { conservationProblem, planEvidenceMove } from "./compaction.js";
-import { parseLedger, Diagnostic } from "./ledger.js";
-import { measureBody, type AdviceBaseline } from "./ledger-check.js";
+import { effectiveLimits, parseLedger, Diagnostic } from "./ledger.js";
+import { bodyOverage, measureBody, type AdviceBaseline } from "./ledger-check.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { archiveReservationFactsOf } from "./ledger-search.js";
 import { Loaded } from "./edit-plan.js";
@@ -109,11 +104,8 @@ export function archiveBodyAdvice(
     if ("error" in evidence) return;
     const { candidate, frames, restored } = evidence;
     if (others.length < relied.length && probeArchive(loaded.path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings })) return;
-    // Round 69: when every moved run stands alone, movesFreeNothing proves
-    // the move frees no reserved id without parsing the candidate (round 38
-    // §4.4, as compact and the compaction report already do); only the
-    // conservation check of validateEvidenceMove is left to run. The write
-    // path keeps validateEvidenceMove: it reports the reservation warning.
+    // Standalone runs can prove reserved IDs survive without a full parse.
+    // The write path always runs validateEvidenceMove for its warning.
     let parsedCandidate: { content: string; parsed: ReturnType<typeof parseLedger> } | undefined;
     if (movesFreeNothing(ledger, plan.runs.map((run) => ({ ...run, key: plan.id })))) {
       if (conservationProblem(loaded.lines, candidate, restored)) return;
@@ -130,6 +122,12 @@ export function archiveBodyAdvice(
     if (!before || !after || another) return;
     const original = measureBody(ledger.lines, before.line, before.end);
     const archived = measureBody(gated.parsed.lines, after.line, after.end);
+    const limit = effectiveLimits(ledger);
+    const prior = bodyOverage(original, limit);
+    const over = bodyOverage(archived, limit);
+    if (over.bodyBytes > prior.bodyBytes || over.bodyLines > prior.bodyLines ||
+        (over.bodyBytes === prior.bodyBytes && over.bodyLines === prior.bodyLines)) return;
+    const stillOver = [over.bodyBytes && `${over.bodyBytes} bytes`, over.bodyLines && `${over.bodyLines} line(s)`].filter(Boolean).join(", ");
     const netBytes = signed(archived.bodyBytes - original.bodyBytes);
     const netLines = archived.bodyLines - original.bodyLines;
     const lineUnit = Math.abs(netLines) === 1 ? "line" : "lines";
@@ -137,7 +135,8 @@ export function archiveBodyAdvice(
     const grouped = latest && plan.rounds?.find(({ key }) => key === latest.roundKey);
     const note = grouped ? `the newest round spans ${grouped.appends} appends and stays whole; ` : "";
     return `archive net body change: ${netBytes} UTF-8 bytes, ${signed(netLines)} ${lineUnit}; ${note}` +
-      `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run`;
+      `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run` +
+      (stillOver ? `; still over after archiving: ${stillOver}; ${trimmedBodyAdvice(file, id)}` : "");
   } catch {
     // An advisory must not turn a read or a successful write into a refusal.
     return undefined;

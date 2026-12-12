@@ -295,10 +295,28 @@ export function inputsRefusal(context: RunContext, file: string, path: string): 
   return previewIdentityRefusal(context, file, path) ?? operationRefusal(context) ?? inputDigestRefusal(context);
 }
 
+/** A content-only snapshot cannot authorise an apply that consumes external inputs. */
+export function reviewedInputsRefusal(context: RunContext, dryRun: boolean): CliResult | undefined {
+  const gate = context.gate;
+  if (dryRun || gate == null || gate.legacy || gate.identity != null) return undefined;
+  return retryPreview(context,
+    "issuemd: this write reads external inputs; a bare content snapshot cannot bind them. Re-run --dry-run and apply its S-I token\n",
+    "plan-changed");
+}
+
 /** Capture every input in reader order before validating any of their contents. */
 export function checkPreviewInputs(context: RunContext, file: string, verb: string, v: Values, ...flags: InputFlag[]): CliResult | undefined {
+  if (file === "-") return undefined;
   const gate = context.gate;
-  if (file === "-" || (gate?.identity == null && !gate?.legacy)) return undefined;
+  if (gate?.identity == null && !gate?.legacy) {
+    if (!gate || v["dry-run"] || !flags.some((flag) => v[flag] != null)) return undefined;
+    // The new early refusal must not turn a conflicting argv into a retry.
+    for (const flag of flags) {
+      const inline = flag === "criteria-file" ? "criteria" : flag === "note-file" ? "note" : undefined;
+      if (inline && v[flag] != null && v[inline] != null) return err(`issuemd ${verb}: choose --${inline} or --${flag}\n`, 2);
+    }
+    return reviewedInputsRefusal(context, false);
+  }
   const mismatch = previewIdentityRefusal(context, file, file) ?? operationRefusal(context);
   if (mismatch) return mismatch;
   for (const flag of flags) {

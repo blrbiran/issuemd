@@ -2,7 +2,9 @@
  * `criteria` and `narrow`: replace an issue's criteria, and record a review round.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
  */
-import { executeWrite, UNGUARDED } from "../write/executor.js";
+import { executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
+import { needsFullToken, needsPreview } from "../write/text.js";
+import { criteriaItemInput } from "./criteria-item-input.js";
 import { planCriteria, planNarrow } from "../write/planners/criteria.js";
 import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
 import { Values } from "../cli-shared.js";
@@ -92,6 +94,13 @@ function parseLabelLineSafe(line: string): boolean {
 
 export function cmdCriteria(context: RunContext, rest: string[], v: Values): CliResult {
   const [file, idText] = rest;
+  const item = criteriaItemInput(v);
+  if (item) {
+    if ("code" in item) return item;
+    if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.criteria.usage}\n`, 2);
+    return executeWrite(context, file, !!v["dry-run"], previewRequired(needsPreview("issuemd criteria item edit:"),
+      needsFullToken("issuemd criteria", "item edit")), planCriteria, { idText, edit: { item } });
+  }
   if (file != null && idText != null && rest.length === 2) {
     const inputRefusal = checkPreviewInputs(context, file, "criteria", v, "criteria-file");
     if (inputRefusal) return inputRefusal;
@@ -101,9 +110,7 @@ export function cmdCriteria(context: RunContext, rest: string[], v: Values): Cli
   if (file == null || idText == null || rest.length !== 2) {
     return err(`usage: ${COMMANDS.criteria.usage}\n`, 2);
   }
-  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planCriteria, {
-    idText, lines: input.lines, ...(input.note ? { note: input.note } : {}),
-  });
+  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planCriteria, { idText, edit: input });
 }
 
 export function cmdNarrow(context: RunContext, rest: string[], v: Values): CliResult {

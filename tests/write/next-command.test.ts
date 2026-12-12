@@ -91,6 +91,17 @@ test("--body-file -: the command applies when the same bytes are piped again", a
   expect(readFileSync(path, "utf8")).not.toBe(before);
 });
 
+test.skipIf(skipOnWin32(WIN32.binSh))("an append replays the reviewed file input through the printed command", async () => {
+  const path = fixture(canonical);
+  const input = `${path}.review.md`;
+  writeFileSync(input, "**复核记录（2026-12-01）**：甲。\n");
+  const json = JSON.parse((await run(["body", path, "2", "--append", "--body-file", input, "--dry-run", "--json"])).stdout);
+  const before = readFileSync(path, "utf8");
+  const shell = Bun.spawn(["/bin/sh", "-c", json.nextCommand], { env: { ...process.env, PATH: `${shimDir}:${process.env.PATH}` } });
+  expect(await shell.exited).toBe(0);
+  expect(readFileSync(path, "utf8")).not.toBe(before);
+});
+
 test("--body-file=- also gets the stdin note", async () => {
   const path = fixture(canonical);
   const dry = await cliWithStdin(["body", path, "2", "--body-file=-", "--dry-run"], "**现象**：甲。\n\n**验收判据**：乙。\n");

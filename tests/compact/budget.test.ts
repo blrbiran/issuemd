@@ -61,13 +61,29 @@ test.skipIf(!archiveWrites)("append before a label previews an over-limit body a
   expect(await warning(file, "2")).toBeUndefined();
 });
 
-test.skipIf(!archiveWrites)("line-only W201 shows growth when a short round costs less than its pointer", async () => {
+test.skipIf(!archiveWrites)("line-only W201 does not recommend a move whose pointer makes the body longer", async () => {
   const shortRound = "**第一轮复核（2026-11-01）**：旧。";
   const file = fixture("line-only", 20480, 6, canonical.replace(criteria, `${shortRound}\n\n${newRound}\n\n${criteria}`));
   const message = await warning(file, "2");
   expect(message).toMatch(/Issue body exceeds limits: \d+ lines \(limit 6\);/);
+  expect(message).not.toContain(archiveHint(file));
+  expect(message).toContain(trimHint(file, "2"));
+});
+
+test.skipIf(!archiveWrites)("W201 offers a useful partial reduction and states the residual overage", async () => {
+  const file = fixture("partial", 100, 300, canonical.replace(criteria, `${largeRound}\n\n${newRound}\n\n${criteria}`));
+  const message = await warning(file, "2");
   expect(message).toContain(archiveHint(file));
-  expect(message).toMatch(/net body change: \+[1-9]\d* UTF-8 bytes, \+1 line;/);
+  expect(message).toMatch(/still over after archiving: \d+ bytes/);
+  expect(message).toContain(trimHint(file, "2"));
+});
+
+test.skipIf(!archiveWrites)("W201 does not trade an improved byte overage for a worse line overage", async () => {
+  const file = fixture("two-dimensions", 750, 6, canonical.replace(criteria, `${largeRound}\n\n${newRound}\n\n${criteria}`));
+  const message = await warning(file, "2");
+  expect(message).toMatch(/750\), \d+ lines \(limit 6\)/);
+  expect(message).not.toContain(archiveHint(file));
+  expect(message).toContain(trimHint(file, "2"));
 });
 
 for (const verb of ["new", "body"]) {

@@ -104,6 +104,31 @@ test.skipIf(!archiveWrites)("remaining write verbs preview intent without comple
   }
 });
 
+test.each([
+  { argv: ["prune", "2"], kept: true, before: /would prune #2 archive/, after: /pruned #2 archive/ },
+  { argv: ["prune", "2", "--to-archive"], kept: true, frame: true, before: /would move #2 kept body/, after: /moved #2 kept body/ },
+  { argv: ["rename", "2", "新标题"], kept: false, before: /would update #2 table summary/, after: /updated #2 table summary/ },
+  { argv: ["close", "1", "--criteria", "新判据"], kept: false, before: /would update #1 criteria/, after: /updated #1 criteria/ },
+])("$argv reports pending rather than completed changes in a preview", async ({ argv: [verb, ...args], kept, frame, before, after }) => {
+  if (frame && !archiveWrites) return;
+  const path = fixture(canonical);
+  if (kept) expect((await run(["close", path, "2", "--keep-body"])).code).toBe(0);
+  const bytes = readFileSync(path);
+  const argv = [verb!, path, ...args];
+  const text = await run([...argv, "--dry-run"]);
+  expect(text.code).toBe(0);
+  expect(text.stderr).toMatch(before);
+  const result = await run([...argv, "--dry-run", "--json"]);
+  const proposed = JSON.parse(result.stdout);
+  expect(result.code).toBe(0);
+  expect(proposed.report).toMatch(before);
+  expect(proposed.report).not.toMatch(after);
+  expect(readFileSync(path)).toEqual(bytes);
+  const applied = await run([...argv, ...(kept ? ["--confirm"] : []), "--if-unchanged", proposed.ifUnchanged, "--json"]);
+  expect(applied.code).toBe(0);
+  expect(JSON.parse(applied.stdout).report).toMatch(after);
+});
+
 test("sync --criteria-items with nothing to record: a dryRun envelope with snapshot, no nextCommand", async () => {
   const path = fixture(canonical);
   await sameAsDryRun(["sync", path, "--criteria-items"]);

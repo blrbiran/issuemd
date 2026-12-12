@@ -72,7 +72,7 @@ export const planPrune: Planner<PruneInput> = (snap, { idText, toArchive }) => {
     return {
       change: { candidate: candidateLines },
       gate: {
-        report: `pruned #${idText} archive at L${start}-L${end}\n`,
+        report: `${snap.dryRun ? "would prune" : "pruned"} #${idText} archive at L${start}-L${end}\n`,
         receipt: `#${idText} archive pruned`,
         previewReceipt: `prune archive for #${idText}`,
         archivedMarkers: { hint: `Move the kept body into a frame instead, pointers included: issuemd prune ${file} ${idText} --to-archive\n` },
@@ -115,7 +115,7 @@ function planToArchive(snap: WriteSnapshot, idText: string, target: ArchivePrune
     change: { candidate: moved },
     frames: [frame],
     gate: {
-      report: `moved #${idText} kept body (L${start}-L${end}, ${payload.length} lines) to ${archiveName}\n`,
+      report: `${snap.dryRun ? "would move" : "moved"} #${idText} kept body (L${start}-L${end}, ${payload.length} lines) to ${archiveName}\n`,
       receipt: `#${idText} kept body moved to ${archiveName}`,
       previewReceipt: `#${idText} move kept body to ${archiveName}`,
       archiveRefusal: (reason) => ({ stderr: `issuemd prune: ${reason}; nothing written\n` }),

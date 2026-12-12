@@ -386,9 +386,9 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
   return {
     change: { candidate: lines },
     gate: {
-      report: `updated #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria) +
-        (record ? `removed the stale criteria items record at L${record.start}; item boundaries are now unknown\n` : "") +
-        (pointer ? `note: #${idText} criteria were archived; the new cell replaces the short summary, the archived frame ${pointer.sha16} stays and is now an orphan (W279)\n` : ""),
+      report: `${snap.dryRun ? "would update" : "updated"} #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria) +
+        (record ? `${snap.dryRun ? "would remove" : "removed"} the stale criteria items record at L${record.start}; item boundaries ${snap.dryRun ? "would be" : "are now"} unknown\n` : "") +
+        (pointer ? `note: #${idText} criteria were archived; the new cell ${snap.dryRun ? "would replace" : "replaces"} the short summary, the archived frame ${pointer.sha16} ${snap.dryRun ? "would stay as" : "stays and is now"} an orphan (W279)\n` : ""),
       receipt: `#${idText} criteria`,
     },
     // #308: the new cell came from the command line, so a bare snapshot (which

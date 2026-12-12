@@ -11,7 +11,7 @@ import { MAX_STAMP_SEQ, stampCountsLine, stampLine, stampRefusal, stripVisibleSt
 import { clip, shortenNote } from "../cli-text.js";
 import { classifyLabel, roundOrder } from "../compaction.js";
 import { effectiveLimits, parseLedger, type Diagnostic } from "../ledger.js";
-import { measureBody } from "../ledger-check.js";
+import { bodyOverage, measureBody } from "../ledger-check.js";
 import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaLabelRepairCommand, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, labelBlocksIn, fencedAfter, fencedLines } from "../ledger-edit.js";
 import type { Loaded } from "../edit-plan.js";
 import { err, type CliResult } from "../cli-result.js";
@@ -158,7 +158,7 @@ export function withBodyBudget(
   const after = measureBody(candidate.lines, block.line, block.end);
   const { bodyBytes, bodyLines } = effectiveLimits(candidate);
   const limit = { bodyBytes, bodyLines };
-  const over = { bodyBytes: Math.max(0, after.bodyBytes - bodyBytes), bodyLines: Math.max(0, after.bodyLines - bodyLines) };
+  const over = bodyOverage(after, limit);
   const dimensions: string[] = [];
   if (over.bodyBytes > 0) dimensions.push(`after ${after.bodyBytes} bytes / limit ${bodyBytes}, over by ${over.bodyBytes}`);
   if (over.bodyLines > 0) dimensions.push(`after ${after.bodyLines} lines / limit ${bodyLines}, over by ${over.bodyLines}`);

@@ -122,8 +122,8 @@ export const planRename: Planner<RenameInput> = (snap, { idText, next, allowDupl
     gate: { receipt: `#${idText} renamed`, previewReceipt: `rename #${idText}` },
     finish: (result: CliResult) => {
       if (result.code !== 0) return result;
-      const titles = changes.map(({ copy, old }) => `updated #${idText} ${copy}: ${JSON.stringify(old)} → ${JSON.stringify(next)}\n`).join("");
-      const pipe = next.includes("|") ? "W205: the new title contains a pipe; it was escaped in the table cell\n" : "";
+      const titles = changes.map(({ copy, old }) => `${snap.dryRun ? "would update" : "updated"} #${idText} ${copy}: ${JSON.stringify(old)} → ${JSON.stringify(next)}\n`).join("");
+      const pipe = next.includes("|") ? `W205: the new title contains a pipe; it ${snap.dryRun ? "would be" : "was"} escaped in the table cell\n` : "";
       return { ...result, stderr: result.stderr + titles + pipe };
     },
   };

@@ -41,7 +41,7 @@ export const COMMANDS = {
   reopen: { mode: "write", tagId: true, usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { mode: "write", tagId: true, usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { mode: "write", tagId: true, usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  body: { mode: "write", tagId: true, usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--json]\n" +
+  body: { mode: "write", tagId: true, usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--dry-run | --if-unchanged S-I] [--json]\n" +
     "                or: issuemd body FILE ID --drop-block LABEL [--occurrence N] (--dry-run | --if-unchanged S-I) [--json]\n" +
     "                or: issuemd body FILE ID --relabel \"OLD\" --to \"NEW\" [--occurrence K] (--dry-run | --if-unchanged S) [--json]\n" +
     "                or: issuemd body FILE [--append] --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
@@ -49,7 +49,9 @@ export const COMMANDS = {
     "                or: issuemd body FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-unchanged S-I) [--json]\n" +
     "                or: issuemd body FILE ID --from-archive (--dry-run | --if-unchanged S) [--json]",
   options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "relabel", "to", "occurrence", "drop-criteria", "allow-archived-drop", "to-archive", "from-archive", "all-open", "keep-latest", "keep", "block", "dry-run", "if-unchanged", "if-plan", "json"] },
-  criteria: { mode: "write", tagId: true, usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]", options: ["criteria", "criteria-file", "dry-run", "if-unchanged", "json"] },
+  criteria: { mode: "write", tagId: true, usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]\n" +
+    "                or: issuemd criteria FILE ID (--add-item TEXT | --set-item N --item-text TEXT | --remove-item N) (--dry-run | --if-unchanged S-I) [--json]",
+    options: ["criteria", "criteria-file", "add-item", "set-item", "item-text", "remove-item", "dry-run", "if-unchanged", "json"] },
   narrow: { mode: "write", tagId: true, usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
   priority: { mode: "write", tagId: true, usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
   split: { mode: "write", tagId: true, usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
@@ -193,6 +195,10 @@ const OPTION_HELP: Record<string, string> = {
     "                            close: on a closed id, correct the criteria cell only; \\| spells a literal pipe",
   "criteria-file": "--criteria-file <path|->  criteria/narrow: read a criteria block (list lines stay items)\n" +
     "                            Pass '-' to read from stdin; refuses empty input or a label/heading line",
+  "add-item": "--add-item <TEXT>          criteria: append one single-line item to the open issue's criteria",
+  "set-item": "--set-item <N>             criteria: replace one item identified by the 1-based criteriaItems order",
+  "item-text": "--item-text <TEXT>        criteria --set-item: the new single-line Markdown text",
+  "remove-item": "--remove-item <N>       criteria: remove one reviewed item without renumbering adjacent lines",
   "archive-patch": "--archive-patch           close: include the full archive diff instead of a frame summary in a body backup preview",
   "criteria-from-body":
     "--criteria-from-body      close: lift the **验收判据** block into the column (the default\n" +

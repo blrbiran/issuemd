@@ -65,7 +65,7 @@ test.skipIf(!archiveWrites)("find: a hit in an expunged number's archived frame 
 /** The ledger's snapshot, from any preview. */
 const snapshotOf = async (path: string) => /snapshot: ([0-9a-f]{16})/.exec((await run(["new", path, "--title", "probe", "--dry-run"])).stderr)![1]!;
 
-test.skipIf(!archiveWrites)("G4: a forged S-I on a no-change path exits 4 with E132 and leaves the file alone; a bare S is unchanged", async () => {
+test.skipIf(!archiveWrites)("G4: a forged S-I or bare S cannot apply a file-backed no-op close note", async () => {
   const f = fresh();
   await applyWith(["close", f.path, "3", "--status", "已修", "--criteria", "ok"]);
   const note = join(f.dir, "note.txt");
@@ -78,9 +78,13 @@ test.skipIf(!archiveWrites)("G4: a forged S-I on a no-change path exits 4 with E
   const snapshot = await snapshotOf(f.path);
   // The same note again is recorded already: a no-change return that skips commit.
   const bare = await run(["close", f.path, "3", "--note-file", note, "--if-unchanged", snapshot]);
-  expect(bare.code).toBe(0);
-  expect(bare.stdout).toBe("(no changes)\n");
+  expect(bare.code).toBe(4);
+  expect(bare.stderr).toContain("bare content snapshot");
   const noteArgs = ["close", f.path, "3", "--note-file", note];
+  const preview = JSON.parse((await run([...noteArgs, "--dry-run", "--json"])).stdout);
+  const matching = await run([...noteArgs, "--if-unchanged", preview.ifUnchanged]);
+  expect(matching.code).toBe(0);
+  expect(matching.stdout).toBe("(no changes)\n");
   const forged = await run([...noteArgs, "--if-unchanged", await forgedInput(noteArgs)]);
   expect(forged.code).toBe(4);
   expect(forged.stderr).toContain("E132");

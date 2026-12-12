@@ -2,6 +2,7 @@ import { readSync, realpathSync } from "node:fs";
 import { ArchiveFileLines } from "./archive-file-lines.js";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { withRegularFileNoFollow } from "./io.js";
+import { IdSet, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { COLUMNS, formatIdRanges, idMarkerRecords, mappingFor, parseIdRanges, splitCells, type parseLedger } from "./ledger.js";
 import { closesTopLevelFence, fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, openTopLevelFence, rawHtmlBlockEnd } from "./scan.js";
 
@@ -126,18 +127,29 @@ const EXPORT_HEADING = "# Expunged rows from ";
 
 type ExportInspection = { exists: boolean; problem?: string; rows?: number };
 
+/** Canonical singleton or spans that cannot be attributed to one exported id. */
+function exportedRowIds(cell: string | undefined): string | IdSpan[] | undefined {
+  if (cell == null) return undefined;
+  if (/^[1-9]\d*$/.test(cell) && Number.isSafeInteger(Number(cell))) return cell;
+  const spans = parseIds(cell);
+  const id = spans?.[0];
+  return spans?.length === 1 && id && !id.suffix && id.start === id.end ? String(id.start) : spans;
+}
+
 /** Only prove a count for the generated table, never for a look-alike farther down. */
 function generatedRows(lines: string[]): number | undefined {
   const header = lines[2]?.startsWith("|") ? splitCells(lines[2]) : [];
   const separator = lines[3]?.startsWith("|") ? splitCells(lines[3]) : [];
   if (lines[1] !== "" || header.length !== COLUMNS.closed.length || header.some((cell, at) => cell !== COLUMNS.closed[at]) ||
       separator.length !== header.length || !separator.every((cell) => /^:?-+:?$/.test(cell))) return undefined;
-  let rows = 0;
+  const rows = new Set<string>();
   for (let at = 4; at < lines.length; at++) {
     const line = lines[at]!;
-    if (line === "") return rows;
-    if (!/^\|\s*[1-9]\d*\s*\|/.test(line) || splitCells(line).length !== header.length) return undefined;
-    rows++;
+    if (line === "") return rows.size;
+    const cells = line.startsWith("|") ? splitCells(line) : [];
+    const id = exportedRowIds(cells[0]);
+    if (cells.length !== header.length || typeof id !== "string" || rows.has(id)) return undefined;
+    rows.add(id);
   }
   // A prefix without a complete separator line is not a complete table.
   return undefined;
@@ -202,11 +214,15 @@ export function visitExpungeExport(
         return { status: "skipped", reason: "invalid generated export table" };
       }
       const found = new Set<string>();
+      let wanted: IdSet | undefined;
       let text = next();
       while (text?.trimStart().startsWith("|")) {
         const cells = splitCells(text);
-        const id = cells[columns.id];
-        if (id && ids.has(id)) {
+        const id = exportedRowIds(cells[columns.id]);
+        if (Array.isArray(id)) {
+          wanted ??= new IdSet([...ids].map((key) => parseId(key)!));
+          if (id.some((span) => wanted!.has(span))) return { status: "skipped", reason: "a recorded id is also held by a range or shared export row" };
+        } else if (id !== undefined && ids.has(id)) {
           if (cells.length !== header.length || found.has(id)) return { status: "skipped", reason: "invalid or duplicate recorded row" };
           found.add(id);
           visit(text, line, id);

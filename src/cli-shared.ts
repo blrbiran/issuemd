@@ -144,6 +144,10 @@ export const OPTIONS = {
   // close
   criteria: { type: "string" },
   "criteria-file": { type: "string" },
+  "add-item": { type: "string", multiple: true },
+  "set-item": { type: "string", multiple: true },
+  "item-text": { type: "string", multiple: true },
+  "remove-item": { type: "string", multiple: true },
   note: { type: "string" },
   "note-file": { type: "string" },
   "notes-manifest": { type: "string", multiple: true },

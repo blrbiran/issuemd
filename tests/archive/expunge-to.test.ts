@@ -116,6 +116,31 @@ test("a complete bulk export names physical rows and check reports the verified 
   expect(report.notes).toContain("the closed table is empty; verified expunged targets hold 63 rows");
 });
 
+test("the checked and searched export recognises a singleton range without changing its row bytes", async () => {
+  const header = "| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n";
+  const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+  const row = "| 1-1 | 已修 | P3 | singleton witness | verified |\n";
+  const file = fixture(template.replace(header, header + row));
+  const target = join(dirname(file), "singleton.md");
+  await expunge(file, target, "1");
+  expect(readFileSync(target, "utf8")).toContain(row);
+  const report = await checkJson(file);
+  expect(report.errors).toEqual([]);
+  expect(report.expunged[0]).toMatchObject({ rows: 1, exists: true });
+  const result = await run(["find", file, "singleton witness", "--include-expunged", "--json"]);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout).matches).toContainEqual(expect.objectContaining({ id: "1", text: row.trimEnd() }));
+  const exported = readFileSync(target, "utf8");
+  for (const id of ["1", "1-2", "1, 2"]) {
+    writeFileSync(target, exported.replace(row, row + `| ${id} | 已修 | P3 | conflicting row | x |\n`));
+    const checked = await checkJson(file);
+    expect(checked.expunged[0]).not.toHaveProperty("rows");
+    const found = JSON.parse((await run(["find", file, "singleton witness", "--include-expunged", "--json"])).stdout);
+    expect(found.scope).toMatchObject({ complete: false, expungeTargets: [{ status: "skipped" }] });
+    expect(found.matches).toEqual([]);
+  }
+});
+
 test("every expunged-id refusal reports the recorded destination", async () => {
   const file = fixture();
   await expunge(file, join(dirname(file), "closed.md"), "5");

@@ -315,7 +315,7 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 
 | 码 | 规则 |
 |---|---|
-| W201 | 单条正文或归档 payload 超过生效阈值。默认 20 KiB（20,480 UTF-8 字节）或 300 行。消息列出实测值及超限维度。按 LF 计量正文，排除标题及归档封装。手写附录内容不计。**advisory，不参与 `--strict`**。有可搬轮次且外移预演可通过时，使用 `body FILE ID --to-archive --keep-latest 1 --dry-run`。无法给出有效的外移预演时，写入及 `check`（读取台账文件的开放正文）提示先保留原始证据，再用 `body FILE ID --body-file REVIEWED.md --dry-run` 审阅精简副本。 |
+| W201 | 单条正文或归档 payload 超过生效阈值。默认 20 KiB（20,480 UTF-8 字节）或 300 行。消息列出实测值及超限维度。按 LF 计量正文，排除标题及归档封装。手写附录内容不计。**advisory，不参与 `--strict`**。只有可验证的外移候选能改善至少一项超限量且不加重另一项时，才建议 `body FILE ID --to-archive --keep-latest 1 --dry-run`。该候选仍超限时给出预计余量。无法给出有效的外移预演时，写入及 `check`（读取台账文件的开放正文）提示先保留原始证据，再用 `body FILE ID --body-file REVIEWED.md --dry-run` 审阅精简副本。 |
 | W202 | 正文/附录可见内容（包括 raw HTML 标记与属性）中出现疑似写死的短哈希（每个出现处单独报告，带 1-based 行号和列号；位于开放 issue 正文时带完整 id）。不报 UUID、7–39 位纯数字、不含任何数字的全字母串（`deadbeef`、`cafebabe`；第三十九轮 #27，owner 裁定：候选串须至少含一位数字，`01a207f9`、`a1b2c3d` 照报）、行内代码（含跨行 code span）、fence（含列表内缩进 fence）、已关闭表判据，、有效 keep-body 归档 payload，以及工具自己写入的受控元数据行（`<!-- issuemd:criteria-items:v1 … cell=<16 hex> … -->`、`<!-- issuemd:close-note:v1 … -->`、`kept-body:*`、`high-water`、`limits`；整行必须是纯注释，行内夹带可见文本仍报）。`--fix-hashes` 还将链接目标/标题、裸 URL、www/email autolink、raw HTML 标签属性与 block、无法安全闭合的 inline-code 视为只读并报告跳过原因；这些位置的 hash 仍可能被 `check` 报告以便人工处理。保留 W240 的独立验证资格与锚点规则：`--verify-commits` 仍验证闭表判据、inline-code、归档和列表 fence 中出现的 hash。 |
 | W203 | guide 里点名的标题在文档中不存在（**只查存在性**）。受控块内的引用可用 `sync FILE --guide` 重写；块外的只能手改。**advisory，不参与 `--strict`**（删除/改名小节是合法编辑，修复只能手改文案）。 |
 | W205 | 单元格含未转义 `\|` 或换行 |
@@ -411,7 +411,7 @@ error 28, warning 2。exit 3。
 2. **行级**：未涉及的物理行按原字节照抄（CRLF / BOM / 无尾换行 / 模式位）。diff 只含预期行。
 3. **可预演**：`--dry-run` 输出 unified diff（每个改动区域一个 hunk，3 行上下文）并 exit 0。diff 能直接喂给 `patch`（第十一轮）：文件没有尾换行时最后一行后面带 `\ No newline at end of file`；同一处改动里先列删除行再列新增行；CRLF 文件的内容行保留 `\r`。预演只读取当前状态。真实写入仍受锁和 E130 的保护。
    - **预演令牌**（#251、#213）：`snapshot: S` 中的 `S` 是台账字节的 sha256 前 16 位。以 `--if-unchanged` 应用的预演给出 `S-I`（文本提示、JSON 的 `ifUnchanged` 和 `nextCommand`）。`I` 共 48 位十六进制，依次为台账 realpath 和父目录 `<dev>:<ino>` 的 16 位摘要、外部输入字节的 16 位摘要、解析后的写操作的 16 位摘要。输入按参数名排序，同一参数保持读入顺序，再将 `参数名\0字节数\0字节` 送入 sha256；无输入用空输入摘要。操作绑定动词、目标编号、有序 positional 和写选项（含内联文字）；不绑定显示参数和预演门禁。`expunge --to` 绑定解析后的目的地，非原始相对路径。第四十一/四十二轮两种旧预演令牌 exit 4，需重新预演。
-   - **应用顺序**：先校验台账身份，再校验操作和目标，接着用原始输入字节校验摘要（早于输入格式检查），最后校验内容快照。同内容副本的身份也不同（E132 exit 4）。操作变化是 `plan-changed`；输入变化是 `inputs-changed`，列出输入与预期、实际摘要。前面都匹配但内容变了则报 E130。格式无效退出 2，十六进制大小写均可。`check`、`list`、`show` 和 `counts` 的 JSON `snapshot` 字段仍给裸 `S`，只校验内容。读过输入时，应用裸 `S` 会提示 `inputs were not compared`。无改动的应用也校验令牌。
+   - **应用顺序**：先校验台账身份，再校验操作和目标，接着用原始输入字节校验摘要（早于输入格式检查），最后校验内容快照。同内容副本的身份也不同（E132 exit 4）。操作变化是 `plan-changed`；输入变化是 `inputs-changed`，列出输入与预期、实际摘要。前面都匹配但内容变了则报 E130。格式无效退出 2，十六进制大小写均可。`check`、`list`、`show` 和 `counts` 的 JSON `snapshot` 字段仍给裸 `S`，只校验内容。读外部输入（包括标准输入）时，条件应用必须给完整 `S-I`，裸 `S` 在读取输入前退出 4；没有门禁的直接写及适用的 `--if-plan` 不变。无改动的应用也校验令牌。
    - **破坏性应用门禁（#308/S3b）**：`expunge`、`prune`（含 `--to-archive`）、`section --drop`、`body --drop-block` 应用时要求预演的完整 `S-I`；给裸 `S` 或旧版不完整令牌为 exit 4（`plan-changed`），不写入。未给门禁仍按原用法拒绝；`prune` 仍要求 `--confirm`。`close` 带 `--if-unchanged` 时，未备份删正文、显式改判据或清空当前判据的计划也拒绝裸 `S`；无门禁的单条直接关闭及从正文提取判据的默认关闭不变。`sync --expunged` 也要求完整 `S-I`，令牌绑定归档的解析路径与文件见证，应用在锁内重验；旧预演重做。其它动词的裸 `S` 比较与交换契约不变。
    - **可照抄的应用命令**（#242）：有改动的预演在 stderr 末行打印 `next: <命令>`，JSON 中同一字段为 `nextCommand`。命令从原 argv 移除 `--dry-run`、`--json` 及旧门禁参数（`adopt` 也移除 `--report`），按 shell 规则引用各参数，应用参数插在 `--` 之前。默认用 `--if-unchanged S-I`；`prune` 和 `sync --criteria-items` 还要 `--confirm`。若预演读了 stdin，应用时须重新送入相同字节，`next:` 前会提示。`--all-open` 的批次汇总行 `batch: …` 排在逐 id 明细之后、`next:` 之前（`next:` 恒为 stderr 末行；第四十二轮 C2）。无改动的预演保留 `snapshot` 和 `dryRun:true`，省略应用命令。
    - **计划令牌**：`close --note`、`compact`、`body --from-manifest` 和 `close --criteria-manifest` 的预演推荐 `--if-plan TOKEN`。`close --note-file` 的 JSON 同时给出可用于 `--if-unchanged` 的 `ifUnchanged`。
@@ -443,7 +443,7 @@ error 28, warning 2。exit 3。
 
 `issuemd limits FILE --id ID [--json]` 只读取一个开放项正文的预算，可从 `-` 读取台账。JSON 返回 `{file, snapshot, id, bodyBytes, bodyLines, limits: {bodyBytes, bodyLines}, remaining: {bodyBytes, bodyLines}}`。字节和行数与 W201 同口径，不含标题行；剩余量为限额减用量，可以为负。id 不存在或没有开放正文时 exit 3，`--json` 返回 `{ok:false, code:3, command:"limits", id, error}`。与 `--body-bytes`、`--body-lines`、`--clear`、`--dry-run` 或 `--if-unchanged` 合用时 exit 2。
 
-`check --json` 提供 `limits: {bodyBytes, bodyLines, source}`（`source` 为 `default` 或 `ledger`）与 `size`。既有 `bytes` 是 UTF-8 解码后字符串的字节数，遇无效 UTF-8 可能与原文件不同；`rawBytes` 始终是输入的原始字节。`preambleBytes`、`unsectionedBytes`、`unattributedBytes` 与 `sections[].bytes` 相加等于 `rawBytes`；每节还给出标题及 1-based 起止行。BOM 归前言，末尾 LF 不生成虚构行；未闭合围栏或明确终止符的 HTML/注释使 `sectionsComplete: false`，无法确认的区域计入 `unattributedBytes`。分节使用独立的可见标题扫描，不改变旧正文/归档行数或 check 的退出码。第三十六轮起 `size` 另含 `archiveFile: {name, bytes, frames}`（台账旁归档文件的名字、原始字节数与去重后的帧数，§7.2a）；文件不存在时省略，不计入 `rawBytes`。`check` 的文本摘要也显示体积。`new --body-file`、`body --body-file` 与 `body --append` 的预演及写入在结果超限时都给出 `after / limit / over by`；JSON 增加 `wouldExceed: true` 以及 `after`、`limit`、`over`，三者各含 `bodyBytes` 和 `bodyLines`，未超限维度的 `over` 为 0。W201 仍是 advisory，写入照常应用。有可搬轮次且归档可写时，提示预演 `body FILE ID --to-archive --keep-latest 1 --dry-run`，`check` 的 W201 也给出这条命令。无法验证外移预演时，超限写入与台账文件开放正文的 `check` 均提示用 `body FILE ID --body-file REVIEWED.md --dry-run` 审阅精简副本。`close --keep-body` 在归档 payload 超限时也提示。
+`check --json` 提供 `limits: {bodyBytes, bodyLines, source}`（`source` 为 `default` 或 `ledger`）与 `size`。既有 `bytes` 是 UTF-8 解码后字符串的字节数，遇无效 UTF-8 可能与原文件不同；`rawBytes` 始终是输入的原始字节。`preambleBytes`、`unsectionedBytes`、`unattributedBytes` 与 `sections[].bytes` 相加等于 `rawBytes`；每节还给出标题及 1-based 起止行。BOM 归前言，末尾 LF 不生成虚构行；未闭合围栏或明确终止符的 HTML/注释使 `sectionsComplete: false`，无法确认的区域计入 `unattributedBytes`。分节使用独立的可见标题扫描，不改变旧正文/归档行数或 check 的退出码。第三十六轮起 `size` 另含 `archiveFile: {name, bytes, frames}`（台账旁归档文件的名字、原始字节数与去重后的帧数，§7.2a）；文件不存在时省略，不计入 `rawBytes`。`check` 的文本摘要也显示体积。`new --body-file`、`body --body-file` 与 `body --append` 的预演及写入在结果超限时都给出 `after / limit / over by`；JSON 增加 `wouldExceed: true` 以及 `after`、`limit`、`over`，三者各含 `bodyBytes` 和 `bodyLines`，未超限维度的 `over` 为 0。W201 仍是 advisory，写入照常应用。外移候选可验证、能改善至少一项超限量且不加重另一项时，提示预演 `body FILE ID --to-archive --keep-latest 1 --dry-run`；仍超限会列余量和裁剪出口。`check` 的 W201 同口径。无法验证外移预演或它不能改善超限时，超限写入与台账文件开放正文的 `check` 均提示用 `body FILE ID --body-file REVIEWED.md --dry-run` 审阅精简副本。`close --keep-body` 在归档 payload 超限时也提示。
 
 ### 7.1 `new`
 
@@ -854,6 +854,8 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 
 `sync FILE --criteria-labels --ids ID --dry-run` 只预演指定开放项的可机械修复标签，应用使用该预演的完整令牌。限定判据仍需审阅后显式改名。W261 会指出唯一可修或竞争来源的行号。详见 [单条判据修复](../skills/issuemd/references/writing.md#fix-a-criteria-label-on-one-issue)。
 
+`criteria` 的局部编辑（#327）接受 `--add-item TEXT`、`--set-item N --item-text TEXT`、`--remove-item N` 之一。`N` 为 `show --json.criteriaItems` 从 1 开始的位置，不是 Markdown 中写的列表号。只改一个开放项的单行条目，保留相邻条目的字节和编号；删完保留判据标题。无法证明边界（例如多行续项、围栏、竞争标签）时拒绝，不按猜测位置改写。必须预演并用完整 `S-I` 应用。文本列明位置和新旧值，JSON 的 `criteriaItemChange` 为 `{index, before?, after?}`，应用用同一结构回执。
+
 ## 9. 命令参考
 
 > 见 ADR 0006：`issuemd` 只有一个入口、只做台账。lilmd 的读命令与通用写命令（`toc` / `ls` / `grep` / `set` / `rm` / `promote` / `mv` …）**已删除**，本表是唯一权威，须与 `issuemd --help` 一致。
@@ -879,7 +881,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]
   issuemd status  FILE ID [ID…] NEW_STATUS [--json]
   issuemd rename  FILE ID "NEW TITLE" [--allow-duplicate-title] [--json]
-  issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--json]
+  issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--dry-run | --if-unchanged S-I] [--json]
                 or: issuemd body FILE ID --drop-block LABEL [--occurrence N] (--dry-run | --if-unchanged S-I) [--json]
                 or: issuemd body FILE ID --relabel "OLD" --to "NEW" [--occurrence K] (--dry-run | --if-unchanged S) [--json]
                 or: issuemd body FILE [--append] --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]
@@ -887,6 +889,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
                 or: issuemd body FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-unchanged S-I) [--json]
                 or: issuemd body FILE ID --from-archive (--dry-run | --if-unchanged S) [--json]
   issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]
+                or: issuemd criteria FILE ID (--add-item TEXT | --set-item N --item-text TEXT | --remove-item N) (--dry-run | --if-unchanged S-I) [--json]
   issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]
   issuemd priority FILE ID [ID…] P0|P1|P2|P3|"" [--json]
   issuemd split   FILE ID [--json]

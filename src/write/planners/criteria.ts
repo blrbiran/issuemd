@@ -1,12 +1,9 @@
-/**
- * `criteria` and `narrow` (round 73 Task 8): replace an open issue's 验收判据 block; `narrow` can also record a
- * review note under it and change the open status, in one write. Both share the criteria-loss report.
- */
+// `criteria` and `narrow` share the open-issue criteria writer and loss reporting.
 import { err, type CliResult } from "../../cli-result.js";
 import { unreadableHolding } from "../../cli-format.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { type Diagnostic, parseLedger } from "../../ledger.js";
-import { editOpenCriteria, escapeCell, unescapeCell, bodyLabels, criteriaItemsFromBlock, insertBlock, replaceCell } from "../../ledger-edit.js";
+import { editOpenCriteria, editOpenCriteriaItem, type CriteriaItemMutation, escapeCell, unescapeCell, bodyLabels, criteriaItemsFromBlock, insertBlock, replaceCell } from "../../ledger-edit.js";
 import { criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, needsFullToken, type CriteriaLoss, stampWrittenRound, unusedReviewLabel } from "../text.js";
 import { perIdRow } from "../refusals.js";
 import type { Planner } from "../types.js";
@@ -14,9 +11,9 @@ import { statusCategory } from "../../cli-shared.js";
 import { checkParsedLedger } from "../../ledger-check.js";
 import { findRow, viewIssue } from "../../ledger-read.js";
 
-function withBackslashPipeNote<T extends { report?: string }>(id: string, items: string[], result: T): T {
+function withBackslashPipeNote<T extends { report?: string }>(id: string, items: string[], result: T, first = 1): T {
   const notes = items.flatMap((item, index) => unescapeCell(escapeCell(item)) === item ? [] : [
-    `warning: #${id} criteria item ${index + 1} contains '\\|' (a backslash directly before a pipe); a later ` +
+    `warning: #${id} criteria item ${index + first} contains '\\|' (a backslash directly before a pipe); a later ` +
       "'close --criteria-from-body' will refuse it because a table cell cannot store it. Write the pipe without the backslash, " +
       "or choose a closed status and pass reviewed criteria with --criteria (or --no-criteria, which backs the body up verbatim)\n",
   ]);
@@ -31,9 +28,9 @@ function criteriaLossReport(id: string, line: number, loss: CriteriaLoss): { rep
   return { report: counts + changed + criteriaLossLine(id, loss), writeWarnings: [criteriaLossDiagnostic(id, line, loss)], ...extra };
 }
 
-type CriteriaInput = { idText: string; lines: string[]; note?: string };
+type CriteriaInput = { idText: string; edit: { lines: string[]; note?: string } | { item: CriteriaItemMutation } };
 
-export const planCriteria: Planner<CriteriaInput> = (snap, { idText, lines: items, note }) => {
+export const planCriteria: Planner<CriteriaInput> = (snap, { idText, edit: input }) => {
   const { loaded, ledger } = snap.source;
   const found = perIdRow("criteria", ledger, idText);
   if ("code" in found) return found;
@@ -47,12 +44,31 @@ export const planCriteria: Planner<CriteriaInput> = (snap, { idText, lines: item
     return err(`issuemd criteria: #${idText} needs one unambiguous open row and its own body\n`, 2);
   }
   const block = bodies[0]!;
-  const edit = editOpenCriteria(loaded.lines.slice(block.line - 1, block.end), items, block.line - 1);
+  const original = loaded.lines.slice(block.line - 1, block.end);
+  const candidateOf = (body: string[]) => [...loaded.lines.slice(0, block.line - 1), ...body, ...loaded.lines.slice(block.end)];
+  if ("item" in input) {
+    const edit = editOpenCriteriaItem(original, input.item, block.line - 1);
+    if ("error" in edit) return err(`issuemd criteria: #${idText} ${edit.error}\n`, 2);
+    const { index, before, after } = edit.change;
+    const action = input.item.kind;
+    const report = `#${idText} criteria item ${index}: ${before == null ? "(new)" : JSON.stringify(before)} → ${after == null ? "(removed)" : JSON.stringify(after)}\n`;
+    const writeWarnings: Diagnostic[] = after === undefined ? [{ code: "W276", id: idText, line: block.line,
+      message: `removed criteria item ${index} (${edit.countBefore} → ${edit.countBefore - 1})`, removed: [before!], from: edit.countBefore, to: edit.countBefore - 1 }] : [];
+    const candidate = candidateOf(edit.body);
+    if (!loaded.doc.finalNewline && candidate.at(-1) === "") return err(`issuemd criteria: #${idText}: this item edit would remove unselected final blank lines; nothing written\n`, 2);
+    return { change: { candidate }, gate: {
+      ...withBackslashPipeNote(idText, after === undefined ? [] : [after], { report }, index),
+      receipt: `#${idText} criteria item ${index} ${action === "add" ? "added" : action === "set" ? "updated" : "removed"}`,
+      previewReceipt: `#${idText} ${action} criteria item ${index}`,
+      preserveTrailingBlanks: true, writeWarnings, extra: { criteriaItemChange: edit.change },
+    } };
+  }
+  const edit = editOpenCriteria(original, input.lines, block.line - 1);
   if ("error" in edit) return err(`issuemd criteria: #${idText} ${edit.error}\n`, 2);
-  const candidate = [...loaded.lines.slice(0, block.line - 1), ...edit.body, ...loaded.lines.slice(block.end)];
-  const loss = criteriaLoss(loaded.lines.slice(block.line - 1, block.end), edit.body);
+  const candidate = candidateOf(edit.body);
+  const loss = criteriaLoss(original, edit.body);
   const lossReport = withBackslashPipeNote(idText, loss.after, criteriaLossReport(idText, block.line, loss));
-  const report = (note ?? "") + (lossReport.report ?? "");
+  const report = (input.note ?? "") + (lossReport.report ?? "");
   return {
     change: { candidate },
     requiresFullToken: needsFullToken("issuemd criteria", "replacement"),

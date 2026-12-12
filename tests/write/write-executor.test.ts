@@ -189,7 +189,25 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     out.push(normalize(await runner([...argv(b.path), ...applyFlags]), b.dir, b.path, expunged, select, criteriaWipe));
     return out;
   };
-  const expected = await session(base);
+  const expected = await session(async (args) => {
+    const result = await base(args);
+    if (result.code !== 0 || !args.includes("--dry-run") || !["prune", "rename", "close"].includes(args[0]!)) return result;
+    // #253: adjust only the old preview's action reports; applies, candidate
+    // bytes, warnings, and the remaining preview output still compare exactly.
+    const intent = (text: string) => {
+      switch (args[0]) {
+        case "prune": return text.replace(/^pruned (#[\da-z]+ archive at L\d+-L\d+)$/gm, "would prune $1")
+          .replace(/^moved (#[\da-z]+ kept body \(L\d+-L\d+, \d+ lines\) to .+)$/gm, "would move $1");
+        case "rename": return text.replace(/^updated (#[\da-z]+ (?:table summary|body title|kept-body title): )/gm, "would update $1")
+          .replace(/^W205: the new title contains a pipe; it was escaped in the table cell$/gm, "W205: the new title contains a pipe; it would be escaped in the table cell");
+        default: return text.replace(/^updated (#[\da-z]+ criteria: )/gm, "would update $1")
+          .replace(/^removed (the stale criteria items record at L\d+; item boundaries) are now unknown$/gm, "would remove $1 would be unknown");
+      }
+    };
+    const view = <T extends { report?: string }>(meta: T): T => meta.report === undefined ? meta : { ...meta, report: intent(meta.report) };
+    return { ...result, stderr: intent(result.stderr), ...(result.meta ? { meta: view(result.meta) } : {}),
+      ...(args.includes("--json") ? { stdout: JSON.stringify(view(JSON.parse(result.stdout))) + "\n" } : {}) };
+  });
   // #326 adds a preview report, not a new write effect or a different gate.
   // Assert that addition and compare every remaining byte to the old engine.
   const candidate: Run = async (args) => {

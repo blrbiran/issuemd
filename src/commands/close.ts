@@ -9,7 +9,7 @@ import {
   criteriaManifestTokenOf, planClose, planCloseBatch, planCloseCriteriaManifest, planCloseCriteriaToArchive, planCloseNotesToArchive, planSection, type CloseBatchInput,
 } from "../write/planners/close.js";
 import { planCompact, type CompactInput } from "../write/planners/compact.js";
-import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
+import { type RunContext, checkPreviewInputs, reviewedInputsRefusal } from "../cli-preview.js";
 import { archiveReadSet, parseOccurrence, statusCategory, Values } from "../cli-shared.js";
 import { parsePlanToken } from "../body-manifest.js";
 import { closeBatchNoteInput, closeNoteInput, type BatchNoteInput } from "../close-note-input.js";
@@ -49,10 +49,10 @@ function closeBatchInput(context: RunContext, rest: string[], v: Values): (Close
   if (statusCategory(status) !== "closed") return err(`issuemd close: '${status}' is not a closed status\n`, 2);
   const ungated = !v["dry-run"] && v["if-unchanged"] == null;
   // Per-ID inputs join the read set before the executor compares the token.
-  if (v["notes-manifest"] == null && v["notes-dir"] == null) {
-    const inputRefusal = checkPreviewInputs(context, file, "close", v, "note-file");
-    if (inputRefusal) return inputRefusal;
-  }
+  const inputRefusal = v["notes-manifest"] != null || v["notes-dir"] != null
+    ? reviewedInputsRefusal(context, !!v["dry-run"])
+    : checkPreviewInputs(context, file, "close", v, "note-file");
+  if (inputRefusal) return inputRefusal;
   const notes = closeBatchNoteInput(context, v, ids);
   return "code" in notes ? notes : { ids, v, ...notes, status, ungated };
 }

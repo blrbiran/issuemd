@@ -1480,26 +1480,33 @@ export function criteriaBoundaryHints(
   return hints;
 }
 
-/**
- * Replace only the demonstrably owned portion of one acceptance-criteria block.
- * `value` is either one line of inline criteria or a list block (one item per
- * line, dogfood #168); the read-back check compares item by item so a list
- * cannot silently collapse into inline text.
- */
-export function editOpenCriteria(body: string[], value: string | string[], offset: number): { body: string[] } | { error: string } {
-  const values = (Array.isArray(value) ? value : [value]).filter((line) => line.trim() !== "");
-  if (values.length === 0) return { error: "criteria are empty" };
+function editableCriteriaBlock(body: string[], offset: number, action: "replacing" | "editing"):
+  { fenced: boolean[]; blocks: LabelBlock[]; block: LabelBlock | undefined } | { error: string } {
   const fenced = fencedLines(body, true);
   const blocks = labelBlocksIn(body, 1, body.length, fenced);
   const canonical = blocks.filter(({ label }) => label === "验收判据");
   const competing = blocks.filter(({ label, text }) => label !== "验收判据" && isCriteriaLabel(label) && text !== "");
   if (canonical.length > 1 || competing.length > 0) {
     const locations = [...canonical, ...competing].map(({ line }) => `L${line + offset}`).join(", ");
-    return { error: `competing criteria at ${locations}; review the body before replacing criteria` };
+    return { error: `competing criteria at ${locations}; review the body before ${action} criteria` };
   }
   const ambiguity = criteriaBoundaryHints(body, offset).at(0);
   if (ambiguity) return { error: `ambiguous criteria at L${ambiguity.line}: ${ambiguity.detail}` };
-  const block = canonical[0];
+  return { fenced, blocks, block: canonical[0] };
+}
+
+const CRITERIA_LINE_PREFIX = /^ {0,3}\*\*(?:[^*]+[:：]\*\*[ \t]*|[^*]+\*\*(?:[ \t]*[:：][ \t]*)?)/;
+
+/**
+ * Replace only the demonstrably owned portion of one acceptance-criteria block.
+ * `value` is either one line of inline criteria or a list block.
+ */
+export function editOpenCriteria(body: string[], value: string | string[], offset: number): { body: string[] } | { error: string } {
+  const values = (Array.isArray(value) ? value : [value]).filter((line) => line.trim() !== "");
+  if (values.length === 0) return { error: "criteria are empty" };
+  const source = editableCriteriaBlock(body, offset, "replacing");
+  if ("error" in source) return source;
+  const { fenced, blocks, block } = source;
   let start = body.length;
   while (start > 1 && body[start - 1]!.trim() === "") start--;
   let count = 0;
@@ -1528,7 +1535,7 @@ export function editOpenCriteria(body: string[], value: string | string[], offse
       return !listMarker || thematicBreak;
     });
     if (unsafe >= 0) return { error: `unclear criteria ownership at L${block.line + offset + unsafe}; review the body before replacing criteria` };
-    const prefix = /^ {0,3}\*\*(?:[^*]+[:：]\*\*[ \t]*|[^*]+\*\*(?:[ \t]*[:：][ \t]*)?)/.exec(block.lines[0]!)?.[0];
+    const prefix = CRITERIA_LINE_PREFIX.exec(block.lines[0]!)?.[0];
     if (!prefix) return { error: `cannot preserve the criteria label at L${block.line + offset}` };
     const delimiter = /[:：](?:\*\*)?[ \t]*$/.test(prefix) ? "" : "：";
     addition = additionLines(`${prefix}${delimiter}`);
@@ -1548,6 +1555,85 @@ export function editOpenCriteria(body: string[], value: string | string[], offse
     return { error: `edit would obscure content or change a label boundary at L${criteriaAt + offset}` };
   }
   return { body: candidate };
+}
+
+export type CriteriaItemMutation = { kind: "add"; text: string } |
+  { kind: "set"; index: number; text: string } | { kind: "remove"; index: number };
+export type CriteriaItemChange = { index: number; before?: string; after?: string };
+
+const RAW_CRITERIA_ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])([ \t]+)(\S(?:.*?\S)?)([ \t]*)$/;
+const projectedItems = (blocks: LabelBlock[]) =>
+  criteriaItemsFromOccurrences(currentCriteriaOccurrences(criteriaOccurrencesFromLabelBlocks(blocks))) ?? [];
+const itemText = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** Edit a provable physical item; use the normal read projection to verify its ordinal and boundaries. */
+export function editOpenCriteriaItem(body: string[], mutation: CriteriaItemMutation, offset: number):
+  { body: string[]; change: CriteriaItemChange; countBefore: number } | { error: string } {
+  const source = editableCriteriaBlock(body, offset, "editing");
+  if ("error" in source) return source;
+  const { block, blocks, fenced } = source;
+  const text = mutation.kind === "remove" ? undefined : mutation.text;
+  if (!block) {
+    if (mutation.kind !== "add") return { error: "criteria item index out of range (no items)" };
+    const added = editOpenCriteria(body, [`1. ${mutation.text}`], offset);
+    return "error" in added ? added : { ...added, change: { index: 1, after: itemText(mutation.text) }, countBefore: 0 };
+  }
+  const start = block.line - 1;
+  const unsupported = (line: number) => ({ error: `cannot prove a single-line criteria item at L${offset + line + 1}; review a whole-block replacement with --criteria-file` });
+  const label = parseLabelLine(body[start]!);
+  if (!label || labelName(label.label) !== "验收判据") return unsupported(start);
+  const spans: { at: number; prefix: string; text: string; suffix: string }[] = [];
+  let lastList: RegExpExecArray | undefined;
+  for (let rel = 0; rel < block.lines.length; rel++) {
+    const at = start + rel;
+    const raw = body[at]!;
+    if (fenced[at] || /<!--|-->/.test(raw)) return unsupported(at);
+    if (rel === 0) {
+      const inline = label.rest.trim();
+      if (inline !== "") {
+        const trimmed = raw.trimEnd();
+        if (!trimmed.endsWith(inline)) return unsupported(at);
+        spans.push({ at, prefix: trimmed.slice(0, -inline.length), text: inline, suffix: raw.slice(trimmed.length) });
+      }
+      continue;
+    }
+    if (raw.trim() === "") continue;
+    const item = RAW_CRITERIA_ITEM.exec(raw);
+    if (!item || (lastList && item[1] !== lastList[1]) || /^(?:-(?:[ \t]*-){2,}|\*(?:[ \t]*\*){2,})$/.test(raw.trim())) return unsupported(at);
+    spans.push({ at, prefix: item[1]! + item[2]! + item[3]!, text: item[4]!, suffix: item[5]! });
+    lastList = item;
+  }
+  const prior = projectedItems(blocks);
+  if (prior.length !== spans.length || !spans.every(({ text }, at) => itemText(text) === prior[at])) return unsupported(start);
+  const index = mutation.kind === "add" ? spans.length + 1 : mutation.index;
+  const selected = spans[index - 1];
+  const candidate = body.slice();
+  const expected = prior.slice();
+  if (mutation.kind === "add") {
+    const last = spans.at(-1);
+    const marker = lastList?.[2] ?? "1.";
+    const ordinal = /^(\d+)([.)])$/.exec(marker);
+    if (ordinal && lastList && Number(ordinal[1]) >= 999_999_999) return unsupported(last!.at);
+    const next = ordinal && lastList ? `${Number(ordinal[1]) + 1}${ordinal[2]}` : marker;
+    const at = (last?.at ?? start) + 1;
+    candidate.splice(at, 0, ...(lastList || body[at]?.trim() === "" ? [] : [""]),
+      `${lastList?.[1] ?? ""}${next}${lastList?.[3] ?? " "}${mutation.text}`);
+    expected.push(itemText(mutation.text));
+  } else {
+    if (!selected) return { error: `criteria item index ${index} is out of range (${spans.length} items)` };
+    if (mutation.kind === "remove" && selected.at !== start) candidate.splice(selected.at, 1);
+    else candidate[selected.at] = selected.prefix + (text ?? "") + selected.suffix;
+    expected.splice(index - 1, 1, ...(text === undefined ? [] : [itemText(text)]));
+  }
+  const after = labelBlocksIn(candidate);
+  const neighborBytes = (all: LabelBlock[]) => all.filter(({ label }) => label !== "验收判据").map(({ lines }) => lines);
+  if (after.filter(({ label }) => label === "验收判据").length !== 1 ||
+      JSON.stringify(projectedItems(after)) !== JSON.stringify(expected) ||
+      JSON.stringify(neighborBytes(after)) !== JSON.stringify(neighborBytes(blocks))) {
+    return { error: `item edit would change a criteria boundary at L${start + offset + 1}; review a whole-block replacement` };
+  }
+  return { body: candidate, countBefore: prior.length, change: { index, ...(selected ? { before: prior[index - 1] } : {}),
+    ...(text === undefined ? {} : { after: itemText(text) }) } };
 }
 
 // ---- controlled blocks -------------------------------------------------

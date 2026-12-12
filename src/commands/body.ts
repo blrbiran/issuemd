@@ -96,6 +96,7 @@ export function cmdBody(context: RunContext, rest: string[], v: Values): CliResu
     return cmdBodyArchive(context, rest, v);
   }
   if (v["from-manifest"] != null) return cmdBodyFromManifest(context, rest, v);
+  if (v["if-plan"] != null) return err("issuemd body: --if-plan applies only to --from-manifest; use the --if-unchanged token from --dry-run\n", 2);
   if (v.relabel != null || v.to != null) return bodyRelabel(context, rest, v);
   if (rest.length > 2) return extraArguments("body", rest.slice(2));
   const file = rest[0];

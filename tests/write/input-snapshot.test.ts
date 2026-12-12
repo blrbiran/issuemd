@@ -94,16 +94,62 @@ test("empty stdin is invalid, but an input emptied after a preview is drift", as
   expect(readFileSync(path)).toEqual(before);
 }, 30_000);
 
-test("append with bare S still warns that the input was not compared", async () => {
+test("append cannot apply changed input using a bare snapshot", async () => {
   const path = fixture(canonical);
   const body = fixture("**复核记录（2026-12-01）**：甲。\n");
+  const before = readFileSync(path);
   const argv = ["body", path, "2", "--append", "--body-file", body];
   const token = await preview(argv);
-  const applied = await run([...argv, "--if-unchanged", token.slice(0, 16)]);
-  expect(applied.code).toBe(0);
-  expect(applied.stderr).toContain(
-    `note: --if-unchanged ${token.slice(0, 16)} checks the ledger only; inputs were not compared (use S-I from the preview)`,
-  );
+  writeFileSync(body, "**复核记录（2026-12-01）**：乙。\n");
+  const bare = await run([...argv, "--if-unchanged", token.slice(0, 16), "--json"]);
+  expect(bare.code).toBe(4);
+  expect(JSON.parse(bare.stdout).reason).toBe("plan-changed");
+  const stale = await run([...argv, "--if-unchanged", token, "--json"]);
+  expect(stale.code).toBe(4);
+  expect(JSON.parse(stale.stdout).reason).toBe("inputs-changed");
+  expect(readFileSync(path)).toEqual(before);
+  expect((await run([...argv, "--if-unchanged", await preview(argv)])).code).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain("乙。");
+});
+
+test.each([
+  ["new", ["--title", "new issue", "--body-file"]],
+  ["criteria", ["2", "--criteria-file"]],
+  ["narrow", ["2", "--criteria", "criterion", "--note-file"]],
+  ["close", ["2", "--status", "已修", "--note-file"]],
+  ["close batch", ["2", "3", "--notes-dir"]],
+] as const)("%s refuses bare S before opening a missing source", async (label, flags) => {
+  const path = fixture(canonical);
+  const before = readFileSync(path);
+  const { snapshot } = JSON.parse((await run(["check", path, "--json"])).stdout);
+  const result = await run([label.split(" ")[0]!, path, ...flags, `${path}.missing-input`, "--if-unchanged", snapshot, "--json"]);
+  expect(result.code).toBe(4);
+  expect(JSON.parse(result.stdout).reason).toBe("plan-changed");
+  expect(readFileSync(path)).toEqual(before);
+});
+
+test.each([
+  ["criteria", ["2", "--criteria", "x", "--criteria-file"]],
+  ["close", ["2", "--criteria", "x", "--criteria-file"]],
+  ["close note", ["2", "--note", "x", "--note-file"]],
+] as const)("%s reports conflicting options before checking the bare snapshot", async (label, flags) => {
+  const path = fixture(canonical);
+  const before = readFileSync(path);
+  const { snapshot } = JSON.parse((await run(["check", path, "--json"])).stdout);
+  const result = await run([label.split(" ")[0]!, path, ...flags, `${path}.missing-input`, "--if-unchanged", snapshot]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("choose");
+  expect(readFileSync(path)).toEqual(before);
+});
+
+test("body append refuses a plan gate that would otherwise be ignored", async () => {
+  const path = fixture(canonical);
+  const body = fixture("**复核记录（2026-12-01）**：甲。\n");
+  const before = readFileSync(path);
+  const result = await run(["body", path, "2", "--append", "--body-file", body, "--if-plan", "not-a-body-plan"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("--if-plan");
+  expect(readFileSync(path)).toEqual(before);
 });
 
 test.skipIf(!archiveWrites)("close --note-file: changed input is E132", async () => {

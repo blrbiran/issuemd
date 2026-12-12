@@ -177,6 +177,11 @@ export function measureBody(lines: string[], line: number, end: number, finalNew
   return { bodyBytes: bodyBytesOf(lines, line, end, finalNewline), bodyLines: end - line };
 }
 
+type BodySize = ReturnType<typeof measureBody>;
+export function bodyOverage(size: BodySize, limit: BodySize): BodySize {
+  return { bodyBytes: Math.max(0, size.bodyBytes - limit.bodyBytes), bodyLines: Math.max(0, size.bodyLines - limit.bodyLines) };
+}
+
 /** W201 names only the dimensions that exceed their limits. */
 function checkBodySize(
   lines: string[],
