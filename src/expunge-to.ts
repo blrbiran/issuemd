@@ -3,7 +3,7 @@ import { ArchiveFileLines } from "./archive-file-lines.js";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { withRegularFileNoFollow } from "./io.js";
 import { COLUMNS, formatIdRanges, idMarkerRecords, mappingFor, parseIdRanges, splitCells, type parseLedger } from "./ledger.js";
-import { fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, rawHtmlBlockEnd } from "./scan.js";
+import { closesTopLevelFence, fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, openTopLevelFence, rawHtmlBlockEnd } from "./scan.js";
 
 type Ledger = Pick<ReturnType<typeof parseLedger>, "lines" | "sections">;
 
@@ -215,11 +215,23 @@ export function visitExpungeExport(
       }
       if (found.size !== ids.size) return { status: "skipped", reason: "recorded rows are missing from the export" };
       let owner: string | undefined;
-      let fence: string | undefined;
+      let fence: ReturnType<typeof openTopLevelFence>;
+      let payloadOwner: string | undefined;
+      let htmlEnd: RegExp | "blank" | undefined;
       for (; text !== undefined; text = next()) {
         if (fence !== undefined) {
-          if (text === fence) fence = undefined;
-          else if (owner !== undefined) visit(text, line, owner);
+          if (closesTopLevelFence(text, fence)) fence = undefined;
+          else if (payloadOwner !== undefined) visit(text, line, payloadOwner);
+          continue;
+        }
+        if (htmlEnd !== undefined) {
+          if (htmlEnd === "blank" ? /^[ \t]*$/.test(text) : htmlEnd.test(text)) htmlEnd = undefined;
+          continue;
+        }
+        const html = /^ {0,3}<!--/.test(text) ? (text.includes("-->") ? null : /-->/) : rawHtmlBlockEnd(text);
+        if (html !== undefined) {
+          owner = undefined;
+          htmlEnd = html ?? undefined;
           continue;
         }
         if (text === "") continue;
@@ -228,10 +240,11 @@ export function visitExpungeExport(
           owner = found.has(heading[1]!) ? heading[1] : undefined;
           continue;
         }
-        if (/^`{3,}$/.test(text)) fence = text;
-        else owner = undefined;
+        fence = openTopLevelFence(text);
+        payloadOwner = fence && /^`{3,}$/.test(text) ? owner : undefined;
+        if (payloadOwner === undefined) owner = undefined;
       }
-      if (fence !== undefined) return { status: "skipped", reason: "unterminated export attachment" };
+      if (fence !== undefined && payloadOwner !== undefined) return { status: "skipped", reason: "unterminated export attachment" };
       if (cursor.encodingFacts().encoding !== "ok") return { status: "skipped", reason: "unsupported export encoding" };
       return { status: "searched" };
     }) ?? { status: "missing" };

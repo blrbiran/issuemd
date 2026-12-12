@@ -62,6 +62,29 @@ test.skipIf(!archiveWrites)("a later section move shares its label across an emp
   expect(read(f.path)).toBe(withSection(["First payload", "", "Second payload"]));
 });
 
+test.skipIf(!archiveWrites)("compact rejects a change from an empty gap to a whitespace-only gap", async () => {
+  const f = fresh(withSection(["First payload"]));
+  expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
+  const grown = read(f.path).replace("\n## 附录\n", "\nSecond payload\n\n## 附录\n");
+  writeFileSync(f.path, grown);
+  const args = ["compact", f.path, "--section", "复核记录"];
+  const preview = await run([...args, "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  const reviewed = JSON.parse(preview.stdout);
+  expect(reviewed.diff).toContain("2 帧内容已外移");
+  const gap = " \t";
+  const changed = grown.replace("-->\n\nSecond payload", `-->\n${gap}\nSecond payload`);
+  writeFileSync(f.path, changed);
+  const archiveBefore = read(f.archive);
+  expect((await run([...args, "--if-plan", reviewed.plan])).code).toBe(4);
+  expect(read(f.path)).toBe(changed);
+  expect(read(f.archive)).toBe(archiveBefore);
+  expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
+  expect(read(f.path)).toContain("**外移记录 2**");
+  expect((await section(f.path, "复核记录", "--from-archive")).code).toBe(0);
+  expect(read(f.path)).toBe(withSection(["First payload", gap, "Second payload"]));
+});
+
 test.skipIf(!archiveWrites)("H2 moves with its H3s, heading stays, no W203", async () => {
   const original = withSection();
   const f = fresh(original);

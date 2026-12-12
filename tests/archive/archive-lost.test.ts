@@ -74,6 +74,28 @@ const keptBodyLines = (lines: string[]) => {
   return { start, end };
 };
 
+test("archive-lost records every stacked evidence marker", async () => {
+  const dir = join(root, `stack-${++dirs}`);
+  mkdirSync(dir);
+  const path = join(dir, "ledger.md");
+  const source = join(dir, "body.txt");
+  writeFileSync(path, template);
+  writeFileSync(source, "**验收判据**：保存证据。\n\n证据正文。\n");
+  await must(["new", path, "--title", "Stacked recovery", "--body-file", source]);
+  writeFileSync(path, readFileSync(path, "utf8").replace("证据正文。", [
+    "**外移记录**：两帧内容。",
+    "<!-- issuemd:archived kind=evidence key=1 sha256=1111111111111111 -->",
+    "<!-- issuemd:archived kind=evidence key=1 sha256=2222222222222222 -->",
+  ].join("\n")));
+  const args = ["sync", path, "--archive-lost"];
+  const preview = JSON.parse((await must([...args, "--dry-run", "--json"])).stdout);
+  expect(preview.lost.map(({ sha256 }: { sha256: string }) => sha256)).toEqual(["1111111111111111", "2222222222222222"]);
+  await applied(args);
+  const saved = readFileSync(path, "utf8");
+  expect(saved.match(/^> 外移内容已丢失：kind=evidence /gm)).toHaveLength(2);
+  expect(saved).not.toContain("**外移记录**");
+});
+
 test.skipIf(!archiveWrites)("dry-run lists every pointer as lost, the kept-body marker as left, and says it is irreversible", async () => {
   const { path } = await lostFixture();
   const before = readFileSync(path, "utf8");

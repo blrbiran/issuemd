@@ -532,12 +532,18 @@ function commitWithFrames(
       const refusal = options.beforePublish?.(loaded.lines, newLines);
       if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
       if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
-      const published = publishFrames(prepared, frames, ownsLock, indexWrite);
+      let lateDrift: CliResult | undefined;
+      // Recheck non-archive dependencies at publication, after staging.
+      const checkInputs = context.reads.some(({ flag }) => flag.startsWith(READ_SET_PREFIX) && flag !== `${READ_SET_PREFIX}archive`)
+        ? () => (lateDrift = readSetRefusal(context, true)) === undefined : undefined;
+      const published = publishFrames(prepared, frames, ownsLock, indexWrite, checkInputs);
+      if (lateDrift) return { refusal: () => lateDrift! };
       if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
       if ("refusal" in published) return { refusal: () => refuse(published.refusal, published.code) };
       landed = published;
       if (unchangedLedger) return { archive: published, ledgerNote: "" };
       testStage("ledger-write");
+      if (!published.appended && checkInputs && !checkInputs()) return { refusal: () => lateDrift! };
       const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
       if (!written.ok) {
         const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;

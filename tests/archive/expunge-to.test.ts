@@ -234,6 +234,19 @@ test("find attributes attachment text in a recorded export to its issue", async 
   expect(evidence.matches).toEqual([expect.objectContaining({ id, where: "expunge" })]);
 });
 
+test("find ignores attachment-shaped examples inside fences and comments", async () => {
+  const file = fixture();
+  const target = join(dirname(file), "closed.md");
+  await expunge(file, target, "5");
+  const original = readFileSync(target, "utf8");
+  for (const [open, close] of [["~~~md", "~~~"], ["````md", "````"], ["<!--", "-->"]]) {
+    writeFileSync(target, `${original}\n${open}\n## Attachments of #5\n\n\`\`\`\nquoted-needle\n\`\`\`\n${close}\n`);
+    const result = JSON.parse((await run(["find", file, "quoted-needle", "--include-expunged", "--json"])).stdout);
+    expect(result.matches).toEqual([]);
+    expect(result.scope).toMatchObject({ complete: true, expungeTargets: [{ status: "searched", matches: 0 }] });
+  }
+});
+
 test("find from stdin cannot locate a recorded export and says so", async () => {
   const file = fixture();
   await expunge(file, join(dirname(file), "closed.md"), "5");

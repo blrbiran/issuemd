@@ -158,9 +158,7 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
   const { prepared } = peeked;
   const planned = expungeOperationDestination(prepared.path, prepared.parent, prepared.current ? [prepared.current.dev, prepared.current.ino, prepared.sha] : "absent");
   if ((dry || context.gate?.operation != null) && planned !== context.destination) {
-    // Same path and directory: only the target's state moved (round 74 9c
-    // binds it), so say so; a path that resolved elsewhere keeps the wording
-    // the frozen build prints.
+    // The preview binds both the destination path and the state of its entry.
     return snap.retryPreview(sameExpungePlace(planned, context.destination)
       ? `${verb}: --to target changed while planning; re-run --dry-run\n`
       : `${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");

@@ -1384,13 +1384,15 @@ export function publishFrames(
    * (round 74: no process-wide flag, so concurrent in-process runs cannot mix).
    */
   indexWrite?: boolean,
+  inputsCurrent?: () => boolean,
 ): PublishedArchive | ArchiveRefusal | { lockLost: true };
-export function publishFrames(prepared: PreparedPublication, frames: readonly FrameInput[], stillOwned?: () => boolean, indexWrite?: boolean): PublishedArchive | ArchiveRefusal | { lockLost: true };
+export function publishFrames(prepared: PreparedPublication, frames: readonly FrameInput[], stillOwned?: () => boolean, indexWrite?: boolean, inputsCurrent?: () => boolean): PublishedArchive | ArchiveRefusal | { lockLost: true };
 export function publishFrames(
   prepared: PreparedPublication,
   frames: readonly FrameInput[],
   stillOwned?: () => boolean,
   indexWrite: boolean = envAllowsArchiveIndex(),
+  inputsCurrent?: () => boolean,
 ): PublishedArchive | ArchiveRefusal | { lockLost: true } {
   const changed = { refusal: `'${prepared.name}' changed after it was read; nothing written. Re-read and retry`, code: 4 as const };
   let now: ReturnType<typeof digestFile> | undefined;
@@ -1415,12 +1417,12 @@ export function publishFrames(
   const hasAppend = suffix.length !== 0;
   let sync: { durable: boolean; code?: string };
   if (!prepared.current) {
-    const created = createArchive(prepared, suffix, stillOwned);
+    const created = createArchive(prepared, suffix, stillOwned, inputsCurrent ? () => inputsCurrent() ? undefined : changed : undefined);
     if ("refusal" in created || "lockLost" in created) return created;
     sync = created;
   } else if (hasAppend) {
     const written = writeBufferSegmentsAtomically({ read: withRegularFileNoFollow, sidecarReadChanged, fsyncFile, fsyncDir, testStage },
-      prepared.path, [prefix, suffix], prepared.sha, prepared.ledgerMode, "archive-renamed", stillOwned, prepared.current);
+      prepared.path, [prefix, suffix], prepared.sha, prepared.ledgerMode, "archive-renamed", stillOwned, prepared.current, undefined, inputsCurrent);
     if (!written.ok && "lockLost" in written) return written;
     if (!written.ok) return changed;
     sync = written;

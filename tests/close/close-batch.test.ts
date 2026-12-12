@@ -306,6 +306,29 @@ test.skipIf(!archiveWrites || skipOnWin32(WIN32.manifest))("per-ID notes are che
   expect(archives(f.dir)).toEqual([]);
 });
 
+test.skipIf(!archiveWrites || skipOnWin32(WIN32.manifest)).each(["archive-link", "buffer-before-rename"])(
+  "batch close rechecks per-ID notes after staging at %s", async (publicationStage) => {
+    const f = fresh();
+    if (publicationStage === "buffer-before-rename") expect((await run(["close", f.path, "4"])).code).toBe(0);
+    const dir = join(f.dir, "notes");
+    mkdirSync(dir);
+    const note = join(dir, "3.md");
+    writeFileSync(note, "Reviewed note");
+    const args = ["close", f.path, "2", "3", "--status", "已修", "--notes-dir", dir];
+    const preview = await run([...args, "--dry-run"]);
+    expect(preview.code).toBe(0);
+    const ledger = readFileSync(f.path);
+    const archive = existsSync(f.archive) ? readFileSync(f.archive) : undefined;
+    process.env.ISSUEMD_TEST_HOOKS = "1";
+    __setTestHook((stage) => { if (stage === publicationStage) writeFileSync(note, "Unreviewed note"); });
+    const applied = await run([...args, "--if-unchanged", gateOf(preview.stderr)]);
+    expect(applied.code).toBe(4);
+    expect(readFileSync(f.path)).toEqual(ledger);
+    if (archive === undefined) expect(existsSync(f.archive)).toBe(false);
+    else expect(readFileSync(f.archive)).toEqual(archive);
+  },
+);
+
 test.skipIf(process.platform !== "win32")("per-ID note sources retain Windows safe-read refusal", async () => {
   const f = fresh();
   for (const flag of ["--notes-dir", "--notes-manifest"]) {

@@ -257,6 +257,20 @@ export function matchHeading(line: string, lineNo: number): Heading | null {
  */
 export type FenceScan = { fenced: boolean[]; unclosed?: { line: number } };
 
+type TopLevelFence = { char: string; length: number };
+
+export function openTopLevelFence(line: string): TopLevelFence | undefined {
+  const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+  if (!open) return undefined;
+  const mark = open[1]!;
+  return mark.startsWith("`") && line.slice(open[0].length).includes("`") ? undefined : { char: mark[0]!, length: mark.length };
+}
+
+export function closesTopLevelFence(line: string, fence: TopLevelFence): boolean {
+  const mark = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+  return mark !== undefined && mark[0] === fence.char && mark.length >= fence.length;
+}
+
 const leadingFence = /^[ \t]*(?:```|~~~)/;
 
 export function mayContainFence(lines: readonly string[]): boolean {

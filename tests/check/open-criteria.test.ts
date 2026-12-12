@@ -26,8 +26,10 @@ test("a reviewed body replacement can empty criteria and keep a writable heading
   const preview = await run([...args, "--dry-run", "--json"]);
   expect(preview.code).toBe(0);
   expect(readFileSync(file)).toEqual(before);
-  const token = JSON.parse(preview.stdout).ifUnchanged;
-  const applied = await run([...args, "--if-unchanged", token]);
+  const planned = JSON.parse(preview.stdout);
+  expect(planned.warnings.filter(({ code }: { code: string }) => code === "W276")).toHaveLength(1);
+  expect(planned.warnings.some(({ code }: { code: string }) => code === "W280")).toBe(false);
+  const applied = await run([...args, "--if-unchanged", planned.ifUnchanged]);
   expect(applied.code).toBe(0);
   const body = await run(["show", file, "2", "--body-only"]);
   expect(body.stdout).toBe("**现象**：Revised evidence\n\n**验收判据**\n");

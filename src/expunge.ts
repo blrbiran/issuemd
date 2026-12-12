@@ -40,6 +40,7 @@ import {
   mergeTargetOf, parseArchivedMarker, POINTER_LABEL_LINE, prunableArchive, setIdMarker, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
 } from "./ledger.js";
 import { findRow, spanText } from "./ledger-read.js";
+import { closesTopLevelFence, openTopLevelFence } from "./scan.js";
 import { unifiedDiff } from "./write.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
@@ -508,7 +509,7 @@ export function prepareExpungeTarget(
  */
 function attachmentSections(lines: readonly string[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  let fence: { char: string; length: number } | undefined;
+  let fence: ReturnType<typeof openTopLevelFence>;
   let current: { id: string; lines: string[] } | undefined;
   const flush = () => {
     if (!current) return;
@@ -525,11 +526,9 @@ function attachmentSections(lines: readonly string[]): Map<string, string[]> {
         const own = /^## Attachments of #([1-9]\d*)$/.exec(line);
         if (own) current = { id: own[1]!, lines: [] };
       }
-      const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-      if (open && !(open[1]![0] === "`" && line.slice(open[0].length).includes("`"))) fence = { char: open[1]![0]!, length: open[1]!.length };
-    } else {
-      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
-      if (close && close[1]![0] === fence.char && close[1]!.length >= fence.length) fence = undefined;
+      fence = openTopLevelFence(line);
+    } else if (closesTopLevelFence(line, fence)) {
+      fence = undefined;
     }
     current?.lines.push(line);
   }

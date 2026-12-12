@@ -97,7 +97,8 @@ test("#257: --drop-criteria prints one criteria receipt, not a second block rece
   const w280 = applied.warnings.filter((warning: { code: string }) => warning.code === "W280").map((warning: { label: string }) => warning.label);
   expect(w280).toEqual(["现象x"]);
   expect(applied.warnings.some((warning: { code: string }) => warning.code === "W276")).toBe(true);
-  expect(applied.blocks.removed.map((block: { label: string }) => block.label)).toEqual(["现象x", "验收判据"]);
+  expect(applied.blocks.removed.map((block: { label: string }) => block.label)).toEqual(["现象x"]);
+  expect((await run(["show", path, "2", "--body-only"])).stdout).toContain("**验收判据**\n");
 });
 
 // ---- #193 ---------------------------------------------------------------

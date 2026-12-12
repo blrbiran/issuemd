@@ -12,9 +12,9 @@ import { snapshotNote, type RunContext } from "../cli-preview.js";
 import { err, type CliResult } from "../cli-result.js";
 import type { Values } from "../cli-shared.js";
 import { retryPreview } from "../cli-token.js";
-import { parseCloseNotePointer, parseMovedNotePayload } from "../close-notes.js";
+import { parseMovedNotePayload } from "../close-notes.js";
 import { readBytesNoFollow, sha256Hex, withRegularFileNoFollow } from "../io.js";
-import { archiveMasks, parseArchivedMarker, parseLedger } from "../ledger.js";
+import { archiveMasks, hasPointerLabel, parseArchivedMarker, parseLedger } from "../ledger.js";
 import { digestFile } from "../sidecar-write.js";
 
 function sourcePath(source: string): string {
@@ -52,15 +52,18 @@ function resolvePointers(archive: ParsedArchive, pointers: ReturnType<typeof rel
     if (!("frame" in match)) return { problem: `${kind} ${id} sha256 ${sha16} has ${"missing" in match ? "no matching frame" : "ambiguous matching frames"}` };
     if (verified.has(match.frame)) continue;
     verified.add(match.frame);
-    const { payload } = match.frame;
-    if (!payload.some((line) => line.startsWith("<!-- issuemd:archived "))) continue;
+    const { kind: frameKind, key, payload } = match.frame;
+    // A closed body restores to its own open issue. Only its labelled
+    // evidence pointers are live there. Appendix markers in prose are text.
+    if (frameKind !== "body" || !payload.some((line) => line.startsWith("<!-- issuemd:archived kind=evidence "))) continue;
     const { fenced, rawHtml, comments } = archiveMasks(payload);
+    let labelledAt = -2;
     for (const [at, line] of payload.entries()) {
       if (fenced[at] || rawHtml[at] || comments[at]) continue;
       const marker = parseArchivedMarker(line);
-      if (marker) pending.push(marker);
-      const note = parseCloseNotePointer(line);
-      if (note) pending.push({ kind: "close-note", id: note.key, sha16: note.sha16 });
+      if (marker?.kind !== "evidence" || marker.id !== key || !(hasPointerLabel(payload, at + 1) || labelledAt === at - 1)) continue;
+      pending.push(marker);
+      labelledAt = at;
     }
   }
   return { matched: verified.size };

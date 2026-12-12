@@ -97,6 +97,7 @@ export function writeBufferSegmentsAtomically(
   stillOwned?: () => boolean,
   expectedIdentity?: { dev: number; ino: number },
   destinationStable?: () => boolean,
+  beforeRename?: () => boolean,
 ): { ok: true; durable: boolean; code?: string } | { ok: false; stale: true } | { ok: false; lockLost: true } {
   const shaNow = () => {
     let current: ReturnType<typeof digestFile> | undefined;
@@ -133,8 +134,9 @@ export function writeBufferSegmentsAtomically(
     io.testStage("buffer-before-rename");
     const refused = replaceFile(temp, path, () => {
       if (!matches(shaNow())) return { ok: false as const, stale: true as const };
-      if (stillOwned && !stillOwned()) return { ok: false as const, lockLost: true as const };
       if (destinationStable && !destinationStable()) return { ok: false as const, stale: true as const };
+      if (beforeRename && !beforeRename()) return { ok: false as const, stale: true as const };
+      if (stillOwned && !stillOwned()) return { ok: false as const, lockLost: true as const };
       return undefined;
     });
     if (refused) return refused;

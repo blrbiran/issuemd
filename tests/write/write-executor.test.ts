@@ -89,8 +89,10 @@ function fresh(name: string) {
 }
 
 /** Adapt the explicitly changed human views, leaving tokens, diffs and file effects in the comparison. */
-function reviewedPresentation(result: CliResult): CliResult {
-  const message = (text: string) => text
+function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResult {
+  const message = (text: string) => (criteriaWipe
+    ? text.replace(/^warning: #\d+[a-z]? loses text in \*\*验收判据\*\* \(emptied\)\n/gm, "")
+      .replace(/(removed \d+ of \d+ criteria items) with \*\*验收判据\*\* \(\d+ lines, \d+ bytes\)/g, "$1") : text)
     .replace("the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)", "the destination relative to the ledger's directory")
     .replace(/Close it first: issuemd close [^\n]+ --status S(?=; nothing written)/g, "Choose the appropriate closed status and preview closing it (see issuemd close --help)")
     // #337: the refusal names a real status instead of the literal `--status S`.
@@ -103,7 +105,10 @@ function reviewedPresentation(result: CliResult): CliResult {
     ...body,
     ...(typeof body.receipt === "string" ? { receipt: normalizePreviewReceipt(body.receipt, body.diff, body.noChanges) } : {}),
     ...(typeof body.report === "string" ? { report: message(body.report) } : {}),
-    ...(Array.isArray(body.warnings) ? { warnings: body.warnings.map((warning) => warning.code === "W261" ? { ...warning, message: message(warning.message) } : warning) } : {}),
+    ...(Array.isArray(body.warnings) ? { warnings: body.warnings
+      // An explicit wipe is reported once as W276 (#257).
+      .filter((warning) => !criteriaWipe || warning.code !== "W280" || warning.label !== "验收判据" || warning.change !== "emptied")
+      .map((warning) => warning.code === "W261" ? { ...warning, message: message(warning.message) } : warning) } : {}),
   });
   const stdout = result.stdout.startsWith("{") && result.stdout.endsWith("\n")
     ? message(JSON.stringify(view(JSON.parse(result.stdout)))) + "\n" : message(result.stdout);
@@ -111,13 +116,13 @@ function reviewedPresentation(result: CliResult): CliResult {
 }
 
 /** Replace what differs between two temp copies: the directory and the ledger identity digest. */
-function normalize(value: unknown, dir: string, path: string, maskTokenInputs = false, maskBodySelection = false): unknown {
+function normalize(value: unknown, dir: string, path: string, maskTokenInputs = false, maskArchiveOperation = false, criteriaWipe = false): unknown {
   const digest = ledgerIdentityDigest(path);
   // Task 10b: a close plan token binds the ledger's identity (its real path), so it differs per copy.
   // The real directory first: on macOS a temp directory's real path adds a
   // /private prefix, which an opened path names and the pinned sessions must not.
   const real = realpathSync(dir);
-  if (value && typeof value === "object" && "stdout" in value && "stderr" in value) value = reviewedPresentation(value as CliResult);
+  if (value && typeof value === "object" && "stdout" in value && "stderr" in value) value = reviewedPresentation(value as CliResult, criteriaWipe);
   const text = JSON.stringify(value ?? null);
   let out = (real === dir ? text : text.split(real).join("$DIR")).split(dir).join("$DIR").split(digest).join("<ID>")
     .replace(/v[12]:(?:\d{4}-\d{2}-\d{2}:)?[0-9a-f]{64}/g, "<PLAN>")
@@ -130,10 +135,9 @@ function normalize(value: unknown, dir: string, path: string, maskTokenInputs = 
   if (maskTokenInputs) out = out
     .replace(/([0-9a-f]{16}-<ID>)(?:[0-9a-f]{16})([0-9a-f]{16})/g, "$1<INPUTS>$2")
     .replace(/,\\?"inputs\\?":\\?"[0-9a-f]{16}\\?"/g, "");
-  // #332: `--keep-latest` bodies now bind the logical-round selection version in
-  // the S-I operation segment. The snapshot, identity and inputs still compare;
-  // selection semantics are pinned by tests/compact/selection-token.test.ts.
-  if (maskBodySelection) out = out.replace(/([0-9a-f]{16}-<ID>(?:<INPUTS>|[0-9a-f]{16}))[0-9a-f]{16}/g, "$1<OP>");
+  // Selection and pointer layout are versioned in the reviewed operation.
+  // Keep comparing the snapshot, identity, inputs and every file effect.
+  if (maskArchiveOperation) out = out.replace(/([0-9a-f]{16}-<ID>(?:<INPUTS>|[0-9a-f]{16}))[0-9a-f]{16}/g, "$1<OP>");
   return JSON.parse(out);
 }
 
@@ -165,23 +169,24 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     const previewArgs = argv(a.path);
     const expunged = ["--expunged", "--to-archive", "--criteria-to-archive", "--notes-to-archive"].some((flag) => previewArgs.includes(flag));
     const select = (previewArgs[0] === "body" || previewArgs[0] === "section") && previewArgs.includes("--to-archive");
+    const criteriaWipe = previewArgs[0] === "body" && previewArgs.includes("--drop-criteria");
     const dry = await runner([...previewArgs, "--dry-run"]);
-    out.push(normalize(dry, a.dir, a.path, expunged, select));
-    out.push(normalize(await runner([...argv(a.path), "--dry-run", "--json"]), a.dir, a.path, expunged, select));
+    out.push(normalize(dry, a.dir, a.path, expunged, select, criteriaWipe));
+    out.push(normalize(await runner([...argv(a.path), "--dry-run", "--json"]), a.dir, a.path, expunged, select, criteriaWipe));
     const token = tokenOf(dry.stderr);
     if (token) {
-      out.push(normalize(await runner([...argv(a.path), "--if-unchanged", token, ...applyFlags]), a.dir, a.path, expunged, select));
+      out.push(normalize(await runner([...argv(a.path), "--if-unchanged", token, ...applyFlags]), a.dir, a.path, expunged, select, criteriaWipe));
       out.push(readFileSync(a.path, "utf8"), archiveText(a.path));
     }
     if (c) {
       const again = tokenOf((await runner([...argv(c.path), "--dry-run"])).stderr);
       expect(again).toBeDefined();
-      out.push(normalize(await runner([...argv(c.path), "--if-unchanged", again!, "--json", ...applyFlags]), c.dir, c.path, expunged, select));
+      out.push(normalize(await runner([...argv(c.path), "--if-unchanged", again!, "--json", ...applyFlags]), c.dir, c.path, expunged, select, criteriaWipe));
       out.push(readFileSync(c.path, "utf8"), archiveText(c.path));
     }
-    out.push(normalize(await runner([...argv(b.path), "--json", ...applyFlags]), b.dir, b.path, expunged, select));
+    out.push(normalize(await runner([...argv(b.path), "--json", ...applyFlags]), b.dir, b.path, expunged, select, criteriaWipe));
     out.push(readFileSync(b.path, "utf8"), archiveText(b.path));
-    out.push(normalize(await runner([...argv(b.path), ...applyFlags]), b.dir, b.path, expunged, select));
+    out.push(normalize(await runner([...argv(b.path), ...applyFlags]), b.dir, b.path, expunged, select, criteriaWipe));
     return out;
   };
   const expected = await session(base);
@@ -507,7 +512,7 @@ test.skipIf(noBase)("prune's guard refusals match the round-73 base build", asyn
       runner(["prune", join(root, "missing.md"), "2", "--dry-run"]),
     ]);
   };
-  expect((await session(run)).map(reviewedPresentation)).toEqual((await session(base)).map(reviewedPresentation));
+  expect((await session(run)).map((result) => reviewedPresentation(result))).toEqual((await session(base)).map((result) => reviewedPresentation(result)));
 });
 
 // Task 11: every sync mode. Setups edit the ledger directly (or run the base
@@ -731,7 +736,7 @@ for (const name of FIXTURES) {
         await runner([...argv, "--if-plan", `v1:${"0".repeat(64)}`]),
       ];
       const expected = await previews(base);
-      expect((await previews(run)).map(reviewedPresentation)).toEqual(expected.map(reviewedPresentation));
+      expect((await previews(run)).map((result) => reviewedPresentation(result))).toEqual(expected.map((result) => reviewedPresentation(result)));
       expect(Buffer.compare(readFileSync(shared.path), fixture(name))).toBe(0);
       // An unchanged plan prints no plan: line; its token is the --json preview's `plan`.
       const planFrom = (text: CliResult, json: CliResult) => planOf(text.stderr) ?? (JSON.parse(json.stdout) as { plan?: string }).plan;
@@ -870,7 +875,7 @@ for (const name of FIXTURES) {
         await runner([...argv, "--if-plan", `v1:${"0".repeat(64)}`]),
       ];
       const expected = await previews(base);
-      expect((await previews(run)).map(reviewedPresentation)).toEqual(expected.map(reviewedPresentation));
+      expect((await previews(run)).map((result) => reviewedPresentation(result))).toEqual(expected.map((result) => reviewedPresentation(result)));
       // An unchanged plan prints no plan: line; its token is the --json preview's `plan`.
       const planFrom = (text: CliResult, json: CliResult) => planOf(text.stderr) ?? (JSON.parse(json.stdout) as { plan?: string }).plan;
       // The token one build previews applies with the other (its bytes are unchanged).

@@ -17,6 +17,7 @@ import { decodeCompactIntent, intentDateCurrent } from "../compact-intent.js";
 import { COMMANDS } from "../cli-help.js";
 import { badIdText, err, CliResult } from "../cli-result.js";
 import { localDate } from "../local-date.js";
+import { CRITERIA_MOVED_SUFFIX } from "../criteria-items-record.js";
 import { operationDigest } from "../preview-operation.js";
 import { ifUnchangedNotHere, labelArgument, manifestInput, readCriteriaFile } from "./write-shared.js";
 import { needsFullToken, needsPreview, planBound } from "../write/text.js";
@@ -202,7 +203,8 @@ function closeCriteriaArchive(context: RunContext, rest: string[], v: Values): C
   if (file == null || rest.length !== 2) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
   if (v["if-plan"] != null) return err(`${verb}: one id is gated by --if-unchanged SNAPSHOT; --if-plan applies to --criteria-manifest\n`, 2);
   // Round 73: planned by write/planners/close.ts through the executor.
-  const summary = v.summary == null || v.summary === "auto" ? null : v.summary;
+  if (v.summary === "none") context.operation = operationDigest("close", rest.slice(1), { ...v, summaryMode: "marker-only" });
+  const summary = v.summary == null || v.summary === "auto" ? null : v.summary === "none" ? CRITERIA_MOVED_SUFFIX : v.summary;
   return executeWrite(context, file, dry, { ...previewRequired(needsPreview(`${verb}:`), needsFullToken(verb, "move")), readSet: () => archiveReadSet(file) }, planCloseCriteriaToArchive, { idText: rest[1]!, summary });
 }
 

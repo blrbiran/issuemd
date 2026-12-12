@@ -184,7 +184,7 @@ function blockReport(id: string, line: number, beforeBody: string[], afterBody: 
   const lost: { label: string; lines: number; bytes: number; emptied?: true }[] = [];
   for (const block of comparison.removed) if (blockContent(block) !== "") lost.push(size(block));
   for (const { before, after } of comparison.pairs) {
-    if (blockContent(before) !== "" && blockContent(after) === "") lost.push({ ...size(before), emptied: true });
+    if (!wipedBlock(before) && blockContent(before) !== "" && blockContent(after) === "") lost.push({ ...size(before), emptied: true });
   }
   const warnings: Diagnostic[] = [];
   const name = (label: string, occurrence?: number) =>
@@ -201,7 +201,12 @@ function blockReport(id: string, line: number, beforeBody: string[], afterBody: 
   };
   for (const block of comparison.removed) if (nonEmptyLines(block) > 0 && !wipedBlock(block)) record("removed", block, undefined, block.occurrence);
   const shrunk: string[] = [];
+  const wipedCriteria = removed.filter(wipedBlock).map(size);
   for (const { before, after, occurrence } of comparison.pairs) {
+    if (wipedBlock(before) && blockContent(after) === "") {
+      wipedCriteria.push(size(before));
+      continue;
+    }
     if (blockContent(before) !== "" && blockContent(after) === "") record("emptied", before, after, occurrence);
     else if (nonEmptyLines(after) < nonEmptyLines(before)) {
       record("shrunk", before, after, occurrence);
@@ -224,7 +229,6 @@ function blockReport(id: string, line: number, beforeBody: string[], afterBody: 
   const changes = removed.length > 0 || added.length > 0 || renamed.length > 0
     ? { added: added.map((block) => block.label), removed: removed.map(size), ...(renamed.length > 0 ? { renamed } : {}) }
     : undefined;
-  const wipedCriteria = removed.filter(wipedBlock).map(size);
   return { delta, changes, added: added.map((block) => block.label), renamed, lost, warnings, shrinkNotice, wipedCriteria };
 }
 

@@ -60,6 +60,17 @@ async function moveOut(path: string, id: string, ...extra: string[]) {
   return { preview, applied };
 }
 
+test.skipIf(!archiveWrites)("a manifest summary of none remains literal text", async () => {
+  const f = await closedLedger();
+  const manifest = join(f.dir, "criteria.json");
+  writeFileSync(manifest, JSON.stringify([{ id: "2", summary: "none" }]));
+  const args = ["close", f.path, "--criteria-manifest", manifest];
+  const preview = await run([...args, "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  expect((await run([...args, "--if-plan", JSON.parse(preview.stdout).plan])).code).toBe(0);
+  expect((await show(f.path, "2")).criteria).toBe("none（全文已外移）");
+});
+
 test.skipIf(!archiveWrites)("summary none keeps the moved marker and the original criteria readable", async () => {
   const f = await closedLedger();
   const before = (await show(f.path, "2")).criteriaItems;

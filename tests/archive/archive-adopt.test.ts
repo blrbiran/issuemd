@@ -79,6 +79,8 @@ test.skipIf(!archiveWrites)("verifies a nested evidence pointer and preserves in
   const body = [
     "**外移记录**：旧复核", `<!-- issuemd:archived kind=evidence key=2 sha256=${evidenceSha} -->`,
     "```md", "<!-- issuemd:archived kind=evidence key=2 sha256=0000000000000000 -->", "```",
+    "",
+    "<!-- issuemd:archived kind=body key=99 sha256=aaaaaaaaaaaaaaaa -->",
   ];
   const bodySha = payloadSha(body).slice(0, 16);
   const oldSha = parseArchive(readFileSync(source)).frames[0]!.sha256.slice(0, 16);

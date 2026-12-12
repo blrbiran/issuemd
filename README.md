@@ -39,7 +39,7 @@ Before applying a reviewed change, run the write command with `--dry-run`, inspe
 
 By default, `close` saves prose in a companion `<stem>.archive.md` so `reopen` can restore it. Commit the archive alongside the ledger. Use `--keep-body` to keep the backup in the ledger, including on Windows where archive writes are unavailable. See [closing issues](skills/issuemd/references/new-and-close.md) and [archive and compaction workflows](skills/issuemd/references/compaction.md).
 
-Use `issuemd <command> --help` for its options or browse the [command index](skills/issuemd/references/navigation.md). To bring an older ledger into the supported format, start with `issuemd adopt FILE --dry-run`. See [format and migration](skills/issuemd/references/format-and-adopt.md).
+Use `issuemd <command> --help` for its options or browse the [command index](skills/issuemd/references/navigation.md). Use `find --include-expunged` to search verified exports of closed issues. See the [reading reference](skills/issuemd/references/reading.md) for search coverage and JSON output. To bring an older ledger into the supported format, start with `issuemd adopt FILE --dry-run`. See [format and migration](skills/issuemd/references/format-and-adopt.md).
 
 ## Library API (0.2.0)
 
