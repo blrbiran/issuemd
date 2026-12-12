@@ -313,6 +313,9 @@ function compactInput(context: RunContext, v: Values): CompactInput | CliResult 
   const manifest = v["criteria-manifest"];
   // The plan binds what the run does, not how it was spelled. `closeNotes`
   // joins only when given, so a token from before round 40 still matches.
-  const options = { bodies: keepLatest ?? null, keep: [...keep].sort(), sections, criteriaManifest: manifest != null, ...(noteKeep !== undefined ? { closeNotes: noteKeep } : {}) };
+  // `selection` versions the logical-round choice (#332): tokens issued before
+  // it must be re-previewed, in every compact token version.
+  const options = { bodies: keepLatest ?? null, keep: [...keep].sort(), sections, criteriaManifest: manifest != null,
+    ...(noteKeep !== undefined ? { closeNotes: noteKeep } : {}), ...(keepLatest !== undefined ? { selection: 2 } : {}) };
   return { given: plan, intent, sections, keepLatest, keep, noteKeep, manifest, options, json: !!v.json };
 }

@@ -16,6 +16,7 @@ import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
 import { readBodyFile, extraArguments, labelArgument } from "./write-shared.js";
 import { needsFullToken, needsPreview } from "../write/text.js";
+import { operationDigest } from "../preview-operation.js";
 
 function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResult {
   const toArchive = !!v["to-archive"];
@@ -38,6 +39,9 @@ function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResu
   // As for --from-archive: "" only reaches the guard; the usage refusal comes before the open.
   const file = rest[0] ?? "";
   const verb = "issuemd body";
+  // #332: version the logical-round selection into the reviewed operation, so
+  // a preview from a build that counted appends cannot apply the new choice.
+  if (v["keep-latest"] != null) context.operation = operationDigest("body", rest.slice(1), { ...v, selection: "2" });
   return executeWrite(context, file, !!v["dry-run"], {
     ...previewRequired(needsPreview(`${verb}: ${mode}`), needsFullToken(verb, "move")),
     readSet: () => archiveReadSet(file),

@@ -13,9 +13,12 @@ const noPlaceholder = (stderr: string) => {
 };
 
 test("close --criteria on an open issue names a real status", async () => {
-  const result = await run(["close", fixture(), "2", "--criteria", "x", "--dry-run"]);
+  const path = fixture();
+  const args = ["close", path, "2", "--criteria", "x", "--dry-run"];
+  const result = await run(args);
   expect(result.code).toBe(2);
   noPlaceholder(result.stderr);
+  expect((await run([...args, "--status", "已修", "--keep-body"])).code).toBe(0);
 });
 
 test("close with ambiguous criteria boundaries names a real status", async () => {
@@ -41,5 +44,22 @@ test("a default close with no criteria names a real status", async () => {
 test("criteria a table cell cannot store names a real status", async () => {
   const result = await run(["close", fixture(canonical.replace("**验收判据**：重启后保持上次宽度。", "**验收判据**：echo a \\| b")), "2", "--dry-run"]);
   expect(result.code).toBe(2);
+  noPlaceholder(result.stderr);
+});
+
+
+test("criteria that continue under a label name a real status", async () => {
+  const text = canonical.replace("**验收判据**：重启后保持上次宽度。", "**验收判据**\n1. A\n\n**现场**：evidence\n2. B");
+  const result = await run(["close", fixture(text), "2", "--criteria-from-body", "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("--keep-body does not help");
+  noPlaceholder(result.stderr);
+});
+
+test("a missing body with --keep-body names a real status", async () => {
+  const text = canonical.replace(/### Issue 2:[\s\S]*?(?=### Issue 3:)/u, "");
+  const result = await run(["close", fixture(text), "2", "--keep-body", "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("has no body to keep");
   noPlaceholder(result.stderr);
 });

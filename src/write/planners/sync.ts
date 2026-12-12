@@ -11,6 +11,7 @@
  *   `--if-unchanged` once there is something to write (checked after the open, in the old order).
  */
 import { err, type CliResult } from "../../cli-result.js";
+import { findRow } from "../../ledger-read.js";
 import { formatDiagnostics } from "../../cli-format.js";
 import { bodyIdsOf, bodyBlocksFor } from "../../document-index.js";
 import {
@@ -31,7 +32,7 @@ import {
   type CriteriaItemsRecord,
 } from "../../criteria-items-record.js";
 import { joinDocument } from "../../io.js";
-import { idText as idTextOf, IdSet } from "../../issue-id.js";
+import { idText as idTextOf, IdSet, parseId } from "../../issue-id.js";
 import { appendixIntroEnd } from "../../stray-appendix.js";
 import { removeAppendixBlock, collapseBlankRuns } from "../../blank-lines.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../../close-note-protection.js";
@@ -303,20 +304,43 @@ export const planSyncMergeNearby: Planner<NoInput> = (snap) => {
   };
 };
 
-type SyncCriteriaLabelsInput = { force: boolean };
+type SyncCriteriaLabelsInput = { force: boolean; selected?: Set<string> };
 
-export const planSyncCriteriaLabels: Planner<SyncCriteriaLabelsInput> = (snap, { force }) => {
+export const planSyncCriteriaLabels: Planner<SyncCriteriaLabelsInput> = (snap, { force, selected }) => {
   const { file } = snap;
   const { loaded, ledger } = snap.source;
-  // `new Map` from duplicate keys keeps the last one; the old code built this
-  // map from the full block list, so keep that exact choice for repeated ids.
-  const bodies = new Map([...bodyIdsOf(ledger)].map(([id, list]) => [id, list.at(-1)!] as const));
+  // The unscoped mode preserves its existing last-body behavior for repeated ids.
+  const bodies = bodyIdsOf(ledger);
   const changes: { id: string; line: number; oldLabel: string; newLine: string }[] = [];
   const skipped: string[] = [];
+  if (selected) {
+    const ownership = new Map<string, number>();
+    const shared = [];
+    for (const row of ledger.rows.open) {
+      if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) {
+        for (const span of row.ids) shared.push(span);
+        continue;
+      }
+      const id = spanText(row.ids[0]!);
+      ownership.set(id, (ownership.get(id) ?? 0) + 1);
+    }
+    const otherOwners = new IdSet([
+      ...shared,
+      ...ledger.rows.closed.flatMap(({ ids }) => ids),
+      ...ledger.unreadable.flatMap(({ ids }) => ids ?? []),
+    ]);
+    for (const id of selected) {
+      if (ownership.get(id) === 1 && bodies.get(id)?.length === 1 && !otherOwners.has(parseId(id)!)) continue;
+      const row = findRow(ledger, id);
+      const why = row?.table === "closed" ? "is closed" : !row ? "is missing" : "needs one open row and one body";
+      return err(`issuemd sync --criteria-labels: #${id} ${why}; nothing written\n`, 2);
+    }
+  }
   for (const row of ledger.rows.open) {
     if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
     const id = spanText(row.ids[0]!);
-    const body = bodies.get(id);
+    if (selected && !selected.has(id)) continue;
+    const body = bodies.get(id)?.at(-1);
     if (!body) continue;
     const bodyLines = loaded.lines.slice(body.line - 1, body.end);
     const repair = criteriaAliasRepair(bodyLines, body.line - 1);

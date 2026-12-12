@@ -11,7 +11,7 @@ type CompareLosses = (before: string[], after: string[]) => RemovedBlock[];
 export function newestRoundChanges(before: Ledger, after: Ledger, id: string, compareLosses?: CompareLosses) {
   const source = roundBlocks(before, id).blocks;
   if (source.length === 0) return { replacedNewest: [], removedNewest: [] as RemovedBlock[] };
-  const { keep } = rankRoundBlocks(source, 1, new Set());
+  const { keep } = rankRoundBlocks(source, 1, new Set(), before.lines);
   const newest = source.filter((block) => keep.get(block) === "latest 1");
   const removedNewest: RemovedBlock[] = [];
   if (newest.length === 0) return { replacedNewest: [], removedNewest };

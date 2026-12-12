@@ -93,6 +93,9 @@ function reviewedPresentation(result: CliResult): CliResult {
   const message = (text: string) => text
     .replace("the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)", "the destination relative to the ledger's directory")
     .replace(/Close it first: issuemd close [^\n]+ --status S(?=; nothing written)/g, "Choose the appropriate closed status and preview closing it (see issuemd close --help)")
+    // #337: the refusal names a real status instead of the literal `--status S`.
+    .replace("to close it with supplied criteria pass --status S explicitly (e.g. --status 已修); ", "to close it with supplied criteria: <CLOSE-STATUS>; ")
+    .replace("to close it with supplied criteria, pass a closed status explicitly (for example --status 已修) together with --criteria TEXT; ", "to close it with supplied criteria: <CLOSE-STATUS>; ")
     .replace(/\. Write one criterion per line with issuemd criteria FILE [\da-z]+ --criteria-file -/g, "")
     .replace(/^(usage: issuemd prune .*--if-unchanged) S-I(?=\))/gm, "$1 SNAPSHOT")
     .replace(/^(usage: issuemd expunge .*--if-unchanged) S-I\) \[--json\] \(records PATH relative to the resolved ledger\)/gm, "$1 S) [--json] (records ledger-relative PATH)");
@@ -108,7 +111,7 @@ function reviewedPresentation(result: CliResult): CliResult {
 }
 
 /** Replace what differs between two temp copies: the directory and the ledger identity digest. */
-function normalize(value: unknown, dir: string, path: string, maskTokenInputs = false): unknown {
+function normalize(value: unknown, dir: string, path: string, maskTokenInputs = false, maskBodySelection = false): unknown {
   const digest = ledgerIdentityDigest(path);
   // Task 10b: a close plan token binds the ledger's identity (its real path), so it differs per copy.
   // The real directory first: on macOS a temp directory's real path adds a
@@ -127,6 +130,10 @@ function normalize(value: unknown, dir: string, path: string, maskTokenInputs = 
   if (maskTokenInputs) out = out
     .replace(/([0-9a-f]{16}-<ID>)(?:[0-9a-f]{16})([0-9a-f]{16})/g, "$1<INPUTS>$2")
     .replace(/,\\?"inputs\\?":\\?"[0-9a-f]{16}\\?"/g, "");
+  // #332: `--keep-latest` bodies now bind the logical-round selection version in
+  // the S-I operation segment. The snapshot, identity and inputs still compare;
+  // selection semantics are pinned by tests/compact/selection-token.test.ts.
+  if (maskBodySelection) out = out.replace(/([0-9a-f]{16}-<ID>(?:<INPUTS>|[0-9a-f]{16}))[0-9a-f]{16}/g, "$1<OP>");
   return JSON.parse(out);
 }
 
@@ -157,23 +164,24 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     // with a dummy filename relative to the checkout just to inspect flags.
     const previewArgs = argv(a.path);
     const expunged = ["--expunged", "--to-archive", "--criteria-to-archive", "--notes-to-archive"].some((flag) => previewArgs.includes(flag));
+    const select = previewArgs[0] === "body" && previewArgs.includes("--to-archive") && previewArgs.includes("--keep-latest");
     const dry = await runner([...previewArgs, "--dry-run"]);
-    out.push(normalize(dry, a.dir, a.path, expunged));
-    out.push(normalize(await runner([...argv(a.path), "--dry-run", "--json"]), a.dir, a.path, expunged));
+    out.push(normalize(dry, a.dir, a.path, expunged, select));
+    out.push(normalize(await runner([...argv(a.path), "--dry-run", "--json"]), a.dir, a.path, expunged, select));
     const token = tokenOf(dry.stderr);
     if (token) {
-      out.push(normalize(await runner([...argv(a.path), "--if-unchanged", token, ...applyFlags]), a.dir, a.path, expunged));
+      out.push(normalize(await runner([...argv(a.path), "--if-unchanged", token, ...applyFlags]), a.dir, a.path, expunged, select));
       out.push(readFileSync(a.path, "utf8"), archiveText(a.path));
     }
     if (c) {
       const again = tokenOf((await runner([...argv(c.path), "--dry-run"])).stderr);
       expect(again).toBeDefined();
-      out.push(normalize(await runner([...argv(c.path), "--if-unchanged", again!, "--json", ...applyFlags]), c.dir, c.path, expunged));
+      out.push(normalize(await runner([...argv(c.path), "--if-unchanged", again!, "--json", ...applyFlags]), c.dir, c.path, expunged, select));
       out.push(readFileSync(c.path, "utf8"), archiveText(c.path));
     }
-    out.push(normalize(await runner([...argv(b.path), "--json", ...applyFlags]), b.dir, b.path, expunged));
+    out.push(normalize(await runner([...argv(b.path), "--json", ...applyFlags]), b.dir, b.path, expunged, select));
     out.push(readFileSync(b.path, "utf8"), archiveText(b.path));
-    out.push(normalize(await runner([...argv(b.path), ...applyFlags]), b.dir, b.path, expunged));
+    out.push(normalize(await runner([...argv(b.path), ...applyFlags]), b.dir, b.path, expunged, select));
     return out;
   };
   const expected = await session(base);
@@ -1023,7 +1031,16 @@ for (const [label, name, argv, setup] of COMPACT_CASES) {
       await runner([...at, "--if-plan", (planOf((await runner([...at, "--dry-run"])).stderr) ?? OLD_INTENT).replace(/:[0-9a-f]{64}$/, `:${"1".repeat(64)}`)]),
     ];
     const expected = await previews(base);
-    expect((await previews(run)).map(reviewedPresentation)).toEqual(expected.map(reviewedPresentation));
+    const bodySelection = at.includes("--bodies");
+    const presentation = (result: CliResult) => {
+      const reviewed = reviewedPresentation(result);
+      if (!bodySelection) return reviewed;
+      // Only the checksum changed. Still compare the date, full intent payload,
+      // receipts and all refusal paths.
+      return JSON.parse(JSON.stringify(reviewed).replace(
+        /(v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:)[0-9a-f]{64}/g, "$1<CHECK>"));
+    };
+    expect((await previews(run)).map(presentation)).toEqual(expected.map(presentation));
     const planFrom = (text: CliResult, json: CliResult) => planOf(text.stderr) ?? (JSON.parse(json.stdout) as { plan?: string }).plan;
     const crossed = expected[0]!.code === 0 ? planFrom(expected[0]!, expected[1]!) : undefined;
     if (!crossed) return;
@@ -1039,9 +1056,17 @@ for (const [label, name, argv, setup] of COMPACT_CASES) {
       return [normalize(out, copy.dir, copy.path), normalize(replay, copy.dir, copy.path), readFileSync(copy.path, "utf8"), archiveText(copy.path)];
     };
     for (const json of [false, true]) expect(await apply(run, json)).toEqual(await apply(base, json));
-    // The token one build previews applies with the other (its bytes are unchanged).
+    // The old body selection is invalid even for a no-op. Other compact modes
+    // retain cross-version compatibility.
+    const before = [readFileSync(shared.path, "utf8"), archiveText(shared.path)];
     const pinned = await run([...at, "--if-plan", crossed]);
-    expect({ code: pinned.code, stderr: pinned.code === 0 ? "" : pinned.stderr }).toEqual({ code: 0, stderr: "" });
+    if (bodySelection) {
+      expect(pinned.code).toBe(4);
+      expect(pinned.stderr).toContain("re-run --dry-run");
+      expect([readFileSync(shared.path, "utf8"), archiveText(shared.path)]).toEqual(before);
+    } else {
+      expect({ code: pinned.code, stderr: pinned.code === 0 ? "" : pinned.stderr }).toEqual({ code: 0, stderr: "" });
+    }
   });
 }
 

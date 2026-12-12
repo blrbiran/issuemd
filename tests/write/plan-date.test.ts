@@ -78,13 +78,13 @@ test("close --note token from 12-01 applies on 12-02 (already closed issue)", as
   expect(read(f.path)).not.toContain("2026-12-02");
 });
 
-test.skipIf(!archiveWrites)("a v1 token is still accepted (compact, whose v1 plan value is reproducible here)", async () => {
+test.skipIf(!archiveWrites)("compact accepts a v1 token bound to the current selection", async () => {
   const f = fresh(canonical.replace(CRITERIA2, CRITERIA2 + ROUNDS2.join("\n") + "\n"));
   on("2026-12-01");
   const args = ["compact", f.path, "--bodies", "keep-latest=1"];
   const preview = await run([...args, "--dry-run"]);
   const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)![1]!;
-  const options = { bodies: 1, keep: [], sections: [], criteriaManifest: false };
+  const options = { bodies: 1, keep: [], sections: [], criteriaManifest: false, selection: 2 };
   const v1 = compactPlanToken(snapshot, options, undefined, ledgerIdentity(f.path), "2026-12-01", { version: 1, hash: "" });
   expect(v1).toMatch(/^v1:[0-9a-f]{64}$/);
   expect(planOf(preview.stderr)).toMatch(/^v3:2026-12-01:/);

@@ -53,6 +53,8 @@ function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidenceP
   // Round 39 §4.5: with no round block, only review heads that carry no order, there is nothing "parsed".
   const orderShown = blocks.length === 0 && unorderedHeads.length > 0 ? "unordered review heads" : orderLine(plan);
   const out: string[] = plan.order ? [`#${id} order: ${orderShown}`] : [];
+  // #332: a round written by several appends stays whole; name it once.
+  for (const round of plan.rounds ?? []) out.push(`#${id} note: ${round.key} spans ${round.appends} appends and stays whole`);
   for (const run of plan.runs) {
     for (const block of run.blocks) {
       const text = ledger.lines.slice(block.from, block.to);
@@ -114,13 +116,16 @@ function evidenceItem(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan
     id: plan.id,
     runs: plan.runs.map((run: PlannedRun) => ({
       from: run.from + 1, to: run.to, lines: run.payload.length, bytes: Buffer.byteLength(run.payload.join("\n")), sha256: run.sha256,
-      blocks: run.blocks.map((block) => ({ label: block.label, order: block.order, riding: block.riding, lines: ledger.lines.slice(block.from, block.to) })),
+      blocks: run.blocks.map((block) => ({ label: block.label, order: block.order, riding: block.riding, lines: ledger.lines.slice(block.from, block.to),
+        ...plan.roundMembership?.get(block) })),
     })),
     kept: plan.kept,
     skipped: plan.skipped,
     ...(plan.order ? { order: plan.order } : {}),
+    ...(plan.rounds ? { rounds: plan.rounds } : {}),
     ...(plan.orderReason ? { orderReason: plan.orderReason } : {}),
     ...(plan.unordered ? { unordered: true } : {}),
+    ...(plan.roundSplit ? { roundSplit: plan.roundSplit } : {}),
     ...(plan.freed ? { skip: { reason: FREED_REASON, ids: plan.freed } } : {}),
   };
 }
@@ -134,10 +139,10 @@ export function evidenceBatch(items: ReturnType<typeof evidenceItem>[]) {
       totals.ids.push(item.id);
       totals.runs += item.runs.length;
       for (const run of item.runs) totals.bytes += run.bytes;
-    } else if (!item.unordered && !item.skip && item.skipped.length === 0) {
+    } else if (!item.unordered && !item.skip && !item.roundSplit && item.skipped.length === 0) {
       kept++;
     }
-    totals.skipped += item.skipped.length + Number(!!(item.unordered || item.skip));
+    totals.skipped += item.skipped.length + Number(!!(item.unordered || item.skip || item.roundSplit));
   }
   const ids = totals.ids.length > 0 ? totals.ids.map((id) => `#${id}`).join(", ") : "no ids";
   const line = `batch: move ${thousands(totals.bytes)} bytes in ${totals.runs} runs from ${ids}; kept ${kept} ids unchanged; skipped ${totals.skipped}\n`;
@@ -200,6 +205,13 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
     if (planned.unordered) {
       notes.push(`#${id} order: ${orderLine(planned)}`);
       notes.push(`#${id} skip: unordered — ${unorderedPair(planned)}; move its rounds by name: issuemd body ${file} ${id} --to-archive --block LABEL`);
+      plans.push(planned);
+      continue;
+    }
+    if (planned.roundSplit) {
+      const { key, groups } = planned.roundSplit;
+      notes.push(`#${id} skip: ${key} spans ${groups} non-adjacent appends and --keep-latest would move only part of it; ` +
+        `keep them together (a larger N) or move blocks by name: issuemd body ${shellQuote(file)} ${id} --to-archive --block LABEL`);
       plans.push(planned);
       continue;
     }

@@ -55,7 +55,7 @@ export const COMMANDS = {
   split: { mode: "write", tagId: true, usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { mode: "write", tagId: true, usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
   expunge: { mode: "write", usage: "issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)", options: ["to", "dry-run", "if-unchanged", "json"] },
-  sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I)] [--json]", options: ["guide", "fix-tables", "expunged", "ids", "archive-lost", "blank-lines", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
+  sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I)] [--json]", options: ["guide", "fix-tables", "expunged", "ids", "archive-lost", "blank-lines", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { mode: "write", usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
   compact: {
     mode: "write",
@@ -215,7 +215,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            section: put every pointer block of the section back in place",
   "all-open": "--all-open                body --to-archive: every open issue, with --keep-latest N and no ID; ids whose rounds\n" +
     "                            cannot be ordered are skipped and named",
-  "keep-latest": "--keep-latest <N>         body --to-archive: keep the newest N review rounds (by date, then round number); N ≥ 1\n" +
+  "keep-latest": "--keep-latest <N>         body --to-archive: keep the newest N review rounds (stamped heads with the same round and date can group); N ≥ 1\n" +
     "                            close --notes-to-archive: keep the newest N close notes of the id in 附录; N ≥ 1, required",
   "notes-to-archive": "--notes-to-archive        close: move the id's older close-note frames into <stem>.archive.md (verbatim; one\n" +
     "                            **外移记录** pointer block per id; show still reads them); needs --keep-latest N and\n" +
@@ -236,7 +236,7 @@ const OPTION_HELP: Record<string, string> = {
   guide: "--guide                   sync: rewrite the controlled guide and status blocks",
   "fix-tables": "--fix-tables              sync: add missing table separator rows",
   titles: "--titles                  sync: align body headings with index summaries",
-  "criteria-labels": "--criteria-labels         sync: rename one unambiguous nearby criteria label per issue",
+  "criteria-labels": "--criteria-labels         sync: rename one unambiguous nearby criteria label per issue (--ids ID… limits it)",
   "merge-nearby":
     "--merge-nearby            sync: fold nearby criteria blocks into **验收判据** (pointer/duplicate\n" +
     "                            blocks are removed, new items appended; prose blocks are refused)",
@@ -252,7 +252,8 @@ const OPTION_HELP: Record<string, string> = {
     "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
     "                            token (S-I), or run its nextCommand.",
   ids: "--ids <LIST>              sync --expunged: retire only these ids (a comma list and ranges, repeatable),\n" +
-    "                            e.g. --ids '1-10,15'; the rest stay reported by W282.",
+    "                            e.g. --ids '1-10,15'; the rest stay reported by W282.\n" +
+    "                            sync --criteria-labels: preview only these open issues, e.g. --ids '2,4a'.",
   "archive-lost":
     "--archive-lost            sync: when <stem>.archive.md is missing for good, turn every pointer into it into a\n" +
     "                            visible '> 外移内容已丢失：…' line (lost criteria cells end in （全文已丢失）); irreversible.\n" +

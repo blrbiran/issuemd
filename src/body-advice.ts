@@ -94,11 +94,8 @@ export function archiveBodyAdvice(
     const source = loadSource();
     if (!source) return;
     const { loaded, errors } = source;
-    // Round 69: the cheapest refusal first. Every step below either refuses
-    // (no advice) or throws (caught: no advice), and none has an observable
-    // side effect, so the order does not change the answer; a blocked archive
-    // no longer costs a candidate, its parse or a whole-candidate check.
-    //
+    // Probe a potentially blocked archive before building the candidate.
+
     // The probe's pointers are the relied-on pointers its frames do not
     // publish, and every frame of this move is keyed plan.id. So pointers of
     // other ids stay whatever the frames are; the probe refuses for a subset
@@ -136,7 +133,10 @@ export function archiveBodyAdvice(
     const netBytes = signed(archived.bodyBytes - original.bodyBytes);
     const netLines = archived.bodyLines - original.bodyLines;
     const lineUnit = Math.abs(netLines) === 1 ? "line" : "lines";
-    return `archive net body change: ${netBytes} UTF-8 bytes, ${signed(netLines)} ${lineUnit}; ` +
+    const latest = plan.kept.find(({ reason, roundKey }) => reason === "latest 1" && roundKey != null);
+    const grouped = latest && plan.rounds?.find(({ key }) => key === latest.roundKey);
+    const note = grouped ? `the newest round spans ${grouped.appends} appends and stays whole; ` : "";
+    return `archive net body change: ${netBytes} UTF-8 bytes, ${signed(netLines)} ${lineUnit}; ${note}` +
       `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run`;
   } catch {
     // An advisory must not turn a read or a successful write into a refusal.

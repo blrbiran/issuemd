@@ -16,6 +16,7 @@ import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 import { hashSpans } from "./hash-scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { spliceLines } from "./splice-lines.js";
+import { shellQuote } from "./cli-text.js";
 import { bodyVisibility, type BodyVisibility, fencedAfter, fencedLines, mayContainFence } from "./scan.js";
 import { diagnosticVisibilityOf, type DiagnosticEntry } from "./body-scope.js";
 export { endsInFence, fencedAfter, fencedLines } from "./scan.js";
@@ -384,7 +385,7 @@ export function* bodyLabels(lines: string[], start: number, end: number, fenced 
 }
 
 /** Suggest a correction without treating a loosely named block as criteria. */
-function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], repair?: CriteriaAliasRepair) {
+function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], repair: CriteriaAliasRepair | undefined, target: { file: string; id: string }) {
   const blocks = labelBlocksIn(lines, 1, lines.length, fenced);
   const emptyCanonical = blocks.find(({ label, text }) => label === "验收判据" && text === "");
   if (emptyCanonical && blocks.some(({ label, line, text }) => line > emptyCanonical.line && isCriteriaSupplement(label) && text !== "")) {
@@ -400,8 +401,13 @@ function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], r
     const block = blocks.find(({ line }) => line + offset === eligible.line);
     if (block && blockHasListItems(block)) return {
       line: eligible.line,
-      message: `L${eligible.line}: rename **${eligible.label}** to **验收判据** if this block contains acceptance criteria ('issuemd sync FILE --criteria-labels' renames a listed block)`,
+      message: `L${eligible.line}: rename **${eligible.label}** to **验收判据** if this block contains acceptance criteria (preview with ${criteriaLabelRepairCommand(target.file, target.id)})`,
     };
+  }
+  if (repair && repair.reason === "multiple nearby criteria labels need review") {
+    const locations = repair.candidates.map(({ line, label }) => `L${line} **${label}**`).join(", ");
+    return { line: repair.candidates[0]!.line,
+      message: `Competing criteria at ${locations}; reconcile these blocks in a body copy, then preview replacing it with issuemd body ${criteriaFileArgument(target.file)} ${target.id} --body-file PATH --dry-run` };
   }
   const likely = blocks.find(({ label }) => label !== "验收判据" && !historicalCriteriaLabel(label) &&
     (label.includes("判据") || CRITERIA_SYNONYMS.includes(label)) && !sentenceShaped(label));
@@ -485,7 +491,7 @@ export function missingCriteriaHint(
   // Reuse the alias repair's eligibility rather than offering a command
   // from a substring match (which can be history or prose).
   const repair = criteriaAliasRepair(lines, offset, fenced);
-  let label = criteriaLabelHint(lines, offset, fenced, repair);
+  let label = criteriaLabelHint(lines, offset, fenced, repair, target);
   if (repair?.qualified) {
     label = { line: repair.qualified.line, message: `L${repair.qualified.line}: ${relabelAdvice(target.file, target.id, repair.qualified.label)}` };
   }
@@ -496,16 +502,24 @@ export function missingCriteriaHint(
   return { ...unreadable, unreadable };
 }
 
+function criteriaFileArgument(file: string): string {
+  return file === "FILE" ? file : shellQuote(file.startsWith("-") ? `./${file}` : file);
+}
+
+/** Preview the repair on the issue that needs it. */
+export function criteriaLabelRepairCommand(file: string, id: string): string {
+  return `issuemd sync ${criteriaFileArgument(file)} --criteria-labels --ids ${id} --dry-run`;
+}
+
 /** `issuemd body FILE ID --relabel "LABEL" --to 验收判据`, quoted for a shell. */
 function relabelCommand(file: string, id: string, label: string): string {
-  const word = (value: string) => /^[A-Za-z0-9_@%+:,./-][A-Za-z0-9_@%+=:,./-]*$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
-  return `issuemd body ${word(file)} ${word(id)} --relabel "${label.replace(/(["\\$`])/g, "\\$1")}" --to 验收判据`;
+  return `issuemd body ${criteriaFileArgument(file)} ${id} --relabel "${label.replace(/(["\\$`])/g, "\\$1")}" --to 验收判据`;
 }
 
 /** The one sentence `check`, the write receipts and `sync --criteria-labels` share for a qualified criteria label. */
 export function relabelAdvice(file: string, id: string, label: string): string {
   const qualifier = label.slice(label.search(/[（(]/));
-  return `run ${relabelCommand(file, id, label)} (preview with --dry-run, then apply with --if-unchanged SNAPSHOT; the qualifier ${qualifier} is dropped; keep it in the text if it matters)`;
+  return `preview with ${relabelCommand(file, id, label)} --dry-run, then run its next command (the qualifier ${qualifier} is dropped)`;
 }
 
 /** Whole-word synonyms authors use for 验收判据; renamed like 判据 aliases (dogfood #104). */
@@ -549,21 +563,18 @@ export function criteriaAliasRepair(lines: string[], offset = 0, fenced = fenced
   if (nonEmpty.length === 0) return { candidates, reason: "all nearby criteria labels are empty" };
   const eligible = nonEmpty[0]!;
   const visibility = bodyVisibility(lines, fenced);
+  // The reader can treat a second colonless heading as part of this block.
+  // Recognize it before suggesting any spelling's promotion to canonical.
+  const own = labelBlock(lines, eligible.line, lines.length, eligible.label, fenced, visibility);
+  const competing = own?.lines.slice(1).flatMap((_, index) => {
+    const at = eligible.line + index;
+    if (fenced[at] || visibility.hidden[at]) return [];
+    const head = qualifiedLabelLine(visibility.text[at]!, true);
+    return head && isCriteriaLabel(head.label) ? [{ label: head.label, line: at + 1 + offset }] : [];
+  }) ?? [];
+  if (competing.length > 0) return { candidates: [...candidates, ...competing], reason: "multiple nearby criteria labels need review" };
   if (qualifiedLabelLine(visibility.text[eligible.line - 1]!, true)) {
-    // #239/#324: a single qualified block already supplies the current
-    // criteria; renaming it is optional, not a repair.
-    const elected = criteriaOccurrencesFromLabelBlocks(labelBlocksIn(lines, 1, lines.length, fenced, visibility), offset)
-      .some((occurrence) => occurrence.kind === "canonical" && occurrence.line === eligible.line + offset);
-    if (elected) {
-      return {
-        candidates,
-        reason: "the qualified label already provides the current criteria; rename it only if you want the exact label",
-      };
-    }
-    if (visibility.text.some((line, index) => index !== eligible.line - 1 && !fenced[index] && !visibility.hidden[index] &&
-        qualifiedLabelLine(stripSeqStamp(line), true)?.label === eligible.label)) {
-      return { candidates, reason: "the qualified criteria label is repeated; review its occurrences" };
-    }
+    if (!blockHasListItems(own)) return { candidates, reason: "the qualified label has no list items" };
     return {
       candidates, reason: "a qualifier outside the bold label needs manual review",
       qualified: { label: eligible.label, line: eligible.line + offset },
@@ -1166,28 +1177,14 @@ function criteriaSourceKey(block: LabelBlock): string {
   return first < 0 ? "" : JSON.stringify([block.text, ...content.slice(first)]);
 }
 
-/**
- * A qualified spelling of the canonical criteria label: `验收判据（全局）`
- * (the label keeps its qualifier; it is not a bare alias). #239: when no
- * exact **验收判据** exists, one non-empty block of this shape is the current
- * criteria.
- */
-function isQualifiedCanonicalCriteria(label: string): boolean {
-  return /^验收判据[（(][^）)]*[）)]$/u.test(label) && !historicalCriteriaLabel(label);
-}
-
 export function criteriaOccurrencesFromLabelBlocks(blocks: LabelBlock[], offset = 0): CriteriaOccurrence[] {
-  const exact = blocks.findIndex(({ label }) => label === "验收判据");
-  // One unambiguous qualified block stands in for the missing exact label;
-  // several stay ambiguous (W261 asks for a review).
-  const qualified = blocks.flatMap((block, index) => isQualifiedCanonicalCriteria(block.label) && block.text !== "" ? [index] : []);
-  const canonicalIndex = exact >= 0 ? exact : qualified.length === 1 ? qualified[0]! : -1;
-  if (canonicalIndex < 0) return [];
-  const canonicalSources = new Set(blocks.filter(({ label, text }, index) => (label === "验收判据" || index === canonicalIndex) && text !== "").map(criteriaSourceKey));
+  const firstCanonical = blocks.findIndex(({ label }) => label === "验收判据");
+  if (firstCanonical < 0) return [];
+  const canonicalSources = new Set(blocks.filter(({ label, text }) => label === "验收判据" && text !== "").map(criteriaSourceKey));
   const occurrences: CriteriaOccurrence[] = [];
-  for (let index = canonicalIndex; index < blocks.length; index++) {
+  for (let index = firstCanonical; index < blocks.length; index++) {
     const found = blocks[index]!;
-    const kind = found.label === "验收判据" || index === canonicalIndex ? "canonical" : "supplement";
+    const kind = found.label === "验收判据" ? "canonical" : "supplement";
     if (kind === "supplement" && !isCriteriaSupplement(found.label)) continue;
     if (kind === "supplement" && found.text === "") continue;
     const alreadyCovered = kind === "supplement" &&

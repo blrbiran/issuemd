@@ -41,6 +41,8 @@ export type RoundBlock = {
 const NUMERAL = "[0-9]+|[零〇一二两三四五六七八九十百]+";
 const ROUND = new RegExp(`第\\s*(${NUMERAL})\\s*轮`, "u");
 const DATE = /\d{4}-\d{2}-\d{2}/u;
+const DECLARED_DATE = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/gu;
+const DECLARED_ROUND = new RegExp(ROUND.source, "gu");
 const SEQUENCE = new RegExp(`${ROUND.source}|${DATE.source}`, "u");
 const STARTS_WITH_SEQUENCE = new RegExp(`^(?:${SEQUENCE.source})`, "u");
 const REVIEW = /复核|复测|复跑|补记|实测|现场验收|踩中/u;
@@ -337,12 +339,17 @@ export type PlannedRun = {
 export type EvidencePlan = {
   id: string;
   runs: PlannedRun[];
-  kept: { label: string; reason: string }[];
+  kept: { label: string; reason: string; roundKey?: string; group?: number }[];
   /** Source spans of ranked keeps, in report order, for explicit-keep no-ops. */
   retainedSpans?: { from: number; to: number }[];
   skipped: { label: string; reason: string }[];
   /** Set when `--keep-latest` cannot rank the blocks: the id moves nothing and is skipped. */
   unordered?: boolean;
+  /** Logical rounds that span more than one append (#332). */
+  rounds?: { key: string; blocks: number; appends: number }[];
+  roundMembership?: ReadonlyMap<RoundBlock, { roundKey: string; group: number }>;
+  /** An explicit round split across non-adjacent appends that the cut would divide. */
+  roundSplit?: { key: string; groups: number };
   /** What ranked the rounds (`--keep-latest` plans only; a `--block` plan ranks nothing). */
   order?: OrderSource;
   /** Why the rounds could not be ranked, when `order` is `unordered`. */
@@ -453,6 +460,48 @@ function stampDirection(stamped: readonly RoundBlock[], evidence: Evidence): Dir
   return forward > 0 && reverse === 0 ? "forward" : reverse > 0 && forward === 0 ? "reverse" : undefined;
 }
 
+type LogicalRound = { blocks: RoundBlock[]; key?: string; appends: number; first: number; last: number };
+
+/** A round number and its explicitly stated date must agree on every head. */
+function declaredRound(block: RoundBlock): string | undefined {
+  const { round, date } = block.order;
+  if (round == null || round < 1 || !Number.isSafeInteger(round) || date == null || !isCalendarDate(date)) return undefined;
+  const head = labelHead(block.label);
+  const dates = [...head.matchAll(DECLARED_DATE)];
+  if (dates.length !== 1 || dates[0]![0] !== date || [...head.matchAll(DECLARED_ROUND)].length !== 1) return undefined;
+  return `round ${round}, ${date}`;
+}
+
+function logicalRounds(sorted: readonly RoundBlock[], ledgerLines?: readonly string[]): LogicalRound[] {
+  const units = new Map<number, { block: RoundBlock; index: number }[]>();
+  for (const [index, block] of sorted.entries()) {
+    if (block.stamp == null) continue;
+    const heads = units.get(block.stamp);
+    if (heads) heads.push({ block, index });
+    else units.set(block.stamp, [{ block, index }]);
+  }
+  const groups: LogicalRound[] = [];
+  const adjacent = (left: number, right: number) => right === left + 1 && ledgerLines != null &&
+    ledgerLines.slice(sorted[left]!.to, sorted[right]!.from).every((_, index) => isTailSeparator(ledgerLines, sorted[left]!.to + index));
+  for (const [, unit] of [...units].sort(([a], [b]) => a - b)) {
+    const first = unit[0]!.index, last = unit.at(-1)!.index;
+    const declared = declaredRound(unit[0]!.block);
+    // A mixed append remains one stamped unit. It cannot join a neighbour.
+    const key = ledgerLines && declared && unit.every(({ block }, index) =>
+      declaredRound(block) === declared && (index === 0 || adjacent(unit[index - 1]!.index, unit[index]!.index))) ? declared : undefined;
+    const previous = groups.at(-1);
+    if (key != null && previous?.key === key && (adjacent(previous.last, first) || adjacent(last, previous.first))) {
+      for (const { block } of unit) previous.blocks.push(block);
+      previous.first = Math.min(previous.first, first);
+      previous.last = Math.max(previous.last, last);
+      previous.appends++;
+    } else {
+      groups.push({ blocks: unit.map(({ block }) => block), key, appends: 1, first, last });
+    }
+  }
+  return groups;
+}
+
 /**
  * Pick the `keepLatest` newest round blocks; the rest move (round 38 §4.3,
  * §8 R2/R12, §9 Q1–Q2). Stamped blocks rank by their head-line stamp, then
@@ -468,8 +517,9 @@ function stampDirection(stamped: readonly RoundBlock[], evidence: Evidence): Dir
  * the N-th newest falls among unstamped blocks; when it cannot be had, nothing
  * moves and `order` is `unordered`.
  */
-export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: Set<string>):
-  { keep: Map<RoundBlock, string>; move: RoundBlock[]; order: OrderSource; unorderedReason?: string; unorderedBlocks?: RoundBlock[]; skip?: true } {
+export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: Set<string>, ledgerLines?: readonly string[]):
+  { keep: Map<RoundBlock, string>; move: RoundBlock[]; order: OrderSource; unorderedReason?: string; unorderedBlocks?: RoundBlock[]; skip?: true;
+    groups?: LogicalRound[]; roundSplit?: { key: string; groups: number } } {
   const sorted = [...blocks].sort(byPosition);
   const stamped = sorted.filter((block) => block.stamp != null);
   const { evidence } = legacyEvidence(sorted.filter((block) => block.stamp == null));
@@ -507,42 +557,97 @@ export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: 
   };
 
   const kept = new Map<RoundBlock, string>();
-  const ranked: RoundBlock[] = [];
+  const moving: RoundBlock[] = [];
   const older: RoundBlock[] = [];
+  const keepNamed = keep;
   for (const block of sorted) {
-    if (keep.has(block.label)) kept.set(block, "--keep");
-    else if (block.stamp != null) ranked.push(block);
+    if (block.stamp != null) continue;
+    // `--keep` names an unstamped block too; it is in addition to N and never ranks.
+    if (keepNamed.has(block.label)) kept.set(block, "--keep");
     else if (stamped.length === 0 || provablyOlder(block)) older.push(block);
     else kept.set(block, "may be newer");
   }
-  ranked.sort((a, b) => a.stamp! - b.stamp! || byPosition(a, b));
-  const latest = `latest ${keepLatest}`;
-  const result = (newest: RoundBlock[], moving: RoundBlock[], order: OrderSource) => {
-    for (const block of newest) kept.set(block, latest);
-    return { keep: kept, move: moving.sort(byPosition), order };
-  };
 
-  // One append stamps every head it writes with the same number (§4.2): the
-  // blocks sharing a stamp are one round, counted once and never split.
-  const stamps = [...new Set(ranked.map((block) => block.stamp!))];
-  if (stamps.length >= keepLatest) {
-    const floor = stamps[stamps.length - keepLatest]!;
-    return result(ranked.filter((block) => block.stamp! >= floor), [...ranked.filter((block) => block.stamp! < floor), ...older], "stamps");
+  const groups = logicalRounds(sorted, ledgerLines);
+  const protectedByKeep = (group: LogicalRound) => group.blocks.some((block) => keepNamed.has(block.label));
+  const protectedByManaged = (group: LogicalRound) => group.blocks.some((block) => block.managed != null);
+  // `--keep` is in addition to N; a managed block stays in the N ranking (the
+  // old units behaved the same way) but its whole group cannot move.
+  const rankable = groups.filter((group) => !protectedByKeep(group));
+  const latest = `latest ${keepLatest}`;
+  const cut = rankable.length > keepLatest ? rankable.length - keepLatest : 0;
+  const keepGroups = new Set<LogicalRound>(rankable.slice(cut));
+  for (const group of groups) {
+    if (protectedByKeep(group)) {
+      for (const block of group.blocks) kept.set(block, keepNamed.has(block.label) ? "--keep" : "--keep (same round)");
+      continue;
+    }
+    if (keepGroups.has(group)) {
+      for (const block of group.blocks) kept.set(block, latest);
+      continue;
+    }
+    if (protectedByManaged(group)) {
+      // The managed member is reported as skipped by the planner; the rest of
+      // its round stays with it rather than being half-moved.
+      for (const block of group.blocks) {
+        if (block.managed != null) moving.push(block);
+        else kept.set(block, "same round as a managed block");
+      }
+      continue;
+    }
+    for (const block of group.blocks) moving.push(block);
   }
-  const room = keepLatest - stamps.length;
-  if (stamped.length > 0 && older.length <= room) return result([...ranked, ...older], [], "stamps");
+
+  // The boundary may not cut one logical round in two: same explicit round
+  // number, different groups, and only some disposed to move.
+  const byRound = new Map<string, LogicalRound[]>();
+  for (const group of groups) {
+    if (group.key == null) continue;
+    const list = byRound.get(group.key);
+    if (list) list.push(group);
+    else byRound.set(group.key, [group]);
+  }
+  for (const [key, list] of byRound) {
+    if (list.length < 2) continue;
+    const keptOne = list.some((group) => protectedByManaged(group) || group.blocks.every((block) => kept.has(block)));
+    const movingOne = list.some((group) => group.blocks.some((block) => !kept.has(block) && block.managed == null));
+    if (keptOne && movingOne) {
+      return { keep: new Map(), move: [], order: "unordered", skip: true, roundSplit: { key, groups: list.length } };
+    }
+  }
+
+  const result = (order: OrderSource = "stamps", reason?: string) => ({
+    keep: kept, move: moving.sort(byPosition), order,
+    ...(reason ? { unorderedReason: reason } : {}),
+    ...(groups.some(({ appends }) => appends > 1) ? { groups } : {}),
+  });
+
+  // The cut between groups: every group below it moves, together with every
+  // unstamped block provably older than them; unstamped order is irrelevant
+  // to that outcome, so the order is still `stamps` (the pre-grouping rule).
+  if (rankable.length >= keepLatest) {
+    for (const block of older) moving.push(block);
+    return result();
+  }
+  // The N-th newest falls among unstamped blocks (or there are no stamps at
+  // all): their own order decides which stay.
+  const room = keepLatest - rankable.length;
+  if (stamped.length > 0 && older.length <= room) {
+    for (const block of older) kept.set(block, latest);
+    return result();
+  }
   const legacy = legacyOrder(older);
-  // Rule 4: a total order is needed only when the N-th newest falls among
-  // unstamped blocks. When N covers them all nothing moves, ordered or not.
   if (older.length <= room) {
-    return { ...result([...ranked, ...older], [], legacy.order), ...(legacy.reason ? { unorderedReason: legacy.reason } : {}) };
+    for (const block of older) kept.set(block, latest);
+    return result(legacy.order, legacy.reason);
   }
-  // The boundary falls among unstamped blocks (or there are no stamps): rank them.
   if (legacy.order === "unordered") {
     return { keep: new Map(), move: [], order: "unordered", unorderedReason: legacy.reason!, unorderedBlocks: older, skip: true };
   }
-  const cut = Math.max(0, legacy.sequence.length - room);
-  return result([...ranked, ...legacy.sequence.slice(cut)], legacy.sequence.slice(0, cut), legacy.order);
+  const cutLegacy = legacy.sequence.length - room;
+  for (const block of legacy.sequence.slice(cutLegacy)) kept.set(block, latest);
+  for (const block of legacy.sequence.slice(0, cutLegacy)) moving.push(block);
+  return result(legacy.order);
 }
 
 const POINTER_LABEL = POINTER_LABEL_LINE;
@@ -669,30 +774,49 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
         return { error: `${verb}: --keep **${label}** is not a round head of #${id}; round heads: ${heads()}`, code: 2 };
       }
     }
-    const kept = stops.map(({ label }) => ({ label, reason: "stop label" }));
+    const kept: EvidencePlan["kept"] = stops.map(({ label }) => ({ label, reason: "stop label" }));
     // Round 39 §12 item 5: always kept, never counted toward N, named.
     const reviewSkips = unorderedHeads.map(({ label }) => ({ label, reason: REVIEW_HEAD_WITHOUT_ORDER }));
-    const ranking = rankRoundBlocks(blocks, keepLatest, new Set(keep));
+    const ranking = rankRoundBlocks(blocks, keepLatest, new Set(keep), ledger.lines);
+    if (ranking.roundSplit) {
+      // One id skips with a typed reason (exit 3); `--all-open`/compact name it
+      // and carry on, so a single split round cannot block a batch.
+      return { id, runs: [], kept, skipped: reviewSkips, roundSplit: ranking.roundSplit };
+    }
     if (ranking.skip) {
       return { id, runs: [], kept, skipped: reviewSkips, unordered: true, order: "unordered", orderReason: ranking.unorderedReason!, unorderedBlocks: ranking.unorderedBlocks! };
+    }
+    const merged = (ranking.groups ?? []).filter(({ appends }) => appends > 1);
+    const membership = new Map<RoundBlock, { roundKey: string; group: number }>();
+    for (const [ordinal, group] of merged.entries()) {
+      for (const block of group.blocks) membership.set(block, { roundKey: group.key!, group: ordinal + 1 });
     }
     const moves = new Set(ranking.move);
     const skipped: EvidencePlan["skipped"] = [...reviewSkips];
     const moving: RoundBlock[] = [];
     for (const block of blocks) {
       const reason = ranking.keep.get(block);
-      if (reason !== undefined) kept.push({ label: block.label, reason });
+      if (reason !== undefined) kept.push({ label: block.label, reason, ...membership.get(block) });
       else if (!moves.has(block)) continue;
       else if (block.managed) skipped.push({ label: block.label, reason: block.managed });
       else moving.push(block);
     }
     const built = buildRuns(ledger, body, moving);
+    if (built.kept.length > 0 && merged.length > 0) {
+      const archived = new Set(built.runs.flatMap(({ blocks }) => blocks));
+      const split = merged.find(({ blocks }) => blocks.some((block) => archived.has(block)) && blocks.some((block) => !archived.has(block)));
+      if (split) return { id, runs: [], kept, skipped, roundSplit: { key: split.key!, groups: split.appends } };
+    }
     const retainedSpans = hasKeep && built.runs.length === 0 ? [
       ...stops.map(({ line, end }) => ({ from: line - 1, to: end ?? line })),
       ...blocks.filter((block) => ranking.keep.has(block)).map(({ from, to }) => ({ from, to })),
     ] : undefined;
     return { id, runs: built.runs, kept: [...kept, ...built.kept], skipped, order: ranking.order,
       ...(retainedSpans ? { retainedSpans } : {}),
+      ...(merged.length > 0 ? {
+        rounds: merged.map(({ key, blocks, appends }) => ({ key: key!, blocks: blocks.length, appends })),
+        roundMembership: membership,
+      } : {}),
       ...(ranking.unorderedReason ? { orderReason: ranking.unorderedReason } : {}) };
   }
 

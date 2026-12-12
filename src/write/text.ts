@@ -12,7 +12,7 @@ import { clip, shortenNote } from "../cli-text.js";
 import { classifyLabel, roundOrder } from "../compaction.js";
 import { effectiveLimits, parseLedger, type Diagnostic } from "../ledger.js";
 import { measureBody } from "../ledger-check.js";
-import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, labelBlocksIn, fencedAfter, fencedLines } from "../ledger-edit.js";
+import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaLabelRepairCommand, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, labelBlocksIn, fencedAfter, fencedLines } from "../ledger-edit.js";
 import type { Loaded } from "../edit-plan.js";
 import { err, type CliResult } from "../cli-result.js";
 import { trimmedBodyAdvice, type ArchiveAdviceSource } from "../body-advice.js";
@@ -112,11 +112,12 @@ export function criteriaAliasWriteHint(file: string, lines: string[], id: string
     // Same line and same unreadable-line hint as `check` (round 39 #239).
     const also = hint.unreadable ? `; also ${hint.unreadable.message}` : "";
     if (!repair?.eligible) {
+      if (repair?.reason === "multiple nearby criteria labels need review") return `${base}. ${timing}${hint.message}\n`;
       if (repair?.qualified) return `${base}. ${timing}${hint.message}\n`;
       if (hint.unreadable) return `${base}. ${hint.unreadable.message}\n`;
       // Do not recommend a rename the verb would refuse (a canonical label
       // already exists, or several candidates compete).
-      return `${base}; automatic label repair is unavailable because ${repair?.reason ?? "the body needs review"}; review or edit the body manually\n`;
+      return `${base}; automatic label repair is unavailable because ${repair?.reason ?? "the body needs review"}; review the competing labels, then ${timing}write the current criteria with issuemd criteria ${shellWord(file)} ${id} --criteria-file -\n`;
     }
     const quotedFile = `'${file.replace(/'/g, "'\\''")}'`;
     const aliasBlock = labelBlock(bodyLines, repair.eligible.line - block.line + 1, bodyLines.length, repair.eligible.label);
@@ -126,7 +127,7 @@ export function criteriaAliasWriteHint(file: string, lines: string[], id: string
       return `${base}. The **${repair.eligible.label}** block at L${repair.eligible.line} is prose, not a list of checks; ` +
         `${timing}write real criteria with issuemd criteria ${quotedFile} ${id} --criteria-file - (one item per line)${also}\n`;
     }
-    return `${base}. ${timing}${pending ? "rename" : "Rename"} it with issuemd sync ${quotedFile} --criteria-labels${also}\n`;
+    return `${base}. ${timing}${pending ? "preview" : "Preview"} the repair with ${criteriaLabelRepairCommand(file, id)}${also}\n`;
   }
   const uncovered = criteriaOccurrencesFromLabelBlocks(
     labelBlocksIn(bodyLines, 1, bodyLines.length), block.line - 1,

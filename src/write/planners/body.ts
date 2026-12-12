@@ -17,7 +17,7 @@ import { bodyBlocksFor } from "../../document-index.js";
 import { inPlaceMarkers, type Diagnostic, parseLedger, bodyBlocks, archivePayloadSnapshot, archiveFramingSnapshot } from "../../ledger.js";
 import {
   bodyInsertAt, bodyLabels, bodyVisibility, fencedLines, isCriteriaLabel, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaOccurrences,
-  criteriaTextFromOccurrences, insertBlock, insertLines, isSentenceLikeLabel, labelName, removeLines, relabelLine, trimBlank,
+  criteriaAliasRepair, criteriaTextFromOccurrences, insertBlock, insertLines, isSentenceLikeLabel, labelName, removeLines, relabelLine, trimBlank,
 } from "../../ledger-edit.js";
 import { findRow, spanText } from "../../ledger-read.js";
 import { perIdRow } from "../refusals.js";
@@ -629,6 +629,11 @@ export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, n
     return err(`issuemd body --relabel: **${wanted}** → **${next}** would ${isCriteriaLabel(wanted) ? "turn criteria into plain text" : "make plain text criteria"}; ` +
       `changing which block is the criteria goes through issuemd body ${shellQuote(file)} ${idText} --body-file PATH (review it there)\n`, 2);
   }
+  const repair = next === "验收判据" ? criteriaAliasRepair(currentBody, block.line - 1) : undefined;
+  if (repair?.reason === "multiple nearby criteria labels need review") {
+    const locations = repair.candidates.map(({ line, label }) => `L${line} **${label}**`).join(", ");
+    return err(`issuemd body --relabel: competing criteria at ${locations}; review the current criteria first; nothing written\n`, 2);
+  }
   const chosen = matches[(occurrence ?? 1) - 1]!;
   const index = block.line - 1 + chosen.line - 1;
   const changed = relabelLine(lines[index]!, wanted, next);
@@ -752,6 +757,11 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
       const refused = err(`${verb}: #${idText}: order: ${orderLine(planned)} — ${unorderedPair(planned)}; ` +
         `--keep-latest cannot pick the newest. Name the blocks to move instead: issuemd body ${file} ${idText} --to-archive --block LABEL (repeatable)\n`, 3);
       return { ...refused, meta: { id: idText, dryRun: dry, snapshot: loaded.snapshot, warnings: [], order: planned.order!, orderReason: planned.orderReason! } };
+    }
+    if (planned.roundSplit) {
+      const { key, groups } = planned.roundSplit;
+      return err(`${verb}: #${idText}: ${key} spans ${groups} non-adjacent appends and --keep-latest would move only part of it; ` +
+        `keep them together (a larger --keep-latest N) or name the blocks to move with --block LABEL\n`, 3);
     }
     plans.push(planned);
   } else {

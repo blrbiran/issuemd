@@ -113,3 +113,75 @@ test("retained bytes belong to the actual round when a skipped older round has t
   expect(result.stderr.split("\n").find((line) => line.includes("**日志** [latest 1]"))).toContain(`(${Buffer.byteLength(recent)} bytes)`);
   expect(result.stderr).toContain("**日志** [contains a --move-evidence link]");
 });
+
+// #332: one human round written by two appends is one logical round. N counts
+// rounds, not appends, and the round is never split.
+const stamp = (seq: number, date = "2026-12-02") => ` <!-- issuemd:seq ${seq} ${date} -->`;
+const sameRound = (suffix: string, seq: number) =>
+  `**复核记录（2026-12-02 第九十九轮）${suffix}**：${suffix === "" ? "first" : "second"} part.${stamp(seq)}`;
+
+test("a round written by two appends stays whole", async () => {
+  const path = fixture(sameRound("", 1), sameRound(" 2", 2));
+  const result = await dryRun(path, "2");
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain("note: round 99, 2026-12-02 spans 2 appends and stays whole");
+  expect(result.stderr).toContain("#2 total: move 0 blocks");
+  expect(result.stderr).toContain("order: stamps");
+
+  const json = await dryRun(path, "2", "--json");
+  const item = (JSON.parse(json.stdout) as { items: PreviewItem[] }).items.find((entry) => entry.id === "2")!;
+  expect(item).toMatchObject({ order: "stamps", rounds: [{ key: "round 99, 2026-12-02", blocks: 2, appends: 2 }] });
+  const reasons = item.kept.filter(({ label }) => label.includes("第九十九轮")).map(({ reason }) => reason);
+  expect(reasons).toEqual(["latest 1", "latest 1"]);
+});
+
+test.skipIf(!archiveWrites)("a split round is kept whole when N is raised, and refused when it would split", async () => {
+  // 99 (two appends), then 100: keeping 1 must keep only 100, moving both 99 parts.
+  const round = (n: number, suffix: string, seq: number) =>
+    `**复核记录（2026-12-02 第${n}轮）${suffix}**：round ${n}.${stamp(seq)}`;
+  const path = fixture(round(99, "", 1), round(99, " 2", 2), round(100, "", 3));
+  const one = await dryRun(path, "2");
+  expect(one.code).toBe(0);
+  expect(one.stderr).toContain("#2 total: move 2 blocks in 1 runs");
+
+  // 99, then 100, then 99 again: the same number in two non-adjacent groups.
+  const split = fixture(round(99, "", 1), round(100, "", 2), round(99, " 2", 3));
+  const refused = await dryRun(split, "2");
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain("round 99, 2026-12-02 spans 2 non-adjacent appends");
+  // N=2 would keep round 100 and the later round-99 group, splitting 99. N=3
+  // keeps every group, so nothing moves.
+  const all = await run(["body", split, "2", "--to-archive", "--keep-latest", "3", "--dry-run"]);
+  expect(all.code).toBe(0);
+  expect(all.stderr).toContain("#2 total: move 0 blocks");
+});
+
+
+test.skipIf(!archiveWrites)("a reused round number on a different label date does not join", async () => {
+  const path = fixture(`**复核记录（2026-12-01 第九十九轮）**：previous.${stamp(1)}`, sameRound(" 2", 2));
+  const result = await dryRun(path, "2", "--json");
+  expect(result.code).toBe(0);
+  const items: PreviewItem[] = JSON.parse(result.stdout).items;
+  expect(labelsMoved(items)).toEqual(["复核记录（2026-12-01 第九十九轮）"]);
+  expect(items[0]).not.toHaveProperty("rounds");
+});
+
+
+test("a newer append inserted before its round partner still keeps the round whole", async () => {
+  const path = fixture(sameRound(" 2", 2), sameRound("", 1));
+  const preview = await dryRun(path, "2", "--json");
+  expect(preview.code).toBe(0);
+  const items: PreviewItem[] = JSON.parse(preview.stdout).items;
+  expect(labelsMoved(items)).toEqual([]);
+  expect(items[0]).toMatchObject({ rounds: [{ blocks: 2, appends: 2 }] });
+});
+
+
+test.skipIf(!archiveWrites)("a longer invalid date cannot group by its valid prefix", async () => {
+  const invalid = "复核记录（2026-12-020 第九十九轮）";
+  const path = fixture(`**${invalid}**：previous.${stamp(1)}`, sameRound(" 2", 2));
+  const preview = await dryRun(path, "2", "--json");
+  expect(preview.code).toBe(0);
+  const { items } = JSON.parse(preview.stdout) as { items: PreviewItem[] };
+  expect(labelsMoved(items)).toEqual([invalid]);
+});

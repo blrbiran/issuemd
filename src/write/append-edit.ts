@@ -50,7 +50,7 @@ export function prepareAppend(currentBody: string[], incoming: string[], today: 
   const incomingCriteria = incomingLabels.find(({ label }) => isCriteriaLabel(label));
   if (incomingCriteria) {
     return err(`issuemd body: append contains criteria label **${incomingCriteria.label}** at input L${incomingCriteria.line}; ` +
-      "put quoted criteria inside a code fence or replace the body with reviewed criteria\n", 2);
+      "put quoted criteria inside a code fence, or use issuemd criteria FILE ID --criteria-file - to replace the current criteria\n", 2);
   }
   const currentLabels = [...bodyLabels(currentBody, 1, currentBody.length)];
   const lastLabel = currentLabels.at(-1)?.label;

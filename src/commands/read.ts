@@ -900,6 +900,11 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
     if (plan.skipped.some(({ reason }) => reason === REVIEW_HEAD_WITHOUT_ORDER)) {
       report.unordered.push({ id: plan.id, reason: REVIEW_HEAD_WITHOUT_ORDER });
     }
+    if (plan.roundSplit) {
+      const { key, groups } = plan.roundSplit;
+      report.skipped.push({ id: plan.id, reason: `${key} spans ${groups} appends that would be split`, ids: [] });
+      continue;
+    }
     if (plan.freed) {
       report.skipped.push({ id: plan.id, reason: FREED_REASON, ids: plan.freed });
       continue;

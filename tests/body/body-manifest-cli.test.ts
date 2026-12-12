@@ -198,3 +198,20 @@ test.skipIf(process.platform !== "win32")("on Windows every manifest verb refuse
   }
   expect(readFileSync(path, "utf8")).toBe(before);
 });
+
+
+test.skipIf(skipOnWin32(WIN32.manifest))("manifest reports changes to the first append of the newest logical round", async () => {
+  const anchor = "**验收判据**：重启后保持上次宽度。";
+  const old = "**复核记录（2026-12-02 第九十九轮）**：first <!-- issuemd:seq 1 2026-12-02 -->";
+  const next = "**复核记录（2026-12-02 第九十九轮 补记）**：second <!-- issuemd:seq 2 2026-12-02 -->";
+  const original = canonical.replace(anchor, `${anchor}\n\n${old}\n\n${next}`);
+  const path = fixture(original);
+  const { body } = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
+  const manifestPath = manifest([{ id: "2", body: body.content.replace("：first", "：revised") }]);
+  const preview = await run(["body", path, "--from-manifest", manifestPath, "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  expect(JSON.parse(preview.stdout).items[0].blocks.replacedNewest).toEqual([
+    expect.objectContaining({ label: "复核记录（2026-12-02 第九十九轮）" }),
+  ]);
+  expect(readFileSync(path, "utf8")).toBe(original);
+});
