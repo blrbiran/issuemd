@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
 
 // Round 40 C Task 6 (spec §6, §11 S4; dogfood #247): text in 附录 that follows
 // a managed block and sits under no heading belongs to no block (W284).
@@ -120,7 +120,7 @@ test.skipIf(!archiveWrites)("text after a criteria pointer is W284", async () =>
   const f = fresh(flat);
   const preview = await run(["close", f.path, "1", "--criteria-to-archive", "--dry-run"]);
   expect(preview.code).toBe(0);
-  const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)![1]!;
+  const snapshot = printedToken(preview.stderr);
   expect((await run(["close", f.path, "1", "--criteria-to-archive", "--if-unchanged", snapshot])).code).toBe(0);
   const lines = read(f.path).split("\n");
   const marker = lines.findIndex((line) => line.startsWith("<!-- issuemd:archived kind=criteria "));

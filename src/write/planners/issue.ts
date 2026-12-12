@@ -30,7 +30,7 @@ import {
 } from "../../ledger.js";
 import { archivedCitations, reservedProseReferences } from "../../ledger-search.js";
 import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
-import { criteriaAliasWriteHint, introducedDuplicateNote, normaliseBody, withBodyBudget, withStampCounts } from "../text.js";
+import { criteriaAliasWriteHint, introducedDuplicateNote, normaliseBodyInput, withBodyBudget, withStampCounts } from "../text.js";
 import { diagnosticsBeyond } from "../../diagnostic-key.js";
 import { bodyIdsOf } from "../../document-index.js";
 import { planReopenCandidate, REOPEN_HISTORY_LABEL } from "../../reopen-workflow.js";
@@ -119,7 +119,7 @@ export const planRename: Planner<RenameInput> = (snap, { idText, next, allowDupl
   const { edits, changes } = renameEdits(snap.source, found, idText, next);
   return {
     change: { edits },
-    gate: { receipt: `#${idText} renamed` },
+    gate: { receipt: `#${idText} renamed`, previewReceipt: `rename #${idText}` },
     finish: (result: CliResult) => {
       if (result.code !== 0) return result;
       const titles = changes.map(({ copy, old }) => `updated #${idText} ${copy}: ${JSON.stringify(old)} → ${JSON.stringify(next)}\n`).join("");
@@ -155,9 +155,10 @@ type NewInput = {
   id: string | undefined;
   bodyFile: string | undefined;
   allowDuplicateTitle: boolean;
+  allowEmptyBody: boolean;
 };
 
-export const planNew: Planner<NewInput> = (snap, { title, status, priority, id: wantedId, bodyFile, allowDuplicateTitle }) => {
+export const planNew: Planner<NewInput> = (snap, { title, status, priority, id: wantedId, bodyFile, allowDuplicateTitle, allowEmptyBody }) => {
   const { file, dryRun } = snap;
   const { loaded, ledger } = snap.source;
 
@@ -304,7 +305,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status, priority, id: 
   let stampCounts: StampCounts | undefined;
   if (bodyFile != null) {
     const bytes = snap.input(bodyFile, { flag: "body-file", verb: "new" });
-    const read = Buffer.isBuffer(bytes) ? normaliseBody(bytes.toString("utf8"), "new") : bytes;
+    const read = Buffer.isBuffer(bytes) ? normaliseBodyInput(bytes, "new", allowEmptyBody) : bytes;
     if ("code" in read) return read;
     // An initial body is not a review round and has no stamps to keep: a
     // copied stamp is foreign and goes, as in a create-by-replace (§8 R7).
@@ -464,6 +465,7 @@ export const planSplit: Planner<SplitInput> = (snap, { idText }) => {
     // already reported (once, for the first missing one) before the split.
     gate: {
       receipt: `#${idText} split into ${rowIds.size} rows`,
+      previewReceipt: `split #${idText} into ${rowIds.size} rows`,
       tolerate: (diagnostic) => diagnostic.code === "E102" && diagnostic.id != null && rowIds.has(diagnostic.id),
       observeCheck: (report) => void addedW212.push(...diagnosticsBeyond(report.warnings.filter(({ code }) => code === "W212"), priorW212)),
     },
@@ -548,7 +550,8 @@ export const planLimits: Planner<LimitsInput> = (snap, { clear, bytes, lines: li
   if (values.bodyBytes !== current.bodyBytes) change.push(`body-bytes ${current.bodyBytes} → ${values.bodyBytes}`);
   if (values.bodyLines !== current.bodyLines) change.push(`body-lines ${current.bodyLines} → ${values.bodyLines}`);
   const receipt = clear ? "limits cleared" : `limits ${change.join(", ") || "marker updated"}`;
-  return { change: { candidate }, gate: { receipt } };
+  const previewReceipt = clear ? "clear limits" : change.length ? receipt : "update limits marker";
+  return { change: { candidate }, gate: { receipt, previewReceipt } };
 };
 
 type ReopenInput = {
@@ -624,6 +627,7 @@ export const planReopen: Planner<ReopenInput> = (snap, { idText, reopenStatus, w
     gate: {
       preserveTrailingBlanks: plan.preserveTrailingBlanks,
       receipt: `#${idText} reopened as ${reopenStatus}`,
+      previewReceipt: `#${idText} reopen as ${reopenStatus}`,
       ...(criteriaPromoted ? { extra: { criteriaPromoted } } : {}),
     },
     finish(committed: CliResult) {

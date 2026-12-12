@@ -51,23 +51,26 @@ test("bare sync --criteria-items --drop-record equals --dry-run", async () => {
   await sameAsDryRun(["sync", path, "--criteria-items", "--drop-record", "2"]);
 });
 
-test.skipIf(!archiveWrites)("dry-run receipts say preview:; real receipts do not", async () => {
+test.skipIf(!archiveWrites)("preview receipts describe intended actions; applied receipts retain completed wording", async () => {
   const body = fixture("**复测记录**：甲。\n");
-  const cases: string[][] = [
-    ["close", "2", "--status", "已修", "--criteria", "1. 甲；2. 乙"],
-    ["close", "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"],
-    ["rename", "2", "新标题"],
-    ["new", "--title", "新条目"],
-    ["body", "2", "--append", "--body-file", body],
+  const cases = [
+    { argv: ["close", "2", "--status", "已修", "--criteria", "1. 甲；2. 乙"], planned: /#2 close as 已修/, applied: /#2 closed as 已修/ },
+    { argv: ["close", "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"], planned: /#2 close as 已修/, applied: /#2 closed as 已修/ },
+    { argv: ["rename", "2", "新标题"], planned: /rename #2/, applied: /^#2 renamed$/ },
+    { argv: ["new", "--title", "新条目"], planned: /^preview: #\d+ new$/, applied: /^#\d+ new$/ },
+    { argv: ["body", "2", "--append", "--body-file", body], planned: /append \d+ bytes to #2/, applied: /#2 body appended, \d+ bytes/ },
   ];
-  for (const [verb, ...rest] of cases) {
+  for (const { argv: [verb, ...rest], planned, applied } of cases) {
     const path = fixture(canonical);
+    const original = readFileSync(path);
     const dry = JSON.parse((await run([verb!, path, ...rest, "--dry-run", "--json"])).stdout);
     expect(dry.ok).toBe(true);
     expect(dry.receipt).toMatch(/^preview: /);
+    expect(dry.receipt).toMatch(planned);
+    expect(readFileSync(path)).toEqual(original);
     const real = JSON.parse((await run([verb!, path, ...rest, "--json"])).stdout);
     expect(real.ok).toBe(true);
-    expect(real.receipt).toBe(dry.receipt.slice("preview: ".length));
+    expect(real.receipt).toMatch(applied);
   }
 });
 
@@ -81,4 +84,12 @@ test("sync --criteria-items with nothing to record: a dryRun envelope with snaps
   expect(dry.snapshot).toMatch(/^[0-9a-f]{16}$/);
   expect(dry.nextCommand).toBeUndefined();
   expect((await run(["sync", path, "--criteria-items", "--dry-run"])).stderr).not.toContain("next: ");
+});
+
+test("a limits removal previews the action without claiming it already happened", async () => {
+  const path = fixture(canonical);
+  expect((await run(["limits", path, "--body-bytes", "10000"])).code).toBe(0);
+  const argv = ["limits", path, "--clear", "--json"];
+  expect(JSON.parse((await run([...argv, "--dry-run"])).stdout).receipt).toBe("preview: clear limits");
+  expect(JSON.parse((await run(argv)).stdout).receipt).toBe("limits cleared");
 });

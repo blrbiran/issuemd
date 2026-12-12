@@ -6,7 +6,7 @@ import { run } from "../../src/cli.js";
 import { parseArchive } from "../../src/archive-file.js";
 import { __setTestHook } from "../../src/io.js";
 import { built } from "../built.js";
-import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
 
 // Round 37 C, Task 9 (spec §4.3, §6.2, §6.3, §15): long closed criteria
 // cells move to the archive file; every read path keeps reading the original.
@@ -27,7 +27,7 @@ const copy = (from: { dir: string }) => {
   return { dir, path: join(dir, "x.md"), archive: join(dir, "x.archive.md") };
 };
 const read = (path: string) => readFileSync(path, "utf8");
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = printedToken;
 const frames = (path: string) => parseArchive(Buffer.from(read(path))).frames;
 const show = async (path: string, id: string) => JSON.parse((await run(["show", path, id, "--json"])).stdout);
 const listed = async (path: string, id: string) =>

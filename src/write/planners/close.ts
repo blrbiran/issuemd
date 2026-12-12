@@ -484,6 +484,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, note, s
     candidateParse: finalParse,
     preserveTrailingBlanks: true,
     receipt: `${ids.map((id) => `#${id}`).join(", ")} closed as ${status}`,
+    previewReceipt: `${ids.map((id) => `#${id}`).join(", ")} close as ${status}`,
     extra: { closed: ids, ...(keys.length > 0 ? { notes: keys } : {}) },
     ...(v["drop-body"] ? { archivedMarkers: { allowDrop: true, warn: "--drop-body" } } : {}),
   };
@@ -659,6 +660,7 @@ function criteriaMovesPlan(
     gate: {
       report,
       receipt: `${ids}: criteria moved to ${archiveNameOf(loaded.path) ?? "the archive file"}`,
+      previewReceipt: `${ids}: move criteria to ${archiveNameOf(loaded.path) ?? "the archive file"}`,
       archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
       archiveSummary: true,
       ...(batch ? { beforePublish: () => batch.recheck() } : {}),
@@ -702,6 +704,7 @@ export const planCloseNotesToArchive: Planner<NotesToArchiveInput> = (snap, { id
     gate: {
       report: report + reservations.warning,
       receipt: `${ids}: ${frames.length} close note frame(s) moved to ${archiveName}`,
+      previewReceipt: `${ids}: move ${frames.length} close note frame(s) to ${archiveName}`,
       archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
       beforePublish: (lockedLines, finalLines) => {
         const problem = closeNoteMoveProblem(lockedLines, finalLines, frames);
@@ -749,7 +752,7 @@ function planDrop(snap: WriteSnapshot, title: string, occurrence: number | undef
     (references.length ? `note: ${references.join(", ")} refer to "${wanted}"; W203 will report them as guide references to a missing heading after the drop (edit them by hand)\n` : "");
   return {
     change: { candidate: plan.lines },
-    gate: { report, receipt: `dropped section "${wanted}" (${plan.removed.length} lines, ${bytes} bytes)` },
+    gate: { report, receipt: `dropped section "${wanted}" (${plan.removed.length} lines, ${bytes} bytes)`, previewReceipt: `drop section "${wanted}" (${plan.removed.length} lines, ${bytes} bytes)` },
     finish: (result) => result.meta ? { ...result, meta: { ...result.meta, extra: { section: { title: wanted, lines: plan.removed.length, bytes } } } } : result,
   };
 }
@@ -786,6 +789,7 @@ function planFromArchive(snap: WriteSnapshot, title: string, occurrence: number 
     gate: {
       report: `section "${located.title}": restore ${restored.restored} pointer block(s) from ${archive.name} (the frames stay there)\n`,
       receipt: `section "${located.title}" restored from ${archive.name}`,
+      previewReceipt: `restore section "${located.title}" from ${archive.name}`,
       // The restored pointers go; their frames stay and now match ledger text.
       archivedMarkers: { allowDrop: (marker) => marker.kind === "section" && own.has(marker.line) },
     },
@@ -818,6 +822,7 @@ function planToArchive(snap: WriteSnapshot, title: string, occurrence: number | 
       ...(snapshot ? { reuseSnapshot: snapshot.prepared } : {}),
       report: report + reservations.warning,
       receipt: `section "${section.title}": ${run.payload.length} lines moved to ${archiveName}`,
+      previewReceipt: `section "${section.title}": move ${run.payload.length} lines to ${archiveName}`,
       archiveRefusal: (reason) => ({ stderr: `issuemd section: ${reason}; nothing written\n` }),
       beforePublish: (lockedLines, finalLines) => {
         const problem = conservation(lockedLines, finalLines);

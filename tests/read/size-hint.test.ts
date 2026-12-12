@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
-import { tempDir, archiveWrites } from "../kit.js";
+import { tempDir, archiveWrites, printedToken } from "../kit.js";
 
 // Round 41 B2: a big ledger made mostly of open bodies says where the bytes
 // are (`size:` line after the compaction line); `--json.size.openBodies`
@@ -67,7 +67,7 @@ test("largest keeps five, bytes descending, ties by id", async () => {
 async function missingArchive(bodies: string[]): Promise<string> {
   const path = await ledgerFile(bodies);
   const preview = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
-  const snap = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)![1]!;
+  const snap = printedToken(preview.stderr);
   expect((await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--if-unchanged", snap])).code).toBe(0);
   const archive = join(path, "..", "ledger.archive.md");
   expect(existsSync(archive)).toBe(true);

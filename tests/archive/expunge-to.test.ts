@@ -200,7 +200,7 @@ test("a missing target reports W287 at the record line and passes strict check",
   expect(checked.code).toBe(0);
   const report = JSON.parse(checked.stdout);
   expect(report.expunged).toEqual([{ ids: [1, 5, 6], path: "closed.md", exists: false }]);
-  expect(report.warnings).toEqual([{ code: "W287", line: readFileSync(file, "utf8").split("\n").indexOf(line) + 1,
+  expect(report.warnings).toEqual([{ code: "W287", advisory: true, line: readFileSync(file, "utf8").split("\n").indexOf(line) + 1,
     message: "expunged rows #1,5–6 were moved to 'closed.md', which is missing; restore it (for example from git)" }]);
   expect((await run(["check", file, "--strict"])).stdout).toContain("warning W287 x1");
 });

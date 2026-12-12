@@ -151,6 +151,7 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
       report: shown + already + reservations.warning,
       ...(snapshot ? { reuseSnapshot: snapshot.prepared } : {}),
       receipt: `compact: ${frames.length} frame(s) moved to ${archiveName}${ids.length ? ` (${receiptIds([...new Set(ids)], json)})` : ""}`,
+      previewReceipt: `compact: move ${frames.length} frame(s) to ${archiveName}${ids.length ? ` (${receiptIds([...new Set(ids)], json)})` : ""}`,
       archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
       beforeLock: prove,
       ...(intent ? { allowPrePublishReplan: true } : {}),

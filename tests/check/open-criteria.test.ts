@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { canonical, tempDir } from "../kit.js";
+import { printedToken, canonical, tempDir } from "../kit.js";
 
 const directory = tempDir("issuemd-open-criteria-");
 const original = "**验收判据**\n\n1. Old criterion\n2. Another criterion";
@@ -25,7 +25,7 @@ test("criteria replaces the owned list and preserves all surrounding ledger byte
   const preview = await run([...args, "--dry-run"]);
   expect(preview.code).toBe(0);
   expect(readFileSync(file, "utf8")).toBe(before);
-  const snapshot = /snapshot: ([\da-f]{16})/.exec(preview.stderr)?.[1];
+  const snapshot = printedToken(preview.stderr);
   expect(snapshot).toBeDefined();
   expect((await run([...args, "--if-unchanged", snapshot!])).code).toBe(0);
   expect(readFileSync(file, "utf8")).toBe(before.replace(original, `**验收判据**：${value}`));

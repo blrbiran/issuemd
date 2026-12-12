@@ -7,6 +7,7 @@
  * for "how does this diagnostic print".
  */
 import { parseLedger, type Diagnostic } from "./ledger.js";
+import { isAdvisoryWarning } from "./ledger-check.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { spanText } from "./ledger-read.js";
 
@@ -26,12 +27,17 @@ function diagnosticJson(diagnostic: Diagnostic): Record<string, unknown> {
   };
 }
 
+/** Preserve each consumer's original projection, then classify by the same policy as check. */
+export function advisoryWarningJson<T extends { code: string }>(warning: T): T & { advisory: boolean } {
+  return { ...warning, advisory: isAdvisoryWarning(warning.code) };
+}
+
 /** Stable machine-readable diagnostics for JSON read views. */
 export function diagnosticsField(errors: Diagnostic[], warnings: Diagnostic[]) {
   return {
     diagnostics: {
       errors: errors.map(diagnosticJson),
-      warnings: warnings.map(diagnosticJson),
+      warnings: warnings.map((warning) => ({ ...diagnosticJson(warning), advisory: isAdvisoryWarning(warning.code) })),
     },
   };
 }

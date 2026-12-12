@@ -1,6 +1,6 @@
 // src/index.d.ts
 import type { FailureJson, QueryData } from "./api-types.js";
-export type { CheckJson, CitedRowJson, CloseNoteJson, CountsData, CountsJson, DiagnosticJson, DiagnosticsJson, FailureJson, FindJson, FindMatchJson, ListedIssueJson, ListJson, QueryData, ShowJson, } from "./api-types.js";
+export type { CheckJson, CitedRowJson, CloseNoteJson, CountsData, CountsJson, DiagnosticJson, DiagnosticsJson, FailureJson, WarningJson, FindJson, FindMatchJson, ListedIssueJson, ListJson, QueryData, ShowJson, } from "./api-types.js";
 /** The package version (what `issuemd --version` prints first). */
 export declare const VERSION: string;
 /** What one CLI run printed and its exit code (0 ok, 1 nothing found, 2 usage or I/O, 3 invalid ledger, 4 retry). */
@@ -90,10 +90,14 @@ export interface DiagnosticJson {
     actual?: string;
     [key: string]: unknown;
 }
+/** A warning and its policy under strict validation. */
+export interface WarningJson extends DiagnosticJson {
+    advisory: boolean;
+}
 /** Every diagnostic of the ledger: the read commands print warnings too in JSON. */
 export interface DiagnosticsJson {
     errors: DiagnosticJson[];
-    warnings: DiagnosticJson[];
+    warnings: WarningJson[];
 }
 /** Rows and issues per table, status and priority. */
 export interface CountsData {
@@ -205,7 +209,7 @@ export interface CheckJson {
     ok: boolean;
     counts: CountsData;
     errors: DiagnosticJson[];
-    warnings: DiagnosticJson[];
+    warnings: WarningJson[];
     limits: {
         bodyBytes: number;
         bodyLines: number;
@@ -224,6 +228,15 @@ export interface CheckJson {
         candidates: unknown[];
         bytes: number;
         [key: string]: unknown;
+    };
+    /** The result under strict validation regardless of the caller's flags. Only warnings appear in failures. */
+    strict: {
+        ok: boolean;
+        failures: {
+            code: string;
+            line: number;
+            id?: string;
+        }[];
     };
     diagnostics: DiagnosticsJson;
     [key: string]: unknown;

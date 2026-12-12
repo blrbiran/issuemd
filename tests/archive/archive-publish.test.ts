@@ -312,7 +312,8 @@ test("a read-only archive file is refused with 2", () => {
   if (process.getuid?.() === 0) return; // root ignores the mode
   const result = refusal(prepareArchive(ledger));
   expect(result.code).toBe(2);
-  expect(result.refusal).toContain("--keep-body");
+  expect(result.refusal).toContain("the archive is read-only");
+  expect(result.refusal).not.toContain("--keep-body");
 });
 
 test("a filesystem without hard links: link EPERM is 2, the tmp is cleaned, nothing published", () => {

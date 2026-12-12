@@ -19,10 +19,15 @@ export interface DiagnosticJson {
   [key: string]: unknown;
 }
 
+/** A warning and its policy under strict validation. */
+export interface WarningJson extends DiagnosticJson {
+  advisory: boolean;
+}
+
 /** Every diagnostic of the ledger: the read commands print warnings too in JSON. */
 export interface DiagnosticsJson {
   errors: DiagnosticJson[];
-  warnings: DiagnosticJson[];
+  warnings: WarningJson[];
 }
 
 /** Rows and issues per table, status and priority. */
@@ -128,11 +133,13 @@ export interface CheckJson {
   ok: boolean;
   counts: CountsData;
   errors: DiagnosticJson[];
-  warnings: DiagnosticJson[];
+  warnings: WarningJson[];
   limits: { bodyBytes: number; bodyLines: number; source: string; [key: string]: unknown };
   size: { bytes: number; lines: number; bodyLines: number; [key: string]: unknown };
   snapshot: string;
   compaction: { keepLatest: number; candidates: unknown[]; bytes: number; [key: string]: unknown };
+  /** The result under strict validation regardless of the caller's flags. Only warnings appear in failures. */
+  strict: { ok: boolean; failures: { code: string; line: number; id?: string }[] };
   diagnostics: DiagnosticsJson;
   [key: string]: unknown;
 }

@@ -26,7 +26,7 @@ import { criteriaCutNote, receiptIds } from "../../cli-format.js";
 import { reconcileStamps, visibleStamp, type StampCounts, stampCountsLine } from "../../round-stamps.js";
 import {
   criteriaAliasWriteHint, criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, introducedDuplicateNote, shownItems, stampWrittenRound,
-  withBodyBudget, withStampCounts, normaliseBody,
+  withBodyBudget, withStampCounts, normaliseBody, needsFullToken,
 } from "../text.js";
 import type { Planner } from "../types.js";
 import { buildMoveEvidence, validateMoveEvidence } from "../../move-evidence.js";
@@ -500,8 +500,10 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
   const written = lines;
   return {
     change: { candidate: written },
+    ...(!append ? { requiresFullToken: needsFullToken("issuemd body", "replacement") } : {}),
     gate: {
       receipt,
+      previewReceipt: `${append ? "append" : "replace with"} ${bytes} bytes ${append ? "to" : "for"} #${idText}`,
       writeWarnings: bodyWarnings,
       archivedMarkers: { allowDrop: allowArchivedDrop, warn: "--allow-archived-drop" },
       observeCheck(report, candidate) {
@@ -562,6 +564,7 @@ export const planBodyMoveEvidence: Planner<MoveEvidenceInput> = (snap, { idText,
     change: { candidate: built.move.lines },
     gate: {
       receipt: `#${idText} evidence moved to ${built.move.anchor}`,
+      previewReceipt: `#${idText} move evidence to ${built.move.anchor}`,
       observeCheck(report) { remaining = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
       validateCandidate(candidate) {
         const refusal = validateMoveEvidence(ledger, candidate, built.move);
@@ -641,7 +644,7 @@ export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, n
   }
   return {
     change: { edits: [{ line: index + 1, text: changed }] },
-    gate: { receipt: `#${idText} ${at(chosen.line)} relabeled **${wanted}** → **${next}**` },
+    gate: { receipt: `#${idText} ${at(chosen.line)} relabeled **${wanted}** → **${next}**`, previewReceipt: `#${idText} ${at(chosen.line)} relabel **${wanted}** → **${next}**` },
   };
 };
 
@@ -672,7 +675,7 @@ export const planBodyDropBlock: Planner<DropBlockInput> = (snap, { idText, block
   const bytes = Buffer.byteLength(kept.join("\n"), "utf8");
   return {
     change: { candidate: plan.lines },
-    gate: { receipt: `dropped **${label}** (${kept.length} lines, ${bytes} bytes) from #${idText}` },
+    gate: { receipt: `dropped **${label}** (${kept.length} lines, ${bytes} bytes) from #${idText}`, previewReceipt: `drop **${label}** (${kept.length} lines, ${bytes} bytes) from #${idText}` },
     finish: (result) => result.meta ? { ...result, meta: {
       ...result.meta, id: idText,
       extra: { blocks: { removed: [{ label, lines: kept.length, bytes }] } },
@@ -705,6 +708,7 @@ export const planBodyFromArchive: Planner<FromArchiveInput> = (snap, { idText })
     gate: {
       report: `#${idText} restore ${pointers.length} evidence pointer block(s) from ${read.name} (the frames stay there)\n`,
       receipt: `#${idText} evidence restored from ${read.name}`,
+      previewReceipt: `#${idText} restore evidence from ${read.name}`,
       // The restored pointers go; their frames stay and now match ledger text.
       archivedMarkers: { allowDrop: (marker) => marker.kind === "evidence" && marker.id === idText },
     },
@@ -783,6 +787,7 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
       ...(snapshot ? { reuseSnapshot: snapshot.prepared } : {}),
       report: (report ?? "") + reservations.warning,
       receipt: `${ids}: ${frames.length} evidence run(s) moved to ${archiveName}`,
+      previewReceipt: `${ids}: move ${frames.length} evidence run(s) to ${archiveName}`,
       archiveRefusal: (reason) => ({ stderr: `issuemd body: ${reason}; nothing written\n` }),
       beforePublish: (lockedLines, finalLines) => {
         const problem = conservationProblem(lockedLines, finalLines, restored);

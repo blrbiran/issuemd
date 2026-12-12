@@ -327,7 +327,7 @@ function copyOf(from: string): string {
 type Verb = { name: string; dry: string[]; gate: (stderr: string) => string[]; frames: number };
 const gated = (dry: string[], flag: "--if-unchanged" | "--if-plan", pattern: RegExp) =>
   (stderr: string) => [...dry, flag, pattern.exec(stderr)![1]!];
-const SNAPSHOT = /snapshot: ([0-9a-f]{16})/;
+const SNAPSHOT = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{48})/;
 const PLAN = /plan: (v3:\S+)/;
 const BODY_ONE = ["body", "x.md", "2", "--to-archive", "--keep-latest", "1"];
 const BODY_ALL = ["body", "x.md", "--all-open", "--to-archive", "--keep-latest", "1"];
@@ -379,7 +379,7 @@ for (const verb of verbs) {
       expect(crashed.archive).toBe(after.archive);
 
       expect(cli(dir, ["unlock", "x.md", "--confirm"], LOCK_AGE).status).toBe(0);
-      const retry = cli(dir, args);
+      let retry = cli(dir, args);
       if (stage === "ledger-renamed") {
         // The ledger already holds the result: the reviewed snapshot or plan
         // no longer matches (4), and a fresh preview has nothing left to do.
@@ -387,6 +387,13 @@ for (const verb of verbs) {
         const preview = cli(dir, [...verb.dry, "--dry-run"]);
         expect({ code: preview.status, stdout: preview.stdout }).toEqual({ code: 0, stdout: "(no changes)\n" });
       } else {
+        if (verb.dry[0] === "body") {
+          // The crash published a different archive than the preview bound.
+          expect(retry.status).toBe(4);
+          expect(state(dir).ledger).toBe(crashed.ledger);
+          expect(state(dir).archive).toBe(crashed.archive);
+          retry = cli(dir, gatedArgs(dir, verb));
+        }
         expect({ code: retry.status, stderr: retry.stderr }).toMatchObject({ code: 0 });
         // A rerun that only reused the frames still says to commit the
         // archive file it may have created (parked item 2, Task 11 review).

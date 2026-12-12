@@ -26,7 +26,7 @@ for (const verb of ["criteria", "narrow"]) {
     expect(result.code).toBe(0);
     expect(result.stderr).toContain("warning: #2 criteria item 1 contains '\\|'");
     expect(result.stderr).toContain("close --criteria-from-body");
-    expect(result.stderr).toContain("--status S --criteria TEXT");
+    expect(result.stderr).toContain("choose a closed status and pass reviewed criteria with --criteria");
     const close = await run(["close", path, "2", "--criteria-from-body"]);
     expect(close.code).toBe(2);
   });

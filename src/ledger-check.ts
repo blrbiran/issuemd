@@ -32,6 +32,7 @@ export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
  * prune) and must not make a long-lived ledger permanently fail `--strict`.
  */
 export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279", "W282", "W283", "W285", "W286", "W287", "W288"]);
+export const isAdvisoryWarning = (code: string): boolean => STRICT_EXEMPT_WARNINGS.has(code);
 const STATUS_LINES = [
   "| 状态 | 分类 |", "|---|---|",
   ...Object.entries(STATUS_CLASSES).map(([status, kind]) => `| ${status} | ${kind} |`),
@@ -285,7 +286,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
           : "Mark review notes with **复核记录**：";
         warnings.push({
           code: "W268", line: hint.line, id,
-          message: `L${hint.line}: ${hint.detail}. ${advice} or close with --status S and reviewed --criteria TEXT, or use --keep-body`,
+          message: `L${hint.line}: ${hint.detail}. ${advice} or choose a closed status and pass reviewed criteria with --criteria, or use --keep-body`,
         });
       }
       const candidates = criteriaCandidates(bodyLines, line - 1, fenced, visibility, diagnosticView, sourceBlocks).filter((candidate) =>
@@ -314,7 +315,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
         warnings.push({
           code: "W261", line: hint?.line ?? line, id,
           message: "Open issue has no non-empty **验收判据**; `close --criteria-from-body` will refuse it" +
-            (hint ? `. ${hint.message}` : ""),
+            (hint ? `. ${hint.message}` : `. Write one criterion per line with issuemd criteria FILE ${id} --criteria-file -`),
         });
       } else if (ids.open.has(span)) {
         for (const occurrence of occurrences) {
@@ -1610,7 +1611,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   // W250 records a deliberate `--keep-body` archive, not a defect. Failing
   // `--strict` on it would leave every ledger that used the escape hatch
   // permanently red, so it is reported but does not affect `ok`.
-  const strictFailures = warnings.filter(({ code }) => !STRICT_EXEMPT_WARNINGS.has(code));
+  const strictFailures = warnings.filter(({ code }) => !isAdvisoryWarning(code));
   return {
     file, counts, errors, warnings, ok: errors.length === 0 && (!options.strict || strictFailures.length === 0),
     expunged,

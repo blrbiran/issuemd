@@ -38,16 +38,16 @@ issuemd priority FILE 16 P1                                # P0–P3 or ""
 issuemd priority FILE 16 17 P1                             # several ids in one write (ids already at P1 are skipped)
 issuemd split  FILE 24                                     # `20, 24, 29` → three rows (no bodies invented)
 issuemd prune  FILE 57 --dry-run                          # preview deleting one kept-body archive
-issuemd prune  FILE 57 --confirm --if-unchanged SNAPSHOT  # then delete exactly that archive
+issuemd prune  FILE 57 --confirm --if-unchanged S-I       # full token from the preview
 issuemd prune  FILE 57 --to-archive --dry-run             # or move that kept body into <stem>.archive.md (reopen still works)
 issuemd expunge FILE 3 5 --to expunged.md --dry-run       # move closed single-id rows to a plain Markdown file
 issuemd expunge FILE 3 5 --to expunged.md --if-unchanged S-I # ids go into <!-- issuemd:expunged: … -->, never reused
 issuemd read    FILE "复核记录" > review.md                # export a custom section verbatim…
 issuemd section FILE "复核记录" --drop --dry-run           # …preview deleting it (lines, bytes, guide refs)
-issuemd section FILE "复核记录" --drop --if-unchanged S    # …then delete exactly that preview
+issuemd section FILE "复核记录" --drop --if-unchanged S-I  # full token from the preview
 issuemd section FILE "### 旧小节" --drop --dry-run         # one H3 subsection inside 附录
 issuemd body    FILE 57 --drop-block 根因 --dry-run        # preview deleting one non-criteria block
-issuemd body    FILE 57 --drop-block 根因 --if-unchanged S # apply with the snapshot from the preview
+issuemd body    FILE 57 --drop-block 根因 --if-unchanged S-I # full token from the preview
 issuemd check   FILE --strict                              # after deleting evidence links, look for W289
 issuemd body    FILE --from-manifest m.json --dry-run      # replace several bodies in one plan
 issuemd body    FILE --append --from-manifest m.json --dry-run # append to several existing bodies in one plan
@@ -216,7 +216,7 @@ If `new --id N` is refused because a table in an archived evidence frame of an o
 - What the id still has in the ledger goes with it: its body/criteria pointer lines, its close-note frames and close-note pointer block, its criteria items record, its kept body in 附录, and evidence pointers outside any body. Tool-generated moved evidence also follows when this issue's kept or backed-up body is the only proven source of links to it. Shared or unverifiable evidence refuses before writing. Attachments land verbatim under `## Attachments of #ID`, one fenced block per contiguous run (line endings are LF). Frames in `<stem>.archive.md` stay there as history.
 - A new `PATH` starts with `# Expunged rows from <ledger>`, a blank line and the closed table's header; an existing one must have that same header in its first table. New rows join that table, new attachment sections go at the end. Apply with the full `S-I` printed by the preview. It binds the ledger, the resolved destination and the archive bytes (or their absence). If any of these changed or the token predates the archive binding, re-run the preview.
 <a id="w210"></a>
-- Refused with exit 2: open rows, comma or range rows (run `split` first), suffixed ids, an id already expunged, a move that would leave a remaining closed `并入 #N` row without its target (`#91 is merged into #98; expunging #98 would leave it dangling (W210); add 91 to the ids, or keep 98` — list 91 too, or keep 98; a range, comma or suffixed source row is told to `split` it first, then expunge it with the target; a suffixed member or a row wider than split's 1000-id cap gets manual "split the source row into plain single ids by hand" advice instead), and a `--to` that is the ledger, any `*.archive.md`, or another ledger. Exit 3: a body still under 正文, a kept body whose bounds `prune` cannot prove, damaged close-note history (W273), a symlink, hard-linked or other-device `--to`, or a removal that would free another id's reservation.
+- Refused with exit 2: open rows, comma or range rows (run `split` first), suffixed ids, an id already expunged, a move that would leave a remaining closed `并入 #N` row without its target (`#91 is merged into #98; expunging #98 would leave it dangling (W210); add 91 to the ids, or keep 98` — list 91 too, or keep 98; a range or comma source row with ordinary ids is told to `split` it first, then expunge it with the target; a suffixed member or a row wider than split's 1000-id cap gets manual "split the source row into plain single ids by hand" advice instead), and a `--to` that is the ledger, any `*.archive.md`, or another ledger. Exit 3: a body still under 正文, a kept body whose bounds `prune` cannot prove, damaged close-note history (W273), a symlink, hard-linked or other-device `--to`, or a removal that would free another id's reservation.
 - If the target was written but the ledger was not, preview again against the same target. The retry reuses identical rows and attachments, but refuses conflicting or duplicate rows for the selected id, changed attachments, and targets explicitly headed for another ledger. `check` reports an id that is in the marker but still has a row as W265.
 
 ## Write cost grows with the file

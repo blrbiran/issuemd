@@ -22,7 +22,7 @@ Run `command -v issuemd`. Missing: `npm install -g @blrbiran/issuemd` (Node.js 2
 
 1. Write only through issuemd. An external whole-file save can lose writes or reuse IDs; issuemd cannot detect or undo a full rollback (`references/concurrency.md`).
 2. Check after writing: `issuemd check FILE`; exit `3` = errors; fix them first. `check FILE --strict` — warnings fail, except W201/W202/W203/W250/W264/W271/W272/W274/W275/W279/W282/W283/W285/W286/W287/W288 (advisory) (`references/check-codes.md`).
-3. Preview with `--dry-run`, then run the preview's last `next:` line (`--json`: `nextCommand`); it carries `--if-unchanged S` or `--if-plan TOKEN`. Exit `4` = re-read, retry (`references/concurrency.md`).
+3. Preview with `--dry-run`, then run the preview's last `next:` line (`--json`: `nextCommand`); use its `--if-unchanged S-I` or `--if-plan TOKEN`, not the read snapshot. Exit `4` = re-read, retry (`references/concurrency.md`).
 4. Commit the archive file with the ledger: a default `close` backs prose up to `<stem>.archive.md`; never hand-edit its frames; if it is truly lost: `issuemd sync FILE --archive-lost --dry-run` (`references/compaction.md`).
 5. Status lives only in the table; criteria use `**验收判据**`; no headings in a body, no repeated label (`references/format-and-adopt.md`).
 6. `--body-file` is the text under the `### Issue N:` heading, never the heading; use `--body-file -` for stdin (`references/new-and-close.md`).
@@ -40,7 +40,7 @@ Run `command -v issuemd`. Missing: `npm install -g @blrbiran/issuemd` (Node.js 2
 | New issue | `issuemd new FILE --title "…" --body-file body.md` | `references/new-and-close.md` |
 | Body / criteria | `issuemd body FILE 16 --append --body-file r.md` · `issuemd criteria FILE 57 --criteria-file l.md` | `references/writing.md` |
 | Review round | `issuemd narrow FILE 57 --criteria-file l.md --status 部分解决 --note "…"` | `references/writing.md` |
-| Close | `issuemd close FILE 57 --dry-run`, then `--if-unchanged S` | `references/new-and-close.md` |
+| Close | `issuemd close FILE 57 --dry-run`, then run the printed `next:` line | `references/new-and-close.md` |
 | Reopen / closed-row notes | `issuemd reopen FILE 57` · `issuemd close FILE 57 --note "…"` | `references/writing.md` |
 | Status / title / priority | `issuemd status FILE 56 观察` · `issuemd rename FILE 16 "…"` · `issuemd priority FILE 16 P1` | `references/writing.md` |
 | Batch bodies | `issuemd body FILE --from-manifest m.json --dry-run` | `references/writing.md` |
@@ -55,9 +55,9 @@ Exit codes: `0` ok · `1` no such issue / empty result · `2` usage or I/O error
 
 - [references/navigation.md](references/navigation.md) — one row per command and E/W code, with its rule link.
 - [references/reading.md](references/reading.md) — to list, show, find, count, or parse `--json` fields.
-- [references/new-and-close.md](references/new-and-close.md) — to file an issue and close it (`new --body-file`, plain `close`, the archive file).
-- [references/writing.md](references/writing.md) — before any other write, or a close with options (body, criteria, narrow, reopen, status, rename, priority, split, receipts).
+- [references/new-and-close.md](references/new-and-close.md) — file and close an issue.
+- [references/writing.md](references/writing.md) — other writes and receipts.
 - [references/check-codes.md](references/check-codes.md) — when `check` reports an E/W code, `--strict` fails, or you run `sync`.
-- [references/compaction.md](references/compaction.md) — when a ledger is too large (W201); the compaction workflow (`compact`) and how to undo it; old review rounds, sections, closed criteria, close notes; prune, section --drop, the archive file.
+- [references/compaction.md](references/compaction.md) — compaction, restoration, pruning, and archive files.
 - [references/concurrency.md](references/concurrency.md) — when agents share a ledger, a write exits `4`, or a lock is held.
 - [references/format-and-adopt.md](references/format-and-adopt.md) — installing; format errors (E1xx), hand-written cells or titles, `adopt`.

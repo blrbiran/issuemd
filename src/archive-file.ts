@@ -841,7 +841,7 @@ export function readArchivedFrame(ledgerPath: string, kind: string, key: string,
  * into an archive file that does not exist", the one state `sync
  * --archive-lost` handles; `archiveName` and `siblings` come with it.
  */
-export type ArchiveRefusal = { refusal: string; code: 2 | 3 | 4; archiveMissing?: boolean; archiveName?: string; siblings?: readonly SiblingIdentity[] };
+export type ArchiveRefusal = { refusal: string; code: 2 | 3 | 4; probeDenied?: string; archiveMissing?: boolean; archiveName?: string; siblings?: readonly SiblingIdentity[] };
 
 export type PreparedArchive = {
   /** The archive file's name and path, derived from the ledger's real entry. */
@@ -893,14 +893,12 @@ export function faultPoint(stage: string): void {
   testStage(stage);
 }
 
-const exits = "use --keep-body or --drop-body";
-
 function readError(name: string, error: unknown): ArchiveRefusal {
   const code = (error as NodeJS.ErrnoException).code;
   if (code === "ENOTREG") {
     return { refusal: `'${name}' is not a regular file (a symbolic link or special file); issuemd will not read or write it`, code: 3 };
   }
-  if (code === "EACCES" || code === "EPERM") return { refusal: `cannot read '${name}': ${code}; ${exits}`, code: 2 };
+  if (code === "EACCES" || code === "EPERM") return { refusal: `cannot read '${name}': ${code}`, code: 2 };
   throw error;
 }
 
@@ -1072,6 +1070,16 @@ function missingArchiveRefusal({ dir, entries, name, ledgerName }: ArchiveWriteL
   };
 }
 
+/** Classify only what the access probe can prove about the current process. */
+export function archiveAccessRefusal(name: string, mode: number, errno: string | undefined): ArchiveRefusal {
+  const code = errno ?? "unknown";
+  const readOnly = code === "EROFS" || (code === "EACCES" && (mode & 0o222) === 0);
+  if (readOnly) return { refusal: `cannot write '${name}': ${code}: the archive is read-only`, code: 2 };
+  if (code === "EACCES") return { refusal: `cannot write '${name}': ${code}: write permission was denied`, code: 2 };
+  const detail = code === "EPERM" ? "this process was denied the write probe; check its permissions or environment policy" : "the write probe failed";
+  return { refusal: `cannot verify write access to '${name}': ${code}: ${detail}`, code: 2, probeDenied: code };
+}
+
 function archiveWriteFileChecks({ name, path, ledger, dir, entries }: ArchiveWriteLocation, stat: Stats): { recoverTmp?: string } | ArchiveRefusal {
   if (stat.dev !== ledger.dev) return { refusal: `'${name}' is on another device than the ledger`, code: 3 };
   let recoverTmp: string | undefined;
@@ -1087,8 +1095,7 @@ function archiveWriteFileChecks({ name, path, ledger, dir, entries }: ArchiveWri
   try {
     accessSync(path, constants.W_OK);
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code ?? "EACCES";
-    return { refusal: `cannot write '${name}': ${code}: the file is read-only or write permission was denied; nothing written; ${exits}`, code: 2 };
+    return archiveAccessRefusal(name, stat.mode, (error as NodeJS.ErrnoException).code);
   }
   return recoverTmp ? { recoverTmp } : {};
 }
@@ -1253,7 +1260,7 @@ function createArchive(prepared: PreparedPublication, data: Buffer, stillOwned?:
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "EEXIST") return { refusal: `'${prepared.name}' appeared while this write was running; nothing written. Retry`, code: 4 };
       if (code === "EPERM" || code === "ENOTSUP" || code === "EXDEV" || code === "EOPNOTSUPP") {
-        return { refusal: `this filesystem cannot publish '${prepared.name}' without overwrite (hard links unsupported: ${code}); nothing written; ${exits}`, code: 2 };
+        return { refusal: `this filesystem cannot publish '${prepared.name}' without overwrite (hard links unsupported: ${code})`, code: 2 };
       }
       throw error;
     }

@@ -11,14 +11,16 @@ issuemd new FILE --title "…" --priority P2 --body-file body.md --dry-run
 ID=$(issuemd new FILE --title "…" --priority P2 --body-file body.md)
 ```
 
-`new` prints the id. An equivalent open title exits `2` and gives a `show` command. Override a skipped id before applying, not after creating the issue.
+Explicit blank input is refused; omit `--body-file` for a skeleton, or use `--allow-empty-body` to file it intentionally.
+
+`new` prints the id. An equivalent open title exits `2` and gives a `show` command. Override a skipped id in the preview.
 
 <a id="close"></a>
 **Close.** Plain `close` promotes the body's `**验收判据**` into the closed-table cell (`--criteria-from-body` is the default):
 
 ```bash
 issuemd close FILE "$ID" --dry-run        # ledger diff, archive frame summary, next: …
-issuemd close FILE "$ID" --if-unchanged S # apply exactly that preview
+# Apply the preview by running its printed next: command.
 ```
 
 - A prose body is backed up to `<stem>.archive.md` beside the ledger first; `reopen` restores it. On `note: created <stem>.archive.md`, commit that file with the ledger.

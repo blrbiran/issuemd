@@ -14,6 +14,7 @@ import type { ApplyPolicy, ExpungeToTarget, FileTarget, WritePlan } from "../../
 import { payloadSha, type FrameInput } from "../../src/archive-file.js";
 import { setArchivedPointer } from "../../src/ledger-edit.js";
 import { archiveWrites, pinnedDate, tempDir, skipOnWin32, WIN32 } from "../kit.js";
+import { normalizePreviewReceipt } from "../oracles/reviewed-contract-normalize.js";
 import { BASE_PINS } from "../oracles/executor-base-pins-r74.js";
 
 // Round 73 Task 7 (spec §6, §13 I8): status, priority and rename run through
@@ -87,6 +88,25 @@ function fresh(name: string) {
   return { dir, path };
 }
 
+/** Adapt the explicitly changed human views, leaving tokens, diffs and file effects in the comparison. */
+function reviewedPresentation(result: CliResult): CliResult {
+  const message = (text: string) => text
+    .replace("the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)", "the destination relative to the ledger's directory")
+    .replace(/Close it first: issuemd close [^\n]+ --status S(?=; nothing written)/g, "Choose the appropriate closed status and preview closing it (see issuemd close --help)")
+    .replace(/\. Write one criterion per line with issuemd criteria FILE [\da-z]+ --criteria-file -/g, "")
+    .replace(/^(usage: issuemd prune .*--if-unchanged) S-I(?=\))/gm, "$1 SNAPSHOT")
+    .replace(/^(usage: issuemd expunge .*--if-unchanged) S-I\) \[--json\] \(records PATH relative to the resolved ledger\)/gm, "$1 S) [--json] (records ledger-relative PATH)");
+  const view = <T extends Record<string, unknown>>(body: T): T => ({
+    ...body,
+    ...(typeof body.receipt === "string" ? { receipt: normalizePreviewReceipt(body.receipt, body.diff, body.noChanges) } : {}),
+    ...(typeof body.report === "string" ? { report: message(body.report) } : {}),
+    ...(Array.isArray(body.warnings) ? { warnings: body.warnings.map((warning) => warning.code === "W261" ? { ...warning, message: message(warning.message) } : warning) } : {}),
+  });
+  const stdout = result.stdout.startsWith("{") && result.stdout.endsWith("\n")
+    ? message(JSON.stringify(view(JSON.parse(result.stdout)))) + "\n" : message(result.stdout);
+  return { ...result, stdout, stderr: message(result.stderr), ...(result.meta ? { meta: view(result.meta as Record<string, unknown>) } : {}) };
+}
+
 /** Replace what differs between two temp copies: the directory and the ledger identity digest. */
 function normalize(value: unknown, dir: string, path: string, maskTokenInputs = false): unknown {
   const digest = ledgerIdentityDigest(path);
@@ -94,6 +114,7 @@ function normalize(value: unknown, dir: string, path: string, maskTokenInputs = 
   // The real directory first: on macOS a temp directory's real path adds a
   // /private prefix, which an opened path names and the pinned sessions must not.
   const real = realpathSync(dir);
+  if (value && typeof value === "object" && "stdout" in value && "stderr" in value) value = reviewedPresentation(value as CliResult);
   const text = JSON.stringify(value ?? null);
   let out = (real === dir ? text : text.split(real).join("$DIR")).split(dir).join("$DIR").split(digest).join("<ID>")
     .replace(/v[12]:(?:\d{4}-\d{2}-\d{2}:)?[0-9a-f]{64}/g, "<PLAN>")
@@ -135,7 +156,7 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     // Some builders write input fixtures beside the ledger. Never call one
     // with a dummy filename relative to the checkout just to inspect flags.
     const previewArgs = argv(a.path);
-    const expunged = previewArgs.includes("--expunged");
+    const expunged = ["--expunged", "--to-archive", "--criteria-to-archive", "--notes-to-archive"].some((flag) => previewArgs.includes(flag));
     const dry = await runner([...previewArgs, "--dry-run"]);
     out.push(normalize(dry, a.dir, a.path, expunged));
     out.push(normalize(await runner([...argv(a.path), "--dry-run", "--json"]), a.dir, a.path, expunged));
@@ -424,7 +445,18 @@ for (const [label, name, argv, setup, writesFrames] of OWN_CASES) {
 for (const name of FIXTURES) {
   for (const [label, argv] of CASES) {
     test.skipIf(noBase)(`${label} (${name}) matches the round-73 base build`, async () => {
-      await sameAsBase(name, argv);
+      if (label !== "body empty body file") return sameAsBase(name, argv);
+      const { path } = fresh(name);
+      const before = readFileSync(path);
+      const args = argv(path);
+      const base = await loadBase();
+      expect((await base(args)).code).toBe(0);
+      for (const flags of [[], ["--dry-run"], ["--json"]]) {
+        const result = await run([...args, ...flags]);
+        expect(result.code).toBe(2);
+        expect(result.stderr).toContain("--body-file is empty");
+        expect(readFileSync(path)).toEqual(before);
+      }
     });
   }
 }
@@ -467,7 +499,7 @@ test.skipIf(noBase)("prune's guard refusals match the round-73 base build", asyn
       runner(["prune", join(root, "missing.md"), "2", "--dry-run"]),
     ]);
   };
-  expect(await session(run)).toEqual(await session(base));
+  expect((await session(run)).map(reviewedPresentation)).toEqual((await session(base)).map(reviewedPresentation));
 });
 
 // Task 11: every sync mode. Setups edit the ledger directly (or run the base
@@ -691,7 +723,7 @@ for (const name of FIXTURES) {
         await runner([...argv, "--if-plan", `v1:${"0".repeat(64)}`]),
       ];
       const expected = await previews(base);
-      expect(await previews(run)).toEqual(expected);
+      expect((await previews(run)).map(reviewedPresentation)).toEqual(expected.map(reviewedPresentation));
       expect(Buffer.compare(readFileSync(shared.path), fixture(name))).toBe(0);
       // An unchanged plan prints no plan: line; its token is the --json preview's `plan`.
       const planFrom = (text: CliResult, json: CliResult) => planOf(text.stderr) ?? (JSON.parse(json.stdout) as { plan?: string }).plan;
@@ -830,7 +862,7 @@ for (const name of FIXTURES) {
         await runner([...argv, "--if-plan", `v1:${"0".repeat(64)}`]),
       ];
       const expected = await previews(base);
-      expect(await previews(run)).toEqual(expected);
+      expect((await previews(run)).map(reviewedPresentation)).toEqual(expected.map(reviewedPresentation));
       // An unchanged plan prints no plan: line; its token is the --json preview's `plan`.
       const planFrom = (text: CliResult, json: CliResult) => planOf(text.stderr) ?? (JSON.parse(json.stdout) as { plan?: string }).plan;
       // The token one build previews applies with the other (its bytes are unchanged).
@@ -991,7 +1023,7 @@ for (const [label, name, argv, setup] of COMPACT_CASES) {
       await runner([...at, "--if-plan", (planOf((await runner([...at, "--dry-run"])).stderr) ?? OLD_INTENT).replace(/:[0-9a-f]{64}$/, `:${"1".repeat(64)}`)]),
     ];
     const expected = await previews(base);
-    expect(await previews(run)).toEqual(expected);
+    expect((await previews(run)).map(reviewedPresentation)).toEqual(expected.map(reviewedPresentation));
     const planFrom = (text: CliResult, json: CliResult) => planOf(text.stderr) ?? (JSON.parse(json.stdout) as { plan?: string }).plan;
     const crossed = expected[0]!.code === 0 ? planFrom(expected[0]!, expected[1]!) : undefined;
     if (!crossed) return;
@@ -1188,7 +1220,7 @@ const fileText = (path: string) => existsSync(path) ? readFileSync(path, "utf8")
 /** Ignore the explicitly migrated expunge witness, not the reviewed target or any file effect. */
 const normalizeOp = (value: unknown, dir: string, path: string) => {
   let text = JSON.stringify(normalize(value, dir, path));
-  if (text.includes("preview: expunged ")) {
+  if (text.includes("preview: expunge ")) {
     text = text.replace(/(-<ID>)[0-9a-f]{16}([0-9a-f]{16})(?![0-9a-f])/g, "$1e3b0c44298fc1c14$2")
       .replace(/,\\?"inputs\\?":\\?"[0-9a-f]{16}\\?"/g, "");
   }
@@ -1402,7 +1434,7 @@ async function sameFilesAsPinned(name: string, fixtureName: string, steps: (runn
     return;
   }
   expect(BASE_PINS[name], `no BASE_PINS entry for "${name}"`).toBeDefined();
-  expect(actual).toEqual(BASE_PINS[name]);
+  expect(actual).toEqual((BASE_PINS[name] as unknown[]).map((item) => item && typeof item === "object" && "stdout" in item ? reviewedPresentation(item as CliResult) : item));
 }
 /** `runner` with `hook` installed in its own build (HEAD or base) for each call. */
 const hookedRun = async (runner: Run, hook: TestHook): Promise<Run> => {

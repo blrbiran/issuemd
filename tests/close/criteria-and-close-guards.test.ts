@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { parseArchive } from "../../src/archive-file.js";
-import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
 
 // Round 37 final whole-branch review: fixes for the items it raised.
 
@@ -17,7 +17,7 @@ const fresh = (text: string) => {
   return { dir, path, archive: join(dir, "x.archive.md") };
 };
 const read = (path: string) => readFileSync(path, "utf8");
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = printedToken;
 const checkJson = async (path: string, ...args: string[]) => JSON.parse((await run(["check", path, "--json", ...args])).stdout) as
   { errors: { code: string; message: string }[]; warnings: { code: string; message: string; line?: number }[] };
 

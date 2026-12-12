@@ -1,3 +1,4 @@
+import { legacyDiagnosticText, legacyReadJson } from "../oracles/reviewed-contract-normalize.js";
 // Round 75 (spec §5 W1, §10 I1/I2): the diagnostic contract of `check`.
 //
 // The frozen round-75 base build is the oracle. Every later slice rewrites
@@ -80,7 +81,7 @@ const sources = [canonical, generated(), ...Array.from({ length: 240 }, generate
 const real = process.env.ISSUEMD_REAL_LEDGERS?.split(":").filter(Boolean) ?? [];
 for (const path of real) sources.push(readFileSync(path, "utf8"));
 
-const normalized = (report: ReturnType<typeof checkLedgerWithIndex>) => JSON.stringify(report);
+const normalized = (report: ReturnType<typeof checkLedgerWithIndex>) => legacyDiagnosticText(JSON.stringify(report));
 
 describe("check is byte-identical to the frozen round-75 base", () => {
   test.skipIf(!hasBase)("full scope: counts, errors, warnings, ok and destinations", () => {
@@ -128,7 +129,7 @@ test.skipIf(!hasBase)("the CLI text, --json and --strict bytes are unchanged on 
     for (const args of [["check", path], ["check", path, "--json"], ["check", path, "--strict"]]) {
       const ours = cli(candidate, args);
       const theirs = cli(baseBin, args);
-      expect({ args, ...ours }).toEqual({ args, ...theirs });
+      expect({ args, ...ours, stdout: args.includes("--json") ? legacyReadJson(ours.stdout) : legacyDiagnosticText(ours.stdout) }).toEqual({ args, ...theirs });
     }
   }
 });
@@ -174,8 +175,9 @@ test.skipIf(!hasBase)("text folds only missing archive pointers while JSON prese
   expect(text).toEqual(cli(baseBin, args));
   const currentJson = cli(candidate, [...args, "--json"]);
   const baseJson = cli(baseBin, [...args, "--json"]);
-  const { diagnostics, ...current } = JSON.parse(currentJson.stdout);
+  const { diagnostics, errors, warnings } = JSON.parse(currentJson.stdout);
+  const { diagnostics: _new, ...current } = JSON.parse(legacyReadJson(currentJson.stdout));
   const { diagnostics: _legacy, ...previous } = JSON.parse(baseJson.stdout);
-  expect(diagnostics).toEqual({ errors: current.errors, warnings: current.warnings });
+  expect(diagnostics).toEqual({ errors, warnings });
   expect({ ...currentJson, stdout: JSON.stringify(current) }).toEqual({ ...baseJson, stdout: JSON.stringify(previous) });
 });

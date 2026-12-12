@@ -11,7 +11,7 @@ import {
 } from "../write/planners/close.js";
 import { planCompact, type CompactInput } from "../write/planners/compact.js";
 import { type RunContext, readInputBytes, checkPreviewInputs } from "../cli-preview.js";
-import { parseOccurrence, statusCategory, Values } from "../cli-shared.js";
+import { archiveReadSet, parseOccurrence, statusCategory, Values } from "../cli-shared.js";
 import { TextDecoder } from "node:util";
 import { parsePlanToken } from "../body-manifest.js";
 import { decodeCompactIntent, intentDateCurrent } from "../compact-intent.js";
@@ -217,7 +217,7 @@ function closeCriteriaArchive(context: RunContext, rest: string[], v: Values): C
   if (v["if-plan"] != null) return err(`${verb}: one id is gated by --if-unchanged SNAPSHOT; --if-plan applies to --criteria-manifest\n`, 2);
   // Round 73: planned by write/planners/close.ts through the executor.
   const summary = v.summary == null || v.summary === "auto" ? null : v.summary;
-  return executeWrite(context, file, dry, previewRequired(needsPreview(`${verb}:`)), planCloseCriteriaToArchive, { idText: rest[1]!, summary });
+  return executeWrite(context, file, dry, { ...previewRequired(needsPreview(`${verb}:`), needsFullToken(verb, "move")), readSet: () => archiveReadSet(file) }, planCloseCriteriaToArchive, { idText: rest[1]!, summary });
 }
 
 function closeNotesToArchive(context: RunContext, rest: string[], v: Values): CliResult {
@@ -236,7 +236,7 @@ function closeNotesToArchive(context: RunContext, rest: string[], v: Values): Cl
   // Round 73: planned by write/planners/close.ts through the executor;
   // a bad id ranks after the preview guard, as before.
   const input = badIdText("close", idArg) ?? { idText: idArg, keepLatest, json: !!v.json };
-  return executeWrite(context, file, !!v["dry-run"], previewRequired(needsPreview(verb)), planCloseNotesToArchive, input);
+  return executeWrite(context, file, !!v["dry-run"], previewRequired(needsPreview(verb), needsFullToken(verb, "move")), planCloseNotesToArchive, input);
 }
 
 function closeNotesKeepLatest(value: string | undefined, missing: string): number | CliResult {
@@ -260,7 +260,10 @@ export function cmdSection(context: RunContext, rest: string[], v: Values): CliR
   // The archive modes report a bad --occurrence before the ledger opens; --drop after (today's order).
   const input = mode !== "drop" && typeof occurrence === "object" ? occurrence : { mode, title, occurrence };
   return executeWrite(context, file, !!v["dry-run"],
-    previewRequired(message, mode === "drop" ? needsFullToken("issuemd section") : undefined), planSection, input);
+    {
+      ...previewRequired(message, mode === "from-archive" ? undefined : needsFullToken("issuemd section", mode === "drop" ? "delete" : "move")),
+      ...(mode === "to-archive" ? { readSet: () => archiveReadSet(file) } : {}),
+    }, planSection, input);
 }
 
 export function cmdCompact(context: RunContext, rest: string[], v: Values): CliResult {

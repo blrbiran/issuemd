@@ -173,6 +173,7 @@ export type NoGate = {
   refuse: (candidate: readonly string[]) => CliResult | undefined;
   report: string;
   receipt: string;
+  previewReceipt?: string;
 };
 
 /** The ledger's new text: edits on the source, or the whole candidate. */

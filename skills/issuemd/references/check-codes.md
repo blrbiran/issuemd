@@ -15,6 +15,8 @@ Exit code **3** means structural errors. Fix them before reporting anything as d
 
 The last line of text `check` is a summary such as `0 errors, 5 warnings · strict 2, other 3 · 712.2 KiB / 7526 lines · body 6451`. Its warning groups (a group with 0 is left out) are computed from the advisory set above:
 
+For JSON consumers, each warning has `advisory`. `check --json.strict` reports `{ok, failures}` regardless of `--strict`; `failures` lists blocking warnings, while `errors` still lists errors. Top-level `ok` is the result of the current invocation.
+
 - `format N` — W202 (short hashes; advisory).
 - `artifacts N` — W201, W250 and W272 (size and kept-body archives; advisory).
 - `strict N` — every warning **not** in the advisory set: exactly the warnings that make `--strict` fail.
@@ -35,7 +37,7 @@ The last line of text `check` is a summary such as `0 errors, 5 warnings · stri
 - `W273` — a close review note is malformed, hidden, duplicated, or has an ambiguous appendix boundary, or its `supersedes=` points to a missing key, another id or a later key, or a note is superseded by two frames (round 40, #264); builds before round 40 report every `supersedes=` frame as W273. `show --json` reports `closeNotes` with `closeNotesComplete`; an incomplete result means the note history cannot be trusted, not that it is empty. `check --strict` fails. Any write that would alter an ambiguous note history is refused; review the reported line by hand. Inside a code fence in an issue body, a close-note-shaped line (heading, marker or end marker) is a quoted example and can be written; outside a fence it is still refused.
 <a id="w202"></a>
 - `W202` — a short hash pinned in visible body/appendix text, including raw HTML text or attributes (it rots). Each occurrence is reported with line, column, and an open-body id when available. Commits in the closed table's 判据 column are expected and are not W202; `--verify-commits` checks them and reports W240 for a commit the repo does not have. Hashes in inline code (including multiline code spans) and fences are literal evidence and do not trigger W202. `sync FILE --fix-hashes --dry-run` previews safe backtick wrapping in open bodies and ordinary appendix text; table cells, Markdown link destinations/titles, bare URLs/autolinks, email autolinks, raw HTML blocks and attributes, headings, and kept-body archives are skipped with reasons. Wrapping can increase size, so review W201/size afterward. The stderr summary includes `wrapped`, `skipped`, and `remaining` occurrence counts. Add `--require-complete` to refuse the entire write if any W202 would remain.
-  A W202 candidate needs at least one digit: all-letter words such as `deadbeef` or `cafebabe` are not reported.
+  A W202 candidate needs at least one digit: all-letter words such as `deadbeef` or `cafebabe` are not reported. A bare short thread id can look identical to a commit; quote it in inline code to mark it as literal evidence.
 <a id="w275"></a>
 - `W275` — an ordinary label (not criteria) appears twice in one body; advisory. `show --label` returns the first copy and `--before`/`--move-evidence`/`--drop-block` refuse it unless given `--occurrence N`. W275 and each refusal name the rename: `issuemd body FILE ID --relabel "NAME" --to "NEW" --occurrence N`. A repeated *criteria* label is still `W206` and fails `--strict`; its message ends `; read as one list of N items` (the item count of the merged read view).
 <a id="w274"></a>

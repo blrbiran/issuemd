@@ -78,11 +78,28 @@ test("--body-file -: the digest covers the bytes read from stdin", async () => {
   expect(same.code).toBe(0);
 }, 30_000);
 
-test("bare S still applies with a note", async () => {
+test("empty stdin is invalid, but an input emptied after a preview is drift", async () => {
   const path = fixture(canonical);
-  const body = fixture("**现象**：甲。\n\n**验收判据**：乙。\n");
-  const token = await preview(["body", path, "2", "--body-file", body]);
-  const applied = await run(["body", path, "2", "--body-file", body, "--if-unchanged", token.slice(0, 16)]);
+  const before = readFileSync(path);
+  const argv = ["new", path, "--title", "generated body", "--body-file", "-"];
+  const invalid = await cliWithStdin(argv, "\n\t");
+  expect(invalid.code).toBe(2);
+  expect(invalid.stderr).toContain("--body-file is empty (2 bytes)");
+  const preview = await cliWithStdin([...argv, "--dry-run"], "**验收判据**：reviewed\n");
+  expect(preview.code).toBe(0);
+  const token = COMPOSITE.exec(preview.stderr)![1]!;
+  const stale = await cliWithStdin([...argv, "--if-unchanged", token], "");
+  expect(stale.code).toBe(4);
+  expect(stale.stderr).toContain("E132 inputs changed");
+  expect(readFileSync(path)).toEqual(before);
+}, 30_000);
+
+test("append with bare S still warns that the input was not compared", async () => {
+  const path = fixture(canonical);
+  const body = fixture("**复核记录（2026-12-01）**：甲。\n");
+  const argv = ["body", path, "2", "--append", "--body-file", body];
+  const token = await preview(argv);
+  const applied = await run([...argv, "--if-unchanged", token.slice(0, 16)]);
   expect(applied.code).toBe(0);
   expect(applied.stderr).toContain(
     `note: --if-unchanged ${token.slice(0, 16)} checks the ledger only; inputs were not compared (use S-I from the preview)`,

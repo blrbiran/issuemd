@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { __commitWithArchiveForTest } from "../commit-seam.js";
 import { ARCHIVE_HEADER, parseArchive } from "../../src/archive-file.js";
-import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
 
 // Round 37 C, Task 4 (spec §5, §9, §11, §15): `body --to-archive`,
 // `--all-open` and `--from-archive` end to end.
@@ -19,7 +19,7 @@ const fresh = (text: string) => {
   return { dir, path, archive: join(dir, "x.archive.md") };
 };
 const read = (path: string) => readFileSync(path, "utf8");
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = printedToken;
 
 const ROUNDS2 = [
   "",
@@ -167,9 +167,10 @@ test("all-open: structural error in one id writes nothing", async () => {
   const preview = await run(["body", f.path, "--all-open", "--to-archive", "--keep-latest", "1", "--dry-run"]);
   expect(preview.code).toBe(3);
   expect(preview.stderr).toContain("#4");
+  // There is no apply token for a refused preview; a read snapshot cannot apply it.
   const current = JSON.parse((await run(["show", f.path, "2", "--json"])).stdout).snapshot as string;
   const real = await run(["body", f.path, "--all-open", "--to-archive", "--keep-latest", "1", "--if-unchanged", current]);
-  expect(real.code).toBe(3);
+  expect(real.code).toBe(4);
   expect(read(f.path)).toBe(text);
   expect(() => read(f.archive)).toThrow();
 });

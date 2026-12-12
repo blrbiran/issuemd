@@ -128,6 +128,7 @@ export const OPTIONS = {
   title: { type: "string" },
   id: { type: "string" },
   "allow-duplicate-title": { type: "boolean" },
+  "allow-empty-body": { type: "boolean" },
   "body-file": { type: "string" },
   "from-manifest": { type: "string" },
   "drop-criteria": { type: "boolean" },

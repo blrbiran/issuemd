@@ -88,6 +88,7 @@ export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath }) => 
       refuse: (candidate) => convertedErrors(candidate, loaded.lines, checked.errors, report),
       report,
       receipt: "adopted ledger",
+      previewReceipt: "adopt ledger",
     },
     // The report is the point of a preview (review the decisions first), so
     // a preview writes it too; an apply writes it after the ledger, so a

@@ -7,7 +7,7 @@ import { unreadableHolding } from "../../cli-format.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { type Diagnostic, parseLedger } from "../../ledger.js";
 import { editOpenCriteria, escapeCell, unescapeCell, bodyLabels, criteriaItemsFromBlock, insertBlock, replaceCell } from "../../ledger-edit.js";
-import { criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, type CriteriaLoss, stampWrittenRound, unusedReviewLabel } from "../text.js";
+import { criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, needsFullToken, type CriteriaLoss, stampWrittenRound, unusedReviewLabel } from "../text.js";
 import { perIdRow } from "../refusals.js";
 import type { Planner } from "../types.js";
 import { statusCategory } from "../../cli-shared.js";
@@ -18,7 +18,7 @@ function withBackslashPipeNote<T extends { report?: string }>(id: string, items:
   const notes = items.flatMap((item, index) => unescapeCell(escapeCell(item)) === item ? [] : [
     `warning: #${id} criteria item ${index + 1} contains '\\|' (a backslash directly before a pipe); a later ` +
       "'close --criteria-from-body' will refuse it because a table cell cannot store it. Write the pipe without the backslash, " +
-      "or close with --status S --criteria TEXT (or --no-criteria, which backs the body up verbatim)\n",
+      "or choose a closed status and pass reviewed criteria with --criteria (or --no-criteria, which backs the body up verbatim)\n",
   ]);
   return notes.length ? { ...result, report: (result.report ?? "") + notes.join("") } : result;
 }
@@ -55,8 +55,10 @@ export const planCriteria: Planner<CriteriaInput> = (snap, { idText, lines: item
   const report = (note ?? "") + (lossReport.report ?? "");
   return {
     change: { candidate },
+    requiresFullToken: needsFullToken("issuemd criteria", "replacement"),
     gate: {
       receipt: `#${idText} acceptance criteria updated`,
+      previewReceipt: `update acceptance criteria for #${idText}`,
       preserveTrailingBlanks: true,
       ...lossReport,
       ...(report ? { report } : {}),
@@ -153,8 +155,10 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
 
   return {
     change: { candidate: lines },
+    requiresFullToken: needsFullToken("issuemd narrow", "replacement"),
     gate: {
       receipt: `#${idText} narrowed`,
+      previewReceipt: `narrow #${idText}`,
       report: `${input.note ?? ""}${changes.join("\n")}\n${lossReport.report ?? ""}`,
       writeWarnings: lossReport.writeWarnings,
       ...(lossReport.extra ? { extra: lossReport.extra } : {}),

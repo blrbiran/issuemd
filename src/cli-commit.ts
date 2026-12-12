@@ -158,6 +158,8 @@ export type CommitOptions = {
     report?: string;
     /** One line describing what changed; printed with the post-write snapshot. */
     receipt?: string;
+    /** Prospective form for JSON previews; text applies still use receipt. */
+    previewReceipt?: string;
     /** How the preview is applied (#242); default `--if-unchanged S[-I]`. */
     apply?: ApplyMode;
     /**

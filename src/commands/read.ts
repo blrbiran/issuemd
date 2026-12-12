@@ -24,7 +24,7 @@ import { archiveNameOf, readArchiveForCheck, withArchiveManifest, archiveWritesS
 import { archiveForReservations } from "../archive-reservations.js";
 import { archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, expandEvidence } from "../archive-body.js";
 import { lostRecordsFor } from "../archive-lost.js";
-import { citedRowsField, criteriaCutNote, diagnosticsField, framesByKind, structureNote, unreadableHolding, unreadableNote } from "../cli-format.js";
+import { advisoryWarningJson, citedRowsField, criteriaCutNote, diagnosticsField, framesByKind, structureNote, unreadableHolding, unreadableNote } from "../cli-format.js";
 import { jsonPayload } from "../cli-envelope.js";
 import { COMMANDS } from "../cli-help.js";
 import { badIdText, err, missingIssue, noMatch, ok, type CliResult } from "../cli-result.js";
@@ -37,7 +37,7 @@ import { sectionPointerSwaps, sectionPointers, REVIEW_HEAD_WITHOUT_ORDER } from 
 import { reliedPointers } from "../archive-edit-plans.js";
 import { closedCriteriaSource } from "../criteria-source.js";
 import { locateSection } from "../drop.js";
-import { FREED_REASON, planAllOpenEvidence } from "../evidence-workflow.js";
+import { evidencePayloadBytes, FREED_REASON, planAllOpenEvidence } from "../evidence-workflow.js";
 import { expungedDestination } from "../expunge-to.js";
 import { findOutputChunks, renderFindOutput } from "../find-output.js";
 import { parseId, spanCovers } from "../issue-id.js";
@@ -45,7 +45,7 @@ import {
   archivedPointers, effectiveLimits, hiddenArchiveNote, archiveInventory as discoverArchives, parseLedger,
   MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind,
 } from "../ledger.js";
-import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, PRIORITIES, STATUS_CLASSES, STRICT_EXEMPT_WARNINGS } from "../ledger-check.js";
+import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, PRIORITIES, STATUS_CLASSES, isAdvisoryWarning } from "../ledger-check.js";
 import { bodyLabels, isSentenceLikeLabel, labelName } from "../ledger-edit.js";
 import {
   bodyContentLines, expandIssues, filterRows, findLabel, formatListedIssue, indexWithBody, labelsIn, ledgerSize,
@@ -149,12 +149,16 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
     const archiveFile = archiveMeta ?? (archive?.parsed && archive.name
       ? { name: archive.name, bytes: archive.bytes ?? 0, frames: archive.parsed.frames.length, byKind: framesByKind(archive.parsed.frames), ...(archive.parsed.duplicates > 0 ? { duplicates: archive.parsed.duplicates } : {}) }
       : undefined);
+    const strictWarnings = report.warnings.filter(({ code }) => !isAdvisoryWarning(code));
     if (v.json) {
+      const warnings = report.warnings.map(advisoryWarningJson);
+      const failures = strictWarnings.map(({ code, id, line }) => ({ code, line, ...(id != null ? { id } : {}) }));
+      const strict = { ok: report.errors.length === 0 && failures.length === 0, failures };
       const size = { ...ledgerSize(ledger, loaded.src, loaded.raw), ...(archiveFile ? { archiveFile } : {}) };
       const compaction = compactionReport(ledger, file, probe);
       return {
         code,
-        stdout: jsonPayload({ ...report, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: loaded.textSnapshot(), compaction, ...(notes.length ? { notes } : {}), diagnostics: { errors: report.errors, warnings: report.warnings } }, "pretty"),
+        stdout: jsonPayload({ ...report, warnings, strict, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: loaded.textSnapshot(), compaction, ...(notes.length ? { notes } : {}), diagnostics: { errors: report.errors, warnings } }, "pretty"),
         stderr: "",
       };
     }
@@ -195,13 +199,13 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
       ["artifacts", report.warnings.filter(({ code }) => code === "W201" || code === "W250" || code === "W272").length],
       // `strict` counts the warnings that fail --strict; `other` is advisory
       // only, so the summary says what actually blocks (dogfood #115).
-      ["strict", report.warnings.filter(({ code }) => !STRICT_EXEMPT_WARNINGS.has(code)).length],
-      ["other", report.warnings.filter(({ code }) => STRICT_EXEMPT_WARNINGS.has(code) && code !== "W202" && code !== "W201" && code !== "W250" && code !== "W272").length],
+      ["strict", strictWarnings.length],
+      ["other", report.warnings.filter(({ code }) => isAdvisoryWarning(code) && code !== "W202" && code !== "W201" && code !== "W250" && code !== "W272").length],
     ].filter(([, count]) => Number(count) > 0).map(([name, count]) => `${String(name)} ${Number(count)}`).join(", ");
     if (v.strict && report.errors.length === 0 && !report.ok) {
       const blocking = new Map<string, number>();
-      for (const { code: blocker } of report.warnings) {
-        if (!STRICT_EXEMPT_WARNINGS.has(blocker)) blocking.set(blocker, (blocking.get(blocker) ?? 0) + 1);
+      for (const { code: blocker } of strictWarnings) {
+        blocking.set(blocker, (blocking.get(blocker) ?? 0) + 1);
       }
       lines.push(`--strict fails on: ${[...blocking].map(([name, count]) => `${name} x${count}`).join(", ")} (advisory warnings do not count)`);
     }
@@ -217,7 +221,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
     if (compaction.candidates.length > 0) {
       const held = `compaction: ${compaction.candidates.length} issue(s) hold ${(compaction.bytes / 1024).toFixed(1)} KiB of older rounds`;
       lines.push(compaction.blocked
-        ? `${held}, but archive writes are blocked: ${compaction.blocked}`
+        ? `${held}, but ${compaction.probeDenied ? "write access could not be verified" : "archive writes are blocked"}: ${compaction.blocked}`
         // Stdin has no file to move rounds into: no command to suggest.
         : file === "-" ? held : `${held} — issuemd body ${shellQuote(file)} --all-open --to-archive --keep-latest 1 --dry-run`);
     }
@@ -225,7 +229,9 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
     if (size.bytes >= SIZE_HINT_MIN_BYTES && size.openBodies.share >= SIZE_HINT_MIN_SHARE) {
       const blocked = file === "-" ? undefined : probe();
       const head = `size: open bodies hold ${(size.openBodies.bytes / 1024).toFixed(1)} KiB (${Math.round(size.openBodies.share * 100)}%); largest ${size.openBodies.largest.map(({ id, bytes }) => `#${id} ${(bytes / 1024).toFixed(1)} KiB`).join(", ")}`;
-      if (blocked && compaction.candidates.length > 0 && compaction.blocked) {
+      if (blocked?.probeDenied) {
+      lines.push(`${head}; archive write access could not be verified${compaction.blocked ? " (see the compaction line above)" : ` (${blocked.reason})`}`);
+    } else if (blocked && compaction.candidates.length > 0 && compaction.blocked) {
         // Final review Minor 2: the compaction line already gave the reason and the way out.
         lines.push(`${head}; archive writes are blocked (see the compaction line above), so closing issues will not shrink it`);
       } else if (blocked) {
@@ -319,7 +325,7 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
       scope = findScope(ledger, { frames: 0, skipped });
     }
   }
-  const output = { file, snapshot: loaded.textSnapshot(), diagnostics: { errors, warnings }, scope, matches };
+  const output = { file, snapshot: loaded.textSnapshot(), diagnostics: { errors, warnings: v.json ? warnings.map(advisoryWarningJson) : warnings }, scope, matches };
   const stderr = structureNote(errors) + (!v.json && scope.expungedTargetsNotSearched
     ? `note: ${scope.expungedTargetsNotSearched} recorded expunge destination(s) not searched; see issuemd check FILE --json\n` : "");
   const chunks = streamOutput ? findOutputChunks(output, !!v.json, !!v.positions) : undefined;
@@ -880,7 +886,7 @@ function readArchivedSection(file: string, document: LedgerDocument, title: stri
 function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, probe: () => ReturnType<typeof archiveWriteBlocked>) {
   const report: {
     keepLatest: number; candidates: { id: string; blocks: number; bytes: number; order?: string }[];
-    unordered: { id: string; reason: string }[]; skipped: { id: string; reason: string; ids: string[] }[]; bytes: number; blocked?: string;
+    unordered: { id: string; reason: string }[]; skipped: { id: string; reason: string; ids: string[] }[]; bytes: number; blocked?: string; probeDenied?: string;
   } = { keepLatest: 1, candidates: [], unordered: [], skipped: [], bytes: 0 };
   if (unusableLedger(ledger)) return report;
   const all = planAllOpenEvidence(ledger, file, 1, [], [], undefined, () => archiveForReservations(file).archive?.frames ?? []);
@@ -899,14 +905,17 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
       continue;
     }
     if (plan.runs.length === 0) continue;
-    const bytes = plan.runs.reduce((sum, run) => sum + Buffer.byteLength(run.payload.join("\n")), 0);
+    const bytes = evidencePayloadBytes(plan);
     const blocks = plan.runs.reduce((sum, run) => sum + run.blocks.length, 0);
     report.candidates.push({ id: plan.id, blocks, bytes, ...(plan.order ? { order: plan.order } : {}) });
     report.bytes += bytes;
   }
   if (report.candidates.length > 0 && file !== "-") {
     const blocked = probe();
-    if (blocked) report.blocked = blocked.reason;
+    if (blocked) {
+      report.blocked = blocked.reason;
+      if (blocked.probeDenied) report.probeDenied = blocked.probeDenied;
+    }
   }
   return report;
 }
@@ -917,11 +926,11 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
  * missing archive the ledger points into, a damaged or foreign archive), or
  * undefined. Read-only.
  */
-function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger>, siblings?: SiblingScan): { reason: string; archiveMissing: boolean } | undefined {
+function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger>, siblings?: SiblingScan): { reason: string; archiveMissing: boolean; probeDenied?: string } | undefined {
   if (!archiveWritesSupported()) return { reason: "archive file writes are not supported on this platform", archiveMissing: false };
   try {
     const refused = probeArchive(file, { pointers: reliedPointers(ledger), siblings });
-    return refused && { reason: refused.refusal, archiveMissing: refused.archiveMissing === true };
+    return refused && { reason: refused.refusal, archiveMissing: refused.archiveMissing === true, ...(refused.probeDenied ? { probeDenied: refused.probeDenied } : {}) };
   } catch (error) {
     return { reason: (error as Error).message, archiveMissing: false };
   }

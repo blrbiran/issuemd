@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { criteriaProjectionChanges } from "../../src/archive-lost.js";
 import { parseLedger } from "../../src/ledger.js";
-import { tempDir, archiveWrites } from "../kit.js";
+import { printedToken, tempDir, archiveWrites } from "../kit.js";
 
 // Final review C1: `sync --archive-lost` must never change an open issue's
 // 验收判据. The `**外移记录**` label used to end the criteria block; the lost
@@ -21,7 +21,7 @@ async function must(args: string[]) {
 }
 async function applied(args: string[]) {
   const preview = await must([...args, "--dry-run"]);
-  const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)![1]!;
+  const snapshot = printedToken(preview.stderr);
   return must([...args, "--if-unchanged", snapshot]);
 }
 const items = async (path: string, id: string) => JSON.parse((await must(["show", path, id, "--json"])).stdout).criteriaItems;

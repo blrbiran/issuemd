@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { __setTestHook } from "../../src/io.js";
-import { canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
+import { printedToken, canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -105,7 +105,7 @@ test.skipIf(!archiveWrites)("an id held only by a moved round's table in the arc
   writeFileSync(join(dir, "body.md"), body);
   expect((await run(["new", path, "--title", "t1", "--body-file", join(dir, "body.md")])).code).toBe(0);
   const dry = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
-  expect((await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--if-unchanged", /snapshot: ([0-9a-f]{16})/.exec(dry.stderr)![1]!])).code).toBe(0);
+  expect((await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--if-unchanged", printedToken(dry.stderr)])).code).toBe(0);
   writeFileSync(path, read(path).replace("<!-- issuemd:high-water: 1 -->", "<!-- issuemd:high-water: 6 -->"));
   expect(read(path)).toContain("high-water: 6");
   expect(read(path)).not.toContain("| 4 | 旧引用 |");
@@ -130,7 +130,7 @@ test.skipIf(!archiveWrites)("sync --expunged refuses an apply when the archive c
   writeFileSync(join(dir, "body.md"), body);
   expect((await run(["new", path, "--title", "t1", "--body-file", join(dir, "body.md")])).code).toBe(0);
   const dry = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
-  expect((await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--if-unchanged", /snapshot: ([0-9a-f]{16})/.exec(dry.stderr)![1]!])).code).toBe(0);
+  expect((await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--if-unchanged", printedToken(dry.stderr)])).code).toBe(0);
   writeFileSync(path, read(path).replace("<!-- issuemd:high-water: 1 -->", "<!-- issuemd:high-water: 6 -->"));
   const before = read(path);
   const preview = await run(["sync", path, "--expunged", "--dry-run", "--json"]);

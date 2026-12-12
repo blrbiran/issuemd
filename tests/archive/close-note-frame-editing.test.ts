@@ -237,7 +237,7 @@ test("#224 a new + close task needs at most 8 KB of skill reading (round 38)", (
   }
   // The short path keeps the safety steps: preview, apply what was reviewed, commit the archive, verify.
   const body = short.toString("utf8");
-  for (const phrase of ["--body-file", "--dry-run", "--if-unchanged S", "<stem>.archive.md", "commit", "issuemd check FILE"]) {
+  for (const phrase of ["--body-file", "--dry-run", "printed next:", "<stem>.archive.md", "commit", "issuemd check FILE"]) {
     expect(body).toContain(phrase);
   }
 });

@@ -467,6 +467,7 @@ export const planSyncCriteriaItems: Planner<SyncCriteriaItemsInput> = (snap, { c
     gate: {
       report: preview,
       receipt: `recorded criteria items for ${candidates.length} closed row(s)`,
+      previewReceipt: `record criteria items for ${candidates.length} closed row(s)`,
       validateCandidate(candidate) {
         if (archiveFramingSnapshot(ledger) !== archiveFramingSnapshot(candidate)) {
           return err("issuemd sync --criteria-items: refusing to write; existing archive framing would change\n", 3);
@@ -512,6 +513,7 @@ function planDropRecord(
     gate: {
       report: preview,
       receipt: `#${idText} criteria items record dropped`,
+      previewReceipt: `drop criteria items record for #${idText}`,
       validateCandidate(candidate) {
         const others = (inv: ReturnType<typeof inventoryCriteriaItemsRecords>) =>
           JSON.stringify(inv.records.filter((r) => r.id !== idText).map(({ id, cell, items }) => ({ id, cell, items })));
@@ -731,9 +733,7 @@ export const planSyncArchiveLost: Planner<NoInput> = (snap) => {
       "Nothing written; see 'issuemd check' W278 for the pointers' state\n", 3);
   }
   if (!prepared.archiveMissing) {
-    // The refusal is worded for close; --keep-body/--drop-body mean nothing here.
-    const reason = prepared.refusal.replace(/;? ?(?:nothing written; )?use --keep-body or --drop-body$/, "");
-    return err(`issuemd sync --archive-lost: ${reason}; --archive-lost only applies when the archive file is missing (see 'issuemd check' W278). Nothing written\n`, 3);
+    return err(`issuemd sync --archive-lost: ${prepared.refusal}; --archive-lost only applies when the archive file is missing (see 'issuemd check' W278). Nothing written\n`, 3);
   }
   const name = prepared.archiveName!;
   const holders = archiveHolders(prepared.siblings ?? [], relied);
@@ -771,7 +771,7 @@ export const planSyncArchiveLost: Planner<NoInput> = (snap) => {
     `note: irreversible — if ${name} is found later, put it back with git instead of reusing it; its frames would be orphans (W279)\n`;
   return {
     change: { candidate: plan.lines },
-    gate: { receipt, report, extra, archivedMarkers: { allowDrop: plan.allowDrop }, lostNotes: plan.lostNotes },
+    gate: { receipt, previewReceipt: `sync --archive-lost: record ${plan.lost.length} pointer(s) into ${name} as lost`, report, extra, archivedMarkers: { allowDrop: plan.allowDrop }, lostNotes: plan.lostNotes },
   };
 };
 
@@ -783,5 +783,5 @@ export const planSyncBlankLines: Planner<NoInput> = (snap) => {
   if (changed.length === 0) return { change: { candidate: loaded.lines }, gate: { receipt: "sync --blank-lines" } };
   const perRun = changed.map((run) => `L${run.start}–L${run.end}: ${run.lines} → 1`).join("\n");
   const report = `${snap.dryRun ? "preview: " : ""}collapse ${changed.length} blank run(s) in ## 附录 to 1 line each\n${perRun}\n`;
-  return { change: { candidate: lines }, gate: { receipt: `sync --blank-lines: collapsed ${changed.length} run(s)`, report, extra: { blankRuns: changed } } };
+  return { change: { candidate: lines }, gate: { receipt: `sync --blank-lines: collapsed ${changed.length} run(s)`, previewReceipt: `sync --blank-lines: collapse ${changed.length} run(s)`, report, extra: { blankRuns: changed } } };
 };

@@ -42,7 +42,7 @@ import { guardRefusal, lenientGate, stalePlanning, wrapIfPlanFailure } from "./p
 import { captureReadSet, inputsRefusal, READ_SET_PREFIX, readSetRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
 import { retryPreview } from "../cli-token.js";
 import { err, ok, type CliResult } from "../cli-result.js";
-import { materializeEdits, type Loaded } from "../edit-plan.js";
+import { materializeEdits, terminate, type Loaded } from "../edit-plan.js";
 import { parseLedger, type Diagnostic } from "../ledger.js";
 import { snapshotOf } from "../ledger-document.js";
 import { unifiedDiff } from "../write.js";
@@ -162,10 +162,13 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
   // the destructive option and its input were the reviewed ones (a bare S
   // compares the ledger's bytes only). Refuse with a re-preview hint; a plan
   // token, a direct apply with no gate, and an unchanged plan are unaffected.
-  if (!dryRun && plan.requiresFullToken && !("unchanged" in plan.change) && !policy.planToken?.given && lenientGate(context.gate)) {
-    return finish(retryPreview(context, plan.requiresFullToken, "plan-changed"));
-  }
   const candidate = "unchanged" in plan.change ? loaded.lines : materializeEdits({ source: snap.source, ...plan.change });
+  if (!dryRun && plan.requiresFullToken && !("unchanged" in plan.change) && !policy.planToken?.given && lenientGate(context.gate)) {
+    const next = terminate(candidate, loaded.doc, loaded.lines, plan.gate.preserveTrailingBlanks);
+    if (next.length !== loaded.lines.length || next.some((line, at) => line !== loaded.lines[at]) || plan.frames?.length) {
+      return finish(retryPreview(context, plan.requiresFullToken, "plan-changed"));
+    }
+  }
   const tokens = policy.planToken;
   if (tokens?.gatesApply && plan.ungatedPreview) misconfigured("a plan token that gates the apply cannot come with an ungated preview");
   const token = plan.token ? plan.token.value : tokens?.compute?.(snap, candidate);
@@ -237,10 +240,10 @@ function ledgerDiff(file: string, loaded: Loaded, lines: readonly string[]): str
   return unifiedDiff(loaded.lines, [...lines], file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
 }
 
-type ResultMeta = { receipt: string | undefined; report: string | undefined; warnings: Diagnostic[]; extra?: Record<string, unknown> };
+type ResultMeta = { emptyPreviewReceipt?: string; previewReceipt?: string; receipt: string | undefined; report: string | undefined; warnings: Diagnostic[]; extra?: Record<string, unknown> };
 /** A successful preview (its receipt marked as one, #253); every branch prints its own stdout, diff and stderr parts, in its own order. */
-function previewed(loaded: Loaded, stdout: string, diff: string, stderr: string, { receipt, report, warnings, extra }: ResultMeta): CliResult {
-  return { code: 0, stdout, stderr, meta: { dryRun: true, snapshot: loaded.snapshot, diff, receipt: receipt ? `preview: ${receipt}` : receipt, report, warnings, ...(extra ? { extra } : {}) } };
+function previewed(loaded: Loaded, stdout: string, diff: string, stderr: string, { receipt, previewReceipt, emptyPreviewReceipt, report, warnings, extra }: ResultMeta): CliResult {
+  return { code: 0, stdout, stderr, meta: { dryRun: true, snapshot: loaded.snapshot, diff, receipt: receipt ? `preview: ${diff === "(no changes)" ? (emptyPreviewReceipt ?? "no changes") : previewReceipt ?? receipt}` : receipt, report, warnings, ...(extra ? { extra } : {}) } };
 }
 /** A successful apply that wrote `content`. */
 function applied(loaded: Loaded, content: string, stderr: string, { receipt, report, warnings, extra }: ResultMeta, stdout = ""): CliResult {
@@ -301,7 +304,7 @@ function commitLedgerOnly(
   if ("code" in gated) return gated;
   const { newLines, content, report, introducedWarnings, unchanged } = gated;
   const { receipt, writeWarnings = [] } = options;
-  const meta = { receipt, report, warnings: [...introducedWarnings, ...writeWarnings], extra: options.extra };
+  const meta = { receipt, previewReceipt: options.previewReceipt, report, warnings: [...introducedWarnings, ...writeWarnings], extra: options.extra };
   if (dryRun) {
     const diff = ledgerDiff(file, loaded, newLines);
     return previewed(loaded, diff || "(no changes)\n", diff || "(no changes)", (report ?? "") + snapshotNote(context, loaded, options.apply), meta);
@@ -337,7 +340,7 @@ function commitWithTarget(
   if ("code" in gated) return gated;
   const { newLines, content, introducedWarnings } = gated;
   const { receipt } = options;
-  const meta = { receipt, report: gated.report, warnings: introducedWarnings, extra: options.extra };
+  const meta = { receipt, previewReceipt: options.previewReceipt, report: gated.report, warnings: introducedWarnings, extra: options.extra };
   if (dryRun) {
     const diff = ledgerDiff(file, loaded, newLines) + target.previewDiff;
     return previewed(loaded, diff, diff, (gated.report ?? "") + snapshotNote(context, loaded, options.apply), meta);
@@ -411,7 +414,7 @@ function commitUngated(context: RunContext, file: string, loaded: Loaded, candid
     const failed = writeFiles(["preview-too"]);
     if (failed) return failed;
     const diff = ledgerDiff(file, loaded, candidate);
-    return previewed(loaded, (diff || "(no changes)\n") + "\n" + report, diff || "(no changes)", snapshotNote(context, loaded), { receipt, report, warnings: [] });
+    return previewed(loaded, (diff || "(no changes)\n") + "\n" + report, diff || "(no changes)", snapshotNote(context, loaded), { receipt, previewReceipt: gate.previewReceipt, emptyPreviewReceipt: "ledger unchanged", report, warnings: [] });
   }
   const content = joinDocument(candidate, loaded.doc);
   const unchanged = candidate.length === loaded.lines.length && candidate.every((line, index) => line === loaded.lines[index]);
@@ -465,7 +468,7 @@ function commitWithFrames(
   const changedInputs = inputsRefusal(context, file, loaded.path);
   if (changedInputs) return { result: changedInputs };
   if (!archiveWritesSupported()) {
-    return { result: refuse("archive file writes are not supported on this platform; use --keep-body or --drop-body", 2) };
+    return { result: refuse("archive file writes are not supported on this platform", 2) };
   }
   const gated = gateArchiveCandidate(file, loaded, before, candidate, frames, options);
   if ("code" in gated) return { result: gated };
@@ -474,7 +477,7 @@ function commitWithFrames(
   if (problem) return { result: publishRefusal(file, loaded.snapshot, problem) };
   const { receipt, writeWarnings = [] } = options;
   // No `extra` on this branch's results.
-  const meta = { receipt, report, warnings: [...introducedWarnings, ...writeWarnings] };
+  const meta = { receipt, previewReceipt: options.previewReceipt, report, warnings: [...introducedWarnings, ...writeWarnings] };
   const source = joinDocument(loaded.lines, loaded.doc);
   let prepared: ReturnType<typeof prepareArchiveForPublish>;
   try {

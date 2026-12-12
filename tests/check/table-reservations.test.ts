@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { tempDir, archiveWrites } from "../kit.js";
+import { printedToken, tempDir, archiveWrites } from "../kit.js";
 
 // Round 39 #248 (spec §12 item 3): a free table's numbered rows reserve ids
 // in an open body; once its round moves to an evidence frame they still do,
@@ -27,7 +27,7 @@ async function ledger(body: string): Promise<string> {
   expect((await run(["new", path, "--title", "t1", "--body-file", bodyFile])).code).toBe(0);
   return path;
 }
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = printedToken;
 const nextId = async (path: string) => /^\+\| (\d+) \|/m.exec((await run(["new", path, "--title", "probe", "--dry-run"])).stdout)?.[1];
 
 // The old round holds a numbered table: #2 is the next id, #485 is past the high-water mark.

@@ -39,7 +39,7 @@ test("the W289 repair command appends a link on stdin and clears the warning", a
   const warnings = await w289(path);
   const line = definitionLine(readFileSync(path, "utf8"), definition);
   expect(warnings).toEqual([
-    { code: "W289", line, message: advice(anchor, path, "2") },
+    { code: "W289", advisory: false, line, message: advice(anchor, path, "2") },
   ]);
   expect((await run(["check", path, "--strict"])).code).toBe(3);
 
@@ -80,7 +80,7 @@ test("only the unmentioned anchor is reported when another anchor keeps its link
   const text = canonical.replace(rootCause, `${rootCause} [证据](#${anchor})`).trimEnd() +
     `\n\n<a id="${anchor}"></a>\n${missing}\n`;
   const path = fixture(text);
-  expect(await w289(path)).toEqual([{ code: "W289", line: definitionLine(text, missing), message: advice(other, path, "3") }]);
+  expect(await w289(path)).toEqual([{ code: "W289", advisory: false, line: definitionLine(text, missing), message: advice(other, path, "3") }]);
 });
 
 test("deleting the first of two moved blocks reports the first anchor only", async () => {
@@ -101,7 +101,7 @@ test("deleting the first of two moved blocks reports the first anchor only", asy
   expect(after).not.toContain(`[移动证据](#${anchor})`);
   expect(after).toContain(`[移动证据](#${anchor}-2)`);
   expect(await w289(path)).toEqual([
-    { code: "W289", line: definitionLine(after, `<a id="${anchor}"></a>`), message: expect.stringContaining(`#${anchor} has no link`) },
+    { code: "W289", advisory: false, line: definitionLine(after, `<a id="${anchor}"></a>`), message: expect.stringContaining(`#${anchor} has no link`) },
   ]);
   expect((await run(["check", path, "--strict"])).code).toBe(3);
 });
@@ -165,7 +165,7 @@ test.skipIf(!archiveWrites)("a visible definition in a reachable body frame is c
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", "x"])).code).toBe(0);
   const text = readFileSync(path, "utf8");
   expect(await w289(path)).toEqual([{
-    code: "W289", line: definitionLine(text, "<!-- issuemd:archived kind=body key=2 "), message: manualAdvice(anchor),
+    code: "W289", advisory: false, line: definitionLine(text, "<!-- issuemd:archived kind=body key=2 "), message: manualAdvice(anchor),
   }]);
 });
 

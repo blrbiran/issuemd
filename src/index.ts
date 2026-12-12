@@ -26,7 +26,7 @@ import { OPTIONS } from "./cli-shared.js";
 import type { FailureJson, QueryData } from "./api-types.js";
 
 export type {
-  CheckJson, CitedRowJson, CloseNoteJson, CountsData, CountsJson, DiagnosticJson, DiagnosticsJson, FailureJson,
+  CheckJson, CitedRowJson, CloseNoteJson, CountsData, CountsJson, DiagnosticJson, DiagnosticsJson, FailureJson, WarningJson,
   FindJson, FindMatchJson, ListedIssueJson, ListJson, QueryData, ShowJson,
 } from "./api-types.js";
 

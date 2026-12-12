@@ -377,6 +377,6 @@ test("whitespace-only lines next to an attachment stay in the ledger; an unwrita
 test("help lists expunge", async () => {
   const help = await run(["expunge", "--help"]);
   expect(help.code).toBe(0);
-  expect(help.stdout).toContain("issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S) [--json] (records ledger-relative PATH)");
+  expect(help.stdout).toContain("issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)");
   expect(help.stdout).toContain("--to <PATH>");
 });

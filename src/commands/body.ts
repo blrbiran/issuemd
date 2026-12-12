@@ -8,7 +8,7 @@ import {
   type FromArchiveInput, type RelabelInput, type ToArchiveInput,
 } from "../write/planners/body.js";
 import { type RunContext, checkPreviewInputs, replayCommand } from "../cli-preview.js";
-import { parseOccurrence, Values } from "../cli-shared.js";
+import { archiveReadSet, parseOccurrence, Values } from "../cli-shared.js";
 import { cmdBodyFromManifest } from "./body-manifest.js";
 import type { EvidenceSelect } from "../compaction.js";
 import { labelName } from "../ledger-edit.js";
@@ -36,7 +36,12 @@ function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResu
     return executeWrite(context, rest[0] ?? "", !!v["dry-run"], previewRequired(needsPreview("issuemd body: --from-archive")), planBodyFromArchive, fromArchiveInput(rest, v));
   }
   // As for --from-archive: "" only reaches the guard; the usage refusal comes before the open.
-  return executeWrite(context, rest[0] ?? "", !!v["dry-run"], previewRequired(needsPreview(`issuemd body: ${mode}`)), planBodyToArchive, toArchiveInput(rest, v));
+  const file = rest[0] ?? "";
+  const verb = "issuemd body";
+  return executeWrite(context, file, !!v["dry-run"], {
+    ...previewRequired(needsPreview(`${verb}: ${mode}`), needsFullToken(verb, "move")),
+    readSet: () => archiveReadSet(file),
+  }, planBodyToArchive, toArchiveInput(rest, v));
 }
 
 /** `--to-archive`'s argv after the guard, in today's order. */

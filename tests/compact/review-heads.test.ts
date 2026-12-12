@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { comparable, compareRoundOrder, planEvidenceMove, roundBlocks, type EvidencePlan } from "../../src/compaction.js";
 import { parseLedger } from "../../src/ledger.js";
-import { tempDir, archiveWrites } from "../kit.js";
+import { printedToken, tempDir, archiveWrites } from "../kit.js";
 
 // Round 39 Task 5 (#240, spec §4.5 as ruled by §12 item 5): a review head with
 // no stamp, date or round number is kept and named, never riding; round
@@ -14,7 +14,7 @@ import { tempDir, archiveWrites } from "../kit.js";
 const dir = tempDir("issuemd-r39-review-heads-");
 const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
 const PLACEHOLDER = "PLACEHOLDER-BODY\n\n**验收判据**\n- 甲\n";
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = printedToken;
 const stamp = (seq: number, date = "2026-12-02") => ` <!-- issuemd:seq ${seq} ${date} -->`;
 
 let files = 0;

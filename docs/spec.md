@@ -282,6 +282,8 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 
 ## 6. check 规则
 
+`check --json` 的 warning 带 `advisory`；`strict: {ok, failures}` 不依赖调用是否传 `--strict`。`failures` 只列会阻断严格检查的 warning（`code`、`line`、可用的 `id`），错误仍从 `errors` 读取。顶层 `ok` 表示本次调用是否通过。其它 JSON 读视图的诊断 warning 同样带 `advisory`。
+
 文本输出末行是汇总：`N errors, M warnings · format a, artifacts b, strict c, other d · …`。`format` = W202，`artifacts` = W201/W250/W272（W272 第三十七轮起归入此组），`strict` = 会使 `--strict` 失败的 warning，`other` = 其余 advisory（W203/W264/W271/W274/W275/W279/W282/W283/W285/W286/W287/W288）；为 0 的组省略。四个组的定义同步写在 `skills/issuemd/references/check-codes.md`（第三十九轮，dogfood #254）。`--strict` 因 warning 失败时，汇总前多一行 `--strict fails on: W261 x1, … (advisory warnings do not count)`（第三十五轮，dogfood #115）。advisory 集合：W201、W202、W203、W250、W264、W271、W272、W274、W275、W279（第三十七轮）；第四十轮起另含 W282、W283；第四十一轮起另含 W285；第四十二轮起另含 W286、W287；第四十三轮起另含 W288。
 
 ### 6.1 errors（退出码 3）
@@ -838,12 +840,15 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 
 ---
 
+### 8.1 受审应用边界
+
+`criteria`、`narrow`、正文整篇替换在携带读快照时拒绝未审阅的有变更写入（exit 4），仍允许无令牌直接写。`body`、`section`、`close` 的归档外移使用预演打印的完整 `S-I`，正文、小节和关闭判据外移还绑定归档见证，持锁重验；这三种动作升级前的完整票也需重预演。关闭复核记录按台账选择，保留精确归档帧复用。显式空 `--body-file` 是输入错误，不产生编号或写入；省略该参数仍可创建骨架，`new --allow-empty-body` 用于刻意创建空正文。`--dry-run --json.receipt` 描述待执行动作或无改动，不能当成写后回执。
+
 ## 9. 命令参考
 
 > 见 ADR 0006：`issuemd` 只有一个入口、只做台账。lilmd 的读命令与通用写命令（`toc` / `ls` / `grep` / `set` / `rm` / `promote` / `mv` …）**已删除**，本表是唯一权威，须与 `issuemd --help` 一致。
 
 ```text
-台账读
   issuemd check   FILE [--json] [--strict] [--verify-commits]
   issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--with-body [--fields LIST|all]]]
   issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]
@@ -852,31 +857,31 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd read    FILE <H2 heading> | FILE "TITLE"|"### TITLE" --archived [--occurrence N]
   issuemd --version
 
-台账写（全部 --dry-run，原子写且保持 BOM/行尾/模式位）
+  [write — atomic, keeps BOM/line endings/mode; --dry-run prints a diff]:
   issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]
                 or: issuemd limits FILE --id ID [--json]
-  issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|-] [--allow-duplicate-title] [--json]
+  issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--json]
   issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]
                 or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] (--dry-run | --if-unchanged S[-I]) [--json]
-                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto] (--dry-run | --if-unchanged S) [--json]
+                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto] (--dry-run | --if-unchanged S-I) [--json]
                 or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]
-                or: issuemd close FILE ID --notes-to-archive --keep-latest N (--dry-run | --if-unchanged S) [--json]
+                or: issuemd close FILE ID --notes-to-archive --keep-latest N (--dry-run | --if-unchanged S-I) [--json]
   issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]
   issuemd status  FILE ID [ID…] NEW_STATUS [--json]
   issuemd rename  FILE ID "NEW TITLE" [--allow-duplicate-title] [--json]
   issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--json]
-                or: issuemd body FILE ID --drop-block LABEL [--occurrence N] (--dry-run | --if-unchanged S) [--json]
+                or: issuemd body FILE ID --drop-block LABEL [--occurrence N] (--dry-run | --if-unchanged S-I) [--json]
                 or: issuemd body FILE ID --relabel "OLD" --to "NEW" [--occurrence K] (--dry-run | --if-unchanged S) [--json]
                 or: issuemd body FILE [--append] --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]
-                or: issuemd body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged S) [--json]
-                or: issuemd body FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-unchanged S) [--json]
+                or: issuemd body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged S-I) [--json]
+                or: issuemd body FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-unchanged S-I) [--json]
                 or: issuemd body FILE ID --from-archive (--dry-run | --if-unchanged S) [--json]
   issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]
   issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]
   issuemd priority FILE ID [ID…] P0|P1|P2|P3|"" [--json]
   issuemd split   FILE ID [--json]
-  issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged SNAPSHOT) [--json]
-  issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S) [--json] (records ledger-relative PATH)
+  issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]
+  issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)
   issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I)] [--json]
   issuemd section FILE "TITLE"|"### TITLE" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]
   issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]

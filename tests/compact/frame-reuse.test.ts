@@ -130,6 +130,13 @@ test.skipIf(!archiveWrites)("a middle unclaimed evidence frame yields three poin
   const reusable = evidence(old.slice(1, 4));
   const f = fixture(ledgerWith(old), [reusable]);
   const original = readFileSync(f.path);
+  const preview = await cli(["body", f.path, "3", "--to-archive", "--keep-latest", "1", "--dry-run"]);
+  const check = await cli(["check", f.path]);
+  expect(preview.code).toBe(0);
+  const item = preview.report.items[0];
+  expect(item.runs).toHaveLength(3);
+  expect(item.selectedBytes).toBe(check.report.compaction.bytes);
+  expect(item.selectedBytes).toBeGreaterThan(item.runs.reduce((sum: number, run: { bytes: number }) => sum + run.bytes, 0));
   const command = ["compact", f.path, ...bodies];
   expect((await apply(command)).result.code).toBe(0);
   const text = readFileSync(f.path, "utf8");

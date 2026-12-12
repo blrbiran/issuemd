@@ -166,7 +166,9 @@ test.each(["docs/spec.md", "skills/issuemd/references/check-codes.md", "skills/i
 
 test("the compaction reference documents the drop-block gate", () => {
   const docs = readFileSync(new URL("../../skills/issuemd/references/compaction.md", import.meta.url), "utf8");
-  expect(docs).toContain("--drop-block LABEL (--dry-run | --if-unchanged S)");
+  expect(docs).toContain("--drop-block LABEL (--dry-run | --if-unchanged S-I)");
+  expect(docs).not.toMatch(/(?:--drop-block LABEL|--drop) \(.*--if-unchanged (?:SNAPSHOT|S)\)/u);
+  expect(docs).toContain("The full preview token binds the file, id and operation");
 });
 
 test.skipIf(!archiveWrites)("close --criteria TEXT and --no-criteria pass", async () => {

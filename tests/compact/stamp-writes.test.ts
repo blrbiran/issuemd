@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { run } from "../../src/cli.js";
 import { roundBlocks } from "../../src/compaction.js";
 import { parseLedger } from "../../src/ledger.js";
-import { tempDir, archiveWrites, pinnedDate, skipOnWin32, WIN32 } from "../kit.js";
+import { printedToken, tempDir, archiveWrites, pinnedDate, skipOnWin32, WIN32 } from "../kit.js";
 
 // Round 38 Task 4 (spec §4.2, §8 R3/R5/R6/R8, §9 Q1/Q5/Q6/Q8): `body --append`
 // and `narrow --note` stamp the round they write.
@@ -16,7 +16,7 @@ const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "ut
 const D = "2026-12-08";
 pinnedDate(D);
 const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} ${D} -->`;
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = printedToken;
 
 let files = 0;
 async function ledgerFile(body: string): Promise<string> {

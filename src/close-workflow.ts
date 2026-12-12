@@ -49,6 +49,7 @@ type OpenCloseOptions = {
   allowLost: (diagnostic: Diagnostic) => boolean;
   preserveTrailingBlanks: boolean;
   receipt: string;
+  previewReceipt: string;
   apply?: ApplyMode;
   archivedMarkers?: MarkerAllowance & { warn?: string };
 };
@@ -500,7 +501,7 @@ export function planOpenClose(input: {
       JSON.stringify(criteriaItemsFromOccurrences(bodyCriteria)) !== JSON.stringify(criteriaItems)) {
     return err(
       `issuemd close: #${idText}: W268 the kept body and closed cell would disagree on the criteria items; ` +
-      "move the fence under its own label, or close with --status S and reviewed --criteria TEXT\n",
+      "move the fence under its own label, or choose a closed status and pass reviewed criteria with --criteria\n",
       2,
     );
   }
@@ -650,6 +651,7 @@ export function planOpenClose(input: {
     allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id === idText,
     preserveTrailingBlanks,
     receipt: `#${idText} closed as ${status}`,
+    previewReceipt: `#${idText} close as ${status}`,
     ...(plan ? { apply: { kind: "if-plan", token: plan } as const } : {}),
     // A backed-up or kept body carries its pointers along (the gate finds
     // them in the frame or the kept payload); --drop-body is the user's

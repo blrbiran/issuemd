@@ -21,8 +21,18 @@ import { trimmedBodyAdvice, type ArchiveAdviceSource } from "../body-advice.js";
 export const needsPreview = (subject: string) => `${subject} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`;
 
 /** A destructive apply must carry S-I: a bare S binds content only, not the reviewed operation (#308/S3b). */
-export const needsFullToken = (verb: string) =>
-  `${verb}: this delete needs the full S-I token printed by --dry-run; a bare content snapshot does not bind the file, its inputs or the reviewed operation. Re-run --dry-run and apply its next line\n`;
+export const needsFullToken = (verb: string, action = "delete") =>
+  `${verb}: this ${action} needs the full S-I token printed by --dry-run; a bare content snapshot does not bind the file, its inputs or the reviewed operation. Re-run --dry-run and apply its next line\n`;
+
+/** Unlike an absent body input (skeleton), an explicit empty input is usually a failed generator. */
+export function normaliseBodyInput(bytes: Buffer, verb: "new" | "body", allowEmpty = false): { lines: string[] } | CliResult {
+  const body = normaliseBody(bytes.toString("utf8"), verb);
+  if (!("code" in body) && body.lines.length === 0 && !allowEmpty) {
+    const hint = verb === "new" ? "; omit --body-file for a skeleton or pass --allow-empty-body intentionally" : "; supply non-blank Markdown";
+    return err(`issuemd ${verb}: --body-file is empty (${bytes.length} bytes)${hint}; nothing written\n`, 2);
+  }
+  return body;
+}
 
 export function normaliseBody(raw: string, verb: string, where = "--body-file"): { lines: string[] } | CliResult {
   // A UTF-8 BOM is an encoding marker, not body text. Left in place it ends

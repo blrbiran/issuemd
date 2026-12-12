@@ -13,6 +13,9 @@ import { spanText } from "./ledger-read.js";
 import { testStage } from "./io.js";
 
 const thousands = (value: number) => value.toLocaleString("en-US");
+/** Logical payload bytes, before a reusable frame splits an otherwise continuous run. */
+export const evidencePayloadBytes = ({ runs }: Pick<EvidencePlan, "runs">): number =>
+  runs.reduce((sum, { payload }) => sum + Buffer.byteLength(payload.join("\n")), 0);
 const orderText = (order: RoundOrder) => [order.round != null ? `round ${order.round}` : undefined, order.date].filter(Boolean).join(", ");
 
 export function unorderedPair(plan: EvidencePlan): string {
@@ -293,7 +296,13 @@ export function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, li
   }
   const preview = [...plans.flatMap((plan) => plan.unordered || plan.freed ? [] : evidencePreview(ledger, plan)), ...notes];
   const frames = [...frameOf.values()];
-  const items = plans.map((plan) => evidenceItem(ledger, plan));
+  const items = plans.map((plan, index) => {
+    const item = evidenceItem(ledger, plan);
+    const selected = logical[index]!;
+    if (plan === selected) return item;
+    const selectedBytes = evidencePayloadBytes(selected);
+    return selectedBytes === item.runs.reduce((sum, run) => sum + run.bytes, 0) ? item : { ...item, selectedBytes };
+  });
   const reused = [...frameOf.keys()].filter(run => run.reused).map(run => run.sha256);
   const report = (preview.length > 0 ? preview.join("\n") + "\n" : "") + reuseReport(reused) || undefined;
   if (frames.length === 0) return { frames, candidate: lines, restored: [], report, items };

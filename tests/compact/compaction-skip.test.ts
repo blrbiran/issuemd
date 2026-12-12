@@ -3,7 +3,7 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../../src/archive-file.js";
-import { tempDir, archiveWrites } from "../kit.js";
+import { printedToken, tempDir, archiveWrites } from "../kit.js";
 
 // Round 38 rehearsal finding: in `--all-open` / `compact --bodies`, an id
 // whose older rounds hold the only reference to a reserved id is skipped and
@@ -35,7 +35,7 @@ async function ledgerFile(bodies: string[]): Promise<string> {
   return path;
 }
 
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = printedToken;
 /** `body PATH ...args --to-archive`: preview, then apply with the preview's snapshot. */
 async function bodyApply(path: string, args: string[]) {
   const preview = await run(["body", path, ...args, "--dry-run"]);

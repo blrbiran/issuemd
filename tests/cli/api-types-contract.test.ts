@@ -115,6 +115,7 @@ pinnedDate("2026-12-09");
 async function builtLedgers(): Promise<string[]> {
   const rich = makeFixture(dir, "rich.md", fixtureText("canonical-clean.md"));
   expect((await run(["close", rich, "3", "--note", "复核通过", "--status", "已修", "--keep-body"])).code).toBe(0);
+  expect((await run(["new", rich, "--title", "Strict warning with an issue id"])).code).toBe(0);
   const edited = readFileSync(rich, "utf8")
     .replace("## 索引", "## 变更记录\n\n| # | 摘要 |\n|---|---|\n| 90 | 第一轮复核 |\n\n## 索引")
     .replace("### Issue 4: 长列表滚动掉帧", "### Issue 4: 长列表滚动卡顿")
@@ -130,10 +131,15 @@ async function builtLedgers(): Promise<string[]> {
  * Declared properties no fixture can produce. Each entry says why; the list
  * is empty on a platform with archive writes.
  */
-const UNPRODUCIBLE = new Set(archiveWrites ? [] : [
+const UNPRODUCIBLE = new Set([
+  // The renderer exposes expected/actual when present, but the current
+  // diagnostics that supply these fields are errors, not warnings.
+  "WarningJson.expected", "WarningJson.actual",
+  ...(archiveWrites ? [] : [
   // An archive-file hit needs a body closed into the archive file, which this
   // platform cannot write (round 70).
-  "FindMatchJson.file",
+    "FindMatchJson.file",
+  ]),
 ]);
 
 test("every --json document of the five read commands matches src/api-types.ts", async () => {

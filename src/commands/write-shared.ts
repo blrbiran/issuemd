@@ -8,12 +8,13 @@ import { type RunContext, InputFlag, readInputBytes } from "../cli-preview.js";
 import { shellQuote, shortenNote } from "../cli-text.js";
 import { labelName, trimBlank } from "../ledger-edit.js";
 import { err, CliResult } from "../cli-result.js";
-import { normaliseBody } from "../write/text.js";
+import { normaliseBody, normaliseBodyInput } from "../write/text.js";
 import { parsePlanToken } from "../body-manifest.js";
 
-export function readBodyFile(context: RunContext, spec: string, verb = "new", flag: InputFlag = "body-file"): { lines: string[] } | CliResult {
+export function readBodyFile(context: RunContext, spec: string, verb: "body" | "narrow", flag: InputFlag = "body-file"): { lines: string[] } | CliResult {
   const bytes = readInputBytes(context, flag, spec, verb);
-  return Buffer.isBuffer(bytes) ? normaliseBody(bytes.toString("utf8"), verb) : bytes;
+  if (!Buffer.isBuffer(bytes)) return bytes;
+  return verb === "body" ? normaliseBodyInput(bytes, verb) : normaliseBody(bytes.toString("utf8"), verb);
 }
 
 export function readCriteriaFile(context: RunContext, spec: string, verb: string): { lines: string[] } | CliResult {

@@ -74,6 +74,7 @@ export const planPrune: Planner<PruneInput> = (snap, { idText, toArchive }) => {
       gate: {
         report: `pruned #${idText} archive at L${start}-L${end}\n`,
         receipt: `#${idText} archive pruned`,
+        previewReceipt: `prune archive for #${idText}`,
         archivedMarkers: { hint: `Move the kept body into a frame instead, pointers included: issuemd prune ${file} ${idText} --to-archive\n` },
       },
     };
@@ -116,6 +117,7 @@ function planToArchive(snap: WriteSnapshot, idText: string, target: ArchivePrune
     gate: {
       report: `moved #${idText} kept body (L${start}-L${end}, ${payload.length} lines) to ${archiveName}\n`,
       receipt: `#${idText} kept body moved to ${archiveName}`,
+      previewReceipt: `#${idText} move kept body to ${archiveName}`,
       archiveRefusal: (reason) => ({ stderr: `issuemd prune: ${reason}; nothing written\n` }),
     },
     finish(result, { archive: written }) {
@@ -188,12 +190,12 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
     ? { closedRows, remaining: closedPhysicalRows(after), resolvedPath: prepared.path } : undefined;
   const scale = bulk ? `${movedRows} of ${bulk.closedRows} closed rows` : `${movedRows} row(s)`;
   const remaining = bulk ? `${bulk.remaining} remain in the ledger; ` : "";
-  const receipt = `expunged ${receiptIds(named, json)} → ${to} (${bulk ? `${scale}; ${remaining}` : ""}destination recorded in issuemd:expunged-to)`;
+  const targetReceipt = `${receiptIds(named, json)} → ${to} (${bulk ? `${scale}; ${remaining}` : ""}`;
   const how = !prepared.current ? "creates the file" : prepared.appendedRows === plan.rows.length ? "appends" : `appends ${prepared.appendedRows}; ${plan.rows.length - prepared.appendedRows} already there`;
   const carried = plan.attachments.map(({ id, chunks }) => `  #${id} attachments: ${chunks.reduce((total, chunk) => total + chunk.length, 0)} line(s) in ${chunks.length} block(s) → '## Attachments of #${id}'\n`).join("");
   const report = `${dry ? "preview: " : ""}expunge ${receiptIds(named, json)}: ${scale} → ${to} (${remaining}+${prepared.addedBytes} bytes, ${how})\n` +
     plan.rows.map((row) => `  ${row}\n`).join("") + carried +
-    `  ${dry ? "records" : "recorded"} the destination relative to the ledger's directory\n`;
+    `  ${dry ? "records" : "recorded"} the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)\n`;
   const removedLine = (line: number) => plan.removed.some(({ start, end }) => line >= start && line <= end);
   const extra = {
     expunged: plan.ids,
@@ -204,7 +206,8 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
     change: { candidate: lines },
     gate: {
       report,
-      receipt,
+      receipt: `expunged ${targetReceipt}destination recorded in issuemd:expunged-to)`,
+      previewReceipt: `expunge ${targetReceipt}record destination in issuemd:expunged-to)`,
       expunged: expungedSet,
       // Only markers on the removed attachment lines (the expunged ids' pointers, and markers inside their kept bodies) may go.
       archivedMarkers: { allowDrop: (marker) => removedLine(marker.line) },

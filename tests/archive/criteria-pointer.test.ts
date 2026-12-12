@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { parseArchive, payloadSha } from "../../src/archive-file.js";
-import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
 
 // Round 40 C, Task 5 (spec §5, §11 B3/S6, dogfood #249): an archived-criteria
 // pointer is never dropped silently; a re-move claims the frame it lost.
@@ -18,7 +18,7 @@ const fresh = (text: string) => {
   return { dir, path, archive: join(dir, "x.archive.md") };
 };
 const read = (path: string) => readFileSync(path, "utf8");
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = printedToken;
 const criteriaFrames = (path: string) => parseArchive(Buffer.from(read(path))).frames.filter((frame) => frame.kind === "criteria");
 const checkJson = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout);
 const w279 = async (path: string) =>

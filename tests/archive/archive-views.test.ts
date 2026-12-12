@@ -6,7 +6,7 @@ import { run } from "../../src/cli.js";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
 import { checkLedger, STRICT_EXEMPT_WARNINGS } from "../../src/ledger-check.js";
 import { built } from "../built.js";
-import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
 
 // Round 37 C, Task 7 (spec §7, §15.1, §15.5): reading archived evidence back,
 // `find` on the new frame kinds, and the check diagnostics W278/W279/size.
@@ -21,7 +21,7 @@ const fresh = (text: string) => {
   return { dir, path, archive: join(dir, "x.archive.md") };
 };
 const read = (path: string) => readFileSync(path, "utf8");
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = printedToken;
 
 const ROUNDS2 = [
   "",

@@ -94,7 +94,7 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
       return { error: `no such issue: ${id}`, code: 1 };
     }
     if (found.table === "open") {
-      return { error: `#${id} is open; only closed rows can be expunged. Close it first: issuemd close ${file} ${id} --status S`, code: 2 };
+      return { error: `#${id} is open; only closed rows can be expunged. Choose the appropriate closed status and preview closing it (see issuemd close --help)`, code: 2 };
     }
     if (found.inRange || found.row.ids.length !== 1) {
       const what = found.row.ids.length > 1 ? `shares a row with other ids (${found.row.ids.map(spanText).join(", ")})` : `is inside the range ${spanText(found.span)}`;

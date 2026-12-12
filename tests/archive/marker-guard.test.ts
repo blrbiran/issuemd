@@ -6,7 +6,7 @@ import { __commitWithArchiveForTest } from "../commit-seam.js";
 import { lostArchiveMarkers, markerLossRefusal, unexcusedMarkers, type MarkerAllowance } from "../../src/marker-guard.js";
 import { parseArchive } from "../../src/archive-file.js";
 import { parseLedger } from "../../src/ledger.js";
-import { canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
+import { printedToken, canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -23,7 +23,7 @@ const dirOf = () => {
   return dir;
 };
 const read = (path: string) => readFileSync(path, "utf8");
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = printedToken;
 
 const CRITERIA2 = "**验收判据**：重启后保持上次宽度。\n";
 const ROUNDS = [

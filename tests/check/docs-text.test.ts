@@ -132,13 +132,13 @@ test.skipIf(!archiveWrites)("#258: text check rolls a missing archive into one W
   for (const entry of entries) expect(entry.message).toContain("x.archive.md");
 });
 
-test.skipIf(!archiveWrites)("#258: the rollup flag stays internal: --json W278 entries keep their four fields", async () => {
+test.skipIf(!archiveWrites)("#258: the rollup flag stays internal: --json W278 entries keep their data and add the advisory flag", async () => {
   const { copy } = await copiedBeside();
   const json = JSON.parse((await run(["check", copy, "--json"])).stdout);
   for (const list of [json.warnings, json.diagnostics.warnings]) {
     const entries = list.filter((warning: { code: string }) => warning.code === "W278");
     expect(entries).toHaveLength(2);
-    for (const entry of entries) expect(Object.keys(entry).sort()).toEqual(["code", "id", "line", "message"]);
+    for (const entry of entries) expect(Object.keys(entry).sort()).toEqual(["advisory", "code", "id", "line", "message"]);
   }
 });
 

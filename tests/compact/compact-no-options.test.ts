@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { parseArchive } from "../../src/archive-file.js";
 import { __setTestHook } from "../../src/io.js";
-import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32 } from "../kit.js";
+import { printedToken, canonical, tempDir, archiveWrites, skipOnWin32, WIN32 } from "../kit.js";
 
 // Round 37 C, Task 10 (spec §10): `issuemd compact` — criteria, section and
 // body evidence moves in one preview and one commit.
@@ -24,7 +24,7 @@ const copy = (from: { dir: string }) => {
   return { dir, path: join(dir, "x.md"), archive: join(dir, "x.archive.md"), manifest: join(dir, "m.json") };
 };
 const read = (path: string) => readFileSync(path, "utf8");
-const snapshot = (stderr: string) => /snapshot: ([0-9a-f]{16})/.exec(stderr)![1]!;
+const snapshot = printedToken;
 const planOf = (stderr: string) => /plan: (v[23]:\S+)/.exec(stderr)![1]!;
 const frames = (path: string) => parseArchive(Buffer.from(read(path))).frames;
 

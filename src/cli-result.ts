@@ -31,6 +31,7 @@ type WriteMeta = {
    */
   snapshotBefore?: string;
   diff?: string;
+  /** A planned action under dryRun, otherwise the applied operation. */
   receipt?: string;
   report?: string;
   plan?: string;

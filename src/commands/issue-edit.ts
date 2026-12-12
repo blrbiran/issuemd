@@ -88,10 +88,12 @@ export function cmdNew(context: RunContext, rest: string[], v: Values): CliResul
     );
   }
 
+  const allowEmptyBody = !!v["allow-empty-body"];
+  if (allowEmptyBody && v["body-file"] == null) return err("issuemd new: --allow-empty-body requires --body-file\n", 2);
   const inputRefusal = checkPreviewInputs(context, file, "new", v, "body-file");
   if (inputRefusal) return inputRefusal;
   return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planNew, {
-    title, status, priority, id: v.id, bodyFile: v["body-file"], allowDuplicateTitle: !!v["allow-duplicate-title"],
+    title, status, priority, id: v.id, bodyFile: v["body-file"], allowDuplicateTitle: !!v["allow-duplicate-title"], allowEmptyBody,
   });
 }
 

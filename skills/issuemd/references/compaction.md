@@ -50,7 +50,7 @@ Restoring evidence and sections is byte-for-byte: after `--from-archive` the led
 
 ## Moving old review rounds to the archive file
 
-`body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged S)` moves old review rounds of an open body into `<stem>.archive.md`.
+`body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-unchanged S-I)` moves old review rounds of an open body into `<stem>.archive.md`.
 
 - **A round head** is a label with both an order (`第N轮` or a date) and a review word (`复核`, `复测`, `复跑`, `补记`, `实测`, `现场验收`, `踩中`). A round runs to the next round head, stop label or heading; other labels inside it ride along and are listed as "riding labels". Labels starting with `本轮`/`补充`/`同轮` continue the previous round.
 - **Stop labels never move** and end the round before them: the skeleton (`现象`, `根因…`, `期望`, `影响`, `诚实边界`), criteria words (`判据`, `验收`, `未达标`…), conclusions/decisions (`结论`, `建议`, `修法`, `裁定`, `口径`…), and pointer words (`外置`, `外移`, `历史`, `历轮`, `更早`).
@@ -100,15 +100,15 @@ issuemd body FILE --all-open --to-archive --keep-latest 1 --dry-run --json | jq 
 <a id="prune"></a>
 ## prune
 
-- **`prune` removes one archived body, not the issue.** Preview with `--dry-run`, then repeat with `--confirm --if-unchanged SNAPSHOT`. Re-run the preview after each prune because each write changes the snapshot.
+- **`prune` removes one archived body, not the issue.** Preview with `--dry-run`, then run the preview’s `next:` command with `--confirm --if-unchanged S-I`. Re-run the preview after each prune because each write changes the snapshot.
   - The closed row and its criteria stay; a unique valid v2/v3 archive or a *safe markerless legacy* archive is removed, including one in the middle or at the end of the appendix.
   - A markerless legacy archive is prunable only when its payload carries no other `kept-body:` marker and its boundary does not overlap a fenced/hidden archive or archive heading (otherwise deleting it would swallow a neighbor); unsafe ones stay refused.
   - Duplicate/malformed archives, duplicate appendices, and ids also owned by open ranges or unreadable rows are refused.
   - **On an open id, a merged-id closed row, or a range id the refusal says which it is and how to proceed** (split the row first, or that only a closed issue has an archive); W250 points at `split` first on a merged row.
   - The operation protects surviving archive payload and framing and refuses changes to existing check errors. It never removes the `## 附录` heading or neighboring prose.
   - It also removes the block's own separator blank lines and keeps exactly one between surviving neighbors, so repeated prunes do not accumulate blank lines at the end of the appendix or file.
-  - The snapshot guards the file revision; it does not bind the id, so confirm the same id you previewed.
-  - **`prune FILE ID --to-archive`** (same `--dry-run` → `--confirm --if-unchanged S` gate, one id) moves that kept body out of 附录 into `<stem>.archive.md` as a frame and leaves a pointer, so the ledger shrinks and `reopen` still restores it. The receipt names the archive file and, when it was created, says `note: created … — commit it together with the ledger`. It refuses (exit `3`) a torn archive tail or a move that would free ids reserved by prose in the body.
+  - The full preview token binds the file, id and operation. A bare content snapshot is not enough.
+  - **`prune FILE ID --to-archive`** (same `--dry-run` → `--confirm --if-unchanged S-I` gate, one id) moves that kept body out of 附录 into `<stem>.archive.md` as a frame and leaves a pointer, so the ledger shrinks and `reopen` still restores it. The receipt names the archive file and, when it was created, says `note: created … — commit it together with the ledger`. It refuses (exit `3`) a torn archive tail or a move that would free ids reserved by prose in the body.
   - Plain `prune` on an id that has only a pointer exits `2` (`#57's kept body is in issue-x.archive.md; frames there are never pruned (v1)`): frames are never deleted.
 
 ## Moving evidence
@@ -118,20 +118,22 @@ Preview moving a unique evidence label out of an open issue with `issuemd body F
 <a id="section"></a>
 ## Deleting a section or a block
 
-**Deleting a section or a block.** `section FILE "TITLE" --drop` deletes one custom H2 section (heading included); it requires a `--dry-run` preview and `--if-unchanged SNAPSHOT`.
+When order cannot be proven (`may be newer`), the block stays. Use `--block LABEL --dry-run` to review an exact visible label instead, with `--occurrence N` when it repeats. Do not assume a structural candidate is writable if `check` reports an archive obstacle. When recovery reuses an existing frame and splits a run, JSON `items[].selectedBytes` gives the original selection measured by `check.compaction.bytes`; `runs[].bytes` still counts physical frame payloads.
+
+**Deleting a section or a block.** `section FILE "TITLE" --drop` deletes one custom H2 section (heading included); it requires a `--dry-run` preview and the full `--if-unchanged S-I`.
 
 - It refuses core sections (`索引`/`已关闭`/`正文`/`附录`/`怎么用`/`状态口径`). A title that occurs more than once (H2 or H3) is exit `2` listing each line; pick one with `--occurrence N` (the Nth heading with that title, 1-based, in document order — the same selector labels use). Dropping `## 附录` itself points you to `prune` (for archives) and `"### TITLE"` (for one subsection).
 - It refuses anything the ledger manages inside the section: issue headings (exit `2`), kept-body archives, close notes, criteria records, `issuemd:` markers, link definitions/anchors/footnotes or a heading linked from elsewhere, and a table or reference whose ids are still reserved (exit `3`).
-- `section FILE "### TITLE" --drop (--dry-run | --if-unchanged S)` drops one H3 subsection inside the visible `## 附录`. It ends at the next visible H1–H3 or the end of 附录.
+- `section FILE "### TITLE" --drop (--dry-run | --if-unchanged S-I)` drops one H3 subsection inside the visible `## 附录`. It ends at the next visible H1–H3 or the end of 附录.
   - issuemd's own frames are refused: kept-body archives (use `prune`), close notes, criteria records and moved evidence.
   - A bare title with no H2 match but an H3 match in 附录 is exit `1`, and the error suggests `"### TITLE"`.
-- `body FILE ID --drop-block LABEL (--dry-run | --if-unchanged S)` deletes one visible, unique, non-criteria label block of an open body with the same protections, keeping the criteria read exactly as before. Preview first, then apply the printed command. After applying, run `issuemd check FILE --strict` to catch a moved-evidence anchor left without a reference (W289).
+- `body FILE ID --drop-block LABEL (--dry-run | --if-unchanged S-I)` deletes one visible, unique, non-criteria label block of an open body with the same protections, keeping the criteria read exactly as before. Preview first, then apply the printed command. After applying, run `issuemd check FILE --strict` to catch a moved-evidence anchor left without a reference (W289).
 <a id="read"></a>
 - To move a section to another file, export it with `issuemd read FILE "TITLE" > other.md`, check it, then drop it — cross-file moves in one command are not provided yet.
 
 ## Moving a section to the archive file
 
-`section FILE "TITLE" --to-archive` (or `"### TITLE"` for an H3 inside `## 附录`) moves a section's content into `<stem>.archive.md` and keeps the heading, so guide references still resolve (no W203). Preview with `--dry-run`, apply with `--if-unchanged SNAPSHOT`.
+`section FILE "TITLE" --to-archive` (or `"### TITLE"` for an H3 inside `## 附录`) moves a section's content into `<stem>.archive.md` and keeps the heading, so guide references still resolve (no W203). Preview with `--dry-run`, then run its printed `next:` command.
 
 - The heading is followed by a two-line pointer block: `**外移记录**：本节 N 行（B 字节）已外移到归档文件（逐字保留；…可读）` and `<!-- issuemd:archived kind=section key=s-… sha256=… -->`. Do not edit or move these two lines: the marker's position ties it to its section.
 - What moves: from the first non-blank line after the heading (or after the section's last pointer block) to the last non-blank line before the next heading of the same or a higher level. An H2 takes its H3/H4 with it. Blank lines around the run stay, so restoring is byte-for-byte.
@@ -144,7 +146,7 @@ Preview moving a unique evidence label out of an open issue with `issuemd body F
 
 ## Moving closed criteria to the archive file
 
-A closed row's last cell can hold pages of criteria. `close FILE ID --criteria-to-archive [--summary TEXT | --summary auto]` moves that cell, with its criteria-items record when it has one, into a `kind=criteria` frame in `<stem>.archive.md`. Preview with `--dry-run`, apply with `--if-unchanged SNAPSHOT`.
+A closed row's last cell can hold pages of criteria. `close FILE ID --criteria-to-archive [--summary TEXT | --summary auto]` moves that cell, with its criteria-items record when it has one, into a `kind=criteria` frame in `<stem>.archive.md`. Preview with `--dry-run`, then run its printed `next:` command.
 
 - The cell becomes a short summary plus the fixed suffix `（全文已外移）`. `--summary auto` (the default) writes `N 条判据`. A custom summary must be one line (a newline is exit `2`); a `|` in it is escaped; a summary longer than the original cell prints a warning.
 - A marker `<!-- issuemd:archived kind=criteria key=ID sha256=… -->` joins the pointer block at the top of `## 附录`. The `### 关闭判据记录 #ID` record leaves 附录; it is in the frame.
@@ -159,7 +161,7 @@ A closed row's last cell can hold pages of criteria. `close FILE ID --criteria-t
 
 ## Moving older close notes to the archive file
 
-An id that was closed and reviewed many times collects `### 关闭复核记录 #ID（日期）` frames in 附录. `close FILE ID --notes-to-archive --keep-latest N (--dry-run | --if-unchanged S)` moves every note of that id except the newest `N` (by key) into `kind=close-note` frames in `<stem>.archive.md`; `compact FILE --close-notes keep-latest=N` does it for every id. `N` is required (no default) and at least `1`, so the newest note always stays in 附录; a missing or `0` value is exit `2`.
+An id that was closed and reviewed many times collects `### 关闭复核记录 #ID（日期）` frames in 附录. `close FILE ID --notes-to-archive --keep-latest N (--dry-run | --if-unchanged S-I)` moves every note of that id except the newest `N` (by key) into `kind=close-note` frames in `<stem>.archive.md`; `compact FILE --close-notes keep-latest=N` does it for every id. `N` is required (no default) and at least `1`, so the newest note always stays in 附录; a missing or `0` value is exit `2`.
 
 - Each frame's payload is the note frame verbatim, its heading, `<!-- issuemd:close-note:v1 key=ID.N [supersedes=ID.M] lines=L -->` marker, fence and end marker included, so `supersedes` relations travel with it. The archive frame heading is `### #ID.N 外移的关闭复核记录（issuemd 外置，勿手改）`.
 - Where the first moved frame of the id was (file order), 附录 gets one pointer block: `**外移记录**：N 条关闭复核记录已外移到归档文件（逐字保留；issuemd show FILE ID 可读）` and one `<!-- issuemd:archived kind=close-note key=ID.N sha256=<16 hex> -->` marker per moved frame, in file order. The other moved frames go, each with one blank line next to it. A later run on the same id extends that block: the label's count is rewritten and the new markers follow the old ones. Unlike evidence pointers (which sit in an open body), this block sits in 附录; unlike `body`/`criteria` pointers it has a label line, one marker per frame and several markers per id.

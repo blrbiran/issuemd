@@ -81,7 +81,7 @@ test.skipIf(!archiveWrites)("reopen unchanged when table equals body", async () 
 async function moveCell(path: string) {
   const preview = await run(["close", path, "2", "--criteria-to-archive", "--summary", "auto", "--dry-run", "--json"]);
   expect(preview.code).toBe(0);
-  const snapshot = JSON.parse(preview.stdout).snapshot;
+  const snapshot = JSON.parse(preview.stdout).ifUnchanged;
   expect((await run(["close", path, "2", "--criteria-to-archive", "--summary", "auto", "--if-unchanged", snapshot])).code).toBe(0);
   expect((await show(path)).criteria).toContain("（全文已外移）");
 }
