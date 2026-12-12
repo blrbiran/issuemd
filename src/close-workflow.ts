@@ -228,8 +228,8 @@ export function planOpenClose(input: {
     // criteria, which needs an explicit status. Only then mention the
     // criteria-only verb (dogfood #188).
     return err(
-      `issuemd close: #${idText} is open; to close it with supplied criteria pass --status S explicitly ` +
-        `(e.g. --status 已修); a body with prose is backed up to ${snap.archiveNameHint()} by default (reopen restores it), ` +
+      `issuemd close: #${idText} is open; to close it with supplied criteria, pass a closed status explicitly ` +
+        `(for example --status 已修) together with --criteria TEXT; a body with prose is backed up to ${snap.archiveNameHint()} by default (reopen restores it), ` +
         `--keep-body keeps it inline in 附录 instead, --drop-body deletes it without a backup. ` +
         `To edit its criteria without closing, use 'issuemd criteria FILE ID --criteria TEXT'.\n`,
       2,
@@ -312,8 +312,8 @@ export function planOpenClose(input: {
     return err(
       `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ${extracted}` +
         (continuation
-          ? "fix the body first, or close with reviewed --status S --criteria TEXT or --no-criteria (--keep-body does not help: the cell would still miss the item)\n"
-          : "review and merge with --status S --criteria TEXT, use --no-criteria intentionally, or preserve the body with --keep-body " +
+          ? "fix the body first, or close with reviewed criteria: choose a closed status (for example --status 已修) and pass --criteria TEXT, or use --no-criteria (--keep-body does not help: the cell would still miss the item)\n"
+          : "review and merge with chosen criteria: choose a closed status (for example --status 已修) and pass --criteria TEXT, use --no-criteria intentionally, or preserve the body with --keep-body " +
             "(the default close then backs the body up to the archive file)\n"),
       2,
     );
@@ -332,7 +332,7 @@ export function planOpenClose(input: {
       return err(
         `issuemd close: #${idText} has no non-empty **验收判据** in its body; ` +
           (bareText || hintText || (fencedCriteriaLabel(bodyText) ? "a label line inside a code fence is an example and does not count; " : "")) +
-          "pass --status S --criteria TEXT or --no-criteria (the default close then backs the body up to the archive file)\n",
+          "pass a closed status (for example --status 已修) and --criteria TEXT, or --no-criteria (the default close then backs the body up to the archive file)\n",
         2,
       );
     }
@@ -344,7 +344,7 @@ export function planOpenClose(input: {
   } else if (v["keep-body"]) {
     return err(
       `issuemd close: #${idText} has no body to keep and no criteria to record; ` +
-        "pass --status S --criteria TEXT, or --no-criteria to close it without criteria on purpose\n",
+        "pass a closed status (for example --status 已修) and --criteria TEXT, or --no-criteria to close it without criteria on purpose\n",
       2,
     );
   } else {
@@ -352,7 +352,7 @@ export function planOpenClose(input: {
     return err(
       `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **验收判据** in the body). ` +
         (bareText || (labelHint ? `${labelHint.message}. ` : "")) +
-        "Pass --status S --criteria TEXT to record a conclusion, or --no-criteria to leave the cell empty " +
+        "Pass a closed status (for example --status 已修) together with --criteria TEXT to record a conclusion, or --no-criteria to leave the cell empty " +
         `(the body is backed up to ${snap.archiveNameHint()}, and reopen restores it; add --drop-body to delete it without a backup (the file shrinks), ` +
         "or --keep-body to keep it inline in 附录 (the file grows; prune later when reopen is no longer needed))\n",
       2,
@@ -370,7 +370,7 @@ export function planOpenClose(input: {
   if (unescapeCell(escapeCell(criteria)) !== criteria) {
     return err(
       `issuemd close: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it; ` +
-        "pass --status S --criteria with the text as it should read in the table, or close with --no-criteria: the body, criteria included, " +
+        "choose a closed status and pass --criteria with the text as it should read in the table, or close with --no-criteria: the body, criteria included, " +
         `is then backed up verbatim to ${snap.archiveNameHint()} (add --keep-body to keep it inline in 附录 instead)\n`,
       2,
     );

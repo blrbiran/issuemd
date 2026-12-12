@@ -26,8 +26,8 @@ issuemd close FILE "$ID" --dry-run        # ledger diff, archive frame summary, 
 - A prose body is backed up to `<stem>.archive.md` beside the ledger first; `reopen` restores it. On `note: created <stem>.archive.md`, commit that file with the ledger.
 - Previews summarize archive frames; `--archive-patch` shows the full diff.
 - W290: review the list omitted from criteria before closing. `--keep-body` does not fix the closed row.
-- No criteria in the body: exit `2`. Pass `--status S --criteria TEXT` (e.g. `--status 决定不改`) or `--no-criteria` on purpose. Do not add `--drop-body` by reflex.
-- `--note` on an open issue closes it: add `--status S`. To only record a review, use `body --append`.
+- No criteria in the body: exit `2`. Choose a closed status (for example `--status 决定不改`) and pass `--criteria TEXT`, or use `--no-criteria` on purpose. Do not add `--drop-body` by reflex.
+- `--note` on an open issue closes it: add a closed status (for example `--status 已修`). To only record a review, use `body --append`.
 - Several ids: `close FILE 3 5 7`, same steps, one write.
 - Exit `4`: file changed since S; re-run `--dry-run`.
 
