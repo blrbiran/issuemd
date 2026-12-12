@@ -6,6 +6,8 @@ dist/
 # Isolated builds from scripts/build.mjs --out (tests use .dist-test).
 .dist-*/
 
+.claude/worktrees
+
 issuemd_dogfooding
 
 .cafe
