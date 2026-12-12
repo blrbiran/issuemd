@@ -99,6 +99,7 @@ export function unusableLedger(ledger: ReturnType<typeof parseLedger>): CliResul
 export const OPTIONS = {
   json: { type: "boolean" },
   positions: { type: "boolean" },
+  "include-expunged": { type: "boolean" },
   "help": { type: "boolean", short: "h" },
   version: { type: "boolean" },
   strict: { type: "boolean" },

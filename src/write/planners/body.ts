@@ -452,6 +452,11 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
       // A --drop-criteria wipe names the criteria block in its own receipt
       // (W276), not a second time as a removed block (#257).
       const wiped = lost.length > 0 && after.length === 0;
+      // Keep an empty current-criteria block so a later criteria edit has a
+      // place to write. An explicitly supplied empty block keeps its position.
+      if (wiped && dropCriteria && !criteriaOccurrences([heading, "", ...incoming]).some(({ kind }) => kind === "canonical")) {
+        incoming = [...incoming, "", "**验收判据**"];
+      }
       const report = blockReport(idText, block.line, [heading, "", ...trimBlank(lines.slice(block.line, block.end))], [heading, "", ...incoming],
         { criteriaWiped: wiped });
       if (lost.length > 0) {

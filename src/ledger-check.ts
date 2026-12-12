@@ -6,8 +6,8 @@ import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan
 import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead, type Frame } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
-import { ARCHIVE_HEADING, archivedPointers, archiveInventory, CORE_SECTIONS, hasPointerLabel, inPlaceMarkers, isTableSection, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
-import { inspectExpungeTarget, inventoryExpungeTo } from "./expunge-to.js";
+import { ARCHIVE_HEADING, archivedPointers, archiveInventory, CORE_SECTIONS, inPlaceMarkers, inPlacePointerLabels, isTableSection, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { differentExpungeAliasPath, inspectExpungeTarget, inventoryExpungeTo } from "./expunge-to.js";
 import { hashInsideIdentifier, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, archivedCitationsOf, missingProseReferences, type ProseReference } from "./ledger-search.js";
@@ -819,8 +819,9 @@ function checkArchiveMarkers(ledger: Ledger, openIds: IdSet) {
   // --from-archive refuse it, so the moved text has no way back.
   // A stray or misplaced marker is reported once, below, for where it sits.
   const elsewhere = new Set([...misplacedSectionMarkers(ledger), ...strayEvidenceMarkers(ledger)].map(({ line }) => line));
+  const pointerLabels = inPlacePointerLabels(ledger);
   for (const { kind, id, sha16, line, inKeptBody } of inPlaceMarkers(ledger)) {
-    if (inKeptBody || (kind !== "evidence" && kind !== "section") || elsewhere.has(line) || hasPointerLabel(ledger.lines, line)) continue;
+    if (inKeptBody || (kind !== "evidence" && kind !== "section") || elsewhere.has(line) || pointerLabels.has(line)) continue;
     const who = kind === "section" ? id : `#${id}`;
     const exit = kind === "section" ? "read --archived and section --from-archive" : "show --archived and body --from-archive";
     warnings.push({
@@ -1576,6 +1577,8 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     : basename(file);
   const closedTableEmpty = destinations.length > 0 && closedPhysicalRows(ledger) === 0;
   const countTargets = new Set(destinations.filter(({ ids }) => ids.length > 1 || closedTableEmpty).map(({ path }) => path));
+  const compareAlias = targetDir !== undefined && targetDir !== dirname(resolve(file));
+  const aliasPaths = new Map<string, string | undefined>();
   const expunged = targetDir === undefined || file === "-" ? [] : destinations.map(({ ids, path, line }) => {
     const target = resolve(targetDir, path);
     let checked = checkedTargets.get(target);
@@ -1584,6 +1587,12 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     if (!exists || problem) {
       const range = formatIdRanges(ids).replaceAll("-", "–");
       warnings.push({ code: "W287", line, message: `expunged rows #${range} were moved to '${path}', which ${problem ?? "is missing"}; restore it (for example from git)` });
+    }
+    if (compareAlias) {
+      if (!aliasPaths.has(path)) aliasPaths.set(path, differentExpungeAliasPath(file, target, path));
+      const alternate = aliasPaths.get(path);
+      if (alternate !== undefined) warnings.push({ code: "W287", line,
+        message: `expunge destination ${JSON.stringify(path)} resolves to ${JSON.stringify(target)} from the real ledger directory and to ${JSON.stringify(alternate)} from the supplied directory; issuemd uses the real ledger directory` });
     }
     return { ids, path, exists, ...(rows != null ? { rows } : {}) };
   });

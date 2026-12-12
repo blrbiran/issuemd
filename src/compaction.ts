@@ -7,7 +7,7 @@ import { closeNotesPreserved } from "./close-note-protection.js";
 import { locateSection, managedProblem, uniqueSectionHeading, type SectionRange } from "./drop.js";
 import { idText, parseId, spanCovers } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
-import { archiveInventory, inPlaceMarkers, parseLedger, POINTER_LABEL_LINE, sectionOwners } from "./ledger.js";
+import { archiveInventory, inPlaceMarkers, inPlacePointerLabels, parseArchivedMarker, parseLedger, POINTER_LABEL_LINE, sectionOwners } from "./ledger.js";
 import { bodyBlocksFor, rowCovering } from "./document-index.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { spliceLines } from "./splice-lines.js";
@@ -683,13 +683,15 @@ function openBody(ledger: Ledger, id: string, verb: string): OpenBody | PlanErro
 
 /** Evidence pointer blocks of `id` in its open body: 0-based label and marker lines. */
 function pointerBlocks(ledger: Ledger, body: OpenBody): { label: number; marker: number; sha16: string; k?: number }[] {
-  const out: { label: number; marker: number; sha16: string; k?: number }[] = [];
+  const out: FoundPointer[] = [];
+  const labels = inPlacePointerLabels(ledger);
   for (const marker of inPlaceMarkers(ledger)) {
     if (marker.kind !== "evidence" || marker.id !== body.id || marker.inKeptBody) continue;
     const at = marker.line - 1;
     if (at <= body.start || at >= body.end) continue;
-    const label = POINTER_LABEL.exec(ledger.lines[at - 1] ?? "");
-    out.push({ label: at - 1, marker: at, sha16: marker.sha16, ...(label ? { k: label[1] ? Number(label[1]) : 1 } : {}) });
+    const labelled = labels.get(marker.line);
+    const label = POINTER_LABEL.exec(ledger.lines[(labelled ?? at) - 1] ?? "");
+    out.push({ label: (labelled ?? at) - 1, marker: at, sha16: marker.sha16, ...(labelled !== undefined && label ? { k: label[1] ? Number(label[1]) : 1 } : {}) });
   }
   return out;
 }
@@ -731,7 +733,7 @@ function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[]): { runs
   const moved = new Map(existing.map((pointer) => [pointer.sha16, `identical to the run already moved at L${pointer.marker + 1}`]));
   const kept: { label: string; reason: string }[] = [];
   const runs: PlannedRun[] = [];
-  let k = existing.length;
+  let k = new Set(existing.map(({ label }) => label)).size;
   for (const blocks of groups) {
     const from = blocks[0]!.from;
     const to = blocks.at(-1)!.to;
@@ -920,7 +922,7 @@ export function reuseEvidenceRuns(ledger: Ledger, plans: EvidencePlan[], frames:
     if ("error" in body) return plan;
     const pointers = pointerBlocks(ledger, body);
     const numbered = new Set(pointers.flatMap(({ k }) => k === undefined ? [] : [k]));
-    let k = pointers.length;
+    let k = new Set(pointers.map(({ label }) => label)).size;
     return { ...plan, runs: all.map(run => {
       do k++; while (numbered.has(k));
       return { ...run, ...pointerLines(run.id, k, run.blocks.length, run.payload) };
@@ -1001,10 +1003,19 @@ export function evidenceSwaps(ledger: Ledger, id: string, frames: readonly Frame
   return matchSwaps(pointerBlocks(ledger, body), frames, "evidence", id, verb);
 }
 
-/** `lines` with each swap's two pointer lines replaced by its frame payload. */
+/** Marker-order restore, including the empty separator of each continuation. */
 export function applyEvidenceSwaps(lines: readonly string[], swaps: readonly PointerSwap[]): string[] {
-  const out = [...lines];
-  for (const swap of [...swaps].sort((a, b) => b.label - a.label)) spliceLines(out, swap.label, 2, swap.frame.payload);
+  const out: string[] = [];
+  let cursor = 0;
+  for (const swap of [...swaps].sort((a, b) => a.marker - b.marker)) {
+    const first = swap.marker === swap.label + 1;
+    const start = first ? swap.label : swap.marker;
+    for (; cursor < start; cursor++) out.push(lines[cursor]!);
+    if (!first) out.push("");
+    for (const line of swap.frame.payload) out.push(line);
+    cursor = swap.marker + 1;
+  }
+  for (; cursor < lines.length; cursor++) out.push(lines[cursor]!);
   return out;
 }
 
@@ -1020,28 +1031,69 @@ export function planEvidenceRestore(ledger: Ledger, id: string, frames: Frame[])
   return { lines: applyEvidenceSwaps(ledger.lines, found.swaps) };
 }
 
-/**
- * §5.6.1: swapping each pointer block (marker at 1-based `pointerLine` in
- * `candidate`, label on the line above) back to its payload must give
- * `original` line for line. Returns what went wrong, or undefined.
- */
+export type PointerRestoration = {
+  pointerLine: number;
+  payload: string[];
+  extension?: { start: number; prefix: string[] };
+};
+
+type PointerRun = Pick<PlannedRun, "from" | "to" | "pointer" | "payload">;
+
+/** Apply physical runs in one pass, keeping the exact pre-write prefix for extensions. */
+export function applyPointerRuns(ledger: Ledger, lines: readonly string[], runs: readonly PointerRun[]): { candidate: string[]; restored: PointerRestoration[] } {
+  const candidate: string[] = [];
+  const restored: PointerRestoration[] = [];
+  const labels = inPlacePointerLabels(ledger);
+  let cursor = 0;
+  for (const run of [...runs].sort((a, b) => a.from - b.from)) {
+    if (run.from < cursor) throw new Error("applyPointerRuns: overlapping runs");
+    const markerLine = run.from - 1;
+    const labelLine = labels.get(markerLine);
+    const oldLabel = labelLine === undefined ? undefined : lines[labelLine - 1];
+    const oldMarker = parseArchivedMarker(lines[markerLine - 1] ?? "");
+    const newMarker = parseArchivedMarker(run.pointer[1] ?? "");
+    // Only tool-generated labels are eligible for a summary rewrite. The
+    // separator is one empty logical line, not an arbitrary Markdown gap.
+    const generated = oldLabel?.match(/^(\*\*外移记录(?: [1-9]\d*)?\*\*)：(?:\d+ 块旧轮次|本节 \d+ 行（[\d,]+ 字节）|\d+ 帧内容)已外移到归档文件(（逐字保留；`issuemd .+ --archived` 可读）)$/u);
+    let extension: PointerRestoration["extension"];
+    if (generated && labelLine !== undefined && labelLine - 1 >= cursor && lines[run.from - 1] === "" && oldMarker && newMarker &&
+        oldMarker.kind === newMarker.kind && oldMarker.id === newMarker.id) {
+      for (; cursor < labelLine - 1; cursor++) candidate.push(lines[cursor]!);
+      extension = { start: candidate.length, prefix: lines.slice(cursor, run.from) };
+      candidate.push(`${generated[1]}：${markerLine - labelLine + 1} 帧内容已外移到归档文件${generated[2]}`);
+      for (let at = labelLine; at < markerLine; at++) candidate.push(lines[at]!);
+      candidate.push(run.pointer[1]!);
+    } else {
+      for (; cursor < run.from; cursor++) candidate.push(lines[cursor]!);
+      for (const line of run.pointer) candidate.push(line);
+    }
+    restored.push({ pointerLine: candidate.length, payload: run.payload, ...(extension ? { extension } : {}) });
+    cursor = run.to;
+  }
+  for (; cursor < lines.length; cursor++) candidate.push(lines[cursor]!);
+  return { candidate, restored };
+}
+
+/** Invert each newly published marker and compare the immediate pre-write lines. */
 export function conservationProblem(
   original: string[],
   candidate: string[],
-  restored: { pointerLine: number; payload: string[] }[],
+  restored: PointerRestoration[],
   kind: "evidence" | "section" = "evidence",
 ): string | undefined {
   const swaps = [...restored].sort((a, b) => b.pointerLine - a.pointerLine);
   const out = [...candidate];
-  let previous = Number.POSITIVE_INFINITY;
-  for (const { pointerLine, payload } of swaps) {
+  let previous = candidate.length;
+  for (const { pointerLine, payload, extension } of swaps) {
     const marker = pointerLine - 1;
-    if (marker < 1 || marker >= candidate.length || !candidate[marker]!.startsWith(`<!-- issuemd:archived kind=${kind} `)) {
+    const start = extension?.start ?? marker - 1;
+    if (start < 0 || marker >= candidate.length || !POINTER_LABEL.test(candidate[start] ?? "") ||
+        !candidate[marker]!.startsWith(`<!-- issuemd:archived kind=${kind} `)) {
       return `no ${kind} pointer block at L${pointerLine}`;
     }
-    if (pointerLine >= previous) return `two pointer blocks restored at L${pointerLine}`;
-    previous = pointerLine - 1;
-    spliceLines(out, marker - 1, 2, payload);
+    if (marker >= previous) return `two pointer blocks restored at L${pointerLine}`;
+    previous = start;
+    spliceLines(out, start, marker - start + 1, extension ? [...extension.prefix, ...payload] : payload);
   }
   if (out.length !== original.length) return `restored ledger has ${out.length} lines, original has ${original.length}`;
   const at = out.findIndex((line, index) => line !== original[index]);
@@ -1087,13 +1139,15 @@ type SectionMove = {
 /** The section's own pointer blocks (§4.2): section markers the section owns by position, in order. */
 export function sectionPointers(ledger: Ledger, section: SectionRange): SectionPointer[] {
   const owner = sectionOwners(ledger);
+  const labels = inPlacePointerLabels(ledger);
   const out: SectionPointer[] = [];
   for (const marker of inPlaceMarkers(ledger)) {
     if (marker.kind !== "section" || marker.inKeptBody || marker.line <= section.from || marker.line >= section.to) continue;
     if (owner(marker.line)?.line !== section.from) continue;
     const at = marker.line - 1;
-    const label = POINTER_LABEL.exec(ledger.lines[at - 1] ?? "");
-    out.push({ key: marker.id, label: at - 1, marker: at, sha16: marker.sha16, ...(label ? { k: label[1] ? Number(label[1]) : 1 } : {}) });
+    const labelled = labels.get(marker.line);
+    const label = POINTER_LABEL.exec(ledger.lines[(labelled ?? at) - 1] ?? "");
+    out.push({ key: marker.id, label: (labelled ?? at) - 1, marker: at, sha16: marker.sha16, ...(labelled !== undefined && label ? { k: label[1] ? Number(label[1]) : 1 } : {}) });
   }
   return out;
 }
@@ -1138,7 +1192,7 @@ export function planSectionMove(ledger: Ledger, title: string, occurrence?: numb
   if (twin) return { section, refs: { guide, issues: [] }, pointers, identical: `identical to the run already moved at L${twin.marker + 1}` };
   const issues = [...new Set([...payload.join("\n").matchAll(/(?<![\w#&])#([1-9]\d*[a-z]?)\b/g)].map((match) => match[1]!))];
   const used = new Set(pointers.map((pointer) => pointer.k!));
-  let k = pointers.length;
+  let k = new Set(pointers.map(({ label }) => label)).size;
   do k++; while (used.has(k));
   const heading = ledger.lines[section.from - 1]!;
   const key = pointers[0]?.key ?? `s-${createHash("sha256").update(`${heading}\n${payload.join("\n")}`, "utf8").digest("hex").slice(0, 12)}`;

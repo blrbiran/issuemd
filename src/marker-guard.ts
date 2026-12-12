@@ -10,7 +10,7 @@
  * Pure over parsed ledgers: no file I/O, no lock, no formatting of its own
  * beyond the refusal and warning text the spec fixes.
  */
-import { CORE_SECTIONS, bodyBlocks, hasPointerLabel, inPlaceMarkers, isTableSection, parseArchivedMarker, sectionOwners, type parseLedger } from "./ledger.js";
+import { CORE_SECTIONS, bodyBlocks, inPlaceMarkers, inPlacePointerLabels, isTableSection, parseArchivedMarker, sectionOwners, type parseLedger } from "./ledger.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { spanText } from "./ledger-read.js";
 import { err, type CliResult } from "./cli-result.js";
@@ -80,11 +80,12 @@ export function lostArchiveMarkers(
   type Credit = { identity: string; owner?: string; whole: boolean; used?: true };
   const tracked = (ledger: ReturnType<typeof parseLedger>) => {
     const owner = markerOwners(ledger);
+    const labels = inPlacePointerLabels(ledger);
     return inPlaceMarkers(ledger)
       .filter((marker): marker is typeof marker & { kind: LostMarker["kind"] } => trackedMarker(marker.kind))
       .map((marker) => {
         const where = owner(marker);
-        return { ...marker, identity: markerIdentity(marker), whole: marker.inKeptBody || hasPointerLabel(ledger.lines, marker.line), ...(where !== undefined ? { owner: where } : {}) };
+        return { ...marker, identity: markerIdentity(marker), whole: marker.inKeptBody || labels.has(marker.line), ...(where !== undefined ? { owner: where } : {}) };
       });
   };
   const old = tracked(before);

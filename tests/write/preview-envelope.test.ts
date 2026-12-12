@@ -74,6 +74,36 @@ test.skipIf(!archiveWrites)("preview receipts describe intended actions; applied
   }
 });
 
+test.skipIf(!archiveWrites)("remaining write verbs preview intent without completion wording", async () => {
+  const tail = "\n## Extra\n\nContent to move.\n";
+  const criteria = fixture("1. 新判据\n2. 新判据二\n");
+  const cases = [
+    { args: ["reopen", "1"], receipt: /^#1 reopen as / },
+    { args: ["status", "2", "观察"], receipt: /#2 status/ },
+    { args: ["priority", "2", "P0"], receipt: /#2 priority/ },
+    { args: ["criteria", "2", "--criteria-file", criteria], receipt: /update acceptance criteria for #2/ },
+    { args: ["narrow", "2", "--criteria-file", criteria], receipt: /narrow #2/ },
+    { args: ["prune", "2"], receipt: /prune archive for #2/, kept: true },
+    { args: ["section", "Extra", "--drop"], receipt: /drop section "Extra"/ },
+    { args: ["split", "7"], receipt: /split #7 into / },
+    { args: ["compact", "--section", "Extra"], receipt: /compact: move 1 frame/ },
+    { args: ["close", "1", "--note", "Follow-up"], receipt: /#1 note 1\.1/ },
+    { args: ["close", "1", "--criteria-to-archive"], receipt: /#1: move criteria to / },
+  ];
+  for (const { args: [command, ...flags], receipt, kept } of cases) {
+    const path = fixture(canonical + tail);
+    if (kept) expect((await run(["close", path, "2", "--keep-body"])).code).toBe(0);
+    const before = readFileSync(path);
+    const result = await run([command!, path, ...flags, "--dry-run", "--json"]);
+    expect(result.code, command).toBe(0);
+    const preview = JSON.parse(result.stdout);
+    expect(preview.dryRun).toBe(true);
+    expect(preview.receipt).toStartWith("preview: ");
+    expect(preview.receipt.slice("preview: ".length)).toMatch(receipt);
+    expect(readFileSync(path)).toEqual(before);
+  }
+});
+
 test("sync --criteria-items with nothing to record: a dryRun envelope with snapshot, no nextCommand", async () => {
   const path = fixture(canonical);
   await sameAsDryRun(["sync", path, "--criteria-items"]);

@@ -2,8 +2,8 @@ import { reuseAfter, reuseReport, uniqueArchiveClaims, type ReuseSnapshot } from
 import { serializeArchiveFrame, type FrameInput, type ParsedArchive } from "./archive-file.js";
 import { clip, shellQuote } from "./cli-text.js";
 import {
-  applyEvidencePlans, comparable, compareRoundOrder, conservationProblem, evidenceSwaps,
-  planEvidenceMove, reuseEvidenceRuns, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, type EvidencePlan, type PlannedRun,
+  applyEvidencePlans, applyPointerRuns, comparable, compareRoundOrder, conservationProblem, evidenceSwaps,
+  planEvidenceMove, reuseEvidenceRuns, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, type EvidencePlan, type PlannedRun, type PointerRestoration,
   type RoundBlock, type RoundOrder,
 } from "./compaction.js";
 import { freedIdList, movesFreeNothing } from "./drop.js";
@@ -155,16 +155,6 @@ export const FREED_REASON = "would free referenced ids";
 /** The archive's frames, for the freed-id check. */
 type ArchivedFrames = () => ParsedArchive["frames"];
 
-/** 1-based marker line of each run's pointer block in the applied candidate, with the payload it replaced. */
-function pointerPositions(plans: EvidencePlan[], frames: Map<PlannedRun, FrameInput>): { pointerLine: number; payload: string[] }[] {
-  let shift = 0;
-  return plans.flatMap((plan) => plan.runs).sort((a, b) => a.from - b.from).map((run) => {
-    const pointerLine = run.from + shift + run.pointer.length;
-    shift += run.pointer.length - (run.to - run.from);
-    return { pointerLine, payload: frames.get(run)!.payload };
-  });
-}
-
 /**
  * `--keep-latest N` over every open issue (shared by `body --all-open`,
  * `compact --bodies` and `check`'s compaction report): merged rows, unordered
@@ -275,7 +265,7 @@ function freeingPlans(ledger: ReturnType<typeof parseLedger>, plans: EvidencePla
 export type EvidenceCandidate = {
   frames: FrameInput[];
   candidate: string[];
-  restored: { pointerLine: number; payload: string[] }[];
+  restored: PointerRestoration[];
   report?: string;
   items: ReturnType<typeof evidenceItem>[];
   reused?: string[];
@@ -318,20 +308,24 @@ export function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, li
   const reused = [...frameOf.keys()].filter(run => run.reused).map(run => run.sha256);
   const report = (preview.length > 0 ? preview.join("\n") + "\n" : "") + reuseReport(reused) || undefined;
   if (frames.length === 0) return { frames, candidate: lines, restored: [], report, items };
-  const candidate = applyEvidencePlans(lines, plans);
-  let restored = pointerPositions(plans, frameOf);
+  const applied = applyPointerRuns(ledger, lines, [...frameOf.keys()]);
+  const { candidate } = applied;
+  let { restored } = applied;
   const parsed = structuralView(candidate, ledger.finalNewline);
   const found = new Set(inPlaceMarkers(parsed).filter(({ kind }) => kind === "evidence").map(({ line }) => line));
   if (restored.some(({ pointerLine }) => !found.has(pointerLine))) return fallbackOrRefuse("an evidence pointer would not be readable; nothing moved");
   if (snapshot) {
     const afterFrames = reuseAfter(snapshot, frames);
-    const wanted = new Set(restored.map(({ pointerLine }) => pointerLine));
+    const wanted = new Map(restored.map((entry) => [entry.pointerLine, entry]));
     const readBack: typeof restored = [];
     for (const plan of plans) {
       if (!plan.runs.length) continue;
       const swaps = evidenceSwaps(parsed, plan.id, afterFrames, "compact");
       if ("error" in swaps) return fallbackOrRefuse(swaps.error);
-      for (const swap of swaps.swaps) if (wanted.has(swap.marker + 1)) readBack.push({ pointerLine: swap.marker + 1, payload: swap.frame.payload });
+      for (const swap of swaps.swaps) {
+        const prior = wanted.get(swap.marker + 1);
+        if (prior) readBack.push({ ...prior, payload: swap.frame.payload });
+      }
     }
     if (readBack.length !== wanted.size || !uniqueArchiveClaims(parsed) || conservationProblem(lines, candidate, readBack)) {
       return fallbackOrRefuse("the proposed evidence pointers do not restore the original bytes");

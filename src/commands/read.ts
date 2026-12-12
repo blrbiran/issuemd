@@ -15,6 +15,7 @@
 // A test can prove this module did not load for `--version`/`--help` without
 // changing any normal output (the marker is opt-in and goes to stderr).
 if (process.env.ISSUEMD_TEST_TRACE_IMPORTS === "1") process.stderr.write("commands/read\n");
+import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { archiveIndexEnabled } from "../archive-index-config.js";
 import { readIndexedBodyFrame } from "../archive-index-bridge.js";
@@ -54,7 +55,7 @@ import {
   type ListedIssue,
 } from "../ledger-read.js";
 import { inspectLedger, issueReadDiagnostics } from "../ledger-read-use-cases.js";
-import { archivedCitations, findColumns, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
+import { archivedCitations, findColumns, findExpungeExports, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
 import type { LedgerDocument } from "../ledger-document.js";
 import { mayContainFence } from "../scan.js";
 import { visibleStamp } from "../round-stamps.js";
@@ -270,9 +271,12 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
   // and makes the scope incomplete; a missing one is simply not there.
   let matches: SearchMatch[];
   let scope: ReturnType<typeof findScope>;
+  const ledgerPath = v["include-expunged"] && file !== "-" ? realpathSync(file) : undefined;
+  const exportHits = v["include-expunged"] ? findExpungeExports(ledger,
+    ledgerPath === undefined ? undefined : { dir: dirname(ledgerPath), name: basename(ledgerPath) }, pattern, !!v.json || !!v.positions) : undefined;
   if (file === "-") {
     matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, undefined);
-    scope = findScope(ledger, { frames: 0, skipped: false });
+    scope = findScope(ledger, { frames: 0, skipped: false }, exportHits?.targets);
   } else {
     // One pass: ledger hits come first, then the verification scan reports every
     // validated payload line and `find` appends the matching archive hits from
@@ -318,16 +322,28 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
       frame(frame) { seen.add(`${frame.kind}\0${frame.key}\0${frame.sha256}`); },
     });
     if ("value" in read) {
-      scope = findScope(ledger, { frames: read.value.frames, skipped: false });
+      scope = findScope(ledger, { frames: read.value.frames, skipped: false }, exportHits?.targets);
     } else {
       const skipped = read.missing !== true && (read.name != null || read.problem != null);
       matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, undefined);
-      scope = findScope(ledger, { frames: 0, skipped });
+      scope = findScope(ledger, { frames: 0, skipped }, exportHits?.targets);
     }
   }
+  // Recorded exports come last: the ledger, then its archive, then the files
+  // the ledger says it retired rows into (dogfood #340).
+  for (const hit of exportHits?.matches ?? []) matches.push(hit);
   const output = { file, snapshot: loaded.textSnapshot(), diagnostics: { errors, warnings: v.json ? warnings.map(advisoryWarningJson) : warnings }, scope, matches };
-  const stderr = structureNote(errors) + (!v.json && scope.expungedTargetsNotSearched
-    ? `note: ${scope.expungedTargetsNotSearched} recorded expunge destination(s) not searched; see issuemd check FILE --json\n` : "");
+  let stderr = structureNote(errors);
+  if (!v.json) {
+    if (exportHits) {
+      for (const target of exportHits.targets) {
+        const detail = target.status === "searched" ? ` (${target.matches} matches)` : target.reason ? ` (${target.reason})` : "";
+        stderr += `note: expunge destination ${JSON.stringify(target.path)}: ${target.status}${detail}\n`;
+      }
+    } else if (scope.expungedTargetsNotSearched) {
+      stderr += `note: ${scope.expungedTargetsNotSearched} recorded expunge destination(s) not searched; pass --include-expunged to search verified exports\n`;
+    }
+  }
   const chunks = streamOutput ? findOutputChunks(output, !!v.json, !!v.positions) : undefined;
   return chunks
     ? { code: 0, stdout: "", stderr, stdoutChunks: chunks }

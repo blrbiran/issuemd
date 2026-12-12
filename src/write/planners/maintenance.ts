@@ -24,7 +24,7 @@ import { removeAppendixBlock } from "../../blank-lines.js";
 import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
 import { expungedRefusal } from "../../cli-shared.js";
 import { receiptIds } from "../../cli-format.js";
-import { inventoryExpungeTo, setExpungeTo } from "../../expunge-to.js";
+import { differentExpungeAliasPath, inventoryExpungeTo, setExpungeTo } from "../../expunge-to.js";
 import { expungeConservationProblem, planExpunge, targetTailDiff } from "../../expunge.js";
 import { expungeOperationDestination, sameExpungePlace } from "../../expunge-destination.js";
 
@@ -193,9 +193,11 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
   const targetReceipt = `${receiptIds(named, json)} → ${to} (${bulk ? `${scale}; ${remaining}` : ""}`;
   const how = !prepared.current ? "creates the file" : prepared.appendedRows === plan.rows.length ? "appends" : `appends ${prepared.appendedRows}; ${plan.rows.length - prepared.appendedRows} already there`;
   const carried = plan.attachments.map(({ id, chunks }) => `  #${id} attachments: ${chunks.reduce((total, chunk) => total + chunk.length, 0)} line(s) in ${chunks.length} block(s) → '## Attachments of #${id}'\n`).join("");
+  const alternate = dry ? differentExpungeAliasPath(file, prepared.path, prepared.recordedPath) : undefined;
   const report = `${dry ? "preview: " : ""}expunge ${receiptIds(named, json)}: ${scale} → ${to} (${remaining}+${prepared.addedBytes} bytes, ${how})\n` +
     plan.rows.map((row) => `  ${row}\n`).join("") + carried +
-    `  ${dry ? "records" : "recorded"} the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)\n`;
+    `  ${dry ? "records" : "recorded"} the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)\n` +
+    (alternate === undefined ? "" : `  writes to ${JSON.stringify(prepared.path)}; interpreting the marker from the supplied directory would give ${JSON.stringify(alternate)}\n`);
   const removedLine = (line: number) => plan.removed.some(({ start, end }) => line >= start && line <= end);
   const extra = {
     expunged: plan.ids,

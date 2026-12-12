@@ -3,11 +3,12 @@ import { IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
-import { inventoryExpungeTo } from "./expunge-to.js";
+import { inventoryExpungeTo, visitExpungeExport } from "./expunge-to.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts, type LineRepairFacts } from "./hash-scan.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
 import { testStage } from "./io.js";
+import { resolve } from "node:path";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type SourceRange = { start: number; end: number; id?: string; table?: TableKind; where: "body" | "archive" | "evidence" | "close-note" };
@@ -16,7 +17,7 @@ export type SearchMatch = {
   /** null only for a section frame in the archive file, which belongs to no issue (round 37 §7). */
   /** Absent only for a section frame in the archive file: it belongs to no issue, so to no table. */
   id: string | null; table?: TableKind | "expunged"; line: number;
-  where: "id" | "summary" | "criteria" | "body" | "archive" | "evidence" | "close-note" | "reference" | "archive-file";
+  where: "id" | "summary" | "criteria" | "body" | "archive" | "evidence" | "close-note" | "reference" | "archive-file" | "expunge";
   text: string; column: number; columns: number[];
   /** archive-file hits only: the frame kind and the archive file name; `line` is a line of that file. */
   kind?: string; file?: string;
@@ -688,19 +689,60 @@ export type FindScope = {
   frames: number; framesSkipped: number;
   /** Frames searched in the archive file; skipped is true when it exists but could not be read. */
   archiveFrames: number; archiveFileSkipped: boolean;
-  /** Count of recorded expunge exports outside the search scope, when nonzero. */
+  /** Per-target outcome when --include-expunged was requested. */
+  expungeTargets?: { path: string; status: "searched" | "missing" | "skipped" | "not-searched"; reason?: string; matches?: number }[];
+  /** Count of recorded exports outside the search scope, when nonzero. */
   expungedTargetsNotSearched?: number;
   complete: boolean;
 };
+
+type ExpungeTargetHits = { targets: NonNullable<FindScope["expungeTargets"]>; matches: SearchMatch[] };
+
+/** Scan each distinct recorded path once, withholding hits until the read is verified. */
+export function findExpungeExports(ledger: Ledger, location: { dir: string; name: string } | undefined, pattern: string, allPositions: boolean): ExpungeTargetHits {
+  const paths = new Map<string, Set<string>>();
+  for (const { path, ids } of inventoryExpungeTo(ledger).records) {
+    const known = paths.get(path) ?? new Set<string>();
+    for (const id of ids) known.add(String(id));
+    paths.set(path, known);
+  }
+  const targets: ExpungeTargetHits["targets"] = [];
+  const matches: SearchMatch[] = [];
+  for (const [path, ids] of paths) {
+    if (!location) {
+      targets.push({ path, status: "not-searched", reason: "stdin has no ledger directory" });
+      continue;
+    }
+    const start = matches.length;
+    const result = visitExpungeExport(resolve(location.dir, path), location.name, ids, (text, line, id) => {
+      if (!text.includes(pattern)) return;
+      const columns = findColumns(text, pattern, text, undefined, allPositions);
+      matches.push({ id, table: "expunged", line, where: "expunge", file: path, text, column: columns[0]!, columns });
+    });
+    if (result.status === "searched") targets.push({ path, ...result, matches: matches.length - start });
+    else {
+      matches.length = start;
+      targets.push({ path, ...result });
+    }
+  }
+  return { targets, matches };
+}
 
 /**
  * What `find` searched, so an empty result can be told apart from "the place
  * you meant was never searched" (dogfood #181). `complete` is not "every line
  * of the file": appendix prose, the preamble and the guide sections are out of
  * find's scope by design. It is "every region find intends to search was
- * searched" — an unreadable row or an unowned archive makes it false.
+ * searched" — an unreadable row, an unowned archive or an unreadable expunge
+ * export makes it false.
+ *
+ * Requested exports must all be verified and searched for the scope to be complete.
  */
-export function findScope(ledger: Ledger, archive: { frames: number; skipped: boolean } = { frames: 0, skipped: false }): FindScope {
+export function findScope(
+  ledger: Ledger,
+  archive: { frames: number; skipped: boolean } = { frames: 0, skipped: false },
+  exports?: FindScope["expungeTargets"],
+): FindScope {
   const ranges = sourceRanges(ledger);
   const bodies = ranges.filter((range) => range.where === "body" && range.id).length;
   const archives = ranges.filter((range) => range.where === "archive" && range.id).length;
@@ -717,7 +759,9 @@ export function findScope(ledger: Ledger, archive: { frames: number; skipped: bo
   const tableParsed = (table: "open" | "closed") =>
     ledger.sections.some((section) => section.level === 2 && section.title === (table === "open" ? "索引" : "已关闭"));
   const errors = ledger.errors.filter(({ code }) => code.startsWith("E1")).length;
-  const expungedTargetsNotSearched = new Set(inventoryExpungeTo(ledger).records.map(({ path }) => path)).size;
+  const notSearched = exports === undefined
+    ? new Set(inventoryExpungeTo(ledger).records.map(({ path }) => path)).size
+    : exports.filter(({ status }) => status === "not-searched").length;
   return {
     summaries: ledger.rows.open.length,
     criteria: ledger.rows.closed.length,
@@ -728,8 +772,10 @@ export function findScope(ledger: Ledger, archive: { frames: number; skipped: bo
     framesSkipped,
     archiveFrames: archive.frames,
     archiveFileSkipped: archive.skipped,
-    ...(expungedTargetsNotSearched ? { expungedTargetsNotSearched } : {}),
-    complete: !expungedTargetsNotSearched && ledger.unreadable.length === 0 && archivesSkipped === 0 && framesSkipped === 0 && errors === 0 && tableParsed("open") && tableParsed("closed") &&
-      !archive.skipped,
+    ...(exports !== undefined ? { expungeTargets: exports } : {}),
+    ...(notSearched ? { expungedTargetsNotSearched: notSearched } : {}),
+    complete: notSearched === 0 && (exports?.every(({ status }) => status === "searched") ?? true) &&
+      ledger.unreadable.length === 0 && archivesSkipped === 0 && framesSkipped === 0 && errors === 0 &&
+      tableParsed("open") && tableParsed("closed") && !archive.skipped,
   };
 }

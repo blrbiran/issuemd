@@ -4,7 +4,7 @@ import { idText, parseId } from "./issue-id.js";
 export const MAX_COMPACT_INTENT_TOKEN = 16 * 1024;
 type CompactIntentKind = "evidence" | "section" | "criteria" | "close-note";
 type IntentPointer = { key: string; sha16: string };
-export type CompactIntentItem = { kind: CompactIntentKind; selector: string; labels: string[]; sha256: string; pointers: IntentPointer[] };
+export type CompactIntentItem = { kind: CompactIntentKind; selector: string; labels: string[]; sha256: string; pointers: IntentPointer[]; layout?: string };
 type CompactIntent = { snapshot: string; items: CompactIntentItem[] };
 export type DecodedCompactIntent = CompactIntent & { date: string; payload: string; hash: string };
 type CompactIntentBindings = { ledger: { real: string; parent: string }; options: object; manifest?: string };
@@ -23,7 +23,8 @@ const record = (value: unknown): value is Record<string, unknown> => typeof valu
 const exactKeys = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 
 function validItem(value: unknown): value is CompactIntentItem {
-  if (!record(value) || !exactKeys(value, ["kind", "selector", "labels", "sha256", "pointers"]) ||
+  if (!record(value) || !exactKeys(value, ["kind", "selector", "labels", "sha256", "pointers", ...(Object.hasOwn(value, "layout") ? ["layout"] : [])]) ||
+      (value.layout !== undefined && (typeof value.layout !== "string" || !HEX64.test(value.layout))) ||
       typeof value.selector !== "string" || typeof value.sha256 !== "string" || !HEX64.test(value.sha256) ||
       !Array.isArray(value.labels) || !Array.isArray(value.pointers)) return false;
   const { kind, selector, labels } = value;
@@ -36,8 +37,8 @@ function validItem(value: unknown): value is CompactIntentItem {
     typeof pointer.key === "string" && keyValid(pointer.key) && typeof pointer.sha16 === "string" && HEX16.test(pointer.sha16));
 }
 
-const canonicalItem = ({ kind, selector, labels, sha256, pointers }: CompactIntentItem): CompactIntentItem =>
-  ({ kind, selector, labels, sha256, pointers: pointers.map(({ key, sha16 }) => ({ key, sha16 })) });
+const canonicalItem = ({ kind, selector, labels, sha256, pointers, layout }: CompactIntentItem): CompactIntentItem =>
+  ({ kind, selector, labels, sha256, pointers: pointers.map(({ key, sha16 }) => ({ key, sha16 })), ...(layout === undefined ? {} : { layout }) });
 
 function canonicalIntent(intent: CompactIntent): string {
   return JSON.stringify({ snapshot: intent.snapshot, items: intent.items.map(canonicalItem) });

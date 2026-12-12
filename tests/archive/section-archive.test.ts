@@ -51,6 +51,17 @@ const checkCodes = async (path: string) => {
   return [...json.errors, ...json.warnings].map((diagnostic: { code: string }) => diagnostic.code);
 };
 
+test.skipIf(!archiveWrites)("a later section move shares its label across an empty line", async () => {
+  const f = fresh(withSection(["First payload"]));
+  expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
+  writeFileSync(f.path, read(f.path).replace("\n## 附录\n", "\nSecond payload\n\n## 附录\n"));
+  expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
+  expect(read(f.path).match(/^\*\*外移记录(?: \d+)?\*\*/gm)).toHaveLength(1);
+  expect(await checkCodes(f.path)).not.toContain("W278");
+  expect((await section(f.path, "复核记录", "--from-archive")).code).toBe(0);
+  expect(read(f.path)).toBe(withSection(["First payload", "", "Second payload"]));
+});
+
 test.skipIf(!archiveWrites)("H2 moves with its H3s, heading stays, no W203", async () => {
   const original = withSection();
   const f = fresh(original);
@@ -119,10 +130,12 @@ test.skipIf(!archiveWrites)("second move takes only content after the last point
   writeFileSync(f.path, grown);
 
   const dry = await run(["section", f.path, "复核记录", "--to-archive", "--dry-run"]);
-  expect(dry.stderr).toMatch(/\(3 lines, [\d,]+ bytes\) as \*\*外移记录 2\*\*/);
+  expect(dry.stderr).toMatch(/\(3 lines, [\d,]+ bytes\) as \*\*外移记录\*\*/);
+  expect(dry.stderr).toContain("extend the existing pointer block");
   expect((await section(f.path, "复核记录", "--to-archive")).code).toBe(0);
   const text = read(f.path);
-  expect(text).toContain(`${firstMarker[0]}\n**外移记录 2**：本节 3 行`);
+  expect(text).toContain(`${firstMarker[0]}<!-- issuemd:archived kind=section `);
+  expect(text).not.toContain("**外移记录 2**");
   expect(text).not.toContain("新的一段");
   // The key is the first move's: one section, one key.
   expect(text.match(new RegExp(`key=${firstMarker[1]}`, "g"))).toHaveLength(2);

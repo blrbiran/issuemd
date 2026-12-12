@@ -100,6 +100,19 @@ test.skipIf(!archiveWrites)("dry-run reports excerpts and frame headers without 
   expect(Array.isArray(json.warnings)).toBe(true);
 });
 
+test.skipIf(!archiveWrites).each(["\n", "\r\n"])("adjacent evidence moves share a label and restore each byte (%j)", async (eol) => {
+  const labels = ["第一轮复核（2026-11-01）", "第二轮复核（2026-11-10）", "第三轮复核（2026-11-20）"];
+  const original = with2(canonical, ["", ...labels.map((label, index) => `**${label}**：证据 ${index + 1}。`).join("\n\n").split("\n")])
+    .replaceAll("\n", eol);
+  const f = fresh(original);
+  for (const label of labels) expect((await apply(f.path, ["2", "--to-archive", "--block", label])).code).toBe(0);
+  expect(read(f.path).match(/^\*\*外移记录(?: \d+)?\*\*/gm)).toHaveLength(1);
+  expect(read(f.path).match(/^<!-- issuemd:archived kind=evidence /gm)).toHaveLength(3);
+  expect((await run(["check", f.path, "--strict"])).code).toBe(0);
+  expect((await apply(f.path, ["2", "--from-archive"])).code).toBe(0);
+  expect(read(f.path)).toBe(original);
+});
+
 test.skipIf(!archiveWrites)("apply then from-archive is byte-identical", async () => {
   const original = with2();
   const f = fresh(original);

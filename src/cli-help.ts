@@ -23,7 +23,7 @@ export const COMMANDS = {
   list: { mode: "read", usage: "issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--with-body [--fields LIST|all]]]", options: ["status", "priority", "closed", "all", "expand", "json", "ids-only", "with-body", "fields"] },
   show: { mode: "read", usage: "issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]", options: ["json", "label", "occurrence", "archived", "body-only"] },
   counts: { mode: "read", usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
-  find: { mode: "read", usage: "issuemd find    FILE PATTERN [--json] [--positions]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions"] },
+  find: { mode: "read", usage: "issuemd find    FILE PATTERN [--json] [--positions] [--include-expunged]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions", "include-expunged"] },
   limits: {
     mode: "by-id",
     usage: "issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--json]\n" +
@@ -34,7 +34,7 @@ export const COMMANDS = {
   new: { mode: "write", usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-empty-body", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   close: { mode: "write", tagId: true, usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]\n" +
     "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] (--dry-run | --if-unchanged S[-I]) [--json]\n" +
-    "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto] (--dry-run | --if-unchanged S-I) [--json]\n" +
+    "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto | --summary none] (--dry-run | --if-unchanged S-I) [--json]\n" +
     "                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
     "                or: issuemd close FILE ID --notes-to-archive --keep-latest N (--dry-run | --if-unchanged S-I) [--json]",
   options: ["status", "criteria", "criteria-file", "replace-archived-criteria", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "notes-to-archive", "keep-latest", "if-plan", "dry-run", "archive-patch", "if-unchanged", "json"] },
@@ -96,6 +96,7 @@ const statusesOf = (kind: "open" | "closed") => Object.entries(STATUS_CLASSES).f
 const OPTION_HELP: Record<string, string> = {
   json: "--json                    machine-readable JSON: read views, and a one-line receipt envelope for write commands",
   positions: "--positions               find: include source column numbers in text output",
+  "include-expunged": "--include-expunged        find: also search recorded exports whose owner and exported rows can be verified",
   version: "--version                 print the installed package version and the running build directory",
   // Built from the one advisory set so help cannot drift from check (dogfood #207).
   strict: `--strict                  check: fail on warnings except the advisory set (${[...STRICT_EXEMPT_WARNINGS].sort().join(", ")})`,
@@ -143,8 +144,8 @@ const OPTION_HELP: Record<string, string> = {
     "                            write the new cell and drop the criteria pointer (the frame stays; check reports it as\n" +
     "                            W279 until the text is restored or moved again). Without it such a rewrite exits 2;\n" +
     "                            show FILE ID --archived reads the archived text, reopen puts it back into the body",
-  summary: "--summary <TEXT|auto>     close --criteria-to-archive: the short cell text (one line; '|' is escaped);\n" +
-    "                            auto (the default) writes 「N 条判据」; a summary longer than the cell warns",
+  summary: "--summary <TEXT|auto|none> close --criteria-to-archive: the short cell text (one line; '|' is escaped);\n" +
+    "                            auto writes 「N 条判据」; none writes only （全文已外移）; longer cells warn",
   "criteria-manifest": "--criteria-manifest <path> close: move several closed criteria cells in one commit; the manifest is\n" +
     "                            [{\"id\": \"191\", \"summary\": \"TEXT\" | null}] (null = auto), or {\"version\": 1, \"items\": [...]};\n" +
     "                            any bad item writes nothing; preview with --dry-run, apply with --if-plan;\n" +

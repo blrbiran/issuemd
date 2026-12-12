@@ -18,6 +18,7 @@ import { decodeCompactIntent, intentDateCurrent } from "../compact-intent.js";
 import { COMMANDS } from "../cli-help.js";
 import { badIdText, err, CliResult } from "../cli-result.js";
 import { localDate } from "../local-date.js";
+import { operationDigest } from "../preview-operation.js";
 import { ifUnchangedNotHere, labelArgument, manifestInput, readCriteriaFile } from "./write-shared.js";
 import { needsFullToken, needsPreview, planBound } from "../write/text.js";
 
@@ -259,6 +260,7 @@ export function cmdSection(context: RunContext, rest: string[], v: Values): CliR
   const occurrence = parseOccurrence(v, "section");
   // The archive modes report a bad --occurrence before the ledger opens; --drop after (today's order).
   const input = mode !== "drop" && typeof occurrence === "object" ? occurrence : { mode, title, occurrence };
+  if (mode === "to-archive") context.operation = operationDigest("section", rest.slice(1), { ...v, pointerLayout: "2" });
   return executeWrite(context, file, !!v["dry-run"],
     {
       ...previewRequired(message, mode === "from-archive" ? undefined : needsFullToken("issuemd section", mode === "drop" ? "delete" : "move")),

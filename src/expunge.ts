@@ -37,7 +37,7 @@ import { fsyncDir, fsyncFile, readBytesNoFollow, testStage, writeBufferAtomicall
 import { compareIds, idText, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
 import {
   archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, bodyBlocks, expungedIds, inPlaceMarkers, isLedger, lostRecordLines, lostRecordOwner,
-  mergeTargetOf, POINTER_LABEL_LINE, prunableArchive, setIdMarker, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
+  mergeTargetOf, parseArchivedMarker, POINTER_LABEL_LINE, prunableArchive, setIdMarker, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
 } from "./ledger.js";
 import { findRow, spanText } from "./ledger-read.js";
 import { unifiedDiff } from "./write.js";
@@ -247,7 +247,10 @@ function attachmentRanges(ledger: Ledger, notes: ReturnType<typeof inventoryClos
     if (bodies.some((block) => line > block.line && line <= block.end)) {
       return { refusal: `has an evidence pointer inside another issue's body (L${line}); move it by hand first` };
     }
-    const label = POINTER_LABEL_LINE.test(ledger.lines[line - 2] ?? "") && !(ledger.lines[line] ?? "").startsWith("<!-- issuemd:archived ");
+    const next = parseArchivedMarker(ledger.lines[line] ?? "");
+    const sameBlock = next?.kind === "evidence" && next.id === id;
+    const label = POINTER_LABEL_LINE.test(ledger.lines[line - 2] ?? "") &&
+      (sameBlock || !(ledger.lines[line] ?? "").startsWith("<!-- issuemd:archived "));
     ranges.push({ start: label ? line - 1 : line, end: line });
   }
   for (const record of inventoryCriteriaItemsRecords(ledger).records) if (record.id === id) ranges.push({ start: record.start, end: record.end });

@@ -62,6 +62,23 @@ test("expunge and check agree on the destination through a symlinked directory",
   expect(recordLines(file)).toEqual(['<!-- issuemd:expunged-to: 5-6 path="closed.md" -->']);
 });
 
+test.skipIf(skipOnWin32("POSIX directory alias"))("preview and check describe differing export paths through a ledger alias", async () => {
+  const file = fixture();
+  const via = join(root, "via");
+  mkdirSync(via);
+  symlinkSync(dirname(file), join(via, "ledger"), "dir");
+  const alias = join(via, "ledger", "issues.md");
+  const target = join(root, "separate-export.md");
+  const { plan } = await expunge(alias, target, "5");
+  expect(plan.report).toContain(target);
+  expect(plan.report).toContain(join(via, "separate-export.md"));
+  const throughAlias = await checkJson(alias);
+  expect(throughAlias.expunged[0].exists).toBe(true);
+  expect(throughAlias.warnings).toContainEqual(expect.objectContaining({ code: "W287", advisory: true,
+    message: expect.stringContaining("uses the real ledger directory") }));
+  expect((await checkJson(file)).warnings).toEqual([]);
+});
+
 test.skipIf(skipOnWin32("POSIX walks a symlink before applying .."))("expunge resolves the destination's symlink before its parent segment", async () => {
   const outside = join(root, "outside");
   mkdirSync(join(outside, "inner"), { recursive: true });
@@ -181,12 +198,77 @@ test.each(["directory", "other ledger"])("check reports a bad expunge target: %s
   expect(report.expunged[0].exists).toBe(true);
 });
 
-test("find says that recorded expunge destinations were not searched", async () => {
+test("find searches a recorded expunge destination and reports what it read", async () => {
   const file = fixture();
   await expunge(file, join(dirname(file), "closed.md"), "5");
-  const result = await run(["find", file, "unlikely search term", "--json"]);
-  expect(JSON.parse(result.stdout).scope).toMatchObject({ complete: false, expungedTargetsNotSearched: 1 });
-  expect((await run(["find", file, "unlikely search term"])).stderr).toContain("expunge destination(s) not searched");
+  const defaultRead = JSON.parse((await run(["find", file, "支持 IE11", "--json"])).stdout);
+  expect(defaultRead.scope).toMatchObject({ complete: false, expungedTargetsNotSearched: 1 });
+  expect(defaultRead.matches).toEqual([]);
+  const hit = JSON.parse((await run(["find", file, "支持 IE11", "--include-expunged", "--json"])).stdout);
+  expect(hit.scope).toMatchObject({ complete: true, expungeTargets: [{ path: "closed.md", status: "searched", matches: 1 }] });
+  expect(hit.scope.expungedTargetsNotSearched).toBeUndefined();
+  expect(hit.matches).toContainEqual(expect.objectContaining({ id: "5", table: "expunged", where: "expunge", file: "closed.md" }));
+  // "Searched, not found" is distinguishable from "not searched" (dogfood #340).
+  const miss = JSON.parse((await run(["find", file, "unlikely search term", "--include-expunged", "--json"])).stdout);
+  expect(miss.scope).toMatchObject({ complete: true, expungeTargets: [{ status: "searched", matches: 0 }] });
+  expect(miss.matches).toEqual([]);
+  expect((await run(["find", file, "unlikely search term", "--include-expunged"])).stderr).toContain("searched (0 matches)");
+});
+
+test("find attributes attachment text in a recorded export to its issue", async () => {
+  // A carried evidence block becomes `## Attachments of #N` in the export; its
+  // lines belong to N even though they are not table rows (dogfood #340).
+  const dir = join(root, String(++sequence));
+  mkdirSync(dir);
+  const file = join(dir, "issues.md");
+  const source = join(dir, "body.md");
+  writeFileSync(file, canonical);
+  writeFileSync(source, "**现象**：例子。\n\n**现场**：字节保留\n\n**验收判据**：保留原文。\n");
+  const created = await run(["new", file, "--title", "证据", "--body-file", source, "--json"]);
+  expect(created.code).toBe(0);
+  const id = String(JSON.parse(created.stdout).id);
+  expect((await run(["body", file, id, "--move-evidence", "现场"])).code).toBe(0);
+  expect((await run(["close", file, id, "--keep-body"])).code).toBe(0);
+  await expunge(file, join(dir, "closed.md"), id);
+  const evidence = JSON.parse((await run(["find", file, "字节保留", "--include-expunged", "--json"])).stdout);
+  expect(evidence.matches).toEqual([expect.objectContaining({ id, where: "expunge" })]);
+});
+
+test("find from stdin cannot locate a recorded export and says so", async () => {
+  const file = fixture();
+  await expunge(file, join(dirname(file), "closed.md"), "5");
+  const bin = fileURLToPath(new URL("../../bin/issuemd.ts", import.meta.url));
+  const result = spawnSync(process.execPath, [bin, "find", "-", "unlikely search term", "--include-expunged", "--json"], {
+    input: readFileSync(file, "utf8"), encoding: "utf8",
+  });
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout).scope).toMatchObject({
+    complete: false, expungedTargetsNotSearched: 1, expungeTargets: [{ status: "not-searched" }],
+  });
+});
+
+test("find counts an unreadable recorded export as skipped, not searched", async () => {
+  const file = fixture();
+  const target = join(dirname(file), "closed.md");
+  await expunge(file, target, "5");
+  const search = async () => JSON.parse((await run(["find", file, "支持 IE11", "--include-expunged", "--json"])).stdout);
+  renameSync(target, target + ".saved");
+  expect((await search()).scope).toMatchObject({ complete: false, expungeTargets: [{ status: "missing" }] });
+  mkdirSync(target);
+  expect((await search()).scope).toMatchObject({ complete: false, expungeTargets: [{ status: "skipped" }] });
+});
+
+test("find skips an export with an unverified owner or incomplete table", async () => {
+  const file = fixture();
+  const target = join(dirname(file), "closed.md");
+  await expunge(file, target, "5");
+  const original = readFileSync(target, "utf8");
+  for (const invalid of [original.replace("issues.md", "foreign.md"), original.replace(row5, "")]) {
+    writeFileSync(target, invalid);
+    const result = JSON.parse((await run(["find", file, "支持 IE11", "--include-expunged", "--json"])).stdout);
+    expect(result.scope).toMatchObject({ complete: false, expungeTargets: [{ status: "skipped" }] });
+    expect(result.matches).toEqual([]);
+  }
 });
 
 test("a missing target reports W287 at the record line and passes strict check", async () => {

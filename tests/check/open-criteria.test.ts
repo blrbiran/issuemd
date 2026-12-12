@@ -17,6 +17,25 @@ async function fixture(body: string) {
   return file;
 }
 
+test("a reviewed body replacement can empty criteria and keep a writable heading", async () => {
+  const file = await fixture(`**现象**：Evidence\n\n${original}`);
+  const input = `${file}.replacement`;
+  writeFileSync(input, "**现象**：Revised evidence\n");
+  const args = ["body", file, "2", "--body-file", input, "--drop-criteria"];
+  const before = readFileSync(file);
+  const preview = await run([...args, "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  expect(readFileSync(file)).toEqual(before);
+  const token = JSON.parse(preview.stdout).ifUnchanged;
+  const applied = await run([...args, "--if-unchanged", token]);
+  expect(applied.code).toBe(0);
+  const body = await run(["show", file, "2", "--body-only"]);
+  expect(body.stdout).toBe("**现象**：Revised evidence\n\n**验收判据**\n");
+  expect(applied.stderr).not.toContain("removed non-empty block(s)");
+  expect((await run(["criteria", file, "2", "--criteria", "A new criterion"])).code).toBe(0);
+  expect((await run(["show", file, "2", "--body-only"])).stdout).toContain("**验收判据**：A new criterion");
+});
+
 test("criteria replaces the owned list and preserves all surrounding ledger bytes", async () => {
   const file = await fixture(`**现象**：Evidence\n\n${original}\n\n**复核记录**：Keep me`);
   const before = readFileSync(file, "utf8");

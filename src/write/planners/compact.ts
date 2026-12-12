@@ -94,7 +94,8 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
     return err(`${verb}: nothing written:\n${refusals.map(({ line }) => `  ${line}`).join("\n")}\n`, code);
   }
   const stale = `${verb}: the ledger, the options or the manifest changed since the preview ${planBound(file)}\n`;
-  const legacy = compactPlanToken(loaded.snapshot, options, binding.manifest, binding.ledger, date, given != null ? parsePlanToken(given) : undefined);
+  const legacyOptions = logical.some(({ layout }) => layout !== undefined) ? { ...options, pointerLayout: 2 } : options;
+  const legacy = compactPlanToken(loaded.snapshot, legacyOptions, binding.manifest, binding.ledger, date, given != null ? parsePlanToken(given) : undefined);
   if (given != null && !intent && given !== legacy) return snap.retryPreview(stale, "plan-changed");
   const encoded = dry ? encodeCompactIntent(date, { snapshot: loaded.snapshot, items: logical }, binding) : undefined;
   const oversized = encoded !== undefined && encoded.length > MAX_COMPACT_INTENT_TOKEN;

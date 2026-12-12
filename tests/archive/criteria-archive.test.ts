@@ -60,6 +60,18 @@ async function moveOut(path: string, id: string, ...extra: string[]) {
   return { preview, applied };
 }
 
+test.skipIf(!archiveWrites)("summary none keeps the moved marker and the original criteria readable", async () => {
+  const f = await closedLedger();
+  const before = (await show(f.path, "2")).criteriaItems;
+  await moveOut(f.path, "2", "--summary", "none");
+  const after = await show(f.path, "2");
+  expect(after.criteria).toBe("（全文已外移）");
+  expect(after.criteriaItems).toEqual(before);
+  expect(codesOf(await checkJson(f.path))).not.toContain("W278");
+  unlinkSync(f.archive);
+  expect(codesOf(await checkJson(f.path))).toContain("W278");
+});
+
 test.skipIf(!archiveWrites)("criteriaItems unchanged after move (with record, without record, kept body)", async () => {
   const f = await closedLedger();
   // #3 closed with --keep-body: its items come from the kept body's occurrences.

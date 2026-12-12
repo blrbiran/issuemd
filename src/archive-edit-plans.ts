@@ -5,8 +5,8 @@ import {
 import type { CriteriaManifestItem } from "./body-manifest.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import {
-  applySectionRun, closeNoteMoveProblem, conservationProblem,
-  planSectionMove, reuseSectionRun, sectionSwaps,
+  applyPointerRuns, closeNoteMoveProblem, conservationProblem,
+  planSectionMove, reuseSectionRun, sectionSwaps, type PointerRestoration,
 } from "./compaction.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
@@ -90,7 +90,7 @@ type SectionCandidateResult =
     run: NonNullable<Extract<ReturnType<typeof planSectionMove>, { section: unknown }>["run"]>;
     frames: FrameInput[];
     candidate: string[];
-    restoredAt: { pointerLine: number; payload: string[] }[];
+    restoredAt: PointerRestoration[];
     report: string;
     item: { level: number; [key: string]: unknown };
     sourcePointers: { key: string; sha16: string }[];
@@ -115,11 +115,7 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
       snapshot.frames.some(frame => frame.kind === "section" && frame.key === run.key && frame.sha256 === run.sha256)) {
     return { error: `section "${section.title}": cannot attribute the identical archive frame to one of the duplicate headings; distinguish their titles and preview again`, code: 3 };
   }
-  const label = run.k === 1 ? "外移记录" : `外移记录 ${run.k}`;
   const bytes = Buffer.byteLength(run.payload.join("\n"), "utf8");
-  const report = `section "${section.title}": move L${run.from + 1}–L${run.to} (${run.payload.length} lines, ${bytes.toLocaleString("en-US")} bytes) as **${label}**\n` +
-    (refs.issues.length ? `issue references in it: ${refs.issues.map((id) => `#${id}`).join(", ")}\n` : "") +
-    (refs.guide.length ? `guide references: ${refs.guide.map((line) => `L${line}`).join(", ")} (the heading stays, so they still resolve)\n` : "");
   const runs = snapshot && allowSplit ? reuseSectionRun(ledger, plan, snapshot.frames, snapshot.claimed) : [run];
   const frames: FrameInput[] = runs.map(({ key, payload }) => ({ kind: "section", key, date, payload, title: section.title }));
   try {
@@ -127,14 +123,16 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
   } catch (error) {
     return { error: `section "${section.title}" (L${section.from}) cannot become an archive frame: ${(error as Error).message}`, code: 2 as const };
   }
-  let candidate = lines;
-  for (const part of [...runs].reverse()) candidate = applySectionRun(candidate, part);
-  let shift = 0;
-  let restoredAt = runs.map(part => {
-    const pointerLine = part.from + part.pointer.length + shift;
-    shift += part.pointer.length - part.payload.length;
-    return { pointerLine, payload: part.payload };
-  });
+  const applied = applyPointerRuns(ledger, lines, runs);
+  const { candidate } = applied;
+  let restoredAt = applied.restored;
+  const extension = restoredAt[0]?.extension;
+  const k = extension ? Number(/^\*\*外移记录 ([1-9]\d*)\*\*/u.exec(extension.prefix[0] ?? "")?.[1] ?? 1) : run.k;
+  const label = k === 1 ? "外移记录" : `外移记录 ${k}`;
+  const report = `section "${section.title}": move L${run.from + 1}–L${run.to} (${run.payload.length} lines, ${bytes.toLocaleString("en-US")} bytes) as **${label}**\n` +
+    (extension ? "  extend the existing pointer block\n" : "") +
+    (refs.issues.length ? `issue references in it: ${refs.issues.map((id) => `#${id}`).join(", ")}\n` : "") +
+    (refs.guide.length ? `guide references: ${refs.guide.map((line) => `L${line}`).join(", ")} (the heading stays, so they still resolve)\n` : "");
   const reused = runs.filter(part => part.reused).map(part => part.sha256);
   const parsed = parseLedger(candidate.join("\n"));
   const fallbackOrRefuse = () => reused.length
@@ -144,14 +142,16 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
   if (snapshot) {
     const next = reuseAfter(snapshot, frames);
     const swaps = sectionSwaps(parsed, `${"#".repeat(section.level)} ${section.title}`, occurrence, next, "section --to-archive");
-    const selected = new Set(restoredAt.map(({ pointerLine }) => pointerLine));
+    const selected = new Map(restoredAt.map((entry) => [entry.pointerLine, entry]));
     if ("error" in swaps) return fallbackOrRefuse();
-    const proven = swaps.swaps.filter(swap => selected.has(swap.marker + 1))
-      .map(swap => ({ pointerLine: swap.marker + 1, payload: swap.frame.payload }));
+    const proven = swaps.swaps.flatMap(swap => {
+      const prior = selected.get(swap.marker + 1);
+      return prior ? [{ ...prior, payload: swap.frame.payload }] : [];
+    });
     if (proven.length !== selected.size || conservationProblem(lines, candidate, proven, "section")) return fallbackOrRefuse();
     restoredAt = proven;
   }
-  const item = { title: section.title, level: section.level, key: runs[0]!.key, from: run.from + 1, to: run.to, lines: run.payload.length, bytes, sha256: run.sha256, k: run.k, refs,
+  const item = { title: section.title, level: section.level, key: runs[0]!.key, from: run.from + 1, to: run.to, lines: run.payload.length, bytes, sha256: run.sha256, k, refs,
     ...(reused.length ? { runs: runs.map(({ from, to, sha256, reused }) => ({ from: from + 1, to, sha256, reused: !!reused })) } : {}) };
   return { section, run, frames, candidate, restoredAt, report: report + reuseReport(reused), item, reused,
     sourcePointers: plan.pointers.map(({ key, sha16 }) => ({ key, sha16 })) };
@@ -160,7 +160,7 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
 /** One part of a compaction, kept for the inverse proof before taking the lock. */
 export type CompactStep =
   | { kind: "criteria"; before: string[] }
-  | { kind: "section" | "evidence"; before: string[]; restored: { pointerLine: number; payload: string[] }[] }
+  | { kind: "section" | "evidence"; before: string[]; restored: PointerRestoration[] }
   | { kind: "close-note"; before: string[]; frames: FrameInput[] };
 
 /**

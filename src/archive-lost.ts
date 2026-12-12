@@ -25,7 +25,7 @@ import { CRITERIA_LOST_SUFFIX, CRITERIA_MOVED_SUFFIX } from "./criteria-items-re
 import { idText, parseId, spanCovers } from "./issue-id.js";
 import { checkParsedLedger, misplacedSectionMarkers } from "./ledger-check.js";
 import {
-  archivedPointers, archiveInventory, bodyBlocks, hasPointerLabel, parseLedger, inPlaceMarkers, lostRecordLine, lostRecordLines, lostRecordOwner, POINTER_LABEL_LINE,
+  archivedPointers, archiveInventory, bodyBlocks, inPlacePointerLabels, parseLedger, inPlaceMarkers, lostRecordLine, lostRecordLines, lostRecordOwner, POINTER_LABEL_LINE,
   strayEvidenceMarkers,
 } from "./ledger.js";
 import { criteriaBoundaryHints, criteriaItemsFromOccurrences, criteriaOccurrences } from "./ledger-edit.js";
@@ -119,19 +119,27 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
     const group = `${marker.kind}\0${marker.id}\0${marker.sha16}`;
     copies.set(group, (copies.get(group) ?? 0) + 1);
   }
+  const labels = inPlacePointerLabels(ledger);
+  const blockedLabels = new Set(markers.flatMap(({ kind, id, sha16, line }) => {
+    const label = labels.get(line);
+    return label !== undefined && (stray.has(line) || misplaced.has(line) || (copies.get(`${kind}\0${id}\0${sha16}`) ?? 0) > 1)
+      ? [label] : [];
+  }));
   for (const marker of markers) {
     const { kind, id, sha16, line } = marker;
+    const label = labels.get(line);
     const entry = { ...(kind === "section" ? {} : { id }), kind, key: id, sha16, line };
     const count = copies.get(`${kind}\0${id}\0${sha16}`) ?? 0;
     const why = marker.inKeptBody ? keptBodyLeftReason(quotedFile, marker.keptId ?? id)
       : stray.has(line) ? `the evidence marker for #${id} sits outside #${id}'s own open body`
       : misplaced.has(line) ? "the section marker does not follow the heading of the section it was moved from"
       : count > 1 ? `the ${kind} marker appears ${count} times; keep one`
-      : !hasPointerLabel(lines, line) ? "no **外移记录** line directly above the marker"
+      : label === undefined ? "no **外移记录** line directly above the marker"
+      : blockedLabels.has(label) ? "another marker in the same pointer block could not be converted"
       : undefined;
     if (why) { leave({ ...entry, reason: why, ...(marker.inKeptBody ? { keptId: marker.keptId ?? id } : {}) }); continue; }
     record(entry);
-    remove.add(line - 1);
+    remove.add(label!);
     dropped.add(`${kind}\0${id}\0${sha16}\0${line}`);
   }
   // A stray evidence marker outside every body is not an in-place marker; it is still W278.

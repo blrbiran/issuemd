@@ -727,6 +727,8 @@ issuemd counts FILE [--json | --markdown]
 第三十六轮起 `find` 默认也搜索归档文件（§7.2a）的帧：命中带 `where:"archive-file"`、`id`（帧的 key）、`kind`、`file`（归档文件名）与 `line`（**归档文件里**的行号）；`table` 照常给出该 id 当前所在的表。`scope` 增加 `archiveFrames`（已搜索的帧数）与 `archiveFileSkipped`（归档文件存在但读不了时为 true，此时 `complete:false`）。文本零命中时括号里多一项 `N archive-file frames`。
 第四十一轮（F2a/G2）：`find` 命中的 `table` 可为 `expunged`——命中 id 是纯数字且在 `expunged` 标记里时（其归档帧仍在归档文件中），文本输出同列同值；判定先于 open/closed。`list` 的 `table` 仍只有 open/closed。
 
+`find FILE PATTERN --include-expunged` 还搜索 `expunged-to` 记录的导出文件。路径相对于台账解析后的实际目录，和 `check` 一致。每个不同的记录路径逐行读取一次。只有归属头可核对、记录中的行齐全的导出文件才返回命中。命中来自记录编号的表行和生成附件，带 `where:"expunge"`、`table:"expunged"`、目标路径 `file` 与文件内行号。`scope.expungeTargets` 逐目标报告 `searched`（含命中数）、`missing`、`skipped` 或 `not-searched`。缺失、无法验证和 stdin 无法定位的目标都使 `complete:false`。默认搜索范围和 `expungedTargetsNotSearched` 保持原有含义。
+
 ### 7.7 `sync`
 
 只做机械修复：

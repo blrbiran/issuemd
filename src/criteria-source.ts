@@ -226,6 +226,8 @@ export function planCriteriaMove(
     const inventory = inventoryCriteriaItemsRecords(ledger);
     const recorded = criteriaItemsRecordFor(inventory, id, row.criteria);
     text = `${(recorded?.items ?? criteriaItemsFromCell(row.criteria).items).length} 条判据`;
+  } else if (summary === "none") {
+    text = CRITERIA_MOVED_SUFFIX;
   } else {
     if (/[\r\n\u2028\u2029]/.test(summary)) return { error: `#${id}: --summary must be one line (a table cell cannot hold a newline)`, code: 2 };
     text = summary.trim();

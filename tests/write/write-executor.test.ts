@@ -164,7 +164,7 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     // with a dummy filename relative to the checkout just to inspect flags.
     const previewArgs = argv(a.path);
     const expunged = ["--expunged", "--to-archive", "--criteria-to-archive", "--notes-to-archive"].some((flag) => previewArgs.includes(flag));
-    const select = previewArgs[0] === "body" && previewArgs.includes("--to-archive") && previewArgs.includes("--keep-latest");
+    const select = (previewArgs[0] === "body" || previewArgs[0] === "section") && previewArgs.includes("--to-archive");
     const dry = await runner([...previewArgs, "--dry-run"]);
     out.push(normalize(dry, a.dir, a.path, expunged, select));
     out.push(normalize(await runner([...argv(a.path), "--dry-run", "--json"]), a.dir, a.path, expunged, select));
@@ -245,7 +245,7 @@ const CASES: [string, (path: string) => string[]][] = [
   ["body replace (W280 block removal)", (path) => ["body", path, "2", "--body-file", beside(path, "b.md", "**现象**：侧栏固定 240px。\n**验收判据**：重启后保持上次宽度。\n")]],
   ["body replace with the same body", (path) => ["body", path, "3", "--body-file", beside(path, "b.md", "**现象**：导出时连续空行被折叠成一行。\n**根因**：写入前对行数组做了去空。\n**期望**：保留原样。\n**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n")]],
   ["body replace wiping the criteria (refusal)", (path) => ["body", path, "2", "--body-file", beside(path, "b.md", "**现象**：x\n")]],
-  ["body replace with --drop-criteria", (path) => ["body", path, "2", "--drop-criteria", "--body-file", beside(path, "b.md", "**现象**：x\n")]],
+  ["body replace with --drop-criteria and an explicit empty heading", (path) => ["body", path, "2", "--drop-criteria", "--body-file", beside(path, "b.md", "**现象**：x\n\n**验收判据**\n")]],
   ["body append (dated label under the criteria)", (path) => ["body", path, "2", "--append", "--body-file", beside(path, "a.md", "复测通过\n")]],
   ["body append with its own label", (path) => ["body", path, "4", "--append", "--body-file", beside(path, "a.md", "**复核记录（2026-12-01）**：帧率 58\n")]],
   ["body append --before", (path) => ["body", path, "3", "--append", "--before", "根因", "--body-file", beside(path, "a.md", "**复现**：三行空行\n")]],

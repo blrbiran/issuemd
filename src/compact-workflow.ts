@@ -5,13 +5,26 @@ import type { CriteriaManifestItem } from "./body-manifest.js";
 import { planAllOpenEvidence, planEvidenceCandidate } from "./evidence-workflow.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import type { CompactIntentItem, DecodedCompactIntent } from "./compact-intent.js";
-import { closeNoteMoveProblem, conservationProblem, planCloseNoteArchive, type CloseNoteMove } from "./compaction.js";
+import { closeNoteMoveProblem, conservationProblem, planCloseNoteArchive, type CloseNoteMove, type PointerRestoration } from "./compaction.js";
 import { archivedCriteriaPointers, type PlannedCriteriaMove } from "./criteria-source.js";
 import type { EditSource } from "./edit-plan.js";
-import { inPlaceMarkers, structuralView } from "./ledger.js";
+import { inPlaceMarkers, parseArchivedMarker, structuralView } from "./ledger.js";
 import type { ArchiveView } from "./write/snapshot.js";
 
 type Refusal = { line: string; code: number };
+
+/** Bind any retained pointer prefix the candidate would rewrite. */
+function extensionLayouts(candidate: readonly string[], restored: readonly PointerRestoration[]): Map<string, string> {
+  const byKey = new Map<string, ReturnType<typeof createHash>>();
+  for (const { pointerLine, payload, extension } of restored) {
+    if (extension === undefined) continue;
+    const { id } = parseArchivedMarker(candidate[pointerLine - 1]!)!;
+    const hash = byKey.get(id) ?? createHash("sha256");
+    hash.update(JSON.stringify([extension.prefix, payloadSha(payload)]));
+    byKey.set(id, hash);
+  }
+  return new Map([...byKey].map(([id, hash]) => [id, hash.digest("hex")]));
+}
 
 export const sectionSelector = (title: string) => {
   const text = title.trim();
@@ -121,7 +134,9 @@ export function planCompactCandidate(input: {
     }
     steps.push({ kind: "section", before: lines, restored: move.restoredAt });
     frames.push(...move.frames);
-    logical.push({ kind: "section", selector: sectionSelector(title), labels: [], sha256: move.run.sha256, pointers: move.sourcePointers });
+    const layout = extensionLayouts(move.candidate, move.restoredAt).get(move.run.key);
+    logical.push({ kind: "section", selector: sectionSelector(title), labels: [], sha256: move.run.sha256, pointers: move.sourcePointers,
+      ...(layout !== undefined ? { layout } : {}) });
     report.push(move.report.trimEnd());
     jsonItems.push({ kind: "section", ...move.item });
     lines = move.candidate;
@@ -149,6 +164,11 @@ export function planCompactCandidate(input: {
           if (evidence.report) report.push(evidence.report.trimEnd());
           for (const item of evidence.items) jsonItems.push({ kind: "evidence", ...item });
           if (evidence.frames.length > 0) {
+            const layouts = extensionLayouts(evidence.candidate, evidence.restored);
+            for (const item of logical) {
+              const layout = item.kind === "evidence" ? layouts.get(item.selector) : undefined;
+              if (layout !== undefined) item.layout = layout;
+            }
             steps.push({ kind: "evidence", before: lines, restored: evidence.restored });
             for (const frame of evidence.frames) frames.push(frame);
             lines = evidence.candidate;

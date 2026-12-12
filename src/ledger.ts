@@ -1032,6 +1032,28 @@ export function inPlaceMarkers(ledger: ReturnType<typeof parseLedger>): (Archive
  */
 const inPlaceCache = new WeakMap<readonly string[], (ArchivedPointer & { inKeptBody: boolean; keptId?: string })[]>();
 
+/** Label line for each live in-place marker, including compatible continuations. */
+export function inPlacePointerLabels(ledger: ReturnType<typeof parseLedger>): ReadonlyMap<number, number> {
+  const cached = pointerLabelCache.get(ledger.lines);
+  if (cached !== undefined) return cached;
+  const labels = new Map<number, number>();
+  let previous: ReturnType<typeof inPlaceMarkers>[number] | undefined;
+  for (const marker of inPlaceMarkers(ledger)) {
+    if (marker.inKeptBody) continue;
+    const { line, kind, id } = marker;
+    if (hasPointerLabel(ledger.lines, line)) labels.set(line, line - 1);
+    else if (previous?.line === line - 1 && previous.kind === kind && previous.id === id) {
+      const label = labels.get(previous.line);
+      if (label !== undefined) labels.set(line, label);
+    }
+    previous = marker;
+  }
+  pointerLabelCache.set(ledger.lines, labels);
+  return labels;
+}
+
+const pointerLabelCache = new WeakMap<readonly string[], ReadonlyMap<number, number>>();
+
 function computeInPlaceMarkers(ledger: ReturnType<typeof parseLedger>): (ArchivedPointer & { inKeptBody: boolean; keptId?: string })[] {
   const { lines } = ledger;
   const { hidden, inPayload, keptOwner } = markerScope(ledger);

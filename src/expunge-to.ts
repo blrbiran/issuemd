@@ -1,7 +1,8 @@
-import { readSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { readSync, realpathSync } from "node:fs";
+import { ArchiveFileLines } from "./archive-file-lines.js";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { withRegularFileNoFollow } from "./io.js";
-import { COLUMNS, formatIdRanges, idMarkerRecords, parseIdRanges, splitCells, type parseLedger } from "./ledger.js";
+import { COLUMNS, formatIdRanges, idMarkerRecords, mappingFor, parseIdRanges, splitCells, type parseLedger } from "./ledger.js";
 import { fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, rawHtmlBlockEnd } from "./scan.js";
 
 type Ledger = Pick<ReturnType<typeof parseLedger>, "lines" | "sections">;
@@ -172,6 +173,86 @@ export function inspectExpungeTarget(path: string, ledgerName: string, countRows
     if (code === "ENOENT" || code === "ENOTDIR") return { exists: false };
     return { exists: true, problem: code === "ENOTREG" ? "is not a regular file" : "could not be verified as a readable regular file" };
   }
+}
+
+type ExportSearchResult = { status: "searched" | "missing" } | { status: "skipped"; reason: string };
+
+/** Search only rows and generated attachments owned by the recorded ids. */
+export function visitExpungeExport(
+  path: string,
+  ledgerName: string,
+  ids: ReadonlySet<string>,
+  visit: (text: string, line: number, id: string) => void,
+): ExportSearchResult {
+  try {
+    return withRegularFileNoFollow(path, (fd, stat): ExportSearchResult => {
+      const cursor = new ArchiveFileLines(fd, stat.size);
+      let line = 0;
+      const next = () => {
+        line++;
+        return cursor.next()?.text;
+      };
+      if (next() !== `${EXPORT_HEADING}${ledgerName}`) return { status: "skipped", reason: "export owner could not be verified" };
+      const blank = next();
+      const header = splitCells(next() ?? "");
+      const separator = splitCells(next() ?? "");
+      const columns = mappingFor(header, header.length);
+      if (blank !== "" || columns === undefined || columns.status === undefined ||
+          separator.length !== header.length || !separator.every((cell) => /^:?-+:?$/.test(cell))) {
+        return { status: "skipped", reason: "invalid generated export table" };
+      }
+      const found = new Set<string>();
+      let text = next();
+      while (text?.trimStart().startsWith("|")) {
+        const cells = splitCells(text);
+        const id = cells[columns.id];
+        if (id && ids.has(id)) {
+          if (cells.length !== header.length || found.has(id)) return { status: "skipped", reason: "invalid or duplicate recorded row" };
+          found.add(id);
+          visit(text, line, id);
+        }
+        text = next();
+      }
+      if (found.size !== ids.size) return { status: "skipped", reason: "recorded rows are missing from the export" };
+      let owner: string | undefined;
+      let fence: string | undefined;
+      for (; text !== undefined; text = next()) {
+        if (fence !== undefined) {
+          if (text === fence) fence = undefined;
+          else if (owner !== undefined) visit(text, line, owner);
+          continue;
+        }
+        if (text === "") continue;
+        const heading = /^## Attachments of #([1-9]\d*)$/.exec(text);
+        if (heading) {
+          owner = found.has(heading[1]!) ? heading[1] : undefined;
+          continue;
+        }
+        if (/^`{3,}$/.test(text)) fence = text;
+        else owner = undefined;
+      }
+      if (fence !== undefined) return { status: "skipped", reason: "unterminated export attachment" };
+      if (cursor.encodingFacts().encoding !== "ok") return { status: "skipped", reason: "unsupported export encoding" };
+      return { status: "searched" };
+    }) ?? { status: "missing" };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return { status: "missing" };
+    return { status: "skipped", reason: code === "ENOTREG" ? "is not a regular file" : "could not be read" };
+  }
+}
+
+/** The alternate location users get by interpreting a marker from the path they typed. */
+export function differentExpungeAliasPath(file: string, target: string, recorded: string): string | undefined {
+  const alternate = resolve(dirname(resolve(file)), recorded);
+  if (alternate === target) return undefined;
+  try {
+    if (join(realpathSync(dirname(alternate)), basename(alternate)) === target) return undefined;
+  } catch {
+    // The alternate location may not exist. The recorded destination still
+    // resolves from the real ledger directory.
+  }
+  return alternate;
 }
 
 export function expungedDestination(ledger: Ledger, id: number): { path?: string; suffix: string; notes: string[] } {

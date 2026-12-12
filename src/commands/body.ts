@@ -39,9 +39,8 @@ function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResu
   // As for --from-archive: "" only reaches the guard; the usage refusal comes before the open.
   const file = rest[0] ?? "";
   const verb = "issuemd body";
-  // #332: version the logical-round selection into the reviewed operation, so
-  // a preview from a build that counted appends cannot apply the new choice.
-  if (v["keep-latest"] != null) context.operation = operationDigest("body", rest.slice(1), { ...v, selection: "2" });
+  // A reviewed move binds both the logical round selection and pointer layout.
+  context.operation = operationDigest("body", rest.slice(1), { ...v, pointerLayout: "2", ...(v["keep-latest"] != null ? { selection: "2" } : {}) });
   return executeWrite(context, file, !!v["dry-run"], {
     ...previewRequired(needsPreview(`${verb}: ${mode}`), needsFullToken(verb, "move")),
     readSet: () => archiveReadSet(file),
