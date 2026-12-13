@@ -16,19 +16,22 @@ Any task that reads or changes a ledger (`## 索引` / `## 已关闭` / `## 正�
 
 ## Check the tool first
 
-Run `command -v issuemd`. Missing: `npm install -g @blrbiran/issuemd` (Node.js 20+), or in an issuemd checkout `npm ci && npm run build && npm link`. If neither works, fall back to `lilmd` + a manual consistency pass and say so once. A new ledger starts from the packaged `TEMPLATE.md`.
+Run `issuemd --version` to identify the active build. Use the skill from that release tag or the checkout that built it. If the command is missing, install the npm release with `npm install -g @blrbiran/issuemd` (Node.js 20+), or follow the checkout's source build instructions. If neither works, use `lilmd` for reads and report the missing CLI before attempting a ledger write. A new ledger starts from the packaged `TEMPLATE.md`.
 
-## Non-negotiable rules
+## Ledger workflow
 
-1. Write only through issuemd. An external whole-file save can lose writes or reuse IDs; issuemd cannot detect or undo a full rollback (`references/concurrency.md`).
-2. Check after writing: `issuemd check FILE`; exit `3` = errors; fix them first. `check FILE --strict` — warnings fail, except W201/W202/W203/W250/W264/W271/W272/W274/W275/W279/W282/W283/W285/W286/W287/W288 (advisory) (`references/check-codes.md`).
-3. Preview with `--dry-run`, then run the preview's last `next:` line (`--json`: `nextCommand`); use its `--if-unchanged S-I` or `--if-plan TOKEN`, not the read snapshot. Exit `4` = re-read, retry (`references/concurrency.md`).
-4. Commit the archive file with the ledger: a default `close` backs prose up to `<stem>.archive.md`; never hand-edit its frames; if it is truly lost: `issuemd sync FILE --archive-lost --dry-run` (`references/compaction.md`).
-5. Status lives only in the table; criteria use `**验收判据**`; no headings in a body, no repeated label (`references/format-and-adopt.md`).
-6. `--body-file` is the text under the `### Issue N:` heading, never the heading; use `--body-file -` for stdin (`references/new-and-close.md`).
-7. A multi-id or range row is read-only for per-id verbs: `issuemd split FILE ID` first (`references/format-and-adopt.md`).
-8. `new` prints the id it filed; use it rather than re-listing (`references/new-and-close.md`).
-9. Add a review round with `body --append` (it stamps the round's order); never edit `issuemd:seq` stamps (`references/writing.md`).
+1. Read the target with `list`, `show` or `check` and add `--json` for structured results. Use the command reference below for the task at hand.
+2. Change the ledger through issuemd. Run the intended write with `--dry-run` and review its effect. Apply using the last `next:` line or JSON `nextCommand`, with the complete token as emitted. A no-op preview has no command to apply.
+3. Handle exit `4` using the [recovery table](references/concurrency.md#exit-4-recovery). For a stale review, inspect a fresh preview. For stdin, supply the same input bytes again on apply.
+4. After a successful write, run `issuemd check FILE`. Resolve errors, and use `check --strict` when blocking warnings must fail the task. See the [diagnostics reference](references/check-codes.md) for each code.
+
+## Ledger rules
+
+1. Keep the ledger and `<stem>.archive.md` together in version control. Default `close` backs up prose there. Use the [archive recovery commands](references/compaction.md) if a frame is missing.
+2. Keep status in the table. Write criteria under `**验收判据**` and use unique bold labels for body blocks. Leave Markdown headings for the ledger structure (`references/format-and-adopt.md`).
+3. Pass the content below `### Issue N:` to `--body-file`, or use `--body-file -` for stdin (`references/new-and-close.md`).
+4. Before a per-ID write to a multi-ID or range row, use `issuemd split FILE ID` (`references/format-and-adopt.md`).
+5. Use the ID reported by `new`. Add review rounds with `body --append` and leave the generated `issuemd:seq` stamps intact (`references/writing.md`).
 
 ## Quick reference
 
@@ -36,7 +39,8 @@ Run `command -v issuemd`. Missing: `npm install -g @blrbiran/issuemd` (Node.js 2
 |---|---|---|
 | Survey / read | `issuemd list FILE --status 未决` · `issuemd show FILE 65` | `references/reading.md` |
 | All bodies, one snapshot | `issuemd list FILE --json --with-body` | `references/reading.md` |
-| Search / count | `issuemd find FILE '词' --json` · `issuemd counts FILE` | `references/reading.md` |
+| Search | `issuemd find FILE '词' --json` | `references/reading.md` |
+| Counts by status and priority | `issuemd counts FILE --json` → `counts.byStatus` and `counts.byPriority` | `references/reading.md#counts-by-priority` |
 | New issue | `issuemd new FILE --title "…" --body-file body.md` | `references/new-and-close.md` |
 | Body / criteria | `issuemd body FILE 16 --append --body-file r.md` · `issuemd criteria FILE 57 --criteria-file l.md` | `references/writing.md` |
 | Review round | `issuemd narrow FILE 57 --criteria-file l.md --status 部分解决 --note "…"` | `references/writing.md` |
@@ -47,10 +51,10 @@ Run `command -v issuemd`. Missing: `npm install -g @blrbiran/issuemd` (Node.js 2
 | Verify, codes, drift | `issuemd check FILE --json` · `issuemd sync FILE --titles --dry-run` | `references/check-codes.md` |
 | Compact | `issuemd compact FILE --bodies keep-latest=1 --dry-run` · `issuemd prune FILE 57 --to-archive --dry-run` · `issuemd section FILE "T" --drop --dry-run` | `references/compaction.md` |
 | Retire a closed singleton | `issuemd expunge FILE 27b --to closed.md --dry-run` | `references/writing.md#expunge` |
-| Several agents / lock | `--if-unchanged S` · `issuemd unlock FILE --dry-run` | `references/concurrency.md` |
+| Shared ledger / exit `4` | Review the refusal's `reason` (use `--json`) | `references/concurrency.md#exit-4-recovery` |
 | Format error / old ledger | `issuemd adopt OLD.md --dry-run --report d.md` | `references/format-and-adopt.md` |
 
-Exit codes: `0` ok · `1` no such issue / empty result · `2` usage or I/O error · `3` ledger validation failed · `4` file changed concurrently (retry).
+Exit codes: `0` ok · `1` no such issue / empty result · `2` usage or I/O error · `3` ledger validation failed · `4` reviewed inputs, ledger or lock state needs attention.
 
 ## Reference index
 

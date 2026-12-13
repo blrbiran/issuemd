@@ -4,6 +4,10 @@ Track issues in `issues.md` alongside your code. Read the tracker on GitHub, rev
 
 issuemd keeps the Markdown tables and issue bodies in sync. Open issues have a status row and a body. Closing an issue moves its row and acceptance criteria to the closed table. Run `issuemd check` to catch problems such as a title that differs from its table summary. [Example issue ledger](fixtures/canonical-clean.md)
 
+## For coding agents
+
+Run `issuemd --version` to identify the active build. Use the skill and references from the matching release tag for an npm installation, or from the checkout that built the CLI. Load the [issuemd skill](skills/issuemd/SKILL.md) before working with a ledger. It routes reads, reviewed writes, and recovery to the relevant command reference.
+
 ## Install the published CLI
 
 The npm package requires Node.js 20 or later. Use the [release tag matching `issuemd --version`](https://github.com/blrbiran/issuemd/tags) for that version’s commands, template, and library API.

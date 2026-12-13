@@ -5,7 +5,7 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 ## Optimistic writes and snapshots
 
 <a id="e130"></a>
-Writes are optimistic: each command re-checks the file just before replacing it. If someone else wrote in between, it refuses with **exit `4`** (`E130 … changed after it was read`) and changes nothing. Then: re-read (`show` / `list`), decide again, retry the command. A read that races another writer's replace also exits `4` (`E130 … changed while it was being read`). Exit `4` is the only retryable code — `2` is your usage error, `3` is the ledger.
+Writes are optimistic. Each command checks the ledger again before replacing it. A read or write that races a replacement can return exit `4` with E130. Re-read the ledger and review a fresh preview. Other exit `4` reasons have their own recovery paths in the [table below](#exit-4-recovery).
 
 A successful write (exit `0`) is never lost to another cooperating CLI writer using the same path and lock protocol: the final check-and-replace runs under a lock file `.FILE.issuemd-lock` beside the ledger, which records the holder's pid, host, start time and a token. A waiting writer removes an existing lock only when it is provably stale by the same checks `unlock --confirm` uses (see below); it then prints `note: reclaimed a stale lock left by pid N on HOST (started …)` and competes for a fresh lock as usual. A successful write whose lock cannot be released reports the committed snapshot and warns that the lock may remain; re-read before retrying. This guarantee covers writes through the package API (`run`), which is the same CLI; it excludes older CLI versions, non-cooperating editors and hard-link aliases.
 

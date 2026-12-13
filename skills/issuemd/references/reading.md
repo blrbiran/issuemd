@@ -28,6 +28,18 @@ issuemd read FILE 附录          # any top-level section, verbatim
 
 `list` counts rows, `counts` counts ids: a `7–20` row is one row and 14 issues. Use `--json` (`count`, `issueCount`) or `--expand` when you need ids.
 
+## Counts by priority
+
+Set `FILE` to the ledger path. With `jq` installed, this prints the two priority distributions in one read.
+
+```bash
+issuemd counts FILE --json | jq '.counts.byPriority'
+```
+
+The `open` and `closed` objects use priority labels as keys. A missing priority key means zero, and `""` counts issues with no priority set. Each distribution counts issue IDs, including all IDs in a shared row.
+
+## Reading bodies in one snapshot
+
 `--with-body` reads every issue from one snapshot; use it instead of one `show` call per issue. By default each entry carries only:
 
 - the row fields (`id`, `ids`, `count`, `status`, `priority`, `summary`);

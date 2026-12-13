@@ -48,6 +48,7 @@ async function expectConsistentPreview(path: string, moved: string[]) {
 
 test.skipIf(!archiveWrites).each([
   { label: "复测（2026-12-01）", stamped: newest, reason: "older date alone" },
+  { label: "复核记录（第六十七轮，HEAD `322327e`）", stamped: newest, reason: "older round number alone" },
   { label: "第六十七轮复核（2026-12-01）", stamped: newest, reason: "older round and date" },
   { label: "第六十七轮复核（2026-12-01）", stamped: head("日志", 1), reason: "older date with no stamped round number" },
 ])("one stamp moves an unstamped round with $reason", async ({ label, stamped }) => {
@@ -57,6 +58,12 @@ test.skipIf(!archiveWrites).each([
 test.skipIf(!archiveWrites).each(["2026-10-10", "0099-01-01", "0000-01-01"])("one stamp moves an unstamped round with valid date %s alone", async (date) => {
   const label = `复测（${date}）`;
   await expectConsistentPreview(fixture(head(label), newest), [label]);
+});
+
+test.skipIf(!archiveWrites)("one stamp leaves a newer unstamped round in place", async () => {
+  const label = "复核记录（第八十九轮，HEAD `322327e`）";
+  const item = await expectConsistentPreview(fixture(head(label), newest), []);
+  expect(item.kept).toContainEqual(expect.objectContaining({ label, reason: "may be newer" }));
 });
 
 const datedLegacy: RoundBlock = { label: "复测（2026-12-03）", line: 1, from: 0, to: 1, order: { date: "2026-12-03" }, riding: [] };

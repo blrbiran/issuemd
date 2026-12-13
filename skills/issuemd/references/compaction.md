@@ -4,11 +4,23 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 
 ## Reducing the file
 
-To reduce the file, first inspect `check --json` → `size.sections` and back up or export evidence you still need. `prune FILE ID --to-archive` moves a kept body out of the ledger without losing `reopen`. Preview each safe `prune` and apply it only after deciding the retained body is no longer needed for `reopen`; use a fresh snapshot after each write. For an open body, preserve needed evidence in a separate file, then review a `body --body-file ... --dry-run` replacement that keeps the current criteria and a clear link. Re-run `check` and compare `size.rawBytes` afterward. To rewrite several open bodies at once, use `body FILE --from-manifest PATH` (one reviewed plan, one commit).
+Start with `issuemd check FILE --json` and inspect `size.sections`. To shrink the main ledger while keeping its history, use the operation that owns the content.
+
+| Content | Preview |
+|---|---|
+| Old reviews in an open body | `issuemd body FILE ID --to-archive --keep-latest 1 --dry-run` |
+| A body kept in the appendix | `issuemd prune FILE ID --to-archive --dry-run` |
+| Long closed criteria | `issuemd close FILE ID --criteria-to-archive --summary none --dry-run` |
+| Old close notes | `issuemd close FILE ID --notes-to-archive --keep-latest 1 --dry-run` |
+| An independent closed row and its eligible attachments | `issuemd expunge FILE ID --to closed.md --dry-run` |
+
+Review the quoted ranges and apply the printed `next:` command. Re-run `check` and compare `size.rawBytes`. Frame moves into `<stem>.archive.md` reduce the main file while retaining those bytes in the companion archive. Store that file with the ledger. `expunge` retires the ID from active ledger workflows. Read its [retirement and export rules](writing.md#expunge) before applying.
 
 ## Where the bytes are
 
 In a big ledger the open bodies are usually most of the file. `check --json` reports `size.openBodies` with `bytes`, `share` and `largest` (up to five `{id, bytes}` entries, biggest first). It uses the same UTF-8 byte count as W201, excluding each issue heading. Text `check` adds a `size:` line when the ledger is at least 128 KiB and the reported share is at least 0.5. The biggest lever is closing finished issues: `close` moves their bodies to `<stem>.archive.md`. Moving older review rounds out (`body --to-archive`, below) comes second. When archive writes are blocked, the line says closing will not shrink the ledger and refers to the `compaction:` line above for the reason; with no `compaction:` line it gives the reason itself, once (for a missing archive file that reason already names `issuemd sync FILE --archive-lost --dry-run`, with the real file).
+
+Use `size.sections` for the main ledger's closed table and appendix. Use `size.archiveFile` for the readable companion archive's file bytes, frame count, and `byKind` breakdown. When the archive cannot be verified, inspect the diagnostics before interpreting an absent `archiveFile` field as zero. Frame restoration operates on the ledger and leaves the source frames in the archive. [Missing and unclaimed frame diagnostics](check-codes.md) explain how to recover pointers or verify gaps.
 
 <a id="compact"></a>
 ## Compaction workflow
@@ -40,8 +52,8 @@ git add x.md x.archive.md && git commit -m "compact issue ledger"
 
 | Moved with | Pointer | Undo |
 |---|---|---|
-| `body --to-archive`, `--all-open`, `compact --bodies` | `**外移记录**` + `kind=evidence` in the open body | `issuemd body FILE ID --from-archive --dry-run`, then `--if-unchanged S` |
-| `section --to-archive`, `compact --section` | `**外移记录**` + `kind=section` under the heading | `issuemd section FILE "TITLE" --from-archive --dry-run`, then `--if-unchanged S` |
+| `body --to-archive`, `--all-open`, `compact --bodies` | `**外移记录**` + `kind=evidence` in the open body | `issuemd body FILE ID --from-archive --dry-run`, then the printed `next:` command |
+| `section --to-archive`, `compact --section` | `**外移记录**` + `kind=section` under the heading | `issuemd section FILE "TITLE" --from-archive --dry-run`, then the printed `next:` command |
 | `close --criteria-to-archive`, `--criteria-manifest`, `compact --criteria-manifest` | cell `…（全文已外移）` + `kind=criteria` in the 附录 pointer block | `issuemd reopen FILE ID` restores the original cell (and the body); without reopening there is no criteria `--from-archive`: read the text with `show FILE ID --archived`; `close FILE ID --criteria "TEXT" --replace-archived-criteria` rewrites the cell and orphans the frame (W279) |
 | default `close`, `prune --to-archive` | `kind=body` in the 附录 pointer block | `issuemd reopen FILE ID` |
 | `close --notes-to-archive`, `compact --close-notes` | `**外移记录**` + one `kind=close-note` marker per note, in 附录 | none: close notes are history; `show` reads them back |
@@ -84,13 +96,14 @@ Each entry in `items[]` contains:
 | `order` | How the rounds were ranked, when available |
 | `orderReason` | Why the order is `unordered`, when applicable |
 | `runs[]` | Contiguous payloads to move. Each run has `from` and `to` (inclusive source lines), `lines` (line count), `bytes` (UTF-8 payload bytes), `sha256`, and `blocks` with the source text and round details. `runs` is empty = this id does not move. |
+| `selectedBytes` | Selected source bytes when reuse splits a run. Use this field when comparing with `check --json.compaction.bytes`, with the sum of `runs[].bytes` as the fallback. |
 | `kept[]` | Labels kept in the body and their reasons (`{label, reason}`) |
 | `skipped[]` | Blocks skipped and their reasons (`{label, reason}`) |
 
-Replace `FILE` with the ledger path to see which issues will move and how many bytes each will move:
+Replace `FILE` with the ledger path to read each issue's selected source bytes. Check `compaction.blocked` in `check --json` if the preview cannot write to the companion archive.
 
 ```sh
-issuemd body FILE --all-open --to-archive --keep-latest 1 --dry-run --json | jq -c '.items[] | select(.runs | length > 0) | {id, bytes: ([.runs[].bytes] | add)}'
+issuemd body FILE --all-open --to-archive --keep-latest 1 --dry-run --json | jq -c '.items[] | select(.runs | length > 0) | {id, bytes: (.selectedBytes // ([.runs[].bytes] | add))}'
 ```
 
 - **`check` names the candidates.** `check --json` has a top-level `compaction: {keepLatest: 1, candidates: [{id, blocks, bytes, order}], unordered: [{id, reason}], skipped: [{id, reason, ids}], bytes, blocked?}`, planned exactly as `body FILE --all-open --to-archive --keep-latest 1 --dry-run` would: the same ids, block counts and bytes, and the same skipped `unordered` ids; Ids skipped for freeing reserved ids or because a cut would split a round appear under `skipped`. Text `check` adds one line after the summary only when there are candidates: `compaction: N issue(s) hold X KiB of older rounds — issuemd body 'FILE' --all-open --to-archive --keep-latest 1 --dry-run` (`check -` reading stdin stops before the dash). It is advisory, not a warning: counts, exit codes and `--strict` do not change.
