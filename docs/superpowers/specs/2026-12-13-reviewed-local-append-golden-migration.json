@@ -1,0 +1,281 @@
+{
+  "baselineCorpusSha256": "980588bbd0b2ed3be1c356287c4be765afe9144b346234a1b2564428831f0a94",
+  "reason": "Only r1 to r2 in the explicitly verified tail-append preview tokens. Exact mapped replay, exit codes and on-disk effects compared per platform.",
+  "stats": {
+    "cases": 21,
+    "platformDiffs": 42,
+    "retired": 2
+  },
+  "records": [
+    {
+      "id": "2e29279b99053100",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stderr",
+          "meta"
+        ],
+        "expectedWin32": [
+          "stderr",
+          "meta"
+        ]
+      }
+    },
+    {
+      "id": "373a0a60aa927891",
+      "retired": true,
+      "changes": {
+        "expected": [
+          "stdout"
+        ],
+        "expectedWin32": [
+          "stdout"
+        ]
+      }
+    },
+    {
+      "id": "42fcaed71f19920d",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stderr",
+          "meta"
+        ],
+        "expectedWin32": [
+          "stderr",
+          "meta"
+        ]
+      }
+    },
+    {
+      "id": "446c5a93ccedcb04",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stderr",
+          "meta"
+        ],
+        "expectedWin32": [
+          "stderr",
+          "meta"
+        ]
+      }
+    },
+    {
+      "id": "55187391349e28b3",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stdout"
+        ],
+        "expectedWin32": [
+          "stdout"
+        ]
+      }
+    },
+    {
+      "id": "58c5049e3207c4bf",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stdout"
+        ],
+        "expectedWin32": [
+          "stdout"
+        ]
+      }
+    },
+    {
+      "id": "6dc92de48bceae53",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stderr",
+          "meta"
+        ],
+        "expectedWin32": [
+          "stderr",
+          "meta"
+        ]
+      }
+    },
+    {
+      "id": "70268d595b5699f8",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stderr",
+          "meta"
+        ],
+        "expectedWin32": [
+          "stderr",
+          "meta"
+        ]
+      }
+    },
+    {
+      "id": "71a0fe6094c10585",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stdout"
+        ],
+        "expectedWin32": [
+          "stdout"
+        ]
+      }
+    },
+    {
+      "id": "730b3321c325765b",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stdout"
+        ],
+        "expectedWin32": [
+          "stdout"
+        ]
+      }
+    },
+    {
+      "id": "7756b6652341b8b4",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stdout"
+        ],
+        "expectedWin32": [
+          "stdout"
+        ]
+      }
+    },
+    {
+      "id": "7a24d907e7d1d40f",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stderr",
+          "meta"
+        ],
+        "expectedWin32": [
+          "stderr",
+          "meta"
+        ]
+      }
+    },
+    {
+      "id": "85ac9d76aabeb6d3",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stdout"
+        ],
+        "expectedWin32": [
+          "stdout"
+        ]
+      }
+    },
+    {
+      "id": "a8f53eab3d550f65",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stderr",
+          "meta"
+        ],
+        "expectedWin32": [
+          "stderr",
+          "meta"
+        ]
+      }
+    },
+    {
+      "id": "abd91bb720d9d813",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stdout"
+        ],
+        "expectedWin32": [
+          "stdout"
+        ]
+      }
+    },
+    {
+      "id": "b88f60925602c28d",
+      "retired": true,
+      "changes": {
+        "expected": [
+          "stdout"
+        ],
+        "expectedWin32": [
+          "stdout"
+        ]
+      }
+    },
+    {
+      "id": "bc39ca01f8d5c1ca",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stdout"
+        ],
+        "expectedWin32": [
+          "stdout"
+        ]
+      }
+    },
+    {
+      "id": "bfd7639a9516055c",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stdout"
+        ],
+        "expectedWin32": [
+          "stdout"
+        ]
+      }
+    },
+    {
+      "id": "df9e788e90246733",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stdout"
+        ],
+        "expectedWin32": [
+          "stdout"
+        ]
+      }
+    },
+    {
+      "id": "e66e31f05985e792",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stderr",
+          "meta"
+        ],
+        "expectedWin32": [
+          "stderr",
+          "meta"
+        ]
+      }
+    },
+    {
+      "id": "ea1ea026b0666445",
+      "retired": false,
+      "changes": {
+        "expected": [
+          "stderr",
+          "meta"
+        ],
+        "expectedWin32": [
+          "stderr",
+          "meta"
+        ]
+      }
+    }
+  ]
+}

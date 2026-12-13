@@ -16,8 +16,9 @@ import { guardRefusal, lenientGate, stalePlanning, wrapIfPlanFailure } from "./p
 import { captureReadSet, inputsRefusal, READ_SET_PREFIX, readSetRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
 import { retryPreview } from "../cli-token.js";
 import { reviewLedgerEffect, reviewedEffectChanged } from "./reviewed-ledger.js";
+import { localAppendEffect, type TailAppendScope } from "./local-append-effect.js";
 import { err, ok, type CliResult } from "../cli-result.js";
-import { materializeEdits, terminate, type Loaded } from "../edit-plan.js";
+import { materializeEdits, terminate, type EditSource, type Loaded } from "../edit-plan.js";
 import { parseLedger, type Diagnostic } from "../ledger.js";
 import { snapshotOf } from "../ledger-document.js";
 import { unifiedDiff } from "../write.js";
@@ -81,7 +82,8 @@ export function executeWrite<I extends PlannerInput>(
     for (let at = context.reads.length - 1; at >= 0; at--) if (context.reads[at]!.flag.startsWith(READ_SET_PREFIX)) context.reads.splice(at, 1);
     captureReadSet(context);
     const { result, replan } = writeOnce(context, file, dryRun, policy, planner, value, how);
-    if (!result.prePublishLedgerRace || !replan || attempt >= replan.attempts) return result;
+    const limit = reviewed?.version === "r2" ? 3 : replan?.attempts;
+    if (!result.prePublishLedgerRace || limit === undefined || attempt >= limit) return result;
   }
 }
 
@@ -89,12 +91,13 @@ export function executeWrite<I extends PlannerInput>(
 function writeOnce<I extends PlannerInput>(
   context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, planner: Planner<I>, input: I, how: OpenHow,
 ): { result: CliResult; replan?: WritePlan["replan"] } {
+  const local = context.gate?.reviewedEffect?.version === "r2";
   const snap = openWriteSnapshot(context, file, dryRun, how);
-  if ("code" in snap) return { result: stalePlanning(context, policy, snap) };
+  if ("code" in snap) return { result: local && snap.code === 3 ? reviewedEffectChanged(context) : stalePlanning(context, policy, snap) };
   const plan = planner(snap, input);
   if ("done" in plan) return { result: context.gate?.reviewedEffect && plan.done.code === 0 ? reviewedEffectChanged(context) : plan.done };
   const wrap = (result: CliResult) => wrapIfPlanFailure(context, policy, result);
-  if ("code" in plan) return { result: stalePlanning(context, policy, wrap(plan)) };
+  if ("code" in plan) return { result: local && plan.code !== 4 ? reviewedEffectChanged(context) : stalePlanning(context, policy, wrap(plan)) };
   // A read the plan declared must not have moved between capture and planning:
   // otherwise the token about to be printed would bind a state the planner
   // never saw.
@@ -201,7 +204,7 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
   }
   const dates = policy.reviewedLedger && (dryRun || context.gate) ? snap.dates() : undefined;
   const ledgerOptions = { ...options, ...(policy.reviewedLedger ? { beforeReplace: snap.reviewedReadGuard() } : {}) };
-  return shown(finish(planned(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, ledgerOptions, dates?.given ?? dates?.today))));
+  return shown(finish(planned(commitLedgerOnly(context, file, snap.source, candidate, dryRun, ledgerOptions, dates?.given ?? dates?.today, plan.localAppend))));
 }
 
 /** The preview of a plan that never reached the gate: the plain diff, its report, the plan token and the snapshot. */
@@ -245,15 +248,17 @@ function appliedNoChanges(loaded: Loaded, receipt: string | undefined, report: s
  * read-only check, then the atomic replace under the lock (E130 on a race).
  * Returns the notes to print after the receipt, or the refusal.
  */
-function writeLedger(context: RunContext, file: string, loaded: Loaded, content: string, { beforeWrite, beforeReplace }: CommitOptions = {}): string | CliResult {
+function writeLedger(context: RunContext, file: string, loaded: Loaded, content: string, { beforeWrite, beforeReplace }: CommitOptions = {}, localRetry = false): string | CliResult {
   const readOnly = readOnlyRefusal(file, loaded);
   if (readOnly) return readOnly;
   try {
     const check = context.readSet ? () => readSetRefusal(context, true) ?? beforeWrite?.() : beforeWrite;
+    if (localRetry) testStage("reviewed-local-before-write");
     const written = lockedWrite(context, loaded.path, content, loaded.doc.stat, check, beforeReplace);
     if ("locked" in written) return written.locked;
     if (!written.result.ok) {
-      return retryPreview(context, `issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
+      const refusal = retryPreview(context, `issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
+      return localRetry && !written.releaseWarning && "stale" in written.result ? { ...refusal, prePublishLedgerRace: true } : refusal;
     }
     return written.durabilityNote + written.releaseWarning;
   } catch (error) {
@@ -277,19 +282,22 @@ function lockedValue<T extends object>(locked: { locked: CliResult } | { value: 
 function commitLedgerOnly(
   context: RunContext,
   file: string,
-  loaded: Loaded,
-  before: Diagnostic[],
+  source: EditSource,
   candidate: string[],
   dryRun: boolean,
   options: CommitOptions,
   reviewedDate: string | undefined,
+  localAppend: TailAppendScope | undefined,
 ): CliResult {
+  const { loaded, errors } = source;
+  const local = context.gate?.reviewedEffect?.version === "r2";
   const changedInputs = inputsRefusal(context, file, loaded.path);
   if (changedInputs) return changedInputs;
-  const gated = gateCandidate(file, loaded, before, candidate, options);
-  if ("code" in gated) return gated;
+  const gated = gateCandidate(file, loaded, errors, candidate, options);
+  if ("code" in gated) return local ? reviewedEffectChanged(context) : gated;
   const { newLines, content, report, introducedWarnings, unchanged } = gated;
-  const reviewed = reviewLedgerEffect(context, loaded, content, dryRun, unchanged, reviewedDate);
+  const effect = localAppend && !options.writeWarnings?.length ? localAppendEffect(source, gated, localAppend) : undefined;
+  const reviewed = reviewLedgerEffect(context, loaded, content, dryRun, unchanged, reviewedDate, effect);
   if (reviewed != null && typeof reviewed !== "string") return reviewed;
   const { receipt, writeWarnings = [] } = options;
   const meta = { receipt, previewReceipt: options.previewReceipt, report, warnings: [...introducedWarnings, ...writeWarnings], extra: options.extra };
@@ -304,7 +312,9 @@ function commitLedgerOnly(
   if (unchanged) {
     return appliedNoChanges(loaded, receipt, report);
   }
-  const written = writeLedger(context, file, loaded, content, options);
+  // An active archive witness must not be discarded and silently recaptured
+  // after a CAS refusal. Only an uncommitted source race can loop here.
+  const written = writeLedger(context, file, loaded, content, options, local && options.beforeReplace == null);
   if (typeof written !== "string") return written;
   const releaseWarning = written;
   // The caller learns what landed and which bytes to feed the next

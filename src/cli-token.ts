@@ -13,12 +13,13 @@ import { isCalendarDate } from "./body-manifest.js";
  */
 
 /** Bare S binds only content; the reviewed token adds identity, inputs and operation. */
-const IF_UNCHANGED = /^([0-9a-f]{16})(?:-([0-9a-f]{48})(?:-r1-(\d{4}-\d{2}-\d{2})-([0-9a-f]{64}))?)?$/;
+const IF_UNCHANGED = /^([0-9a-f]{16})(?:-([0-9a-f]{48})(?:-(r[12])-(\d{4}-\d{2}-\d{2})-([0-9a-f]{64}))?)?$/;
 const IF_UNCHANGED_LEGACY = /^([0-9a-f]{16})-(?:[0-9a-f]{16}|[0-9a-f]{32})$/;
 
+export type ReviewedVersion = "r1" | "r2";
 export type ParsedIfUnchanged = {
   ledger: string; identity?: string; inputs?: string; operation?: string; legacy?: true;
-  reviewedEffect?: { date: string; hash: string };
+  reviewedEffect?: { version: ReviewedVersion; date: string; hash: string };
 };
 
 /** Both older token layouts are recognized solely to ask for another preview. */
@@ -27,18 +28,18 @@ export function parseIfUnchanged(value: string): ParsedIfUnchanged | undefined {
   if (legacy) return { ledger: legacy[1]!, legacy: true };
   const match = IF_UNCHANGED.exec(value);
   if (!match) return undefined;
-  const [, ledger, guard, date, hash] = match;
+  const [, ledger, guard, version, date, hash] = match;
   if (date != null && !isCalendarDate(date)) return undefined;
   if (guard == null) return { ledger: ledger! };
   return {
     ledger: ledger!, identity: guard.slice(0, 16), inputs: guard.slice(16, 32), operation: guard.slice(32),
-    ...(date != null ? { reviewedEffect: { date, hash: hash! } } : {}),
+    ...(date != null ? { reviewedEffect: { version: version === "r2" ? "r2" : "r1", date, hash: hash! } } : {}),
   };
 }
 
-export function reviewedLedgerToken(guard: string, date: string, content: string): string {
-  const prefix = `${guard}-r1-${date}`;
-  const hash = createHash("sha256").update(prefix).update("\0").update(content, "utf8").digest("hex");
+export function reviewedLedgerToken(guard: string, date: string, effect: string, version: ReviewedVersion = "r1"): string {
+  const prefix = `${guard}-${version}-${date}`;
+  const hash = createHash("sha256").update(prefix).update("\0").update(effect, "utf8").digest("hex");
   return `${prefix}-${hash}`;
 }
 

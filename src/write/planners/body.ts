@@ -47,6 +47,7 @@ import { stripSeqStamp } from "../../round-stamps.js";
 import { appendedDuplicate, planTailAppend, prepareAppend } from "../append-edit.js";
 import { readSetDigest } from "../../cli-preview.js";
 import { firstReferenceDefinitions, referenceDefinitions, referenceLabelsIn } from "../reference-definitions.js";
+import type { TailAppendScope } from "../local-append-effect.js";
 
 function bodyInsertLine(ledger: ReturnType<typeof parseLedger>, found: NonNullable<ReturnType<typeof findRow>>): number {
   const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
@@ -331,6 +332,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
   let blockChange: ReturnType<typeof blockReport>["changes"];
   let roundStamp: ReturnType<typeof stampWrittenRound> | undefined;
   let appendLocation: string | undefined;
+  let localAppend: TailAppendScope | undefined;
   let stampCounts: StampCounts | undefined;
   let relabeled: { from: string; to: string } | undefined;
   if (incoming.length === 0) return { change: { candidate: lines }, gate: {} };
@@ -415,6 +417,10 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
         roundStamp = edit.stamp;
         if (edit.stamp.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: edit.stamp.stripped };
         lines = insertLines(lines, edit.at + 1, edit.added);
+        if ((snap.dryRun || snap.context.gate?.reviewedEffect?.version === "r2") && !edit.stamp.note && !edit.stamp.protectedHead &&
+            !incoming.some((line) => /[<>]/u.test(line))) {
+          localAppend = { id: idText, at: edit.at, lines: edit.added };
+        }
       }
     } else {
       const current = trimBlank(lines.slice(block.line, block.end));
@@ -513,6 +519,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
   const written = lines;
   return {
     change: { candidate: written },
+    ...(localAppend ? { localAppend } : {}),
     ...(!append ? { requiresFullToken: needsFullToken("issuemd body", "replacement") } : {}),
     gate: {
       receipt,

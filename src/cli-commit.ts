@@ -94,7 +94,9 @@ export function loadWritable(
     beforeToken?.(content);
     const refusal = expected == null ? undefined : inputsRefusal(context, file, path);
     if (refusal) return refusal;
-    if (expected != null && expected !== snapshot) {
+    // A local review still checks all non-content segments on the resolved path.
+    // Its target bytes are compared after the write gate finalizes the effect.
+    if (expected != null && context.gate?.reviewedEffect?.version !== "r2" && expected !== snapshot) {
       return retryPreview(
         context,
         `issuemd: E130 '${file}' changed since snapshot ${expected} (now ${snapshot}); ` +

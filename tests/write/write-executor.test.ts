@@ -148,7 +148,8 @@ function comparableBodyPreview(result: CliResult, args: string[]): CliResult {
   const json = args.includes("--json") ? JSON.parse(result.stdout) : undefined;
   const token: string | undefined = json?.ifUnchanged ?? tokenOf(result.stderr);
   if (!token || result.stdout.startsWith("(no changes)") || json?.noChanges) return result;
-  expect(token).toMatch(/^[a-f0-9]{16}-[a-f0-9]{48}-r1-2026-12-08-[a-f0-9]{64}$/);
+  const revision = args.includes("--append") && !args.includes("--before") ? "r[12]" : "r1";
+  expect(token).toMatch(new RegExp(`^[a-f0-9]{16}-[a-f0-9]{48}-${revision}-2026-12-08-[a-f0-9]{64}$`));
   const legacy = token.slice(0, 65);
   const dropLocation = (text: string) => text.replace(/^append in #\d+[a-z]? [^\n]+\n/m, "");
   if (args.includes("--append")) expect(json?.report ?? result.meta?.report).toMatch(/^append in #\d+[a-z]? /);

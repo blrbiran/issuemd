@@ -253,8 +253,8 @@ export function bindExactRetirementOperation(context: RunContext, usesExactRetir
 }
 
 /** Reconstruct the S-I token a preview of this ledger and these inputs would print. */
-export function applyToken(context: RunContext, loaded: Loaded): string {
-  return ifUnchangedToken(context, loaded.snapshot, loaded.path, currentInputs(context));
+export function applyToken(context: RunContext, loaded: Loaded, snapshot = loaded.snapshot): string {
+  return ifUnchangedToken(context, snapshot, loaded.path, currentInputs(context));
 }
 
 function previewIdentityRefusal(context: RunContext, file: string, path: string): CliResult | undefined {

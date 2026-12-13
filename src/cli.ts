@@ -181,7 +181,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
       options: OPTIONS,
       allowPositionals: true,
       strict: true,
-      tokens: argv.some((argument) => /-r1-/i.test(argument)),
+      tokens: argv.some((argument) => /-r[12]-/i.test(argument)),
     });
   } catch (e) {
     const error = e as Error;

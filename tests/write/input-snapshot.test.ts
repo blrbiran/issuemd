@@ -16,7 +16,7 @@ pinnedDate("2026-12-08");
 
 const dir = tempDir("issuemd-input-snapshot-");
 const fixture = writer(dir);
-const COMPOSITE = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{48}(?:-r1-\d{4}-\d{2}-\d{2}-[0-9a-f]{64})?)(?=[\s)]|$)/;
+const COMPOSITE = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{48}(?:-r[12]-\d{4}-\d{2}-\d{2}-[0-9a-f]{64})?)(?=[\s)]|$)/;
 
 async function preview(argv: string[]): Promise<string> {
   const result = await run([...argv, "--dry-run"]);

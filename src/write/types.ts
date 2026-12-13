@@ -14,6 +14,7 @@ import type { NoChangesVariant } from "./noop.js";
 import type { FrameInput, PublishedArchive, PublishedFrame } from "../archive-file.js";
 import type { PeekReaders, WriteSnapshot } from "./snapshot.js";
 import type { PreparedTarget } from "../expunge.js";
+import type { TailAppendScope } from "./local-append-effect.js";
 
 export type { WriteSnapshot } from "./snapshot.js";
 
@@ -242,6 +243,8 @@ type GatedReceipt =
 
 type GatedPlan = GatedReceipt & {
   files?: never;
+  /** A proposed tail edit, checked against the final serialized ledger. */
+  localAppend?: TailAppendScope;
   /**
    * A ledger race before publishing (the frame branch with
    * `gate.allowPrePublishReplan`) opens the snapshot again and plans again,
