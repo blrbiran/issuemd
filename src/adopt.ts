@@ -19,12 +19,13 @@
  * silently swaps status for priority.
  */
 
-import { scan } from "./scan.js";
+import { matchHeading, scan } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
 import { archiveEnvelopeDiagnostics, archiveInventory, countSuffix, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
-import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, statusBlockLines, trimBlank, unescapeCell } from "./ledger-edit.js";
+import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
-import { checkLedger, STATUS_CLASSES } from "./ledger-check.js";
+import { checkParsedLedger } from "./ledger-check.js";
+import { DEFAULT_STATUSES, STATUS_BEGIN, STATUS_END, malformedStatusMessage, statusBlockLines, type StatusDeclaration } from "./statuses.js";
 
 
 type DecisionKind =
@@ -98,17 +99,18 @@ type Row = {
   section: string;
 };
 
-const STATUS_WORDS = new Set(Object.keys(STATUS_CLASSES));
 /** A `## 已关闭`-style section, whatever it is exactly called. */
 const isClosedSection = (title: string) => /已关闭|closed/i.test(title);
 /** Sections adopt regenerates itself; every other H2 is preserved verbatim. */
-const KNOWN_SECTION = /^(怎么用|状态口径|索引|已关闭|正文|附录)(?:\s*[（(][^）)]*[）)])?$/;
+const KNOWN_SECTION = /^(怎么用|索引|已关闭|正文|附录)(?:\s*[（(][^）)]*[）)])?$/;
 /**
  * `## 正文（按编号）` is the canonical 正文 with a note attached. Matching the
  * bare name only made adopt copy the whole section to 附录 *and* use its
  * bodies, duplicating every open issue.
  */
 const canonicalName = (title: string) => title.replace(/\s*[（(][^）)]*[）)]\s*$/, "").trim();
+const isStatusHeadingExample = (title: string) => title !== "状态口径" &&
+  (canonicalName(title) === "状态口径" || stripCountSuffixes(title) === "状态口径");
 const isCanonical = (section: Section, name: string) => section.level === 2 && canonicalName(section.title) === name;
 const fold = (text: string) => text.trim().replace(/\s+/g, " ");
 const PROGRESS = /已落地|仍缺|仍无|仍逐|仍走/;
@@ -116,10 +118,11 @@ const isSeparator = (cells: string[]) => cells.length > 0 && cells.every((cell) 
 const isHeader = (cells: string[]) => cells.length > 0 && cells.every((cell) => !/\d/.test(cell));
 
 /** A status word on a group heading, with any `（N）` count stripped. */
-function statusFromHeading(title: string): string | undefined {
+function statusFromHeading(title: string, statuses: StatusDeclaration): string | undefined {
+  if (statuses.classOf.has(title)) return title;
   const bare = title.replace(/[（(]\s*\d+\s*[）)]\s*$/, "").trim();
-  if (STATUS_WORDS.has(bare)) return bare;
-  return [...STATUS_WORDS].filter((word) => bare.startsWith(word)).sort((a, b) => b.length - a.length)[0];
+  if (statuses.classOf.has(bare)) return bare;
+  return DEFAULT_STATUSES.names.filter((word) => bare.startsWith(word)).sort((a, b) => b.length - a.length)[0];
 }
 
 
@@ -141,7 +144,7 @@ type Block = {
 };
 
 /** Group consecutive `|`-lines into blocks and attach the enclosing group status. */
-function pipeBlocks(lines: string[], sections: Section[], synthetic: Set<number> = new Set()): Block[] {
+function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclaration, synthetic: Set<number>): Block[] {
   const out: Block[] = [];
   let block: { line: number; cells: string[][] } | undefined;
   const finish = () => {
@@ -153,7 +156,7 @@ function pipeBlocks(lines: string[], sections: Section[], synthetic: Set<number>
     // fixSeparators also puts a separator under the first data row of a
     // header-less table, so a cell starting with a digit (an id) still
     // means data. `tableHeader` is the rule check's E124 uses too (#56).
-    const header = tableHeader(block.cells, synthetic.has(start + 1));
+    const header = tableHeader(block.cells, statuses.classOf, synthetic.has(start + 1));
     const width = (header ?? block.cells[0] ?? []).length;
     const mapping = mappingFor(header, width);
     const rowStatus = !header && width === 3;
@@ -179,7 +182,7 @@ function pipeBlocks(lines: string[], sections: Section[], synthetic: Set<number>
         mapping,
         rowStatus,
         header: header != null,
-        groupStatus: h3 ? statusFromHeading(h3.title) : undefined,
+        groupStatus: h3 ? statusFromHeading(h3.title, statuses) : undefined,
         section: h2?.title ?? "",
       });
     }
@@ -202,7 +205,7 @@ function pipeBlocks(lines: string[], sections: Section[], synthetic: Set<number>
 /** A table row whose first cell looks like an id but is not one (`9–7`). */
 type BadIdRow = { line: number; idText: string; text: string };
 
-function rowsOf(blocks: Block[], badIds: BadIdRow[] = [], plainRows: number[] = []): Row[] {
+function rowsOf(blocks: Block[], statuses: StatusDeclaration, badIds: BadIdRow[], plainRows: number[]): Row[] {
   const out: Row[] = [];
   for (const block of blocks) {
     block.cells.forEach((cells, index) => {
@@ -215,7 +218,7 @@ function rowsOf(blocks: Block[], badIds: BadIdRow[] = [], plainRows: number[] = 
         plainRows.push(block.line + index);
         return;
       }
-      const mapping: Mapping = block.rowStatus && isStatusWord(cells[1] ?? "")
+      const mapping: Mapping = block.rowStatus && isStatusWord(cells[1] ?? "", statuses.classOf)
         ? { id: 0, status: 1, summary: 2 }
         : block.mapping;
       const idText = (cells[mapping.id] ?? "").trim();
@@ -231,9 +234,8 @@ function rowsOf(blocks: Block[], badIds: BadIdRow[] = [], plainRows: number[] = 
       let criteria = (mapping.criteria != null ? cells[mapping.criteria] : "")?.trim() ?? "";
       // `决定不改：没有逐条可执行清单` in a verdict column is the row's own
       // status plus its reason. It is more specific than a group heading.
-      const verdict = /^([^：:\s]+)\s*[：:]\s*(.*)$/.exec(criteria);
-      const fromCell = !declared && verdict && STATUS_WORDS.has(verdict[1]!) ? verdict[1] : undefined;
-      if (fromCell) criteria = verdict![2]!.trim();
+      const verdict = !declared ? statusVerdict(criteria, statuses) : undefined;
+      if (verdict) criteria = verdict.reason;
       const extras: string[] = [];
       for (const { index: at, name } of mapping.extra ?? []) {
         const value = (cells[at] ?? "").trim();
@@ -253,13 +255,13 @@ function rowsOf(blocks: Block[], badIds: BadIdRow[] = [], plainRows: number[] = 
       // Keep the declared string even when it is not in the vocabulary, so
       // the decision report can name what the ledger actually said. A group
       // heading wins only when the row itself declares nothing.
-      let status = declared || fromCell || block.groupStatus;
+      let status = declared || verdict?.word || block.groupStatus;
       let rawStatus: string | undefined;
-      if (declared && !STATUS_WORDS.has(declared)) {
+      if (declared && !statuses.classOf.has(declared)) {
         // `**未决**`, `✅ 已修`, `已修（v2）` are vocabulary words in costume;
         // anything else stays unknown. Either way the cell as written is kept
         // in the output when it carries more than the word itself.
-        const plain = plainStatus(declared);
+        const plain = plainStatus(declared, statuses);
         if (plain) {
           rawStatus = declared;
           status = plain.word;
@@ -287,6 +289,17 @@ function rowsOf(blocks: Block[], badIds: BadIdRow[] = [], plainRows: number[] = 
   return out;
 }
 
+/** Verdict columns can prefix a reason with an exact status and a colon. */
+function statusVerdict(criteria: string, statuses: StatusDeclaration): { word: string; reason: string } | undefined {
+  let found: { word: string; colon: number } | undefined;
+  for (const { index } of criteria.matchAll(/[:：]/g)) {
+    const word = criteria.slice(0, index).trimEnd();
+    if (word.length > statuses.maxNameLength) break;
+    if (statuses.classOf.has(word)) found = { word, colon: index };
+  }
+  return found && { word: found.word, reason: criteria.slice(found.colon + 1).trim() };
+}
+
 /**
  * A status word in costume: Markdown emphasis (`**未决**`), a leading check
  * mark (`✅ 已修`) or a trailing （note）. Only these neutral wrappers are
@@ -294,12 +307,13 @@ function rowsOf(blocks: Block[], badIds: BadIdRow[] = [], plainRows: number[] = 
  * unknown. `keepRaw` is true when more than emphasis was removed, so the
  * original cell is written into the ledger.
  */
-function plainStatus(raw: string): { word: string; keepRaw: boolean } | undefined {
+function plainStatus(raw: string, statuses: StatusDeclaration): { word: string; keepRaw: boolean } | undefined {
   const emphasisFree = raw.replace(/\*\*|__|`/g, "").trim();
   let text = emphasisFree.replace(/^(?:✅|✔️|✔|☑️|☑)\s*/u, "").trim();
+  if (statuses.classOf.has(text)) return { word: text, keepRaw: text !== emphasisFree };
   const annotated = /^([\s\S]*?)\s*[（(]([^（）()]*)[）)]$/.exec(text);
-  if (annotated && STATUS_WORDS.has(annotated[1]!.trim())) text = annotated[1]!.trim();
-  return STATUS_WORDS.has(text) ? { word: text, keepRaw: text !== emphasisFree } : undefined;
+  if (annotated && statuses.classOf.has(annotated[1]!.trim())) text = annotated[1]!.trim();
+  return statuses.classOf.has(text) ? { word: text, keepRaw: text !== emphasisFree } : undefined;
 }
 
 type Body = { idText: string; id: number; title: string; line: number; end: number };
@@ -451,7 +465,7 @@ function fixSeparators(lines: string[], protectedArchiveLines: ReadonlySet<numbe
 }
 
 /** Any heading with a trailing `（N）` count (`countSuffix`; years stay) loses it. */
-function stripCounts(lines: string[], protectedArchiveLines: ReadonlySet<number> = new Set()): {
+function stripCounts(lines: string[], protectedArchiveLines: ReadonlySet<number>, legacyGroups: ReadonlySet<number>): {
   lines: string[];
   count: number;
   /** 1-based lines (of the returned array) whose heading text changed. */
@@ -465,6 +479,9 @@ function stripCounts(lines: string[], protectedArchiveLines: ReadonlySet<number>
     // check reads the title without ATX closing hashes (`## 旧（3） ##`) and
     // an issue heading's title without its `Issue N:` prefix.
     const [, prefix, title, closing] = /^( {0,3}#{1,6}[ \t]+(?:Issue\s+[^:\s]+\s*:\s*)?)([\s\S]*?)((?:[ \t]+#+)?[ \t]*)$/.exec(line)!;
+    // Exact status groups and unowned declaration examples keep their text.
+    const heading = matchHeading(line, index + 1);
+    if (legacyGroups.has(index + 1) || (heading?.level === 2 && isStatusHeadingExample(heading.title))) return line;
     const stripped = stripCountSuffixes(title!);
     const next = stripped !== title ? prefix + stripped + closing : line;
     if (next !== line) {
@@ -476,16 +493,18 @@ function stripCounts(lines: string[], protectedArchiveLines: ReadonlySet<number>
   return { lines: out, count, renames };
 }
 
-export function adopt(src: string): AdoptResult {
+export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult {
   const decisions: Decision[] = [];
   const changes: string[] = [];
-  const original = src.replace(/^﻿/, "").replaceAll("\r\n", "\n").split("\n");
-  if (original.at(-1) === "") original.pop();
+  const { lines: original, statuses } = sourceLedger;
+  if (statuses.state === "malformed") {
+    throw Object.assign(new Error(malformedStatusMessage(statuses)), { code: "lost-content" });
+  }
 
   // A ledger that already passes `check` has nothing mechanical left to do.
   // Re-running the conversion on it used to delete an empty `## 附录` and
   // reject the empty TEMPLATE.md as "not a ledger".
-  const precheck = checkLedger(src, "");
+  const precheck = checkParsedLedger(sourceLedger, "");
   // W220 (a status outside the vocabulary) is the one warning adopt itself
   // reports on, so such a ledger still goes through the conversion.
   if (precheck.errors.length === 0 && !precheck.warnings.some(({ code }) => code === "W220")) {
@@ -501,7 +520,6 @@ export function adopt(src: string): AdoptResult {
     };
   }
 
-  const sourceLedger = parseLedger(original.join("\n"));
   const malformedSourceArchives = archiveEnvelopeDiagnostics(sourceLedger);
   if (malformedSourceArchives.length > 0) {
     const first = malformedSourceArchives[0]!;
@@ -511,7 +529,14 @@ export function adopt(src: string): AdoptResult {
     );
   }
   const sourceArchiveIndex = archiveInventory(sourceLedger);
+  const legacyGroups = new Set(sourceLedger.sections.filter(({ level, parent, title }) =>
+    level === 3 && parent?.level === 2 && isTableSection(parent.title) && statuses.classOf.has(title))
+    .map(({ line_start }) => line_start));
   const protectedArchiveLines = new Set<number>();
+  const statusScope = statuses.section;
+  if (statusScope) {
+    for (let line = statusScope.line_start; line <= statusScope.line_end; line++) protectedArchiveLines.add(line - 1);
+  }
   const archivePayloads: { id: string; lines: string[] }[] = [];
   for (const { section, id } of sourceArchiveIndex.archives) {
     for (let line = section.line_start; line <= section.line_end; line++) protectedArchiveLines.add(line - 1);
@@ -525,7 +550,7 @@ export function adopt(src: string): AdoptResult {
   // that will actually be written.
   const demoted = demoteHeadings(original, protectedArchiveLines);
   if (demoted.count > 0) changes.push(`正文 H4 → **加粗标签**：${demoted.count} 处`);
-  const stripped = stripCounts(demoted.lines, protectedArchiveLines);
+  const stripped = stripCounts(demoted.lines, protectedArchiveLines, legacyGroups);
   const separated = fixSeparators(stripped.lines, protectedArchiveLines);
   if (separated.count > 0) changes.push(`补表格分隔行：${separated.count} 处`);
   const lines = separated.lines;
@@ -559,22 +584,31 @@ export function adopt(src: string): AdoptResult {
     changes.push(`去掉标题里的（N）计数：${stripped.count} 处` + (named ? `（${named}${renames.size > 5 ? "…" : ""}）` : ""));
   }
 
-  const sections = buildSections(scan(lines.join("\n")), lines.length);
+  const { fenced, rawHtml, comments } = sourceArchiveIndex.masks;
+  const headings = scan(lines.join("\n")).filter(({ line }) => {
+    const source = sourceLineOf(line);
+    if (!statusScope || source <= statusScope.line_start || source > statusScope.line_end) return true;
+    const index = source - 1;
+    return !fenced[index] && !rawHtml[index] && !comments[index];
+  });
+  const sections = buildSections(headings, lines.length);
+  const ownsStatus = (section: Section) => section.level === 2 && sourceLineOf(section.line_start) === statuses.section?.line_start;
+  const knownSection = (section: Section) => KNOWN_SECTION.test(section.title) || ownsStatus(section);
   const h1 = sections.find((section) => section.level === 1);
   const title = h1?.title ?? "Issue 台账";
   const appendix = sections.find((section) => isCanonical(section, "附录"));
   const bodySection = sections.find((section) => isCanonical(section, "正文"));
   const annotated = sections.filter((section) =>
-    section.level === 2 && KNOWN_SECTION.test(section.title) && canonicalName(section.title) !== section.title);
+    section.level === 2 && knownSection(section) && canonicalName(section.title) !== section.title);
   if (annotated.length > 0) {
     changes.push(`规范小节标题去掉括注：${annotated.map((section) => `${section.title} → ${canonicalName(section.title)}`).join("，")}`);
   }
 
   // ---- rows ----------------------------------------------------------
-  const blocks = pipeBlocks(lines, sections, separated.synthetic);
+  const blocks = pipeBlocks(lines, sections, statuses, separated.synthetic);
   const badIds: BadIdRow[] = [];
   const plainRows: number[] = [];
-  const rows = rowsOf(blocks, badIds, plainRows);
+  const rows = rowsOf(blocks, statuses, badIds, plainRows);
   // Lines that became table rows (plus their block's header/separator) are
   // the only input lines adopt is allowed to rewrite rather than copy.
   const rowLines = new Set(rows.map((row) => row.line));
@@ -624,15 +658,11 @@ export function adopt(src: string): AdoptResult {
     const closedSection = group.find((row) => isClosedSection(row.section));
     const indexCopy = group.find((row) => !isClosedSection(row.section));
     const withStatus =
-      indexCopy?.status != null && STATUS_WORDS.has(indexCopy.status)
+      indexCopy?.status != null && statuses.classOf.has(indexCopy.status)
         ? indexCopy
-        : group.find((row) => row.status != null && STATUS_WORDS.has(row.status));
+        : group.find((row) => row.status != null && statuses.classOf.has(row.status));
     const status = withStatus?.status;
-    const category = status
-      ? STATUS_CLASSES[status as keyof typeof STATUS_CLASSES]
-      : closedSection
-        ? "closed"
-        : "open";
+    const category = (status ? statuses.classOf.get(status) : undefined) ?? (closedSection ? "closed" : "open");
     const merged: Row = {
       ...group[0]!,
       idText,
@@ -649,7 +679,7 @@ export function adopt(src: string): AdoptResult {
     };
     const priorities = [...new Set(group.map((row) => row.priority).filter((value) => value !== ""))];
 
-    const declared = group.find((row) => row.status != null && !STATUS_WORDS.has(row.status))?.status;
+    const declared = group.find((row) => row.status != null && !statuses.classOf.has(row.status))?.status;
     const decorated = group.find((row) => row.rawStatus != null);
     if (declared != null) {
       decisions.push({
@@ -939,7 +969,7 @@ export function adopt(src: string): AdoptResult {
   const tableSectionLines = new Set(blocks.map((block) => block.line));
   for (const section of sections) {
     if (section.level !== 3 || /^Issue\s/.test(section.title)) continue;
-    if (statusFromHeading(section.title)) continue;
+    if (statusFromHeading(section.title, statuses)) continue;
     // Only group headings that actually introduce table rows are table
     // structure; an H3 in 附录 is free prose.
     const introducesRows = [...tableSectionLines].some(
@@ -1074,7 +1104,7 @@ export function adopt(src: string): AdoptResult {
   // duplicate 正文 or a converted table. Carve those out of the copy.
   const excludedSections = sections.filter(
     (section) => section.level === 2 &&
-      (KNOWN_SECTION.test(section.title) ||
+      (knownSection(section) ||
         (isTableSection(section.title) && rowSections.has(section.title))),
   );
   const excluded = (line: number) =>
@@ -1083,7 +1113,7 @@ export function adopt(src: string): AdoptResult {
   for (const section of sections) {
     if (section.level !== 1 && section.level !== 2) continue;
     if (section.line_start === h1?.line_start) continue; // the H1 is regenerated
-    if (section.level === 2 && KNOWN_SECTION.test(section.title)) continue;
+    if (section.level === 2 && knownSection(section)) continue;
     if (section.level === 2 && isTableSection(section.title) && rowSections.has(section.title)) continue;
     const heading = lines[section.line_start - 1]!;
     // An H2 copied under `## 附录` keeps its level (so a table inside it is
@@ -1103,7 +1133,8 @@ export function adopt(src: string): AdoptResult {
       content.push(lines[line - 1]!);
       preservedLines.add(line);
     }
-    keep(heading, trimBlank(content), section.line_start,
+    const opaqueStatusHeading = section.level === 2 && (section.title === "状态口径" || isStatusHeadingExample(section.title));
+    keep(opaqueStatusHeading ? `\\${heading.trimStart()}` : heading, trimBlank(content), section.line_start,
       `未识别的小节「${section.title}」；` +
         (renamed.length ? `标题去掉（N）计数后移入附录（${renamed.join("、")}）` : "原样移入附录") + levelNote);
     preservedSections++;
@@ -1293,8 +1324,9 @@ export function adopt(src: string): AdoptResult {
 
   // Only the marker block is regenerated; the rest of 怎么用/状态口径
   // (writing conventions, command notes) is kept around it.
-  const controlled = (name: string, begin: string, end: string) => {
-    const section = sections.find((candidate) => isCanonical(candidate, name));
+  const controlled = (name: string, begin: string, end: string, range?: { begin: number; end: number }) => {
+    const statusBlock = name === "状态口径";
+    const section = sections.find((candidate) => statusBlock ? ownsStatus(candidate) : isCanonical(candidate, name));
     if (!section) return { before: [] as string[], after: [] as string[], block: undefined };
     const fenced = fencedLines(lines);
     const inside = (target: string) => {
@@ -1303,13 +1335,14 @@ export function adopt(src: string): AdoptResult {
       }
       return undefined;
     };
-    const from = inside(begin);
-    const to = inside(end);
+    const from = statusBlock ? range && separated.origin.indexOf(range.begin) + 1 : inside(begin);
+    const to = statusBlock ? range && separated.origin.indexOf(range.end) + 1 : inside(end);
     const own = (a: number, b: number) =>
       trimBlank(lines.slice(a - 1, b).filter((text) => text.trim() !== begin && text.trim() !== end));
     const ordered = from != null && to != null && from < to;
     const before = ordered ? own(section.line_start + 1, from - 1) : [];
-    const after = ordered ? own(to + 1, section.line_end) : own(section.line_start + 1, section.line_end);
+    const sectionEnd = statusBlock && statuses.section ? separated.origin.lastIndexOf(statuses.section.line_end) + 1 : section.line_end;
+    const after = ordered ? own(to + 1, sectionEnd) : own(section.line_start + 1, sectionEnd);
     const kept = before.length + after.length;
     if (before.concat(after).some((text) => text.trim() !== "")) {
       decisions.push({
@@ -1322,7 +1355,7 @@ export function adopt(src: string): AdoptResult {
     return { before, after, block: ordered ? { from: from!, to: to! } : undefined };
   };
   const guide = controlled("怎么用", "<!-- issuemd:guide:begin -->", "<!-- issuemd:guide:end -->");
-  const statusText = controlled("状态口径", "<!-- issuemd:statuses:begin -->", "<!-- issuemd:statuses:end -->");
+  const statusText = controlled("状态口径", STATUS_BEGIN, STATUS_END, statuses.state === "declared" ? statuses.range : undefined);
   const around = (part: string[]) => (part.length > 0 ? [...neutralizePreserved(part), ""] : []);
   changes.push("重写「怎么用」与「状态口径」受控块（块外文字保留）");
   if (bodySection) changes.push("正文块改为按编号升序");
@@ -1344,9 +1377,9 @@ export function adopt(src: string): AdoptResult {
     "## 状态口径",
     "",
     ...around(statusText.before),
-    "<!-- issuemd:statuses:begin -->",
-    ...statusBlockLines(),
-    "<!-- issuemd:statuses:end -->",
+    STATUS_BEGIN,
+    ...statusBlockLines(statuses.entries),
+    STATUS_END,
     "",
     ...around(statusText.after),
     "## 索引",
@@ -1379,7 +1412,7 @@ export function adopt(src: string): AdoptResult {
   for (const section of sections) {
     const inTable = tableSections.some((table) =>
       section.line_start > table.line_start && section.line_start <= table.line_end);
-    if (section.level === 2 && (KNOWN_SECTION.test(section.title) || tableSections.includes(section))) {
+    if (section.level === 2 && (knownSection(section) || tableSections.includes(section))) {
       regenerated.add(section.line_start);
     }
     if (section.level === 3 && (inTable || /^Issue\s/.test(section.title))) regenerated.add(section.line_start);
@@ -1393,7 +1426,7 @@ export function adopt(src: string): AdoptResult {
   lines.forEach((text, index) => {
     if (text.trim() === "" || regenerated.has(index + 1)) return;
     if (/^\s*\*\*状态\*\*\s*[:：]/.test(text) || /^>\s*(?:唯一台账|读法：)/.test(text)) return;
-    if (/^ {0,3}<!-- issuemd:(?:guide|statuses):(?:begin|end) -->\s*$/.test(text)) return;
+    if (/^ {0,3}<!-- issuemd:guide:(?:begin|end) -->\s*$/.test(text)) return;
     if (outSet.has(text) || outSet.has(neutralizePreserved([text])[0]!) || outSet.has(`\\${text.trimStart()}`)) return;
     lost.push(index + 1);
   });

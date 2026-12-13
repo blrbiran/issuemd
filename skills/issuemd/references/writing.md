@@ -177,6 +177,14 @@ issuemd close FILE 3 5 7 --status 已修 --notes-manifest notes.json --dry-run
 <a id="status"></a>
 ## status and reopen
 
+To register a project status in the existing `## 状态口径` block, preview the addition and review the one-row diff.
+
+```bash
+issuemd sync FILE --statuses --add 待复测 --class open --dry-run
+```
+
+Run the preview’s `next:` command, then use the name with `new --status`, `narrow --status`, `reopen --status`, or `status` for an open issue. Use `--class closed` for a status that belongs in the closed table. Names are case-sensitive and allow internal spaces. ASCII commas, Markdown markup, and control characters are reserved. Use a writer that supports custom declarations, including for `adopt` and `sync --guide`.
+
 - **`status` refuses to cross the open/closed boundary** — that is a `close`/`reopen`, because crossing changes three places, not one. It also repairs a typo'd status word (`W220`) inside the same table.
 <a id="reopen"></a>
 - **`reopen`** puts the issue back as `未决` (or `--status 观察` / `部分解决`); the old open status is not recorded. Reopen of an already-open issue is a no-op unless explicit `--status` names a different open status.
@@ -236,7 +244,7 @@ The same write adds or updates a preamble `<!-- issuemd:expunged-to: 3,5-7,6b pa
 <a id="w210"></a>
 - Exit 2 covers an open or already retired ID, a shared or range row, and a move that would leave a remaining `并入 #ID` row without its exact target (W210). Include a dependent closed singleton by its full ID. Use `split` on shared rows of up to 1,000 members, or separate larger rows by hand while preserving each ID. A closed suffix singleton can be expunged directly. A missing unretired ID returns exit 1.
 - Exit 3 covers ambiguous row ownership, invalid retirement or skipped markers, an unverified suffix pointer, a body still under 正文, and attachment bounds or ownership the planner cannot prove. A symlink, hard-linked or other-device target and a move that would free another ID's reservation also return exit 3. Choose a separate plain Markdown target for `--to`.
-- If the target was written but the ledger was not, preview again against the same target. The retry reuses identical rows and attachments, but refuses conflicting or duplicate rows for the selected id, changed attachments, and targets explicitly headed for another ledger. `check` reports an id that is in the marker but still has a row as W265.
+- If the target was written but the ledger was not, preview again against the same target. The retry reuses identical rows and attachments, but refuses conflicting or duplicate rows for the selected id, changed attachments, and targets explicitly headed for another ledger. Suffix retirement keeps the source row if publication cannot be confirmed or the verified export changes before replacing the ledger. `check` reports an id that is in the marker but still has a row as W265.
 
 <a id="repair-evidence-left-behind-by-an-older-export"></a>
 ## Repair evidence left behind by an older export

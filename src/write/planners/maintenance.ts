@@ -1,12 +1,4 @@
-/**
- * `prune` and `expunge` (round 73 Tasks 11, 12).
- *
- * `prune`: delete an issue's kept-body archive from 附录, or with `--to-archive` move it into a frame (leaving a
- * pointer; the executor publishes the frame). The `--dry-run` xor `--confirm --if-unchanged` guard is the executor's.
- * `expunge`: move closed rows and attachments to Markdown at `--to`.
- * `snap.peek` captures the target; the executor publishes it under the ledger
- * lock before writing the ledger, and handles the preview gate and crash receipt.
- */
+/** Plan pruning and retirement; the executor owns publication and recovery. */
 import { createdNote } from "../../cli-commit.js";
 import { err, type CliResult } from "../../cli-result.js";
 import { archiveNameOf, payloadSha, serializeArchiveFrame, type FrameInput } from "../../archive-file.js";
@@ -23,7 +15,7 @@ import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
 import { expungedRefusal } from "../../cli-shared.js";
 import { receiptIds } from "../../cli-format.js";
 import { differentExpungeAliasPath, inventoryExpungeTo, setExpungeTo } from "../../expunge-to.js";
-import { expungeConservationProblem, planExpunge, removedAttachmentLine, targetTailDiff } from "../../expunge.js";
+import { expungeConservationProblem, planExpunge, publishedExpungeTargetMatches, removedAttachmentLine, targetTailDiff } from "../../expunge.js";
 import { parseExactId } from "../../issue-id.js";
 import { expungeOperationDestination, sameExpungePlace } from "../../expunge-destination.js";
 
@@ -163,6 +155,7 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
       : `${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
   }
   const destination = { ids: plan.ids.map((id) => retirementId(parseExactId(id)!)), path: prepared.recordedPath };
+  const exact = destination.ids.some((id) => typeof id === "string");
   const destinations = inventoryExpungeTo(parseLedger(joinDocument(plan.lines, loaded.doc)));
   const lines = setExpungeTo(plan.lines, destinations, destination);
   if (!lines) return err(`${verb}: the expunge destination record would exceed the ${ID_MARKER_LIMIT}-id limit; nothing written\n`, 3);
@@ -217,8 +210,9 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
       prepared,
       previewDiff: targetTailDiff(prepared),
       stage: "expunge-locked",
+      ...(exact ? { durableDependency: { stage: "expunge-exact-before-ledger-rename", replacedReads: [], matchesPublished: publishedExpungeTargetMatches } } : {}),
       refused: (reason) => `${verb}: ${reason}\n`,
-      kept: `the rows are in '${to}' (harmless; a rerun finds them and does not append them again)`,
+      kept: exact ? `inspect the export '${to}' and re-run --dry-run` : `the rows are in '${to}' (harmless; a rerun finds them and does not append them again)`,
       crashed: (detail) => err(`${verb}: the rows were written to '${to}' (a rerun does not append them again); the ledger was not changed: ${detail}\n`, 2),
       created: `note: created ${to} — commit it together with the ledger\n`,
       notDurable: (code) => `note: ${to} written; durability not confirmed (directory fsync: ${code})\n`,

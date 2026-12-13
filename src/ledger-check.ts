@@ -33,11 +33,6 @@ export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
  */
 export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279", "W282", "W283", "W285", "W286", "W287", "W288"]);
 export const isAdvisoryWarning = (code: string): boolean => STRICT_EXEMPT_WARNINGS.has(code);
-const STATUS_LINES = [
-  "| 状态 | 分类 |", "|---|---|",
-  ...Object.entries(STATUS_CLASSES).map(([status, kind]) => `| ${status} | ${kind} |`),
-];
-
 type Ledger = ReturnType<typeof parseLedger>;
 type Options = {
   strict?: boolean;
@@ -129,21 +124,9 @@ function checkHeadings(ledger: Ledger) {
   return { body, bodies };
 }
 
-function checkStatusBlock(ledger: Ledger) {
-  const { lines, sections, visible, errors } = ledger;
-  const status = sections.find((section) => section.level === 2 && section.title === "状态口径");
-  if (!status) return;
-  const begin: number[] = [];
-  const end: number[] = [];
-  for (let line = status.line_start + 1; line <= status.line_end; line++) {
-    if (!visible.has(line)) continue;
-    const text = lines[line - 1];
-    if (text === "<!-- issuemd:statuses:begin -->") begin.push(line);
-    if (text === "<!-- issuemd:statuses:end -->") end.push(line);
-  }
-  if (begin.length !== 1 || end.length !== 1 || end[0] <= begin[0] ||
-      lines.slice(begin[0], end[0] - 1).join("\n") !== STATUS_LINES.join("\n")) {
-    errors.push({ code: "E112", line: begin[0] ?? status.line_start, message: "状态口径 block must match the canonical status table" });
+function checkStatusBlock({ statuses, errors }: Ledger) {
+  if (statuses.state !== "declared" && statuses.diagnosticLine !== undefined) {
+    errors.push({ code: "E112", line: statuses.diagnosticLine, message: "状态口径 block must match the canonical status table" });
   }
 }
 
@@ -381,7 +364,7 @@ function checkRows(ledger: Ledger, ids: Record<TableKind, IdSet>) {
     for (const row of rows[kind]) {
       const id = idText(row.ids[0]);
       const info = { line: row.line, id };
-      const category = Object.hasOwn(STATUS_CLASSES, row.status) ? STATUS_CLASSES[row.status as keyof typeof STATUS_CLASSES] : undefined;
+      const category = ledger.statuses.classOf.get(row.status);
       if (!PRIORITIES.includes(row.priority)) {
         warnings.push({ ...info, code: "W221", message: `Undeclared priority: ${row.priority} (expected P0–P3 or empty)` });
       }
@@ -1568,8 +1551,8 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
       // Round 39 #248: an id a moved round's table still holds is not untracked
       // (`new --id` refuses it), so W271 must not advise filing it.
       const framed = (checkSource
-        ? archivedCitationsOf(checkSource.frames, (frame) => checkSource.load(frame))
-        : archivedCitations(options.archive?.parsed)).flatMap(({ ids }) => ids);
+        ? archivedCitationsOf(checkSource.frames, (frame) => checkSource.load(frame), ledger.statuses.classOf)
+        : archivedCitations(options.archive?.parsed, ledger.statuses.classOf)).flatMap(({ ids }) => ids);
       checkProseReferences(parsed, framed, warnings);
       // errors-scope: end
     }

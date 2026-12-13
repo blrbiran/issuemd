@@ -1,0 +1,19 @@
+{
+  "scope": "Additive ledger vocabulary against the integrated repair build",
+  "addedFaithfulCases": 196,
+  "platforms": ["default", "win32"],
+  "migrated": [
+    {"id":"07dde621d021c5d4","retired":true,"command":"narrow","beforeCode":0,"afterCode":0,"changed":["stdout"],"afterFilesEqualInputs":true},
+    {"id":"51908de63e4eed3e","retired":false,"command":"list","beforeCode":0,"afterCode":0,"changed":["stdout"],"afterFilesEqualInputs":true},
+    {"id":"54f73fcaed25ce01","retired":true,"command":"--help","beforeCode":0,"afterCode":0,"changed":["stdout"],"afterFilesEqualInputs":true},
+    {"id":"5a73328f3028bca4","retired":true,"command":"close","beforeCode":0,"afterCode":0,"changed":["stdout"],"afterFilesEqualInputs":true},
+    {"id":"898a073cc6d3dc33","retired":false,"command":"narrow","beforeCode":0,"afterCode":0,"changed":["stdout"],"afterFilesEqualInputs":true},
+    {"id":"91e1bf4cafbff008","retired":true,"command":"new","beforeCode":0,"afterCode":0,"changed":["stdout"],"afterFilesEqualInputs":true},
+    {"id":"9d671adf2cdc2fc8","retired":false,"command":"new","beforeCode":0,"afterCode":0,"changed":["stdout"],"afterFilesEqualInputs":true},
+    {"id":"9a8ba8bfb95ae207","retired":true,"command":"list","beforeCode":0,"afterCode":0,"changed":["stdout"],"afterFilesEqualInputs":true},
+    {"id":"a14d4500ef3578ad","retired":true,"command":"sync","beforeCode":0,"afterCode":3,"changed":["code","stderr","meta","files"],"afterFilesEqualInputs":true},
+    {"id":"aaa3f24084c47caa","retired":false,"command":"--help","beforeCode":0,"afterCode":0,"changed":["stdout"],"afterFilesEqualInputs":true},
+    {"id":"b1ce841be1d63978","retired":true,"command":"sync","beforeCode":0,"afterCode":0,"changed":["stdout"],"afterFilesEqualInputs":true},
+    {"id":"f357b178da004e44","retired":false,"command":"close","beforeCode":0,"afterCode":0,"changed":["stdout"],"afterFilesEqualInputs":true}
+  ]
+}

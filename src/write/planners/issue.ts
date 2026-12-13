@@ -18,8 +18,9 @@ import { createParseIndex } from "../../parse-index.js";
 import { perIdRefusal, perIdRow, titleProblem } from "../refusals.js";
 import type { CellReceiptFacts, Planner } from "../types.js";
 import { summaryKey, checkParsedLedger } from "../../ledger-check.js";
-import { replayCommand } from "../../cli-preview.js";
+import { replayCommand, shellWord } from "../../cli-preview.js";
 import { shellQuote } from "../../cli-text.js";
+import { DEFAULT_STATUSES, malformedStatusMessage, statusChoices } from "../../statuses.js";
 import { unreadableHolding } from "../../cli-format.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
 import { expungedDestination } from "../../expunge-to.js";
@@ -39,13 +40,18 @@ type CellInput = {
   verb: "priority" | "status";
   ids: string[];
   next: string;
-  /** The status category of `next`; undefined for priority. */
-  to: "open" | "closed" | undefined;
 };
 
-export const planCell: Planner<CellInput> = (snap, { verb, ids, next, to }) => {
+export const planCell: Planner<CellInput> = (snap, { verb, ids, next }) => {
   const { loaded, ledger } = snap.source;
   const batch = ids.length > 1;
+  const { statuses } = ledger;
+  const to = verb === "status" ? statusCategory(statuses, next) : undefined;
+  if (verb === "status") {
+    const malformed = malformedStatusMessage(statuses);
+    if (malformed) return err(`issuemd status: ${malformed}\n`, 3);
+    if (!to) return err(`issuemd status: unknown status '${next}'${batch ? " (the last argument is the value)" : ""}${statusChoices(statuses)}\n`, 2);
+  }
   const index = batch ? createParseIndex(() => ledger) : undefined;
   const problems: CliResult[] = [];
   const edits: LineEdit[] = [];
@@ -57,8 +63,7 @@ export const planCell: Planner<CellInput> = (snap, { verb, ids, next, to }) => {
     const refused = perIdRefusal(verb, id, found);
     if (refused) { problems.push(refused); continue; }
     if (to) {
-      // For a misspelled status, repair within the table the row lives in.
-      const current = statusCategory(found.row.status) ?? found.table;
+      const current = found.table;
       if (current !== to) {
         problems.push(err(`issuemd status: #${id} is ${found.row.status} (${current}); ${next} is ${to} — use '${to === "closed" ? "issuemd close" : "issuemd reopen"}'\n`, 2));
         continue;
@@ -149,7 +154,7 @@ function writeHighWaterMark(lines: string[], ledger: ReturnType<typeof parseLedg
 type NewInput = {
   /** The normalized, already validated title. */
   title: string;
-  status: string;
+  status: string | undefined;
   priority: string;
   /** `--id`, unvalidated. */
   id: string | undefined;
@@ -158,9 +163,21 @@ type NewInput = {
   allowEmptyBody: boolean;
 };
 
-export const planNew: Planner<NewInput> = (snap, { title, status, priority, id: wantedId, bodyFile, allowDuplicateTitle, allowEmptyBody }) => {
+export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, priority, id: wantedId, bodyFile, allowDuplicateTitle, allowEmptyBody }) => {
   const { file, dryRun } = snap;
   const { loaded, ledger } = snap.source;
+
+  const { statuses } = ledger;
+  const malformed = malformedStatusMessage(statuses);
+  if (malformed) return err(`issuemd new: ${malformed}\n`, 3);
+  const status = wantedStatus ?? "未决";
+  const category = statusCategory(statuses, status);
+  if (!category) return err(`issuemd new: unknown status '${status}'${statusChoices(statuses)}\n`, 2);
+  if (category === "closed") {
+    const argument = DEFAULT_STATUSES.classOf.has(status) ? status : shellWord(status);
+    return err(`issuemd new: '${status}' is a closed status; create the issue open, then run ` +
+      `'issuemd close FILE ID --status ${argument} --criteria "…"'\n`, 2);
+  }
 
   // A retried `new` (the first call landed, its reply was lost) is the usual
   // way a ledger grows a duplicate. Refuse and name the existing issue so the
@@ -205,7 +222,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status, priority, id: 
   // #171: `new` silently filed #22 over `见本台账 #21`).
   const skippedIds: { id: string; line?: number; cited?: true; archived?: { kind: string; key: string } }[] = [];
   // Round 39 #248: a moved round's numbered table still reserves its ids.
-  const framedCitations = archivedCitations(reservingArchive);
+  const framedCitations = archivedCitations(reservingArchive, ledger.statuses.classOf);
   const framedHolding = (id: string) => {
     const wanted = parseId(id);
     return wanted ? framedCitations.find(({ ids }) => ids.some((span) => spanCovers(span, wanted))) : undefined;
@@ -556,8 +573,6 @@ export const planLimits: Planner<LimitsInput> = (snap, { clear, bytes, lines: li
 
 type ReopenInput = {
   idText: string;
-  /** The open status the row reopens as (`--status`, default 未决). */
-  reopenStatus: string;
   /** `--status` as given; on an already-open id only an explicit, different status changes anything. */
   wanted: string | undefined;
   skeleton: boolean;
@@ -566,9 +581,15 @@ type ReopenInput = {
   archiveHint: () => string;
 };
 
-export const planReopen: Planner<ReopenInput> = (snap, { idText, reopenStatus, wanted, skeleton, allowDuplicateTitle, archiveHint }) => {
+export const planReopen: Planner<ReopenInput> = (snap, { idText, wanted, skeleton, allowDuplicateTitle, archiveHint }) => {
   const { file, dryRun } = snap;
   const { loaded, ledger } = snap.source;
+  const reopenStatus = wanted ?? "未决";
+  const malformed = malformedStatusMessage(ledger.statuses);
+  if (wanted != null && malformed) return err(`issuemd reopen: ${malformed}\n`, 3);
+  if (statusCategory(ledger.statuses, reopenStatus) !== "open") {
+    return err(`issuemd reopen: --status expects an open status (${ledger.statuses.open.join(" / ")}), got '${reopenStatus}'\n`, 2);
+  }
   const found = findRow(ledger, idText);
   if (!found && isExpunged(ledger, idText)) {
     const { path, suffix, notes } = expungedDestination(ledger, idText);
@@ -592,6 +613,7 @@ export const planReopen: Planner<ReopenInput> = (snap, { idText, reopenStatus, w
       receiptFacts: { verb: "status", next: wanted, changes: [{ id: idText, from: found.row.status }], skipped: [] },
     };
   }
+  if (malformed) return err(`issuemd reopen: ${malformed}\n`, 3);
   // Closed rows may carry summaries that cannot be a body heading (older
   // ledgers); reopening needs one, so name the fix instead of failing the gate.
   const badSummary = titleProblem(found.row.summary);

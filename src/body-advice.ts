@@ -18,14 +18,14 @@ import { Loaded } from "./edit-plan.js";
 import { err } from "./cli-result.js";
 import { localDate } from "./local-date.js";
 
-function materializedReservations(file: string) {
+function materializedReservations(file: string, statuses: ReturnType<typeof parseLedger>["statuses"]["classOf"]) {
   const { archive, warning } = archiveForReservations(file);
-  return { facts: archiveReservationFactsOf(archive?.frames ?? [], (frame) => frame.payload), warning };
+  return { facts: archiveReservationFactsOf(archive?.frames ?? [], (frame) => frame.payload, statuses), warning };
 }
 
-export function moveReservations(file: string): ReturnType<typeof materializedReservations> {
-  const facts = readArchiveReservationFacts(file);
-  return facts ? { facts, warning: "" } : materializedReservations(file);
+export function moveReservations(file: string, statuses: ReturnType<typeof parseLedger>["statuses"]["classOf"]): ReturnType<typeof materializedReservations> {
+  const facts = readArchiveReservationFacts(file, statuses);
+  return facts ? { facts, warning: "" } : materializedReservations(file, statuses);
 }
 
 /** `reservations` reads the archive's reservation facts, after the conservation proof (`moveReservations`, or a snapshot's reader). */
@@ -39,7 +39,7 @@ export function validateEvidenceMove(
   const { facts, warning } = reservations();
   const content = joinDocument(candidate, loaded.doc);
   const after = parseLedger(content);
-  const appended = archiveReservationFactsOf(frames, (frame) => frame.payload);
+  const appended = archiveReservationFactsOf(frames, (frame) => frame.payload, ledger.statuses.classOf);
   const freed = freedIdsWithArchiveFacts(ledger, after, facts, appended);
   if (freed) return err(`issuemd body --to-archive: moving these rounds out would free ids they reserve by reference (${freed}); nothing written\n`, 3);
   // The gate re-parses the same candidate text on the W201 path; hand it this
@@ -110,7 +110,7 @@ export function archiveBodyAdvice(
     if (movesFreeNothing(ledger, plan.runs.map((run) => ({ ...run, key: plan.id })))) {
       if (conservationProblem(loaded.lines, candidate, restored)) return;
     } else {
-      const validated = validateEvidenceMove(loaded, ledger, evidence, () => moveReservations(file));
+      const validated = validateEvidenceMove(loaded, ledger, evidence, () => moveReservations(file, ledger.statuses.classOf));
       if ("code" in validated) return;
       parsedCandidate = validated.parsedCandidate;
     }

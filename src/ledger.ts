@@ -2,7 +2,7 @@ import { bodyVisibility, fencedLines, scanFences, inlineCodeRanges, inlineCodeRa
 import { noteParseLedger } from "./io.js";
 import { ledgerLines, scanSections, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
-import { STATUS_CLASSES } from "./statuses.js";
+import { DEFAULT_STATUSES, readStatusDeclaration, type StatusClass } from "./statuses.js";
 import { noteProjection } from "./ledger-facts.js";
 
 export const ARCHIVE_HEADING = /^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)（已关闭，正文保留）(?:[ \t]+#+)?[ \t]*$/;
@@ -214,9 +214,9 @@ export function stripCountSuffixes(title: string): string {
   return title;
 }
 
-/** A cell holding exactly a default status word (`未决`, `**已修**`), nothing more. */
-export function isStatusWord(cell: string): boolean {
-  return Object.hasOwn(STATUS_CLASSES, cell.replace(/\*\*|__/g, "").trim());
+/** A cell holding a ledger status word, optionally wrapped in emphasis. */
+export function isStatusWord(cell: string, statuses: ReadonlyMap<string, StatusClass>): boolean {
+  return statuses.has(cell) || statuses.has(cell.replace(/\*\*|__/g, "").trim());
 }
 
 /**
@@ -232,7 +232,7 @@ export function isStatusWord(cell: string): boolean {
  * - no separator, or `synthetic` (adopt inserted it under the first row of a
  *   header-less block): a row with a digit-leading cell is data.
  */
-export function tableHeader(rows: string[][], synthetic = false): string[] | undefined {
+export function tableHeader(rows: string[][], statuses: ReadonlyMap<string, StatusClass>, synthetic = false): string[] | undefined {
   const first = rows[0];
   if (!first || first.length === 0) return undefined;
   if (first.every((cell) => !/\d/.test(cell))) return first;
@@ -245,8 +245,12 @@ export function tableHeader(rows: string[][], synthetic = false): string[] | und
   const issueLike = (cells: string[]) =>
     parseIds(cells[0] ?? "") != null && cells.slice(1).some((cell) => cell !== "" && !/^[\d.,%\s-]+$/.test(cell));
   const below = rows.slice(2);
-  const issueRow = issueLike(first) &&
-    (below.length === 0 || isStatusWord(first[1] ?? "") || below.some(issueLike));
+  const second = first[1] ?? "";
+  // A newly declared word cannot reinterpret an explicit ID header and drop
+  // reservations in the column it names. Retain the built-in row heuristic.
+  const statusCell = isStatusWord(second, DEFAULT_STATUSES.classOf) ||
+    (!first.some((cell) => ID_COLUMN.includes(cell)) && isStatusWord(second, statuses));
+  const issueRow = issueLike(first) && (below.length === 0 || statusCell || below.some(issueLike));
   return issueRow ? undefined : first;
 }
 
@@ -353,6 +357,7 @@ function strayRows(
   visible: Set<number>,
   boundaries: Map<number, boolean>,
   fenced: boolean[],
+  statuses: ReadonlyMap<string, StatusClass>,
 ) {
   const comments = commentSpans(lines, visible, boundaries, fenced);
   for (const line of comments.unclosedOpeners) {
@@ -366,7 +371,7 @@ function strayRows(
     // controlled text. 正文/附录 stay free-form, but visible issue-shaped rows
     // still reserve IDs so archiving a body cannot make an ID reusable.
     if (OWN_TABLES.has(h2.title) && !freeform && h2s.find((section) => section.title === h2.title) === h2) continue;
-    const header = tableHeader(block.rows);
+    const header = tableHeader(block.rows, statuses);
     const width = (header ?? block.rows[0]).length;
     if (!isTableSection(h2.title)) {
       // Pipe lines without a separator render as a paragraph, not a table.
@@ -387,7 +392,7 @@ function strayRows(
           "if not, rename its '#' column";
       let warned = false;
       for (const { cells, index } of dataRows(block.rows, header)) {
-        if (!warn && !isStatusWord(cells[statusAt] ?? "")) continue;
+        if (!warn && !isStatusWord(cells[statusAt] ?? "", statuses)) continue;
         const ids = parseIds(cells[idAt] ?? "");
         if (!ids) continue;
         const line = block.line + index;
@@ -579,7 +584,7 @@ function readLedgerTables(
 }
 
 /** Parse the canonical layout into source-referenced sections and table rows. */
-export function parseLedger(src: string) {
+export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, StatusClass>) {
   noteParseLedger();
   const finalNewline = src.endsWith("\n");
   const lines = ledgerLines(src);
@@ -592,9 +597,18 @@ export function parseLedger(src: string) {
   /** IDs cited by external tables and reserved for allocation. */
   const cited: UnreadableRow[] = [];
   const missing = CORE.filter((title) => !h2s.some((section) => section.title === title));
+  const hasStatusSection = h2s.some(({ title }) => title === "状态口径");
+  const blocks = missing.length === 0 || hasStatusSection ? pipeBlocks(lines, visible) : [];
+  const masks = missing.length === 0 || hasStatusSection ? archiveMasks(lines) : undefined;
+  const hidden = (line: number) => !!(masks?.fenced[line - 1] || masks?.rawHtml[line - 1] || masks?.comments[line - 1]);
+  const visibleTop = hasStatusSection ? sections.filter(({ level, line_start }) => level <= 2 && !hidden(line_start)) : [];
+  const statusSections = visibleTop.flatMap((section, index) => section.level === 2 && section.title === "状态口径"
+    ? [{ ...section, line_end: (visibleTop[index + 1]?.line_start ?? lines.length + 1) - 1 }]
+    : []);
+  const statuses = readStatusDeclaration(lines, statusSections, blocks, visible, hidden);
   if (missing.length > 0) {
     errors.push({ code: "E120", line: 1, message: `Canonical ledger sections missing: ${missing.join(", ")}` });
-    return { lines, finalNewline, visible, sections, rows: { open: [] as LedgerRow[], closed: [] as LedgerRow[] }, unreadable, cited, blocks: [] as PipeBlock[], errors, warnings };
+    return { lines, finalNewline, visible, sections, rows: { open: [] as LedgerRow[], closed: [] as LedgerRow[] }, statuses, unreadable, cited, blocks: [] as PipeBlock[], errors, warnings };
   }
 
   const roots = sections.filter((section) => section.level === 1);
@@ -616,7 +630,7 @@ export function parseLedger(src: string) {
   const required = ["怎么用", "状态口径", ...CORE];
   let previous: Section | undefined;
   for (const title of required) {
-    const matches = h2s.filter((section) => section.title === title);
+    const matches = title === "状态口径" ? statusSections : h2s.filter((section) => section.title === title);
     if (matches.length === 0) errors.push({ code: "E112", line: 1, message: `Missing section: ${title}` });
     for (const other of matches.slice(1)) {
       errors.push({ code: "E112", line: other.line_start, message: `Duplicate section: ${title}` });
@@ -630,7 +644,6 @@ export function parseLedger(src: string) {
     }
   }
 
-  const blocks = pipeBlocks(lines, visible);
   const tableSections = h2s.filter((section) => section.title === "索引" || section.title === "已关闭");
   const inTableSection = (line: number) => tableSections.some((section) => lineInSection(section, line));
   for (const block of blocks) {
@@ -653,8 +666,7 @@ export function parseLedger(src: string) {
   }
   const rows = readLedgerTables(h2s, blocks, errors, warnings, unreadable, true);
   const commentBoundaries = new Map<number, boolean>();
-  const masks = archiveMasks(lines);
-  const hiddenHeading = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1];
+  const hiddenHeading = (line: number) => masks!.fenced[line - 1] || masks!.rawHtml[line - 1];
   for (const section of sections) {
     if (hiddenHeading(section.line_start)) continue;
     if (section.level <= 2) commentBoundaries.set(section.line_start, false);
@@ -666,8 +678,8 @@ export function parseLedger(src: string) {
       commentBoundaries.set(section.line_start, true);
     }
   }
-  strayRows(blocks, h2s, errors, warnings, unreadable, cited, lines, visible, commentBoundaries, masks.fenced);
-  return { lines, finalNewline, visible, sections, rows, unreadable, cited, blocks, errors, warnings };
+  strayRows(blocks, h2s, errors, warnings, unreadable, cited, lines, visible, commentBoundaries, masks!.fenced, citedStatuses ?? statuses.classOf);
+  return { lines, finalNewline, visible, sections, rows, statuses, unreadable, cited, blocks, errors, warnings };
 }
 
 type HighWaterRecord = { line: number; value?: number };
@@ -2004,7 +2016,7 @@ export function structuralView(lines: string[], finalNewline: boolean) {
   const rows = readLedgerTables(sections, blocks, errors, warnings, unreadable, false);
   return {
     lines, finalNewline, visible, sections, rows, unreadable,
-    cited: [] as UnreadableRow[], blocks, errors, warnings,
+    cited: [] as UnreadableRow[], statuses: { ...DEFAULT_STATUSES, state: "default" as const }, blocks, errors, warnings,
   };
 }
 

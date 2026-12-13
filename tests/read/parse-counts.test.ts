@@ -29,6 +29,16 @@ test("check parses its one stable read once", async () => {
   expect(parses).toBe(1);
 });
 
+test.each(["check", "list", "counts"] as const)("%s reads a custom declaration from its one ledger parse", async (verb) => {
+  const path = join(dir, `${verb}-custom.md`);
+  writeFileSync(path, canonical.replace("<!-- issuemd:statuses:end -->", "| 待复测 | open |\n<!-- issuemd:statuses:end -->")
+    .replace("| 2 | 未决 |", "| 2 | 待复测 |"));
+  const { result, parses } = await measure([verb, path, ...(verb === "list" ? ["--status", "待复测"] : [])]);
+  expect(result.code).toBe(0);
+  expect(result.stdout).toContain("待复测");
+  expect(parses).toBe(1);
+});
+
 test.each([["status", "观察"], ["rename", "新标题"], ["priority", "P0"]] as const)("%s checks the original and candidate once each", async (verb, value) => {
   const path = join(dir, `${verb}.md`);
   writeFileSync(path, canonical);

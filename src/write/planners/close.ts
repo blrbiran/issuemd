@@ -32,7 +32,7 @@ import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../c
 import { parseLedger, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, structuralView, validateSerializedArchive, type Diagnostic } from "../../ledger.js";
 import { shellQuote, shortenNote } from "../../cli-text.js";
 import {
-  planOpenClose, criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
+  planOpenClose, resolveCloseStatus, criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
 } from "../../close-workflow.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { freedIds, locateSection, planSectionDrop } from "../../drop.js";
@@ -404,15 +404,15 @@ export type CloseBatchInput = {
   /** The command's flags, read only. */
   v: Values;
   noteFor: (id: string) => CloseNoteText | undefined;
-  /** The closed status every id takes (`--status`, default 已修). */
-  status: string;
   /** Neither `--dry-run` nor `--if-unchanged`: a batch is never applied blind. */
   ungated: boolean;
 };
 
-export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor, status, ungated }) => {
+export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor, ungated }) => {
   const { file } = snap;
   const { loaded, ledger } = snap.source;
+  const status = resolveCloseStatus(ledger.statuses, v.status);
+  if (typeof status !== "string") return status;
   const today = snap.dates().today;
   // §3/§12 R11: --note on open issues closes them, so the status is named;
   // the refusal names the first open id and replays the whole batch. It comes
@@ -439,7 +439,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
   const closeDate = today;
 
   const { steps, refused, current, finalParse } = planCloseBatchSteps({
-    opened: snap.source, ids, file, v, noteFor, closeDate, services: closeServices(snap),
+    opened: snap.source, ids, file, v, noteFor, closeDate, batchStatus: status, services: closeServices(snap),
     find: (ledger, id) => perIdRow("close", ledger, id),
     gate: (source, lines, options) => gateCandidate(file, source.loaded, source.errors, lines, {
       ...options, baselineWarnings: { parsed: source.ledger, warnings: source.warnings },

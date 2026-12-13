@@ -57,7 +57,8 @@ export const COMMANDS = {
   split: { mode: "write", tagId: true, usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { mode: "write", tagId: true, usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
   expunge: { mode: "write", usage: "issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)", options: ["to", "dry-run", "if-unchanged", "json"] },
-  sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]", options: ["guide", "fix-tables", "expunged", "ids", "archive-lost", "repair-export", "blank-lines", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
+  sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]" +
+    "\n                or: issuemd sync FILE --statuses --add NAME --class open|closed (--dry-run | --if-unchanged S-I) [--json]", options: ["statuses", "add", "class", "guide", "fix-tables", "expunged", "ids", "archive-lost", "repair-export", "blank-lines", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { mode: "write", usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
   compact: {
     mode: "write",
@@ -108,7 +109,8 @@ const OPTION_HELP: Record<string, string> = {
   status:
     "--status <S>              list: filter by status (closed statuses alone read the closed table; mixed open+closed needs --all); new/reopen/narrow: any open status; close: a closed status\n" +
     `                            open: ${statusesOf("open").join(" / ")} (new/reopen default 未决, narrow keeps the current one)\n` +
-    `                            closed: ${statusesOf("closed").join(" / ")} (default 已修)`,
+    `                            closed: ${statusesOf("closed").join(" / ")} (default 已修)\n` +
+    "                            A ledger can declare additional statuses in ## 状态口径.",
   priority:
     "--priority <P>            list: filter; new/priority: P0–P3 or \"\" (default P2). issuemd stores the value\n" +
     "                            and defines no tiers; a P1 that no longer matches the issue is yours to change",
@@ -245,7 +247,10 @@ const OPTION_HELP: Record<string, string> = {
   "drop-body": "--drop-body               close: delete a body that holds prose with no backup and no pointer (git history keeps it);\n" +
     "                            a no-op when nothing would be deleted. Without either flag, close backs a prose body\n" +
     "                            up to <stem>.archive.md first (commit that file with the ledger)",
-  guide: "--guide                   sync: rewrite the controlled guide and status blocks",
+  guide: "--guide                   sync: refresh the guide and normalize a valid status declaration",
+  statuses: "--statuses                sync: add a status to the existing 状态口径 declaration after review",
+  add: "--add <NAME>              sync --statuses: name to declare",
+  class: "--class <open|closed>     sync --statuses: table the new status belongs to",
   "fix-tables": "--fix-tables              sync: add missing table separator rows",
   titles: "--titles                  sync: align body headings with index summaries",
   "criteria-labels": "--criteria-labels         sync: rename one unambiguous nearby criteria label per issue (--ids ID… limits it)",

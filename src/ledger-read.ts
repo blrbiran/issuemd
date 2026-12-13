@@ -12,7 +12,7 @@ import { fencedLines } from "./scan.js";
 import { scanSizeHeadings } from "./size-scan.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, currentCriteriaOccurrences, isCriteriaLabel, isSentenceLikeLabel, joinClauses } from "./ledger-edit.js";
 import { visibleStamp } from "./round-stamps.js";
-import { STATUS_CLASSES } from "./statuses.js";
+import type { StatusDeclaration } from "./statuses.js";
 import { inventoryCloseNotes, noteSourceOf, type CloseNote, type CloseNoteInventory } from "./close-notes.js";
 import { IndexFallback } from "./archive-index-source.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
@@ -785,13 +785,13 @@ export function ledgerSize(ledger: ReturnType<typeof parseLedger>, src: string, 
   return raw ? { ...base, ...sizeSections(src, raw) } : base;
 }
 
-export function openStatusCounts(rows: LedgerRow[]): Record<string, number | null> {
+export function openStatusCounts(rows: LedgerRow[]): ReadonlyMap<string, number | null> {
   const counts = new Map<string, bigint>();
   for (const row of rows) {
     const rowCount = row.ids.reduce((sum, span) => sum + BigInt(span.end - span.start + 1), 0n);
     counts.set(row.status, (counts.get(row.status) ?? 0n) + rowCount);
   }
-  return Object.fromEntries([...counts].map(([status, count]) => [
+  return new Map([...counts].map(([status, count]) => [
     status,
     count <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(count) : null,
   ]));
@@ -804,16 +804,17 @@ export function openStatusCounts(rows: LedgerRow[]): Record<string, number | nul
  */
 export function summaryLine(
   counts: { open: number | null; closed: number | null; byStatus: Record<string, number | null> },
-  openByStatus: Record<string, number | null>,
+  openByStatus: ReadonlyMap<string, number | null>,
+  statuses: StatusDeclaration,
+  separator = "   ",
 ): string {
-  const knownOpen = Object.keys(STATUS_CLASSES).filter((status) => STATUS_CLASSES[status as keyof typeof STATUS_CLASSES] === "open");
   const ordered = [
-    ...knownOpen.filter((status) => Object.hasOwn(openByStatus, status)),
-    ...Object.keys(openByStatus).filter((status) => !Object.hasOwn(STATUS_CLASSES, status)),
+    ...statuses.open.filter((status) => openByStatus.has(status)),
+    ...[...openByStatus.keys()].filter((status) => statuses.classOf.get(status) !== "open"),
   ];
-  const open = ordered.map((status) => `${status} ${openByStatus[status] ?? "?"}`);
+  const open = ordered.map((status) => `${status} ${openByStatus.get(status) ?? "?"}`);
   const breakdown = open.length ? ` (${open.join(", ")})` : "";
-  return `open ${counts.open ?? "?"}${breakdown}   closed ${counts.closed ?? "?"}`;
+  return `open ${counts.open ?? "?"}${breakdown}${separator}closed ${counts.closed ?? "?"}`;
 }
 
 export type FoundRow = {

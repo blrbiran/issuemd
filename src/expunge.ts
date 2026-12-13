@@ -688,18 +688,21 @@ const targetChanged = (prepared: PreparedTarget) => ({
 });
 
 /** Create the target without ever overwriting a file that appeared meanwhile: tmp → fsync → link → unlink. */
-function createTarget(prepared: PreparedTarget, stillOwned: () => boolean): PublishedTarget | { refusal: string; code: 2 | 4 } | { lockLost: true } {
+function createTarget(prepared: PreparedTarget, stillOwned: () => boolean, dependenciesCurrent?: () => boolean): PublishedTarget | { refusal: string; code: 2 | 4 } | { lockLost: true } {
   const temp = join(dirname(prepared.path), `.issuemd-${randomUUID()}.tmp`);
   const fd = openSync(temp, "wx", 0o600);
+  let verified: TargetIdentity | undefined;
   try {
     try {
       let written = 0;
       while (written < prepared.next.length) written += writeSync(fd, prepared.next, written, prepared.next.length - written);
       fchmodSync(fd, prepared.mode);
       fsyncFile(fd);
+      if (dependenciesCurrent) verified = fstatSync(fd);
     } finally {
       closeSync(fd);
     }
+    if (dependenciesCurrent && !dependenciesCurrent()) return targetChanged(prepared);
     if (!stillOwned()) return { lockLost: true };
     if (!targetParentMatches(prepared)) return targetChanged(prepared);
     try {
@@ -715,7 +718,7 @@ function createTarget(prepared: PreparedTarget, stillOwned: () => boolean): Publ
   } finally {
     if (targetParentMatches(prepared)) unlinkSync(temp);
   }
-  return { created: true, ...fsyncDir(dirname(prepared.path)) };
+  return { created: true, ...fsyncDir(dirname(prepared.path)), ...(verified ? { verified } : {}) };
 }
 
 function verifiedTarget(prepared: PreparedTarget, read: ReturnType<typeof readBytesNoFollow>, expected: TargetIdentity): boolean {
@@ -732,7 +735,7 @@ export function publishedExpungeTargetMatches(prepared: PreparedTarget, expected
 /** Verify the reviewed target, publish or sync it under the lock, and read it back through a new fd. */
 export function publishExpungeTarget(
   prepared: PreparedTarget, stillOwned: () => boolean,
-  /** Historic repair additionally binds the published inode and gates replacement on its reads. */
+  /** Verified retirements and repairs bind the published inode and gate replacement on these reads. */
   dependenciesCurrent?: () => boolean,
 ): PublishedTarget | { refusal: string; code: 2 | 3 | 4 } | { lockLost: true } {
   const changed = targetChanged(prepared);
@@ -746,7 +749,7 @@ export function publishExpungeTarget(
   const same = now
     ? prepared.current !== undefined && sha256Hex(now.raw) === prepared.sha && now.stat.dev === prepared.current.dev && now.stat.ino === prepared.current.ino
     : prepared.sha === "absent";
-  if (!same || (dependenciesCurrent && (!prepared.current || now?.stat.nlink !== 1))) return changed;
+  if (!same || (dependenciesCurrent && now && now.stat.nlink !== 1 && !prepared.recoverTmp)) return changed;
   if (prepared.recoverTmp) {
     const twin = lstatSync(prepared.recoverTmp, { throwIfNoEntry: false });
     if (!twin || twin.ino !== now!.stat.ino || twin.dev !== now!.stat.dev) return changed;
@@ -756,9 +759,10 @@ export function publishExpungeTarget(
   let published: PublishedTarget;
   let installed: TargetIdentity | undefined = prepared.current;
   if (!prepared.current) {
-    const created = createTarget(prepared, stillOwned);
+    const created = createTarget(prepared, stillOwned, dependenciesCurrent);
     if (!("created" in created)) return created;
     published = created;
+    installed = created.verified;
   } else if (!prepared.next.equals(prepared.current.raw)) {
     const written = writeBufferAtomically(prepared.path, prepared.next, prepared.sha, prepared.mode, "expunge-target-renamed", stillOwned, prepared.current,
       () => targetParentMatches(prepared), dependenciesCurrent, dependenciesCurrent && ((identity) => { installed = identity; }));

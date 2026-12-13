@@ -193,10 +193,10 @@ cafe 的 13 条孤儿正文（#56–#60、#65–#70、#75、#76）不是手误�
 | I7 | 所有管道块必须有分隔行 | error |
 | I8 | 正文块内不出现 Markdown 标题 | error |
 | I9 | 已关闭项的编号不出现在正文区 | error |
-| I10 | 状态词必须在「状态口径」块内声明过 | error |
-| I11 | 「状态口径」块与工具内置词表逐字一致 | error |
+| I10 | 已声明的状态必须出现在与其分类对应的表中 | error |
+| I11 | 「状态口径」受控块必须包含格式合法、名称唯一的一张状态表，并保留全部内置状态及其分类 | error |
 | I12 | 附录区不出现 `### Issue` | error |
-| I13 | 所有状态词在词表内 | warn（词表是工具的，覆盖须改工具） |
+| I13 | 表格行的状态词应在该台账的词表内 | warn |
 
 > 规范格式下 I6/I7/I8/I9/I11 均为 error，不降级——因为不再有兼容层。
 
@@ -276,7 +276,11 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 | `并入` | closed |
 | `未分类` | closed |
 
-词表**写死在工具里**并由 `sync --guide` 渲染进 `## 状态口径` 受控块；`check` 校验两者逐字一致（I11）。v1 **不提供配置文件**——想改词表就改工具，避免文档里存在第二份真相。
+这 11 项是所有台账的基础词表。每份台账可以在唯一可见的 `## 状态口径` 受控块中登记额外状态。表内保留上述 11 项及其分类，每个名称唯一，分类填写 `open` 或 `closed`。名称按原字匹配，可以包含内部空格，但不能含 ASCII 逗号、Markdown 标记或控制字符。其他章节里的示例不生效。
+
+用 `issuemd sync FILE --statuses --add 待复测 --class open --dry-run` 查看登记预演，核对后执行输出的 `next:` 命令。登记只在已有合法声明中插入一行。重复登记相同分类不产生变更，改分类或与另一张表的现有行冲突会被拒绝。使用自定义状态的台账，应由支持该词表的 issuemd 版本写入。
+
+旧台账缺少声明时仍可用内置词表。声明存在但无效时，读取回退到内置词表，改状态的写操作和 `adopt` 会拒绝。`sync --guide` 保留合法声明的名称和顺序，并拒绝覆盖无效声明。
 
 `并入` 的目标编号写在判据列（`并入 #263`），`check` 校验该编号在台账内存在（W210）；`expunge` 用同一判定（`mergeTargetOf`）拒绝让留下的 `并入 #N` 行失去目标（§7.8a）。
 
@@ -303,7 +307,7 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 | E109 | 编号格式无效、编号或计数超出 JSON 的安全整数范围 | `393b`、大区间 |
 | E110 | 正文块内出现 Markdown 标题 | S6 |
 | E111 | 已关闭项的编号仍出现在正文区 | cafe 13 条孤儿 |
-| E112 | 缺骨架节或表头不符 | 新增 |
+| E112 | 缺骨架节、表头不符、状态声明无效或状态所在表与分类不符 | 新增 |
 | E120 | 不是合法台账（无 `## 索引` / `## 已关闭` / `## 正文`） | 新增 |
 | E121 | 标题以 `（N）` / `(N)` 计数结尾（括号内可有空白，全角数字也算；ATX 结尾的 `##` 不影响判定；`Issue N:` 标题只看冒号后的标题；整个标题只是 `（3）` 时它就是标题本身，不算计数；连续多个计数 `甲（2）（3）` adopt 全部剥掉）；四位年份 19xx/20xx 不算——只按数值范围区分，所以恰好落在 1900–2099 的真实计数（`## 已关闭（2013）`）会漏报，1894 之类的年份仍报。check、`new`/`rename`/`reopen` 的标题检查与 adopt 的剥计数共用同一条规则；计数与「小节是否齐全」无关：`## 已关闭（3）` 同时报 E120 与 E121，`## 已关闭（2025）` 只报 E120（第十四轮）。 | 2.2 |
 | E122 | 管道块缺分隔行 | 2.4 |
@@ -326,7 +330,7 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 | W212 | 两条**开放**行（单号）的摘要规范化后相同（NFKC、大小写，**所有空白字符都删除**——`甲 乙` / `甲乙` / `甲　乙` 视为同一条，`导出 CSV` / `导出CSV` 也是），疑似同一 issue 记了两次；`new` 默认用同一个键拒绝与开放项同名的摘要（exit 2，点名已有编号），`--allow-duplicate-title` 放行后由 `check` 持续报出。已关闭的行不参与（重复项以 `并入` 关闭即视为已解决） |
 | W211 | 新编号 ≤ 当前表格最大编号或 allocation high-water mark（疑似复用）。带后缀的号（`20a`、`393b`）仍是独立 issue。只在 `new --id` 时打到 stderr；显式号低于持久化高水位但未占用时允许写入并提示 |
 
-| W220 | 状态词未在状态口径块声明 |
+| W220 | 状态词不在当前台账的有效词表内 |
 | W221 | 优先级不在 `P0`–`P3` 或空之内（`new` 直接拒绝这类值，exit 2） |
 | W225 | 小节名不像台账表的 H2（`复核记录`、`变更记录`…，`正文`/`附录`/`怎么用`/`状态口径` 除外）里有表头含 `#`/`编号`/`ID` 列、且有 `摘要`/`标题` 列或只有两列（`\| # \| 说明 \|`）的表，或表头位置是 issue 行（见 E124 的表头判定）的表；必须有分隔行（没有分隔行的管道行渲染成段落，不算）。它不被当成 issue（adopt 原样保留，报告里写 `cited-table`），但**编号占用**：默认取号到达它时跳过（`max+1` 起逐个跳过被引用的编号，不会因为表里有 500 就跳到 501）、`new --id N` exit 2 点名那一行，`show N` 仍 exit 1 但 stderr 说明在哪里被引用（第十一轮推翻「不占用」，dogfood #56）。三列以上、没有摘要列的表（`\| ID \| 状态 \| 说明 \|`）不报 W225。有合法分隔行且同时含编号列和 `状态` 列时，只有状态格使用台账默认词（如 `未决`、`已修`）的行占用编号并进入 `citedRows`（dogfood #79）。`正文`/`附录` 仍为自由格式且不报 W225，但其中可见、非注释的 issue 形表遵循相同编号占用与 `citedRows` 规则，避免正文归档后释放编号（dogfood #84）。每张表报一次、指向第一条能解析出编号的行。是 issue 就人工把行移进索引/已关闭；不是就把 `#` 列改名即可消除。第八轮这类表报 E124，但 adopt 不迁移它们，于是 check 与 adopt 互相指认（dogfood #54） |
 | W240 | `--verify-commits` 时 commit 不存在 |
@@ -749,7 +753,8 @@ issuemd counts FILE [--json | --markdown]
 | `--fix-hashes` | 把开放正文与普通附录文本中可安全包裹的 W202 命中包进行内代码，一次修复所有出现处。dry-run 显示精确 diff；真实写入报告每个改动位置和新 snapshot。跳过所有解析表格单元格、code fence、行内代码（含跨行 code span）、Markdown 链接目标、bare URL/autolink、raw HTML block/属性、无法安全闭合的行内代码、归档标题/正文，以及**更长标识符内部**的命中（`g-a4533921`、`orca/g-7bc46b3e`、`v1.2.3-abcdef1`、`src/abc1234.ts`、`sha256:deadbeef`）：整段跳过并报 `part of a longer identifier: <token>`，`--require-complete` 因此 exit 3，不再把 id 拆成两段（dogfood #179）。坏归档子树也不改，命中位置在 stderr 点名原因。HTML 注释只按列判断（第四十一轮 A5）：命中的列落在本行某个 `<!-- … -->` 之内才以 `HTML comment text` / `HTML comment syntax` 跳过；同一行里注释之外的 hash（如带轮次章的标签行 `**复核记录（z）**：修复在 1a2b3c4d 提交。 <!-- issuemd:seq 1 … -->`）照常被包上反引号，章原样保留 |
 | `--criteria-items` | 预览可机械切分（`；` 后紧跟列表标记）但没有记录的已关闭单元格，及需替换的过期记录；真实写入必须 `--confirm --if-unchanged <预览快照>`，无法证明边界的单元格逐条 skip 并点名，绝不猜（何为可证明见 §7.2）。不带 `--dry-run` 也不带 `--confirm` 时就是预览，与 `--dry-run` 完全相同：exit 0、同样的输出，`--json` 是同一个 `ok:true` 信封（带 `snapshot`、`report`、`diff` 与 `nextCommand`）（第三十九轮，#212/#233；此前 exit 2、`ok:false`）；`--dry-run --json` 的信封只在 `diff` 里给 diff，不再在 `stdout` 里重复（第三十六轮，dogfood #212）。`--drop-record ID`（第三十七轮 B2）删除该 id 的记录帧及工具写的空行（与 reopen 回收的范围相同），同一预览/`--confirm --if-unchanged` 协议；之后读侧按单元格本身回退（不带 `--confirm` 同样是 exit 0 的预览）；记录已不在时，用当前快照重跑 `--confirm --if-unchanged` 为 `(no changes)`、exit 0（可安全重试）。存在「旧切分器写下的错误记录」时，预览逐条列出（`wrong-split record #ID (Lx): cut at offset N of '<单元格>'`），`--confirm` 拒绝（exit 2、不写）并指向 `--drop-record`：在错误记录仍是「记录真相」时写其余记录，会让台账看似已核实。 |
 | `--fix-tables` | 补 `\|---\|`（修 E122），列数按表头补齐或报 E108 |
-| `--guide` | 重写 `## 怎么用` 与 `## 状态口径` 受控块 |
+| `--guide` | 刷新 `## 怎么用`，规范化已有的合法状态声明并保留词表顺序。缺少标记或声明无效时拒绝写入 |
+| `--statuses --add NAME --class open\|closed` | 在已有合法声明中登记状态。先执行 `--dry-run`，核对后运行输出的 `next:` 命令 |
 | `--move-progress` / `--drop-progress` | 仅与显式 `--prefer body` 配用：保留旧摘要为正文进展 / 明确丢弃旧摘要 |
 | `--dry-run` | 输出 diff；须能验证「只改了 N 行」 |
 
@@ -900,6 +905,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]
   issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)
   issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]
+                or: issuemd sync FILE --statuses --add NAME --class open|closed (--dry-run | --if-unchanged S-I) [--json]
   issuemd section FILE "TITLE"|"### TITLE" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]
   issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]
   issuemd archive FILE --adopt SOURCE (--dry-run | --if-plan TOKEN) [--json]

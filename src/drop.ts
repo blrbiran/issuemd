@@ -71,7 +71,7 @@ function freedEntriesOf(before: Ledger, after: Ledger, archive: readonly Archive
 
 function freedEntries(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive) {
   const facts = (input: ArchivedFrames | undefined) => input
-    ? [archiveReservationFactsOf(input.frames, (frame) => frame.payload)] : [];
+    ? [archiveReservationFactsOf(input.frames, (frame) => frame.payload, before.statuses.classOf)] : [];
   const original = facts(archive);
   return freedEntriesOf(before, after, original, archiveAfter === archive ? original : facts(archiveAfter));
 }

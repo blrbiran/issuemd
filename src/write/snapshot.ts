@@ -199,7 +199,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     stampSequences: (ledger) => stampSequenceLookup(ledger, () => readArchiveOrProblem(source.loaded.path)),
     bodyAdvice: (id, candidate, loadSource) => archiveBodyAdvice(file, id, candidate, loadSource),
     reuseSnapshot: (ledger, includeAll) => reuseSnapshot(source.loaded.path, ledger, includeAll),
-    moveReservations: () => moveReservations(file),
+    moveReservations: () => moveReservations(file, source.ledger.statuses.classOf),
     archiveForCheck: (siblings) => archiveForCheck(source.loaded.path, siblings),
     onceArchive: () => onceArchive(source.loaded.path),
     readArchivedFrame: (kind, key, sha16) => readArchivedFrame(source.loaded.path, kind, key, sha16),

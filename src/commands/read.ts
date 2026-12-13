@@ -31,7 +31,7 @@ import { COMMANDS } from "../cli-help.js";
 import { badIdText, err, missingIssue, noMatch, ok, type CliResult } from "../cli-result.js";
 import {
   archiveForCheck, archiveNameHint, archiveReadThrew, bodyContentEnd, expungedRefusal, isExpunged, ledgerFilePath,
-  loadFile, parseOccurrence, renameCopyHint, statusCategory, suggestLabel, unusableLedger, type Values,
+  loadFile, parseOccurrence, renameCopyHint, suggestLabel, unusableLedger, type Values,
 } from "../cli-shared.js";
 import { shellQuote } from "../cli-text.js";
 import { sectionPointerSwaps, sectionPointers, REVIEW_HEAD_WITHOUT_ORDER } from "../compaction.js";
@@ -46,7 +46,7 @@ import {
   archivedPointers, effectiveLimits, hiddenArchiveNote, archiveInventory as discoverArchives, parseLedger,
   MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind,
 } from "../ledger.js";
-import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, PRIORITIES, STATUS_CLASSES, isAdvisoryWarning } from "../ledger-check.js";
+import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, PRIORITIES, isAdvisoryWarning } from "../ledger-check.js";
 import { bodyLabels, isSentenceLikeLabel, labelName } from "../ledger-edit.js";
 import {
   bodyContentLines, expandIssues, filterRows, findLabel, formatListedIssue, indexWithBody, labelsIn, ledgerSize,
@@ -163,7 +163,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
         stderr: "",
       };
     }
-    const lines = [`file: ${file}`, summaryLine(report.counts, openStatusCounts(ledger.rows.open))];
+    const lines = [`file: ${file}`, summaryLine(report.counts, openStatusCounts(ledger.rows.open), ledger.statuses)];
     for (const [severity, diagnostics] of [["error", report.errors], ["warning", report.warnings]] as const) {
       const groups = new Map<string, Diagnostic[]>();
       for (const diagnostic of diagnostics) {
@@ -388,12 +388,13 @@ function cmdList(rest: string[], v: Values): CliResult {
     }
   }
   const statuses = splitFilter(v.status);
+  const statusCategory = (status: string) => ledger.statuses.classOf.get(status);
   // `--priority ""` alone is the unset bucket (it used to be ignored and list
   // every row).
   const priorities = v.priority === "" ? [""] : splitFilter(v.priority);
   for (const status of statuses) {
     if (!statusCategory(status) && !everyRow.some((row) => row.status === status)) {
-      return err(`issuemd list: unknown status '${status}'; statuses: ${Object.keys(STATUS_CLASSES).join(" / ")}\n`, 2);
+      return err(`issuemd list: unknown status '${status}'; statuses: ${ledger.statuses.names.join(" / ")}\n`, 2);
     }
   }
   for (const priority of priorities) {
@@ -528,9 +529,8 @@ function cmdCounts(rest: string[], v: Values): CliResult {
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
     unreadableNote(ledger);
   if (v.json) return { code: 0, stdout: jsonPayload({ file, snapshot: loaded.textSnapshot(), counts: report.counts, ...citedRowsField(ledger), ...diagnosticsField(report.errors, report.warnings) }, "pretty"), stderr };
-  const summary = summaryLine(report.counts, openStatusCounts(ledger.rows.open));
-  // `summaryLine` separates the halves with several spaces; any run works.
-  return { code: 0, stdout: (v.markdown ? `- ${summary.replace(/\s{2,}/, " · ")}` : summary) + "\n", stderr };
+  const summary = summaryLine(report.counts, openStatusCounts(ledger.rows.open), ledger.statuses, v.markdown ? " · " : undefined);
+  return { code: 0, stdout: `${v.markdown ? "- " : ""}${summary}\n`, stderr };
 }
 
 function cmdShow(rest: string[], v: Values): CliResult {
@@ -587,7 +587,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const cited = unreadableHolding(ledger, id, ledger.cited);
     // Round 39 #248: or by a table in a moved round (an evidence frame).
     const wanted = cited ? undefined : parseId(id);
-    const framed = wanted ? archivedCitations(archiveForReservations(file).archive).find(({ ids }) => ids.some((span) => spanCovers(span, wanted))) : undefined;
+    const framed = wanted ? archivedCitations(archiveForReservations(file).archive, ledger.statuses.classOf).find(({ ids }) => ids.some((span) => spanCovers(span, wanted))) : undefined;
     const citedNote = cited ? `issuemd show: #${id} is not tracked, but is cited at L${cited.line} (${cited.reason})\n`
       : framed ? `issuemd show: #${id} is not tracked, but is cited by a table in archived ${framed.archived.kind} frame ${framed.archived.key}\n` : "";
     const missing = badIdText("show", id) ??

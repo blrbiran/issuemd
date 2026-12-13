@@ -47,6 +47,39 @@ async function historicExport(cell = "1-1") {
   return { ...f, repair: ["sync", f.ledger, "--repair-export", "1"], source, exported: read(f.target), archived: read(f.archive) };
 }
 
+test.skipIf(!archiveWrites)("historic repair accepts an indented suffix peer exported verbatim", async () => {
+  const f = await historicExport();
+  const row = "   | 1a | 已修 | P2 | Indented peer | Verified. |";
+  const source = f.source.replace("\n## 正文", `${row}\n\n## 正文`);
+  expect(source).not.toBe(f.source);
+  writeFileSync(f.ledger, source);
+  const args = ["expunge", f.ledger, "1a", "--to", f.target];
+  const declare = await run([...args, "--dry-run", "--json"]);
+  expect(declare.code).toBe(0);
+  expect((await run([...args, "--if-unchanged", JSON.parse(declare.stdout).ifUnchanged])).code).toBe(0);
+  expect(read(f.target).split("\n")).toContain(row);
+  const repair = await repairPreview(f);
+  expect((await repairApply(f, repair.ifUnchanged)).code).toBe(0);
+  expect(read(f.target).split("\n")).toContain(row);
+  expect(read(f.target)).toContain(evidence);
+  expect((await run(["check", f.ledger, "--strict"])).code).toBe(0);
+});
+
+test.skipIf(!archiveWrites)("historic repair verifies a declared closed status in a mixed export", async () => {
+  const f = await historicExport();
+  const source = f.source.replace("| 未分类 | closed |", "| 未分类 | closed |\n| 已复核 | closed |");
+  const target = f.exported.replace(/^\| 1-1 \| [^|]+ \|/m, "| 1-1 | 已复核 |");
+  expect(source).not.toBe(f.source);
+  expect(target).not.toBe(f.exported);
+  writeFileSync(f.ledger, source);
+  writeFileSync(f.target, target);
+  const preview = await run([...f.repair, "--dry-run", "--json"]);
+  expect({ code: preview.code, error: preview.stderr }).toEqual({ code: 0, error: "" });
+  expect(JSON.parse(preview.stdout).diff).toContain(`+${evidence.replaceAll("\n", "\n+")}`);
+  expect(read(f.ledger)).toBe(source);
+  expect(read(f.target)).toBe(target);
+});
+
 test.skipIf(!archiveWrites)("historic repair previews a fully proved singleton with byte-faithful evidence", async () => {
   const f = await historicExport();
   const p = await run([...f.repair, "--dry-run", "--json"]);

@@ -24,6 +24,8 @@ issuemd counts FILE             # per-status counts, computed (never stored)
 issuemd read FILE 附录          # any top-level section, verbatim
 ```
 
+`list --status` uses the vocabulary and table classes declared in `## 状态口径`. `counts` follows the declaration order for open statuses. A status that appears in a row without a declaration remains searchable and is reported with `W220`.
+
 `list` counts rows, `counts` counts ids: a `7–20` row is one row and 14 issues. Use `--json` (`count`, `issueCount`) or `--expand` when you need ids.
 
 `--with-body` reads every issue from one snapshot; use it instead of one `show` call per issue. By default each entry carries only:

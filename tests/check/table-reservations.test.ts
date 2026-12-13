@@ -54,6 +54,21 @@ test.skipIf(!archiveWrites)("moving a round with a numbered table does not free 
   expect((await run(["check", path])).code).toBe(0);
 });
 
+test.skipIf(!archiveWrites)("moving a custom-status citation into evidence keeps the id reserved", async () => {
+  const path = await ledger(rounds.replace(table.join("\n"), [
+    "| 编号 | 状态 | Owner |", "|---|---|---|", "| 2 | 待复测 | Q |",
+  ].join("\n")));
+  writeFileSync(path, readFileSync(path, "utf8").replace("<!-- issuemd:statuses:end -->", "| 待复测 | open |\n<!-- issuemd:statuses:end -->"));
+  expect(await nextId(path)).toBe("3");
+  const dry = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
+  expect(dry.code, dry.stderr).toBe(0);
+  const applied = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--if-unchanged", snapshot(dry.stderr)]);
+  expect(applied.code, applied.stderr).toBe(0);
+  expect(readFileSync(path, "utf8")).not.toContain("| 2 | 待复测 | Q |");
+  expect(await nextId(path)).toBe("3");
+  expect((await run(["show", path, "2"])).stderr).toContain("cited by a table in archived evidence frame 1");
+});
+
 test.skipIf(!archiveWrites)("--all-open moves the round and check lists it as a candidate", async () => {
   const path = await ledger(rounds);
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);

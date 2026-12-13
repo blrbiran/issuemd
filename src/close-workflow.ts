@@ -9,7 +9,7 @@ import { criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCri
 import { bindWriteSource, finalizeCandidate, terminate, type EditSource, type Loaded } from "./edit-plan.js";
 import { joinDocument } from "./io.js";
 import { APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenAppendixHeadings, hiddenAppendixReason, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic } from "./ledger.js";
-import { STATUS_CLASSES } from "./ledger-check.js";
+import { malformedStatusMessage, statusChoices, type StatusDeclaration } from "./statuses.js";
 import {
   bareLabelHint, closingCriteriaAdvice, closingCriteriaMismatch, criteriaItemsFromOccurrences, criteriaOccurrences,
   criteriaTextFromOccurrences, currentCriteriaOccurrences, duplicateAppendixProblem, escapeCell, formatRow,
@@ -194,6 +194,16 @@ type OpenClosePlan = {
   requiresFullToken?: string;
 };
 
+/** The parsed declaration is checked once for a batch and reused for its steps. */
+export function resolveCloseStatus(statuses: StatusDeclaration, requested?: string): string | CliResult {
+  const malformed = malformedStatusMessage(statuses);
+  if (malformed) return err(`issuemd close: ${malformed}\n`, 3);
+  const status = requested ?? "已修";
+  const kind = statuses.classOf.get(status);
+  return kind === "closed" ? status
+    : err(`issuemd close: '${status}' is not a closed status${kind === undefined ? statusChoices(statuses, "closed") : ""}\n`, 2);
+}
+
 /**
  * Plan closing one open row (round 40 §5): the criteria inference, body
  * backup, W264/W268/W281 refusals, note frame and criteria items record of
@@ -207,6 +217,8 @@ type OpenClosePlan = {
 export function planOpenClose(input: {
   file: string;
   v: CloseFlags;
+  /** For a batch, already resolved against the original ledger. */
+  batchStatus?: string;
   idText: string;
   found: FoundRow;
   ledger: ReturnType<typeof parseLedger>;
@@ -235,10 +247,8 @@ export function planOpenClose(input: {
       2,
     );
   }
-  const status = v.status ?? "已修";
-  if (!Object.hasOwn(STATUS_CLASSES, status) || STATUS_CLASSES[status as keyof typeof STATUS_CLASSES] !== "closed") {
-    return err(`issuemd close: '${status}' is not a closed status\n`, 2);
-  }
+  const status = input.batchStatus ?? resolveCloseStatus(ledger.statuses, v.status);
+  if (typeof status !== "string") return status;
 
   // Match the full id: `2` and `2a` are distinct issues with distinct bodies.
   const block = bodyBlocksFor(ledger, idText)[0];
@@ -688,6 +698,7 @@ export function planCloseBatchSteps(input: {
   v: CloseFlags;
   noteFor: (id: string) => { lines: string[]; digest: string } | undefined;
   closeDate: string;
+  batchStatus: string;
   services: Pick<Parameters<typeof planOpenClose>[0], "snap" | "stalePlan">;
   find: (ledger: Ledger, id: string) => FoundRow | CliResult;
   gate: (source: EditSource, lines: string[], options: OpenCloseOptions) => (ParsedText & {
@@ -711,7 +722,7 @@ export function planCloseBatchSteps(input: {
       refuse(err(`issuemd close: #${idText} is already closed; several ids close open issues only (a note on a closed issue: 'issuemd close FILE ${idText} --note …')\n`, 2));
       continue;
     }
-    const plan = planOpenClose({ ...services,
+    const plan = planOpenClose({ ...services, batchStatus: input.batchStatus,
       file, v, idText, found, ledger: current.ledger, loaded: current.loaded, baselineWarnings,
       note: noteFor(idText), cellCriteria: undefined, closeDate, supersedes: undefined, withPlan: false,
     });

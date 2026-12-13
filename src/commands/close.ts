@@ -10,7 +10,7 @@ import {
 } from "../write/planners/close.js";
 import { planCompact, type CompactInput } from "../write/planners/compact.js";
 import { type RunContext, checkPreviewInputs, reviewedInputsRefusal } from "../cli-preview.js";
-import { archiveReadSet, parseOccurrence, statusCategory, Values } from "../cli-shared.js";
+import { archiveReadSet, parseOccurrence, Values } from "../cli-shared.js";
 import { parsePlanToken } from "../body-manifest.js";
 import { closeBatchNoteInput, closeNoteInput, type BatchNoteInput } from "../close-note-input.js";
 import { decodeCompactIntent, intentDateCurrent } from "../compact-intent.js";
@@ -45,8 +45,6 @@ function closeBatchInput(context: RunContext, rest: string[], v: Values): (Close
   if (v["keep-body"] && v["drop-body"]) return err("issuemd close: choose --keep-body (archive the body) or --drop-body (delete it), not both\n", 2);
   const criteriaFlags = [!!v["criteria-from-body"], !!v["no-criteria"]].filter(Boolean).length;
   if (criteriaFlags > 1) return err("issuemd close: choose one of --criteria, --criteria-file, --criteria-from-body, --no-criteria\n", 2);
-  const status = v.status ?? "已修";
-  if (statusCategory(status) !== "closed") return err(`issuemd close: '${status}' is not a closed status\n`, 2);
   const ungated = !v["dry-run"] && v["if-unchanged"] == null;
   // Per-ID inputs join the read set before the executor compares the token.
   const inputRefusal = v["notes-manifest"] != null || v["notes-dir"] != null
@@ -54,7 +52,7 @@ function closeBatchInput(context: RunContext, rest: string[], v: Values): (Close
     : checkPreviewInputs(context, file, "close", v, "note-file");
   if (inputRefusal) return inputRefusal;
   const notes = closeBatchNoteInput(context, v, ids);
-  return "code" in notes ? notes : { ids, v, ...notes, status, ungated };
+  return "code" in notes ? notes : { ids, v, ...notes, ungated };
 }
 
 export function cmdClose(context: RunContext, rest: string[], v: Values): CliResult {

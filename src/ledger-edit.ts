@@ -11,7 +11,7 @@
 import type { TableKind } from "./ledger.js";
 import { bodyBlocks, ledgerTableSection, lineInSection, structuralView, KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, APPENDIX_AUTO, archiveInventory, archivedPointers, LOST_RECORD, type parseLedger } from "./ledger.js";
 import { compareIds, idText, parseId, type IdSpan } from "./issue-id.js";
-import { STATUS_CLASSES } from "./statuses.js";
+export { statusBlockLines } from "./statuses.js";
 import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 import { hashSpans } from "./hash-scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
@@ -1637,14 +1637,6 @@ export function editOpenCriteriaItem(body: string[], mutation: CriteriaItemMutat
 }
 
 // ---- controlled blocks -------------------------------------------------
-
-export function statusBlockLines(): string[] {
-  return [
-    "| 状态 | 分类 |",
-    "|---|---|",
-    ...Object.entries(STATUS_CLASSES).map(([status, kind]) => `| ${status} | ${kind} |`),
-  ];
-}
 
 export function guideBlockLines(): string[] {
   return [

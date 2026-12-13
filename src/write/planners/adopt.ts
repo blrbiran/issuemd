@@ -11,7 +11,7 @@ import { parseId } from "../../issue-id.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
 import { closeNotesPreserved } from "../../close-note-protection.js";
 import { validateSerializedArchive, parseLedger, type Diagnostic } from "../../ledger.js";
-import { checkLedger } from "../../ledger-check.js";
+import { checkParsedLedger } from "../../ledger-check.js";
 import { lostArchiveMarkers, markerLossRefusal } from "../../marker-guard.js";
 import { adopt, type Decision } from "../../adopt.js";
 import type { Planner } from "../types.js";
@@ -33,7 +33,7 @@ export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath }) => 
 
   let result;
   try {
-    result = adopt(loaded.doc.text);
+    result = adopt(loaded.doc.text, sourceLedger);
   } catch (error) {
     const code = (error as { code?: string }).code;
     if (code === "no-rows" || code === "lost-content") {
@@ -70,7 +70,7 @@ export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath }) => 
   // (spec §15.6; parked item 6): no evidence or section marker may be lost.
   const lostMarkers = lostArchiveMarkers(sourceLedger, convertedLedger);
   if (lostMarkers.length > 0) return markerLossRefusal(file, lostMarkers, undefined, sourceLedger);
-  const checked = checkLedger(target, file);
+  const checked = checkParsedLedger(convertedLedger, file);
   // Tables adopt keeps as text although they look like issue tables (W225):
   // say so, even when nothing else changes (#56/#57).
   const citedTables: Decision[] = checked.warnings

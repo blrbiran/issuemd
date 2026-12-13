@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { withRegularFileNoFollow } from "./io.js";
 import { exactKey, IdSet, idText, parseExactId, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { boundedRetirementList, COLUMNS, idMarkerRecords, mappingFor, parseRetirementIds, retirementId, splitCells, type RetirementId, type parseLedger } from "./ledger.js";
-import { STATUS_CLASSES } from "./statuses.js";
+import type { StatusClass } from "./statuses.js";
 import { closesTopLevelFence, fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, openTopLevelFence, rawHtmlBlockEnd } from "./scan.js";
 
 type Ledger = Pick<ReturnType<typeof parseLedger>, "lines" | "sections">;
@@ -239,26 +239,26 @@ export type VerifiedExpungeExport = {
 };
 
 /** The literal LF format old builds generated. Search keeps its tolerant reader. */
-export function verifyExpungeExport(raw: Buffer, ledgerName: string): VerifiedExpungeExport | { problem: string } {
+export function verifyExpungeExport(raw: Buffer, ledgerName: string, statuses: ReadonlyMap<string, StatusClass>): VerifiedExpungeExport | { problem: string } {
   const text = raw.toString("utf8");
   if (text.includes("\r") || text.includes("\0") || !text.endsWith("\n") || !Buffer.from(text).equals(raw)) {
     return { problem: "the export is not complete LF UTF-8" };
   }
   const lines = text.slice(0, -1).split("\n");
   if (lines[0] !== `${EXPORT_HEADING}${ledgerName}`) return { problem: "the generated export owner does not match the ledger" };
-  const header = lines[2]?.startsWith("|") ? splitCells(lines[2]) : [];
+  const rawCells = (line: string | undefined) => line != null && /^ {0,3}\|/.test(line) ? splitCells(line) : [];
+  const header = rawCells(lines[2]);
   const columns = mappingFor(header, header.length);
-  const separator = lines[3]?.startsWith("|") ? splitCells(lines[3]) : [];
+  const separator = rawCells(lines[3]);
   if (lines[1] !== "" || !columns || columns.guess || columns.status === undefined || new Set(header).size !== header.length || separator.length !== header.length ||
       !separator.every((cell) => /^:?-+:?$/.test(cell))) return { problem: "invalid generated export table" };
   const rows = new Map<string, string>();
   let at = 4;
   for (; at < lines.length && lines[at] !== ""; at++) {
     const line = lines[at]!;
-    const cells = line.startsWith("|") ? splitCells(line) : [];
+    const cells = rawCells(line);
     const id = exportedRowIds(cells[columns.id]);
-    const status = cells[columns.status] as keyof typeof STATUS_CLASSES;
-    if (cells.length !== header.length || typeof id !== "string" || rows.has(id) || STATUS_CLASSES[status] !== "closed") {
+    if (cells.length !== header.length || typeof id !== "string" || rows.has(id) || statuses.get(cells[columns.status] ?? "") !== "closed") {
       return { problem: `invalid, overlapping or duplicate export row at L${at + 1}` };
     }
     rows.set(id, line);

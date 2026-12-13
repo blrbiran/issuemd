@@ -6,7 +6,7 @@ import { executeWrite, UNGUARDED } from "../write/executor.js";
 import { planCell, planLimits, planNew, planRename, planReopen, planSplit } from "../write/planners/issue.js";
 import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
 import { bodyBlocksFor } from "../document-index.js";
-import { archiveNameHint, loadFile, statusCategory, unusableLedger, Values } from "../cli-shared.js";
+import { archiveNameHint, loadFile, unusableLedger, Values } from "../cli-shared.js";
 import { parseId } from "../issue-id.js";
 import { effectiveLimits } from "../ledger.js";
 import { measureBody, PRIORITIES } from "../ledger-check.js";
@@ -73,27 +73,16 @@ export function cmdNew(context: RunContext, rest: string[], v: Values): CliResul
   const title = unescapeCell(v.title.trim().replace(/\s+/g, " "));
   const badTitle = titleProblem(title);
   if (badTitle) return err(`issuemd new: ${badTitle}\n`, 2);
-  const status = v.status ?? "未决";
   const priority = v.priority ?? "P2";
   if (!PRIORITIES.includes(priority)) {
     return err(`issuemd new: --priority expects one of ${PRIORITIES.filter(Boolean).join(", ")} or "", got '${priority}'\n`, 2);
   }
-  const category = statusCategory(status);
-  if (!category) return err(`issuemd new: unknown status '${status}'\n`, 2);
-  if (category === "closed") {
-    return err(
-      `issuemd new: '${status}' is a closed status; create the issue open, then run ` +
-        `'issuemd close FILE ID --status ${status} --criteria "…"'\n`,
-      2,
-    );
-  }
-
   const allowEmptyBody = !!v["allow-empty-body"];
   if (allowEmptyBody && v["body-file"] == null) return err("issuemd new: --allow-empty-body requires --body-file\n", 2);
   const inputRefusal = checkPreviewInputs(context, file, "new", v, "body-file");
   if (inputRefusal) return inputRefusal;
   return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planNew, {
-    title, status, priority, id: v.id, bodyFile: v["body-file"], allowDuplicateTitle: !!v["allow-duplicate-title"], allowEmptyBody,
+    title, status: v.status, priority, id: v.id, bodyFile: v["body-file"], allowDuplicateTitle: !!v["allow-duplicate-title"], allowEmptyBody,
   });
 }
 
@@ -103,12 +92,8 @@ export function cmdReopen(context: RunContext, rest: string[], v: Values): CliRe
   if (file == null || idText == null || rest.length !== 2) {
     return err(`usage: ${COMMANDS.reopen.usage}\n`, 2);
   }
-  const reopenStatus = v.status ?? "未决";
-  if (statusCategory(reopenStatus) !== "open") {
-    return err(`issuemd reopen: --status expects an open status (未决 / 部分解决 / 观察), got '${reopenStatus}'\n`, 2);
-  }
   return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planReopen, {
-    idText, reopenStatus, wanted: v.status, skeleton: v.skeleton === true, allowDuplicateTitle: !!v["allow-duplicate-title"],
+    idText, wanted: v.status, skeleton: v.skeleton === true, allowDuplicateTitle: !!v["allow-duplicate-title"],
     archiveHint: () => archiveNameHint(file),
   });
 }
@@ -139,14 +124,12 @@ export function cmdCell(context: RunContext, verb: "priority" | "status", rest: 
   const ids = rest.slice(1, -1);
   const batch = ids.length > 1;
   if (batch && new Set(ids).size !== ids.length) return err(`issuemd ${verb}: an id is repeated in ${ids.join(" ")}\n`, 2);
-  const to = verb === "status" ? statusCategory(next) : undefined;
   if (verb === "priority" && !PRIORITIES.includes(next)) {
     const hint = batch || parseId(next) ? " (the last argument is the value)" : "";
     return err(`issuemd priority: expected one of ${PRIORITIES.filter(Boolean).join(", ")} or "", got '${next}'${hint}\n`, 2);
   }
-  if (verb === "status" && !to) return err(`issuemd status: unknown status '${next}'${batch ? " (the last argument is the value)" : ""}\n`, 2);
   return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planCell, {
-    verb, ids, next, to,
+    verb, ids, next,
   });
 }
 

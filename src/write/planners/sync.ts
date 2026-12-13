@@ -18,7 +18,7 @@ import {
   parseLedger, type Diagnostic, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory, bodyBlocks, archivePayloadRange, htmlBlockLines, boundedRetirementList, expungedIds, formatIdRanges, formatRetirementIds, ID_MARKER_LIMIT, setIdMarker, skippedIds,
 } from "../../ledger.js";
 import {
-  formatRow, guideBlockLines, insertLines, markerPair, removeLines, replaceCell, rewriteBlock, statusBlockLines, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
+  formatRow, guideBlockLines, insertLines, markerPair, removeLines, replaceCell, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
   endsInFence, insertBlock, labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility, fencedLines,
 } from "../../ledger-edit.js";
 import { spliceLines } from "../../splice-lines.js";
@@ -46,30 +46,35 @@ import { reliedPointers } from "../../archive-edit-plans.js";
 import { criteriaProjectionChanges, describeLostPointer, planArchiveLost } from "../../archive-lost.js";
 import { checkParsedLedger, missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
 import { archivedCitations, missingProseReferences } from "../../ledger-search.js";
+import { STATUS_BEGIN, STATUS_END, malformedStatusMessage, statusBlockLines } from "../../statuses.js";
 import { needsPreview } from "../text.js";
 
 export const planSyncGuide: Planner<NoInput> = (snap) => {
-  let lines = snap.source.loaded.lines;
-  // Only the owning section counts. A lookalike marker indented under a
-  // list in 附录 used to make the rewrite silently do nothing ("(no
-  // changes)", exit 0) while check kept failing. Each block is rewritten
-  // against a fresh parse because the first rewrite shifts every later line.
-  const blocks = [
-    { title: "怎么用", begin: "<!-- issuemd:guide:begin -->", end: "<!-- issuemd:guide:end -->", content: guideBlockLines() },
-    { title: "状态口径", begin: "<!-- issuemd:statuses:begin -->", end: "<!-- issuemd:statuses:end -->", content: statusBlockLines() },
+  const { loaded, ledger } = snap.source;
+  const guideStart = "<!-- issuemd:guide:begin -->";
+  const guideEnd = "<!-- issuemd:guide:end -->";
+  const guide = ledger.sections.find(({ level, title }) => level === 2 && title === "怎么用");
+  if (!guide) return err("issuemd sync --guide: the 怎么用 section is missing\n", 3);
+  const pair = markerPair(loaded.lines, guideStart, guideEnd, { start: guide.line_start, end: guide.line_end });
+  if (!pair) return err(`issuemd sync --guide: 「怎么用」 must contain exactly one ordered ${guideStart} / ${guideEnd} pair\n`, 3);
+
+  const { statuses } = ledger;
+  if (statuses.state === "default" && statuses.diagnosticLine === undefined) {
+    return err("issuemd sync --guide: the 状态口径 section is missing\n", 3);
+  }
+  if (statuses.state === "default" || (statuses.state === "malformed" && statuses.problem.message === "expected one visible, ordered status marker pair")) {
+    return err(`issuemd sync --guide: 「状态口径」 must contain exactly one ordered ${STATUS_BEGIN} / ${STATUS_END} pair\n`, 3);
+  }
+  if (statuses.state === "malformed") return err(`issuemd sync --guide: ${malformedStatusMessage(statuses)}\n`, 3);
+
+  const statusRange = statuses.range;
+  const rewrites = [
+    { start: pair.begin + 1, end: pair.end, content: guideBlockLines() },
+    { start: statusRange.begin, end: statusRange.end - 1, content: statusBlockLines(statuses.entries) },
   ];
-  for (const block of blocks) {
-    const section = parseLedger(lines.join("\n")).sections
-      .find((candidate) => candidate.level === 2 && candidate.title === block.title);
-    if (!section) return err(`issuemd sync --guide: the ${block.title} section is missing\n`, 3);
-    const range = { start: section.line_start, end: section.line_end };
-    if (!markerPair(lines, block.begin, block.end, range)) {
-      return err(
-        `issuemd sync --guide: 「${block.title}」 must contain exactly one ordered ${block.begin} / ${block.end} pair\n`,
-        3,
-      );
-    }
-    lines = rewriteBlock(lines, block.begin, block.end, block.content, range);
+  const lines = [...loaded.lines];
+  for (const { start, end, content } of rewrites.sort((a, b) => b.start - a.start)) {
+    spliceLines(lines, start, end - start, content);
   }
   let remaining: Diagnostic[] = [];
   return {
@@ -695,7 +700,7 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
   const report = checkParsedLedger(ledger, file, archive ? { archive } : {});
   // Round 41 A9: ids W271 calls "registered, row removed" are retired too;
   // the same helper words them in check, so the two cannot disagree.
-  const framed = archivedCitations(archive?.parsed).flatMap(({ ids }) => ids);
+  const framed = archivedCitations(archive?.parsed, ledger.statuses.classOf).flatMap(({ ids }) => ids);
   const registeredRemoved = registeredRemovedIds(ledger, missingProseReferences(ledger, framed)).sort((a, b) => a - b);
   const missing = report.warnings.find(({ code }) => code === "W282")?.missingIds ?? [];
   const candidates = new Set([...missing, ...registeredRemoved]);

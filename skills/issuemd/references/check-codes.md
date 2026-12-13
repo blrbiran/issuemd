@@ -171,7 +171,7 @@ These short entries cover codes with no separate section above; the message on s
 <a id="e109"></a>
 - `E109` (exit 3) — an issue id or a count is not `\d+[a-z]?` or exceeds the integer range. Fix the heading or table cell.
 <a id="e112"></a>
-- `E112` (exit 3) — the controlled `状态口径` block was edited, or a status sits in the wrong table. Restore the block from `TEMPLATE.md`.
+- `E112` (exit 3) can report a missing or invalid `状态口径` declaration or a status in the wrong issue table. Restore a valid declaration from a trusted revision if it contains project statuses. Use `TEMPLATE.md` as the reference for the eleven built-ins.
 <a id="e123"></a>
 - `E123` (exit 3) — an `Issue` heading sits outside `## 正文`. Move it in or rename the heading.
 <a id="e131"></a>

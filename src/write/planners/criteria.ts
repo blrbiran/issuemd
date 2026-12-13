@@ -7,7 +7,7 @@ import { editOpenCriteria, editOpenCriteriaItem, type CriteriaItemMutation, esca
 import { criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, needsFullToken, type CriteriaLoss, stampWrittenRound, unusedReviewLabel } from "../text.js";
 import { perIdRow } from "../refusals.js";
 import type { Planner } from "../types.js";
-import { statusCategory } from "../../cli-shared.js";
+import { malformedStatusMessage, statusChoices } from "../../statuses.js";
 import { checkParsedLedger } from "../../ledger-check.js";
 import { findRow, viewIssue } from "../../ledger-read.js";
 
@@ -104,8 +104,10 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
   if (found.table === "closed") {
     return err(`issuemd narrow: #${idText} is closed; use 'issuemd close FILE ID --criteria TEXT' to correct its table cell\n`, 2);
   }
-  if (status != null && statusCategory(status) !== "open") {
-    return err("issuemd narrow: --status must be an open status; use close for a closed status\n", 2);
+  const malformed = status == null ? undefined : malformedStatusMessage(ledger.statuses);
+  if (malformed) return err(`issuemd narrow: ${malformed}\n`, 3);
+  if (status != null && ledger.statuses.classOf.get(status) !== "open") {
+    return err(`issuemd narrow: --status must be an open status; use close for a closed status${ledger.statuses.classOf.has(status) ? "" : statusChoices(ledger.statuses, "open")}\n`, 2);
   }
   const bodies = bodyBlocksFor(ledger, idText);
   const owners = [...ledger.rows.open, ...ledger.rows.closed].filter(({ ids }) => ids.some((span) =>

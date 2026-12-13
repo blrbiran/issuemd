@@ -20,7 +20,7 @@ import { shellQuote } from "./cli-text.js";
 import { expungedIds, retirementId, type parseLedger } from "./ledger.js";
 import { labelName } from "./ledger-edit.js";
 import { readLedgerDocument, type LedgerDocument } from "./ledger-document.js";
-import { STATUS_CLASSES } from "./statuses.js";
+import type { StatusDeclaration } from "./statuses.js";
 
 /**
  * `list` accepts the same filter more than once; parseArgs keeps only the
@@ -176,6 +176,9 @@ export const OPTIONS = {
   keep: { type: "string", multiple: true },
   block: { type: "string", multiple: true },
   // sync
+  statuses: { type: "boolean" },
+  add: { type: "string" },
+  class: { type: "string" },
   guide: { type: "boolean" },
   "fix-tables": { type: "boolean" },
   titles: { type: "boolean" },
@@ -288,10 +291,8 @@ export function readArchiveOrProblem(path: string): ArchiveRead {
 export const archiveReadThrew = (error: unknown): ArchiveRead => ({ problem: `cannot read the archive file: ${(error as Error).message}` });
 
 /** Rows in `status`'s category, used by close/reopen/status decisions. */
-export function statusCategory(status: string): "open" | "closed" | undefined {
-  return Object.hasOwn(STATUS_CLASSES, status)
-    ? STATUS_CLASSES[status as keyof typeof STATUS_CLASSES]
-    : undefined;
+export function statusCategory(statuses: StatusDeclaration, status: string): "open" | "closed" | undefined {
+  return statuses.classOf.get(status);
 }
 
 /** An exact canonical ID reserved by the expunged marker. */

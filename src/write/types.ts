@@ -149,7 +149,7 @@ export type ExpungeToTarget = {
   /** Notes on success: it was created, and its directory fsync could not be confirmed. */
   created: string;
   notDurable: (code: string) => string;
-  /** Repair uses the new target as a dependency of the final ledger replacement. */
+  /** The target remains a verified dependency of the final ledger replacement. */
   durableDependency?: {
     stage: string;
     replacedReads: readonly string[];

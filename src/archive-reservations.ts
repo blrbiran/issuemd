@@ -4,9 +4,9 @@ import { archivedPointers, inPlaceMarkers, type parseLedger } from "./ledger.js"
 import { archiveReservationFactsOf, type ArchiveReservationFacts } from "./ledger-search.js";
 
 /** Independent advisory read. Undefined asks the caller to use its legacy read. */
-export function readArchiveReservationFacts(file: string): ArchiveReservationFacts | undefined {
+export function readArchiveReservationFacts(file: string, statuses?: ReturnType<typeof parseLedger>["statuses"]["classOf"]): ArchiveReservationFacts | undefined {
   try {
-    const read = withArchiveManifest(file, (manifest, load) => archiveReservationFactsOf(manifest.frames, load));
+    const read = withArchiveManifest(file, (manifest, load) => archiveReservationFactsOf(manifest.frames, load, statuses));
     if ("value" in read) return read.value;
     if (read.missing) return { cited: [], notes: [], prose: [] };
     // A foreign or damaged header can still have real frames in the buffered

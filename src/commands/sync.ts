@@ -14,6 +14,8 @@ import { needsFullToken, needsPreview } from "../write/text.js";
 import { archiveWritesSupported } from "../archive-file.js";
 import { planRepairExport, repairExportVerb, repairPreviewOnly } from "../expunge-repair.js";
 import { prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
+import { planSyncStatusAdd } from "../write/planners/status-add.js";
+import { validStatusName } from "../statuses.js";
 import type { Planner, PlannerInput } from "../write/types.js";
 
 /** `--ids` also accepts suffix IDs in this mode. Numeric ranges keep the retirement parser's bounds. */
@@ -68,7 +70,8 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
     return err("issuemd sync: --require-complete requires --fix-hashes\n", 2);
   }
   if (v.ids != null && !v.expunged && !v["criteria-labels"]) return err("issuemd sync: --ids applies to --expunged or --criteria-labels\n", 2);
-  const modes = [!!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["merge-nearby"], !!v["criteria-items"], !!v["fix-hashes"], !!v.expunged, !!v["archive-lost"], !!v["blank-lines"]].filter(Boolean).length;
+  if (!v.statuses && (v.add != null || v.class != null)) return err("issuemd sync: --add and --class require --statuses\n", 2);
+  const modes = [!!v.statuses, !!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["merge-nearby"], !!v["criteria-items"], !!v["fix-hashes"], !!v.expunged, !!v["archive-lost"], !!v["blank-lines"]].filter(Boolean).length;
   if (modes === 0) return err("issuemd sync: choose --guide, --fix-tables, --titles, --criteria-labels, --merge-nearby, --criteria-items, --fix-hashes, --expunged or --archive-lost\n" +
     "  --blank-lines is also available for appendix blank runs (W286)\n", 2);
   if (modes > 1) return err("issuemd sync: run one mode at a time\n", 2);
@@ -93,6 +96,18 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
   // checks its own apply gate after the open (today's order).
   const dry = !!v["dry-run"];
   const sync = <I extends PlannerInput>(planner: Planner<I>, input: NoInfer<I>) => executeWrite(context, file, dry, UNGUARDED, planner, input);
+  if (v.statuses) {
+    const verb = "issuemd sync --statuses";
+    const { add: name, class: kind } = v;
+    if (name == null || !validStatusName(name) || (kind !== "open" && kind !== "closed")) {
+      return err(`${verb}: use --add NAME --class open|closed with a plain name without commas, markup or control characters\n`, 2);
+    }
+    if (v.force || v.confirm) return err(`${verb}: --force and --confirm do not apply to status additions\n`, 2);
+    return executeWrite(context, file, dry, previewRequired(
+      `${verb}: preview the addition with --dry-run, then run the preview's next command\n`,
+      needsFullToken(verb, "status addition"),
+    ), planSyncStatusAdd, { name, kind });
+  }
   if (v["fix-hashes"]) return sync(planSyncFixHashes, { requireComplete: !!v["require-complete"] });
   if (v["criteria-items"]) {
     // Without --confirm this is a preview, exactly like --dry-run (#212/#233).

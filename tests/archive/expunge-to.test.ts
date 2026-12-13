@@ -83,6 +83,55 @@ test.each(["<!-- unterminated comment", "```text\nunterminated fence"])(
     expect(readFileSync(target, "utf8")).toBe(before);
   });
 
+test("verified suffix retirement keeps its row if the export disappears before ledger replacement", async () => {
+  const file = fixture(withSiblings);
+  const target = join(dirname(file), "exact.md");
+  const args = ["expunge", file, "27b", "--to", target];
+  const p = await run([...args, "--dry-run", "--json"]);
+  expect(p.code).toBe(0);
+  const previous = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  const saved = join(dirname(file), "observed-export.md");
+  const older = __setTestHook((stage) => {
+    if (stage === "expunge-target-verified") renameSync(target, saved);
+  });
+  try {
+    const result = await run([...args, "--if-unchanged", JSON.parse(p.stdout).ifUnchanged]);
+    expect(result.code).toBe(4);
+    expect(result.stderr).toContain("published export changed");
+    expect(readFileSync(file, "utf8")).toBe(withSiblings);
+    expect(readFileSync(saved, "utf8")).toContain(row27b);
+  } finally {
+    __setTestHook(older);
+    if (previous === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = previous;
+  }
+});
+
+test.skipIf(skipOnWin32("Windows uses a platform-specific directory durability policy"))("suffix retirement keeps its row when the export directory cannot be synced", async () => {
+  const file = fixture(withSiblings);
+  const target = join(dirname(file), "exact.md");
+  const args = ["expunge", file, "27b", "--to", target];
+  const p = await run([...args, "--dry-run", "--json"]);
+  expect(p.code).toBe(0);
+  const previous = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  const older = __setTestHook((stage) => {
+    if (stage === "fsync-dir") throw Object.assign(new Error("cannot sync directory"), { code: "ENOTSUP" });
+  });
+  try {
+    const result = await run([...args, "--if-unchanged", JSON.parse(p.stdout).ifUnchanged]);
+    expect(result.code).toBe(3);
+    expect(result.stderr).toContain("durability not confirmed");
+    expect(readFileSync(file, "utf8")).toBe(withSiblings);
+    expect(readFileSync(target, "utf8")).toContain(row27b);
+  } finally {
+    __setTestHook(older);
+    if (previous === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = previous;
+  }
+});
+
 test("reviewed expunge moves only the exact suffix row and reserves that identity", async () => {
   const file = fixture(withSiblings);
   const target = join(dirname(file), "exact.md");
