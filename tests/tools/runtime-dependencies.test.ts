@@ -96,6 +96,15 @@ test("the bin is a bundle whose chunks report the package version", () => {
   expect(version.stdout.startsWith(`${pkg.version} (build: `)).toBe(true);
 });
 
+test("the bundled version names the checkout that built it, without consulting runtime Git", () => {
+  const witness = JSON.parse(readFileSync(built("build-info.json"), "utf8"));
+  const version = spawnSync(process.execPath, [built("bin/issuemd.js"), "--version"], {
+    encoding: "utf8", env: { ...process.env, GIT_DIR: "not-the-build-repository" },
+  });
+  expect(version.status, version.stderr).toBe(0);
+  expect(version.stdout).toEndWith(witness ? ` (source: ${witness.commit} ${witness.dirty ? "dirty" : "clean"})\n` : " (source: unknown)\n");
+});
+
 test("the bin bundle and dist/src carry no harvest code", () => {
   // Round 73: the golden harvest hook lives in tests/golden/preload.ts; the
   // package neither ships nor even names it.

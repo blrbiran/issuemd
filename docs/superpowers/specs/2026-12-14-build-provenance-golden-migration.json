@@ -1,0 +1,26 @@
+{
+  "baselineCorpusSha256": "33a36f0dd6586651fb03e458563046822bab1704a4cebd4c60ce384218101f22",
+  "reason": "Version output adds a build-time source witness; no other output or filesystem changes.",
+  "records": [
+    {
+      "id": "1f0a32e067ec6d2f",
+      "changes": [
+        "expected",
+        "expectedWin32"
+      ],
+      "fields": [
+        "stdout"
+      ]
+    },
+    {
+      "id": "b5ee1557b1438ae8",
+      "changes": [
+        "expected",
+        "expectedWin32"
+      ],
+      "fields": [
+        "stdout"
+      ]
+    }
+  ]
+}

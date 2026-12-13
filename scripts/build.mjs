@@ -18,7 +18,7 @@
  * staging directory and everything after tsc is the same.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,8 +45,31 @@ const staging = join(root, `.${name}-staging`);
 const dist = join(root, out);
 const retired = join(root, `.${name}-retired-${process.pid}`);
 
+const witness = "build-info.json";
+
+function checkoutState() {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
+  env.GIT_OPTIONAL_LOCKS = "0";
+  function git(...args) {
+    const result = spawnSync("git", args, { cwd: root, env, encoding: "utf8", timeout: 5000, windowsHide: true });
+    return result.status === 0 ? result.stdout.trimEnd() : undefined;
+  }
+  const top = git("rev-parse", "--show-toplevel");
+  try {
+    if (!top || realpathSync(top) !== realpathSync(root)) return undefined;
+  } catch { return undefined; }
+  const commit = git("rev-parse", "--verify", "HEAD^{commit}");
+  if (!commit || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(commit)) return undefined;
+  const status = git("status", "--porcelain=v1", "--untracked-files=normal");
+  return status === undefined ? undefined : { commit, status };
+}
+
+const before = from ? undefined : checkoutState();
 rmSync(staging, { recursive: true, force: true });
-if (from) cpSync(join(root, from), staging, { recursive: true });
+if (from) {
+  const path = join(root, from);
+  cpSync(path, staging, { recursive: true, filter: (source) => source !== join(path, witness) });
+}
 else {
   const tsc = createRequire(import.meta.url).resolve("typescript/bin/tsc");
   const result = spawnSync(process.execPath, [tsc, "--outDir", staging], { cwd: root, stdio: "inherit" });
@@ -82,6 +105,11 @@ try {
   console.error(`build: bundling failed (${error.message}); the existing ${out}/ was left untouched`);
   process.exit(1);
 }
+const after = before && checkoutState();
+const provenance = before && after && before.commit === after.commit && before.status === after.status
+  ? { commit: before.commit, dirty: before.status !== "" }
+  : null;
+writeFileSync(join(staging, witness), `${JSON.stringify(provenance)}\n`, { flag: "wx" });
 chmodSync(join(staging, "bin", "issuemd.js"), 0o755);
 if (existsSync(dist)) renameSync(dist, retired);
 renameSync(staging, dist);

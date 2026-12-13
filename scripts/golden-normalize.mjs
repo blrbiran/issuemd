@@ -77,7 +77,8 @@ export function maskVersion(text, argv = []) {
   // The flag prints its line wherever it sits (`--title x --version`); the
   // line itself is the anchor, so any other output is left alone.
   if (!argv.includes("--version")) return text;
-  return text.replace(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?= \(build: )/, "<VERSION>");
+  return text.replace(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?= \(build: )/, "<VERSION>")
+    .replace(/^(<VERSION> \(build: [^\r\n]+\) \(source: )(?:unknown|[0-9a-f]{40}(?:[0-9a-f]{24})? (?:clean|dirty))(?=\)\n?$)/, "$1<SOURCE>");
 }
 
 // Names a test makes random: `${Date.now()}-${Math.random()…}`, or a trailing

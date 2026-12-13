@@ -434,6 +434,13 @@ describe("normalizeIdentityTokens", () => {
     expect(normalizeIdentityTokens("issuemd list: …\n", ["list", "--version", "--bogus"])).toBe("issuemd list: …\n");
     expect(normalizeIdentityTokens("see 0.1.0 (build: x)\n", ["--version"])).toBe("see 0.1.0 (build: x)\n");
     expect(normalizeIdentityTokens("0.1.0 (build: x)\n", ["--help"])).toBe("0.1.0 (build: x)\n");
+    const source = "ab".repeat(20);
+    for (const witness of [`${source} clean`, `${source} dirty`, "unknown"]) {
+      expect(normalizeIdentityTokens(`0.2.0 (build: $BUILD/src) (source: ${witness})\n`, ["--version"]))
+        .toBe("<VERSION> (build: $BUILD/src) (source: <SOURCE>)\n");
+    }
+    expect(normalizeIdentityTokens("0.2.0 (build: x) (source: malformed)\n", ["--version"]))
+      .toBe("<VERSION> (build: x) (source: malformed)\n");
   });
 });
 

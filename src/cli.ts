@@ -71,6 +71,18 @@ const installedPackage = (() => {
 /** The package version `--version` prints (the public API re-exports it). */
 export const VERSION: string = installedPackage?.version ?? "unknown";
 
+function buildSource(): string {
+  const distribution = resolve(BUILD_DIR, "..");
+  if (!installedPackage || distribution === installedPackage.root) return "unknown";
+  try {
+    const witness = JSON.parse(readFileSync(resolve(distribution, "build-info.json"), "utf8"));
+    if (typeof witness?.commit === "string" && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(witness.commit) && typeof witness.dirty === "boolean") {
+      return `${witness.commit} ${witness.dirty ? "dirty" : "clean"}`;
+    }
+  } catch { /* Raw source and older builds may have no witness. */ }
+  return "unknown";
+}
+
 function withTemplateHint(file: string, result: CliResult): CliResult {
   if (!installedPackage) return result;
   const windows = process.platform === "win32";
@@ -219,7 +231,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   const { values, positionals } = parsed;
   const head = positionals[0];
   if (head == null) {
-    if (values.version) return ok(`${VERSION} (build: ${BUILD_DIR})\n`);
+    if (values.version) return ok(`${VERSION} (build: ${BUILD_DIR}) (source: ${buildSource()})\n`);
     return values.help ? ok(HELP) : err("issuemd: missing command. Try 'issuemd list FILE' or 'issuemd --help'\n", 2);
   }
   if (Object.hasOwn(COMMANDS, head)) {

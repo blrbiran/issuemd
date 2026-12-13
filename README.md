@@ -26,7 +26,7 @@ The version check prints `@blrbiran/issuemd@0.1.0`, and the CLI prints its usage
 
 ### Example issues.md
 
-From the root of a clone, run these commands in Bash with Node.js 20 or later and npm. The shell function uses the checkout’s build for this session. The example was verified with source version `0.2.0`. [Example source commit](https://github.com/blrbiran/issuemd/commit/6fc83f3676195b3221905ad4532622e1c86e7c96)
+From the root of a clone, run these commands in Bash with Node.js 20 or later and npm. The shell function uses this checkout’s build for the session. In the `--version` output, `source` identifies the commit and working-tree state recorded at build time. `dirty` means the build includes or was made alongside local changes; the commit alone does not reproduce it. `unknown` means the build could not establish a Git source.
 
 ```bash
 npm ci
